@@ -10,7 +10,7 @@
 set -u
 umask 077
 SELF=$(readlink -f "$0")
-WT=$(sq_worktree "${1:-}")
+WT=$(sq_worktree "${1:-}") || exit 2
 NAME=$(basename "$WT")
 # Two checkouts may have worktrees of the same name on one Docker host.
 RUN=${SQ_BENCH_RUN:-$NAME-$(printf '%s' "$SCRATCH" | sha256sum | cut -c1-8)}
@@ -64,7 +64,7 @@ bench_tag() {
 
 bench_image() {
     local tag
-    tag=$(bench_tag)
+    tag=$(bench_tag) || return 2
     "$DOCKER" image inspect "$tag" >/dev/null 2>&1 && return 0
     (
         flock 9
@@ -140,14 +140,15 @@ act_stop_player() {
 
 # Ready when LMS lists the player as connected. The other arguments are its options.
 act_start_player() {
-    local mac=$1 end=$((SECONDS + READY_TIMEOUT)) st pcm=${1//:/}.pcm
+    local mac=$1 end=$((SECONDS + READY_TIMEOUT)) st pcm=${1//:/}.pcm tag
     shift
+    tag=$(bench_tag) || return 1
     [ -d "$CAP" ] && [ ! -L "$CAP" ] || { echo "no capture folder $CAP" >&2; return 1; }
     act_stop_player "$mac" || return 1
     rm -f -- "${CAP:?}/$pcm" "${CAP:?}/${pcm%.pcm}.rec"
     "$DOCKER" run -d -u "$(id -u):$(id -g)" --name "$(player_name "$mac")" \
         --label "$LABEL" --label "$RUN_LABEL" --label melosik.bench=player \
-        --label "melosik.bench.mac=$mac" --network "$NET" -v "$CAP:/cap" "$(bench_tag)" \
+        --label "melosik.bench.mac=$mac" --network "$NET" -v "$CAP:/cap" "$tag" \
         bench-player "$mac" "bench-${mac//:/}" "/cap/$pcm" "$@" >/dev/null || return 1
     while [ $SECONDS -lt $end ]; do
         read -r -a st <<<"$(lms_status)"
@@ -261,7 +262,7 @@ ctl_loop() {
 
 # owned <pid> <text>: the process still runs that command line (pids get reused).
 owned() {
-    [[ $1 =~ ^[0-9]+$ ]] && tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null | grep -q -F -- "$2"
+    [[ $1 =~ ^[0-9]+$ ]] && tr '\0' ' ' 2>/dev/null <"/proc/$1/cmdline" | grep -q -F -- "$2"
 }
 
 alive() {
@@ -308,7 +309,7 @@ up() {
     "$DOCKER" network create --internal --label "$LABEL" --label "$RUN_LABEL" \
         --label melosik.bench=network "$NET" >/dev/null || return 2
     bench_image || { echo "FAILED: bench image" >&2; return 2; }
-    tag=$(bench_tag)
+    tag=$(bench_tag) || return 2
     "$DOCKER" run --rm -u "$(id -u):$(id -g)" --label "$LABEL" --label "$RUN_LABEL" \
         --label melosik.bench=library --network none -v "$BENCH/music:/out" "$tag" \
         make-library /out || { echo "FAILED: library generation" >&2; return 2; }

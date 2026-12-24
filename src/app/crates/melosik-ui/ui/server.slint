@@ -1,0 +1,149 @@
+import { Theme } from "theme.slint";
+import {
+    Button, CloudIcon, LockIcon, MenuRow, PlusIcon, SearchIcon, Spinner, Toast, WarnIcon,
+} from "components.slint";
+import { OverPage } from "settings.slint";
+
+export enum ServerStage { none, list, state, fixed }
+export enum ServerIcon { none, spinner, warn, cloud }
+export enum ServerRowKind { automatic, server, enter }
+
+export struct ServerRow {
+    kind: ServerRowKind,
+    label: string,
+    sub: string,
+    on: bool,
+}
+
+export struct ServerData {
+    stage: ServerStage,
+    title: string,
+    // No header: the button of the page is the only way on.
+    bare: bool,
+    rows: [ServerRow],
+    // Empty when there is nothing to say.
+    toast: string,
+    icon: ServerIcon,
+    head: string,
+    text: string,
+    // Empty for a button the page does not have. On a page set at start-up, why it is locked.
+    main: string,
+    other: string,
+}
+
+export component ServerPage inherits OverPage {
+    in property <ServerData> data;
+    callback pick(int);
+    callback main;
+    callback other;
+    title: root.data.title;
+    bare: root.data.bare;
+    if root.data.stage == ServerStage.list: Flickable {
+        y: Theme.row-top;
+        width: parent.width;
+        height: root.data.toast != "" ? Theme.sv-toast-list-h : Theme.set-list-h;
+        viewport-height: root.data.rows.length * Theme.row-pitch;
+        for row[i] in root.data.rows: MenuRow {
+            y: i * Theme.row-pitch;
+            label: row.label;
+            strong: true;
+            sub: row.sub;
+            chevron: row.kind == ServerRowKind.enter;
+            radio: row.kind != ServerRowKind.enter;
+            on: row.on;
+            clicked => {
+                root.pick(i);
+            }
+            if row.kind == ServerRowKind.automatic: SearchIcon { }
+            if row.kind == ServerRowKind.server: CloudIcon { }
+            if row.kind == ServerRowKind.enter: PlusIcon { }
+        }
+    }
+    if root.data.stage == ServerStage.list && root.data.toast != "": Toast {
+        x: Theme.gap;
+        y: Theme.sv-toast-y;
+        width: root.width - 2 * Theme.gap;
+        text: root.data.toast;
+    }
+    if root.data.stage == ServerStage.state: Rectangle {
+        if root.data.icon == ServerIcon.spinner: Spinner {
+            y: Theme.sv-spin-y;
+            width: Theme.spinner;
+            height: Theme.spinner;
+        }
+        if root.data.icon == ServerIcon.warn: WarnIcon {
+            y: Theme.sv-icon-y;
+            width: Theme.ic-state;
+            height: Theme.ic-state;
+            opacity: Theme.icon-state;
+        }
+        if root.data.icon == ServerIcon.cloud: CloudIcon {
+            y: Theme.sv-icon-y;
+            width: Theme.ic-state;
+            height: Theme.ic-state;
+            opacity: Theme.icon-state;
+        }
+        Text {
+            x: Theme.gap;
+            y: Theme.sv-title-y;
+            width: parent.width - 2 * Theme.gap;
+            height: Theme.sv-title-h;
+            text: root.data.head;
+            color: Theme.fg;
+            font-size: Theme.fs-title;
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        Text {
+            x: Theme.state-side;
+            y: Theme.sv-text-y;
+            width: Theme.set-note-w;
+            text: root.data.text;
+            color: Theme.fg-dim;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.data.main != "": Button {
+            x: Theme.sv-btn-x;
+            y: Theme.sv-main-y;
+            width: Theme.sv-btn-w;
+            strong: true;
+            text: root.data.main;
+            clicked => {
+                root.main();
+            }
+        }
+        if root.data.other != "": Button {
+            x: Theme.sv-btn-x;
+            y: Theme.sv-other-y;
+            width: Theme.sv-btn-w;
+            text: root.data.other;
+            clicked => {
+                root.other();
+            }
+        }
+    }
+    if root.data.stage == ServerStage.fixed: MenuRow {
+        y: Theme.row-top;
+        label: root.data.head;
+        strong: true;
+        sub: root.data.main;
+        chevron: false;
+        inert: true;
+        LockIcon { }
+    }
+    if root.data.stage == ServerStage.fixed: Text {
+        x: Theme.state-side;
+        y: Theme.pn-note-y;
+        width: Theme.set-note-w;
+        text: root.data.text;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        wrap: word-wrap;
+    }
+}

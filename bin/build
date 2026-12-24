@@ -9,7 +9,7 @@
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
 # shellcheck source=lib/rust.sh
 . "$SQ_LIB/rust.sh"
-WT=$(sq_worktree "${1:-}")
+WT=$(sq_worktree "${1:-}") || exit 2
 shift
 
 triples=()

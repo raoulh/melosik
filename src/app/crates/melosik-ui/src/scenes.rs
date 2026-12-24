@@ -6,6 +6,7 @@ mod night;
 pub mod pick;
 pub mod pressed;
 pub mod queue;
+mod server;
 mod settings;
 pub mod sheet;
 pub mod transition;
@@ -92,6 +93,8 @@ pub struct Scene {
     pub menu: bool,
     /// Replaces the title and subtitle of the Now Playing banner, to check longer texts.
     pub now_banner: Option<(&'static str, &'static str)>,
+    /// Replaces the title, text and key of a Now Playing without a track.
+    pub now_state: Option<[&'static str; 3]>,
     /// Replaces the menu strings of the model, to check longer labels.
     pub menu_text: Option<MenuData>,
     /// Replaces the ring screen strings of the model, to check longer texts.
@@ -117,6 +120,8 @@ pub struct Scene {
     pub keyboard: Option<keyboard::KeyboardScene>,
     /// The player name page with the widest words of +30 %.
     pub name_text: Option<crate::NameData>,
+    pub server_text: Option<crate::ServerData>,
+    pub clock_text: Option<crate::ClockData>,
     /// A frame of a change of track, over the final state of the model.
     pub midway: Option<transition::Midway>,
     pub finger: Option<pressed::Finger>,
@@ -253,6 +258,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         art,
         menu: false,
         now_banner: None,
+        now_state: None,
         menu_text: None,
         ring_text: None,
         browse: None,
@@ -269,6 +275,8 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         volume_text: None,
         keyboard: None,
         name_text: None,
+        server_text: None,
+        clock_text: None,
         midway: None,
         finger: None,
     }
@@ -930,6 +938,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(night::all());
     scenes.extend(volume::all());
     scenes.extend(keyboard::all());
+    scenes.extend(server::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(pick_scenes(&|lang| editing(lang, connected())));
     scenes.extend(queue_scenes(playing(Lang::En)));

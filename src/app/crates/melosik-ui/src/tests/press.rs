@@ -58,11 +58,23 @@ const SCREENS: &[(&str, usize)] = &[
     ("now-menu", 7),
     ("sheet-waiting", 1),
     ("sheet-unreachable", 2),
+    ("clock-no-server", 3),
+    ("clock-server-search", 2),
+    ("now-no-server", 2),
+    ("server-list", 5),
+    ("server-searching", 2),
+    ("server-none", 3),
+    ("server-entry", 17),
+    ("server-connecting", 1),
+    ("server-connected", 6),
+    ("server-not-answering", 3),
+    ("server-fixed", 1),
+    ("settings-server-fixed", 7),
 ];
 
 /// A letter is typed as the finger lands: it stays lit with its popup until the finger leaves,
 /// so these keys are not asked to go out under a finger that slides away.
-const KEYBOARDS: &[&str] = &["name", "name-empty", "address"];
+const KEYBOARDS: &[&str] = &["name", "name-empty", "address", "server-entry"];
 
 /// Screens that slide as a whole to the left or to the right.
 const SLIDING: &[&str] = &[
@@ -71,6 +83,9 @@ const SLIDING: &[&str] = &[
     "now-unreachable",
     "now-playing-volume",
     "clock-day",
+    "now-no-server",
+    "clock-no-server",
+    "clock-server-search",
     "night-preview-amber",
 ];
 

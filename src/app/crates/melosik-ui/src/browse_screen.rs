@@ -225,6 +225,19 @@ impl BrowseScreen {
             }
             return;
         }
+        if *update == UiUpdate::ServerChanged {
+            self.browse.forget_server();
+            if self.browse.picks() {
+                // The editor under it closes too.
+                ui.set_picking(false);
+                self.set_shown(ui, false);
+            } else if self.covers.shown() {
+                self.covers.clear();
+                self.open_root(ui);
+                self.show(ui);
+            }
+            return;
+        }
         if self.browse.apply(update) {
             self.pump(ui);
             self.show(ui);
@@ -272,21 +285,29 @@ impl BrowseScreen {
             }
             return;
         }
-        self.failed = None;
-        self.places.clear();
         if shown {
             self.covers.enter();
-            if !std::mem::take(&mut self.opening) {
-                self.browse.enter();
-                self.new_level(Place::TOP);
+            if std::mem::take(&mut self.opening) {
+                self.pump(ui);
+            } else {
+                self.open_root(ui);
             }
-            self.pump(ui);
         } else {
+            self.failed = None;
+            self.places.clear();
             self.browse.leave();
             self.covers.leave();
             self.rows.set_vec(Vec::new());
         }
         self.show(ui);
+    }
+
+    fn open_root(&mut self, ui: &AppWindow) {
+        self.failed = None;
+        self.places.clear();
+        self.browse.enter();
+        self.new_level(Place::TOP);
+        self.pump(ui);
     }
 
     pub(crate) fn open_home(&mut self, ui: &AppWindow, index: i32) {

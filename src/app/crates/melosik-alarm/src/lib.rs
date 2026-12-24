@@ -222,6 +222,9 @@ pub enum AlarmInput {
     /// The server's alarm as it tells it now. `None` when the connection starts or is lost: the
     /// next state is then only a starting point.
     ServerAlarm(Option<ServerAlarm>),
+    /// The player joins another server than the last one. Given before the [`Self::Server`] that
+    /// says it answers.
+    OtherServer,
     /// Whether the server answers: without it, nothing will play and the local sound starts
     /// at once.
     Server {
@@ -294,6 +297,9 @@ struct Ring {
     local: bool,
     /// The alarm asks for the built-in sound: no stream is waited for, and none replaces it.
     built_in: bool,
+    /// Of a server left since: its stream will not come, and what the new server says is never
+    /// about it.
+    foreign: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -305,6 +311,9 @@ struct Snoozed {
     /// Read from the file: the clock may still move by hours, so its age is checked again when
     /// it rings.
     restored: bool,
+    /// The volume it rings at when it is of a server left since: the copy no longer has its
+    /// alarm by then.
+    foreign: Option<u8>,
 }
 
 /// Whether the clock is wrong rather than `at` late to come: one that lost the time is years
@@ -380,6 +389,10 @@ pub struct Scheduler {
     rtc_retry: Option<SystemTime>,
     /// Deleted alarms that a list read before the deletion may still have.
     deleted: Vec<String>,
+    /// The alarms of the server left, kept while the new one has not given its own.
+    others: Vec<String>,
+    /// The server said its state since the player came back.
+    seen: bool,
     dirty: bool,
 }
 
@@ -393,6 +406,7 @@ impl Scheduler {
                 until: from_unix(r.from)?,
                 built_in: alarm.is_some_and(LocalAlarm::is_built_in),
                 restored: true,
+                foreign: None,
                 id: r.id,
             })
         });
@@ -422,6 +436,8 @@ impl Scheduler {
             armed: None,
             rtc_retry: None,
             deleted: Vec::new(),
+            others: Vec::new(),
+            seen: false,
             dirty: false,
         }
     }
@@ -437,11 +453,11 @@ impl Scheduler {
 
     /// The next ring, for the screen; `None` when nothing is due.
     pub fn upcoming(&self, now: SystemTime) -> Option<Upcoming> {
-        self.next_due(now).map(|(at, id)| Upcoming {
+        self.next_due(now).map(|(at, alarm)| Upcoming {
             at,
             zone: self.tz.clone(),
-            station: self.station_of(id).map(str::to_owned),
-            built_in: self.alarms.iter().any(|a| a.id == id && a.is_built_in()),
+            station: alarm.and_then(|a| a.station.clone()),
+            built_in: alarm.is_none_or(LocalAlarm::is_built_in),
         })
     }
 
@@ -465,10 +481,18 @@ impl Scheduler {
         ring.or_else(|| snoozed.map(|s| s.id.as_str()))
     }
 
+    /// The current id, unless it is of a server left since: an alarm of the new one is another.
+    fn own_id(&self) -> Option<&str> {
+        let snoozed = self.snoozed.as_ref().or(self.aside.as_ref());
+        let foreign = self.ring.as_ref().is_some_and(|r| r.foreign)
+            || snoozed.is_some_and(|s| s.foreign.is_some());
+        self.current_id().filter(|_| !foreign)
+    }
+
     /// The alarms whose id must not change: the one that rings or is snoozed, which Snooze and
     /// Stop name, and any that its own due time brings within [`ABOUT_TO_RING`].
     pub fn kept_ids(&self, now: SystemTime) -> Vec<String> {
-        let current = self.current_id();
+        let current = self.own_id();
         self.alarms
             .iter()
             .filter(|a| {
@@ -487,9 +511,12 @@ impl Scheduler {
         self.default_volume
     }
 
-    fn station_of(&self, id: &str) -> Option<&str> {
-        let alarm = self.alarms.iter().find(|a| a.id == id)?;
-        alarm.station.as_deref()
+    fn volume_of(&self, id: &str) -> u8 {
+        let alarm = self.alarms.iter().find(|a| a.id == id);
+        alarm
+            .and_then(|a| a.volume)
+            .or(self.default_volume)
+            .unwrap_or(self.cfg.volume)
     }
 
     pub fn saved(&self) -> Saved {
@@ -573,9 +600,11 @@ impl Scheduler {
                 self.owed.returned = Some(now);
             }
             AlarmInput::ServerAlarm(Some(alarm)) => self.server_alarm(&alarm, now, &mut out),
+            AlarmInput::OtherServer => self.leave_server(),
             AlarmInput::Server { connected } => {
                 let came = connected && !self.connected;
                 self.connected = connected;
+                self.seen &= connected && !came;
                 if came {
                     self.server_came(now, &mut out);
                 }
@@ -585,8 +614,8 @@ impl Scheduler {
                 // The copy cannot tell a one-shot alarm that rang from one turned off: only the
                 // switch going off ends its snooze. One asked while off was asked on the device.
                 if self.alarms_on && !on {
-                    self.snoozed = None;
-                    self.aside = None;
+                    self.snoozed.take_if(|s| s.foreign.is_none());
+                    self.aside.take_if(|s| s.foreign.is_none());
                 }
                 self.dirty |= on != self.alarms_on;
                 self.alarms_on = on;
@@ -595,6 +624,7 @@ impl Scheduler {
             AlarmInput::Accepted(accepted) => {
                 self.dirty |= accepted.turned_on && !self.alarms_on;
                 self.alarms_on |= accepted.turned_on;
+                self.others.retain(|id| *id != accepted.alarm.id);
                 let alarms = self.with_accepted(&accepted);
                 self.adopt(alarms, &mut out);
             }
@@ -628,6 +658,29 @@ impl Scheduler {
         out
     }
 
+    /// A ring or a snooze already begun goes on, with the built-in sound. The new server knows
+    /// nothing of it: neither its alarms, its switch nor its state end it, and no answer to it
+    /// is told.
+    fn leave_server(&mut self) {
+        self.told = None;
+        self.owed = Owed::default();
+        self.connected = false;
+        self.seen = false;
+        self.deleted.clear();
+        self.others = self.alarms.iter().map(|a| a.id.clone()).collect();
+        if let Some(r) = self.ring.as_mut() {
+            r.foreign = true;
+            r.built_in = true;
+            r.server_alarm = false;
+        }
+        let volume = self.current_id().map(|id| self.volume_of(id));
+        let snoozed = self.snoozed.as_mut().or(self.aside.as_mut());
+        if let Some(s) = snoozed {
+            s.built_in = true;
+            s.foreign = s.foreign.or(volume);
+        }
+    }
+
     /// Whether the clock ran to `now` instead of being set. A time once far ahead and reached
     /// this way was stamped by a clock that was ahead; reached by a jump, it was right, and the
     /// clock had lost the time since.
@@ -654,7 +707,8 @@ impl Scheduler {
     /// Whether a restored ring or snooze may still ring.
     fn goes_on(&self, s: &Snoozed, now: SystemTime) -> bool {
         let late = now.duration_since(s.until).unwrap_or_default();
-        let why = if !self.alarms.iter().any(|a| a.id == s.id && self.is_live(a)) {
+        let live = |a: &LocalAlarm| a.id == s.id && self.is_live(a);
+        let why = if s.foreign.is_none() && !self.alarms.iter().any(live) {
             "its alarm is gone or off"
         } else if late >= self.cfg.ring_max {
             "its time is over"
@@ -696,12 +750,16 @@ impl Scheduler {
     /// snoozed here was answered here, and the server only repeats it. A server going from
     /// ringing to idle may never have received a snooze taken here: it is kept. The server
     /// never rings the built-in sound, so what it says is then of another alarm.
+    ///
+    /// LMS forgets a player lost for five minutes, with its snooze: neither what it says while
+    /// the player is away nor the first state after its return tells that someone ended it.
     fn server_alarm(&mut self, alarm: &ServerAlarm, now: SystemTime, out: &mut Vec<AlarmAction>) {
         if alarm.snooze.is_some() && alarm.snooze != self.server_snooze {
             self.server_snooze = alarm.snooze;
             self.dirty = true;
         }
         let Some(state) = alarm.state else { return };
+        let seen = std::mem::replace(&mut self.seen, self.connected);
         let before = self.told;
         let mut told = Told::after(before, state, alarm.next, now);
         if before.is_none() && state != ServerAlarmState::Idle {
@@ -727,7 +785,7 @@ impl Scheduler {
                 tracing::info!("alarm: stopped on the server");
                 self.end_ring(out);
             }
-            (ServerAlarmState::Snoozed, ServerAlarmState::Idle) if ring || snoozed => {
+            (ServerAlarmState::Snoozed, ServerAlarmState::Idle) if seen && (ring || snoozed) => {
                 tracing::info!("alarm: ended on the server");
                 self.stop(out);
             }
@@ -748,6 +806,7 @@ impl Scheduler {
     }
 
     fn sync(&mut self, mut alarms: Vec<LocalAlarm>, now: SystemTime, out: &mut Vec<AlarmAction>) {
+        self.others.clear();
         self.deleted.retain(|d| alarms.iter().any(|a| a.id == *d));
         alarms.retain(|a| !self.deleted.contains(&a.id));
         for a in &mut alarms {
@@ -811,9 +870,13 @@ impl Scheduler {
     /// Ends the ring or the snooze of an alarm that was turned off or that is gone.
     fn end_dead_ring(&mut self, out: &mut Vec<AlarmAction>) {
         let dead = |id: &str| !self.alarms.iter().any(|a| a.id == id && self.is_live(a));
-        let snooze_dead = self.snoozed.as_ref().is_some_and(|s| dead(&s.id));
-        let aside_dead = self.aside.as_ref().is_some_and(|s| dead(&s.id));
-        let ring_dead = self.ring.as_ref().is_some_and(|r| dead(&r.id));
+        let over = |s: &Snoozed| s.foreign.is_none() && dead(&s.id);
+        let snooze_dead = self.snoozed.as_ref().is_some_and(over);
+        let aside_dead = self.aside.as_ref().is_some_and(over);
+        let ring_dead = self
+            .ring
+            .as_ref()
+            .is_some_and(|r| !r.foreign && dead(&r.id));
         if snooze_dead {
             self.snoozed = None;
         }
@@ -829,7 +892,7 @@ impl Scheduler {
     /// it: LMS puts an alarm back on the default volume only by adding a copy and deleting the
     /// original, and the copy never rings again for the time that already rang.
     pub fn successor<'a>(&self, alarms: &'a [LocalAlarm]) -> Option<&'a str> {
-        let id = self.current_id()?;
+        let id = self.own_id()?;
         if alarms.iter().any(|a| a.id == id) {
             return None;
         }
@@ -848,7 +911,7 @@ impl Scheduler {
         let before = self.alarms.len();
         self.alarms.retain(|a| a.id != id);
         self.dirty |= self.alarms.len() != before;
-        if self.current_id() == Some(id.as_str()) {
+        if self.own_id() == Some(id.as_str()) {
             self.aside = None;
             self.stop(out);
         }
@@ -866,6 +929,7 @@ impl Scheduler {
                 until: now + self.snooze_duration(),
                 built_in: r.built_in,
                 restored: false,
+                foreign: r.foreign.then_some(r.volume),
             });
         }
     }
@@ -886,9 +950,11 @@ impl Scheduler {
         }
     }
 
+    /// `foreign` is the volume of a snooze that has one of its own.
     fn start_ring(
         &mut self,
         id: String,
+        foreign: Option<u8>,
         due: SystemTime,
         from: SystemTime,
         now: SystemTime,
@@ -897,12 +963,10 @@ impl Scheduler {
         // Later than its whole length, by a jump of the clock or a long catch-up: it still rings.
         let over = now.duration_since(from).unwrap_or_default() >= self.cfg.ring_max;
         let from = if over { now } else { from };
-        let alarm = self.alarms.iter().find(|a| a.id == id);
-        let built_in = alarm.is_some_and(LocalAlarm::is_built_in);
-        let volume = alarm
-            .and_then(|a| a.volume)
-            .or(self.default_volume)
-            .unwrap_or(self.cfg.volume);
+        let foreign_id = foreign.is_some() || self.others.contains(&id);
+        let mut alarms = self.alarms.iter();
+        let built_in = foreign_id || alarms.any(|a| a.id == id && a.is_built_in());
+        let volume = foreign.unwrap_or_else(|| self.volume_of(&id));
         self.end_ring(out);
         self.snoozed = None;
         self.aside = None;
@@ -917,6 +981,7 @@ impl Scheduler {
             server_alarm: false,
             local: false,
             built_in,
+            foreign: foreign_id,
         });
         out.push(AlarmAction::Ringing(true));
         if built_in {
@@ -930,7 +995,7 @@ impl Scheduler {
             && let Some(s) = self.snoozed.take()
             && (!s.restored || self.goes_on(&s, now))
         {
-            self.start_ring(s.id, s.due, s.until, now, out);
+            self.start_ring(s.id, s.foreign, s.due, s.until, now, out);
         }
         self.cover(now, out);
         self.arm(now, out);
@@ -966,7 +1031,7 @@ impl Scheduler {
         }
         let id = self.alarms[i].id.clone();
         self.dirty = true;
-        self.start_ring(id, at, at, now, out);
+        self.start_ring(id, None, at, at, now, out);
     }
 
     /// The server rings its own alarm; the local sound covers while the stream is silent, for
@@ -1025,19 +1090,18 @@ impl Scheduler {
         self.next_due(now).map(|(at, _)| at)
     }
 
-    /// The next deadline and the id of the alarm it rings.
-    fn next_due(&self, now: SystemTime) -> Option<(SystemTime, &str)> {
+    /// The next deadline and the alarm it rings; `None` for that of a server left since.
+    fn next_due(&self, now: SystemTime) -> Option<(SystemTime, Option<&LocalAlarm>)> {
         let next = self
             .alarms
             .iter()
             .filter(|a| self.rings(a))
-            .filter_map(|a| self.next_after(a, now).map(|at| (at, a.id.as_str())))
+            .filter_map(|a| self.next_after(a, now).map(|at| (at, Some(a))))
             .min_by_key(|(at, _)| *at);
-        let snooze = self
-            .snoozed
-            .as_ref()
-            .filter(|s| s.until > now)
-            .map(|s| (s.until, s.id.as_str()));
+        let snooze = self.snoozed.as_ref().filter(|s| s.until > now).map(|s| {
+            let own = |a: &&LocalAlarm| s.foreign.is_none() && a.id == s.id;
+            (s.until, self.alarms.iter().find(own))
+        });
         match (next, snooze) {
             (Some(a), Some(b)) => Some(if b.0 < a.0 { b } else { a }),
             (a, b) => a.or(b),

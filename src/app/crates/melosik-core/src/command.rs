@@ -47,6 +47,11 @@ impl Tickets {
         }
     }
 
+    /// The answer still pending is no longer wanted.
+    pub fn forget(&mut self) {
+        self.last += 1;
+    }
+
     /// Whether `ticket` is this lane's latest request; any older answer is stale.
     pub fn is_latest(&self, ticket: Ticket) -> bool {
         ticket.lane == self.lane && ticket.seq == self.last && self.last != 0
@@ -119,6 +124,17 @@ mod tests {
         assert_eq!(other.seq, first.seq);
         assert!(!transport.is_latest(other));
         assert!(!browse.is_latest(first));
+    }
+
+    #[test]
+    fn a_forgotten_ticket_is_stale_and_the_next_one_is_current() {
+        let mut tickets = Tickets::new(Lane::ItemMenu);
+        let asked = tickets.issue();
+        tickets.forget();
+        assert!(!tickets.is_latest(asked));
+        let next = tickets.issue();
+        assert!(tickets.is_latest(next));
+        assert!(!tickets.is_latest(asked));
     }
 
     #[test]

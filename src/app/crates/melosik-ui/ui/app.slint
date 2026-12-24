@@ -19,6 +19,9 @@ import {
 } from "keyboard.slint";
 import { NameData, NameStage, PlayerNamePage } from "player_name.slint";
 import { Sheet, SheetChoice, SheetData, SheetIcon, SheetState, Toast, ToastData } from "sheet.slint";
+import {
+    ServerData, ServerIcon, ServerPage, ServerRow, ServerRowKind, ServerStage,
+} from "server.slint";
 
 export {
     FieldData, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
@@ -26,7 +29,8 @@ export {
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData,
     NightData, NightThemeData, NightPreviewData, NightTint,
-    VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData,
+    VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData, ServerData,
+    ServerIcon, ServerRow, ServerRowKind, ServerStage,
 }
 
 export component AppWindow inherits Window {
@@ -117,11 +121,14 @@ export component AppWindow inherits Window {
     in property <ConfirmData> confirm;
     in property <VolumeData> alarm-volume;
     in property <KeyboardData> keyboard;
+    // The page the keyboard is open for.
+    in property <Page> keyboard-page: Page.player-name;
     in property <FieldData> keyboard-field;
     in property <[KeyData]> keyboard-keys;
     // The room for a line of text in the field of the keyboard.
     out property <length> keyboard-line-w: (root.keyboard.eye ? Theme.kb-field-eye-w
         : Theme.kb-field-w) - 2 * Theme.kb-field-pad - Theme.kb-caret-w;
+    in property <ServerData> server;
     in property <NameData> player-name;
     property <bool> name-done: root.page == Page.player-name && root.player-name.done;
     changed name-done => {
@@ -241,6 +248,15 @@ export component AppWindow inherits Window {
     public function text-width(text: string) -> length {
         return probe.measure(text);
     }
+    // The row touched in the list of servers, then the buttons of the page without a list.
+    callback server-pick(int);
+    callback server-main;
+    callback server-other;
+    // The next opening of the page is for the address.
+    callback server-entry;
+    // Whether back leaves the page, not only what it shows.
+    callback server-back() -> bool;
+    callback search-server;
     callback open-playing;
     callback toggle;
     callback previous;
@@ -397,6 +413,11 @@ export component AppWindow inherits Window {
                             root.slide(Page.now-playing);
                             root.open-playing();
                         }
+                        search-server => { root.search-server(); }
+                        enter-server => {
+                            root.server-entry();
+                            root.open(Page.server);
+                        }
                     }
                     NowPlayingPage {
                         visible: root.seen(Page.now-playing);
@@ -514,6 +535,7 @@ export component AppWindow inherits Window {
                     root.open(Page.alarm-volume);
                 }
                 open-player => { root.open(Page.player-name); }
+                open-server => { root.open(Page.server); }
                 toggle-waveform => { root.toggle-waveform(); }
             }
             if root.holds(Page.language): LanguagePage {
@@ -569,7 +591,8 @@ export component AppWindow inherits Window {
             }
             if root.holds(Page.player-name): PlayerNamePage {
                 // The keyboard is opaque too, and covers it.
-                visible: root.seen(Page.player-name) && !root.keyboard.open;
+                visible: root.seen(Page.player-name)
+                    && !(root.keyboard.open && root.keyboard-page == Page.player-name);
                 x: root.x-of(Page.player-name);
                 width: root.side;
                 height: root.side;
@@ -577,6 +600,24 @@ export component AppWindow inherits Window {
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
+            }
+            if root.holds(Page.server): ServerPage {
+                visible: root.seen(Page.server)
+                    && !(root.keyboard.open && root.keyboard-page == Page.server);
+                x: root.x-of(Page.server);
+                width: root.side;
+                height: root.side;
+                data: root.server;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => {
+                    if (root.server-back()) {
+                        root.back();
+                    }
+                }
+                pick(i) => { root.server-pick(i); }
+                main => { root.server-main(); }
+                other => { root.server-other(); }
             }
             if root.editor.open: EditorScreen {
                 width: root.side;
@@ -622,8 +663,8 @@ export component AppWindow inherits Window {
                 use-default => { root.volume-default(); }
             }
             if root.keyboard.open: KeyboardPage {
-                visible: root.seen(Page.player-name);
-                x: root.x-of(Page.player-name);
+                visible: root.seen(root.keyboard-page);
+                x: root.x-of(root.keyboard-page);
                 sliding: root.sliding;
                 width: root.side;
                 height: root.side;
@@ -633,7 +674,11 @@ export component AppWindow inherits Window {
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 typed(i) => { root.keyboard-typed(i); }
-                close => { root.back(); }
+                close => {
+                    if (root.keyboard-page != Page.server || root.server-back()) {
+                        root.back();
+                    }
+                }
                 reveal => { root.keyboard-reveal(); }
                 place(line, x) => { root.keyboard-place(line, x); }
             }

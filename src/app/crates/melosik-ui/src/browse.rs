@@ -282,6 +282,17 @@ impl Browse {
         self.root_failure = None;
     }
 
+    /// The entries read so far lead nowhere on another server.
+    pub fn forget_server(&mut self) {
+        self.forget_requests();
+        self.levels.clear();
+        self.root.clear();
+        self.root_next = Some(0);
+        self.root_failure = None;
+        self.favorites = None;
+        self.count_due = true;
+    }
+
     /// Without `pending`, the answer of a request sent before is not the latest any more.
     fn forget_requests(&mut self) {
         self.pending = None;

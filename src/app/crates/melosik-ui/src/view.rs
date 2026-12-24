@@ -23,10 +23,12 @@ use crate::{
 mod delete;
 mod player_name;
 mod preview;
+mod server;
 mod transition;
 mod typing;
 mod volume;
 use player_name::NameState;
+use server::ServerState;
 pub use volume::VOLUME_STEP;
 use volume::VolumeState;
 
@@ -73,6 +75,14 @@ struct Switched {
     seq: u64,
 }
 
+/// The alarms on screen are those of the server just left, until the new one's are.
+#[derive(Clone, Debug)]
+struct LeftAlarms {
+    old: Vec<String>,
+    /// Those the new server has, once read.
+    new: Option<Vec<String>>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Model {
     lang: Lang,
@@ -114,8 +124,10 @@ pub struct Model {
     editor_opened: u64,
     swipe: RowSwipe,
     deletion: Option<delete::Deletion>,
+    left_alarms: Option<LeftAlarms>,
     alarm_volume: VolumeState,
     name: NameState,
+    server: ServerState,
     /// The theme on the preview page, while it is open.
     preview: Option<NightTheme>,
     preview_turns: i32,
@@ -182,8 +194,10 @@ impl Model {
             editor_opened: 0,
             swipe: RowSwipe::default(),
             deletion: None,
+            left_alarms: None,
             alarm_volume: VolumeState::new(),
             name: NameState::new(),
+            server: ServerState::default(),
             preview: None,
             preview_turns: 0,
             // Until the settings come: a drawn waveform must not blink into the bar.
@@ -313,8 +327,39 @@ impl Model {
     }
 
     /// No alarm is changed without the server: the local copy would go out of step with it.
+    /// Nor one of the server just left: LMS answers "success" for an id it does not know.
     fn alarms_editable(&self) -> bool {
-        self.network_up && matches!(self.connection, ConnectionState::Connected { .. })
+        self.network_up
+            && matches!(self.connection, ConnectionState::Connected { .. })
+            && self.left_alarms.is_none()
+    }
+
+    /// Whether the list on screen has become that of the new server. The local alarm posts it
+    /// again for its own changes, so a list posted after the change may still be the old one.
+    fn alarms_joined(&mut self) {
+        let Some(left) = &self.left_alarms else {
+            return;
+        };
+        let mut ids = self.alarms.iter().map(|a| &a.id);
+        let joined = ids.clone().any(|id| !left.old.contains(id))
+            || left
+                .new
+                .as_ref()
+                .is_some_and(|new| self.alarms.is_empty() || ids.any(|id| new.contains(id)));
+        if !joined {
+            return;
+        }
+        self.left_alarms = None;
+        // Opened on an alarm of the old server, OK would answer to nothing.
+        let gone = |id: &str| !self.alarms.iter().any(|a| a.id == id);
+        let edited = self.editor.as_ref().and_then(Editor::id).is_some_and(gone);
+        let deleted = self.deletion.as_ref().is_some_and(|d| gone(d.id()));
+        if edited {
+            self.editor_close();
+        }
+        if deleted {
+            self.delete_close();
+        }
     }
 
     /// The request for the switch of the row at `index`, which moves at once; None when the
@@ -388,6 +433,26 @@ impl Model {
     pub fn editor_close(&mut self) {
         self.alarm_volume.close();
         self.editor = None;
+    }
+
+    /// An alarm being edited, its source and its id mean something else on the next server.
+    fn alarms_forget_server(&mut self) {
+        // Without an editor, the volume page open is the default one of Settings: it stays.
+        if self.editor.is_some() {
+            self.editor_close();
+        }
+        self.delete_close();
+        self.row_close();
+        self.alarm_volume.forget_server();
+        self.alarm_lane.forget();
+        self.switched.clear();
+        self.switch_pending = false;
+        self.left_off = None;
+        self.turn_on_seq = None;
+        self.left_alarms = Some(LeftAlarms {
+            old: self.alarms.iter().map(|a| a.id.clone()).collect(),
+            new: None,
+        });
     }
 
     /// Whether the source can be chosen now; its lists would hide the answer to OK.
@@ -554,6 +619,7 @@ impl Model {
                     self.swipe.close();
                 }
                 self.alarms = list.clone();
+                self.alarms_joined();
                 self.refresh_editor();
                 if !self.switch_pending {
                     self.switched.clear();
@@ -585,6 +651,19 @@ impl Model {
             UiUpdate::AlarmDefaultVolume(volume) => {
                 self.alarm_volume.set_default(*volume);
                 self.refresh_editor();
+            }
+            UiUpdate::Server(view) => self.server_apply(view, at),
+            // What has its own update keeps it: a newer one may already have been applied.
+            UiUpdate::ServerChanged => {
+                self.waveform = None;
+                self.transport_failure = None;
+                self.alarms_forget_server();
+            }
+            UiUpdate::ServerAlarms(ids) => {
+                if let Some(left) = &mut self.left_alarms {
+                    left.new = Some(ids.clone());
+                }
+                self.alarms_joined();
             }
             // The knob belongs to one page at a time.
             UiUpdate::Knob(turns) if self.keyboard_knob() => {
@@ -655,6 +734,31 @@ impl Model {
             };
             data.alarm_label = lang.alarm_label(next.day, source).into();
         }
+        let no_server = self.no_server(at).filter(|_| self.network_up);
+        if let Some(next) = no_server {
+            data.no_server = true;
+            data.banner = true;
+            data.banner_title = match next {
+                Some(secs) => lang.no_server(secs).into(),
+                None => lang.label(Label::SearchingServers).into(),
+            };
+            data.search = lang.label(Label::SearchNow).into();
+            data.searching = next.is_none();
+            data.search_sub = next
+                .map(|secs| lang.next_search(secs))
+                .unwrap_or_default()
+                .into();
+            data.enter = lang.label(Label::EnterServer).into();
+            data.enter_sub = lang.label(Label::EnterServerWhere).into();
+            if let Some(next) = &self.next_alarm {
+                let time = text::clock_time(next.hour, next.minute);
+                data.alarm_line = Lang::alarm_line(
+                    lang.label(Label::NextAlarm),
+                    &lang.alarm_when(next.day, &time),
+                )
+                .into();
+            }
+        }
         let (card, label) = if !self.network_up {
             data.banner = true;
             data.banner_title = lang.label(Label::NoNetwork).into();
@@ -707,6 +811,17 @@ impl Model {
                 lang.label(Label::ServerUnreachable),
                 lang.unreachable_host(&self.server_host, secs),
                 Some(Label::Retry),
+            )
+        } else if let (Some(next), None) = (self.no_server(at), self.track()) {
+            let (title, sub) = match next {
+                Some(secs) => (Label::NoServer, lang.next_search(secs)),
+                None => (Label::SearchingServers, String::new()),
+            };
+            (
+                NowState::Unreachable,
+                lang.label(title),
+                sub,
+                Some(Label::SearchNow),
             )
         } else if self.now.is_none() {
             (
@@ -810,6 +925,8 @@ impl Model {
         let lang = self.lang;
         let server = if self.unreachable {
             Some(lang.label(Label::ServerUnreachable).to_string())
+        } else if self.no_server(at).is_some() {
+            Some(lang.label(Label::NoServer).to_string())
         } else {
             self.settings.server.as_ref().map(|s| lang.address(s))
         };
@@ -822,6 +939,7 @@ impl Model {
             waveform_on: self.settings.waveform,
             server: lang.label(Label::LmsServer).into(),
             server_sub: server.unwrap_or_default().into(),
+            server_locked: self.settings.server_locked,
             player: lang.label(Label::Player).into(),
             // No "Saved" under a banner that says nothing is kept.
             player_sub: match self
@@ -2459,6 +2577,108 @@ mod tests {
             rows(&connected(Lang::En)),
             "nothing moved on screen"
         );
+    }
+
+    /// Joined to another server than the one of [`alarms`], whose list is still on screen.
+    fn moved() -> Model {
+        let mut m = connected(Lang::En);
+        for update in [
+            UiUpdate::ServerChanged,
+            UiUpdate::Connection(ConnectionState::Connecting),
+            UiUpdate::Connection(ConnectionState::Connected {
+                version: "9".into(),
+            }),
+        ] {
+            m.apply(&update, S(0));
+        }
+        m
+    }
+
+    #[test]
+    fn the_alarms_of_the_old_server_are_not_changed_on_the_new_one() {
+        let mut m = moved();
+        assert_eq!(rows(&m), rows(&connected(Lang::En)), "they still ring");
+        // The local alarm posts its copy again, one that rang once gone from it.
+        m.apply(&UiUpdate::Alarms(alarms()), S(0));
+        m.apply(&UiUpdate::Alarms(alarms()[..2].to_vec()), S(0));
+        m.apply(&UiUpdate::Alarms(alarms()), S(0));
+        assert_eq!(m.alarm_toggle(0), None);
+        assert!(m.editor_open(0));
+        assert!(!m.editor_view(S(0)).ok_enabled);
+        assert_eq!(m.editor_ok(), None);
+        m.editor_new();
+        assert_eq!(m.editor_ok(), None);
+        m.editor_close();
+        m.row_moved(0, -1.0, 0.0);
+        m.row_released();
+        m.delete_ask(0);
+        assert!(m.delete_is_asked());
+        assert_eq!(m.delete_confirm(), None);
+    }
+
+    #[test]
+    fn the_alarms_change_again_once_those_of_the_new_server_are_shown() {
+        let theirs = || UiUpdate::Alarms(vec![alarm("z", 8, 0, &[1], true)]);
+        let ids = |ids: &[&str]| UiUpdate::ServerAlarms(ids.iter().map(|&i| i.into()).collect());
+        // Either of the two may come first.
+        let mut m = moved();
+        m.apply(&theirs(), S(0));
+        assert!(m.alarm_toggle(0).is_some());
+        let mut m = moved();
+        m.apply(&ids(&["z"]), S(0));
+        assert_eq!(m.alarm_toggle(0), None, "the old rows are still shown");
+        m.apply(&theirs(), S(0));
+        assert!(m.alarm_toggle(0).is_some());
+
+        // The same list on both: it is not posted again.
+        let mut m = moved();
+        m.apply(&ids(&["a", "b", "c"]), S(0));
+        assert!(m.alarm_toggle(0).is_some());
+    }
+
+    #[test]
+    fn an_empty_list_of_the_new_server_takes_a_new_alarm() {
+        let adds = |m: &mut Model| {
+            m.editor_new();
+            let sent = m.editor_ok();
+            m.editor_close();
+            sent.is_some()
+        };
+        let mut m = moved();
+        m.apply(&UiUpdate::ServerAlarms(Vec::new()), S(0));
+        assert!(!adds(&mut m), "the old rows are still shown");
+        m.apply(&UiUpdate::Alarms(Vec::new()), S(0));
+        assert!(adds(&mut m));
+
+        // No alarm on either: the list is not posted again.
+        let mut m = connected(Lang::En);
+        m.apply(&UiUpdate::Alarms(Vec::new()), S(0));
+        m.apply(&UiUpdate::ServerChanged, S(0));
+        assert!(!adds(&mut m));
+        m.apply(&UiUpdate::ServerAlarms(Vec::new()), S(0));
+        assert!(adds(&mut m));
+    }
+
+    #[test]
+    fn what_was_opened_on_an_alarm_of_the_old_server_closes_with_its_list() {
+        let theirs = UiUpdate::Alarms(vec![alarm("z", 8, 0, &[1], true)]);
+        let mut m = moved();
+        assert!(m.editor_open(0));
+        m.apply(&theirs, S(0));
+        assert!(!m.editor_view(S(0)).open);
+
+        let mut m = moved();
+        m.row_moved(0, -1.0, 0.0);
+        m.row_released();
+        m.delete_ask(0);
+        assert!(m.delete_is_asked());
+        m.apply(&theirs, S(0));
+        assert!(!m.delete_is_asked());
+
+        let mut m = moved();
+        m.editor_new();
+        m.apply(&theirs, S(0));
+        assert!(m.editor_view(S(0)).open, "a new alarm is for any server");
     }
 
     #[test]

@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use melosik_alarm::AlarmInput;
 use melosik_core::{
-    Busy, CommandSink, LmsAction, LmsRequest, NetworkCommand, SettingChange, UiCommand,
+    Busy, CommandSink, LmsAction, LmsRequest, NetworkCommand, ServerCommand, SettingChange,
+    UiCommand,
 };
 use tokio::sync::mpsc::{self, error::TrySendError};
 use tokio::sync::watch;
@@ -36,6 +37,7 @@ pub struct CommandQueue {
     names: watch::Sender<String>,
     network: Option<mpsc::Sender<NetworkCommand>>,
     dropped_menu: watch::Sender<u64>,
+    server: Option<mpsc::Sender<ServerCommand>>,
     knob: Arc<AtomicBool>,
     activity: Arc<Activity>,
 }
@@ -58,6 +60,7 @@ impl CommandQueue {
             names,
             network: None,
             dropped_menu: watch::Sender::default(),
+            server: None,
             knob,
             activity,
         }
@@ -75,6 +78,11 @@ impl CommandQueue {
             dropped_menu,
             ..self
         }
+    }
+
+    /// `None` without a screen: nothing chooses a server.
+    pub fn with_server(self, server: Option<mpsc::Sender<ServerCommand>>) -> Self {
+        Self { server, ..self }
     }
 }
 
@@ -101,6 +109,10 @@ impl CommandSink for CommandQueue {
             UiCommand::Setting(change) => offer(&self.settings, change),
             UiCommand::Network(command) => match &self.network {
                 Some(network) => offer(network, command),
+                None => Ok(()),
+            },
+            UiCommand::Server(command) => match &self.server {
+                Some(server) => offer(server, command),
                 None => Ok(()),
             },
             UiCommand::TakeKnob(taken) => {
@@ -162,6 +174,22 @@ mod tests {
 
     fn names() -> watch::Sender<String> {
         watch::Sender::new("Kitchen".into())
+    }
+
+    #[test]
+    fn a_choice_of_server_has_its_own_queue() {
+        let (none, _lms, _alarm) = queue(1);
+        let search = || UiCommand::Server(ServerCommand::Search);
+        assert_eq!(none.send(search()), Ok(()));
+        let (server, mut servers) = mpsc::channel(1);
+        let queue = none.with_server(Some(server));
+        assert_eq!(queue.send(search()), Ok(()));
+        assert_eq!(
+            queue.send(UiCommand::Server(ServerCommand::Cancel)),
+            Err(Busy)
+        );
+        assert_eq!(servers.try_recv(), Ok(ServerCommand::Search));
+        assert!(servers.try_recv().is_err());
     }
 
     #[test]

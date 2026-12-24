@@ -15,6 +15,7 @@ pub mod queue_screen;
 pub mod render;
 pub mod scale;
 pub mod scenes;
+mod server_screen;
 pub mod sheet;
 pub mod sheet_screen;
 mod slide;
@@ -33,8 +34,8 @@ use browse_screen::Then;
 use covers::Arrived;
 use editor::{Field, REPEAT_TICK, Repeat};
 use melosik_core::{
-    CommandSink, CoverRef, Lane, Language, LmsAnswer, NightTheme, SettingChange, UiCommand,
-    UiUpdate,
+    CommandSink, CoverRef, Lane, Language, LmsAnswer, NightTheme, ServerCommand, SettingChange,
+    UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
@@ -95,7 +96,7 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
     ui.set_alarms(alarms);
     ui.set_settings(model.settings_view(at));
-    keyboard_screen::show(ui, model);
+    keyboard_screen::show(ui, model, at);
     ui.set_language(model.language_view());
     ui.set_night_theme(model.night_theme_view());
     show_preview(ui, model);
@@ -103,6 +104,9 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_asleep(model.asleep());
     let mut editor = model.editor_view(at);
     editor.days = kept_rows(ui.get_editor().days, editor.days);
+    if !editor.open {
+        ui.set_picking(false);
+    }
     ui.set_editor(editor);
     delete::show(ui, model, at);
     show_volume(ui, model, at);
@@ -146,16 +150,18 @@ fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     let volume = model.volume_hide_at().filter(|end| *end > at);
     let track = model.transition.next(at);
     let named = model.name_hide_at(at);
+    let server = model.server_hide_at(at);
     volume
         .into_iter()
         .chain(banner)
         .chain(track)
         .chain(named)
+        .chain(server)
         .min()
 }
 
-/// How often a knob use refused by a full command queue is offered again.
-const KNOB_RETRY: Duration = Duration::from_millis(100);
+/// How often a command that must not be lost is offered again to a full queue.
+const OFFER_RETRY: Duration = Duration::from_millis(100);
 
 /// Arms `timer` to run `refresh` when the next thing shown changes by itself, or stops it.
 pub fn arm_hide(
@@ -234,6 +240,22 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
     ui.on_slide(move |page| step(&|n| n.slide(page)));
 }
 
+/// Makes `offer` now, then again until it is taken. `timer` holds the last one only.
+pub(crate) fn offer_until_taken(timer: &Rc<slint::Timer>, offer: impl Fn() -> bool + 'static) {
+    timer.stop();
+    if offer() {
+        return;
+    }
+    let weak = Rc::downgrade(timer);
+    timer.start(slint::TimerMode::Repeated, OFFER_RETRY, move || {
+        if offer()
+            && let Some(timer) = weak.upgrade()
+        {
+            timer.stop();
+        }
+    });
+}
+
 /// Sends what the Now Playing keys ask to `sink`, built from what `model` last showed. `clock`
 /// is the monotonic time `present` is given.
 pub fn wire_commands(
@@ -243,6 +265,7 @@ pub fn wire_commands(
     clock: impl Fn() -> Duration + 'static,
 ) {
     let send_sink = sink.clone();
+    let server_sink = server_screen::ServerSink::new(sink.clone());
     let alarm_model = model.clone();
     let clock = Rc::new(clock);
     let (now_clock, now_ui) = (clock.clone(), ui.as_weak());
@@ -253,6 +276,7 @@ pub fn wire_commands(
     });
     let (shared, show) = (model.clone(), show_now.clone());
     let (page_ui, page_sink, page_clock) = (ui.as_weak(), sink.clone(), clock.clone());
+    let page_server = server_sink.clone();
     ui.on_page_changed(move || {
         let mut model = shared.borrow_mut();
         model.transport_dismissed();
@@ -279,27 +303,27 @@ pub fn wire_commands(
         } else {
             model.name_leave();
         }
-        keyboard_screen::show(&ui, &model);
+        let asked = if ui.get_page() == Page::Server {
+            model.server_open()
+        } else {
+            model.server_leave()
+        };
+        if let Some(command) = asked
+            && !page_server.send(command)
+        {
+            model.server_refused();
+        }
+        keyboard_screen::show(&ui, &model, at);
         ui.set_settings(model.settings_view(at));
         show_volume(&ui, &model, at);
     });
     let knob_sink = sink.clone();
     let knob_retry = Rc::new(slint::Timer::default());
     ui.on_take_knob(move |taken| {
-        knob_retry.stop();
         let sink = knob_sink.clone();
-        let offer = move || sink.send(UiCommand::TakeKnob(taken)).is_ok();
-        if offer() {
-            return;
-        }
         // Dropped, it would leave the knob on a page that is gone.
-        let timer = Rc::downgrade(&knob_retry);
-        knob_retry.start(slint::TimerMode::Repeated, KNOB_RETRY, move || {
-            if offer()
-                && let Some(timer) = timer.upgrade()
-            {
-                timer.stop();
-            }
+        offer_until_taken(&knob_retry, move || {
+            sink.send(UiCommand::TakeKnob(taken)).is_ok()
         });
     });
     let send_clock = clock.clone();
@@ -390,13 +414,20 @@ pub fn wire_commands(
     ui.on_wake(move || {
         let _ = s.send(UiCommand::Touched);
     });
-    keyboard_screen::wire(ui, alarm_model.clone(), sink.clone());
+    keyboard_screen::wire(ui, alarm_model.clone(), server_sink.clone(), clock.clone());
+    server_screen::wire(ui, alarm_model.clone(), server_sink, clock.clone());
+    let retry_model = alarm_model.clone();
     wire_editor(ui, alarm_model, sink.clone(), clock);
     // While retrying, the session empties the queue at once: it is full only when the io
     // thread lags, and then the tap is lost and can be repeated.
     let s = sink.clone();
     ui.on_retry(move || {
-        let _ = s.send(UiCommand::Reconnect);
+        let command = if retry_model.borrow().server_missing() {
+            UiCommand::Server(ServerCommand::Search)
+        } else {
+            UiCommand::Reconnect
+        };
+        let _ = s.send(command);
     });
     // The screen stays up until the alarm posts that it stopped ringing, so a refused key can
     // be tapped again.
@@ -859,6 +890,13 @@ pub fn show_scene(
         now.error_sub = subtitle.into();
         ui.set_now(now);
     }
+    if let Some([title, sub, action]) = scene.now_state {
+        let mut now = ui.get_now();
+        now.state_title = title.into();
+        now.state_sub = sub.into();
+        now.state_action = action.into();
+        ui.set_now(now);
+    }
     if let Some(menu) = &scene.menu_text {
         ui.set_menu(menu.clone());
     }
@@ -900,6 +938,15 @@ pub fn show_scene(
     }
     if let Some(name) = &scene.name_text {
         ui.set_player_name(name.clone());
+    }
+    if let Some(server) = &scene.server_text {
+        ui.set_server(ServerData {
+            rows: copied_rows(&server.rows),
+            ..server.clone()
+        });
+    }
+    if let Some(clock) = &scene.clock_text {
+        ui.set_clock(clock.clone());
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
     use slint::ComponentHandle;
@@ -997,6 +1044,7 @@ mod tests {
     mod keyboard_slide;
     mod pick;
     mod preview;
+    mod server;
     mod slide;
 
     const SIZES: [(u32, u32); 5] = [
@@ -1347,14 +1395,12 @@ mod tests {
     }
 
     #[test]
-    fn the_rows_without_a_screen_do_nothing_and_the_others_open_their_own() {
+    fn the_rows_of_the_settings_open_their_screen_and_back_returns() {
         let (ui, _model, sink) = alarms_with_sink("settings");
-        let (x, y) = settings_row(2);
-        tap(&ui, x, y);
-        assert_eq!(ui.get_page(), Page::Settings);
         for (index, page) in [
             (5, Page::Language),
             (0, Page::NightTheme),
+            (2, Page::Server),
             (3, Page::PlayerName),
         ] {
             let (x, y) = settings_row(index);
@@ -2272,11 +2318,11 @@ mod tests {
         ui.invoke_take_knob(true);
         // The latest use wins over the one still waiting.
         ui.invoke_take_knob(false);
-        render::advance_clock(KNOB_RETRY);
+        render::advance_clock(OFFER_RETRY);
         assert!(knob_uses(&sink).is_empty());
         sink.full.set(false);
-        render::advance_clock(KNOB_RETRY);
-        render::advance_clock(KNOB_RETRY);
+        render::advance_clock(OFFER_RETRY);
+        render::advance_clock(OFFER_RETRY);
         assert_eq!(knob_uses(&sink), [false]);
     }
 

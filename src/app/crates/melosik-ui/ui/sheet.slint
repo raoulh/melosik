@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import {
-    Banner, ChevronIcon, CheckIcon, ClockIcon, CloseIcon, DiscIcon, FolderIcon, Lines, NextIcon, NoteIcon,
+    Banner, ChevronIcon, CheckLineIcon, ClockIcon, CloseIcon, DiscIcon, FolderIcon, Lines, NextIcon, NoteIcon,
     PlayIcon, PlusIcon, Rule, SearchIcon, Shield, Spinner, StarIcon, Tap, TrashIcon,
 } from "components.slint";
 import { Thumb } from "browse.slint";
@@ -286,7 +286,7 @@ export component Toast inherits Rectangle {
             spacing: Theme.btn-gap;
             VerticalLayout {
                 alignment: center;
-                CheckIcon {
+                CheckLineIcon {
                     width: Theme.ic-s;
                     height: Theme.ic-s;
                 }

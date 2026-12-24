@@ -37,13 +37,66 @@ not answer with a JSON error: LMS closes the socket with an empty reply.
 
 ## Server discovery
 
-- Proposed: the app discovers servers by UDP broadcast on port 3483, offers the choice in the
-  settings and saves it in the changeable settings. A command-line option or the config can
-  force it. Request: `e` followed by TLVs (4-byte tag, 1-byte length, value), here `NAME`,
-  `IPAD`, `JSON` (HTTP port), `VERS`, `UUID` with length 0; reply: `E` followed by the same
-  TLVs filled. An empty `IPAD` means the sender's address.
-- The player and the controller use the same server: there is no squeezelite left to pass the
-  address to.
+The app looks for servers by UDP broadcast on port 3483. Request: `e` followed by TLVs (4-byte
+tag, 1-byte length, value), here `NAME`, `IPAD`, `JSON` (HTTP port), `VERS`, `UUID` with length
+0; reply: `E` followed by the same TLVs filled. An empty `IPAD` means the sender's address.
+
+Anything on the network can answer. A reply that announces something else than an IPv4 address
+is dropped, a control character in a name becomes a space, and the list keeps 32 servers, 4 at
+most from one sender. A read error ends the search: the servers already found are listed, and it
+is a failure only when there is none.
+
+The player and the controller always use the same server (`ServerTarget`, one channel read by
+the player, the controller, the covers, the thumbnails and the alarm). Which one, in this order:
+
+1. `server.host`, from the options or the config: it cannot be changed on the screen;
+2. the server chosen on the [LMS server page](ui.md#lms-server), kept in `settings.toml`;
+3. automatic: the first server that answers the search.
+
+**Automatic search.** An unanswered search is started again after a delay that doubles from 0.5 s
+to 30 s. A server switched on later is joined at the next search, without a touch. "Search
+again" starts one at once and does not reset the delay. Between two searches nothing runs. The
+HTTP port is `server.http_port`: the one a found server announces only serves the list of the
+page.
+
+| State | When | Shown |
+|---|---|---|
+| No server | automatic search, and no server has spoken since the start or since the last choice | "No server found", with the delay before the next search |
+| Server unreachable | a server is known (configured, chosen, or joined once) and does not answer | "Server unreachable", with the delay before the next attempt |
+| No network | no network, or no route to the server | "No network", before the two others |
+
+**Choosing a server** (`melosik/src/server.rs`). The server is asked its version over HTTP, for
+10 s at most. The choice is written and used only once it has answered; a server that stays
+silent, a search that finds nothing and "Cancel" leave the server in use as it is. A server
+that answers at the very moment of "Cancel" can still be taken: the page then shows it as the
+current one. A "Cancel" that finds the command queue full is sent again until it is taken, or
+until another server is chosen. Automatic search looks for a server at once, and keeps the one in use when it is
+still there.
+
+**Changing server** needs no restart. The player and the controller leave the old server and
+join the new one, which receives the name of the player like the first. What belonged to the
+old one goes:
+
+- the stream being played, the queue, the state, the menus, and the levels of the waveform. The
+  order that empties the engine is kept when its queue is full, and goes before any order of the
+  new server;
+- the covers and the thumbnails, in flight, in memory and on disk: a cover may be named after a
+  track number, which means another track on another server. The cover folder names its server
+  (host and port) in the file `.server`: it is checked each time a server is joined, and the
+  folder is emptied when it names another one or none, so a change made while the power was off
+  counts too;
+- the commands not sent yet: they are answered as refused, never sent to the new server;
+- the alarm being edited, with the source picked for it, and the question before a deletion: they
+  close, nothing is saved. A default alarm volume moved but not sent yet is dropped;
+- the orders of a ring to the server (stop, snooze, pause) and to its stream, when they are still
+  on their way or due to be sent again, and the answer to a ring kept for the server while it was
+  away. The same server lost and back keeps them.
+
+The copy of the alarms stays, and rings as without a server, as long as the new server has not
+given a complete list ([alarm.md](alarm.md)). Until then the Alarms page shows it without letting
+it be changed ([ui.md](ui.md#alarms-screen)): its ids mean nothing to the new server, which answers
+"success" to an id it does not know. A ring or a snooze already begun outlives that list and runs
+to its end, unknown to the new server ([alarm.md](alarm.md#ring-kept-when-the-server-changes)).
 
 ## Player identity
 

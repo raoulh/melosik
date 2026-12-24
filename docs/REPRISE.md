@@ -7,7 +7,8 @@ State as of 2026-12-24.
 - UI mocked up and validated on 202 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D, with the Hublot
   form (SQ-110) and the choices of the human (SQ-111):
-  `bin/build <worktree> --target cad` exports the parts to print; nothing printed yet.
+  `bin/build <worktree> --target cad` exports the parts to print; the first print started on
+  2026-12-24, the body first; the drawer and the rear cap wait for measurements.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;

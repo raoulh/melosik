@@ -81,7 +81,7 @@ task file goes to `archive/tasks/`.
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
 | [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure, then answer the open choices (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable; `docs/hardware/enclosure-a.md`). `a-drawer` and `a-rear-cap` not before that |
 | [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | sq-111-enclosure-choices | SQ-110 | hw-designer | hw-reviewer | 🧑 | human: answer the six choices of the task file (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable). Then the drawer and the rear cap can be drawn for good |
-| [SQ-112](tasks/SQ-112.md) | An alarm survives a restart and a server cut | sq-112-ring-resume | SQ-88 | implementer | reviewer, embedded-reviewer | 🔨 | takes up the limits left by SQ-88 and the minor finding of its last review |
+| [SQ-112](tasks/SQ-112.md) | An alarm survives a restart and a server cut | merged (PR #78) | SQ-88 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-112/notes.md`, first of all: does the board keep the time with mains and battery cut for 15 min? |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -744,7 +744,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - no price read yet for a few screws, the feet, the foam, the sealant and the ribbon;
   - temperature inside at full power, before the drawer is frozen;
 - Source of an alarm, left out of SQ-88 (reviews in `scratch/SQ-88/`):
-  - SQ-112: a ring or a snooze resumed after a restart, a Stop told to the server when it comes back;
   - no entry sets an alarm back to "Current playlist", and the root of "Pick a source" does not show
     the category of the current source: to decide with the human;
   - a source over 4096 bytes set elsewhere goes to the current playlist at the first edit;
@@ -761,6 +760,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the walk of the screens (`tests/press.rs`) no longer sees an inert key that redraws its area, or the
     whole page, without changing the image: bound the painted area before the filter; it takes one
     frame per press, so a shorter flash passes; its failure message forgets `TouchPad`;
+- Alarm across a restart and a server cut, left out of SQ-112 (reviews in `scratch/SQ-112/`):
+  - with two LMS and the automatic search, the list of the server found replaces the copy when the
+    usual one falls, so the alarms disappear without a warning: SQ-113;
+  - the answer still to be told is not saved: a restart before the return of the server loses it;
+  - after a cut of more than 300 s LMS starts the music again by itself, heard until our `stop`: only
+    the player could refuse that stream;
+  - a ring that crashes the app rings again at each restart, up to `alarm.ring_max_min`;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

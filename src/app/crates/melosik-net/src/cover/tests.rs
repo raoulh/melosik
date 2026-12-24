@@ -208,6 +208,19 @@ async fn the_cache_keeps_to_its_bound_oldest_first() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[tokio::test]
+async fn an_emptied_cache_asks_the_next_server() {
+    let dir = temp_dir("forget");
+    let cover = CoverRef::Artwork("8a2c".into());
+    let cache = CoverCache::new(&dir, 32, img);
+    cache.fetch(&replying(b"img"), &cover, 300).await.unwrap();
+    cache.forget().await.unwrap();
+    assert!(names(&dir).is_empty());
+    let other = cache.fetch(&replying(b"img other"), &cover, 300).await;
+    assert_eq!(other.unwrap(), b"img other");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 static WRITING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(0);
 static SYNC_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

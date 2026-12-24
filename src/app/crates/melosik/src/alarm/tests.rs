@@ -797,6 +797,27 @@ async fn sync_reads_at_each_connection_and_every_period() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_list_of_a_server_left_meanwhile_is_dropped() {
+    let new = Ipv4Addr::new(10, 0, 0, 2);
+    let (server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
+    let (tell, mut got) = tell_all();
+    let task = tokio::spawn(sync(
+        rx,
+        move |ip| async move {
+            tokio::time::sleep(TICK).await;
+            Ok(all(vec![lms(if ip == new { "new" } else { "old" })]))
+        },
+        no_names,
+        watch::channel(Vec::new()).1,
+        tell,
+    ));
+    tokio::time::sleep(TICK / 2).await;
+    server.send_replace(Some(new));
+    assert_eq!(synced(&mut got).await, vec![LocalAlarm::from(&lms("new"))]);
+    task.abort();
+}
+
+#[tokio::test(start_paused = true)]
 async fn sync_ends_when_the_alarm_is_gone() {
     let (_server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
     let (tell, ServerNews { inputs: got, .. }) = server_news();
@@ -1971,6 +1992,27 @@ async fn server_alarm_that_goes_silent_while_connected_gets_the_local_sound() {
     r.status.stream_audible.store(true, Relaxed);
     tokio::time::sleep(TICK * 2).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    r.task.abort();
+}
+
+/// The player that leaves its server stops the stream without a stop from the server.
+#[tokio::test(start_paused = true)]
+async fn a_change_of_server_during_a_ring_gets_the_local_sound() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    r.status.stream_playing.store(true, Relaxed);
+    r.status.stream_audible.store(true, Relaxed);
+    tokio::time::sleep(TICK * 3).await;
+    r.status.stream_playing.store(false, Relaxed);
+    r.status.stream_audible.store(false, Relaxed);
+    r.server.send_replace(None);
+    tokio::time::sleep(TICK * 3).await;
+    r.server.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
+    tokio::time::sleep(cfg().fallback_delay + TICK * 5).await;
+    let played = r.commands();
+    assert_eq!(played.len(), 1);
+    assert!(is_play(&played[0]) && r.ringing.borrow().is_some());
     r.task.abort();
 }
 

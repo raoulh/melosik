@@ -311,7 +311,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
   <article class="concept">
     <div class="concept-head">
       <h3>A · Bedside</h3>
-      <span class="size">210 × 120 × 125 mm · mono · 4″ square screen</span>
+      <span class="size">245 × 157 × 152 mm · mono · 4″ square screen</span>
     </div>
     <!-- plan-a:overview:start -->
     <div class="plate scroll">
@@ -380,12 +380,12 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <li>Rear cap on four magnets, with holes in front of the radiator and an opening for the connectors</li>
         <li>Plinth; the fresh air comes in through the floor above it</li>
       </ol>
-      <p>The layout of the original Radio, speaker on the left and screen on the right, with a front tilted by 9° to be read from the pillow. The chamber is about 1.1 L net with its passive radiator. The depth goes from 100 to 125 mm to house the radiator behind the speaker; without it, it would go back to 100 mm, sealed at about 0.8 L. It is the simplest to print and tune, so the best candidate for a first prototype.</p>
+      <p>The layout of the original Radio, speaker on the left and screen on the right, with a front tilted by 9° to be read from the pillow. The chamber is about 1.1 L net with its passive radiator. The radiator sits behind the speaker, which makes the enclosure about 152 mm deep. It is the simplest to print and tune, so the best candidate for a first prototype.</p>
     </div>
     <!-- plan-a:layout:start -->
     <div class="stack prose">
       <h3>Layout</h3>
-      <p>A partition separates two compartments. On the left, the sealed chamber: the speaker screws onto the front, the passive radiator onto the back, and only the two speaker wires pass through it. On the right, the screen against the front and, behind it, a printed three-level drawer that slides out of the back with its plate: the UPS module on the floor, the amp in the middle, the Luckfox on top, its RJ45 flush with the plate.</p>
+      <p>A partition separates two compartments. On the left, the sealed chamber: the speaker is screwed from the front, under a printed ring held by magnets, the passive radiator is on the chamber back, and only the two speaker wires pass through it. On the right, the screen sits in the separate black face, held from behind by a printed clamp. Behind it, a printed three-level drawer slides out of the back with its plate: the UPS module on the floor, the amp in the middle, the Luckfox on top. A rear cap held by magnets covers the whole back; the plugs stay reachable through its niche, and the drawer comes out once the cap is pulled off.</p>
     </div>
     <!-- plan-a:sections:start -->
     <figure class="flow plan">
@@ -661,15 +661,15 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <table>
           <thead><tr><th>Part</th><th>Footprint (mm)</th><th>Source</th></tr></thead>
           <tbody>
-            <tr><td>Luckfox LF40-720720-ARK screen</td><td>glass 84 × 84, active area 72 × 72, ribbon at the bottom over 15, adapter 35 × 21, thickness taken as 6</td><td>Luckfox drawing, thickness unpublished</td></tr>
+            <tr><td>Luckfox LF40-720720-ARK screen</td><td>glass 84 × 84, active area 72 × 72, ribbon at the bottom over 15, adapter 35 × 21, 3.34 thick</td><td>Luckfox drawing; thickness measured on the part</td></tr>
             <tr><td>Luckfox Pico Ultra W</td><td>50 × 50 × 18.2, RJ45 and USB-A on one edge, USB-C opposite, Ø2.7 holes at 45.1 spacing</td><td>Luckfox 3D model</td></tr>
             <tr><td>HiFiBerry Amp4</td><td>65 × 56, 13.9 above the board, 7 connector below, 12 spacers supplied</td><td>HiFiBerry 3D model</td></tr>
             <tr><td>UPS 3S module</td><td>60 × 93 × 23.1 with the cell holder, about 4 below, Ø3 holes at 46 × 86</td><td>Waveshare CAD</td></tr>
             <tr><td>Dayton RS100-4</td><td>flange Ø98, cutout 77.2, 50 behind the front, magnet Ø70, 6 screws on Ø90</td><td>Dayton datasheet and 3D model</td></tr>
             <tr><td>Dayton DMA105-PR</td><td>square flange 104, cutout 98, 52 deep with the nut, travel about 9</td><td>Dayton datasheet</td></tr>
             <tr><td>Bourns PEC11R encoder and aluminum knob</td><td>M7 × 0.75 barrel of 5, D shaft of 15, 24 detents, 10.2 below the top pins included, Ø7.5 hole; knob Ø35 × 16.3</td><td>Bourns datasheet, Audiophonics</td></tr>
-            <tr><td>Snooze bar</td><td>two Omron D2F-01F micro switches of 12.8 × 5.8 × 6.5, 0.74 N each, overtravel 0.25</td><td>Omron datasheet</td></tr>
-            <tr><td>Standby button</td><td>Omron B3F-4055 (12 × 12) and B32-1610 cap Ø9.5, hole Ø9.7, 3 above the top</td><td>Omron datasheets</td></tr>
+            <tr><td>Snooze pad</td><td>pad 46 × 24, two Omron D2F-01F micro switches of 12.8 × 5.8 × 6.5, 0.74 N each, overtravel 0.25</td><td>Omron datasheet</td></tr>
+            <tr><td>Standby button</td><td>Omron B3F-4055 (12 × 12) and B32-1610 cap Ø9.5, hole Ø11, 1.5 above the top</td><td>Omron datasheets</td></tr>
           </tbody>
         </table>
       </div>
@@ -678,22 +678,22 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <ul class="plain">
           <li>The 5 V and the I2C gauge go from the UPS module 2×4 connector to the Luckfox pins. A USB-C cable would have no room to bend in front of the board.</li>
           <li>The amp takes the module battery output on its power terminal block, not its jack: a plug would stick out by about 30 mm.</li>
-          <li>From the Luckfox to the amp, only I2S, I2C, 3.3 V and ground. The wires run up along the partition, where the Luckfox shelf stops.</li>
+          <li>The sound goes from the Luckfox to the amp through a small USB to I2S bridge board plugged onto the amp header. Its USB cable starts from the Luckfox USB-A port, which faces the rear: the route of this cable is still to be chosen, and the drawer is not printed before.</li>
           <li>The screen ribbon rises between the screen and the shelves, then passes above the Luckfox shelf: plan a 150 mm 40-pin ribbon.</li>
           <li>All controls sit above the electronics compartment, so the chamber is pierced only for the speaker wires.</li>
-          <li>The snooze bar pivots on its rear edge, which stops it jamming when tapped at one end. It presses the two micro switches through flexible printed tabs and stops against the top: the D2F tolerate only 0.25 mm of overtravel. A printed leaf spring lifts it back.</li>
-          <li>The encoder barrel protrudes only 5 mm: a 1 mm pocket under the top, shaped like the encoder body, leaves room for the washer and the nut and stops it turning. The shaft then protrudes by 13 mm.</li>
-          <li>3.3 kΩ pull-ups to 3.3 V on the control inputs: the gold contacts of the D2F need at least 1 mA.</li>
+          <li>The snooze pad hangs on four printed leaves, 0.8 mm thick, which lift it back. It presses the two micro switches through printed tabs that bend, then lands on a printed stop: the D2F tolerate only 0.25 mm of overtravel.</li>
+          <li>The volume knob sits in a dish 6 mm deep. The encoder barrel is only 5 mm long: the floor of the dish is thinned to 2 mm around the hole to leave room for the washer and the nut, and a 1 mm frame under it stops the encoder turning. The shaft then stands 13 mm above that floor.</li>
+          <li>3.3 kΩ pull-ups to 3.3 V on the two encoder inputs. Snooze and standby share one analog input, pulled up to 1.8 V by 820 Ω: the gold contacts of the D2F need at least 1 mA.</li>
           <li>The 12.6 V jack and the switch supplied with the UPS module are on 15 cm cables: they mount on the drawer plate.</li>
           <li>The Wi-Fi antenna is external, on an IPEX socket: glue it against the right wall.</li>
-          <li>The chamber back is glued, or screwed onto a foam gasket. The speaker is mounted last, from the front, and its 77 mm cutout lets the wadding through.</li>
+          <li>The passive radiator is mounted on the chamber back first; the back is then held by six screws and sealed with sealant. The speaker comes last, from the front, and its 77 mm cutout lets the wadding through.</li>
         </ul>
         <h3>To measure on arrival</h3>
         <ul class="plain">
-          <li>The screen thickness and the length of its ribbon.</li>
+          <li>The place of the flat cable of the screen behind the glass, and the length of its ribbon.</li>
           <li>The height under the UPS module, and the diameter of the supplied jack and switch.</li>
-          <li>The real depth of the passive radiator, rod included. If it overruns, a 5 mm ring behind the back moves the radiator out.</li>
-          <li>The footprint of the AMP Pro if it replaces the Amp4: the middle level leaves 31 mm, spacers included.</li>
+          <li>The real depth of the passive radiator, rod included: 1.5 mm is left in front of the rear cap at full travel.</li>
+          <li>On the AMP Pro, the first amp of the prototype: the holes, the place of the header and the height of the parts under the board. It leaves 1.0 mm under the bridge board, the minimum.</li>
         </ul>
       </div>
     </div>
@@ -950,11 +950,11 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <tr><th>Speaker</th><td>Dayton Audio RS100-4 (Ø 10 cm, 4 Ω, 87 dB, 80 Hz to 20 kHz) and Dayton DMA105-PR passive radiator, printed chamber of about 1.1 L net</td></tr>
         <tr><th>Outputs</th><td>3.5 mm headphone jack, to be decided</td></tr>
         <tr><th>Network</th><td>100 Mb Ethernet, Wi-Fi 6 on 2.4 GHz only, Bluetooth 5.2</td></tr>
-        <tr><th>Controls</th><td>Clickable encoder knob, standby button, snooze bar</td></tr>
+        <tr><th>Controls</th><td>Clickable encoder knob, standby button, snooze pad</td></tr>
         <tr><th>Sensors</th><td>Ambient light to switch to a night clock on a black background (amber, dimmed white or red, selectable), backed-up RTC</td></tr>
         <tr><th>Battery</th><td>3×18650 in series on a UPS Module 3S (Waveshare, or the same board sold by LAFVIN), about 32 Wh. Regulated 5 V output for the board and the screen, 9 to 12.6 V output for the amp (2 A according to Waveshare), seamless switchover, I2C gauge (INA219). Cells without a protection circuit, 67 mm at most</td></tr>
         <tr><th>Power</th><td>12.6 V 2 A mains adapter. PoE only in a version without battery, to be decided</td></tr>
-        <tr><th>Enclosure</th><td>PETG or ASA, 3 mm walls. Front shell in one piece with the partition, chamber back glued and screwed, electronics drawer removable from the back, M3 inserts</td></tr>
+        <tr><th>Enclosure</th><td>3D-printed, 3 mm walls: matt PLA for the first prototype, PETG or ASA to be chosen for the final one. Body in one piece with the partition, separate black face, chamber back screwed and sealed, electronics drawer removable from the back behind a magnetic rear cap, plinth, M3 inserts</td></tr>
       </tbody>
     </table>
   </div>
@@ -980,6 +980,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <thead><tr><th>Item</th><th class="num">Approx.</th></tr></thead>
         <tbody>
           <tr><td>Luckfox Pico Ultra W (already in hand)</td><td class="num">25 €</td></tr>
+          <tr><td>RP2040-Zero USB to I2S bridge (already in hand)</td><td class="num">3 €</td></tr>
           <tr><td>4″ 720×720 touch screen</td><td class="num">30 €</td></tr>
           <tr><td>HiFiBerry Amp4</td><td class="num">85 €</td></tr>
           <tr><td>Dayton Audio RS100-4</td><td class="num">48 €</td></tr>
@@ -987,12 +988,12 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
           <tr><td>UPS Module 3S (LAFVIN, Amazon) and 3 18650 cells</td><td class="num">46 €</td></tr>
           <tr><td>12.6 V mains adapter</td><td class="num">10 €</td></tr>
           <tr><td>Encoder, volume knob, switches, sensor, wiring</td><td class="num">20 €</td></tr>
-          <tr><td>Filament, fabric</td><td class="num">15 €</td></tr>
-          <tr><td>Inserts, screws, standoffs</td><td class="num">16 €</td></tr>
+          <tr><td>Filament, 2 spools</td><td class="num">60 €</td></tr>
+          <tr><td>Inserts, screws, standoffs, magnets</td><td class="num">27 €</td></tr>
         </tbody>
-        <tfoot><tr><td>Total</td><td class="num">308 €</td></tr></tfoot>
+        <tfoot><tr><td>Total</td><td class="num">367 €</td></tr></tfoot>
       </table>
-      <p class="note">Noted prices: the RS100-4 and the DMA105-PR at Audiophonics (€47.90 and €12.90), the LAFVIN UPS module on Amazon (€28, without cells), the encoder and the volume knob at Audiophonics (€3 and €5.90), the Omron switches at DigiKey or TME (about €4 for the four), the inserts at 3DJake and most of the screws and standoffs at Audiophonics (about €16). The other prices are estimates, to be confirmed before ordering. With the Louder Raspberry HAT instead of the Amp4, the total drops by about €65, and by about €45 with the Innomaker AMP Pro.</p>
+      <p class="note">Noted prices: the RS100-4 and the DMA105-PR at Audiophonics (€47.90 and €12.90), the LAFVIN UPS module on Amazon (€28, without cells), the encoder and the volume knob at Audiophonics (€3 and €5.90), the Omron switches at DigiKey or TME (about €4 for the four), the inserts at 3DJake, the magnets at supermagnete and most of the screws and standoffs at Audiophonics (about €27; a few screws have no price yet). The filament is estimated from a matt PLA at €29.99 a spool at 3DJake. The other prices are estimates, to be confirmed before ordering. The prototype starts with an Innomaker AMP Pro already in hand; the budget counts the Amp4. With the Louder Raspberry HAT instead of the Amp4, the total drops by about €65, and by about €45 with the Innomaker AMP Pro.</p>
     </div>
     <div class="stack">
       <h2>To decide</h2>

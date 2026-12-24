@@ -6,8 +6,8 @@
 	(paper "A3")
 	(title_block
 		(title "USB to I2S bridge board for the AMP Pro")
-		(date "2026-12-23")
-		(rev "A")
+		(date "2026-12-24")
+		(rev "B")
 		(company "Melosik")
 		(comment 1 "Values, sources and PCB constraints: README.md")
 		(comment 2 "License GPL-3.0-or-later")
@@ -1734,7 +1734,7 @@
 					)
 				)
 				(pin bidirectional line
-					(at -22.86 40.64 0)
+					(at 22.86 88.9 180)
 					(length 2.54)
 					(name "GP1"
 						(effects
@@ -1752,7 +1752,7 @@
 					)
 				)
 				(pin bidirectional line
-					(at 22.86 88.9 180)
+					(at 22.86 76.2 180)
 					(length 2.54)
 					(name "GP2"
 						(effects
@@ -1770,7 +1770,7 @@
 					)
 				)
 				(pin bidirectional line
-					(at 22.86 76.2 180)
+					(at 22.86 63.5 180)
 					(length 2.54)
 					(name "GP3"
 						(effects
@@ -1788,7 +1788,7 @@
 					)
 				)
 				(pin bidirectional line
-					(at 22.86 63.5 180)
+					(at -22.86 40.64 0)
 					(length 2.54)
 					(name "GP4"
 						(effects
@@ -3949,7 +3949,7 @@
 		)
 		(uuid "ff6f9bb9-957a-5feb-9a7a-2ec88d7891cf")
 	)
-	(label "GP3_BCLK"
+	(label "GP2_BCLK"
 		(at 116.84 63.5 0)
 		(effects
 			(font
@@ -4059,7 +4059,7 @@
 		)
 		(uuid "a6f494c0-2cce-57ad-8da2-c5358d978db0")
 	)
-	(label "GP4_LRCLK"
+	(label "GP3_LRCLK"
 		(at 116.84 76.2 0)
 		(effects
 			(font
@@ -4079,7 +4079,7 @@
 		)
 		(uuid "ad3c3985-d101-59ab-8fc1-c7dffae001e8")
 	)
-	(label "GP2_DATA"
+	(label "GP1_DATA"
 		(at 116.84 50.8 0)
 		(effects
 			(font

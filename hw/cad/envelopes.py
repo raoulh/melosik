@@ -4,12 +4,12 @@ The jack and the panel switch have no published size: theirs are assumed. The li
 drawn without the place of its chip on it, not published either.
 """
 
-from build123d import FilletPolyline, Part, Plane, Pos, Rectangle, Rot, import_step, sweep
+from build123d import Circle, FilletPolyline, Part, Plane, Pos, Rectangle, Rot, import_step, sweep
 
 import controls
 import front
 import snooze
-from fixings import light_roof
+from fixings import FLOOR, light_roof
 from params import *
 from shapes import (around_speaker, box, cyl_y, cyl_z, face_box, face_cyl, face_square, in_block, panel,
                     panel_box, panel_cyl)
@@ -22,8 +22,8 @@ DEEP_MODULE = 6.0
 
 def speaker():
     s = d.SPK
-    # The published basket diameter (84) is larger than the published cutout (77.2). The
-    # cutout is what the basket has to go through, so it bounds the body here.
+    # The manufacturer contradicts itself: basket of 84 in the STEP file, cutout of 77.2 in the
+    # datasheet. To be measured. The smaller is drawn, so no check can see a basket too wide.
     body = min(s["basket"], s["cut"])
     back = s["depth"] - d.GASKET
     at = s["x"], s["z"], 0, 0
@@ -148,6 +148,39 @@ def usb_plug():
                         u["z"] - p["h"] / 2, u["z"] + p["h"] / 2))
 
 
+def usb_joints():
+    """Joints under the USB-A of the Luckfox and the four wires spread from the end of the jacket."""
+    c, j = USB_CABLE, USB_JOINTS
+    half = c["d"] / 2
+    return in_block(box(c["x"] - half, c["x"] + half, j["y0"], j["y1"], c["z"] - half, d.derived()["lf_bottom"]))
+
+
+def usb_cable():
+    """From the joints to the plug: out of the slot, down in front of the bridge board, then a half
+    turn in front of the plug."""
+    c, u, r = USB_CABLE, d.USB_C, d.RP2040
+    plug, back = (r["x0"] + r["x1"]) / 2, r["y0"] - d.USB_PLUG["length"]
+    x, front = plug - d.USB_PLUG["w"] / 2 - GAP - c["d"], back - c["bend"] - 0.2
+    # The tie brings it to the middle of the tray. It then goes behind the loop of the screen ribbon,
+    # and in front of the amp before it goes down.
+    tied = (d.SHELF2["z0"] + d.SHELF2["z1"]) / 2
+    path = FilletPolyline((c["x"], USB_JOINTS["y0"], c["z"]), (c["x"], d.LF["y0"], c["z"]),
+                          (c["x"], USB_TIE["hole"][3], tied), (c["x"], 52.5, tied), (x, 51.5, tied),
+                          (x, front, u["z"]), (plug, front, u["z"]), (plug, back, u["z"]), radius=c["bend"])
+    return in_block(sweep(Plane(path @ 0, z_dir=path % 0) * Circle(c["d"] / 2), path))
+
+
+def usb_tie():
+    """Loop of the cable tie, filled, without its head: the head goes above."""
+    c, tie, tray = USB_CABLE, USB_TIE, d.SHELF2
+    x0, _, y0, y1 = tie["hole"]
+    middle, y, r = (tray["z0"] + tray["z1"]) / 2, (y0 + y1) / 2, c["d"] / 2 + tie["t"]
+    front, back = y - tie["w"] / 2, y + tie["w"] / 2
+    # Round where it goes over the cable: the corners of a box would be in the bridge board.
+    return in_block(box(x0, c["x"], front, back, middle - r, middle + r)
+                    + cyl_y(c["x"], middle, 2 * r, front, back))
+
+
 def luckfox_under():
     """Parts under the Luckfox, out of the zones left free around its four holes."""
     a, v, tails, front = d.LF, d.derived(), LF_TAILS, LF_FREE["front"]
@@ -171,9 +204,8 @@ def luckfox():
     above = (box(*at, v["lf_pcb"], v["lf_top"])
              - box(a["x0"] - 1, a["x1"] + 1, a["y0"] - 1, a["y0"] + LF_LOW["y"], low, v["lf_top"] + 1)
              - box(x - fpc["w"] / 2, x + fpc["w"] / 2, y - half, y + half, v["lf_face"] + fpc["top"], low + 1))
-    p = d.LF_PORTS
-    ports = box(a["x0"] + p["x0"], a["x0"] + p["x1"], a["y1"] - 1, a["y1"] + p["out"],
-                v["lf_face"], v["lf_face"] + p["z1"])
+    ports = Part() + [box(a["x0"] + p["x0"], a["x0"] + p["x1"], a["y1"] - 1, a["y1"] + p["out"],
+                          v["lf_face"], v["lf_face"] + p["z1"]) for p in (d.LF_RJ45, d.LF_USB_A)]
     return in_block(above + ports + luckfox_under())
 
 
@@ -298,13 +330,19 @@ def standby_circuit():
 
 def standby_switch():
     z, half = controls.standby_level(front.hull()), B3F["side"] / 2
-    x, y, (dia, low, high) = STANDBY["x"], STANDBY["y"], B3F["cap"]
+    x, y, head = STANDBY["x"], STANDBY["y"], B3F["plunger"] / 2
     return (box(x - half, x + half, y - half, y + half, z, z + B3F["case_h"])
-            + cyl_z(x, y, 4, z + B3F["case_h"], z + low) + cyl_z(x, y, dia, z + low, z + high))
+            + box(x - head, x + head, y - head, y + head, z + B3F["case_h"], z + B3F["top"]))
 
 
 def standby_screws():
     return screws_from_below(STANDBY_BOARD["screws"], controls.standby_level(front.hull()) - STRIP_T, STANDBY_SCREW)
+
+
+def feet():
+    foot = d.FOOT
+    low = FLOOR - PLINTH["h"]
+    return Part() + [cyl_z(x, y, foot["d"], low - foot["h"], low) for x, y in FEET]
 
 
 ENVELOPES = {
@@ -324,6 +362,8 @@ ENVELOPES = {
     "bridge": bridge,
     "rp2040": rp2040,
     "usb-plug": usb_plug,
+    "usb-joints": usb_joints,
+    "usb-cable": usb_cable,
     "luckfox": luckfox,
     "jack": jack,
     "switch": switch,
@@ -336,6 +376,7 @@ ENVELOPES = {
     "standby-circuit": standby_circuit,
     "standby-switch": standby_switch,
     "standby-screws": standby_screws,
+    "feet": feet,
 }
 
 # Manufacturer models: path below hw/vendor/, rotation about Z, then position of the file's

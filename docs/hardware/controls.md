@@ -78,11 +78,12 @@ Mechanical principle:
 |---|---|---|
 | Button | Omron B3F-4055, 12 × 12 mm | Omron B3F datasheet |
 | Contacts | rated 1 to 50 mA at 3 to 24 VDC; minimum load 10 µA at 1 VDC (reference value) | Omron B3F datasheet |
-| Cap | Omron B32-1610, Ø9.5 | Omron B32 datasheet |
-| Hole | Ø11; cap 1.5 mm above the top ([to be confirmed](enclosure-a.md#choices-to-confirm-before-printing)) | params.py |
+| Switch height | 7.3 ±0.2 mm above the board; case 4.3, plunger 3.8 across; click after 0.2 to 0.5 mm; total travel not published, 1.0 mm taken, to be measured | Omron B3F datasheet |
+| Cap | printed, Ø11, flush with the lowest edge of its hole; a flange keeps it in the body | `hw/cad/params.py` |
+| Hole | Ø12, 0.5 mm around the cap | `hw/cad/params.py` |
 | Position | X 179, Y 102 | params.py |
-| Circuit | strip board 32 × 24 mm, held by 2 M3 × 6 screws from below | params.py |
-| Price | €0.48 and €0.46 | DigiKey, Dec 2026 |
+| Circuit | strip board 34 × 24 mm, held by 2 M3 × 6 screws from below | params.py |
+| Price | €0.48 | DigiKey, Dec 2026 |
 
 ## Pins
 
@@ -193,10 +194,8 @@ side (D-30).
 - Omron D2F: https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf
 - Omron D2F and B3F contact ratings above: datasheets read 2026-12-19.
 - Omron B3F: https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf
-- Omron B32: https://omronfs.omron.com/en_US/ecb/products/pdf/en-b32.pdf
 - DigiKey: https://www.digikey.fr/fr/products/detail/aratas-formerly-omron-components/D2F-01F/83266,
   https://www.digikey.fr/fr/products/detail/aratas-formerly-omron-components/B3F-4055/31799,
-  https://www.digikey.fr/fr/products/detail/omron-electronics-inc-emc-div/B32-1610/735482,
   https://www.digikey.fr/fr/products/detail/bourns-inc/PEC11R-4215F-S0024/4499665
 - TME: https://www.tme.eu/fr/details/d2f-01f/
 - Luckfox Pico Ultra pinout (read 2026-12-19): https://wiki.luckfox.com/Luckfox-Pico-Ultra/GPIO

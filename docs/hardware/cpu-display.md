@@ -86,14 +86,15 @@ configured by default for the RGB screen.
   audio codec in the board device tree (card `rv1106-acodec`, mclk-fs 256, amp enable on
   GPIO0_A0). Whether that path can run while the external pins carry the screen is not
   published; it is not used.
-- Hence the audio leaves the board over USB: the USB-A port feeds an RP2040 seen as a standard
-  USB sound card, which drives the amp in I2S (D-30). Wiring and open points:
+- Hence the audio leaves the board over USB: the pads of the USB-A port feed an RP2040 seen as
+  a standard USB sound card, which drives the amp in I2S (D-30). Wiring and open points:
   [audio.md](audio.md#usb-to-i2s-bridge).
 - **The board has one usable USB host port, and the bridge takes it.** A switch connects the only
   USB controller to the USB-A or to the USB-C, never both, and a powered USB-C takes it from the
   USB-A: plugging a USB-C supply or a computer cuts the sound
-  ([Luckfox wiki](https://wiki.luckfox.com/Luckfox-Pico-Ultra/USB/), read 2026-12-24). Nothing else
-  can use the rear USB-A port.
+  ([Luckfox wiki](https://wiki.luckfox.com/Luckfox-Pico-Ultra/USB/), read 2026-12-24). In
+  enclosure A the wires of the bridge are soldered under the USB-A port and the drawer plate closes
+  it: [route](enclosure-a.md#route-of-the-usb-cable-of-the-bridge).
 
 ### RTC
 

@@ -73,9 +73,10 @@ AMP_HEADER = dict(x0=170.5, x1=178.5, y0=59.5, y1=113.5, down=14.0)
 SHELF2 = dict(z0=70.0, z1=73.0, y0=66.0, x0=140.0)
 LF = dict(x0=145.0, x1=195.0, y0=70.0, y1=120.0, spacer=3.5, pcb=1.6, top=14.15, under=2.46,
           hole=2.5, fpc=4.1)
-# USB-A and RJ45 together in the Luckfox STEP file, only 0.88 mm apart: X from the left edge of
-# the board, Z above its upper face. out: past the rear edge of the board, RJ45 (USB-A: 1.65).
-LF_PORTS = dict(x0=19.6, x1=43.9, z1=14.2, out=1.77)
+# Rear connectors in the Luckfox STEP file: X from the left edge of the board, Z above its upper face,
+# out past its rear edge. They are only 0.88 mm apart.
+LF_USB_A = dict(x0=19.7, x1=26.9, z1=14.15, out=1.65)
+LF_RJ45 = dict(x0=27.78, x1=43.82, z1=13.4, out=1.77)
 # Bourns PEC11R: the M7 bushing is only 5 mm long, hence the floor of its dish, 2 mm thick (hw/cad/params.py).
 ENC = dict(knob=35.0, knob_h=16.3, knob_gap=1.0, body=6.5, body_w=13.4, pins=3.7)
 # Board between the amp and the Luckfox, and the RP2040-Zero soldered under it: values of
@@ -84,8 +85,8 @@ ENC = dict(knob=35.0, knob_h=16.3, knob_gap=1.0, body=6.5, body_w=13.4, pins=3.7
 BRIDGE = dict(x0=171.5, x1=200.0, y0=60.0, y1=121.0, z0=61.1, pcb=1.6, top=6.0, low_top=3.8)
 BRIDGE_SOCKET = dict(x0=172.0, x1=177.0, y0=61.0, y1=112.0)
 RP2040 = dict(x0=181.5, x1=199.5, y0=61.2, y1=84.7, z0=57.47)
-# Its USB-C faces the front. Largest right-angle plug of the USB Type-C specification; the plug in
-# hand is to be measured.
+# Its USB-C faces the front. Largest plug of the USB Type-C specification; the plug in hand is to be
+# measured.
 USB_C = dict(w=9.0, z0=54.22, z=55.84)
 USB_PLUG = dict(w=12.8, h=7.0, length=30.0)
 # BH1750 board, docs/hardware/controls.md. The place of the sensor on it is to be measured.
@@ -96,6 +97,9 @@ LIGHT_BOARD = dict(x=117.0, y=102.0, w=13.5, l=18.5, t=2.3, y0=91.0)
 # of the flange and of the nut, over the length front on each side of the plate.
 JACK = dict(x=193.0, z=24.0, d=10.9, body=14.0, back=30.0, flange=14.0, front=5.0)
 SWITCH = dict(x=216.5, z=56.3, d=16.0, body=16.0, back=30.0, flange=18.0, front=5.0)
+# Stick-on foot, hw/vendor/README.md. The page of the shop gives 5 and 6 mm of height: the lower one
+# is taken, the air that comes in under the plinth depends on it. To be measured on the part.
+FOOT = dict(d=20.6, h=5.0)
 # Slots of the rear plate, from the first one.
 VENTS = dict(x0=129.0, pitch=7.0, count=5, w=3.0, z0=42.0, z1=70.0)
 

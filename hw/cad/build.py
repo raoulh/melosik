@@ -38,20 +38,21 @@ def cut_snooze(name, shape):
 
 SCREEN = ("screen", "screen-tail", "screen-adapter", "clamp-foam", "clamp-heads")
 SPEAKER = ("speaker", "speaker-heads", "magnets", "radiator")
-BOARDS = ("ups", "amp", "bridge", "rp2040", "usb-plug", "luckfox")
+BOARDS = ("ups", "amp", "bridge", "rp2040", "usb-plug", "usb-joints", "usb-cable", "luckfox")
 CONTROLS = ("encoder", "knob", "snooze-circuit", "snooze-switches", "snooze-screws",
             "standby-circuit", "standby-switch", "standby-screws", "light-board")
-CLOSED = (*PARTS, *CONTROLS, "screen", "speaker")
+CLOSED = (*PARTS, *CONTROLS, "screen", "speaker", "feet")
 OPENED = tuple(name for name in PARTS if name != "rear-cap")
 # How far each part stands from its place in the exploded view.
 APART = {
     "speaker-ring": (0, -230, 0), "face": (0, -130, 0), "speaker": (0, -65, 0),
     "screen": (0, -65, 0), "screen-clamp": (0, -65, -170), "chamber-back": (0, 90, 0),
-    "radiator": (0, 160, 0), "drawer": (0, 190, 0), "bridge-support": (0, 190, 0),
+    "radiator": (0, 160, 0), "drawer": (0, 190, 0),
     **{name: (0, 190, 0) for name in BOARDS}, "rear-cap": (0, 330, 0), "plinth": (0, 0, -80),
+    "feet": (0, 0, -110),
     "knob": (0, 0, 130), "encoder": (0, 0, 105), "snooze-pad": (0, 0, 130),
     "snooze-switches": (0, 0, 95), "snooze-circuit": (0, 0, 95), "snooze-stop": (0, 0, 70),
-    "standby-switch": (0, 0, 105), "standby-circuit": (0, 0, 105),
+    "standby-cap": (0, 0, 130), "standby-switch": (0, 0, 105), "standby-circuit": (0, 0, 105),
 }
 
 
@@ -69,10 +70,10 @@ VIEWS = {
     "side": (CLOSED, 90, 0, None),
     "exploded": ((*PARTS, *(name for name in APART if name not in PARTS)), 55, 25, explode),
     "back-open": ((*OPENED, *BOARDS, *CONTROLS, "radiator"), 150, 22, None),
-    "under": ((*PARTS, *BOARDS), 150, -35, None),
+    "under": ((*PARTS, *BOARDS, "feet"), 150, -35, None),
     "chamber-back": (("chamber-back",), 160, 25, None),
-    "drawer": (("drawer", "bridge-support", *BOARDS), 150, 30, None),
-    "drawer-front": (("drawer", "bridge-support", *BOARDS), 30, 30, None),
+    "drawer": (("drawer", *BOARDS), 150, 30, None),
+    "drawer-front": (("drawer", *BOARDS), 30, 30, None),
     "rear-cap": (("rear-cap",), 20, 20, None),
     "plinth": (("plinth",), 30, 35, None),
     "body-inside": (("body",), 160, 40, None),
@@ -82,7 +83,9 @@ VIEWS = {
     "screen-clamp": (("screen-clamp",), 30, 25, None),
     "snooze-pad": (("snooze-pad",), 30, -35, None),
     "snooze-stop": (("snooze-stop",), 30, 35, None),
-    "controls-under": (("snooze-pad", "snooze-stop", *CONTROLS), 150, -30, None),
+    "standby-cap": (("standby-cap",), 30, 35, None),
+    "standby-section": (("body", "standby-cap", *CONTROLS), 270, 0, cut_at(STANDBY["x"])),
+    "controls-under": (("snooze-pad", "snooze-stop", "standby-cap", *CONTROLS), 150, -30, None),
     "controls-section": (("body", "snooze-pad", "snooze-stop", *CONTROLS), 270, 0,
                          cut_at(PAD["x"])),
     "snooze-section": (("body", "snooze-pad", "snooze-stop", *CONTROLS), 0, 0, cut_snooze),

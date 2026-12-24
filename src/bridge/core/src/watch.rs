@@ -27,7 +27,7 @@ pub struct Window {
     /// I2S rate during the window; `None` with the clocks stopped.
     pub rate: Option<u32>,
     pub ms: u32,
-    /// Drive strength of GP2 to GP4, in mA, while the clocks run.
+    /// Drive strength of the I2S pins, in mA, while the clocks run.
     pub drive_ma: u8,
 }
 

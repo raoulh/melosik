@@ -16,6 +16,7 @@ from rear import radiator_screws
 from shapes import *  # noqa: F403
 
 STEP = 2.0  # mm, below the depth of any wall or block standing in the way
+PASSAGE = 0.7  # mm, least room on a way walked by hand: under it, the error of the print can close it
 
 
 def leaned(x, y, z):
@@ -27,10 +28,11 @@ def leaned(x, y, z):
 FRONT = leaned(0, -1, 0)  # out of the front panel
 SCREEN = ("screen", "screen-adapter", "screen-tail", "screen-tail-deep")
 SNOOZE = ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-switches", "snooze-screws")
-STANDBY_GROUP = ("standby-circuit", "standby-switch", "standby-screws")
+STANDBY_GROUP = ("standby-circuit", "standby-switch", "standby-screws", "standby-cap")
 CLAMP_GROUP = ("screen-clamp", "clamp-foam", "clamp-heads")
-BRIDGE = ("bridge-support", "bridge", "rp2040", "usb-plug")
-DRAWER = ("drawer", *BRIDGE, "ups", "amp", "luckfox", "jack", "switch")
+BRIDGE = ("bridge", "rp2040")
+USB_LINK = ("usb-joints", "usb-cable", "usb-plug")
+DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", "luckfox", "jack", "switch")
 FLEXIBLE = ("screen-ribbon",)
 
 # Blades of the drivers. No driver is chosen yet: sizes assumed, a longer blade only helps.
@@ -42,7 +44,7 @@ BALL_BLADE = 4.0  # mm, ball-ended 2.5 mm key, held up to TILT away from its scr
 # Way out of each group, as successive moves.
 WAYS = (
     ("rear cap", ("rear-cap",), ((0, 40, 0),)),
-    ("plinth", ("plinth",), ((0, 0, -20),)),
+    ("plinth", ("plinth", "feet"), ((0, 0, -20),)),
     ("loaded drawer", DRAWER, ((0, 112, 0),)),
     ("knob", ("knob",), ((0, 0, 30),)),
     ("encoder", ("encoder",), ((0, 0, -45), (0, 60, 0))),
@@ -56,14 +58,17 @@ WAYS = (
     ("chamber back", ("chamber-back", "radiator"), ((0, 60, 0),)),
 )
 # On the bench: what leaves, from what. The folded tail of the screen is a flex: it is threaded
-# through the face, not pushed through it as a solid.
+# through the face, not pushed through it as a solid. The cable of the bridge is unplugged and untied
+# first, then follows the Luckfox by hand.
 BENCH = (
     ("screen out of the face", SCREEN[:2], ("face",), (tuple(60 * v for v in FRONT),)),
-    ("Luckfox", ("luckfox",), DRAWER, ((0, 0, 40),)),
-    ("bridge on its support", BRIDGE, ("drawer", "ups", "amp"), ((0, 0, 1), (0, -140, 0))),
-    ("amp", ("amp",), ("drawer", "ups"), ((0, 0, 2.5), (0, -140, 0))),
+    ("Luckfox and its joints", ("luckfox", "usb-joints"),
+     tuple(name for name in DRAWER if name not in USB_LINK), ((0, 0, 40),)),
     ("UPS", ("ups",), ("drawer",), ((0, 0, 1), (0, -140, 0))),
 )
+# The bridge board has no room above it to leave the pins of the amp: the two go out as one.
+AMP_OUT = ("amp and its bridge board", ("amp", *BRIDGE), ("drawer", "ups", "luckfox", "usb-joints"),
+           ((0, 0, 0.5), (0, -140, 0)))
 
 
 def along(path):
@@ -103,6 +108,26 @@ def way_out(report, label, moving, fixed, path):
     if not hits:
         moves = ", then ".join("(" + " ".join(f"{round(v, 1):g}" for v in m) + ")" for m in path)
         report.add(True, f"{label}: way out free, {moves} mm")
+
+
+def passage(report, label, moving, fixed, path):
+    """Least distance along the path, the start apart: the clearances at rest are checked elsewhere.
+
+    Nothing near the path means a part out of its place, not a wide way.
+    """
+    points, least = along(path), (math.inf, "nothing within 1 mm")
+    for name, shape in moving.items():
+        swept = way(shape, points)
+        for other, still in fixed.items():
+            near = still & swept if spread(still, swept) == 0 else None
+            if near and near.solids():
+                for at in points:
+                    there = Pos(*at) * shape
+                    # The distance between boxes costs little and spares most of the real ones.
+                    if spread(there, near) < least[0]:
+                        least = min(least, (there.distance_to(near), f"{name} / {other}"))
+    report.add(PASSAGE <= least[0] < math.inf,
+               f"{label}: {least[0]:.2f} mm at the tightest of the way ({least[1]}), minimum {PASSAGE:g}")
 
 
 def blade(at, way, dia, length):
@@ -173,3 +198,5 @@ def check_assembly(report, parts, bought):
     for label, names, others, path in BENCH:
         way_out(report, f"bench, {label}", {n: every[n] for n in names},
                 {n: every[n] for n in others if n not in names}, path)
+    label, names, others, path = AMP_OUT
+    passage(report, f"bench, {label}", {n: every[n] for n in names}, {n: every[n] for n in others}, path)

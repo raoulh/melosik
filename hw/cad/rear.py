@@ -1,4 +1,4 @@
-"""Parts behind the body: chamber back, drawer and its board support, rear cap, plinth."""
+"""Parts behind the body: chamber back, drawer, rear cap, plinth."""
 
 import math
 
@@ -101,6 +101,10 @@ def trays():
     s = box(left["x0"], right["x1"], low["y0"], REAR, low["z0"], low["z1"])
     s += box(high["x0"], right["x1"], high["y0"], REAR, high["z0"], high["z1"])
     s += box(high["x0"], high["x0"] + d.E, high["y0"], REAR, high["z1"], high["z1"] + TRAY_RIB)
+    slot, tie = USB_SLOT, USB_TIE
+    s += box(tie["x0"], slot["x0"], tie["y0"], high["y0"], high["z0"], high["z1"])
+    s -= box(slot["x0"], slot["x1"], high["y0"] - 1, slot["y1"], high["z0"] - 1, high["z1"] + 1)
+    s -= box(*tie["hole"], high["z0"] - 1, high["z1"] + 1)
     s += box(left["x0"], left["x1"], low["y0"], REAR, DRAWER_WALL_Z0, left["z1"])
     step, z0 = high["y0"] - low["y0"], UPS_TRAY["z0"]
     s += prism_x([(low["y0"], z0), (low["y0"], right["front_z"]),
@@ -110,9 +114,10 @@ def trays():
     c = SWITCH_CABLE
     s -= box(right["x0"] - 1, right["x1"] + 1, c["y0"], c["y1"], c["z0"], c["z1"])
 
+    # Open to the front edge: the bridge board only leaves with the amp, whose header hangs in the tray.
     h = d.AMP_HEADER
-    s -= box(h["x0"] - GAP, h["x1"] + GAP, h["y0"] - GAP, h["y1"] + GAP, low["z0"] - 1, low["z1"] + 1)
-    for x, y, dia in AMP_PRO_HOLES + [(x, y, M25) for x, y in BRIDGE_HOLES] + WIRING_HOLES:
+    s -= box(h["x0"] - GAP, h["x1"] + GAP, low["y0"] - 1, h["y1"] + GAP, low["z0"] - 1, low["z1"] + 1)
+    for x, y, dia in AMP_PRO_HOLES + WIRING_HOLES:
         s -= cyl_z(x, y, hole(dia), low["z0"] - 1, low["z1"] + 1)
     lf = d.LF
     for x in (lf["x0"] + LF_HOLE_INSET, lf["x1"] - LF_HOLE_INSET):
@@ -128,10 +133,11 @@ def vent_slots(y0, y1):
 
 
 def plate_openings():
-    """Connectors and air outlet, in the coordinates of the boards."""
-    lf = d.LF
-    s = box(lf["x0"] + PORTS["x0"], lf["x0"] + PORTS["x1"], REAR, d.D + 1, d.SHELF2["z1"],
-            d.derived()["lf_face"] + PORTS["z1"])
+    """Connectors, pocket of the USB-A and air outlet, in the coordinates of the boards."""
+    x, z0, face = d.LF["x0"], d.SHELF2["z1"], d.derived()["lf_face"]
+    s = Part()
+    for port, y1 in ((RJ45_HOLE, d.D + 1), (USB_A_POCKET, REAR + USB_A_POCKET["depth"])):
+        s += box(x + port["x0"], x + port["x1"], REAR, y1, z0, face + port["z1"])
     for part in (d.JACK, d.SWITCH):
         s += cyl_y(part["x"], part["z"], hole(part["d"]), REAR - 1, d.D + 1)
     return s + vent_slots(REAR - 1, d.D + 1)
@@ -144,18 +150,6 @@ def drawer():
     for part, name in ((KNOB, "encoder"), (STANDBY, "button")):
         s -= cyl_z(part["x"], part["y"], part["land"] + 2 * GAP, under[name] - GAP, FAR)
     return single(s, "drawer")
-
-
-def bridge_support():
-    """Two columns on one foot, held with the bridge board by its own two screws."""
-    r, z0 = BRIDGE_COLUMN / 2, d.SHELF1["z1"]
-    (xa, y), (xb, _) = BRIDGE_HOLES
-    s = box(xa, xb, y - r, y + r, z0, z0 + d.E)
-    for x in (xa, xb):
-        s += cyl_z(x, y, BRIDGE_COLUMN, z0, d.BRIDGE["z0"])
-    for x in (xa, xb):
-        s -= cyl_z(x, y, hole(M25), z0 - 1, d.BRIDGE["z0"] + 1)
-    return single(in_block(s), "bridge-support")
 
 
 # --- rear cap -----------------------------------------------------------------------------------

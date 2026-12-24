@@ -265,6 +265,9 @@ export component Toast inherits Rectangle {
     if !root.data.error: Rectangle {
         background: Theme.card-solid;
         border-radius: Theme.radius;
+        drop-shadow-offset-y: Theme.sh-done-shadow-y;
+        drop-shadow-blur: Theme.sh-done-shadow-blur;
+        drop-shadow-color: Theme.sh-done-shadow;
         HorizontalLayout {
             alignment: center;
             spacing: Theme.btn-gap;

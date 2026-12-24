@@ -161,7 +161,7 @@ pub fn show(ui: &AppWindow, scene: SheetScene, model: &Model) {
         browse.clone(),
         Rc::new(RefCell::new(model.clone())),
     );
-    let screens = crate::wire_pages(ui, browse, queue).with_sheet(sheet);
+    let screens = crate::wire_pages(ui, browse, queue).with_sheet(sheet.clone());
     // The window tells a change of page at its next turn, and that closes a sheet already open.
     crate::render::advance_clock(Duration::ZERO);
     if scene.of == Of::Playing {
@@ -211,5 +211,7 @@ pub fn show(ui: &AppWindow, scene: SheetScene, model: &Model) {
     }
     if scene.long_labels {
         lengthen(ui);
+        // Its clock stands still here: once due, it would write the text of the app again.
+        sheet.borrow().hide.stop();
     }
 }

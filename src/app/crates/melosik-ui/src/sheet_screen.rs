@@ -40,7 +40,7 @@ pub struct SheetScreen {
     /// Under "Server unreachable": the host and the next attempt.
     server: String,
     /// Runs while a banner shows, and only then.
-    hide: slint::Timer,
+    pub(crate) hide: slint::Timer,
     me: Weak<RefCell<Self>>,
 }
 

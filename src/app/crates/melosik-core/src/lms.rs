@@ -11,8 +11,6 @@ pub enum LmsAction {
     Previous,
     /// Absolute volume, 0 to 100.
     SetVolume(u8),
-    /// Relative volume step, grouped by the caller.
-    StepVolume(i8),
     Seek(Duration),
     QueuePlay(u32),
     /// `to` is the index the track has once moved, up or down.
@@ -42,8 +40,15 @@ pub enum LmsAction {
     /// The menu of an item, bounded to its first page.
     ItemMenu(MenuOf),
     Alarms,
+    /// Added on, an alarm turns the player's switch for all its alarms on.
     AlarmAdd(AlarmSpec),
+    /// Leaves the player's switch as it is, even for an alarm that is on.
     AlarmUpdate {
+        id: String,
+        spec: AlarmSpec,
+    },
+    /// An update that turns the alarm on, and the player's switch with it.
+    AlarmTurnOn {
         id: String,
         spec: AlarmSpec,
     },
@@ -121,7 +126,7 @@ pub struct NowPlaying {
     pub player_name: String,
     pub player_connected: bool,
     pub mode: PlayMode,
-    pub volume: u8,
+    pub volume: Option<u8>,
     pub elapsed: Duration,
     pub index: Option<u32>,
     pub tracks: u32,

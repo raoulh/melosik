@@ -102,6 +102,7 @@ fn the_night_finds_the_clock_whatever_was_open() {
         assert!(!model.borrow().delete_is_asked(), "{name}");
         assert!(sink.sent.borrow().is_empty(), "{name}: nothing is saved");
         ui.invoke_back();
+        ui.invoke_end_slide();
         assert_eq!(ui.get_page(), Page::Clock, "{name}: nothing is left below");
         assert!(!ui.get_menu_open(), "{name}: nothing is left below");
     }
@@ -214,7 +215,7 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
     let playing = |secs: u64| {
         UiUpdate::NowPlaying(NowPlaying {
             elapsed: S(secs),
-            volume: (secs % 100) as u8,
+            volume: Some((secs % 100) as u8),
             track: Some(Track {
                 title: format!("Track {secs}"),
                 ..Default::default()

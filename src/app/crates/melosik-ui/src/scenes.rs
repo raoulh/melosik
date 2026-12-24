@@ -158,7 +158,7 @@ fn track(title: &str, artist: &str, album: &str) -> Track {
 fn now(track: Option<Track>, volume: u8) -> UiUpdate {
     UiUpdate::NowPlaying(NowPlaying {
         mode: PlayMode::Play,
-        volume,
+        volume: Some(volume),
         elapsed: Duration::from_secs(80),
         tracks: if track.is_some() { 12 } else { 0 },
         track,
@@ -331,6 +331,19 @@ pub fn all() -> Vec<Scene> {
     let saving = |lang| {
         let mut m = editing(lang, connected());
         assert!(m.editor_ok().is_some(), "a request left without answer");
+        m
+    };
+    // An alarm that LMS saved without turning the player's switch on.
+    let left_off = |lang, playlist| {
+        let mut m = alarms(lang, alarm_list("Radio Nova", playlist), connected());
+        m.apply(&UiUpdate::AlarmsOn(false), T);
+        if let Some(UiCommand::Lms(request)) = m.alarm_toggle(0) {
+            let answer = LmsAnswer {
+                ticket: request.ticket,
+                result: Err(LmsFailure::AlarmsLeftOff("refused".into())),
+            };
+            m.apply(&UiUpdate::Answer(answer), T);
+        }
         m
     };
     // The play/pause key pressed, then the answer LMS or the io thread gave.
@@ -631,6 +644,18 @@ pub fn all() -> Vec<Scene> {
             Some(Art::Warm),
         ),
         scene(
+            "alarms-left-off",
+            Alarms,
+            left_off(Lang::En, "Morning playlist"),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarms-left-off-fr",
+            Alarms,
+            left_off(Lang::Fr, "Playlist Matin"),
+            Some(Art::Warm),
+        ),
+        scene(
             "delete",
             Alarms,
             asking(Lang::En, "Morning playlist", connected()),
@@ -867,7 +892,41 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(volume::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(queue_scenes(playing(Lang::En)));
+    scenes.extend(queue_slides(playing));
     scenes
+}
+
+/// The Queue on its way in over Now Playing.
+fn queue_slides(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
+    use queue::{Kind, QueueScene};
+    let sliding = |kind| QueueScene {
+        sliding: true,
+        ..QueueScene::new(kind)
+    };
+    [
+        ("queue-sliding", sliding(Kind::Tracks)),
+        (
+            "queue-sliding-fr",
+            QueueScene {
+                lang: Lang::Fr,
+                ..sliding(Kind::Tracks)
+            },
+        ),
+        (
+            "queue-sliding-long",
+            QueueScene {
+                long_labels: true,
+                ..sliding(Kind::Tracks)
+            },
+        ),
+        ("queue-loading-sliding", sliding(Kind::Loading)),
+    ]
+    .into_iter()
+    .map(|(name, q)| Scene {
+        queue: Some(q),
+        ..scene(name, Page::NowPlaying, playing(q.lang), Some(Art::Warm))
+    })
+    .collect()
 }
 
 fn queue_scenes(model: Model) -> Vec<Scene> {

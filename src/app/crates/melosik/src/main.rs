@@ -262,10 +262,9 @@ fn run(
             milestones.clone(),
             started,
         );
-        let (steps, steps_rx) = mpsc::channel(KNOB_QUEUE);
+        let (turns, turns_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
         let (tell_alarm, news) = alarm::server_news();
-        let (tell_volume, lms_volume) = watch::channel(ui::LmsVolume::default());
         let link = alarm::AlarmLink {
             engine: alarm_engine,
             status: status.clone(),
@@ -288,10 +287,10 @@ fn run(
                 art: art.as_ref().map(ArtThread::handle),
                 thumbs: thumbs.as_ref().map(ThumbThread::handle),
                 waveforms: waveforms.as_ref().map(WaveformThread::handle),
-                post: ui::post_with_resync(bridge.clone(), tell_alarm.clone(), tell_volume),
+                post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
                 alarm: tell_alarm,
             },
-            steps_rx,
+            turns_rx,
             to_lms_rx,
         ));
         let (to_settings, changes) = mpsc::channel(settings::CHANGE_QUEUE);
@@ -327,8 +326,6 @@ fn run(
             jiff::Zoned::now,
             move |u| post.post(u),
         ));
-        let (turns, knob) = mpsc::channel(KNOB_QUEUE);
-        tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
         tasks.spawn(ui::next_alarm_card(
             handle.upcoming,
             bridge.clone(),
@@ -336,6 +333,7 @@ fn run(
         ));
         tasks.spawn(ui::alarm_screen(
             handle.alarms,
+            handle.alarms_on,
             handle.ringing,
             handle.snooze,
             handle.default_volume,
@@ -344,12 +342,7 @@ fn run(
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
             handle.inputs,
-            ui::knob_to(
-                vec![turns, steps],
-                activity.clone(),
-                knob_taken.clone(),
-                bridge.clone(),
-            ),
+            ui::knob_to(turns, activity.clone(), knob_taken.clone(), bridge.clone()),
         ));
         (beats, handle.beats, commands, waveforms)
     };
@@ -488,7 +481,7 @@ fn open(display: &Display, backend: Option<&str>) -> Result<AppWindow, slint::Pl
     Ok(window)
 }
 
-/// Knob turns waiting for the volume task; more is a stuck io thread, and turns are dropped.
+/// Knob turns waiting for the LMS controller; more is a stuck io thread, and turns are dropped.
 const KNOB_QUEUE: usize = 16;
 
 /// A command or a cover past this counts as failed; Cometd's hold gets this much on top.
@@ -585,7 +578,7 @@ fn show(
         BrowseScreen::new(lang, commands.clone(), thumbs.clone()),
     );
     let queue = wire_queue(window, QueueScreen::new(lang, commands.clone(), thumbs));
-    melosik_ui::wire_pages(window, browse.clone(), queue.clone());
+    let screens = melosik_ui::wire_pages(window, browse, queue);
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     let started = Instant::now();
     melosik_ui::wire_commands(window, model.clone(), commands, move || started.elapsed());
@@ -617,34 +610,28 @@ fn show(
         let at = started.elapsed();
         let model = &mut *model.borrow_mut();
         let fit = &mut *fit.borrow_mut();
-        let mut browse = browse.borrow_mut();
-        let mut queue = queue.borrow_mut();
         let (updates, cover) = bridge.take_with_cover();
         for u in updates {
             match u {
-                UiUpdate::Answer(a) if a.ticket.lane == Lane::Browse => browse.answer(&ui, a),
-                UiUpdate::Answer(a) if a.ticket.lane == Lane::Queue => queue.answer(&ui, a),
+                UiUpdate::Answer(a) if matches!(a.ticket.lane, Lane::Browse | Lane::Queue) => {
+                    screens.answer(&ui, a);
+                }
                 u => {
-                    browse.apply(&ui, &u);
-                    queue.apply(&ui, &u);
+                    screens.apply(&ui, &u);
                     model.apply(&u, at);
                 }
             }
         }
         let unreachable = model.unreachable_detail(at);
-        browse.set_server(&ui, unreachable.clone());
-        queue.set_server(&ui, unreachable);
+        screens.set_server(&ui, unreachable);
         let thumbs = bridge.take_thumbs();
         if !thumbs.is_empty() {
             let arrived: Vec<_> = thumbs
                 .into_iter()
                 .map(|(k, t)| (k.cover, k.side, t))
                 .collect();
-            browse.thumbs(&ui, arrived.clone());
-            queue.thumbs(&ui, arrived);
+            screens.thumbs(&ui, arrived);
         }
-        drop(browse);
-        drop(queue);
         let size = ui.window().size();
         if fit.changed(size.width, size.height) {
             let (screen, forced) = ui::screen(&display, size.width, size.height);

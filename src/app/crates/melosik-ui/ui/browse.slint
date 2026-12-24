@@ -126,7 +126,7 @@ component HomeRow inherits Tap {
 }
 
 // Skeleton lines shrink row after row, as in the mockup; `step` is the row's place.
-export component SkeletonRow inherits Rectangle {
+component SkeletonRow inherits Rectangle {
     in property <int> step;
     Skeleton {
         x: Theme.row-ic-x;
@@ -250,8 +250,8 @@ component GridCell inherits Tap {
 // Opaque: it replaces the playing pages rather than blending over them.
 export component BrowsePage inherits Rectangle {
     in property <BrowseData> data;
-    // Under an opaque overlay: nothing may keep moving there.
-    in property <bool> covered;
+    // Under an opaque overlay, or on a slide: nothing may move of its own.
+    in property <bool> still;
     // Opened by a link: the home has back rather than the menu.
     in property <bool> over;
     in property <[BrowseHome]> home-rows;
@@ -278,7 +278,13 @@ export component BrowsePage inherits Rectangle {
     // The level the view is placed for: until then it still holds the place of the level
     // before, which is neither reported nor clamped to the new one.
     property <int> placed;
-    init => { root.placed = root.data.level; }
+    function put-view() {
+        root.placed = root.data.level;
+        list.viewport-y = -root.data.start;
+        root.clamp-view();
+    }
+    // The page may be built with a level open already.
+    init => { root.put-view(); }
     function report() {
         if root.placed == root.data.level {
             root.scrolled(
@@ -297,11 +303,7 @@ export component BrowsePage inherits Rectangle {
     // Room below the last row, so that it scrolls clear of the banner. It goes in the
     // viewport, not the view: the list still runs under the banner.
     property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap : 0;
-    changed level => {
-        root.placed = root.data.level;
-        list.viewport-y = -root.data.start;
-        root.clamp-view();
-    }
+    changed level => { root.put-view(); }
     property <int> level: root.data.level;
 
     Header {
@@ -371,7 +373,7 @@ export component BrowsePage inherits Rectangle {
         }
     }
     // The banner takes the spinner's place: nothing loads while the network is down.
-    if root.data.state == BrowseState.loading && !root.data.banner && !root.covered: StatePanel {
+    if root.data.state == BrowseState.loading && !root.data.banner && !root.still: StatePanel {
         y: Theme.pl-loading-top;
         width: parent.width;
         spinner: true;

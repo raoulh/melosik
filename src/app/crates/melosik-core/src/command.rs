@@ -89,6 +89,9 @@ pub enum LmsFailure {
     /// The alarm was added again as `copy`, and the one it replaces is still there.
     #[error("alarm added again as {copy}, the old one not deleted: {why}")]
     AlarmLeft { copy: String, why: String },
+    /// The alarm was saved on, but the player's switch for all its alarms may still be off.
+    #[error("alarm saved, the player's alarms not turned on: {0}")]
+    AlarmsLeftOff(String),
 }
 
 /// Every request the queue accepted gets exactly one answer, carrying its ticket.
@@ -150,6 +153,10 @@ mod tests {
             }
             .to_string(),
             "alarm added again as e2, the old one not deleted: timeout"
+        );
+        assert_eq!(
+            LmsFailure::AlarmsLeftOff("timeout".into()).to_string(),
+            "alarm saved, the player's alarms not turned on: timeout"
         );
     }
 }

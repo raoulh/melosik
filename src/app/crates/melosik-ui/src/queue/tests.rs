@@ -370,3 +370,68 @@ fn a_page_past_the_end_is_filed_where_it_was_asked() {
     assert!(q.unavailable(110));
     assert!(q.next_command().is_none());
 }
+
+#[test]
+fn read_ahead_asks_the_page_of_the_current_track_and_no_other() {
+    let mut q = Queue::new();
+    q.prepare();
+    assert!(q.next_command().is_none(), "no player state yet");
+    assert_eq!(q.now_playing(&playing(250, 500, 1.0)), Change::Reload);
+    let (t, action) = sent(q.next_command());
+    assert_eq!(action, asked(200));
+    assert!(q.answer(reply(t, page(200, 500, Some(250)))));
+    assert!(q.next_command().is_none());
+    assert_eq!(q.now_playing(&playing(299, 500, 1.0)), Change::Mark);
+    assert!(q.next_command().is_none());
+    assert_eq!(q.now_playing(&playing(300, 500, 1.0)), Change::Mark);
+    assert_eq!(sent(q.next_command()).1, asked(300));
+
+    // Shown, it keeps what was read and reads around it.
+    let mut q = Queue::new();
+    q.now_playing(&playing(298, 500, 1.0));
+    q.prepare();
+    let (t, _) = sent(q.next_command());
+    assert!(q.answer(reply(t, page(200, 500, Some(298)))));
+    q.enter();
+    assert_eq!(q.status(), Status::Ready);
+    assert_eq!(sent(q.next_command()).1, asked(300));
+}
+
+#[test]
+fn a_current_track_known_from_the_answer_is_read_once() {
+    let mut q = Queue::new();
+    q.now_playing(&playing(10, 900, 1.0));
+    q.prepare();
+    let (t, action) = sent(q.next_command());
+    assert_eq!(action, asked(0));
+    assert!(q.answer(reply(t, page(0, 900, Some(750)))));
+    let (t, action) = sent(q.next_command());
+    assert_eq!(action, asked(700));
+    assert!(q.answer(reply(t, page(700, 900, Some(750)))));
+    assert!(q.next_command().is_none());
+}
+
+#[test]
+fn an_empty_playlist_is_not_read_ahead() {
+    let mut q = Queue::new();
+    q.now_playing(&playing(0, 0, 1.0));
+    q.prepare();
+    assert!(q.next_command().is_none());
+}
+
+#[test]
+fn rows_read_ahead_outlive_another_page_not_another_playlist() {
+    let mut q = Queue::new();
+    q.now_playing(&playing(0, 3, 1.0));
+    q.prepare();
+    let (t, _) = sent(q.next_command());
+    q.leave();
+    assert!(q.answer(reply(t, page(0, 3, Some(0)))));
+    q.prepare();
+    assert!(q.next_command().is_none());
+    q.leave();
+    q.now_playing(&playing(0, 4, 2.0));
+    assert_eq!(q.total(), 0);
+    q.prepare();
+    assert_eq!(sent(q.next_command()).1, asked(0));
+}

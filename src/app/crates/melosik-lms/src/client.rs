@@ -40,6 +40,8 @@ pub enum RpcError {
     NoDefaultVolume,
     #[error("two alarms left, the copy is {copy}: {why}")]
     AlarmLeft { copy: String, why: String },
+    #[error("alarm saved, the player's alarms not turned on: {why}")]
+    AlarmsLeftOff { id: String, why: String },
 }
 
 /// Result of [`Client::perform`]; defined in core so that the screens can read it.
@@ -126,6 +128,18 @@ impl<T: Transport> Client<T> {
             .player_request(strings(&["playerpref", "alarmsEnabled", "?"]))
             .await?;
         Ok(r.get("_p2").and_then(crate::json::as_bool).unwrap_or(true))
+    }
+
+    /// Only once LMS took the alarm: turned on first, the others would ring again for an alarm
+    /// that was not saved.
+    async fn turn_alarms_on(&self, id: &str) -> Result<(), RpcError> {
+        self.player_request(strings(&["playerpref", "alarmsEnabled", "1"]))
+            .await
+            .map(|_| ())
+            .map_err(|e| RpcError::AlarmsLeftOff {
+                id: id.into(),
+                why: e.to_string(),
+            })
     }
 
     /// The volume of the alarms without their own, 0 to 100; None when LMS does not say.
@@ -246,7 +260,18 @@ impl<T: Transport> Client<T> {
 
     pub async fn perform(&self, action: &LmsAction) -> Result<Reply, RpcError> {
         match action {
-            LmsAction::AlarmAdd(spec) => return self.alarm_add(spec).await.map(Reply::AlarmId),
+            LmsAction::AlarmAdd(spec) => {
+                let id = self.alarm_add(spec).await?;
+                if spec.enabled {
+                    self.turn_alarms_on(&id).await?;
+                }
+                return Ok(Reply::AlarmId(id));
+            }
+            LmsAction::AlarmTurnOn { id, spec } => {
+                self.alarm_update(id, spec).await?;
+                self.turn_alarms_on(id).await?;
+                return Ok(Reply::Done);
+            }
             LmsAction::AlarmUpdate { id, spec } => {
                 return self.alarm_update(id, spec).await.map(|_| Reply::Done);
             }
@@ -353,7 +378,6 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
         // Like the Radio: back one track at the start of a track, otherwise restart it.
         LmsAction::Previous => strings(&["button", "jump_rew"]),
         LmsAction::SetVolume(v) => vec!["mixer".into(), "volume".into(), (*v).min(100).to_string()],
-        LmsAction::StepVolume(d) => vec!["mixer".into(), "volume".into(), format!("{d:+}")],
         LmsAction::Seek(at) => vec!["time".into(), format!("{:.3}", at.as_secs_f64())],
         LmsAction::QueuePlay(i) => vec!["playlist".into(), "index".into(), n(i)],
         LmsAction::QueueMove { from, to } => vec!["playlist".into(), "move".into(), n(from), n(to)],
@@ -378,7 +402,9 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
             alarm_args(spec, &mut args)?;
             args
         }
-        LmsAction::AlarmUpdate { id, spec } => update_args(id, spec)?,
+        LmsAction::AlarmUpdate { id, spec } | LmsAction::AlarmTurnOn { id, spec } => {
+            update_args(id, spec)?
+        }
         LmsAction::AlarmDelete { id } => vec!["alarm".into(), "delete".into(), format!("id:{id}")],
         LmsAction::AlarmDefaultVolume(v) => vec![
             "alarm".into(),
@@ -492,7 +518,6 @@ mod tests {
             LmsAction::Next,
             LmsAction::Previous,
             LmsAction::SetVolume(150),
-            LmsAction::StepVolume(-3),
             LmsAction::Seek(Duration::from_millis(1500)),
             LmsAction::QueuePlay(2),
             LmsAction::QueueMove { from: 1, to: 3 },
@@ -515,6 +540,10 @@ mod tests {
             LmsAction::AlarmAdd(spec.clone()),
             LmsAction::AlarmUpdate {
                 id: "e1".into(),
+                spec: spec.clone(),
+            },
+            LmsAction::AlarmTurnOn {
+                id: "e1".into(),
                 spec,
             },
             LmsAction::AlarmDelete { id: "e1".into() },
@@ -534,7 +563,9 @@ mod tests {
         for action in every_action() {
             let reply = match action {
                 LmsAction::AlarmAdd(_) => Some(json!({"id": "e9"})),
-                LmsAction::AlarmUpdate { .. } => Some(json!({"id": "e1"})),
+                LmsAction::AlarmUpdate { .. } | LmsAction::AlarmTurnOn { .. } => {
+                    Some(json!({"id": "e1"}))
+                }
                 LmsAction::Alarms => Some(json!({"count": 0})),
                 _ => None,
             };
@@ -542,7 +573,8 @@ mod tests {
             block(client.perform(&action)).unwrap();
         }
         let sent = client.transport().sent.borrow();
-        assert_eq!(sent.len(), every_action().len());
+        // An alarm added or turned on takes the switch of the player with it.
+        assert_eq!(sent.len(), every_action().len() + 2);
         for (path, req) in sent.iter() {
             assert_eq!(path, JSONRPC_PATH);
             assert_eq!(req["method"], "slim.request");
@@ -778,18 +810,17 @@ mod tests {
         assert_eq!(args[2], ["playlist", "index", "+1"]);
         assert_eq!(args[3], ["button", "jump_rew"]);
         assert_eq!(args[4], ["mixer", "volume", "100"]);
-        assert_eq!(args[5], ["mixer", "volume", "-3"]);
-        assert_eq!(args[6], ["time", "1.500"]);
-        assert_eq!(args[7], ["playlist", "index", "2"]);
-        assert_eq!(args[8], ["playlist", "move", "1", "3"]);
-        assert_eq!(args[9], ["playlist", "delete", "4"]);
-        assert_eq!(args[10], ["status", "0", "10", STATUS_TAGS]);
-        assert_eq!(args[11], ["menu", "0", "100", "direct:1"]);
-        assert_eq!(args[12], ["x", "0", "5"]);
+        assert_eq!(args[5], ["time", "1.500"]);
+        assert_eq!(args[6], ["playlist", "index", "2"]);
+        assert_eq!(args[7], ["playlist", "move", "1", "3"]);
+        assert_eq!(args[8], ["playlist", "delete", "4"]);
+        assert_eq!(args[9], ["status", "0", "10", STATUS_TAGS]);
+        assert_eq!(args[10], ["menu", "0", "100", "direct:1"]);
+        assert_eq!(args[11], ["x", "0", "5"]);
         assert_eq!(args[18], ["playlist", "clear"]);
         assert_eq!(args[19][..2], ["trackinfo", "items"]);
         assert_eq!(
-            args[14],
+            args[13],
             [
                 "alarm",
                 "add",
@@ -800,10 +831,10 @@ mod tests {
                 "url:0"
             ]
         );
+        assert_eq!(args[14][..3], ["alarm", "update", "id:e1"]);
         assert_eq!(args[15][..3], ["alarm", "update", "id:e1"]);
         assert_eq!(args[16], ["alarm", "delete", "id:e1"]);
         assert_eq!(args[17], ["alarm", "defaultvolume", "volume:100"]);
-        assert_eq!(action_args(&LmsAction::StepVolume(4)).unwrap()[2], "+4");
         let full = AlarmSpec {
             days: vec![0],
             volume: Some(120),
@@ -1056,6 +1087,105 @@ mod tests {
         );
         client.transport().replies.borrow_mut().push_back(id("e1"));
         assert_eq!(block(client.perform(&update)), Ok(Reply::Done));
+    }
+
+    /// What `perform` answers and the commands it sent.
+    fn performed(
+        action: &LmsAction,
+        replies: Vec<Result<Option<Value>, TransportError>>,
+    ) -> (Result<Reply, RpcError>, Vec<Value>) {
+        let client = Client::new(FakeTransport::default(), MAC);
+        client.transport().replies.borrow_mut().extend(replies);
+        let result = block(client.perform(action));
+        let sent = client.transport().sent.borrow();
+        let commands = sent.iter().map(|(_, r)| r["params"][1].clone()).collect();
+        (result, commands)
+    }
+
+    #[test]
+    fn an_alarm_turned_on_turns_the_switch_of_the_player_on_after_it() {
+        let spec = AlarmSpec {
+            days: vec![1],
+            enabled: true,
+            ..Default::default()
+        };
+        let turn_on = LmsAction::AlarmTurnOn {
+            id: "e1".into(),
+            spec: spec.clone(),
+        };
+        let switch = json!(["playerpref", "alarmsEnabled", "1"]);
+        for (action, reply) in [
+            (LmsAction::AlarmAdd(spec), Reply::AlarmId("e1".into())),
+            (turn_on, Reply::Done),
+        ] {
+            let (result, sent) = performed(&action, vec![id("e1"), Ok(None)]);
+            assert_eq!(result, Ok(reply));
+            assert_eq!(sent, [json!(action_args(&action).unwrap()), switch.clone()]);
+
+            // Refused, the alarm leaves the switch alone.
+            for refused in [Ok(None), Err(TransportError::Timeout)] {
+                let (result, sent) = performed(&action, vec![refused]);
+                assert!(result.is_err());
+                assert_eq!(sent.len(), 1, "{action:?}");
+            }
+
+            let lost = vec![id("e1"), Err(TransportError::Timeout)];
+            let (result, sent) = performed(&action, lost);
+            assert_eq!(
+                result,
+                Err(RpcError::AlarmsLeftOff {
+                    id: "e1".into(),
+                    why: TransportError::Timeout.to_string(),
+                })
+            );
+            assert_eq!(sent.len(), 2);
+        }
+    }
+
+    #[test]
+    fn a_saved_alarm_leaves_the_switch_of_the_player_alone() {
+        let on = AlarmSpec {
+            days: vec![1],
+            enabled: true,
+            ..Default::default()
+        };
+        let off = AlarmSpec {
+            enabled: false,
+            ..on.clone()
+        };
+        for action in [
+            LmsAction::AlarmUpdate {
+                id: "e1".into(),
+                spec: on,
+            },
+            LmsAction::AlarmAdd(off),
+        ] {
+            let (result, sent) = performed(&action, vec![id("e1")]);
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(sent, [json!(action_args(&action).unwrap())]);
+        }
+    }
+
+    #[test]
+    fn a_replaced_alarm_keeps_its_state_and_leaves_the_switch_of_the_player_alone() {
+        for (enabled, own) in [(true, "enabled:1"), (false, "enabled:0")] {
+            let action = LmsAction::AlarmReplace {
+                id: "e1".into(),
+                copy: None,
+                spec: AlarmSpec {
+                    days: vec![1],
+                    enabled,
+                    ..Default::default()
+                },
+                default: Some(35),
+                keep: false,
+            };
+            let (result, sent) = performed(&action, vec![listed(true), id("e2"), Ok(None)]);
+            assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
+            assert_eq!(sent.len(), 3, "the list, the addition, the deletion");
+            assert!(sent[1].as_array().unwrap().contains(&json!(own)));
+            assert!(!json!(sent).to_string().contains("alarmsEnabled"));
+        }
     }
 
     #[test]

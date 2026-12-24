@@ -1,6 +1,7 @@
 //! HTTP/1.1 transport for the LMS client, one connection per request: the Cometd long poll
 //! holds its own, and LMS closes the socket on any command error anyway.
 
+use std::future::poll_fn;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use melosik_lms::{Transport, TransportError};
 use tokio::net::TcpStream;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::slimproto::{Resolver, system_resolver};
@@ -164,12 +165,20 @@ impl HyperTransport {
         limit: usize,
     ) -> Result<Vec<u8>, TransportError> {
         let stream = self.connect_with(TcpStream::connect).await?;
-        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+        let (mut sender, mut conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
             .await
             .map_err(http_error)?;
+        let (answered, answer) = oneshot::channel();
         tokio::spawn(async move {
-            if let Err(e) = conn.await {
+            if let Err(e) = poll_fn(|cx| conn.poll_without_shutdown(cx)).await {
                 tracing::debug!(error = %e, "LMS connection closed");
+            }
+            // The caller gave up: closed normally, the kernel would keep sending the request
+            // again and LMS would run it once the network is back, long after.
+            if answer.await.is_err()
+                && let Err(e) = conn.into_parts().io.into_inner().set_zero_linger()
+            {
+                tracing::debug!(error = %e, "LMS connection not reset");
             }
         });
         let req = Request::builder()
@@ -180,6 +189,8 @@ impl HyperTransport {
             .body(Full::new(Bytes::from(body)))
             .map_err(|e| TransportError::Http(e.to_string()))?;
         let res = sender.send_request(req).await.map_err(http_error)?;
+        // The task may be gone already, with the connection the server closed.
+        let _ = answered.send(());
         if !res.status().is_success() {
             return Err(TransportError::Status(res.status().as_u16()));
         }
@@ -369,6 +380,43 @@ mod tests {
             Err(TransportError::Timeout)
         );
         drop(listener);
+    }
+
+    /// What the server sees after the request: 0 for a close, an error for a reset.
+    async fn after_the_request(reply: &'static [u8]) -> (u16, JoinHandle<io::Result<usize>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let task = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = Vec::new();
+            while !req.ends_with(b"[]") {
+                sock.read_buf(&mut req).await.unwrap();
+            }
+            sock.write_all(reply).await.unwrap();
+            sock.read(&mut [0u8; 16]).await
+        });
+        (port, task)
+    }
+
+    #[tokio::test]
+    async fn a_request_given_up_resets_its_connection() {
+        let (port, server) = after_the_request(b"").await;
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_millis(100));
+        assert_eq!(
+            t.post("/jsonrpc.js", b"[]".to_vec()).await,
+            Err(TransportError::Timeout)
+        );
+        let end = server.await.unwrap().map_err(|e| e.kind());
+        assert_eq!(end, Err(io::ErrorKind::ConnectionReset));
+    }
+
+    #[tokio::test]
+    async fn an_answered_request_closes_its_connection() {
+        let (port, server) =
+            after_the_request(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}").await;
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(5));
+        assert_eq!(t.post("/", b"[]".to_vec()).await, Ok(b"{}".to_vec()));
+        assert_eq!(server.await.unwrap().map_err(|e| e.kind()), Ok(0));
     }
 
     #[tokio::test]

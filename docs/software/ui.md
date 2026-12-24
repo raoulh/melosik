@@ -835,7 +835,7 @@ key opens Settings > LMS server. The rows and the add key are greyed; a tap on a
 row does not swipe, an editor left open closes with nothing sent, and the default alarm volume in
 Settings is inert. The rows keep the state of their switch, since these alarms ring. On the Clock
 the Next alarm card says "Built-in" instead of the station. With an empty list the empty state shows
-under the banner. When the network or the server is down, the banners above win: nothing changes
+under the banner, without its "Add one to wake up to". When the network or the server is down, the banners above win: nothing changes
 from the behaviour without a server.
 
 ### Deleting an alarm

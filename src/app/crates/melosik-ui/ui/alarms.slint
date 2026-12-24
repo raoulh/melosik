@@ -101,6 +101,7 @@ export component AlarmsPage inherits Rectangle {
     callback delete(int);
     // The key holds one word whole, longer in some languages.
     property <length> key-w: max(Theme.al-del-w, key-word.preferred-width + Theme.gap);
+    property <length> row-pitch: root.data.absent ? Theme.gone-row-pitch : Theme.al-row-pitch;
     background: Theme.base;
     clip: true;
     key-word := Text {
@@ -139,7 +140,7 @@ export component AlarmsPage inherits Rectangle {
                 root.elsewhere();
             }
             list := Flickable {
-                viewport-height: root.data.rows.length * Theme.al-row-pitch;
+                viewport-height: root.data.rows.length * root.row-pitch;
                 interactive: !rows.swiping && !watch.sideways;
                 flicked => {
                     root.elsewhere();
@@ -147,13 +148,13 @@ export component AlarmsPage inherits Rectangle {
                 // Takes the vertical moves too, or a row would follow a finger that turned
                 // sideways, in a list too short to scroll.
                 rows := SwipeGestureHandler {
-                    height: root.data.rows.length * Theme.al-row-pitch;
+                    height: root.data.rows.length * root.row-pitch;
                     handle-swipe-left: true;
                     handle-swipe-right: root.swipe.shown > 0;
                     handle-swipe-up: true;
                     handle-swipe-down: true;
                     moved => {
-                        root.swiped(floor(self.pressed-position.y / Theme.al-row-pitch),
+                        root.swiped(floor(self.pressed-position.y / root.row-pitch),
                             (self.current-position.x - self.pressed-position.x) / root.key-w,
                             (self.current-position.y - self.pressed-position.y) / root.key-w);
                     }
@@ -166,8 +167,8 @@ export component AlarmsPage inherits Rectangle {
                     for row[i] in root.data.rows: Rectangle {
                         property <length> shown: root.swipe.row == i
                             ? root.swipe.shown * root.key-w : 0;
-                        y: i * Theme.al-row-pitch;
-                        height: Theme.al-row-h;
+                        y: i * root.row-pitch;
+                        height: root.data.absent ? root.row-pitch : Theme.al-row-h;
                         Rectangle {
                             x: -parent.shown;
                             width: parent.width;
@@ -179,7 +180,7 @@ export component AlarmsPage inherits Rectangle {
                             }
                             Text {
                                 x: Theme.al-time-x;
-                                y: Theme.al-time-y;
+                                y: (parent.height - self.height) / 2;
                                 width: Theme.al-time-w;
                                 height: Theme.lh-time;
                                 text: row.time;
@@ -199,7 +200,7 @@ export component AlarmsPage inherits Rectangle {
                             }
                             switch := Switch {
                                 x: Theme.al-sw-x;
-                                y: Theme.al-sw-y;
+                                y: (parent.height - self.height) / 2;
                                 on: row.enabled;
                             }
                             Rule { }
@@ -265,7 +266,7 @@ export component AlarmsPage inherits Rectangle {
     // Greyed, and still there to say why it does nothing.
     if root.data.absent && root.data.notice == "": AddButton {
         x: Theme.gap;
-        y: Theme.al-btn-y;
+        y: Theme.gone-add-y;
         width: Theme.ovl-w;
         text: root.data.add;
         opacity: Theme.al-locked-key;
@@ -275,7 +276,7 @@ export component AlarmsPage inherits Rectangle {
     }
     if root.data.absent && root.data.notice != "": Rectangle {
         x: Theme.gap;
-        y: Theme.al-btn-y;
+        y: Theme.gone-add-y;
         width: Theme.ovl-w;
         height: Theme.touch;
         border-radius: Theme.radius;
@@ -294,7 +295,8 @@ export component AlarmsPage inherits Rectangle {
         width: parent.width;
         alarm: true;
         title: root.data.empty-title;
-        subtitle: root.data.empty-text;
+        // An alarm cannot be added there.
+        subtitle: root.data.absent ? "" : root.data.empty-text;
         action: root.data.absent ? "" : root.data.add;
         act => {
             root.add();
@@ -302,7 +304,7 @@ export component AlarmsPage inherits Rectangle {
     }
     if root.data.absent: AbsentBanner {
         x: Theme.gap;
-        y: Theme.row-top;
+        y: Theme.gone-y;
         width: Theme.ovl-w;
         data: root.data;
         choose => {

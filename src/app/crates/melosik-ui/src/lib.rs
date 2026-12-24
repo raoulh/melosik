@@ -2165,6 +2165,54 @@ mod tests {
         }
     }
 
+    /// Lines of the screen that change with the alarms, when all but the first `kept` go.
+    fn lines_of_rows_after(name: &str, kept: usize) -> (usize, usize) {
+        use slint::Model as _;
+        let (ui, _model, _sink) = alarms_with_sink(name);
+        let all = render_capture(&ui, 720, 720).unwrap().pixels;
+        let data = ui.get_alarms();
+        let rows: Vec<_> = data.rows.iter().take(kept).collect();
+        ui.set_alarms(AlarmsData {
+            rows: slint::ModelRc::new(slint::VecModel::from(rows)),
+            ..data
+        });
+        let fewer = render_capture(&ui, 720, 720).unwrap().pixels;
+        let changed = |y: &usize| all[y * 720..(y + 1) * 720] != fewer[y * 720..(y + 1) * 720];
+        let first = (0..720).find(changed).unwrap();
+        (first, (0..720).rfind(changed).unwrap())
+    }
+
+    #[test]
+    fn three_alarms_fit_between_the_banner_of_the_absent_server_and_the_key() {
+        for name in ["alarms-absent", "alarms-absent-fr", "alarms-absent-30"] {
+            for row in 0..3 {
+                let (first, last) = lines_of_rows_after(name, row);
+                let top = 316 + 100 * row;
+                assert!(first >= top && first < top + 30, "{name} {row}: {first}");
+                assert!(last > 590 && last < 616, "{name} {row}: {last}");
+            }
+        }
+        // The rows are closer in that state only.
+        let (first, _) = lines_of_rows_after("alarms", 2);
+        assert!(first >= 100 + 2 * 124, "{first}");
+    }
+
+    #[test]
+    fn an_empty_list_of_an_absent_server_does_not_ask_for_an_alarm() {
+        for (name, asked) in [("alarms-absent-empty", false), ("alarms-empty", true)] {
+            let (ui, _model, _sink) = alarms_with_sink(name);
+            let shown = render_capture(&ui, 720, 720).unwrap().pixels;
+            let data = ui.get_alarms();
+            assert_eq!(data.empty_text, "Add one to wake up to");
+            ui.set_alarms(AlarmsData {
+                empty_text: "".into(),
+                ..data
+            });
+            let without = render_capture(&ui, 720, 720).unwrap().pixels;
+            assert_eq!(shown != without, asked, "{name}");
+        }
+    }
+
     #[test]
     fn the_reason_goes_away_by_itself_after_two_seconds() {
         let ui = offscreen_window().unwrap();

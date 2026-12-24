@@ -473,8 +473,8 @@ State as of 2026-12-23.
   asked the same day: SQ-102 (merged) to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-95 (press feedback). SQ-49 and the SQ-5 follow-ups wait for board
-  measurements.
+- Code, in progress: SQ-95 (press feedback), SQ-112 (an alarm survives a restart and a server
+  cut). SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110); print the test pieces of SQ-99 only, the open choices and the

@@ -87,12 +87,14 @@ export component ServerPage inherits OverPage {
             x: Theme.gap;
             y: Theme.sv-title-y;
             width: parent.width - 2 * Theme.gap;
+            height: Theme.sv-title-h;
             text: root.data.head;
             color: Theme.fg;
             font-size: Theme.fs-title;
             font-weight: 600;
             horizontal-alignment: center;
             wrap: word-wrap;
+            overflow: elide;
         }
         Text {
             x: Theme.state-side;

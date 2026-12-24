@@ -225,7 +225,7 @@ async fn the_thumbnails_of_another_server_are_dropped() {
         rig.thumbs.want([key("a"), key("held")]);
         until(|| rig.server.asked("held") == 1).await;
         rig.thumbs.forget();
-        rig.cache.forget().await.unwrap();
+        rig.cache.belong_to("other:9000").await.unwrap();
         assert!(rig.thumbs.want([key("a")]).is_empty());
         assert_eq!(next(&mut rx).await, (key("a"), Some(72)));
     })

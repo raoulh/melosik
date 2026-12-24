@@ -1145,7 +1145,6 @@ async fn another_server_drops_all_that_belongs_to_the_old_one() {
         seq: 1,
     });
     let cover = dir.path().join("cover");
-    std::fs::write(&cover, "old").unwrap();
     let (joined_tx, joined) = watch::channel(Some(Ipv4Addr::new(10, 0, 0, 1)));
     let connect = |_: &Server| (Lms::default(), Lms::default());
     let follower = follow(automatic(), joined, 9000, connect, MAC, screen);
@@ -1162,12 +1161,14 @@ async fn another_server_drops_all_that_belongs_to_the_old_one() {
     };
     let driver = async {
         settle().await;
+        std::fs::write(&cover, "old").unwrap();
         // The same server after a cut: nothing is dropped.
         joined_tx.send_replace(None);
         joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 1)));
         settle().await;
         assert_eq!(emptied(&posted), None);
         assert!(answers(&posted).is_empty());
+        assert!(cover.exists());
         turns.send(3).await.unwrap();
         commands.send(ask(2, LmsAction::Play)).await.unwrap();
         joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
@@ -1182,6 +1183,61 @@ async fn another_server_drops_all_that_belongs_to_the_old_one() {
         () = follower => panic!("follow ended"),
         () = driver => {}
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_alarms_of_another_server_are_told_once_it_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut screen, posted, _turns) = screen(dir.path(), Shown::default());
+    let told = || {
+        let posted = posted.borrow();
+        let told = posted.iter().filter_map(|u| match u {
+            UiUpdate::ServerAlarms(ids) => Some(ids.clone()),
+            _ => None,
+        });
+        told.collect::<Vec<_>>()
+    };
+    let lms = Lms::at(20);
+    let asked = || lms.commands("alarms").len();
+    let (state_tx, state) = watch::channel(connected(None));
+    let run = session(Client::new(lms.clone(), MAC), state, &mut screen);
+    let driver = async {
+        settle().await;
+        assert_eq!(asked(), 0, "the server did not change");
+        drop(state_tx);
+    };
+    tokio::join!(run, driver);
+
+    screen.leave();
+    lms.refuse(Some("alarms"));
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let run = session(Client::new(lms.clone(), MAC), state, &mut screen);
+    let driver = async {
+        settle().await;
+        assert_eq!(asked(), 0, "no server yet");
+        state_tx.send_replace(connected(None));
+        settle().await;
+        assert!(asked() > 0);
+        state_tx.send_replace(LmsState::default());
+        settle().await;
+        let before = asked();
+        tokio::time::sleep(REREAD.1 * 2).await;
+        assert_eq!(asked(), before, "nothing is asked of a lost server");
+        state_tx.send_replace(connected(None));
+        settle().await;
+        assert!(told().is_empty());
+        lms.refuse(None);
+        tokio::time::sleep(REREAD.1).await;
+        assert_eq!(told(), [["a"]]);
+        let before = asked();
+        state_tx.send_replace(LmsState::default());
+        settle().await;
+        state_tx.send_replace(connected(None));
+        settle().await;
+        assert_eq!(asked(), before, "the same server after a cut");
+        drop(state_tx);
+    };
+    tokio::join!(run, driver);
 }
 
 fn screen_again(

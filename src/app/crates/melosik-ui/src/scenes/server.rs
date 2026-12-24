@@ -19,6 +19,8 @@ use crate::{
 
 const LIVING: &str = "192.168.1.20";
 const TYPED: &str = "192.168.1.30";
+/// The longest name a host may have in one label.
+const LONG_HOST: &str = "lyrion-music-server-of-the-whole-family-on-the-second-floor-nas";
 
 fn listed(name: &str, host: &str) -> ListedServer {
     ListedServer {
@@ -53,6 +55,13 @@ fn missing(next: NextSearch) -> ServerView {
 /// Twenty-eight seconds before the next search, as the mockup has it.
 fn counting() -> ServerView {
     missing(NextSearch::At(Instant::now() + Duration::from_secs(28)))
+}
+
+fn still_searching() -> ServerView {
+    ServerView {
+        searching: true,
+        ..missing(NextSearch::Running)
+    }
 }
 
 fn followed(lang: Lang) -> Model {
@@ -99,8 +108,8 @@ fn typing(lang: Lang, text: &str) -> Model {
 }
 
 /// The typed address, sent, and the number of its attempt.
-fn trying(lang: Lang) -> (Model, u32) {
-    let mut m = typing(lang, TYPED);
+fn trying(lang: Lang, address: &str) -> (Model, u32) {
+    let mut m = typing(lang, address);
     let send = m
         .keyboard()
         .and_then(|k| k.keys(lang).iter().position(|k| k.key == Key::Send));
@@ -111,9 +120,9 @@ fn trying(lang: Lang) -> (Model, u32) {
     (m, attempt)
 }
 
-fn ended(lang: Lang, outcome: ServerOutcome) -> Model {
-    let (mut m, attempt) = trying(lang);
-    let chosen = matches!(outcome, ServerOutcome::Connected(_)).then(|| listed("", TYPED));
+fn ended(lang: Lang, address: &str, outcome: ServerOutcome) -> Model {
+    let (mut m, attempt) = trying(lang, address);
+    let chosen = matches!(outcome, ServerOutcome::Connected(_)).then(|| listed("", address));
     let view = ServerView {
         joined: chosen.clone().or(found(lang).joined),
         chosen: chosen.map(|s| s.address),
@@ -151,18 +160,20 @@ fn states(lang: Lang, names: [&'static str; 11]) -> Vec<Scene> {
         clock,
         clock_searching,
     ] = names;
-    let still = ServerView {
-        searching: true,
-        ..missing(NextSearch::Running)
-    };
     let name = String::from(TYPED);
     vec![
-        page(searching, opened(alone(lang, counting()), still)),
+        page(
+            searching,
+            opened(alone(lang, counting()), still_searching()),
+        ),
         page(list, opened(followed(lang), found(lang))),
         page(entry, typing(lang, "192.168.1.3")),
-        page(connecting, trying(lang).0),
-        page(connected, ended(lang, ServerOutcome::Connected(name))),
-        page(silent, ended(lang, ServerOutcome::NotAnswering)),
+        page(connecting, trying(lang, TYPED).0),
+        page(
+            connected,
+            ended(lang, TYPED, ServerOutcome::Connected(name)),
+        ),
+        page(silent, ended(lang, TYPED, ServerOutcome::NotAnswering)),
         page(none, opened(alone(lang, counting()), counting())),
         page(set, opened(fixed(lang), ServerView::default())),
         scene(row, Page::Settings, fixed(lang), Some(Art::Warm)),
@@ -244,8 +255,48 @@ fn long() -> Vec<Scene> {
         ),
         text(
             page(
+                "server-searching-30",
+                opened(alone(en, counting()), still_searching()),
+            ),
+            long_state(
+                ServerIcon::Spinner,
+                [
+                    "Searching for the music servers…",
+                    "",
+                    "",
+                    "Enter a server yourself",
+                ],
+            ),
+        ),
+        text(
+            page("server-connecting-30", trying(en, TYPED).0),
+            ServerData {
+                bare: true,
+                ..long_state(
+                    ServerIcon::Spinner,
+                    [
+                        "Now connecting to the server 192.168.1.30:9000…",
+                        "",
+                        "",
+                        "Cancel the attempt",
+                    ],
+                )
+            },
+        ),
+        text(
+            page(
+                "server-connected-30",
+                ended(en, TYPED, ServerOutcome::Connected(TYPED.into())),
+            ),
+            ServerData {
+                toast: "Now connected to Attic NAS of the whole family, second floor".into(),
+                ..long_list()
+            },
+        ),
+        text(
+            page(
                 "server-not-answering-30",
-                ended(en, ServerOutcome::NotAnswering),
+                ended(en, TYPED, ServerOutcome::NotAnswering),
             ),
             long_state(
                 ServerIcon::Warn,
@@ -350,12 +401,20 @@ pub(super) fn all() -> Vec<Scene> {
             "clock-server-search-fr",
         ],
     ));
-    scenes.push(scene(
-        "now-no-server",
-        Page::NowPlaying,
-        alone(Lang::En, counting()),
-        None,
-    ));
+    let now = |name, lang| scene(name, Page::NowPlaying, alone(lang, counting()), None);
+    scenes.push(now("now-no-server", Lang::En));
+    scenes.push(now("now-no-server-fr", Lang::Fr));
+    scenes.push(Scene {
+        now_state: Some([
+            "No music server was found",
+            "Please check that Lyrion Music Server is running.",
+            "Start searching again",
+        ]),
+        ..now("now-no-server-30", Lang::En)
+    });
+    let silent = |lang| ended(lang, LONG_HOST, ServerOutcome::NotAnswering);
+    scenes.push(page("server-long-host", silent(Lang::En)));
+    scenes.push(page("server-long-host-fr", silent(Lang::Fr)));
     scenes.extend(long());
     scenes
 }

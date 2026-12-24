@@ -5,7 +5,7 @@
 
 mod common;
 
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
@@ -13,8 +13,11 @@ use common::*;
 use melosik_core::{NextSearch, PlayerCommand, PlayerEvent, ServerAddress, ServerTarget};
 use melosik_lms::Backoff;
 use melosik_player::{Dsco, EngineCommand};
-use tokio::net::UdpSocket;
+use tokio::net::{TcpListener, UdpSocket};
 use tokio::time::{self, Instant};
+
+/// A discovery address where no server listens.
+const UNANSWERED: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 1);
 
 #[tokio::test]
 async fn helo_announces_the_player_and_flags_a_reconnection() {
@@ -563,6 +566,80 @@ async fn a_chosen_server_replaces_the_one_in_use_and_stops_its_stream() {
         .map(|_| ())
         .unwrap();
     p.task.abort();
+}
+
+/// The player joined to `lms`, its engine queue full of `Pause`.
+async fn with_a_full_engine(lms: &TcpListener) -> (Player, Conn) {
+    let mut cfg = config(Some("127.0.0.1"), port(lms));
+    cfg.discovery = UNANSWERED;
+    let p = start(cfg);
+    let mut conn = Conn::accept(lms).await;
+    conn.expect(b"HELO").await;
+    for _ in 0..ENGINE_QUEUE {
+        conn.send(b"strm", &strm(b'p', 0, Ipv4Addr::UNSPECIFIED, b""))
+            .await;
+        conn.expect_stat(b"STMp").await;
+    }
+    (p, conn)
+}
+
+/// The next command that is not one of the `Pause` of the old server.
+async fn after_the_pauses(p: &Player) -> EngineCommand {
+    for _ in 0..ENGINE_QUEUE {
+        assert!(matches!(
+            p.engine.try_recv(),
+            Ok(EngineCommand::Player(PlayerCommand::Pause))
+        ));
+    }
+    within(async {
+        loop {
+            if let Ok(cmd) = p.engine.try_recv() {
+                return cmd;
+            }
+            time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+}
+
+fn is_flush(cmd: &EngineCommand) -> bool {
+    matches!(cmd, EngineCommand::Player(PlayerCommand::Flush))
+}
+
+#[tokio::test]
+async fn a_full_engine_is_flushed_before_the_commands_of_the_new_server() {
+    let old = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let new = listener(SECOND_SERVER, port(&old)).await;
+    let (p, mut conn) = with_a_full_engine(&old).await;
+    p.target
+        .send_replace(chosen("127.0.0.2", Some(SECOND_SERVER)));
+    let mut moved = Conn::accept(&new).await;
+    moved.expect(b"HELO").await;
+    conn.closed_by_player().await;
+
+    let pause = strm(b'p', 0, Ipv4Addr::UNSPECIFIED, b"");
+    moved.send(b"strm", &pause).await;
+    moved.expect_stat(b"STMp").await;
+    assert!(is_flush(&after_the_pauses(&p).await));
+    moved.send(b"strm", &pause).await;
+    moved.expect_stat(b"STMp").await;
+    assert!(matches!(
+        p.engine.try_recv(),
+        Ok(EngineCommand::Player(PlayerCommand::Pause))
+    ));
+    p.task.abort();
+}
+
+#[tokio::test]
+async fn a_full_engine_is_flushed_without_waiting_for_the_new_server() {
+    for next in [chosen("127.0.0.2", None), ServerTarget::default()] {
+        let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+        let (p, mut conn) = with_a_full_engine(&lms).await;
+        p.target.send_replace(next);
+        conn.closed_by_player().await;
+        assert!(is_flush(&after_the_pauses(&p).await));
+        p.task.abort();
+    }
 }
 
 #[tokio::test]

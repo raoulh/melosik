@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use melosik_core::CommandSink;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::keyboard::keys::{Key, KeyPage, KeySpot, Spot};
 use crate::keyboard::{FieldKind, Keyboard};
+use crate::server_screen::ServerSink;
 use crate::text::{Label, Lang};
 use crate::view::Model;
 use crate::{
@@ -220,7 +220,7 @@ pub(crate) fn clear(ui: &AppWindow) {
 pub(crate) fn wire(
     ui: &AppWindow,
     model: Rc<RefCell<Model>>,
-    sink: Rc<dyn CommandSink>,
+    sink: ServerSink,
     clock: Rc<dyn Fn() -> Duration>,
 ) {
     let (weak, shared, now) = (ui.as_weak(), model.clone(), clock.clone());
@@ -231,7 +231,7 @@ pub(crate) fn wire(
             .ok()
             .and_then(|index| model.keyboard_press(index));
         if let Some(command) = sent
-            && sink.send(command).is_err()
+            && !sink.send(command)
         {
             model.keyboard_refused();
         }

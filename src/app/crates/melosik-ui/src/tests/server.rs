@@ -11,6 +11,8 @@ const SEARCH_ROW: (f32, f32) = (300.0, 535.0);
 const ENTER_ROW: (f32, f32) = (300.0, 638.0);
 const MAIN: (f32, f32) = (360.0, 556.0);
 const OTHER: (f32, f32) = (360.0, 660.0);
+/// The button of the Alarms page without an alarm.
+const ADD_FIRST: (f32, f32) = (360.0, 472.0);
 
 fn list_row(index: u8) -> (f32, f32) {
     (300.0, 150.0 + 103.0 * f32::from(index))
@@ -197,6 +199,59 @@ fn a_queue_that_is_full_does_not_leave_the_page_connecting() {
     );
 }
 
+/// Two turns of the retry: the second one must have nothing left to send.
+fn retried(sink: &Sink) -> Vec<ServerCommand> {
+    render::advance_clock(OFFER_RETRY);
+    render::advance_clock(OFFER_RETRY);
+    asked(sink)
+}
+
+#[test]
+fn a_refused_cancellation_is_sent_again() {
+    for leaves in [false, true] {
+        let (ui, _model, sink) = page("server-list");
+        touch(&ui, list_row(2));
+        attempt(&sink);
+        sink.full.set(true);
+        if leaves {
+            ui.invoke_back();
+            render_capture(&ui, 720, 720).unwrap();
+            assert_ne!(ui.get_page(), Page::Server);
+        } else {
+            touch(&ui, OTHER);
+            assert_eq!(shown(&ui), ServerStage::List, "not shown as refused");
+        }
+        assert_eq!(retried(&sink), []);
+        sink.full.set(false);
+        assert_eq!(retried(&sink), [ServerCommand::Cancel], "{leaves}");
+    }
+}
+
+#[test]
+fn a_new_attempt_replaces_a_refused_cancellation() {
+    let (ui, _model, sink) = page("server-list");
+    touch(&ui, list_row(2));
+    attempt(&sink);
+    sink.full.set(true);
+    touch(&ui, OTHER);
+    sink.full.set(false);
+    touch(&ui, list_row(1));
+    attempt(&sink);
+    assert_eq!(retried(&sink), []);
+}
+
+#[test]
+fn a_refused_attempt_keeps_the_cancellation_owed() {
+    let (ui, _model, sink) = page("server-list");
+    touch(&ui, list_row(2));
+    attempt(&sink);
+    sink.full.set(true);
+    touch(&ui, OTHER);
+    touch(&ui, list_row(1));
+    sink.full.set(false);
+    assert_eq!(retried(&sink), [ServerCommand::Cancel]);
+}
+
 #[test]
 fn no_server_found_offers_the_search_and_the_entry() {
     let (ui, _model, sink) = page("server-none");
@@ -228,4 +283,45 @@ fn the_settings_row_opens_the_page_which_searches_at_once() {
     assert_eq!(ui.get_page(), Page::Settings);
     assert_eq!(shown(&ui), ServerStage::None);
     assert_eq!(asked(&sink), []);
+}
+
+#[test]
+fn the_alarm_rows_wait_for_the_list_of_the_new_server() {
+    let connected = UiUpdate::Connection(melosik_core::ConnectionState::Connected {
+        version: "9".into(),
+    });
+    for (list, empty) in [("alarms", false), ("alarms-empty", true)] {
+        let (ui, model, sink) = alarms_with_sink(list);
+        let apply = |update: &UiUpdate| {
+            model.borrow_mut().apply(update, Duration::ZERO);
+            let wall = &scenes::all()[0].wall;
+            present(&ui, &model.borrow(), wall, Duration::ZERO);
+            render_capture(&ui, 720, 720).unwrap();
+        };
+        let add = || {
+            let at = if ui.get_alarms().rows.row_count() == 0 {
+                ADD_FIRST
+            } else {
+                ADD
+            };
+            tap(&ui, at.0, at.1);
+            assert!(ui.get_editor().open);
+            let ok = ui.get_editor().ok_enabled;
+            tap(&ui, BACK.0, BACK.1);
+            ok
+        };
+        apply(&UiUpdate::ServerChanged);
+        apply(&connected);
+        assert_eq!(ui.get_alarms().rows.row_count() == 0, empty);
+        if !empty {
+            tap(&ui, SWITCH.0, SWITCH.1);
+        }
+        assert_eq!(super::asked(&sink), []);
+        assert!(!add());
+        apply(&UiUpdate::ServerAlarms(Vec::new()));
+        assert_eq!(add(), empty, "the old rows stay before the list");
+        apply(&UiUpdate::Alarms(Vec::new()));
+        assert_eq!(ui.get_alarms().rows.row_count(), 0);
+        assert!(add());
+    }
 }

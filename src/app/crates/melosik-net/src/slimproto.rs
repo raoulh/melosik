@@ -10,6 +10,7 @@
 //! squeezelite.
 
 use std::collections::VecDeque;
+use std::convert::Infallible;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs};
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::time::Duration;
 
-use melosik_core::{NextSearch, PlayerEvent, ServerTarget};
+use melosik_core::{NextSearch, PlayerCommand, PlayerEvent, ServerTarget};
 use melosik_lms::Backoff;
 use melosik_lms::discovery::DISCOVERY_PORT;
 use melosik_player::{
@@ -47,6 +48,8 @@ const READ_CHUNK: usize = 4096;
 /// squeezelite waits 100 ms after every connection, whatever ended it (slimproto.c, end of
 /// the connection loop): no server can make the player reconnect in a tight loop.
 const MIN_GAP: Duration = Duration::from_millis(100);
+/// The engine queue tells nobody when it has room again.
+const FLUSH_RETRY: Duration = Duration::from_millis(50);
 
 /// A blocking name lookup, run on the blocking pool.
 pub type Resolver = fn(&str, u16) -> io::Result<Vec<SocketAddr>>;
@@ -120,6 +123,7 @@ pub async fn run_slimproto(cfg: SlimprotoConfig, session: Session, link: PlayerL
         frame: Vec::new(),
         lookup: None,
         known: false,
+        flush_owed: false,
     };
     runner.run().await;
 }
@@ -242,6 +246,7 @@ enum Input {
     Stream(Option<StreamEvent>),
     Tick,
     Silent,
+    Flushed,
 }
 
 struct ActiveStream {
@@ -290,21 +295,52 @@ struct Runner {
     frame: Vec<u8>,
     /// A lookup past its timeout: getaddrinfo cannot be cancelled and holds its pool thread
     /// until the resolver gives up, so the next attempt waits on it instead of starting
-    /// another one that would take a second thread from the file writes.
+    /// another one that would take a second thread from the file writes. A change of server
+    /// drops it, and its thread may then be one more taken.
     lookup: Option<JoinHandle<io::Result<Vec<SocketAddr>>>>,
     /// A server has spoken since the last choice: when it goes silent, it is unreachable, not
     /// missing.
     known: bool,
+    /// The engine had no room for the `Flush` of a change of server. It goes before any other
+    /// command, or it would cut the playback of the new server.
+    flush_owed: bool,
+}
+
+/// Offers the `Flush` owed; whether it still is. An engine that is gone has nothing to flush.
+fn still_owed(engine: &SyncSender<EngineCommand>) -> bool {
+    let flush = EngineCommand::Player(PlayerCommand::Flush);
+    matches!(engine.try_send(flush), Err(TrySendError::Full(_)))
+}
+
+/// Ends once the `Flush` owed is sent; never when there is none.
+async fn flushed(engine: &SyncSender<EngineCommand>, owed: &mut bool) {
+    if !*owed {
+        return std::future::pending().await;
+    }
+    while still_owed(engine) {
+        time::sleep(FLUSH_RETRY).await;
+    }
+    *owed = false;
+}
+
+/// [`flushed`] beside another wait, which it does not end.
+async fn flushing(engine: &SyncSender<EngineCommand>, owed: &mut bool) -> Infallible {
+    flushed(engine, owed).await;
+    std::future::pending().await
 }
 
 impl Runner {
     async fn run(&mut self) {
         loop {
             let mut chosen = self.link.target.clone();
+            let engine = self.link.engine.clone();
+            let mut owed = self.flush_owed;
             let located = tokio::select! {
                 ip = self.locate() => Ok(ip),
                 () = changed(&mut chosen) => Err(End::Chosen),
+                never = flushing(&engine, &mut owed) => match never {},
             };
+            self.flush_owed = owed;
             let ip = located.as_ref().ok().copied().flatten();
             let end = match located {
                 Ok(Some(ip)) => self.connect(ip).await,
@@ -447,6 +483,7 @@ impl Runner {
         let opened = tokio::select! {
             r = time::timeout(self.cfg.connect_timeout, TcpStream::connect(addr)) => r,
             () = changed(&mut chosen) => return End::Chosen,
+            never = flushing(&self.link.engine, &mut self.flush_owed) => match never {},
         };
         let sock = match opened {
             Ok(Ok(s)) => s,
@@ -483,6 +520,7 @@ impl Runner {
                 () = changed(&mut self.link.target) => Input::Chosen,
                 _ = tick.tick() => Input::Tick,
                 () = &mut silent => Input::Silent,
+                () = flushed(&self.link.engine, &mut self.flush_owed) => Input::Flushed,
             };
             let actions = match input {
                 Input::Read(Ok(0)) => return End::Lost("closed by the server".into()),
@@ -508,6 +546,7 @@ impl Runner {
                     self.stream = None;
                     Vec::new()
                 }
+                Input::Flushed => Vec::new(),
                 Input::Rename(name) => self.session.rename(name),
                 Input::Chosen if self.keeps_server() => {
                     self.retarget().await;
@@ -563,7 +602,11 @@ impl Runner {
                     None => tracing::debug!(opcode = ?msg.opcode(), "not connected, dropped"),
                 },
                 Action::Player(cmd) => {
-                    self.to_engine(EngineCommand::Player(cmd));
+                    // Without a connection, only a change of server flushes.
+                    let left = wr.is_none() && matches!(cmd, PlayerCommand::Flush);
+                    if !self.offer_engine(EngineCommand::Player(cmd)) && left {
+                        self.flush_owed = true;
+                    }
                 }
                 Action::OpenStream {
                     ip,
@@ -576,7 +619,7 @@ impl Runner {
                     let (producer, consumer) = stream_ring(self.cfg.stream_ring_bytes);
                     self.link.status.bytes_received.store(0, Relaxed);
                     self.link.status.stream_whole.store(false, Relaxed);
-                    if self.to_engine(EngineCommand::Stream(start, consumer)) {
+                    if self.offer_engine(EngineCommand::Stream(start, consumer)) {
                         let (tx, rx) = mpsc::channel(4);
                         let (cont, wait) = if direct {
                             let (s, r) = oneshot::channel();
@@ -627,8 +670,14 @@ impl Runner {
         Ok(())
     }
 
-    fn to_engine(&self, cmd: EngineCommand) -> bool {
-        match self.link.engine.try_send(cmd) {
+    fn offer_engine(&mut self, cmd: EngineCommand) -> bool {
+        let engine = &self.link.engine;
+        self.flush_owed = self.flush_owed && still_owed(engine);
+        if self.flush_owed {
+            tracing::warn!("engine command queue still full, command dropped");
+            return false;
+        }
+        match engine.try_send(cmd) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) => {
                 tracing::warn!("engine command queue full, command dropped");
@@ -671,6 +720,7 @@ impl Runner {
                     }
                 },
                 name = renamed(&mut self.link.rename) => self.session.rename(name),
+                () = flushed(&self.link.engine, &mut self.flush_owed) => Vec::new(),
                 () = changed(&mut self.link.search_again) => return true,
                 () = changed(&mut self.link.target) => {
                     self.retarget().await;

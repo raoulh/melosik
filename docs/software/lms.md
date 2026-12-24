@@ -41,6 +41,11 @@ The app looks for servers by UDP broadcast on port 3483. Request: `e` followed b
 tag, 1-byte length, value), here `NAME`, `IPAD`, `JSON` (HTTP port), `VERS`, `UUID` with length
 0; reply: `E` followed by the same TLVs filled. An empty `IPAD` means the sender's address.
 
+Anything on the network can answer. A reply that announces something else than an IPv4 address
+is dropped, a control character in a name becomes a space, and the list keeps 32 servers, 4 at
+most from one sender. A read error ends the search: the servers already found are listed, and it
+is a failure only when there is none.
+
 The player and the controller always use the same server (`ServerTarget`, one channel read by
 the player, the controller, the covers, the thumbnails and the alarm). Which one, in this order:
 
@@ -64,16 +69,22 @@ page.
 10 s at most. The choice is written and used only once it has answered; a server that stays
 silent, a search that finds nothing and "Cancel" leave the server in use as it is. A server
 that answers at the very moment of "Cancel" can still be taken: the page then shows it as the
-current one. Automatic search looks for a server at once, and keeps the one in use when it is
+current one. A "Cancel" that finds the command queue full is sent again until it is taken, or
+until another server is chosen. Automatic search looks for a server at once, and keeps the one in use when it is
 still there.
 
 **Changing server** needs no restart. The player and the controller leave the old server and
 join the new one, which receives the name of the player like the first. What belonged to the
 old one goes:
 
-- the stream being played, the queue, the state, the menus, and the levels of the waveform;
+- the stream being played, the queue, the state, the menus, and the levels of the waveform. The
+  order that empties the engine is kept when its queue is full, and goes before any order of the
+  new server;
 - the covers and the thumbnails, in flight, in memory and on disk: a cover may be named after a
-  track number, which means another track on another server;
+  track number, which means another track on another server. The cover folder names its server
+  (host and port) in the file `.server`: it is checked each time a server is joined, and the
+  folder is emptied when it names another one or none, so a change made while the power was off
+  counts too;
 - the commands not sent yet: they are answered as refused, never sent to the new server;
 - the alarm being edited, with the source picked for it, and the question before a deletion: they
   close, nothing is saved. A default alarm volume moved but not sent yet is dropped;
@@ -81,7 +92,9 @@ old one goes:
   on their way or due to be sent again. The same server lost and back keeps them.
 
 The copy of the alarms stays, and rings as without a server, as long as the new server has not
-given a complete list ([alarm.md](alarm.md)).
+given a complete list ([alarm.md](alarm.md)). Until then the Alarms page shows it without letting
+it be changed ([ui.md](ui.md#alarms-screen)): its ids mean nothing to the new server, which answers
+"success" to an id it does not know.
 
 ## Player identity
 

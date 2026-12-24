@@ -107,6 +107,9 @@ pub struct Commands {
     /// A request queued longer than this is answered `Expired` instead of performed: taps
     /// made while LMS was stalled would otherwise all replay once it answers again.
     expiry: Duration,
+    /// The server was changed: the screens take no command for an alarm before they are told
+    /// which ones the new server has.
+    alarms_unread: bool,
 }
 
 impl Commands {
@@ -115,6 +118,7 @@ impl Commands {
             rx,
             in_flight: None,
             expiry,
+            alarms_unread: false,
         }
     }
 
@@ -258,6 +262,12 @@ pub async fn follow<T, F, C, P>(
             continue;
         };
         tracing::info!(host = current.host, port = current.port, "lms: following");
+        // Some covers are named after a track number, which is another track on another server.
+        // Checked at each session: the server may have changed while the power was off.
+        let owner = format!("{}:{}", current.host, current.port);
+        if let Err(e) = screen.cache.belong_to(&owner).await {
+            tracing::warn!("cover cache: cannot change server: {e}");
+        }
         let (rpc, cometd) = connect(&current);
         // A known missing route stays on screen while the next session tries again.
         let (state_tx, state) = watch::channel(LmsState {
@@ -290,7 +300,7 @@ pub async fn follow<T, F, C, P>(
             waveforms.current(None, false);
         }
         if moved {
-            screen.leave().await;
+            screen.leave();
         }
         if !carry_on {
             return;
@@ -306,21 +316,18 @@ async fn another(followed: &mut Followed, current: &Server) -> Server {
 }
 
 impl<C: Covers, P: Fn(UiUpdate)> Screen<C, P> {
-    /// Drops what the screen shows or has queued for a server that is replaced. The covers go
-    /// too: some are named after a track number, which is another track on the next server.
-    async fn leave(&mut self) {
+    /// Drops what the screen shows or has queued for a server that is replaced.
+    fn leave(&mut self) {
         while self.turns.try_recv().is_ok() {}
         while let Ok(command) = self.commands.rx.try_recv() {
             Commands::refuse(command, &self.post);
         }
         (self.post)(UiUpdate::ServerChanged);
+        self.commands.alarms_unread = true;
         (self.post)(UiUpdate::NowPlaying(NowPlaying::default()));
         self.covers.clear();
         if let Some(thumbs) = &self.thumbs {
             thumbs.forget();
-        }
-        if let Err(e) = self.cache.forget().await {
-            tracing::warn!("cover cache: cannot empty: {e}");
         }
     }
 }
@@ -353,6 +360,7 @@ where
     let mut retries = Backoff::new(REREAD.0, REREAD.1);
     // One request at a time keeps them in the order they were asked.
     let mut perform = pin!(Fuse::terminated());
+    let mut alarms = pin!(Fuse::terminated());
     let mut cover = pin!(Fuse::terminated());
     let mut volume = pin!(Fuse::terminated());
     let mut hold = pin!(Fuse::terminated());
@@ -396,11 +404,15 @@ where
                 if first || now.connection != last.connection {
                     post(UiUpdate::Connection(now.connection.clone()));
                     reread = connected(&now.connection) && !connected(&last.connection);
+                    if reread && commands.alarms_unread {
+                        alarms.set(alarm_ids(&rpc).fuse());
+                    }
                     if !connected(&now.connection) {
                         knob.lost();
                         volume.set(Fuse::terminated());
                         hold.set(Fuse::terminated());
                         again.set(Fuse::terminated());
+                        alarms.set(Fuse::terminated());
                         retries.success();
                     }
                 }
@@ -447,6 +459,11 @@ where
             },
             () = &mut again => {
                 reread = true;
+                None
+            }
+            ids = &mut alarms => {
+                commands.alarms_unread = false;
+                post(UiUpdate::ServerAlarms(ids));
                 None
             }
             (key, result) = &mut cover => {
@@ -673,6 +690,22 @@ async fn now_playing<T: Transport>(
     ticket: ReadTicket,
 ) -> (ReadTicket, Result<NowPlaying, RpcError>) {
     (ticket, rpc.now_playing().await)
+}
+
+/// The ids of the alarms the server has, the unreadable ones included; asked again as long as
+/// it does not answer.
+async fn alarm_ids<T: Transport>(rpc: &Client<T>) -> Vec<String> {
+    let mut retries = Backoff::new(REREAD.0, REREAD.1);
+    loop {
+        match rpc.perform(&LmsAction::Alarms).await {
+            Ok(LmsReply::Alarms(alarms, unread)) => {
+                return alarms.into_iter().map(|a| a.id).chain(unread).collect();
+            }
+            Ok(_) => {}
+            Err(e) => tracing::debug!("lms: alarms of the new server: {e}"),
+        }
+        tokio::time::sleep(retries.failure()).await;
+    }
 }
 
 async fn fetch<T: Transport>(

@@ -138,6 +138,9 @@ pub enum UiUpdate {
     /// The player moves to another server: what the last one gave is not valid any more. State
     /// with an update of its own is posted apart.
     ServerChanged,
+    /// The ids of the alarms of the server just joined, read once after a `ServerChanged`:
+    /// `Alarms` is not posted again when the two servers have the same list, an empty one.
+    ServerAlarms(Vec<String>),
     /// Volume changed on the device (knob, keys), before LMS confirms it.
     Volume(u8),
     /// Knob notches for the screen that took it, see [`UiCommand::TakeKnob`].

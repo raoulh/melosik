@@ -257,7 +257,11 @@ impl<N: Network> Chooser<N> {
                 }
             }
             Ok(()) = self.links.joined.changed() => {
-                if self.links.joined.borrow_and_update().is_some() {
+                let joined = *self.links.joined.borrow_and_update();
+                // The player may join the old server just before it takes the choice. A server it
+                // is free to choose may on the contrary never be the expected one.
+                let free = self.links.target.borrow().address.is_none();
+                if joined.is_some() && (free || joined == self.expected) {
                     self.expected = None;
                 }
                 self.look_up_name();

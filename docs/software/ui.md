@@ -823,6 +823,13 @@ switches stay inert. Before the first connection (disconnected, connecting) they
 without a banner. The banner sits above the button and may cover the last visible row, which
 the list scrolls out from under it.
 
+The same holds after a [change of server](lms.md#server-discovery), without a banner: the rows of
+the old server stay, since they still ring, and the switches, OK, Delete and the default alarm
+volume are inert until the list of the new one is on screen. The controller reads the ids of the
+new server for this (`UiUpdate::ServerAlarms`): the local alarm posts its copy again for its own
+changes, and does not post a list that is the same on both servers, so a list received does not
+tell whose it is.
+
 ### Deleting an alarm
 
 Swiping a row left (SPEC D13-C) moves it aside and shows its white Delete key; the key opens
@@ -1108,6 +1115,7 @@ starts a search. How a server is chosen and what a change does:
 - **Back** leads to the list from the other states, and to Settings from the list. Leaving the
   page during an attempt cancels it. "Enter a server" of the Clock opens the page on the
   keyboard: closing it goes back to the Clock.
+- **A long title**, a host name of 63 characters for example, takes two lines, then an ellipsis.
 - **No server found keeps its header**, which the mockup does not draw: without it, nothing on the
   screen would lead back to the list.
 

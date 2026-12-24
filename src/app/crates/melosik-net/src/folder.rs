@@ -21,6 +21,9 @@ static PART_SEQ: AtomicU64 = AtomicU64::new(0);
 
 const PART: &str = "part";
 
+/// Names the server the files come from. Neither counted nor evicted.
+const OWNER: &str = ".server";
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Space {
     pub(crate) size: u64,
@@ -103,12 +106,26 @@ impl Folder {
         Ok(())
     }
 
-    /// Removes every file, except a `.part` being written.
-    pub(crate) fn empty(&self) -> io::Result<()> {
+    /// Removes every file, except a `.part` being written, unless they come from `server`.
+    pub(crate) fn belong_to(&self, server: &str) -> io::Result<()> {
+        let owner = self.dir.join(OWNER);
+        if std::fs::read(&owner).is_ok_and(|was| was == server.as_bytes()) {
+            return Ok(());
+        }
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         *held = None;
-        *held = Some(self.evict(None, |_| true)?);
-        Ok(())
+        // Removed first: a power cut on the way empties the folder again, whichever server is
+        // next.
+        (self.disk.remove)(&owner)?;
+        let left = self.evict(None, |_| true)?;
+        *held = Some(left);
+        if left.files > 0 {
+            return Err(io::Error::other(format!(
+                "{} files of another server left",
+                left.files
+            )));
+        }
+        self.write(&owner, server.as_bytes())
     }
 
     /// Writes a file, evicting the oldest ones to make room for it.
@@ -216,7 +233,7 @@ impl Folder {
             let path = entry.path();
             // A `.part` is a write in flight, neither counted nor evicted: its writer renames
             // or removes it, and the start removes those a power cut left.
-            if !parts && is_part(&path) {
+            if !parts && is_part(&path) || entry.file_name() == OWNER {
                 continue;
             }
             let meta = match (self.disk.metadata)(&entry) {

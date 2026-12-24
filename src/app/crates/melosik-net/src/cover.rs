@@ -70,12 +70,13 @@ impl CoverCache {
             .map_err(io::Error::other)?
     }
 
-    /// Removes every cover, the one being written included.
-    pub async fn forget(&self) -> io::Result<()> {
+    /// Removes every cover that does not come from `server`, the one being written included.
+    pub async fn belong_to(&self, server: &str) -> io::Result<()> {
         let turn = self.writes.turn().await;
         let folder = self.folder.clone();
+        let server = server.to_owned();
         spawn_blocking(move || {
-            let emptied = folder.empty();
+            let emptied = folder.belong_to(&server);
             drop(turn);
             emptied
         })

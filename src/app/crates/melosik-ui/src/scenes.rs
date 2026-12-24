@@ -92,6 +92,8 @@ pub struct Scene {
     pub menu: bool,
     /// Replaces the title and subtitle of the Now Playing banner, to check longer texts.
     pub now_banner: Option<(&'static str, &'static str)>,
+    /// Replaces the title, text and key of a Now Playing without a track.
+    pub now_state: Option<[&'static str; 3]>,
     /// Replaces the menu strings of the model, to check longer labels.
     pub menu_text: Option<MenuData>,
     /// Replaces the ring screen strings of the model, to check longer texts.
@@ -251,6 +253,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         art,
         menu: false,
         now_banner: None,
+        now_state: None,
         menu_text: None,
         ring_text: None,
         browse: None,

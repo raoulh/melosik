@@ -208,6 +208,44 @@ async fn the_name_of_the_server_the_player_found_is_asked_once() {
 }
 
 #[tokio::test]
+async fn a_late_join_of_the_old_server_does_not_show_it_again() {
+    let mut b = start(ServerTarget::default(), None, false);
+    b.view().await;
+    let new = at(NEW, 9000, "Cellar");
+    b.choose(7, Some(new.address.clone())).await;
+    b.probe(&new.address).await.send(Some(NEW)).unwrap();
+    b.name(NEW).await.send(Some("Cellar".into())).unwrap();
+    assert_eq!(b.view().await.joined, Some(new.clone()));
+    b.joined.send_replace(Some(OLD));
+    b.settle().await;
+    b.joined.send_replace(Some(NEW));
+    b.settle().await;
+    assert!(b.posts.try_recv().is_err(), "nothing new to show");
+    // Moved by the server itself.
+    b.joined.send_replace(Some(OLD));
+    b.name(OLD).await.send(None).unwrap();
+    assert_eq!(b.view().await.joined.unwrap().name, "");
+}
+
+#[tokio::test]
+async fn the_server_joined_in_place_of_the_one_found_is_shown() {
+    let mut b = start(ServerTarget::default(), None, false);
+    b.view().await;
+    b.choose(8, None).await;
+    let found = at(NEW, 9000, "Cellar");
+    b.list().await.send(vec![found.clone()]).unwrap();
+    assert_eq!(b.view().await.joined, Some(found));
+    b.joined.send_replace(Some(OLD));
+    b.name(OLD).await.send(Some("Attic".into())).unwrap();
+    b.settle().await;
+    let mut last = b.view().await;
+    while let Ok(view) = b.posts.try_recv() {
+        last = view;
+    }
+    assert_eq!(last.joined, Some(at(OLD, 9000, "Attic")));
+}
+
+#[tokio::test]
 async fn a_server_is_left_only_once_the_new_one_has_answered() {
     let mut b = start(ServerTarget::default(), Some(OLD), false);
     b.name(OLD).await.send(Some("Attic".into())).unwrap();

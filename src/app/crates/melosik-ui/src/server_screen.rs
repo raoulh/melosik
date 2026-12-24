@@ -8,12 +8,48 @@ use melosik_core::{CommandSink, ServerCommand, UiCommand};
 use slint::ComponentHandle;
 
 use crate::view::Model;
-use crate::{AppWindow, keyboard_screen};
+use crate::{AppWindow, keyboard_screen, offer_until_taken};
+
+/// Sends the commands of the server page. A cancellation is owed: lost on a full queue, the
+/// attempt would go on and its server could still be adopted.
+#[derive(Clone)]
+pub(crate) struct ServerSink {
+    sink: Rc<dyn CommandSink>,
+    owed: Rc<slint::Timer>,
+}
+
+impl ServerSink {
+    pub(crate) fn new(sink: Rc<dyn CommandSink>) -> Self {
+        Self {
+            sink,
+            owed: Rc::default(),
+        }
+    }
+
+    /// Whether the command left, or will.
+    pub(crate) fn send(&self, command: UiCommand) -> bool {
+        if matches!(command, UiCommand::Server(ServerCommand::Cancel)) {
+            let sink = self.sink.clone();
+            offer_until_taken(&self.owed, move || {
+                let cancel = UiCommand::Server(ServerCommand::Cancel);
+                sink.send(cancel).is_ok()
+            });
+            return true;
+        }
+        let choice = matches!(command, UiCommand::Server(ServerCommand::Choose { .. }));
+        let sent = self.sink.send(command).is_ok();
+        if choice && sent {
+            // It replaces the attempt given up: a cancellation after it would end the new one.
+            self.owed.stop();
+        }
+        sent
+    }
+}
 
 pub(crate) fn wire(
     ui: &AppWindow,
     model: Rc<RefCell<Model>>,
-    sink: Rc<dyn CommandSink>,
+    sink: ServerSink,
     clock: Rc<dyn Fn() -> Duration>,
 ) {
     let weak = ui.as_weak();
@@ -23,7 +59,7 @@ pub(crate) fn wire(
         let Some(ui) = weak.upgrade() else { return };
         let mut model = model.borrow_mut();
         if let Some(command) = act(&mut model)
-            && touch_sink.send(command).is_err()
+            && !touch_sink.send(command)
         {
             model.server_refused();
         }
@@ -57,6 +93,6 @@ pub(crate) fn wire(
     });
     // A refused search leaves the countdown shown, and the tap can be repeated.
     ui.on_search_server(move || {
-        let _ = sink.send(UiCommand::Server(ServerCommand::Search));
+        sink.send(UiCommand::Server(ServerCommand::Search));
     });
 }

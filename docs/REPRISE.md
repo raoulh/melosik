@@ -233,8 +233,9 @@ State as of 2026-12-24.
   over (SQ-77):
   [software/system.md](software/system.md#pico-ultra-w-image).
   The equalizer and the limiter are merged (SQ-18): `[eq]` shapes the server stream and the
-  local alarm; the board config sets the mandatory 60 Hz high-pass and a provisional limiter at
-  −10.5 dBFS: [software/audio.md](software/audio.md#equalization).
+  local alarm; the board config sets the mandatory 60 Hz high-pass and a limiter at −9.5 dBFS,
+  from the level measured on the AMP Pro (SQ-117):
+  [software/audio.md](software/audio.md#equalization).
   Audio on the board is merged (SQ-5): the RP2040 bridge on the USB-A port in host mode
   (USB-C unplugged, or it takes the port), the card named `bridge` by a udev rule, the ALSA
   defaults on it; the board config plays to it with its `PCM` volume and closes the output
@@ -282,9 +283,10 @@ State as of 2026-12-24.
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
   the bench, an AYWHP RP2040-Zero in the enclosure; firmware in Rust on embassy (D-33), merged
-  (SQ-42); board side in SQ-5. The bridge moves from jumper wires to a small PCB plugged on the
-  AMP Pro, which also drives /ENABLE, /MUTE and the booster (D-43, D-44): schematic merged
-  (SQ-100), [hw/bridge-board/README.md](../hw/bridge-board/README.md).
+  (SQ-42); board side in SQ-5. The bridge is a small board plugged on the AMP Pro, which also drives
+  /ENABLE, /MUTE and the booster (D-43, D-44, SQ-100): built by hand on a prototyping board, I2S on
+  GP1 to GP3 (SQ-117), [hw/bridge-board/README.md](../hw/bridge-board/README.md). It plays at 48 and
+  44.1 kHz since 2026-12-24, from a desktop.
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated, and so are the concept page, the mockups and the drawing generator
@@ -448,20 +450,14 @@ State as of 2026-12-24.
   `scratch/SQ-70/notes.md`, from a desktop: enumeration, status line, 30 minutes per rate with
   the port open, port opened and closed mid-play, `d` and `c`, PVDD cut, port left unread.
 - SQ-71: the board checks in [tasks/SQ-71.md](tasks/SQ-71.md#notes-at-merge), steps in
-  `scratch/SQ-71/notes.md`: first thing to run on the rewired bench, /MUTE before `t`.
-- SQ-42: USB to I2S bridge merged (D-33). Bench steps 0 to 20 in `src/bridge/README.md` and
-  the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
-  wait for a speaker (amp supply first, then the bridge USB).
-  Bench paused on 2026-12-22: the human replaces the breadboard wires with a PCB (SQ-100). State: the
-  amp answers, shows no error and switches, but no sound; notes in
-  `scratch/SQ-42/bench-2026-12-21/findings.md`.
-- SQ-100: the measurements of
-  [hw/bridge-board/README.md](../hw/bridge-board/README.md#before-ordering-the-pcb), then the
-  PCB. The firmware of `main` goes on the RP2040-Zero before it is soldered; an image older than
-  SQ-101 must not run on that board.
-- SQ-101: first power-up of that board, with a multimeter: steps 1 to 11 of
-  `scratch/SQ-101/notes.md`. Then SQ-106: `scratch/SQ-106/notes.md` (restart in BOOTSEL while a
-  sound plays).
+  `scratch/SQ-71/notes.md`, /MUTE before `t`.
+- SQ-42, SQ-100, SQ-117: the bridge board plays through the AMP Pro (2026-12-24), records in
+  `scratch/SQ-42/bench-2026-12-24/findings.md`. Left: one hour in a row, the sounds of switching on
+  and off, the latency, the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge). Power
+  order: the amp first, then the USB of the bridge; to switch off, the USB first. An image built
+  before SQ-117 must not run on this board.
+- SQ-101: the levels of the lines on the header, steps 5 to 11 of `scratch/SQ-101/notes.md`. Then
+  SQ-106: `scratch/SQ-106/notes.md` (restart in BOOTSEL while a sound plays).
 - SQ-11: impedance measurement in
   [hardware/audio.md](hardware/audio.md#measuring-the-tuning-without-a-microphone), once the
   chamber is printed and closed. Stay under 12 W with the filter running, and under 3.8 W, about
@@ -490,8 +486,8 @@ State as of 2026-12-24.
   playlist" among the sources and the alarms of an absent server: SQ-115 and SQ-113.
 
 ## Next launchable tasks
-- Code, in progress: SQ-103 (the menu of an item). SQ-92 (Network screens) can be launched. SQ-49 and
-  the SQ-5 follow-ups wait for board measurements.
+- Code, in progress: SQ-103 (the menu of an item), SQ-92 (Network screens) and SQ-113 (alarms of the
+  usual server). SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come

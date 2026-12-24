@@ -173,7 +173,7 @@ def heights(p):
     boss = (lowest(pad, [(i * ax, j * ay) for i in (-1, 1) for j in (-1, 1)])
             - p.INSERT["depth"] - p.INSERT["wall"])
     anchor = boss - touch["leaf_t"]
-    standby = surface(p.STANDBY["x"], p.STANDBY["y"]) + p.STANDBY_OUT - p.B3F["cap"][2]
+    standby = button - p.STANDBY_CAP["lift"] - p.STANDBY_CAP["flange"] - p.B3F["top"]
     return dict(pad=roof, button=button, dish=dish, encoder=dish - p.KNOB["panel"],
                 boss=boss, anchor=anchor, board=anchor - touch["post"], standby=standby,
                 light=surface(p.LIGHT["x"], p.LIGHT["y"]) - p.TOP_ROOF)

@@ -3,8 +3,9 @@
 import math
 from typing import Callable, NamedTuple
 
+from controls import standby_cap
 from front import body, face, hull, screen_clamp, speaker_ring
-from rear import bridge_support, chamber_back, drawer, plinth, rear_cap
+from rear import chamber_back, drawer, plinth, rear_cap
 from shapes import *  # noqa: F403
 from snooze import snooze_pad, snooze_stop
 
@@ -27,9 +28,9 @@ PARTS = {
     "screen-clamp": Printed(screen_clamp, (math.degrees(d.TILT) - 90, 0, 0)),
     "chamber-back": Printed(chamber_back, (-90, 0, 0)),
     "drawer": Printed(drawer, (-90, 0, 0)),
-    "bridge-support": Printed(bridge_support, (0, 0, 0)),
     "rear-cap": Printed(rear_cap, (-90, 0, 0)),
     "plinth": Printed(plinth, (0, 0, 0)),
     "snooze-pad": Printed(lambda: snooze_pad(hull()), (0, 0, 0), lambda: snooze_pad(hull(), bend=0)),
     "snooze-stop": Printed(lambda: snooze_stop(hull()), (0, 0, 0)),
+    "standby-cap": Printed(lambda: standby_cap(hull()), (0, 0, 0)),
 }

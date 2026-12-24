@@ -138,7 +138,7 @@ check "bench folders are private to the user"
 # The loop is forked by `up` and may not have run its exec yet.
 line=
 for ((i = 0; i < 50; i++)); do
-    line=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null)
+    line=$(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline")
     [[ $line == *"bash $COPY $WT loop"* ]] && break
     sleep 0.1
 done
@@ -233,13 +233,22 @@ check "down keeps the LMS log beside the step logs"
 check "down stops the loop"
 [ ! -e "$FX/bench/loop.pid" ] && [ ! -e "$CTL" ]
 check "down removes the pid file and ctl"
-bash -c 'trap "" TERM; while :; do sleep 0.2; done' "$COPY $WT loop" &
+rm -f "$FX/stuck.ready"
+bash -c 'trap "" TERM; : >"$1"; while :; do sleep 0.2; done' "$COPY $WT loop" "$FX/stuck.ready" &
 stuck=$!
 disown $stuck
 echo $stuck >"$FX/bench/loop.pid"
+# A TERM that lands before the trap would end it, and the case would pass without a KILL.
+for ((i = 0; i < 50; i++)); do
+    [ -e "$FX/stuck.ready" ] && break
+    sleep 0.1
+done
+[ -e "$FX/stuck.ready" ]
+check "the stuck loop ignores TERM"
 bash "$BENCH_SH" "$WT" down >"$FX/down.log" 2>&1
 ! kill -0 $stuck 2>/dev/null
 check "down kills a loop that ignores TERM"
+kill -KILL $stuck 2>/dev/null
 grep -q "^ps -aq --filter label=melosik.task=.* --filter label=melosik.bench" "$FX/calls" &&
     grep -q "^network ls -q --filter label=melosik.task=" "$FX/calls" &&
     ! grep -q -E "ancestor=|^rm .*lmscommunity" "$FX/calls"

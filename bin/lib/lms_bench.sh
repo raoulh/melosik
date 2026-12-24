@@ -262,7 +262,7 @@ ctl_loop() {
 
 # owned <pid> <text>: the process still runs that command line (pids get reused).
 owned() {
-    [[ $1 =~ ^[0-9]+$ ]] && tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null | grep -q -F -- "$2"
+    [[ $1 =~ ^[0-9]+$ ]] && tr '\0' ' ' 2>/dev/null <"/proc/$1/cmdline" | grep -q -F -- "$2"
 }
 
 alive() {

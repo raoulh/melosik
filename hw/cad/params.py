@@ -12,7 +12,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "enclosure-a"))
 import dims as d  # noqa: E402
 
-BED = 256.0
+# Bambu Lab H2D, 325 x 320 x 325 with one nozzle, 300 wide with two:
+# https://bambulab.com/es/h2d/tech-specs, read on 2026-12-23.
+BED = (300.0, 320.0, 325.0)
 GAP = d.GAP
 VOLUME_L, VOLUME_TOL = 1.12, 0.05  # docs/hardware/enclosure-a.md
 
@@ -27,61 +29,125 @@ BOSS = INSERT["d"] + 2 * INSERT["wall"] + 0.6
 
 M3 = 3.4  # ISO 273, medium fit
 M3_HEAD = 6.8  # ISO 10642 countersunk head, 6.72 at most
+# Thread pitch 0.5: five threads, reached only if a gasket is not pressed at all.
+MIN_THREAD = 2.5
 M25 = 2.9  # ISO 273, medium fit
 
-# --- front shell -----------------------------------------------------------------------------
+# --- rear cap -----------------------------------------------------------------------------------
+CAP_T = 2.5
+# Holes behind the radiator: 283 of them, 16 cm2 in all.
+GRILLE = dict(r=47.0, pitch=5.2, centre=3.8, fall=2.2, power=1.6)
+# Recess of the connectors, open to the rear so that they are reached with the cap on.
+NICHE = dict(x0=126.0, x1=201.0, z0=14.0 + d.BLOCK[1], z1=108.0 + d.BLOCK[1], r=10.0, t=1.5)
+MAGNET_SEAT = dict(d=d.MAGNET["d"] + 0.2, depth=d.MAGNET["t"] + 0.1)
+# Four pegs under the cap, a magnet at the end of each and one facing it: they centre it and hold it.
+# end: left between peg and seat, so that the cap rests on its edge.
+CAP_PEG = dict(d=9.0, play=0.3, end=0.3, rim=2.0, socket=2.5, wall=1.0)
+CAP_PEGS = dict(body=((-4.4, 24.0), (-4.4, 96.0)), drawer=((214.0, 38.0), (214.0, 78.0)))  # (x, z)
+
+# --- plinth and air inlet -----------------------------------------------------------------------
+PLINTH = dict(x0=40.0, x1=176.0, y0=14.0, y1=124.0, h=4.0, r=25.0)
+PLINTH_SCREWS = ((64.0, 30.0), (64.0, 104.0), (166.0, 30.0), (166.0, 104.0))  # (x, y)
+INLET = dict(x0=121.0, pitch=7.0, count=5, w=3.0, y0=40.0, y1=96.0)  # slots of the floor
+PLINTH_AIR = dict(x0=117.0, x1=157.0, y0=36.0, y1=100.0)
+
+# --- light sensor -------------------------------------------------------------------------------
+# Grooves holding the two long edges of the board. Free width along these edges: to be measured.
+LIGHT_SEAT = dict(play=0.3, lip=1.5, lip_t=1.5, wall=2.0)
+
+# --- body --------------------------------------------------------------------------------------
 SPK_BOLT, SPK_SCREWS = 90.0, 6  # Dayton RS100-4 datasheet
-SPK_BOSS_N = 8.0  # end of the bosses, from the outside face
+SPK_BOSS_N = 8.0  # end of the bosses inside the chamber
 # Pan head screws, ISO lengths. Whatever the compression of the gasket, they hold in the insert and
 # do not reach the bottom of its hole.
-SPK_SCREW, PR_SCREW = 10.0, 12.0
+SPK_SCREW, PR_SCREW = 10.0, 10.0
 WASHER_T = 0.5  # ISO 7089, M3
 GASKET_RANGE = (0.0, d.GASKET_FREE)
+SPK_CUT, SPK_FLANGE = d.SPK["cut"] + 1.0, d.SPK["flange"] + 2.0  # openings of the body
 WIRE_HOLE = dict(y=60.0, z=56.0, d=5.0)  # both speaker wires, sealed after assembly
-# (x, y) of the M3 screws of the top, clear of the bar, the knob and the standby cap.
-TOP_SCREWS = [(8.0, 27.0), (104.0, 27.0), (8.0, 108.0), (117.0, 108.0), (202.0, 108.0), (202.0, 52.0)]
-TOP_BLOCK_H = 10.0
+BACK_SEAT = 1.5  # depth, in the outer wall, of the seat of the chamber back
+BACK_SEAT_X = 110.5  # it ends in the middle of the partition
 
-# The screen sits between ribs; the frame holds it from behind through a foam strip. The thickness of
-# the screen is to be measured: the foam takes up the difference, so its own thickness follows it.
-SCREEN_FIT = 0.5
-SCREEN_RIB = 1.6
-# Ribs under the glass, from its axis: they carry it by its two lower corners, on each side of
-# the tail.
-SCREEN_LOW_RIBS = ((-34.0, d.TAIL["x0"] - GAP), (d.TAIL["x1"] + GAP, 42.0))
-FRAME = dict(t=3.0, overlap=3.0, foam=1.0, rim=2.0, boss_s=48.0, boss_n=9.0, top_x=(124.0, 187.0), low_x=(124.0, 195.0))
+# --- face, screen and clamp --------------------------------------------------------------------
+# The glass lies in the pocket on its own adhesive tape, never proud of the face: seven layers of
+# 0.2, 0.05 more than the glass and the tape. glass_gap to be set on the test piece.
+POCKET = 1.4
+GLASS_GAP = 0.3
+LIP_T = 1.0  # face in front of the module and of the fold of the flexes
+MODULE_GAP = dict(face=0.6, body=1.5)
+# Room for the fold of the flexes under the glass. How far they stand out is to be measured: this
+# holds a half circle for an adapter 6 mm behind the glass, more than TAIL["fold"].
+FOLD_ROOM = 5.5
+# Holes to push the glass out from behind, through the wall of the body and the face.
+PUSH = dict(s=30.0, body=3.2, face=2.2)
+# Window of the body behind the module: below the glass for the flexes, above the module.
+WINDOW_LOW, WINDOW_TOP = 6.0, 1.6
+# The clamp presses the module forwards through a strip of foam and its screws hold the face.
+# ISO 4762 M3 x 8 through the clamp and the wall, tapping in the face: 2 mm of thread.
+CLAMP = dict(t=3.0, screw_x=30.0, screw_low=10.8, screw_top=6.6, head_d=5.5, head_k=3.0, tap=2.5, bite=2.5)
+# Frame of the clamp: edges inside those of the module, sides, bars below and above the glass.
+CLAMP_X = (0.8, 0.6)
+CLAMP_SIDES = (12.0, 5.7)
+CLAMP_LOW, CLAMP_TOP = (15.8, 5.8), (1.6, 11.6)
+# Free strips of the back of the module, from its left edge, read on photos: to be measured.
+CLAMP_PADS = ((1.2, 12.4), (70.5, 75.4))
+CLAMP_PAD_END = (2.0, 1.0)
+FOAM_T = 1.0
+PAD_H = 2.8  # pads of the clamp in front of its plate, to be set on the test piece
+# Crush of the foam: none, and the module is not held; 0.2, and the tape alone resists the push on
+# the glass.
+SQUEEZE = d.FRONT + d.SCREEN["thick"] + FOAM_T - (d.FRONT_ROOM - PAD_H)
+if not 0.0 < SQUEEZE < 0.2:
+    raise ValueError(f"foam behind the screen crushed by {SQUEEZE:.2f} mm, out of 0 to 0.2")
+
+# --- ring --------------------------------------------------------------------------------------
+RING_GAP = 0.4  # around it, in the face: it comes off by hand
+RING_HEAD = dict(d=7.0, bolt=90.8, n0=-6.45)  # pockets for the heads of the speaker screws
+MAGNET_BOLT = 93.0  # as far out as the ring allows, still over the heads
+MAGNET_HOLE = dict(d=d.MAGNET["d"] + 0.2, n0=-8.5)
+
+# --- openings on top ---------------------------------------------------------------------------
+# (x, y) of their axes; the surface is curved there, so their heights follow from the hull.
+TOP_ROOF = 3.0  # thickness of the material around them, under the lowest point of the surface
+PAD = dict(x=148.0, y=52.0, half_l=23.0, half_w=12.0, rim=4.0)
+KNOB = dict(x=148.0, y=102.0, dish=6.0, gap=2.0, flare=0.5, land=46.0, panel=2.0)
+DISH_PROBE = 2.5  # the dish is measured from the surface this far outside its floor
+STANDBY = dict(x=179.0, y=102.0, land=19.0, hole=11.0)
+LIGHT = dict(x=117.0, y=102.0, d=3.5)
 
 # --- screen ribbon ------------------------------------------------------------------------------
-# 40 wires, 0.5 mm apart, 150 mm long: docs/hardware/cpu-display.md. Width, thickness, smallest bend
-# radius and height of the 45 degree fold are to be measured, these are upper bounds.
-RIBBON = dict(w=21.0, t=0.5, length=150.0, bend=3.0, fold=2.0)
+# 40 wires, 0.5 mm apart, 200 mm long: docs/hardware/cpu-display.md. Width, thickness, smallest bend
+# radius, height of the 45 degree fold and length inside each connector (plug) are to be measured,
+# these are upper bounds.
+RIBBON = dict(w=21.0, t=0.5, length=200.0, bend=3.0, fold=2.0, plug=4.0)
+# Drawer pulled by this much to plug the ribbon: most of its connector is then behind the body.
+RIBBON_OUT = 56.0
+# With the drawer home, what is left of the ribbon hangs in a loop between the screen and the amp.
+RIBBON_LOOP = dict(y0=20.0, y1=38.0)
 RIBBON_END = 2.0  # length of the ribbon next to a connector that may be closer than GAP to it
 
-# --- grille ----------------------------------------------------------------------------------
-# The spine ties the bars together, which are too supple on their own over the diameter. A peg is
-# narrower than the ring: as wide, it would be tangent to both its faces and the mesh would not
-# close.
-GRILLE = dict(gap=d.GRILLE_GAP, face=2.0, ring_in=100.0, ring_out=106.0, slot=4.0, bar=2.4, spine=2.4,
-              peg=2.8, peg_len=5.0, peg_fit=0.2, peg_angles=(30, 150, 210, 330))
-
 # --- chamber back and drawer -------------------------------------------------------------------
-BACK_GAP = 0.2  # each side of the seam between the two back plates
-PLATE_TOP_GAP = 0.3  # the rear plate of the drawer slides under the top
-UPS_POCKET = 1.0  # the pins under the UPS module reach the floor without it
+BACK_GAP = 0.2  # play around the chamber back and the drawer plate
+FLANK = 1.1  # an inset of the hull is taken along X and Z: its slanted flanks are up to 8 % closer
+# Centres (x, z) of the screws of the chamber back, in the thick margins of the body. None along the
+# divider: the bead of sealant holds it there.
+BACK_SCREWS = ((-4.5, 44.0), (-4.5, 78.0), (30.0, 122.5), (98.0, 122.5), (30.0, -2.5), (98.0, -2.5))
+PR_HOLE = 7.5  # depth of the holes of the radiator inserts, for the longest reach of the screw
+DRAWER_SCREWS = ((118.0, 5.0), (118.0, 104.0), (213.0, 20.0), (213.0, 102.0))  # (x, z)
 # Hole spacing of the UPS module: Waveshare CAD. Centred on the board, for M3 screws: both to be
 # measured.
 UPS_HOLES = (46.0, 86.0)
 UPS_RAIL_W = 9.0  # a countersunk M3 head fits in its underside
-UPS_RAIL_LIFT = 0.2  # above the pocket floor, on which the rails slide
+UPS_TRAY = dict(z0=-1.0, x0=124.0, rim=12.0)  # floor under the rails
 # Under the UPS module, strip without pins or parts along each pair of holes. Assumed: to be
 # measured, it bounds the width of the rails.
 UPS_FREE_W = 11.0
-# Amp4 STEP file: 4 holes Ø3.5, 58 x 49 mm apart, along Y and X here. Placeholder: the AMP Pro
-# and the RP2040-Zero go on the same tray, their hole positions are to be measured.
-AMP4_HOLES = (49.0, 58.0)
 AMP_PRO_HOLES = []  # (x, y, diameter), to be measured
-BRIDGE_HOLES = []  # (x, y, diameter), to be measured
 WIRING_HOLES = []  # (x, y, diameter), to be measured
+# hw/bridge-board/README.md: two holes and the ring kept clear around them. To be measured.
+BRIDGE_HOLES = [(183.0, 106.0), (196.0, 106.0)]
+BRIDGE_COLUMN = 7.0
+VENTS_HIGH = dict(x0=131.0, pitch=7.0, count=10, w=3.0, z0=97.0, z1=106.0)  # above the Luckfox
 LF_HOLE_INSET = d.LF["hole"]  # Luckfox STEP file: 4 holes Ø2.7, 45 mm apart
 LF_STANDOFF = 5.2
 LF_REAR_PARTS = 44.3  # Luckfox STEP file: rear end of the parts under the board, before the holes
@@ -98,23 +164,24 @@ LF_LOW = dict(y=27.0, top=8.5)
 # Luckfox STEP file: 40-pin connector of the screen, centre from the left and front edges.
 # Its section shows a slot open upwards: entry from the top, to be confirmed on the board.
 LF_FPC = dict(x=41.2, y=13.0, w=3.5, top=d.LF["fpc"])
-DRAWER_WALL_Z0 = 14.0  # clears the lower screw blocks of the shell
+DRAWER_WALL_Z0 = 14.0
+# Opening of the right wall for the cable of the switch: its connector, to be measured, goes through.
+SWITCH_CABLE = dict(y0=70.0, y1=86.0, z0=16.0, z1=30.0)
 # Side walls of the drawer. The left one stays under the hole of the speaker wires, the right one
-# under the upper screw blocks and, at the front, behind the tilted screen.
+# is lower at the front, behind the tilted screen.
 DRAWER_LEFT = dict(x0=113.0, x1=116.0, z1=50.0)
 DRAWER_RIGHT = dict(x0=203.0, x1=206.0, z1=106.0, front_z=50.0)
 TRAY_RIB = 6.0
 # One opening for the USB-A and the RJ45 of the Luckfox, too close for a wall between them.
 PORTS = dict(x0=d.LF_PORTS["x0"] - d.GAP, x1=d.LF_PORTS["x1"] + d.GAP, z1=d.LF_PORTS["z1"] + d.GAP)
 
-# --- top and snooze bar --------------------------------------------------------------------------
+# --- under the top -------------------------------------------------------------------------------
 ENC_BODY = (12.5, d.ENC["body_w"])  # Bourns PEC11R datasheet
 ENC_FIT = 0.5
 ENC_HOLE = 7.5
-STANDBY_HOLE = 9.7
-# Height of the B3F-4055 with its B32-1610 cap: to be measured, it sets the washers under the posts.
-STANDBY_POSTS = [(183.6, 37.0), (191.5, 50.0)]
-STANDBY_POST_H = 8.0
+ENC_FRAME = dict(h=1.0, wall=2.0)  # on three sides of its body: it cannot turn with the knob
+STRIP_T = 1.6  # strip board of both circuits
+PIN_TAIL = 2.0  # wires and pins under them are cut to this length
 
 # Omron D2F-01F, https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf. op: height of the
 # plunger above the board when the contact switches, 5.5 above the mounting holes, themselves
@@ -123,19 +190,25 @@ STANDBY_POST_H = 8.0
 D2F = dict(body=(12.8, 5.8, 6.5), plunger=(1.2, 2.9), dx=1.95, op=7.0, op_tol=0.3, pt=0.5, ot=0.25, md=0.12,
            force=0.74)
 
-SNOOZE = dict(
-    pivot_y=d.SNOOZE["y1"], pivot_z=121.5, knuckle=2.6,
-    # At the front edge, 1.26 at the plungers. With 2.0, a switch at the top of its tolerance
-    # range would eat the whole travel: 0.2 of play, 0.8 of plunger, the tab bending on top.
-    stroke=2.6,
-    pcb_y=(31.0, 44.0), pcb_x=(116.5, 177.5), pcb_t=d.SNOOZE["pcb_t"], posts_x=(121.0, 173.0), post_y=37.0,
-    switches_x=(133.0, 161.0), plunger_y=37.0,  # axes of the plungers, not of the bodies
-    # Steel pins, tight in the bar and free in the ears of the bracket. To be set on the test piece.
-    pin=2.0, pin_tight=2.0, pin_hole=2.2, pin_len=14.0,
-    ears_x=(124.0, 170.0), ear_t=3.0, ear_play=0.4,
-    bracket_y=(45.5, 60.0), bracket_t=3.0, bracket_screws=(140.0, 154.0), bracket_screw_y=55.0,
-    skin=2.0, corner=3.0, bevel=1.2, relief=0.6, heel_x=(136.0, 158.0), heel_gap=0.1,
-    # Flexible parts, to be confirmed on the test piece.
-    tab_t=0.8, tab_w=4.0, tab_z=122.2, tab_stem=3.5, tab_gap=0.2,
-    leaf_t=1.0, leaf_w=5.0, leaf_len=19.0, leaf_x=157.0, leaf_y=31.0,
+# Snooze pad. Its base is flat, all of it lies on the bed: block, leaves, tabs. Heights above the
+# board of the switches: rest, then stop. The leaves and tabs are to be confirmed on a test piece.
+TOUCH = dict(
+    play=0.5, hollow=1.0,  # around the visible part, and depth of its hollow: form of the study
+    half_x=25.5, half_y=14.5, corner=2.0, relief=0.7,  # block under the roof
+    anchor=(30.5, 17.5),  # from the centre of the pad to its four screws
+    stop=6.4, post=8.2,  # above the board: where the pad lands, and underside of its anchors
+    leaf_t=0.8, leaf_w=4.0, lug=8.0,
+    tab_t=0.8, tab_w=4.0, tab_len=22.0, tab_side=1.9, tab_room=1.0,
+    plungers=(-12.0, 12.0),  # from the centre of the pad, along X
 )
+TOUCH_FRAME = dict(x0=113.0, x1=183.0, y0=29.0, y1=75.0, corner=3.0, window=(26.0, 9.0))  # the board too
+TOUCH_SCREW = 16.0  # M3 ISO 4762, from under the board to the inserts of the roof
+
+# Standby button. Omron B3F-4055, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf, and
+# its cap B32-1610, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b32.pdf. case_h: height of the
+# flat version of the switch, plunger included; cap: diameter, underside and top above the board.
+B3F = dict(side=12.0, case_h=4.3, cap=(9.5, 4.5, 11.5))
+STANDBY_OUT = 1.5  # top of the cap above the surface, on its axis
+STANDBY_BOARD = dict(x0=165.0, x1=197.0, y0=85.0, y1=109.0, screws=((170.4, 89.9), (190.4, 104.0)))
+STANDBY_SCREW = 6.0
+M3_CAP = dict(d=5.5, h=3.0)  # head of ISO 4762 M3

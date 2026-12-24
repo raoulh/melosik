@@ -11,6 +11,8 @@ use melosik_core::{Mac, PlayerIdentity};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
+use crate::settings::RETRY_DELAY;
+
 pub const FILE: &str = "identity.toml";
 
 /// Last resort when neither the config nor the host gives a name.
@@ -31,6 +33,15 @@ pub struct Sources {
     pub cli_name: Option<String>,
     pub config_name: Option<String>,
     pub hostname: Option<String>,
+}
+
+impl Sources {
+    /// Whether the command line sets the name, over any rename.
+    pub fn name_is_fixed(&self) -> bool {
+        self.cli_name
+            .as_deref()
+            .is_some_and(|n| !n.trim().is_empty())
+    }
 }
 
 /// MAC: config > stored > drawn. Name: command line > set from LMS > config > host name.
@@ -112,33 +123,64 @@ pub fn random_mac() -> Mac {
     Mac([(a & 0xfc) | 0x02, b, c, d, e, f])
 }
 
-/// Saves every name LMS sets, so that a rename made in the server survives a restart.
+/// Saves every new name, from LMS or from the screen, so that it survives a restart. `asked`
+/// is heard apart from `names`: the player takes a rename only once it has looked up and
+/// reached the server. `lost` holds while the disk refuses the last name.
 pub async fn keep_name(
     data_dir: PathBuf,
     mut stored: Stored,
-    current: String,
+    mut current: String,
     mut names: watch::Receiver<String>,
+    mut asked: watch::Receiver<String>,
+    lost: watch::Sender<bool>,
 ) {
-    let mut current = current;
-    while names.changed().await.is_ok() {
-        let name = names.borrow_and_update().clone();
-        if name.trim().is_empty() || name == current {
+    let mut unsaved: Option<String> = None;
+    loop {
+        // Names first: what the screen just asked is newer than what the player echoes.
+        let name = tokio::select! {
+            biased;
+            heard = names.changed() => {
+                if heard.is_err() {
+                    return;
+                }
+                names.borrow_and_update().clone()
+            }
+            Ok(()) = asked.changed() => asked.borrow_and_update().clone(),
+            () = tokio::time::sleep(RETRY_DELAY), if unsaved.is_some() => {
+                unsaved.clone().unwrap_or_default()
+            }
+        };
+        // After a failure even the name last written is written again: the disk is in doubt.
+        if name.trim().is_empty() || (name == current && unsaved.is_none()) {
             continue;
         }
-        current.clone_from(&name);
         stored.name = Some(name.clone());
         let (dir, copy) = (data_dir.clone(), stored.clone());
-        match tokio::task::spawn_blocking(move || save(&dir, &copy)).await {
-            Ok(Ok(())) => tracing::info!(name, "player renamed from the server"),
-            Ok(Err(e)) => tracing::error!("player name {name:?} not saved: {e}"),
-            Err(e) => tracing::error!("player name {name:?} not saved: {e}"),
+        let written = tokio::task::spawn_blocking(move || save(&dir, &copy))
+            .await
+            .unwrap_or_else(|e| Err(io::Error::other(e)));
+        match written {
+            Ok(()) => {
+                tracing::info!(name, "player renamed");
+                current = name;
+                unsaved = None;
+            }
+            Err(e) => {
+                // One line per series of failures: retries go on as long as the disk refuses.
+                if unsaved.is_none() {
+                    tracing::error!("player name {name:?} not saved: {e}");
+                }
+                unsaved = Some(name);
+            }
         }
+        lost.send_if_modified(|was| std::mem::replace(was, unsaved.is_some()) != unsaved.is_some());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::logged;
 
     const DRAWN: Mac = Mac([0x02, 1, 2, 3, 4, 5]);
 
@@ -243,6 +285,17 @@ mod tests {
     }
 
     #[test]
+    fn only_a_name_on_the_command_line_is_fixed() {
+        let with = |cli_name: Option<&str>| Sources {
+            cli_name: cli_name.map(Into::into),
+            ..sources()
+        };
+        assert!(with(Some("Kitchen")).name_is_fixed());
+        assert!(!with(Some("  ")).name_is_fixed());
+        assert!(!with(None).name_is_fixed());
+    }
+
+    #[test]
     fn a_corrupt_file_is_set_aside_and_replaced() {
         let (_dir, data) = data_dir();
         std::fs::create_dir_all(&data).unwrap();
@@ -278,16 +331,81 @@ mod tests {
         );
     }
 
+    /// A running `keep_name` and both ways a name reaches it.
+    struct Keeper {
+        names: watch::Sender<String>,
+        asked: watch::Sender<String>,
+        lost: watch::Receiver<bool>,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    fn keeper(data: PathBuf, stored: Stored, current: &str) -> Keeper {
+        let (names, heard) = watch::channel(current.to_owned());
+        let (asked, renames) = watch::channel(current.to_owned());
+        let (lost_tx, lost) = watch::channel(false);
+        let task = tokio::spawn(keep_name(
+            data,
+            stored,
+            current.to_owned(),
+            heard,
+            renames,
+            lost_tx,
+        ));
+        Keeper {
+            names,
+            asked,
+            lost,
+            task,
+        }
+    }
+
+    impl Keeper {
+        async fn end(self) {
+            drop(self.names);
+            self.task.await.unwrap();
+        }
+
+        async fn until(&mut self, lost: bool) {
+            let wait = self.lost.wait_for(|l| *l == lost);
+            tokio::time::timeout(RETRY_DELAY * 2, wait)
+                .await
+                .expect("no change")
+                .unwrap();
+        }
+    }
+
+    fn on_disk(data: &Path) -> Option<String> {
+        store::load::<Stored>(&data.join(FILE)).value.name
+    }
+
+    async fn until_on_disk(data: &Path, name: &str) {
+        // A `store::load` here would delete the temporary file of the save it waits for.
+        let line = format!("name = \"{name}\"");
+        let written = async {
+            while !std::fs::read_to_string(data.join(FILE)).is_ok_and(|text| text.contains(&line)) {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(RETRY_DELAY, written)
+            .await
+            .expect("not written");
+    }
+
+    /// A data folder that cannot be made: a file is in the way.
+    fn blocked() -> (tempfile::TempDir, PathBuf) {
+        let (dir, data) = data_dir();
+        std::fs::write(&data, "").unwrap();
+        (dir, data)
+    }
+
     #[tokio::test]
     async fn a_name_set_from_lms_survives_a_restart() {
         let (_dir, data) = data_dir();
         let (id, stored) = load(&data, &sources());
-        let (tx, rx) = watch::channel(id.name.clone());
-        let keeper = tokio::spawn(keep_name(data.clone(), stored, id.name.clone(), rx));
-        tx.send_replace(String::new());
-        tx.send_replace("Kitchen".into());
-        drop(tx);
-        keeper.await.unwrap();
+        let keeper = keeper(data.clone(), stored, &id.name);
+        keeper.names.send_replace(String::new());
+        keeper.names.send_replace("Kitchen".into());
+        keeper.end().await;
         let (again, stored) = load(&data, &sources());
         assert_eq!(again.name, "Kitchen");
         assert_eq!(
@@ -302,31 +420,89 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_current_name_echoed_by_lms_is_not_stored() {
+    async fn a_rename_from_the_screen_does_not_wait_for_the_player() {
         let (_dir, data) = data_dir();
         let (id, stored) = load(&data, &sources());
-        let (tx, rx) = watch::channel(id.name.clone());
-        let keeper = tokio::spawn(keep_name(data.clone(), stored, id.name.clone(), rx));
-        tx.send_replace("host".into());
-        drop(tx);
-        keeper.await.unwrap();
-        assert_eq!(load(&data, &sources()).1.name, None);
+        let keeper = keeper(data.clone(), stored, &id.name);
+        keeper.asked.send_replace("Loft".into());
+        until_on_disk(&data, "Loft").await;
+        std::fs::remove_file(data.join(FILE)).unwrap();
+        keeper.names.send_replace("Loft".into());
+        keeper.end().await;
+        assert_eq!(on_disk(&data), None, "the echo is not written again");
     }
 
     #[tokio::test]
-    async fn a_name_that_cannot_be_saved_is_logged_and_kept_in_memory() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("file");
-        std::fs::write(&file, "").unwrap();
-        let (tx, rx) = watch::channel("a".to_owned());
-        let keeper = tokio::spawn(keep_name(
-            file.join("data"),
-            Stored::default(),
-            "a".into(),
-            rx,
-        ));
-        tx.send_replace("b".into());
-        drop(tx);
-        keeper.await.unwrap();
+    async fn the_current_name_echoed_by_lms_is_not_stored() {
+        let (_dir, data) = data_dir();
+        let (id, stored) = load(&data, &sources());
+        let keeper = keeper(data.clone(), stored, &id.name);
+        keeper.names.send_replace("host".into());
+        keeper.end().await;
+        assert_eq!(on_disk(&data), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_same_name_sent_again_is_tried_again() {
+        let (_dir, data) = blocked();
+        let mut keeper = keeper(data.clone(), Stored::default(), "a");
+        keeper.asked.send_replace("b".into());
+        keeper.until(true).await;
+        std::fs::remove_file(&data).unwrap();
+        let sent_at = tokio::time::Instant::now();
+        keeper.asked.send_replace("b".into());
+        keeper.until(false).await;
+        assert!(sent_at.elapsed() < RETRY_DELAY);
+        assert_eq!(on_disk(&data).as_deref(), Some("b"));
+        keeper.end().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_name_is_retried_alone() {
+        let (_dir, data) = blocked();
+        let mut keeper = keeper(data.clone(), Stored::default(), "a");
+        keeper.asked.send_replace("b".into());
+        keeper.until(true).await;
+        std::fs::remove_file(&data).unwrap();
+        let failed_at = tokio::time::Instant::now();
+        keeper.until(false).await;
+        assert!(failed_at.elapsed() >= RETRY_DELAY);
+        assert_eq!(on_disk(&data).as_deref(), Some("b"));
+        keeper.end().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn after_a_failure_any_other_name_is_written() {
+        for name in ["c", "a"] {
+            let (_dir, data) = blocked();
+            let mut keeper = keeper(data.clone(), Stored::default(), "a");
+            keeper.asked.send_replace("b".into());
+            keeper.until(true).await;
+            std::fs::remove_file(&data).unwrap();
+            keeper.names.send_replace(name.into());
+            keeper.until(false).await;
+            assert_eq!(on_disk(&data).as_deref(), Some(name));
+            keeper.end().await;
+        }
+    }
+
+    #[test]
+    fn a_series_of_refused_writes_is_logged_once() {
+        let (_dir, data) = blocked();
+        let ((), log) = logged(|| {
+            let io = tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .start_paused(true)
+                .build()
+                .unwrap();
+            io.block_on(async {
+                let mut keeper = keeper(data.clone(), Stored::default(), "a");
+                keeper.asked.send_replace("b".into());
+                keeper.until(true).await;
+                keeper.names.send_replace("c".into());
+                keeper.end().await;
+            });
+        });
+        assert_eq!(log.matches("not saved").count(), 1, "{log}");
     }
 }

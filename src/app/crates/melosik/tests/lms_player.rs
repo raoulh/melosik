@@ -2591,7 +2591,8 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
     let (to_alarm, _alarm) = tokio::sync::mpsc::channel(1);
     let (to_settings, _settings) = tokio::sync::mpsc::channel(1);
     let (knob, activity) = Default::default();
-    let sink = CommandQueue::new(to_lms, to_alarm, to_settings, knob, activity);
+    let (names, _) = tokio::sync::watch::channel(String::new());
+    let sink = CommandQueue::new(to_lms, to_alarm, to_settings, names, knob, activity);
     let screen = Screen {
         covers: None::<Shown>,
         cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
@@ -2680,6 +2681,154 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         answers.iter().all(|a| a.result == Ok(LmsReply::Done)),
         "{answers:?}"
     );
+}
+
+async fn named(c: &Client<HyperTransport>, want: &str) {
+    let deadline = Instant::now() + EVENT_TIMEOUT;
+    loop {
+        let entry = seen(c).await;
+        if entry["name"] == want {
+            return;
+        }
+        assert!(Instant::now() < deadline, "want {want:?}: {entry}");
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// A rename goes to LMS at once; one made while LMS is stopped stays on the player, which
+/// gives it when LMS is back.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_rename_reaches_lms_at_once_or_when_it_comes_back() {
+    use melosik::commands::{COMMAND_QUEUE, CommandQueue};
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik::identity::{self, Stored};
+    use melosik::{milestones::Milestones, output, player};
+    use melosik_core::{CommandSink, Lane, LmsAction, LmsAnswer, LmsReply, LmsRequest};
+    use melosik_core::{PlayerIdentity, Ticket, UiCommand, UiUpdate};
+    use std::sync::Arc;
+
+    let bench = bench();
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let text = format!(
+        "version = 1\n[server]\nhost = {:?}\n[audio]\noutput = \"null\"\n\
+         [paths]\ndata_dir = {data:?}\ncache_dir = {:?}\n",
+        bench.host(),
+        dir.path().join("cache"),
+    );
+    let config = melosik_config::parse(&text, None, &melosik_config::Env::default()).unwrap();
+    let who = PlayerIdentity {
+        mac: Mac([0x02, 0x00, 0x00, 0x00, 0x29, 90]),
+        name: NAME.into(),
+    };
+    let out = output::build(&output::spec(&config.audio), &config.audio).unwrap();
+    let out = output::Output::ready(out);
+    let engine = player::start_engine(out, &config.audio, None, player::Fault::None).unwrap();
+    let mut tasks = tokio::task::JoinSet::new();
+    let started = std::time::Instant::now();
+    let mut links = player::spawn_io(
+        &mut tasks,
+        &config,
+        &who,
+        Stored::default(),
+        engine,
+        Arc::new(Milestones::new(started, || None)),
+        started,
+    );
+
+    let (to_lms, commands) = tokio::sync::mpsc::channel(COMMAND_QUEUE);
+    let (to_alarm, _alarm) = tokio::sync::mpsc::channel(1);
+    let (to_settings, _settings) = tokio::sync::mpsc::channel(1);
+    let (knob, activity) = Default::default();
+    let sink = CommandQueue::new(
+        to_lms,
+        to_alarm,
+        to_settings,
+        links.rename.clone(),
+        knob,
+        activity,
+    );
+    let (answers_tx, mut answers) = tokio::sync::mpsc::unbounded_channel::<LmsAnswer>();
+    let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(dir.path().join("covers"), 8, melosik::art::readable),
+        post: move |u: UiUpdate| {
+            if let UiUpdate::Answer(a) = u {
+                let _ = answers_tx.send(a);
+            }
+        },
+        turns,
+        commands: Commands::new(commands, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: None,
+        alarm: melosik::alarm::server_news().0,
+    };
+    let server = Server {
+        host: bench.host().to_owned(),
+        port: bench.http_port(),
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let (_joined_tx, joined) = tokio::sync::watch::channel(None);
+    let controller = follow(Some(server), joined, 0, connect, who.mac, screen);
+    let rename = |seq, name: &str| {
+        let ticket = Ticket {
+            lane: Lane::PlayerName,
+            seq,
+        };
+        let action = LmsAction::Rename(name.into());
+        sink.send(UiCommand::Lms(LmsRequest { ticket, action }))
+            .expect("room in the queue");
+    };
+    let c = client(&bench, who.mac);
+    let script = async {
+        named(&c, NAME).await;
+        // The controller answers "not connected" before its own session is up.
+        let mut seq = 0;
+        let deadline = Instant::now() + EVENT_TIMEOUT;
+        loop {
+            seq += 1;
+            rename(seq, "Chambre d'été");
+            let answer = answers.recv().await.unwrap();
+            if answer.result == Ok(LmsReply::Done) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{answer:?}");
+            tokio::time::sleep(POLL).await;
+        }
+        named(&c, "Chambre d'été").await;
+
+        let b = bench.clone();
+        let restart = tokio::task::spawn_blocking(move || b.restart_lms(RESTART_TIMEOUT));
+        let stopped = links.server.wait_for(Option::is_none);
+        tokio::time::timeout(RESTART_TIMEOUT, stopped)
+            .await
+            .expect("LMS stops")
+            .unwrap();
+        rename(seq + 1, "Attic");
+        let answer = answers.recv().await.unwrap();
+        assert!(answer.result.is_err(), "{answer:?}");
+        restart.await.unwrap().unwrap_or_else(|e| panic!("{e}"));
+        named(&c, "Attic").await;
+        let sources = identity::Sources {
+            config_mac: Some(who.mac.to_string()),
+            cli_name: None,
+            config_name: Some(NAME.into()),
+            hostname: None,
+        };
+        assert_eq!(identity::load(&data, &sources).0.name, "Attic");
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
 }
 
 /// LMS fades the volume by itself on a pause, a resume and a track start: the player hears it,

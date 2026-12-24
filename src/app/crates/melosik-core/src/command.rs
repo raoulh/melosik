@@ -13,6 +13,7 @@ pub enum Lane {
     AlarmDefault,
     /// The lists of an alarm's source: Browse stays open under them, with its own requests.
     Pick,
+    PlayerName,
     /// The menu of an item, whatever screen opened it.
     ItemMenu,
     /// The commands run from it: closing the menu must not hide that one failed.

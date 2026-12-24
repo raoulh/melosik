@@ -169,6 +169,37 @@ async fn a_name_set_by_lms_is_passed_on() {
 }
 
 #[tokio::test]
+async fn a_name_chosen_on_the_player_is_kept_and_given_when_lms_asks() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let mut p = start(config(Some("127.0.0.1"), port(&lms)));
+
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    p.rename.send_replace("Bedroom".into());
+    within(p.name.wait_for(|n| n == "Bedroom")).await.unwrap();
+    conn.send(b"setd", b"\x00").await;
+    assert_eq!(conn.expect(b"SETD").await, b"\x00Bedroom\x00");
+    p.task.abort();
+}
+
+#[tokio::test]
+async fn a_name_chosen_without_a_server_is_given_at_the_next_connection() {
+    let gone = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let port = port(&gone);
+    drop(gone);
+    let mut p = start(config(Some("127.0.0.1"), port));
+    p.rename.send_replace("Bedroom".into());
+    within(p.name.wait_for(|n| n == "Bedroom")).await.unwrap();
+
+    let lms = listener(Ipv4Addr::LOCALHOST, port).await;
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    conn.send(b"setd", b"\x00").await;
+    assert_eq!(conn.expect(b"SETD").await, b"\x00Bedroom\x00");
+    p.task.abort();
+}
+
+#[tokio::test]
 async fn connected_is_set_once_the_server_speaks_and_cleared_when_it_goes() {
     let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
     let mut p = start(config(Some("127.0.0.1"), port(&lms)));

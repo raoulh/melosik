@@ -2,19 +2,19 @@
 
 use super::*;
 
-const SIDE: f32 = 720.0;
+pub(super) const SIDE: f32 = 720.0;
 const SETTINGS_IN_MENU: (f32, f32) = (360.0, 620.0);
 const HEADER_KEY: (f32, f32) = (60.0, 44.0);
 
-fn slide_time(ui: &AppWindow) -> Duration {
+pub(super) fn slide_time(ui: &AppWindow) -> Duration {
     Duration::from_millis(ui.global::<Theme>().get_slide_time().unsigned_abs())
 }
 
-fn rest(ui: &AppWindow) -> Vec<slint::Rgb8Pixel> {
+pub(super) fn rest(ui: &AppWindow) -> Vec<slint::Rgb8Pixel> {
     render_capture(ui, 720, 720).unwrap().pixels
 }
 
-fn later(ui: &AppWindow, by: Duration) -> Vec<slint::Rgb8Pixel> {
+pub(super) fn later(ui: &AppWindow, by: Duration) -> Vec<slint::Rgb8Pixel> {
     render::render_after(ui, 720, 720, by).unwrap().pixels
 }
 
@@ -37,7 +37,7 @@ fn edge(shot: &[slint::Rgb8Pixel], page: &[slint::Rgb8Pixel]) -> i32 {
 }
 
 /// `left` and `right` side by side, `right` as far as `front` says.
-fn assert_side_by_side(
+pub(super) fn assert_side_by_side(
     ui: &AppWindow,
     shot: &[slint::Rgb8Pixel],
     left: &[slint::Rgb8Pixel],
@@ -212,7 +212,7 @@ fn moved_volume() -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
     (ui, model, sink)
 }
 
-fn refresh(ui: &AppWindow, model: &RefCell<Model>, update: &melosik_core::UiUpdate) {
+pub(super) fn refresh(ui: &AppWindow, model: &RefCell<Model>, update: &melosik_core::UiUpdate) {
     model.borrow_mut().apply(update, Duration::ZERO);
     let wall = &scenes::all()[0].wall;
     present(ui, &model.borrow(), wall, Duration::ZERO);

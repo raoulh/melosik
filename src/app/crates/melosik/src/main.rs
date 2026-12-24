@@ -253,6 +253,8 @@ fn run(
             beats,
             server,
             player_name,
+            rename,
+            name_lost,
         } = player::spawn_io(
             &mut tasks,
             &config,
@@ -294,7 +296,13 @@ fn run(
             to_lms_rx,
         ));
         let (to_settings, changes) = mpsc::channel(settings::CHANGE_QUEUE);
-        let known = settings::Known::new(&config, server, player_name);
+        let known = settings::Known::new(
+            &config,
+            server,
+            player_name,
+            name_lost,
+            sources.name_is_fixed(),
+        );
         let post = bridge.clone();
         tasks.spawn(settings::run(user, changes, known, move |u| post.post(u)));
         let post = bridge.clone();
@@ -310,6 +318,7 @@ fn run(
             to_lms,
             handle.inputs.clone(),
             to_settings,
+            rename,
             knob_taken.clone(),
             activity.clone(),
         )

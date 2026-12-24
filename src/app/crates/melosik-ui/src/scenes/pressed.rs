@@ -29,6 +29,8 @@ const fn held(x: f32, y: f32) -> Finger {
 const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-header", "now-playing", held(660.0, 44.0)),
     ("pressed-play", "now-playing", held(360.0, 620.0)),
+    ("pressed-skip-key", "now-playing", held(508.0, 650.0)),
+    ("pressed-card", "clock-day", held(180.0, 540.0)),
     ("pressed-menu-row", "menu", held(360.0, 250.0)),
     ("pressed-home-row", "browse", held(300.0, 160.0)),
     ("pressed-list-row", "browse-albums-list", held(360.0, 250.0)),
@@ -56,6 +58,11 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         "pressed-preview-key",
         "night-preview-amber",
         held(360.0, 648.0),
+    ),
+    (
+        "pressed-preview-close",
+        "night-preview-amber",
+        held(60.0, 44.0),
     ),
     ("pressed-dialog-key", "delete", held(507.0, 446.0)),
     (

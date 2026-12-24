@@ -9,7 +9,7 @@ use std::rc::Rc;
 const SIDE: u32 = 720;
 /// Under the smallest key: every one of them is probed at least once.
 const STEP: usize = 40;
-/// Past the delay a scrolling list holds a press back.
+/// Past the time a list, a row or a page that slides holds a press back.
 const SEEN: Duration = Duration::from_millis(200);
 /// Past the shortest time a state stays and its fade.
 const GONE: Duration = Duration::from_millis(500);
@@ -43,6 +43,16 @@ const SCREENS: &[(&str, usize)] = &[
     ("browse-error", 2),
     ("queue", 7),
     ("queue-error", 2),
+];
+
+/// Screens that slide as a whole to the left or to the right.
+const SLIDING: &[&str] = &[
+    "now-playing",
+    "now-nothing",
+    "now-unreachable",
+    "now-playing-volume",
+    "clock-day",
+    "night-preview-amber",
 ];
 
 fn shown(name: &str) -> (AppWindow, Partial) {
@@ -83,10 +93,33 @@ fn holds(area: Area, (x, y): (f32, f32)) -> bool {
         && (area.y..area.y + area.height as i32).contains(&y)
 }
 
-/// The keys of a screen, found by pressing all over it.
+/// Presses a key and slides out of it, along the axis its screen does not follow.
+fn slides_out(ui: &AppWindow, screen: &mut Partial, name: &str, at: (f32, f32)) -> bool {
+    let rest = screen.pixels.clone();
+    press(ui, at);
+    screen.frame(SEEN);
+    let lit = screen.pixels != rest;
+    let far = SIDE as f32 + 20.0;
+    move_to(
+        ui,
+        if SLIDING.contains(&name) {
+            (at.0, -20.0)
+        } else {
+            (far, at.1)
+        },
+    );
+    rest_again(screen);
+    let out = screen.pixels == rest;
+    cancel(ui);
+    rest_again(screen);
+    lit && out
+}
+
+/// The keys of a screen, found by pressing all over it. Each one goes out when the press is
+/// taken away and when the finger slides out of it.
 fn keys(name: &str) -> Vec<Area> {
-    let (mut ui, mut screen) = shown(name);
-    let mut rest = screen.pixels.clone();
+    let (ui, mut screen) = shown(name);
+    let rest = screen.pixels.clone();
     let mut found = Vec::new();
     for y in (STEP / 2..SIDE as usize).step_by(STEP) {
         for x in (STEP / 2..SIDE as usize).step_by(STEP) {
@@ -103,13 +136,13 @@ fn keys(name: &str) -> Vec<Area> {
                 );
                 if !found.contains(&area) {
                     found.push(area);
+                    assert!(
+                        slides_out(&ui, &mut screen, name, at),
+                        "{name} {at:?}: still lit with the finger out of it"
+                    );
                 }
             }
-            if screen.pixels != rest {
-                // A slider takes the value it was pressed at.
-                (ui, screen) = shown(name);
-                rest.clone_from(&screen.pixels);
-            }
+            assert!(screen.pixels == rest, "{name} {at:?}: not back at rest");
         }
     }
     found
@@ -174,8 +207,164 @@ fn a_press_that_slides_out_goes_out_and_does_nothing() {
 }
 
 #[test]
+fn a_key_of_a_page_that_slides_waits_to_know_a_press_from_a_slide() {
+    let (ui, mut screen) = shown(PLAY.0);
+    let rest = screen.pixels.clone();
+    press(&ui, PLAY.1);
+    for wait in [0, 50, 49] {
+        screen.frame(Duration::from_millis(wait));
+        assert!(screen.pixels == rest, "lit too soon");
+    }
+    screen.frame(Duration::from_millis(1));
+    screen.frame(Duration::ZERO);
+    assert!(screen.pixels != rest, "not lit");
+}
+
+/// Every frame of a slide of the page from `at`, the last ones with the finger lifted.
+fn page_slide(name: &str, at: (f32, f32), dx: f32) -> Vec<Vec<slint::Rgb8Pixel>> {
+    let (ui, _model, _sink) = alarms_with_sink(name);
+    let mut screen = settled(&ui);
+    let mut frames = vec![screen.pixels.clone()];
+    press(&ui, at);
+    screen.frame(Duration::ZERO);
+    frames.push(screen.pixels.clone());
+    for step in 1..=5_u8 {
+        move_to(&ui, (at.0 + dx * f32::from(step) / 5.0, at.1));
+        screen.frame(Duration::from_millis(16));
+        frames.push(screen.pixels.clone());
+    }
+    release(&ui, (at.0 + dx, at.1));
+    for _ in 0..12 {
+        screen.frame(Duration::from_millis(40));
+        frames.push(screen.pixels.clone());
+    }
+    frames
+}
+
+#[test]
+fn a_page_slide_that_starts_on_a_key_never_lights_it() {
+    const PLAIN: (f32, f32) = (360.0, 250.0);
+    for (name, key, dx) in [
+        (PLAY.0, PLAY.1, 200.0),
+        ("clock-day", (540.0, 540.0), -200.0),
+    ] {
+        let frames = page_slide(name, key, dx);
+        assert!(frames.first() != frames.last(), "{name}: did not slide");
+        assert!(frames == page_slide(name, PLAIN, dx), "{name}: lit");
+
+        // A finger that rests first lights the key, until the slide starts.
+        let (ui, mut screen) = shown(name);
+        press(&ui, key);
+        screen.frame(SEEN);
+        assert!(screen.pixels != frames[0], "{name}: not lit");
+        for step in 1..=5_u8 {
+            move_to(&ui, (key.0 + dx * f32::from(step) / 5.0, key.1));
+            screen.frame(Duration::from_millis(16));
+        }
+        rest_again(&mut screen);
+        assert!(screen.pixels == frames[0], "{name}: still lit");
+    }
+}
+
+/// The volume keys of an alarm.
+const MORE: (f32, f32) = (504.0, 386.0);
+const LESS: (f32, f32) = (216.0, 386.0);
+
+/// What is drawn around the middle of a key, clear of the value it changes.
+fn around(screen: &Partial, (x, y): (f32, f32)) -> Vec<slint::Rgb8Pixel> {
+    let (x, y) = (x as usize, y as usize);
+    let rows = screen.pixels.chunks(SIDE as usize).skip(y - 30).take(60);
+    rows.flat_map(|row| row[x - 40..x + 40].to_vec()).collect()
+}
+
+fn volume_at(percent: i32) -> (AppWindow, Partial) {
+    let (ui, model, _sink) = alarms_with_sink("alarm-volume-own");
+    let shown = ui.get_alarm_volume().percent as i32;
+    model.borrow_mut().volume_step(percent - shown);
+    show_volume(&ui, &model.borrow(), Duration::ZERO);
+    assert_eq!(ui.get_alarm_volume().percent as i32, percent);
+    let screen = settled(&ui);
+    (ui, screen)
+}
+
+#[test]
+fn a_press_that_reaches_the_limit_is_seen_as_long_as_any_other() {
+    for (key, near, limit) in [(MORE, 98, 100), (LESS, 2, 0)] {
+        let dimmed = around(&volume_at(limit).1, key);
+        let (ui, mut screen) = volume_at(near);
+        let rest = around(&screen, key);
+        press(&ui, key);
+        release(&ui, key);
+        screen.frame(Duration::ZERO);
+        assert_eq!(ui.get_alarm_volume().percent as i32, limit);
+        let lit = around(&screen, key);
+        assert!(lit != rest && lit != dimmed, "{near}");
+        screen.frame(Duration::from_millis(119));
+        assert!(around(&screen, key) == lit, "{near}: gone too soon");
+        rest_again(&mut screen);
+        assert!(around(&screen, key) == dimmed, "{near}");
+    }
+}
+
+#[test]
+fn a_key_held_to_the_limit_stays_lit_until_the_finger_leaves() {
+    let dimmed = around(&volume_at(100).1, MORE);
+    let (ui, mut screen) = volume_at(60);
+    press(&ui, MORE);
+    screen.frame(Duration::ZERO);
+    let lit = around(&screen, MORE);
+    let mut past = 0;
+    for _ in 0..100 {
+        screen.frame(Duration::from_millis(50));
+        let percent = ui.get_alarm_volume().percent;
+        assert!(around(&screen, MORE) == lit, "{percent}");
+        past += u32::from(percent as i32 == 100);
+    }
+    assert!(past > 10, "the limit was not reached");
+    release(&ui, MORE);
+    rest_again(&mut screen);
+    assert!(around(&screen, MORE) == dimmed);
+}
+
+#[test]
+fn a_press_on_a_key_already_at_its_limit_shows_nothing() {
+    for (key, limit) in [(MORE, 100), (LESS, 0)] {
+        let (ui, mut screen) = volume_at(limit);
+        let rest = screen.pixels.clone();
+        press(&ui, key);
+        for by in [0, 50, 200] {
+            screen.frame(Duration::from_millis(by));
+            assert!(screen.pixels == rest, "{limit}");
+        }
+        release(&ui, key);
+        screen.frame(Duration::ZERO);
+        assert!(screen.pixels == rest, "{limit}");
+    }
+}
+
+#[test]
+fn a_time_key_stays_lit_while_the_time_runs() {
+    const HOUR_UP: (f32, f32) = (201.0, 130.0);
+    let (ui, _model, _sink) = alarms_with_sink("alarm-edit");
+    let mut screen = settled(&ui);
+    let rest = screen.pixels.clone();
+    let key = around(&screen, HOUR_UP);
+    press(&ui, HOUR_UP);
+    screen.frame(Duration::ZERO);
+    let lit = around(&screen, HOUR_UP);
+    assert!(lit != key);
+    for _ in 0..60 {
+        screen.frame(Duration::from_millis(50));
+        assert!(around(&screen, HOUR_UP) == lit);
+    }
+    release(&ui, HOUR_UP);
+    rest_again(&mut screen);
+    assert!(around(&screen, HOUR_UP) == key);
+    assert!(screen.pixels != rest, "the hour did not move");
+}
+
+#[test]
 fn a_held_key_stays_lit() {
-    const MORE: (f32, f32) = (504.0, 386.0);
     let (ui, mut screen) = shown("alarm-volume-own");
     let rest = screen.pixels.clone();
     press(&ui, MORE);
@@ -236,21 +425,78 @@ fn a_finger_that_drags_a_row_does_not_light_it() {
 
 #[test]
 fn a_swiped_alarm_row_does_not_light() {
-    let swiped = shown("alarms-swipe").1.pixels;
-    let (ui, _model, _sink) = alarms_with_sink("alarms");
-    let mut screen = settled(&ui);
-    press(&ui, (400.0, 160.0));
-    for x in [360.0, 300.0, 200.0] {
-        move_to(&ui, (x, 160.0));
-        screen.frame(Duration::from_millis(16));
+    /// Across the first row above its text: its fill, then the delete key.
+    fn band(pixels: &[slint::Rgb8Pixel]) -> &[slint::Rgb8Pixel] {
+        &pixels[110 * SIDE as usize..111 * SIDE as usize]
     }
-    release(&ui, (200.0, 160.0));
-    rest_again(&mut screen);
-    assert!(screen.pixels == swiped);
-    assert_eq!(screen.frame(GONE), None);
+    let swiped = shown("alarms-swipe").1.pixels;
+    for rests in [false, true] {
+        let (ui, _model, _sink) = alarms_with_sink("alarms");
+        let mut screen = settled(&ui);
+        let plain = [band(&screen.pixels), band(&swiped)].concat();
+        let unlit = |screen: &Partial| band(&screen.pixels).iter().all(|c| plain.contains(c));
+        press(&ui, (400.0, 160.0));
+        screen.frame(Duration::ZERO);
+        assert!(unlit(&screen), "lit at once");
+        if rests {
+            screen.frame(SEEN);
+            assert!(!unlit(&screen), "the row did not light");
+            // The state goes out within its fade once the swipe has started.
+            move_to(&ui, (370.0, 160.0));
+            screen.frame(Duration::ZERO);
+            screen.frame(Duration::from_millis(160));
+        }
+        for x in [360.0, 330.0, 300.0, 250.0, 200.0] {
+            move_to(&ui, (x, 160.0));
+            screen.frame(Duration::from_millis(16));
+            assert!(unlit(&screen), "{x}");
+        }
+        release(&ui, (200.0, 160.0));
+        for _ in 0..20 {
+            screen.frame(Duration::from_millis(16));
+            assert!(unlit(&screen), "lifted");
+        }
+        rest_again(&mut screen);
+        assert!(screen.pixels == swiped);
+        assert_eq!(screen.frame(GONE), None);
+    }
 }
 
-/// Components whose touch area is not a key, or is the pressed state itself.
+#[test]
+fn the_plate_of_a_grid_cell_goes_around_its_cover_and_title() {
+    // Of the 720 square: the cover, from one cell to the next, and the edge of the plate.
+    const COVER: usize = 208;
+    const PITCH: (usize, usize) = (232, 320);
+    const EDGE: usize = 8;
+    // From the top of the cover to the bottom of the subtitle, on one line and on two.
+    for (name, column, row, height) in [
+        ("browse-albums-grid", 0, 0, 214 + 34 + 34),
+        ("browse-albums-grid", 2, 1, 214 + 34 + 34),
+        ("browse-grid-long", 0, 0, 214 + 60 + 34),
+        ("browse-grid-long", 0, 1, 214 + 60 + 34),
+    ] {
+        let (ui, mut screen) = shown(name);
+        let rest = screen.pixels.clone();
+        let (left, top) = (24 + column * PITCH.0, 100 + row * PITCH.1);
+        press(&ui, ((left + COVER / 2) as f32, (top + COVER / 2) as f32));
+        screen.frame(SEEN);
+        let changed: Vec<_> = (0..rest.len())
+            .filter(|&i| screen.pixels[i] != rest[i])
+            .map(|i| (i % SIDE as usize, i / SIDE as usize))
+            .collect();
+        let columns = changed.iter().map(|p| p.0);
+        let rows = changed.iter().map(|p| p.1);
+        assert_eq!(columns.clone().min(), Some(left - EDGE), "{name}");
+        assert_eq!(columns.max(), Some(left + COVER + EDGE - 1), "{name}");
+        assert_eq!(rows.clone().min(), Some(top - EDGE), "{name}");
+        let bottom = (top + height + EDGE - 1).min(SIDE as usize - 1);
+        let drawn = rows.max().unwrap();
+        assert!(drawn.abs_diff(bottom) <= 2, "{name}: {drawn}, not {bottom}");
+        assert!(drawn < top + PITCH.1, "{name}: over the next cover");
+    }
+}
+
+/// Components whose one touch area is not a key, or is the pressed state itself.
 const NOT_KEYS: &[(&str, &str)] = &[
     ("KeyArea", "the pressed state every key is made with"),
     (
@@ -265,7 +511,10 @@ const NOT_KEYS: &[(&str, &str)] = &[
         "a number turned by dragging, it moves under the finger",
     ),
     ("Banner", "swallows the touches meant for what it covers"),
-    ("SeekBar", "its knob follows the finger"),
+    (
+        "SeekBar",
+        "a position, not a key: the bar moves once the server has moved the track",
+    ),
     (
         "VolumeOverlay",
         "swallows the touches meant for what it covers",
@@ -276,6 +525,7 @@ const NOT_KEYS: &[(&str, &str)] = &[
 fn a_touch_area_outside_the_shared_components_is_refused() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/ui");
     let mut wrong = Vec::new();
+    let mut exempted = vec![0; NOT_KEYS.len()];
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -289,11 +539,18 @@ fn a_touch_area_outside_the_shared_components_is_refused() {
                 component = rest.split_whitespace().next().unwrap_or_default().into();
             }
             let code = line.split("//").next().unwrap_or_default();
-            let allowed =
-                file == "components.slint" && NOT_KEYS.iter().any(|(n, _)| *n == component);
-            if code.contains("TouchArea") && !allowed {
-                wrong.push(format!("{file}:{} in {component}", number + 1));
+            let areas = code.matches("TouchArea").count();
+            let known = NOT_KEYS.iter().position(|(n, _)| *n == component);
+            match known.filter(|_| file == "components.slint") {
+                Some(known) => exempted[known] += areas,
+                None if areas > 0 => wrong.push(format!("{file}:{} in {component}", number + 1)),
+                None => {}
             }
+        }
+    }
+    for ((name, _), areas) in NOT_KEYS.iter().zip(exempted) {
+        if areas != 1 {
+            wrong.push(format!("{areas} in {name}, 1 expected"));
         }
     }
     assert!(

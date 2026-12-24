@@ -41,6 +41,10 @@ pub struct SheetScreen {
     server: String,
     /// An answer came while the sheet was sliding in: it shows once the sheet is up.
     held: bool,
+    /// The list "Play" was asked in, and whether a list changed: what they lead to builds rows
+    /// or changes page, too long for a frame of the slide. Kept until the sheet is gone.
+    plays: Option<u64>,
+    changed: bool,
     /// Runs while a banner shows, and only then.
     pub(crate) hide: slint::Timer,
     me: Weak<RefCell<Self>>,
@@ -62,6 +66,8 @@ impl SheetScreen {
                 rows: Rc::default(),
                 server: String::new(),
                 held: false,
+                plays: None,
+                changed: false,
                 hide: slint::Timer::default(),
                 me: me.clone(),
             })
@@ -81,6 +87,7 @@ impl SheetScreen {
             ..SheetData::default()
         });
         self.held = false;
+        self.plays = None;
         let request = self.sheet.open(of, offer);
         self.send(request);
         self.show(ui);
@@ -127,7 +134,8 @@ impl SheetScreen {
         }
     }
 
-    /// Returns where the action it answers leads. `shown` is the list Browse shows.
+    /// Returns where the action it answers leads, if the sheet is gone. `shown` is the list
+    /// Browse shows.
     #[must_use]
     pub fn answer(&mut self, ui: &AppWindow, answer: &LmsAnswer, shown: Option<u64>) -> Then {
         match self.sheet.answer(answer, (self.clock)()) {
@@ -136,23 +144,31 @@ impl SheetScreen {
             Answered::Sheet if ui.get_sheet_rise() < 1.0 => self.held = true,
             Answered::Sheet => self.show(ui),
             Answered::Banner => self.show_banner(ui),
-            // Only from the list it was asked in: the user may have gone on meanwhile.
-            Answered::Plays { from } => {
-                if from.is_some()
-                    && from == shown
-                    && ui.get_page() == Page::Browse
-                    && !ui.get_menu_open()
-                    && !self.sheet.is_open()
-                {
-                    return Then::NowPlaying;
-                }
-            }
+            Answered::Plays { from } => self.plays = from.filter(|_| !self.sheet.is_open()),
             Answered::Changed => {
                 self.show_banner(ui);
-                return Then::Reread;
+                self.changed = true;
             }
         }
-        Then::Stay
+        self.follow_up(ui, shown)
+    }
+
+    /// Where the actions answered lead, once and only when the sheet is gone.
+    #[must_use]
+    fn follow_up(&mut self, ui: &AppWindow, shown: Option<u64>) -> Then {
+        if self.sheet.is_open() || ui.get_sheet_rise() > 0.0 {
+            return Then::Stay;
+        }
+        let from = self.plays.take();
+        let changed = std::mem::take(&mut self.changed);
+        // Only from the list it was asked in: the user may have gone on meanwhile.
+        if from.is_some() && from == shown && ui.get_page() == Page::Browse && !ui.get_menu_open() {
+            Then::NowPlaying
+        } else if changed {
+            Then::Reread
+        } else {
+            Then::Stay
+        }
     }
 
     /// The sheet is up: what was answered while it slid in shows.
@@ -170,6 +186,8 @@ impl SheetScreen {
         if *update == UiUpdate::ServerChanged {
             self.close(ui);
             self.sheet.forget_server();
+            self.plays = None;
+            self.changed = false;
             self.show_banner(ui);
         }
     }
@@ -327,13 +345,24 @@ pub fn wire_sheet(
             None
         });
     });
-    let w = with.clone();
+    let (weak, down, list) = (ui.as_weak(), handle.clone(), browse.clone());
+    let gone = move || {
+        if let Some(ui) = weak.upgrade() {
+            let shown = list.borrow().browse().shown_level();
+            let then = down.borrow_mut().follow_up(&ui, shown);
+            crate::follow(&ui, then, &list);
+        }
+    };
+    let (w, g) = (with.clone(), gone.clone());
     ui.on_sheet_close(move || {
         w(&|s, ui| {
             s.close(ui);
             None
         });
+        // A sheet that closes before its first frame never went up: no slide ends.
+        g();
     });
+    ui.on_sheet_down(gone);
     let w = with.clone();
     ui.on_sheet_up(move || {
         w(&|s, ui| {

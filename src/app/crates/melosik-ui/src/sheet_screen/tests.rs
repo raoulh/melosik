@@ -93,6 +93,17 @@ fn menu() -> ItemMenu {
     }
 }
 
+/// A menu of one entry, that runs `command`.
+fn entry(command: MenuCommand) -> LmsReply {
+    LmsReply::ItemMenu(ItemMenu {
+        entries: vec![ItemEntry {
+            text: "Remove".into(),
+            command,
+        }],
+        ..ItemMenu::default()
+    })
+}
+
 struct Rig {
     ui: AppWindow,
     sink: Rc<Sink>,
@@ -213,6 +224,39 @@ impl Rig {
         rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
         assert_eq!(rig.ui.get_sheet().state, SheetState::Ready);
         rig
+    }
+
+    /// The one entry of the menu of the second album, chosen and not answered.
+    fn running(next_window: &str) -> Self {
+        let rig = Self::new();
+        rig.albums();
+        rig.ui.invoke_browse_item_menu(1);
+        rig.up();
+        let menu = entry(then("playlists delete", next_window));
+        rig.answer(&rig.last(), Ok(menu));
+        rig.ui.invoke_sheet_row(0);
+        rig
+    }
+
+    fn removing() -> Self {
+        Self::running("parent")
+    }
+
+    /// The action sent last is done, the sheet on its way down.
+    fn done_while_closing(&self) {
+        let run = self.last();
+        assert_eq!(run.ticket.lane, Lane::ItemRun);
+        assert!(self.ui.get_sheet_rise() > 0.0);
+        self.wait(Duration::from_millis(50));
+        self.answer(&run, Ok(LmsReply::Done));
+        self.wait(Duration::from_millis(50));
+        assert!(!self.ui.get_sheet_open() && self.ui.get_sheet_rise() > 0.0);
+    }
+
+    /// The action `run` is done, and what follows it with it.
+    fn finish(&self, run: &LmsRequest) {
+        self.answer(run, Ok(LmsReply::Done));
+        self.wait(Duration::from_secs(1));
     }
 
     /// Lets the sheet slide in.
@@ -482,6 +526,7 @@ fn an_action_of_the_old_server_leads_nowhere_on_the_new_one() {
             assert_eq!(run.ticket.lane, Lane::ItemRun);
             let asked = rig.change_server();
             rig.answer(&run, late);
+            rig.wait(Duration::from_secs(1));
             rig.at_home();
             assert_eq!(rig.sink.sent.borrow().len(), asked, "{next_window}");
         }
@@ -586,7 +631,7 @@ fn play_leads_to_now_playing_unless_the_page_changed() {
     let rig = Rig::opened();
     rig.ui.invoke_sheet_key(0);
     assert_eq!(rig.ui.get_page(), Page::Browse);
-    rig.answer(&rig.last(), Ok(LmsReply::Done));
+    rig.finish(&rig.last());
     assert_eq!(rig.ui.get_page(), Page::NowPlaying);
     assert_eq!(rig.toast(), None);
 
@@ -594,7 +639,7 @@ fn play_leads_to_now_playing_unless_the_page_changed() {
     rig.ui.invoke_sheet_key(0);
     rig.ui.invoke_choose(Page::Queue);
     rig.ui.invoke_end_slide();
-    rig.answer(&rig.last(), Ok(LmsReply::Done));
+    rig.finish(&rig.last());
     assert_eq!(rig.ui.get_page(), Page::Queue);
 }
 
@@ -605,14 +650,14 @@ fn play_leads_nowhere_once_the_user_went_on() {
     rig.ui.invoke_sheet_key(0);
     let run = rig.last();
     rig.ui.invoke_browse_open(0);
-    rig.answer(&run, Ok(LmsReply::Done));
+    rig.finish(&run);
     assert_eq!(rig.ui.get_page(), Page::Browse);
 
     // Back at the home.
     let rig = Rig::opened();
     rig.ui.invoke_sheet_key(0);
     rig.ui.invoke_browse_back();
-    rig.answer(&rig.last(), Ok(LmsReply::Done));
+    rig.finish(&rig.last());
     assert_eq!(rig.ui.get_page(), Page::Browse);
 
     // To the menu of another row.
@@ -620,7 +665,7 @@ fn play_leads_nowhere_once_the_user_went_on() {
     rig.ui.invoke_sheet_key(0);
     let run = rig.last();
     rig.ui.invoke_browse_item_menu(2);
-    rig.answer(&run, Ok(LmsReply::Done));
+    rig.finish(&run);
     assert_eq!(rig.ui.get_page(), Page::Browse);
     assert!(rig.ui.get_sheet_open());
 
@@ -628,9 +673,162 @@ fn play_leads_nowhere_once_the_user_went_on() {
     let rig = Rig::opened();
     rig.ui.invoke_sheet_key(0);
     rig.ui.invoke_open_menu();
-    rig.answer(&rig.last(), Ok(LmsReply::Done));
+    rig.finish(&rig.last());
     assert_eq!(rig.ui.get_page(), Page::Browse);
     assert!(rig.ui.get_menu_open());
+
+    // From Now playing to the home of Browse: neither is a list.
+    let rig = Rig::new();
+    rig.playing(Some(7));
+    rig.ui.invoke_now_menu();
+    rig.up();
+    rig.answer(&rig.last(), Ok(entry(then("randomplay", "nowPlaying"))));
+    rig.ui.invoke_sheet_row(0);
+    let run = rig.last();
+    rig.go(Page::Browse);
+    assert!(rig.ui.get_browse_data().home);
+    rig.finish(&run);
+    assert_eq!(rig.ui.get_page(), Page::Browse);
+}
+
+/// Sends the action at `key`, answered in the middle of the closing slide.
+fn answered_while_closing(key: i32) -> Rig {
+    let rig = Rig::opened();
+    rig.ui.invoke_sheet_key(key);
+    rig.done_while_closing();
+    rig
+}
+
+#[test]
+fn play_waits_for_the_sheet_to_be_gone_and_leads_there_once() {
+    let rig = answered_while_closing(0);
+    assert_eq!(rig.ui.get_page(), Page::Browse);
+    assert!(!rig.ui.get_sliding());
+    rig.wait(Duration::from_secs(1));
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+
+    rig.go(Page::Browse);
+    rig.ui.invoke_browse_item_menu(1);
+    rig.up();
+    rig.down();
+    assert_eq!(rig.ui.get_page(), Page::Browse);
+}
+
+#[test]
+fn play_is_judged_when_the_sheet_is_gone() {
+    for went_on in [
+        (|rig| rig.ui.invoke_browse_open(0)) as fn(&Rig),
+        |rig| rig.ui.invoke_browse_back(),
+        |rig| rig.ui.invoke_open_menu(),
+        |rig| {
+            rig.change_server();
+        },
+    ] {
+        let rig = answered_while_closing(0);
+        went_on(&rig);
+        rig.wait(Duration::from_secs(1));
+        assert_eq!(rig.ui.get_page(), Page::Browse);
+    }
+
+    // The menu of another row, even once closed.
+    let rig = answered_while_closing(0);
+    rig.ui.invoke_browse_item_menu(2);
+    rig.wait(Duration::from_secs(1));
+    assert!(rig.ui.get_sheet_open());
+    rig.down();
+    assert_eq!(rig.ui.get_page(), Page::Browse);
+}
+
+#[test]
+fn a_list_that_changed_is_read_again_once_when_the_sheet_is_gone() {
+    let rig = Rig::removing();
+    let (asked, shown) = (rig.sink.sent.borrow().len(), rig.ui.get_browse_data());
+    rig.done_while_closing();
+    assert_eq!(rig.sink.sent.borrow().len(), asked);
+    assert_eq!(rig.ui.get_browse_data(), shown);
+    rig.wait(Duration::from_secs(1));
+    assert_eq!(rig.sink.sent.borrow().len(), asked + 1);
+    assert!(matches!(rig.last().action, LmsAction::Menu { .. }));
+    rig.settle(asked, &[album(0), album(2)]);
+
+    rig.ui.invoke_browse_item_menu(1);
+    rig.up();
+    let asked = rig.sink.sent.borrow().len();
+    rig.down();
+    assert_eq!(rig.sink.sent.borrow().len(), asked);
+}
+
+#[test]
+fn two_lists_changed_under_a_sheet_opened_again_make_one_reading() {
+    let rig = Rig::removing();
+    rig.done_while_closing();
+    rig.ui.invoke_browse_item_menu(2);
+    let asked = rig.sink.sent.borrow().len();
+    rig.up();
+    assert_eq!(rig.sink.sent.borrow().len(), asked);
+    rig.answer(
+        &rig.last(),
+        Ok(entry(then("playlists delete", "grandparent"))),
+    );
+    rig.ui.invoke_sheet_row(0);
+    let asked = rig.sink.sent.borrow().len();
+    rig.done_while_closing();
+    assert_eq!(rig.sink.sent.borrow().len(), asked);
+    rig.wait(Duration::from_secs(1));
+    assert_eq!(rig.sink.sent.borrow().len(), asked + 1);
+}
+
+#[test]
+fn a_list_that_changed_on_the_old_server_is_not_read_again() {
+    let rig = Rig::removing();
+    rig.done_while_closing();
+    let asked = rig.change_server();
+    rig.wait(Duration::from_secs(1));
+    assert_eq!(rig.sink.sent.borrow().len(), asked);
+    rig.at_home();
+}
+
+#[test]
+fn the_alarm_the_night_and_another_page_keep_no_reading_back() {
+    // The night and another page leave Browse, which reads nothing once left.
+    for (act, reads) in [
+        ((|ui| ui.set_ringing(true)) as fn(&AppWindow), true),
+        (|ui| ui.set_asleep(true), false),
+        (|ui| ui.invoke_choose(Page::Clock), false),
+    ] {
+        // While the sheet closes, then on a sheet that is up.
+        for up in [false, true] {
+            let rig = Rig::removing();
+            rig.done_while_closing();
+            if up {
+                rig.ui.invoke_browse_item_menu(2);
+                rig.up();
+            }
+            let asked = rig.sink.sent.borrow().len();
+            act(&rig.ui);
+            advance_clock(Duration::ZERO);
+            if !up {
+                rig.wait(Duration::from_secs(1));
+            }
+            assert_eq!(rig.ui.get_sheet_rise(), 0.0);
+            assert!(!rig.sheet.borrow().changed);
+            if reads {
+                assert_eq!(rig.sink.sent.borrow().len(), asked + 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_sheet_closed_before_its_first_frame_keeps_no_reading_back() {
+    let rig = Rig::removing();
+    let run = rig.last();
+    rig.wait(Duration::from_secs(1));
+    rig.ui.invoke_browse_item_menu(2);
+    rig.answer(&run, Ok(LmsReply::Done));
+    let asked = rig.sink.sent.borrow().len();
+    rig.ui.invoke_sheet_close();
+    assert_eq!(rig.sink.sent.borrow().len(), asked + 1);
 }
 
 #[test]
@@ -807,21 +1005,9 @@ fn an_action_of_the_sheet_that_changes_the_list_has_it_read_again() {
         ("grandparent", true),
         ("parentNoRefresh", false),
     ] {
-        let rig = Rig::new();
-        rig.albums();
-        rig.ui.invoke_browse_item_menu(1);
-        rig.up();
-        let menu = ItemMenu {
-            entries: vec![ItemEntry {
-                text: "Remove".into(),
-                command: then("playlists delete", next_window),
-            }],
-            ..ItemMenu::default()
-        };
-        rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu)));
-        rig.ui.invoke_sheet_row(0);
+        let rig = Rig::running(next_window);
         let asked = rig.sink.sent.borrow().len();
-        rig.answer(&rig.last(), Ok(LmsReply::Done));
+        rig.finish(&rig.last());
         assert_eq!(rig.ui.get_browse_data().title, "Radios");
         rig.settle(asked, &[album(0), album(2)]);
         let left = if read_again { 2 } else { 3 };

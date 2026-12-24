@@ -82,6 +82,13 @@ export component AppWindow inherits Window {
             root.sheet-up();
         }
     }
+    callback sheet-down;
+    property <bool> sheet-gone: !root.sheet-open && root.sheet-rise == 0;
+    changed sheet-gone => {
+        if root.sheet-gone {
+            root.sheet-down();
+        }
+    }
     callback sheet-key(int);
     callback sheet-row(int);
     callback sheet-close;

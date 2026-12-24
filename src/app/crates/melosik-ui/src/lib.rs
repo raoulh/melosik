@@ -677,7 +677,6 @@ impl Screens {
 
     pub fn answer(&self, ui: &AppWindow, answer: LmsAnswer) {
         let plays = |plays| if plays { Then::NowPlaying } else { Then::Stay };
-        // Each borrow ends before the page changes, which tells the screens.
         let then = match answer.ticket.lane {
             Lane::Browse => self.browse.borrow_mut().answer(ui, answer),
             Lane::Queue => plays(self.queue.borrow_mut().answer(ui, answer)),
@@ -694,16 +693,7 @@ impl Screens {
             },
             _ => Then::Stay,
         };
-        match then {
-            Then::Stay => {}
-            Then::NowPlaying => ui.invoke_choose(Page::NowPlaying),
-            Then::Back => {
-                // Back closes a sheet first.
-                ui.invoke_sheet_close();
-                ui.invoke_back();
-            }
-            Then::Reread => self.browse.borrow_mut().reread(ui),
-        }
+        follow(ui, then, &self.browse);
     }
 
     pub fn apply(&self, ui: &AppWindow, update: &UiUpdate) {
@@ -734,6 +724,20 @@ impl Screens {
             picker.borrow_mut().thumbs(ui, arrived.clone());
         }
         self.queue.borrow_mut().thumbs(ui, arrived);
+    }
+}
+
+/// Goes where an answer leads. No screen may be borrowed: the page that changes tells them.
+fn follow(ui: &AppWindow, then: Then, browse: &RefCell<browse_screen::BrowseScreen>) {
+    match then {
+        Then::Stay => {}
+        Then::NowPlaying => ui.invoke_choose(Page::NowPlaying),
+        Then::Back => {
+            // Back closes a sheet first.
+            ui.invoke_sheet_close();
+            ui.invoke_back();
+        }
+        Then::Reread => browse.borrow_mut().reread(ui),
     }
 }
 

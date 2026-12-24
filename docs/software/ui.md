@@ -951,7 +951,7 @@ after each change; the file and its rules are in
 |---|---|---|
 | Night theme | the theme chosen | opens the Night theme page |
 | Playback waveform | switch, with its note | `SettingChange::Waveform` |
-| LMS server | configured host and port, else the address joined; "Server unreachable" while the server does not answer | nothing |
+| LMS server | configured or chosen host and port, else the address joined; "Server unreachable" while the server does not answer, "No server found" while there is none; a lock when the options or the config gave it | opens the [LMS server](#lms-server) page |
 | Player | name of the player, renamed by LMS included; "Kitchen · Saved" for 4 s after a rename; a lock when `-n` gave it | opens the [Player name](#player-name) page |
 | Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
 | Language | the language in its own words | opens the Language page |
@@ -979,7 +979,7 @@ after each change; the file and its rules are in
 ### Keyboard
 
 The keyboard of the SPEC (K1-C) is one component for every text field of the app: the player
-name today, the server address and the Wi-Fi password later. The text model is pure Rust
+name, the server address, and the Wi-Fi password later. The text model is pure Rust
 (`melosik-ui/src/keyboard.rs` and `keyboard/`), `keyboard_screen.rs` puts it on the window and
 `ui/keyboard.slint` draws it.
 
@@ -1023,7 +1023,9 @@ name today, the server address and the Wi-Fi password later. The text model is p
   `:9000` key sets the default port, replacing the one typed.
 
 A new field gives the `Keyboard` its `FieldKind`, its first text and its placeholder; the
-page decides what the text sent by the primary key does.
+page decides what the text sent by the primary key does. `view/typing.rs` holds the one
+place that knows which page has the keyboard: a page with a field adds its arm there, hides its
+content under the open keyboard in `app.slint`, and gets the keys, the knob and the slide.
 
 ### Player name
 
@@ -1043,6 +1045,38 @@ The Player row of Settings opens the keyboard on the current name (`view/player_
 - The page can be left while saving. The rename goes on, and its result is not shown.
 - The page keeps what it shows, "Saving…" included, until its slide ends. Opened again during
   that slide, it is live, with a new keyboard on the current name.
+
+### LMS server
+
+The LMS server row of Settings opens the page (`view/server.rs`, `ui/server.slint`), which
+starts a search. How a server is chosen and what a change does:
+[lms.md](lms.md#server-discovery).
+
+| State | Shown | Keys |
+|---|---|---|
+| Searching | "Searching for servers…" | Enter an address |
+| List | Automatic search with the current server under it, the servers found, Enter an address; the choice in use is marked | a row tries its server |
+| Connecting, or automatic search asked | no header, "Connecting to …" or "Searching for servers…" | Cancel |
+| Not answering | "… is not answering" | Edit the address (the text is kept), Back to automatic search |
+| No server found | what to check | Search again, Enter a server |
+| Set at start-up | the server, with a lock, and why it cannot be changed here | none |
+
+- **A server chosen that the search does not find** stays in the list, marked: it may be off, or
+  outside the reach of the broadcast.
+- **The mark follows the choice in use**, never the row just touched: a failure and Cancel have
+  nothing to undo.
+- **Attempts are numbered.** The outcome of an attempt that was cancelled or replaced changes
+  nothing on the page.
+- **"Connected to …"** shows for 4 s over the list.
+- **Back** leads to the list from the other states, and to Settings from the list. Leaving the
+  page during an attempt cancels it. "Enter a server" of the Clock opens the page on the
+  keyboard: closing it goes back to the Clock.
+- **No server found keeps its header**, which the mockup does not draw: without it, nothing on the
+  screen would lead back to the list.
+
+**Clock without a server**: the banner counts down to the next search, above "Search again" and
+"Enter a server". The two cards leave their place; the next alarm stays on one line under the
+date, when there is one. Now Playing shows the same state full screen, with "Search again".
 
 ### Night theme preview
 

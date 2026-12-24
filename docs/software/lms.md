@@ -37,13 +37,47 @@ not answer with a JSON error: LMS closes the socket with an empty reply.
 
 ## Server discovery
 
-- Proposed: the app discovers servers by UDP broadcast on port 3483, offers the choice in the
-  settings and saves it in the changeable settings. A command-line option or the config can
-  force it. Request: `e` followed by TLVs (4-byte tag, 1-byte length, value), here `NAME`,
-  `IPAD`, `JSON` (HTTP port), `VERS`, `UUID` with length 0; reply: `E` followed by the same
-  TLVs filled. An empty `IPAD` means the sender's address.
-- The player and the controller use the same server: there is no squeezelite left to pass the
-  address to.
+The app looks for servers by UDP broadcast on port 3483. Request: `e` followed by TLVs (4-byte
+tag, 1-byte length, value), here `NAME`, `IPAD`, `JSON` (HTTP port), `VERS`, `UUID` with length
+0; reply: `E` followed by the same TLVs filled. An empty `IPAD` means the sender's address.
+
+The player and the controller always use the same server (`ServerTarget`, one channel read by
+the player, the controller, the covers, the thumbnails and the alarm). Which one, in this order:
+
+1. `server.host`, from the options or the config: it cannot be changed on the screen;
+2. the server chosen on the [LMS server page](ui.md#lms-server), kept in `settings.toml`;
+3. automatic: the first server that answers the search.
+
+**Automatic search.** An unanswered search is started again after a delay that doubles from 0.5 s
+to 30 s. A server switched on later is joined at the next search, without a touch. "Search
+again" starts one at once and does not reset the delay. Between two searches nothing runs. The
+HTTP port is `server.http_port`: the one a found server announces only serves the list of the
+page.
+
+| State | When | Shown |
+|---|---|---|
+| No server | automatic search, and no server has spoken since the start or since the last choice | "No server found", with the delay before the next search |
+| Server unreachable | a server is known (configured, chosen, or joined once) and does not answer | "Server unreachable", with the delay before the next attempt |
+| No network | no network, or no route to the server | "No network", before the two others |
+
+**Choosing a server** (`melosik/src/server.rs`). The server is asked its version over HTTP, for
+10 s at most. The choice is written and used only once it has answered; a server that stays
+silent, a search that finds nothing and "Cancel" leave the server in use as it is. A server
+that answers at the very moment of "Cancel" can still be taken: the page then shows it as the
+current one. Automatic search looks for a server at once, and keeps the one in use when it is
+still there.
+
+**Changing server** needs no restart. The player and the controller leave the old server and
+join the new one, which receives the name of the player like the first. What belonged to the
+old one goes:
+
+- the stream being played, the queue, the state, the menus, and the levels of the waveform;
+- the covers and the thumbnails, in flight, in memory and on disk: a cover may be named after a
+  track number, which means another track on another server;
+- the commands not sent yet: they are answered as refused, never sent to the new server.
+
+The copy of the alarms stays, and rings as without a server, as long as the new server has not
+given a complete list ([alarm.md](alarm.md)).
 
 ## Player identity
 

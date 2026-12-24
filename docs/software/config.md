@@ -90,11 +90,16 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 
 ### `[server]`
 
+Without `host`, the server is the one chosen on the screen, kept in `settings.toml`, or the
+first one found. With `host`, here or by the `-s` option, that server is always used: the choice
+kept is ignored but not erased, and the LMS server page says that it cannot be changed
+([lms.md](lms.md#server-discovery)).
+
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `host` | string | discovery | LMS host name or address; absent: UDP discovery on port 3483 |
+| `host` | string | absent | LMS host name or address, which locks the choice on the screen; absent: the server chosen there, or UDP discovery on port 3483 |
 | `slimproto_port` | int | 3483 | SlimProto port |
-| `http_port` | int | 9000 | JSON-RPC, Cometd and cover art port; a value announced by discovery wins when `host` is absent |
+| `http_port` | int | 9000 | JSON-RPC, Cometd and cover art port, of `host` and of a server found by the automatic search; a server chosen on the screen has its own |
 
 ### `[audio]`
 

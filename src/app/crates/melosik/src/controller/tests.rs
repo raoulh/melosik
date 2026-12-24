@@ -1186,6 +1186,44 @@ async fn another_server_drops_all_that_belongs_to_the_old_one() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn what_the_sheet_asked_of_the_old_server_never_reaches_the_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let new = Lms::open();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let mut sheet = ItemMenuRequests::default();
+    let action = MenuCommand {
+        cmd: vec!["playlistcontrol".into()],
+        ..MenuCommand::default()
+    };
+    let queued = |request| ToLms::Perform(request, tokio::time::Instant::now());
+    let menu = sheet.open(MenuOf::Queued { track: 7, index: 0 });
+    commands.send(queued(sheet.run(&action))).await.unwrap();
+    commands.send(queued(menu)).await.unwrap();
+    screen.leave();
+    let refused = Err(LmsFailure::NotConnected);
+    assert_eq!(answers(&posted), [(1, refused.clone()), (1, refused)]);
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(new.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            assert!(new.commands("playlistcontrol").is_empty());
+            assert!(new.commands("trackinfo").is_empty());
+            // The same action asked of the new server goes through.
+            commands.send(queued(sheet.run(&action))).await.unwrap();
+            settle().await;
+            assert_eq!(new.commands("playlistcontrol").len(), 1);
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_alarms_of_another_server_are_told_once_it_answers() {
     let dir = tempfile::tempdir().unwrap();
     let (mut screen, posted, _turns) = screen(dir.path(), Shown::default());

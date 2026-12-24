@@ -162,10 +162,15 @@ impl SheetScreen {
         }
     }
 
-    pub fn apply(&mut self, update: &UiUpdate) {
+    pub fn apply(&mut self, ui: &AppWindow, update: &UiUpdate) {
         if let UiUpdate::Settings(settings) = update {
             self.lang = Lang::from(settings.language);
             self.sheet.set_lang(self.lang);
+        }
+        if *update == UiUpdate::ServerChanged {
+            self.close(ui);
+            self.sheet.forget_server();
+            self.show_banner(ui);
         }
     }
 

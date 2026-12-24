@@ -254,6 +254,21 @@ impl Rig {
         advance_clock(time);
     }
 
+    /// Another server is chosen; returns how many requests were sent by then.
+    fn change_server(&self) -> usize {
+        self.screens.apply(&self.ui, &UiUpdate::ServerChanged);
+        self.sink.sent.borrow().len()
+    }
+
+    /// The home of Browse, still asked, with nothing over it.
+    fn at_home(&self) {
+        assert_eq!(self.ui.get_page(), Page::Browse);
+        assert!(self.ui.get_browse_data().home);
+        assert_eq!(self.ui.get_browse_rows().row_count(), 0);
+        assert!(!self.ui.get_sheet_open());
+        assert_eq!(self.toast(), None);
+    }
+
     fn toast(&self) -> Option<(String, String, bool)> {
         let toast = self.ui.get_toast();
         toast
@@ -403,6 +418,85 @@ fn an_answer_after_closing_changes_nothing() {
     rig.answer(&request, Err(LmsFailure::NotConnected));
     assert_eq!(rig.ui.get_sheet().state, SheetState::Waiting);
     assert_eq!(rig.ui.get_sheet().title, "Album 2");
+}
+
+#[test]
+fn another_server_closes_the_sheet_and_drops_its_request() {
+    // Still sliding in, up without an answer, then with its menu.
+    for (up, answered) in [(false, false), (true, false), (true, true)] {
+        let rig = Rig::new();
+        rig.albums();
+        rig.ui.invoke_browse_item_menu(1);
+        let request = rig.last();
+        if up {
+            rig.up();
+        }
+        if answered {
+            rig.answer(&request, Ok(LmsReply::ItemMenu(menu())));
+        }
+        rig.change_server();
+        rig.at_home();
+        let awaited = (!answered).then_some(request.ticket);
+        assert_eq!(rig.sink.dropped.borrow().first().copied(), awaited);
+        rig.wait(Duration::from_secs(1));
+        assert_eq!(rig.ui.get_sheet_rise(), 0.0);
+        rig.at_home();
+    }
+}
+
+#[test]
+fn a_menu_of_the_old_server_opens_nothing_on_the_new_one() {
+    for late in [
+        Ok(LmsReply::ItemMenu(menu())),
+        Err(LmsFailure::NotConnected),
+    ] {
+        let rig = Rig::new();
+        rig.albums();
+        rig.ui.invoke_browse_item_menu(1);
+        let request = rig.last();
+        rig.up();
+        let asked = rig.change_server();
+        rig.answer(&request, late);
+        rig.wait(Duration::from_secs(1));
+        rig.at_home();
+        assert!(rig.keys().is_empty() && rig.rows().is_empty());
+        assert_eq!(rig.sink.sent.borrow().len(), asked);
+    }
+}
+
+#[test]
+fn an_action_of_the_old_server_leads_nowhere_on_the_new_one() {
+    for next_window in ["nowPlaying", "parent", "grandparent"] {
+        for late in [Ok(LmsReply::Done), Err(LmsFailure::NotConnected)] {
+            let rig = Rig::new();
+            rig.albums();
+            rig.ui.invoke_browse_item_menu(1);
+            rig.up();
+            let menu = ItemMenu {
+                known: vec![(KnownAction::PlayNext, then("playlistcontrol", next_window))],
+                ..ItemMenu::default()
+            };
+            rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu)));
+            rig.ui.invoke_sheet_key(0);
+            let run = rig.last();
+            assert_eq!(run.ticket.lane, Lane::ItemRun);
+            let asked = rig.change_server();
+            rig.answer(&run, late);
+            rig.at_home();
+            assert_eq!(rig.sink.sent.borrow().len(), asked, "{next_window}");
+        }
+    }
+}
+
+#[test]
+fn the_banner_of_the_old_server_goes_with_it() {
+    let rig = Rig::opened();
+    rig.ui.invoke_sheet_key(1);
+    // The commands awaited are refused before the change is told.
+    rig.answer(&rig.last(), Err(LmsFailure::NotConnected));
+    assert!(rig.toast().is_some());
+    rig.change_server();
+    rig.at_home();
 }
 
 #[test]
@@ -615,6 +709,50 @@ fn a_confirmation_opened_from_now_playing_returns_there() {
     rig.ui.invoke_browse_open(1);
     rig.answer(&rig.last(), Ok(LmsReply::Done));
     assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+}
+
+#[test]
+fn a_confirmation_of_the_old_server_leaves_the_page_of_the_new_one() {
+    for late in [Ok(LmsReply::Done), Err(LmsFailure::NotConnected)] {
+        let rig = Rig::confirming();
+        rig.ui.invoke_browse_open(1);
+        let run = rig.last();
+        let asked = rig.change_server();
+        rig.answer(&run, late);
+        rig.at_home();
+        assert_eq!(rig.sink.sent.borrow().len(), asked);
+    }
+}
+
+#[test]
+fn another_server_while_a_list_slides_in_shows_its_home() {
+    let sliding = || {
+        let rig = Rig::new();
+        rig.playing(Some(7));
+        rig.ui.invoke_now_menu();
+        rig.up();
+        rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
+        let index = rig.rows().iter().position(|r| r.1).unwrap();
+        rig.ui.invoke_sheet_row(index as i32);
+        assert!(rig.ui.get_sliding());
+        let list = rig.last();
+        let asked = rig.change_server();
+        rig.answer(&list, Ok(LmsReply::Menu(level(confirmation()))));
+        assert_eq!(rig.sink.sent.borrow().len(), asked);
+        (rig, asked)
+    };
+    let (rig, asked) = sliding();
+    rig.ui.invoke_end_slide();
+    rig.at_home();
+    let first = rig.sink.sent.borrow()[asked].clone();
+    assert!(matches!(first.action, LmsAction::RootMenu { .. }));
+
+    // Turned away before its end, it asks nothing.
+    let (rig, asked) = sliding();
+    rig.ui.invoke_back();
+    rig.ui.invoke_end_slide();
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+    assert_eq!(rig.sink.sent.borrow().len(), asked);
 }
 
 #[test]
@@ -890,7 +1028,7 @@ fn the_sheet_follows_the_language() {
         language: Language::French,
         ..SettingsView::default()
     });
-    rig.sheet.borrow_mut().apply(&french);
+    rig.sheet.borrow_mut().apply(&rig.ui, &french);
     rig.ui.invoke_browse_item_menu(1);
     assert_eq!(rig.ui.get_sheet().state_title, "Chargement…");
 }

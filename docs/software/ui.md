@@ -708,7 +708,9 @@ during a page slide, even for a press begun before.
   answer in time, else "Couldn’t do that", a full command queue included.
 
 `SheetScreen::close` is the only way to close it, whoever asks: a key or a row pressed, the close
-key, the veil, Back, a transport key, a page change, a ringing alarm, night mode.
+key, the veil, Back, a transport key, a page change, a ringing alarm, night mode, a change of
+server. After a change of server, what the old one still answers to an action is ignored too, and
+its banner goes.
 
 An entry with a chevron closes the sheet and opens a Browse level. Back returns to the list at the
 same place, or to Now playing when the menu was opened there.

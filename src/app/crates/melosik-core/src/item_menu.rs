@@ -163,6 +163,11 @@ impl ItemMenuRequests {
         self.running.retain(|t| *t != request.ticket);
     }
 
+    /// The server is replaced: what it still answers to the runs says nothing of the new one.
+    pub fn forget_runs(&mut self) {
+        self.running.clear();
+    }
+
     /// None: a late answer, or one that is not for the item menu. Each run is answered once.
     pub fn answer<'a>(&mut self, answer: &'a LmsAnswer) -> Option<ItemMenuAnswer<'a>> {
         if self.awaited.take_if(|t| *t == answer.ticket).is_some() {
@@ -358,6 +363,19 @@ mod tests {
         for run in &runs[1..] {
             assert!(r.answer(&reply(run, Ok(LmsReply::Done))).is_some());
         }
+    }
+
+    #[test]
+    fn a_forgotten_run_is_not_answered_and_the_next_one_is() {
+        let mut r = ItemMenuRequests::default();
+        let old = r.run(&command(false));
+        r.forget_runs();
+        let new = r.run(&command(false));
+        assert_eq!(r.answer(&reply(&old, Ok(LmsReply::Done))), None);
+        assert_eq!(
+            r.answer(&reply(&new, Ok(LmsReply::Done))),
+            Some(ItemMenuAnswer::Ran(Ok(())))
+        );
     }
 
     #[test]

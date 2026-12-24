@@ -712,7 +712,7 @@ impl Screens {
             picker.borrow_mut().apply(ui, update);
         }
         if let Some(sheet) = &self.sheet {
-            sheet.borrow_mut().apply(update);
+            sheet.borrow_mut().apply(ui, update);
         }
         self.queue.borrow_mut().apply(ui, update);
     }

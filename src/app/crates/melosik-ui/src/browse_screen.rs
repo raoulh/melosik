@@ -235,6 +235,10 @@ impl BrowseScreen {
                 self.covers.clear();
                 self.open_root(ui);
                 self.show(ui);
+            } else if std::mem::take(&mut self.opening) {
+                // The page still slides in: it will ask the home of the new server.
+                self.browse.leave();
+                self.show(ui);
             }
             return;
         }

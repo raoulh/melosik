@@ -221,6 +221,14 @@ impl Sheet {
         self.requests.close()
     }
 
+    /// The commands run on the server left are not awaited any more. The banner goes too: they
+    /// are refused just before the change is told.
+    pub fn forget_server(&mut self) {
+        self.requests.forget_runs();
+        self.runs.clear();
+        self.banner = None;
+    }
+
     pub fn is_open(&self) -> bool {
         self.open
     }

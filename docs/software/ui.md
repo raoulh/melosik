@@ -483,7 +483,8 @@ time and the easing are `Theme.slide-time` and `Theme.slide-easing`, for every p
   `front`, the place of the page on the right. At the end the page left is dropped, then
   `page-shown` tells the screens, which drop, ask and build there.
 - **On the frames of a slide** Browse and Queue take answers and updates into their models, but
-  touch neither the window nor the server; the end of the slide does both. The `Model` (title,
+  touch neither the window nor the server; the end of the slide does both. The
+  [Network](#network) page does the same with its list. The `Model` (title,
   time, cover, backdrop, alarm, banners) is not held back: it takes its final state at once,
   without a fade.
 - **First opening**: a list page never shown slides in with its skeletons, not empty.
@@ -1057,6 +1058,8 @@ name, the server address and the Wi-Fi password. The text model is pure Rust
   (`UiCommand::TakeKnob`, as on the [Alarm volume](#alarm-volume) page). The volume gets it
   back while an alarm rings and when the page is left. The night Clock leaves it: what was
   typed and not sent is dropped.
+- **A ringing alarm closes the eye** of a password: whoever comes to stop it does not read it.
+  The text typed stays.
 - **During the slide of its page** the keys and the field take no touch: their targets are small
   and moving, and a wrong letter is worse than a tap lost. Close works on the way in, and turns
   the slide round. The popup goes as soon as a slide starts and does not come back with the
@@ -1144,9 +1147,14 @@ The Network row of Settings and the "No network" banner of the Clock open the pa
 | Details | signal, address | Forget this network, then a confirmation |
 
 - **What is watched**: the list while the page is shown or a first start may be needed, the state
-  under Settings, nothing on the other pages or asleep. The service searches only for the list.
-  Nothing is asked before the service posts its first view.
+  under Settings, nothing on the other pages, asleep or without a screen. The service searches
+  only for the list. Nothing is asked before the service posts its first view.
+  While an alarm rings the state replaces the list: no search disturbs the stream, and a join
+  still tells its end. The list is watched again once the alarm stops.
   The keyboard of a password keeps the list watched: a network that left it ends as not found.
+- **During a slide** what is watched does not change, whether the page comes or goes: only sleep
+  and an alarm do it, and they end the slide. The page enters with its header and "Looking for
+  networks…"; its rows are built when the slide ends.
 - **The list waits for the finger.** While a finger is on it, a new view is kept aside, and the row
   touched is looked up in the rows shown. The rows change one by one, so the scroll stays.
 - **Passwords**: the text typed is dropped, and its memory wiped, when the page is left, when the
@@ -1506,6 +1514,10 @@ with the square of the size):
 | Greek | 19.2 | | 200 | 34.9 | | | |
 | Cyrillic | 51.4 | | 300 | 78.4 | | | |
 | punctuation, other | 1.6 | | | | | | |
+
+Since then the titles of the [Network](#network) page add the size 40 (22, 27, 40 and 60 px
+on the four sides), with every glyph because "Forget …?" holds the name of a network. That is
+about 6 MB more of glyphs, estimated from the pixel areas above and not measured.
 
 The new ranges are about 135 MB of the 174.6. The four clock-digit sizes (111, 133, 200,
 300) are 140 MB, 80 % of the glyphs, and they carry the whole set although the clock shows

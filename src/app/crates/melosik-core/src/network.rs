@@ -29,7 +29,7 @@ impl Ssid {
 impl fmt::Display for Ssid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for c in String::from_utf8_lossy(&self.0).chars() {
-            let shown = if c.is_control() {
+            let shown = if unseen(c) {
                 char::REPLACEMENT_CHARACTER
             } else {
                 c
@@ -38,6 +38,19 @@ impl fmt::Display for Ssid {
         }
         Ok(())
     }
+}
+
+/// Drawn as nothing, or changing the order of what is around: two names a reader cannot tell
+/// apart, or a sentence that says something else.
+fn unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            // Direction marks, embeddings, overrides and isolates.
+            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            // Of no width.
+            | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'
+            // Line and paragraph separators.
+            | '\u{2028}' | '\u{2029}')
 }
 
 /// Escaped, so that a name cannot forge a log line.
@@ -295,6 +308,25 @@ mod tests {
         );
         assert_eq!(shown(b"a\nb\x1b[2J"), "a\u{fffd}b\u{fffd}[2J");
         assert_eq!(shown(b"\xffhome"), "\u{fffd}home");
+    }
+
+    #[test]
+    fn a_name_is_shown_without_what_cannot_be_seen() {
+        for c in [
+            // Direction.
+            '\u{61c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202c}', '\u{202e}', '\u{2066}',
+            '\u{2069}', // No width.
+            '\u{200b}', '\u{200d}', '\u{2060}', '\u{feff}', // Separators.
+            '\u{2028}', '\u{2029}',
+        ] {
+            let name = Ssid::new(format!("ho{c}me")).unwrap();
+            assert_eq!(name.to_string(), "ho\u{fffd}me", "{c:?}");
+            assert_eq!(name.as_bytes(), format!("ho{c}me").as_bytes(), "{c:?}");
+        }
+        for seen in ['\u{200a}', '\u{2010}', '\u{202f}', '\u{2065}', '\u{2070}'] {
+            let name = Ssid::new(format!("ho{seen}me")).unwrap();
+            assert_eq!(name.to_string(), format!("ho{seen}me"));
+        }
     }
 
     #[test]

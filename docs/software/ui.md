@@ -1012,12 +1012,15 @@ components of `components.slint`, which alone hold a `TouchArea`:
 
 `press-fill` names the layer of the table for the kind of key (the default is `--disc`), in the shape of
 `border-radius`; on the night theme preview it is the theme colour at the strength of `--disc`
-(`Theme.press-tint`). A key that does nothing sets `inert`. A new touch area outside these components fails a
-test, unless it is added with its reason to the list of areas that are not keys.
+(`Theme.press-tint`). A key that does nothing sets `inert`; a `RepeatTap` keeps the `inert` it had when the
+finger landed, since its press may bring the value to the limit. A new touch area outside these components
+fails a test, unless it is added with its reason to the list of areas that are not keys.
 
-The state is held from the press event, not read from `pressed`: a list delays the press to its rows and
-replays a quick tap at once. It lasts `Theme.press-time`, so that a tap shorter than a frame interval is
-still drawn, and the action still leaves on release.
+The state is held from the press event, not read from `pressed`: a list, a row that is swiped or a page that
+slides (Clock, Now playing, night theme preview) delays the press to its keys by 100 ms, to know a drag from a
+press, and replays a quick tap at once. So a tap is drawn from its first frame, a finger that stays lights the
+key after 100 ms, and a slide that starts on a key does not make it flash. The state lasts `Theme.press-time`,
+so that a tap shorter than a frame interval is still drawn, and the action still leaves on release.
 
 `waiting` keeps the quiet mark on a row that asked the server to do something (play, add, a menu action)
 until the answer or the failure. Opening a level needs none, since the new page shows at once.

@@ -95,7 +95,8 @@ They apply to the whole application, Back and the transport keys included.
 | Amber key | #f0a030, text #1a1214 | `--card` layer over #f0a030 (about #a87022) |
 | Row | no fill | `--disc` fill |
 | Card | `--card` | `--disc` layer over `--card` |
-| Grid thumbnail | cover and title | `--disc` plate extending 8 px around the tile, radius 6 px |
+| Grid thumbnail | cover and title | `--disc` plate extending 8 px around the cover and its title, radius 6 px |
+| Switch | `.sw` | `--disc` layer around the switch, in the shape of its touch area (136×88, fully rounded) |
 | Up / Down 88×88 | icon alone | round `--disc` plate |
 | Sheet action key 208×136 | `--disc`, radius 20 px | `--fg` fill, `--base` text and icon |
 
@@ -104,9 +105,11 @@ table, nor for disabled keys: nothing else light ever flashes on them. A key tha
 The two keys of a night theme preview take a layer of the theme's colour at the strength of `--disc`,
 in the shape of the key (round plate for the close key).
 
-A press is seen from the first frame after the finger lands and for at least 120 ms, then fades within
-150 ms. A finger that drags a list or swipes a row is not a press, and a press that slides out of its key
-goes out. A row whose action waits for the server keeps its fill at half strength until the answer.
+A tap is seen from its first frame and for at least 120 ms, then fades within 150 ms. Where the finger may
+still scroll a list, swipe a row or slide a page (Clock, Now playing, night theme preview), a finger that
+stays down lights the key 100 ms after it lands: a key lit at once would flash at every slide. A key lit that
+way goes out when the movement starts, and a press that slides out of its key goes out. A row whose action
+waits for the server keeps its fill at half strength until the answer.
 
 ## 4. States and behaviors
 - Loading: `.skel` skeletons + `.spin`, never an empty screen. Empty: icon, title, action ("Add an alarm"). Server error: full-screen `.state` with "Retry"; on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.
@@ -167,7 +170,7 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 - It applies to the rows and the grid of Browse, the rows of the queue, and the cover and title of Now playing (one block of 688×316 at (16, 96), filled with `--disc` and ringed with 4 px of `--fg` while held). It does not apply to the choice of an alarm source, where a tap picks.
 - List and queue rows carry a "⋯" key that opens it; the grid has none. A long press opens it everywhere it applies.
 - Long press: about 0.5 s. It is given up if the finger moves or the list scrolls, so a swipe left on a queue row, the scroll of a list and the page slide win over it. Lifting the finger afterwards does not run the action of a short tap.
-- A key or block outside a list lights up on contact; a row or thumbnail of a scrolling list follows the rule of "Pressed states" below.
+- A key or block outside a list lights up on contact (100 ms later on a page that slides, section 3); a row or thumbnail of a scrolling list follows the rule of "Pressed states" below.
 - The sheet slides up from the bottom. It closes with the close key, a tap above it, or Back.
 - The three big keys are "Play", "Play Next" and "Add to End" ("Play this track", "Play Next" and "Move" for a queue row). Their labels, like "Remove", are those of the application, in the language of the player: a key is recognised by the command its entry carries, not by its text. The other entries follow in the order LMS gives them, with the text of LMS.
 - An entry with a chevron opens a Browse page; Back returns from it to the list the menu was opened from.
@@ -187,7 +190,7 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 
 ### Pressed states
 
-- The pressed look of section 3 shows before LMS has answered. A key outside a list lights up on contact. A row or thumbnail of a scrolling list lights up once the press is no longer a scroll (a short delay, left to the implementation) and goes out if a scroll starts.
+- The pressed look of section 3 shows before LMS has answered. A key outside a list lights up on contact, or after 100 ms on a page that slides. A row or thumbnail of a scrolling list lights up once the press is no longer a scroll (100 ms) and goes out if a scroll starts.
 - A very short tap stays visible for at least 120 ms; a fade lasts at most 150 ms.
 
 ## 5. Rendering rules without a GPU

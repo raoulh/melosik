@@ -250,6 +250,8 @@ export component ClockPage inherits Rectangle {
         width: root.width - 2 * Theme.gap;
         y: Theme.ck-banner-top - (Theme.touch - Theme.ck-banner-h) / 2;
         height: Theme.touch;
+        // The banner is shorter than the touch area and lights itself.
+        press-fill: transparent;
         inert: !root.data.banner-opens;
         clicked => {
             if (root.data.banner-opens) {

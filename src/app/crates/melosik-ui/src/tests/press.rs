@@ -26,6 +26,7 @@ const SCREENS: &[(&str, usize)] = &[
     ("night-amber", 0),
     ("night-amber-ringing", 2),
     ("night-theme", 4),
+    ("night-preview-amber", 2),
     ("alarms-six", 6),
     ("alarms-empty", 2),
     ("alarms-swipe", 3),

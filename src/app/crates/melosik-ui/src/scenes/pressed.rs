@@ -52,6 +52,11 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         "night-amber-ringing",
         held(360.0, 587.0),
     ),
+    (
+        "pressed-preview-key",
+        "night-preview-amber",
+        held(360.0, 648.0),
+    ),
     ("pressed-dialog-key", "delete", held(507.0, 446.0)),
     (
         "pressed-waiting-row",

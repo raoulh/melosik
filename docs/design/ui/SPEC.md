@@ -101,6 +101,8 @@ They apply to the whole application, Back and the transport keys included.
 
 No pressed state is drawn for the black screens (night, ringing) beyond the white and amber keys of this
 table, nor for disabled keys: nothing else light ever flashes on them. A key that does nothing shows nothing.
+The two keys of a night theme preview take a layer of the theme's colour at the strength of `--disc`,
+in the shape of the key (round plate for the close key).
 
 A press is seen from the first frame after the finger lands and for at least 120 ms, then fades within
 150 ms. A finger that drags a list or swipes a row is not a press, and a press that slides out of its key

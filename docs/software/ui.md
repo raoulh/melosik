@@ -1011,7 +1011,8 @@ components of `components.slint`, which alone hold a `TouchArea`:
 | `PressLayer` | a layer whose shape is not the key's, lit by the `lit` of a key |
 
 `press-fill` names the layer of the table for the kind of key (the default is `--disc`), in the shape of
-`border-radius`. A key that does nothing sets `inert`. A new touch area outside these components fails a
+`border-radius`; on the night theme preview it is the theme colour at the strength of `--disc`
+(`Theme.press-tint`). A key that does nothing sets `inert`. A new touch area outside these components fails a
 test, unless it is added with its reason to the list of areas that are not keys.
 
 The state is held from the press event, not read from `pressed`: a list delays the press to its rows and

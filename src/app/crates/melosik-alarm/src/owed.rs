@@ -62,6 +62,19 @@ impl Untold {
     }
 }
 
+/// What the server said since the last order left: a failed one need not wait for more.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Stated {
+    #[default]
+    Nothing,
+    /// Only what was known before the return of the server.
+    Before,
+    Since,
+    /// Neither alarm nor music, once at least: the order did its work, whatever its failure
+    /// says, and music heard since is someone's.
+    Silence,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Owed {
     pub(super) answer: Option<Untold>,
@@ -71,8 +84,7 @@ pub(super) struct Owed {
     pub(super) returned: Option<SystemTime>,
     /// The next alarm of the server, as told before its alarm link was lost.
     pub(super) next: Option<SystemTime>,
-    /// The server said its state since the last order: a failed one need not wait for the next.
-    stated: bool,
+    stated: Stated,
     /// The server played something in its last state.
     playing: bool,
 }
@@ -115,7 +127,7 @@ impl Scheduler {
 
     /// `untold` is about to be told: it takes the place of the answer still owed.
     pub fn telling(&mut self, untold: Untold) -> Untold {
-        self.owed.stated = false;
+        self.owed.stated = Stated::Nothing;
         match self.owed.answer.take() {
             Some(before) => untold.over(before),
             None => untold,
@@ -132,9 +144,22 @@ impl Scheduler {
             tracing::warn!(?untold, "alarm: answer refused by the server, given up");
             return;
         }
+        let stated = self.owed.stated;
         self.owe(untold);
-        if self.owed.stated && !self.tell_running(out) {
-            self.tell_music(now, out);
+        if stated == Stated::Nothing
+            || self.tell_running(out)
+            || (stated != Stated::Silence && self.tell_music(now, out))
+        {
+            return;
+        }
+        if stated != Stated::Before {
+            self.nothing_left();
+        }
+    }
+
+    fn nothing_left(&mut self) {
+        if let Some(owed) = self.owed.answer.take() {
+            tracing::info!(?owed, "alarm: nothing left to tell the server");
         }
     }
 
@@ -149,19 +174,21 @@ impl Scheduler {
 
     pub(super) fn server_came(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
         self.owed.returned = Some(now);
-        self.owed.stated = self.told.is_some();
+        if self.owed.stated != Stated::Silence {
+            self.owed.stated = self.told.map_or(Stated::Nothing, |_| Stated::Before);
+        }
         self.tell_running(out);
     }
 
     /// The state may be older than the return of the server: one where the alarm still rings
     /// is enough to tell the answer, none is enough to drop it. Music asked since then would
-    /// not outlive a stop: only the alarm is ended.
+    /// not outlive a stop or a snooze: only the alarm is ended.
     fn tell_running(&mut self, out: &mut Vec<AlarmAction>) -> bool {
         let (Some(owed), Some(told)) = (self.owed.answer, self.told) else {
             return false;
         };
         let answer = match owed.for_running(&told) {
-            Some(Answer::Stopped) if self.owed.asked_since(&owed) => Answer::SnoozeStopped,
+            Some(_) if self.owed.asked_since(&owed) => Answer::SnoozeStopped,
             Some(answer) => answer,
             None => return false,
         };
@@ -187,19 +214,21 @@ impl Scheduler {
         if !self.connected {
             return;
         }
-        self.owed.stated = true;
-        if !self.tell_running(out)
-            && !self.tell_music(now, out)
-            && let Some(owed) = self.owed.answer.take()
-        {
-            tracing::info!(?owed, "alarm: nothing left to tell the server");
+        let idle = self.told.is_some_and(|t| t.state == ServerAlarmState::Idle);
+        if idle && !playing {
+            self.owed.stated = Stated::Silence;
+        } else if self.owed.stated != Stated::Silence {
+            self.owed.stated = Stated::Since;
+        }
+        if !self.tell_running(out) && !self.tell_music(now, out) {
+            self.nothing_left();
         }
     }
 
     fn tell(&mut self, owed: Untold, answer: Answer, out: &mut Vec<AlarmAction>) {
         tracing::info!(?owed, ?answer, "alarm: answer told late to the server");
         self.owed.answer = None;
-        self.owed.stated = false;
+        self.owed.stated = Stated::Nothing;
         out.push(AlarmAction::Tell(Untold { answer, ..owed }));
     }
 

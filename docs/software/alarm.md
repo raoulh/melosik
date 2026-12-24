@@ -211,6 +211,14 @@ A server going from `active` to `set` or `none` may never have received a Répé
 unreachable), so the snooze stays. The other side of this: a stop made on the server before it has
 told its own snooze is ignored, and the alarm rings again.
 
+A pending snooze ends on the server's word only while the player is connected, and from the second
+state told after its return. LMS forgets a player away for more than 300 s
+(`Slim/Networking/Slimproto.pm`, `$forget_disconnected_time`), and the player created at its return
+has no alarm in progress (`Slim/Player/Client.pm`, `Slim/Control/Queries.pm`, 9.1.2): the server
+then goes from `snooze` to `set` or `none` though nobody stopped anything. The other side of this:
+a snooze stopped from another controller while the player is away, or just as it returns, still
+rings at its end.
+
 - A stream that stops alone is then no answer: the local sound covers it after
   `alarm.fallback_delay_s`. LMS ends its alarm on a `stop`, `pause` or `power` *command*
   (`Slim/Utils/Alarm.pm`, `_setAlarmSubscription` and `_alarmEnd`, 9.1.2). A stream error and
@@ -316,7 +324,7 @@ at most, and told at the next state the server gives of its alarm:
 |---|---|---|
 | Arrêter, or the alarm deleted or turned off | this alarm is `active` or `snooze` | `jivealarm stop:1`, then `stop` |
 | Répéter | this alarm is `active` | `jivealarm snooze:1`; the snooze made here keeps its own end |
-| Arrêter, and something that may play was asked from the screen since | this alarm is `active` or `snooze` | `jivealarm stop:1` only, so that the music asked goes on |
+| Arrêter or Répéter, and something that may play was asked from the screen since | this alarm is `active` (or `snooze`, for Arrêter) | `jivealarm stop:1` only, so that the music asked goes on; the snooze made here rings at its end |
 | Arrêter or Répéter | no alarm, but music plays | `stop`, under the conditions below; the snooze made here goes on and rings at its end |
 | any | no alarm and no music, or another alarm | nothing, and the answer is dropped |
 
@@ -337,6 +345,9 @@ at most, and told at the next state the server gives of its alarm:
   stopped even outside the 10 s, unless something was asked from the screen since. Music started
   meanwhile from another controller is then stopped too. After 5 failures the answer is given up
   with a WARN; a new answer starts from zero.
+- An order may be done by LMS and still be taken for failed (reply lost or late). It is dropped, not
+  told again, when a state told since it was sent, with the player connected, had neither alarm nor
+  music: music heard after that is not the one of the alarm.
 - **Music can be heard** between that return and our `stop`. LMS starts it as soon as the
   player is back, and the answer leaves with the first state read on the Cometd connection, which
   returns on its own. A server that is reachable again is tried at most 30 s later

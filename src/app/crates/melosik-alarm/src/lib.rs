@@ -391,6 +391,8 @@ pub struct Scheduler {
     deleted: Vec<String>,
     /// The alarms of the server left, kept while the new one has not given its own.
     others: Vec<String>,
+    /// The server said its state since the player came back.
+    seen: bool,
     dirty: bool,
 }
 
@@ -435,6 +437,7 @@ impl Scheduler {
             rtc_retry: None,
             deleted: Vec::new(),
             others: Vec::new(),
+            seen: false,
             dirty: false,
         }
     }
@@ -601,6 +604,7 @@ impl Scheduler {
             AlarmInput::Server { connected } => {
                 let came = connected && !self.connected;
                 self.connected = connected;
+                self.seen &= connected && !came;
                 if came {
                     self.server_came(now, &mut out);
                 }
@@ -661,6 +665,7 @@ impl Scheduler {
         self.told = None;
         self.owed = Owed::default();
         self.connected = false;
+        self.seen = false;
         self.deleted.clear();
         self.others = self.alarms.iter().map(|a| a.id.clone()).collect();
         if let Some(r) = self.ring.as_mut() {
@@ -745,12 +750,16 @@ impl Scheduler {
     /// snoozed here was answered here, and the server only repeats it. A server going from
     /// ringing to idle may never have received a snooze taken here: it is kept. The server
     /// never rings the built-in sound, so what it says is then of another alarm.
+    ///
+    /// LMS forgets a player lost for five minutes, with its snooze: neither what it says while
+    /// the player is away nor the first state after its return tells that someone ended it.
     fn server_alarm(&mut self, alarm: &ServerAlarm, now: SystemTime, out: &mut Vec<AlarmAction>) {
         if alarm.snooze.is_some() && alarm.snooze != self.server_snooze {
             self.server_snooze = alarm.snooze;
             self.dirty = true;
         }
         let Some(state) = alarm.state else { return };
+        let seen = std::mem::replace(&mut self.seen, self.connected);
         let before = self.told;
         let mut told = Told::after(before, state, alarm.next, now);
         if before.is_none() && state != ServerAlarmState::Idle {
@@ -776,7 +785,7 @@ impl Scheduler {
                 tracing::info!("alarm: stopped on the server");
                 self.end_ring(out);
             }
-            (ServerAlarmState::Snoozed, ServerAlarmState::Idle) if ring || snoozed => {
+            (ServerAlarmState::Snoozed, ServerAlarmState::Idle) if seen && (ring || snoozed) => {
                 tracing::info!("alarm: ended on the server");
                 self.stop(out);
             }

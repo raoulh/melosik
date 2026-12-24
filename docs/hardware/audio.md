@@ -55,7 +55,11 @@ the human.
   battery module, it is never hot-plugged.
 - Its page states 40 W peak on the Pi's 5 V: the sentence comes from the original Infineon
   board and does not apply to it.
-- Footprint **to be measured**: the middle level of the drawer leaves 31 mm, standoffs included.
+- Size, measured by the human on the part, 2026-12-23: board 55 × 65 mm, 1.6 mm thick; 15.3 mm from
+  the underside of the board to the top of the capacitors; header going 14 mm down under the board,
+  its opening in the tray about 54 × 8 mm. **To be measured**: mounting holes, place of the header,
+  height of the parts under the board, and the right edge of the tall parts from the left edge of
+  the board, [47.5 mm at most](enclosure-a.md#to-be-measured-on-receipt).
 
 ### Louder Raspberry HAT (Sonocotta)
 
@@ -293,7 +297,7 @@ the levels.
 | Uncertain value | Taken | If wrong | Tuning | Power, 60 Hz filter | SPL at 60 / 70 Hz |
 |---|---|---|---|---|---|
 | reference | | | 68 Hz | 22.1 W | 74.2 / 79.0 dB |
-| Net volume: the radiator's own volume, wires and damping are not deducted | 1.12 L (plan.py) | −10 % | 71 Hz | 21.9 W | 73.2 / 78.3 dB |
+| Net volume: the radiator's own volume, wires and damping are not deducted | 1.12 L; the 3D model now gives 1.11 L, 0.6 % less | −10 % | 71 Hz | 21.9 W | 73.2 / 78.3 dB |
 | | | +10 % | 66 Hz | 20.4 W | 75.0 / 79.5 dB |
 | Leakage and absorption Ql: **estimated**, a small printed box closed by a gasket | 10 | 5 | 68 Hz | 23.9 W | 73.4 / 78.2 dB |
 | | | 20 | 68 Hz | 21.2 W | 74.6 / 79.4 dB |

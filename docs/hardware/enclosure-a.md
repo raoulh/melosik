@@ -1,161 +1,202 @@
 # Enclosure A · Bedside
 
-210 × 120 × 125 mm (W × H × D), mono, 4″ square screen. The layout of the original Radio:
-speaker on the left, screen on the right, front panel tilted 9° to be read from the pillow.
-It is the simplest to print and tune, hence the first to prototype.
+244.5 mm wide, 142 mm high without its plinth, about 152 mm deep; mono, 4″ square screen. Speaker on
+the left, screen on the right, as on the original Radio, in a rounded body whose front leans back 9°
+to be read from the pillow. With the plinth and the volume knob it stands 157.4 mm high, feet not
+counted.
 
 Scale drawings: "Enclosure A" sheets of the [concept page](../concept/index.html), drawn by
-[hw/enclosure-a/plan.py](../../hw/enclosure-a/plan.py). The dimensions of each part are in
+[hw/enclosure-a/plan.py](../../hw/enclosure-a/plan.py). The dimensions of each bought part are in
 [cpu-display.md](cpu-display.md), [audio.md](audio.md), [power.md](power.md) and
-[controls.md](controls.md).
+[controls.md](controls.md). The 3D model of the printed parts is in `hw/cad/`.
 
 ## Coordinate system
 
-In mm: X left to right seen from the front, Y front to back, Z upward. Origin at the lower
-edge of the front panel, left side. Walls 3 mm thick.
+Millimetres. X goes from left to right seen from the front, Y from front to back, Z up. The origin is
+on the plane where the gasket of the speaker sits, which leans back 9°: `Y = tan(9°) · Z`. The visible
+front is 8 mm in front of that plane. The body goes from X -14.5 to 230 and from Z -9 to 133; the
+plinth ends at Z -13, the knob at Z 144.4.
+
+Positions of bought parts are in [dims.py](../../hw/enclosure-a/dims.py), those of printed parts in
+[params.py](../../hw/cad/params.py). When this page and those files differ, the files are right.
 
 ## Layout
 
-A partition (X 109 to 112) separates two compartments.
+| Zone | Place | Content |
+|---|---|---|
+| Speaker | front left, centre X 56, Z 62 | on its gasket, behind a printed ring, Ø104 outside and Ø83 inside, held by 6 magnets; the cone is visible |
+| Chamber | left, X up to the partition at 109 to 112 | 1.31 L gross, 1.11 L net once the envelope of the speaker is taken out (0.20 L, an upper bound read on its STEP file) |
+| Passive radiator | on the chamber back, centre X 56, Z 60 | faces the rear cap |
+| Screen | front right, centre X 159.5, Z 62 | 84 mm glass in the face, 74 mm window |
+| Electronics | right of the partition, on the drawer | from the bottom: UPS module, tray 1 with the amp, bridge board on its support, tray 2 with the Luckfox |
+| Top | in the body | snooze pad (148, 52), volume knob (148, 102) in its dish, standby (179, 102), light hole (117, 102), as (X, Y) |
+| Rear | cap from Y 125 | grille of 283 holes, 16 cm², in front of the radiator; niche X 126 to 201 around the jack and the ports; the switch is behind the cap, X 216.5, Z 58 |
 
-**On the left, the sealed chamber.** The speaker screws onto the front panel (centre X 56,
-Z 62), the passive radiator onto the back (centre X 56, Z 60). Only the two speaker wires
-pass through it. Volume: 1.32 L gross, 1.12 L net after the speaker (envelope of its STEP,
-0.20 L, upper bound); the 3D model gives 1.31 L and 1.11 L. The 125 mm depth fits the radiator
-behind the speaker; without a radiator, 100 mm would do, sealed at about 0.8 L.
+The rear cap comes off by hand: four pegs hold it, the edge of the niche is the finger grip. Behind it
+are the four screws of the drawer. The drawer leaves by the rear in one straight move of 110 mm. It is
+first pulled out by 56 mm, where the screen ribbon and the wires are unplugged.
 
-**On the right, the screen and the drawer.** The screen is wedged against the front panel
-(centre X 159.5, Z 62). Behind it, a three-level printed drawer, in one piece with its
-back plate, slides out the back:
+With the cap on, the 12.6 V jack and the RJ45 stay within reach. Two things do not:
 
-| Level | Z (mm) | Part | Footprint X × Y (mm) |
-|---|---|---|---|
-| Floor | board at 7, top of the cells at 30.1 | 3S UPS module | 125-185 × 27-120 |
-| Tray 1 | 36 to 39 | Amp4 on 12 mm standoffs, circuit at 51, top at 66.25 | 124-180 × 54-119 |
-| Tray 2 | 70 to 73 | Luckfox on 3.5 mm standoffs, circuit at 76.5, top at 92.25 | 145-195 × 70-120 |
-| Top | 117 to 120 | controls, top thinned to 2 mm around the encoder | see [controls.md](controls.md) |
+- **The switch of the UPS module** is on the drawer plate, behind the closed part of the cap, on the
+  right seen from the front. It cuts the battery and is rarely used: take the cap off to reach it.
+- **The rear USB-A port is no longer free**: it feeds the bridge board, and the Luckfox has
+  [no second one](cpu-display.md#audio-output).
 
-Tray 1 starts at Y 34 and tray 2 at Y 66: the space in front of them lets the screen ribbon
-through. The USB-A and RJ45 of the Luckfox share one opening in the plate and stop 0.23 and
-0.35 mm short of its inner face (Y 122): they are recessed by about 3 mm.
+Air enters under the plinth, by 5 slots in the floor (about 840 mm²), and leaves at the rear by two
+rows of slots in the drawer plate and the niche of the cap (about 690 mm²). Nothing opens on the top,
+nor in the chamber. Both rows open entirely into the niche: 420 mm² low, X 129 to 160, and 270 mm²
+high. **The air inlet needs feet**: without them the
+plinth lies on the table and closes it.
 
 ## Clearances read by plan.py
 
+`python3 hw/enclosure-a/plan.py` prints them and fails under 1 mm.
+
 | Between | Clearance (mm) |
 |---|---|
+| Screen clamp / UPS module | 9.07 |
 | UPS module / amp tray | 5.90 |
-| amp / Luckfox tray | 3.75 |
-| underside of the Luckfox / its tray | 1.04 |
-| Luckfox / encoder | 15.55 |
-| back of the screen / UPS module | 9.20 |
-| back of the screen / amp tray (ribbon passage) | 14.79 |
-| speaker magnet / radiator wing nut at end of stroke | 8.41 |
-| speaker flange / top | 9.60 |
-| speaker flange / bottom | 13.60 |
-| inner depth at the speaker centre | 109.14 |
+| UPS module / drawer plate | 2.00 |
+| Header of the AMP Pro, pins down / UPS module | 6.90 |
+| Tallest part of the AMP Pro / Luckfox tray | 3.70 |
+| AMP Pro / drawer plate | 3.00 |
+| Tall parts of the AMP Pro / bridge board, sideways | 1.00, no margin |
+| AMP Pro / RP2040-Zero | 3.50 |
+| Bridge board / Luckfox tray | 1.30 |
+| Underside of the Luckfox / its tray | 1.04, no margin |
+| Luckfox / drawer plate | 2.00 |
+| Top of the Luckfox / pins of the encoder | 20.95 |
+| Top of the Luckfox / screws of the snooze circuit | 15.90 |
+| Volume knob / standby cap | 8.75 |
+| Radiator at full travel / magnet of the speaker | 8.41 |
+| Radiator at full travel / rear cap | 1.50 |
+| Jack / UPS module | 1.00, no margin |
+| Jack / right wall of the drawer | 3.00 |
+| Jack / edge of the niche | 1.00, no margin |
+| Switch / right wall of the drawer | 1.50 |
+| Switch / sockets of the cap pegs | 4.18 |
 
-The script rejects any clearance under 1 mm. The tightest, under the Luckfox, depends on the
-height of its underside components (2.46 mm from the STEP). In the 3D model, the UPS rails
-and the Luckfox standoffs are at exactly 1.00 mm from the parts beside them on the boards: no
-margin for the print.
+The jack and the switch are taken at assumed sizes, larger than their holes:
+[largest sizes accepted](#jack-and-switch).
 
-## Wiring and assembly
+The USB-A and RJ45 ports of the Luckfox stop 0.2 to 0.4 mm in front of the drawer plate. This is not
+one of the clearances above: they face their common opening, which leaves 1.1 mm around them.
+
+`bin/test <worktree> hw_cad` checks the solids too: no part inside another, 1 mm around the bought
+parts, screw lengths, walls, room for the tools. It follows the screen ribbon with the drawer in and
+at the position where it is plugged, and that the cap covers no slot of the drawer plate. It does not
+see the wires, the other plugged connectors, the strength of the prints, nor the lengths of the screws
+of the UPS module, the Luckfox and the bridge board.
+
+## Wiring
 
 - 5 V and I2C gauge: from the 2×4 connector of the UPS module to the Luckfox pins.
-- Amp: battery output of the module to its power terminal.
+- Amp: battery output of the module to its power terminal. The gauge of these wires and their fuse
+  are not defined.
 - Luckfox to amp, through the USB to I2S bridge (D-30): a USB cable from the Luckfox USB-A port to
   the RP2040-Zero of the [bridge board](../../hw/bridge-board/README.md), which takes its power from
   it. The board plugs onto the 40-pin header of the amp and carries I2S, I2C with its pull-ups, the
-  booster, /ENABLE and /MUTE lines: no loose wire between the two. The bench, on a breadboard, uses
-  wires instead: [audio.md](audio.md#usb-to-i2s-bridge). No 5 V between the bridge and the amp, and
-  pin 8 (/ENABLE, its pull-up reads 4.2 V) never wired straight to the RP2040. The USB ground and
-  the battery ground shared by the amp and the Luckfox close a loop: if a hum shows at idle, note
-  it. The bridge board is not on the drawings yet: the heights, areas and holes it was given are in
-  its [constraints for the PCB](../../hw/bridge-board/README.md#constraints-for-the-pcb).
-- **The USB cable of the bridge has no route.** The USB-A port faces the rear opening: a cable
-  plugged there comes out of the enclosure and has no way back in. `a-drawer` is not printed
-  before a route is chosen: [three options](#choices-to-confirm-before-printing).
-- Screen ribbon: runs up between the screen and the trays, then over the Luckfox tray. 150 mm
-  40-pin ribbon: its path takes 133 mm in the model, with a fold at 45°.
-- The model has no cable passage through tray 1: the open space is in front of the trays.
-- All controls are above the electronics compartment: the chamber is pierced only for the
-  speaker wires.
-- 12.6 V jack and UPS module switch: on the drawer plate (15 cm cables).
-- External Wi-Fi antenna (IPEX): glued against the right wall.
-- Chamber back glued and screwed. The top closes the chamber too, on a seal that can be removed.
-  The speaker is mounted last, from the front; its 77.4 mm cutout (77.2 in the
-  datasheet, 0.2 for the print) lets the wadding through.
+  booster, /ENABLE and /MUTE lines. The bench uses wires instead:
+  [audio.md](audio.md#usb-to-i2s-bridge). No 5 V between the bridge and the amp, and pin 8 (/ENABLE,
+  its pull-up reads 4.2 V) never wired straight to the RP2040. The USB ground and the battery ground
+  shared by the amp and the Luckfox close a loop: if a hum shows at idle, note it.
+- **The USB cable of the bridge has no route in the model.** The USB-A port faces the rear: a cable
+  plugged there comes out of the enclosure and needs a way back in. `a-drawer` is not printed before
+  a route is chosen: [recommended route](#route-of-the-usb-cable-of-the-bridge).
+- Screen ribbon (200 mm, 40 pins): up between the screen and the trays, then over the Luckfox tray. It
+  takes 135 mm with the drawer in and 199 mm at the position where it is plugged. With the drawer in,
+  the spare 57 mm hangs in a loop between the screen and the amp, 5 mm from the amp.
+- 12.6 V jack and switch of the UPS module: on the drawer plate, on their 15 cm cables. The cable of
+  the switch goes back to the module by a 16 × 14 mm opening in the right wall of the drawer: about
+  65 mm to the edge of the module.
+- **Wires between the body and the drawer** (snooze, standby, encoder, light sensor, speaker, Wi-Fi
+  antenna): each needs its path with the drawer in, plus 60 mm free, to be plugged with the drawer
+  pulled out by 56 mm. Glue or tie them beyond these 60 mm, and keep the spare length above the
+  Luckfox or beside the trays. Their paths are not modelled.
+- Wi-Fi antenna (IPEX): glued against the right wall, its last 60 mm left free.
+- Speaker: its two wires are the only thing that crosses the chamber, by a Ø5 hole sealed afterwards.
 
-### Limits of the model
-
-- No air outlet at the top of the electronics compartment: the only slots, in the drawer plate, stop
-  at Z 70. Measure the inside temperature at full power before freezing the drawer.
-- The wire gauge and the fuse between the UPS module and the amp are not defined.
-- The feet are not modelled.
+The temperature inside at full power is to be measured before the drawer is frozen.
 
 ## Printed parts
 
-PETG or ASA, walls 3 mm. Every part fits on a 256 mm bed. "Model" below means the 3D model of
-[hw/cad/](../../hw/README.md#cad-tool); `bin/build <worktree> --target cad` writes the STL files,
-already turned with the listed face on the bed. Sizes and volumes are read on these files. The
-mass is for solid PETG at 1.27 g/cm³, an upper bound: about 590 g in all.
+First prototype in matt PLA: body and ring in the sand colour, face in matt black, as printed. It is
+for the fit and the look only: matt PLA softens between 52 °C (1.8 MPa) and 58 °C (0.45 MPa).
+The final material, PETG or ASA, is not chosen.
 
-| STL | Size (mm) | Mass (g) | Face on the bed | Remark |
+Every part fits the bed of the printer (Bambu Lab H2D: 325 × 320 mm with one nozzle, 300 mm wide with
+two, 325 mm high, [vendor page](https://bambulab.com/es/h2d/tech-specs) read 2026-12-23).
+`bin/build <worktree> --target cad` writes the STL files already turned as below. Sizes and volumes
+are those of the STL files. Masses are **solid, before infill**: volume × 1.31 g/cm³ (matt PLA,
+[data sheet](https://www.additive-x.com/shop/mpattachments/file/viewonline/id/513/product_id/2261)
+read 2026-12-24, which also gives the two temperatures). A real print is lighter.
+
+| Part | Size on the bed (mm) | Mass (g) | On the bed | Supports |
 |---|---|---|---|---|
-| `a-front-shell` | 210.0 × 134.6 × 120.5 | 318 | front panel | one piece with the partition |
-| `a-chamber-back` | 111.8 × 117.0 × 3.0 | 21 | outer face | carries the passive radiator |
-| `a-top` | 210.0 × 106.5 × 11.4 | 85 | outer face | also closes the chamber; the leaf spring of the snooze bar is cut in it, 1 mm thick |
-| `a-drawer` | 97.8 × 116.7 × 98.0 | 131 | outer face of the plate | one piece with the plate, no inner rear wall |
-| `a-speaker-grille` | 105.9 × 106.0 × 16.5 | 22 | visible face | 2.4 × 2 mm bars, supple |
-| `a-screen-frame` | 90.0 × 104.6 × 3.0 | 6 | rear face | presses the screen through 1 mm of foam |
-| `a-snooze-bar` | 58.0 × 22.7 × 9.7 | 4 | top face | flexible tabs |
-| `a-snooze-bracket` | 49.0 × 16.6 × 16.8 | 3 | plate | its ears are loaded across the layers |
+| `a-body` | 244.5 × 159.8 × 132.9 | 935 | front | yes, see below |
+| `a-face` | 230.5 × 129.8 × 4.0 | 58 | back | the lip over the tail of the screen (55 × 5 mm), hidden |
+| `a-rear-cap` | 244.5 × 142.0 × 31.6 | 127 | outer face | first 4.5 mm of the rounded edge, **visible** |
+| `a-drawer` | 113.7 × 133.8 × 98.0 | 167 | rear plate | none expected, bridges up to 28 × 3 mm |
+| `a-chamber-back` | 123.1 × 138.6 × 9.5 | 34 | rear face | none |
+| `a-plinth` | 136.0 × 110.0 × 5.0 | 68 | underside | none |
+| `a-speaker-ring` | 104.0 × 104.0 × 6.0 | 20 | back | none, 6.2 mm bridges over the screw heads |
+| `a-snooze-pad` | 69.6 × 43.6 × 11.2 | 18 | underside | none, two 7.8 mm bridges |
+| `a-snooze-stop` | 70.0 × 46.0 × 8.2 | 19 | underside | none |
+| `a-screen-clamp` | 75.0 × 111.4 × 5.8 | 17 | rear face | none |
+| `a-bridge-support` | 20.0 × 7.0 × 22.1 | 2 | underside | none |
+
+About 1.47 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
+because its top follows the rounded underside.
+
+Supports of the body, read as the surfaces past 45°, no slicer run:
+
+| Where | Seen once assembled |
+|---|---|
+| floor of the recess of the face, 231 × 130 mm at 4 mm above the bed | no, under the face |
+| edge of the speaker opening, 8 mm above the bed | no, under the ring |
+| rounded front edge, first 1.7 mm | **yes** |
+| dish of the knob, hole of the standby cap | in part |
+| snooze opening, ends in a flat bridge of 22 mm | under the pad |
+| two screw bosses at X 176 | no |
+
+The body touches the bed by its rim only, about 12 cm².
+
+Weak points to look at on the first prints: about 0.4 mm of wall left in the speaker ring at the
+pockets of the screw heads; the screen clamp held by 2 mm of thread in the face; the glass kept on its
+ledge by its own tape only; the leaves of the snooze pad, preloaded by 0.3 mm, which may creep.
 
 ## Screws and inserts
 
-30 inserts, all M3 × 5.7 heat-set in a Ø4.0 × 6.7 mm hole: diameter from the
-RS PRO 204-0616 vendor page, depth from a printer maker's guide (insert + 1 mm), both read on
-2026-12-22 and listed in [hw/vendor/README.md](../../hw/vendor/README.md). 24 are in the front
-shell, 6 under the top.
-Positions and thicknesses come from the model. The length is the thickness crossed plus 2.5 to
-6.5 mm in the insert hole; the model check measures the hole on the part, for these two bounds.
+M3 × 5.7 heat-set inserts in Ø4.0 × 6.7 mm holes, with 2 mm of wall: diameter from the vendor page of
+the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 1 mm), both read
+2026-12-22 and listed in [hw/vendor/README.md](../../hw/vendor/README.md). 30 inserts: 6 speaker,
+4 radiator, 6 chamber back, 4 drawer, 4 plinth, 4 snooze, 2 standby.
 
-| Location | Qty | Screw | Into | Length |
-|---|---|---|---|---|
-| Speaker, Ø90 circle | 6 | ISO 4762 M3 × 10 + washer | insert, from the front | washer 0.5 + flange 3 + gasket 1.5, 5 left; the washer covers the Ø4.3 hole of the flange |
-| Radiator and chamber back, X 56 ± 45.5, Z 60 ± 45.5 | 4 | ISO 4762 M3 × 12 + washer | insert at Y 122, from the rear | washer 0.5 + flange 3 + gasket 1.5 + back 3, 4 left |
-| Top, X, Y = 8, 27 · 104, 27 · 8, 108 · 117, 108 · 202, 108 · 202, 52 | 6 | ISO 10642 M3 × 8 | insert at Z 117, from above | top 3, 5 left |
-| Drawer plate, X, Z = 118, 8 · 204, 8 · 118, 112 · 204, 112 | 4 | ISO 10642 M3 × 8 | insert at Y 122, from the rear | plate 3, 5 left |
-| Screen frame, X 124 and 187 above, 124 and 195 below | 4 | ISO 10642 M3 × 8 | insert, from behind the screen | frame 3, 5 left |
-| Snooze bracket, X 140 and 154, Y 55 | 2 | ISO 4762 M3 × 8 | insert under the top | plate 3, 5 left |
-| Snooze circuit, X 121 and 173, Y 37 | 2 | ISO 4762 M3 × 6 | insert under the top | circuit 1.6, 4.4 left |
-| Standby circuit, X, Y = 183.6, 37 · 191.5, 50 | 2 | ISO 4762 M3 | insert under the top | to be chosen: depends on the board and on the washers that set the cap height |
-| Amp4 on tray 1, X 127.5 and 176.5, Y 57.5 and 115.5 | 8 | ISO 4762 M3 × 6 | 4 female/female M3 × 12 standoffs | tray 3, 3 left below; circuit 1.4, 4.6 left above |
-| UPS module on the drawer rails, X 132 and 178, Y 30.5 and 116.5 | 4 | ISO 10642 M3 × 10 + nut | through hole, from below | rail 4.8 + board 1.6 + nut 2.4 = 8.8; the two rear nuts sit under tray 1, hard to reach |
-| Luckfox on tray 2, X 147.5 and 192.5, Y 72.5 and 117.5 | 4 | ISO 4762 M2.5 × 12 + nut | through hole, head under the tray | tray 3 + standoff 3.5 + board 1.6 + nut 2 = 10.1 |
-
-The speaker and the radiator each sit on an EVA gasket, cut from a 10 × 3 mm strip. Its tightened
-thickness is assumed to be 1.5 mm, **to be measured**. It sets the length left in the insert (at
-least 2.5 mm, hole bottom at 6.7 mm):
-
-| Screw, with a 0.5 mm washer (ISO 7089) | No gasket | Gasket 1.5 mm | Gasket 3 mm, not compressed |
+| Use | Number | Screw | Into |
 |---|---|---|---|
-| Speaker, M3 × 10 | 6.5 | 5.0 | 3.5 |
-| Radiator, M3 × 12 | 5.5 | 4.0 | 2.5, the minimum |
+| Speaker | 6 | M3 × 10 button head ISO 7380-1, **steel**, 0.5 mm washer | insert |
+| Radiator on the chamber back | 4 | M3 × 10 ISO 4762, no washer | insert |
+| Chamber back | 6 | M3 × 8 countersunk ISO 10642 | insert |
+| Drawer plate | 4 | M3 × 8 countersunk ISO 10642 | insert |
+| Plinth | 4 | M3 × 8 countersunk ISO 10642 | insert |
+| Snooze stop, circuit and pad | 4 | M3 × 16 ISO 4762 | insert |
+| Standby circuit | 2 | M3 × 6 ISO 4762 | insert |
+| Screen clamp | 4 | M3 × 8 ISO 4762 | the plastic of the face, Ø2.5 hole |
+| UPS module on its rails | 4 | M3 × 14 countersunk and nut | crosses 12.0 mm: rail 8.0, board 1.6, nut 2.4 |
+| Luckfox | 4 | M2.5 × 14 and nut | crosses 11.8 mm: tray 3, standoff 5.2, board 1.6, nut 2 |
+| Bridge board on its support | 2 | M2.5 × 30 and nut | crosses 28.7 mm: tray 3, support 22.1, board 1.6, nut 2 |
+| Amp | not counted | not chosen | the holes of the AMP Pro are to be measured |
 
-On the speaker, M3 × 8 leaves 3.0 mm once the gasket is at 1.5 mm, but only 1.5 mm while it is not
-compressed: too short to start tightening. On the radiator, M3 × 16 reaches the bottom of the
-hole.
-
-The radiator flange is a 104 mm square over a Ø98 mm cutout: only 3 mm of flat is left in the middle
-of each side. Cut the 10 mm strip down there, so that it does not hang into the cutout, where the
-moving part of the radiator would touch it.
-
-No screw for the grille (four Ø2.8 pegs in Ø3.0 holes) nor for the bar (two steel pins Ø2 × 14).
-The encoder, the jack and the switch hold by their own nuts. The model has no fixing yet for the
-light sensor, the RP2040-Zero and the AMP Pro, whose holes are to be measured. The light sensor
-has no window either: its [place is chosen](#places-for-the-light-sensor), the window is drilled by
-hand after a test.
+- The speaker screws are in steel because the magnets of the ring stick to their heads. A2 or A4
+  stainless does not work.
+- An insert hole takes 2.5 to 6.5 mm of screw. The gasket sets that length on the speaker: 5.0 mm with
+  the 1.5 mm assumed for a tightened gasket, 6.5 mm without gasket, 3.5 mm if it stays at 3 mm. On the
+  radiator, 5.5 mm at 1.5; its holes are 7.5 mm deep.
+- Gaskets are cut from a 10 × 3 mm EVA strip. The flange of the radiator is 104 mm square over a
+  Ø98 mm opening: only 3 mm of it is flat in the middle of each side, cut the strip there.
+- The clamp taps the face only: a thread in the wall and in the face at once can hold a gap open
+  between them.
 
 ## Screen tail
 
@@ -171,195 +212,173 @@ volume for it, checked at 1 mm from every part:
 | Reserve taken | -23 to +30.3 mm | the measured left edge, 1 mm wider, and the right edge of the drawing, 0.5 mm wider: the error of each source |
 | Front of the tail, behind the front face of the glass | 1 mm | assumed, **to be measured** |
 | Fold, below the glass | less than 1 mm | measured by the human, 2026-12-22, tail folded back |
-| Fold, reserve taken | 4.5 mm | assumed, kept above the measured value |
+| Fold, reserve taken | 3.17 mm | assumed, kept above the measured value |
 
-The two sources agree on the width (49 and 48 mm) but not on the place: against the drawing, the
-measured tail is 3.8 mm further left on its left edge and 2.8 mm on its right edge, 3.3 mm on average.
-Nothing tells which one is right, so the reserve covers both. The 4.5 mm of the fold are kept because
-they cost nothing: every clearance holds with them, and the tail need not be pressed flat.
+The two sources agree on the width (49 and 48 mm) but not on the place: the measured tail is about
+3.3 mm further left than the drawn one. Nothing tells which one is right, so the reserve covers both.
+The adapter board and its ribbon are drawn centred on the glass; if the connector of the tail follows
+the measured place, both sit about 3.3 mm further left, 3.8 mm at most. The place of the connector is
+to be measured.
 
-The glass still rests on something from below: two ribs of the front shell, one in each lower corner,
-at -34 to -24 mm and +31.3 to +42 mm from the axis, 0.5 mm below the glass. They stop 1 mm from the
-reserve. The frame then clamps the glass from behind through its foam. The lower opening of the frame
-follows the reserve, -24 to +31.3 mm: it is off-centre too.
-
-The adapter board is drawn centred on the glass, and so is its ribbon. If the connector of the tail
-follows the measured place, both sit about 3.3 mm further left: 2.8 mm by the right edges of the tail,
-3.8 mm by the left ones. The opening of the frame allows it: the board keeps 3.2 mm to its left edge
-with a shift of 3.3 mm, 2.7 mm with 3.8 mm. The model does not check the path of the ribbon at this
-shifted place. The place of the connector is to be measured.
-
-The smallest clearance is 1.00 mm, reserve to front shell, ribs included, and reserve to frame. It
-holds over the whole error of both sources: a left edge at -23 mm is still in the reserve. If the tail
-is found outside the reserve, change `TAIL` in `dims.py` before printing the shell and the frame: the
-ribs and the opening follow.
+If the tail is found outside the reserve, change `TAIL` in `dims.py` before printing the face and the
+clamp.
 
 ## Assembly order
 
-1. Fit the 30 inserts, with the front shell and the top empty.
-2. Thread the two speaker wires through the partition hole (Y 60, Z 56), with enough slack to
-   come out of the speaker cutout on one side and to reach the amp with the drawer out on the
-   other. Plug the hole with sealant.
-3. Glue the chamber back on its 3 mm land, then fit the radiator and its gasket from outside: its
-   four screws, with their washers, also clamp the back. Fill the corner where shell, back and
-   top meet (Y 122, Z 117).
-4. From the open rear of the right compartment: screen, 1 mm foam, frame, four screws. Fold
-   the tail back through the lower opening of the frame before tightening, then plug the ribbon on
-   the screen side.
-5. Prepare the top upside down on the bench:
-   - snooze bar from above, its stems and knuckles through the openings;
-   - bracket from below, two screws;
-   - the two pins, from both ends of the bar, 0.5 mm above the top: tight in the bar, free in the
-     ears; a drop of glue if one is loose;
-   - snooze circuit on its posts, then the standby circuit and the encoder.
-6. Load the drawer in this order, each part hiding the screws of the previous one:
-   - Luckfox: heads under tray 2, nuts on the board;
-   - amp: the four standoffs screwed to it on the bench, then slid onto tray 1 from the front and
-     screwed from below;
-   - UPS module: screws under the rails, nuts on the board. The two rear nuts (Y 116.5) go under
-     tray 1: captive nuts or inserts are [to be decided](#choices-to-confirm-before-printing);
-   - jack and switch on the plate, then the wiring.
-7. Connect the speaker wires to the amp, slide the drawer in, fit the four plate screws.
-8. Plug the ribbon and the wires of the controls on the Luckfox, through the open top.
-9. Lay a seal that can be removed on the 3 mm land around the chamber (Z 117), lower the top, fit
-   its six screws. The chamber is closed only now.
-10. Through the speaker cutout: wadding, then the speaker wires on their terminals. Screw the
-    speaker on its gasket, six screws and washers, then push the grille in.
+1. **Body**: the inserts, each from its own side.
+2. **Radiator** on the chamber back, with its gasket and 4 screws; then the back into the body, with
+   sealant and 6 screws.
+3. **Speaker** from the front: wadding through its opening, gasket, wires through their hole, then
+   sealed, 6 screws.
+4. **Screen**, on the bench: into the face from the front, the tail passed by hand.
+5. **Face** on the body, speaker ring on its magnets. The clamp from the rear opening: two upper
+   screws straight, two lower ones with a ball-ended key, 9° off.
+6. **Light sensor** from the rear into its two grooves, a dot of glue.
+7. **Standby** circuit, 2 screws from below; then snooze pad, stop and circuit, 4 screws from below.
+8. **Encoder** from below, its nut on the floor of the dish, then the knob.
+9. **Drawer**, on the bench: the bolts of the bridge support from below first, the UPS module hides
+   them. Then the jack, from the rear, its nut before the UPS module goes in. The switch from the rear
+   too, its cable first, its nut from inside, the cable through the opening of the right wall. Then
+   the UPS module, the amp, the bridge board, the Luckfox last.
+10. **Plug the ribbon and the wires, then close the drawer.** The ribbon is already on the adapter of
+    the screen.
+    - Slide the drawer in and stop **56 mm before the end**. The ribbon connector of the Luckfox then
+      sits in the rear opening: 14 of its 21 mm are past the edge of the body, with 20 mm free above.
+    - Plug the ribbon, close its latch, plug the wires.
+    - Push the drawer home, guiding the ribbon so that its spare length drops between the screen and
+      the amp. Then the 4 screws.
+    - To remove it: rear cap, 4 screws, pull the drawer out by 56 mm and no further, the ribbon has
+      1 mm left. Unplug, then pull it out.
+11. Plinth from below, 4 screws, then the feet. Rear cap last.
 
-To open: top, ribbon and control wires, plate screws, then the drawer, then the speaker wires.
-The ribbon has 17 mm of slack for 98 mm of travel. The seal of the top is laid again each time.
+The screen and the face come out only once the top controls are out. The tool room was checked with an
+**assumed** 80 mm driver; the compartment leaves about 115 mm.
 
 ## Printing and dry fit
 
 ### Test pieces
 
-There is no STL for them: in the slicer, cut the zone out of the real part and keep its
-orientation. Zones are in enclosure coordinates. In the STL, X starts at the left edge of the
-part (112.2 for the drawer, 118 for the bar, 122.5 for the bracket, 0 for the others); the height
-above the bed is 125 − Y for the drawer, 120 − Z for the top, and the depth behind the front
-panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
+There is no STL for them: in the slicer, cut the zone out of the real part and keep its orientation.
+Parameters are in `hw/cad/params.py`.
 
 | Test | Zone to cut | Look at | If it fails |
 |---|---|---|---|
-| Ø4.0 insert hole | `a-top`, snooze bracket posts, X 134-160, Y 49-61 | insert straight and flush, boss not split, no turning when tightened | `INSERT["d"]`, `BOSS` |
-| Ø3.4 clearance hole and countersink | `a-drawer`, plate corner, X 198-210, Z 0-14 | the screw passes freely, its head is flush | `HOLE_ALLOWANCE`, `M3_HEAD` |
-| Speaker boss, insert fitted from the visible face | `a-front-shell`, around X 101, Z 62, first 12 mm of height | insert flush, visible face not deformed, the 1.3 mm of plastic behind it still closed: the chamber is on that side | `SPK_BOSS_N`, `INSERT["depth"]` |
-| Flexible tab, 0.8 × 4 × 26 mm | `a-snooze-bar`, left half, X 118-147 | tab bent 0.6 mm several hundred times: no crack, no set; bridge sagging under 0.4 mm | `SNOOZE["tab_t"]`, `SNOOZE["tab_w"]` |
-| Leaf spring, 1 × 5 × 19 mm | `a-top`, X 134-161, Y 26-36 | springs back after being bent several hundred times as far as the bar pushes it: no crack, no set | `SNOOZE["leaf_t"]`, `SNOOZE["leaf_w"]`, `SNOOZE["leaf_len"]` |
-| Ø2 pins | `a-snooze-bar` near X 124, and one ear of `a-snooze-bracket` | tight in the bar (Ø2.0), free in the ear (Ø2.2) | `SNOOZE["pin_tight"]`, `SNOOZE["pin_hole"]` |
-| Luckfox standoff, wall about 0.6 mm | `a-drawer`, X 144-151, Y 69-125, Z 70-77, with its piece of plate | wall complete, M2.5 screw passes, no break when tightened | `LF_STANDOFF`, `M25` |
-| UPS rail, 95 mm tall, and its groove | `a-drawer`, X 127-137, Z 0-8, whole height; `a-front-shell`, floor, X 122-142, Z 0-6 | rail straight, slides in the pocket without forcing or rocking | `UPS_RAIL_W`, `UPS_RAIL_LIFT` |
-| Grille bars | `a-speaker-grille`, a sector with one peg | bars clean, no buzz when flicked, peg holds in its hole | `GRILLE["bar"]`, `GRILLE["face"]`, `GRILLE["peg_fit"]` |
+| Insert hole Ø4.0 | `a-chamber-back`, one radiator boss | insert straight and flush, boss not split, no turning when tightened | `INSERT`, `HOLE_ALLOWANCE` |
+| Ø3.4 hole and countersink | `a-drawer`, one corner of the plate | the screw passes freely, its head is flush | `HOLE_ALLOWANCE`, `M3_HEAD` |
+| Speaker boss | `a-body`, around one hole of the speaker, first 20 mm above the bed | insert flush, no split | `SPK_BOSS_N`, `INSERT` |
+| Leaves of the snooze pad, 0.8 × 4 mm | `a-snooze-pad`, whole | bent 1.5 mm several hundred times: no crack, no set | `TOUCH` |
+| Pocket of the glass | `a-face`, whole | the glass goes in, flush, and holds by its tape | `GLASS_GAP`, `POCKET` |
+| Pads of the clamp | `a-screen-clamp`, whole | they press the foam only, on the free strips of the module | `PAD_H`, `CLAMP` |
+| Peg and magnet | `a-rear-cap`, one peg, and `a-drawer`, one of its sockets | goes in without forcing, magnet flush, the pull is enough | `CAP_PEG`, `MAGNET_SEAT` |
+| Luckfox standoff Ø5.2 | `a-drawer`, one standoff with its tray and its piece of plate | wall complete, the M2.5 screw passes, no break when tightened | `LF_STANDOFF`, `M25` |
+| UPS rail | `a-drawer`, one rail, whole length | straight, the board lies flat, the head sinks in its underside | `UPS_RAIL_W` |
+| Wall of 0.4 mm at the screw heads of the ring | `a-speaker-ring`, one pocket of a screw head with 15 mm of ring on each side | the wall is there and closed, no hole; it does not show through on the front; the head goes in without pushing on it | `RING_HEAD` |
+| Thread of 2 mm of the clamp | `a-face`, one hole of the clamp with 10 mm around it | the M3 screw cuts its thread and holds at hand torque, after 5 screwings; the front of the face shows nothing | `CLAMP` |
 
 ### Print order and dry fit
 
-1. **Test pieces and measurements first.** Print the test pieces above. Then take the measurements
-   that block each part, listed in [To be measured on receipt](#to-be-measured-on-receipt):
+1. **Test pieces and measurements first.**
 
    | Before printing | Measure or decide |
    |---|---|
-   | `a-front-shell` | screen thickness; distance of the screen tail behind the front face of the glass; left and right edges of the tail, compared with the [reserve](#screen-tail) (-23 to +30.3 mm from the axis of the glass); speaker basket and flange holes; height under the UPS module, which sets the floor pocket |
-   | `a-chamber-back` | depth of the passive radiator |
-   | `a-top` | height of the switches; bore of the volume knob |
-   | `a-drawer` | height under the UPS module, which sets the rails; its free strips and holes; what holds the [bridge board](../../hw/bridge-board/README.md#two-holes-to-hold-the-board), decided (two holes are reserved in it, a support would rise from tray 1); jack and switch; holes of the amp used; route of the USB cable and rear UPS nuts, decided |
-   | `a-speaker-grille` | tightened gasket of the speaker; rest position of the cone |
+   | `a-face`, `a-screen-clamp` | tail of the screen: distance behind the front of the glass, edges against the [reserve](#screen-tail); free strips of the module for the pads |
+   | `a-body` | tightened gasket; holes of the speaker flange; standby cap, [decided](#choices-to-confirm-before-printing) |
+   | `a-chamber-back` | depth of the radiator and height of its surround |
+   | `a-rear-cap` | depth of the radiator; magnets or clips, decided |
+   | `a-drawer` | underside, holes and free strips of the UPS module; holes and header of the AMP Pro; **right edge of its tall parts, from the left edge of the board: 47.5 mm at most**; size of the bridge board; [jack and switch](#jack-and-switch), their place decided; route of the USB cable, decided |
 
-2. **Chamber**: `a-front-shell`, `a-chamber-back`, `a-top`. Fit the inserts, close the chamber
-   alone with the speaker, the radiator and the top on its seal, the holes of the controls being
-   outside it. Measure the tightened gaskets of the speaker and of the radiator.
+2. **Chamber**: `a-body`, `a-chamber-back`. Close it alone, with the speaker and the radiator, and
+   measure the tightened gaskets.
 3. Measure the tuning: [Measuring the tuning without a
    microphone](audio.md#measuring-the-tuning-without-a-microphone), with a multimeter, a 10 Ω
    resistor and a sine wave, the amp on the bench. Expected: lower peak near 50 Hz, minimum near
-   71 Hz. Correct leaks and radiator mass before printing the rest.
-4. Print the screen frame, once the distance of the screen tail behind the front face of the glass is
-   measured and its edges are compared with the reserve, the snooze bar and the bracket.
-5. Print the grille, only once the tightened gasket is measured: `GASKET` in `dims.py` sets its
-   height.
-6. Print the drawer, only once the route of the USB cable is chosen and the strips under the UPS
-   module are checked on the board.
-7. Fit the rest once without glue, sealant or battery, and check:
+   71 Hz. Correct the leaks and the mass of the radiator before printing the rest.
+4. Print the other parts; the drawer last.
+5. Fit everything once without glue, sealant or battery, and check:
 
 | Check | Expected (model) |
 |---|---|
-| Drawer slides in, plate flat on the shell | 1.00 mm between drawer and shell |
-| Pins under the UPS module | 1.00 mm above the floor |
-| UPS rails (centred on X 132 and 178), beside the pins under the board | 1.00 mm, no margin for the print |
-| Jack body, beside the UPS module | 1.55 mm; no automatic check covers it |
+| Drawer slides in, plate flat on the body | no rubbing over the 110 mm |
+| Tall parts of the AMP Pro, beside the bridge board | 1.00 mm, no margin for the print |
 | Under the Luckfox | 1.04 mm above its tray |
-| Luckfox standoffs, beside the parts under the board | 1.00 mm, no margin for the print |
-| Radiator pushed by hand to 9 mm, both ways | touches nothing |
-| Grille in front of the speaker, cone pushed out 4 mm | 1.00 mm left with a 1.5 mm gasket |
-| Snooze bar pressed at the centre and at both ends | both switches click before the stop; 0.60 mm left above the top. If one does not click: a shim between its body and the circuit, 0.20 mm at most (the play at rest). The switches are soldered: fit the shim before soldering, or unsolder the switch. Otherwise the `SNOOZE` parameters |
-| Ribbon path, top removed | no crease, no pull on the connectors |
-| Plugs through the common USB-A and RJ45 opening | go fully in, connectors being recessed by about 3 mm |
+| Jack, beside the UPS module and at the edge of the niche | 1.00 mm, no margin for the print |
+| Switch, rear cap off | a finger reaches it, 10 mm between its axis and the wall of the body |
+| Drawer stopped 56 mm before the end | the ribbon reaches its connector without pulling, fingers close the latch |
+| Radiator pushed by hand to 9 mm, both ways | touches nothing, 1.50 mm left to the rear cap |
+| Speaker cone pushed out 4 mm | stays inside the ring |
+| Snooze pad pressed at its centre and at both ends | both switches click before the stop |
+| Ribbon path, drawer in | no crease, no pull on the connectors, its loop does not touch the amp |
+| Plugs through the common USB-A and RJ45 opening | go fully in |
 
-8. Before taking the dry fit apart, with the screen running, do the lux test of the
-   [light sensor](#places-for-the-light-sensor). Then take the top off and drill its window on the
-   bench, before the final assembly.
-
-   There is still no battery: power the Luckfox from a 5 V bench supply, on its 5 V and ground pins.
-   A USB-C cable [has no room to bend](power.md#ups-module-3s) in front of the board.
+6. Before taking the dry fit apart, with the screen running, do the lux test of the
+   [light sensor](#places-for-the-light-sensor). There is still no battery: power the Luckfox from a
+   5 V bench supply, on its 5 V and ground pins. A USB-C cable
+   [has no room to bend](power.md#ups-module-3s) in front of the board.
    - Unplug the 2×4 connector of the UPS module first: never two 5 V sources at once. Whether the
      module gives 5 V without cells, or accepts 5 V on its output, is not documented.
-   - This also removes the I2C pull-ups of the UPS module. To read the sensor on the Luckfox, check
-     first that its module [has its own](controls.md#light-sensor), to 3.3 V.
+   - This also removes the I2C pull-ups of the UPS module. Check first that the sensor module
+     [has its own](controls.md#light-sensor), to 3.3 V.
    - Leave the USB to I2S bridge unplugged: the amp has no supply, and the bridge must not drive it.
 
 ## To be measured on receipt
 
-- The screen thickness (taken as 6 mm) and the length of its ribbon.
-- The tail of the screen: distance behind the front face of the glass (taken as 1 mm). Its width,
-  position and fold are measured, see [Screen tail](#screen-tail).
-- The connector of the tail: its left and right ends from the axis of the glass, and the distance from
-  the glass to its bottom. They place the adapter board, drawn centred: it may sit about 3.3 mm further
-  left.
-- The width, thickness and fold height of the ribbon (taken as 21, 0.5 and 2 mm): they set its
-  passage over the Luckfox.
-- The height under the UPS module (assumed 4 mm: it sets the floor pocket of the front shell and the
-  drawer rails), its hole positions and thread, and the diameter of the
-  supplied jack and switch.
-- The depth of the switch body behind the plate (X 168, Z 24): the UPS module leaves about 2 mm,
-  a collision is likely. Fallback: on the plate above the UPS module, height to be verified.
-- The depth of the jack body (X 192, Z 24): it passes 1.55 mm beside the UPS module, and no check
-  covers it.
-- The place of the chip on the GY-302 module (18.5 × 13.5 × 2.3 mm,
-  [controls.md](controls.md#light-sensor)), before its window is drilled, and the height of its pin header and wires.
-- The thickness of the EVA gasket once tightened, on the speaker and on the radiator (assumed to
-  be 1.5 mm): it sets the grille and the screws.
-- The speaker basket: 84 mm in its STEP file, for a 77.2 mm cutout in the datasheet. The two do not
-  agree.
-- The strips free of pins under the UPS module, X 126.5 to 137.5 and 172.5 to 183.5 (assumed): the
-  drawer rails stand on them. To be checked on the board before the drawer is printed.
-- The rest position of the speaker cone (taken level with its flange): it sets the gap of the
-  grille. The angle of its six holes is not published either.
-- The jack of the Amp4: it reaches X 181.71 in the STEP file, 180 in the plan. The plug beside it
-  has 1.71 mm less than drawn.
-- The height of the D2F once soldered: only 0.14 mm is left with the latest switch.
-- The height of the B3F and its cap: it sets the washers under the standby circuit.
-- The real depth of the passive radiator, rod included. If it sticks out, a 5 mm ring behind
-  the back moves the radiator back.
-- The footprint of the AMP Pro if it replaces the Amp4: the middle level leaves 31 mm,
-  standoffs included.
-- On the AMP Pro: measured on the V3.2 in hand, it has no I2C pull-ups (SDA and SCL float at
-  about 1.15 V, header pin 1 at 0 V and not needed), so 2.2 kΩ pull-ups to the RP2040 3V3 are
-  fitted; it stays off until /ENABLE is low and the booster high (bench log:
-  [header and enable current](bench-log.md#amp-pro-header-voltages-and-enable-current),
-  2026-12-19; [pull-ups](bench-log.md#i2c-pull-ups-and-read-errors), 2026-12-20). Still to be measured: the
-  value of the /ENABLE pull-up (ohmmeter from pin 8 to pin 2 or 4, amp unpowered), and the
-  I2C error rate and rise time on a soldered harness. See
-  [audio.md](audio.md#usb-to-i2s-bridge).
-- On the AMP Pro wired to the bridge: how its MA12070P gets its clock without MCLK on the
-  header, and whether it plays at 9.0 V (9 V minimum in its readme, 12 V in its manual). See
-  [audio.md](audio.md#usb-to-i2s-bridge).
-- The head of the M2.5 screws that hold the Luckfox, diameter and height (taken as Ø4.5 × 2.5 mm):
-  two of them hang over the bridge board and limit its parts to 3.8 mm.
-- For the bridge board: the length of the pins above the AMP Pro, the distance from its capacitors
-  to its header, and the plug of the USB cable. The whole list is in
-  [before ordering the PCB](../../hw/bridge-board/README.md#before-ordering-the-pcb).
-- The bore depth of the volume knob.
+**Four gaps are at the minimum, with no margin for the print**: the tall parts of the AMP Pro beside
+the bridge board, the jack beside the UPS module, the jack at the edge of the niche (1.00 mm each) and
+the underside of the Luckfox above its tray (1.04 mm).
 
-After measuring, correct [hw/enclosure-a/dims.py](../../hw/enclosure-a/dims.py) (or
-`hw/cad/params.py` for a value of the 3D model only), then run:
+- **Screen**: distance of the tail behind the front of the glass (taken as 1 mm); left and right ends
+  of its connector; size and corner of the glass; height and place of the adapter board; strips free
+  for the pads of the clamp, read on photos; width, thickness and fold of the ribbon (taken as 21, 0.5
+  and 2 mm).
+- **UPS module**: height of the pins below, place and thread of its holes, strips free of pins on its
+  long edges (11 mm assumed), room above the board for the nuts.
+- **Jack and switch**: [the sizes below](#jack-and-switch).
+- **AMP Pro**: holes, place of the header, height of the parts under the board (7 mm taken), and the
+  right edge of the tall parts from the left edge of the board: 47.5 mm taken, **47.5 mm at most**, no
+  margin. The bridge board goes down beside them, not above.
+- **USB cable of the bridge**: [the sizes of its route](#route-of-the-usb-cable-of-the-bridge).
+- **Bridge board**: its size and the height of its parts, the plug of the USB cable (12.8 × 7 × 30 mm
+  taken, the largest of the specification), the length of the pins above the AMP Pro. The whole list
+  is in [before ordering the PCB](../../hw/bridge-board/README.md#before-ordering-the-pcb).
+- **Luckfox**: heads of its M2.5 screws (taken as Ø4.5 × 2.5 mm), two of them hang over the bridge
+  board.
+- **Speaker**: basket, 84 mm in its STEP file for a 77.2 mm cutout in its datasheet; angle of its six
+  holes; rest position of the cone.
+- **Radiator**: real depth, height of its surround at rest.
+- **Gasket** once tightened, on the speaker and on the radiator (1.5 mm assumed).
+- **Controls**: height of the D2F and B3F once soldered, their caps, depth of the recess of the knob
+  over the encoder nut and of its bore.
+- **Light sensor**: place of the chip on the GY-302, free width along its edges, side of its pins.
+- **AMP Pro, electrical**: the V3.2 in hand has no I2C pull-ups (SDA and SCL float at about 1.15 V,
+  header pin 1 at 0 V and not needed), so 2.2 kΩ pull-ups to the RP2040 3V3 are fitted; it stays off
+  until /ENABLE is low and the booster high (bench log:
+  [header and enable current](bench-log.md#amp-pro-header-voltages-and-enable-current), 2026-12-19;
+  [pull-ups](bench-log.md#i2c-pull-ups-and-read-errors), 2026-12-20). Still to be measured: the
+  /ENABLE pull-up (ohmmeter from pin 8 to pin 2 or 4, amp unpowered), the I2C error rate and rise time
+  on a soldered harness, how its MA12070P gets its clock without MCLK, and whether it plays at 9.0 V
+  (9 V minimum in its readme, 12 V in its manual). See [audio.md](audio.md#usb-to-i2s-bridge).
+
+### Jack and switch
+
+Both come with the UPS module, on 15 cm cables; their sizes are not published. Everything taken is
+**assumed**. The largest sizes keep 1 mm to every part:
+
+| Read on the part | Jack: taken | Jack: at most | Switch: taken | Switch: at most |
+|---|---|---|---|---|
+| Hole in the plate | Ø10.9 | the hole follows the part | Ø16 | the hole follows the part |
+| Widest point behind the plate, nut and wires included | Ø14 | **Ø14** | Ø16, nut Ø18 | **Ø19**, across the corners of the nut |
+| Flange behind the cap or in the niche | Ø14 | **Ø14** | Ø18 | **Ø19**, resting whole on the plate up to Ø18.8 |
+| Depth behind the plate | 30 mm | not limiting, over 80 mm free | 30 mm | not limiting, over 80 mm free |
+| In front of the plate | 5 mm | not limiting | 5 mm | **17 mm** |
+| Thread | not known | at least 3 mm (plate) plus its nut | not known | same |
+
+- A rectangular switch must stay within 19 mm wide and 24 mm high.
+- The plug of the charger stands beside the edge of the niche: 14 mm thick at most, for 1 mm.
+- The connector at the end of the switch cable must pass through the hole of the switch, then through
+  the 16 × 14 mm opening of the right wall.
+
+After measuring, correct [dims.py](../../hw/enclosure-a/dims.py) (or `hw/cad/params.py` for a value of
+the 3D model only), then run:
 
 1. `python3 hw/enclosure-a/plan.py`: redraws the sheets and checks the clearances;
 2. `bin/test <worktree> hw_plan hw_cad`: checks the drawings and the 3D model;
@@ -367,19 +386,59 @@ After measuring, correct [hw/enclosure-a/dims.py](../../hw/enclosure-a/dims.py) 
 
 ## Choices to confirm before printing
 
-| Choice in the model | Consequence | Alternative |
+The model draws the first option of each line.
+
+| Choice | Drawn | Other options |
 |---|---|---|
-| Light sensor under the top at X 136, Y 90, not in the model: no window, no fixing | the top is printed without waiting; the Ø6 mm window is drilled by hand after the test; the fixing is still to be designed, glued or a separate part | [two other places under the top](#places-for-the-light-sensor) if the test refuses this one, none behind the front panel; or no light sensor |
-| USB cable of the bridge: no route; the socket faces the front, under the [bridge board](../../hw/bridge-board/README.md#place-and-clearances) | `a-drawer` is not printed before the choice | three options, none checked: (1) a notch in the plate and a short loop outside: cable visible, one more opening; (2) wires soldered on the USB-A pads under the board: soldering on the Luckfox, port no longer free; (3) Luckfox set back from the plate, with an angled plug: tray 2, the plate opening and the access to the RJ45 to be redrawn |
-| Rear UPS nuts loose under tray 1 | hard to hold while the screw is tightened | captive nuts or inserts in the rails, to be designed |
-| EVA gasket, 10 × 3 mm strip, under the speaker and the radiator | its tightened thickness sets the grille and the screws | another gasket: `GASKET`, the grille and the screws to be checked again |
-| Grille face 11.5 mm in front of the panel (flange 3, gap 6.5, bars 2) | visible relief, needed by the cone at full travel | none without moving the speaker back |
-| Top held by six countersunk screws | visible from above | hidden fixing, to be designed |
-| Chamber back glued and screwed | airtight, not removable | screws on a foam gasket: removable, may leak |
-| Top closes the chamber | its seal is broken and laid again to reach the ribbon | longer ribbon, or a separate ceiling for the chamber (new shape) |
-| Drawer and plate in one piece | stiff, no extra screws; printed again as a whole if a connector moves | plate screwed to the trays |
-| Ribbon unplugged before the drawer comes out | the top comes off first | longer ribbon, folded behind the screen: room to be verified |
-| 0.60 mm under the pressed snooze bar | less than the 1 mm rule, between a moving part and the top it comes down on | higher bar |
+| Standby cap | the cap of the B32-1610, 1.5 mm proud of the top | a printed cap, flush; or the circuit set lower. Both change the visible form |
+| Rear cap | 4 pegs, with 8 magnets Ø6 × 2 facing each other. Vendor pull: about 740 g each, on thick steel and in contact ([bom.md](bom.md), read 2026-12-24); magnet to magnet through the prints, to be tried | printed clips: nothing to buy, but they wear |
+| Feet | none drawn, needed for the air inlet | height and reference to choose |
+| Chamber back | separate, 3 mm, 6 screws and sealant; the body prints either way | printed with the body: one joint fewer, but the 45° cone it needs takes about 38 cm³ from the chamber, changes the tuning and fixes the print position |
+| Face on the bed | visible side up, support hidden under a lip | visible side down: finish of the plate, but the ledge of the glass needs supports |
+| Body on the bed | front down, supports hidden by the face | rear down, not studied |
+| Rear cap on the bed | outer face down, supports on a visible rounded edge | rim down, supports inside |
+| Place of the switch of the UPS module | behind the closed part of the rear cap, X 216.5, Z 58: free over 80 mm behind it, but the cap comes off to use it | low in the niche, X 194, Z 19: reachable with the cap on, but exactly 1.0 mm on each side for Ø16, and the jack has to go elsewhere. Beside or above the UPS module at X 168: impossible, the module fills the place |
+| Length and plugging of the screen ribbon | 200 mm, plugged with the drawer pulled out by 56 mm | 250 mm: the drawer comes almost fully out, but 107 mm of ribbon to store once it is in |
+| Route of the USB cable of the bridge | none, `a-drawer` waits for it | **recommended**: angled plug in the niche, loop behind the cap, return through a hole of the plate. Fallback: wires soldered under the board. [Details](#route-of-the-usb-cable-of-the-bridge) |
+
+### Route of the USB cable of the bridge
+
+Nothing of this is in the model: the hole, the notch and the cable are drawn once the route is chosen.
+
+**Recommended**, from the Luckfox to the RP2040-Zero:
+
+1. An angled USB-A plug in the niche, whose cable leaves along the wide side of the plug: a "left" or
+   "right" angle, not "up" or "down". The port stands on edge, so the cable goes down. Which of the two
+   goes down is read on the board.
+2. The cable passes right under the RJ45, below Z 75, and leaves the niche by a notch in the front edge
+   of its right wall (X 201 to 202.5), open towards the plate: the cap still pulls straight off.
+3. The spare length is tied behind the cap, between X 202.5 and the body.
+4. It comes back in through a hole of the plate, **14 × 9 mm centred at X 214, Z 91.2**, between the
+   upper socket of the cap pegs and the boss of the upper right screw: 1.9 mm to each, 2.0 mm to the
+   body, 19.7 mm to the switch. The plug that goes through it must pass.
+5. It runs forward along the right wall of the drawer to the USB-C of the RP2040, with an angled or
+   short plug: a straight 35 mm plug would end 3.6 mm from the screen clamp.
+
+Both ends stay on the drawer, the RJ45 stays reachable with the cap on, and the cable is a standard one
+that can be replaced.
+
+**Fallback**: wires soldered on the USB-A pads, under the board. Permanent, no strain relief, and the
+parts under the board already take 2.5 of the 3.5 mm of the standoffs.
+
+Set aside:
+
+- Loop fully outside: visible, and it catches.
+- Luckfox set back with an angled plug: needs 20 to 30 mm, buries the RJ45, redraws tray 2 and shortens
+  the room of the ribbon.
+- Another port: there is none, the Luckfox has one USB controller behind a switch.
+
+To be measured before drawing it:
+
+- the angled plug: 29 mm at most behind the plate, 25 mm preferred, for the cap to close;
+- its width beside an RJ45 plug: about 2 mm between the two, try both together;
+- its overmould against the opening of the plate (1.1 mm around the ports);
+- the real USB-C plug, and whether it passes through the 14 × 9 mm hole;
+- the length of the cable, 25 to 30 cm estimated.
 
 ## Enclosures B and C
 
@@ -394,58 +453,18 @@ Same boards, other shape; no layout drawing so far.
 
 ## Places for the light sensor
 
-**Place 1 is retained** ([D-41](../DECISIONS.md#d-41--light-sensor-under-the-top-behind-the-snooze-bar-2026-12-22-decided)):
-window centred on X 136, Y 90, behind the snooze bar, left of the knob. It has the most room around
-the module. The other two places are the fallback, if the test below refuses place 1.
+The GY-302 board slides from the rear into two printed grooves under the top. Its chip looks up through
+a Ø3.5 mm hole at (117, 102), 3.0 mm under the surface. The hole is printed in the body
+([D-41](../DECISIONS.md#d-41--light-sensor-under-the-top-behind-the-snooze-bar-2026-12-22-decided)
+gives the reason for the top).
 
-**The top is printed without waiting.** The model cuts no window: the Ø6 mm hole is drilled by hand,
-once the place of the chip on the module is measured and the test passed. At the three places the top
-of the model is a plain 3 mm plate, with no post or rib over the module, and the hole stays outside
-the chamber and its seal. If the test refuses place 1, the hole is drilled at another place, after the
-same test there.
+- On the top it sees the ceiling light directly and never the screen. On the front it would measure
+  the screen.
+- A hand on the snooze pad or on the knob shades it for a moment: the app must not switch to the
+  night clock on one short dark reading.
+- A shelf, a book or a cloth above the radio hides it for good.
+- A thin clear cover keeps the dust out.
 
-The top is already on for the test, so it comes off again to be drilled: six screws, then the wires of
-the controls. The ribbon stays plugged: it runs from the screen to the Luckfox and is not tied to the
-top. The seal of the top is made to be removed, and is laid again each time. Drill on the
-bench, from the outside, with a piece of wood against the underside, and brush the chips off before the
-top goes back. Never drill in place: the amp is right below places 1 and 2, the Luckfox below place 3,
-and the chips would fall on them.
-
-The places were searched for a GY-302 module, 18.5 × 13.5 × 2.3 mm, flat against the wall in both
-directions, behind a Ø6 mm window at its centre, at 1 mm at least from every part of the model.
-
-**Front panel: none.** The search covers the electronics side, X 118 to 205, every 1 mm in X and 0.5 to
-1.5 mm in Z. The glass and its frame leave no strip wide enough above and beside the screen, and the
-[screen tail](#screen-tail) takes the strip below it.
-
-**Under the top: three places.** The clearances count 12.5 mm behind the module for the pin header and
-the wires. This height is assumed: it covers a header and a soldered wire, not a straight female
-connector. The wires themselves, the fixing and the exact place of the chip are not modelled.
-
-| Place, X, Y of the window | Smallest clearance | Next to it on the top | Defects |
-|---|---|---|---|
-| **1, retained**: 136, 90, behind the snooze bar, left of the knob | 7.8 mm (partition) | snooze bar 39 mm in front, knob 21 mm to the right | visible from above; a hand on the snooze bar passes over it |
-| 2: 134, 104, rear left | 2.8 mm (partition) | snooze bar 53 mm in front, knob 25 mm away | nearest to the wall: a shelf or a headboard shades it most; farthest from the hands |
-| 3: 190, 69, front right (module turned by 90°) | 2.8 mm (side wall) | knob 10 mm away, 17 mm tall | the knob hides a large part of the sky on one side; the hand on the knob covers it |
-
-What the top changes, compared with the front panel:
-
-- The ceiling light reaches the sensor directly, and the screen is never in its view. Its glow only
-  comes back from the ceiling or the wall.
-- The snooze bar is 6 mm above the top, pressed or not: from place 1 it hides less than 10° above the
-  horizon. The knob, 17 mm tall, hides more, up to 60° on one side at place 3.
-- A hand on the bar or on the knob shades the sensor for a moment. The app must not switch to the
-  night clock on a short dark reading.
-- A shelf above, a book or a cloth laid on the top hides it for good: the clock would then stay in
-  night mode.
-- The window looks up: it needs a clear cover against dust and liquids.
-- The sensor is fitted with the snooze circuit and the knob, on the same part: no wire goes to the
-  front shell.
-
-Test before drilling, during the dry fit, with the top on and the module on wires. The bare module sees
-more light than it will under the top, so hold it against the underside of a 3 mm printed offcut, its
-chip centred under a Ø6 mm hole, and hold both level just above place 1, facing up. Note the lux in the
-dark room, with the screen off, then on the night clock, then on a bright screen; then with the
-bedside lamp and the ceiling light. The threshold of the night clock must stay between the three dark
-readings and the two lit ones. If a dark reading with the bright screen passes the lamp reading, the
-place is refused: run the test again at place 2 or 3.
+Lux test, in a dark room, screen running: read the sensor with the screen off, with the night clock,
+then with a bright screen; then with the bedside lamp, then with the ceiling light. The night threshold
+must stay between the three dark readings and the two lit ones. If it cannot, the sensor moves.

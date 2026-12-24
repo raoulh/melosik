@@ -126,10 +126,27 @@ export component AppWindow inherits Window {
         }
     }
     // What the screen needs from the service: 0 nothing, 1 its state, 2 the networks in range.
-    property <int> network-watch: root.asleep ? 0
-        : root.page == Page.network || root.network.first ? 2
+    // A search would disturb the stream of an alarm; the state still tells the end of a join.
+    property <int> network-needed: root.asleep ? 0
+        : root.page == Page.network || root.network.first ? (root.ringing ? 1 : 2)
         : root.page == Page.settings ? 1 : 0;
-    changed network-watch => { root.watch-networks(root.network-watch); }
+    // The last one asked, kept on the frames of a slide. Sleep and an alarm end the slide.
+    property <int> network-asked;
+    property <int> network-watch: root.sliding && !root.asleep && !root.ringing
+        ? root.network-asked : root.network-needed;
+    changed network-watch => {
+        if (root.network-watch != root.network-asked) {
+            root.network-asked = root.network-watch;
+            root.watch-networks(root.network-asked);
+        }
+    }
+    // Deferred by Slint, unlike page-shown, which may run while the caller holds its models.
+    property <bool> network-stale: root.network.entering && !root.sliding;
+    changed network-stale => {
+        if (self.network-stale) {
+            root.network-entered();
+        }
+    }
     // Deferred by Slint: the commands leave once the caller no longer holds its models.
     property <bool> network-due: root.network.due;
     changed network-due => {
@@ -267,6 +284,7 @@ export component AppWindow inherits Window {
     // A finger is on the list, or has left it.
     callback network-hold(bool);
     callback network-flush;
+    callback network-entered;
     callback watch-networks(int);
     callback open-playing;
     callback toggle;

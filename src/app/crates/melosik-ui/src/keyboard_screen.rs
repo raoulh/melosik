@@ -191,7 +191,7 @@ pub(crate) fn show(ui: &AppWindow, model: &Model, at: Duration) {
             done: false,
             ..ui.get_player_name()
         });
-        ui.set_network(network_screen::left(ui.get_network(), model, at));
+        ui.set_network(network_screen::left(ui.get_network(), model));
         return;
     }
     ui.set_player_name(model.name_view());

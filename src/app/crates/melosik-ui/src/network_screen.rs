@@ -65,8 +65,8 @@ impl NetworkSink {
 }
 
 /// The page left, the first start still has its say.
-pub(crate) fn left(shown: NetworkData, model: &Model, at: Duration) -> NetworkData {
-    let fresh = model.network_view(at);
+pub(crate) fn left(shown: NetworkData, model: &Model) -> NetworkData {
+    let fresh = model.network_entering();
     NetworkData {
         done: false,
         wanted: fresh.wanted,
@@ -77,7 +77,11 @@ pub(crate) fn left(shown: NetworkData, model: &Model, at: Duration) -> NetworkDa
 }
 
 pub(crate) fn show(ui: &AppWindow, model: &Model, at: Duration) {
-    let mut data = model.network_view(at);
+    let mut data = if ui.get_sliding() {
+        model.network_entering()
+    } else {
+        model.network_view(at)
+    };
     data.rows = kept_rows(ui.get_network().rows, data.rows);
     ui.set_network(data);
 }
@@ -96,6 +100,8 @@ pub(crate) fn wire(ui: &AppWindow, commands: NetworkSink) {
         commands.flush();
     });
     ui.on_network_flush(move || flush.flush());
+    let t = touch.clone();
+    ui.on_network_entered(move || t(&|_, _| ()));
     let t = touch.clone();
     ui.on_network_pick(move |index| {
         if let Ok(index) = usize::try_from(index) {

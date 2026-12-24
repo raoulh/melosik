@@ -41,6 +41,8 @@ export struct NetworkData {
     done: bool,
     // Commands wait for the service.
     due: bool,
+    // The page slides in: its rows are still to be built.
+    entering: bool,
 }
 
 component Row inherits Rectangle {

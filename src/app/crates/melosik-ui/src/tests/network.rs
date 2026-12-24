@@ -6,6 +6,7 @@ use melosik_core::{
 };
 
 use super::keyboard::{CLOSE, Shown, apply, text};
+use super::slide::{rest, slide_time};
 use super::*;
 use crate::keyboard::keys::Key;
 
@@ -135,6 +136,118 @@ fn the_banner_of_the_clock_opens_the_list() {
     touch(&ui, CLOSE);
     assert_eq!(ui.get_page(), Page::Clock);
     assert_eq!(asked(&sink), [NetworkCommand::Watch(Watch::Nothing)]);
+}
+
+/// Opens or leaves a page and stops on a frame of the slide.
+fn slide_part(ui: &AppWindow, go: impl Fn(&AppWindow)) {
+    go(ui);
+    render::advance_clock(slide_time(ui) / 5);
+    render::render_after(ui, 720, 720, Duration::ZERO).unwrap();
+    assert!(ui.get_sliding());
+}
+
+/// A view that arrives on a frame of the slide, `apply` would end it.
+fn post_sliding((ui, model, _): &Shown, view: NetworkView) {
+    slide_part(ui, |ui| {
+        model
+            .borrow_mut()
+            .apply(&UiUpdate::Networks(view.clone()), at());
+        present(ui, &model.borrow(), &scenes::all()[0].wall, at());
+    });
+}
+
+#[test]
+fn the_page_slides_in_without_its_rows_and_asks_once_still() {
+    let shown = alarms_with_sink("settings-network");
+    let (ui, _model, sink) = &shown;
+    asked(sink);
+    slide_part(ui, |ui| ui.invoke_open(Page::Network));
+    assert_eq!(ui.get_network().title, "Network");
+    assert_eq!(ui.get_network().head, "Looking for networks…");
+    post_sliding(&shown, networks(&[OTHER, HOME]));
+    assert_eq!(asked(sink), []);
+    assert_eq!(labels(ui), [""; 0]);
+    rest(ui);
+    assert!(!ui.get_sliding());
+    assert_eq!(asked(sink), [NetworkCommand::Watch(Watch::Networks)]);
+    assert_eq!(stage(ui), NetworkStage::List);
+    assert_eq!(labels(ui), [OTHER, HOME]);
+}
+
+#[test]
+fn the_page_slides_out_as_it_was_and_the_search_ends_with_the_slide() {
+    let shown = page("network-list-no-cable");
+    let (ui, _model, sink) = &shown;
+    let before = labels(ui);
+    assert!(!before.is_empty());
+    slide_part(ui, |ui| ui.invoke_back());
+    post_sliding(&shown, networks(&[HOME]));
+    assert_eq!(asked(sink), []);
+    assert_eq!(labels(ui), before);
+    rest(ui);
+    assert!(!ui.get_sliding());
+    let level = match ui.get_page() {
+        Page::Settings => Watch::State,
+        _ => Watch::Nothing,
+    };
+    assert_eq!(asked(sink), [NetworkCommand::Watch(level)]);
+    assert_eq!(labels(ui), [""; 0]);
+}
+
+#[test]
+fn an_alarm_or_sleep_during_a_slide_is_told_at_once() {
+    let asleep = UiUpdate::Ambient(AmbientView { asleep: true });
+    for (update, level) in [(ring(true), Watch::State), (asleep, Watch::Nothing)] {
+        let (ui, model, sink) = page("network-list-no-cable");
+        slide_part(&ui, |ui| ui.invoke_open(Page::Settings));
+        assert_eq!(asked(&sink), []);
+        apply(&ui, &model, &update, at());
+        assert_eq!(asked(&sink), [NetworkCommand::Watch(level)]);
+    }
+}
+
+#[test]
+fn a_player_without_wifi_looks_for_nothing_while_its_page_slides_in() {
+    let shown = alarms_with_sink("settings-network");
+    let ui = &shown.0;
+    let cable = NetworkView {
+        wired: Some(Wired::NoCable),
+        wifi: None,
+    };
+    post(&shown, cable);
+    slide_part(ui, |ui| ui.invoke_open(Page::Network));
+    assert_eq!(ui.get_network().head, "");
+    rest(ui);
+    assert_ne!(ui.get_network().head, "");
+}
+
+#[test]
+fn a_ringing_alarm_stops_the_search_and_not_what_a_join_tells() {
+    let (ui, model, sink) = page("network-list-no-cable");
+    apply(&ui, &model, &ring(true), at());
+    assert_eq!(asked(&sink), [NetworkCommand::Watch(Watch::State)]);
+    apply(&ui, &model, &ring(false), at());
+    rest(&ui);
+    assert_eq!(asked(&sink), [NetworkCommand::Watch(Watch::Networks)]);
+}
+
+#[test]
+fn a_first_start_does_not_search_under_an_alarm() {
+    let shown = alarms_with_sink("clock-day");
+    let (ui, model, sink) = &shown;
+    asked(sink);
+    let settings = UiUpdate::Settings(SettingsView::default());
+    apply(ui, model, &ring(true), at());
+    apply(ui, model, &settings, at());
+    let mut unknown = networks(&[]);
+    if let Some(wifi) = &mut unknown.wifi {
+        wifi.networks = None;
+    }
+    post(&shown, unknown);
+    assert!(ui.get_network().first);
+    assert_eq!(asked(sink), [NetworkCommand::Watch(Watch::State)]);
+    apply(ui, model, &ring(false), at());
+    assert_eq!(asked(sink), [NetworkCommand::Watch(Watch::Networks)]);
 }
 
 #[test]

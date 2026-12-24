@@ -637,11 +637,19 @@ impl Model {
     }
 
     pub fn network_view(&self, at: Duration) -> NetworkData {
-        let lang = self.lang;
+        self.network_page(|| self.network_list(at))
+    }
+
+    /// The page while it slides in: the rows of the list are built once it is still.
+    pub fn network_entering(&self) -> NetworkData {
+        self.network_page(|| self.network_list_entering())
+    }
+
+    fn network_page(&self, list: impl FnOnce() -> NetworkData) -> NetworkData {
         let state = &self.network;
         let shown = match &state.stage {
-            Some(Stage::List) => self.network_list(at),
-            Some(stage) => stage_data(stage, state, lang),
+            Some(Stage::List) => list(),
+            Some(stage) => stage_data(stage, state, self.lang),
             None => NetworkData::default(),
         };
         let waits = state.first == First::Deciding && state.told;
@@ -654,15 +662,10 @@ impl Model {
         }
     }
 
-    fn network_list(&self, at: Duration) -> NetworkData {
-        let lang = self.lang;
-        let label = |l| lang.label(l).into();
-        let state = &self.network;
-        let first = state.first == First::Wanted || state.closing;
-        let view = state.listed();
-        let shown = view.map(rows).unwrap_or_default();
-        let rows: Vec<_> = shown.iter().map(|row| row.shown(lang)).collect();
-        let list = NetworkData {
+    fn network_list_header(&self) -> NetworkData {
+        let label = |l| self.lang.label(l).into();
+        let first = self.network.first == First::Wanted || self.network.closing;
+        NetworkData {
             stage: NetworkStage::List,
             title: label(if first {
                 Label::ChooseNetwork
@@ -670,18 +673,48 @@ impl Model {
                 Label::Network
             }),
             bare: first,
-            rows: ModelRc::new(VecModel::from(rows)),
-            toast: match &state.joined {
-                Some((ssid, end)) if at < *end && !first => {
-                    lang.connected_to(&ssid.to_string()).into()
-                }
-                _ => Default::default(),
-            },
             other: match first {
                 true => label(Label::Skip),
                 false => Default::default(),
             },
             ..Default::default()
+        }
+    }
+
+    fn network_list_entering(&self) -> NetworkData {
+        let header = NetworkData {
+            stage: NetworkStage::State,
+            entering: true,
+            ..self.network_list_header()
+        };
+        // A player without Wi-Fi looks for nothing.
+        if self.network.listed().is_some_and(|v| v.wifi.is_none()) {
+            return header;
+        }
+        NetworkData {
+            icon: NetworkIcon::Spinner,
+            head: self.lang.label(Label::SearchingNetworks).into(),
+            ..header
+        }
+    }
+
+    fn network_list(&self, at: Duration) -> NetworkData {
+        let lang = self.lang;
+        let label = |l| lang.label(l).into();
+        let state = &self.network;
+        let view = state.listed();
+        let shown = view.map(rows).unwrap_or_default();
+        let rows: Vec<_> = shown.iter().map(|row| row.shown(lang)).collect();
+        let header = self.network_list_header();
+        let list = NetworkData {
+            rows: ModelRc::new(VecModel::from(rows)),
+            toast: match &state.joined {
+                Some((ssid, end)) if at < *end && !header.bare => {
+                    lang.connected_to(&ssid.to_string()).into()
+                }
+                _ => Default::default(),
+            },
+            ..header
         };
         let (icon, head, text) = match without(view, state.asked) {
             None => return list,

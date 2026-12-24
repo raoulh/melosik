@@ -64,6 +64,14 @@ unsafe_code = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 
+# Unoptimised software rendering makes the screen tests run for more than ten minutes. The
+# generic rendering code is compiled inside melosik-ui, so that crate is optimised too.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.melosik-ui]
+opt-level = 1
+
 # Board image only: symbols cost flash, and code that LTO can drop costs both flash and the
 # 256 MB of RAM. Too slow to link for the test loop. Never `panic = "abort"`: the player,
 # the art thread and the UI catch panics, and the melosik crate refuses to build without

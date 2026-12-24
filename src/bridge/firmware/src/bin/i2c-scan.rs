@@ -1,7 +1,7 @@
 //! Bench tool: scans the amplifier I2C bus and reports over USB serial and the LED.
 //!
 //! It is not part of the product. Wiring is the bridge's: GP6 SDA, GP7 SCL, I2C1, and
-//! GP2 data, GP3 BCLK, GP4 LRCLK for the I2S and watch phases. The amplifier is switched on
+//! GP1 data, GP2 BCLK, GP3 LRCLK for the I2S and watch phases. The amplifier is switched on
 //! as the bridge does, with GP11 booster, GP8 enable and GP9 mute, but stays muted.
 
 #![no_std]
@@ -12,7 +12,7 @@ use core::fmt::Write as _;
 use embassy_executor::Spawner;
 use embassy_rp::gpio::{Drive, Input, Level, Output, Pull};
 use embassy_rp::i2c;
-use embassy_rp::peripherals::{DMA_CH0, DMA_CH1, I2C1, PIN_2, PIN_3, PIN_4, PIO0, PIO1, USB};
+use embassy_rp::peripherals::{DMA_CH0, DMA_CH1, I2C1, PIN_1, PIN_2, PIN_3, PIO0, PIO1, USB};
 use embassy_rp::pio::{self, Pio};
 use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
 use embassy_rp::usb::{self, Driver};
@@ -102,9 +102,9 @@ async fn pulse_scl(bus: &mut Bus) {
 struct I2sOut {
     pio: Peri<'static, PIO0>,
     dma: dma::Channel<'static>,
-    data: Peri<'static, PIN_2>,
-    bclk: Peri<'static, PIN_3>,
-    lrclk: Peri<'static, PIN_4>,
+    data: Peri<'static, PIN_1>,
+    bclk: Peri<'static, PIN_2>,
+    lrclk: Peri<'static, PIN_3>,
 }
 
 async fn scan_once(bus: &mut Bus) -> Report {
@@ -365,9 +365,9 @@ async fn main(spawner: Spawner) {
     let mut i2s_out = I2sOut {
         pio: p.PIO0,
         dma: dma::Channel::new(p.DMA_CH1, Irqs),
-        data: p.PIN_2,
-        bclk: p.PIN_3,
-        lrclk: p.PIN_4,
+        data: p.PIN_1,
+        bclk: p.PIN_2,
+        lrclk: p.PIN_3,
     };
     // Without its supply and its enable the amplifier does not answer at all. It is enabled
     // here before its I2S clocks run, unlike what `START` asks for: the mute line stays held.

@@ -8,5 +8,5 @@ filters = [
   { type = "highpass", freq_hz = 60.0, q = 0.5412, gain_db = 0.0 },
   { type = "highpass", freq_hz = 60.0, q = 1.3066, gain_db = 0.0 },
 ]
-limiter.threshold_db = -10.5
+limiter.threshold_db = -9.5
 limiter.release_ms = 100

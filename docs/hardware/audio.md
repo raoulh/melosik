@@ -39,6 +39,8 @@ the human.
 - Price: €84.90 at Audiophonics (ref 19117), $64.90 at HiFiBerry.
 - **To be checked**: the battery drops to 9 V and HiFiBerry states 12 V minimum. If the board
   does not hold over the whole discharge, take the AMP Pro or the Louder HAT.
+- **Before it plays**: the limiter threshold of the board config is for the AMP Pro and lets too
+  much through on this amp; [set it lower first](#high-pass-filter).
 
 ### Innomaker HiFi AMP Pro
 
@@ -130,9 +132,9 @@ Result of the simulation `hw/acoustics/speaker_box.py` (run and options:
   longer holds the cone. The player applies it from the board config, with a limiter
   ([below](#high-pass-filter)).
 - **With the filter running: stay under 12 W, about 6.9 V RMS,** as long as the tuning is not
-  measured. The limiter of the board config holds a sine under it. A square wave or very
-  compressed music carries up to 3 dB more at the same peak. The start log tells whether both
-  run: `equalizer on, with limiter`.
+  measured. The limiter of the board config holds a sine under it with the AMP Pro. A square wave
+  or very compressed music carries up to 3 dB more at the same peak. The start log tells whether
+  both run: `equalizer on, with limiter`.
 - **Without the filter: stay under 3.8 W, about 3.9 V RMS at the speaker.** Set the bridge
   mixer (`PCM`) at −16 dB or lower (`amixer -- sset PCM -16dB`): even a full-scale sine then
   stays under it, whatever the amp gives [at full scale](#voltage-at-full-scale). This is any
@@ -186,46 +188,56 @@ filters = [
   { type = "highpass", freq_hz = 60.0, q = 0.5412, gain_db = 0.0 },
   { type = "highpass", freq_hz = 60.0, q = 1.3066, gain_db = 0.0 },
 ]
-limiter.threshold_db = -10.5
+limiter.threshold_db = -9.5
 ```
 
-The threshold keeps a sine under 12 W while the tuning is not measured. −10.5 dBFS is
-provisional: it depends on the voltage at full scale, not measured yet, and is set for the
-highest one below.
+The threshold keeps a sine under 12 W while the tuning is not measured. −9.5 dBFS is for the
+AMP Pro, the amp of this board config: 6.6 V RMS and 11 W into 4 Ω, from the voltage measured at
+its terminals (below). That is the threshold of the highest reading, less 0.3 dB for the
+multimeter, whose error is not known. **It does not hold for the Amp4**, not measured, which could
+then give 14 W: before an Amp4 plays, set −10.5 dBFS or lower, then measure. At −10.2 dBFS, the
+first row below, it could already give 12.0 W, with no margin on a gain spread of ±1 dB that is
+only typical; −10.5 dBFS gives 11.2 W.
 
 #### Voltage at full scale
 
 Both amps have a fixed gain: 0 dBFS gives a voltage that does not depend on the supply. The
 supply only sets where the amp clips, at most 12.6 V peak on a full battery (8.9 V RMS for a
-sine). Neither datasheet states the voltage at 0 dBFS in full:
+sine). Neither datasheet states the voltage at 0 dBFS in full, and only the AMP Pro is measured:
 
 - **AMP Pro (MA12070P)**: gain of about 25.6 dB, flat from 20 Hz to 5 kHz, the same at 1, 5 and
   10 W (datasheet p. 38, figures 10-25 to 10-28, read on the curves). The reference is not
-  given: 1 V RMS or 1 V peak at 0 dBFS, 3 dB apart.
+  given: 1 V RMS or 1 V peak at 0 dBFS, 3 dB apart. The measurement settles it: 1 V RMS
+  (19.1 V expected); 1 V peak would give 13.5 V.
 - **Amp4 (TAS5756M)**: 20 or 26 dBV, typical variation ±1 dBV (datasheet p. 11), chosen by
   resistors on the board; TI recommends 20 dBV up to 13 V of supply and 26 dBV above (p. 52).
   HiFiBerry does not publish which one the Amp4 uses. The datasheet does not say either that
   dBV means volts RMS for a full-scale sine: it is read that way here.
 
 A sine into 4 Ω, mixer at 0 dB, before the supply limits it, from the highest voltage to the
-lowest. The last column is
-20·log10(6.9 / V at 0 dBFS), the threshold that gives 12 W:
+lowest. The last column is 20·log10(6.93 / V at 0 dBFS), the threshold that gives 12 W, rounded
+down to stay under it:
 
-| Amp, reading | At 0 dBFS | At −30 dBFS | At −10.5 dBFS | Threshold for 12 W |
+| Amp, reading | At 0 dBFS | At −30 dBFS | At −9.5 dBFS | Threshold for 12 W |
 |---|---|---|---|---|
-| Amp4, 26 dBV + 1 | 22.4 V RMS | 0.71 V | 6.7 V, 11.2 W | −10.2 dBFS |
-| Amp4, 26 dBV | 20.0 V RMS | 0.63 V | 6.0 V, 8.9 W | −9.2 dBFS |
-| AMP Pro, 25.6 dB over 1 V RMS | 19.1 V RMS | 0.60 V | 5.7 V, 8.1 W | −8.8 dBFS |
-| AMP Pro, 25.6 dB over 1 V peak | 13.5 V RMS | 0.43 V | 4.0 V, 4.0 W | −5.8 dBFS |
-| Amp4, 20 dBV | 10.0 V RMS | 0.32 V | 3.0 V, 2.2 W | −3.2 dBFS |
+| Amp4, 26 dBV + 1 | 22.4 V RMS | 0.71 V | 7.5 V, 14.1 W | −10.2 dBFS |
+| Amp4, 26 dBV | 20.0 V RMS | 0.63 V | 6.7 V, 11.2 W | −9.2 dBFS |
+| **AMP Pro, measured at 200 Hz** | 19.8 V RMS | **0.627 V** | 6.6 V, 11.0 W | −9.2 dBFS |
+| **AMP Pro, measured at 1 kHz** | 19.5 V RMS | **0.618 V** | 6.5 V, 10.7 W | −9.1 dBFS |
+| AMP Pro, 25.6 dB over 1 V RMS | 19.1 V RMS | 0.60 V | 6.4 V, 10.2 W | −8.8 dBFS |
+| Amp4, 20 dBV | 10.0 V RMS | 0.32 V | 3.3 V, 2.8 W | −3.2 dBFS |
 
-- The price of the lowest threshold: if the amp gives fewer volts, the alarm plays quieter than
-  it could until the voltage is measured.
+Measured on 2026-12-24: AMP Pro, speaker connected, 12 V supply, `PCM` at 0 dB, sines at −30 dBFS
+played by `aplay`, multimeter in AC volts between L+ and L−. In these two rows the −30 dBFS column
+is the reading; the others are computed from it.
+
+- Not known: the error of the multimeter, and the voltage at the threshold itself, which rests on
+  the gain staying the same at 10 W, as the datasheet curves show.
 - The margin holds for a sine only. A square wave at the same peak carries twice the power, up
-  to 22 W in the first row, which is the limit with a tuning as computed and above it with a
+  to 22 W with the AMP Pro, which is the limit with a tuning as computed and above it with a
   lighter radiator. For 12 W with a square wave too, the threshold is 3 dB lower.
 
-**Measure it first**, before any listening, on each amp:
+**Measure it first**, before any listening, on an amp not measured yet, the Amp4 included:
 
 1. Set the mixer at 0 dB: `amixer sset PCM 0dB`, then read it back with `amixer sget PCM`.
 2. Play a 1 kHz sine at −30 dBFS. Through Melosik, with LMS at full volume and no replay gain, it
@@ -234,7 +246,8 @@ lowest. The last column is
 3. Read the AC voltage V between the two speaker terminals. Both are live (bridged output):
    battery-powered meter only, never a grounded probe. The meter must be specified at 1 kHz,
    otherwise use a 400 Hz sine.
-4. V0 = 31.6 × V is the voltage at 0 dBFS, and the threshold is 20·log10(6.9 / V0), rounded down.
+4. V0 = 31.6 × V is the voltage at 0 dBFS, and the threshold is 20·log10(6.9 / V0), rounded
+   down, less 0.3 dB if the error of the meter is not known.
 5. Before anything else plays, put the mixer back at −16 dB or lower:
    `amixer -- sset PCM -16dB` (without `--`, `-16dB` is read as options), then read it back
    with `amixer sget PCM`.
@@ -392,9 +405,9 @@ This table is the bench wiring, with jumper wires. The board that replaces it is
 
 | Signal | RP2040 | Pico pin | RP2040-Zero pin | AMP Pro header pin |
 |---|---|---|---|---|
-| I2S data | GP2 | 4 | 3 | 40 (GPIO21, IIS_DOUT) |
-| I2S bit clock | GP3 | 5 | 4 | 12 (GPIO18, IIS_BCLK) |
-| I2S word clock | GP4 | 6 | 5 | 35 (GPIO19, IIS_LRCLK) |
+| I2S data | GP1 | 2 | 2 | 40 (GPIO21, IIS_DOUT) |
+| I2S bit clock | GP2 | 4 | 3 | 12 (GPIO18, IIS_BCLK) |
+| I2S word clock | GP3 | 5 | 4 | 35 (GPIO19, IIS_LRCLK) |
 | I2C SDA | GP6 | 9 | 7 | 3 (SDA1) |
 | I2C SCL | GP7 | 10 | 8 | 5 (SCL1) |
 | amp booster | 3V3 | 36 (3V3(OUT)) | 21 | 11 (GPIO17) |
@@ -424,8 +437,9 @@ used on the bench (same
 A board carries the RP2040-Zero, soldered under it, and plugs onto the 40-pin header of the AMP
 Pro. Schematic,
 values with their computation, parts and checks before ordering:
-[hw/bridge-board/README.md](../../hw/bridge-board/README.md). Not built yet. The I2S and I2C
-pins are those of the table above; the board also wires the amp control pins:
+[hw/bridge-board/README.md](../../hw/bridge-board/README.md). Built by hand on a
+prototyping board, no PCB yet. The I2S and I2C pins are those of the table above; the board also
+wires the amp control pins:
 
 | Signal | RP2040 | RP2040-Zero pin | AMP Pro header pin | Between the two | RP2040 in reset, in BOOTSEL or without USB |
 |---|---|---|---|---|---|

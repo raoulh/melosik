@@ -21,9 +21,9 @@ Header pins use the Raspberry Pi numbering, as printed in the AMP Pro manual.
 
 | Net | RP2040 | RP2040-Zero pin | Header pin | On the way |
 |---|---|---|---|---|
-| I2S_DATA | GP2 | 3 | 40 | R1 100 Ω, then jumper JP1 |
-| I2S_BCLK | GP3 | 4 | 12 | R2 100 Ω |
-| I2S_LRCLK | GP4 | 5 | 35 | R3 100 Ω |
+| I2S_DATA | GP1 | 2 | 40 | R1 100 Ω, then jumper JP1 |
+| I2S_BCLK | GP2 | 3 | 12 | R2 100 Ω |
+| I2S_LRCLK | GP3 | 4 | 35 | R3 100 Ω |
 | I2C_SDA | GP6 | 7 | 3 | R4 2.2 kΩ to 3V3, then jumper JP2 on the amp side |
 | I2C_SCL | GP7 | 8 | 5 | R5 2.2 kΩ to 3V3 |
 | AMP_EN, active high | GP8 | 9 | 8 (/ENABLE) | R6 2.2 kΩ to the base of Q1, R7 4.7 kΩ base to GND, collector on pin 8 |
@@ -358,7 +358,7 @@ Checked by computation on the footprints, seen from above:
   front. Row **15 to 23 is on the side of J1**, row **1 to 9 on the side of the drawer wall**,
   10 to 14 at the back; pins 1 and 23 are the nearest to the front.
 - For the routing: on the side of J1 there are only 3V3 (21) and GND (22). DATA, BCLK, LRCLK
-  (3 to 5), SDA, SCL (7, 8) and AMP_EN (9) start from the far row and have to cross or go around
+  (2 to 4), SDA, SCL (7, 8) and AMP_EN (9) start from the far row and have to cross or go around
   the module.
 
 ### Mounting the RP2040-Zero

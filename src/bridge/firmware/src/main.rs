@@ -183,9 +183,9 @@ async fn main(spawner: Spawner) {
     i2s::start(
         &mut common,
         &mut sm0,
+        p.PIN_1,
         p.PIN_2,
         p.PIN_3,
-        p.PIN_4,
         sys_hz,
         DEFAULT_RATE,
         || Drive::_4mA,

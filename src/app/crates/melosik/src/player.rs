@@ -490,9 +490,10 @@ mod tests {
                 20.0 * held.iter().fold(0.0, |m: f64, v| m.max(v.abs())).log10()
             };
             assert!(peak(40.0) < -14.0, "{}", peak(40.0));
-            // 22.4 V RMS into 4 ohms: the most a full-scale sine may give (docs/hardware/audio.md).
-            let watts = 22.4 * 22.4 / 4.0 * 10f64.powf(peak(1000.0) / 10.0);
-            assert!((11.0..12.0).contains(&watts), "{watts} W");
+            // 19.8 V RMS into 4 ohms: the highest voltage measured on the amp, for a full-scale
+            // sine (docs/hardware/audio.md).
+            let watts = 19.8 * 19.8 / 4.0 * 10f64.powf(peak(1000.0) / 10.0);
+            assert!((10.5..12.0).contains(&watts), "{watts} W");
         }
     }
 

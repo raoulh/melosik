@@ -3,6 +3,7 @@
 pub mod browse;
 mod keyboard;
 mod night;
+pub mod pick;
 pub mod queue;
 mod settings;
 pub mod transition;
@@ -12,8 +13,8 @@ pub(crate) mod waveform;
 use std::time::Duration;
 
 use melosik_core::{
-    AlarmDay, AlarmSpec, ConnectionState, LmsAlarm, LmsAnswer, LmsFailure, NextAlarm, NowPlaying,
-    PlayMode, RingSound, Ringing, Track, UiCommand, UiUpdate,
+    AlarmDay, AlarmSpec, BUILT_IN_SOUND, ConnectionState, LmsAlarm, LmsAnswer, LmsFailure,
+    NextAlarm, NowPlaying, PlayMode, RingSound, Ringing, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -95,6 +96,8 @@ pub struct Scene {
     pub ring_text: Option<RingingData>,
     /// The Browse screen state, reached by driving the screen.
     pub browse: Option<browse::BrowseScene>,
+    /// "Pick a source" over the editor the model has open.
+    pub pick: Option<pick::PickScene>,
     /// The Queue screen state, reached by driving the screen.
     pub queue: Option<queue::QueueScene>,
     /// Replaces the Alarms screen strings of the model, to check longer labels.
@@ -177,6 +180,7 @@ fn alarm() -> UiUpdate {
         minute: 0,
         day: AlarmDay::Tomorrow,
         source: "Radio Nova".into(),
+        built_in: false,
     }))
 }
 
@@ -199,6 +203,7 @@ fn local_alarm(id: &str, hour: u64, minute: u64, days: &[u8], station: &str) -> 
             volume: Some(35),
             url: Some(format!("http://radio.example/{id}")),
             shuffle: None,
+            picked: None,
         },
     }
 }
@@ -244,6 +249,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         menu_text: None,
         ring_text: None,
         browse: None,
+        pick: None,
         queue: None,
         alarms_text: None,
         editor_text: None,
@@ -320,6 +326,14 @@ pub fn all() -> Vec<Scene> {
         let mut m = asking(lang, playlist, connected());
         assert!(m.delete_confirm().is_some(), "a request to refuse");
         m.delete_refused();
+        m
+    };
+    let built_in = |lang| {
+        let mut m = editing(lang, connected());
+        assert!(
+            m.editor_source(BUILT_IN_SOUND.into(), None),
+            "the editor is open"
+        );
         m
     };
     let no_day = || {
@@ -879,6 +893,8 @@ pub fn all() -> Vec<Scene> {
             ..scene("alarm-edit-saving-30", Alarms, saving(Lang::En), None)
         },
         scene("alarm-edit-no-day", Alarms, no_day(), None),
+        scene("alarm-edit-built-in", Alarms, built_in(Lang::En), None),
+        scene("alarm-edit-built-in-fr", Alarms, built_in(Lang::Fr), None),
         scene(
             "alarm-edit-error",
             Alarms,
@@ -900,6 +916,7 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(volume::all());
     scenes.extend(keyboard::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
+    scenes.extend(pick_scenes(&|lang| editing(lang, connected())));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes.extend(queue_slides(playing));
     scenes
@@ -998,6 +1015,48 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
     .map(|(name, q)| Scene {
         queue: Some(q),
         ..scene(name, Page::NowPlaying, model.clone(), None)
+    })
+    .collect()
+}
+
+/// `editing` gives the model with the editor open.
+fn pick_scenes(editing: &dyn Fn(Lang) -> Model) -> Vec<Scene> {
+    use pick::{Level, PickScene};
+    let long = |level| PickScene {
+        long: true,
+        ..PickScene::new(level, Lang::En)
+    };
+    [
+        ("pick-source", PickScene::new(Level::Home, Lang::En)),
+        ("pick-source-fr", PickScene::new(Level::Home, Lang::Fr)),
+        ("pick-source-30", long(Level::Home)),
+        (
+            "pick-source-no-server",
+            PickScene::new(Level::NoServer, Lang::En),
+        ),
+        (
+            "pick-source-no-server-fr",
+            PickScene::new(Level::NoServer, Lang::Fr),
+        ),
+        ("pick-source-no-server-30", long(Level::NoServer)),
+        ("pick-favorites", PickScene::new(Level::Favorites, Lang::En)),
+        (
+            "pick-favorites-fr",
+            PickScene::new(Level::Favorites, Lang::Fr),
+        ),
+        ("pick-favorites-30", long(Level::Favorites)),
+        (
+            "pick-favorites-network-down",
+            PickScene {
+                network_down: true,
+                ..PickScene::new(Level::Favorites, Lang::En)
+            },
+        ),
+    ]
+    .into_iter()
+    .map(|(name, p)| Scene {
+        pick: Some(p),
+        ..scene(name, Page::Alarms, editing(p.lang), None)
     })
     .collect()
 }
@@ -1109,6 +1168,8 @@ fn long_editor() -> EditorData {
         minute: "45".into(),
         days_label: "Repeat days".into(),
         days: ModelRc::new(VecModel::from(days)),
+        source: "Alarm source".into(),
+        source_sub: "Built-in sound, works without network".into(),
         volume: "Alarm volume level".into(),
         volume_sub: "Default volume · 35%".into(),
         banner: false,

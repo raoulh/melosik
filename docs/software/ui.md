@@ -25,6 +25,7 @@ sizes.
 | Queue (File d'attente) | thumbnail, title, artist, current track marked | — |
 | Alarms (Réveils) | time, days, source, one-gesture activation | — |
 | Alarm edit (Édition d'un réveil) | ▲▼, long press to scroll fast, days as 88 px pills | D7-B |
+| Pick a source (Choisir une source) | what the alarm plays: built-in sound or an LMS entry | D14-C |
 | Alarm ringing (Réveil qui sonne) | Répéter (amber) at the top, Arrêter (white) at the bottom | D8-A |
 | Settings (Réglages) | night theme, waveform, server, player, alarm volume, language | — |
 
@@ -580,8 +581,8 @@ taken, so an answer arriving outside Browse changes nothing.
 
 **Pages that come back short.** A page is filed under the offset of the reply, and cut to
 `MENU_PAGE` entries. An entry the parser cannot decode is kept in the page as an unreadable
-placeholder: its row shows "Unavailable" at its own index and does nothing, and the rows after
-it keep their place. A plugin may also serve fewer entries than asked or more: the rows it did
+placeholder: its row shows "Unavailable", dimmed, at its own index and does nothing, and the
+rows after it keep their place. A plugin may also serve fewer entries than asked or more: the rows it did
 not serve at the end of a page show "Unavailable" too, and the page counts as answered, so it
 is not asked again. `total` is the server's; it is not lowered, which would shift the rows
 after a short page and change the scroll length. The entries of a node follow the server
@@ -807,7 +808,9 @@ come back when LMS took it. The tapped switch moves at once (`set_row_data` on t
 value is kept over the local copy until the read-back that follows the server's answer. When LMS
 took the alarm but not the player's switch, the row goes back to off and the banner says "Alarm
 saved, but off", until an alarm is tapped or opened or the next one is turned on. It shows only
-while the copy has the player's switch off: over alarms that ring, it would be wrong. An
+while the copy has the player's switch off: over alarms that ring, it would be wrong. A copy that
+had the switch on and reads it off more than a minute after that answer clears the message: the
+switch was then turned off by someone. An
 error answer to an older request puts back the switch it was for. An error answer to the
 lane's latest request, or a queue to the io thread that is full, puts the
 switches back where the copy has them. A newer read-back during a pending request does not
@@ -857,7 +860,8 @@ question; a request already sent goes on. The ring and the RTC wake follow the a
 
 The editor (SPEC D7-B, `ui/editor.slint`, model `editor.rs`) covers the Alarms page: the hour
 and the minute in the 80 px subset "Cantarell Digits", the colon in the 96 px "Cantarell Colon"
-(D-39), a ▲ and a ▼ key over and under each, seven day pills from Monday, and the Volume row,
+(D-39), a ▲ and a ▼ key over and under each, seven day pills from Monday, the Source row,
+which names what the alarm plays and opens [Pick a source](#pick-a-source), and the Volume row,
 which shows "45%" or "Default · 35%" and opens the [Alarm volume](#alarm-volume) page. A new
 alarm starts at 07:00, Monday to Friday, at the default volume. A step wraps within its field and
 never carries: 59 + 1 gives 00 and leaves the hour alone. A held key steps once, waits 400 ms, then
@@ -872,8 +876,10 @@ OK sends, on the `Alarms` lane, `alarm update` with the alarm's spec and only th
 days changed (a switch the server took but has not read back yet is kept; the alarm's own state
 is sent, not the off shown for the player's switch), the volume only when
 the user changed it ("Use default" on an alarm with its own volume sends
-`AlarmReplace`, [lms.md](lms.md#alarms)), or `alarm add` for
-a new one: enabled, repeating, no URL, which LMS stores as `CURRENT_PLAYLIST`: the alarm plays
+`AlarmReplace`, [lms.md](lms.md#alarms)), the source the user picked, else the one the alarm
+had, or `alarm add` for
+a new one: enabled, repeating, and without a source picked no URL, which LMS stores as
+`CURRENT_PLAYLIST`: the alarm plays
 the current playlist (checked on the bench LMS by `lms_bench`). OK does nothing, and shows dimmed, with no day
 selected, while the server cannot take it (the list's "No network" and "Music server
 unreachable" banners show in place of the Volume row, with the time left before the next try as
@@ -890,7 +896,35 @@ A volume change that failed once sent leaves the server's volume unknown: every 
 the volume shown. A copy left on the server by `AlarmReplace` serves every later OK; one that
 goes back to the default this way takes its value, and does not follow it if it moves afterwards
 ([lms.md](lms.md#alarms)). A list read while the editor is open, or a default that moves alone,
-corrects only a volume the user has not touched.
+corrects a volume the user has not touched; the list also corrects the source as long as none
+was picked in this editor. The rest stays as it was when the editor opened.
+
+### Pick a source
+
+A second `BrowseScreen` over the editor, on its own lane (`Pick`): the same model, lists,
+covers and banners as [Browse](#browse-screen), so the level and the place of the Browse page
+are not touched. It shows a list at every level, without the grid key.
+
+- **Home**: Built-in sound, then Favorites, Radios, Playlists, Albums and Folders, mapped from
+  the LMS root menu by node id. An entry the server does not offer is dimmed and inert rather
+  than hidden (LMS lists Playlists only once it has one, or a playlist folder), as are the five
+  without a server. Built-in sound can be picked in every case.
+- **A tap** on an entry that carries a URL ([lms.md](lms.md#alarms)) picks it and goes back to
+  the editor; an album or a playlist is thus picked, not opened. On another one it opens the
+  level, if there is one. An entry that plays without a URL, or with one over 4096 bytes, shows
+  no mark and does nothing. Nothing plays and the queue does not change.
+- **Mark**: a circle at the right of what can be picked, filled on the current source, compared
+  by URL. A source that is not listed fills none.
+- **The choice** is the URL and the first line of the row, cut at 256 bytes (`MAX_ALARM_NAME`).
+  The Source row shows the URL when no name is known. The choice stays in the editor until OK, and
+  Back from the editor drops it. OK sends the URL; the name goes to the local alarm with the
+  answer ([alarm.md](alarm.md#sources-of-truth)).
+- **Back** goes up one level, and to the editor from the home, without a choice. The picker
+  closes with its editor and always opens at its home. It does not open while an OK waits for
+  its answer.
+
+Once a source is picked, the screen has no entry that sets the alarm back to the current
+playlist: Back drops the edit, and an alarm already saved keeps its source.
 
 ### Alarm volume
 
@@ -932,7 +966,7 @@ The ring state carries the sound heard (`RingSound`), and the header follows it 
 |---|---|
 | `Server`: the stream, or nothing yet | "Alarm · {station}", the name kept with the ringing alarm, or "Alarm" alone when it has none |
 | `Unreachable`: the app's sound, the server or the network not answering | "Server unreachable · built-in sound" |
-| `BuiltIn`: the app's sound, the server answering | "Alarm · Built-in sound" |
+| `BuiltIn`: the app's sound, the server answering, or an alarm set on it | "Alarm · Built-in sound" |
 
 The ring state comes from the alarm task, which runs on the io thread's runtime: a stalled io
 thread is ended by the watchdog and the process restarts. A ring posted while the UI thread is
@@ -1185,8 +1219,8 @@ in NFD (`e` + U+0301): the io thread composes them to NFC once, before posting
 (`controller.rs`, `composed`), so title, artist, album and player name reach every screen
 (Now Playing, the Clock "Playing" card, the menu subtitle) already composed, and the UI
 crate does not normalise. SlimBrowse pages are composed there too (`composed_menu`): the
-page title, each entry's text and its input title. The next-alarm source is always empty today and the server host
-comes from the config; neither is normalised.
+page title, each entry's text and its input title. The server host, from the config, and the names
+of `alarm playlists`, shown by the alarm list and the Next alarm card, are not normalised.
 
 A runtime string from LMS (track title, artist, album, station, menu) may still hold
 characters outside the set: CJK, Arabic, Hebrew, emoji, the 130 Latin Extended-B letters

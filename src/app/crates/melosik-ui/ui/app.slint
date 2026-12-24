@@ -131,6 +131,22 @@ export component AppWindow inherits Window {
     in property <int> browse-first;
     // Height above the view when a row was last tapped.
     out property <length> browse-above;
+    // "Pick a source", over the alarm editor and gone with it.
+    in-out property <bool> picking;
+    in property <BrowseData> pick-data;
+    in property <[BrowseHome]> pick-home;
+    in property <[BrowseRow]> pick-rows;
+    in property <int> pick-first;
+    out property <length> pick-above;
+    property <bool> picker-on: root.picking && root.editor.open;
+    changed picker-on => { root.picker-shown(root.picker-on); }
+    callback open-source;
+    callback picker-shown(bool);
+    callback pick-open-home(int);
+    callback pick-open(int);
+    callback pick-back;
+    callback pick-retry;
+    callback pick-scrolled(int, int);
     in property <QueueData> queue-data;
     in property <[QueueRow]> queue-rows;
     in property <int> queue-first;
@@ -533,6 +549,25 @@ export component AppWindow inherits Window {
                 release => { root.editor-release(); }
                 day(i) => { root.editor-day(i); }
                 open-volume => { root.volume-open(true); }
+                open-source => { root.open-source(); }
+            }
+            if root.picker-on: BrowsePage {
+                width: root.side;
+                height: root.side;
+                data: root.pick-data;
+                still: root.ringing;
+                over: true;
+                home-rows: root.pick-home;
+                rows: root.pick-rows;
+                first: root.pick-first;
+                back => { root.pick-back(); }
+                retry => { root.pick-retry(); }
+                open-home(i) => { root.pick-open-home(i); }
+                open(i) => {
+                    root.pick-above = self.above;
+                    root.pick-open(i);
+                }
+                scrolled(first, count) => { root.pick-scrolled(first, count); }
             }
             if root.alarm-volume.for-alarm: VolumePage {
                 width: root.side;

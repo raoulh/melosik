@@ -72,6 +72,14 @@ pub enum Label {
     Volume,
     UseDefault,
     DefaultVolumeNote,
+    Source,
+    PickSource,
+    BuiltInSound,
+    BuiltInHint,
+    CurrentPlaylist,
+    Playlists,
+    Albums,
+    Folders,
     SaveFailed,
     AlarmLeftOff,
     AlarmsNotTurnedOn,
@@ -240,6 +248,19 @@ impl Lang {
             (Lang::Fr, UseDefault) => "Volume par défaut",
             (Lang::En, DefaultVolumeNote) => "Default for new alarms and the built-in sound.",
             (Lang::Fr, DefaultVolumeNote) => "Valeur des nouveaux réveils et du son intégré.",
+            (_, Source) => "Source",
+            (Lang::En, PickSource) => "Pick a source",
+            (Lang::Fr, PickSource) => "Choisir une source",
+            (Lang::En, BuiltInSound) => "Built-in sound",
+            (Lang::Fr, BuiltInSound) => "Son intégré",
+            (Lang::En, BuiltInHint) => "Built-in, works without network",
+            (Lang::Fr, BuiltInHint) => "Intégré, fonctionne sans réseau",
+            (Lang::En, CurrentPlaylist) => "Current playlist",
+            (Lang::Fr, CurrentPlaylist) => "Playlist en cours",
+            (_, Playlists) => "Playlists",
+            (_, Albums) => "Albums",
+            (Lang::En, Folders) => "Folders",
+            (Lang::Fr, Folders) => "Dossiers",
             (Lang::En, SaveFailed) => "Couldn't save the alarm",
             (Lang::Fr, SaveFailed) => "Impossible d'enregistrer le réveil",
             (Lang::En, AlarmLeftOff) => "Alarm saved, but off",
@@ -577,7 +598,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 82] = [
+    const LABELS: [Label; 90] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -627,6 +648,14 @@ mod tests {
         Label::Volume,
         Label::UseDefault,
         Label::DefaultVolumeNote,
+        Label::Source,
+        Label::PickSource,
+        Label::BuiltInSound,
+        Label::BuiltInHint,
+        Label::CurrentPlaylist,
+        Label::Playlists,
+        Label::Albums,
+        Label::Folders,
         Label::SaveFailed,
         Label::AlarmLeftOff,
         Label::AlarmsNotTurnedOn,
@@ -676,6 +705,9 @@ mod tests {
                 Label::Volume,
                 Label::ServicesHint,
                 Label::Ok,
+                Label::Source,
+                Label::Playlists,
+                Label::Albums,
             ]
             .contains(&label)
             {

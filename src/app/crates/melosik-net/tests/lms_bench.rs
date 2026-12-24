@@ -9,8 +9,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, AlarmSpec, ConnectionState, ItemMenu, ItemMenuRequests, KnownAction, LmsAction,
-    LmsAlarm, MENU_PAGE, Mac, MenuCommand, MenuItem, MenuOf, MenuPage, PlayMode, QueuePage,
+    ActionKind, AlarmSpec, BUILT_IN_SOUND, ConnectionState, ItemMenu, ItemMenuRequests,
+    KnownAction, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuCommand, MenuItem, MenuOf, MenuPage,
+    PlayMode, QueuePage,
 };
 use melosik_lms::client::Reply;
 use melosik_lms::{Backoff, Client, RpcError, Transport, TransportError};
@@ -402,6 +403,7 @@ async fn an_alarm_without_url_plays_the_current_playlist() {
         volume: None,
         url: None,
         shuffle: None,
+        picked: None,
     };
     let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec)).await.unwrap() else {
         panic!("no alarm id");
@@ -436,6 +438,7 @@ async fn a_deleted_alarm_is_gone_from_the_server_and_deleting_it_again_succeeds(
             volume: None,
             url: None,
             shuffle: None,
+            picked: None,
         };
         let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec)).await.unwrap() else {
             panic!("no alarm id");
@@ -502,6 +505,7 @@ async fn an_alarm_follows_the_default_volume_until_it_has_its_own() {
         volume: None,
         url: Some("randomplay://track".into()),
         shuffle: Some(1),
+        picked: None,
     };
     let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec.clone())).await.unwrap() else {
         panic!("no alarm id");
@@ -976,6 +980,7 @@ async fn the_player_switch_leaves_each_alarm_its_own_state() {
         volume: None,
         url: None,
         shuffle: None,
+        picked: None,
     };
     let add = async |spec: AlarmSpec| match c.perform(&LmsAction::AlarmAdd(spec)).await {
         Ok(Reply::AlarmId(id)) => id,
@@ -1025,5 +1030,138 @@ async fn the_player_switch_leaves_each_alarm_its_own_state() {
     assert!(c.alarms_enabled().await.unwrap(), "added on");
     for id in [on, off, quiet, new] {
         c.perform(&LmsAction::AlarmDelete { id }).await.unwrap();
+    }
+}
+
+/// What `status` says of the alarms of the client's player, and of what the player does.
+async fn alarm_status(c: &Client<HyperTransport>) -> serde_json::Value {
+    let args = ["status", "-", "1", "alarmData:1"].map(String::from);
+    c.player_request(args.to_vec()).await.unwrap()
+}
+
+/// Saves the alarm on the settings page as a browser would, at 06:30 every day: a select
+/// without a selected option sends its first one, here the empty value of the current playlist.
+async fn save_alarm_page(bench: &LmsBench, mac: Mac, id: &str) {
+    const PAGE: usize = 4 << 20;
+    let web = HyperTransport::new(bench.host(), bench.http_port(), RPC_TIMEOUT);
+    let player = mac.to_string().replace(':', "%3A");
+    let path = format!("/settings/player/alarm.html?player={player}");
+    let page = web.get(&path, PAGE).await.unwrap();
+    let page = String::from_utf8_lossy(&page).into_owned();
+    let field = format!("name=\"alarmplaylist{id}\"");
+    let select = page.split(&field).nth(1).expect("the alarm on the page");
+    let select = select.split("</select>").next().unwrap();
+    assert!(!select.contains("selected"), "{select}");
+    assert!(select.contains("value=\"\""), "{select}");
+    let days: String = (0..7).map(|d| format!("&alarmday{id}{d}=1")).collect();
+    let save = format!(
+        "{path}&saveSettings=1&alarm_id_{id}=1&alarmtime{id}=06%3A30&alarm_enable{id}=1\
+         &alarm_repeat{id}=1&alarm_shufflemode{id}=0&alarmplaylist{id}={days}\
+         &pref_alarmsEnabled=1&pref_alarmSnoozeMinutes=9&pref_alarmTimeoutMinutes=60\
+         &pref_alarmDefaultVolume=50"
+    );
+    web.get(&save, PAGE).await.unwrap();
+}
+
+/// LMS runs a `cli://` alarm as a command, and an unknown one does nothing: only Melosik
+/// rings, another player stays as it is. Takes up to 2 minutes: LMS sets alarms to the minute.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn an_alarm_with_the_built_in_sound_does_nothing_on_the_server() {
+    const DAY: u64 = 86_400;
+    let bench = bench();
+    let quiet = player(&bench, 12);
+    let playing = player(&bench, 13);
+    let clients = [quiet.mac(), playing.mac()].map(|mac| client(&bench, mac));
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    for c in &clients {
+        player_connected(c).await;
+        for a in alarms(c).await {
+            c.perform(&LmsAction::AlarmDelete { id: a.id })
+                .await
+                .unwrap();
+        }
+    }
+    for args in [
+        vec!["playlist", "play", "/music/album/01.flac"],
+        vec!["playlist", "repeat", "2"],
+    ] {
+        let args = args.into_iter().map(String::from).collect();
+        clients[1].player_request(args).await.unwrap();
+    }
+
+    // The bench LMS and this test both run in UTC.
+    let due = ((now() + 15) / 60 + 1) * 60;
+    let spec = AlarmSpec {
+        time: Duration::from_secs(due % DAY),
+        days: (0..7).collect(),
+        enabled: true,
+        repeat: true,
+        volume: Some(40),
+        url: Some(BUILT_IN_SOUND.into()),
+        shuffle: None,
+        picked: None,
+    };
+    // As LMS lists it.
+    let mut kept = Vec::new();
+    let mut volumes = Vec::new();
+    for c in &clients {
+        let add = LmsAction::AlarmAdd(spec.clone());
+        assert!(matches!(c.perform(&add).await, Ok(Reply::AlarmId(_))));
+        let alarm = alarms(c).await.remove(0);
+        assert_eq!(alarm.spec.url.as_deref(), Some(BUILT_IN_SOUND));
+        assert_eq!(alarm.spec.time, spec.time);
+        kept.push(alarm);
+        let status = alarm_status(c).await;
+        assert_eq!(status["alarm_state"], "set", "{status}");
+        assert_eq!(status["alarm_next"], due, "{status}");
+        volumes.push(status["mixer volume"].clone());
+    }
+
+    let mut states = std::collections::BTreeSet::new();
+    while now() < due + 10 {
+        for c in &clients {
+            states.insert(alarm_status(c).await["alarm_state"].to_string());
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert!(!states.contains("\"active\""), "{states:?}");
+    for (n, c) in clients.iter().enumerate() {
+        let status = alarm_status(c).await;
+        assert_eq!(status["alarm_next2"], due + DAY, "{status}");
+        assert_eq!(status["mode"], ["stop", "play"][n], "{status}");
+        assert_eq!(status["mixer volume"], volumes[n], "{status}");
+        assert_eq!(alarms(c).await.remove(0), kept[n]);
+    }
+    let heard = quiet.read_capture().unwrap().mono();
+    assert!(heard.iter().all(|s| *s == 0), "{} frames", heard.len());
+
+    let b = bench.clone();
+    tokio::task::spawn_blocking(move || b.restart_lms(RESTART_TIMEOUT))
+        .await
+        .unwrap()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let c = &clients[0];
+    player_connected(c).await;
+    assert_eq!(alarms(c).await.remove(0), kept[0], "after a restart");
+
+    // The page has no entry for this source and shows the current playlist: saving it makes
+    // the source so, and leaves the alarm on.
+    save_alarm_page(&bench, quiet.mac(), &kept[0].id).await;
+    let saved = alarms(c).await.remove(0).spec;
+    assert_eq!(saved.time, Duration::from_secs(6 * 3600 + 1800));
+    assert_eq!((saved.enabled, saved.repeat), (true, true));
+    assert_eq!(saved.url, None);
+
+    player_connected(&clients[1]).await;
+    for (c, a) in clients.iter().zip(kept) {
+        c.perform(&LmsAction::AlarmDelete { id: a.id })
+            .await
+            .unwrap();
     }
 }

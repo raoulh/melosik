@@ -1,17 +1,23 @@
 import { Theme } from "theme.slint";
 import {
-    Banner, ChevronIcon, CloudIcon, DiscIcon, Header, HeaderLeft, HeaderRight, NoteIcon,
-    RadioIcon, Rule, SearchIcon, Shield, Skeleton, StarIcon, StatePanel, Tap,
+    AlarmIcon, Banner, ChevronIcon, CloudIcon, DiscIcon, FolderIcon, Header, HeaderLeft,
+    HeaderRight, MenuRow, NoteIcon, RadioIcon, RadioMark, Rule, SearchIcon, Shield, Skeleton,
+    StarIcon, StatePanel, Tap,
 } from "components.slint";
 
 export enum BrowseState { ready, loading, empty, error }
-export enum BrowseIcon { library, radios, favorites, services, search }
+export enum BrowseIcon {
+    library, radios, favorites, services, search, alarm, playlists, albums, folders,
+}
 
 export struct BrowseHome {
     title: string,
     subtitle: string,
     icon: BrowseIcon,
     enabled: bool,
+    // A tap picks it for an alarm; `picked` is the one the alarm has.
+    picks: bool,
+    picked: bool,
 }
 
 // `loaded` false: a row whose page is not read yet, drawn as a skeleton.
@@ -23,11 +29,15 @@ export struct BrowseRow {
     loaded: bool,
     available: bool,
     opens: bool,
+    picks: bool,
+    picked: bool,
 }
 
 export struct BrowseData {
     title: string,
     home: bool,
+    // "Pick a source": its home has rows of one line.
+    picker: bool,
     can-toggle: bool,
     grid: bool,
     state: BrowseState,
@@ -125,6 +135,20 @@ component HomeRow inherits Tap {
     Rule { }
 }
 
+component SourceRow inherits MenuRow {
+    in property <BrowseHome> data;
+    label: root.data.title;
+    sub: root.data.subtitle;
+    chevron: !root.data.picks;
+    opacity: root.data.enabled ? 1 : Theme.chev-opacity;
+    if root.data.icon == BrowseIcon.alarm: AlarmIcon { }
+    if root.data.icon == BrowseIcon.favorites: StarIcon { }
+    if root.data.icon == BrowseIcon.radios: RadioIcon { }
+    if root.data.icon == BrowseIcon.playlists: NoteIcon { }
+    if root.data.icon == BrowseIcon.albums: DiscIcon { }
+    if root.data.icon == BrowseIcon.folders: FolderIcon { }
+}
+
 // Skeleton lines shrink row after row, as in the mockup; `step` is the row's place.
 component SkeletonRow inherits Rectangle {
     in property <int> step;
@@ -151,7 +175,9 @@ component SkeletonRow inherits Rectangle {
 component ListRow inherits Tap {
     in property <BrowseRow> data;
     in property <int> index;
+    property <length> lbl-w: Theme.br-lbl-w - (root.data.picks ? Theme.sel-side : Theme.ic-s);
     height: Theme.row-h;
+    opacity: root.data.available || !root.data.loaded ? 1 : Theme.chev-opacity;
     if !root.data.loaded: SkeletonRow {
         step: root.index;
     }
@@ -162,12 +188,11 @@ component ListRow inherits Tap {
         height: Theme.br-cover;
         source: root.data.cover;
         present: root.data.has-cover;
-        opacity: root.data.available ? 1 : Theme.chev-opacity;
     }
     if root.data.loaded && root.data.subtitle == "": RowTitle {
         x: Theme.br-lbl-x;
         y: 0;
-        width: Theme.br-lbl-w - Theme.ic-s;
+        width: root.lbl-w;
         height: root.height;
         text: root.data.title;
         color: root.data.available ? Theme.fg : Theme.fg-dim;
@@ -177,7 +202,7 @@ component ListRow inherits Tap {
     if root.data.loaded && root.data.subtitle != "": Rectangle {
         x: Theme.br-lbl-x;
         y: (root.height - self.height) / 2;
-        width: Theme.br-lbl-w - Theme.ic-s;
+        width: root.lbl-w;
         height: title.height + Theme.lh-body;
         title := RowTitle {
             y: 0;
@@ -196,6 +221,10 @@ component ListRow inherits Tap {
             overflow: elide;
             vertical-alignment: center;
         }
+    }
+    if root.data.picks: RadioMark {
+        x: root.width - Theme.sel-r - self.width;
+        on: root.data.picked;
     }
     if root.data.opens: ChevronIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;
@@ -270,6 +299,7 @@ export component BrowsePage inherits Rectangle {
     clip: true;
     Shield { }
 
+    property <length> home-pitch: root.data.picker ? Theme.row-pitch : Theme.br-home-pitch;
     property <length> pitch: root.data.grid ? Theme.br-cell-pitch-y : Theme.row-pitch;
     property <int> per-line: root.data.grid ? 3 : 1;
     // Height of the rows above the view. Not a number of lines: brought back to a length, it
@@ -327,13 +357,27 @@ export component BrowsePage inherits Rectangle {
         height: root.height - Theme.row-top;
         visible: root.data.home && root.data.state == BrowseState.ready;
         viewport-height: root.data.banner
-            ? root.home-rows.length * Theme.br-home-pitch + root.reserve : self.height;
+            ? root.home-rows.length * root.home-pitch + root.reserve : self.height;
         property <length> scroll-end: min(0, self.height - self.viewport-height);
         changed scroll-end => { self.viewport-y = max(self.viewport-y, self.scroll-end); }
-        for h[i] in root.home-rows: HomeRow {
-            y: i * Theme.br-home-pitch;
-            data: h;
-            clicked => { root.open-home(i); }
+        for h[i] in root.home-rows: Rectangle {
+            y: i * root.home-pitch;
+            height: root.home-pitch;
+            if !root.data.picker: HomeRow {
+                y: 0;
+                data: h;
+                clicked => { root.open-home(i); }
+            }
+            if root.data.picker: SourceRow {
+                y: 0;
+                data: h;
+                clicked => { root.open-home(i); }
+            }
+            if h.picks: RadioMark {
+                x: root.width - Theme.sel-r - self.width;
+                y: (Theme.row-h - self.height) / 2;
+                on: h.picked;
+            }
         }
     }
 

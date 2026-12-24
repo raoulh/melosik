@@ -106,6 +106,9 @@ fn item_from(item: &Value, base: Option<&Map<String, Value>>) -> Result<MenuItem
         actions,
         unreadable: false,
         track: obj.get("type").and_then(Value::as_str) == Some("audio"),
+        url: obj
+            .get("presetParams")
+            .and_then(|p| field_str(p, "favorites_url")),
     })
 }
 
@@ -217,6 +220,26 @@ pub fn menu_args(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_item_carries_the_url_an_alarm_can_play() {
+        let url = |name: &str| {
+            let page = menu_from_slimbrowse(&fixture(name), 0).unwrap();
+            page.items[0].url.clone()
+        };
+        assert_eq!(
+            url("browse_albums").as_deref(),
+            Some("db:album.title=Bench%20Album&contributor.name=Melosik%20Bench")
+        );
+        assert_eq!(
+            url("favorites_track").as_deref(),
+            Some("file:///music/album/04.flac")
+        );
+        assert_eq!(url("radios"), None);
+        let mut raw = fixture("browse_albums");
+        raw["item_loop"][0]["presetParams"]["favorites_url"] = Value::from("");
+        assert_eq!(menu_from_slimbrowse(&raw, 0).unwrap().items[0].url, None);
+    }
 
     fn fixture(name: &str) -> Value {
         let text = match name {

@@ -50,6 +50,10 @@ pub struct Editor {
     id: Option<String>,
     /// What OK sends besides the time, the days and the volume.
     base: AlarmSpec,
+    /// The name of the source, None when not known.
+    station: Option<String>,
+    /// The source was chosen in this editor.
+    picked: bool,
     /// The volume LMS holds: OK sends a volume only when it moved from it. None once a request
     /// that carried a volume failed: LMS may have applied it.
     opened_volume: Option<AlarmVolume>,
@@ -79,6 +83,8 @@ impl Editor {
         Self {
             id: Some(alarm.id.clone()),
             base: alarm.spec.clone(),
+            station: alarm.station.clone(),
+            picked: false,
             opened_volume: Some(volume),
             volume,
             volume_sent: false,
@@ -100,6 +106,8 @@ impl Editor {
                 repeat: true,
                 ..AlarmSpec::default()
             },
+            station: None,
+            picked: false,
             opened_volume: Some(AlarmVolume::Default),
             volume: AlarmVolume::Default,
             volume_sent: false,
@@ -110,6 +118,23 @@ impl Editor {
             saving: false,
             failure: None,
         }
+    }
+
+    /// What the alarm plays, None for the current playlist.
+    pub fn url(&self) -> Option<&str> {
+        self.base.url.as_deref()
+    }
+
+    pub fn station(&self) -> Option<&str> {
+        self.station.as_deref()
+    }
+
+    pub fn source(&mut self, url: String, name: Option<String>) {
+        self.base.url = Some(url);
+        self.base.picked.clone_from(&name);
+        self.station = name;
+        self.picked = true;
+        self.failure = None;
     }
 
     pub fn hour(&self) -> u8 {
@@ -179,13 +204,20 @@ impl Editor {
         true
     }
 
-    /// A default and the volumes read with it come in separate updates, and either may move
-    /// alone: whether the alarm follows the default is only known by comparing the last of both.
-    pub(crate) fn refresh_volume(&mut self, alarms: &[LmsAlarm], default: Option<u8>) {
-        if self.opened_volume != Some(self.volume) {
+    /// Takes from the list read last the source and the volume the user has not touched: OK sends
+    /// both back, over what was changed elsewhere since the editor opened.
+    pub(crate) fn refresh(&mut self, alarms: &[LmsAlarm], default: Option<u8>) {
+        let Some(alarm) = alarms.iter().find(|a| Some(&a.id) == self.id.as_ref()) else {
             return;
+        };
+        if !self.picked {
+            self.base.url.clone_from(&alarm.spec.url);
+            self.station.clone_from(&alarm.station);
         }
-        if let Some(alarm) = alarms.iter().find(|a| Some(&a.id) == self.id.as_ref()) {
+        // A default and the volumes read with it come in separate updates, and either may move
+        // alone: whether the alarm follows the default is only known by comparing the last of
+        // both.
+        if self.opened_volume == Some(self.volume) {
             self.volume = AlarmVolume::of(alarm, default);
             self.opened_volume = Some(self.volume);
         }
@@ -304,6 +336,8 @@ fn due(held: Duration) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use melosik_core::BUILT_IN_SOUND;
+
     use super::*;
 
     const DEFAULT: Option<u8> = Some(40);
@@ -320,6 +354,7 @@ mod tests {
                 volume: Some(35),
                 url: Some("http://radio/nova".into()),
                 shuffle: None,
+                picked: None,
             },
         }
     }
@@ -352,6 +387,7 @@ mod tests {
                 volume: None,
                 url: None,
                 shuffle: None,
+                picked: None,
             }))
         );
     }
@@ -406,6 +442,35 @@ mod tests {
                 id: "a1".into(),
                 spec
             })
+        );
+    }
+
+    #[test]
+    fn a_source_picked_leaves_with_ok_and_its_name() {
+        let mut editor = Editor::existing(&alarm(), DEFAULT);
+        assert_eq!(editor.url(), Some("http://radio/nova"));
+        editor.source("db:album.title=Kind".into(), Some("Kind of Blue".into()));
+        assert_eq!(editor.station(), Some("Kind of Blue"));
+        let mut spec = alarm().spec;
+        spec.volume = None;
+        spec.url = Some("db:album.title=Kind".into());
+        spec.picked = Some("Kind of Blue".into());
+        assert_eq!(
+            editor.action(DEFAULT),
+            Some(LmsAction::AlarmUpdate {
+                id: "a1".into(),
+                spec
+            })
+        );
+        // A second choice leaves nothing of the first one's name.
+        editor.source(BUILT_IN_SOUND.into(), None);
+        assert_eq!(editor.station(), None);
+        let Some(LmsAction::AlarmUpdate { spec, .. }) = editor.action(DEFAULT) else {
+            panic!("no update");
+        };
+        assert_eq!(
+            (spec.url.as_deref(), spec.picked),
+            (Some(BUILT_IN_SOUND), None)
         );
     }
 
@@ -579,7 +644,7 @@ mod tests {
         let mut editor = Editor::existing(&at("a1", 40), new);
         editor.step(Field::Hour, 5);
         assert!(!editor.follows(new));
-        editor.refresh_volume(&list, new);
+        editor.refresh(&list, new);
         assert!(editor.follows(new));
         assert_eq!((editor.hour(), editor.minute()), (5, 1));
         assert_eq!(sent_volume(&editor, new), None);
@@ -593,8 +658,35 @@ mod tests {
         let mut added = Editor::new_alarm();
         for editor in [&mut touched, &mut unknown, &mut deleted, &mut added] {
             let before = editor.clone();
-            editor.refresh_volume(&list, new);
+            editor.refresh(&list, new);
             assert_eq!(*editor, before);
+        }
+    }
+
+    #[test]
+    fn a_list_read_later_changes_the_source_until_one_is_picked() {
+        let mut read = alarm();
+        read.spec.url = Some("db:album.title=Dummy".into());
+        read.station = Some("Dummy".into());
+        let list = [read];
+        let sent = |editor: &Editor| match editor.action(DEFAULT) {
+            Some(LmsAction::AlarmUpdate { spec, .. }) => (spec.url, spec.picked),
+            other => panic!("not an update: {other:?}"),
+        };
+        let mut editor = Editor::existing(&alarm(), DEFAULT);
+        editor.step(Field::Hour, 1);
+        assert!(editor.step_volume(2, DEFAULT));
+        editor.refresh(&list, DEFAULT);
+        assert_eq!(editor.station(), Some("Dummy"));
+        assert_eq!(sent(&editor), (Some("db:album.title=Dummy".into()), None));
+
+        // Also a source whose name is not known.
+        for name in [Some("Kind of Blue".to_owned()), None] {
+            let mut picked = Editor::existing(&alarm(), DEFAULT);
+            picked.source("db:album.title=Kind".into(), name.clone());
+            picked.refresh(&list, DEFAULT);
+            assert_eq!(picked.station(), name.as_deref());
+            assert_eq!(sent(&picked), (Some("db:album.title=Kind".into()), name));
         }
     }
 

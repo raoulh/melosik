@@ -365,6 +365,7 @@ fn run(
         ));
         tasks.spawn(ui::alarm_screen(
             handle.alarms,
+            handle.owner,
             handle.alarms_on,
             handle.ringing,
             handle.snooze,

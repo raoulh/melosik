@@ -4,9 +4,9 @@
 use std::time::Duration;
 
 use melosik_core::{
-    BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest,
-    NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, Ringing, SettingChange, SettingsView,
-    Tickets, Track, UiCommand, UiUpdate,
+    AlarmsOwner, BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure,
+    LmsRequest, NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, Ringing, SettingChange,
+    SettingsView, Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -41,6 +41,9 @@ pub const VOLUME_HIDE_AFTER: Duration = Duration::from_secs(2);
 /// The banner of a failed transport key covers the keys: it gives them back after this long.
 pub const TRANSPORT_HIDE_AFTER: Duration = Duration::from_secs(4);
 
+/// The reason an alarm cannot be changed covers the add key this long.
+pub const LOCKED_HIDE_AFTER: Duration = Duration::from_secs(2);
+
 /// The copy is read again well within this time after a change: a switch it finds off later was
 /// not left off by that change.
 const LEFT_OFF_READ_BACK: Duration = Duration::from_secs(60);
@@ -73,14 +76,6 @@ struct Switched {
     id: String,
     on: bool,
     seq: u64,
-}
-
-/// The alarms on screen are those of the server just left, until the new one's are.
-#[derive(Clone, Debug)]
-struct LeftAlarms {
-    old: Vec<String>,
-    /// Those the new server has, once read.
-    new: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug)]
@@ -124,7 +119,9 @@ pub struct Model {
     editor_opened: u64,
     swipe: RowSwipe,
     deletion: Option<delete::Deletion>,
-    left_alarms: Option<LeftAlarms>,
+    alarms_owner: AlarmsOwner,
+    /// When an alarm that cannot be changed was tapped.
+    locked_at: Option<Duration>,
     alarm_volume: VolumeState,
     name: NameState,
     server: ServerState,
@@ -194,7 +191,8 @@ impl Model {
             editor_opened: 0,
             swipe: RowSwipe::default(),
             deletion: None,
-            left_alarms: None,
+            alarms_owner: AlarmsOwner::Joined,
+            locked_at: None,
             alarm_volume: VolumeState::new(),
             name: NameState::new(),
             server: ServerState::default(),
@@ -327,30 +325,42 @@ impl Model {
     }
 
     /// No alarm is changed without the server: the local copy would go out of step with it.
-    /// Nor one of the server just left: LMS answers "success" for an id it does not know.
+    /// Nor one of another server: LMS answers "success" for an id it does not know.
     fn alarms_editable(&self) -> bool {
         self.network_up
             && matches!(self.connection, ConnectionState::Connected { .. })
-            && self.left_alarms.is_none()
+            && self.alarms_owner == AlarmsOwner::Joined
     }
 
-    /// Whether the list on screen has become that of the new server. The local alarm posts it
-    /// again for its own changes, so a list posted after the change may still be the old one.
-    fn alarms_joined(&mut self) {
-        let Some(left) = &self.left_alarms else {
-            return;
-        };
-        let mut ids = self.alarms.iter().map(|a| &a.id);
-        let joined = ids.clone().any(|id| !left.old.contains(id))
-            || left
-                .new
-                .as_ref()
-                .is_some_and(|new| self.alarms.is_empty() || ids.any(|id| new.contains(id)));
-        if !joined {
+    /// The server the alarms come from, while the player is with another one.
+    pub fn absent_server(&self) -> Option<&str> {
+        let connected = matches!(self.connection, ConnectionState::Connected { .. });
+        match &self.alarms_owner {
+            AlarmsOwner::Absent(name) if self.network_up && connected => Some(name),
+            _ => None,
+        }
+    }
+
+    /// Closes what was opened to change an alarm that can no longer be changed.
+    fn alarms_hold(&mut self) {
+        if self.absent_server().is_none() {
+            self.locked_at = None;
             return;
         }
-        self.left_alarms = None;
-        // Opened on an alarm of the old server, OK would answer to nothing.
+        if self.editor.is_some() {
+            self.editor_close();
+        }
+        self.delete_close();
+        self.row_close();
+    }
+
+    fn alarms_owned(&mut self, owner: &AlarmsOwner) {
+        self.alarms_owner = owner.clone();
+        self.alarms_hold();
+        if *owner != AlarmsOwner::Joined {
+            return;
+        }
+        // Opened on an alarm of the server before, OK would answer to nothing.
         let gone = |id: &str| !self.alarms.iter().any(|a| a.id == id);
         let edited = self.editor.as_ref().and_then(Editor::id).is_some_and(gone);
         let deleted = self.deletion.as_ref().is_some_and(|d| gone(d.id()));
@@ -360,6 +370,18 @@ impl Model {
         if deleted {
             self.delete_close();
         }
+    }
+
+    /// A tap on an alarm that cannot be changed: the page says why for a moment.
+    pub fn alarm_locked(&mut self, at: Duration) {
+        if self.absent_server().is_some() {
+            self.locked_at = Some(at);
+        }
+    }
+
+    /// The page changed: the reason is not brought back.
+    pub fn alarm_locked_dismissed(&mut self) {
+        self.locked_at = None;
     }
 
     /// The request for the switch of the row at `index`, which moves at once; None when the
@@ -401,6 +423,9 @@ impl Model {
 
     /// Opens the editor on the row at `index`; false when there is no such row.
     pub fn editor_open(&mut self, index: usize) -> bool {
+        if self.absent_server().is_some() {
+            return false;
+        }
         let Some(alarm) = self.alarm_rows().get(index).copied() else {
             return false;
         };
@@ -413,7 +438,9 @@ impl Model {
     }
 
     pub fn editor_new(&mut self) {
-        self.show_editor(Editor::new_alarm());
+        if self.absent_server().is_none() {
+            self.show_editor(Editor::new_alarm());
+        }
     }
 
     fn show_editor(&mut self, editor: Editor) {
@@ -449,10 +476,6 @@ impl Model {
         self.switch_pending = false;
         self.left_off = None;
         self.turn_on_seq = None;
-        self.left_alarms = Some(LeftAlarms {
-            old: self.alarms.iter().map(|a| a.id.clone()).collect(),
-            new: None,
-        });
     }
 
     /// Whether the source can be chosen now; its lists would hide the answer to OK.
@@ -575,6 +598,7 @@ impl Model {
             UiUpdate::Connection(state) => {
                 self.connection = state.clone();
                 self.connection_at = at;
+                self.alarms_hold();
                 // A new attempt says nothing yet: the last failure stands until it answers.
                 match state {
                     ConnectionState::Retrying { .. } => self.unreachable = true,
@@ -605,7 +629,10 @@ impl Model {
                 self.volume = *volume;
                 self.volume_at = Some(at);
             }
-            UiUpdate::Network(up) => self.network_up = *up,
+            UiUpdate::Network(up) => {
+                self.network_up = *up;
+                self.alarms_hold();
+            }
             UiUpdate::NextAlarm(next) => self.next_alarm = next.clone(),
             UiUpdate::AlarmRinging(ring) => self.ringing = ring.clone(),
             UiUpdate::Settings(settings) => {
@@ -619,7 +646,6 @@ impl Model {
                     self.swipe.close();
                 }
                 self.alarms = list.clone();
-                self.alarms_joined();
                 self.refresh_editor();
                 if !self.switch_pending {
                     self.switched.clear();
@@ -659,12 +685,7 @@ impl Model {
                 self.transport_failure = None;
                 self.alarms_forget_server();
             }
-            UiUpdate::ServerAlarms(ids) => {
-                if let Some(left) = &mut self.left_alarms {
-                    left.new = Some(ids.clone());
-                }
-                self.alarms_joined();
-            }
+            UiUpdate::AlarmsOf(owner) => self.alarms_owned(owner),
             // The knob belongs to one page at a time.
             UiUpdate::Knob(turns) if self.keyboard_knob() => {
                 if let Some(keyboard) = self.keyboard_mut() {
@@ -728,7 +749,7 @@ impl Model {
             data.has_alarm = true;
             data.alarm_time = text::clock_time(next.hour, next.minute).into();
             let source = if next.built_in {
-                lang.label(Label::BuiltInSound)
+                lang.label(Label::NextBuiltIn)
             } else {
                 &next.source
             };
@@ -1077,6 +1098,15 @@ impl Model {
             data.banner = true;
             data.banner_title = lang.label(Label::ServerUnreachable).into();
             data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
+        } else if let Some(server) = self.absent_server() {
+            data.absent = true;
+            data.banner_title = lang.not_found(server).into();
+            data.banner_sub = lang.label(Label::RingBuiltIn).into();
+            data.choose = lang.label(Label::ChooseServer).into();
+            let said = |since| at.saturating_sub(since) < LOCKED_HIDE_AFTER;
+            if self.locked_at.is_some_and(said) {
+                data.notice = lang.not_edited_without(server).into();
+            }
         } else if self.left_off.is_some() && !self.alarms_on {
             data.banner = true;
             data.banner_title = lang.label(Label::AlarmLeftOff).into();
@@ -2577,6 +2607,7 @@ mod tests {
         for update in [
             UiUpdate::ServerChanged,
             UiUpdate::Connection(ConnectionState::Connecting),
+            UiUpdate::AlarmsOf(AlarmsOwner::Unread),
             UiUpdate::Connection(ConnectionState::Connected {
                 version: "9".into(),
             }),
@@ -2608,47 +2639,167 @@ mod tests {
         assert_eq!(m.delete_confirm(), None);
     }
 
+    const JOINED: UiUpdate = UiUpdate::AlarmsOf(AlarmsOwner::Joined);
+
     #[test]
     fn the_alarms_change_again_once_those_of_the_new_server_are_shown() {
-        let theirs = || UiUpdate::Alarms(vec![alarm("z", 8, 0, &[1], true)]);
-        let ids = |ids: &[&str]| UiUpdate::ServerAlarms(ids.iter().map(|&i| i.into()).collect());
-        // Either of the two may come first.
         let mut m = moved();
-        m.apply(&theirs(), S(0));
-        assert!(m.alarm_toggle(0).is_some());
-        let mut m = moved();
-        m.apply(&ids(&["z"]), S(0));
-        assert_eq!(m.alarm_toggle(0), None, "the old rows are still shown");
-        m.apply(&theirs(), S(0));
+        m.apply(&UiUpdate::Alarms(vec![alarm("z", 8, 0, &[1], true)]), S(0));
+        assert_eq!(m.alarm_toggle(0), None, "nothing says whose they are");
+        m.apply(&JOINED, S(0));
         assert!(m.alarm_toggle(0).is_some());
 
         // The same list on both: it is not posted again.
         let mut m = moved();
-        m.apply(&ids(&["a", "b", "c"]), S(0));
+        m.apply(&JOINED, S(0));
         assert!(m.alarm_toggle(0).is_some());
     }
 
     #[test]
     fn an_empty_list_of_the_new_server_takes_a_new_alarm() {
-        let adds = |m: &mut Model| {
-            m.editor_new();
-            let sent = m.editor_ok();
-            m.editor_close();
-            sent.is_some()
-        };
         let mut m = moved();
-        m.apply(&UiUpdate::ServerAlarms(Vec::new()), S(0));
-        assert!(!adds(&mut m), "the old rows are still shown");
         m.apply(&UiUpdate::Alarms(Vec::new()), S(0));
-        assert!(adds(&mut m));
+        m.editor_new();
+        assert_eq!(m.editor_ok(), None);
+        m.apply(&JOINED, S(0));
+        assert!(m.editor_view(S(0)).open, "a new alarm belongs to no list");
+        assert!(m.editor_ok().is_some());
+    }
 
-        // No alarm on either: the list is not posted again.
+    /// Joined to a server found while Salon, whose alarms are shown, is away.
+    fn without_salon(lang: Lang) -> Model {
+        let mut m = connected(lang);
+        m.apply(
+            &UiUpdate::AlarmsOf(AlarmsOwner::Absent("Salon".into())),
+            S(0),
+        );
+        m
+    }
+
+    #[test]
+    fn the_alarms_of_an_absent_server_say_who_is_missing() {
+        for (lang, title, sub, choose, why) in [
+            (
+                Lang::En,
+                "Salon cannot be found",
+                "Its alarms ring with the built-in sound.",
+                "Choose a server",
+                "Cannot be edited without Salon",
+            ),
+            (
+                Lang::Fr,
+                "Salon est introuvable",
+                "Ses réveils sonnent avec le son intégré.",
+                "Choisir un serveur",
+                "Modification impossible sans Salon",
+            ),
+        ] {
+            let mut m = without_salon(lang);
+            let d = m.alarms_view(S(0));
+            assert!(d.absent && !d.banner);
+            assert_eq!(
+                (
+                    d.banner_title.as_str(),
+                    d.banner_sub.as_str(),
+                    d.choose.as_str()
+                ),
+                (title, sub, choose)
+            );
+            assert_eq!(rows(&m), rows(&connected(lang)), "they are still shown");
+            assert_eq!(d.notice, "");
+            m.alarm_locked(S(10));
+            assert_eq!(m.alarms_view(S(10)).notice, why);
+            assert_eq!(m.alarms_view(S(12) - Duration::from_millis(1)).notice, why);
+            assert_eq!(m.alarms_view(S(12)).notice, "");
+        }
+    }
+
+    #[test]
+    fn the_reason_does_not_outlast_the_page_nor_the_absence() {
+        let mut m = without_salon(Lang::En);
+        m.alarm_locked(S(10));
+        m.alarm_locked_dismissed();
+        assert_eq!(m.alarms_view(S(10)).notice, "");
+
+        let absent = UiUpdate::AlarmsOf(AlarmsOwner::Absent("Salon".into()));
+        m.alarm_locked(S(10));
+        m.apply(&JOINED, S(10));
+        assert!(!m.alarms_view(S(10)).absent);
+        m.apply(&absent, S(10));
+        assert_eq!(m.alarms_view(S(10)).notice, "");
+
+        // Nothing is refused while the alarms can be changed.
         let mut m = connected(Lang::En);
-        m.apply(&UiUpdate::Alarms(Vec::new()), S(0));
-        m.apply(&UiUpdate::ServerChanged, S(0));
-        assert!(!adds(&mut m));
-        m.apply(&UiUpdate::ServerAlarms(Vec::new()), S(0));
-        assert!(adds(&mut m));
+        m.alarm_locked(S(10));
+        m.apply(&absent, S(10));
+        assert_eq!(m.alarms_view(S(10)).notice, "");
+    }
+
+    #[test]
+    fn the_clock_card_says_when_the_next_alarm_rings_on_the_built_in_sound() {
+        for (lang, label) in [
+            (Lang::En, "Tomorrow · Built-in"),
+            (Lang::Fr, "Demain · Son intégré"),
+        ] {
+            let mut m = without_salon(lang);
+            m.apply(
+                &UiUpdate::NextAlarm(Some(NextAlarm {
+                    hour: 7,
+                    minute: 0,
+                    day: AlarmDay::Tomorrow,
+                    source: "Radio Nova".into(),
+                    built_in: true,
+                })),
+                S(0),
+            );
+            assert_eq!(m.clock_view(&wall(), S(0)).alarm_label, label);
+        }
+    }
+
+    #[test]
+    fn the_alarms_of_an_absent_server_take_no_change() {
+        let mut m = without_salon(Lang::En);
+        assert_eq!(m.alarm_toggle(0), None);
+        assert!(!m.editor_open(0));
+        m.editor_new();
+        assert!(!m.editor_view(S(0)).open);
+        m.row_moved(0, -1.0, 0.0);
+        m.row_released();
+        m.delete_ask(0);
+        assert!(!m.delete_is_asked());
+        assert_eq!(m.swipe_view(), Default::default());
+    }
+
+    #[test]
+    fn what_was_opened_on_an_alarm_closes_when_its_server_is_missing() {
+        let absent = UiUpdate::AlarmsOf(AlarmsOwner::Absent("Salon".into()));
+        let mut m = connected(Lang::En);
+        assert!(m.editor_open(0));
+        m.apply(&absent, S(0));
+        assert!(!m.editor_view(S(0)).open);
+
+        let mut m = connected(Lang::En);
+        m.row_moved(0, -1.0, 0.0);
+        m.row_released();
+        m.delete_ask(0);
+        assert!(m.delete_is_asked());
+        m.apply(&absent, S(0));
+        assert!(!m.delete_is_asked());
+    }
+
+    /// With no server at all, or no network, the page says that instead.
+    #[test]
+    fn an_absent_server_is_named_only_when_another_is_joined() {
+        let mut m = without_salon(Lang::En);
+        m.apply(&UiUpdate::Network(false), S(0));
+        let d = m.alarms_view(S(0));
+        assert!(d.banner && !d.absent);
+        assert!(m.editor_open(0), "read, as with no network");
+        m.apply(&UiUpdate::Network(true), S(0));
+        assert!(m.alarms_view(S(0)).absent);
+        assert!(!m.editor_view(S(0)).open);
+        m.apply(&UiUpdate::Connection(ConnectionState::Connecting), S(0));
+        assert!(!m.alarms_view(S(0)).absent);
     }
 
     #[test]
@@ -2657,6 +2808,7 @@ mod tests {
         let mut m = moved();
         assert!(m.editor_open(0));
         m.apply(&theirs, S(0));
+        m.apply(&JOINED, S(0));
         assert!(!m.editor_view(S(0)).open);
 
         let mut m = moved();
@@ -2665,11 +2817,13 @@ mod tests {
         m.delete_ask(0);
         assert!(m.delete_is_asked());
         m.apply(&theirs, S(0));
+        m.apply(&JOINED, S(0));
         assert!(!m.delete_is_asked());
 
         let mut m = moved();
         m.editor_new();
         m.apply(&theirs, S(0));
+        m.apply(&JOINED, S(0));
         assert!(m.editor_view(S(0)).open, "a new alarm is for any server");
     }
 

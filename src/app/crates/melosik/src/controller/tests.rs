@@ -17,6 +17,7 @@ use tokio::sync::Semaphore;
 use tokio::task::LocalSet;
 
 use super::*;
+use crate::alarm::CopyOwner;
 use crate::waveforms::{Timing, WaveformThread};
 
 const MAC: Mac = Mac([0, 4, 32, 1, 2, 3]);
@@ -1185,61 +1186,6 @@ async fn another_server_drops_all_that_belongs_to_the_old_one() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn the_alarms_of_another_server_are_told_once_it_answers() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut screen, posted, _turns) = screen(dir.path(), Shown::default());
-    let told = || {
-        let posted = posted.borrow();
-        let told = posted.iter().filter_map(|u| match u {
-            UiUpdate::ServerAlarms(ids) => Some(ids.clone()),
-            _ => None,
-        });
-        told.collect::<Vec<_>>()
-    };
-    let lms = Lms::at(20);
-    let asked = || lms.commands("alarms").len();
-    let (state_tx, state) = watch::channel(connected(None));
-    let run = session(Client::new(lms.clone(), MAC), state, &mut screen);
-    let driver = async {
-        settle().await;
-        assert_eq!(asked(), 0, "the server did not change");
-        drop(state_tx);
-    };
-    tokio::join!(run, driver);
-
-    screen.leave();
-    lms.refuse(Some("alarms"));
-    let (state_tx, state) = watch::channel(LmsState::default());
-    let run = session(Client::new(lms.clone(), MAC), state, &mut screen);
-    let driver = async {
-        settle().await;
-        assert_eq!(asked(), 0, "no server yet");
-        state_tx.send_replace(connected(None));
-        settle().await;
-        assert!(asked() > 0);
-        state_tx.send_replace(LmsState::default());
-        settle().await;
-        let before = asked();
-        tokio::time::sleep(REREAD.1 * 2).await;
-        assert_eq!(asked(), before, "nothing is asked of a lost server");
-        state_tx.send_replace(connected(None));
-        settle().await;
-        assert!(told().is_empty());
-        lms.refuse(None);
-        tokio::time::sleep(REREAD.1).await;
-        assert_eq!(told(), [["a"]]);
-        let before = asked();
-        state_tx.send_replace(LmsState::default());
-        settle().await;
-        state_tx.send_replace(connected(None));
-        settle().await;
-        assert_eq!(asked(), before, "the same server after a cut");
-        drop(state_tx);
-    };
-    tokio::join!(run, driver);
-}
-
 fn screen_again(
     dir: &std::path::Path,
 ) -> (
@@ -1576,7 +1522,7 @@ async fn the_alarm_learns_of_a_deletion_the_server_did_and_of_no_other() {
             .await;
         assert_eq!(answers(&posted).len(), 1);
         assert_eq!(answers(&posted)[0].1.is_err(), fail);
-        let deleted = std::iter::from_fn(|| news.inputs.try_recv().ok())
+        let deleted = std::iter::from_fn(|| news.inputs.try_recv().ok().map(|n| n.input))
             .find(|i| matches!(i, AlarmInput::Deleted(_)));
         assert_eq!(deleted, told, "{fail}");
     }
@@ -1658,7 +1604,8 @@ async fn the_alarm_is_given_what_lms_took_with_the_switch_and_nothing_when_refus
         assert_eq!(answers.len(), 1, "{action:?}");
         assert_eq!(answers[0].1.is_err(), no_alarms || no_switch, "{action:?}");
         assert_eq!(left_off(&answers[0].1), no_switch, "{action:?}");
-        let heard: Vec<_> = std::iter::from_fn(|| news.inputs.try_recv().ok()).collect();
+        let heard: Vec<_> =
+            std::iter::from_fn(|| news.inputs.try_recv().ok().map(|n| n.input)).collect();
         assert_eq!(heard, Vec::from_iter(told.clone()), "{action:?}");
         let on = matches!(&told, Some(AlarmInput::Accepted(a)) if a.turned_on);
         let switched = lms.commands("playerpref").len();
@@ -1689,7 +1636,7 @@ async fn the_alarm_has_what_lms_took_before_the_screen_is_answered() {
             cache: screen.cache,
             post: move |u| {
                 if matches!(u, UiUpdate::Answer(_)) {
-                    let told = inputs.borrow_mut().try_recv().ok();
+                    let told = inputs.borrow_mut().try_recv().ok().map(|n| n.input);
                     at_answer.borrow_mut().push(told);
                 }
             },
@@ -1884,7 +1831,7 @@ async fn an_alarm_that_sounds_when_its_command_leaves_the_queue_is_not_replaced(
             .await;
         assert_eq!(lms.commands("alarm"), expected);
         assert_eq!(answers(&posted)[1], (2, Ok(LmsReply::AlarmId(id.into()))));
-        let deleted = std::iter::from_fn(|| news.inputs.try_recv().ok())
+        let deleted = std::iter::from_fn(|| news.inputs.try_recv().ok().map(|n| n.input))
             .any(|i| matches!(i, AlarmInput::Deleted(_)));
         assert!(!deleted, "the next list hands the ring over");
     }
@@ -1920,6 +1867,87 @@ async fn an_alarm_command_cut_with_its_session_reads_the_alarms_again() {
             () = driver => {}
         }
     }
+}
+
+/// The usual server of the copy, at `10.0.0.<at>`.
+fn usual(at: u8) -> CopyOwner {
+    let address = std::net::Ipv4Addr::new(10, 0, 0, at);
+    CopyOwner {
+        usual: Some(melosik_alarm::KnownServer {
+            uuid: Some("a".into()),
+            address,
+            name: Some("Salon".into()),
+            chosen: None,
+        }),
+        ..CopyOwner::default()
+    }
+}
+
+fn delete_alarm(seq: u64, lane: Lane) -> ToLms {
+    let ToLms::Perform(mut request, at) = ask(seq, LmsAction::AlarmDelete { id: "a1".into() })
+    else {
+        unreachable!()
+    };
+    request.ticket.lane = lane;
+    ToLms::Perform(request, at)
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_the_usual_server_is_asked_to_change_an_alarm() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (tell, news) = crate::alarm::server_news();
+    let here = std::net::Ipv4Addr::new(10, 0, 0, 9);
+    screen.alarm = tell.of(here);
+    news.copy.send_replace(CopyOwner {
+        away: true,
+        ..usual(1)
+    });
+    let (state_tx, state) = watch::channel(connected(None));
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            settle().await;
+            for command in [
+                delete_alarm(1, Lane::Alarms),
+                delete_alarm(2, Lane::AlarmDefault),
+                ask(3, LmsAction::Next),
+            ] {
+                commands.send(command).await.unwrap();
+                settle().await;
+            }
+            assert!(lms.commands("alarm").is_empty());
+            // The usual server is at this address now.
+            news.copy.send_replace(CopyOwner {
+                at: Some(here),
+                ..usual(9)
+            });
+            commands.send(delete_alarm(4, Lane::Alarms)).await.unwrap();
+            settle().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    assert_eq!(lms.commands("alarm").len(), 1);
+    let refused = |seq| (seq, Err(LmsFailure::NotConnected));
+    let answers = answers(&posted);
+    assert_eq!(answers[..2], [refused(1), refused(2)]);
+    assert!(answers[2..].iter().all(|(_, a)| a.is_ok()), "{answers:?}");
+    assert_eq!(answers.len(), 4);
+}
+
+#[test]
+fn what_a_session_says_names_its_server() {
+    let (tell, mut news) = crate::alarm::server_news();
+    let ip = std::net::Ipv4Addr::new(10, 0, 0, 9);
+    tell.of(ip).server_alarm(None);
+    tell.server_alarm(None);
+    let from: Vec<_> = std::iter::from_fn(|| news.inputs.try_recv().ok().map(|n| n.from)).collect();
+    assert_eq!(from, [Some(ip), None]);
 }
 
 #[tokio::test(start_paused = true)]

@@ -20,6 +20,7 @@ use melosik_core::{
 };
 use melosik_linux::file_output::{Monotonic, RealTime};
 use melosik_lms::client::Reply;
+use melosik_lms::discovery::DISCOVERY_PORT;
 use melosik_lms::{Client, RpcError};
 use melosik_net::{HyperTransport, LmsState, run_cometd};
 use melosik_player::EngineCommand;
@@ -700,6 +701,24 @@ async fn poll_until<F: Future<Output = bool>>(
         assert!(Instant::now() < deadline, "no {what} after {timeout:?}");
         tokio::time::sleep(POLL).await;
     }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_server_gives_the_same_uuid_by_discovery_and_by_its_status() {
+    let bench = bench();
+    let target = (lms_addresses(&bench)[0], DISCOVERY_PORT).into();
+    let found = melosik_net::discover(target, Duration::from_secs(5))
+        .await
+        .unwrap()
+        .expect("a discovery reply");
+    let uuid = client(&bench, Mac([2, 0, 0, 0, 1, 13]))
+        .server_uuid()
+        .await
+        .unwrap()
+        .expect("a uuid in serverstatus");
+    assert!(!uuid.is_empty());
+    assert_eq!(found.uuid, uuid);
 }
 
 /// Keeps a bench measurement next to the captures, in `<cargo target>/bench-captures/`.

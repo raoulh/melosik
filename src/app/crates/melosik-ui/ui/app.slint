@@ -176,6 +176,7 @@ export component AppWindow inherits Window {
     callback add-alarm;
     // The switch of a row of the alarm list, in the order shown.
     callback alarm-toggle(int);
+    callback alarm-locked;
     // The rest of the row: the editor on that alarm.
     callback alarm-open(int);
     // A row dragged: its index and the distance from the press, in widths of the Delete key.
@@ -476,6 +477,8 @@ export component AppWindow inherits Window {
                 elsewhere => { root.alarm-elsewhere(); }
                 delete(i) => { root.alarm-delete(i); }
                 add => { root.add-alarm(); }
+                locked => { root.alarm-locked(); }
+                choose-server => { root.open(Page.server); }
             }
             if root.holds(Page.settings): SettingsPage {
                 visible: root.seen(Page.settings);

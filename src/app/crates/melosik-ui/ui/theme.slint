@@ -283,6 +283,24 @@ export global Theme {
     // Without rows the banner goes under the header and the empty state below it, so that
     // its button stays in sight.
     out property <length> al-state-banner-y: 260px * scale;
+    // The usual server is absent: a banner with a key under the header, the list below it.
+    out property <float> al-locked: 0.55;
+    out property <float> al-locked-key: 0.4;
+    out property <length> gone-h: 216px * scale;
+    out property <length> gone-icon-x: 20px * scale;
+    out property <length> gone-icon-y: 14px * scale;
+    out property <length> gone-title-x: 72px * scale;
+    out property <length> gone-title-y: 8px * scale;
+    out property <length> gone-title-w: 580px * scale;
+    out property <length> gone-title-h: 40px * scale;
+    out property <length> gone-sub-y: 48px * scale;
+    out property <length> gone-sub-w: 632px * scale;
+    out property <length> gone-sub-h: 68px * scale;
+    out property <length> gone-btn-x: 16px * scale;
+    out property <length> gone-btn-y: 120px * scale;
+    out property <length> gone-btn-w: 640px * scale;
+    out property <length> gone-list-y: 324px * scale;
+    out property <length> gone-list-h: 264px * scale;
     out property <length> al-del-w: 128px * scale;
     // Where a move stops being a tap and has a direction.
     out property <length> al-swipe-min: 8px * scale;

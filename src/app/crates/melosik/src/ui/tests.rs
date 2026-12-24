@@ -5,8 +5,8 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use melosik_config::{Backend, Display};
 use melosik_core::{
-    ButtonId, HalEvent, ItemMenuAnswer, ItemMenuRequests, Lane, LmsAnswer, LmsFailure, LmsReply,
-    MenuCommand, RingSound, Ticket, UiUpdate,
+    AlarmsOwner, ButtonId, HalEvent, ItemMenuAnswer, ItemMenuRequests, Lane, LmsAnswer, LmsFailure,
+    LmsReply, MenuCommand, RingSound, Ticket, UiUpdate,
 };
 use melosik_ui::{Lang, Model};
 use tokio::sync::{mpsc, watch};
@@ -598,8 +598,10 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
     let (_volumes, default) = watch::channel(None);
     let (_switch, alarms_on) = watch::channel(true);
+    let (owners, owner) = watch::channel(AlarmsOwner::Joined);
     let task = tokio::spawn(alarm_screen(
         alarms,
+        owner,
         alarms_on,
         ringing,
         snooze,
@@ -613,7 +615,8 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
         UiUpdate::AlarmRinging(_) => 1,
         UiUpdate::SnoozeMinutes(_) => 2,
         UiUpdate::AlarmDefaultVolume(_) => 3,
-        _ => 4,
+        UiUpdate::AlarmsOn(_) => 4,
+        _ => 5,
     });
     assert_eq!(
         got,
@@ -623,6 +626,7 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
             UiUpdate::SnoozeMinutes(9),
             UiUpdate::AlarmDefaultVolume(None),
             UiUpdate::AlarmsOn(true),
+            UiUpdate::AlarmsOf(AlarmsOwner::Joined),
         ]
     );
     ring.send_replace(Some(rung("a")));
@@ -631,6 +635,20 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
     list.send_replace(Vec::new());
     tokio::task::yield_now().await;
     assert_eq!(bridge.take(), [UiUpdate::Alarms(Vec::new())]);
+
+    // The other way round, rows of one server would take a change for another.
+    for _ in 0..8 {
+        owners.send_replace(AlarmsOwner::Absent("Salon".into()));
+        list.send_replace(vec![alarm.clone()]);
+        tokio::task::yield_now().await;
+        assert_eq!(
+            bridge.take(),
+            [
+                UiUpdate::Alarms(vec![melosik_core::LmsAlarm::from(&alarm)]),
+                UiUpdate::AlarmsOf(AlarmsOwner::Absent("Salon".into())),
+            ]
+        );
+    }
     drop(list);
     task.await.unwrap();
     drop(ring);
@@ -644,8 +662,10 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
     let (_volumes, default) = watch::channel(None);
     let (_switch, alarms_on) = watch::channel(true);
+    let (_owners, owner) = watch::channel(AlarmsOwner::Joined);
     let task = tokio::spawn(alarm_screen(
         alarms,
+        owner,
         alarms_on,
         ringing,
         snooze,
@@ -680,8 +700,10 @@ async fn the_player_switch_reaches_the_screen_before_the_list_it_masks() {
     let (_ring, ringing) = watch::channel(None);
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(60));
     let (_volumes, default) = watch::channel(None);
+    let (_owners, owner) = watch::channel(AlarmsOwner::Joined);
     let task = tokio::spawn(alarm_screen(
         alarms,
+        owner,
         alarms_on,
         ringing,
         snooze,
@@ -721,8 +743,10 @@ async fn the_default_alarm_volume_reaches_the_screen() {
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(60));
     let (volumes, default) = watch::channel(None);
     let (_switch, alarms_on) = watch::channel(true);
+    let (_owners, owner) = watch::channel(AlarmsOwner::Joined);
     let task = tokio::spawn(alarm_screen(
         alarms,
+        owner,
         alarms_on,
         ringing,
         snooze,
@@ -746,8 +770,10 @@ async fn the_snooze_length_reaches_the_screen_in_minutes_rounded_up() {
     let (snoozes, snooze) = watch::channel(Duration::from_secs(10));
     let (_volumes, default) = watch::channel(None);
     let (_switch, alarms_on) = watch::channel(true);
+    let (_owners, owner) = watch::channel(AlarmsOwner::Joined);
     let task = tokio::spawn(alarm_screen(
         alarms,
+        owner,
         alarms_on,
         ringing,
         snooze,

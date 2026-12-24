@@ -15,24 +15,25 @@ use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use melosik_alarm::{
-    Accepted, AlarmAction, AlarmConfig, AlarmInput, Answer, FILE_VERSION, LocalAlarm, Saved,
-    Scheduler, Untold, Upcoming, station_for,
+    Accepted, AlarmAction, AlarmConfig, AlarmInput, Answer, FILE_VERSION, KnownServer, LocalAlarm,
+    Saved, Scheduler, Standing, Untold, Upcoming, station_for,
 };
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
-    ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayMode, PlayerCommand,
-    Ringing, ServerAlarm, ServerTarget, UiCommand,
+    AlarmsOwner, ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayMode,
+    PlayerCommand, Ringing, ServerAlarm, ServerTarget, UiCommand,
 };
 use melosik_hal::{InputSource, OutputFormat, Rtc};
 use melosik_lms::client::Reply;
+use melosik_lms::discovery::DISCOVERY_PORT;
 use melosik_lms::{Client, RpcError};
-use melosik_net::HyperTransport;
+use melosik_net::{HyperTransport, discover};
 use melosik_player::{EngineCommand, EngineStatus, beeps, convert_sound, decode_sound, sound_rate};
 use serde::Deserialize;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
-use crate::server::http_port;
+use crate::server::{NAME_WAIT, http_port};
 use crate::{Blocking, READ_TIMEOUT};
 
 /// Under `paths.data_dir`.
@@ -101,11 +102,15 @@ impl From<Answer> for Told {
 }
 
 /// An order on its way to the server, dropped with this. Gives the answer it could not tell.
-struct Telling(JoinHandle<Option<Untold>>);
+struct Telling {
+    order: JoinHandle<Option<Untold>>,
+    /// What is owed again if the order is given up on the way.
+    untold: Option<Untold>,
+}
 
 impl Drop for Telling {
     fn drop(&mut self) {
-        self.0.abort();
+        self.order.abort();
     }
 }
 
@@ -121,8 +126,45 @@ pub struct AlarmLink {
 /// What the LMS controller learns of the server's alarms, on the alarm's side.
 pub struct ServerNews {
     pub(crate) tell: TellAlarm,
-    pub(crate) inputs: mpsc::UnboundedReceiver<AlarmInput>,
+    pub(crate) inputs: mpsc::UnboundedReceiver<News>,
     pub(crate) kept: watch::Sender<Vec<String>>,
+    pub(crate) copy: watch::Sender<CopyOwner>,
+}
+
+/// `from`: the server that says it, `None` for whichever is joined. What one said just before
+/// the player moved must not be read as said by the next.
+#[derive(Debug, PartialEq, Eq)]
+pub struct News {
+    pub(crate) from: Option<Ipv4Addr>,
+    pub(crate) input: AlarmInput,
+}
+
+/// Whose alarms the local copy holds, and whether the player is with that server.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CopyOwner {
+    pub usual: Option<KnownServer>,
+    /// Address of the server joined last, when its alarms are those of the copy: only that one
+    /// may be told anything about them.
+    pub at: Option<Ipv4Addr>,
+    /// The player is with another server.
+    pub away: bool,
+    /// The alarms of the copy are those the server joined last gave.
+    pub listed: bool,
+}
+
+impl From<&CopyOwner> for AlarmsOwner {
+    fn from(copy: &CopyOwner) -> Self {
+        match &copy.usual {
+            Some(usual) if copy.away => Self::Absent(
+                usual
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| usual.address.to_string()),
+            ),
+            _ if copy.listed => Self::Joined,
+            _ => Self::Unread,
+        }
+    }
 }
 
 /// The controller's side of [`ServerNews`]. Neither side waits for the other, and no news is
@@ -130,31 +172,55 @@ pub struct ServerNews {
 #[derive(Clone)]
 pub struct TellAlarm {
     pub(crate) resync: Arc<Notify>,
-    inputs: mpsc::UnboundedSender<AlarmInput>,
+    inputs: mpsc::UnboundedSender<News>,
+    from: Option<Ipv4Addr>,
     /// Changes the server took from this device. Held while `inputs` is given a change or a
     /// read: a read begun before a change is then given before it, or not at all.
     changes: Arc<Mutex<u64>>,
     kept: watch::Receiver<Vec<String>>,
+    copy: watch::Receiver<CopyOwner>,
 }
 
 pub fn server_news() -> (TellAlarm, ServerNews) {
     let (tx, inputs) = mpsc::unbounded_channel();
     let (kept_tx, kept) = watch::channel(Vec::new());
+    let (copy_tx, copy) = watch::channel(CopyOwner::default());
     let tell = TellAlarm {
         resync: Arc::new(Notify::new()),
         inputs: tx,
+        from: None,
         changes: Arc::default(),
         kept,
+        copy,
     };
     let news = ServerNews {
         tell: tell.clone(),
         inputs,
         kept: kept_tx,
+        copy: copy_tx,
     };
     (tell, news)
 }
 
 impl TellAlarm {
+    /// The same, for what this server says.
+    pub fn of(&self, server: Ipv4Addr) -> Self {
+        Self {
+            from: Some(server),
+            ..self.clone()
+        }
+    }
+
+    /// Whether this server may be asked to change an alarm: not one that only has its own while
+    /// the copy holds those of the usual server.
+    pub fn takes_alarms(&self) -> bool {
+        let copy = self.copy.borrow();
+        copy.usual.is_none()
+            || copy
+                .at
+                .is_some_and(|at| self.from.is_none_or(|from| from == at))
+    }
+
     /// Has the server's alarms read again.
     pub fn resync(&self) {
         self.resync.notify_one();
@@ -216,7 +282,10 @@ impl TellAlarm {
 
     fn tell(&self, input: AlarmInput) {
         // The alarm only stops with the app.
-        let _ = self.inputs.send(input);
+        let _ = self.inputs.send(News {
+            from: self.from,
+            input,
+        });
     }
 }
 
@@ -235,6 +304,8 @@ pub struct AlarmHandle {
     pub snooze: watch::Receiver<Duration>,
     /// The server's default alarm volume; `None` until a server gave one.
     pub default_volume: watch::Receiver<Option<u8>>,
+    /// Whose they are, republished after them.
+    pub owner: watch::Receiver<AlarmsOwner>,
     /// No system time zone: alarms ring at the time of the last zone known, UTC at the start.
     pub zone_missing: watch::Receiver<bool>,
     /// Advanced at each tick, for the watchdog.
@@ -257,12 +328,23 @@ pub fn spawn(
     let (alarms_on, on) = watch::channel(true);
     let beats = Arc::new(AtomicU64::new(0));
     let target = link.target;
+    let (owner_tx, owner) = watch::channel(AlarmsOwner::Unread);
+    let (wanted_server, names) = (target.clone(), Arc::new(ServerNames::new(DISCOVERY_PORT)));
     let default_port = config.server.http_port;
     let port = move || http_port(&target.borrow(), default_port);
     let (list_port, names_port) = (port.clone(), port.clone());
     tasks.spawn(sync(
         link.server.clone(),
-        move |ip| fetch_alarms(ip, list_port(), mac),
+        move |ip| {
+            let (port, target, names) = (list_port(), wanted_server.clone(), names.clone());
+            async move {
+                let (read, name) = tokio::join!(fetch_alarms(ip, port, mac), names.of(ip));
+                let mut read = read?;
+                read.server.name = name;
+                (read.server.chosen, read.picked) = chosen_as(&target.borrow(), ip);
+                Ok(read)
+            }
+        },
         move |ip| fetch_sound_names(ip, names_port(), mac),
         list.clone(),
         link.news.tell,
@@ -300,6 +382,8 @@ pub fn spawn(
         snooze,
         default_volume,
         kept: link.news.kept,
+        copy: link.news.copy,
+        owner: owner_tx,
         tell: Arc::new(move |ip, told| Box::pin(tell_server(ip, port(), mac, told))),
         start_timeout: START_TIMEOUT,
     };
@@ -326,6 +410,7 @@ pub fn spawn(
         alarms_on: on,
         snooze: snooze_rx,
         default_volume: default_rx,
+        owner,
         zone_missing,
         beats,
     }
@@ -558,10 +643,58 @@ pub fn load_saved(path: &Path) -> (Saved, bool) {
     (loaded.value, true)
 }
 
+/// The address by which this server was chosen, and whether that was on the screen since the
+/// start. Nothing when the choice is for another server, not joined yet.
+fn chosen_as(target: &ServerTarget, joined: Ipv4Addr) -> (Option<String>, bool) {
+    if target.answered.is_some_and(|ip| ip != joined) {
+        return (None, false);
+    }
+    let chosen = target.address.as_ref();
+    (
+        chosen.map(|a| format!("{}:{}", a.host, a.port)),
+        chosen.is_some() && target.answered.is_some(),
+    )
+}
+
+/// The name of the server joined, asked once: one that does not answer the discovery would
+/// otherwise hold back each reading of its alarms.
+struct ServerNames {
+    port: u16,
+    asked: Mutex<Option<(Ipv4Addr, Option<String>)>>,
+}
+
+impl ServerNames {
+    fn new(port: u16) -> Self {
+        Self {
+            port,
+            asked: Mutex::default(),
+        }
+    }
+
+    async fn of(&self, ip: Ipv4Addr) -> Option<String> {
+        let asked = self.asked().clone();
+        if let Some((_, name)) = asked.filter(|(of, _)| *of == ip) {
+            return name;
+        }
+        let info = discover((ip, self.port).into(), NAME_WAIT).await;
+        let name = info.ok().flatten().map(|info| info.name);
+        let name = name.filter(|name| !name.is_empty());
+        *self.asked() = Some((ip, name.clone()));
+        name
+    }
+
+    fn asked(&self) -> MutexGuard<'_, Option<(Ipv4Addr, Option<String>)>> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// The server alarms read, the ids of those listed but not readable, and the volume of those
 /// without their own.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ServerAlarms {
+    pub server: KnownServer,
+    /// See [`AlarmInput::Identified`].
+    pub picked: bool,
     pub alarms: Vec<LmsAlarm>,
     /// The player's switch for all its alarms; each alarm keeps its own state.
     pub alarms_on: bool,
@@ -598,6 +731,7 @@ pub async fn sync<F, Fut, N, NFut>(
             return;
         };
         let Some(ip) = ip else { continue };
+        let tell = tell.of(ip);
         let begun = *tell.changes();
         let read = fetch(ip).await;
         // The list of a server left meanwhile must not replace the copy, nor count as a failure.
@@ -608,6 +742,8 @@ pub async fn sync<F, Fut, N, NFut>(
         }
         match read {
             Ok(ServerAlarms {
+                server: identity,
+                picked,
                 alarms,
                 alarms_on,
                 unread,
@@ -631,21 +767,25 @@ pub async fn sync<F, Fut, N, NFut>(
                 }
                 let mut alarms: Vec<LocalAlarm> = alarms.iter().map(LocalAlarm::from).collect();
                 name_stations(&mut alarms, &known.borrow());
-                // An unreadable alarm is not a deleted one: its copy stays.
-                alarms.extend(
-                    known
-                        .borrow()
-                        .iter()
-                        .filter(|a| unread.contains(&a.id))
-                        .cloned(),
-                );
+                // An unreadable alarm is not a deleted one: its copy stays. The ids of two
+                // servers have nothing in common.
+                let usual = tell.copy.borrow().usual.clone();
+                if usual.is_none_or(|usual| usual.is(&identity)) {
+                    let known = known.borrow();
+                    let copies = known.iter().filter(|a| unread.contains(&a.id));
+                    alarms.extend(copies.cloned());
+                }
                 let unnamed: HashSet<String> = unnamed(&alarms)
                     .filter(|url| !unlisted.contains(*url))
                     .map(str::to_owned)
                     .collect();
+                let identified = AlarmInput::Identified {
+                    server: identity,
+                    picked,
+                };
                 let volume = default_volume.map(AlarmInput::DefaultVolume);
                 // The switch before the alarms: one that it holds off must not ring in between.
-                let read = volume.into_iter().chain([
+                let read = std::iter::once(identified).chain(volume).chain([
                     AlarmInput::AlarmsOn(alarms_on),
                     AlarmInput::Synced(alarms.clone()),
                 ]);
@@ -756,7 +896,16 @@ pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<ServerAla
         Ok(volume) => (volume, None),
         Err(e) => (None, Some(e.to_string())),
     };
+    // Without it the list cannot be told from the one of another server.
+    let uuid = client.server_uuid().await.map_err(|e| e.to_string())?;
     Ok(ServerAlarms {
+        server: KnownServer {
+            uuid,
+            address: ip,
+            name: None,
+            chosen: None,
+        },
+        picked: false,
         alarms,
         alarms_on,
         unread,
@@ -908,6 +1057,8 @@ pub struct Setup {
     pub default_volume: watch::Sender<Option<u8>>,
     /// See [`TellAlarm::keeps_id`].
     pub kept: watch::Sender<Vec<String>>,
+    pub copy: watch::Sender<CopyOwner>,
+    pub owner: watch::Sender<AlarmsOwner>,
     pub tell: Teller,
     /// See [`START_TIMEOUT`].
     pub start_timeout: Duration,
@@ -935,6 +1086,8 @@ pub struct Alarm {
     snooze: watch::Sender<Duration>,
     default_volume: watch::Sender<Option<u8>>,
     kept: watch::Sender<Vec<String>>,
+    copy: watch::Sender<CopyOwner>,
+    owner: watch::Sender<AlarmsOwner>,
     tell: Teller,
     /// The last order to the server, which holds those it waits for. A slow one must not reach
     /// what was started after it.
@@ -1004,6 +1157,8 @@ impl Alarm {
             snooze: setup.snooze,
             default_volume: setup.default_volume,
             kept: setup.kept,
+            copy: setup.copy,
+            owner: setup.owner,
             tell: setup.tell,
             telling: None,
             order: 0,
@@ -1017,7 +1172,7 @@ impl Alarm {
     pub async fn run(
         mut self,
         mut inputs: mpsc::Receiver<AlarmInput>,
-        mut news: mpsc::UnboundedReceiver<AlarmInput>,
+        mut news: mpsc::UnboundedReceiver<News>,
         mut server: watch::Receiver<Option<Ipv4Addr>>,
         status: Arc<EngineStatus>,
         beats: Arc<AtomicU64>,
@@ -1029,6 +1184,8 @@ impl Alarm {
         let mut playing = false;
         let mut stops = status.server_stops.load(Relaxed);
         let mut server_open = true;
+        // The controller may connect to a server before the player joins it.
+        let mut early: Option<News> = None;
         loop {
             tokio::select! {
                 // What a new server says must not be read as said by the one left.
@@ -1036,11 +1193,18 @@ impl Alarm {
                 changed = server.changed(), if server_open => match changed {
                     Ok(()) => {
                         self.server = *server.borrow_and_update();
-                        if self.forget_other_server() {
-                            self.feed(AlarmInput::OtherServer, clock()).await;
+                        let mut said = None;
+                        if let Some(ip) = self.server.filter(|ip| self.last_server != Some(*ip)) {
+                            self.leave_last_server();
+                            self.last_server = Some(ip);
+                            said = early.take().filter(|news| news.from == Some(ip));
+                            self.feed(AlarmInput::Joined(ip), clock()).await;
                         }
                         let connected = self.server.is_some();
                         self.feed(AlarmInput::Server { connected }, clock()).await;
+                        if let Some(News { input, .. }) = said {
+                            self.feed(input, clock()).await;
+                        }
                     }
                     Err(_) => server_open = false,
                 },
@@ -1066,8 +1230,15 @@ impl Alarm {
                     self.feed(AlarmInput::Tick, now).await;
                 }
                 Some(input) = inputs.recv() => self.feed(input, clock()).await,
-                Some(input) = news.recv() => {
-                    self.feed(input, clock()).await;
+                Some(News { from, input }) = news.recv() => {
+                    if from.is_none() || from == self.last_server {
+                        self.feed(input, clock()).await;
+                    } else if let AlarmInput::ServerAlarm(alarm) = input {
+                        early = alarm.map(|alarm| News {
+                            from,
+                            input: AlarmInput::ServerAlarm(Some(alarm)),
+                        });
+                    }
                 }
                 Some((order, untold)) = self.untold.recv() => {
                     if order == self.order {
@@ -1135,6 +1306,11 @@ impl Alarm {
             }
             changed
         });
+        // After the list: its rows must not take a change while they are those of another
+        // server.
+        let owner = AlarmsOwner::from(&*self.copy.borrow());
+        self.owner
+            .send_if_modified(|current| std::mem::replace(current, owner.clone()) != owner);
         let snooze = self.scheduler.snooze_duration();
         self.snooze
             .send_if_modified(|current| std::mem::replace(current, snooze) != snooze);
@@ -1153,18 +1329,26 @@ impl Alarm {
     /// the stream rather than pausing it: a pause leaves alone a stream that is still filling,
     /// and what is buffered could play later.
     fn tell_answer(&mut self, untold: Untold) {
+        self.owe_missed();
+        let untold = self.scheduler.telling(untold);
+        if self.scheduler.standing() != Standing::Usual {
+            self.scheduler.owe(untold);
+            return;
+        }
+        if untold.answer == Answer::Stopped {
+            self.send(PlayerCommand::Stop);
+        }
+        self.tell_server(untold.answer.into(), Some(untold));
+    }
+
+    fn owe_missed(&mut self) {
         // An order that is over says so in the queue only: its end may be old news.
-        self.telling.take_if(|t| t.0.is_finished());
+        self.telling.take_if(|t| t.order.is_finished());
         while let Ok((order, missed)) = self.untold.try_recv() {
             if order == self.order {
                 self.scheduler.owe(missed);
             }
         }
-        let untold = self.scheduler.telling(untold);
-        if untold.answer == Answer::Stopped {
-            self.send(PlayerCommand::Stop);
-        }
-        self.tell_server(untold.answer.into(), Some(untold));
     }
 
     /// A snooze and the end of a snooze wait for the order before them, which they complete:
@@ -1183,10 +1367,12 @@ impl Alarm {
         };
         let (order, failed) = (self.order, self.untold_tx.clone());
         let teller = self.tell.clone();
-        self.telling = Some(Telling(tokio::spawn(async move {
+        let missed = before.as_ref().and_then(|t| t.untold);
+        let kept = untold.map(|u| missed.map_or(u, |missed| u.over(missed)));
+        let order_sent = tokio::spawn(async move {
             let mut untold = untold;
             if let Some(mut before) = before
-                && let Ok(Some(missed)) = (&mut before.0).await
+                && let Ok(Some(missed)) = (&mut before.order).await
             {
                 untold = untold.map(|u| u.over(missed));
             }
@@ -1204,19 +1390,23 @@ impl Alarm {
                 let _ = failed.send((order, *untold));
             }
             untold
-        })));
+        });
+        self.telling = Some(Telling {
+            order: order_sent,
+            untold: kept,
+        });
     }
 
-    /// What was meant for the server left must not reach another one. The local sound is ours:
-    /// its commands stay. Returns whether the player joined another server than the last one.
-    fn forget_other_server(&mut self) -> bool {
-        let Some(ip) = self.server else { return false };
-        let other = self.last_server.replace(ip).is_some_and(|last| last != ip);
-        if other {
-            self.drop_telling();
-            self.unsent_stream = None;
+    /// What was meant for the server left must not reach another one: it is owed to the first
+    /// again. The local sound is ours: its commands stay.
+    fn leave_last_server(&mut self) {
+        self.owe_missed();
+        if let Some(untold) = self.telling.as_ref().and_then(|t| t.untold) {
+            let untold = self.scheduler.telling(untold);
+            self.scheduler.owe(untold);
         }
-        other
+        self.drop_telling();
+        self.unsent_stream = None;
     }
 
     fn drop_telling(&mut self) {
@@ -1245,6 +1435,16 @@ impl Alarm {
             }
             changed
         });
+        let copy = CopyOwner {
+            usual: self.scheduler.usual().cloned(),
+            at: (self.scheduler.standing() == Standing::Usual)
+                .then_some(self.last_server)
+                .flatten(),
+            away: self.scheduler.absent().is_some(),
+            listed: self.scheduler.listed(),
+        };
+        self.copy
+            .send_if_modified(|current| std::mem::replace(current, copy.clone()) != copy);
         actions
     }
 

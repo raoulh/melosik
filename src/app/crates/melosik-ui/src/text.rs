@@ -83,6 +83,9 @@ pub enum Label {
     SaveFailed,
     AlarmLeftOff,
     AlarmsNotTurnedOn,
+    NextBuiltIn,
+    RingBuiltIn,
+    ChooseServer,
     DeleteAsk,
     Cancel,
     Delete,
@@ -313,6 +316,12 @@ impl Lang {
             (Lang::Fr, SaveFailed) => "Impossible d'enregistrer le réveil",
             (Lang::En, AlarmLeftOff) => "Alarm saved, but off",
             (Lang::Fr, AlarmLeftOff) => "Réveil enregistré, mais éteint",
+            (Lang::En, NextBuiltIn) => "Built-in",
+            (Lang::Fr, NextBuiltIn) => "Son intégré",
+            (Lang::En, RingBuiltIn) => "Its alarms ring with the built-in sound.",
+            (Lang::Fr, RingBuiltIn) => "Ses réveils sonnent avec le son intégré.",
+            (Lang::En, ChooseServer) => "Choose a server",
+            (Lang::Fr, ChooseServer) => "Choisir un serveur",
             (Lang::En, AlarmsNotTurnedOn) => "LMS did not turn the alarms on",
             (Lang::Fr, AlarmsNotTurnedOn) => "LMS n'a pas réactivé les réveils",
             (Lang::En, DeleteAsk) => "Delete this alarm?",
@@ -446,6 +455,22 @@ impl Lang {
         match self {
             Lang::En => format!("{host} · retrying in {secs} s"),
             Lang::Fr => format!("{host} · nouvelle tentative dans {secs} s"),
+        }
+    }
+
+    /// "{server} cannot be found"
+    pub fn not_found(self, server: &str) -> String {
+        match self {
+            Lang::En => format!("{server} cannot be found"),
+            Lang::Fr => format!("{server} est introuvable"),
+        }
+    }
+
+    /// "Cannot be edited without {server}"
+    pub fn not_edited_without(self, server: &str) -> String {
+        match self {
+            Lang::En => format!("Cannot be edited without {server}"),
+            Lang::Fr => format!("Modification impossible sans {server}"),
         }
     }
 
@@ -698,7 +723,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 104] = [
+    const LABELS: [Label; 107] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -759,6 +784,9 @@ mod tests {
         Label::SaveFailed,
         Label::AlarmLeftOff,
         Label::AlarmsNotTurnedOn,
+        Label::NextBuiltIn,
+        Label::RingBuiltIn,
+        Label::ChooseServer,
         Label::DeleteAsk,
         Label::Cancel,
         Label::Delete,

@@ -73,6 +73,11 @@ impl Scheduler {
         self.standing
     }
 
+    /// Whether the alarms of the copy are those the server joined last gave.
+    pub fn listed(&self) -> bool {
+        self.listed
+    }
+
     pub fn usual(&self) -> Option<&KnownServer> {
         self.usual.as_ref()
     }
@@ -91,6 +96,7 @@ impl Scheduler {
     /// a server that does not tell who it is would otherwise never ring again. Its list is
     /// taken only once it did.
     pub(super) fn join(&mut self, address: Ipv4Addr) {
+        self.listed &= self.joined == Some(address);
         let moved = self.joined.replace(address).is_some_and(|a| a != address);
         if moved && self.usual.is_none() {
             self.leave_server();

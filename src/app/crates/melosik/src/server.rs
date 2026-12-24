@@ -27,7 +27,7 @@ pub const SERVER_QUEUE: usize = 8;
 /// Servers answer a broadcast at once: longer only keeps the user waiting for an empty list.
 const LIST_WAIT: Duration = Duration::from_secs(2);
 /// The name alone is not worth a longer wait.
-const NAME_WAIT: Duration = Duration::from_secs(1);
+pub(crate) const NAME_WAIT: Duration = Duration::from_secs(1);
 /// The lookup of the name and the first answer of a server that is being tried.
 const TRY_TIMEOUT: Duration = Duration::from_secs(10);
 

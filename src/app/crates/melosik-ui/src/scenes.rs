@@ -15,8 +15,8 @@ pub(crate) mod waveform;
 use std::time::Duration;
 
 use melosik_core::{
-    AlarmDay, AlarmSpec, BUILT_IN_SOUND, ConnectionState, LmsAlarm, LmsAnswer, LmsFailure,
-    NextAlarm, NowPlaying, PlayMode, RingSound, Ringing, Track, UiCommand, UiUpdate,
+    AlarmDay, AlarmSpec, AlarmsOwner, BUILT_IN_SOUND, ConnectionState, LmsAlarm, LmsAnswer,
+    LmsFailure, NextAlarm, NowPlaying, PlayMode, RingSound, Ringing, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -191,6 +191,16 @@ fn alarm() -> UiUpdate {
     }))
 }
 
+fn built_in_alarm() -> UiUpdate {
+    UiUpdate::NextAlarm(Some(NextAlarm {
+        hour: 7,
+        minute: 0,
+        day: AlarmDay::Tomorrow,
+        source: "Radio Nova".into(),
+        built_in: true,
+    }))
+}
+
 fn retrying() -> UiUpdate {
     UiUpdate::Connection(ConnectionState::Retrying {
         attempt: 2,
@@ -312,6 +322,16 @@ fn at_rest() -> Vec<Scene> {
         model(lang, &[state, default, UiUpdate::Alarms(list)], false)
     };
     let list = || alarm_list("Radio Nova", "Morning playlist");
+    let absent = |lang, list| {
+        let mut model = alarms(lang, list, connected());
+        let owner = AlarmsOwner::Absent("Salon".into());
+        model.apply(&UiUpdate::AlarmsOf(owner), T);
+        model
+    };
+    let locked = |mut model: Model| {
+        model.alarm_locked(T);
+        model
+    };
     let six = || {
         let mut all = list();
         all.extend([
@@ -405,6 +425,18 @@ fn at_rest() -> Vec<Scene> {
             "clock-no-alarm",
             Clock,
             model(Lang::En, &[now(None, 35)], false),
+            None,
+        ),
+        scene(
+            "clock-alarm-built-in",
+            Clock,
+            model(Lang::En, &[built_in_alarm()], false),
+            None,
+        ),
+        scene(
+            "clock-alarm-built-in-fr",
+            Clock,
+            model(Lang::Fr, &[built_in_alarm()], false),
             None,
         ),
         scene(
@@ -829,6 +861,47 @@ fn at_rest() -> Vec<Scene> {
                 None,
             )
         },
+        scene("alarms-absent", Alarms, absent(Lang::En, list()), None),
+        scene("alarms-absent-fr", Alarms, absent(Lang::Fr, list()), None),
+        scene(
+            "alarms-absent-locked",
+            Alarms,
+            locked(absent(Lang::En, list())),
+            None,
+        ),
+        scene(
+            "alarms-absent-locked-fr",
+            Alarms,
+            locked(absent(Lang::Fr, list())),
+            None,
+        ),
+        Scene {
+            alarms_text: Some(AlarmsData {
+                absent: true,
+                banner_title: "The Salon server cannot be found".into(),
+                banner_sub: "Its alarms will still ring, with the sound built into the device."
+                    .into(),
+                choose: "Choose another server".into(),
+                ..long_alarms(&[
+                    ("06:45", "Monday to Friday · Radio Nova", true),
+                    ("08:30", "Weekend · Morning playlist", true),
+                    ("09:15", "One time · Radio Nova", false),
+                ])
+            }),
+            ..scene("alarms-absent-30", Alarms, absent(Lang::En, list()), None)
+        },
+        scene(
+            "alarms-absent-empty",
+            Alarms,
+            absent(Lang::En, Vec::new()),
+            None,
+        ),
+        scene(
+            "alarms-absent-empty-fr",
+            Alarms,
+            absent(Lang::Fr, Vec::new()),
+            None,
+        ),
         scene(
             "alarms-empty",
             Alarms,
@@ -1217,6 +1290,7 @@ fn long_alarms(rows: &[(&str, &str, bool)]) -> AlarmsData {
         banner: false,
         banner_title: "Music server unreachable".into(),
         banner_sub: "lms.local · trying again in 5 s".into(),
+        ..Default::default()
     }
 }
 

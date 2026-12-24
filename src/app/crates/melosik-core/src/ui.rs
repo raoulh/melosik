@@ -108,6 +108,18 @@ pub enum UiCommand {
     Backlight(u8),
 }
 
+/// Whose alarms the list on screen shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum AlarmsOwner {
+    /// The server the player is with: they can be changed.
+    #[default]
+    Joined,
+    /// The same, before its list is read.
+    Unread,
+    /// Another one, by its name: they are kept and ring, but cannot be changed.
+    Absent(String),
+}
+
 /// io thread → UI thread.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiUpdate {
@@ -138,9 +150,9 @@ pub enum UiUpdate {
     /// The player moves to another server: what the last one gave is not valid any more. State
     /// with an update of its own is posted apart.
     ServerChanged,
-    /// The ids of the alarms of the server just joined, read once after a `ServerChanged`:
-    /// `Alarms` is not posted again when the two servers have the same list, an empty one.
-    ServerAlarms(Vec<String>),
+    /// Whose the alarms posted last are: `Alarms` is not posted again when the next server
+    /// has the same list, an empty one.
+    AlarmsOf(AlarmsOwner),
     /// Volume changed on the device (knob, keys), before LMS confirms it.
     Volume(u8),
     /// Knob notches for the screen that took it, see [`UiCommand::TakeKnob`].

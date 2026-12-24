@@ -400,6 +400,8 @@ pub struct Scheduler {
     /// Address of the server joined last.
     joined: Option<Ipv4Addr>,
     standing: Standing,
+    /// The list of the server joined last was taken since the player joined it.
+    listed: bool,
     /// What the server joined last said, kept for when it turns out to be the usual one.
     last_told: Option<ServerAlarm>,
     ring: Option<Ring>,
@@ -453,6 +455,7 @@ impl Scheduler {
             usual: saved.usual,
             joined: None,
             standing: Standing::Usual,
+            listed: false,
             last_told: None,
             ring: None,
             snoozed: None,
@@ -652,7 +655,10 @@ impl Scheduler {
                 self.link = connected;
                 self.meet(now, &mut out);
             }
-            AlarmInput::Synced(alarms) => self.sync(alarms, now, &mut out),
+            AlarmInput::Synced(alarms) => {
+                self.listed = true;
+                self.sync(alarms, now, &mut out);
+            }
             AlarmInput::AlarmsOn(on) => {
                 // The copy cannot tell a one-shot alarm that rang from one turned off: only the
                 // switch going off ends its snooze. One asked while off was asked on the device.

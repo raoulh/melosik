@@ -223,3 +223,44 @@ No reason was given.
 
 The points of round 7 are closed. The dashed frames of the places a moved track can go were not
 a point of the round; the human confirmed them afterwards (D-48).
+
+## Round 8 feedback (copied as is)
+
+```
+## Retour Melosik UI — round 8
+- Z1 (Arrêter pendant un « Répéter », de jour) : B
+- Z2 (La même chose la nuit, dans les trois thèmes) : C
+- S1 (« Playlist en cours » dans « Choisir une source ») : B
+- S2 (La source actuelle visible à l’accueil de « Choisir une source ») : A
+- A1 (Réveils d’un serveur absent) : A
+```
+
+## Locked (R8)
+
+No reason was given for any choice.
+
+- Z1-B: during a snooze the Clock shows "Rings at 06:54 · in 8 min", and a white Stop block held
+  1 s takes the place of the two cards.
+- Z2-C: at night the first touch keeps the night theme and shows a large Stop key for 5 s; a
+  second touch on it stops the alarm.
+- S1-B: "Current playlist" is the second row of "Pick a source", below the built-in sound.
+- S2-A: the current source is marked on its category row (filled dot and source name).
+- A1-A: alarms of an absent server show a banner with "Choose a server"; the alarms and the add
+  key are greyed.
+
+## Rejected (R8)
+
+No reason was given.
+
+- Z1-A: snooze card instead of "Next alarm".
+- Z1-C: top bar on the Clock and "Now playing", two touches.
+- Z2-A: key visible at once, held.
+- Z2-B: one touch, then the day screen.
+- S1-A: first row, above the built-in sound (the round's recommendation).
+- S1-C: two large tiles at the top.
+- S2-B: "Current: ..." mention with a check.
+- S2-C: name in the header, dot on the row (its form is used when the category is unknown).
+- A1-B: mention on each alarm and a "Use Bureau" key.
+- A1-C: discreet list, explanation on touch.
+
+The points of round 8 are closed.

@@ -1,6 +1,6 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
-Visual reference: `current.html` (202 screens, openable via `file://`), `kit/kit.css` (tokens and components).
+Visual reference: `current.html` (233 screens, openable via `file://`), `kit/kit.css` (tokens and components).
 Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
@@ -41,15 +41,20 @@ next to them; section 9 is the complete table.
 | M3-B | The menu applies to Browse rows and grid, queue rows, and the cover or title of Now playing | The playing track has its menu without a key added to Now playing |
 | F1-C | Queue: "Move" then a tap on the new place; swipe left to remove | No row follows the finger; removing uses the gesture of the alarms |
 | F2-A | Queue: "Save as playlist" and "Clear queue" behind "⋯" in the header, clearing is confirmed | The two rare actions take no row of the list |
+| R8 Z1-B | Snooze on the Clock: the resume line and a white Stop block, held 1 s, replace the two cards | Ends the repeat from the screen already shown; a short or stray touch stops nothing |
+| R8 Z2-C | Same at night: the first touch keeps the night theme and shows a big Stop key for 5 s | Nothing bright lights up; stopping takes two touches |
+| R8 S1-B | "Current playlist" is the second row of "Pick a source", below the built-in sound | The two sources picked in one touch come before the categories |
+| R8 S2-A | The current source is marked on its category row (filled dot and source name) | Visible before any browsing |
+| R8 A1-A | Alarms of an absent server: a banner with "Choose a server", alarms and add greyed | One explanation for the whole list, and one key to the fix |
 
 Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C leaves 4 touches (menu, Browse, Favorites, radio).
 
 ## 2. Screens (sections of current.html)
 Screen names are the section names of the mockup (the French name in parentheses).
-- Clock (Horloge) (13): day, no alarm or playback, LMS unreachable, no server found (EN, French, +30%), network down (banner), 3 nights, night without alarm, French translation, +30%.
+- Clock (Horloge) (29): day, no alarm or playback, LMS unreachable, no server found (EN, French, +30%), network down (banner), 3 nights, night without alarm, French translation, +30%, snooze by day (at rest, held, network down, no server), snooze by night (at rest and after a touch, three themes), built-in sound announced.
 - Now playing (Lecture) (12): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
-- Menu (3), Queue (File d'attente) (17), Browse (Parcourir) (11), Context menu (17), Alarms (Réveils) (20, including D7-B editing, source row, swiped row, delete confirm, Pick a source, Alarm volume of one alarm), Ringing alarm (Réveil qui sonne) (8, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (16, including night theme choice, Default alarm volume and Language).
-- Pressed states (5): each kind of target at rest and pressed (section 3).
+- Menu (3), Queue (File d'attente) (17), Browse (Parcourir) (11), Context menu (17), Alarms (Réveils) (33, including D7-B editing, source row, swiped row, delete confirm, Pick a source with its current source and unknown category, Alarm volume of one alarm, alarms of an absent server), Ringing alarm (Réveil qui sonne) (8, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (16, including night theme choice, Default alarm volume and Language).
+- Pressed states (7): each kind of target at rest and pressed (section 3).
 The Alarm volume screen is reached from the alarm editor and from Settings, Language from Settings.
 - Keyboard (18): Wi-Fi password (empty, typing with key popup, masked, revealed, 63 characters), pages "123" and "#+=", numeric pad and its error, in English, French and +30%.
 - LMS server (19): list, search, connecting, failures, no server, address typed, server set at start-up.
@@ -101,11 +106,13 @@ They apply to the whole application, Back and the transport keys included.
 | Sheet action key 208×136 | `--disc`, radius 20 px | `--fg` fill, `--base` text and icon |
 | Keyboard key | its own fill | #fff fill, #1a1214 label; a letter also has its popup, up to the lift |
 | Keyboard key white at rest (main key, Shift on) | #fff | `--card` layer over #fff |
+| Hold block (Stop during a snooze), 672×216, radius 28 | #fff | #e3d9dc fill advancing from the left while held |
+| Night Stop key, 672×176 | outlined, theme colour | layer of the theme colour at the strength of `--disc` |
 
 No pressed state is drawn for the black screens (night, ringing) beyond the white and amber keys of this
 table, nor for disabled keys: nothing else light ever flashes on them. A key that does nothing shows nothing.
 The two keys of a night theme preview take a layer of the theme's colour at the strength of `--disc`,
-in the shape of the key (round plate for the close key).
+in the shape of the key (round plate for the close key). The night Stop key takes the same kind of layer.
 
 A tap is seen from its first frame and for at least 120 ms, then fades within 150 ms. Where the finger may
 still scroll a list, swipe a row or slide a page (Clock, Now playing, night theme preview), a finger that
@@ -121,6 +128,7 @@ waits for the server keeps its fill at half strength until the answer.
 - Alarm volume: one screen for one alarm and for the default. For one alarm, "Use default" shows active when the alarm's volume equals the default volume.
   - LMS 9.1.2 keeps a volume per alarm (`alarm update id:… volume:…`) and a default (`alarm defaultvolume volume:…`).
   - The `alarms` list always returns a `volume`, the default when the alarm has none of its own, without saying which case applies, and no command brings an existing alarm back to the default. How "Use default" is applied (recreating the alarm without a volume) is left to the implementation.
+  - The screen goes no lower than 10 %, for one alarm and for the default, with the keys and the rotary knob; at 10 % the "−" key is greyed. A lower value set in LMS is shown and rings as is: "+" brings it to 10 %, "−" is greyed and does nothing.
 - Language: applies at once; the server is not restarted.
 - Ringing alarm: black background, time 200 px, amber Snooze (duration and resume time), white Stop.
 - Ringing alarm on the built-in sound (server or network unreachable): same screen, header "Alarm · Built-in sound" or "Server unreachable · built-in sound".
@@ -129,6 +137,30 @@ waits for the server keeps its fill at half strength until the answer.
 - Night: #000, time + date + next alarm only, color of the chosen theme.
 - Settings list: seven rows of 90 px, in this order: Night theme, Waveform, Network, LMS server, Player, Alarm volume, Language. They fit 720×720 without scrolling; a smaller screen scrolls the list. The Network row shows the Wi-Fi name with its level icon, or "Wired". A server or a name set at start-up keeps its value, with a lock instead of the chevron.
 - Night theme preview: the Night theme list marks the current theme. Touching a theme shows it full screen with its name, the time, date and next alarm, three dots and "Use this theme". A swipe or the knob moves between themes. "Use this theme" applies it and returns to the list; the close key (top left, 88×88) or Back returns to the list and changes nothing.
+
+### Snooze on the Clock
+
+- While an alarm is snoozed, the line "Rings at 06:54 · in 8 min" and a white block ("Stop", "Press and hold") replace the two cards. On the "no server" screen they also replace the "Search again" and "Enter a server" rows. A banner stays.
+- Holding the block for 1 s stops the alarm. Releasing before, leaving the block or swiping the page cancels and sends nothing. A short touch only shows the fill.
+- Stopping needs neither the network nor a server. After it the cards come back.
+- When the snooze ends, the ringing screen returns and a press in progress is dropped.
+- At night, at rest, the screen shows the line "Rings at 06:54". The first touch keeps the night theme and shows the big Stop key for 5 s. A second touch on the key stops the alarm; elsewhere it does what a night touch does (leaves the theme). After 5 s without a touch, back to rest.
+- Outside a snooze, the clock and the night screen are unchanged.
+
+### Pick a source
+
+- Seven rows, in this order: built-in sound, current playlist, Favorites, Radios, Playlists, Albums, Folders.
+- "Current playlist" ("Whatever is queued when it rings") is picked at once, like the built-in sound.
+- The radio dot shows the source of the alarm, whatever the state of the server. A source inside a category is marked on the category row: filled dot and source name.
+- LMS keeps only the URL and name of a source, not its category. When the app does not know the category, no dot is filled and "Current: FIP" is written under the title.
+- Without a server, only the built-in sound can be picked; the other rows are greyed ("Server required"). The mark of the alarm's source stays.
+
+### Alarms of an absent server
+
+- When the app is connected to another server than the one the alarms come from: a banner with a "Choose a server" key, which opens Settings, LMS server; the alarms and the add key are greyed.
+- A touch on a greyed item shows "Cannot be edited without Salon" for 2 s.
+- The next alarm card of the Clock announces the built-in sound.
+- With no server at all, nothing changes from the behaviour described above.
 
 ### Keyboard
 
@@ -219,6 +251,8 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
   while an alarm rings.
 - The bottom sheet is opaque and only it slides. The veil behind it is fixed, not animated.
 - No row follows the finger to move a track.
+- The fill of the hold block advances in small opaque surfaces.
+- The night Stop key appears without sliding.
 
 ## 6. Measured contrast (headless Chrome, pixel by pixel, worst pixel of each text's rectangle)
 Background rendered without text, WCAG ratio with the real text. Thresholds: 4.5:1 normal text, 3:1 large text (28 px and up = large).
@@ -230,13 +264,17 @@ Background rendered without text, WCAG ratio with the real text. Thresholds: 4.5
 | Colored `.art-a`, after correction | 14.4 | 13.7 | 11.8 | 15.6 |
 Correction applied: `--shade` .5 to .6 and `--fg-dim` .86 to .92. Dim remeasured at .92 on the white cover art: 5.16 (4.75 with .86, previous value). Dark: 17.4; colored: 11.8.
 The screens added with D12 to D14 sit on black or on `--card-solid` #1f1618, not on cover art: white on #1f1618 17.7:1, dim #ebebeb 14.9:1, amber #f0a030 on black 9.8:1, black text on the amber or white key 9.8:1 and 21:1 (computed from the tokens).
-Not measured: text on the other screens (lists, grids: backgrounds darkened the same way), night themes (text on #000).
+Not measured: text on the other screens (lists, grids: backgrounds darkened the same way), night themes (text on #000), except as below.
+
+Round 8 screens: amber night text (#b8741a) is 5.5:1, computed on pure black; dark red is 2.44:1, under 4.5:1 and 3:1, accepted and to be judged on the real screen; greyed rows measure 3.73 to 4.34:1.
 
 ## 7. Checks
 Done on the 202 screens (headless DOM check and hit test): all 720×720, no text under 28 px, no target under 88 px. The deviations reported on the 167 earlier screens are unchanged: clamp of long texts, rows translated out of the screen by a swipe, content left under an overlay. The 35 screens added by round 7 report one kind only: the "Added to end" banner drawn over the list, on purpose. What lies behind a sheet is not checked. The older screens have French and +30% versions (the dark red ringing screen has French only); not every round 7 screen has both.
 Contrast of the D12 to D15 screens: AA, except the dark red theme: #b81c1c on #000 gives 3.22:1, above the large-text threshold (3:1) and below 4.5:1, on the dark red night time, the ringing screen and the theme preview (date and next alarm are 28 px). Captures looked at, icons included.
 Keyboard, LMS server, Player name, Network and Night theme preview (80 screens) and Settings: no overflow or clipping beyond what the 83 earlier screens already report for long text and swipe rows; lowest text contrast 7.37:1 (Keyboard, Network, Player name) and 13.13:1 (LMS server), 3.22:1 on the dark red preview. The greyed "Connect" and "Save" keys give 2.25:1 (disabled controls). The contrast of icons is not measured.
 The contrast of the round 7 screens and of the pressed states is not measured.
+Round 8 (233 screens): the layout check reports the same 63 deviations before and after integrating the 31 added screens, none new.
+
 Not done: contrast measured separately on the French and +30% variants (same colours as English), rendering on the Cortex-A7 target, real Slint/LVGL fonts, real LMS data, animation performance.
 
 ## 8. Open questions
@@ -246,7 +284,7 @@ Not done: contrast measured separately on the French and +30% variants (same col
 
 ## 9. On-screen strings (EN / FR)
 Complete list of the labels shown by `current.html`; the catalogue of the app is built from it.
-`{n}`, `{host}`, `{time}` and `{station}` are placeholders. Dates follow the language
+`{n}`, `{host}`, `{time}`, `{station}`, `{name}` and `{server}` are placeholders. Dates follow the language
 (English `Monday, November 30`, French `Lundi 30 novembre`). Station, playlist, player and
 track names (Radio Nova, Morning playlist, Kitchen…) are sample data, not strings. The `+30%`
 screens are length stress tests, not extra strings. A string is identified by its screen and
@@ -350,7 +388,7 @@ which is the reference for the catalogue.
 | Night theme, title | Night theme | Thème de nuit |
 | Alarm editing, row | Source | Source |
 | Pick a source, title | Pick a source | Choisir une source |
-| Pick a source, entries (Radios added 2026-12-24) | Built-in sound / Favorites / Radios / Playlists / Albums / Folders | Son intégré / Favoris / Radios / Playlists / Albums / Dossiers |
+| Pick a source, entries (Radios added 2026-12-24) | Built-in sound / Current playlist / Favorites / Radios / Playlists / Albums / Folders | Son intégré / Playlist en cours / Favoris / Radios / Playlists / Albums / Dossiers |
 | Alarm editing, source of an alarm without one (added 2026-12-24) | Current playlist | Playlist en cours |
 | Pick a source, built-in detail | Built-in, works without network | Intégré, fonctionne sans réseau |
 | Alarm sound, title | Alarm sound | Son du réveil |
@@ -445,6 +483,18 @@ which is the reference for the catalogue.
 | Clear confirmation, title | Clear the queue? | Vider la file d'attente ? |
 | Clear confirmation, text | {n} tracks will be removed and the music stops. | {n} titres seront retirés et la musique s'arrête. |
 | Clear confirmation, button | Clear | Vider |
+| Clock, snooze line | Rings at {time} · in {n} min | Reprend à {time} · dans {n} min |
+| Clock, snooze line at night | Rings at {time} | Reprend à {time} |
+| Clock, snooze block and night key | Stop | Arrêter |
+| Clock, snooze block detail | Press and hold | Maintenir appuyé |
+| Clock, next alarm on the built-in sound | Tomorrow · Built-in | Demain · Son intégré |
+| Pick a source, current playlist detail | Whatever is queued when it rings | La file au moment du réveil |
+| Pick a source, row greyed without server | Server required | Serveur nécessaire |
+| Pick a source, category unknown | Current: {name} | Actuelle : {name} |
+| Alarms, absent server, banner title | {server} cannot be found | {server} est introuvable |
+| Alarms, absent server, banner text | Its alarms ring with the built-in sound. | Ses réveils sonnent avec le son intégré. |
+| Alarms, absent server, key | Choose a server | Choisir un serveur |
+| Alarms, absent server, touch on a greyed item | Cannot be edited without {server} | Modification impossible sans {server} |
 
 The context menu reuses "Loading…", "Server unreachable", "Retry", "Cancel" and "Couldn’t do that" (action refused) from the rows above.
 

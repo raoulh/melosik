@@ -708,7 +708,12 @@ impl Model {
             server: lang.label(Label::LmsServer).into(),
             server_sub: server.unwrap_or_default().into(),
             player: lang.label(Label::Player).into(),
-            player_sub: match self.name.saved(at) {
+            // No "Saved" under a banner that says nothing is kept.
+            player_sub: match self
+                .name
+                .saved(at)
+                .filter(|_| self.settings.not_kept.is_none())
+            {
                 Some(name) => lang.saved(name).into(),
                 None => self.settings.player_name.as_str().into(),
             },

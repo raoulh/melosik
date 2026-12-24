@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use melosik_core::{LmsFailure, LmsReply, Ticket, UiUpdate};
+use melosik_core::{LmsFailure, LmsReply, NotKept, Ticket, UiUpdate};
 
 use super::*;
 use crate::keyboard::keys::Key;
@@ -48,6 +48,23 @@ fn a_name_goes_from_typing_to_saved() {
     assert_eq!(m.name_hide_at(NOW), Some(NOW + SAVED));
     assert_eq!(m.name.saved(NOW + SAVED), None);
     assert_eq!(m.name_hide_at(NOW + SAVED), None);
+}
+
+#[test]
+fn the_player_row_does_not_say_saved_under_the_banner() {
+    let mut m = opened();
+    let ticket = save(&mut m, "loft");
+    answer(&mut m, ticket, Ok(LmsReply::Done));
+    assert_eq!(m.settings_view(NOW).player_sub, "loft · Saved");
+    let mut view = m.settings.clone();
+    view.not_kept = Some(NotKept::Storage);
+    m.apply(&UiUpdate::Settings(view.clone()), NOW);
+    let row = m.settings_view(NOW);
+    assert!(row.banner);
+    assert_eq!(row.player_sub.as_str(), view.player_name);
+    view.not_kept = None;
+    m.apply(&UiUpdate::Settings(view), NOW);
+    assert_eq!(m.settings_view(NOW).player_sub, "loft · Saved");
 }
 
 #[test]

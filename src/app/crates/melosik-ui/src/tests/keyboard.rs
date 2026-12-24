@@ -374,6 +374,7 @@ fn a_saved_name_comes_back_to_settings_and_says_so_for_a_while() {
         player_locked: false,
         server: None,
         server_locked: false,
+        network_chosen: true,
         not_kept: None,
         night_theme: NightTheme::Amber,
     };

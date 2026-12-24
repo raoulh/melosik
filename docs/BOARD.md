@@ -447,9 +447,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the `next_deadline` boundary (`melosik-alarm`), the `failing` guard of `sync`
     (`melosik/src/alarm.rs`).
 - The `lms_ctl` cache lifetime tests failed once while another task's `lms_bench` ran: they
-  depend on timing under load. "the loop runs a private copy of the script" failed once in CI
-  (SQ-81, green on the next attempt): the test reads the loop's command line right after `up`,
-  maybe before the `exec`; not proven.
+  depend on timing under load.
+- Test tools, left out of P-5 (review of PR #80): `refused` is defined twice with other arguments
+  in `bin/lib/bin_contract.sh` (the second hides the first, no effect today); a mutant entry
+  without one of its keys is red with a traceback and no reason in the summary
+  (`bin/lib/mut_json.py`); a `mut.json` committed with the closing commit runs for the first time
+  after the approval, and no rule says who commits the one of test-engineer
+  (`docs/rules/review.md`).
 - Player, left out of SQ-31:
   - a `Stream` that replaces a track still decoding truncates it and leaves a boundary for a
     track never played; not reached with LMS, which sends the next `strm s` after STMd;

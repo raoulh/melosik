@@ -229,7 +229,8 @@ down to stay under it:
 
 Measured on 2026-12-24: AMP Pro, speaker connected, 12 V supply, `PCM` at 0 dB, sines at −30 dBFS
 played by `aplay`, multimeter in AC volts between L+ and L−. In these two rows the −30 dBFS column
-is the reading; the others are computed from it.
+is the reading; the others are computed from it
+([bench log](bench-log.md#output-level-of-the-amp-pro)).
 
 - Not known: the error of the multimeter, and the voltage at the threshold itself, which rests on
   the gain staying the same at 10 W, as the datasheet curves show.

@@ -172,12 +172,18 @@ If the fuse blows at step 8, do not put a larger one: switch off and look for th
 |---|---|---|
 | Bus | I2C2 of the Luckfox, header 1 pins 3 and 5 ([controls.md](controls.md#pins)) | device tree |
 | Address | 0x41 | UPS schematic ("INA219 0x41"); Waveshare demo `INA219.py` (code archive of 2024-07-22) |
-| Shunt | 10 mΩ, declared as `shunt-resistor = <10000>`; the schematic shows two 10 mΩ parts (R21, R22): whether both form the shunt (5 mΩ, currents read ×2) is **not checked** | Waveshare demo, UPS schematic |
+| Shunt | R2, 10 mΩ, declared as `shunt-resistor = <10000>` (µΩ). The schematic draws R2 as 0.1 Ω, see below | part: UPS schematic; value: Waveshare demo (0.01 Ω), marking R010 on the photo of the product page |
 | Linux | kernel `ina2xx` hwmon driver, device `ina219`: `in1_input` (bus voltage, mV), `curr1_input` (mA) | device tree, board config |
 
+The sources do not agree on R2: 0.1 Ω, 1 %, on the schematic, 10 mΩ in the demo and on the photo.
+With 0.1 Ω on the board and 10 mΩ declared, every current would read ten times too high. R21 and
+R22 are not the shunt of the gauge: they are the sense resistors of the
+[battery protection](#why-the-module-does-not-protect-the-wire).
+
 The LAFVIN unit is a clone: its address, its shunt and the sign of its current are **to be
-checked** on the board (`i2cdetect -y 2`, `shunt_resistor` in sysfs, `curr1_input` against a
-meter on a known load, on mains and on battery).
+checked** on the board: `i2cdetect -y 2`; the marking of R2 (R010 is 10 mΩ, R100 is 0.1 Ω);
+`curr1_input` against a meter on a known load, on mains and on battery. `shunt_resistor` in sysfs
+only gives back the declared value.
 
 For the app (`[battery]` of the board config):
 
@@ -226,7 +232,7 @@ PoE or battery choice: open.
 
 - Waveshare UPS Module 3S wiki: https://www.waveshare.com/wiki/UPS_Module_3S; the UPS
   schematic is linked from it (read 2026-12-19)
-- Product page: https://www.waveshare.com/ups-module-3s.htm
+- Product page: https://www.waveshare.com/ups-module-3s.htm (photos of the board read 2026-12-24)
 - Dimensions: https://www.waveshare.com/img/devkit/accBoard/UPS-Module-3S/UPS-Module-3S-details-size.jpg
 - Luckfox PoE module: https://wiki.luckfox.com/Luckfox-PoE-Module
 - Waveshare demo code: https://files.waveshare.com/upload/e/ea/UPS_Module_3S_Code.zip

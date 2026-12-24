@@ -119,3 +119,76 @@ here is a datasheet figure.
 - Not proven: that the chip does not see header pin 10, and what reset the amp (a wire moved
   during the measurement is possible). Missing or zero I2S data would give the same fixed
   modulation index.
+
+## 2026-12-24
+
+The model and the error of the multimeter used in this session are not known. Not measured: an hour
+of continuous playback, the latency and the levels at the amp header. Their steps are in the
+[first power-up of the bridge board](../../src/bridge/README.md#first-power-up-of-the-bridge-board).
+
+### Resistance of the control lines of the bridge board
+
+- Setup: [bridge board](../../hw/bridge-board/README.md) built by hand on a prototyping board
+  (RP2040-Zero, 2N3904), no supply.
+- Method: ohmmeter between each RP2040 pin and its amp header pin, then from the header pins to
+  3V3 and to GND.
+- Values:
+
+  | From | To | Read |
+  |---|---|---|
+  | GP8 | pin 8 (/ENABLE) | no direct link (Q1 is between them) |
+  | GP9 | pin 10 (/MUTE) | about 1 kΩ |
+  | GP11 | pin 11 (booster) | about 1 kΩ |
+  | GP10 | pin 16 (/ERROR) | about 2.2 kΩ |
+  | pins 8, 10, 11, 16 | 3V3, GND | no short |
+
+### Error registers, idle and playing
+
+- Setup: the same board on the AMP-PRO V3.2, 12 V lab supply, one RS100-4 speaker, USB on a PC. I2S
+  on GP1 (data), GP2 (BCLK) and GP3 (LRCLK), bridge image built for these pins. Amp powered first,
+  then USB.
+- Method: status lines of the bridge's serial port, one per second: `errors` is `0x7C`,
+  `accumulated` is `0x6D`. Register dumps (`d`) idle and playing. Playing: a 200 Hz sine at
+  -6 dBFS peak, 48 kHz, 16-bit, `PCM` at -23 dB, 14 s.
+- Values, power-up: `errors` `0x00`, `accumulated` `0x4D` (bits 0, 2, 3 and 6), `0x00` after one `c`.
+- Values, idle: 588 status lines, all with `errors` and `accumulated` at `0x00`, /ERROR high, no I2C
+  failure.
+- Values, playing: sound heard in the speaker. `errors` and `accumulated` stay at `0x00`, during and
+  after the sine; no underrun, no I2C failure.
+- Values, dumps, one channel (`0x65` moves like `0x61`):
+
+  | Register | Idle | Playing |
+  |---|---|---|
+  | `0x36` | `0x81` | `0x01` |
+  | `0x61` | `0x3E` | `0x1E` |
+  | `0x62` (modulation index) | `0x04` | `0x16` |
+
+### Output level of the AMP Pro
+
+- Setup: as in "Error registers, idle and playing", speaker connected.
+- Method: `aplay` plays sines at -30 dBFS peak, 48 kHz, 24-bit, `PCM` at 0 dB. Multimeter in AC volts
+  between L+ and L-. The voltage at 0 dBFS is computed: 31.6 × the reading.
+- Values:
+
+  | Tone | Read | At 0 dBFS, computed |
+  |---|---|---|
+  | 200 Hz | 0.627 V | 19.83 V RMS |
+  | 1 kHz | 0.618 V | 19.54 V RMS |
+
+  No amp error in the 87 status lines read while playing. Limiter threshold drawn from these values:
+  [audio.md](audio.md#voltage-at-full-scale).
+
+### Playback from LMS and change of rate
+
+- Setup: as in "Error registers, idle and playing"; Melosik (`3289e32`) on the PC plays music from
+  LMS, high-pass at 60 Hz, limiter at -9.5 dBFS, `PCM` moved between -34 and 0 dB.
+- Method: listening by ear, at 48 kHz then at 44.1 kHz. Status lines of the bridge recorded, one per
+  second; `t` is the time since its power-up.
+- Values, listening: no crackle and no pop heard, at either rate.
+- Values, change from 48 to 44.1 kHz: the mute is held 0.2 s, from the new rate at t = 1042.06 s to
+  `check passed` at 1042.25 s. `accumulated` reads `0x04` (PLL) from the next status line, `errors`
+  stays at `0x00`. After a `c` about 50 s later, the bit does not come back in the 315 s of 44.1 kHz
+  left.
+- Values, whole recording: 1941 lines, from t = 839 s to 2777 s, 528 s of them playing (about 160 s at
+  48 kHz, 366 s at 44.1 kHz), the rest idle. `errors` at `0x00` and /ERROR high on every line, no
+  register out of place; underruns, overruns, amp resets, I2C failures and failed checks all at 0.

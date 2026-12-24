@@ -195,7 +195,8 @@ INPUT then fall on the side of the switch and the jack.
 **Fuse holder**: in the bay between the module and the right wall of the drawer, lying from front to back,
 its axis at X 193.3, from Y 26 to 83. A cable tie holds its rear tube on an adhesive base stuck on the
 floor at Y 77. It is as near to the module as the bay allows: 92 mm of wire from the BAT connector,
-its ends included, are not protected by the fuse.
+its ends included, are not protected by the fuse. Option for the day the drawer is redrawn: two slots
+in its floor for the tie, which then no longer depends on the adhesive.
 
 | Wire | Route | Length used |
 |---|---|---|

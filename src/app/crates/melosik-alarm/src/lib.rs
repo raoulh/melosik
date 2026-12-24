@@ -116,6 +116,16 @@ pub struct Upcoming {
     pub built_in: bool,
 }
 
+/// The ring or the snooze in progress, as the alarm file keeps it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedRing {
+    pub id: String,
+    /// Unix seconds, the same across the snoozes of the alarm.
+    pub due: u64,
+    /// Unix seconds: when the snooze ends, or, already past, when this ring was to start.
+    pub from: u64,
+}
+
 /// Contents of the alarm file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Saved {
@@ -135,6 +145,18 @@ pub struct Saved {
     /// The server's default alarm volume, 0 to 100, kept like the snooze.
     #[serde(default)]
     pub default_volume: Option<u8>,
+    /// Goes on after a restart.
+    #[serde(default)]
+    pub ring: Option<SavedRing>,
+}
+
+fn unix(at: SystemTime) -> u64 {
+    at.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn from_unix(s: u64) -> Option<SystemTime> {
+    SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(s))
 }
 
 fn on() -> bool {
@@ -150,6 +172,7 @@ impl Default for Saved {
             last_fired: None,
             snooze_s: None,
             default_volume: None,
+            ring: None,
         }
     }
 }
@@ -248,6 +271,9 @@ struct Ring {
     volume: u8,
     /// When the alarm was due, the same across its snoozes.
     due: SystemTime,
+    /// The due time, or the end of the snooze before this ring: its longest length counts from
+    /// here, so that restarts do not lengthen it.
+    from: SystemTime,
     started: SystemTime,
     /// Last time the server stream was seen playing during this ring.
     heard: Option<SystemTime>,
@@ -334,6 +360,16 @@ pub struct Scheduler {
 
 impl Scheduler {
     pub fn new(saved: Saved, cfg: AlarmConfig, tz: TimeZone) -> Self {
+        // A ring cut by the stop is a snooze already over: `Boot` rings it again.
+        let snoozed = saved.ring.and_then(|r| {
+            let alarm = saved.alarms.iter().find(|a| a.id == r.id);
+            Some(Snoozed {
+                due: from_unix(r.due)?,
+                until: from_unix(r.from)?,
+                built_in: alarm.is_some_and(LocalAlarm::is_built_in),
+                id: r.id,
+            })
+        });
         Self {
             alarms: saved.alarms,
             alarms_on: saved.alarms_on,
@@ -347,7 +383,7 @@ impl Scheduler {
             stream_since: None,
             connected: false,
             ring: None,
-            snoozed: None,
+            snoozed,
             told: None,
             server_snooze: saved
                 .snooze_s
@@ -431,13 +467,21 @@ impl Scheduler {
             version: FILE_VERSION,
             alarms: self.alarms.clone(),
             alarms_on: self.alarms_on,
-            last_fired: self.last_fired.map(|t| {
-                t.duration_since(SystemTime::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs())
-            }),
+            last_fired: self.last_fired.map(unix),
             snooze_s: self.server_snooze.map(|d| d.as_secs()),
             default_volume: self.default_volume,
+            ring: self.saved_ring(),
         }
+    }
+
+    fn saved_ring(&self) -> Option<SavedRing> {
+        let ring = self.ring.as_ref().map(|r| (&r.id, r.due, r.from));
+        let snoozed = self.snoozed.as_ref().map(|s| (&s.id, s.due, s.until));
+        ring.or(snoozed).map(|(id, due, from)| SavedRing {
+            id: id.clone(),
+            due: unix(due),
+            from: unix(from),
+        })
     }
 
     pub fn snooze_duration(&self) -> Duration {
@@ -463,12 +507,14 @@ impl Scheduler {
 
     pub fn on_input(&mut self, input: AlarmInput, now: SystemTime) -> Vec<AlarmAction> {
         let mut out = Vec::new();
+        let ring = self.saved_ring();
         match input {
             AlarmInput::Tick => {}
             AlarmInput::Boot => {
                 // A wake set before the stop may be gone or stale: it is always set again.
                 self.armed = None;
                 self.checked = None;
+                self.check_restored(now);
             }
             AlarmInput::Player { playing } => {
                 if let Some(r) = self.ring.as_mut().filter(|_| self.playing) {
@@ -525,10 +571,29 @@ impl Scheduler {
         }
         self.forget_future_ring(now);
         self.drive(now, &mut out);
+        self.dirty |= ring != self.saved_ring();
         if std::mem::take(&mut self.dirty) {
             out.push(AlarmAction::Persist);
         }
         out
+    }
+
+    /// Drops the restored ring or snooze that must not go on.
+    fn check_restored(&mut self, now: SystemTime) {
+        let Some(s) = &self.snoozed else { return };
+        let late = now.duration_since(s.until).unwrap_or_default();
+        let why = if !self.alarms.iter().any(|a| a.id == s.id && self.is_live(a)) {
+            "its alarm is gone or off"
+        } else if late >= self.cfg.ring_max {
+            "its time is over"
+        } else if s.until > now + FUTURE_SLACK {
+            "the clock was set wrong"
+        } else {
+            tracing::info!(id = s.id, ?late, "alarm: the ring goes on after a restart");
+            return;
+        };
+        tracing::warn!(id = s.id, ?late, why, "alarm: the ring does not go on");
+        self.snoozed = None;
     }
 
     fn forget_future_ring(&mut self, now: SystemTime) {
@@ -741,9 +806,13 @@ impl Scheduler {
         &mut self,
         id: String,
         due: SystemTime,
+        from: SystemTime,
         now: SystemTime,
         out: &mut Vec<AlarmAction>,
     ) {
+        // Later than its whole length, by a jump of the clock or a long catch-up: it still rings.
+        let over = now.duration_since(from).unwrap_or_default() >= self.cfg.ring_max;
+        let from = if over { now } else { from };
         let alarm = self.alarms.iter().find(|a| a.id == id);
         let built_in = alarm.is_some_and(LocalAlarm::is_built_in);
         let volume = alarm
@@ -756,6 +825,7 @@ impl Scheduler {
             id,
             volume,
             due,
+            from,
             started: now,
             heard: None,
             server_alarm: false,
@@ -773,7 +843,7 @@ impl Scheduler {
         if self.snoozed.as_ref().is_some_and(|s| now >= s.until)
             && let Some(s) = self.snoozed.take()
         {
-            self.start_ring(s.id, s.due, now, out);
+            self.start_ring(s.id, s.due, s.until, now, out);
         }
         self.cover(now, out);
         self.arm(now, out);
@@ -808,14 +878,14 @@ impl Scheduler {
         }
         let id = self.alarms[i].id.clone();
         self.dirty = true;
-        self.start_ring(id, at, now, out);
+        self.start_ring(id, at, at, now, out);
     }
 
     /// The server rings its own alarm; the local sound covers while the stream is silent, for
     /// whatever reason, and gives way as soon as the server plays (docs/software/alarm.md).
     fn cover(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
         let Some(r) = self.ring.as_mut() else { return };
-        if now.duration_since(r.started).unwrap_or_default() >= self.cfg.ring_max {
+        if now.duration_since(r.from).unwrap_or_default() >= self.cfg.ring_max {
             return self.end_ring(out);
         }
         if self.playing && !r.built_in {

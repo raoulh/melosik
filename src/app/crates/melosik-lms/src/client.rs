@@ -120,11 +120,17 @@ impl<T: Transport> Client<T> {
             .map(|_| ())
     }
 
-    /// Pauses what plays; LMS leaves a player stopped or paused as it is.
+    /// Pauses what plays; LMS leaves as it is a player stopped or paused, and also one whose
+    /// stream still fills its buffer, without an error.
     pub async fn pause(&self) -> Result<(), RpcError> {
         self.player_request(strings(&["pause", "1"]))
             .await
             .map(|_| ())
+    }
+
+    /// Stops what plays, a stream that still fills its buffer too.
+    pub async fn stop(&self) -> Result<(), RpcError> {
+        self.player_request(strings(&["stop"])).await.map(|_| ())
     }
 
     /// The player's switch for all its alarms. Only an explicit 0 reads as off: a reply
@@ -610,6 +616,19 @@ mod tests {
             sent[1].1["params"],
             json!([MAC.to_string(), ["jivealarm", "stop:1"]])
         );
+    }
+
+    #[test]
+    fn pause_and_stop_are_commands_of_the_player() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        block(client.pause()).unwrap();
+        block(client.stop()).unwrap();
+        let sent = client.transport().sent.borrow();
+        assert_eq!(
+            sent[0].1["params"],
+            json!([MAC.to_string(), ["pause", "1"]])
+        );
+        assert_eq!(sent[1].1["params"], json!([MAC.to_string(), ["stop"]]));
     }
 
     #[test]

@@ -20,12 +20,12 @@ use melosik_alarm::{
 };
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
-    ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayerCommand, Ringing,
-    ServerAlarm, UiCommand,
+    ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayMode, PlayerCommand,
+    Ringing, ServerAlarm, UiCommand,
 };
 use melosik_hal::{InputSource, OutputFormat, Rtc};
-use melosik_lms::Client;
 use melosik_lms::client::Reply;
+use melosik_lms::{Client, RpcError};
 use melosik_net::HyperTransport;
 use melosik_player::{EngineCommand, EngineStatus, beeps, convert_sound, decode_sound, sound_rate};
 use serde::Deserialize;
@@ -56,6 +56,9 @@ pub const SAVE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const SAVE_STUCK: Duration = Duration::from_secs(50);
 /// Snooze and Stop told to the server give up after this; the local stop never waits for it.
 const TELL_TIMEOUT: Duration = Duration::from_secs(3);
+/// Longest wait for the server to end its alarm before its music is stopped all the same. One
+/// second after that end, LMS puts back the volume from before the alarm only if nothing plays.
+const END_TIMEOUT: Duration = Duration::from_millis(500);
 /// From silence to the alarm volume.
 pub const RAMP: Duration = Duration::from_secs(20);
 /// Samples at the rate the sound is played at, kept in RAM for the whole run and looped:
@@ -77,8 +80,11 @@ pub type Teller = Arc<dyn Fn(Ipv4Addr, Told) -> Pending<Result<(), String>> + Se
 pub enum Told {
     /// The alarm the server rings is snoozed.
     Snoozed,
-    /// The alarm the server rings is stopped.
+    /// The alarm the server rings is stopped, with what it plays.
     Stopped,
+    /// The alarm the server holds snoozed is stopped. Nothing rings: what plays was started by
+    /// someone since, and goes on.
+    SnoozeStopped,
     /// An alarm rings here without the server: what it plays is paused.
     Pause,
 }
@@ -735,7 +741,7 @@ pub async fn fetch_sound_names(
     client.alarm_sounds().await.map_err(|e| e.to_string())
 }
 
-/// Snoozes or stops the alarm the server rings on this player, or pauses what it plays.
+/// Snoozes or stops the alarm the server rings on this player, or silences what it plays.
 pub async fn tell_server(ip: Ipv4Addr, port: u16, mac: Mac, told: Told) -> Result<(), String> {
     let client = Client::new(
         HyperTransport::new(&ip.to_string(), port, TELL_TIMEOUT),
@@ -743,10 +749,28 @@ pub async fn tell_server(ip: Ipv4Addr, port: u16, mac: Mac, told: Told) -> Resul
     );
     let told = match told {
         Told::Snoozed => client.answer_alarm(true).await,
-        Told::Stopped => client.answer_alarm(false).await,
-        Told::Pause => client.pause().await,
+        Told::SnoozeStopped => client.answer_alarm(false).await,
+        Told::Stopped => {
+            let ended = tokio::time::timeout(END_TIMEOUT, client.answer_alarm(false)).await;
+            client.stop().await.map_err(|e| e.to_string())?;
+            return match ended {
+                Ok(ended) => ended.map_err(|e| e.to_string()),
+                Err(_) => Err(format!("alarm not ended within {END_TIMEOUT:?}")),
+            };
+        }
+        Told::Pause => pause_or_stop(&client).await,
     };
     told.map_err(|e| e.to_string())
+}
+
+/// LMS answers a pause without error but ignores it while a stream fills its buffer. A paused
+/// player is not stopped: it would lose its position.
+async fn pause_or_stop(client: &Client<HyperTransport>) -> Result<(), RpcError> {
+    client.pause().await?;
+    if client.now_playing().await?.mode == PlayMode::Play {
+        client.stop().await?;
+    }
+    Ok(())
 }
 
 pub async fn save_file(path: PathBuf, saved: Saved) -> io::Result<()> {
@@ -990,7 +1014,8 @@ impl Alarm {
     }
 
     async fn feed(&mut self, input: AlarmInput, now: SystemTime) {
-        let held = self.scheduler.current_id().is_some();
+        let rang = self.scheduler.is_ringing();
+        let snoozed = self.scheduler.is_snoozed();
         let edited = matches!(
             input,
             AlarmInput::Deleted(_)
@@ -1000,16 +1025,19 @@ impl Alarm {
         );
         // The server may ring its own alarm on this player; it ignores this otherwise.
         match &input {
-            AlarmInput::Snooze if self.scheduler.is_ringing() => self.tell_server(Told::Snoozed),
-            AlarmInput::Stop if self.scheduler.is_ringing() || self.scheduler.is_snoozed() => {
-                self.tell_server(Told::Stopped);
-            }
+            AlarmInput::Snooze if rang => self.tell_server(Told::Snoozed),
+            AlarmInput::Stop if rang => self.silence(),
+            AlarmInput::Stop if snoozed => self.tell_server(Told::SnoozeStopped),
             _ => {}
         }
         let mut actions = VecDeque::from(self.step(input, now));
         // The server keeps ringing an alarm deleted or turned off while it rings.
-        if edited && held && self.scheduler.current_id().is_none() {
-            self.tell_server(Told::Stopped);
+        if edited && self.scheduler.current_id().is_none() {
+            if rang {
+                self.silence();
+            } else if snoozed {
+                self.tell_server(Told::SnoozeStopped);
+            }
         }
         while let Some(action) = actions.pop_front() {
             if let Some(next) = self.act(action).await {
@@ -1044,6 +1072,14 @@ impl Alarm {
         let volume = self.scheduler.default_volume();
         self.default_volume
             .send_if_modified(|current| std::mem::replace(current, volume) != volume);
+    }
+
+    /// Ends the ring on the server and what plays for it, here without waiting for the server.
+    /// The engine drops the stream rather than pausing it: a pause leaves alone a stream that is
+    /// still filling, and what is buffered could play later.
+    fn silence(&mut self) {
+        self.send(PlayerCommand::Stop);
+        self.tell_server(Told::Stopped);
     }
 
     fn tell_server(&self, told: Told) {

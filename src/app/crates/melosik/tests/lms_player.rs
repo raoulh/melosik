@@ -3077,9 +3077,11 @@ async fn picked_url(c: &Client<HyperTransport>, list: &str, name: &str) -> Strin
 /// for a source only the app plays.
 async fn rings_its_source(bench: &LmsBench, mac: Mac, url: &str, heard: Option<(u32, &str)>) {
     const FOLLOWED: Duration = Duration::from_secs(5);
+    const VOLUME: u8 = 25;
     let c = client(bench, mac);
     delete_alarms(&c).await;
     request(&c, &["playlist", "clear"]).await;
+    request(&c, &["mixer", "volume", &VOLUME.to_string()]).await;
     let mut own = OwnAlarm::start(bench, mac);
     let alarm = &mut own.handle;
     // Whether the server's alarm has rung, and whether it rings.
@@ -3139,8 +3141,12 @@ async fn rings_its_source(bench: &LmsBench, mac: Mac, url: &str, heard: Option<(
         alarm.inputs.send(AlarmInput::Stop).await.unwrap();
         becomes(&mut alarm.ringing, "stop", FOLLOWED, Option::is_none).await;
         becomes(&mut told, "server stop", EVENT_TIMEOUT, |(_, now)| !now).await;
-        // LMS ends its alarm without pausing the playlist of a player that was already on.
-        request(&c, &["stop"]).await;
+        // LMS ends its alarm without silencing it, and puts the volume back only if nothing
+        // plays: both are the work of the app.
+        until(&c, "silence and the earlier volume", FOLLOWED, |np| {
+            np.mode == PlayMode::Stop && np.volume == VOLUME
+        })
+        .await;
         if heard.is_none() {
             assert_eq!(local(), Some("stop"), "the local sound goes on");
         }

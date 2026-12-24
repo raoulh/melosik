@@ -198,7 +198,8 @@ JSON decoding.
 - Répéter and Arrêter during a ring send `jivealarm snooze:1` or `jivealarm stop:1` (player
   commands, as Jive does). They act on the alarm the server is ringing and do nothing without
   one. They are sent without waiting, with a 3 s timeout; a failure is logged at WARN and never
-  delays the local stop.
+  delays the local stop. LMS ends its alarm without silencing the music, so a ring that is
+  stopped also sends `stop` ([alarm.md](alarm.md#stop)).
 - The `status` subscription asks `alarmData:1` (LMS 9.1.2, `Slim/Control/Queries.pm`,
   `statusQuery`). LMS pushes a status after every `alarm` notification of the player and every
   change of `alarmSnoozeSeconds`, about 1 s later. It adds:

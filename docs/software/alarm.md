@@ -69,7 +69,9 @@ command; it does not know this one, refuses it, and touches neither the player n
 
 - at the alarm time, without the fallback delay, whether or not a server answers;
 - what plays at that moment is paused, in the player and on the server: the music does not come
-  back when the ring is answered. A stream that starts during the ring does not replace the sound;
+  back when the ring is answered. LMS ignores a pause while a stream fills its buffer: one still
+  playing for LMS after the pause is stopped. A stream that starts during the ring does not
+  replace the sound;
 - the header is "Alarm · Built-in sound" in every case. Snooze and Stop act as on any local
   ring. What the server tells of its own alarms does not end this one.
 
@@ -174,15 +176,15 @@ Deleting an alarm that rings or is snoozed ends its ring, whichever side deleted
   and an alarm listed but not readable keeps its local copy.
 - LMS does not stop an alarm deleted while it rings or is snoozed (`Slim/Utils/Alarm.pm`,
   `delete`, 9.1.2): its stream would go on, or start again after the snooze. The app therefore
-  tells it to stop, as Arrêter does, in both cases.
+  does what [Arrêter](#stop) does, in both cases.
 
 A repeating alarm turned off while it rings or is snoozed, by its own switch or by the player's,
-ends the same way: the ring ends here and LMS is told to stop. A one-shot alarm is disabled by
+ends the same way, as with [Arrêter](#stop). A one-shot alarm is disabled by
 LMS when it starts to ring, so reading it as disabled ends nothing.
 
 Two limits remain. That stop is sent once and given up after 3 s: if it is lost, or if the app
 restarted during the snooze, LMS may play the deleted alarm again when the snooze ends, without
-a ring screen; pause silences it, as any playback. A one-shot alarm turned off elsewhere while it
+a ring screen; pause or stop silences it, as any playback. A one-shot alarm turned off elsewhere while it
 rings goes on: nothing tells it from one that LMS disabled.
 
 ### Answer given on the server
@@ -262,8 +264,25 @@ without the server; `alarm.snooze_min` (9 min) serves until the server has told 
 sides then ring again together. Répéter rings again after it; Arrêter ends the ring and a pending
 snooze until the next occurrence, without disabling the alarm. Both do nothing outside a ring.
 Répéter and Arrêter are also sent to the server (`jivealarm`, [lms.md](lms.md#alarms)) without
-waiting for its answer, so that it snoozes or stops its own alarm; Arrêter during a snooze is
-sent too.
+waiting for its answer, so that it snoozes or stops its own alarm.
+
+### Stop
+
+Arrêter silences the music of the alarm, and so does an alarm deleted or turned off while it
+rings. LMS does not do it alone: it ends its alarm and lets the music play
+(`Slim/Utils/Alarm.pm`, `stop`, 9.1.2).
+
+- **While it rings**, the player stops its stream and drops what it has buffered, without waiting
+  for the server. LMS gets `jivealarm stop:1`, then `stop` as soon as it has answered, after
+  500 ms at the latest, even if the first command failed.
+- `stop` and not `pause`: LMS answers a pause without error but ignores it while a stream fills
+  its buffer (`Slim/Player/StreamingController.pm`, `stateTable`), so a slow radio would start
+  after Arrêter.
+- One second after the end of its alarm, LMS puts back the volume from before it, only if nothing
+  plays: hence the short delay.
+- **During a snooze**, nothing rings: LMS gets `jivealarm stop:1` alone, so that music started
+  since then goes on.
+- What played before the alarm does not resume.
 
 ## The player's switch
 

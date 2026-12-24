@@ -45,6 +45,9 @@ fn cfg() -> AlarmConfig {
     }
 }
 
+/// What the engine gets when a ring with the local sound is stopped here.
+const SILENCED: [PlayerCommand; 2] = [PlayerCommand::Stop, PlayerCommand::StopLocal];
+
 struct Rig {
     engine: Receiver<EngineCommand>,
     /// Shares the engine queue with the alarm.
@@ -555,7 +558,7 @@ async fn snooze_then_stop_from_the_inputs() {
     assert!(is_play(&r.commands()[0]));
     r.inputs.send(AlarmInput::Stop).await.unwrap();
     r.until("stopped", |r| r.ringing.borrow().is_none()).await;
-    assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    assert_eq!(r.commands(), SILENCED);
     // Still enabled for tomorrow.
     assert!(load_saved(&r.path()).0.alarms[0].enabled);
     // No server: nothing to tell.
@@ -1160,33 +1163,68 @@ async fn alarms_switched_off_for_the_player_keep_their_own_state() {
     assert!(requests.recv().await.unwrap().contains("alarmsEnabled"));
 }
 
+/// What LMS answers to the first, second and third command of a client.
+const DONE: [&str; 3] = [
+    include_str!("../../../melosik-lms/fixtures/jivealarm_stop.json"),
+    r#"{"id": 2, "result": {}}"#,
+    r#"{"id": 3, "result": {}}"#,
+];
+
 #[tokio::test]
 async fn what_an_alarm_does_here_reaches_the_server_as_player_commands() {
-    for (body, told, args) in [
+    const PLAYING: &str = r#"{"id": 2, "result": {"mode": "play"}}"#;
+    const PAUSED: &str = r#"{"id": 2, "result": {"mode": "pause"}}"#;
+    let snooze = include_str!("../../../melosik-lms/fixtures/jivealarm_snooze.json");
+    let end = r#"["jivealarm","stop:1"]"#;
+    let stop = r#"["stop"]"#;
+    let pause = r#"["pause","1"]"#;
+    let status = r#"["status","-","1","#;
+    for (told, exchange) in [
+        (Told::Snoozed, vec![(r#"["jivealarm","snooze:1"]"#, snooze)]),
+        (Told::SnoozeStopped, vec![(end, DONE[0])]),
+        (Told::Stopped, vec![(end, DONE[0]), (stop, DONE[1])]),
+        (Told::Pause, vec![(pause, DONE[0]), (status, PAUSED)]),
         (
-            include_str!("../../../melosik-lms/fixtures/jivealarm_stop.json"),
-            Told::Stopped,
-            r#"["jivealarm","stop:1"]"#,
-        ),
-        (
-            include_str!("../../../melosik-lms/fixtures/jivealarm_snooze.json"),
-            Told::Snoozed,
-            r#"["jivealarm","snooze:1"]"#,
-        ),
-        (
-            include_str!("../../../melosik-lms/fixtures/jivealarm_stop.json"),
             Told::Pause,
-            r#"["pause","1"]"#,
+            vec![(pause, DONE[0]), (status, PLAYING), (stop, DONE[2])],
         ),
     ] {
-        let (port, mut requests) = serve(vec![body]).await;
+        // One reply more than expected, so that a request too many would be seen.
+        let bodies = exchange.iter().map(|(_, body)| *body);
+        let (port, mut requests) = serve(bodies.chain([DONE[0]]).collect()).await;
         let mac = Mac([2, 0, 0, 0, 0, 1]);
         tell_server(Ipv4Addr::LOCALHOST, port, mac, told)
             .await
             .unwrap();
-        let request = requests.recv().await.unwrap();
-        assert!(request.contains(args), "{request}");
+        for (args, _) in exchange {
+            let request = requests.recv().await.unwrap();
+            assert!(request.contains(args), "{told:?}: {request}");
+        }
+        assert!(requests.try_recv().is_err(), "{told:?}: one request more");
     }
+}
+
+#[tokio::test]
+async fn the_music_is_stopped_even_when_the_server_does_not_end_its_alarm() {
+    let mac = Mac([2, 0, 0, 0, 0, 1]);
+    let (port, mut requests) = serve(vec!["not json", DONE[1]]).await;
+    let refused = tell_server(Ipv4Addr::LOCALHOST, port, mac, Told::Stopped).await;
+    assert!(refused.unwrap_err().contains("not valid JSON"));
+    assert!(requests.recv().await.unwrap().contains("jivealarm"));
+    assert!(requests.recv().await.unwrap().contains(r#"["stop"]"#));
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        let unanswered = listener.accept().await.unwrap();
+        let (sock, _) = listener.accept().await.unwrap();
+        let request = answer(sock, DONE[1]).await;
+        drop(unanswered);
+        request
+    });
+    let late = tell_server(Ipv4Addr::LOCALHOST, port, mac, Told::Stopped).await;
+    assert!(late.unwrap_err().contains("not ended"));
+    assert!(server.await.unwrap().contains(r#"["stop"]"#));
 }
 
 #[tokio::test]
@@ -1269,7 +1307,7 @@ async fn an_alarm_disabled_while_ringing_goes_silent() {
     off.enabled = false;
     r.inputs.send(AlarmInput::Synced(vec![off])).await.unwrap();
     r.until("silent", |r| r.ringing.borrow().is_none()).await;
-    assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    assert_eq!(r.commands(), SILENCED);
     r.task.abort();
 }
 
@@ -1651,7 +1689,7 @@ async fn the_latest_command_wins_over_one_the_full_queue_refused() {
         tokio::time::sleep(TICK).await;
         seen.extend(r.commands());
     }
-    assert_eq!(seen, vec![PlayerCommand::StopLocal]);
+    assert_eq!(seen, SILENCED);
     r.task.abort();
 }
 
@@ -1675,7 +1713,7 @@ async fn a_save_that_never_returns_holds_neither_the_sound_nor_the_buttons() {
     assert!(is_play(&r.commands()[0]));
     r.inputs.send(AlarmInput::Stop).await.unwrap();
     r.until("stopped", |r| r.ringing.borrow().is_none()).await;
-    assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    assert_eq!(r.commands(), SILENCED);
     r.task.abort();
 }
 
@@ -1756,12 +1794,75 @@ async fn snooze_and_stop_are_told_to_the_server_without_waiting_for_it() {
     // Stopped while snoozed: the server may still hold its own snooze.
     r.inputs.send(AlarmInput::Stop).await.unwrap();
     r.until("told", |r| r.tells().len() == 2).await;
-    assert_eq!(r.tells()[1], (Ipv4Addr::LOCALHOST, Told::Stopped));
+    assert_eq!(r.tells()[1], (Ipv4Addr::LOCALHOST, Told::SnoozeStopped));
     // Neither ringing nor snoozed: nothing more to tell.
     r.inputs.send(AlarmInput::Stop).await.unwrap();
     r.inputs.send(AlarmInput::Snooze).await.unwrap();
     tokio::time::sleep(TICK * 2).await;
     assert_eq!(r.tells().len(), 2);
+    assert_eq!(r.commands(), vec![], "music started since goes on");
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn stop_silences_the_music_of_the_alarm_here_and_on_the_server() {
+    for server in [Some(Ipv4Addr::LOCALHOST), None] {
+        let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+        r.server.send_replace(server);
+        r.status.stream_playing.store(true, Relaxed);
+        r.status.stream_audible.store(true, Relaxed);
+        r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+        r.inputs.send(AlarmInput::Stop).await.unwrap();
+        r.until("stopped", |r| r.ringing.borrow().is_none()).await;
+        assert_eq!(r.commands(), vec![PlayerCommand::Stop]);
+        let told: Vec<_> = server.map(|ip| (ip, Told::Stopped)).into_iter().collect();
+        assert_eq!(r.tells(), told);
+        r.task.abort();
+    }
+}
+
+/// The server sends the stop back to the player and says that its alarm ended.
+#[tokio::test(start_paused = true)]
+async fn the_echo_of_a_stop_touches_neither_the_next_alarm_nor_its_snooze() {
+    let next = LocalAlarm {
+        id: "b".into(),
+        time_s: 7 * 3600 + 60,
+        ..seven(None)
+    };
+    let snooze = cfg().snooze;
+    let r = rig(Some(&toml_of(&saved(vec![seven(None), next]))), None, 8).await;
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.news.send(told(ServerAlarmState::Idle, snooze)).unwrap();
+    let play = |on| {
+        r.status.stream_playing.store(on, Relaxed);
+        r.status.stream_audible.store(on, Relaxed);
+    };
+    let echo = || {
+        r.status.server_stops.fetch_add(1, Relaxed);
+        play(false);
+        r.news.send(told(ServerAlarmState::Idle, snooze)).unwrap();
+    };
+    let rings = |r: &Rig| r.ringing.borrow().as_ref().map(|ring| ring.id.clone());
+    r.until("the first alarm", |r| rings(r).as_deref() == Some("a"))
+        .await;
+    r.news
+        .send(told(ServerAlarmState::Ringing, snooze))
+        .unwrap();
+    play(true);
+    tokio::time::sleep(TICK * 3).await;
+    r.inputs.send(AlarmInput::Stop).await.unwrap();
+    r.until("stopped", |r| rings(r).is_none()).await;
+    echo();
+    r.until("the next alarm", |r| rings(r).as_deref() == Some("b"))
+        .await;
+    tokio::time::sleep(TICK * 3).await;
+    assert_eq!(rings(&r).as_deref(), Some("b"));
+
+    r.inputs.send(AlarmInput::Snooze).await.unwrap();
+    r.until("snoozed", |r| rings(r).is_none()).await;
+    echo();
+    tokio::time::sleep(snooze + TICK * 3).await;
+    assert_eq!(rings(&r).as_deref(), Some("b"), "rings again");
     r.task.abort();
 }
 
@@ -1786,7 +1887,7 @@ async fn the_built_in_sound_pauses_what_plays_here_and_on_the_server() {
         assert_eq!(r.tells(), told);
         r.inputs.send(AlarmInput::Stop).await.unwrap();
         r.until("stopped", |r| r.ringing.borrow().is_none()).await;
-        assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+        assert_eq!(r.commands(), SILENCED);
         r.task.abort();
     }
 }
@@ -2101,7 +2202,7 @@ async fn a_ring_ends_at_once_when_the_server_deleted_its_alarm() {
     assert!(is_play(&r.commands()[0]));
     r.news.send(AlarmInput::Deleted("a".into())).unwrap();
     r.until("ended", |r| r.ringing.borrow().is_none()).await;
-    assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    assert_eq!(r.commands(), SILENCED);
     assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, Told::Stopped)]);
     r.until("the wake is for the next alarm", |r| {
         r.rtc.wake() == Some(base() + Duration::from_secs(3610))
@@ -2131,9 +2232,10 @@ async fn the_server_is_told_to_stop_only_when_the_current_alarm_is_gone() {
     // Deleted from another client: only the list says it, and the server still holds its snooze.
     r.inputs.send(AlarmInput::Synced(vec![])).await.unwrap();
     r.until("told", |r| r.tells().len() == 2).await;
-    assert_eq!(r.tells()[1], (Ipv4Addr::LOCALHOST, Told::Stopped));
+    assert_eq!(r.tells()[1], (Ipv4Addr::LOCALHOST, Told::SnoozeStopped));
     tokio::time::sleep(cfg().snooze + TICK * 2).await;
     assert!(r.ringing.borrow().is_none());
+    assert_eq!(r.commands(), vec![], "music started since goes on");
     r.task.abort();
 }
 
@@ -2159,9 +2261,14 @@ async fn an_alarm_turned_off_while_it_rings_or_is_snoozed_stops_on_the_server_to
             r.inputs.send(input.clone()).await.unwrap();
             tokio::time::sleep(TICK * 2).await;
             assert_eq!(*r.ringing.borrow(), None, "{case}");
-            let stopped = (Ipv4Addr::LOCALHOST, Told::Stopped);
+            let (told, sent) = if snoozed {
+                (Told::SnoozeStopped, vec![])
+            } else {
+                (Told::Stopped, vec![PlayerCommand::Stop])
+            };
             let tells = r.tells();
-            assert_eq!(tells.last(), Some(&stopped), "{case}");
+            assert_eq!(tells.last(), Some(&(Ipv4Addr::LOCALHOST, told)), "{case}");
+            assert_eq!(r.commands(), sent, "{case}");
             assert_eq!(tells.len(), 1 + usize::from(snoozed), "{case}");
             r.task.abort();
         }
@@ -2207,7 +2314,7 @@ async fn a_ring_goes_on_with_the_copy_of_its_alarm_and_the_server_is_not_stopped
     assert_eq!(r.tells(), vec![]);
     r.inputs.send(AlarmInput::Stop).await.unwrap();
     r.until("stopped", |r| r.ringing.borrow().is_none()).await;
-    assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    assert_eq!(r.commands(), SILENCED);
     assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, Told::Stopped)]);
     r.task.abort();
 }

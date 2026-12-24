@@ -3225,7 +3225,7 @@ async fn rings_its_source(bench: &LmsBench, mac: Mac, url: &str, heard: Option<(
         // LMS ends its alarm without silencing it, and puts the volume back only if nothing
         // plays: both are the work of the app.
         until(&c, "silence and the earlier volume", FOLLOWED, |np| {
-            np.mode == PlayMode::Stop && np.volume == VOLUME
+            np.mode == PlayMode::Stop && np.volume == Some(VOLUME)
         })
         .await;
         if heard.is_none() {

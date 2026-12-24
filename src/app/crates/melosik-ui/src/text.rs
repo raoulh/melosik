@@ -91,6 +91,7 @@ pub enum Label {
     DimmedWhite,
     DarkRed,
     NightPreview,
+    UseTheme,
     PlaybackWaveform,
     WaveformHint,
     LmsServer,
@@ -243,8 +244,10 @@ impl Lang {
             (Lang::Fr, DimmedWhite) => "Blanc atténué",
             (Lang::En, DarkRed) => "Dark red",
             (Lang::Fr, DarkRed) => "Rouge sombre",
-            (Lang::En, NightPreview) => "Preview: time, date and next alarm on black.",
-            (Lang::Fr, NightPreview) => "Aperçu : heure, date et prochain réveil sur fond noir.",
+            (Lang::En, NightPreview) => "Tap a theme to see it full screen.",
+            (Lang::Fr, NightPreview) => "Touchez un thème pour le voir en plein écran.",
+            (Lang::En, UseTheme) => "Use this theme",
+            (Lang::Fr, UseTheme) => "Choisir ce thème",
             (Lang::En, PlaybackWaveform) => "Playback waveform",
             (Lang::Fr, PlaybackWaveform) => "Onde de lecture",
             (Lang::En, WaveformHint) => "Plain bar when off",
@@ -542,7 +545,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 78] = [
+    const LABELS: [Label; 79] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -611,6 +614,7 @@ mod tests {
         Label::DimmedWhite,
         Label::DarkRed,
         Label::NightPreview,
+        Label::UseTheme,
         Label::PlaybackWaveform,
         Label::WaveformHint,
         Label::LmsServer,

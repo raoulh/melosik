@@ -91,6 +91,7 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_settings(model.settings_view());
     ui.set_language(model.language_view());
     ui.set_night_theme(model.night_theme_view());
+    show_preview(ui, model);
     ui.set_night(model.night_view(wall));
     ui.set_asleep(model.asleep());
     let mut editor = model.editor_view(at);
@@ -104,6 +105,13 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
         ui.set_ring(model.ringing_view(wall));
     }
     ui.set_ringing(ringing);
+}
+
+/// A closed preview keeps what it showed, for its slide to end.
+fn show_preview(ui: &AppWindow, model: &Model) {
+    if let Some(data) = model.preview_view() {
+        ui.set_night_preview(data);
+    }
 }
 
 /// The model closes the page as soon as it is left, to send its value and give the knob back;
@@ -237,6 +245,9 @@ pub fn wire_commands(
         let at = page_clock();
         delete::show(&ui, &model, at);
         transition::leave(&ui, &mut model, at);
+        if ui.get_page() != Page::NightPreview {
+            model.preview_close();
+        }
         if ui.get_page() != Page::AlarmVolume
             && let Some(command) = model.volume_leave()
             && page_sink.send(command).is_err()
@@ -308,6 +319,23 @@ pub fn wire_commands(
     ui.on_choose_night_theme(move |tint| {
         let theme = NightTheme::from(tint);
         let _ = s.send(UiCommand::Setting(SettingChange::NightTheme(theme)));
+    });
+    let (preview_model, weak) = (alarm_model.clone(), ui.as_weak());
+    ui.on_preview_night_theme(move |tint| {
+        let mut model = preview_model.borrow_mut();
+        model.preview_open(tint.into());
+        if let Some(ui) = weak.upgrade() {
+            show_preview(&ui, &model);
+        }
+    });
+    let (preview_model, weak) = (alarm_model.clone(), ui.as_weak());
+    ui.on_step_night_preview(move |steps| {
+        let mut model = preview_model.borrow_mut();
+        if model.preview_step(steps)
+            && let Some(ui) = weak.upgrade()
+        {
+            show_preview(&ui, &model);
+        }
     });
     // A lost touch only brings the night clock back sooner, or is repeated to wake it.
     let s = sink.clone();
@@ -783,6 +811,9 @@ pub fn show_scene(
     if let Some(night_theme) = &scene.night_theme_text {
         ui.set_night_theme(night_theme.clone());
     }
+    if let Some(preview) = &scene.night_preview_text {
+        ui.set_night_preview(preview.clone());
+    }
     if let Some(language) = &scene.language_text {
         ui.set_language(language.clone());
     }
@@ -834,6 +865,7 @@ mod tests {
 
     mod delete;
     mod pick;
+    mod preview;
     mod slide;
 
     const SIZES: [(u32, u32); 5] = [
@@ -875,7 +907,9 @@ mod tests {
                 let side = w.min(h);
                 let (x0, y0) = ((w - side) / 2, (h - side) / 2);
                 let lit = cap.pixels.iter().filter(|p| luma(**p) > 0).count();
-                let night = ui.get_asleep() && !ui.get_ringing();
+                // The preview is the night clock, black around it.
+                let night =
+                    !ui.get_ringing() && (ui.get_asleep() || ui.get_page() == Page::NightPreview);
                 let least = if night { 100 } else { 4 };
                 assert!(
                     lit > (side * side / least) as usize,

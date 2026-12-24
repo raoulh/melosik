@@ -433,8 +433,8 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme), each with whether the menu or a link opened it, and whether the full-screen
-menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
+Settings, Language, Night theme, its preview), each with whether the menu or a link opened it,
+and whether the full-screen menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
 `menu-open` back from it. `wire_navigation` connects the window callbacks to it on the UI
 thread; every step is a few vector operations, nothing waits.
 
@@ -965,8 +965,8 @@ busy opens the screen at its next take.
 
 ### Settings screen
 
-Opened from the menu, its header shows back, which leads to the menu. Three pages: `SettingsPage`
-and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage`
+Opened from the menu, its header shows back, which leads to the menu. Its pages: `SettingsPage`
+and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `NightPreviewPage`
 (`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
 (`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
 after each change; the file and its rules are in
@@ -993,12 +993,35 @@ after each change; the file and its rules are in
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
 - **Night theme**: amber, dimmed white or dark red, each row with a sample of the time in its
-  color. Kept in `settings.toml`, used the next time the night Clock shows.
+  color. A row opens the [preview](#night-theme-preview) of its theme and changes nothing by
+  itself. The choice is kept in `settings.toml`, used the next time the night Clock shows.
 - **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
   says so at the bottom of the Settings page, and the list scrolls above it, its last visible
   row cut so that the scroll shows. Its subtitle gives the reason: storage unavailable (the
   marker `paths.data_unavailable` exists at start-up, or the last write failed) or saved by a
   newer version of the app.
+
+### Night theme preview
+
+The night Clock itself (`NightClock`) in the theme shown, with the current time, date and next
+alarm, the theme name, a dot per theme and "Use this theme". The alarm line is higher than on
+the night Clock, to leave room for the dots and the key.
+
+- A horizontal swipe or a notch of the knob goes to the next or previous theme, in the order of
+  the list, and stops at both ends. The theme changes at once: nothing slides over the black.
+- "Use this theme" sends `SettingChange::NightTheme` and goes back to the list; the close key
+  goes back without sending anything.
+- The page takes the knob with `UiCommand::TakeKnob` like [Alarm volume](#alarm-volume), so
+  the player volume does not move. It is given back when the page is left, under a ringing
+  alarm and under the night Clock.
+- For five minutes after it opens, after a touch, a notch of the knob or a wake, it reports
+  itself as in use once a second: neither the light sensor nor `idle_s` interrupts it, and the
+  backlight stays at the day level. Then it stops, and the [night rules](#night-mode) apply as
+  on any page. By day it stays on screen until left.
+- The night Clock covers it instead of replacing it. Once woken, the preview is there for five
+  more minutes and takes the knob again. The touch or notch that wakes does nothing else; while
+  the night Clock shows, the knob is not taken. An alarm longer than `idle_s`, at night, leaves
+  the night Clock over the preview; a touch brings it back.
 
 ## States
 
@@ -1030,7 +1053,8 @@ drives the backlight. Keys: [config.md](config.md#night).
 **Night Clock**
 - It shows when it is night and nobody touched the screen or the knob for `idle_s`. It
   replaces the page in use: the app goes back to the Clock, the menu closes and **an alarm
-  being edited is dropped without being saved**.
+  being edited is dropped without being saved**. The one exception is the
+  [theme preview](#night-theme-preview), found again on waking.
 - The first touch, or the first notch of the knob, lights the day Clock at full brightness and
   does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
   that a page is in use, once a second at most; on a desktop, moving the mouse counts.

@@ -9,7 +9,7 @@ import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState 
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog } from "confirm.slint";
 import { LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
-import { NightClock, NightColors, NightData, NightThemeData, NightThemePage, NightTint } from "night.slint";
+import { NightClock, NightColors, NightData, NightPreviewData, NightPreviewPage, NightThemeData, NightThemePage, NightTint } from "night.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 import { VolumeData, VolumePage } from "volume.slint";
@@ -18,7 +18,7 @@ export {
     Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData,
-    NightData, NightThemeData, NightTint,
+    NightData, NightThemeData, NightPreviewData, NightTint,
     VolumeData,
 }
 
@@ -75,6 +75,7 @@ export component AppWindow inherits Window {
     in property <SettingsData> settings;
     in property <LanguageData> language;
     in property <NightThemeData> night-theme;
+    in property <NightPreviewData> night-preview;
     // The night clock covers the pages.
     in property <bool> asleep;
     in property <NightData> night;
@@ -82,7 +83,24 @@ export component AppWindow inherits Window {
     in property <RowSwipeData> alarm-swipe;
     in property <ConfirmData> confirm;
     in property <VolumeData> alarm-volume;
-    property <bool> knob-taken: root.alarm-volume.knob;
+    property <bool> knob-taken: root.alarm-volume.knob
+        || (root.page == Page.night-preview && !root.ringing && !root.asleep);
+    // The preview is looked at without being touched: for this long after the last use it must
+    // neither dim nor give way to the night clock. The night policy sees these as touches.
+    property <int> preview-hold-s: 300;
+    property <int> preview-unused-s;
+    property <bool> preview-up: root.page == Page.night-preview && !root.asleep;
+    property <int> preview-turns: root.night-preview.turns;
+    changed preview-up => { root.preview-unused-s = 0; }
+    changed preview-turns => { root.preview-unused-s = 0; }
+    Timer {
+        interval: 1s;
+        running: root.preview-up && root.preview-unused-s < root.preview-hold-s;
+        triggered => {
+            root.preview-unused-s += 1;
+            root.touched();
+        }
+    }
     changed knob-taken => { root.take-knob(root.knob-taken); }
     in property <bool> ringing;
     in property <RingingData> ring;
@@ -147,6 +165,8 @@ export component AppWindow inherits Window {
     // 0 English, 1 French.
     callback choose-language(int);
     callback choose-night-theme(NightTint);
+    callback preview-night-theme(NightTint);
+    callback step-night-preview(int);
     // A touch by day, at most one a second, and the one that wakes the night clock.
     callback touched;
     callback wake;
@@ -192,7 +212,12 @@ export component AppWindow inherits Window {
             if root.editor.open {
                 root.editor-back();
             }
-            root.choose(Page.clock);
+            // The night clock covers the preview, which is still there once woken.
+            if root.page != Page.night-preview {
+                root.choose(Page.clock);
+            } else {
+                root.end-slide();
+            }
         }
     }
     callback browse-open-home(int);
@@ -273,7 +298,10 @@ export component AppWindow inherits Window {
         // Hidden at night: what changes on the pages, a track or its time, redraws nothing.
         ActivityArea {
             visible: !root.asleep;
-            touched => { root.touched(); }
+            touched => {
+                root.preview-unused-s = 0;
+                root.touched();
+            }
             // Page slide: both pages are opaque, only whole pages move.
             SwipeGestureHandler {
                 handle-swipe-left: root.page == Page.clock;
@@ -436,7 +464,24 @@ export component AppWindow inherits Window {
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
-                choose(tint) => { root.choose-night-theme(tint); }
+                preview(tint) => {
+                    root.preview-night-theme(tint);
+                    root.open(Page.night-preview);
+                }
+            }
+            if root.holds(Page.night-preview): NightPreviewPage {
+                visible: root.seen(Page.night-preview);
+                x: root.x-of(Page.night-preview);
+                width: root.side;
+                height: root.side;
+                night: root.night;
+                data: root.night-preview;
+                close => { root.back(); }
+                step(steps) => { root.step-night-preview(steps); }
+                choose(tint) => {
+                    root.choose-night-theme(tint);
+                    root.back();
+                }
             }
             if root.holds(Page.alarm-volume): VolumePage {
                 visible: root.seen(Page.alarm-volume);

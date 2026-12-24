@@ -39,7 +39,7 @@ Notes:
 
 | Reference | Item | Qty | Price read |
 |---|---|---|---|
-| Omron D2F-01F | snooze bar micro switch | 2 | €1.53 (TME), €1.84 (DigiKey) |
+| Omron D2F-01F | snooze pad micro switch | 2 | €1.53 (TME), €1.84 (DigiKey) |
 | Omron B3F-4055 | 12 × 12 tactile button, standby | 1 | €0.48 (DigiKey) |
 | Omron B32-1610 | Ø9.5 cap for B3F | 1 | €0.46 (DigiKey) |
 | Bourns PEC11R-4215F-S0024 | spare encoder (24 pulses per turn) | option | €2.71 (DigiKey) |
@@ -99,41 +99,57 @@ of the budget; the PCB itself is not priced.
 | 2×20 female header, 2.54 mm | 1 | to buy, once the pins above the amp are measured |
 | right-angle 1×2 pin header with its jumper cap | 2 | to buy |
 | male strip 2.54 mm, 23 pins cut in 9 + 5 + 9, for the RP2040-Zero | 1 | to buy |
-| USB cable, USB-A to USB-C, from the Luckfox to the RP2040-Zero | 1 | to be chosen before the layout: its plug sets the place of the module |
-| M2.5 screws and printed support that hold the board | - | not decided |
+| USB cable, USB-A to USB-C, from the Luckfox to the RP2040-Zero | 1 | to be chosen before the layout: its plug sets the place of the module. An angled USB-A plug and about 25 to 30 cm (estimated) for the [recommended route](enclosure-a.md#route-of-the-usb-cable-of-the-bridge), not decided; price not read |
+| M2.5 × 30 screws and nuts, on the printed support of the 3D model | 2 | see [Screws, inserts and small hardware](#screws-inserts-and-small-hardware) |
 
 ## Screws, inserts and small hardware
 
 Nothing here is bought. Quantities come from the 3D model; where each one goes:
-[enclosure-a.md](enclosure-a.md#screws-and-inserts). Prices read on 2026-12-22, incl. VAT, excl.
-shipping; "not read" means no vendor page was read, and the line is not in the budget.
+[enclosure-a.md](enclosure-a.md#screws-and-inserts). Prices incl. VAT, excl. shipping, with the
+date they were read; "not read" means no vendor page was read, and the line is not in the budget.
 
-| Item | Needed | Pack read | Price |
-|---|---|---|---|
-| M3 × 5.7 heat-set insert, hole Ø4.0 × 6.7 mm | 30 | ruthex RX-M3x5.7, bag of 100 (3DJake) | €8.99 |
-| ISO 10642 countersunk screw M3 × 8 | 14 | Audiophonics 10932, 2 bags of 10 at €1.90 | €3.80 |
-| ISO 10642 countersunk screw M3 × 10 | 4 | Audiophonics 6202, bag of 10, last items | €0.50 |
-| ISO 4762 cap screw M3 × 6 | 10 | Audiophonics 14737, bag of 10, last items | €0.51 |
-| ISO 4762 cap screw M3 × 8 | 2 | Audiophonics 8109, bag of 10, last items | €0.60 |
-| Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 |
-| | | **Total read** | **€15.70** |
-| ISO 4762 cap screw M3 × 10, speaker | 6 | | not read |
-| ISO 4762 cap screw M3 × 12, radiator | 4 | | not read |
-| ISO 4762 cap screw M3, standby circuit | 2 | length to be chosen with the board | not read |
-| ISO 4762 cap screw M2.5 × 12 | 4 | | not read |
-| M3 nut, 2.4 mm high | 4 | | not read |
-| M2.5 nut, 2 mm high | 4 | | not read |
-| M3 washer, 0.5 mm thick (ISO 7089), speaker and radiator, covering a Ø4.3 hole on the speaker | 10 | | not read |
-| Steel pin Ø2 × 14 mm, snooze bar pivot | 2 | | not read |
-| Foam 1 mm thick, behind the screen | 1 | | not read |
-| Glue for the chamber back, removable sealant for the top and the wire hole | 1 each | | not read |
+| Item | Needed | Pack read | Price | Read |
+|---|---|---|---|---|
+| M3 × 5.7 heat-set insert, hole Ø4.0 × 6.7 mm | 30 | ruthex RX-M3x5.7, bag of 100 (3DJake) | €8.99 | 2026-12-22 |
+| ISO 10642 countersunk screw M3 × 8: chamber back, drawer, plinth | 14 | Audiophonics 10932, 2 bags of 10 at €1.90 | €3.80 | 2026-12-24 |
+| ISO 4762 cap screw M3 × 6: standby circuit | 2 | Audiophonics 14737, bag of 10 | €0.51 | 2026-12-24 |
+| ISO 4762 cap screw M3 × 8: screen clamp | 4 | Audiophonics 8109, bag of 10, last items | €0.60 | 2026-12-22 |
+| ISO 4762 cap screw M3 × 10: radiator | 4 | Audiophonics 6212, stainless, bag of 10 | €0.70 | 2026-12-24 |
+| ISO 4762 cap screw M3 × 16: snooze pad | 4 | Audiophonics 12328, black steel 8.8, bag of 10 | €1.80 | 2026-12-24 |
+| ISO 7380-1 button head screw M3 × 10, **steel**: speaker | 6 | Audiophonics 6210, black steel 10.9, bag of 10 | €1.20 | 2026-12-24 |
+| M3 washer, 0.5 mm thick, speaker, covering a Ø4.3 hole | 6 | Audiophonics 12048, stainless, bag of 10 | €0.70 | 2026-12-24 |
+| M3 nut, 2.4 mm high: UPS module | 4 | Audiophonics 4483, steel DIN 934, bag of 10 | €0.80 | 2026-12-24 |
+| M2.5 nut, 2 mm high: Luckfox (4), bridge board (2) | 6 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
+| Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 | 2026-12-24 |
+| Magnet Ø6 × 2 mm: speaker ring (6), rear cap (8) | 14 | supermagnete S-06-02-N, 2 packs of 10 at €0.31 each | €6.20 | 2026-12-24 |
+| | | **Total read** | **€27.30** | |
+| ISO 10642 countersunk screw M3 × 14: UPS module | 4 | | not read | |
+| M2.5 × 14 screw: Luckfox | 4 | | not read | |
+| M2.5 × 30 screw: bridge board | 2 | | not read | |
+| Stick-on feet, under the plinth | 4 | | not read | |
+| Foam 1 mm thick, behind the screen | 1 | | not read | |
+| Sealant for the chamber back and the wire hole, glue dot for the light sensor board | 1 each | | not read | |
+| Strip board 1.6 mm, for the snooze and standby circuits (standby: 32 × 24 mm) | 1 | | not read | |
 
+- The speaker screws must be steel: the magnets of the ring stick to their heads. A stainless A2
+  or A4 screw does not hold them.
+- Magnet pull: about 740 g each, on thick steel and in contact (page of the S-06-02-N, read
+  2026-12-24). It is not the pull of the cap, magnet to magnet through the prints: to be tried.
+- 12328, the M3 × 16 screws: the address of the page says "wood screw", its title an M3 cap screw.
+  Check the thread on receipt.
+- The eight magnets of the rear cap are not needed if it is held by clips, and the feet can be
+  printed: both are
+  [choices to confirm](enclosure-a.md#choices-to-confirm-before-printing) before any order.
+- No M3 × 14 countersunk screw was seen in the part of the Audiophonics list that was read
+  (8, 10, 12, 16 and 20 mm). The screws of the AMP Pro are not counted: its holes are to be
+  measured.
+- Not needed any more: the M3 × 10 countersunk screws of the UPS module (now × 14), the M3 × 12 of
+  the radiator, the two Ø2 × 14 steel pins of the snooze bar, the screws and the removable sealant
+  of the separate top, the M3 × 8 of the screen frame.
 - The model takes its insert hole diameter from the RS PRO 204-0616 vendor page. The price of
   that insert could not be read. The ruthex page gives the same length (5.7 mm) and diameters of
-  3.9, 4.0 and 4.6 mm, but no hole: to be tried on the insert test piece before the shell is
+  3.9, 4.0 and 4.6 mm, but no hole: to be tried on the insert test piece before the body is
   printed.
-- Audiophonics 6202: the page says M3 × 10 in its title and M3 × 16 in one heading, to be checked
-  on receipt.
 
 ## To choose or to buy elsewhere
 
@@ -141,11 +157,11 @@ shipping; "not read" means no vendor page was read, and the line is not in the b
 |---|---|---|
 | 3 unprotected 18650 cells, 67 mm at most | about €18 (estimated) | module + cells budgeted at €46 |
 | 12.6 V 2 A mains adapter, 5.5 × 2.1 plug | €10 (estimated) | model not chosen |
-| 40-pin 0.5 mm pitch FFC ribbon, 150 mm | estimated in the wiring line | contact direction to be checked |
+| 40-pin 0.5 mm pitch FFC ribbon, **200 mm**, not bought yet | estimated in the wiring line, price not read | for example [LCSC C6936368](https://www.lcsc.com/product-detail/C6936368.html), contacts on the same side (page read 2026-12-24, no price shown). Contact direction to be checked on the two connectors first. 250 mm if the connector cannot be reached: [enclosure-a.md](enclosure-a.md#choices-to-confirm-before-printing) |
 | Ambient light sensor: BH1750 on a GY-302 module (purchase accepted on 2026-12-19, not ordered yet) | €2.40 incl. VAT (BerryBase, read 2026-12-19) | I2C 0x23, [controls.md](controls.md#light-sensor); alternatives Adafruit 4681 €4.50, M5Stack U136 €6.50 (BerryBase, same day) |
 | 3.3 kΩ (×2) and 820 Ω (×2) resistors, wires, Dupont connectors | estimated in the wiring line | [controls.md](controls.md#pins) |
 | 2 × 2.2 kΩ I2C pull-ups, a jumper and a wire for the AMP Pro /ENABLE and booster | estimated in the wiring line | bench wiring, replaced by the [bridge board](#bridge-board); mandatory: the AMP-PRO V3.2 has no I2C pull-ups and stays off without /ENABLE low and the booster high; no level shifter ([audio.md](audio.md#usb-to-i2s-bridge)) |
-| PETG or ASA filament, front panel fabric | €15 (estimated) | the 3D model has a printed grille and uses no fabric |
+| Matt PLA filament, 2 spools of 1 kg: sand and black | €60 (estimated) | from Spectrum PLA Matte at €29.99 a spool, 3DJake, read 2026-12-24; brand and sand colour not chosen. The parts weigh 1.47 kg if printed solid, less with infill; supports are not counted. The material of the final enclosure (PETG or ASA) is still open. No fabric: the grille is printed |
 
 Innomaker HiFi AMP Pro, if it replaces the Amp4: $39 to 42 on the Innomaker site, excl.
 shipping.
@@ -163,9 +179,9 @@ shipping.
 | UPS Module 3S (LAFVIN) and 3 18650 cells | €46 |
 | 12.6 V mains adapter | €10 |
 | Encoder, volume knob, switches, sensor, wiring | €20 |
-| Filament, fabric | €15 |
-| Inserts, screws, standoffs (read prices only) | €16 |
-| **Total** | **€311** |
+| Filament, 2 spools | €60 |
+| Inserts, screws, standoffs, magnets (read prices only) | €27 |
+| **Total** | **€367** |
 
 With the Louder Raspberry HAT instead of the Amp4: about €65 less. With the Innomaker
 AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype starts with the
@@ -185,8 +201,15 @@ AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
 - ruthex M3 × 5.7 inserts: https://www.3djake.com/ruthex/threaded-insert-m3-100-pieces
 - RS PRO 204-0616 insert: https://uk.rs-online.com/web/p/threaded-inserts/2040616
 - Screws and standoffs at Audiophonics:
-  [10932](https://www.audiophonics.fr/en/screwing-c-96.html) (category page),
-  [6202](https://www.audiophonics.fr/en/countersunk-head-screw/screw-tfhc-countersunk-head-inox-a2-btr-m3x10mm-x10-p-6202.html),
+  [10932](https://www.audiophonics.fr/en/countersunk-head-screw/9-steel-nickel-plated-tfhc-screw-m3x8mm-silver-x10-p-10932.html),
   [14737](https://www.audiophonics.fr/en/cylindrical-head-screw/tchc-screw-cylindrical-head-inox-a2-btr-m3x6mm-x10-p-14737.html),
   [8109](https://www.audiophonics.fr/en/cylindrical-head-screw/screw-tchc-cylindrical-head-inox-a2-btr-m3x8mm-x10-p-8109.html),
-  [14754](https://www.audiophonics.fr/en/spacers/brass-spacers-female-female-m3x12mm-x10-p-14754.html)
+  [14754](https://www.audiophonics.fr/en/spacers/brass-spacers-female-female-m3x12mm-x10-p-14754.html),
+  [6212](https://www.audiophonics.fr/en/cylindrical-head-screw/tchc-screw-cylindrical-head-inox-btr-m3x10mm-x10-p-6212.html),
+  [12328](https://www.audiophonics.fr/en/cylindrical-head-screw/hexagon-socket-cylindrical-head-wood-screw-m3x16mm-88-steel-black-x10-p-12328.html),
+  [6210](https://www.audiophonics.fr/en/button-head-screw/screw-tbhc-crowned-head-steel-109-black-btr-m3x10mm-x10-p-6210.html),
+  [12048](https://www.audiophonics.fr/en/visserie-rondelles/stainless-steel-flat-washer-m3x05mm-x10-p-12048.html),
+  [4483](https://www.audiophonics.fr/en/visserie-ecrous/nut-metal-m3-din-934-8-x10-p-4483.html),
+  [10274](https://www.audiophonics.fr/en/visserie-ecrous/inox-hex-nuts-a2-din934-m25x2mm-x10-p-10274.html)
+- Magnets: https://www.supermagnete.fr/eng/disc-magnets-neodymium/disc-magnet-6mm-2mm_S-06-02-N
+- Matt PLA: https://www.3djake.com/bambu-lab/pla-matte

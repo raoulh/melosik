@@ -52,7 +52,7 @@ task file goes to `archive/tasks/`.
 | [SQ-75](tasks/SQ-75.md) | Supervisor: ready signal outside the log, an app that cannot be killed | merged (PR #46) | SQ-74 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-75/notes.md` (steps 1 to 4), with those of SQ-73 and SQ-74 |
 | [SQ-77](tasks/SQ-77.md) | Supervisor: a reboot that always happens, a supervisor that always comes back | merged (PR #50) | SQ-75 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-77/notes.md` (sections 1 to 9), with those of SQ-57 and SQ-75 |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | merged (PR #45) | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-18/notes.md` once the amp bench plays, first the voltage at full scale of each amp, before any listening |
-| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: print none of these parts, the form changes (D-45, D-46); measurements only; then print and dry fit in 8 steps, `docs/hardware/enclosure-a.md` (Printing and dry fit); four choices to confirm before the parts they block |
+| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: these parts are replaced by the Hublot form (SQ-110); measurements only, `docs/hardware/enclosure-a.md` (To be measured on receipt) |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 12 W with the filter running, 3.8 W without it |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
@@ -62,7 +62,7 @@ task file goes to `archive/tasks/`.
 | [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | merged (PR #55) | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-84/notes.md` on the board, lux readings first |
 | [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86, SQ-90 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; task file completed from round 6 |
 | [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | merged (PR #56) | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-87/notes.md` on the board, 17 and 18 first |
-| [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; how the built-in sound is stored in LMS is checked first; takes the small findings of SQ-89 (follow-ups) |
+| [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | merged (PR #77) | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 43 steps of `scratch/SQ-88/notes.md` (a radio, an album, the built-in sound with and without the network, Stop and Snooze, two alarms at the same minute) |
 | [SQ-89](tasks/SQ-89.md) | Alarms: the "all alarms off" switch of the player no longer erases each alarm's own state | merged (PR #70) | SQ-83 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-89/notes.md` on the board |
 | [SQ-90](tasks/SQ-90.md) | UI: on-screen keyboard, player name | merged (PR #73) | SQ-83, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-90/notes.md` on the board, typing speed and missed keys first |
 | [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | merged (PR #63) | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | ⏸ | human: part 1 of `scratch/SQ-91/notes.md` on the board (13 steps, by hand with `wpa_cli`), part 2 with SQ-92 |
@@ -79,6 +79,8 @@ task file goes to `archive/tasks/`.
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
+| [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure, then answer the open choices (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable; `docs/hardware/enclosure-a.md`). `a-drawer` and `a-rear-cap` not before that |
+| [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | sq-111-enclosure-choices | SQ-110 | hw-designer | hw-reviewer | 🧑 | human: answer the six choices of the task file (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable). Then the drawer and the rear cap can be drawn for good |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -676,17 +678,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `default_failing` and `failing` (`melosik/src/alarm.rs`) survive a change of server: a warning
     missing or a misleading "readable again" in the log; reset them when the address changes, not
     at each reconnection;
-- All alarms off, left out of SQ-89 (reviews in `scratch/SQ-89/`); the first five go with SQ-88,
-  same code:
-  - "Alarm saved, but off" can show long after its action, if the switch goes off hours after a
-    refused second command: keep the time of the failure, drop it after about a minute
-    (`melosik-ui/src/view.rs`, `left_off`);
-  - two tests assert less than their name says (`melosik/src/alarm/tests.rs`): the stop told to
-    the server for a replaced alarm (`tells()`), the two reads around a deletion;
-  - no test fails if the UI gets its answer before the local alarm (`controller.rs`), and the
-    double send test of `ui/tests.rs` is red only some of the time without `biased`;
-  - a repeating alarm turned off while it rings ends here, but LMS is not told to stop;
-  - a source the copy does not know has no station name until the next read;
+- All alarms off, left out of SQ-89 (reviews in `scratch/SQ-89/`):
   - the Alarms screen does not say that the player's switch is why every alarm shows off;
   - after an update from the previous version, saving from the editor before the first read of LMS
     sends the alarm off;
@@ -743,6 +735,25 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the order of the themes is written three times (list, dots, knob): a new theme goes in all three;
   - a full settings queue drops a choice in silence, as for every setting;
   - no test covers the night Clock arriving during the slide back from the preview;
+- Hublot form in the CAD, left out of SQ-110 (reviews in `scratch/SQ-110/`):
+  - the choices of the human and the text points of the second review are SQ-111; the decision that
+    amends D-9, D-10 and D-41 is written with the answers;
+  - gauge and fuse of the wires from the battery to the amp, before the first power-up;
+  - length of the screen ribbon: measure the tail of the screen before buying it;
+  - no price read yet for a few screws, the feet, the foam, the sealant and the ribbon;
+  - temperature inside at full power, before the drawer is frozen;
+- Source of an alarm, left out of SQ-88 (reviews in `scratch/SQ-88/`):
+  - SQ-112: a ring or a snooze resumed after a restart, a Stop told to the server when it comes back;
+  - no entry sets an alarm back to "Current playlist", and the root of "Pick a source" does not show
+    the category of the current source: to decide with the human;
+  - a source over 4096 bytes set elsewhere goes to the current playlist at the first edit;
+  - a favorite renamed in LMS keeps its old name on the device;
+  - a one-off alarm turned off from another controller while it rings keeps ringing here;
+  - names from `alarm playlists` and the name of the server are not composed to NFC;
+  - a paged list answered by `networkerror` shows empty, without error or Retry, in Browse and in the
+    picker (`melosik-lms/src/slimbrowse.rs`);
+  - once Snooze has closed the ring screen the device has no Stop key for that snooze;
+  - the test LMS has no playlist folder (`bin/lib/lms_bench.sh`): no saved playlist on the bench;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -814,8 +825,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the page cache and the start-up time on the board; dropping the 1080 px side is the
     lever (`software/ui.md`, "Text outside the embedded glyphs");
 - Glyphs, left out of SQ-54 (reviews in `scratch/SQ-54/`):
-  - the alarm source (`NextAlarm.source`) is empty today: compose it on the io thread once a
-    station fills it;
   - the server host shown in the UI comes from the config and is not composed;
   - the glyph test rebuilds its `distinct` set on every pass of its loop (`text.rs`).
   - the binary pushes one UI update a second even when nothing changed, and sees a resize up

@@ -330,7 +330,8 @@ one value the banner showed, never a sum. A volume set by another controller les
 - Répéter and Arrêter during a ring send `jivealarm snooze:1` or `jivealarm stop:1` (player
   commands, as Jive does). They act on the alarm the server is ringing and do nothing without
   one. They are sent without waiting, with a 3 s timeout; a failure is logged at WARN and never
-  delays the local stop.
+  delays the local stop. LMS ends its alarm without silencing the music, so a ring that is
+  stopped also sends `stop` ([alarm.md](alarm.md#stop)).
 - The `status` subscription asks `alarmData:1` (LMS 9.1.2, `Slim/Control/Queries.pm`,
   `statusQuery`). LMS pushes a status after every `alarm` notification of the player and every
   change of `alarmSnoozeSeconds`, about 1 s later. It adds:
@@ -345,6 +346,16 @@ one value the banner showed, never a sum. A volume set by another controller les
 
   None of them names the alarm that rings. An alarm whose sound is a `cli://` command never
   goes `active`. What the local alarm does with them: [alarm.md](alarm.md#answer-given-on-the-server).
+- A `cli://` alarm URL is a command, its words split at `__` (LMS 9.1.2, `Slim/Utils/Alarm.pm`,
+  `sound`): LMS runs it instead of ringing, sends no notification, and sets neither power nor
+  volume. An unknown command is refused, with a line at INFO only, and the alarm keeps its URL
+  and its repeat. "Built-in sound" is such a URL
+  ([alarm.md](alarm.md#built-in-sound-as-a-source)).
+- The URL an alarm can store for a menu entry is `presetParams.favorites_url`
+  (`Slim/Control/XMLBrowser.pm`), the one a favorite would keep: `db:…` for an album,
+  `file://…` for a track or a saved playlist, the stream for a radio. LMS gives it only to an
+  entry that plays; a folder of the music library has none. `alarm add` and `alarm update` store
+  any `url` without a check.
 - The alarm fixtures (`cometd_alarm_*.json`, `alarms_enabled_*.json`, `jivealarm_*.json`) are
   recorded from LMS 9.1.2; only the Cometd `clientId` was replaced by that of
   `cometd_handshake.json`.
@@ -353,7 +364,9 @@ one value the banner showed, never a sum. A volume set by another controller les
   pages of 100, ten at most; an entry without a URL ("Use Current Playlist") is skipped.
   Each page is bounded like every reply, at 4 MiB (`MAX_REPLY`, `melosik-net/src/transport.rs`).
   An alarm URL longer than 4096 bytes is not kept in the local copy, with a WARN: such an alarm
-  still rings, but editing it from the screen sets it to the current playlist.
+  still rings, but the editor shows "Current playlist" for it, and OK after any change, the time
+  alone included, sends `url:0`: the source is lost in LMS too. The screen does not
+  offer such a source (`MAX_ALARM_URL`, `melosik-core`).
   The fixture `alarm_playlists.json` is recorded from the bench server (LMS 9.1.2).
 
 ## Radios: ICY metadata and dropped streams

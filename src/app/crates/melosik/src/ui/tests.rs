@@ -404,6 +404,7 @@ fn card(hour: u8, minute: u8, day: AlarmDay) -> NextAlarm {
         minute,
         day,
         source: String::new(),
+        built_in: false,
     }
 }
 
@@ -413,6 +414,7 @@ fn card_at(at: SystemTime, now: SystemTime, zone: &TimeZone) -> Option<NextAlarm
             at,
             zone: zone.clone(),
             station: None,
+            built_in: false,
         },
         now,
     )
@@ -424,6 +426,7 @@ fn the_card_names_the_station_of_the_alarm() {
         at: instant("2026-12-16T07:00:00Z"),
         zone: TimeZone::UTC,
         station: Some("Radio Nova".into()),
+        built_in: false,
     };
     let shown = next_alarm(&next, instant("2026-12-16T06:00:00Z")).unwrap();
     assert_eq!(shown.source, "Radio Nova");
@@ -502,6 +505,7 @@ async fn the_card_follows_the_deadline_and_hides_without_alarm() {
         at: instant("2026-12-16T07:00:00Z"),
         zone: TimeZone::UTC,
         station: None,
+        built_in: false,
     };
     let (tx, rx) = watch::channel(Some(ring.clone()));
     let task = tokio::spawn(next_alarm_card(rx, bridge.clone(), move || now));
@@ -532,6 +536,7 @@ async fn no_refresh_tick_runs_while_there_is_no_card() {
         at: far,
         zone: TimeZone::UTC,
         station: None,
+        built_in: false,
     }));
     let task = tokio::spawn(next_alarm_card(rx, bridge.clone(), move || {
         counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -554,6 +559,7 @@ async fn the_card_day_changes_at_midnight_without_a_new_deadline() {
         at: instant("2026-12-17T07:00:00Z"),
         zone: TimeZone::UTC,
         station: None,
+        built_in: false,
     }));
     let task = tokio::spawn(next_alarm_card(rx, bridge.clone(), move || {
         *clock.lock().unwrap()
@@ -688,13 +694,16 @@ async fn the_player_switch_reaches_the_screen_before_the_list_it_masks() {
         first[..2],
         [UiUpdate::AlarmsOn(false), UiUpdate::Alarms(Vec::new())]
     );
-    switch.send_replace(true);
-    list.send_replace(Vec::new());
-    tokio::task::yield_now().await;
-    assert_eq!(
-        bridge.take(),
-        [UiUpdate::AlarmsOn(true), UiUpdate::Alarms(Vec::new())]
-    );
+    // An order left to chance would come out right half of the time.
+    for _ in 0..32 {
+        switch.send_replace(true);
+        list.send_replace(Vec::new());
+        tokio::task::yield_now().await;
+        assert_eq!(
+            bridge.take(),
+            [UiUpdate::AlarmsOn(true), UiUpdate::Alarms(Vec::new())]
+        );
+    }
     // Off and on again before the screen looked: a switch moved by a tap is put right by it.
     switch.send_replace(false);
     switch.send_replace(true);

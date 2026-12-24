@@ -571,6 +571,9 @@ struct Held {
 fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
     let mut fresh = model.editor_view(at);
     fresh.days = kept_rows(ui.get_editor().days, fresh.days);
+    if !fresh.open {
+        ui.set_picking(false);
+    }
     ui.set_editor(fresh);
     // The editor opening closed the row moved aside.
     ui.set_alarm_swipe(model.swipe_view());
@@ -611,14 +614,25 @@ fn follower<S: PageScreen + 'static>(screen: Rc<RefCell<S>>) -> (Page, Tell) {
 pub struct Screens {
     browse: Rc<RefCell<browse_screen::BrowseScreen>>,
     queue: Rc<RefCell<queue_screen::QueueScreen>>,
+    picker: Option<Rc<RefCell<browse_screen::BrowseScreen>>>,
 }
 
 impl Screens {
+    /// "Pick a source", which is no page: it is opened from the alarm editor.
+    pub fn with_picker(mut self, picker: Rc<RefCell<browse_screen::BrowseScreen>>) -> Self {
+        self.picker = Some(picker);
+        self
+    }
+
     pub fn answer(&self, ui: &AppWindow, answer: LmsAnswer) {
         // Each borrow ends before the page changes, which tells the screens.
         let plays = match answer.ticket.lane {
             Lane::Browse => self.browse.borrow_mut().answer(ui, answer),
             Lane::Queue => self.queue.borrow_mut().answer(ui, answer),
+            Lane::Pick => match &self.picker {
+                Some(picker) => picker.borrow_mut().answer(ui, answer),
+                None => false,
+            },
             _ => false,
         };
         if plays {
@@ -628,16 +642,25 @@ impl Screens {
 
     pub fn apply(&self, ui: &AppWindow, update: &UiUpdate) {
         self.browse.borrow_mut().apply(ui, update);
+        if let Some(picker) = &self.picker {
+            picker.borrow_mut().apply(ui, update);
+        }
         self.queue.borrow_mut().apply(ui, update);
     }
 
     pub fn set_server(&self, ui: &AppWindow, detail: String) {
         self.browse.borrow_mut().set_server(ui, detail.clone());
+        if let Some(picker) = &self.picker {
+            picker.borrow_mut().set_server(ui, detail.clone());
+        }
         self.queue.borrow_mut().set_server(ui, detail);
     }
 
     pub fn thumbs(&self, ui: &AppWindow, arrived: Vec<Arrived>) {
         self.browse.borrow_mut().thumbs(ui, arrived.clone());
+        if let Some(picker) = &self.picker {
+            picker.borrow_mut().thumbs(ui, arrived.clone());
+        }
         self.queue.borrow_mut().thumbs(ui, arrived);
     }
 }
@@ -650,7 +673,11 @@ pub fn wire_pages(
 ) -> Screens {
     // Queue after Browse: under Now Playing both are left, and Queue wants its covers then.
     follow_pages(ui, vec![follower(browse.clone()), follower(queue.clone())]);
-    Screens { browse, queue }
+    Screens {
+        browse,
+        queue,
+        picker: None,
+    }
 }
 
 fn follow_pages(ui: &AppWindow, screens: Vec<(Page, Tell)>) {
@@ -840,6 +867,10 @@ pub fn show_scene(
     if let Some(browse) = scene.browse {
         scenes::browse::show(ui, browse);
     }
+    ui.set_picking(false);
+    if let Some(pick) = scene.pick {
+        scenes::pick::show(ui, pick);
+    }
     if let Some(queue) = scene.queue {
         scenes::queue::show(ui, queue).map_err(|e| format!("{}: {e}", scene.name))?;
     }
@@ -913,6 +944,7 @@ mod tests {
     mod keyboard;
     mod keyboard_press;
     mod keyboard_slide;
+    mod pick;
     mod preview;
     mod slide;
 

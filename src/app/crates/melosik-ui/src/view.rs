@@ -4,9 +4,9 @@
 use std::time::Duration;
 
 use melosik_core::{
-    ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
-    NightTheme, NotKept, NowPlaying, PlayMode, Ringing, SettingChange, SettingsView, Tickets,
-    Track, UiCommand, UiUpdate,
+    BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest,
+    NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, Ringing, SettingChange, SettingsView,
+    Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -38,6 +38,10 @@ pub const VOLUME_HIDE_AFTER: Duration = Duration::from_secs(2);
 
 /// The banner of a failed transport key covers the keys: it gives them back after this long.
 pub const TRANSPORT_HIDE_AFTER: Duration = Duration::from_secs(4);
+
+/// The copy is read again well within this time after a change: a switch it finds off later was
+/// not left off by that change.
+const LEFT_OFF_READ_BACK: Duration = Duration::from_secs(60);
 
 /// Local time, already converted from the system clock and the time zone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -95,9 +99,9 @@ pub struct Model {
     alarms: Vec<LmsAlarm>,
     /// The player's switch over all its alarms: off, none rings and every row shows off.
     alarms_on: bool,
-    /// LMS took an alarm but not the player's switch. Said only while the copy has the switch
-    /// off: it may have been on in LMS all along.
-    left_off: bool,
+    /// When LMS took an alarm but not the player's switch. Said only while the copy has the
+    /// switch off: it may have been on in LMS all along.
+    left_off: Option<Duration>,
     /// The latest request that turns the alarms on.
     turn_on_seq: Option<u64>,
     alarm_lane: Tickets,
@@ -169,7 +173,7 @@ impl Model {
             asleep: false,
             alarms: Vec::new(),
             alarms_on: true,
-            left_off: false,
+            left_off: None,
             turn_on_seq: None,
             alarm_lane: Tickets::new(Lane::Alarms),
             switched: Vec::new(),
@@ -333,7 +337,7 @@ impl Model {
             seq: ticket.seq,
         });
         self.switch_pending = true;
-        self.left_off = false;
+        self.left_off = None;
         // Whatever the copy says of the player's switch: it may have moved since.
         let action = if spec.enabled {
             self.turn_on_seq = Some(ticket.seq);
@@ -368,7 +372,7 @@ impl Model {
     }
 
     fn show_editor(&mut self, editor: Editor) {
-        self.left_off = false;
+        self.left_off = None;
         self.swipe.close();
         self.alarm_volume.close();
         self.editor = Some(editor);
@@ -384,6 +388,26 @@ impl Model {
     pub fn editor_close(&mut self) {
         self.alarm_volume.close();
         self.editor = None;
+    }
+
+    /// Whether the source can be chosen now; its lists would hide the answer to OK.
+    pub fn editor_can_pick(&self) -> bool {
+        self.editor.as_ref().is_some_and(|e| !e.saving)
+    }
+
+    pub fn editor_url(&self) -> Option<&str> {
+        self.editor.as_ref().and_then(Editor::url)
+    }
+
+    /// False when nothing changed: the editor is closed or waits for the answer to OK.
+    pub fn editor_source(&mut self, url: String, name: Option<String>) -> bool {
+        match self.editor.as_mut().filter(|e| !e.saving) {
+            Some(editor) => {
+                editor.source(url, name);
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn editor_is_open(&self) -> bool {
@@ -435,20 +459,20 @@ impl Model {
     fn answer(&mut self, answer: &LmsAnswer, at: Duration) {
         let left_off = matches!(answer.result, Err(LmsFailure::AlarmsLeftOff(_)));
         if left_off {
-            self.left_off = true;
+            self.left_off = Some(at);
             self.switched.retain(|s| !s.on);
         } else if answer.ticket.lane == Lane::Alarms {
             if answer.result.is_err() {
                 self.switched.retain(|s| s.seq != answer.ticket.seq);
             } else if self.turn_on_seq == Some(answer.ticket.seq) {
-                self.left_off = false;
+                self.left_off = None;
             }
         }
         if self.transport.is_latest(answer.ticket) {
             self.transport_failure = answer.result.as_ref().err().map(|f| (f.clone(), at));
         } else if answer.ticket.lane == Lane::AlarmDefault {
             self.alarm_volume.answer(answer);
-            self.refresh_editor_volume();
+            self.refresh_editor();
         } else if answer.ticket.lane == Lane::PlayerName {
             self.name.answer(answer, at);
         } else if self.alarm_lane.is_latest(answer.ticket) {
@@ -473,10 +497,10 @@ impl Model {
         }
     }
 
-    fn refresh_editor_volume(&mut self) {
+    fn refresh_editor(&mut self) {
         let default = self.alarm_volume.default_volume();
         if let Some(editor) = self.editor.as_mut() {
-            editor.refresh_volume(&self.alarms, default);
+            editor.refresh(&self.alarms, default);
         }
     }
 
@@ -530,16 +554,22 @@ impl Model {
                     self.swipe.close();
                 }
                 self.alarms = list.clone();
-                self.refresh_editor_volume();
+                self.refresh_editor();
                 if !self.switch_pending {
                     self.switched.clear();
                 }
             }
             UiUpdate::AlarmsOn(on) => {
+                // Known on until now: a switch off long after the refusal is somebody's choice.
+                let chosen = self.alarms_on
+                    && self
+                        .left_off
+                        .is_some_and(|since| at.saturating_sub(since) > LEFT_OFF_READ_BACK);
+                if *on || chosen {
+                    self.left_off = None;
+                }
                 self.alarms_on = *on;
-                if *on {
-                    self.left_off = false;
-                } else if !self.switch_pending {
+                if !*on && !self.switch_pending {
                     self.switched.clear();
                 }
             }
@@ -554,7 +584,7 @@ impl Model {
             }
             UiUpdate::AlarmDefaultVolume(volume) => {
                 self.alarm_volume.set_default(*volume);
-                self.refresh_editor_volume();
+                self.refresh_editor();
             }
             // The knob belongs to one page at a time.
             UiUpdate::Knob(turns) if self.keyboard_knob() => {
@@ -618,7 +648,12 @@ impl Model {
         if let Some(next) = &self.next_alarm {
             data.has_alarm = true;
             data.alarm_time = text::clock_time(next.hour, next.minute).into();
-            data.alarm_label = lang.alarm_label(next.day, &next.source).into();
+            let source = if next.built_in {
+                lang.label(Label::BuiltInSound)
+            } else {
+                &next.source
+            };
+            data.alarm_label = lang.alarm_label(next.day, source).into();
         }
         let (card, label) = if !self.network_up {
             data.banner = true;
@@ -863,6 +898,15 @@ impl Model {
         UiCommand::Setting(SettingChange::Waveform(!self.settings.waveform))
     }
 
+    /// None for the current playlist and for a source whose name is not known.
+    fn source_name<'a>(&self, url: Option<&str>, station: Option<&'a str>) -> Option<&'a str> {
+        if url == Some(BUILT_IN_SOUND) {
+            Some(self.lang.label(Label::BuiltInSound))
+        } else {
+            station
+        }
+    }
+
     fn row(&self, alarm: &LmsAlarm) -> AlarmRow {
         let minutes = alarm.spec.time.as_secs() / 60 % (24 * 60);
         AlarmRow {
@@ -872,7 +916,7 @@ impl Model {
                 .alarm_row_label(
                     &alarm.spec.days,
                     alarm.spec.repeat,
-                    alarm.station.as_deref(),
+                    self.source_name(alarm.spec.url.as_deref(), alarm.station.as_deref()),
                 )
                 .into(),
             enabled: self.shown_enabled(alarm),
@@ -915,7 +959,7 @@ impl Model {
             data.banner = true;
             data.banner_title = lang.label(Label::ServerUnreachable).into();
             data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
-        } else if self.left_off && !self.alarms_on {
+        } else if self.left_off.is_some() && !self.alarms_on {
             data.banner = true;
             data.banner_title = lang.label(Label::AlarmLeftOff).into();
             data.banner_sub = lang.label(Label::AlarmsNotTurnedOn).into();
@@ -985,6 +1029,15 @@ impl Model {
             minute: format!("{:02}", editor.minute()).into(),
             days_label: lang.label(Label::Days).into(),
             days: ModelRc::new(VecModel::from(days)),
+            source: lang.label(Label::Source).into(),
+            source_sub: match editor.url() {
+                None => lang.label(Label::CurrentPlaylist),
+                Some(url) => self
+                    .source_name(Some(url), editor.station())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(url),
+            }
+            .into(),
             volume: lang.label(Label::Volume).into(),
             volume_sub: volume.unwrap_or_default().into(),
             ..Default::default()
@@ -1179,6 +1232,7 @@ mod tests {
                 minute: 5,
                 day: AlarmDay::Today,
                 source: "Radio Nova".into(),
+                built_in: false,
             })),
             S(1),
         );
@@ -1405,6 +1459,7 @@ mod tests {
             minute: 5,
             day: AlarmDay::Tomorrow,
             source: "Radio Nova".into(),
+            built_in: false,
         };
         assert!(m.apply(&UiUpdate::NextAlarm(Some(next)), S(0)));
         let c = m.clock_view(&wall(), S(0));
@@ -1662,6 +1717,7 @@ mod tests {
             minute: 0,
             day,
             source: "Radio Nova".into(),
+            built_in: false,
         };
         m.apply(&UiUpdate::NextAlarm(Some(next(AlarmDay::Tomorrow))), S(0));
         let d = m.menu_view();
@@ -1952,6 +2008,7 @@ mod tests {
                 volume: Some(40),
                 url: Some(format!("http://radio/{id}")),
                 shuffle: None,
+                picked: None,
             },
         }
     }
@@ -2188,6 +2245,20 @@ mod tests {
         assert!(banner(&m).is_some());
     }
 
+    #[test]
+    fn a_switch_off_long_after_a_refusal_is_not_blamed_on_it() {
+        for (read, said) in [(60, true), (61, false)] {
+            let mut m = connected(Lang::En);
+            let (seq, ..) = turn_on(m.alarm_toggle(1));
+            m.apply(&alarm_answer(seq, left_off()), S(0));
+            m.apply(&UiUpdate::AlarmsOn(false), S(read));
+            assert_eq!(banner(&m).is_some(), said, "read back after {read} s");
+            // Once said, it does not depend on when the same switch is read again.
+            m.apply(&UiUpdate::AlarmsOn(false), S(3600));
+            assert_eq!(banner(&m).is_some(), said, "read back after {read} s");
+        }
+    }
+
     /// The switch then goes off in LMS before the screen saw it on.
     #[test]
     fn the_banner_ends_with_the_next_alarm_turned_on() {
@@ -2400,6 +2471,49 @@ mod tests {
             .iter()
             .map(|d| (d.name.to_string(), d.on))
             .collect()
+    }
+
+    #[test]
+    fn the_source_row_and_the_list_name_what_the_alarm_plays() {
+        for (lang, source, built_in, current) in [
+            (Lang::En, "Source", "Built-in sound", "Current playlist"),
+            (Lang::Fr, "Source", "Son intégré", "Playlist en cours"),
+        ] {
+            let mut m = connected(lang);
+            assert!(!m.editor_can_pick(), "closed");
+            assert!(!m.editor_source("u".into(), None), "closed");
+            m.editor_open(0);
+            let v = m.editor_view(S(0));
+            assert_eq!(
+                (v.source.as_str(), v.source_sub.as_str()),
+                (source, "France Inter")
+            );
+            assert!(m.editor_can_pick());
+            assert!(m.editor_source(BUILT_IN_SOUND.into(), None));
+            assert_eq!(m.editor_url(), Some(BUILT_IN_SOUND));
+            assert_eq!(m.editor_view(S(0)).source_sub, built_in);
+            assert!(m.editor_source("http://unknown".into(), None));
+            assert_eq!(m.editor_view(S(0)).source_sub, "http://unknown");
+            assert!(m.editor_source("u".into(), Some("Kind of Blue".into())));
+            assert_eq!(m.editor_view(S(0)).source_sub, "Kind of Blue");
+            assert!(m.editor_ok().is_some());
+            assert!(!m.editor_can_pick(), "waits for the answer");
+            assert!(!m.editor_source("v".into(), None), "waits for the answer");
+            assert_eq!(m.editor_url(), Some("u"));
+            m.editor_close();
+            m.editor_new();
+            assert_eq!(m.editor_view(S(0)).source_sub, current);
+
+            let mut own = alarm("s", 7, 0, &[1], true);
+            own.spec.url = Some(BUILT_IN_SOUND.into());
+            let row = m.row(&own);
+            assert!(row.label.contains(built_in), "{}", row.label);
+            // Neither the current playlist nor a source without a name has one here.
+            own.spec.url = Some("http://unknown".into());
+            let unknown = m.row(&own).label;
+            own.spec.url = None;
+            assert_eq!(m.row(&own).label, unknown);
+        }
     }
 
     #[test]

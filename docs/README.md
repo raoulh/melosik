@@ -23,7 +23,7 @@ To work on the project: [../CLAUDE.md](../CLAUDE.md).
 | [hardware/audio.md](hardware/audio.md) | amps, speaker, passive radiator |
 | [hardware/power.md](hardware/power.md) | 3S UPS module, battery, rails, mains, PoE |
 | [hardware/enclosure-a.md](hardware/enclosure-a.md) | enclosure A: layout, dimensions, wiring, assembly |
-| [hardware/controls.md](hardware/controls.md) | rotary encoder, snooze bar, standby button, sensor |
+| [hardware/controls.md](hardware/controls.md) | rotary encoder, snooze pad, standby button, sensor |
 | [hardware/bom.md](hardware/bom.md) | parts to buy, suppliers, recorded prices |
 
 Hardware project (drawing generator, CAD, acoustics): [../hw/](../hw/README.md).

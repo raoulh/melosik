@@ -3,13 +3,14 @@
 
 use melosik_core::{
     ActionKind, ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    LmsRequest, MENU_PAGE, MenuCommand, MenuItem, MenuPage, Ticket, Tickets, UiCommand, UiUpdate,
+    LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuPage, Ticket,
+    Tickets, UiCommand, UiUpdate,
 };
 
 use crate::text::{Label, Lang};
 use crate::window::Paged;
 
-/// The entries of the Browse home, in the order shown.
+/// The entries of the Browse home and of "Pick a source".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HomeEntry {
     Library,
@@ -17,6 +18,11 @@ pub enum HomeEntry {
     Favorites,
     Services,
     Search,
+    /// The sound of the app itself: the server knows nothing of it.
+    BuiltIn,
+    Playlists,
+    Albums,
+    Folders,
 }
 
 impl HomeEntry {
@@ -28,15 +34,29 @@ impl HomeEntry {
         HomeEntry::Search,
     ];
 
+    /// What an alarm can play, in the order shown.
+    pub const SOURCES: [HomeEntry; 6] = [
+        HomeEntry::BuiltIn,
+        HomeEntry::Favorites,
+        HomeEntry::Radios,
+        HomeEntry::Playlists,
+        HomeEntry::Albums,
+        HomeEntry::Folders,
+    ];
+
     /// The id of the entry in the server's home menu.
-    pub fn node(self) -> &'static str {
-        match self {
+    pub fn node(self) -> Option<&'static str> {
+        Some(match self {
             HomeEntry::Library => "myMusic",
             HomeEntry::Radios => "radios",
             HomeEntry::Favorites => "favorites",
             HomeEntry::Services => "opmlmyapps",
             HomeEntry::Search => "globalSearch",
-        }
+            HomeEntry::Playlists => "myMusicPlaylists",
+            HomeEntry::Albums => "myMusicAlbums",
+            HomeEntry::Folders => "myMusicMusicFolder",
+            HomeEntry::BuiltIn => return None,
+        })
     }
 
     fn title(self) -> Label {
@@ -46,10 +66,14 @@ impl HomeEntry {
             HomeEntry::Favorites => Label::Favorites,
             HomeEntry::Services => Label::Services,
             HomeEntry::Search => Label::Search,
+            HomeEntry::BuiltIn => Label::BuiltInSound,
+            HomeEntry::Playlists => Label::Playlists,
+            HomeEntry::Albums => Label::Albums,
+            HomeEntry::Folders => Label::Folders,
         }
     }
 
-    /// None for Favorites, whose subtitle is its count.
+    /// None for Favorites, whose subtitle is its count, and for a row of one line.
     fn hint(self) -> Option<Label> {
         match self {
             HomeEntry::Library => Some(Label::LibraryHint),
@@ -57,6 +81,8 @@ impl HomeEntry {
             HomeEntry::Favorites => None,
             HomeEntry::Services => Some(Label::ServicesHint),
             HomeEntry::Search => Some(Label::SearchHint),
+            HomeEntry::BuiltIn => Some(Label::BuiltInHint),
+            HomeEntry::Playlists | HomeEntry::Albums | HomeEntry::Folders => None,
         }
     }
 }
@@ -66,7 +92,8 @@ pub struct HomeRow {
     pub entry: HomeEntry,
     pub title: &'static str,
     pub subtitle: String,
-    /// Search is shown but does nothing until it has its input screen.
+    /// Search is shown but does nothing until it has its input screen; a source of the
+    /// server, until its menu has it.
     pub enabled: bool,
 }
 
@@ -108,6 +135,8 @@ pub struct Row<'a> {
     pub opens: bool,
     /// Whether a tap does anything at all.
     pub acts: bool,
+    /// While choosing what an alarm plays: the URL a tap picks.
+    pub source: Option<&'a str>,
     pub play: bool,
     pub add: bool,
 }
@@ -145,6 +174,9 @@ enum Want {
 /// Lives on the UI thread: it parses nothing and copies one page per answer.
 pub struct Browse {
     lang: Lang,
+    /// Choosing what an alarm plays: a tap picks what plays, and nothing is ever played, added
+    /// or run.
+    picks: bool,
     tickets: Tickets,
     /// The latest request on the lane, the only answer read; see docs/software/ui.md.
     pending: Option<(Ticket, Want)>,
@@ -170,6 +202,7 @@ impl Browse {
     pub fn new(lang: Lang) -> Self {
         Self {
             lang,
+            picks: false,
             tickets: Tickets::new(Lane::Browse),
             pending: None,
             active: false,
@@ -186,6 +219,19 @@ impl Browse {
             outcome: None,
             choice: None,
         }
+    }
+
+    /// "Pick a source": the same menus, on a lane of its own.
+    pub fn picker(lang: Lang) -> Self {
+        Self {
+            picks: true,
+            tickets: Tickets::new(Lane::Pick),
+            ..Self::new(lang)
+        }
+    }
+
+    pub fn picks(&self) -> bool {
+        self.picks
     }
 
     /// The levels keep the titles the server gave: Settings is never opened over them.
@@ -222,14 +268,35 @@ impl Browse {
         self.levels.len()
     }
 
-    /// The header title: the opened entry, or "Browse" at the home.
+    /// The header title: the opened entry, or the name of the screen at the home.
     pub fn title(&self) -> &str {
+        let home = if self.picks {
+            Label::PickSource
+        } else {
+            Label::Browse
+        };
         self.levels
             .last()
-            .map_or(self.lang.label(Label::Browse), |l| &l.title)
+            .map_or(self.lang.label(home), |l| &l.title)
     }
 
     pub fn home(&self) -> Vec<HomeRow> {
+        if self.picks {
+            // All shown whatever the server has: the built-in sound can be chosen without it,
+            // and the rows do not move under the finger when its menu comes.
+            return HomeEntry::SOURCES
+                .into_iter()
+                .map(|entry| HomeRow {
+                    entry,
+                    title: self.lang.label(entry.title()),
+                    subtitle: match entry {
+                        HomeEntry::BuiltIn => self.lang.label(Label::BuiltInHint).to_owned(),
+                        _ => String::new(),
+                    },
+                    enabled: entry == HomeEntry::BuiltIn || self.home_item(entry).is_some(),
+                })
+                .collect();
+        }
         HomeEntry::ALL
             .into_iter()
             .filter(|e| self.home_item(*e).is_some())
@@ -249,9 +316,8 @@ impl Browse {
     }
 
     fn home_item(&self, entry: HomeEntry) -> Option<&MenuItem> {
-        self.root
-            .iter()
-            .find(|i| i.id.as_deref() == Some(entry.node()))
+        let node = entry.node()?;
+        self.root.iter().find(|i| i.id.as_deref() == Some(node))
     }
 
     /// Opens a home entry; the command, if any, is for the io thread.
@@ -275,8 +341,39 @@ impl Browse {
         Some(command)
     }
 
+    /// What an alarm set on the row at `index` plays: its URL and its name.
+    pub fn pick(&self, index: u32) -> Option<(String, String)> {
+        let item = self.item(index)?;
+        let url = self.source(item)?;
+        let name = first_line(&item.text);
+        let name = &name[..name.floor_char_boundary(MAX_ALARM_NAME)];
+        Some((url.to_owned(), name.to_owned()))
+    }
+
+    /// The URL is dropped by the local copy past its bound, which would leave the alarm on
+    /// another source than the one chosen.
+    fn source<'a>(&self, item: &'a MenuItem) -> Option<&'a str> {
+        let plays = item.input.is_none() && action(item, ActionKind::Play).is_some();
+        item.url
+            .as_deref()
+            .filter(|url| self.picks && plays && !url.is_empty() && url.len() <= MAX_ALARM_URL)
+    }
+
+    /// Whether a tap on the item leads to another level.
+    fn leads(&self, item: &MenuItem) -> bool {
+        if item.input.is_some() || (item.track && action(item, ActionKind::Play).is_some()) {
+            return false;
+        }
+        match action(item, ActionKind::Go) {
+            // One that is not paged is an action, not a level.
+            Some(go) if self.picks => go.paged && self.source(item).is_none(),
+            Some(_) => true,
+            None => item.is_node,
+        }
+    }
+
     fn open_item(&mut self, item: &MenuItem, title: String) -> Option<UiCommand> {
-        if item.input.is_some() {
+        if item.input.is_some() || (self.picks && !self.leads(item)) {
             return None;
         }
         if item.track
@@ -356,7 +453,11 @@ impl Browse {
         self.act(index, ActionKind::Add)
     }
 
+    /// Choosing what an alarm plays never plays or queues anything.
     fn act(&mut self, index: u32, kind: ActionKind) -> Option<UiCommand> {
+        if self.picks {
+            return None;
+        }
         let command = action(self.item(index)?, kind)?.clone();
         self.asked = self.place(index);
         Some(self.run(kind, &command))
@@ -440,7 +541,7 @@ impl Browse {
             });
             return Some(self.send(want, action));
         }
-        if self.count_due && self.root_next.is_none() {
+        if self.count_due && !self.picks && self.root_next.is_none() {
             self.count_due = false;
             let go = self
                 .home_item(HomeEntry::Favorites)
@@ -630,13 +731,13 @@ impl Browse {
     pub fn style(&self) -> Style {
         self.levels
             .last()
-            .filter(|l| l.covers)
+            .filter(|l| l.covers && !self.picks)
             .map_or(Style::List, |l| l.style)
     }
 
     /// The header shows the toggle only on a level with covers; the home stays a list.
     pub fn can_toggle(&self) -> bool {
-        self.levels.last().is_some_and(|l| l.covers)
+        !self.picks && self.levels.last().is_some_and(|l| l.covers)
     }
 
     /// Switches the level between list and grid; the choice carries to the levels opened
@@ -675,14 +776,17 @@ impl Browse {
             subtitle,
             cover: item.icon.as_ref(),
             available: true,
-            opens: item.input.is_none()
-                && (has(ActionKind::Go) || item.is_node)
-                && !(item.track && has(ActionKind::Play)),
-            acts: item.input.is_none()
-                && (has(ActionKind::Play)
-                    || has(ActionKind::Go)
-                    || item.is_node
-                    || has(ActionKind::Do)),
+            opens: self.leads(item),
+            acts: if self.picks {
+                self.source(item).is_some() || self.leads(item)
+            } else {
+                item.input.is_none()
+                    && (has(ActionKind::Play)
+                        || has(ActionKind::Go)
+                        || item.is_node
+                        || has(ActionKind::Do))
+            },
+            source: self.source(item),
             play: has(ActionKind::Play),
             add: has(ActionKind::Add),
         })
@@ -698,6 +802,7 @@ impl Browse {
             available: false,
             opens: false,
             acts: false,
+            source: None,
             play: false,
             add: false,
         })

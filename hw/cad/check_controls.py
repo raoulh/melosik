@@ -1,0 +1,154 @@
+"""Checks of the controls: travel of the snooze pad, forces on its switches, seats, light sensor."""
+
+import math
+
+from build123d import Line
+
+import controls
+import snooze
+from envelopes import snooze_switches
+from front import hull
+from measure import OVERLAP, overlap
+from shapes import *  # noqa: F403
+
+# Bending modulus and allowed stress of printed PETG, MPa. Estimated: the test piece decides.
+PETG_E, PETG_BEND = 2000, 30
+MARGIN = 0.1  # mm, smallest play of the plungers at rest and smallest travel left once they worked
+TAB_ROOM_LEFT = 0.3  # mm, above a tab bent as far as it goes
+STOP_AREA = 50  # mm2, smallest contact of the pressed pad with the frame
+TURN = 10  # degrees, largest turn of the body of the encoder with its knob
+PROBE = 12  # mm, looked at above the mouth of an insert hole
+# What the pad slides in or rests on, and what it only comes close to when it is pressed.
+PAD_FITS = ("body", "snooze-stop", "snooze-circuit", "snooze-screws")
+PAD_NEAR = ("encoder", "knob", "screen-clamp", "clamp-heads", "light-board")
+
+
+def pad_travel():
+    z = snooze.levels(hull())
+    return z["base"] - z["board"] - TOUCH["stop"]
+
+
+def pressed_pad(travel):
+    """On its stop: the anchors stay, the leaves bend. The tabs are left out, the plungers hold them."""
+    return Pos(0, 0, -travel) * snooze.snooze_pad(hull(), bend=snooze.PRELOAD + travel, with_tabs=False)
+
+
+def check_pad(report, parts, bought, pad=None):
+    travel = pad_travel()
+    pad = pressed_pad(travel) if pad is None else pad
+    solids = parts | bought
+    for name in PAD_FITS:
+        common = overlap(pad, solids[name])
+        report.add(common <= OVERLAP, f"pad pressed by {travel:.2f} mm / {name}: overlap of {common:.2f} mm3")
+    for name in PAD_NEAR:
+        report.gap(f"pad pressed / {name}", pad, solids[name])
+    # Seen from the pressed pad, the case of a switch is all that does not move.
+    report.gap("pad pressed / case of the switches", pad, snooze_switches(0), GAP - TAB_ROOM_LEFT)
+    area = overlap(Pos(0, 0, -0.1) * pad, parts["snooze-stop"]) / 0.1
+    report.add(area >= STOP_AREA, f"pad on its stop over {area:.0f} mm2 (minimum {STOP_AREA})")
+
+
+def check_switches(report):
+    """Heights are over the board. The two ends of the tolerance on the operating point count."""
+    t, s = TOUCH, D2F
+    travel = pad_travel()
+    rest, stop = t["stop"] + travel, t["stop"]
+    first, last = s["op"] + s["op_tol"], s["op"] - s["op_tol"]
+    stiffness = 16 * PETG_E * t["tab_w"] * t["tab_t"] ** 3 / t["tab_len"] ** 3
+    play = rest - max(first + s["pt"], first + s["md"])
+    report.add(play >= MARGIN - 1e-6, f"pad at rest: {play:.2f} mm between its tabs and the plungers")
+    left = last - stop - s["force"] / stiffness
+    report.add(left >= MARGIN, f"latest switch works {left:.2f} mm before the stop, its tab bent by {s['force']:g} N")
+    excess = first - s["ot"] - stop
+    stress = 12 * PETG_E * t["tab_t"] * excess / t["tab_len"] ** 2
+    report.add(excess <= t["tab_room"] - TAB_ROOM_LEFT,
+               f"tab bent by {excess:.2f} mm on a switch at its end ({t['tab_room']:g} mm free above it)")
+    report.add(stress <= PETG_BEND, f"tab: {stress:.0f} MPa (estimated limit {PETG_BEND})")
+    # Once bent down to the case of the switch, the tab pushes on the case and no more on the plunger.
+    most = stiffness * min(excess, first - s["ot"] - s["body"][2])
+    report.info(f"plunger at its end: {most:.1f} N at most, then the tab lies on the case")
+
+    span = t["anchor"][0] - BOSS / 2 - t["lug"] / 2
+    leaf = PETG_E * t["leaf_w"] * t["leaf_t"] ** 3 / span ** 3
+    bend = travel + snooze.PRELOAD
+    stress = 3 * PETG_E * t["leaf_t"] * bend / span ** 2
+    report.add(stress <= PETG_BEND, f"leaves: {stress:.0f} MPa at the stop (estimated limit {PETG_BEND})")
+    report.info(f"pad: {4 * leaf * snooze.PRELOAD:.2f} N against the roof at rest, "
+                f"{4 * leaf * bend + 2 * s['force']:.1f} N "
+                f"at the stop with both switches worked")
+
+
+def around(places):
+    """What touches a boss: its foot is square on the side it prints from."""
+    r = BOSS / 2 + 1.5
+    return Part() + [box(x - r, x + r, y - r, y + r, -FAR, FAR) for x, y in places]
+
+
+def below(z):
+    return box(-FAR, FAR, -FAR, FAR, -FAR, z)
+
+
+def check_control_seats(report, parts, bought):
+    """Each part of a contact again, without what touches."""
+    body, pad, stop = (parts[name] for name in ("body", "snooze-pad", "snooze-stop"))
+    z = snooze.levels(hull())
+    anchors = around(snooze.ANCHORS)
+    block = snooze.rounded(PAD["x"] - TOUCH["half_x"], PAD["x"] + TOUCH["half_x"], PAD["y"] - TOUCH["half_y"],
+                           PAD["y"] + TOUCH["half_y"], TOUCH["corner"], z["base"], z["roof"] - TOUCH["relief"])
+    plane = controls.heights(hull())["encoder"]
+    cap = below(bought["standby-circuit"].bounding_box().max.Z + B3F["case_h"])
+    for label, shape, other, minimum in (
+            ("snooze pad in its opening / body", pad - below(z["roof"] + 0.05), body, TOUCH["play"] - 0.01),
+            ("block of the snooze pad / body", pad & block, body, GAP / 2),
+            ("snooze pad at rest / frame without its columns", pad, stop - anchors, GAP),
+            ("snooze frame without its columns / body", stop - anchors, body, GAP),
+            ("snooze circuit / body", bought["snooze-circuit"], body, GAP),
+            ("standby board away from its bosses / body",
+             bought["standby-circuit"] - around(STANDBY_BOARD["screws"]), body, GAP),
+            ("case of the standby switch / body", bought["standby-switch"] & cap, body, GAP),
+            ("cap of the standby switch / its hole", bought["standby-switch"] - cap, body,
+             (STANDBY["hole"] - B3F["cap"][0]) / 2 - 0.01),
+            ("encoder in its frame / body", bought["encoder"] & below(plane - ENC_FIT - 0.1), body, ENC_FIT - 0.01)):
+        report.gap(label, shape, other, minimum)
+    opened = controls.openings(hull())[1]
+    left = overlap(body, opened)
+    report.add(left <= OVERLAP, f"material of the body in the openings of the top: {left:.2f} mm3")
+    report.gap("inserts of the standby board / openings of the top", controls.fixings_on_top(hull())[1], opened,
+               INSERT["wall"])
+    axis = Pos(KNOB["x"], KNOB["y"], 0)
+    for side in (-1, 1):
+        turned = axis * Rot(0, 0, side * TURN) * axis.inverse() * bought["encoder"]
+        report.add(overlap(turned, body) > OVERLAP, f"encoder held by its frame before {side * TURN:+d} degrees")
+
+
+def check_control_screws(report, parts, bought):
+    """Thread in the inserts, and the bottom of their holes probed on the body."""
+    for name, places, mouth in (
+            ("snooze", snooze.ANCHORS, snooze.levels(hull())["boss"]),
+            ("standby", STANDBY_BOARD["screws"], bought["standby-circuit"].bounding_box().max.Z)):
+        tip = bought[f"{name}-screws"].bounding_box().max.Z - mouth
+        probes = [cyl_z(x, y, 1, mouth, mouth + PROBE) for x, y in places]
+        bottom = min(PROBE * (1 - overlap(probe, parts["body"]) / probe.volume) for probe in probes)
+        report.add(MIN_THREAD <= tip < bottom, f"{name} screws: {tip:.1f} mm in the insert hole "
+                                               f"(minimum {MIN_THREAD:g}, bottom at {bottom:.1f})")
+
+
+def check_light(report, parts, bought):
+    """The sensor looks out through its hole, right under the wall."""
+    x, y = LIGHT["x"], LIGHT["y"]
+    axis = Line((x, y, d.FORM["z0"] - 20), (x, y, d.FORM["z1"] + 20))
+    top = (axis & hull()).bounding_box().max.Z
+    seen = axis & bought["light-board"]
+    depth = top - seen.bounding_box().max.Z if seen else math.inf
+    report.add(0 < depth <= d.E + 0.1, f"light sensor {depth:.2f} mm under the surface (wall of {d.E:g} mm)")
+    path = Part() + cyl_z(x, y, LIGHT["d"] - 0.2, top - depth + 0.1, top + 5) if seen else None
+    common = overlap(path, parts["body"]) if seen else math.inf
+    report.add(common <= OVERLAP, f"light hole open down to the sensor ({common:.2f} mm3 in its way)")
+
+
+def check_controls(report, parts, bought):
+    check_pad(report, parts, bought)
+    check_switches(report)
+    check_control_seats(report, parts, bought)
+    check_control_screws(report, parts, bought)
+    check_light(report, parts, bought)

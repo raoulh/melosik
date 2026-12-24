@@ -31,7 +31,7 @@ No part has been tried with the others yet. Whatever no manufacturer publishes i
  │ Luckfox Pico Ultra W (RV1106G3), Ethernet, Wi-Fi 6, eMMC    │
  │  ├─ 40-pin RGB ribbon ──▶ LF40-720720-ARK screen + GT911    │
  │  ├─ GPIO ◀── PEC11R encoder (A, B, click)                   │
- │  ├─ GPIO ◀── snooze bar (2 × D2F-01F), standby (B3F-4055)   │
+ │  ├─ GPIO ◀── snooze pad (2 × D2F-01F), standby (B3F-4055)   │
  │  ├─ I2C ◀── light sensor (BH1750), INA219 gauge             │
  │  └─ backed-up RTC (coin cell or supercap: to be checked)    │
  └─────────────────────────────────────────────────────────────┘
@@ -53,7 +53,7 @@ replaces the wires, schematic only: [hw/bridge-board](../../hw/bridge-board/READ
 | [audio.md](audio.md) | Amplifier boards compared, speaker, passive radiator, [USB to I2S bridge](audio.md#usb-to-i2s-bridge) |
 | [power.md](power.md) | 3S UPS module, cells, rails, mains adapter, PoE |
 | [enclosure-a.md](enclosure-a.md) | Enclosure A: layout, clearances, wiring, assembly; B and C in brief |
-| [controls.md](controls.md) | Encoder and volume knob, snooze bar, standby, sensor |
+| [controls.md](controls.md) | Encoder and volume knob, snooze pad, standby, sensor |
 | [bom.md](bom.md) | Shopping list by supplier, prices read, budget |
 | [bench-log.md](bench-log.md) | Bench measurements by session: AMP Pro header, I2C error rate, PLL lock, status LED |
 
@@ -72,7 +72,8 @@ The 3D models and manufacturer datasheets are listed in
 - Dayton RS100-4 speaker (the ND91-4 first planned is no longer in stock) and Dayton DMA105-PR
   passive radiator.
 - Battery: UPS Module 3S, Waveshare or its LAFVIN clone.
-- Enclosure A, 210 × 120 × 125 mm, first to be prototyped.
+- [Enclosure A](enclosure-a.md), 244.5 mm wide, 142 mm high without its plinth, about 152 mm deep,
+  first to be prototyped.
 
 ## Open hardware questions
 

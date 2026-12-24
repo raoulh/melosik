@@ -6,21 +6,30 @@
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use melosik_core::{Mac, NowPlaying, PlayMode};
+use melosik::alarm::{AlarmHandle, AlarmLink, TellAlarm, server_news, spawn};
+use melosik_alarm::AlarmInput;
+use melosik_core::{
+    ActionKind, AlarmSpec, BUILT_IN_SOUND, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuItem, MenuPage,
+    NowPlaying, PlayMode, PlayerCommand, ServerAlarm, ServerAlarmState,
+};
 use melosik_linux::file_output::{Monotonic, RealTime};
+use melosik_lms::client::Reply;
 use melosik_lms::{Client, RpcError};
-use melosik_net::HyperTransport;
+use melosik_net::{HyperTransport, LmsState, run_cometd};
+use melosik_player::EngineCommand;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
 use melosik_testkit::stamps::{self, Block, Stamped, StampedOffset, Window, stamped_offset};
 use melosik_testkit::{FakeRadio, LmsBench, Program, ReferencePlayer};
 use serde_json::Value;
 use tempfile::TempDir;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(10);
@@ -3169,24 +3178,270 @@ async fn becomes<T: std::fmt::Debug>(
     }
 }
 
-/// Another client switches all alarms off, then turns on, snoozes and stops the alarm on
-/// the server; the local alarm, fed by
-/// Cometd as in the app, follows. Takes up to 3 minutes: LMS sets alarms to the minute.
+/// The alarm of the app, reading the bench LMS; nothing plays its commands.
+struct OwnAlarm {
+    handle: AlarmHandle,
+    tell: TellAlarm,
+    commands: std::sync::mpsc::Receiver<EngineCommand>,
+    _server: watch::Sender<Option<Ipv4Addr>>,
+    _tasks: JoinSet<()>,
+    _data: TempDir,
+}
+
+impl OwnAlarm {
+    fn start(bench: &LmsBench, mac: Mac) -> Self {
+        let data = tempfile::tempdir().unwrap();
+        let text = format!(
+            "version = 1\n[server]\nhost = {:?}\nhttp_port = {}\n[paths]\ndata_dir = {:?}\n\
+             cache_dir = {:?}\n",
+            bench.host(),
+            bench.http_port(),
+            data.path(),
+            data.path(),
+        );
+        let config = melosik_config::parse(&text, None, &melosik_config::Env::default()).unwrap();
+        let ip = lms_addresses(bench).into_iter().find_map(|a| match a {
+            IpAddr::V4(ip) => Some(ip),
+            IpAddr::V6(_) => None,
+        });
+        let (server, connected) = watch::channel(None);
+        // Room for every command of the run.
+        let (engine, commands) = std::sync::mpsc::sync_channel(1024);
+        let (tell, news) = server_news();
+        let mut tasks = JoinSet::new();
+        let link = AlarmLink {
+            engine,
+            status: std::sync::Arc::default(),
+            server: connected,
+            news,
+        };
+        let handle = spawn(&mut tasks, &config, mac, None, link);
+        // After the start, as in the app: the alarm reads the server's address on a change only,
+        // and one it does not know counts as unreachable.
+        server.send_replace(Some(ip.expect("an IPv4 address")));
+        Self {
+            handle,
+            tell,
+            commands,
+            _server: server,
+            _tasks: tasks,
+            _data: data,
+        }
+    }
+}
+
+/// The events of the server for `mac`, as the app follows them.
+async fn cometd(bench: &LmsBench, mac: Mac, on_alarm: impl Fn(Option<ServerAlarm>)) {
+    let (lms, _lms) = watch::channel(LmsState::default());
+    let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+    let transport = HyperTransport::new(bench.host(), bench.http_port(), hold);
+    let backoff = melosik_lms::Backoff::new(Duration::from_millis(500), Duration::from_secs(5));
+    run_cometd(transport, mac, backoff, lms, on_alarm).await;
+}
+
+async fn alarms(c: &Client<HyperTransport>) -> Vec<LmsAlarm> {
+    match c.perform(&LmsAction::Alarms).await {
+        Ok(Reply::Alarms(list, _)) => list,
+        other => panic!("not an alarm list: {other:?}"),
+    }
+}
+
+async fn delete_alarms(c: &Client<HyperTransport>) {
+    for a in alarms(c).await {
+        c.perform(&LmsAction::AlarmDelete { id: a.id })
+            .await
+            .unwrap();
+    }
+}
+
+/// Seconds after midnight of the next whole minute, or of the one after when it is too close
+/// for a change to be read in time. The bench LMS and this test both run in UTC.
+fn next_minute() -> u64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    ((now + 15) / 60 + 1) * 60 % 86_400
+}
+
+async fn menu(c: &Client<HyperTransport>, action: LmsAction) -> MenuPage {
+    match c.perform(&action).await {
+        Ok(Reply::Menu(page)) => page,
+        other => panic!("{action:?}: not a menu: {other:?}"),
+    }
+}
+
+/// The URL the source picker takes for the first entry named `name` under the root menu's
+/// `list`.
+async fn picked_url(c: &Client<HyperTransport>, list: &str, name: &str) -> String {
+    let root = LmsAction::RootMenu {
+        start: 0,
+        count: MENU_PAGE,
+    };
+    let root = menu(c, root).await;
+    let entry = root.items.iter().find(|i| i.id.as_deref() == Some(list));
+    let entry = entry.unwrap_or_else(|| panic!("no {list} in {root:?}"));
+    let go = entry.actions.iter().find(|(k, _)| *k == ActionKind::Go);
+    let (_, command) = go.unwrap_or_else(|| panic!("{entry:?} opens nothing"));
+    let mut start = 0;
+    loop {
+        let page = LmsAction::Menu {
+            command: command.clone(),
+            input: None,
+            start,
+            count: MENU_PAGE,
+        };
+        let page = menu(c, page).await;
+        let named = |i: &&MenuItem| i.text.lines().next() == Some(name);
+        if let Some(item) = page.items.iter().find(named) {
+            let url = item.url.clone();
+            return url.unwrap_or_else(|| panic!("no URL in {item:?}"));
+        }
+        start += MENU_PAGE;
+        assert!(start < page.total, "no {name:?} in {list}");
+    }
+}
+
+/// Sets an alarm on `url` for the next minute, with an empty queue, and lets it ring on the
+/// server and in the app. `heard`: the number of tracks and the title of the first, or `None`
+/// for a source only the app plays.
+async fn rings_its_source(bench: &LmsBench, mac: Mac, url: &str, heard: Option<(u32, &str)>) {
+    const FOLLOWED: Duration = Duration::from_secs(5);
+    const VOLUME: u8 = 25;
+    let c = client(bench, mac);
+    delete_alarms(&c).await;
+    request(&c, &["playlist", "clear"]).await;
+    request(&c, &["mixer", "volume", &VOLUME.to_string()]).await;
+    let mut own = OwnAlarm::start(bench, mac);
+    let alarm = &mut own.handle;
+    // Whether the server's alarm has rung, and whether it rings.
+    let (state, mut told) = watch::channel((false, false));
+    let on_alarm = |a: Option<ServerAlarm>| {
+        let rings = a.as_ref().and_then(|a| a.state) == Some(ServerAlarmState::Ringing);
+        state.send_modify(|(rang, now)| (*rang, *now) = (*rang || rings, rings));
+        own.tell.server_alarm(a);
+    };
+    let local = || {
+        own.commands.try_iter().find_map(|c| match c {
+            EngineCommand::Player(PlayerCommand::PlayLocal(_)) => Some("play"),
+            EngineCommand::Player(PlayerCommand::StopLocal) => Some("stop"),
+            _ => None,
+        })
+    };
+    let script = async {
+        let due = next_minute();
+        let add = LmsAction::AlarmAdd(AlarmSpec {
+            time: Duration::from_secs(due),
+            days: (0..7).collect(),
+            enabled: true,
+            repeat: true,
+            volume: Some(40),
+            url: Some(url.into()),
+            shuffle: None,
+            picked: None,
+        });
+        assert!(matches!(c.perform(&add).await, Ok(Reply::AlarmId(_))));
+        let kept = alarms(&c).await.remove(0);
+        assert_eq!(kept.spec.url.as_deref(), Some(url), "as LMS lists it");
+        becomes(&mut alarm.alarms, "the local copy", FOLLOWED, |list| {
+            list.len() == 1 && list[0].url.as_deref() == Some(url)
+        })
+        .await;
+
+        let ring = Duration::from_secs(90);
+        becomes(&mut alarm.ringing, "ring", ring, Option::is_some).await;
+        if let Some((tracks, first)) = heard {
+            becomes(&mut told, "server ring", EVENT_TIMEOUT, |(rang, _)| *rang).await;
+            let np = until(&c, "the source", EVENT_TIMEOUT, |np| {
+                playing(np) && np.tracks == tracks
+            })
+            .await;
+            assert_eq!(title(&np), first, "{url}");
+            assert_eq!(local(), None, "the local sound over {url}");
+        } else {
+            let deadline = Instant::now() + FOLLOWED;
+            while local() != Some("play") {
+                assert!(Instant::now() < deadline, "no local sound for {url}");
+                tokio::time::sleep(POLL).await;
+            }
+            assert!(!told.borrow().0, "{url} rings on the server");
+            let np = c.now_playing().await.unwrap();
+            assert_eq!((np.mode, np.tracks), (PlayMode::Stop, 0), "{url}");
+        }
+        alarm.inputs.send(AlarmInput::Stop).await.unwrap();
+        becomes(&mut alarm.ringing, "stop", FOLLOWED, Option::is_none).await;
+        becomes(&mut told, "server stop", EVENT_TIMEOUT, |(_, now)| !now).await;
+        // LMS ends its alarm without silencing it, and puts the volume back only if nothing
+        // plays: both are the work of the app.
+        until(&c, "silence and the earlier volume", FOLLOWED, |np| {
+            np.mode == PlayMode::Stop && np.volume == Some(VOLUME)
+        })
+        .await;
+        if heard.is_none() {
+            assert_eq!(local(), Some("stop"), "the local sound goes on");
+        }
+        delete_alarms(&c).await;
+    };
+    tokio::select! {
+        () = cometd(bench, mac, on_alarm) => panic!("the Cometd loop ended"),
+        () = script => {}
+    }
+}
+
+/// A favorite and an album, taken from the menus as the source picker does, play from the
+/// server; the built-in sound plays from the app. Takes up to 2 minutes: LMS sets alarms to the
+/// minute.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn an_alarm_plays_what_was_picked_for_it() {
+    const FAVORITE: &str = "Bench favorite";
+    let bench = bench();
+    let players = [80, 81, 82]
+        .map(|n| ReferencePlayer::start(&bench, reference_mac(n), PLAYER_TIMEOUT).unwrap());
+    let macs = players.each_ref().map(ReferencePlayer::mac);
+    for mac in macs {
+        seen(&client(&bench, mac)).await;
+    }
+
+    let c = client(&bench, macs[0]);
+    let add = [
+        "favorites",
+        "add",
+        "url:file:///music/album/02.flac",
+        &format!("title:{FAVORITE}"),
+    ];
+    request(&c, &add).await;
+    let favorite = picked_url(&c, "favorites", FAVORITE).await;
+    let album = picked_url(&c, "myMusicAlbums", "Été à Zürich").await;
+    eprintln!("favorite {favorite}, album {album}");
+    assert!(album.starts_with("db:album."), "{album}");
+
+    tokio::join!(
+        rings_its_source(&bench, macs[0], &favorite, Some((1, "Grüße aus Köln"))),
+        rings_its_source(&bench, macs[1], &album, Some((4, "Première lueur"))),
+        rings_its_source(&bench, macs[2], BUILT_IN_SOUND, None),
+    );
+
+    let list = ["favorites", "items", "0", "50"].map(String::from).to_vec();
+    let list = c.player_request(list).await.unwrap();
+    let items = list["loop_loop"].as_array().cloned().unwrap_or_default();
+    let added = items.iter().find(|i| i["name"] == FAVORITE);
+    let id = added.and_then(|i| i["id"].as_str()).expect("the favorite");
+    request(&c, &["favorites", "delete", &format!("item_id:{id}")]).await;
+}
+
+/// Another client switches all alarms off, then turns on, snoozes and stops the alarm on the
+/// server; the local alarm, fed by Cometd as in the app, follows. Takes up to 3 minutes: LMS
+/// sets alarms to the minute.
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn the_local_alarm_follows_the_one_of_the_server() {
-    use melosik::alarm::{AlarmLink, server_news, spawn};
-    use melosik_core::{AlarmSpec, LmsAction, ServerAlarmState};
-    use melosik_lms::client::Reply;
-    use melosik_net::{LmsState, run_cometd};
     use std::cell::RefCell;
-    use tokio::sync::watch;
 
     // Well under the 60 s between two reads without an event.
     const FOLLOWED: Duration = Duration::from_secs(5);
     const SNOOZE: Duration = Duration::from_secs(15);
     const RUNG_AGAIN: Duration = Duration::from_secs(25);
-    const DAY: u64 = 86_400;
 
     let started = Instant::now();
     let bench = bench();
@@ -3194,51 +3449,15 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
     let mac = player.mac();
     let c = client(&bench, mac);
     seen(&c).await;
-    let Reply::Alarms(left, _) = c.perform(&LmsAction::Alarms).await.unwrap() else {
-        panic!("no alarm list");
-    };
-    for a in left {
-        c.perform(&LmsAction::AlarmDelete { id: a.id })
-            .await
-            .unwrap();
-    }
+    delete_alarms(&c).await;
     // What the alarm plays: it has no URL of its own.
     request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
     request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
     request(&c, &["playlist", "add", "/music/album/03.flac"]).await;
     request(&c, &["stop"]).await;
 
-    let data = tempfile::tempdir().unwrap();
-    let text = format!(
-        "version = 1\n[server]\nhost = {:?}\nhttp_port = {}\n[paths]\ndata_dir = {:?}\n\
-         cache_dir = {:?}\n",
-        bench.host(),
-        bench.http_port(),
-        data.path(),
-        data.path(),
-    );
-    let config = melosik_config::parse(&text, None, &melosik_config::Env::default()).unwrap();
-    let ip = lms_addresses(&bench).into_iter().find_map(|a| match a {
-        IpAddr::V4(ip) => Some(ip),
-        IpAddr::V6(_) => None,
-    });
-    let (_server, connected) = watch::channel(Some(ip.expect("an IPv4 address")));
-    // Room for every command of the run: nothing plays them.
-    let (engine, _commands) = std::sync::mpsc::sync_channel(1024);
-    let (tell, news) = server_news();
-    let mut tasks = tokio::task::JoinSet::new();
-    let mut alarm = spawn(
-        &mut tasks,
-        &config,
-        mac,
-        None,
-        AlarmLink {
-            engine,
-            status: std::sync::Arc::default(),
-            server: connected,
-            news,
-        },
-    );
+    let mut own = OwnAlarm::start(&bench, mac);
+    let alarm = &mut own.handle;
 
     let (state, mut told) = watch::channel(None);
     let states = RefCell::new(Vec::new());
@@ -3250,17 +3469,9 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
             }
             state.send_replace(Some(s));
         }
-        tell.server_alarm(a);
+        own.tell.server_alarm(a);
     };
-    let (lms, _lms) = watch::channel(LmsState::default());
-    let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
-    let cometd = run_cometd(
-        HyperTransport::new(bench.host(), bench.http_port(), hold),
-        mac,
-        melosik_lms::Backoff::new(Duration::from_millis(500), Duration::from_secs(5)),
-        lms,
-        on_alarm,
-    );
+    let cometd = cometd(&bench, mac, on_alarm);
 
     let script = async {
         let is = |want| move |s: &Option<ServerAlarmState>| *s == Some(want);
@@ -3280,6 +3491,7 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
             volume: None,
             url: None,
             shuffle: None,
+            picked: None,
         };
         let add = LmsAction::AlarmAdd(spec.clone());
         let Reply::AlarmId(id) = c.perform(&add).await.unwrap() else {
@@ -3303,13 +3515,7 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
         request(&c, &["playerpref", "alarmsEnabled", "0"]).await;
         becomes(&mut alarm.alarms_on, "switch off", FOLLOWED, |on| !on).await;
 
-        // The bench LMS and this test both run in UTC. The minute after the next one when the
-        // next is too close for the change to be read in time.
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        let due = ((now + 15) / 60 + 1) * 60 % DAY;
+        let due = next_minute();
         spec.time = Duration::from_secs(due);
         spec.enabled = true;
         let turn_on = LmsAction::AlarmTurnOn {

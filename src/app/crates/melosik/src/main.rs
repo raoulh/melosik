@@ -30,7 +30,7 @@ use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system::{self, RealtimeCpu};
 use melosik_lms::CONNECT_HOLD;
 use melosik_net::{CoverCache, HyperTransport};
-use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse};
+use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse, wire_picker};
 use melosik_ui::queue_screen::{QueueScreen, wire_queue};
 use melosik_ui::transition::{self, Motion};
 use melosik_ui::{AppWindow, Lang, Model};
@@ -586,10 +586,19 @@ fn show(
         window,
         BrowseScreen::new(lang, commands.clone(), thumbs.clone()),
     );
-    let queue = wire_queue(window, QueueScreen::new(lang, commands.clone(), thumbs));
-    let screens = melosik_ui::wire_pages(window, browse, queue);
-    melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
+    let queue = wire_queue(
+        window,
+        QueueScreen::new(lang, commands.clone(), thumbs.clone()),
+    );
     let started = Instant::now();
+    let picker = wire_picker(
+        window,
+        BrowseScreen::picker(lang, commands.clone(), thumbs),
+        model.clone(),
+        move || started.elapsed(),
+    );
+    let screens = melosik_ui::wire_pages(window, browse, queue).with_picker(picker);
+    melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     melosik_ui::wire_commands(window, model.clone(), commands, move || started.elapsed());
     if let Some(sink) = keyboard {
         let sink = Rc::new(sink);
@@ -622,7 +631,9 @@ fn show(
         let (updates, cover) = bridge.take_with_cover();
         for u in updates {
             match u {
-                UiUpdate::Answer(a) if matches!(a.ticket.lane, Lane::Browse | Lane::Queue) => {
+                UiUpdate::Answer(a)
+                    if matches!(a.ticket.lane, Lane::Browse | Lane::Pick | Lane::Queue) =>
+                {
                     screens.answer(&ui, a);
                 }
                 u => {

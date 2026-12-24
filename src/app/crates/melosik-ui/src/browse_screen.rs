@@ -1,15 +1,19 @@
 //! The Browse screen: `Browse` driven by the window's callbacks, its rows shown a window at a
-//! time.
+//! time. "Pick a source" is the same screen over the alarm editor.
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
-use melosik_core::{ActionKind, CommandSink, CoverRef, LmsAnswer, LmsFailure, UiCommand, UiUpdate};
+use melosik_core::{
+    ActionKind, BUILT_IN_SOUND, CommandSink, CoverRef, LmsAnswer, LmsFailure, UiCommand, UiUpdate,
+};
 use slint::{ComponentHandle, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 use crate::browse::{Browse, HomeEntry, Outcome, Status, Style};
 use crate::covers::{Arrived, Covers};
 use crate::text::{Label, Lang};
+use crate::view::Model;
 use crate::window::{FIRST_WINDOW, rows_around};
 use crate::{AppWindow, BrowseData, BrowseHome, BrowseIcon, BrowseRow, BrowseState, Page, Theme};
 
@@ -41,8 +45,48 @@ impl Place {
     };
 }
 
+/// Where the screen is drawn: each place has its own properties in the window, so choosing a
+/// source leaves Browse as it was.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Host {
+    Page,
+    Picker,
+}
+
+impl Host {
+    /// The picker covers the editor at once, whatever moves under it.
+    fn sliding(self, ui: &AppWindow) -> bool {
+        self == Self::Page && ui.get_sliding()
+    }
+
+    fn above(self, ui: &AppWindow) -> f32 {
+        match self {
+            Self::Page => ui.get_browse_above(),
+            Self::Picker => ui.get_pick_above(),
+        }
+    }
+
+    fn set_data(self, ui: &AppWindow, data: BrowseData) {
+        match self {
+            Self::Page => ui.set_browse_data(data),
+            Self::Picker => ui.set_pick_data(data),
+        }
+    }
+
+    fn set_first(self, ui: &AppWindow, first: i32) {
+        match self {
+            Self::Page if ui.get_browse_first() != first => ui.set_browse_first(first),
+            Self::Picker if ui.get_pick_first() != first => ui.set_pick_first(first),
+            _ => {}
+        }
+    }
+}
+
 pub struct BrowseScreen {
+    host: Host,
     browse: Browse,
+    /// What the alarm being edited plays, its row checked in the picker.
+    current: Option<String>,
     lang: Lang,
     sink: Rc<dyn CommandSink>,
     covers: Covers,
@@ -69,7 +113,9 @@ pub struct BrowseScreen {
 impl BrowseScreen {
     pub fn new(lang: Lang, sink: Rc<dyn CommandSink>, thumbs: Option<Rc<dyn Thumbnails>>) -> Self {
         Self {
+            host: Host::Page,
             browse: Browse::new(lang),
+            current: None,
             lang,
             sink,
             covers: Covers::new(thumbs),
@@ -84,6 +130,19 @@ impl BrowseScreen {
             failed: None,
             server: String::new(),
             stale: false,
+        }
+    }
+
+    /// "Pick a source", over the alarm editor; see `wire_picker`.
+    pub fn picker(
+        lang: Lang,
+        sink: Rc<dyn CommandSink>,
+        thumbs: Option<Rc<dyn Thumbnails>>,
+    ) -> Self {
+        Self {
+            host: Host::Picker,
+            browse: Browse::picker(lang),
+            ..Self::new(lang, sink, thumbs)
         }
     }
 
@@ -157,7 +216,10 @@ impl BrowseScreen {
 
     /// The page now on screen: entering Browse asks the home, leaving it drops the rows.
     pub fn page_shown(&mut self, ui: &AppWindow, page: Page) {
-        let shown = page == Page::Browse;
+        self.set_shown(ui, page == Page::Browse);
+    }
+
+    fn set_shown(&mut self, ui: &AppWindow, shown: bool) {
         if shown == self.covers.shown() {
             // A slide away turned round: what came meanwhile was held back.
             if shown {
@@ -183,7 +245,7 @@ impl BrowseScreen {
         self.show(ui);
     }
 
-    fn open_home(&mut self, ui: &AppWindow, index: i32) {
+    pub(crate) fn open_home(&mut self, ui: &AppWindow, index: i32) {
         let home = self.browse.home();
         let Some(row) = usize::try_from(index).ok().and_then(|i| home.get(i)) else {
             return;
@@ -215,6 +277,32 @@ impl BrowseScreen {
         self.run(ui, depth, command);
     }
 
+    /// Gives the window the lists of the picker.
+    pub(crate) fn attach(&mut self, ui: &AppWindow) {
+        ui.set_pick_home(ModelRc::from(self.home.clone()));
+        ui.set_pick_rows(ModelRc::from(self.rows.clone()));
+        self.show(ui);
+    }
+
+    /// Opens the picker for an alarm that plays `current`.
+    pub(crate) fn pick_for(&mut self, ui: &AppWindow, current: Option<String>) {
+        self.current = current;
+        self.set_shown(ui, true);
+    }
+
+    /// What the entry of the picker's home stands for; None opens it.
+    fn home_choice(&self, index: i32) -> Option<Choice> {
+        let home = self.browse.home();
+        let row = usize::try_from(index).ok().and_then(|i| home.get(i))?;
+        (self.browse.picks() && row.entry == HomeEntry::BuiltIn)
+            .then(|| (BUILT_IN_SOUND.to_owned(), None))
+    }
+
+    fn choice(&self, index: i32) -> Option<Choice> {
+        let (url, name) = self.browse.pick(u32::try_from(index).ok()?)?;
+        Some((url, Some(name)))
+    }
+
     /// A level read from the root menu opens without a request.
     fn run(&mut self, ui: &AppWindow, depth: usize, command: Option<UiCommand>) {
         if command.is_none() && self.browse.depth() == depth {
@@ -226,7 +314,7 @@ impl BrowseScreen {
         }
         if self.browse.depth() != depth {
             self.places.push(Place {
-                above: ui.get_browse_above(),
+                above: self.host.above(ui),
                 visible: self.visible,
             });
             self.new_level(Place::TOP);
@@ -257,7 +345,7 @@ impl BrowseScreen {
         self.show(ui);
     }
 
-    fn scrolled(&mut self, ui: &AppWindow, first: i32, count: i32) {
+    pub(crate) fn scrolled(&mut self, ui: &AppWindow, first: i32, count: i32) {
         let first = u32::try_from(first).unwrap_or(0);
         let count = u32::try_from(count).unwrap_or(0);
         if (first, count) == self.visible {
@@ -292,7 +380,7 @@ impl BrowseScreen {
     /// A refused request is marked failed and not asked again until a retry or a scroll, so
     /// this ends. Nothing is asked while a page slides: its end comes here again.
     fn pump(&mut self, ui: &AppWindow) {
-        if ui.get_sliding() {
+        if self.host.sliding(ui) {
             return;
         }
         while let Some(command) = self.browse.next_command() {
@@ -318,7 +406,7 @@ impl BrowseScreen {
 
     /// Nothing changes on a page that slides; the end of the slide shows it all.
     fn show(&mut self, ui: &AppWindow) {
-        self.stale = ui.get_sliding();
+        self.stale = self.host.sliding(ui);
         if self.stale {
             return;
         }
@@ -382,6 +470,7 @@ impl BrowseScreen {
         let data = BrowseData {
             title: b.title().into(),
             home: b.depth() == 0,
+            picker: b.picks(),
             can_toggle: b.can_toggle(),
             grid: b.style() == Style::Grid,
             state,
@@ -404,12 +493,15 @@ impl BrowseScreen {
                 subtitle: row.subtitle.into(),
                 icon: icon(row.entry),
                 enabled: row.enabled,
+                picks: b.picks() && row.entry == HomeEntry::BuiltIn,
+                picked: row.entry == HomeEntry::BuiltIn
+                    && self.current.as_deref() == Some(BUILT_IN_SOUND),
             })
             .collect();
         if !self.home.iter().eq(home.iter().cloned()) {
             self.home.set_vec(home);
         }
-        ui.set_browse_data(data);
+        self.host.set_data(ui, data);
         self.show_rows(ui);
     }
 
@@ -419,7 +511,7 @@ impl BrowseScreen {
     /// held on one loses its press. A new level rebuilds them too, so a press held across it
     /// does not open the row the new level puts under the finger.
     fn show_rows(&mut self, ui: &AppWindow) {
-        if ui.get_sliding() {
+        if self.host.sliding(ui) {
             return;
         }
         let b = &self.browse;
@@ -456,9 +548,7 @@ impl BrowseScreen {
             self.rows.set_vec(rows);
             self.rows_level = self.level;
         }
-        if ui.get_browse_first() != first as i32 {
-            ui.set_browse_first(first as i32);
-        }
+        self.host.set_first(ui, first as i32);
     }
 
     fn row(&self, index: u32) -> BrowseRow {
@@ -472,13 +562,19 @@ impl BrowseScreen {
             cover: image.cloned().unwrap_or_default(),
             has_cover: image.is_some(),
             loaded: true,
-            available: row.available,
+            // Something that neither plays nor opens is no source: shown, but dimmed.
+            available: row.available && (!self.browse.picks() || row.opens || row.source.is_some()),
             opens: row.opens,
             acts: row.acts,
             waiting: self.browse.waiting() == Some(index),
+            picks: row.source.is_some(),
+            picked: row.source.is_some() && row.source == self.current.as_deref(),
         }
     }
 }
+
+/// The URL an alarm plays and its name; the built-in sound has its name from the catalogue.
+type Choice = (String, Option<String>);
 
 fn icon(entry: HomeEntry) -> BrowseIcon {
     match entry {
@@ -487,6 +583,27 @@ fn icon(entry: HomeEntry) -> BrowseIcon {
         HomeEntry::Favorites => BrowseIcon::Favorites,
         HomeEntry::Services => BrowseIcon::Services,
         HomeEntry::Search => BrowseIcon::Search,
+        HomeEntry::BuiltIn => BrowseIcon::Alarm,
+        HomeEntry::Playlists => BrowseIcon::Playlists,
+        HomeEntry::Albums => BrowseIcon::Albums,
+        HomeEntry::Folders => BrowseIcon::Folders,
+    }
+}
+
+type Act<'a> = &'a dyn Fn(&mut BrowseScreen, &AppWindow);
+
+/// Runs a callback of the window on the screen.
+fn calls(ui: &AppWindow, screen: Rc<RefCell<BrowseScreen>>) -> impl Fn(Act<'_>) + Clone + 'static {
+    let weak = ui.as_weak();
+    move |f| {
+        if let Some(ui) = weak.upgrade() {
+            // A callback raised while the screen is borrowed finds it busy: the screen
+            // already handles what it would do.
+            match screen.try_borrow_mut() {
+                Ok(mut s) => f(&mut s, &ui),
+                Err(_) => tracing::debug!("browse callback while the screen is busy"),
+            }
+        }
     }
 }
 
@@ -499,17 +616,7 @@ pub fn wire_browse(ui: &AppWindow, mut screen: BrowseScreen) -> Rc<RefCell<Brows
     screen.show(ui);
     let screen = Rc::new(RefCell::new(screen));
     let handle = screen.clone();
-    let weak = ui.as_weak();
-    let with = move |f: &dyn Fn(&mut BrowseScreen, &AppWindow)| {
-        if let Some(ui) = weak.upgrade() {
-            // A callback raised while the screen is borrowed finds it busy: the screen
-            // already handles what it would do.
-            match screen.try_borrow_mut() {
-                Ok(mut s) => f(&mut s, &ui),
-                Err(_) => tracing::debug!("browse callback while the screen is busy"),
-            }
-        }
-    };
+    let with = calls(ui, screen);
     let w = with.clone();
     ui.on_browse_open_home(move |i| w(&|s, ui| s.open_home(ui, i)));
     let w = with.clone();
@@ -521,6 +628,79 @@ pub fn wire_browse(ui: &AppWindow, mut screen: BrowseScreen) -> Rc<RefCell<Brows
     let w = with.clone();
     ui.on_browse_retry(move || w(&|s, ui| s.retry(ui)));
     ui.on_browse_scrolled(move |first, count| with(&|s, ui| s.scrolled(ui, first, count)));
+    handle
+}
+
+/// "Pick a source": opened from the alarm editor of `model`, which a choice fills in and which
+/// comes back then. `clock` is the one of the editor.
+pub fn wire_picker(
+    ui: &AppWindow,
+    mut screen: BrowseScreen,
+    model: Rc<RefCell<Model>>,
+    clock: impl Fn() -> Duration + 'static,
+) -> Rc<RefCell<BrowseScreen>> {
+    screen.attach(ui);
+    let screen = Rc::new(RefCell::new(screen));
+    let handle = screen.clone();
+    let with = calls(ui, screen);
+    let (w, m) = (with.clone(), model.clone());
+    ui.on_open_source(move || {
+        let current = {
+            let model = m.borrow();
+            if !model.editor_can_pick() {
+                return;
+            }
+            model.editor_url().map(str::to_owned)
+        };
+        w(&|s, ui| {
+            s.pick_for(ui, current.clone());
+            ui.set_picking(true);
+        });
+    });
+    // The editor may close under the picker: asleep, or its alarm deleted elsewhere.
+    let w = with.clone();
+    ui.on_picker_shown(move |shown| w(&|s, ui| s.set_shown(ui, shown)));
+    let choose = Rc::new(move |ui: &AppWindow, (url, name): Choice| {
+        ui.set_picking(false);
+        let mut model = model.borrow_mut();
+        if model.editor_source(url, name) {
+            crate::show_editor(ui, &model, clock());
+        }
+    });
+    let (w, c) = (with.clone(), choose.clone());
+    ui.on_pick_open_home(move |i| {
+        w(&|s, ui| match s.home_choice(i) {
+            Some(choice) => {
+                s.set_shown(ui, false);
+                c(ui, choice);
+            }
+            None => s.open_home(ui, i),
+        });
+    });
+    let w = with.clone();
+    ui.on_pick_open(move |i| {
+        w(&|s, ui| match s.choice(i) {
+            Some(choice) => {
+                s.set_shown(ui, false);
+                choose(ui, choice);
+            }
+            None => s.open(ui, i),
+        });
+    });
+    let w = with.clone();
+    ui.on_pick_back(move || {
+        w(&|s, ui| {
+            if s.browse.depth() == 0 {
+                s.set_shown(ui, false);
+                ui.set_picking(false);
+            } else {
+                s.back(ui);
+            }
+        });
+    });
+    let w = with.clone();
+    ui.on_pick_retry(move || w(&|s, ui| s.retry(ui)));
+    ui.on_pick_scrolled(move |first, count| with(&|s, ui| s.scrolled(ui, first, count)));
     handle
 }
 

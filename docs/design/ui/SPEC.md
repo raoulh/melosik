@@ -351,9 +351,9 @@ which is the reference for the catalogue.
 | Night theme, title | Night theme | Thème de nuit |
 | Alarm editing, row | Source | Source |
 | Pick a source, title | Pick a source | Choisir une source |
-| Pick a source, entries | Built-in sound / Favorites / Playlists / Albums / Folders | Son intégré / Favoris / Playlists / Albums / Dossiers |
+| Pick a source, entries (Radios added 2026-12-24) | Built-in sound / Favorites / Radios / Playlists / Albums / Folders | Son intégré / Favoris / Radios / Playlists / Albums / Dossiers |
+| Alarm editing, source of an alarm without one (added 2026-12-24) | Current playlist | Playlist en cours |
 | Pick a source, built-in detail | Built-in, works without network | Intégré, fonctionne sans réseau |
-| Pick a source, browse | Browse… | Parcourir… |
 | Alarm sound, title | Alarm sound | Son du réveil |
 | Ringing, header (built-in sound) | Alarm · Built-in sound | Réveil · Son intégré |
 | Ringing, header (fallback) | Server unreachable · built-in sound | Serveur injoignable · son intégré |

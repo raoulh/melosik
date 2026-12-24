@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Dimensioned drawings of enclosure A, drawn to scale from the part dimensions of dims.py.
+"""Dimensioned drawings of enclosure A, drawn to scale from the numbers of the 3D model.
 
 Usage: python3 hw/enclosure-a/plan.py [--check]
 Rewrites the blocks between <!-- plan-a:NAME:start --> and <!-- plan-a:NAME:end --> of
 docs/concept/index.html and prints the clearances between parts.
 --check writes nothing: it fails if a clearance is under 1 mm or if the page is out of date.
 
-Frame in mm: X left to right seen from the front, Y front to back, Z up.
-The origin is the bottom edge of the front panel, on the left side.
+The parts come from dims.py, what holds them from hw/cad/params.py, the outer form from
+form.py. A clearance against a curved or cut-out printed part is only known on the solids:
+hw/cad/check.py measures those.
+
+Frame in mm: X left to right seen from the front, Y front to back, Z up. The origin is on the
+plane the speaker gasket sits on, tilted by 9°; the visible front is 8 mm in front of it.
 """
 import math
 import pathlib
@@ -15,44 +19,96 @@ import re
 import sys
 
 # Isolated mode (python3 -I) leaves the script's folder out of the module path.
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from dims import (ALONG, AMP, ADAPTER, CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, GAP, GASKET,
-                  GRILLE_GAP, H, INWARD, JACK, LF, LF_PORTS, PLATE_SCREWS, PR, SCREEN, SHELF1, SHELF2,
-                  SNOOZE, SPK, STANDBY, SWITCH, TAIL, UPS, VENTS, W, derived, face_y)
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "cad")]
+import form
+import params as P
+from dims import (ADAPTER, AMP, AMP_HEADER, BLOCK, BRIDGE, BRIDGE_SOCKET, CHAMBER,
+                  CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, FACE, FORM, FRONT, GASKET, JACK, LF,
+                  LIGHT_BOARD, PR, RING, RP2040, SCREEN, SHELF1, SHELF2, SIN, SPK, SWITCH, UPS,
+                  USB_C, VENTS, derived)
 
-# One opening for the USB-A and the RJ45, from the shelf up, as in the 3D model.
-PORTS_Z = (SHELF2["z1"], derived()["lf_face"] + LF_PORTS["z1"] + GAP)
-
-PAGE = pathlib.Path(__file__).resolve().parents[2] / "docs" / "concept" / "index.html"
+PAGE = HERE.parents[1] / "docs" / "concept" / "index.html"
 
 S = 2.0  # px per mm, same scale as the other sheets of the page
+Z_TOP = 146.0  # above the knob
+
+
+def placed(part):
+    """A part of the electronics block, whose numbers are written before the block is moved."""
+    dy, dz = BLOCK
+    return {k: v + (dy if k[0] == "y" else dz if k in ("z", "z0", "z1") else 0) for k, v in part.items()}
+
+
+UPS, AMP, AMP_HEADER, BRIDGE, BRIDGE_SOCKET, RP2040, USB_C, LF, SHELF1, SHELF2, JACK, SWITCH, VENTS = map(
+    placed, (UPS, AMP, AMP_HEADER, BRIDGE, BRIDGE_SOCKET, RP2040, USB_C, LF, SHELF1, SHELF2, JACK, SWITCH, VENTS))
+LEVEL = {k: v + BLOCK[1] for k, v in derived().items() if k in (
+    "ups_top", "amp_pcb", "amp_top", "lf_pcb", "lf_face", "lf_top", "lf_bottom")}
+LEVEL["bridge_top"] = BRIDGE["z0"] + BRIDGE["pcb"] + BRIDGE["top"]
+CONTROL = form.heights(P)
+
+SPLIT = FORM["split"]
+CAP_FLOOR = FORM["rear"] - P.CAP_T
+PLATE = (D - E + BLOCK[0], D + BLOCK[0])  # rear plate of the drawer
+
+
+# --- clearances -----------------------------------------------------------------
+
+def chamber_volume(step=0.5):
+    """Air of the chamber in litres, inside its walls, before the parts in it."""
+    total = 0.0
+    y = form.face_y(CHAMBER["z0"], CHAMBER["n0"]) + step / 2
+    while y < CHAMBER["y1"]:
+        outline = form.section_y(y, 3)
+        low = max(CHAMBER["z0"], min(z for _, z in outline))
+        high = min(CHAMBER["z1"], max(z for _, z in outline), (y * COS - CHAMBER["n0"]) / SIN)
+        z = low + step / 2
+        while z < high:
+            x0, x1 = form.crossings(outline, z, 1)
+            total += max(0.0, min(x1, CHAMBER["x1"]) - max(x0, CHAMBER["x0"])) * step * step
+            z += step
+        y += step
+    return total / 1e6
 
 
 def clearances(d):
+    magnet_n = SPK["depth"] - GASKET
     nut_top = PR["z"] + PR["nut"] / 2
-    s = (nut_top - d["spk_rear"][1]) / ALONG[1]
-    magnet_y = d["spk_rear"][0] + s * ALONG[0]
-    screen_back = lambda z: face_y(z, True) + SCREEN["thick"] + ADAPTER["t"]
-    inner_depth = lambda z: (D - E) - face_y(z, True)
-    area = (H - 2 * E) * ((D - E) - face_y(H / 2, True))
-    vol = area * (DIV_X[0] - E) / 1e6
+    nut_travel = SPLIT + GASKET - PR["depth"] + PR["flange_t"] - PR["xmax"]
+    pins = CONTROL["encoder"] - ENC["body"] - ENC["pins"]
+    plate = PLATE[0]
+    wall, niche = P.DRAWER_RIGHT, P.NICHE
+    socket = P.CAP_PEG["d"] / 2 + P.CAP_PEG["play"] + P.CAP_PEG["rim"]
+    jack = max(JACK["body"], JACK["flange"]) / 2
+    switch = max(SWITCH["body"], SWITCH["flange"]) / 2
+    corner = math.dist((JACK["x"], JACK["z"]), (niche["x1"] - niche["r"], niche["z0"] + niche["r"]))
     return {
-        "UPS module / amp shelf": SHELF1["z0"] - d["ups_top"],
-        "amp / Luckfox shelf": SHELF2["z0"] - d["amp_top"],
-        "Luckfox underside / its shelf": d["lf_bottom"] - SHELF2["z1"],
-        "Luckfox / encoder": d["enc_low"] - d["lf_top"],
-        "screen back / UPS module": UPS["y0"] - screen_back(d["ups_top"]),
-        "screen back / amp shelf (ribbon passage)": SHELF1["y0"] - screen_back(SHELF1["z1"]),
-        "magnet / radiator nut at end of travel": d["pr_tip"] - PR["xmax"] - magnet_y,
-        "speaker flange / top": H - (SPK["z"] + SPK["flange"] / 2 * COS),
-        "speaker flange / bottom": SPK["z"] - SPK["flange"] / 2 * COS,
-        "gross chamber (L)": vol,
-        "net chamber (L)": vol - CHAMBER_DISPLACEMENT_L,
-        "inner depth at the speaker centre": inner_depth(SPK["z"]),
+        "Clamp of the screen / UPS module": UPS["y0"] - form.face_y(LEVEL["ups_top"], P.CLAMP["t"] - 1),
+        "UPS module, cells included / amp shelf": SHELF1["z0"] - LEVEL["ups_top"],
+        "UPS module / drawer plate": plate - UPS["y1"],
+        "Header of the AMP Pro, downwards / UPS module": LEVEL["amp_pcb"] - AMP_HEADER["down"] - LEVEL["ups_top"],
+        "Tallest part of the AMP Pro / Luckfox shelf": SHELF2["z0"] - LEVEL["amp_top"],
+        "AMP Pro / drawer plate": plate - AMP["y1"],
+        "Tall parts of the AMP Pro / bridge board, sideways": BRIDGE["x0"] - AMP["tall_x1"],
+        "AMP Pro / RP2040 module": RP2040["x0"] - AMP["x1"],
+        "Bridge board and its parts / Luckfox shelf": SHELF2["z0"] - LEVEL["bridge_top"],
+        "Underside of the Luckfox / its shelf": LEVEL["lf_bottom"] - SHELF2["z1"],
+        "Luckfox / drawer plate": plate - LF["y1"],
+        "Top of the Luckfox / encoder pins": pins - LEVEL["lf_top"],
+        "Top of the Luckfox / screws of the snooze board": CONTROL["board"] - 1.6 - P.M3_CAP["h"] - LEVEL["lf_top"],
+        "Jack / UPS module": JACK["x"] - jack - UPS["x1"],
+        "Jack / wall of the drawer": wall["x0"] - JACK["x"] - jack,
+        "Jack / edge of the niche": min(niche["x1"] - JACK["x"], niche["r"] - corner) - jack,
+        "Switch / wall of the drawer": SWITCH["x"] - switch - wall["x1"],
+        "Switch / sockets of the cap pegs": min(abs(SWITCH["z"] - z) for _, z in P.CAP_PEGS["drawer"]) - switch - socket,
+        "Knob / standby cap": P.STANDBY["x"] - P.KNOB["x"] - ENC["knob"] / 2 - P.B3F["cap"][0] / 2,
+        "Radiator at full travel / speaker magnet": nut_travel - form.at_face(magnet_n, (nut_top + magnet_n * SIN) / COS)[0],
+        "Radiator at full travel / rear cap": CAP_FLOOR - (SPLIT + GASKET + PR["flange_t"] + PR["xmax"] + 1),
+        "Net volume of the chamber (L)": chamber_volume() - CHAMBER_DISPLACEMENT_L,
     }
 
 
-# --- primitives SVG -----------------------------------------------------------
+# --- SVG helpers ----------------------------------------------------------------
 
 def f(v):
     return f"{v:.1f}".rstrip("0").rstrip(".")
@@ -82,7 +138,8 @@ def path(d, cls):
 
 
 def text(x, y, s, cls="lab", anchor=None, rotate=None):
-    a = f' text-anchor="{anchor}"' if anchor else ""
+    # A style, because the anchor of a class wins over the attribute.
+    a = f' style="text-anchor:{anchor}"' if anchor else ""
     t = f' transform="rotate({rotate} {f(x)} {f(y)})"' if rotate is not None else ""
     return f'<text class="{cls}" x="{f(x)}" y="{f(y)}"{a}{t}>{s}</text>'
 
@@ -121,340 +178,592 @@ class View:
         return (self.ox + self.k * self.u(a), self.oy + self.k * self.v(b))
 
 
-def side(ox, oy):
-    return View(ox, oy, lambda y: y, lambda z: H - z)
+def side(ox, oy, k=S):
+    return View(ox, oy, lambda y: y, lambda z: Z_TOP - z, k)
 
 
-def front(ox, oy):
-    return View(ox, oy, lambda x: x, lambda z: H - z)
+def front(ox, oy, k=S):
+    return View(ox, oy, lambda x: x, lambda z: Z_TOP - z, k)
 
 
 def rear(ox, oy, k=S):
-    return View(ox, oy, lambda x: W - x, lambda z: H - z, k)
+    return View(ox, oy, lambda x: FORM["x1"] - x, lambda z: Z_TOP - z, k)
 
 
 def top(ox, oy, k=S):
-    return View(ox, oy, lambda x: x, lambda y: D - y, k)
+    return View(ox, oy, lambda x: x, lambda y: FORM["rear"] - y, k)
 
 
-def side_shell(v):
-    outer = [v.p(0, 0), v.p(D, 0), v.p(D, H), v.p(face_y(H), H)]
-    inner = [v.p(face_y(E, True), E), v.p(D - E, E), v.p(D - E, H - E), v.p(face_y(H - E, True), H - E)]
-    return poly(outer, "wall") + poly(inner, "void")
+def oval(cx, cy, rx, ry, cls):
+    return f'<ellipse class="{cls}" cx="{f(cx)}" cy="{f(cy)}" rx="{f(rx)}" ry="{f(ry)}"/>'
 
 
-def along(c, s, n=0.0):
-    return (c[0] + s * ALONG[0] + n * INWARD[0], c[1] + s * ALONG[1] + n * INWARD[1])
+def shape(v, points, cls):
+    return poly([v.p(*q) for q in points], cls)
+
+
+def box(v, a0, b0, a1, b1, cls, rx=0):
+    return rect(*v.p(a0, b0), *v.p(a1, b1), cls, rx)
+
+
+def line(v, *points, cls="ring"):
+    return path("M" + " L".join(f"{f(x)},{f(y)}" for x, y in (v.p(*q) for q in points)), cls)
+
+
+def tag(v, a, b, lx, ly, label, side="right"):
+    return leader(*v.p(a, b), lx, ly, label, side)
+
+
+def arrow(v, *points):
+    """An air stream, with its head at the last point."""
+    (x0, y0), (x1, y1) = v.p(*points[-2]), v.p(*points[-1])
+    r = math.hypot(x1 - x0, y1 - y0)
+    ux, uy = (x1 - x0) / r, (y1 - y0) / r
+    head = [(x1 - 6 * ux + e * 3.5 * uy, y1 - 6 * uy - e * 3.5 * ux) for e in (-1, 1)]
+    d = "M" + " L".join(f"{f(x)},{f(y)}" for x, y in (v.p(*q) for q in points))
+    return path(d + f" M{f(head[0][0])},{f(head[0][1])} L{f(x1)},{f(y1)} L{f(head[1][0])},{f(head[1][1])}", "dim")
+
+
+def clip(points, keep):
+    """Part of a polygon where keep, linear in the coordinates, is positive."""
+    out = []
+    for p, q in zip(points, points[1:] + points[:1]):
+        a, b = keep(p), keep(q)
+        if a >= 0:
+            out.append(p)
+        if a * b < 0:
+            t = a / (a - b)
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def tilted(n0, n1, s0, s1):
+    """Section of a part flat against the front, from depth n0 to n1."""
+    return [form.at_face(n, s) for n, s in ((n0, s0), (n1, s0), (n1, s1), (n0, s1))]
+
+
+def on_front(outline, n=FRONT):
+    return [(x, form.at_face(n, s)[1]) for x, s in outline]
+
+
+def figure(o, caption):
+    return ('<figure class="flow plan">\n      <div class="plate scroll">\n        '
+            + "\n        ".join(o) + f"\n      </div>\n      <figcaption>{caption}</figcaption>\n    </figure>")
+
+
+PANE = form.front_outline(7)  # the black face, in the recess of the body
+FACE_BOTTOM, FACE_TOP = min(s for _, s in PANE), max(s for _, s in PANE)
+GLASS_S = SCREEN["z"] / COS
+SPK_S = SPK["z"] / COS
+KNOB_Z = CONTROL["dish"] + ENC["knob_gap"]
+RADIATOR_Y = SPLIT + GASKET
+# (radius, height in front of the seat of the speaker)
+RING_SECTION = ((41.5, 4.5), (52, 4.5), (52, 8.6), (50.1, 10.5), (48.5, 10.5), (42.3, 8.9), (41.5, 8.1))
+PAD_X = P.PAD["half_l"] + P.PAD["half_w"]
 
 
 # --- sheet 1: overview ----------------------------------------------------------
 
 def plate_overview(d):
-    fv = front(40, 70)
-    sv = side(570, 70)
+    fv = front(75, 48)
+    sv = side(650, 48)
     o = []
-    o.append('<svg viewBox="0 0 880 372" role="img" aria-label="Enclosure A: front view with the 10 cm speaker on the left, the square screen on the right and the controls grouped on top on the screen side; side view, 125 mm deep, with the passive radiator at the back and the electronics drawer.">')
+    o.append('<svg viewBox="0 0 990 416" role="img" aria-label="Enclosure A. Front view: a rounded case with a black face that carries the bare 10 cm speaker in its ring on the left and the square screen on the right, the snooze pad, the knob and the standby button on top. Side view: the front tilted by 9 degrees, the rear cap in place, the electronics drawer and the passive radiator in dashed line.">')
     o.append('<defs><pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.15" class="dot"/></pattern>'
              '<pattern id="fabric" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0,5 L5,0" class="fab"/></pattern>'
              '<linearGradient id="art" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2d5d8a"/><stop offset="0.55" stop-color="#7a4a7e"/><stop offset="1" stop-color="#ffb24a"/></linearGradient></defs>')
-    o.append(text(40, 28, "FRONT", "view"))
-    o.append(text(570, 28, "SIDE", "view"))
+    o.append(text(46, 22, "FRONT", "view"))
+    o.append(text(632, 22, "SIDE", "view"))
 
-    # top controls seen from the front: the knob is behind the bar
-    kx0, kz0 = fv.p(ENC["x"] - ENC["knob"] / 2, d["knob_top"])
-    kx1, kz1 = fv.p(ENC["x"] + ENC["knob"] / 2, H)
-    o.append(rect(kx0, kz0, kx1, kz1 + 4, "part", 4))
-    bx0, bz0 = fv.p(SNOOZE["x0"], H + SNOOZE["h"])
-    bx1, bz1 = fv.p(SNOOZE["x1"], H)
-    o.append(rect(bx0, bz0, bx1, bz1 + 4, "part", 3))
-    sx0, sz0 = fv.p(STANDBY["x"] - STANDBY["d"] / 2, H + STANDBY["h"])
-    sx1, sz1 = fv.p(STANDBY["x"] + STANDBY["d"] / 2, H)
-    o.append(rect(sx0, sz0, sx1, sz1 + 4, "part", 2))
-    for x in (20, 190):
-        a = fv.p(x - 10, 0)
-        b = fv.p(x + 10, -3.5)
-        o.append(rect(a[0], a[1] - 2, b[0], b[1], "part", 2))
-    o.append(rect(*fv.p(0, H), *fv.p(W, 0), "case", 30))
-    cx, cy = fv.p(SPK["x"], SPK["z"])
-    o.append(f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(S*50)}" fill="url(#dots)"/>')
-    o.append(circle(cx, cy, S * 51, "ring"))
-    w = SCREEN["window"] / 2
-    gx0, gy0 = fv.p(SCREEN["x"] - w, SCREEN["z"] + w)
-    gx1, gy1 = fv.p(SCREEN["x"] + w, SCREEN["z"] - w)
-    o.append(rect(gx0, gy0, gx1, gy1, "glass", 8))
-    mx = (gx0 + gx1) / 2
-    o.append(text(mx, gy0 + 34, "MON NOV 30", "sdim", "middle").replace('class="sdim"', 'class="sdim" font-size="9"'))
-    o.append(text(mx, gy0 + 92, "22:41", "glow clock", "middle").replace('class="glow clock"', 'class="glow clock" font-size="46"'))
-    o.append(text(mx, gy0 + 120, "Alarm 06:45 · FIP", "sfg", "middle").replace('class="sfg"', 'class="sfg" font-size="9"'))
-    o.append(rect(mx - 30, gy1 - 18, mx + 30, gy1 - 15, "sbar", 1.5))
+    knob, stand = P.KNOB, P.STANDBY
+    r = ENC["knob"] / 2
+    top_of_cap = form.surface(stand["x"], stand["y"]) + P.STANDBY_OUT
+    plinth = P.PLINTH
+    base = FORM["z0"] - plinth["h"]
 
-    o.append(dim_h(*[fv.p(0, 0)[0], fv.p(W, 0)[0]], 342, f"{f(W)} mm"))
-    o.append(dim_v(20, fv.p(0, H)[1], fv.p(0, 0)[1], f(H)))
+    o.append(box(fv, plinth["x0"], FORM["z0"] + 3, plinth["x1"], base, "part"))
+    o.append(box(fv, knob["x"] - r, KNOB_Z, knob["x"] + r, KNOB_Z + ENC["knob_h"], "part", 4))
+    o.append(box(fv, stand["x"] - 4.75, 120, stand["x"] + 4.75, top_of_cap, "part", 1))
+    o.append(shape(fv, form.section_y(129.5), "case"))
+    o.append(shape(fv, on_front(form.front_outline()), "ring"))
+    o.append(shape(fv, on_front(PANE), "glass"))
+    pad = P.PAD
+    o.append(box(fv, pad["x"] - PAD_X, CONTROL["pad"], pad["x"] + PAD_X, form.surface(pad["x"], pad["y"]), "hid", 2))
 
-    o.append(key((bx0 + bx1) / 2 - 20, bz0 - 14, 1))
-    o.append(key(sx1 + 12, sz0 - 6, 2))
-    o.append(key((kx0 + kx1) / 2, kz0 - 13, 3))
-    o.append(key(gx1 - 8, gy1 + 16, 4))
-    o.append(key(cx - S * 44, cy - S * 44, 5))
+    cx, cy = fv.p(SPK["x"], form.at_face(FRONT, SPK_S)[1])
+    for dia, cls in ((RING["outer"], "part"), (RING["inner"], "case"), (SPK["cut"], "ring")):
+        o.append(oval(cx, cy, S * dia / 2, S * dia / 2 * COS, cls))
+    o.append(oval(cx, cy, S * 13, S * 13 * COS, "ring"))
 
-    # side view
-    sh = [sv.p(0, 0), sv.p(D, 0), sv.p(D, H), sv.p(face_y(H), H)]
-    o.append(rect(*sv.p(SNOOZE["y0"], H + SNOOZE["h"]), *sv.p(SNOOZE["y1"], H - 2), "part", 3))
-    o.append(rect(*sv.p(ENC["y"] - ENC["knob"] / 2, d["knob_top"]), *sv.p(ENC["y"] + ENC["knob"] / 2, H - 2), "part", 4))
-    for y in (12, 108):
-        a = sv.p(y - 8, 0)
-        b = sv.p(y + 8, -3.5)
-        o.append(rect(a[0], a[1] - 2, b[0], b[1], "part", 2))
-    o.append(poly(sh, "case"))
-    g0 = (face_y(SCREEN["z"] - SCREEN["glass"] / 2 * COS) + 1.2, SCREEN["z"] - SCREEN["glass"] / 2 * COS)
-    g1 = (face_y(SCREEN["z"] + SCREEN["glass"] / 2 * COS) + 1.2, SCREEN["z"] + SCREEN["glass"] / 2 * COS)
-    o.append(path(f"M{f(sv.p(*g0)[0])},{f(sv.p(*g0)[1])} L{f(sv.p(*g1)[0])},{f(sv.p(*g1)[1])}", "glassline"))
-    o.append(rect(*sv.p(UPS["y0"], UPS["z0"] - UPS["under"]), *sv.p(UPS["y1"], d["ups_top"]), "hid", 3))
-    o.append(rect(*sv.p(SHELF1["y0"], SHELF1["z0"]), *sv.p(D - E, d["lf_top"]), "hid", 3))
-    o.append(rect(*sv.p(D + GASKET, PR["z"] - PR["flange"] / 2), *sv.p(D + GASKET + PR["flange_t"], PR["z"] + PR["flange"] / 2), "part", 1))
-    o.append(rect(*sv.p(D + GASKET - PR["frame"], PR["z"] - PR["cut"] / 2), *sv.p(D, PR["z"] + PR["cut"] / 2), "hid"))
-    o.append(rect(*sv.p(D, PORTS_Z[0]), *sv.p(D + 1.5, PORTS_Z[1]), "part"))
-    o.append(rect(*sv.p(D, SWITCH["z"] - 8), *sv.p(D + 4, SWITCH["z"] + 8), "part", 1))
-    o.append(dim_h(sv.p(0, 0)[0], sv.p(D, 0)[0], 342, f"{f(D)} mm"))
-    o.append(text(sv.p(0, 60)[0] - 8, sv.p(0, 60)[1], "9°", "dimt"))
-    o.append(key(sv.p(D, 0)[0] + 20, sv.p(D, 100)[1], 6))
-    o.append(key(sv.p(70, 18)[0], sv.p(70, 18)[1], 7))
-    o.append(key(sv.p(D, 0)[0] + 20, sv.p(D, 30)[1], 8))
-    o.append(key(sv.p(78, 64)[0], sv.p(78, 64)[1], 9))
+    half = SCREEN["glass"] / 2
+    g = [fv.p(SCREEN["x"] + e * half, form.at_face(FRONT, GLASS_S + e * half)[1]) for e in (-1, 1)]
+    o.append(rect(*g[0], *g[1], "ring", 2))
+    half = SCREEN["window"] / 2
+    w = [fv.p(SCREEN["x"] + e * half, form.at_face(FRONT, GLASS_S + e * half)[1]) for e in (-1, 1)]
+    mx, my = (w[0][0] + w[1][0]) / 2, w[1][1]
+    o.append(text(mx, my + 34, "MON NOV 30", "sdim", "middle").replace('class="sdim"', 'class="sdim" font-size="9"'))
+    o.append(text(mx, my + 92, "22:41", "glow clock", "middle").replace('class="glow clock"', 'class="glow clock" font-size="46"'))
+    o.append(text(mx, my + 120, "Alarm 06:45 · FIP", "sfg", "middle").replace('class="sfg"', 'class="sfg" font-size="9"'))
+    o.append(rect(mx - 30, w[0][1] - 14, mx + 30, w[0][1] - 11, "sbar", 1.5))
+
+    x0, x1 = FORM["x0"], FORM["x1"]
+    o.append(dim_h(fv.p(x0, 0)[0], fv.p(x1, 0)[0], 382, f"{f(x1 - x0)} mm"))
+    height = max(z for _, z in form.side(form.CX)) - base
+    o.append(dim_v(26, fv.p(0, base + height)[1], fv.p(0, base)[1], f"{f(height)} without feet"))
+
+    o.append(key(fv.p(pad["x"] - 26, 0)[0], fv.p(0, 141)[1], 1))
+    o.append(key(fv.p(stand["x"] + 14, 0)[0], fv.p(0, 141)[1], 2))
+    o.append(key(fv.p(knob["x"], 0)[0], fv.p(0, 151)[1], 3))
+    o.append(key(w[1][0] - 8, w[0][1] - 12, 4))
+    o.append(key(*fv.p(SPK["x"], SPK["z"] - 28), 5))
+    o.append(key(*fv.p(109, 112), 10))
+    o.append(key(fv.p(plinth["x1"], 0)[0] + 14, fv.p(0, base)[1] - 1, 12))
+
+    # side view, from the screen side
+    o.append(box(sv, knob["y"] - r, KNOB_Z, knob["y"] + r, KNOB_Z + ENC["knob_h"], "part", 4))
+    o.append(box(sv, plinth["y0"], FORM["z0"] + 3, plinth["y1"], base, "part"))
+    o.append(shape(sv, tilted(FRONT - RING["proud"], FRONT, SPK_S - RING["outer"] / 2, SPK_S + RING["outer"] / 2), "part"))
+    shell = form.side(form.CX)
+    o.append(shape(sv, shell, "case"))
+    low, high = form.crossings([(z, y) for y, z in shell], SPLIT, 1)
+    o.append(line(sv, (SPLIT, low), (SPLIT, high)))
+    o.append(shape(sv, tilted(FRONT, P.CLAMP["t"] - 1, GLASS_S - SCREEN["glass"] / 2, GLASS_S + SCREEN["glass"] / 2), "hid"))
+    o.append(box(sv, UPS["y0"], UPS["z0"] - UPS["under"], UPS["y1"], LEVEL["ups_top"], "hid", 3))
+    o.append(box(sv, SHELF1["y0"], SHELF1["z0"], PLATE[1], LEVEL["lf_top"], "hid", 3))
+    o.append(box(sv, RADIATOR_Y, PR["z"] - PR["flange"] / 2, RADIATOR_Y + PR["flange_t"], PR["z"] + PR["flange"] / 2, "hid", 1))
+    ports = SHELF2["z1"], LEVEL["lf_face"] + P.PORTS["z1"]
+    o.append(box(sv, PLATE[1], ports[0], PLATE[1] + 3, ports[1], "hid"))
+    o.append(box(sv, PLATE[1], SWITCH["z"] - SWITCH["d"] / 2, PLATE[1] + 3, SWITCH["z"] + SWITCH["d"] / 2, "hid"))
+    y0, y1 = min(y for y, _ in shell), FORM["rear"]
+    o.append(dim_h(sv.p(y0, 0)[0], sv.p(y1, 0)[0], 382, f"{f(y1 - y0)} mm"))
+    o.append(text(sv.p(form.face_y(100, FRONT), 0)[0] - 18, sv.p(0, 100)[1], "9°", "dimt"))
+    o.append(key(sv.p(y1, 0)[0] + 18, sv.p(0, 100)[1], 11))
+    o.append(key(*sv.p(RADIATOR_Y + 1.5, PR["z"]), 6))
+    o.append(key(*sv.p(62, 21), 7))
+    o.append(key(*sv.p(PLATE[1] - 10, 27), 8))
+    o.append(key(*sv.p(62, 72), 9))
     o.append("</svg>")
     return '<div class="plate scroll">\n      ' + "\n      ".join(o) + "\n    </div>"
 
 
-# --- sheet 2: sections ----------------------------------------------------------
+# --- sheet 2: sections seen from the side ----------------------------------------
+
+def shell_section(v, x, room):
+    """Body and rear cap cut at x; room: the inside of the body. The cap opens on its niche."""
+    outer = form.side(x)
+    cap = clip(outer, lambda q: q[0] - SPLIT)
+    inside = clip(clip(form.side(x, P.CAP_T), lambda q: q[0] - SPLIT), lambda q: CAP_FLOOR - q[0])
+    o = [shape(v, clip(outer, lambda q: SPLIT - q[0]), "wall"), shape(v, room, "void")]
+    n = P.NICHE
+    if not n["x0"] < x < n["x1"]:
+        return o + [shape(v, cap, "wall"), shape(v, inside, "void")]
+    for e, edge in ((-1, n["z0"]), (1, n["z1"])):
+        beyond = lambda q, z=edge, e=e: e * (q[1] - z)
+        o += [shape(v, clip(cap, beyond), "wall"),
+              shape(v, clip(inside, lambda q: beyond(q) - n["t"]), "void"),
+              box(v, PLATE[1] + 1, edge, SPLIT, edge + e * n["t"], "wall")]
+    return o
+
+
+def plinth_section(v):
+    top_z, low = FORM["z0"], FORM["z0"] - P.PLINTH["h"]
+    air = P.PLINTH_AIR
+    return [box(v, P.PLINTH["y0"], low, air["y0"], top_z, "part"),
+            box(v, air["y1"], low, P.PLINTH["y1"], top_z, "part")]
+
+
+def electronics_section(v):
+    x = P.PAD["x"]
+    room = clip(clip(form.side(x, 3, False), lambda q: SPLIT - q[0]), lambda q: form.depth(*q) + 1)
+    o = shell_section(v, x, room)
+
+    # what the front holds
+    glass0, glass1 = GLASS_S - SCREEN["glass"] / 2, GLASS_S + SCREEN["glass"] / 2
+    back = FRONT + SCREEN["thick"]
+    o.append(shape(v, tilted(FRONT, FRONT + FACE["t"], FACE_BOTTOM, FACE_TOP), "glass"))
+    o.append(shape(v, tilted(FRONT, -1, glass0 - P.CLAMP["bite"] + 2.8, glass1 + P.CLAMP["bite"] - 2.8), "void"))
+    o.append(shape(v, tilted(FRONT, FRONT + SCREEN["rim"], glass0, glass1), "glass"))
+    mod0 = glass0 + SCREEN["mod_low"]
+    o.append(shape(v, tilted(FRONT + SCREEN["rim"], back, mod0, mod0 + SCREEN["mod_h"]), "pcb"))
+    o.append(shape(v, tilted(back, back + ADAPTER["t"], glass0 + ADAPTER["low"], glass0 + ADAPTER["low"] + ADAPTER["h"]), "pcb"))
+    for s in (glass0 - P.CLAMP["screw_low"], glass1 + P.CLAMP["screw_top"]):
+        o.append(shape(v, tilted(-1, P.CLAMP["t"] - 1, s - 5, s + 5), "shelf"))
+        o.append(shape(v, tilted(P.CLAMP["t"] - 1, P.CLAMP["t"] - 1 + P.CLAMP["head_k"], s - 2.75, s + 2.75), "spacer"))
+
+    # controls under the top
+    pad, y0 = P.PAD, P.PAD["y"]
+    hw = pad["half_w"]
+    skin = form.surface(x, y0)
+    frame = P.TOUCH_FRAME
+    o.append(box(v, y0 - hw - .5, skin - P.TOP_ROOF - 1, y0 + hw + .5, skin + 1.5, "void"))
+    o.append(box(v, y0 - 17.5, CONTROL["anchor"] - .3, y0 + 17.5, CONTROL["pad"] - .7, "part"))
+    o.append(box(v, y0 - hw, CONTROL["anchor"], y0 + hw, form.surface(x, y0), "part", 2))
+    o.append(box(v, frame["y0"], CONTROL["board"], frame["y1"], CONTROL["board"] + P.TOUCH["stop"], "shelf"))
+    o.append(box(v, y0 - 9, CONTROL["board"], y0 + 9, CONTROL["board"] + P.TOUCH["stop"], "spacer"))
+    o.append(box(v, frame["y0"], CONTROL["board"] - 1.6, frame["y1"], CONTROL["board"], "pcb"))
+    for y in (y0 - P.TOUCH_SCREW, y0 + P.TOUCH_SCREW):
+        o.append(box(v, y - 2.75, CONTROL["board"] - 1.6 - P.M3_CAP["h"], y + 2.75, CONTROL["board"] - 1.6, "spacer"))
+    y0, r = P.KNOB["y"], ENC["knob"] / 2
+    land, rim = P.KNOB["land"] / 2, r + P.KNOB["gap"]
+    skin = form.surface(x, y0)
+    o.append(box(v, y0 - land, CONTROL["encoder"], y0 + land, skin - 1, "wall"))
+    o.append(shape(v, [(y0 - rim, CONTROL["dish"]), (y0 + rim, CONTROL["dish"]),
+                       (y0 + rim + 3, skin + .4), (y0 - rim - 3, skin + .4)], "void"))
+    o.append(box(v, y0 - 3, CONTROL["dish"] - 2, y0 + 3, KNOB_Z, "part"))
+    o.append(box(v, y0 - r, KNOB_Z, y0 + r, KNOB_Z + ENC["knob_h"], "part", 3))
+    body = CONTROL["encoder"] - ENC["body"]
+    o.append(box(v, y0 - ENC["body_w"] / 2, body, y0 + ENC["body_w"] / 2, CONTROL["encoder"], "pcb"))
+    o.append(box(v, y0 - 3, body - ENC["pins"], y0 + 3, body, "spacer"))
+
+    # drawer, with its shelves and boards
+    behind = form.crossings(form.section_y(PLATE[0], P.CAP_T + 1.6), x, 0)
+    low, high = behind
+    o.append(box(v, PLATE[0], low, PLATE[1], high, "shelf"))
+    for w in (VENTS, P.VENTS_HIGH):
+        o.append(box(v, PLATE[0], w["z0"], PLATE[1], w["z1"], "void"))
+    for s in (SHELF1, SHELF2):
+        o.append(box(v, s["y0"], s["z0"], PLATE[0], s["z1"], "shelf"))
+    tray = P.UPS_TRAY["z0"] + BLOCK[1]
+    o.append(box(v, UPS["y0"], tray, PLATE[0], tray + 3, "shelf"))
+    o.append(box(v, UPS["y0"], UPS["z0"], UPS["y1"], UPS["z0"] + UPS["pcb"], "pcb"))
+    o.append(box(v, UPS["y0"] + 7, UPS["z0"] + UPS["pcb"], UPS["y0"] + 84.8, LEVEL["ups_top"], "shelf", 2))
+    o.append(box(v, UPS["y0"] + 12, UPS["z0"] + 3.1, UPS["y0"] + 79, UPS["z0"] + 21.6, "cell", 3))
+    o.append(box(v, AMP["y0"], LEVEL["amp_pcb"], AMP["y1"], LEVEL["amp_pcb"] + AMP["pcb"], "pcb"))
+    o.append(box(v, AMP["y0"] + 3, LEVEL["amp_pcb"] + AMP["pcb"], AMP["y1"] - 3, LEVEL["amp_top"], "pcb"))
+    for y in (AMP["y0"] + 4, AMP["y1"] - 4):
+        o.append(box(v, y - 3, SHELF1["z1"], y + 3, LEVEL["amp_pcb"], "spacer"))
+    o.append(box(v, AMP_HEADER["y0"], LEVEL["amp_pcb"] - AMP_HEADER["down"], AMP_HEADER["y1"], LEVEL["amp_pcb"], "hid"))
+    o.append(box(v, BRIDGE["y0"], BRIDGE["z0"], BRIDGE["y1"], LEVEL["bridge_top"], "hid"))
+    o.append(box(v, RP2040["y0"], RP2040["z0"], RP2040["y1"], BRIDGE["z0"], "hid"))
+    o.append(box(v, LF["y0"], LEVEL["lf_pcb"], LF["y1"], LEVEL["lf_face"], "pcb"))
+    o.append(box(v, LF["y1"] - 19.6, LEVEL["lf_face"], LF["y1"] + 1.77, LEVEL["lf_face"] + 13.4, "pcb"))
+    o.append(box(v, LF["y0"] + 4, LEVEL["lf_face"], LF["y0"] + 29, LEVEL["lf_face"] + LF["fpc"], "pcb"))
+    for y in (LF["y0"] + 3.5, LF["y1"] - 3.5):
+        o.append(box(v, y - 2.5, SHELF2["z1"], y + 2.5, LEVEL["lf_pcb"], "spacer"))
+    fold = form.at_face(back + ADAPTER["t"], glass0 + ADAPTER["low"] + ADAPTER["h"] - 3)
+    o.append(line(v, fold, form.at_face(5, 48), form.at_face(5, 92), (26, 97), (62, 97), (70, 93),
+                  (LF["y0"] + P.LF_FPC["y"], LEVEL["lf_face"] + LF["fpc"]), cls="flex"))
+
+    # air: floor, drawer plate, niche
+    slot = P.INLET
+    o.append(box(v, slot["y0"], FORM["z0"] - .3, slot["y1"], FORM["z0"] + 3.3, "void"))
+    o += plinth_section(v)
+    o.append(arrow(v, (-12, -18), (52, -18), (52, 0)))
+    o.append(arrow(v, (52, -18), (84, -18), (84, 0)))
+    for z in (48, 101.5):
+        o.append(arrow(v, (PLATE[0] - 12, z), (152, z)))
+    return o
+
+
+def speaker_section(v):
+    x = SPK["x"]
+    c = CHAMBER
+    room = clip(clip(form.side(x, 3, False), lambda q: c["y1"] - q[0]), lambda q: form.depth(*q) - c["n0"])
+    room = clip(clip(room, lambda q: q[1] - c["z0"]), lambda q: c["z1"] - q[1])
+    o = shell_section(v, x, room)
+    o.append(shape(v, room, "air"))
+
+    o.append(shape(v, tilted(FRONT, FRONT + FACE["t"], FACE_BOTTOM, FACE_TOP), "glass"))
+    # opening of the front for the speaker, its ring and its seat
+    o.append(shape(v, tilted(FRONT - .4, c["n0"] + .3, SPK_S - SPK["cut"] / 2 - 2, SPK_S + SPK["cut"] / 2 + 2), "void"))
+    o.append(shape(v, tilted(RING["n1"], 0, SPK_S - RING["outer"] / 2, SPK_S + RING["outer"] / 2), "void"))
+    for e in (-1, 1):
+        o.append(shape(v, [form.at_face(-n, SPK_S + e * r) for r, n in RING_SECTION], "part"))
+
+    n0 = -GASKET
+    disc = lambda a, b, dia: tilted(a, b, SPK_S - dia / 2, SPK_S + dia / 2)
+    o.append(shape(v, disc(n0 - SPK["flange_t"], n0, SPK["flange"]), "pcb"))
+    o.append(shape(v, disc(n0, n0 + 27, SPK["cut"]), "pcb"))
+    o.append(shape(v, disc(n0 + SPK["depth"] - SPK["magnet_l"], n0 + SPK["depth"], SPK["magnet"]), "spacer"))
+    half = SPK["cut"] / 2
+    o.append(shape(v, [form.at_face(n, SPK_S + s) for n, s in (
+        (-4.5, -half), (8, -13), (8, 13), (-4.5, half))], "case"))
+
+    # chamber back and radiator
+    back = form.crossings(form.section_y(SPLIT - 1, P.BACK_SEAT + P.BACK_GAP), x, 0)
+    o.append(box(v, c["y1"], back[0], SPLIT, back[1], "shelf"))
+    z = PR["z"]
+    y = RADIATOR_Y
+    bar = lambda a, b, dia, cls, rx=0: box(v, a, z - dia / 2, b, z + dia / 2, cls, rx)
+    o.append(bar(y - PR["frame"], y, PR["cut"], "pcb"))
+    o.append(bar(y - PR["frame"] - 11, y - PR["frame"], PR["cone"], "pcb"))
+    nut = y + PR["flange_t"] - PR["depth"]
+    o.append(bar(nut, y - PR["frame"] - 11, PR["nut"], "spacer"))
+    o.append(bar(y, y + PR["flange_t"], PR["flange"], "pcb"))
+    o.append(bar(nut - PR["xmax"], nut, PR["nut"], "xz"))
+    o.append(bar(y + PR["flange_t"], y + PR["flange_t"] + PR["xmax"] + 1, PR["cut"], "xz"))
+
+    # the field of holes, cut on its middle row
+    for i in range(-9, 10):
+        r = abs(i) * P.GRILLE["pitch"]
+        hole = P.GRILLE["centre"] - P.GRILLE["fall"] * (r / P.GRILLE["r"]) ** P.GRILLE["power"] if r < P.GRILLE["r"] else 0
+        if hole and r + hole / 2 <= P.GRILLE["r"]:
+            at = z + i * P.GRILLE["pitch"]
+            o.append(box(v, CAP_FLOOR - .2, at - hole / 2, FORM["rear"] + .5, at + hole / 2, "void"))
+    low, top_z = FORM["z0"] - P.PLINTH["h"], FORM["z0"]
+    o.append(box(v, P.PLINTH["y0"], low, P.PLINTH["y1"], top_z, "part"))
+    return o
+
 
 def plate_sections(d, c):
-    o = []
-    o.append('<svg viewBox="0 0 1000 372" role="img" aria-label="Two side sections of enclosure A. Electronics side: screen against the front panel, UPS module on the floor, amp then Luckfox on two drawer shelves, controls under the top. Chamber side: speaker in the front panel, passive radiator at the back, with about 5 mm between the magnet and the radiator nut at end of travel.">')
-    v = side(135, 50)
-    o.append(text(135, 22, "SECTION THROUGH THE ELECTRONICS (X = 160)", "view"))
-    o.append(side_shell(v))
-    # front window in front of the screen
-    sc = (face_y(SCREEN["z"]), SCREEN["z"])
-    win = [along(sc, -SCREEN["window"] / 2, -0.5), along(sc, SCREEN["window"] / 2, -0.5),
-           along(sc, SCREEN["window"] / 2, E + 0.5), along(sc, -SCREEN["window"] / 2, E + 0.5)]
-    o.append(poly([v.p(*q) for q in win], "void"))
-    g = SCREEN["glass"] / 2
-    glass = [along(sc, -g, E), along(sc, g, E), along(sc, g, E + SCREEN["thick"]), along(sc, -g, E + SCREEN["thick"])]
-    o.append(poly([v.p(*q) for q in glass], "glass"))
-    ad = [along(sc, -g + ADAPTER["low"], E + SCREEN["thick"]), along(sc, -g + ADAPTER["low"] + ADAPTER["h"], E + SCREEN["thick"]),
-          along(sc, -g + ADAPTER["low"] + ADAPTER["h"], E + SCREEN["thick"] + ADAPTER["t"]), along(sc, -g + ADAPTER["low"], E + SCREEN["thick"] + ADAPTER["t"])]
-    o.append(poly([v.p(*q) for q in ad], "pcb"))
-    # A cubic goes down to 3/4 of its control points: the bend reaches TAIL["fold"].
-    low, n0, n1 = -g - TAIL["fold"] * 4 / 3, E + TAIL["n0"], E + SCREEN["thick"] + ADAPTER["t"] / 2
-    bend = [v.p(*along(sc, *q)) for q in ((-g, n0), (low, n0), (low, n1), (-g, n1), (-g + ADAPTER["low"], n1))]
-    p0, p1, p2, p3, p4 = (f"{f(x)},{f(y)}" for x, y in bend)
-    o.append(path(f"M{p0} C{p1} {p2} {p3} L{p4}", "flex"))
-    ffc = [along(sc, -g + ADAPTER["low"] + ADAPTER["h"], E + SCREEN["thick"] + ADAPTER["t"] + 1)]
-    ffc_pts = [v.p(*ffc[0]), v.p(face_y(84, True) + 15, 84), v.p(60, 84), v.p(88, d["lf_pcb"] + 4)]
-    o.append(path("M" + " L".join(f"{f(x)},{f(y)}" for x, y in ffc_pts), "flex dash"))
-    # UPS module
-    o.append(rect(*v.p(UPS["y0"] + 3, E), *v.p(UPS["y0"] + 6, UPS["z0"]), "pcb"))
-    o.append(rect(*v.p(UPS["y1"] - 6, E), *v.p(UPS["y1"] - 3, UPS["z0"]), "pcb"))
-    o.append(rect(*v.p(UPS["y0"], UPS["z0"]), *v.p(UPS["y1"], UPS["z0"] + UPS["pcb"]), "pcb"))
-    hz = UPS["z0"] + UPS["pcb"]
-    o.append(rect(*v.p(UPS["y0"] + 7, hz), *v.p(UPS["y0"] + 7 + 77.8, d["ups_top"]), "part"))
-    o.append(rect(*v.p(UPS["y0"] + 12, hz + 1.5), *v.p(UPS["y0"] + 12 + 67, hz + 1.5 + 18.5), "cell", 4))
-    o.append(rect(*v.p(UPS["y1"] - 7, hz), *v.p(UPS["y1"] - 1, hz + 6.5), "pcb"))
-    # shelves and boards
-    o.append(rect(*v.p(SHELF1["y0"], SHELF1["z0"]), *v.p(D - E, SHELF1["z1"]), "shelf"))
-    o.append(rect(*v.p(SHELF2["y0"], SHELF2["z0"]), *v.p(D - E, SHELF2["z1"]), "shelf"))
-    o.append(rect(*v.p(D - E - 3, E), *v.p(D - E, SHELF2["z1"]), "shelf"))
-    for y in (AMP["y0"] + 3.5, AMP["y1"] - 3.5):
-        o.append(rect(*v.p(y - 1.5, SHELF1["z1"]), *v.p(y + 1.5, d["amp_pcb"]), "spacer"))
-    o.append(rect(*v.p(AMP["y0"], d["amp_pcb"]), *v.p(AMP["y1"], d["amp_pcb"] + AMP["pcb"]), "pcb"))
-    o.append(rect(*v.p(AMP["y0"] + 4, d["amp_pcb"] - AMP["under"]), *v.p(AMP["y1"] - 4, d["amp_pcb"]), "part"))
-    o.append(rect(*v.p(AMP["y0"] + 26.5, d["amp_pcb"] + AMP["pcb"]), *v.p(AMP["y0"] + 57.7, d["amp_top"]), "part"))
-    o.append(rect(*v.p(AMP["y0"] + 17.5, d["amp_pcb"] + AMP["pcb"]), *v.p(AMP["y0"] + 26.5, d["amp_pcb"] + AMP["pcb"] + 11), "part"))
-    for y in (LF["y0"] + LF["hole"], LF["y1"] - LF["hole"]):
-        o.append(rect(*v.p(y - 1.5, SHELF2["z1"]), *v.p(y + 1.5, d["lf_pcb"]), "spacer"))
-    o.append(rect(*v.p(LF["y0"], d["lf_pcb"]), *v.p(LF["y1"], d["lf_pcb"] + LF["pcb"]), "pcb"))
-    o.append(rect(*v.p(LF["y1"] - 19.6, d["lf_face"]), *v.p(LF["y1"] + 1.77, d["lf_face"] + 13.4), "part"))
-    o.append(rect(*v.p(LF["y0"] + 4, d["lf_pcb"] + LF["pcb"]), *v.p(LF["y0"] + 29, d["lf_pcb"] + LF["pcb"] + LF["fpc"]), "part"))
-    o.append(rect(*v.p(D - E - 0.5, PORTS_Z[0]), *v.p(D + 0.5, PORTS_Z[1]), "void"))
-    # controls
-    o.append(rect(*v.p(SNOOZE["y0"], H), *v.p(SNOOZE["y1"], H + SNOOZE["h"]), "part", 2))
-    o.append(rect(*v.p(SNOOZE["y0"] + 2, SNOOZE["sw_pcb"]), *v.p(SNOOZE["y1"] - 2, SNOOZE["sw_pcb"] + SNOOZE["pcb_t"]), "pcb"))
-    o.append(rect(*v.p(SNOOZE["y0"] + 5, SNOOZE["sw_pcb"] + SNOOZE["pcb_t"]), *v.p(SNOOZE["y1"] - 5, SNOOZE["sw_top"]), "part"))
-    bw = ENC["body_w"] / 2
-    o.append(rect(*v.p(ENC["y"] - bw, d["enc_mount"] - ENC["body"]), *v.p(ENC["y"] + bw, d["enc_mount"]), "hid"))
-    o.append(rect(*v.p(ENC["y"] - 3, d["enc_low"]), *v.p(ENC["y"] + 3, d["enc_mount"] - ENC["body"]), "hid"))
-    o.append(rect(*v.p(ENC["y"] - ENC["knob"] / 2, H + ENC["knob_gap"]), *v.p(ENC["y"] + ENC["knob"] / 2, d["knob_top"]), "part", 3))
-    o.append(circle(*v.p(SNOOZE["y1"], H + 1.5), 2.6, "ring"))
-    # dimensions
-    o.append(dim_h(v.p(0, 0)[0], v.p(D, 0)[0], v.p(0, 0)[1] + 22, f"{f(D)}"))
-    o.append(dim_v(v.p(0, 0)[0] - 26, v.p(0, H)[1], v.p(0, 0)[1], f(H)))
-    for z, lab in ((s["z1"], f(s["z1"])) for s in (SHELF1, SHELF2)):
-        x, y = v.p(D, z)
-        o.append(text(x + 6, y + 4, lab, "dimt", "start"))
-    # labels on the left (front) and on the right (back)
-    L = 118
-    o.append(leader(*v.p(*along(sc, 30, E + 3)), L, 120, "Screen 84 × 84", "left"))
-    o.append(leader(*v.p(*along(sc, -g + 18, E + SCREEN["thick"] + 2)), L, 228, "Adapter", "left"))
-    o.append(leader(*v.p(*along(sc, -g - 4, E + 4)), L, 262, "Folded ribbon", "left"))
-    o.append(leader(*v.p(face_y(84, True) + 15, 90), L, 92, "40-pin ribbon", "left"))
-    o.append(leader(*v.p(SNOOZE["y0"] + 8, H + 3), L, 36, "Snooze bar", "left"))
-    R = v.p(D, 0)[0] + 32
-    o.append(leader(*v.p(ENC["y"] + 10, H + 8), R, 34, "Knob Ø35"))
-    o.append(leader(*v.p(ENC["y"] + 3, d["enc_mount"] - 3), R, 58, "PEC11R encoder"))
-    o.append(leader(*v.p(LF["y1"] - 8, d["lf_pcb"] + 12), R, 92, "RJ45 at the back"))
-    o.append(leader(*v.p(LF["y0"] + 20, d["lf_pcb"] + 1), R, 116, "Luckfox Pico Ultra W"))
-    o.append(leader(*v.p(AMP["y0"] + 40, d["amp_top"] - 2), R, 160, "Amp4, 12 mm spacers"))
-    o.append(leader(*v.p(110, SHELF1["z1"] - 1), R, 186, "Drawer shelves"))
-    o.append(leader(*v.p(UPS["y0"] + 45, hz + 10), R, 236, "UPS 3S, 3 × 18650"))
+    a = side(150, 62)
+    b = side(706, 62)
+    o = ['<svg viewBox="0 0 1130 446" role="img" aria-label="Enclosure A, two sections seen from the side, front on the left. Through the electronics: the screen in the tilted front and its clamp, the drawer with the UPS module, the amp and the Luckfox on two shelves, the snooze pad and the knob in the top, the rear cap with the niche of the connectors, and the air that comes in under the plinth and goes out at the rear. Through the speaker: the closed chamber with the speaker in front, the passive radiator on its back plate, and the holes of the rear cap.">']
+    o.append(text(a.p(67, 0)[0], 20, f"THROUGH THE ELECTRONICS (x = {f(P.PAD['x'])})", "view", "middle"))
+    o.append(text(b.p(67, 0)[0], 20, f"THROUGH THE SPEAKER (x = {f(SPK['x'])})", "view", "middle"))
+    o += electronics_section(a)
+    o += speaker_section(b)
 
-    # section through the chamber
-    v2 = side(615, 50)
-    o.append(text(615, 22, "SECTION THROUGH THE CHAMBER (X = 56)", "view"))
-    o.append(side_shell(v2))
-    inner = [v2.p(face_y(E, True), E), v2.p(D - E, E), v2.p(D - E, H - E), v2.p(face_y(H - E, True), H - E)]
-    o.append(poly(inner, "air"))
-    c0 = d["spk_face"]
-    cut = [along(c0, -SPK["cut"] / 2, -0.5), along(c0, SPK["cut"] / 2, -0.5),
-           along(c0, SPK["cut"] / 2, E + 0.5), along(c0, -SPK["cut"] / 2, E + 0.5)]
-    o.append(poly([v2.p(*q) for q in cut], "void"))
-    fl = [along(c0, -SPK["flange"] / 2, -GASKET - SPK["flange_t"]), along(c0, SPK["flange"] / 2, -GASKET - SPK["flange_t"]),
-          along(c0, SPK["flange"] / 2, -GASKET), along(c0, -SPK["flange"] / 2, -GASKET)]
-    o.append(poly([v2.p(*q) for q in fl], "part"))
-    rear = SPK["depth"] - GASKET
-    bk = [along(c0, -SPK["basket"] / 2, -GASKET), along(c0, SPK["basket"] / 2, -GASKET),
-          along(c0, 23, rear - SPK["magnet_l"]),
-          along(c0, -23, rear - SPK["magnet_l"])]
-    o.append(poly([v2.p(*q) for q in bk], "part"))
-    mg = [along(c0, -SPK["magnet"] / 2, rear - SPK["magnet_l"]), along(c0, SPK["magnet"] / 2, rear - SPK["magnet_l"]),
-          along(c0, SPK["magnet"] / 2, rear), along(c0, -SPK["magnet"] / 2, rear)]
-    o.append(poly([v2.p(*q) for q in mg], "pcb"))
-    gr = [along(c0, -49, -SPK["flange_t"] - GRILLE_GAP), along(c0, 49, -SPK["flange_t"] - GRILLE_GAP)]
-    a, b = v2.p(*gr[0]), v2.p(*gr[1])
-    o.append(path(f"M{f(a[0])},{f(a[1])} L{f(b[0])},{f(b[1])}", "grille"))
-    pz, seat = PR["z"], D + GASKET
-    o.append(rect(*v2.p(D - E - 0.5, pz - PR["cut"] / 2), *v2.p(D + 0.5, pz + PR["cut"] / 2), "void"))
-    o.append(rect(*v2.p(seat, pz - PR["flange"] / 2), *v2.p(seat + PR["flange_t"], pz + PR["flange"] / 2), "part"))
-    o.append(rect(*v2.p(seat - PR["frame"], pz - PR["cut"] / 2), *v2.p(seat, pz + PR["cut"] / 2), "part"))
-    o.append(rect(*v2.p(seat - PR["frame"] - PR["cone_t"], pz - PR["cone"] / 2), *v2.p(seat - PR["frame"], pz + PR["cone"] / 2), "pcb"))
-    o.append(rect(*v2.p(d["pr_tip"], pz - PR["nut"] / 2), *v2.p(seat - PR["frame"] - PR["cone_t"], pz + PR["nut"] / 2), "pcb"))
-    o.append(rect(*v2.p(d["pr_tip"] - PR["xmax"], pz - PR["nut"] / 2), *v2.p(d["pr_tip"], pz + PR["nut"] / 2), "xz"))
-    o.append(rect(*v2.p(seat - PR["frame"] - PR["cone_t"] - PR["xmax"], pz - PR["cone"] / 2), *v2.p(seat - PR["frame"] - PR["cone_t"], pz + PR["cone"] / 2), "xz"))
-    o.append(dim_h(v2.p(0, 0)[0], v2.p(D, 0)[0], v2.p(0, 0)[1] + 22, f"{f(D)}"))
-    gap = c["magnet / radiator nut at end of travel"]
-    gy = pz + PR["nut"] / 2 + 6
-    x0, yy = v2.p(d["pr_tip"] - PR["xmax"] - gap, gy)
-    x1, _ = v2.p(d["pr_tip"] - PR["xmax"], gy)
-    o.append(path(f"M{f(x0)},{f(yy)} H{f(x1)} M{f(x0)},{f(yy-4)} V{f(yy+4)} M{f(x1)},{f(yy-4)} V{f(yy+4)}", "dim"))
-    o.append(text((x0 + x1) / 2, yy - 6, f"≈ {round(gap)}", "dimt"))
-    ax, ay = v2.p(80, 22)
-    o.append(text(ax, ay, f"≈ {round(c['net chamber (L)'], 1)} L net", "lab air-t", "middle"))
-    o.append(leader(*v2.p(*along(c0, -40, -SPK["flange_t"] - GRILLE_GAP)), 600, 300, "Speaker grille", "left"))
-    o.append(leader(*v2.p(*along(c0, 30, 10)), 600, 40, "RS100-4", "left"))
-    R2 = v2.p(D, 0)[0] + 24
-    o.append(leader(*v2.p(seat + PR["flange_t"], pz + 40), R2, 58, "DMA105-PR"))
-    o.append(leader(*v2.p(d["pr_tip"] - 4, pz - 6), R2, 196, "Travel ± 9"))
-    o.append(leader(*v2.p(*d["spk_rear"]), R2, 236, "Magnet Ø70"))
+    left = 112
+    o.append(tag(a, *form.at_face(-6, 116), left, a.p(0, 121)[1], "black face", "left"))
+    o.append(tag(a, *form.at_face(-7.3, 88), left, a.p(0, 90)[1], "4″ screen", "left"))
+    o.append(tag(a, *form.at_face(-2.6, 38), left, a.p(0, 48)[1], "its adapter", "left"))
+    o.append(tag(a, *form.at_face(.5, 8), left, a.p(0, 16)[1], "clamp", "left"))
+    o.append(tag(a, P.PLINTH["y0"] + 4, -11, left, a.p(0, -11)[1], "plinth", "left"))
+    o.append(tag(a, 52, 131, a.p(38, 0)[0], 48, "snooze pad", "left"))
+    o.append(tag(a, 98, 140, a.p(80, 0)[0], 42, "knob", "left"))
+    right = a.p(FORM["rear"], 0)[0] + 12
+    o.append(tag(a, 137, 129.5, right, a.p(0, 132)[1], "rear cap"))
+    o.append(tag(a, LF["y1"] - 6, LEVEL["lf_face"] + 9, right, a.p(0, 87)[1], "RJ45, USB-A"))
+    o.append(tag(a, 134, P.NICHE["z0"] - .7, right, a.p(0, 13)[1], "niche for the"))
+    o.append(text(right + 4, a.p(0, 13)[1] + 19, "connectors"))
+    o.append(tag(a, PLATE[0] + 1.5, 32, right, a.p(0, 32)[1], "drawer plate"))
+    o.append(text(right + 14, a.p(0, 101.5)[1] + 4, "warm air", "dimt", "start"))
+    o.append(text(right + 14, a.p(0, 48)[1] + 4, "warm air", "dimt", "start"))
+    o.append(text(left - 4, a.p(0, -20)[1], "air in", "dimt", "end"))
+    o.append(text(*a.p(62, 18), "3 × 18650", "lab", "middle"))
+    o.append(text(*a.p(74, 43.5), "AMP Pro", "lab", "middle"))
+    o.append(tag(a, LF["y0"] + 8, LEVEL["lf_pcb"] + .8, a.p(47, 0)[0], a.p(0, 86)[1], "Luckfox", "left"))
+    o.append(tag(a, BRIDGE["y0"] + 1, LEVEL["bridge_top"] - 1, a.p(46, 0)[0], a.p(0, 74)[1], "bridge", "left"))
+    o.append(tag(a, 52, 97, a.p(57, 0)[0], a.p(0, 105)[1], "ribbon"))
+
+    left = 672
+    o.append(tag(b, *form.at_face(-6, 118), left, b.p(0, 121)[1], "black face", "left"))
+    o.append(tag(b, *form.at_face(-8, SPK_S + 49), left, b.p(0, 104)[1], "ring", "left"))
+    o.append(tag(b, *form.at_face(1, SPK_S + 20), left, b.p(0, 78)[1], "speaker", "left"))
+    o.append(tag(b, P.PLINTH["y0"] + 4, -11, left, b.p(0, -11)[1], "plinth", "left"))
+    right = b.p(FORM["rear"], 0)[0] + 12
+    o.append(tag(b, 137, 129.5, right, b.p(0, 132)[1], "rear cap"))
+    o.append(tag(b, SPLIT - 1.5, 119, right, b.p(0, 118)[1], "chamber back"))
+    o.append(tag(b, 130, 96, right, b.p(0, 90)[1], "radiator"))
+    o.append(tag(b, 136, 74, right, b.p(0, 74)[1], "its full travel"))
+    o.append(tag(b, 142.5, z_hole(), right, b.p(0, 44)[1], "holes"))
+    o.append(text(*b.p(66, 105), "closed chamber", "air-t", "middle"))
+    o.append(text(*b.p(66, 9), f"{c['Net volume of the chamber (L)']:.1f} L of air", "air-t", "middle"))
+
+    y = 414
+    front_y = min(q[0] for q in form.side(form.CX))
+    for v in (a, b):
+        o.append(dim_h(v.p(front_y, 0)[0], v.p(SPLIT, 0)[0] - 1, y, f"body {f(SPLIT - front_y)} ({f(FORM['rear'] - front_y)} with the cap)"))
+        o.append(dim_h(v.p(SPLIT, 0)[0] + 1, v.p(FORM["rear"], 0)[0], y, f(FORM["rear"] - SPLIT)))
     o.append("</svg>")
-    min_floor = min(c["amp / Luckfox shelf"], c["UPS module / amp shelf"])
-    titles = [x for x in o[1:-1] if 'class="view"' in x]
-    body = [x for x in o[1:-1] if 'class="view"' not in x]
-    o = [o[0].replace('viewBox="0 0 1000 372"', 'viewBox="0 0 1000 386"')] + titles + ['<g transform="translate(0,14)">'] + body + ["</g>", "</svg>"]
-    return ('<figure class="flow plan">\n      <div class="plate scroll">\n        ' + "\n        ".join(o)
-            + "\n      </div>\n      <figcaption>Side sections to scale, front on the left. On the electronics side everything fits under the controls with at least "
-            + f"{f(min_floor)} mm between two levels. "
-            + f"On the chamber side, the 125 mm depth leaves about {round(gap)} mm between the magnet and the passive radiator nut at full travel.</figcaption>\n    </figure>")
+    return figure(o, SECTIONS_CAPTION)
 
 
-# --- sheet 3: top and rear ------------------------------------------------------
+def z_hole():
+    return PR["z"] - 3 * P.GRILLE["pitch"]
+
+
+SECTIONS_CAPTION = (
+    "Same scale as the front view, front on the left. Dashed parts are beside the section: the header of the "
+    "AMP Pro, and the bridge board with its RP2040 module. The screen and the speaker are held from the inside, "
+    "against the front. The electronics slide out of the back on their drawer once the rear cap is pulled off its "
+    "magnets. Cool air comes in under the plinth, through the slots of the floor, passes the boards and leaves "
+    "through the drawer plate, behind the connectors; none of it crosses the chamber. The clearances between "
+    "boards, shelves, speaker and radiator are computed with this drawing; those against a curved or cut-out part "
+    "(shell, controls, ribbon) are measured on the 3D model, and a gap under 1 mm fails either check.")
+# --- sheet 3: section seen from above, and the rear -------------------------------
+
+CUT_Z = 62
+PLATE_X = DIV_X[1] + P.BACK_GAP
+
+
+def between(points, axis, low, high):
+    return clip(clip(points, lambda q: q[axis] - low), lambda q: high - q[axis])
+
+
+def flat(x0, x1, n0, n1):
+    """Section at CUT_Z of a part flat against the front."""
+    y0, y1 = form.face_y(CUT_Z, n0), form.face_y(CUT_Z, n1)
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def top_section(v):
+    c, n = CHAMBER, P.NICHE
+    outer = form.plan(CUT_Z)
+    behind = lambda depth: lambda q: form.depth(q[1], CUT_Z) - depth
+    room = clip(form.plan(CUT_Z, 3, False), lambda q: SPLIT - q[1])
+    electronics = between(clip(room, behind(-1)), 0, DIV_X[1], FORM["x1"])
+    chamber = between(between(clip(room, behind(c["n0"])), 0, c["x0"], c["x1"]), 1, 0, c["y1"])
+    cap = between(form.plan(CUT_Z, P.CAP_T), 1, SPLIT, CAP_FLOOR)
+    o = [shape(v, outer, "wall"), shape(v, electronics, "void"), shape(v, chamber, "air"), shape(v, cap, "void")]
+    for e, x in ((-1, n["x0"]), (1, n["x1"])):
+        o.append(box(v, x, PLATE[1] + 1, x + e * n["t"], CAP_FLOOR, "wall"))
+    o.append(box(v, n["x0"], CAP_FLOOR - .3, n["x1"], FORM["rear"] + .3, "void"))
+
+    # front: black face, screen and its clamp, speaker and its ring
+    face = form.crossings(PANE, CUT_Z / COS, 1)
+    o.append(shape(v, flat(*face, FRONT, FRONT + FACE["t"]), "glass"))
+    glass = SCREEN["x"] - SCREEN["glass"] / 2, SCREEN["x"] + SCREEN["glass"] / 2
+    back = FRONT + SCREEN["thick"]
+    o.append(shape(v, flat(glass[0] - 1, glass[1] + 1, FRONT, -1), "void"))
+    o.append(shape(v, flat(*glass, FRONT, FRONT + SCREEN["rim"]), "glass"))
+    module = glass[0] + SCREEN["mod_left"]
+    o.append(shape(v, flat(module, module + SCREEN["mod_w"], FRONT + SCREEN["rim"], back), "pcb"))
+
+    clamp = module + P.CLAMP_X[0], module + SCREEN["mod_w"] - P.CLAMP_X[1]
+    for x0, x1 in ((clamp[0], clamp[0] + P.CLAMP_SIDES[0]), (clamp[1] - P.CLAMP_SIDES[1], clamp[1])):
+        o.append(shape(v, flat(x0, x1, -1, P.CLAMP["t"] - 1), "shelf"))
+    for x0, x1 in P.CLAMP_PADS:
+        o.append(shape(v, flat(module + x0, module + x1, -1 - P.PAD_H, -1), "shelf"))
+
+    x, half = SPK["x"], SPK["cut"] / 2
+    o.append(shape(v, flat(x - half - 2, x + half + 2, FRONT - .4, c["n0"] + .3), "void"))
+    o.append(shape(v, flat(x - RING["outer"] / 2, x + RING["outer"] / 2, RING["n1"], 0), "void"))
+    for e in (-1, 1):
+        o.append(shape(v, [(x + e * r, form.face_y(CUT_Z, -m)) for r, m in RING_SECTION], "part"))
+    n0 = -GASKET
+    disc = lambda a, b, dia, cls: shape(v, flat(x - dia / 2, x + dia / 2, a, b), cls)
+    o += [disc(n0 - SPK["flange_t"], n0, SPK["flange"], "pcb"), disc(n0, n0 + 27, SPK["cut"], "pcb"),
+          disc(n0 + SPK["depth"] - SPK["magnet_l"], n0 + SPK["depth"], SPK["magnet"], "spacer")]
+    o.append(shape(v, [(x + s, form.face_y(CUT_Z, m)) for m, s in ((-4.5, -half), (8, -13), (8, 13), (-4.5, half))], "case"))
+
+    # chamber back and radiator
+    seat = form.crossings(form.section_y(SPLIT - 1, P.BACK_SEAT + P.BACK_GAP), CUT_Z, 1)
+    o.append(box(v, seat[0], c["y1"], DIV_X[1], SPLIT, "shelf"))
+    y = RADIATOR_Y
+    bar = lambda a, b, dia, cls: box(v, x - dia / 2, a, x + dia / 2, b, cls)
+    nut = y + PR["flange_t"] - PR["depth"]
+    o += [bar(y - PR["frame"], y, PR["cut"], "pcb"), bar(y - PR["frame"] - 11, y - PR["frame"], PR["cone"], "pcb"),
+          bar(nut, y - PR["frame"] - 11, PR["nut"], "spacer"), bar(y, y + PR["flange_t"], PR["flange"], "pcb")]
+
+    # drawer
+    plate = form.crossings(form.section_y(PLATE[0], P.CAP_T + 1.6), CUT_Z, 1)
+    o.append(box(v, P.DRAWER_LEFT["x0"], SHELF1["y0"], P.DRAWER_RIGHT["x1"], PLATE[0], "shelf"))
+    o.append(box(v, UPS["x0"], UPS["y0"], UPS["x1"], UPS["y1"], "hid"))
+    o.append(box(v, AMP["x0"], AMP["y0"], AMP["x1"], AMP["y1"], "pcb"))
+    o.append(box(v, BRIDGE["x0"], BRIDGE["y0"], BRIDGE["x1"], BRIDGE["y1"], "pcb lowered"))
+    o.append(box(v, AMP_HEADER["x0"], AMP_HEADER["y0"], AMP_HEADER["x1"], AMP_HEADER["y1"], "hid"))
+    o.append(box(v, RP2040["x0"], RP2040["y0"], RP2040["x1"], RP2040["y1"], "hid"))
+    o.append(box(v, P.DRAWER_RIGHT["x0"], SHELF1["y0"], P.DRAWER_RIGHT["x1"], PLATE[0], "wall"))
+    o.append(box(v, PLATE_X, PLATE[0], plate[1], PLATE[1], "wall"))
+    for i in range(VENTS["count"]):
+        at = VENTS["x0"] + i * VENTS["pitch"]
+        o.append(box(v, at, PLATE[0] - .3, at + VENTS["w"], PLATE[1] + .3, "void"))
+
+    # above the cut
+    o.append(box(v, LF["x0"], LF["y0"], LF["x1"], LF["y1"], "above"))
+    b = lambda x0, x1, y0, y1: box(v, LF["x1"] - x0, LF["y1"] - y0, LF["x1"] - x1, LF["y1"] - y1, "above")
+    o += [b(22.2, 6.2, 19.6, -1.77), b(30.3, 23.1, 14, -1.65)]
+    pad, knob, light = P.PAD, P.KNOB, LIGHT_BOARD
+    o.append(box(v, pad["x"] - PAD_X, pad["y"] - pad["half_w"], pad["x"] + PAD_X, pad["y"] + pad["half_w"], "above", pad["half_w"] * v.k))
+    o.append(circle(*v.p(knob["x"], knob["y"]), ENC["knob"] / 2 * v.k, "above"))
+    o.append(circle(*v.p(P.STANDBY["x"], P.STANDBY["y"]), 4.75 * v.k, "above"))
+    o.append(box(v, light["x"] - light["w"] / 2, light["y0"], light["x"] + light["w"] / 2, light["y0"] + light["l"], "above"))
+    return o
+
+
+def holes(v):
+    g, x0, z0 = P.GRILLE, PR["x"], PR["z"]
+    d = []
+    for j in range(-12, 13):
+        for i in range(-12, 13):
+            x, z = (i + .5 * (j % 2)) * g["pitch"], j * g["pitch"] * 3 ** .5 / 2
+            r = math.hypot(x, z)
+            if r > g["r"]:
+                continue
+            hole = (g["centre"] - g["fall"] * (r / g["r"]) ** g["power"]) / 2
+            if r + hole <= g["r"]:
+                (a, b), q = v.p(x0 + x, z0 + z), f(hole * v.k)
+                d.append(f"M{f(a - hole * v.k)},{f(b)}a{q},{q} 0 1 0 {f(2 * hole * v.k)},0a{q},{q} 0 1 0 {f(-2 * hole * v.k)},0")
+    return path("".join(d), "dot")
+
+
+def rear_view(v):
+    n, low = P.NICHE, FORM["z0"] - P.PLINTH["h"]
+    o = [box(v, P.PLINTH["x1"], FORM["z0"], P.PLINTH["x0"], low, "part"),
+         shape(v, form.section_y(SPLIT), "case"),
+         shape(v, form.section_y(FORM["rear"]), "ring"),
+         holes(v)]
+    o.append(box(v, n["x1"], n["z1"], n["x0"], n["z0"], "void", n["r"] * v.k))
+    o.append(box(v, n["x1"], n["z1"], n["x0"], n["z0"], "ring", n["r"] * v.k))
+    for w in (VENTS, P.VENTS_HIGH):
+        for i in range(w["count"]):
+            at = w["x0"] + i * w["pitch"]
+            seen = "dot" if at > n["x0"] else "hid"
+            o.append(box(v, at + w["w"], w["z1"], at, w["z0"], seen, 1.5 * v.k))
+    o.append(box(v, LF["x0"] + P.PORTS["x1"], LEVEL["lf_face"] + P.PORTS["z1"], LF["x0"] + P.PORTS["x0"], SHELF2["z1"], "dot"))
+    for x0, x1, h in ((6.2, 22.2, 13.4), (23.1, 30.3, 14.15)):
+        o.append(box(v, LF["x1"] - x0, LEVEL["lf_face"] + h, LF["x1"] - x1, LEVEL["lf_face"], "pcb"))
+    for q, look in ((JACK, "pcb"), (SWITCH, "hid")):
+        o.append(circle(*v.p(q["x"], q["z"]), q["d"] / 2 * v.k, look))
+    # behind the cap
+    drawer = clip(form.section_y(PLATE[0], P.CAP_T + 1.6), lambda q: q[0] - PLATE_X)
+    back = clip(form.section_y(SPLIT - 1, P.BACK_SEAT + P.BACK_GAP), lambda q: DIV_X[1] - q[0])
+    o += [shape(v, drawer, "hid"), shape(v, back, "hid"),
+          circle(*v.p(PR["x"], PR["z"]), PR["flange"] / 2 * v.k, "hid")]
+    for x, z in P.CAP_PEGS["body"] + P.CAP_PEGS["drawer"]:
+        o.append(circle(*v.p(x, z), P.CAP_PEG["d"] / 2 * v.k, "hid"))
+    return o
+
 
 def plate_top(d):
-    K = 1.6
-    o = []
-    o.append('<svg viewBox="0 0 1120 290" role="img" aria-label="Sectioned top view and rear view of enclosure A: chamber on the left with speaker and passive radiator, electronics compartment on the right with the UPS module, amp and Luckfox stacked; at the back, the passive radiator, the RJ45, the USB-A, the 12.6 V jack and the switch.">')
-    v = top(655, 40, K)
-    o.append(text(655, 24, "TOP, SECTIONED UNDER THE CONTROLS", "view"))
-    o.append(rect(*v.p(0, D), *v.p(W, 0), "wall"))
-    zc = 100.0
-    o.append(poly([v.p(E, face_y(zc, True)), v.p(DIV_X[0], face_y(zc, True)), v.p(DIV_X[0], D - E), v.p(E, D - E)], "air"))
-    o.append(poly([v.p(DIV_X[1], face_y(zc, True)), v.p(W - E, face_y(zc, True)), v.p(W - E, D - E), v.p(DIV_X[1], D - E)], "void"))
-    o.append(path(f"M{f(v.p(0, face_y(H))[0])},{f(v.p(0, face_y(H))[1])} H{f(v.p(W, 0)[0])}", "hid"))
-    # chamber
-    o.append(rect(*v.p(SPK["x"] - SPK["flange"] / 2, face_y(SPK["z"] - 48)), *v.p(SPK["x"] + SPK["flange"] / 2, face_y(SPK["z"] + 48) + 1), "part"))
-    ry = d["spk_rear"][0]
-    o.append(poly([v.p(SPK["x"] - SPK["basket"] / 2, face_y(SPK["z"], True)), v.p(SPK["x"] + SPK["basket"] / 2, face_y(SPK["z"], True)),
-                   v.p(SPK["x"] + SPK["magnet"] / 2, ry - SPK["magnet_l"]), v.p(SPK["x"] - SPK["magnet"] / 2, ry - SPK["magnet_l"])], "part"))
-    o.append(rect(*v.p(SPK["x"] - SPK["magnet"] / 2, ry - SPK["magnet_l"]), *v.p(SPK["x"] + SPK["magnet"] / 2, ry), "pcb"))
-    o.append(rect(*v.p(PR["x"] - PR["flange"] / 2, D + GASKET), *v.p(PR["x"] + PR["flange"] / 2, D + GASKET + PR["flange_t"]), "part"))
-    o.append(rect(*v.p(PR["x"] - PR["cut"] / 2, D + GASKET - PR["frame"]), *v.p(PR["x"] + PR["cut"] / 2, D + GASKET), "part"))
-    o.append(rect(*v.p(PR["x"] - PR["nut"] / 2, d["pr_tip"]), *v.p(PR["x"] + PR["nut"] / 2, D + GASKET - PR["frame"]), "pcb"))
-    o.append(rect(*v.p(PR["x"] - PR["nut"] / 2, d["pr_tip"] - PR["xmax"]), *v.p(PR["x"] + PR["nut"] / 2, d["pr_tip"]), "xz"))
-    o.append(rect(*v.p(*[DIV_X[0], face_y(zc, True)]), *v.p(DIV_X[1], D - E), "wall"))
-    o.append(circle(*v.p(DIV_X[0] + 1.5, 60), 3, "tip"))
-    # electronics
-    o.append(rect(*v.p(SCREEN["x"] - SCREEN["glass"] / 2, face_y(20.5, True)), *v.p(SCREEN["x"] + SCREEN["glass"] / 2, face_y(103.5, True) + SCREEN["thick"]), "glass"))
-    o.append(rect(*v.p(UPS["x0"], UPS["y0"]), *v.p(UPS["x1"], UPS["y1"]), "hid", 4))
-    o.append(rect(*v.p(AMP["x0"], AMP["y0"]), *v.p(AMP["x1"], AMP["y1"]), "pcb lowered", 3))
-    o.append(rect(*v.p(AMP["x1"] - 7, AMP["y0"] + 17.5), *v.p(AMP["x1"], AMP["y0"] + 57.7), "part"))
-    o.append(rect(*v.p(AMP["x0"] + 1, AMP["y0"] + 7), *v.p(AMP["x0"] + 6, AMP["y1"] - 7), "part"))
-    o.append(rect(*v.p(LF["x0"], LF["y0"]), *v.p(LF["x1"], LF["y1"]), "pcb", 2))
-    bx = lambda b: LF["x1"] - b
-    by = lambda b: LF["y1"] - b
-    o.append(rect(*v.p(bx(22.2), by(19.6)), *v.p(bx(6.2), by(-1.77)), "part"))
-    o.append(rect(*v.p(bx(30.3), by(14)), *v.p(bx(23.1), by(-1.65)), "part"))
-    o.append(rect(*v.p(bx(10.6), by(49.5)), *v.p(bx(7.1), by(24.5)), "part"))
-    o.append(rect(*v.p(bx(4.02) - 1.27, by(43.44) - 1.27), *v.p(bx(1.48) + 1.27, by(12.96) + 1.27), "part"))
-    o.append(rect(*v.p(bx(48.52) - 1.27, by(43.44) - 1.27), *v.p(bx(45.98) + 1.27, by(12.96) + 1.27), "part"))
-    # controls above the cutting plane
-    o.append(rect(*v.p(SNOOZE["x0"], SNOOZE["y0"]), *v.p(SNOOZE["x1"], SNOOZE["y1"]), "above", 3))
-    o.append(circle(*v.p(STANDBY["x"], STANDBY["y"]), K * STANDBY["d"] / 2, "above"))
-    o.append(circle(*v.p(ENC["x"], ENC["y"]), K * ENC["knob"] / 2, "above"))
-    o.append(dim_h(v.p(0, 0)[0], v.p(W, 0)[0], v.p(0, 0)[1] + 20, f"{f(W)}"))
-    o.append(dim_v(v.p(0, 0)[0] - 18, v.p(0, D)[1], v.p(0, 0)[1], f(D)))
-    R = v.p(W, 0)[0] + 12
-    o.append(leader(*v.p(LF["x1"] - 3, LF["y1"] - 30), R, 66, "Luckfox (top)"))
-    o.append(leader(*v.p(AMP["x1"] - 3, AMP["y0"] + 4), R, 110, "Amp4 (middle)"))
-    o.append(leader(*v.p(UPS["x1"] - 1, UPS["y0"] + 14), R, 150, "UPS (floor)"))
-    o.append(leader(*v.p(STANDBY["x"] + 6, STANDBY["y"]), R, 190, "Controls"))
-    o.append(leader(*v.p(SCREEN["x"] + 30, face_y(60, True) + 2), R, 230, "Screen"))
+    a, b = top(128, 44, 1.5), rear(800, 44, 1.5)
+    o = ['<svg viewBox="0 0 1290 325" role="img" aria-label="Enclosure A, section seen from above at '
+         f'{CUT_Z} mm, rear at the top, and rear view with the rear cap in place.">']
+    o.append(text(a.p(form.CX, 0)[0], 18, f"SECTION FROM ABOVE (z = {CUT_Z})", "view", "middle"))
+    o.append(text(b.p(form.CX, 0)[0], 18, "REAR, SEEN FROM BEHIND", "view", "middle"))
+    o += top_section(a)
+    o += rear_view(b)
 
-    # rear view
-    r = rear(140, 40, K)
-    o.append(text(140, 24, "REAR, SEEN FROM BEHIND", "view"))
-    o.append(rect(*r.p(W, H), *r.p(0, 0), "case", 24))
-    sx = r.p(DIV_X[1], H)[0]
-    o.append(path(f"M{f(sx)},{f(r.p(0, H)[1] + 2)} V{f(r.p(0, 0)[1] - 2)}", "hid"))
-    half = PR["flange"] / 2
-    o.append(rect(*r.p(PR["x"] + half, PR["z"] + half), *r.p(PR["x"] - half, PR["z"] - half), "part", 4))
-    o.append(circle(*r.p(PR["x"], PR["z"]), K * PR["cone"] / 2, "ring"))
-    o.append(circle(*r.p(PR["x"], PR["z"]), K * 9, "part"))
-    k = PR["bolt"] / 2 / math.sqrt(2)
-    for dx in (-k, k):
-        for dz in (-k, k):
-            o.append(circle(*r.p(PR["x"] + dx, PR["z"] + dz), 3.5, "void"))
-    o.append(rect(*r.p(LF["x0"] + LF_PORTS["x1"] + GAP, PORTS_Z[1]), *r.p(LF["x0"] + LF_PORTS["x0"] - GAP, PORTS_Z[0]), "glass", 1))
-    o.append(circle(*r.p(JACK["x"], JACK["z"]), K * JACK["d"] / 2, "part"))
-    o.append(circle(*r.p(JACK["x"], JACK["z"]), 3, "glass"))
-    o.append(circle(*r.p(SWITCH["x"], SWITCH["z"]), K * SWITCH["d"] / 2, "part"))
-    o.append(circle(*r.p(SWITCH["x"], SWITCH["z"]), K * 5, "ring"))
-    for i in range(VENTS["count"]):
-        x = VENTS["x0"] + i * VENTS["pitch"]
-        o.append(rect(*r.p(x + VENTS["w"], VENTS["z1"]), *r.p(x, VENTS["z0"]), "glass", 1.5))
-    for x, z in PLATE_SCREWS:
-        o.append(circle(*r.p(x, z), 3, "ring"))
-    o.append(dim_h(r.p(W, 0)[0], r.p(0, 0)[0], r.p(0, 0)[1] + 20, f"{f(W)}"))
-    L = r.p(W, 0)[0] - 14
-    R = r.p(0, 0)[0] + 16
-    o.append(leader(*r.p(bx(14), PORTS_Z[1] - 2), L, 80, "RJ45", "left"))
-    o.append(leader(*r.p(bx(27), PORTS_Z[0] + 5), L, 104, "USB-A", "left"))
-    o.append(leader(*r.p(130, 56), L, 140, "Vents", "left"))
-    o.append(leader(*r.p(SWITCH["x"] - 6, SWITCH["z"] + 6), L, 196, "Switch", "left"))
-    o.append(leader(*r.p(JACK["x"] - 4, JACK["z"] - 4), L, 222, "12.6 V jack", "left"))
-    o.append(leader(*r.p(PR["x"] - 40, PR["z"] + 40), R, 80, "Passive radiator"))
-    o.append(leader(*r.p(DIV_X[1] + 14, 100), L, 48, "Drawer plate", "left"))
-    o.append(leader(*r.p(DIV_X[1] - 3, 104), R, 48, "Chamber back"))
-    o.append("</svg>")
-    return ('<figure class="flow plan">\n      <div class="plate scroll">\n        ' + "\n        ".join(o)
-            + "\n      </div>\n      <figcaption>Sectioned top view (dashed: the UPS module on the floor; thin line: the controls above) and rear face seen from behind, so the chamber appears on the right. The rear plate of the drawer carries the jack, the switch and the opening of the RJ45 and the USB-A.</figcaption>\n    </figure>")
+    left, right = 108, 492
+    x, low = SPK["x"], form.face_y(CUT_Z, FRONT + 2)
+    o.append(tag(a, -9, 134, left, 40, "Rear cap", "left"))
+    o.append(tag(a, -5, SPLIT - 1.5, left, 66, "Chamber back", "left"))
+    o.append(tag(a, 6, SPLIT - 1.5 - PR["frame"] / 2 - 4, left, 92, "Radiator", "left"))
+    o.append(tag(a, 5, 70, left, 150, "Chamber", "left"))
+    o.append(text(left - 4, 168, f"{clearances(d)['Net volume of the chamber (L)']:.1f} L net", "lab", "end"))
+    o.append(tag(a, x - 40, form.face_y(CUT_Z, 12), left, 194, "Speaker", "left"))
+    o.append(tag(a, x - 50, form.face_y(CUT_Z, -7), left, 224, "Ring", "left"))
+    o.append(tag(a, -3, low, left, 252, "Black face", "left"))
+    o.append(tag(a, 197, 131, right, 48, "Niche of the cap"))
+    o.append(tag(a, 209, PLATE[0] + 1.5, right, 74, "Drawer plate"))
+    o.append(tag(a, 199, 101, right, 100, "Bridge board, below the amp"))
+    o.append(tag(a, 196, 66, right, 126, "RP2040, under the bridge"))
+    o.append(tag(a, 174.5, 47, right, 178, "Header of the amp"))
+    o.append(tag(a, 204.5, 36, right, 204, "Drawer, amp shelf"))
+    o.append(tag(a, 183, UPS["y0"], right, 230, "UPS module, under the shelf"))
+    o.append(tag(a, 190, form.face_y(CUT_Z, FRONT + 2), right, 256, "Screen and its clamp"))
+    o.append(text(*a.p(147, 48), "AMP Pro", "lab", "middle"))
+    o.append(dim_h(a.p(FORM["x0"], 0)[0], a.p(FORM["x1"], 0)[0], 292, f(FORM["x1"] - FORM["x0"])))
+
+    left, right = 790, 1180
+    port = LF["x1"] - 27, LEVEL["lf_face"] + 9
+    o.append(tag(b, P.VENTS_HIGH["x0"] + 9 * P.VENTS_HIGH["pitch"] + 1.5, 103, left, 74, "Air vents", "left"))
+    o.append(tag(b, LF["x1"] - 9, port[1], left, 104, "RJ45, USB-A", "left"))
+    o.append(tag(b, *P.CAP_PEGS["drawer"][1], left, 134, "Peg", "left"))
+    o.append(tag(b, SWITCH["x"], SWITCH["z"], left, 168, "Switch, under the cap", "left"))
+    o.append(tag(b, P.NICHE["x1"], 45, left, 200, "Niche", "left"))
+    o.append(tag(b, JACK["x"], JACK["z"], left, 234, "12.6 V jack", "left"))
+    o.append(tag(b, -8, 112, right, 74, "Rear cap"))
+    o.append(tag(b, *P.CAP_PEGS["body"][1], right, 104, "Peg, magnet"))
+    o.append(tag(b, PR["x"] - 38, PR["z"] + 1, right, 140, "Field of holes"))
+    o.append(tag(b, PR["x"] - 48, PR["z"] - 20, right, 176, "Radiator"))
+    o.append(tag(b, P.BACK_SEAT - 9, 12, right, 212, "Chamber back"))
+    o.append(tag(b, P.PLINTH["x0"] + 4, FORM["z0"] - 2, right, 262, "Plinth"))
+    o.append(dim_h(b.p(P.NICHE["x1"], 0)[0], b.p(P.NICHE["x0"], 0)[0], 292, f(P.NICHE["x1"] - P.NICHE["x0"])))
+    return figure(o + ["</svg>"], TOP_CAPTION)
+
+
+TOP_CAPTION = (
+    "Scale 3/4 of the front view. On the left, dotted parts are above the cut: the Luckfox and its connectors, the "
+    "volume knob, the standby button, the snooze pad and, near the partition, the light sensor board. Dashed parts "
+    "are under the amp. The bridge board is held under the amp board, next to its header, so that the RP2040 module "
+    "stands in the free strip beside it. On the right, dashed parts are behind the rear cap: the radiator, the "
+    "chamber back, the drawer plate, the battery switch and the four pegs, whose magnets hold the cap. The niche "
+    "leaves the connectors and the air vents open, and its edge gives the fingers a hold to pull the cap. The place "
+    "of the header and the sizes of the bridge board, of the jack and of the switch are to be measured on the parts."
+)
 
 
 def replace_block(html, name, content):

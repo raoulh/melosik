@@ -4,7 +4,7 @@
 # records its arguments, in scratch/tmp/. No container, no network.
 # shellcheck source=common.sh
 . "$(dirname "$(readlink -f "$0")")/common.sh"
-WT=$(sq_worktree "${1:-}")
+WT=$(sq_worktree "${1:-}") || exit 2
 FX=$SCRATCH/tmp/lms-bench-$(basename "$WT")
 BENCH_SH=$SQ_LIB/lms_bench.sh
 failed=0
@@ -135,8 +135,17 @@ check "names and labels carry a per-checkout discriminator"
 check "paths prints the network and the ctl folder"
 [ "$(stat -c %a "$FX/bench" "$CTL" "$FX/bench/work" "$FX/bench/config" | sort -u)" = 700 ]
 check "bench folders are private to the user"
-tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q -F "bash $COPY $WT loop" && cmp -s "$COPY" "$BENCH_SH"
-check "the loop runs a private copy of the script"
+# The loop is forked by `up` and may not have run its exec yet.
+line=
+for ((i = 0; i < 50; i++)); do
+    line=$(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline")
+    [[ $line == *"bash $COPY $WT loop"* ]] && break
+    sleep 0.1
+done
+if [[ $line == *"bash $COPY $WT loop"* ]]; then ok "the loop runs from its private copy"
+else fail "the loop runs from its private copy: command line '$line'"; fi
+cmp -s "$COPY" "$BENCH_SH"
+check "the private copy is identical to the script"
 grep -q -- "^exec .* curl -s -m 3 --max-filesize 1M " "$FX/calls"
 check "LMS answers are bounded in size"
 
@@ -224,13 +233,22 @@ check "down keeps the LMS log beside the step logs"
 check "down stops the loop"
 [ ! -e "$FX/bench/loop.pid" ] && [ ! -e "$CTL" ]
 check "down removes the pid file and ctl"
-bash -c 'trap "" TERM; while :; do sleep 0.2; done' "$COPY $WT loop" &
+rm -f "$FX/stuck.ready"
+bash -c 'trap "" TERM; : >"$1"; while :; do sleep 0.2; done' "$COPY $WT loop" "$FX/stuck.ready" &
 stuck=$!
 disown $stuck
 echo $stuck >"$FX/bench/loop.pid"
+# A TERM that lands before the trap would end it, and the case would pass without a KILL.
+for ((i = 0; i < 50; i++)); do
+    [ -e "$FX/stuck.ready" ] && break
+    sleep 0.1
+done
+[ -e "$FX/stuck.ready" ]
+check "the stuck loop ignores TERM"
 bash "$BENCH_SH" "$WT" down >"$FX/down.log" 2>&1
 ! kill -0 $stuck 2>/dev/null
 check "down kills a loop that ignores TERM"
+kill -KILL $stuck 2>/dev/null
 grep -q "^ps -aq --filter label=melosik.task=.* --filter label=melosik.bench" "$FX/calls" &&
     grep -q "^network ls -q --filter label=melosik.task=" "$FX/calls" &&
     ! grep -q -E "ancestor=|^rm .*lmscommunity" "$FX/calls"

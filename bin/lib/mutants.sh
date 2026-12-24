@@ -13,15 +13,36 @@ sq_task_id() {
     else echo "${SQ_TASK_ID:-${b%-melosik}}"; fi
 }
 
+# sq_task_file <worktree> <suffix>: <ID><suffix> in docs/tasks/, else in docs/archive/tasks/,
+# relative to the worktree. The closing commit of a task moves its files and still runs the CI.
+sq_task_file() {
+    local d f
+    for d in docs/tasks docs/archive/tasks; do
+        f=$d/$(sq_task_id "$1")$2
+        if [ -f "$1/$f" ]; then
+            echo "$f"
+            return
+        fi
+    done
+    return 1
+}
+
 # sq_task_mutation <worktree>: the mutation flag of the task file, empty if no task file.
 sq_task_mutation() {
     local f
-    f=$1/docs/tasks/$(sq_task_id "$1").md
-    [ -f "$f" ] && sed -n 's/^mutation: *\([a-z]*\).*/\1/p' "$f" | head -1
+    f=$(sq_task_file "$1" .md) && sed -n 's/^mutation: *\([a-z]*\).*/\1/p' "$1/$f" | head -1
 }
 
-# sq_mutants_json <worktree>: the hand-written mutants of docs/tasks/<ID>.mut.json, applied to a
-# mirror of src/app so that the worktree is never modified.
+# sq_mutant_runners <worktree>: "json diff", "json" or nothing. A mut.json file that exists is
+# always run; mutation: true also asks for it, so that a missing file fails.
+sq_mutant_runners() {
+    if [ "$(sq_task_mutation "$1")" = true ]; then echo "json diff"
+    elif sq_task_file "$1" .mut.json >/dev/null; then echo json
+    fi
+}
+
+# sq_mutants_json <worktree>: the hand-written mutants of the task, applied to a mirror of
+# src/app so that the worktree is never modified.
 sq_mutants_json() {
     python3 -I "$SQ_LIB/mut_json.py" "$1" "$(sq_task_id "$1")" "$SCRATCH/tmp/mutants-$(basename "$1")"
 }

@@ -1,4 +1,5 @@
-"""Runs the mutants of docs/tasks/<ID>.mut.json (format: docs/rules/tasks.md).
+"""Runs the mutants of <ID>.mut.json, in docs/tasks/ or docs/archive/tasks/
+(format: docs/rules/tasks.md).
 
 usage: mut_json.py <worktree> <task-id> <mirror>
 
@@ -67,11 +68,21 @@ def mirror_tree(wt: Path, mirror: Path) -> None:
 
 def main() -> int:
     wt, task, mirror = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
-    spec_path = wt / "docs" / "tasks" / f"{task}.mut.json"
-    if not spec_path.is_file():
-        print(f"summary: mut.json: error, {spec_path.name} missing")
+    name = f"{task}.mut.json"
+    paths = [wt / "docs" / folder / name for folder in ("tasks", "archive/tasks")]
+    spec_path = next((p for p in paths if p.is_file()), None)
+    if spec_path is None:
+        print(f"summary: mut.json: error, {name} missing")
         return 1
-    mutants = json.loads(spec_path.read_text(encoding="utf-8"))["mutants"]
+    try:
+        mutants = json.loads(spec_path.read_text(encoding="utf-8"))["mutants"]
+    except (ValueError, KeyError, TypeError) as e:
+        print(f"summary: mut.json: error, {name} is not a mutant list ({type(e).__name__})")
+        return 1
+    # "0/0 killed" would pass without proving anything.
+    if not isinstance(mutants, list) or not mutants:
+        print(f"summary: mut.json: error, no mutant in {name}")
+        return 1
     mirror_tree(wt, mirror)
 
     rc, out = cargo_test(mirror, [], BASELINE_TIMEOUT)

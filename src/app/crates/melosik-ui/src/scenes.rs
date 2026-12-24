@@ -1,6 +1,7 @@
 //! Simulated states of the screens, for the screenshots and the UI tests.
 
 pub mod browse;
+mod keyboard;
 mod night;
 pub mod queue;
 mod settings;
@@ -106,6 +107,9 @@ pub struct Scene {
     pub night_theme_text: Option<NightThemeData>,
     pub night_preview_text: Option<NightPreviewData>,
     pub volume_text: Option<VolumeData>,
+    pub keyboard: Option<keyboard::KeyboardScene>,
+    /// The player name page with the widest words of +30 %.
+    pub name_text: Option<crate::NameData>,
     /// A frame of a change of track, over the final state of the model.
     pub midway: Option<transition::Midway>,
 }
@@ -249,6 +253,8 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         night_theme_text: None,
         night_preview_text: None,
         volume_text: None,
+        keyboard: None,
+        name_text: None,
         midway: None,
     }
 }
@@ -892,6 +898,7 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(settings::all());
     scenes.extend(night::all());
     scenes.extend(volume::all());
+    scenes.extend(keyboard::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes.extend(queue_slides(playing));

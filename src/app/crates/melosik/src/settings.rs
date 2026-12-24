@@ -29,7 +29,7 @@ pub const CHANGE_QUEUE: usize = 8;
 const SAVE_DELAY: Duration = Duration::from_secs(2);
 
 /// After a failed write: rare enough not to matter on a partition that stays broken.
-const RETRY_DELAY: Duration = Duration::from_secs(60);
+pub(crate) const RETRY_DELAY: Duration = Duration::from_secs(60);
 
 /// A disk that hangs must not hold the process past what a supervisor grants a stop.
 const EXIT_WAIT: Duration = Duration::from_secs(2);
@@ -266,13 +266,19 @@ pub struct Known {
     http_port: u16,
     joined: watch::Receiver<Option<Ipv4Addr>>,
     player: watch::Receiver<String>,
+    /// The disk refuses the player name, kept apart from the settings.
+    name_lost: watch::Receiver<bool>,
+    player_locked: bool,
 }
 
 impl Known {
+    /// `player_locked`: the name was given on the command line, the screen cannot change it.
     pub fn new(
         config: &Config,
         joined: watch::Receiver<Option<Ipv4Addr>>,
         player: watch::Receiver<String>,
+        name_lost: watch::Receiver<bool>,
+        player_locked: bool,
     ) -> Self {
         let http_port = config.server.http_port;
         let configured = config.server.host.clone().map(|host| ServerAddress {
@@ -284,6 +290,8 @@ impl Known {
             http_port,
             joined,
             player,
+            name_lost,
+            player_locked,
         }
     }
 
@@ -293,6 +301,7 @@ impl Known {
             language: store.language(),
             waveform: store.waveform(),
             night_theme: store.night_theme(),
+            player_locked: self.player_locked,
             player_name: self.player.borrow_and_update().clone(),
             server: self.configured.clone().or_else(|| {
                 joined.map(|ip| ServerAddress {
@@ -300,7 +309,11 @@ impl Known {
                     port: self.http_port,
                 })
             }),
-            not_kept: store.not_kept(),
+            not_kept: store.not_kept().or_else(|| {
+                self.name_lost
+                    .borrow_and_update()
+                    .then_some(NotKept::Storage)
+            }),
         }
     }
 }
@@ -339,6 +352,7 @@ async fn apply_each(
             }
             Ok(()) = known.joined.changed() => {}
             Ok(()) = known.player.changed() => {}
+            Ok(()) = known.name_lost.changed() => {}
             Ok(()) = health.changed() => {}
         }
     }
@@ -408,16 +422,22 @@ mod tests {
         changes: Option<mpsc::Sender<SettingChange>>,
         joined: watch::Sender<Option<Ipv4Addr>>,
         player: watch::Sender<String>,
+        name_lost: watch::Sender<bool>,
         posts: UnboundedReceiver<SettingsView>,
         task: tokio::task::JoinHandle<()>,
     }
 
     fn start(store: &Arc<Store>, config: &Config) -> Task {
+        start_named(store, config, false)
+    }
+
+    fn start_named(store: &Arc<Store>, config: &Config, locked: bool) -> Task {
         let (changes, changes_rx) = mpsc::channel(CHANGE_QUEUE);
         let (joined, joined_rx) = watch::channel(None);
         let (player, player_rx) = watch::channel("Kitchen".to_owned());
+        let (name_lost, lost_rx) = watch::channel(false);
         let (post, posts) = mpsc::unbounded_channel();
-        let known = Known::new(config, joined_rx, player_rx);
+        let known = Known::new(config, joined_rx, player_rx, lost_rx, locked);
         let task = tokio::spawn(run(store.clone(), changes_rx, known, move |u| {
             if let UiUpdate::Settings(view) = u {
                 let _ = post.send(view);
@@ -427,6 +447,7 @@ mod tests {
             changes: Some(changes),
             joined,
             player,
+            name_lost,
             posts,
             task,
         }
@@ -656,6 +677,19 @@ mod tests {
         assert!(file(&data).contains("fr"));
     }
 
+    #[tokio::test]
+    async fn a_name_the_disk_refuses_is_shown_until_written() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        let mut task = start(&store, &settings(dir.path(), ""));
+        assert_eq!(task.posts.recv().await.unwrap().not_kept, None);
+        task.name_lost.send_replace(true);
+        let view = task.posts.recv().await.unwrap();
+        assert_eq!(view.not_kept, Some(NotKept::Storage));
+        task.name_lost.send_replace(false);
+        assert_eq!(task.posts.recv().await.unwrap().not_kept, None);
+    }
+
     #[test]
     fn a_clean_stop_writes_the_pending_change() {
         let dir = TempDir::new().unwrap();
@@ -731,6 +765,16 @@ mod tests {
         assert_eq!((server.host.as_str(), server.port), ("192.168.1.20", 9001));
         task.player.send_replace("Bedroom".into());
         assert_eq!(task.posts.recv().await.unwrap().player_name, "Bedroom");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_name_given_on_the_command_line_is_shown_locked() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        for locked in [false, true] {
+            let mut task = start_named(&store, &settings(dir.path(), ""), locked);
+            assert_eq!(task.posts.recv().await.unwrap().player_locked, locked);
+        }
     }
 
     #[tokio::test(start_paused = true)]

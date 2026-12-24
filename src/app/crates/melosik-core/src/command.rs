@@ -11,6 +11,7 @@ pub enum Lane {
     Alarms,
     /// The default alarm volume: its page can close while an alarm is being saved.
     AlarmDefault,
+    PlayerName,
     /// The menu of an item, whatever screen opened it.
     ItemMenu,
     /// The commands run from it: closing the menu must not hide that one failed.

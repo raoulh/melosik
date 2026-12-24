@@ -141,6 +141,7 @@ pub struct Player {
     pub engine: Receiver<EngineCommand>,
     pub events: mpsc::Sender<PlayerEvent>,
     pub status: Arc<EngineStatus>,
+    pub rename: watch::Sender<String>,
     pub name: watch::Receiver<String>,
     pub connected: watch::Receiver<Option<Ipv4Addr>>,
 }
@@ -163,7 +164,9 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
         max_rate: 192_000,
     };
     let session = Session::new(info, Arc::clone(&status), Instant::now());
+    let (rename, rename_rx) = watch::channel(String::new());
     let link = PlayerLink {
+        rename: rename_rx,
         engine: engine_tx,
         events: events_rx,
         status: Arc::clone(&status),
@@ -176,6 +179,7 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
         engine,
         events,
         status,
+        rename,
         name,
         connected,
     }

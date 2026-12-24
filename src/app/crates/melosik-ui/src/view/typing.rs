@@ -1,5 +1,7 @@
 //! The keyboard, whatever the page that opened it.
 
+use std::time::Duration;
+
 use melosik_core::UiCommand;
 
 use super::Model;
@@ -10,24 +12,31 @@ use crate::text::Label;
 impl Model {
     /// The keyboard shown, if any. A page that asks for a text adds its own here.
     pub fn keyboard(&self) -> Option<&Keyboard> {
-        self.name.typing().or_else(|| self.server.typing())
+        let server = self.name.typing().or_else(|| self.server.typing());
+        server.or_else(|| self.network.typing())
     }
 
     /// The page the keyboard shown belongs to, and moves with.
     pub fn keyboard_page(&self) -> Page {
         if self.server.typing().is_some() {
             Page::Server
+        } else if self.network.typing().is_some() {
+            Page::Network
         } else {
             Page::PlayerName
         }
     }
 
     pub fn keyboard_mut(&mut self) -> Option<&mut Keyboard> {
-        self.name.typing_mut().or_else(|| self.server.typing_mut())
+        let server = self.name.typing_mut().or_else(|| self.server.typing_mut());
+        server.or_else(|| self.network.typing_mut())
     }
 
     /// What the empty field says.
     pub fn keyboard_placeholder(&self) -> String {
+        if let Some(network) = self.network.typing_for() {
+            return self.lang.password_for(&network.to_string());
+        }
         let label = match self.keyboard_page() {
             Page::Server => Label::EnterAddress,
             _ => Label::PlayerNameHint,
@@ -41,14 +50,19 @@ impl Model {
         self.keyboard().is_some() && !self.ringing() && !self.asleep
     }
 
-    /// The key at `index` of the page shown: the request it sends, for the primary key.
-    pub fn keyboard_press(&mut self, index: usize) -> Option<UiCommand> {
+    /// The key at `index` of the page shown: the request it sends, for the primary key. The
+    /// network page queues its own.
+    pub fn keyboard_press(&mut self, index: usize, at: Duration) -> Option<UiCommand> {
         let lang = self.lang;
         let keyboard = self.keyboard_mut()?;
         let key = keyboard.keys(lang).get(index)?.key;
         let text = keyboard.press(key)?;
         match self.keyboard_page() {
             Page::Server => self.server_send(text),
+            Page::Network => {
+                self.network_send(text, at);
+                None
+            }
             _ => Some(self.name_send(text)),
         }
     }

@@ -3,7 +3,7 @@ import { ClockData, ClockPage, PlayCard } from "clock.slint";
 import { NowData, NowPlayingPage, NowState } from "now_playing.slint";
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
-import { ActivityArea, Shield, VolumeOverlay, WheelArea } from "components.slint";
+import { ActivityArea, NetworkIcon, Shield, VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
@@ -21,6 +21,7 @@ import { NameData, NameStage, PlayerNamePage } from "player_name.slint";
 import {
     ServerData, ServerIcon, ServerPage, ServerRow, ServerRowKind, ServerStage,
 } from "server.slint";
+import { NetworkData, NetworkPage, NetworkRow, NetworkStage } from "network.slint";
 
 export {
     FieldData, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
@@ -29,6 +30,7 @@ export {
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData,
     NightData, NightThemeData, NightPreviewData, NightTint,
     VolumeData, ServerData, ServerIcon, ServerRow, ServerRowKind, ServerStage,
+    NetworkData, NetworkIcon, NetworkRow, NetworkStage,
 }
 
 export component AppWindow inherits Window {
@@ -106,6 +108,33 @@ export component AppWindow inherits Window {
     changed name-done => {
         if (self.name-done) {
             root.back();
+        }
+    }
+    in property <NetworkData> network;
+    property <bool> network-done: root.page == Page.network && root.network.done;
+    changed network-done => {
+        if (self.network-done) {
+            root.back();
+        }
+    }
+    // The first start: once nothing else asks for the screen.
+    property <bool> network-wanted: root.network.wanted && root.page == Page.clock
+        && !root.menu-open && !root.sliding && !root.ringing && !root.asleep;
+    changed network-wanted => {
+        if (self.network-wanted) {
+            root.open(Page.network);
+        }
+    }
+    // What the screen needs from the service: 0 nothing, 1 its state, 2 the networks in range.
+    property <int> network-watch: root.asleep ? 0
+        : root.page == Page.network || root.network.first ? 2
+        : root.page == Page.settings ? 1 : 0;
+    changed network-watch => { root.watch-networks(root.network-watch); }
+    // Deferred by Slint: the commands leave once the caller no longer holds its models.
+    property <bool> network-due: root.network.due;
+    changed network-due => {
+        if (self.network-due) {
+            root.network-flush();
         }
     }
     // Whether the keyboard moves its cursor with the knob.
@@ -229,6 +258,16 @@ export component AppWindow inherits Window {
     // Whether back leaves the page, not only what it shows.
     callback server-back() -> bool;
     callback search-server;
+    // The row touched in the list of networks, then the buttons of the page.
+    callback network-pick(int);
+    callback network-main;
+    callback network-other;
+    // Whether back leaves the page, not only what it shows.
+    callback network-back() -> bool;
+    // A finger is on the list, or has left it.
+    callback network-hold(bool);
+    callback network-flush;
+    callback watch-networks(int);
     callback open-playing;
     callback toggle;
     callback previous;
@@ -381,6 +420,7 @@ export component AppWindow inherits Window {
                             root.server-entry();
                             root.open(Page.server);
                         }
+                        open-network => { root.open(Page.network); }
                     }
                     NowPlayingPage {
                         visible: root.seen(Page.now-playing);
@@ -494,6 +534,7 @@ export component AppWindow inherits Window {
                 }
                 open-player => { root.open(Page.player-name); }
                 open-server => { root.open(Page.server); }
+                open-network => { root.open(Page.network); }
                 toggle-waveform => { root.toggle-waveform(); }
             }
             if root.holds(Page.language): LanguagePage {
@@ -577,6 +618,25 @@ export component AppWindow inherits Window {
                 main => { root.server-main(); }
                 other => { root.server-other(); }
             }
+            if root.holds(Page.network): NetworkPage {
+                visible: root.seen(Page.network)
+                    && !(root.keyboard.open && root.keyboard-page == Page.network);
+                x: root.x-of(Page.network);
+                width: root.side;
+                height: root.side;
+                data: root.network;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => {
+                    if (root.network-back()) {
+                        root.back();
+                    }
+                }
+                pick(i) => { root.network-pick(i); }
+                main => { root.network-main(); }
+                other => { root.network-other(); }
+                hold(on) => { root.network-hold(on); }
+            }
             if root.editor.open: EditorScreen {
                 width: root.side;
                 height: root.side;
@@ -633,7 +693,8 @@ export component AppWindow inherits Window {
                 has-backdrop: root.has-backdrop;
                 typed(i) => { root.keyboard-typed(i); }
                 close => {
-                    if (root.keyboard-page != Page.server || root.server-back()) {
+                    if (root.keyboard-page == Page.server ? root.server-back()
+                        : root.keyboard-page != Page.network || root.network-back()) {
                         root.back();
                     }
                 }

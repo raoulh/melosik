@@ -9,6 +9,7 @@ pub mod editor;
 pub mod keyboard;
 mod keyboard_screen;
 pub mod nav;
+mod network_screen;
 pub mod queue;
 pub mod queue_screen;
 pub mod render;
@@ -153,6 +154,7 @@ fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
         .chain(track)
         .chain(named)
         .chain(server)
+        .chain(model.network_hide_at(at))
         .min()
 }
 
@@ -260,6 +262,8 @@ pub fn wire_commands(
     let server_sink = server_screen::ServerSink::new(sink.clone());
     let alarm_model = model.clone();
     let clock = Rc::new(clock);
+    let network_sink =
+        network_screen::NetworkSink::new(ui, model.clone(), sink.clone(), clock.clone());
     let (now_clock, now_ui) = (clock.clone(), ui.as_weak());
     let show_now = Rc::new(move |model: &Model| {
         if let Some(ui) = now_ui.upgrade() {
@@ -268,7 +272,7 @@ pub fn wire_commands(
     });
     let (shared, show) = (model.clone(), show_now.clone());
     let (page_ui, page_sink, page_clock) = (ui.as_weak(), sink.clone(), clock.clone());
-    let page_server = server_sink.clone();
+    let (page_server, page_network) = (server_sink.clone(), network_sink.clone());
     ui.on_page_changed(move || {
         let mut model = shared.borrow_mut();
         model.transport_dismissed();
@@ -305,9 +309,16 @@ pub fn wire_commands(
         {
             model.server_refused();
         }
+        if ui.get_page() == Page::Network {
+            model.network_open(at);
+        } else {
+            model.network_leave();
+        }
         keyboard_screen::show(&ui, &model, at);
         ui.set_settings(model.settings_view(at));
         show_volume(&ui, &model, at);
+        drop(model);
+        page_network.flush();
     });
     let knob_sink = sink.clone();
     let knob_retry = Rc::new(slint::Timer::default());
@@ -401,7 +412,14 @@ pub fn wire_commands(
     ui.on_wake(move || {
         let _ = s.send(UiCommand::Touched);
     });
-    keyboard_screen::wire(ui, alarm_model.clone(), server_sink.clone(), clock.clone());
+    keyboard_screen::wire(
+        ui,
+        alarm_model.clone(),
+        server_sink.clone(),
+        network_sink.clone(),
+        clock.clone(),
+    );
+    network_screen::wire(ui, network_sink);
     server_screen::wire(ui, alarm_model.clone(), server_sink, clock.clone());
     let retry_model = alarm_model.clone();
     wire_editor(ui, alarm_model, sink.clone(), clock);

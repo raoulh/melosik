@@ -8,6 +8,8 @@ import {
     Lines,
     MenuRow,
     MoonIcon,
+    NetworkIcon,
+    NetworkMark,
     NoteIcon,
     QueueIcon,
     RadioIcon,
@@ -23,6 +25,10 @@ export struct SettingsData {
     waveform: string,
     waveform-sub: string,
     waveform-on: bool,
+    // Empty when the config describes no network: no row.
+    network: string,
+    network-sub: string,
+    network-icon: NetworkIcon,
     server: string,
     server-sub: string,
     // The address was given at start-up: this screen cannot change it.
@@ -84,13 +90,16 @@ export component SettingsPage inherits OverPage {
     callback open-volume;
     callback open-player;
     callback open-server;
+    callback open-network;
+    // The rows after the network, when there is one, stand one further.
+    property <int> after: root.data.network != "" ? 1 : 0;
     callback toggle-waveform;
     title: root.data.title;
     Flickable {
         y: Theme.row-top;
         width: parent.width;
         height: root.data.banner ? Theme.set-list-banner-h : Theme.set-list-h;
-        viewport-height: 5 * Theme.row-pitch + Theme.row-h;
+        viewport-height: (5 + root.after) * Theme.row-pitch + Theme.row-h;
         MenuRow {
             y: 0;
             label: root.data.night;
@@ -124,9 +133,21 @@ export component SettingsPage inherits OverPage {
                 }
             }
         }
+        if root.data.network != "": MenuRow {
+            y: 2 * Theme.row-pitch;
+            label: root.data.network;
+            strong: true;
+            sub: root.data.network-sub;
+            clicked => {
+                root.open-network();
+            }
+            NetworkMark {
+                icon: root.data.network-icon;
+            }
+        }
         MenuRow {
             inert: true;
-            y: 2 * Theme.row-pitch;
+            y: (2 + root.after) * Theme.row-pitch;
             label: root.data.server;
             strong: true;
             sub: root.data.server-sub;
@@ -137,7 +158,7 @@ export component SettingsPage inherits OverPage {
             CloudIcon { }
         }
         MenuRow {
-            y: 3 * Theme.row-pitch;
+            y: (3 + root.after) * Theme.row-pitch;
             label: root.data.player;
             strong: true;
             sub: root.data.player-sub;
@@ -148,7 +169,7 @@ export component SettingsPage inherits OverPage {
             RadioIcon { }
         }
         MenuRow {
-            y: 4 * Theme.row-pitch;
+            y: (4 + root.after) * Theme.row-pitch;
             label: root.data.volume;
             strong: true;
             sub: root.data.volume-sub;
@@ -158,7 +179,7 @@ export component SettingsPage inherits OverPage {
             NoteIcon { }
         }
         MenuRow {
-            y: 5 * Theme.row-pitch;
+            y: (5 + root.after) * Theme.row-pitch;
             label: root.data.language;
             strong: true;
             sub: root.data.language-sub;

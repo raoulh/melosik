@@ -50,6 +50,8 @@ export global Theme {
     out property <duration> fade-time: 300ms;
     // The pressed state of a key or a row.
     out property <duration> press-time: 120ms;
+    // Longer than a list keeps a press to itself.
+    out property <duration> near-time: 300ms;
     out property <duration> press-fade-time: 150ms;
     out property <float> press-quiet: 0.5;
     // The alpha of `disc`, for a layer tinted like the night theme.
@@ -418,6 +420,19 @@ export global Theme {
     out property <length> sv-btn-w: 500px * scale;
     out property <length> sv-toast-y: 620px * scale;
     out property <length> sv-toast-list-h: 516px * scale;
+
+    // Network.
+    out property <length> nw-lbl-w: 460px * scale;
+    out property <length> nw-check-r: 92px * scale;
+    out property <length> nw-lock-r: 28px * scale;
+    out property <length> nw-title-w: 664px * scale;
+    out property <length> nw-icon-y: 150px * scale;
+    out property <length> nw-level-y: 290px * scale;
+    out property <length> nw-address-y: 350px * scale;
+    out property <length> nw-ask-y: 180px * scale;
+    out property <length> nw-ask-h: 96px * scale;
+    out property <length> nw-ask-text-y: 300px * scale;
+    out property <length> nw-forget-y: 500px * scale;
 
     // Clock without a server.
     out property <length> ck-line-y: 308px * scale;

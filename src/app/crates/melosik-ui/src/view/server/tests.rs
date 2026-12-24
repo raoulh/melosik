@@ -111,7 +111,7 @@ fn type_in(m: &mut Model, text: &str) -> Option<UiCommand> {
 fn press_send(m: &mut Model) -> Option<UiCommand> {
     let keys = m.keyboard().unwrap().keys(Lang::En);
     let send = keys.iter().position(|k| k.key == Key::Send).unwrap();
-    m.keyboard_press(send)
+    m.keyboard_press(send, Duration::ZERO)
 }
 
 #[test]

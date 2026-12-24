@@ -146,6 +146,49 @@ export component LockIcon inherits Icon {
     fill-rule: evenodd;
 }
 
+export component LanIcon inherits LineIcon {
+    commands: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4";
+    stroke-width: self.width * 0.09;
+    stroke-line-cap: round;
+}
+
+component WifiArc inherits LineIcon {
+    in property <bool> on;
+    stroke-width: self.width * 0.1;
+    stroke-line-cap: round;
+    opacity: root.on ? 1 : 0.25;
+}
+
+// `level` counts the bars of the signal, from 1 to 3.
+component WifiIcon inherits Rectangle {
+    in property <int> level;
+    WifiArc {
+        commands: "M2.5 9a13.5 13.5 0 0 1 19 0";
+        on: root.level > 2;
+    }
+    WifiArc {
+        commands: "M6 12.8a8.5 8.5 0 0 1 12 0";
+        on: root.level > 1;
+    }
+    Icon {
+        commands: "M9.8 18a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0z";
+    }
+}
+
+export enum NetworkIcon { none, spinner, wifi-good, wifi-fair, wifi-weak, lock, warn, lan }
+
+// The still icons of the network, drawn at the size of their parent.
+export component NetworkMark inherits Rectangle {
+    in property <NetworkIcon> icon;
+    if root.icon == NetworkIcon.wifi-good || root.icon == NetworkIcon.wifi-fair
+        || root.icon == NetworkIcon.wifi-weak: WifiIcon {
+        level: root.icon == NetworkIcon.wifi-good ? 3 : root.icon == NetworkIcon.wifi-fair ? 2 : 1;
+    }
+    if root.icon == NetworkIcon.lock: LockIcon { }
+    if root.icon == NetworkIcon.warn: WarnIcon { }
+    if root.icon == NetworkIcon.lan: LanIcon { }
+}
+
 export component StopIcon inherits Icon {
     commands: "M6 6h12v12H6z";
 }
@@ -393,6 +436,35 @@ export component ActivityArea inherits Rectangle {
         running: false;
         triggered => {
             self.running = false;
+        }
+    }
+    TouchArea {
+        changed has-hover => {
+            if self.has-hover {
+                root.seen();
+            }
+        }
+        changed mouse-x => { root.seen(); }
+        changed mouse-y => { root.seen(); }
+        @children
+    }
+}
+
+// Tells whether a finger moves over the content or has just landed on it: a list learns of a press
+// 100 ms late. Its position is read and not `has-hover`, which a still mouse would hold forever.
+export component NearArea inherits Rectangle {
+    in-out property <bool> near;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    function seen() {
+        root.near = true;
+        rest.restart();
+    }
+    rest := Timer {
+        interval: Theme.near-time;
+        running: root.near;
+        triggered => {
+            root.near = false;
         }
     }
     TouchArea {
@@ -859,10 +931,18 @@ export component Banner inherits Rectangle {
     in property <length> text-h;
     // A long title on two lines, in a banner without a subtitle.
     in property <bool> wrap;
+    // Drawn inside a key, which takes the touch and gives its pressed look.
+    in property <bool> keyed;
+    in property <bool> lit;
     border-radius: Theme.radius;
     background: Theme.card-solid;
     border-width: Theme.line;
     border-color: Theme.inset;
+    PressLayer {
+        lit: root.lit;
+        background: Theme.disc;
+        border-radius: root.border-radius;
+    }
     WarnIcon {
         x: Theme.gap;
         y: root.icon-y;
@@ -893,7 +973,7 @@ export component Banner inherits Rectangle {
         }
     }
     // A touch on the banner must not reach the controls it covers.
-    TouchArea { }
+    if !root.keyed: TouchArea { }
 }
 
 // Full-screen state: icon or spinner, title, subtitle and an optional action button.

@@ -9,12 +9,13 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::keyboard::keys::{Key, KeyPage, KeySpot, Spot};
 use crate::keyboard::{FieldKind, Keyboard};
+use crate::network_screen::{self, NetworkSink};
 use crate::server_screen::ServerSink;
 use crate::text::{Label, Lang};
 use crate::view::Model;
 use crate::{
     AppWindow, FieldData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, KeyboardData, NameData,
-    Page, ServerData, Theme, kept_rows,
+    NetworkData, Page, ServerData, Theme, kept_rows,
 };
 
 thread_local! {
@@ -177,7 +178,7 @@ pub(crate) fn show_keyboard(
 
 /// Whether the model drops what `page` shows as soon as it is left.
 pub(crate) fn dropped(page: Page) -> bool {
-    matches!(page, Page::PlayerName | Page::Server)
+    matches!(page, Page::PlayerName | Page::Server | Page::Network)
 }
 
 /// The keyboard and the pages that open it, which the model drops as soon as they are left:
@@ -190,12 +191,14 @@ pub(crate) fn show(ui: &AppWindow, model: &Model, at: Duration) {
             done: false,
             ..ui.get_player_name()
         });
+        ui.set_network(network_screen::left(ui.get_network(), model, at));
         return;
     }
     ui.set_player_name(model.name_view());
     let mut server = model.server_view(at);
     server.rows = kept_rows(ui.get_server().rows, server.rows);
     ui.set_server(server);
+    network_screen::show(ui, model, at);
     if model.keyboard().is_some() {
         ui.set_keyboard_page(model.keyboard_page());
     }
@@ -213,6 +216,13 @@ pub(crate) fn clear(ui: &AppWindow) {
     forget_widths();
     ui.set_player_name(NameData::default());
     ui.set_server(ServerData::default());
+    let network = ui.get_network();
+    ui.set_network(NetworkData {
+        wanted: network.wanted,
+        first: network.first,
+        due: network.due,
+        ..Default::default()
+    });
     ui.set_keyboard(KeyboardData::default());
     ui.set_keyboard_field(FieldData::default());
 }
@@ -221,6 +231,7 @@ pub(crate) fn wire(
     ui: &AppWindow,
     model: Rc<RefCell<Model>>,
     sink: ServerSink,
+    network: NetworkSink,
     clock: Rc<dyn Fn() -> Duration>,
 ) {
     let (weak, shared, now) = (ui.as_weak(), model.clone(), clock.clone());
@@ -229,13 +240,15 @@ pub(crate) fn wire(
         let mut model = shared.borrow_mut();
         let sent = usize::try_from(index)
             .ok()
-            .and_then(|index| model.keyboard_press(index));
+            .and_then(|index| model.keyboard_press(index, now()));
         if let Some(command) = sent
             && !sink.send(command)
         {
             model.keyboard_refused();
         }
         show(&ui, &model, now());
+        drop(model);
+        network.flush();
     });
     let (weak, shared, now) = (ui.as_weak(), model.clone(), clock.clone());
     ui.on_keyboard_reveal(move || {

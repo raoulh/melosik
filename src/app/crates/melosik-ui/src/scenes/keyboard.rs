@@ -1,5 +1,7 @@
 //! The keyboard for each kind of field, and the player name page.
 
+use std::time::Duration;
+
 use melosik_core::{
     Language, LmsAnswer, LmsFailure, LmsReply, LmsRequest, SettingsView, UiCommand, UiUpdate,
 };
@@ -173,7 +175,7 @@ fn sent(lang: Lang) -> (Model, Option<UiCommand>) {
     let send = m
         .keyboard()
         .and_then(|k| k.keys(lang).iter().position(|k| k.key == Key::Send));
-    let request = send.and_then(|index| m.keyboard_press(index));
+    let request = send.and_then(|index| m.keyboard_press(index, Duration::ZERO));
     (m, request)
 }
 

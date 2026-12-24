@@ -4,7 +4,7 @@
 # records its arguments, in scratch/tmp/. No container, no network.
 # shellcheck source=common.sh
 . "$(dirname "$(readlink -f "$0")")/common.sh"
-WT=$(sq_worktree "${1:-}")
+WT=$(sq_worktree "${1:-}") || exit 2
 FX=$SCRATCH/tmp/lms-bench-$(basename "$WT")
 BENCH_SH=$SQ_LIB/lms_bench.sh
 failed=0
@@ -135,8 +135,17 @@ check "names and labels carry a per-checkout discriminator"
 check "paths prints the network and the ctl folder"
 [ "$(stat -c %a "$FX/bench" "$CTL" "$FX/bench/work" "$FX/bench/config" | sort -u)" = 700 ]
 check "bench folders are private to the user"
-tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q -F "bash $COPY $WT loop" && cmp -s "$COPY" "$BENCH_SH"
-check "the loop runs a private copy of the script"
+# The loop is forked by `up` and may not have run its exec yet.
+line=
+for ((i = 0; i < 50; i++)); do
+    line=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null)
+    [[ $line == *"bash $COPY $WT loop"* ]] && break
+    sleep 0.1
+done
+if [[ $line == *"bash $COPY $WT loop"* ]]; then ok "the loop runs from its private copy"
+else fail "the loop runs from its private copy: command line '$line'"; fi
+cmp -s "$COPY" "$BENCH_SH"
+check "the private copy is identical to the script"
 grep -q -- "^exec .* curl -s -m 3 --max-filesize 1M " "$FX/calls"
 check "LMS answers are bounded in size"
 

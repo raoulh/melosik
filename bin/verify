@@ -9,7 +9,7 @@
 . "$SQ_LIB/rust.sh"
 # shellcheck source=lib/mutants.sh
 . "$SQ_LIB/mutants.sh"
-WT=$(sq_worktree "${1:-}")
+WT=$(sq_worktree "${1:-}") || exit 2
 SHA=$(git -C "$WT" rev-parse --short=12 HEAD 2>/dev/null) || die "not a git repository: $WT"
 # Uncommitted changes would be verified under a SHA that does not contain them.
 [ -z "$(git -C "$WT" status --porcelain --untracked-files=no)" ] ||

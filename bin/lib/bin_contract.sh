@@ -9,7 +9,7 @@
 # shellcheck source=mutants.sh
 . "$SQ_LIB/mutants.sh"
 SQ_BASE=main
-WT=$(sq_worktree "${1:-}")
+WT=$(sq_worktree "${1:-}") || exit 2
 FX=$SCRATCH/tmp/bin-contract-$(basename "$WT")
 failed=0
 
@@ -83,6 +83,26 @@ expect() {
         failed=1
     fi
 }
+
+# The whole output is the refusal: nothing was run after it.
+refused() {  # refused <message> <label> <cmd…>
+    local message=$1 label=$2 out rc
+    shift 2
+    out=$("$@" 2>&1)
+    rc=$?
+    if [ "$rc" -eq 2 ] && [ "$out" = "$message" ]; then
+        echo "ok   $label (rc=$rc)"
+    else
+        echo "FAIL $label: rc=$rc, expected 2 and only '$message'"
+        tail -20 <<<"$out"
+        failed=1
+    fi
+}
+
+refused 'usage: build <worktree> …' "build: no worktree argument" "$SQ_BIN/build"
+refused "worktree not found: $FX/absent" "build: no such worktree" "$SQ_BIN/build" "$FX/absent"
+refused 'usage: test <worktree> …' "test: no worktree argument" "$SQ_BIN/test"
+refused "worktree not found: $FX/absent" "test: no such worktree" "$SQ_BIN/test" "$FX/absent"
 
 expect 2 'unknown option' "build: bad option" "$SQ_BIN/build" "$FX" --bogus
 expect 3 'no src/bridge/Cargo.toml' "build: no bridge" "$SQ_BIN/build" "$FX" --target bridge

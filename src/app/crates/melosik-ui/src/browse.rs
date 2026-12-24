@@ -3,8 +3,8 @@
 
 use melosik_core::{
     ActionKind, ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuPage, Ticket,
-    Tickets, UiCommand, UiUpdate,
+    LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuOf, MenuPage,
+    Ticket, Tickets, UiCommand, UiUpdate,
 };
 
 use crate::text::{Label, Lang};
@@ -139,6 +139,8 @@ pub struct Row<'a> {
     pub source: Option<&'a str>,
     pub play: bool,
     pub add: bool,
+    /// Whether the item has a menu, opened by its key and by a long press.
+    pub menu: bool,
 }
 
 struct Level {
@@ -153,6 +155,8 @@ struct Level {
     covers: bool,
     rows: Paged<MenuItem>,
     failure: Option<LmsFailure>,
+    /// Opened by an entry of an item's menu, which the server counts as a window of its own.
+    from_menu: bool,
 }
 
 /// The root menu is read up to this many pages; the home needs a handful of its entries.
@@ -196,6 +200,8 @@ pub struct Browse {
     outcome: Option<Outcome>,
     /// The latest toggle, applied to the levels with covers opened after it.
     choice: Option<Style>,
+    /// Entered on a list opened from another page: its first level closes on that page.
+    entered: bool,
 }
 
 impl Browse {
@@ -218,6 +224,7 @@ impl Browse {
             asked: None,
             outcome: None,
             choice: None,
+            entered: false,
         }
     }
 
@@ -247,6 +254,24 @@ impl Browse {
         self.root_next = Some(0);
         self.root_failure = None;
         self.count_due = true;
+        self.entered = false;
+    }
+
+    /// Browse is shown on a list that another page opens; the home is not read.
+    pub fn enter_list(&mut self, title: String, command: MenuCommand) {
+        self.active = true;
+        self.forget_requests();
+        self.levels.clear();
+        self.root_next = None;
+        self.root_failure = None;
+        self.count_due = false;
+        self.entered = true;
+        self.push_list(title, command);
+    }
+
+    /// Whether going back leaves Browse for the page that opened the list shown.
+    pub fn leaves(&self) -> bool {
+        self.entered && self.levels.len() <= 1
     }
 
     /// Browse is left: nothing more is asked, and an answer still on its way is dropped.
@@ -367,7 +392,7 @@ impl Browse {
         match action(item, ActionKind::Go) {
             // One that is not paged is an action, not a level.
             Some(go) if self.picks => go.paged && self.source(item).is_none(),
-            Some(_) => true,
+            Some(go) => closes(go.next_window.as_deref()).is_none(),
             None => item.is_node,
         }
     }
@@ -382,22 +407,11 @@ impl Browse {
             return Some(self.run(ActionKind::Play, play));
         }
         if let Some(go) = action(item, ActionKind::Go) {
-            if !go.paged {
+            if !go.paged || closes(go.next_window.as_deref()).is_some() {
                 return Some(self.run(ActionKind::Go, go));
             }
-            let albums = go.params.iter().any(|(k, v)| k == "mode" && v == "albums");
-            let style = self
-                .choice
-                .unwrap_or(if albums { Style::Grid } else { Style::List });
-            let level = self.push(title, Some(go.clone()), style);
-            if let Some(pushed) = self.levels.last_mut() {
-                pushed.covers = albums;
-            }
-            // At once, whatever is in flight: the tap must not wait behind a prefetch.
-            return Some(self.send(
-                Want::Fetch(Fetch::Page { level, page: 0 }),
-                menu(go, 0, MENU_PAGE),
-            ));
+            let level = self.push_list(title, go.clone());
+            return Some(self.first_page(level, go));
         }
         if item.is_node
             && let Some(id) = item.id.as_deref()
@@ -426,6 +440,38 @@ impl Browse {
         action(item, ActionKind::Do).map(|cmd| self.run(ActionKind::Do, cmd))
     }
 
+    /// The list an entry of an item's menu opens, over the level shown.
+    pub fn open_list(&mut self, title: String, command: &MenuCommand) -> UiCommand {
+        let level = self.push_list(title, command.clone());
+        if let Some(pushed) = self.levels.last_mut() {
+            pushed.from_menu = true;
+        }
+        self.first_page(level, command)
+    }
+
+    fn push_list(&mut self, title: String, command: MenuCommand) -> u64 {
+        let albums = command
+            .params
+            .iter()
+            .any(|(k, v)| k == "mode" && v == "albums");
+        let style = self
+            .choice
+            .unwrap_or(if albums { Style::Grid } else { Style::List });
+        let level = self.push(title, Some(command), style);
+        if let Some(pushed) = self.levels.last_mut() {
+            pushed.covers = albums;
+        }
+        level
+    }
+
+    /// At once, whatever is in flight: the tap must not wait behind a prefetch.
+    fn first_page(&mut self, level: u64, command: &MenuCommand) -> UiCommand {
+        self.send(
+            Want::Fetch(Fetch::Page { level, page: 0 }),
+            menu(command, 0, MENU_PAGE),
+        )
+    }
+
     fn push(&mut self, title: String, command: Option<MenuCommand>, style: Style) -> u64 {
         self.next_id += 1;
         let rows = if command.is_some() {
@@ -441,6 +487,7 @@ impl Browse {
             covers: false,
             rows,
             failure: None,
+            from_menu: false,
         });
         self.next_id
     }
@@ -467,6 +514,11 @@ impl Browse {
         self.levels.last().map(|level| (level.id, index))
     }
 
+    /// The menu of the item at `index`. Choosing what an alarm plays has none.
+    pub fn menu(&self, index: u32) -> Option<MenuOf> {
+        self.item(index).filter(|_| !self.picks)?.menu()
+    }
+
     /// The row of the level shown whose action the server has not answered yet.
     pub fn waiting(&self) -> Option<u32> {
         let (level, index) = self.asked?;
@@ -478,7 +530,12 @@ impl Browse {
     fn run(&mut self, kind: ActionKind, command: &MenuCommand) -> UiCommand {
         self.outcome = None;
         self.run_window = command.next_window.clone();
-        self.send(Want::Run(kind), menu(command, 0, 0))
+        // A `go` that closes its list is read as a list too: it is run, not paged through.
+        let command = MenuCommand {
+            paged: false,
+            ..command.clone()
+        };
+        self.send(Want::Run(kind), menu(&command, 0, 0))
     }
 
     /// Takes the outcome of the latest `play`, `add` or `do`, once.
@@ -498,6 +555,36 @@ impl Browse {
             self.pending = None;
         }
         true
+    }
+
+    /// Closes the levels an action that succeeded asks to close, if its row is still on the
+    /// level shown, and returns how many; the level shown again is read anew when the action
+    /// changed it. One opened from an item's menu counts for two: the menu was a window too.
+    pub fn close_after(&mut self, next_window: Option<&str>) -> usize {
+        let Some(mut windows) = closes(next_window) else {
+            return 0;
+        };
+        let changed = windows > 1;
+        let asked = self.asked.map(|(level, _)| level);
+        if self.levels.last().map(|l| l.id) != asked {
+            return 0;
+        }
+        let mut closed = 0;
+        while windows > 0
+            && let Some(level) = self.levels.last()
+        {
+            windows = windows.saturating_sub(if level.from_menu { 2 } else { 1 });
+            self.back();
+            closed += 1;
+        }
+        if let Some(level) = self
+            .levels
+            .last_mut()
+            .filter(|l| changed && l.command.is_some())
+        {
+            level.rows.clear();
+        }
+        closed
     }
 
     /// The rows shown, `first` to `first + count`: pages around them are read, those far
@@ -789,6 +876,7 @@ impl Browse {
             source: self.source(item),
             play: has(ActionKind::Play),
             add: has(ActionKind::Add),
+            menu: self.menu(index).is_some(),
         })
     }
 
@@ -805,6 +893,7 @@ impl Browse {
             source: None,
             play: false,
             add: false,
+            menu: false,
         })
     }
 
@@ -822,6 +911,15 @@ fn action(item: &MenuItem, kind: ActionKind) -> Option<&MenuCommand> {
         .iter()
         .find(|(k, _)| *k == kind)
         .map(|(_, c)| c)
+}
+
+/// How many windows an action closes once done, the one it is in included.
+fn closes(next_window: Option<&str>) -> Option<usize> {
+    match next_window {
+        Some("parent" | "parentNoRefresh") => Some(1),
+        Some("grandparent") => Some(2),
+        _ => None,
+    }
 }
 
 fn menu(command: &MenuCommand, start: u32, count: u32) -> LmsAction {

@@ -1113,3 +1113,170 @@ fn the_picker_is_a_list_and_browse_picks_nothing() {
     assert_eq!(b.pick(0), None);
     assert_eq!(b.row(0).unwrap().source, None);
 }
+
+/// An album: it opens its tracks and has a menu.
+fn album(i: u32) -> MenuItem {
+    MenuItem {
+        text: format!("Album {i}"),
+        actions: vec![
+            (ActionKind::Go, command("browselibrary items", &[], true)),
+            (ActionKind::More, command("albuminfo items", &[], true)),
+        ],
+        ..MenuItem::default()
+    }
+}
+
+/// An entry that is run and then asks for `next_window`.
+fn closing(kind: ActionKind, next_window: &str) -> MenuItem {
+    let run = MenuCommand {
+        next_window: Some(next_window.to_owned()),
+        ..command("jivefavorites delete", &[], kind == ActionKind::Go)
+    };
+    MenuItem {
+        text: next_window.to_owned(),
+        actions: vec![(kind, run)],
+        ..MenuItem::default()
+    }
+}
+
+fn listing(items: Vec<MenuItem>) -> MenuPage {
+    MenuPage {
+        title: None,
+        offset: 0,
+        total: items.len() as u32,
+        items,
+    }
+}
+
+/// Runs the entry at `index` of the level shown, and closes what it asks to close.
+fn run_and_close(b: &mut Browse, index: u32) -> usize {
+    let run = b.open(index).unwrap();
+    answer(b, &run, Ok(LmsReply::Done));
+    let Some(Outcome::Done { next_window }) = b.take_outcome() else {
+        panic!("the entry was not run");
+    };
+    b.close_after(next_window.as_deref())
+}
+
+#[test]
+fn an_item_with_a_menu_offers_it_except_in_the_picker() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    menu_answer(&mut b, &cmd, listing(vec![album(0), track(1)]));
+    assert!(b.row(0).unwrap().menu);
+    assert_eq!(
+        b.menu(0),
+        Some(MenuOf::Row(command("albuminfo items", &[], true)))
+    );
+    assert!(!b.row(1).unwrap().menu);
+    assert_eq!((b.menu(1), b.menu(9)), (None, None));
+
+    let b = picking(vec![album(0)]);
+    assert!(!b.row(0).unwrap().menu);
+    assert_eq!(b.menu(0), None);
+}
+
+#[test]
+fn a_list_of_a_menu_opens_over_the_level_shown() {
+    let mut b = in_radios(5);
+    let albums = command("browselibrary items", &[("mode", "albums")], true);
+    let cmd = b.open_list("Albums by Air".into(), &albums);
+    assert_eq!(asked(&cmd), ("browselibrary".into(), 0, MENU_PAGE));
+    assert_eq!((b.depth(), b.title()), (2, "Albums by Air"));
+    assert_eq!((b.status(), b.style()), (Status::Loading, Style::Grid));
+    assert!(!b.leaves());
+    menu_answer(&mut b, &cmd, page(0, 2));
+    assert_eq!(b.total(), 2);
+    b.back();
+    assert_eq!((b.depth(), b.title(), b.total()), (1, "Radios", 5));
+}
+
+#[test]
+fn a_list_opened_from_another_page_leads_back_to_it() {
+    let mut b = Browse::new(Lang::En);
+    b.enter_list("Credits".into(), command("trackinfo items", &[], true));
+    assert!(b.leaves());
+    let cmd = b.next_command().unwrap();
+    assert_eq!(asked(&cmd), ("trackinfo".into(), 0, MENU_PAGE));
+    menu_answer(&mut b, &cmd, listing(vec![album(0)]));
+    assert_eq!(b.next_command(), None, "the home is not read");
+    let cmd = b.open(0).unwrap();
+    menu_answer(&mut b, &cmd, page(0, 1));
+    assert!(!b.leaves());
+    b.back();
+    assert!(b.leaves());
+
+    // Browse entered from the menu starts at its home again.
+    b.leave();
+    b.enter();
+    assert!(!b.leaves());
+    assert_eq!(asked(&b.next_command().unwrap()).0, "menu");
+}
+
+#[test]
+fn an_action_closes_the_list_it_is_in() {
+    for kind in [ActionKind::Do, ActionKind::Go] {
+        let mut b = in_radios(5);
+        let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
+        let entries = vec![closing(kind, "parent"), closing(kind, "grandparent")];
+        menu_answer(&mut b, &cmd, listing(entries.clone()));
+        assert!(!b.row(0).unwrap().opens);
+        assert_eq!(run_and_close(&mut b, 0), 1);
+        assert_eq!(b.title(), "Radios");
+        assert_eq!(b.next_command(), None, "nothing changed: the rows are kept");
+
+        // The menu the list was opened from is a window of the server, not a level.
+        let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
+        menu_answer(&mut b, &cmd, listing(entries));
+        assert_eq!(run_and_close(&mut b, 1), 1);
+        assert_eq!((b.title(), b.status()), ("Radios", Status::Loading));
+        assert_eq!(asked(&b.next_command().unwrap()).0, "radios");
+    }
+}
+
+#[test]
+fn a_grandparent_closes_two_levels_opened_by_taps() {
+    let mut b = in_radios(5);
+    for _ in 0..2 {
+        let cmd = b.open(0);
+        let cmd = match cmd {
+            Some(cmd) => cmd,
+            None => b.next_command().unwrap(),
+        };
+        let mut rows = vec![album(0), closing(ActionKind::Do, "grandparent")];
+        rows.push(closing(ActionKind::Do, "refresh"));
+        menu_answer(&mut b, &cmd, listing(rows));
+    }
+    assert_eq!(b.depth(), 3);
+    assert_eq!(run_and_close(&mut b, 2), 0, "a refresh closes nothing");
+    assert_eq!(run_and_close(&mut b, 1), 2);
+    assert_eq!((b.depth(), b.title()), (1, "Radios"));
+
+    // At the first level there is one to close.
+    let mut b = in_radios(5);
+    b.back();
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    menu_answer(
+        &mut b,
+        &cmd,
+        listing(vec![closing(ActionKind::Do, "grandparent")]),
+    );
+    assert_eq!(run_and_close(&mut b, 0), 1);
+    assert_eq!(b.depth(), 0);
+}
+
+#[test]
+fn an_action_of_a_level_left_closes_nothing() {
+    let mut b = in_radios(5);
+    let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
+    menu_answer(
+        &mut b,
+        &cmd,
+        listing(vec![closing(ActionKind::Do, "parent")]),
+    );
+    let run = b.open(0).unwrap();
+    b.back();
+    answer(&mut b, &run, Ok(LmsReply::Done));
+    assert_eq!(b.close_after(Some("parent")), 0);
+    assert_eq!(b.depth(), 1);
+}

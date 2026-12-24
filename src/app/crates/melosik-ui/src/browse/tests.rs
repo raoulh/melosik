@@ -259,6 +259,32 @@ fn entering_again_reads_the_root_menu_again() {
 }
 
 #[test]
+fn another_server_shows_nothing_of_the_one_left() {
+    let mut b = at_home(12);
+    assert!(!b.home().is_empty());
+    b.forget_server();
+    assert!(b.home().is_empty());
+    b.enter();
+    assert!(b.home().is_empty(), "not before it is read again");
+
+    let mut b = in_radios(300);
+    b.forget_server();
+    assert_eq!(b.depth(), 0);
+
+    let mut b = picking(vec![track(0)]);
+    let late = b.open_home(HomeEntry::Radios).unwrap();
+    b.forget_server();
+    assert!(!menu_answer(&mut b, &late, page(0, 1)));
+    let enabled: Vec<_> = b
+        .home()
+        .iter()
+        .filter(|r| r.enabled)
+        .map(|r| r.entry)
+        .collect();
+    assert_eq!(enabled, [HomeEntry::BuiltIn]);
+}
+
+#[test]
 fn a_go_entry_opens_a_level_read_by_pages() {
     let mut b = at_home(3);
     let cmd = b.open_home(HomeEntry::Radios).unwrap();

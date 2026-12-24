@@ -74,7 +74,11 @@ old one goes:
 - the stream being played, the queue, the state, the menus, and the levels of the waveform;
 - the covers and the thumbnails, in flight, in memory and on disk: a cover may be named after a
   track number, which means another track on another server;
-- the commands not sent yet: they are answered as refused, never sent to the new server.
+- the commands not sent yet: they are answered as refused, never sent to the new server;
+- the alarm being edited, with the source picked for it, and the question before a deletion: they
+  close, nothing is saved. A default alarm volume moved but not sent yet is dropped;
+- the orders of a ring to the server (stop, snooze, pause) and to its stream, when they are still
+  on their way or due to be sent again. The same server lost and back keeps them.
 
 The copy of the alarms stays, and rings as without a server, as long as the new server has not
 given a complete list ([alarm.md](alarm.md)).

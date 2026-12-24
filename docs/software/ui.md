@@ -899,6 +899,9 @@ goes back to the default this way takes its value, and does not follow it if it 
 corrects a volume the user has not touched; the list also corrects the source as long as none
 was picked in this editor. The rest stays as it was when the editor opened.
 
+A change of server closes the editor without saving, with its picker and its volume page: the
+alarm and the source picked belong to the server left ([lms.md](lms.md#server-discovery)).
+
 ### Pick a source
 
 A second `BrowseScreen` over the editor, on its own lane (`Pick`): the same model, lists,

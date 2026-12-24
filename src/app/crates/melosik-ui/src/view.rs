@@ -394,6 +394,22 @@ impl Model {
         self.editor = None;
     }
 
+    /// An alarm being edited, its source and its id mean something else on the next server.
+    fn alarms_forget_server(&mut self) {
+        // Without an editor, the volume page open is the default one of Settings: it stays.
+        if self.editor.is_some() {
+            self.editor_close();
+        }
+        self.delete_close();
+        self.row_close();
+        self.alarm_volume.forget_server();
+        self.alarm_lane.forget();
+        self.switched.clear();
+        self.switch_pending = false;
+        self.left_off = None;
+        self.turn_on_seq = None;
+    }
+
     /// Whether the source can be chosen now; its lists would hide the answer to OK.
     pub fn editor_can_pick(&self) -> bool {
         self.editor.as_ref().is_some_and(|e| !e.saving)
@@ -595,6 +611,7 @@ impl Model {
             UiUpdate::ServerChanged => {
                 self.waveform = None;
                 self.transport_failure = None;
+                self.alarms_forget_server();
             }
             // The knob belongs to one page at a time.
             UiUpdate::Knob(turns) if self.keyboard_knob() => {

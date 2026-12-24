@@ -186,7 +186,12 @@ impl BrowseScreen {
             return;
         }
         if *update == UiUpdate::ServerChanged {
-            if self.covers.shown() {
+            self.browse.forget_server();
+            if self.browse.picks() {
+                // The editor under it closes too.
+                ui.set_picking(false);
+                self.set_shown(ui, false);
+            } else if self.covers.shown() {
                 self.covers.clear();
                 self.open_root(ui);
                 self.show(ui);

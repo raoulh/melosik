@@ -293,7 +293,8 @@ rings. LMS does not do it alone: it ends its alarm and lets the music play
   already received still runs. A "play" from the screen does not drop it: on a slow server,
   music started right after Arrêter may be stopped once.
 - **With the server away**, Arrêter silences the device, but the server is not told, then or
-  later: music may start again when it comes back.
+  later: music may start again when it comes back. An order still on its way when the player
+  changes server is dropped, never sent to the new one.
 - **In a sync group**, `pause` and `stop` apply to every active player of the group
   (`Slim/Player/StreamingController.pm`, `_Pause` and `_Stop`): Arrêter, and the pause made by
   an alarm on the built-in sound, silence the other players too. Read in the code of LMS, not

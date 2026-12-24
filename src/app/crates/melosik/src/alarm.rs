@@ -915,6 +915,8 @@ pub struct Alarm {
     /// The last order to the server. A slow one must not reach what was started after it.
     telling: Option<AbortHandle>,
     server: Option<Ipv4Addr>,
+    /// Kept while `server` is None, to tell another server from the same one back.
+    last_server: Option<Ipv4Addr>,
 }
 
 impl Alarm {
@@ -975,6 +977,7 @@ impl Alarm {
             tell: setup.tell,
             telling: None,
             server: None,
+            last_server: None,
         }
     }
 
@@ -1023,6 +1026,7 @@ impl Alarm {
                 changed = server.changed(), if server_open => match changed {
                     Ok(()) => {
                         self.server = *server.borrow_and_update();
+                        self.forget_other_server();
                         let connected = self.server.is_some();
                         self.feed(AlarmInput::Server { connected }, clock()).await;
                     }
@@ -1115,6 +1119,16 @@ impl Alarm {
             }
         });
         self.telling = Some(telling.abort_handle());
+    }
+
+    /// What was meant for the server left must not reach another one. The local sound is ours:
+    /// its commands stay.
+    fn forget_other_server(&mut self) {
+        let Some(ip) = self.server else { return };
+        if self.last_server.replace(ip).is_some_and(|last| last != ip) {
+            self.drop_telling();
+            self.unsent_stream = None;
+        }
     }
 
     fn drop_telling(&mut self) {

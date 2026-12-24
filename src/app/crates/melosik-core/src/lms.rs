@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use crate::MenuOf;
+
 /// What the UI asks of LMS. Every command targets the local player: none carries a player id.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LmsAction {
@@ -11,11 +13,14 @@ pub enum LmsAction {
     SetVolume(u8),
     Seek(Duration),
     QueuePlay(u32),
+    /// `to` is the index the track has once moved, up or down.
     QueueMove {
         from: u32,
         to: u32,
     },
     QueueRemove(u32),
+    /// Stops and empties the queue.
+    QueueClear,
     QueuePage {
         start: u32,
         count: u32,
@@ -32,6 +37,8 @@ pub enum LmsAction {
         start: u32,
         count: u32,
     },
+    /// The menu of an item, bounded to its first page.
+    ItemMenu(MenuOf),
     Alarms,
     /// Added on, an alarm turns the player's switch for all its alarms on.
     AlarmAdd(AlarmSpec),
@@ -130,6 +137,10 @@ pub struct NowPlaying {
     pub track: Option<Track>,
 }
 
+/// Where the text typed by the user goes in a command.
+pub const INPUT: &str = "__INPUT__";
+pub const TAGGED_INPUT: &str = "__TAGGEDINPUT__";
+
 /// A command of a SlimBrowse entry, base actions already merged.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct MenuCommand {
@@ -139,6 +150,14 @@ pub struct MenuCommand {
     /// `go` and `more` open a page and take `start count`; `do`, `play` and `add` do not.
     pub paged: bool,
     pub next_window: Option<String>,
+}
+
+impl MenuCommand {
+    /// Cannot be sent as it is: it holds the place of a text to type.
+    pub fn needs_input(&self) -> bool {
+        let marker = |v: &String| v == INPUT || v == TAGGED_INPUT;
+        self.cmd.iter().any(marker) || self.params.iter().any(|(_, v)| marker(v))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

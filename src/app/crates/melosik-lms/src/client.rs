@@ -3,9 +3,10 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use melosik_core::{AlarmSpec, LmsAction, Mac, NowPlaying};
+use melosik_core::{AlarmSpec, LmsAction, Mac, MenuOf, NowPlaying};
 use serde_json::{Value, json};
 
+use crate::item_menu::{item_menu_args, item_menu_from_slimbrowse, refused};
 use crate::slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};
 use crate::status::{
     ALARM_PAGE, STATUS_TAGS, alarm_sounds_from_result, alarms_from_result, now_playing_from_status,
@@ -301,6 +302,17 @@ impl<T: Transport> Client<T> {
             LmsAction::Menu { command, start, .. } if command.paged => {
                 Reply::Menu(menu_from_slimbrowse(&result, *start)?)
             }
+            LmsAction::Menu { .. } => {
+                refused(&result)?;
+                Reply::Done
+            }
+            LmsAction::ItemMenu(of) => {
+                let queued = match of {
+                    MenuOf::Queued { index, .. } => Some(*index),
+                    MenuOf::Row(_) => None,
+                };
+                Reply::ItemMenu(item_menu_from_slimbrowse(&result, queued)?)
+            }
             LmsAction::QueuePage { .. } => Reply::Queue(queue_from_status(&result)?),
             LmsAction::Alarms => {
                 let (alarms, unread) = alarms_from_result(&result)?;
@@ -370,6 +382,7 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
         LmsAction::QueuePlay(i) => vec!["playlist".into(), "index".into(), n(i)],
         LmsAction::QueueMove { from, to } => vec!["playlist".into(), "move".into(), n(from), n(to)],
         LmsAction::QueueRemove(i) => vec!["playlist".into(), "delete".into(), n(i)],
+        LmsAction::QueueClear => strings(&["playlist", "clear"]),
         LmsAction::QueuePage { start, count } => {
             vec!["status".into(), n(start), n(count), STATUS_TAGS.into()]
         }
@@ -382,6 +395,7 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
             start,
             count,
         } => menu_args(command, *start, *count, input.as_deref()).ok_or(RpcError::MissingInput)?,
+        LmsAction::ItemMenu(of) => item_menu_args(of).ok_or(RpcError::MissingInput)?,
         LmsAction::Alarms => strings(&["alarms", "0", &ALARM_PAGE.to_string(), "filter:all"]),
         LmsAction::AlarmAdd(spec) => {
             let mut args = strings(&["alarm", "add"]);
@@ -436,7 +450,7 @@ mod tests {
     use std::task::{Context, Poll, Waker};
     use std::time::Duration;
 
-    use melosik_core::{MenuCommand, PlayMode};
+    use melosik_core::{ItemMenuRequests, KnownAction, MenuCommand, MenuOf, PlayMode};
 
     use super::*;
 
@@ -535,6 +549,11 @@ mod tests {
             },
             LmsAction::AlarmDelete { id: "e1".into() },
             LmsAction::AlarmDefaultVolume(120),
+            LmsAction::QueueClear,
+            LmsAction::ItemMenu(MenuOf::Queued {
+                track: -1,
+                index: 0,
+            }),
             LmsAction::Rename("Chambre d'été".into()),
         ]
     }
@@ -563,6 +582,64 @@ mod tests {
             assert_eq!(req["method"], "slim.request");
             assert_eq!(req["params"][0], "02:00:00:00:00:01", "{req}");
         }
+    }
+
+    #[test]
+    fn an_item_menu_is_asked_and_its_entry_run_without_page_numbers() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        let recorded: Value =
+            serde_json::from_str(include_str!("../fixtures/item_menu_queue_last.json")).unwrap();
+        client
+            .transport()
+            .replies
+            .borrow_mut()
+            .push_back(Ok(Some(recorded["result"].clone())));
+        let of = MenuOf::Queued { track: 4, index: 3 };
+        let Reply::ItemMenu(menu) = block(client.perform(&LmsAction::ItemMenu(of))).unwrap() else {
+            panic!("not a menu");
+        };
+        let mut requests = ItemMenuRequests::default();
+        let run = |command: &MenuCommand, requests: &mut ItemMenuRequests| {
+            block(client.perform(&requests.run(command).action)).unwrap()
+        };
+        let next = menu.known(KnownAction::PlayNext).unwrap();
+        assert_eq!(run(next, &mut requests), Reply::Done);
+        let save = &menu.entries[0].command;
+        assert_eq!(run(save, &mut requests), Reply::Done);
+        let sent = client.transport().sent.borrow();
+        assert_eq!(
+            sent[1].1["params"][1],
+            json!(["playlist", "move", "3", "2"])
+        );
+        assert_eq!(
+            sent[2].1["params"][1],
+            json!([
+                "favorites",
+                "add",
+                "title:Clicks",
+                "url:file:///music/album/04.flac"
+            ])
+        );
+    }
+
+    #[test]
+    fn a_command_that_acts_and_fails_is_an_error() {
+        let command = MenuCommand {
+            cmd: strings(&["favorites", "playlist", "play"]),
+            ..MenuCommand::default()
+        };
+        let action = ItemMenuRequests::default().run(&command).action;
+        let client = Client::new(FakeTransport::default(), MAC);
+        client.transport().replies.borrow_mut().extend([
+            Ok(Some(json!({"networkerror": "timed out", "count": 0}))),
+            Err(TransportError::Empty),
+        ]);
+        let why = block(client.perform(&action)).unwrap_err();
+        assert_eq!(why.to_string(), "LMS could not answer: timed out");
+        assert!(matches!(
+            block(client.perform(&action)),
+            Err(RpcError::Transport(TransportError::Empty))
+        ));
     }
 
     #[test]
@@ -742,6 +819,8 @@ mod tests {
         assert_eq!(args[9], ["status", "0", "10", STATUS_TAGS]);
         assert_eq!(args[10], ["menu", "0", "100", "direct:1"]);
         assert_eq!(args[11], ["x", "0", "5"]);
+        assert_eq!(args[18], ["playlist", "clear"]);
+        assert_eq!(args[19][..2], ["trackinfo", "items"]);
         assert_eq!(
             args[13],
             [
@@ -758,7 +837,7 @@ mod tests {
         assert_eq!(args[15][..3], ["alarm", "update", "id:e1"]);
         assert_eq!(args[16], ["alarm", "delete", "id:e1"]);
         assert_eq!(args[17], ["alarm", "defaultvolume", "volume:100"]);
-        assert_eq!(args[18], ["name", "Chambre d'été"]);
+        assert_eq!(args[20], ["name", "Chambre d'été"]);
         let full = AlarmSpec {
             days: vec![0],
             volume: Some(120),

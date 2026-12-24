@@ -5,7 +5,8 @@ State as of 2026-12-23.
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
 - UI mocked up and validated on 202 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
-- Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D (SQ-10):
+- Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D, with the Hublot
+  form (SQ-110):
   `bin/build <worktree> --target cad` exports the parts to print; nothing printed yet.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
@@ -163,6 +164,9 @@ State as of 2026-12-23.
   the knob moves the cursor, the name goes to LMS: [software/ui.md](software/ui.md).
   A night theme is chosen from its full-screen preview (SQ-93), walked by swipe or knob:
   [software/ui.md](software/ui.md).
+  The source of an alarm is merged (SQ-88): the editor picks a favorite, a radio, a playlist, an
+  album or the built-in sound, which the local alarm rings on the minute; Stop also silences the
+  music LMS started: [software/alarm.md](software/alarm.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -287,9 +291,6 @@ State as of 2026-12-23.
   was bought and what is missing in `scratch/SQ-14/commande.md`.
 - SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
   into `hw/enclosure-a/dims.py`.
-- SQ-10: 3D model merged; print the test pieces, measure what blocks each part, then print and
-  dry fit in 8 steps: [hardware/enclosure-a.md](hardware/enclosure-a.md#printing-and-dry-fit).
-  To choose: route of the USB cable, seal of the drivers, rear UPS nuts, sealant of the top.
 - SQ-29: basic player merged; on-board protocol in `scratch/SQ-29/notes.md` (55 steps,
   includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
 - SQ-87: the steps of `scratch/SQ-87/notes.md`, 17 and 18 first (an alarm deleted while it rings
@@ -320,6 +321,11 @@ State as of 2026-12-23.
   and after a restart).
 - SQ-93: the 15 steps of `scratch/SQ-93/notes.md` (preview of the night themes; the last one in a dark
   room decides the dark red).
+- SQ-110 (merged): the CAD has the Hublot form; six choices to answer and the sizes to measure,
+  in [hardware/enclosure-a.md](hardware/enclosure-a.md#choices-to-confirm-before-printing). Print
+  neither the drawer nor the rear cap before.
+- SQ-88: the 43 steps of `scratch/SQ-88/notes.md` (sources, built-in sound without the network, Stop
+  and Snooze, slow server, sync group).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -467,12 +473,12 @@ State as of 2026-12-23.
   asked the same day: SQ-102 (merged) to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-88 (source of an alarm), SQ-95 (press feedback) and SQ-85 (no server
-  found, choice of the server). SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code, in progress: SQ-95 (press feedback) and SQ-85 (no server found, choice of the server).
+  SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
-  Print none of the present enclosure parts, the test pieces of SQ-99 only; SQ-110, in progress,
-  carries the form into the CAD. SQ-12 is launchable. SQ-15 waits for the human's measurements.
+  The CAD carries it (SQ-110); print the test pieces of SQ-99 only, the open choices and the
+  measures (SQ-15) come first. SQ-12 is launchable.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

@@ -10,29 +10,86 @@ from build123d import Compound, export_step
 
 import check
 from envelopes import ENVELOPES
-from params import d
-from parts import PARTS, box
+from params import *
+from parts import PARTS
 from render import mesh, render
+from shapes import FAR, Pos, box
 
-COLOURS = [(222, 214, 200), (150, 178, 190), (200, 170, 130), (170, 190, 150), (190, 160, 180)]
+COLOURS = [(222, 214, 200), (150, 178, 190), (200, 170, 130), (170, 190, 150), (190, 160, 180),
+           (160, 200, 200), (210, 150, 140), (150, 160, 210), (205, 195, 120),
+           (235, 150, 90), (140, 190, 150)]
 BOUGHT = (120, 120, 125)
 
 
-def section(shape):
-    """What is left of the plane through the speaker axis, seen from the right."""
-    return shape & box(-10, d.SPK["x"], -30, d.D + 30, -10, d.H + 40)
+def cut_at(x):
+    """What is left of the plane at x, seen from the right."""
+    return lambda name, shape: shape & box(-FAR, x, -FAR, FAR, -FAR, FAR)
 
+
+def cut_top(name, shape):
+    """What is below the axis of the speaker and of the screen, seen from above."""
+    return shape & box(-FAR, FAR, -FAR, FAR, -FAR, d.SCREEN["z"])
+
+
+def cut_snooze(name, shape):
+    """What stands behind the middle of the snooze pad, under the top only."""
+    return shape & box(-FAR, FAR, PAD["y"], FAR, 90, FAR)
+
+
+SCREEN = ("screen", "screen-tail", "screen-adapter", "clamp-foam", "clamp-heads")
+SPEAKER = ("speaker", "speaker-heads", "magnets", "radiator")
+BOARDS = ("ups", "amp", "bridge", "rp2040", "usb-plug", "luckfox")
+CONTROLS = ("encoder", "knob", "snooze-circuit", "snooze-switches", "snooze-screws",
+            "standby-circuit", "standby-switch", "standby-screws", "light-board")
+CLOSED = (*PARTS, *CONTROLS, "screen", "speaker")
+OPENED = tuple(name for name in PARTS if name != "rear-cap")
+# How far each part stands from its place in the exploded view.
+APART = {
+    "speaker-ring": (0, -230, 0), "face": (0, -130, 0), "speaker": (0, -65, 0),
+    "screen": (0, -65, 0), "screen-clamp": (0, -65, -170), "chamber-back": (0, 90, 0),
+    "radiator": (0, 160, 0), "drawer": (0, 190, 0), "bridge-support": (0, 190, 0),
+    **{name: (0, 190, 0) for name in BOARDS}, "rear-cap": (0, 330, 0), "plinth": (0, 0, -80),
+    "knob": (0, 0, 130), "encoder": (0, 0, 105), "snooze-pad": (0, 0, 130),
+    "snooze-switches": (0, 0, 95), "snooze-circuit": (0, 0, 95), "snooze-stop": (0, 0, 70),
+    "standby-switch": (0, 0, 105), "standby-circuit": (0, 0, 105),
+}
+
+
+def explode(name, shape):
+    return Pos(*APART.get(name, (0, 0, 0))) * shape
+
+
+SECTION_X = (d.UPS["x0"] + d.UPS["x1"]) / 2
 
 # File name: shapes shown, azimuth, elevation, transformation.
 VIEWS = {
-    "front": (tuple(PARTS), 30, 22, None),
-    "back": (tuple(PARTS), 150, 22, None),
-    "front-shell-inside": (("front-shell",), 160, 40, None),
-    "screen-frame": (("front-shell", "screen-frame"), 160, 25, None),
-    "chamber-back": (("chamber-back",), 25, 15, None),
-    "top-below": (("top",), 20, -45, None),
-    "drawer": (("drawer",), 215, 25, None),
-    "chamber-section": (("front-shell", "chamber-back", "top", "speaker", "radiator"), 270, 0, section),
+    "front": (CLOSED, 30, 22, None),
+    "back": (CLOSED, 150, 22, None),
+    "top": (CLOSED, 0, 89, None),
+    "side": (CLOSED, 90, 0, None),
+    "exploded": ((*PARTS, *(name for name in APART if name not in PARTS)), 55, 25, explode),
+    "back-open": ((*OPENED, *BOARDS, *CONTROLS, "radiator"), 150, 22, None),
+    "under": ((*PARTS, *BOARDS), 150, -35, None),
+    "chamber-back": (("chamber-back",), 160, 25, None),
+    "drawer": (("drawer", "bridge-support", *BOARDS), 150, 30, None),
+    "drawer-front": (("drawer", "bridge-support", *BOARDS), 30, 30, None),
+    "rear-cap": (("rear-cap",), 20, 20, None),
+    "plinth": (("plinth",), 30, 35, None),
+    "body-inside": (("body",), 160, 40, None),
+    "body-front": (("body",), 20, 15, None),
+    "face-inside": (("face",), 160, 25, None),
+    "speaker-ring": (("speaker-ring",), 200, 25, None),
+    "screen-clamp": (("screen-clamp",), 30, 25, None),
+    "snooze-pad": (("snooze-pad",), 30, -35, None),
+    "snooze-stop": (("snooze-stop",), 30, 35, None),
+    "controls-under": (("snooze-pad", "snooze-stop", *CONTROLS), 150, -30, None),
+    "controls-section": (("body", "snooze-pad", "snooze-stop", *CONTROLS), 270, 0,
+                         cut_at(PAD["x"])),
+    "snooze-section": (("body", "snooze-pad", "snooze-stop", *CONTROLS), 0, 0, cut_snooze),
+    "screen-section": ((*PARTS, *SCREEN), 270, 0, cut_at(d.SCREEN["x"])),
+    "speaker-section": ((*PARTS, *SPEAKER), 270, 0, cut_at(d.SPK["x"])),
+    "electronics-section": ((*PARTS, *SCREEN, *BOARDS, *CONTROLS), 270, 0, cut_at(SECTION_X)),
+    "top-section": ((*PARTS, *SCREEN, *SPEAKER, *BOARDS), 0, 89, cut_top),
 }
 
 
@@ -42,7 +99,9 @@ def views(parts, folder):
         shown = []
         for name in names:
             shape = parts[name] if name in parts else ENVELOPES[name]()
-            shown.append((*mesh(change(shape) if change else shape), colours.get(name, BOUGHT)))
+            shape = change(name, shape) if change else shape
+            if shape.solids():
+                shown.append((*mesh(shape), colours.get(name, BOUGHT)))
         render(shown, folder / f"a-{view}.png", azimuth, elevation, 700)
 
 
@@ -52,13 +111,13 @@ def main():
     folder = Path(sys.argv[1])
     folder.mkdir(parents=True, exist_ok=True)
     parts = {name: part.build() for name, part in PARTS.items()}
-    for name, shape in parts.items():
-        check.write_stl(folder, name, shape)
-        export_step(shape, str(folder / f"a-{name}.step"))
+    for name, part in PARTS.items():
+        check.write_stl(folder, name, part.flat())
+        export_step(part.flat(), str(folder / f"a-{name}.step"))
     export_step(Compound(label="enclosure-a", children=list(parts.values())),
                 str(folder / "enclosure-a.step"))
     views(parts, folder)
-    return 0 if check.run(parts, folder, vendor=True) else 1
+    return 0 if check.run(parts, folder) else 1
 
 
 if __name__ == "__main__":

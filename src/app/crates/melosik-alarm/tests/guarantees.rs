@@ -95,6 +95,7 @@ fn server_days_outside_the_week_are_dropped() {
             volume: None,
             url: None,
             shuffle: None,
+            picked: None,
         },
     };
     assert_eq!(LocalAlarm::from(&lms).days, vec![0, 6]);

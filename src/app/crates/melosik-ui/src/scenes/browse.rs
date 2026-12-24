@@ -90,7 +90,7 @@ impl Thumbnails for Covers {
     }
 }
 
-fn command(cmd: &str, paged: bool) -> MenuCommand {
+pub(super) fn command(cmd: &str, paged: bool) -> MenuCommand {
     MenuCommand {
         cmd: cmd.split(' ').map(String::from).collect(),
         params: Vec::new(),
@@ -99,7 +99,7 @@ fn command(cmd: &str, paged: bool) -> MenuCommand {
     }
 }
 
-fn entry(id: &str, text: &str, node: &str, go: Option<&str>) -> MenuItem {
+pub(super) fn entry(id: &str, text: &str, node: &str, go: Option<&str>) -> MenuItem {
     MenuItem {
         id: Some(id.to_owned()),
         text: text.to_owned(),

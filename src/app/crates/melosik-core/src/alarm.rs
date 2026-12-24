@@ -39,6 +39,8 @@ pub struct NextAlarm {
     pub hour: u8,
     pub minute: u8,
     pub day: AlarmDay,
-    /// Station or playlist it plays; empty for the local sound.
+    /// Station or playlist it plays; empty when it has no known name.
     pub source: String,
+    /// It rings with the sound of the device, whose name is the screen's to give.
+    pub built_in: bool,
 }

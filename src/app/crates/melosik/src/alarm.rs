@@ -7,16 +7,16 @@ use std::io;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use melosik_alarm::{
-    AlarmAction, AlarmConfig, AlarmInput, FILE_VERSION, LocalAlarm, Saved, Scheduler, Upcoming,
-    station_for,
+    Accepted, AlarmAction, AlarmConfig, AlarmInput, FILE_VERSION, LocalAlarm, Saved, Scheduler,
+    Upcoming, station_for,
 };
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
@@ -83,7 +83,7 @@ pub struct AlarmLink {
 
 /// What the LMS controller learns of the server's alarms, on the alarm's side.
 pub struct ServerNews {
-    pub(crate) resync: Arc<Notify>,
+    pub(crate) tell: TellAlarm,
     pub(crate) inputs: mpsc::UnboundedReceiver<AlarmInput>,
     pub(crate) kept: watch::Sender<Vec<String>>,
 }
@@ -92,22 +92,25 @@ pub struct ServerNews {
 /// skipped: an alarm snoozed then stopped within a moment is two answers.
 #[derive(Clone)]
 pub struct TellAlarm {
-    resync: Arc<Notify>,
+    pub(crate) resync: Arc<Notify>,
     inputs: mpsc::UnboundedSender<AlarmInput>,
+    /// Changes the server took from this device. Held while `inputs` is given a change or a
+    /// read: a read begun before a change is then given before it, or not at all.
+    changes: Arc<Mutex<u64>>,
     kept: watch::Receiver<Vec<String>>,
 }
 
 pub fn server_news() -> (TellAlarm, ServerNews) {
-    let resync = Arc::new(Notify::new());
     let (tx, inputs) = mpsc::unbounded_channel();
     let (kept_tx, kept) = watch::channel(Vec::new());
     let tell = TellAlarm {
-        resync: resync.clone(),
+        resync: Arc::new(Notify::new()),
         inputs: tx,
+        changes: Arc::default(),
         kept,
     };
     let news = ServerNews {
-        resync,
+        tell: tell.clone(),
         inputs,
         kept: kept_tx,
     };
@@ -137,7 +140,36 @@ impl TellAlarm {
     /// The server deleted this alarm for the screen: neither its ring nor the RTC wait for the
     /// next list.
     pub fn deleted(&self, id: String) {
-        self.tell(AlarmInput::Deleted(id));
+        self.changed(AlarmInput::Deleted(id));
+    }
+
+    /// The server took this alarm from the screen: it is armed even if no list can be read
+    /// before it is due.
+    pub fn accepted(&self, accepted: Accepted) {
+        self.changed(AlarmInput::Accepted(accepted));
+    }
+
+    fn changed(&self, input: AlarmInput) {
+        let mut changes = self.changes();
+        *changes += 1;
+        self.tell(input);
+    }
+
+    fn changes(&self) -> MutexGuard<'_, u64> {
+        self.changes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Gives what was read since `begun`, a count of changes. `false`, and nothing is given,
+    /// when one came meanwhile: the read may be older than it.
+    fn read(&self, begun: u64, read: impl IntoIterator<Item = AlarmInput>) -> bool {
+        let changes = self.changes();
+        let fresh = *changes == begun;
+        if fresh {
+            for input in read {
+                self.tell(input);
+            }
+        }
+        fresh
     }
 
     fn tell(&self, input: AlarmInput) {
@@ -155,6 +187,8 @@ pub struct AlarmHandle {
     pub upcoming: watch::Receiver<Option<Upcoming>>,
     /// The local copy of the server alarms, republished after every change.
     pub alarms: watch::Receiver<Vec<LocalAlarm>>,
+    /// The player's switch for all its alarms: none rings while it is off.
+    pub alarms_on: watch::Receiver<bool>,
     /// How long a snooze lasts.
     pub snooze: watch::Receiver<Duration>,
     /// The server's default alarm volume; `None` until a server gave one.
@@ -178,6 +212,7 @@ pub fn spawn(
     let (ringing, rung) = watch::channel(None);
     let (upcoming, next) = watch::channel(None);
     let (alarms, list) = watch::channel(Vec::new());
+    let (alarms_on, on) = watch::channel(true);
     let beats = Arc::new(AtomicU64::new(0));
     let port = config.server.http_port;
     tasks.spawn(sync(
@@ -185,8 +220,7 @@ pub fn spawn(
         move |ip| fetch_alarms(ip, port, mac),
         move |ip| fetch_sound_names(ip, port, mac),
         list.clone(),
-        inputs.clone(),
-        link.news.resync,
+        link.news.tell,
     ));
     let tz = system_zone();
     if tz.is_none() {
@@ -217,6 +251,7 @@ pub fn spawn(
         saves,
         upcoming,
         alarms,
+        alarms_on,
         snooze,
         default_volume,
         kept: link.news.kept,
@@ -243,6 +278,7 @@ pub fn spawn(
         ringing: rung,
         upcoming: next,
         alarms: list,
+        alarms_on: on,
         snooze: snooze_rx,
         default_volume: default_rx,
         zone_missing,
@@ -479,9 +515,11 @@ pub fn load_saved(path: &Path) -> (Saved, bool) {
 
 /// The server alarms read, the ids of those listed but not readable, and the volume of those
 /// without their own.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct ServerAlarms {
     pub alarms: Vec<LmsAlarm>,
+    /// The player's switch for all its alarms; each alarm keeps its own state.
+    pub alarms_on: bool,
     pub unread: Vec<String>,
     pub default_volume: Option<u8>,
     /// Why the default volume could not be read, the alarms being kept.
@@ -489,7 +527,7 @@ pub struct ServerAlarms {
 }
 
 /// Reads the alarms of the connected server at each connection, every [`SYNC_PERIOD`] and
-/// when `resync` is notified, then no sooner than [`SYNC_GAP`] after the last read. An alarm
+/// when `tell` asks for it, then no sooner than [`SYNC_GAP`] after the last read. An alarm
 /// URL that neither the read nor the `known` copy names is looked up with `names`, once per
 /// connection when LMS does not list it; the alarms are sent before that lookup, which only
 /// renames them, so a slow one never holds the alarms back. Logs only when the reads, the
@@ -499,8 +537,7 @@ pub async fn sync<F, Fut, N, NFut>(
     fetch: F,
     names: N,
     known: watch::Receiver<Vec<LocalAlarm>>,
-    inputs: mpsc::Sender<AlarmInput>,
-    resync: Arc<Notify>,
+    tell: TellAlarm,
 ) where
     F: Fn(Ipv4Addr) -> Fut,
     Fut: Future<Output = Result<ServerAlarms, String>>,
@@ -516,9 +553,11 @@ pub async fn sync<F, Fut, N, NFut>(
             return;
         };
         let Some(ip) = ip else { continue };
+        let begun = *tell.changes();
         match fetch(ip).await {
             Ok(ServerAlarms {
                 alarms,
+                alarms_on,
                 unread,
                 default_volume,
                 default_volume_error,
@@ -552,22 +591,20 @@ pub async fn sync<F, Fut, N, NFut>(
                     .filter(|url| !unlisted.contains(*url))
                     .map(str::to_owned)
                     .collect();
-                if let Some(volume) = default_volume
-                    && inputs
-                        .send(AlarmInput::DefaultVolume(volume))
-                        .await
-                        .is_err()
-                {
+                let volume = default_volume.map(AlarmInput::DefaultVolume);
+                // The switch before the alarms: one that it holds off must not ring in between.
+                let read = volume.into_iter().chain([
+                    AlarmInput::AlarmsOn(alarms_on),
+                    AlarmInput::Synced(alarms.clone()),
+                ]);
+                let fresh = tell.read(begun, read);
+                if tell.inputs.is_closed() {
                     return;
                 }
-                if inputs
-                    .send(AlarmInput::Synced(alarms.clone()))
-                    .await
-                    .is_err()
-                {
-                    return;
-                }
-                if !unnamed.is_empty() {
+                if !fresh {
+                    tracing::debug!("alarm: alarms changed while they were read, read again");
+                    tell.resync();
+                } else if !unnamed.is_empty() {
                     let looked_up = tokio::time::timeout(SYNC_TIMEOUT, names(ip))
                         .await
                         .unwrap_or_else(|_| Err(format!("no answer within {SYNC_TIMEOUT:?}")));
@@ -581,10 +618,8 @@ pub async fn sync<F, Fut, N, NFut>(
                                     .cloned(),
                             );
                             let found = sound_names(&alarms, &sounds);
-                            if !found.is_empty()
-                                && inputs.send(AlarmInput::Named(found)).await.is_err()
-                            {
-                                return;
+                            if !found.is_empty() {
+                                tell.tell(AlarmInput::Named(found));
                             }
                         }
                         Err(e) if !names_failing => {
@@ -606,7 +641,7 @@ pub async fn sync<F, Fut, N, NFut>(
         // The `Notify` keeps what is asked during the gap or the read above.
         let asked = async {
             tokio::time::sleep(SYNC_GAP).await;
-            resync.notified().await;
+            tell.resync.notified().await;
         };
         tokio::select! {
             () = tokio::time::sleep(SYNC_PERIOD) => {}
@@ -651,22 +686,18 @@ fn sound_names(alarms: &[LocalAlarm], sounds: &[(String, String)]) -> Vec<(Strin
     found
 }
 
-/// The player's alarms, all disabled when its switch for all alarms is off.
+/// The player's alarms, and its switch for all of them.
 pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<ServerAlarms, String> {
     let client = Client::new(
         HyperTransport::new(&ip.to_string(), port, SYNC_TIMEOUT),
         mac,
     );
-    let (mut alarms, unread) = match client.perform(&LmsAction::Alarms).await {
+    let (alarms, unread) = match client.perform(&LmsAction::Alarms).await {
         Ok(Reply::Alarms(alarms, unread)) => (alarms, unread),
         Ok(other) => return Err(format!("unexpected reply {other:?}")),
         Err(e) => return Err(e.to_string()),
     };
-    if !client.alarms_enabled().await.map_err(|e| e.to_string())? {
-        for alarm in &mut alarms {
-            alarm.spec.enabled = false;
-        }
-    }
+    let alarms_on = client.alarms_enabled().await.map_err(|e| e.to_string())?;
     // Only an alarm without a volume needs it, and the last one known serves: never worth
     // losing the list.
     let (default_volume, default_volume_error) = match client.alarm_default_volume().await {
@@ -675,6 +706,7 @@ pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<ServerAla
     };
     Ok(ServerAlarms {
         alarms,
+        alarms_on,
         unread,
         default_volume,
         default_volume_error,
@@ -796,6 +828,7 @@ pub struct Setup {
     /// A watch: nobody has to be listening, and readers only borrow it briefly.
     pub upcoming: watch::Sender<Option<Upcoming>>,
     pub alarms: watch::Sender<Vec<LocalAlarm>>,
+    pub alarms_on: watch::Sender<bool>,
     pub snooze: watch::Sender<Duration>,
     pub default_volume: watch::Sender<Option<u8>>,
     /// See [`TellAlarm::keeps_id`].
@@ -821,6 +854,7 @@ pub struct Alarm {
     writable: bool,
     upcoming: watch::Sender<Option<Upcoming>>,
     alarms: watch::Sender<Vec<LocalAlarm>>,
+    alarms_on: watch::Sender<bool>,
     snooze: watch::Sender<Duration>,
     default_volume: watch::Sender<Option<u8>>,
     kept: watch::Sender<Vec<String>>,
@@ -878,6 +912,7 @@ impl Alarm {
             writable,
             upcoming: setup.upcoming,
             alarms: setup.alarms,
+            alarms_on: setup.alarms_on,
             snooze: setup.snooze,
             default_volume: setup.default_volume,
             kept: setup.kept,
@@ -943,6 +978,11 @@ impl Alarm {
         let current = self.scheduler.current_id();
         let gone = |id: &str| match &input {
             AlarmInput::Deleted(deleted) => deleted == id,
+            AlarmInput::Accepted(accepted) => {
+                let alarms = self.scheduler.with_accepted(accepted);
+                accepted.replaces.iter().any(|r| r == id)
+                    && self.scheduler.successor(&alarms).is_none()
+            }
             AlarmInput::Synced(alarms) => {
                 alarms.iter().all(|a| a.id != id) && self.scheduler.successor(alarms).is_none()
             }
@@ -985,6 +1025,11 @@ impl Alarm {
             }
             changed
         });
+        // Published before the list: otherwise alarms held off by the switch show as on for a
+        // moment.
+        let on = self.scheduler.alarms_on();
+        self.alarms_on
+            .send_if_modified(|current| std::mem::replace(current, on) != on);
         let alarms = self.scheduler.alarms();
         self.alarms.send_if_modified(|current| {
             let changed = current.as_slice() != alarms;

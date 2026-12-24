@@ -2939,7 +2939,8 @@ async fn becomes<T: std::fmt::Debug>(
     }
 }
 
-/// Another client changes, snoozes and stops the alarm on the server; the local alarm, fed by
+/// Another client switches all alarms off, then turns on, snoozes and stops the alarm on
+/// the server; the local alarm, fed by
 /// Cometd as in the app, follows. Takes up to 3 minutes: LMS sets alarms to the minute.
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
@@ -3069,6 +3070,9 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
         })
         .await;
 
+        request(&c, &["playerpref", "alarmsEnabled", "0"]).await;
+        becomes(&mut alarm.alarms_on, "switch off", FOLLOWED, |on| !on).await;
+
         // The bench LMS and this test both run in UTC. The minute after the next one when the
         // next is too close for the change to be read in time.
         let now = std::time::SystemTime::now()
@@ -3078,13 +3082,14 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
         let due = ((now + 15) / 60 + 1) * 60 % DAY;
         spec.time = Duration::from_secs(due);
         spec.enabled = true;
-        let update = LmsAction::AlarmUpdate {
+        let turn_on = LmsAction::AlarmTurnOn {
             id: id.clone(),
             spec,
         };
-        c.perform(&update).await.unwrap();
+        c.perform(&turn_on).await.unwrap();
         let due = u32::try_from(due).unwrap();
         let moved = becomes(&mut alarm.alarms, "moved alarm", FOLLOWED, at(due)).await;
+        becomes(&mut alarm.alarms_on, "switch on", FOLLOWED, |on| *on).await;
 
         let rings = |r: &Option<melosik_core::Ringing>| r.as_ref().is_some_and(|r| r.id == id);
         let quiet = |r: &Option<melosik_core::Ringing>| r.is_none();

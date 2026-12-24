@@ -293,7 +293,7 @@ the levels.
 | Uncertain value | Taken | If wrong | Tuning | Power, 60 Hz filter | SPL at 60 / 70 Hz |
 |---|---|---|---|---|---|
 | reference | | | 68 Hz | 22.1 W | 74.2 / 79.0 dB |
-| Net volume: the radiator's own volume, wires and damping are not deducted | 1.12 L (plan.py) | −10 % | 71 Hz | 21.9 W | 73.2 / 78.3 dB |
+| Net volume: the radiator's own volume, wires and damping are not deducted | 1.12 L; the 3D model now gives 1.11 L, 0.6 % less | −10 % | 71 Hz | 21.9 W | 73.2 / 78.3 dB |
 | | | +10 % | 66 Hz | 20.4 W | 75.0 / 79.5 dB |
 | Leakage and absorption Ql: **estimated**, a small printed box closed by a gasket | 10 | 5 | 68 Hz | 23.9 W | 73.4 / 78.2 dB |
 | | | 20 | 68 Hz | 21.2 W | 74.6 / 79.4 dB |

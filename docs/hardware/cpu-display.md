@@ -146,7 +146,7 @@ Luckfox Core3566 (not studied).
 | Tail, width and place, on the drawing | 48 mm, -18.2 to +29.8 mm: 3.3 mm further right on average; the enclosure [covers both](enclosure-a.md#screen-tail) | scaled on the Luckfox drawing, ±0.5 mm |
 | Tail, fold below the glass | less than 1 mm, folded back | measured by the human, 2026-12-22 |
 | Adapter board | 35 × 21 mm | Luckfox drawing |
-| Mounting | no holes: the screen is wedged into the front panel | Luckfox drawing |
+| Mounting | no holes on the screen: enclosure A holds it in its face with a printed clamp | Luckfox drawing, [enclosure-a.md](enclosure-a.md) |
 | Thickness | **not published**, taken as 6 mm in plan.py | to be measured |
 | Price | $29.99 | Waveshare, Dec 2026 |
 

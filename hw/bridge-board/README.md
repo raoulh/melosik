@@ -185,7 +185,10 @@ capacitor lying at this pitch: [draw its area by hand](#c2-lies-on-the-board).
 ## Constraints for the PCB
 
 Positions are in the frame of enclosure A: X from left to right seen from the front, Y from front
-to back, Z up. The header edge of the amp is at X 178: "+5" means 5 mm past it.
+to back, Z up. The header edge of the amp is at X 178: "+5" means 5 mm past it. Y and Z are those
+of `hw/enclosure-a/dims.py`, before the boards and their drawer are moved together towards the front
+(`BLOCK`): in the enclosure as drawn, every Y is 10.9 mm less and every Z 1.7 mm more. Nothing
+changes between the boards.
 
 **In the PCB editor the front of the enclosure is at the bottom of the page.** KiCad shows the board
 from above with y going down, while Y goes to the back: typed as they are, these positions give a
@@ -295,9 +298,9 @@ zone 1 with its front edge at Y 55 or less, zone 2 from Y 91.2.
 
 ### Two holes to hold the board
 
-J1 and the push of the USB plug would otherwise load the solder joints alone. What holds the board
-is [not decided](#before-ordering-the-pcb); reserve two holes for M2.5 screws, which cost nothing if
-they stay empty.
+J1 and the push of the USB plug would otherwise load the solder joints alone. The 3D model of
+enclosure A holds the board on a printed support with two M2.5 × 30 screws, through these two
+holes. Not printed yet.
 
 | Hole | Centre | Nearest things to the centre |
 |---|---|---|
@@ -308,8 +311,8 @@ they stay empty.
   not in the schematic).
 - **Clear ring of 3.5 mm radius on both faces**: no part, pad or track. It takes a head (2.25 mm),
   its play (0.1 mm) and 1 mm.
-- Under each hole, a printed support Ø7 mm may rise 22.1 mm from tray 1: it passes 1.5 mm from the
-  circuit of the amp, 2.5 mm from J1 and 3.0 mm from the module. It is designed with the enclosure.
+- Under each hole, a column of the support, Ø7 mm, rises 22.1 mm from tray 1: it passes 1.5 mm from the
+  circuit of the amp, 2.5 mm from J1 and 3.0 mm from the module.
 - The module fits in front of them at Y 76 as at the front edge of the board. Further back than
   Y 76, compute the clearances again.
 
@@ -395,9 +398,9 @@ specification, 30 to 35 mm long; the plug in hand is **to be measured**. It pass
 the board and 6.1 mm from the amp and from the drawer. Its position along Y is a choice:
 
 - **At the front edge of the board** (Y 61.2), to be tried first: no lead can touch the plug, but
-  the end of a 35 mm plug is 3.8 mm from the frame of the screen: only a right-angle or short plug
+  the end of a 35 mm plug is 3.6 mm from the clamp of the screen: only a right-angle or short plug
   fits.
-- **At Y 76**, there are 18.6 mm between that end and the frame, but if the board starts at Y 60,
+- **At Y 76**, there are 18.4 mm between that end and the clamp, but if the board starts at Y 60,
   the first 15 mm of the plug run under it. In that band, 14.8 mm wide and centred on the USB-C,
   put no through-hole part, or cut its leads to 0.7 mm.
 
@@ -453,7 +456,7 @@ first.
 | The RP2040-Zero in hand: outline, rows, pitch, holes, back parts | footprint from the original | footprint |
 | Strip bought: height of the plastic, length of the pins | taken from the Harwin drawing | height of the module |
 | USB cable, **to be chosen**: section and length of the body of its plug | taken from the USB specification | place of the module along Y |
-| **What holds the board: to be decided** | J1 and the USB plug load the solder joints alone | proposed: [two M2.5 holes](#two-holes-to-hold-the-board), support designed with the enclosure |
+| What holds the board: the printed support, tried with the board | J1 and the USB plug load the solder joints alone | [the two M2.5 holes](#two-holes-to-hold-the-board), height of the support |
 | Head of the M2.5 screws of the Luckfox: diameter, height | taken from a search result, not from a datasheet | [the two low zones](#two-zones-under-the-luckfox-screws), the rings of the holes |
 | Jumper cap on its side, and Q1 lying: height | not published for the parts bought | place of JP1, JP2 and Q1, or a lower part above 6 mm |
 | End of the amp header that carries pin 1 | not published; assumed at the back | placement of J1 |

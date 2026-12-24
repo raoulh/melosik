@@ -17,7 +17,7 @@ standby button, volume knob. Position and holes: "top" sheet of the
 | Shaft | Ø6 flatted, 15 mm | Bourns datasheet |
 | Bushing | M7 × 0.75, 5 mm long | Bourns datasheet |
 | Body | 12.5 × 13.4 × 6.5 mm, 3.7 pins underneath | Bourns datasheet |
-| Footprint under the top | 10.2 mm pins included | plan.py |
+| Footprint under the top | 10.2 mm pins included | Bourns datasheet, 6.5 + 3.7 mm |
 | Position | X 148, Y 102 | params.py |
 
 Mounting: the bushing sticks out only 5 mm. The knob sits in a dish 6 mm deep, 2 mm wider than

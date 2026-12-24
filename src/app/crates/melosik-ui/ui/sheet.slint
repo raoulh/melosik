@@ -1,0 +1,288 @@
+import { Theme } from "theme.slint";
+import {
+    Banner, ChevronIcon, CheckIcon, ClockIcon, CloseIcon, DiscIcon, Lines, NextIcon, NoteIcon, PlayIcon,
+    PlusIcon, Rule, Shield, Spinner, StarIcon, Tap, TrashIcon,
+} from "components.slint";
+import { Thumb } from "browse.slint";
+
+export enum SheetIcon { none, play, next, add, star, trash, note, disc, clock }
+
+export enum SheetState { waiting, ready, empty, error }
+
+// A key or a row of the sheet.
+export struct SheetChoice {
+    text: string,
+    icon: SheetIcon,
+    opens: bool,
+}
+
+export struct SheetData {
+    title: string,
+    subtitle: string,
+    // False: the sheet of a whole page, with a title alone.
+    of-item: bool,
+    cover: image,
+    has-cover: bool,
+    state: SheetState,
+    state-title: string,
+    // The key of the error state.
+    action: string,
+}
+
+export struct ToastData {
+    shown: bool,
+    error: bool,
+    title: string,
+    subtitle: string,
+}
+
+component Glyph inherits Rectangle {
+    in property <SheetIcon> icon;
+    in property <brush> tint: Theme.fg;
+    if root.icon == SheetIcon.play: PlayIcon { fill: root.tint; }
+    if root.icon == SheetIcon.next: NextIcon { fill: root.tint; }
+    if root.icon == SheetIcon.add: PlusIcon { fill: root.tint; }
+    if root.icon == SheetIcon.star: StarIcon { fill: root.tint; }
+    if root.icon == SheetIcon.trash: TrashIcon { fill: root.tint; }
+    if root.icon == SheetIcon.note: NoteIcon { fill: root.tint; }
+    if root.icon == SheetIcon.disc: DiscIcon { fill: root.tint; }
+    if root.icon == SheetIcon.clock: ClockIcon { fill: root.tint; }
+}
+
+component ActionKey inherits Tap {
+    in property <SheetChoice> choice;
+    property <color> ink: Theme.base.mix(Theme.fg, root.glow);
+    border-radius: Theme.radius;
+    background: Theme.disc;
+    press-fill: Theme.fg;
+    property <length> block: Theme.ic + Theme.sh-key-gap + label.height;
+    Glyph {
+        y: (root.height - root.block) / 2;
+        width: Theme.ic;
+        height: Theme.ic;
+        icon: root.choice.icon;
+        tint: root.ink;
+    }
+    label := Lines {
+        y: (root.height - root.block) / 2 + Theme.ic + Theme.sh-key-gap;
+        width: root.width - 2 * Theme.press-grow;
+        height: min(self.preferred-height, 2 * Theme.lh-body);
+        text: root.choice.text;
+        color: root.ink;
+    }
+}
+
+component EntryRow inherits Tap {
+    in property <SheetChoice> choice;
+    in property <length> side: Theme.ic-s;
+    Glyph {
+        x: Theme.sh-row-ic-x;
+        y: (root.height - self.height) / 2;
+        width: root.side;
+        height: root.side;
+        icon: root.choice.icon;
+    }
+    Lines {
+        x: Theme.sh-row-lbl-x;
+        width: Theme.sh-row-lbl-w;
+        height: root.height;
+        text: root.choice.text;
+        font-size: Theme.fs-artist;
+        max-lines: 2;
+        horizontal-alignment: left;
+    }
+    if root.choice.opens: ChevronIcon {
+        x: root.width - Theme.row-chev-r - self.width;
+        y: (root.height - self.height) / 2;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+        opacity: Theme.chev-opacity;
+    }
+    Rule { }
+}
+
+// The sheet alone: the page places it and slides it. It is as high as its rows, up to `room`,
+// past which they scroll under the header and the keys.
+export component Sheet inherits Rectangle {
+    in property <SheetData> data;
+    in property <[SheetChoice]> keys;
+    in property <[SheetChoice]> rows;
+    in property <length> room;
+    // Sliding: nothing moves of its own.
+    in property <bool> still;
+    callback close;
+    callback retry;
+    callback key-tapped(int);
+    callback row-tapped(int);
+    property <bool> ready: root.data.state == SheetState.ready;
+    property <length> pitch: root.data.of-item ? Theme.sh-row-h : Theme.sh-row-pitch-plain;
+    property <length> list-y: !root.data.of-item ? Theme.sh-list-plain-y
+        : root.keys.length > 0 ? Theme.sh-list-y : Theme.sh-keys-y;
+    height: min(root.room, root.ready
+        ? root.list-y + root.rows.length * root.pitch + Theme.sh-foot : Theme.sh-wait-h);
+    background: Theme.card-solid;
+    border-top-left-radius: Theme.sh-radius;
+    border-top-right-radius: Theme.sh-radius;
+    Shield { }
+
+    if root.data.of-item: Thumb {
+        x: Theme.gap;
+        y: Theme.sh-pad;
+        width: Theme.sh-cover;
+        height: Theme.sh-cover;
+        source: root.data.cover;
+        present: root.data.has-cover;
+    }
+    if root.data.of-item: Text {
+        x: Theme.sh-title-x;
+        y: root.data.subtitle == "" ? Theme.sh-pad : Theme.sh-title-y;
+        width: Theme.sh-title-w;
+        height: root.data.subtitle == "" ? Theme.sh-cover : Theme.lh-state;
+        text: root.data.title;
+        color: Theme.fg;
+        font-size: Theme.fs-artist;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.data.of-item && root.data.subtitle != "": Text {
+        x: Theme.sh-title-x;
+        y: Theme.sh-sub-y;
+        width: Theme.sh-title-w;
+        height: Theme.sh-sub-h;
+        text: root.data.subtitle;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if !root.data.of-item: Text {
+        x: Theme.gap;
+        y: Theme.sh-pad;
+        width: Theme.sh-head-w;
+        height: Theme.touch;
+        text: root.data.title;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Tap {
+        x: root.width - Theme.sh-close-r - self.width;
+        y: Theme.sh-pad;
+        width: Theme.touch;
+        height: Theme.touch;
+        border-radius: self.height / 2;
+        clicked => { root.close(); }
+        CloseIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+
+    if root.ready: Rectangle {
+        for k[i] in root.keys: ActionKey {
+            x: Theme.gap + i * Theme.sh-key-pitch;
+            y: Theme.sh-keys-y;
+            width: Theme.sh-key-w;
+            height: Theme.sh-key-h;
+            choice: k;
+            clicked => { root.key-tapped(i); }
+        }
+        Flickable {
+            y: root.list-y;
+            height: root.height - self.y;
+            viewport-height: root.rows.length * root.pitch + Theme.sh-foot;
+            for r[i] in root.rows: EntryRow {
+                y: i * root.pitch;
+                height: root.pitch;
+                choice: r;
+                side: root.data.of-item ? Theme.ic-s : Theme.ic;
+                clicked => { root.row-tapped(i); }
+            }
+        }
+    }
+
+    if root.data.state == SheetState.waiting && !root.still: Spinner {
+        x: (root.width - self.width) / 2;
+        y: Theme.sh-wait-ic-y + (Theme.sh-wait-ic - self.height) / 2;
+    }
+    if root.data.state == SheetState.waiting || root.data.state == SheetState.empty: Lines {
+        x: Theme.gap;
+        y: root.data.state == SheetState.empty ? Theme.sh-error-y : Theme.sh-wait-text-y;
+        width: root.width - 2 * Theme.gap;
+        height: root.data.state == SheetState.empty ? Theme.sh-error-h : Theme.lh-state;
+        text: root.data.state-title;
+        color: Theme.fg-dim;
+    }
+    if root.data.state == SheetState.error: Lines {
+        x: Theme.gap;
+        y: Theme.sh-error-y;
+        width: root.width - 2 * Theme.gap;
+        height: Theme.sh-error-h;
+        text: root.data.state-title;
+        font-size: Theme.fs-artist;
+        vertical-alignment: top;
+    }
+    if root.data.state == SheetState.error: Tap {
+        x: (root.width - self.width) / 2;
+        y: Theme.sh-retry-y;
+        width: Theme.sh-retry-w;
+        height: Theme.touch;
+        border-radius: Theme.radius;
+        background: Theme.fg;
+        press-fill: Theme.base;
+        clicked => { root.retry(); }
+        Text {
+            width: parent.width - 2 * Theme.press-grow;
+            height: parent.height;
+            text: root.data.action;
+            color: Theme.fg.mix(Theme.base, parent.glow);
+            font-size: Theme.fs-body;
+            font-weight: 600;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// What an action of the sheet came to, over whatever page shows.
+export component Toast inherits Rectangle {
+    in property <ToastData> data;
+    x: Theme.gap;
+    y: root.data.error ? Theme.ovl-y : Theme.sh-done-y;
+    height: root.data.error ? Theme.err-h : Theme.sh-done-h;
+    if root.data.error: Banner {
+        icon-y: Theme.err-icon-y;
+        text-y: Theme.err-text-y;
+        text-h: Theme.err-text-h;
+        title: root.data.title;
+        subtitle: root.data.subtitle;
+    }
+    if !root.data.error: Rectangle {
+        background: Theme.card-solid;
+        border-radius: Theme.radius;
+        HorizontalLayout {
+            alignment: center;
+            spacing: Theme.btn-gap;
+            VerticalLayout {
+                alignment: center;
+                CheckIcon {
+                    width: Theme.ic-s;
+                    height: Theme.ic-s;
+                }
+            }
+            Text {
+                text: root.data.title;
+                color: Theme.fg;
+                font-size: Theme.fs-body;
+                font-weight: 300;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

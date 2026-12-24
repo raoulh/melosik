@@ -1,0 +1,583 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::cell::Cell;
+
+use melosik_core::{
+    ActionKind, Busy, ConnectionState, ItemEntry, ItemMenu, KnownAction, Lane, Language, LmsAction,
+    LmsReply, MenuItem, MenuPage, NowPlaying, PlayMode, SettingsView, Track,
+};
+
+use slint::Model as _;
+
+use super::*;
+use crate::browse_screen::wire_browse;
+use crate::queue_screen::{QueueScreen, wire_queue};
+use crate::render::advance_clock;
+use crate::{BrowseState, Navigator, Screens, offscreen_window, wire_navigation};
+
+#[derive(Default)]
+struct Sink {
+    sent: RefCell<Vec<LmsRequest>>,
+    full: Cell<bool>,
+}
+
+impl CommandSink for Sink {
+    fn send(&self, cmd: UiCommand) -> Result<(), Busy> {
+        if self.full.get() {
+            return Err(Busy);
+        }
+        if let UiCommand::Lms(request) = cmd {
+            self.sent.borrow_mut().push(request);
+        }
+        Ok(())
+    }
+}
+
+fn command(cmd: &str, paged: bool) -> MenuCommand {
+    MenuCommand {
+        cmd: cmd.split(' ').map(String::from).collect(),
+        paged,
+        ..MenuCommand::default()
+    }
+}
+
+fn then(cmd: &str, next_window: &str) -> MenuCommand {
+    MenuCommand {
+        next_window: Some(next_window.into()),
+        ..command(cmd, false)
+    }
+}
+
+/// An album that opens, with a menu.
+fn album(i: u32) -> MenuItem {
+    MenuItem {
+        text: format!("Album {i}\nArtist {i}"),
+        actions: vec![
+            (ActionKind::Go, command("browselibrary items", true)),
+            (ActionKind::More, command("albuminfo items", true)),
+        ],
+        ..MenuItem::default()
+    }
+}
+
+fn level(items: Vec<MenuItem>) -> MenuPage {
+    MenuPage {
+        title: None,
+        offset: 0,
+        total: items.len() as u32,
+        items,
+    }
+}
+
+fn menu() -> ItemMenu {
+    ItemMenu {
+        title: None,
+        known: vec![
+            (KnownAction::Play, then("playlistcontrol", "nowPlaying")),
+            (KnownAction::PlayNext, command("playlistcontrol", false)),
+            (KnownAction::AddToEnd, command("playlistcontrol", false)),
+        ],
+        entries: vec![
+            ItemEntry {
+                text: "On YouTube".into(),
+                command: command("youtube items", true),
+            },
+            ItemEntry {
+                text: "Save to Favorites".into(),
+                command: command("favorites add", false),
+            },
+        ],
+    }
+}
+
+struct Rig {
+    ui: AppWindow,
+    sink: Rc<Sink>,
+    now: Rc<Cell<Duration>>,
+    sheet: Rc<RefCell<SheetScreen>>,
+    model: Rc<RefCell<Model>>,
+    screens: Screens,
+}
+
+impl Rig {
+    fn new() -> Self {
+        let ui = offscreen_window().unwrap();
+        wire_navigation(&ui, Navigator::default());
+        let sink = Rc::new(Sink::default());
+        let browse = wire_browse(&ui, BrowseScreen::new(Lang::En, sink.clone(), None));
+        let queue = wire_queue(&ui, QueueScreen::new(Lang::En, sink.clone(), None));
+        let now = Rc::new(Cell::new(Duration::from_secs(60)));
+        let clock = now.clone();
+        let model = Rc::new(RefCell::new(Model::new(Lang::En, "lms")));
+        let sheet = wire_sheet(
+            &ui,
+            SheetScreen::new(Lang::En, sink.clone(), move || clock.get()),
+            browse.clone(),
+            model.clone(),
+        );
+        let screens = crate::wire_pages(&ui, browse, queue).with_sheet(sheet.clone());
+        Self {
+            ui,
+            sink,
+            now,
+            sheet,
+            model,
+            screens,
+        }
+    }
+
+    fn answer(&self, request: &LmsRequest, result: Result<LmsReply, LmsFailure>) {
+        let answer = LmsAnswer {
+            ticket: request.ticket,
+            result,
+        };
+        self.screens.answer(&self.ui, answer);
+    }
+
+    fn last(&self) -> LmsRequest {
+        self.sink.sent.borrow().last().cloned().unwrap()
+    }
+
+    /// Answers what Browse asked from the `from`th request on.
+    fn settle(&self, from: usize, items: &[MenuItem]) {
+        let mut done = from;
+        while let Some(request) = {
+            let sent = self.sink.sent.borrow();
+            sent.get(done).cloned()
+        } {
+            done += 1;
+            let page = match &request.action {
+                LmsAction::RootMenu { .. } => level(vec![MenuItem {
+                    id: Some("radios".into()),
+                    node: Some("home".into()),
+                    actions: vec![(ActionKind::Go, command("radios", true))],
+                    ..MenuItem::default()
+                }]),
+                LmsAction::Menu { .. } => level(items.to_vec()),
+                _ => continue,
+            };
+            self.answer(&request, Ok(LmsReply::Menu(page)));
+        }
+    }
+
+    /// On a list of three albums.
+    fn albums(&self) {
+        self.ui.invoke_choose(Page::Browse);
+        self.ui.invoke_end_slide();
+        self.settle(0, &[]);
+        let from = self.sink.sent.borrow().len();
+        self.ui.invoke_browse_open_home(1);
+        self.settle(from, &[album(0), album(1), album(2)]);
+        assert_eq!(self.ui.get_browse_rows().row_count(), 3);
+    }
+
+    /// Now playing, on the second track of a queue of three.
+    fn playing(&self, id: Option<i64>) {
+        let mut model = self.model.borrow_mut();
+        let connected = ConnectionState::Connected {
+            version: "9.1.2".into(),
+        };
+        model.apply(&UiUpdate::Connection(connected), Duration::ZERO);
+        let now = NowPlaying {
+            mode: PlayMode::Play,
+            tracks: 3,
+            index: Some(1),
+            track: Some(Track {
+                id,
+                title: "Glass Harbour".into(),
+                artist: "Nils Vagen".into(),
+                ..Track::default()
+            }),
+            ..NowPlaying::default()
+        };
+        model.apply(&UiUpdate::NowPlaying(now), Duration::ZERO);
+        self.ui.invoke_choose(Page::NowPlaying);
+        self.ui.invoke_end_slide();
+    }
+
+    /// The menu of the second album, answered.
+    fn opened() -> Self {
+        let rig = Self::new();
+        rig.albums();
+        rig.ui.invoke_browse_item_menu(1);
+        rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
+        assert_eq!(rig.ui.get_sheet().state, SheetState::Ready);
+        rig
+    }
+
+    /// Lets `time` go by on the clock of the sheet and on that of Slint.
+    fn wait(&self, time: Duration) {
+        self.now.set(self.now.get() + time);
+        advance_clock(time);
+    }
+
+    fn toast(&self) -> Option<(String, String, bool)> {
+        let toast = self.ui.get_toast();
+        toast
+            .shown
+            .then(|| (toast.title.into(), toast.subtitle.into(), toast.error))
+    }
+
+    fn keys(&self) -> Vec<String> {
+        let keys = self.ui.get_sheet_keys();
+        keys.iter().map(|k| k.text.into()).collect()
+    }
+
+    fn rows(&self) -> Vec<(String, bool)> {
+        let rows = self.ui.get_sheet_rows();
+        rows.iter().map(|r| (r.text.into(), r.opens)).collect()
+    }
+}
+
+#[test]
+fn the_sheet_of_a_row_shows_at_once_then_its_menu() {
+    let rig = Rig::new();
+    rig.albums();
+    let asked = rig.sink.sent.borrow().len();
+    rig.ui.invoke_browse_item_menu(1);
+    assert!(rig.ui.get_sheet_open());
+    let data = rig.ui.get_sheet();
+    assert_eq!(data.title, "Album 1");
+    assert_eq!(data.subtitle, "Artist 1");
+    assert!(data.of_item && !data.has_cover);
+    assert_eq!(data.state, SheetState::Waiting);
+    assert_eq!(data.state_title, "Loading…");
+    assert_eq!(rig.sink.sent.borrow().len(), asked + 1);
+    let request = rig.last();
+    assert_eq!(request.ticket.lane, Lane::ItemMenu);
+
+    rig.answer(&request, Ok(LmsReply::ItemMenu(menu())));
+    let data = rig.ui.get_sheet();
+    assert_eq!(data.state, SheetState::Ready);
+    assert_eq!(data.state_title, "");
+    assert_eq!(data.title, "Album 1");
+    assert_eq!(rig.keys(), ["Play now", "Play Next", "Add to end"]);
+    let rows = [
+        ("On YouTube".into(), true),
+        ("Save to Favorites".into(), false),
+    ];
+    assert_eq!(rig.rows(), rows);
+}
+
+#[test]
+fn a_row_without_a_menu_or_out_of_the_list_opens_nothing() {
+    let rig = Rig::new();
+    rig.albums();
+    let asked = rig.sink.sent.borrow().len();
+    for index in [-1, 3] {
+        rig.ui.invoke_browse_item_menu(index);
+    }
+    rig.playing(None);
+    rig.ui.invoke_now_menu();
+    assert!(!rig.ui.get_sheet_open());
+    assert_eq!(rig.sink.sent.borrow().len(), asked);
+}
+
+#[test]
+fn a_menu_with_nothing_in_it_says_so() {
+    let rig = Rig::new();
+    rig.albums();
+    rig.ui.invoke_browse_item_menu(0);
+    rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(ItemMenu::default())));
+    let data = rig.ui.get_sheet();
+    assert_eq!(data.state, SheetState::Empty);
+    assert_eq!(data.state_title, "Nothing here");
+}
+
+#[test]
+fn the_menu_of_what_plays_opens_from_now_playing() {
+    let rig = Rig::new();
+    rig.playing(Some(7));
+    rig.ui.invoke_now_menu();
+    assert!(rig.ui.get_sheet_open());
+    let data = rig.ui.get_sheet();
+    assert_eq!(
+        (&*data.title, &*data.subtitle),
+        ("Glass Harbour", "Nils Vagen")
+    );
+    let of = MenuOf::Queued { track: 7, index: 1 };
+    assert_eq!(rig.last().action, LmsAction::ItemMenu(of));
+    let menu = ItemMenu {
+        known: vec![(KnownAction::Remove, command("playlist delete", false))],
+        ..ItemMenu::default()
+    };
+    rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu)));
+    assert!(rig.keys().is_empty());
+    assert_eq!(rig.rows().len(), 1);
+}
+
+#[test]
+fn a_failed_menu_offers_another_try() {
+    for (why, title) in [
+        (LmsFailure::NotConnected, "Server unreachable"),
+        (LmsFailure::Expired, "Server unreachable"),
+        (LmsFailure::Failed("no".into()), "Couldn’t load this list"),
+    ] {
+        let rig = Rig::new();
+        rig.albums();
+        rig.ui.invoke_browse_item_menu(1);
+        let first = rig.last();
+        rig.answer(&first, Err(why));
+        let data = rig.ui.get_sheet();
+        assert_eq!(data.state, SheetState::Error);
+        assert_eq!((&*data.state_title, &*data.action), (title, "Retry"));
+        rig.ui.invoke_sheet_retry();
+        assert_eq!(rig.ui.get_sheet().state, SheetState::Waiting);
+        let again = rig.last();
+        assert_ne!(again.ticket, first.ticket);
+        assert_eq!(again.action, first.action);
+        rig.answer(&again, Ok(LmsReply::ItemMenu(menu())));
+        assert_eq!(rig.ui.get_sheet().state, SheetState::Ready);
+        rig.ui.invoke_sheet_retry();
+        assert_eq!(rig.last(), again, "nothing to try again");
+    }
+}
+
+#[test]
+fn an_answer_after_closing_changes_nothing() {
+    let rig = Rig::new();
+    rig.albums();
+    rig.ui.invoke_browse_item_menu(1);
+    let request = rig.last();
+    rig.ui.invoke_sheet_close();
+    assert!(!rig.ui.get_sheet_open());
+    rig.answer(&request, Ok(LmsReply::ItemMenu(menu())));
+    assert!(!rig.ui.get_sheet_open());
+    assert_eq!(rig.ui.get_sheet().state, SheetState::Waiting);
+    assert_eq!(rig.toast(), None);
+
+    // Nor does it land in the sheet of the next row.
+    rig.ui.invoke_browse_item_menu(2);
+    rig.answer(&request, Err(LmsFailure::NotConnected));
+    assert_eq!(rig.ui.get_sheet().state, SheetState::Waiting);
+    assert_eq!(rig.ui.get_sheet().title, "Album 2");
+}
+
+#[test]
+fn a_full_queue_is_told_as_a_failure() {
+    let rig = Rig::new();
+    rig.albums();
+    rig.sink.full.set(true);
+    rig.ui.invoke_browse_item_menu(1);
+    assert!(rig.ui.get_sheet_open());
+    assert_eq!(rig.ui.get_sheet().state, SheetState::Error);
+    rig.sink.full.set(false);
+    rig.ui.invoke_sheet_retry();
+    rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
+
+    rig.sink.full.set(true);
+    rig.ui.invoke_sheet_key(2);
+    assert!(!rig.ui.get_sheet_open());
+    let (title, _, error) = rig.toast().unwrap();
+    assert_eq!((&*title, error), ("Couldn’t do that", true));
+}
+
+#[test]
+fn an_action_closes_the_sheet_and_its_banner_lasts_two_seconds() {
+    let rig = Rig::opened();
+    rig.ui.invoke_sheet_key(2);
+    assert!(!rig.ui.get_sheet_open());
+    let request = rig.last();
+    assert_eq!(request.ticket.lane, Lane::ItemRun);
+    assert_eq!(rig.toast(), None, "not done yet");
+    rig.answer(&request, Ok(LmsReply::Done));
+    let done = Some(("Added to end".into(), String::new(), false));
+    assert_eq!(rig.toast(), done);
+    rig.wait(Duration::from_millis(1999));
+    assert_eq!(rig.toast(), done);
+    rig.wait(Duration::from_millis(1));
+    assert_eq!(rig.toast(), None);
+    assert_eq!(rig.ui.get_page(), Page::Browse);
+}
+
+#[test]
+fn a_refused_action_shows_the_error_banner() {
+    let rig = Rig::opened();
+    rig.sheet.borrow_mut().set_server(&rig.ui, "lms".into());
+    rig.ui.invoke_sheet_row(1);
+    rig.answer(&rig.last(), Err(LmsFailure::Failed("no".into())));
+    let refused = Some(("Couldn’t do that".into(), String::new(), true));
+    assert_eq!(rig.toast(), refused);
+    rig.wait(Duration::from_secs(4));
+    assert_eq!(rig.toast(), None);
+}
+
+#[test]
+fn an_action_without_a_server_shows_the_countdown() {
+    let rig = Rig::opened();
+    rig.sheet
+        .borrow_mut()
+        .set_server(&rig.ui, "lms · 3 s".into());
+    assert_eq!(rig.toast(), None);
+    rig.ui.invoke_sheet_key(1);
+    rig.answer(&rig.last(), Err(LmsFailure::NotConnected));
+    let (title, detail, error) = rig.toast().unwrap();
+    assert_eq!(
+        (&*title, &*detail, error),
+        ("Server unreachable", "lms · 3 s", true)
+    );
+    rig.sheet
+        .borrow_mut()
+        .set_server(&rig.ui, "lms · 2 s".into());
+    assert_eq!(rig.toast().unwrap().1, "lms · 2 s");
+    rig.wait(Duration::from_secs(4));
+    rig.sheet
+        .borrow_mut()
+        .set_server(&rig.ui, "lms · 1 s".into());
+    assert_eq!(rig.toast(), None);
+}
+
+#[test]
+fn play_leads_to_now_playing_unless_the_page_changed() {
+    let rig = Rig::opened();
+    rig.ui.invoke_sheet_key(0);
+    assert_eq!(rig.ui.get_page(), Page::Browse);
+    rig.answer(&rig.last(), Ok(LmsReply::Done));
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+    assert_eq!(rig.toast(), None);
+
+    let rig = Rig::opened();
+    rig.ui.invoke_sheet_key(0);
+    rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
+    rig.answer(&rig.last(), Ok(LmsReply::Done));
+    assert_eq!(rig.ui.get_page(), Page::Queue);
+}
+
+#[test]
+fn an_entry_that_opens_a_list_pushes_a_level_and_back_returns_to_the_row() {
+    let rig = Rig::opened();
+    rig.ui.invoke_sheet_row(0);
+    assert!(!rig.ui.get_sheet_open());
+    let LmsAction::Menu { command, .. } = rig.last().action else {
+        panic!("no list asked");
+    };
+    assert_eq!(command.cmd, ["youtube", "items"]);
+    assert_eq!(rig.ui.get_browse_data().title, "On YouTube");
+    assert_eq!(rig.ui.get_browse_data().state, BrowseState::Loading);
+    assert!(!rig.ui.get_browse_data().leaves);
+    rig.ui.invoke_browse_back();
+    assert_eq!(rig.ui.get_page(), Page::Browse);
+    let rows = rig.ui.get_browse_rows();
+    assert_eq!(rows.row_data(1).unwrap().title, "Album 1");
+}
+
+#[test]
+fn a_list_opened_from_now_playing_returns_there() {
+    let rig = Rig::new();
+    rig.albums();
+    rig.playing(Some(7));
+    rig.ui.invoke_now_menu();
+    rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
+    // Neither Play now nor Play next is a row, and the first entry follows them.
+    let index = rig.rows().iter().position(|r| r.1).unwrap();
+    rig.ui.invoke_sheet_row(index as i32);
+    assert_eq!(rig.ui.get_page(), Page::Browse);
+    assert_eq!(rig.ui.get_browse_data().title, "On YouTube");
+    rig.ui.invoke_end_slide();
+    assert!(rig.ui.get_browse_data().leaves);
+    rig.ui.invoke_back();
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+}
+
+/// The list that confirms a deletion: "Cancel", then the deletion.
+fn confirmation() -> Vec<MenuItem> {
+    let entry = |text: &str, next_window: &str| MenuItem {
+        text: text.into(),
+        actions: vec![(ActionKind::Go, then("jivefavorites delete", next_window))],
+        ..MenuItem::default()
+    };
+    vec![
+        entry("Cancel", "parent"),
+        entry("Remove from Favorites", "grandparent"),
+    ]
+}
+
+#[test]
+fn a_confirmation_closes_with_the_menu_it_came_from() {
+    for (index, read_again) in [(0, false), (1, true)] {
+        let rig = Rig::opened();
+        rig.ui.invoke_sheet_row(0);
+        let page = level(confirmation());
+        rig.answer(&rig.last(), Ok(LmsReply::Menu(page)));
+        rig.ui.invoke_browse_open(index);
+        let asked = rig.sink.sent.borrow().len();
+        rig.answer(&rig.last(), Ok(LmsReply::Done));
+        assert_eq!(rig.ui.get_page(), Page::Browse);
+        assert_eq!(rig.ui.get_browse_data().title, "Radios");
+        assert_eq!(rig.sink.sent.borrow().len() > asked, read_again);
+        rig.settle(asked, &[album(0), album(2)]);
+        let left = if read_again { 2 } else { 3 };
+        assert_eq!(rig.ui.get_browse_rows().row_count(), left);
+    }
+}
+
+#[test]
+fn a_confirmation_opened_from_now_playing_returns_there() {
+    let rig = Rig::new();
+    rig.playing(Some(7));
+    rig.ui.invoke_now_menu();
+    rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
+    let index = rig.rows().iter().position(|r| r.1).unwrap();
+    rig.ui.invoke_sheet_row(index as i32);
+    rig.ui.invoke_end_slide();
+    let page = level(confirmation());
+    rig.answer(&rig.last(), Ok(LmsReply::Menu(page)));
+    rig.ui.invoke_browse_open(1);
+    rig.answer(&rig.last(), Ok(LmsReply::Done));
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+}
+
+#[test]
+fn back_and_a_transport_key_close_the_sheet() {
+    let rig = Rig::opened();
+    rig.ui.invoke_back();
+    assert!(!rig.ui.get_sheet_open());
+    assert_eq!(rig.ui.get_page(), Page::Browse);
+
+    let clock = rig.now.clone();
+    crate::wire_commands(&rig.ui, rig.model.clone(), rig.sink.clone(), move || {
+        clock.get()
+    });
+    rig.playing(Some(7));
+    rig.ui.invoke_now_menu();
+    let request = rig.last();
+    assert!(rig.ui.get_sheet_open());
+    rig.ui.invoke_toggle();
+    assert!(!rig.ui.get_sheet_open());
+    assert_ne!(rig.last(), request, "the key is sent");
+    rig.answer(&request, Ok(LmsReply::ItemMenu(menu())));
+    assert!(!rig.ui.get_sheet_open());
+}
+
+#[test]
+fn a_key_or_a_row_that_is_not_there_does_nothing() {
+    let rig = Rig::opened();
+    let asked = rig.sink.sent.borrow().len();
+    for index in [-1, 3] {
+        rig.ui.invoke_sheet_key(index);
+        rig.ui.invoke_sheet_row(index);
+    }
+    assert!(rig.ui.get_sheet_open());
+    assert_eq!(rig.sink.sent.borrow().len(), asked);
+}
+
+#[test]
+fn the_sheet_follows_the_language() {
+    let rig = Rig::new();
+    rig.albums();
+    let french = UiUpdate::Settings(SettingsView {
+        language: Language::French,
+        ..SettingsView::default()
+    });
+    rig.sheet.borrow_mut().apply(&french);
+    rig.ui.invoke_browse_item_menu(1);
+    assert_eq!(rig.ui.get_sheet().state_title, "Chargement…");
+}
+
+#[test]
+fn a_cover_is_reduced_once_to_the_size_of_the_header() {
+    let image = |side| Image::from_rgb8(SharedPixelBuffer::new(side, side));
+    assert_eq!(reduced(image(300), 88).size().width, 88);
+    assert_eq!(reduced(image(60), 88).size().width, 60);
+}

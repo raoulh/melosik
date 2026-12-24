@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    AlarmIcon, Banner, ChevronIcon, CloudIcon, DiscIcon, FolderIcon, Header, HeaderLeft,
-    HeaderRight, MenuRow, NoteIcon, PressLayer, RadioIcon, RadioMark, Rule, SearchIcon, Shield,
+    AlarmIcon, Banner, ChevronIcon, CloudIcon, DiscIcon, DotsIcon, FolderIcon, Header, HeaderLeft,
+    HeaderRight, HoldTap, MenuRow, NoteIcon, PressLayer, RadioIcon, RadioMark, Rule, SearchIcon, Shield,
     Skeleton, StarIcon, StatePanel, Tap,
 } from "components.slint";
 
@@ -30,6 +30,8 @@ export struct BrowseRow {
     available: bool,
     opens: bool,
     acts: bool,
+    // A menu key in a list, and a hold on the row or the tile.
+    menu: bool,
     waiting: bool,
     picks: bool,
     picked: bool,
@@ -38,6 +40,8 @@ export struct BrowseRow {
 export struct BrowseData {
     title: string,
     home: bool,
+    // Not the home, but back leaves the page from here.
+    leaves: bool,
     // "Pick a source": its home has rows of one line.
     picker: bool,
     can-toggle: bool,
@@ -176,10 +180,14 @@ component SkeletonRow inherits Rectangle {
     }
 }
 
-component ListRow inherits Tap {
+component ListRow inherits HoldTap {
     in property <BrowseRow> data;
     in property <int> index;
-    property <length> lbl-w: Theme.br-lbl-w - (root.data.picks ? Theme.sel-side : Theme.ic-s);
+    // The menu key, as `held` does.
+    callback menu;
+    property <length> lbl-w: root.data.menu ? Theme.dots-lbl-w
+        : Theme.br-lbl-w - (root.data.picks ? Theme.sel-side : Theme.ic-s);
+    holds: root.data.menu;
     height: Theme.row-h;
     inert: !root.data.acts;
     waiting: root.data.waiting;
@@ -232,7 +240,19 @@ component ListRow inherits Tap {
         x: root.width - Theme.sel-r - self.width;
         on: root.data.picked;
     }
-    if root.data.opens: ChevronIcon {
+    if root.data.menu: Tap {
+        x: root.width - Theme.dots-r - self.width;
+        y: Theme.dots-y;
+        width: Theme.touch;
+        height: Theme.touch;
+        border-radius: self.width / 2;
+        clicked => { root.menu(); }
+        DotsIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+    if root.data.opens && !root.data.menu: ChevronIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;
         y: Theme.row-chev-y;
         width: Theme.ic-s;
@@ -242,8 +262,9 @@ component ListRow inherits Tap {
     Rule { }
 }
 
-component GridCell inherits Tap {
+component GridCell inherits HoldTap {
     in property <BrowseRow> data;
+    holds: root.data.menu;
     width: Theme.br-cell;
     height: Theme.br-cell-pitch-y;
     inert: !root.data.acts;
@@ -315,6 +336,7 @@ export component BrowsePage inherits Rectangle {
     callback retry;
     callback open-home(int);
     callback open(int);
+    callback item-menu(int);
     // The rows in view, for the pages to read and the covers to prepare.
     callback scrolled(int, int);
     background: Theme.base;
@@ -422,11 +444,16 @@ export component BrowsePage inherits Rectangle {
             if !root.data.grid: ListRow {
                 data: r;
                 index: parent.index;
+                delayed: list.viewport-height > list.height;
                 clicked => { root.open(parent.index); }
+                held => { root.item-menu(parent.index); }
+                menu => { root.item-menu(parent.index); }
             }
             if root.data.grid: GridCell {
                 data: r;
+                delayed: list.viewport-height > list.height;
                 clicked => { root.open(parent.index); }
+                held => { root.item-menu(parent.index); }
             }
         }
     }

@@ -32,6 +32,7 @@ use melosik_lms::CONNECT_HOLD;
 use melosik_net::{CoverCache, HyperTransport};
 use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse, wire_picker};
 use melosik_ui::queue_screen::{QueueScreen, wire_queue};
+use melosik_ui::sheet_screen::{SheetScreen, wire_sheet};
 use melosik_ui::transition::{self, Motion};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
@@ -597,7 +598,16 @@ fn show(
         model.clone(),
         move || started.elapsed(),
     );
-    let screens = melosik_ui::wire_pages(window, browse, queue).with_picker(picker);
+    melosik_ui::hold::wire_hold(window, Rc::new(move || started.elapsed()));
+    let sheet = wire_sheet(
+        window,
+        SheetScreen::new(lang, commands.clone(), move || started.elapsed()),
+        browse.clone(),
+        model.clone(),
+    );
+    let screens = melosik_ui::wire_pages(window, browse, queue)
+        .with_picker(picker)
+        .with_sheet(sheet);
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     melosik_ui::wire_commands(window, model.clone(), commands, move || started.elapsed());
     if let Some(sink) = keyboard {
@@ -632,7 +642,10 @@ fn show(
         for u in updates {
             match u {
                 UiUpdate::Answer(a)
-                    if matches!(a.ticket.lane, Lane::Browse | Lane::Pick | Lane::Queue) =>
+                    if matches!(
+                        a.ticket.lane,
+                        Lane::Browse | Lane::Pick | Lane::Queue | Lane::ItemMenu | Lane::ItemRun
+                    ) =>
                 {
                     screens.answer(&ui, a);
                 }

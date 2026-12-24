@@ -266,7 +266,7 @@ Correction applied: `--shade` .5 to .6 and `--fg-dim` .86 to .92. Dim remeasured
 The screens added with D12 to D14 sit on black or on `--card-solid` #1f1618, not on cover art: white on #1f1618 17.7:1, dim #ebebeb 14.9:1, amber #f0a030 on black 9.8:1, black text on the amber or white key 9.8:1 and 21:1 (computed from the tokens).
 Not measured: text on the other screens (lists, grids: backgrounds darkened the same way), night themes (text on #000), except as below.
 
-Round 8 screens: amber night text (#b8741a) is 5.5:1, computed on pure black; dark red is 2.44:1, under 4.5:1 and 3:1, accepted and to be judged on the real screen; greyed rows measure 3.73 to 4.34:1.
+Round 8 screens: amber night text (#b8741a) is 5.5:1, computed on pure black; dark red is 3.22:1, computed on pure black, over the large-text threshold of 3:1 and under 4.5:1, to be judged on the real screen; greyed rows measure 3.73 to 4.34:1.
 
 ## 7. Checks
 Done on the 202 screens (headless DOM check and hit test): all 720×720, no text under 28 px, no target under 88 px. The deviations reported on the 167 earlier screens are unchanged: clamp of long texts, rows translated out of the screen by a swipe, content left under an overlay. The 35 screens added by round 7 report one kind only: the "Added to end" banner drawn over the list, on purpose. What lies behind a sheet is not checked. The older screens have French and +30% versions (the dark red ringing screen has French only); not every round 7 screen has both.

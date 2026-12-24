@@ -47,6 +47,7 @@ The dimensions taken from them are copied, with their source, into
 | ESKA 121710 fuse holder (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/C400/ESKA-SICHERUNGSHALTER.pdf |
 | HellermannTyton MB2APT-A adhesive base (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/C700/HT%20151-02243.pdf |
 | Belden 9921, AWG 22 reference wire (read 2026-12-24) | https://catalog.belden.com/techdata/EN/9921_techdata.pdf |
+| PX-55 heat-shrink sleeve, FREI SDH 3,2 SW (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/D800/DATENBLATTPX55.pdf |
 | Dayton RS100-4 | https://www.daytonaudio.com/images/resources/295-378-dayton-audio-rs100-4-spec-sheet-revised.pdf |
 | Dayton DMA105-PR | https://www.daytonaudio.com/images/resources/295-597--dayton-audio-dma105-pr-specification-sheet.pdf |
 | Dayton RS100-4, copy read on 22 Dec 2026 | https://docs.soundimports.eu/pdf_dayton%20audio_RS100-4_1.pdf |

@@ -55,6 +55,10 @@ fuse in an in-line holder on the plus wire. The place and the route are in
 [enclosure-a.md](enclosure-a.md#wires-and-fuse-of-the-amp), the references and the prices in
 [bom.md](bom.md#battery-to-amp).
 
+The switch of the module cuts BAT and the 5 V together (UPS schematic). In the finished radio it therefore
+turns on the amp and the 5 V behind the USB of the bridge board at the same time: the order "amp first, USB
+next" cannot be kept by hand there. Open point: [supply order](audio.md#usb-to-i2s-bridge).
+
 ### Current
 
 The current is highest with the battery low. The limiter of the bridge is set so that the speaker
@@ -106,8 +110,10 @@ The S-8254A of the module cuts the battery on overcurrent. It is there for the c
 | Threshold | Trips at | Delay |
 |---|---|---|
 | Overcurrent 1, 0.05 to 0.30 V by variant | 5 to 30 A | 0.11 to 0.33 s, with the 2.2 µF of the schematic |
-| Overcurrent 2, 0.5 V | about 50 A | 1 ms |
+| Overcurrent 2, 0.4 to 0.6 V | 40 to 60 A | 0.4 to 1.6 ms |
+| Overcurrent 3, output 0.9 to 1.5 V under the battery | not known: depends on the transistors | 0.1 to 0.6 ms |
 
+Voltages and delays: S-8254A datasheet; the last delay is given with a 2000 pF gate.
 These currents take a 10 mΩ sense resistor, two parts marked R020 in parallel on a photo of the board.
 The schematic draws two 10 mΩ parts, which doubles the currents. The variant of the chip is not known. A
 fault of 5 to 10 A may therefore last. The 3 A resettable fuse of the schematic is on the charge
@@ -138,33 +144,122 @@ Littelfuse 215, 3.15 A, 5 × 20 mm, ceramic, time-lag (IEC 60127-2, sheet 5), co
   the AMP Pro is not published: **to be measured** (read the marking of the large capacitors, add them
   up). The energy they put in the fuse is C·V² / 2R, all of it if the fuse is alone in the circuit with
   a resistance R. With R = 0.1 Ω (wires and fuse, without the cells) the fuse melts from about
-  54 000 µF at 12.6 V. Up to 10 000 µF it sees less than a fifth of its melting I²t. Beyond, the inrush
-  may also last over 1 ms above 50 A and make the module cut: do not switch on, report it first.
+  54 000 µF at 12.6 V. Up to 10 000 µF it sees less than a fifth of its melting I²t. Beyond,
+  do not switch on, report it first. The module may cut on the inrush well before that: its overcurrent levels
+  2 and 3 trip in 0.1 to 1.6 ms, so a charge shorter than 1 ms or a capacitance under 10 000 µF does not
+  rule it out. Such a cut harms nothing; step 9 below says how to release it.
 
 ### Checks before the first power-up on battery
 
-With a multimeter. **The amp is never plugged or unplugged live**: its manual forbids it, and says that
-the board can burn. The switch of the module is off for every step that touches a wire.
+They take a multimeter, on the table, the drawer outside the enclosure. Follow the order. When a reading is
+not the one given, do what the step says for it and do not go on.
 
-1. On the lead alone, before it is plugged: continuity of each wire from its XH contact to its free
-   end, and none between the two wires.
-2. With the fuse in its holder: less than 1 Ω from the XH contact to the end of the fused wire (the
-   leads of the meter count for most of it). Without the fuse: open circuit.
-3. Switch off, plug the lead on **BAT**, the amp not connected, the two free ends held apart (one in a
-   terminal block, or taped). BAT, SWITCH, INPUT and 5V have the same connector: read the marking.
-4. Switch on. DC volts, red probe on the end of the **fused** wire, black on the other: **+9 to
-   +12.6 V**. A minus sign means that the lead is crossed: switch off, swap the contacts in the housing,
-   and start again. The colours of a bought lead prove nothing. The schematic puts minus on pin 1 and
-   plus on pin 2 of the connector.
-5. Switch off. Check that the voltage at the free ends is back under 1 V.
-6. On the amp alone, ohms between pin 1 and pin 2 of its green terminal: the value rises while the
-   capacitors charge. A value that stays under a few ohms is a short: do not go on.
-7. Screw the **fused wire on pin 1 (+)** and the other on **pin 2 (−)** of the green terminal, the end next to
-   the jack. Pull on each wire. Read the voltage direction again on the screws in step 8.
-8. Keep the speaker disconnected. Switch on: +9 to +12.6 V from pin 1 to pin 2, the fuse holder and the
-   wires stay cold. Then switch off and connect the speaker.
+**The amp is never plugged or unplugged live**: its manual forbids it, and says that the board can burn.
+No source says that it survives a supply the wrong way round either: the wires are proved before it gets any
+voltage. The bridge board stays on the header of the amp, without its USB cable: it touches none of the header
+pins 1, 2, 4 and 17, so it changes no reading between the two supply terminals.
 
-If the fuse blows at step 8, do not put a larger one: switch off and look for the short.
+"Module" is the UPS module, "switch" the push-button of the module, "pin 1" and "pin 2" those of the green
+terminal of the amp. "No reading" is what the meter shows with its probes in the air, often "OL".
+
+0. **Everything unplugged.** All of this stays so to the end of step 10:
+   - USB-C cable out of the RP2040-Zero, Luckfox off;
+   - 12 V lab supply off, its wires removed from the amp;
+   - nothing in the DC jack of the amp, nothing in its green terminal: no supply wire, no speaker;
+   - mains adapter unplugged from the module, nothing on its 5V connector nor on its 2×4 connector;
+   - the cells are in the module and none of its WARNING LEDs is lit. One lit: a cell is the wrong way
+     round, take it out;
+   - the cable of the push-button is on the connector marked **SWITCH**, and the switch is **off**;
+   - red lead of the meter in the socket marked **V/Ω**, never in the 10 A one: there the meter is a short
+     circuit.
+1. **The lead alone, plugged nowhere.** Ohms, from each metal contact in the white connector to the bare end
+   of its wire: less than 1 Ω. From one bare end to the other: no reading.
+   - The tip of a probe may be too thick for the contact: hold a needle against the tip.
+   - Anything else: do not use this lead.
+2. **The fuse.** Ohms, from the contact in the white connector to the bare end of the wire that goes through
+   the fuse holder. Fuse in place: less than 1 Ω, most of it from the leads of the meter. Fuse out: no reading.
+   - Still a reading with the fuse out: the holder is bypassed, do not use it.
+   - **Put the fuse back and close the holder.**
+3. **Plug the lead on BAT**, switch off, the two bare ends held apart (one in a terminal block, or taped).
+   BAT, SWITCH, INPUT and 5V have the same connector: read the marking on the board.
+   - Before switching on, DC volts between the two bare ends: under 1 V.
+   - More: the switch is on, or the lead is not on BAT. Switch off; if the voltage stays, unplug the lead, read
+     the marking again and start this step again.
+4. **Direction of the voltage.** Switch on. DC volts, red probe on the end of the wire **with the fuse**, black
+   on the other: **+9 to +12.6 V**.
+   - Right reading: stick a label **"+"** on the end of the wire with the fuse and **"−"** on the other,
+     now, before anything else. The colours of a bought lead prove nothing.
+   - Minus sign: the lead is crossed. Switch off, unplug it, swap the two contacts in the white connector,
+     start again at step 1.
+   - 0 V: switch off, then look, in this order, at the marking of the connector (BAT), at the fuse (out of the
+     holder, less than 1 Ω; it blows if the bare ends have touched), at the plug of the push-button. If the
+     cells have just been fitted, press the BOOT button of the module once. Then switch on again. Still 0 V:
+     stop, report it.
+   - About 5 V: the lead is on the 5V connector. Switch off, move it to BAT, start again at step 3.
+   - Over 12.6 V: switch off and stop there, something is wrong in the module or the meter.
+5. **Back to zero.** Switch off, the meter still on the two ends: the voltage falls under 1 V.
+   - It may fall slowly, while the capacitors of the module empty themselves (time **to be measured**): wait as
+     long as it goes down.
+   - It stays steady above 8 V: the switch does not cut this lead, which is therefore not on BAT. Unplug the lead,
+     stop, read the marking again, start again at step 3.
+   - It stays steady between 1 and 8 V: stop, report it.
+6. **The amp alone**, no wire on its green terminal.
+   - The USB-C socket of the bridge board is empty. A cable in it: take it out before any reading.
+   - DC volts between pins 1 and 2: under 1 V. More: its capacitors are still charged, wait.
+   - Turn the board over and read the order of the terminals, printed underneath. Pin 1 is plus and is at the
+     end next to the DC jack, pin 2 is minus, just beside it. Mark "+" and "−" on the terminal itself.
+   - Ohms, from pin 2 to the metal shell of the USB-C socket of the bridge board, which is the ground of the
+     amp: less than 1 Ω. If not, the terminals were counted from the wrong end: stop.
+   - Ohms, red probe on pin 1, black on pin 2: the value climbs past 10 Ω while the capacitors charge. It stays
+     under 10 Ω: short circuit, stop. No source gives this limit of 10 Ω, it is a choice.
+   - No reading at all from the start: the probes do not touch the metal. Tighten the two screws and measure
+     again. The same again: stop, report it.
+   - Read the µF printed on the large capacitors and add them up. Over **10 000 µF**: go no further and
+     report it.
+7. **The two wires on the amp.** In this order:
+   - switch off, DC volts between the two labelled ends, fuse still in: under 1 V. Otherwise wait, as in step 5;
+   - then **take the fuse out**. It stays out to step 9: if the switch is touched, the amp gets nothing;
+   - screw the "+" wire on pin 1 and the "−" wire on pin 2. Pull on each. No loose strand may show.
+8. **Direction of the wires, before any voltage.** Switch off, fuse out. The ground of the module is taken on
+   its free **5V** connector: of its two contacts, the one on the same side as the "−" wire on BAT, beside it.
+   "Less than 1 Ω" means steady: a value that starts low and climbs is a capacitor, not a contact.
+   - DC volts between the two contacts of that 5V connector: under 1 V. About 5 V: the switch is on, turn it
+     off.
+   - Ohms, from pin 2 to that ground: less than 1 Ω. If not, try **once** the other contact of the 5V
+     connector and keep it for the next lines. Neither gives less than 1 Ω: the wires are wrong. A pin marked
+     GND on the 2×4 connector is the same ground, as long as the module is out of the drawer.
+   - Ohms, from the metal shell of the USB-C socket of the bridge board to the same ground: less than 1 Ω.
+   - Ohms, from pin 1 to the metal contact inside the half of the fuse holder whose wire goes to the amp:
+     less than 1 Ω.
+   - Ohms, from pin 1 to the ground of the module: the value climbs past 10 Ω, as in step 6.
+   - Ohms, red on pin 1, black on pin 2: the value climbs past 10 Ω. It stays lower: a strand joins the two
+     terminals.
+   - Compare once more: the "+" wire on the terminal marked "+", the "−" wire on the one marked "−".
+   - **One line that is not right: unscrew both wires and start again at step 7. No voltage before all are right.**
+9. **First voltage on the amp.**
+   - DC volts between the two contacts of the 5V connector: under 1 V, so the switch is off. Only then put
+     the fuse back and close the holder.
+   - Red probe on pin 1, black on pin 2, DC volts. Switch on: **+9 to +12.6 V**. After one minute the wires
+     and the holder are still cold.
+   - Minus sign, or something hot: switch off at once and stop.
+   - 0 V: switch off, take the fuse out, measure it in ohms. Over 1 Ω, it is blown: do not fit a larger one,
+     look for the short circuit, start again at step 6. Under 1 Ω, it is good: the module may have cut by itself
+     when the capacitors charged, which harms nothing. Put the fuse back as above, press the BOOT button of the
+     module (edge opposite its white connectors), switch on again. Not yet tried on this module. Still 0 V, or it
+     cuts again: switch off, stop, report it.
+10. **The speaker.** Switch off. DC volts between pins 1 and 2: **wait for under 1 V** (time **to be
+    measured**), then connect the speaker to its two terminals, among pins 3 to 6: never on
+    the two marked "+" and "−" at step 6. Never join pins 1 and 2 to go faster.
+    Steady above 8 V: the switch is not off. If the speaker is already in the enclosure, this step waits for
+    the drawer to go in, with the same reading.
+
+**From then on, every time: the amp first, the USB next. To stop: the USB first, the amp next.** The USB-C cable
+goes in the RP2040-Zero only once the amp has its voltage, and comes out before the switch goes off: a bridge
+board powered in front of an amp that is off pushes current into it. The first time the bridge board itself
+runs has its own list: [Before the first power-up](../../hw/bridge-board/README.md#before-the-first-power-up).
+
+Before any later work on the terminal, the amp or the fuse: USB out, mains adapter out, switch off, under 1 V
+between pins 1 and 2. If a supply wire has moved, take the fuse out and do steps 7 to 10 again.
 
 ## Gauge
 
@@ -186,7 +281,8 @@ Three readings of R2, which do not agree:
 10 mΩ is kept: the photo shows the part fitted on a Waveshare module, and the maker's own code
 computes its currents with that value; only the drawing differs. This is not a reading of the unit in hand:
 **read the marking of its R2 before trusting any current**. With 0.1 Ω on the board and 10 mΩ
-declared, every current would read ten times too high.
+declared, every current would read ten times too high. R2 is also in the path from the battery to the amp:
+at 0.1 Ω it would take 0.3 V more from the amp at 3 A.
 
 R21 and R22 are not the shunt of the gauge: they are the sense resistors of the
 [battery protection](#why-the-module-does-not-protect-the-wire).
@@ -251,7 +347,8 @@ PoE or battery choice: open.
 - S-8254A, overcurrent protection:
   https://www.ablic.com/en/doc/datasheet/battery_protection/S8254A_E.pdf (Rev. 5.4, read 2026-12-24)
 - MA12070P efficiency and undervoltage lockout: datasheet V1.1, link in [audio.md](audio.md)
-- AMP Pro terminal and warnings: manual V1.2, https://github.com/INNO-MAKER/AMP-Pro (read 2026-12-24)
+- AMP Pro terminal, its order printed under the board, and warnings: readme and manual V1.2,
+  https://github.com/INNO-MAKER/AMP-Pro (read 2026-12-24)
 - JST XH: https://pcb.mit.edu/labs/lab_01_Altium/eXH.pdf (copy of the JST datasheet, read 2026-12-24)
 - AWG 22 wire: Belden 9921, https://catalog.belden.com/techdata/EN/9921_techdata.pdf (read 2026-12-24)
 - Fuse: Littelfuse 215, https://elog.ph.ed.ac.uk/AIDA/180623_023435/2290195.pdf (copy of the datasheet,

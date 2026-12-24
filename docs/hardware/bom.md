@@ -115,7 +115,8 @@ Reasons in [power.md](power.md#battery-to-amp), place in
 | In-line fuse holder 5 × 20 mm, 6.3 A | 1 | Reichelt, ESKA 121710 | €1.11 | €1.11 |
 | Fuse 5 × 20 mm, 3.15 A time-lag ceramic: one fitted, two spares | 3 | Reichelt, LITT 02153.15MXP | €0.76 | €2.28 |
 | Adhesive base for a cable tie, 13 × 13 mm | 1 | Reichelt, HT 151-02243 (MB2APT-A) | €1.06 | €1.06 |
-| | | | **Total** | **€6.25** |
+| Heat-shrink sleeve 3.2 → 1.6 mm, black, 200 mm, pack of 10: one piece cut to length | 1 | Reichelt, FREI SDH 3,2 SW | €0.33 | €0.33 |
+| | | | **Total** | **€6.58** |
 | Cable tie, 2.5 × 1.0 mm at most | 1 | | not read | |
 
 - The first lead of the pack plugs on BAT, its minus wire goes to the amp. The second gives the plus wire from
@@ -126,6 +127,8 @@ Reasons in [power.md](power.md#battery-to-amp), place in
   a spare, not the choice.
 - The holder comes without leads, its contacts are crimped. The wire they take is not published: try AWG 22,
   its strands folded back if they are too thin, or crimp and solder on the bench.
+- The sleeve covers the plus wire between the module and the holder, the length that no fuse protects. Its wall is
+  0.40 mm once shrunk; it starts to shrink at 70 °C and is done at 115 °C (datasheet PX-55).
 - The speaker cable 11090 stays: 2 × 0.75 mm² does not enter an XH contact (0.33 mm² at most), it serves the
   speaker only.
 
@@ -203,11 +206,11 @@ shipping.
 | Dayton DMA105-PR passive radiator | €13 |
 | UPS Module 3S (LAFVIN) and 3 18650 cells | €46 |
 | 12.6 V mains adapter | €10 |
-| Fuse, holder and wires from the battery to the amp | €6 |
+| Fuse, holder and wires from the battery to the amp | €7 |
 | Encoder, volume knob, switches, sensor, wiring | €20 |
 | Filament, 2 spools | €60 |
 | Inserts, screws, standoffs, magnets, feet (read prices only) | €29 |
-| **Total** | **€375** |
+| **Total** | **€376** |
 
 With the Louder Raspberry HAT instead of the Amp4: about €65 less. With the Innomaker
 AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype starts with the
@@ -243,5 +246,6 @@ AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
   [lead](https://www.uugear.com/product/jst-xh2-54-2-pin-connector-plug-wire-cable-22awg-30cm-2pcs),
   [fuse holder](https://www.reichelt.com/fr/fr/shop/produit/porte-fusible_en_ligne_5_x_20_6_3_x_32_mm-376905),
   [fuse](https://www.reichelt.com/fr/fr/shop/produit/fusible_5x20mm_3_15a_a_action_retardee_215-241931),
-  [adhesive base](https://www.reichelt.com/fr/fr/shop/produit/embase_adhesive_13x13_mb2apt-a_noire-341110)
+  [adhesive base](https://www.reichelt.com/fr/fr/shop/produit/embase_adhesive_13x13_mb2apt-a_noire-341110),
+  [heat-shrink sleeve](https://www.reichelt.com/fr/fr/shop/produit/pack_de_10_gaines_thermoretractables_2_1_3_2_mm_noir-17406)
 - Matt PLA: https://www.3djake.com/bambu-lab/pla-matte

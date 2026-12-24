@@ -161,9 +161,10 @@ def amp_wire_paths():
 
 def amp_wires():
     wires = Part()
-    for points in amp_wire_paths().values():
+    for name, points in amp_wire_paths().items():
         path = FilletPolyline(*points, radius=AMP_WIRES["bend"])
-        wires += sweep(Plane(path @ 0, z_dir=path % 0) * Circle(d.AMP_WIRE["d"] / 2), path)
+        radius = d.AMP_WIRE["d"] / 2 + (d.AMP_SLEEVE["wall"] if name == "BAT to fuse" else 0)
+        wires += sweep(Plane(path @ 0, z_dir=path % 0) * Circle(radius), path)
     return in_block(wires)
 
 

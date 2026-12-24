@@ -131,7 +131,7 @@ Fuse holder and wires of the amp, checked on the 3D model:
 | Fuse holder / drawer, its floor apart | 2.70 |
 | Fuse holder / jack | 9.14 |
 | Fuse holder / amp | 23.00 |
-| Wires of the amp / screen clamp | 1.65 |
+| Wires of the amp / screen clamp | 1.25, sleeve included |
 | Wires of the amp / jack | 2.05 |
 | Wires of the amp / amp | 2.25 |
 | Wires of the amp / body | 4.25 |
@@ -194,9 +194,18 @@ INPUT then fall on the side of the switch and the jack.
 
 **Fuse holder**: in the bay between the module and the right wall of the drawer, lying from front to back,
 its axis at X 193.3, from Y 26 to 83. A cable tie holds its rear tube on an adhesive base stuck on the
-floor at Y 77. It is as near to the module as the bay allows: 92 mm of wire from the BAT connector,
-its ends included, are not protected by the fuse. Option for the day the drawer is redrawn: two slots
-in its floor for the tie, which then no longer depends on the adhesive.
+floor at Y 77. Option for the day the drawer is redrawn: two slots in its floor for the tie, which then no
+longer depends on the adhesive.
+
+**Sleeve**: the holder is as near to the module as the bay allows, so 92 mm of the plus wire, its ends
+included, are ahead of the fuse. Rubbed through against the minus wire, this length would short the battery
+with no fuse to stop it. It gets a [heat-shrink sleeve](bom.md#battery-to-amp), from the housing of the
+connector to the mouth of the holder.
+- Thread the sleeve on the wire **before** crimping the contact of the holder.
+- Shrink it on the bench, never in the drawer: it needs 115 °C all along, the matt PLA softens from 52 °C.
+- How much it shortens is not read: cut it 10 mm too long, trim it once shrunk.
+- **Each time the drawer is out**, look at it from end to end. Cut, flattened or rubbed through: switch off,
+  unplug the lead from BAT, make this wire again.
 
 | Wire | Route | Length used |
 |---|---|---|
@@ -212,10 +221,15 @@ in its floor for the tie, which then no longer depends on the adhesive.
   Pin 1 is next to the jack. The jack and the terminal are never used together.
 - The cable of the switch enters the bay above the holder, by its opening in the right wall. It must
   not lie on the collar of the holder.
-- **To change the fuse**: switch of the module off, drawer out of the enclosure. Hold the rear tube, pull
-  the front half off towards the front, change the fuse, close it again. No tool, no soldering iron.
-- **To take the amp out**: switch off first. Unscrew pins 1 and 2, lay the two wires along the left wall
-  below the board of the amp, tape their ends apart.
+- **Before touching the fuse, the green terminal or the amp**, in this order: mains adapter unplugged; switch
+  of the module off, which also cuts the 5 V of the bridge board; drawer out of the enclosure; then DC volts
+  between pins 1 and 2 of the green terminal: **wait for under 1 V**. Steady above 8 V: the switch is not off.
+  If the Luckfox or the bridge board is powered by anything else than the module, stop that first.
+- **To change the fuse**: do the above. Hold the rear tube, pull the front half off towards the front, change
+  the fuse, close it again. No tool, no soldering iron. A fuse that blew has a cause: look for it with steps 6
+  to 9 of [the checks](power.md#checks-before-the-first-power-up-on-battery) before fitting another.
+- **To take the amp out**: do the above. Unscrew pins 1 and 2, lay the two wires along the left wall below the
+  board of the amp, tape their ends apart. To put it back: steps 7 to 10 of the same checks.
 
 ## Printed parts
 
@@ -337,41 +351,65 @@ clamp.
 8. **Encoder** from below, its nut on the floor of the dish, then the knob.
 9. **Drawer**, on the bench: the jack, from the rear, its nut before the UPS module goes in. The
    switch from the rear too, its cable first, its nut from inside, the cable through the opening of
-   the right wall. Stick the base of the fuse holder and tie the holder on it. Then the UPS module, its
-   XH connectors to the front, and the [supply lead of the amp](#wires-and-fuse-of-the-amp) on BAT, the
-   switch **off**.
-   The amp goes in **with the bridge board already on its header**: tray 2 stops the bridge board
+   the right wall. Then the UPS module, its XH connectors to the front, the switch **off**.
+
+   **The first power-up of the amp on battery is done here**, on the table, the drawer outside the
+   enclosure: the module, the fuse, the switch and the amp are all in the drawer, and the Luckfox with
+   its USB cable is not there yet. Keep
+   [the checks with a multimeter](power.md#checks-before-the-first-power-up-on-battery) open beside the
+   drawer, their steps 0 to 9 come in this order:
+   - Checks 0, 1 and 2, the [supply lead](#wires-and-fuse-of-the-amp) in the hand, plugged nowhere.
+   - Stick the base of the fuse holder, tie the holder on it, lay the two wires on their route.
+   - Checks 3, 4 and 5: the lead goes on BAT at check 3, not before.
+   - Plug the bridge board on the header of the amp, outside the drawer, then check 6: the marking to read is
+     under the board of the amp.
+
+   The amp then goes in **with the bridge board already on its header**: tray 2 stops the bridge board
    1.3 mm up, it cannot be plugged or unplugged in the drawer.
-   - Plug the bridge board on the header of the amp, outside the drawer.
    - Slide the pair in from the front, 0.5 mm above its place, over about 140 mm. The header pins pass
      through the opening of tray 1, open at the front. 0.8 mm at the tightest: go slowly.
    - Set it down on its standoffs and screw it.
-   - Switch of the UPS module still off, screw the two supply wires on its green terminal, after
-     [the checks with a multimeter](power.md#checks-before-the-first-power-up-on-battery).
+   - Checks 7, 8 and 9: the two supply wires go on the green terminal at check 7, the amp gets its first
+     voltage at check 9. Then switch off, and wait for under 1 V between pins 1 and 2.
+   - Check 10, the speaker, waits for step 10 below: its wires come from the body.
 
-   The Luckfox comes last, with its USB cable:
+   The Luckfox comes last, with its USB cable, the switch still off and the mains adapter unplugged:
    - Solder the cable with the Luckfox upside down, beside the drawer. The board must work on the
      bench before it goes in: under the drawer plate, the joints are out of reach.
    - Lower the cable through the open front of the slot of tray 2, plug it into the RP2040-Zero while
      holding the bridge board, then screw the Luckfox down.
    - Tie the cable to tray 2 last, without pulling on the joints.
+   - The supply wires may have been pushed: look at the sleeve, pull on the two wires at the terminal. With
+     the 2×4 connector of the UPS module still free and no other USB cable or supply on the Luckfox, so that the
+     bridge board gets nothing, switch on: +9 to +12.6 V, red probe on pin 1, black on pin 2. Any other reading: switch off, fuse out, checks 7 to 9 again.
+   - Switch off, wait for under 1 V between pins 1 and 2, then plug the wires of the Luckfox on the 2×4
+     connector. From now on the switch turns on the amp and the bridge board together:
+     [open point](power.md#battery-to-amp).
 
-   **To take the bridge board out**, the drawer out of the enclosure:
+   **To take the bridge board out**, mains adapter unplugged, switch of the UPS module off, the drawer out of
+   the enclosure:
    - Cut the tie, hold the bridge board and pull the USB-C plug forward out of the RP2040-Zero. The cable
      stays soldered to the Luckfox: keep it out of the way of the amp.
-   - Switch of the UPS module off. Unscrew the supply and speaker wires from the green terminal, lay the
-     supply wires along the left wall, then undo the screws of the amp.
+   - DC volts between pins 1 and 2 of the green terminal: **wait for under 1 V**. Unscrew the supply and
+     speaker wires from the terminal, lay the supply wires along the left wall, their ends taped apart, then
+     undo the screws of the amp.
    - Lift the amp 0.5 mm and slide it forward over about 140 mm, the bridge board on it.
    - Unplug the bridge board from the header, outside the drawer.
+   - To put the pair back: checks 7 to 9 once it is screwed down, before the USB-C plug goes in.
 10. **Plug the ribbon and the wires, then close the drawer.** The ribbon is already on the adapter of
     the screen.
     - Slide the drawer in and stop **56 mm before the end**. The ribbon connector of the Luckfox then
       sits in the rear opening: 14 of its 21 mm are past the edge of the body, with 20 mm free above.
-    - Plug the ribbon, close its latch, plug the wires.
+    - Mains adapter unplugged, switch off, DC volts between pins 1 and 2 of the green terminal: under 1 V.
+      Only then screw the speaker wires on their two terminals, never on the two marked "+" and "−", without
+      moving the supply wires.
+    - Plug the ribbon, close its latch, plug the other wires. The switch stays off until the drawer is
+      screwed.
     - Push the drawer home, guiding the ribbon so that its spare length drops between the screen and
       the amp. Then the 4 screws.
-    - To remove it: rear cap, 4 screws, pull the drawer out by 56 mm and no further, the ribbon has
-      1 mm left. Unplug, then pull it out.
+    - To remove it: mains adapter unplugged, switch off, rear cap, 4 screws, pull the drawer out by 56 mm and
+      no further, the ribbon has 1 mm left. DC volts between pins 1 and 2 of the green terminal: under 1 V.
+      Only then unscrew the speaker wires, unplug the rest and pull it out.
 11. Plinth from below, 4 screws, then the feet. Rear cap last.
 
 The screen and the face come out only once the top controls are out. The tool room was checked with an
@@ -469,7 +507,9 @@ standby circuit beside the body (1.06 mm).
 - **Supply of the amp**: length, insulation (Ø1.9 mm taken, the largest of the contact), gauge and colours of
   the lead; wire that the crimp contacts of the fuse holder take (not published), holder closed on
   its fuse (Ø9 × 57 mm, collar 14 mm taken, from its datasheet); hold of the adhesive base on matt PLA;
-  capacitance of the amp, read on its large capacitors ([inrush](power.md#fuse)).
+  capacitance of the amp, read on its large capacitors ([inrush](power.md#fuse)); time to fall under
+  1 V between pins 1 and 2 once the switch is off; sleeve: whether it slides over the insulation and is tight
+  once shrunk (Ø2.7 mm taken over it).
 - **Jack and switch**: [the sizes below](#jack-and-switch).
 - **AMP Pro**: holes, place of the header, height of the parts under the board (7 mm taken), and the
   right edge of the tall parts from the left edge of the board: 47.5 mm taken, **47.5 mm at most**, no

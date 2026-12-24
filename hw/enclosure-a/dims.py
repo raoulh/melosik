@@ -108,6 +108,8 @@ TIE_BASE = dict(side=13.1, h=4.4, tie_w=2.7, tie_t=1.0)
 # Wires of the amp: largest insulation the XH contact takes, JST datasheet; length: of the leads, as
 # the shop gives it. Both to be measured.
 AMP_WIRE = dict(d=1.9, length=300.0)
+# Sleeve on the plus wire ahead of the fuse, datasheet: wall once shrunk.
+AMP_SLEEVE = dict(wall=0.4)
 # Stick-on foot, hw/vendor/README.md. The page of the shop gives 5 and 6 mm of height: the lower one
 # is taken, the air that comes in under the plinth depends on it. To be measured on the part.
 FOOT = dict(d=20.6, h=5.0)

@@ -1028,6 +1028,7 @@ fn an_entry_that_only_acts_is_inert_in_the_picker() {
         assert_eq!((row.source, row.opens), (None, false), "row {i}");
         assert_eq!(b.pick(i), None, "row {i}");
         assert_eq!(b.open(i), None, "row {i}");
+        assert_eq!((b.play(i), b.add(i)), (None, None), "row {i}");
     }
     assert_eq!(b.next_command(), None);
     assert_eq!(b.depth(), 1);

@@ -442,7 +442,11 @@ impl Browse {
         self.act(index, ActionKind::Add)
     }
 
+    /// Choosing what an alarm plays never plays or queues anything.
     fn act(&mut self, index: u32, kind: ActionKind) -> Option<UiCommand> {
+        if self.picks {
+            return None;
+        }
         let command = action(self.item(index)?, kind)?.clone();
         Some(self.run(kind, &command))
     }

@@ -183,7 +183,7 @@ fn an_album_picked_comes_back_to_the_editor_and_leaves_with_ok() {
 
     rig.tap(OK);
     let sent = asked(&rig.sink);
-    let Some(LmsAction::AlarmReplace { spec, .. }) = sent.last() else {
+    let Some(LmsAction::AlarmUpdate { spec, .. }) = sent.last() else {
         panic!("{sent:?}");
     };
     assert_eq!(spec.url.as_deref(), Some(ALBUM_URL));

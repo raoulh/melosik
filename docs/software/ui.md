@@ -1468,11 +1468,11 @@ The sheet of an item, measured on 2026-12-24 the same way (loaded host, medians 
 
 | Size | slide | menu | sheet | sheet, p95 | Peak RSS, sheet |
 |---|---|---|---|---|---|
-| 720×720 | 0.97 | 1.68 | 1.25 | 2.16 | 27 MiB |
-| 1080×1080 | 2.06 | 3.37 | 2.42 | 4.29 | 39 MiB |
+| 720×720 | 1.02 | 1.77 | 1.51 | 2.62 | 26 MiB |
+| 1080×1080 | 2.31 | 3.79 | 2.92 | 5.25 | 38 MiB |
 
-On average a frame of the sheet costs 1.2 to 1.3 times a plain slide, at the 95th percentile 2.1
-to 2.2 times that mean slide. Not measured on the board yet.
+On average a frame of the sheet costs 1.3 to 1.5 times a plain slide and less than one of the
+menu; its 95th percentile is 1.2 to 1.3 times the menu's (1.99 and 4.34 ms). Not measured on the board yet.
 
 armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 

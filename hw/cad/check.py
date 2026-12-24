@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from itertools import combinations
+from math import dist
 from pathlib import Path
 
 import numpy as np
@@ -14,10 +15,10 @@ from build123d import export_stl
 
 from check_assembly import check_assembly
 from check_controls import check_controls
-from check_drawer import check_drawer, check_ribbon, check_vendor
+from check_drawer import check_drawer, check_ribbon, check_usb_link, check_vendor
 from check_form import check_form
 from envelopes import ENVELOPES
-from fixings import DRAWER_Y, light_roof
+from fixings import DRAWER_Y, FLOOR, light_roof
 from front import SPK_AT, hull
 from measure import HW, OVERLAP, Report, overlap, spread
 from parts import PARTS
@@ -57,27 +58,29 @@ CONTACTS = {
     ("amp", "bridge"): "socket on the header of the amp",
     ("bridge", "rp2040"): "module soldered under the board",
     ("rp2040", "usb-plug"): "plug in its connector",
+    ("usb-plug", "usb-cable"): "cable of the plug",
+    ("usb-joints", "usb-cable"): "wires out of the jacket",
+    ("usb-joints", "luckfox"): "soldered under the USB-A port",
     ("screen-adapter", "screen-tail-deep"): "tail in its connector",
     ("body", "chamber-back"): "plate on its seat, sealant between them",
     ("body", "drawer"): "rear plate on its bosses",
     ("body", "rear-cap"): "rim against the body",
     ("body", "plinth"): "screwed under the floor",
+    ("plinth", "feet"): "feet stuck under it",
     ("body", "light-board"): "board in its two grooves",
     ("chamber-back", "radiator"): "flange on its gasket, body in its cutout",
     ("chamber-back", "rear-cap"): "pegs in their holes",
     ("drawer", "rear-cap"): "pegs in their sockets",
-    ("drawer", "bridge-support"): "foot on the lower tray",
     ("drawer", "ups"): "board on its rails",
     ("drawer", "luckfox"): "board on its standoffs",
     ("drawer", "jack"): "in its hole of the plate",
     ("drawer", "switch"): "in its hole of the plate",
-    ("bridge-support", "bridge"): "board on its two columns",
     ("body", "snooze-pad"): "block in its opening, leaves on their bosses",
     ("body", "snooze-stop"): "both screwed on the bosses, the leaf between them",
     ("body", "snooze-screws"): "screws in their inserts",
     ("body", "encoder"): "body in its frame, bushing in its hole",
     ("body", "standby-circuit"): "board on its bosses",
-    ("body", "standby-switch"): "cap in its hole, wider than the cutout of its datasheet",
+    ("body", "standby-cap"): "cap in its hole, flange under the roof",
     ("body", "standby-screws"): "screws in their inserts",
     ("snooze-pad", "snooze-stop"): "leaves held on the frame",
     ("snooze-pad", "snooze-switches"): "tabs over the plungers",
@@ -86,6 +89,7 @@ CONTACTS = {
     ("snooze-stop", "snooze-screws"): "screws through the columns",
     ("snooze-circuit", "snooze-switches"): "switches soldered on the board",
     ("snooze-circuit", "snooze-screws"): "heads under the board",
+    ("standby-cap", "standby-switch"): "cap resting on the plunger",
     ("standby-circuit", "standby-switch"): "switch soldered on the board",
     ("standby-circuit", "standby-screws"): "heads under the board",
     ("encoder", "knob"): "knob on the shaft, over the nut",
@@ -183,14 +187,12 @@ def check_rear_seats(report, parts, bought):
             for name, places in CAP_PEGS.items()}
     sockets = sum((cyl_y(x, z, CAP_PEG["d"] + SKIN, -FAR, PLATE + GAP)
                    for x, z in CAP_PEGS["drawer"]), Part())
-    foot = box(-FAR, FAR, -FAR, FAR, -FAR, d.SHELF1["z1"] + d.BLOCK[1] + d.E / 2)
     # The board lies on the roof of its slot: only what is below is compared.
     ahead = between(-FAR, d.LIGHT_BOARD["y0"] + SKIN) & box(-FAR, FAR, -FAR, FAR, -FAR, light_roof(hull()) - SKIN)
     for label, shape, other, minimum in (
             ("bosses of the chamber back / body", back & between(-FAR, seat - SKIN), body, GAP),
             ("drawer without its plate / body", drawer & between(-FAR, DRAWER_Y - SKIN), body, GAP),
             ("rear cap without its pegs / drawer", cap - sockets, drawer, GAP),
-            ("bridge support above its foot / drawer", parts["bridge-support"] - foot, drawer, GAP),
             # The play of the seats themselves, smaller than GAP.
             ("chamber back / edge of its seat", back & between(seat + SKIN, FAR), body & between(seat + SKIN, FAR),
              BACK_GAP),
@@ -287,6 +289,23 @@ def write_stl(folder, name, shape):
     return path
 
 
+def check_feet(report, parts):
+    """The feet stick on plain material, and leave under the plinth the section of the slots of the floor."""
+    low, r, slot, air = FLOOR - PLINTH["h"], d.FOOT["d"] / 2, INLET, PLINTH_AIR
+    around = box(PLINTH["x0"] - 20, PLINTH["x1"] + 20, PLINTH["y0"] - 20, PLINTH["y1"] + 20, low, low + 0.2)
+    empty = around - parts["plinth"]
+    for x, y in FEET:
+        report.gap(f"foot at {x:g}, {y:g} / edge, screws and opening of the plinth",
+                   cyl_z(x, y, d.FOOT["d"], low, low + 0.2), empty)
+    # Shortest line around the opening: along each of its edges, or through a foot when that is shorter.
+    corners = [(air[i], air[j]) for i, j in (("x0", "y0"), ("x1", "y0"), ("x1", "y1"), ("x0", "y1"))]
+    line = sum(min([dist(a, b)] + [dist(a, foot) + dist(b, foot) - 2 * r for foot in FEET])
+               for a, b in zip(corners, corners[1:] + corners[:1]))
+    section, need = line * d.FOOT["h"], slot["count"] * slot["w"] * (slot["y1"] - slot["y0"])
+    report.add(section >= need, f"air under the plinth, between the feet: {section:.0f} mm2 "
+                                f"(slots of the floor {need:.0f} mm2)")
+
+
 def run(parts, folder):
     """Runs every check on the built parts, whose STL files are in folder. True if all pass."""
     report = Report()
@@ -297,9 +316,11 @@ def run(parts, folder):
     check_rear_seats(report, parts, bought)
     check_screws(report, parts)
     check_grille(report)
+    check_feet(report, parts)
     # Drawn at full excursion.
     report.gap("radiator at full travel / rear cap", bought["radiator"], parts["rear-cap"])
     check_drawer(report, parts, bought)
+    check_usb_link(report, parts, bought)
     check_ribbon(report, parts, bought)
     check_vendor(report, parts)
     check_controls(report, parts, bought)

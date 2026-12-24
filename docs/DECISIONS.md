@@ -4,6 +4,48 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-48 — Behaviour of the alarms and of the queue on the screen (2026-12-24): decided
+Answered by the human on a list of proposals:
+- **Minimum volume of an alarm**: 10 % on the screen, for one alarm and for the default one, by the
+  keys and by the knob. A lower value set in LMS is shown and rings as it is.
+- **Two servers and the automatic search**: when the usual server goes away and another one is
+  found, the alarms of the usual one are kept and ring with the built-in sound. Only a server
+  changed by hand replaces them (SQ-113).
+- **Stop during a snooze**: a key on the Clock ends it. Drawn first (SQ-114).
+- **"Current playlist"** becomes an entry of "Pick a source", so that an alarm can go back to it.
+  Drawn in the same round.
+- **The player's switch of LMS is off**: turning an alarm on turns the switch on again, and the
+  other enabled alarms come back with it. If LMS refuses, the banner "Alarm saved, but off" stays.
+  Both as built.
+- **Moving a track in the queue**: the dashed frames of the places it can go are kept.
+
+## D-47 — Enclosure A: the parts nobody sees, and the bridge board (2026-12-24): decided
+Chosen by the human on the proposals of SQ-110:
+- standby cap printed, flush with the top, instead of the B32-1610 cap that stands 1.5 mm proud;
+- rear cap held by eight more magnets Ø6 × 2, so that it comes off without a tool;
+- four stick-on feet, bought: the air enters through the floor;
+- back of the chamber as a separate plate, screwed and sealed: the body prints either way and the
+  chamber keeps its volume;
+- switch of the UPS module behind the rear cap (X 216.5, Z 58): the cap comes off to use it;
+- USB link of the bridge: wires soldered under the Luckfox, on the pads of its USB-A port. That port is
+  closed off at the rear and not usable: the Luckfox has one USB host, and the bridge takes it;
+- bridge board built on a prototyping board, not ordered from a PCB maker, and held by its 40-pin
+  header alone: it is light. No printed support, no holes for screws.
+
+Refused: the cable out through the niche and back in through a hole of the drawer plate, a starter
+`.kicad_pcb`, the printed support of the bridge board.
+
+Amended by the Hublot form (D-45) and this decision:
+- D-9: the 210 × 120 × 125 mm box becomes the Hublot form, with a removable rear cap split at Y 125, a
+  separate face and a plinth. The radiator on the left and the three-level drawer stay;
+- D-10: the hinged snooze bar becomes a pad on four leaves, and the standby cap a printed one. The
+  switches, the encoder and the knob stay;
+- D-41: the window of the light sensor at (136, 90) becomes a Ø3.5 mm hole at (117, 102), the sensor
+  3.0 mm under the surface. The place of the chip on its module and the lux test stay open.
+
+Still open: the way up of the face, the body and the rear cap on the bed (after the test pieces), and
+the length of the screen ribbon.
+
 ## D-46 — Enclosure A: finish, rear cap and printer (2026-12-23): decided
 Chosen by the human on the round 2 page of SQ-99:
 - face printed in matt black, left as printed: the glass melts into it;

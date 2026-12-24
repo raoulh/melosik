@@ -79,9 +79,12 @@ task file goes to `archive/tasks/`.
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
-| [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure, then answer the open choices (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable; `docs/hardware/enclosure-a.md`). `a-drawer` and `a-rear-cap` not before that |
-| [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | sq-111-enclosure-choices | SQ-110 | hw-designer | hw-reviewer | 🧑 | human: answer the six choices of the task file (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable). Then the drawer and the rear cap can be drawn for good |
+| [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure (`docs/hardware/enclosure-a.md`, To be measured on receipt); the choices are drawn (SQ-111) |
+| [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | merged (PR #82) | SQ-110 | hw-designer | hw-reviewer | ⏸ | human: buy the feet, a thin USB-C data cable and a tie (`docs/hardware/bom.md`); print the standby cap with a piece of the top; read the sizes of `docs/hardware/enclosure-a.md` (To be measured on receipt) before printing `a-drawer` |
 | [SQ-112](tasks/SQ-112.md) | An alarm survives a restart and a server cut | merged (PR #78) | SQ-88 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-112/notes.md`, first of all: does the board keep the time with mains and battery cut for 15 min? |
+| [SQ-113](tasks/SQ-113.md) | Alarms: those of the usual server survive a server found by the search | sq-113-usual-server | SQ-85, SQ-112, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85; decided by the human on 2026-12-24 (D-48), screens chosen on round 8 (A1-A) |
+| [SQ-114](tasks/SQ-114.md) | Mockup round 8: Stop during a snooze, "Current playlist", alarms of an absent server | merged (PR #83) | SQ-88, SQ-98 | ui-designer | the human's choices | ✅ | round 8 chosen and in the reference mockup; the code is SQ-115 and SQ-113 |
+| [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | sq-115-snooze-stop | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85 and SQ-103 (same screens); decided by the human on 2026-12-24 (D-48, round 8) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -134,7 +137,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - before the first power-on: wire gauge and fuse between the UPS module and the amp are not
     chosen;
   - no air outlet at the top of the electronics compartment;
-  - the feet are not modelled;
   - the fixing of the light sensor and the cover of its window are still to design;
   - `check_screws` misses a sideways shift of 1.5 mm or less and a hole that is too deep;
     `check_seats` only checks minimum plays (`hw/cad/check.py`);
@@ -443,9 +445,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the `next_deadline` boundary (`melosik-alarm`), the `failing` guard of `sync`
     (`melosik/src/alarm.rs`).
 - The `lms_ctl` cache lifetime tests failed once while another task's `lms_bench` ran: they
-  depend on timing under load. "the loop runs a private copy of the script" failed once in CI
-  (SQ-81, green on the next attempt): the test reads the loop's command line right after `up`,
-  maybe before the `exec`; not proven.
+  depend on timing under load.
+- Test tools, left out of P-5 (review of PR #80): `refused` is defined twice with other arguments
+  in `bin/lib/bin_contract.sh` (the second hides the first, no effect today); a mutant entry
+  without one of its keys is red with a traceback and no reason in the summary
+  (`bin/lib/mut_json.py`); a `mut.json` committed with the closing commit runs for the first time
+  after the approval, and no rule says who commits the one of test-engineer
+  (`docs/rules/review.md`).
 - Player, left out of SQ-31:
   - a `Stream` that replaces a track still decoding truncates it and leaves a boundary for a
     track never played; not reached with LMS, which sends the next `strm s` after STMd;
@@ -670,7 +676,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a default volume refused by LMS shows nothing on screen;
   - an answer lost while an alarm is added leaves a duplicate;
   - a one-shot alarm copied after its time might ring on the next checked day: not checked;
-  - no minimum volume: an alarm can be set to 0, the human has not decided;
+  - minimum of 10 % on the screen, decided (D-48): in SQ-115;
   - after a failure the banner hides the Volume row until the time or the days change;
   - the two-line banner is tight at the bottom edge (shared component);
   - the hour and minute keys are hard to see without a cover behind them;
@@ -734,22 +740,17 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a full settings queue drops a choice in silence, as for every setting;
   - no test covers the night Clock arriving during the slide back from the preview;
 - Hublot form in the CAD, left out of SQ-110 (reviews in `scratch/SQ-110/`):
-  - the choices of the human and the text points of the second review are SQ-111; the decision that
-    amends D-9, D-10 and D-41 is written with the answers;
   - gauge and fuse of the wires from the battery to the amp, before the first power-up;
   - length of the screen ribbon: measure the tail of the screen before buying it;
-  - no price read yet for a few screws, the feet, the foam, the sealant and the ribbon;
+  - no price read yet for a few screws, the foam, the sealant, the ribbon, the USB cable and its tie;
   - temperature inside at full power, before the drawer is frozen;
 - Source of an alarm, left out of SQ-88 (reviews in `scratch/SQ-88/`):
-  - no entry sets an alarm back to "Current playlist", and the root of "Pick a source" does not show
-    the category of the current source: to decide with the human;
   - a source over 4096 bytes set elsewhere goes to the current playlist at the first edit;
   - a favorite renamed in LMS keeps its old name on the device;
   - a one-off alarm turned off from another controller while it rings keeps ringing here;
   - names from `alarm playlists` and the name of the server are not composed to NFC;
   - a paged list answered by `networkerror` shows empty, without error or Retry, in Browse and in the
     picker (`melosik-lms/src/slimbrowse.rs`);
-  - once Snooze has closed the ring screen the device has no Stop key for that snooze;
   - the test LMS has no playlist folder (`bin/lib/lms_bench.sh`): no saved playlist on the bench;
 - Press feedback, left out of SQ-95 (reviews in `scratch/SQ-95/`):
   - the round plate of the eye key of the keyboard also holds the counter: the eye is off its centre;
@@ -764,6 +765,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - after a cut of more than 300 s LMS starts the music again by itself, heard until our `stop`: only
     the player could refuse that stream;
   - a ring that crashes the app rings again at each restart, up to `alarm.ring_max_min`;
+- Choices of the human in the enclosure, left out of SQ-111:
+  - clearances of 1.00 to 1.06 mm on assumed sizes (AMP Pro beside the bridge board, jack twice, feet,
+    Luckfox, standby circuit): no margin for the print, to look at again with the measured sizes;
+  - the comparison with the 3D model of the Luckfox is run by hand, not in the CI;
+  - balance on the feet when the volume knob is pushed, strength of the USB joints: only on the print;
+  - the way out of the amp is checked without its spacers, screws and wires: to add when its holes are
+    measured, before `a-drawer`;
 - Choice of the server, left out of SQ-85 (reviews in `scratch/SQ-85/`):
   - a player forgotten by LMS (away for more than 300 s) during a ring comes back without an alarm, which
     ends the local ring: SQ-113;

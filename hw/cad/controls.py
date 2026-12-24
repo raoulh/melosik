@@ -1,7 +1,7 @@
 """Top of the body: openings of the snooze pad, the knob, the standby button and the light sensor,
-and what holds the encoder and the board of the button under the roof."""
+what holds the encoder and the board of the button under the roof, and the cap of the button."""
 
-from build123d import Axis, Box, Cone, Pos, RectangleRounded, Plane, extrude
+from build123d import Axis, Box, Cone, Pos, RectangleRounded, Plane, Sphere, extrude
 
 from shapes import *  # noqa: F403
 
@@ -70,9 +70,29 @@ def hanging(outer, x, y, z):
     return boss & outer, cyl_z(x, y, INSERT["d"], z - 1, z + INSERT["depth"])
 
 
+def rim(outer):
+    """Heights of the surface around the hole of the standby button."""
+    r, turns = STANDBY["hole"] / 2, [math.radians(15 * i) for i in range(24)]
+    return [surface(outer, STANDBY["x"] + r * math.cos(a), STANDBY["y"] + r * math.sin(a)) for a in turns]
+
+
 def standby_level(outer):
     """Upper face of the board of the standby button."""
-    return surface(outer, STANDBY["x"], STANDBY["y"]) + STANDBY_OUT - B3F["cap"][2]
+    return heights(outer)["button"] - STANDBY_CAP["lift"] - STANDBY_CAP["flange"] - B3F["top"]
+
+
+def standby_cap(outer):
+    """Cap at rest on the plunger. It goes in from below, before the board."""
+    x, y, cap = STANDBY["x"], STANDBY["y"], STANDBY_CAP
+    low, top = standby_level(outer) + B3F["top"], min(rim(outer))
+    r, edge = STANDBY["hole"] / 2 - cap["play"], cap["chamfer"]
+    s = cyl_z(x, y, STANDBY["hole"] + 2 * cap["lap"], low, low + cap["flange"])
+    s += cyl_z(x, y, 2 * r, low, top - edge)
+    s += Pos(x, y, top - edge / 2) * Cone(r, r - edge, edge)
+    # Hollow for the fingertip, which has to follow the cap below the surface.
+    half = r - 2 * edge
+    ball = (half ** 2 + cap["hollow"] ** 2) / (2 * cap["hollow"])
+    return s - Pos(x, y, top - cap["hollow"] + ball) * Sphere(ball)
 
 
 def standby_circuit(outer):

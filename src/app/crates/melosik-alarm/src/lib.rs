@@ -751,8 +751,9 @@ impl Scheduler {
     /// ringing to idle may never have received a snooze taken here: it is kept. The server
     /// never rings the built-in sound, so what it says is then of another alarm.
     ///
-    /// LMS forgets a player lost for five minutes, with its snooze: neither what it says while
-    /// the player is away nor the first state after its return tells that someone ended it.
+    /// LMS forgets a player lost for five minutes, with its ring or its snooze: neither what it
+    /// says while the player is away nor the first state after its return tells that someone
+    /// ended it.
     fn server_alarm(&mut self, alarm: &ServerAlarm, now: SystemTime, out: &mut Vec<AlarmAction>) {
         if alarm.snooze.is_some() && alarm.snooze != self.server_snooze {
             self.server_snooze = alarm.snooze;
@@ -781,7 +782,7 @@ impl Scheduler {
                 tracing::info!("alarm: snoozed on the server");
                 self.snooze(now, out);
             }
-            (ServerAlarmState::Ringing, ServerAlarmState::Idle) if ring => {
+            (ServerAlarmState::Ringing, ServerAlarmState::Idle) if seen && ring => {
                 tracing::info!("alarm: stopped on the server");
                 self.end_ring(out);
             }

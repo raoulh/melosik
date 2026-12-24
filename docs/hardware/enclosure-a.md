@@ -119,7 +119,8 @@ Standby cap, feet and way out of the amp, checked on the 3D model:
 | Feet / screw heads of the plinth, edges of the plinth | 1.30 / 1.04 |
 | Amp and bridge board, plugged together, on their way out of the drawer | 0.80, bridge board / drawer |
 
-The way out is a movement of the hand, not a position: it may go under 1 mm.
+The way out is a movement of the hand, not a position: it may go under 1 mm. The check fails under
+0.7 mm, where the error of the print could close it, and when it finds nothing near the way.
 
 `bin/test <worktree> hw_cad` checks the solids too: no part inside another, 1 mm around the bought
 parts, screw lengths, walls, room for the tools. It follows the screen ribbon with the drawer in and
@@ -193,7 +194,8 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 About 1.46 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
 because its top follows the rounded underside.
 
-Supports of the body, read as the surfaces past 45°, no slicer run:
+Supports of the body, read as the surfaces past 45°. Sliced on 2026-12-24 with tree supports at 30°:
+511 g of filament.
 
 | Where | Seen once assembled |
 |---|---|
@@ -346,7 +348,7 @@ Parameters are in `hw/cad/params.py`.
    | Before printing | Measure or decide |
    |---|---|
    | `a-face`, `a-screen-clamp` | tail of the screen: distance behind the front of the glass, edges against the [reserve](#screen-tail); free strips of the module for the pads |
-   | `a-body` | tightened gasket; holes of the speaker flange; height and travel of the B3F, once soldered |
+   | `a-body` | tightened gasket; **diameter of the speaker basket behind its flange**, for an opening of 78.2 mm; holes of the flange; height and travel of the B3F, once soldered |
    | `a-chamber-back` | depth of the radiator and height of its surround |
    | `a-rear-cap` | depth of the radiator |
    | `a-drawer` | underside, holes and free strips of the UPS module; holes and header of the AMP Pro; **right edge of its tall parts, from the left edge of the board: 47.5 mm at most**; size of the bridge board; [jack and switch](#jack-and-switch); jacket, bend and plug of the [USB cable](#route-of-the-usb-cable-of-the-bridge) |
@@ -377,6 +379,7 @@ Parameters are in `hw/cad/params.py`.
 | Standby cap | flush with the lowest edge of its hole, clicks under the finger, comes back |
 | Body on its feet, volume knob pushed | stands flat, does not tip |
 | USB cable of the bridge, tied, pulled by hand | the joints do not move; the cable touches neither the ribbon nor the amp |
+| Bridge board, held by its header alone, cable tied | the cable neither pushes nor lifts the board; the header does not move during a loud sound |
 
 6. Before taking the dry fit apart, with the screen running, do the lux test of the
    [light sensor](#places-for-the-light-sensor). There is still no battery: power the Luckfox from a
@@ -386,13 +389,15 @@ Parameters are in `hw/cad/params.py`.
      module gives 5 V without cells, or accepts 5 V on its output, is not documented.
    - This also removes the I2C pull-ups of the UPS module. Check first that the sensor module
      [has its own](controls.md#light-sensor), to 3.3 V.
-   - Leave the USB to I2S bridge unplugged: the amp has no supply, and the bridge must not drive it.
+   - Before this, with the drawer out, pull the plug of the USB to I2S bridge: the amp has no supply,
+     and the bridge must not drive it.
 
 ## To be measured on receipt
 
-**Four gaps are at the minimum, with no margin for the print**: the tall parts of the AMP Pro beside
-the bridge board, the jack beside the UPS module, the jack at the edge of the niche (1.00 mm each) and
-the underside of the Luckfox above its tray (1.04 mm).
+**Six gaps are at the minimum, with no margin for the print**: the tall parts of the AMP Pro beside
+the bridge board, the jack beside the UPS module, the jack at the edge of the niche (1.00 mm each), the
+underside of the Luckfox above its tray, the feet at the edges of the plinth (1.04 mm each) and the
+standby circuit beside the body (1.06 mm).
 
 - **Screen**: distance of the tail behind the front of the glass (taken as 1 mm); left and right ends
   of its connector; size and corner of the glass; height and place of the adapter board; strips free
@@ -406,6 +411,8 @@ the underside of the Luckfox above its tray (1.04 mm).
   margin. The bridge board goes down beside them, not above. Three more points on the part: no fixing
   hole may fall between X 169.5 and 179.5 in front of the header, where tray 1 is open; the place and the
   type of the speaker terminal; the standoffs and pins under the board, which slide out with it.
+  Once the holes are known, and before printing `a-drawer`, add the standoffs and the screws to the check
+  of the way out: a standoff fixed to the tray and taller than the 0.5 mm lift stops the amp.
 - **USB cable of the bridge**: jacket (Ø4.5 mm taken), bend, plug, height of the joints:
   [the sizes of its route](#route-of-the-usb-cable-of-the-bridge).
 - **Bridge board**: its size and the height of its parts, the plug of the USB cable (12.8 × 7 × 30 mm
@@ -413,7 +420,8 @@ the underside of the Luckfox above its tray (1.04 mm).
   is in [the README of the board](../../hw/bridge-board/README.md#before-ordering-the-pcb).
 - **Luckfox**: heads of its M2.5 screws (taken as Ø4.5 × 2.5 mm), two of them hang over the bridge
   board.
-- **Speaker**: basket, 84 mm in its STEP file for a 77.2 mm cutout in its datasheet; angle of its six
+- **Speaker**: basket, 84 mm in its STEP file for a 77.2 mm cutout in its datasheet, which no check can
+  settle (the opening of the body is 78.2 mm and can be filed); angle of its six
   holes; rest position of the cone.
 - **Radiator**: real depth, height of its surround at rest.
 - **Gasket** once tightened, on the speaker and on the radiator (1.5 mm assumed).
@@ -470,9 +478,12 @@ The model draws the first option of each line.
 | Choice | Drawn | Other options |
 |---|---|---|
 | Face on the bed | visible side up, support hidden under a lip | visible side down: finish of the plate, but the ledge of the glass needs supports |
-| Body on the bed | front down, supports hidden by the face | rear down, not studied |
 | Rear cap on the bed | outer face down, supports on a visible rounded edge | rim down, supports inside |
 | Length and plugging of the screen ribbon | 200 mm, plugged with the drawer pulled out by 56 mm | 250 mm: the drawer comes almost fully out, but 107 mm of ribbon to store once it is in |
+
+Decided, and in print since 2026-12-24:
+
+- **Body on the bed**: front down, tree supports at 30°, most of them hidden by the face.
 
 Decided (D-47), and drawn:
 

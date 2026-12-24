@@ -22,8 +22,8 @@ DEEP_MODULE = 6.0
 
 def speaker():
     s = d.SPK
-    # The published basket diameter (84) is larger than the published cutout (77.2). The
-    # cutout is what the basket has to go through, so it bounds the body here.
+    # The manufacturer contradicts itself: basket of 84 in the STEP file, cutout of 77.2 in the
+    # datasheet. To be measured. The smaller is drawn, so no check can see a basket too wide.
     body = min(s["basket"], s["cut"])
     back = s["depth"] - d.GASKET
     at = s["x"], s["z"], 0, 0

@@ -16,7 +16,7 @@ from rear import radiator_screws
 from shapes import *  # noqa: F403
 
 STEP = 2.0  # mm, below the depth of any wall or block standing in the way
-PASSAGE = 0.3  # mm, least room on a way walked by hand between two boards
+PASSAGE = 0.7  # mm, least room on a way walked by hand: under it, the error of the print can close it
 
 
 def leaned(x, y, z):
@@ -111,7 +111,10 @@ def way_out(report, label, moving, fixed, path):
 
 
 def passage(report, label, moving, fixed, path):
-    """Least distance along the path, the start apart: the clearances at rest are checked elsewhere."""
+    """Least distance along the path, the start apart: the clearances at rest are checked elsewhere.
+
+    Nothing near the path means a part out of its place, not a wide way.
+    """
     points, least = along(path), (math.inf, "nothing within 1 mm")
     for name, shape in moving.items():
         swept = way(shape, points)
@@ -123,8 +126,8 @@ def passage(report, label, moving, fixed, path):
                     # The distance between boxes costs little and spares most of the real ones.
                     if spread(there, near) < least[0]:
                         least = min(least, (there.distance_to(near), f"{name} / {other}"))
-    report.add(least[0] >= PASSAGE, f"{label}: {least[0]:.2f} mm at the tightest of the way ({least[1]}), "
-                                    f"minimum {PASSAGE:g}")
+    report.add(PASSAGE <= least[0] < math.inf,
+               f"{label}: {least[0]:.2f} mm at the tightest of the way ({least[1]}), minimum {PASSAGE:g}")
 
 
 def blade(at, way, dia, length):

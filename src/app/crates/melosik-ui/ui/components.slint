@@ -156,7 +156,7 @@ component WifiArc inherits LineIcon {
     in property <bool> on;
     stroke-width: self.width * 0.1;
     stroke-line-cap: round;
-    opacity: root.on ? 1 : 0.25;
+    opacity: root.on ? 1 : Theme.icon-arc-off;
 }
 
 // `level` counts the bars of the signal, from 1 to 3.

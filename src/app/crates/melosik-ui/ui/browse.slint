@@ -1,5 +1,8 @@
 import { Theme } from "theme.slint";
-import { Banner, ChevronIcon, CloudIcon, DiscIcon, Header, HeaderLeft, HeaderRight, NoteIcon, RadioIcon, Rule, SearchIcon, Shield, Skeleton, StarIcon, StatePanel, Tap, PressLayer } from "components.slint";
+import {
+    Banner, ChevronIcon, CloudIcon, DiscIcon, Header, HeaderLeft, HeaderRight, NoteIcon, PressLayer,
+    RadioIcon, Rule, SearchIcon, Shield, Skeleton, StarIcon, StatePanel, Tap
+} from "components.slint";
 
 export enum BrowseState { ready, loading, empty, error }
 export enum BrowseIcon { library, radios, favorites, services, search }
@@ -215,50 +218,52 @@ component GridCell inherits Tap {
     height: Theme.br-cell-pitch-y;
     inert: !root.data.acts;
     waiting: root.data.waiting;
-    // The plate goes around the cover, not over the whole cell.
+    // The plate goes around the cover and its title, not over the whole cell.
     press-fill: transparent;
-    PressLayer {
-        x: -Theme.press-grow;
-        y: -Theme.press-grow;
-        width: Theme.br-cell + 2 * Theme.press-grow;
-        height: self.width;
-        background: Theme.disc;
-        border-radius: Theme.press-radius;
-        lit: root.lit;
-        waiting: root.waiting;
-    }
     // Without y, a child shorter than the cell is centered in it.
     if !root.data.loaded: Skeleton {
         y: 0;
         width: Theme.br-cell;
         height: Theme.br-cell;
     }
-    if root.data.loaded: Thumb {
-        y: 0;
-        width: Theme.br-cell;
-        height: Theme.br-cell;
-        source: root.data.cover;
-        present: root.data.has-cover;
-        opacity: root.data.available ? 1 : Theme.chev-opacity;
-    }
     if root.data.loaded: Rectangle {
-        y: Theme.br-cell-text-y;
-        width: Theme.br-cell;
-        height: root.height - self.y;
-        title := RowTitle {
-            y: 0;
-            width: parent.width;
-            text: root.data.title;
-            color: root.data.available ? Theme.fg : Theme.fg-dim;
+        PressLayer {
+            x: -Theme.press-grow;
+            y: -Theme.press-grow;
+            width: Theme.br-cell + 2 * Theme.press-grow;
+            height: Theme.br-cell-text-y + title.height + subtitle.height + 2 * Theme.press-grow;
+            background: Theme.disc;
+            border-radius: Theme.press-radius;
+            lit: root.lit;
+            waiting: root.waiting;
         }
-        Text {
-            y: title.height;
-            width: parent.width;
-            height: Theme.lh-body;
-            text: root.data.subtitle;
-            color: Theme.fg-dim;
-            font-weight: 300;
-            overflow: elide;
+        Thumb {
+            y: 0;
+            width: Theme.br-cell;
+            height: Theme.br-cell;
+            source: root.data.cover;
+            present: root.data.has-cover;
+            opacity: root.data.available ? 1 : Theme.chev-opacity;
+        }
+        Rectangle {
+            y: Theme.br-cell-text-y;
+            width: Theme.br-cell;
+            height: root.height - self.y;
+            title := RowTitle {
+                y: 0;
+                width: parent.width;
+                text: root.data.title;
+                color: root.data.available ? Theme.fg : Theme.fg-dim;
+            }
+            subtitle := Text {
+                y: title.height;
+                width: parent.width;
+                height: Theme.lh-body;
+                text: root.data.subtitle;
+                color: Theme.fg-dim;
+                font-weight: 300;
+                overflow: elide;
+            }
         }
     }
 }
@@ -288,6 +293,8 @@ export component BrowsePage inherits Rectangle {
 
     property <length> pitch: root.data.grid ? Theme.br-cell-pitch-y : Theme.row-pitch;
     property <int> per-line: root.data.grid ? 3 : 1;
+    // The list clips what it holds: room above the first line for the plate of a pressed cell.
+    property <length> head: root.data.grid ? Theme.press-grow : 0;
     // Height of the rows above the view. Not a number of lines: brought back to a length, it
     // could round to the next pixel.
     out property <length> above: -list.viewport-y;
@@ -305,7 +312,7 @@ export component BrowsePage inherits Rectangle {
         if root.placed == root.data.level {
             root.scrolled(
                 floor(root.above / root.pitch) * root.per-line,
-                (ceil(list.height / root.pitch) + 1) * root.per-line);
+                (ceil((list.height - root.head) / root.pitch) + 1) * root.per-line);
         }
     }
     // Slint leaves a view beyond the end where it is when its content shrinks.
@@ -354,16 +361,17 @@ export component BrowsePage inherits Rectangle {
     }
 
     list := Flickable {
-        y: Theme.row-top;
-        height: root.height - Theme.row-top;
+        y: Theme.row-top - root.head;
+        height: root.height - self.y;
         visible: !root.data.home && root.data.state == BrowseState.ready;
-        viewport-height: ceil(root.data.total / root.per-line) * root.pitch + root.reserve;
+        viewport-height: root.head
+            + ceil(root.data.total / root.per-line) * root.pitch + root.reserve;
         changed viewport-y => { root.report(); }
         changed viewport-height => { root.clamp-view(); }
         for r[i] in root.rows: Rectangle {
             property <int> index: root.first + i;
             x: root.data.grid ? Theme.br-cell-x + mod(self.index, root.per-line) * Theme.br-cell-pitch : 0;
-            y: floor(self.index / root.per-line) * root.pitch;
+            y: root.head + floor(self.index / root.per-line) * root.pitch;
             width: root.data.grid ? Theme.br-cell : list.width;
             height: root.pitch;
             if !root.data.grid: ListRow {
@@ -376,6 +384,13 @@ export component BrowsePage inherits Rectangle {
                 clicked => { root.open(parent.index); }
             }
         }
+    }
+
+    // Rows scrolled away end where the list of rows does, not in the room for the plate.
+    if root.head > 0 && root.above > 0: Rectangle {
+        y: list.y;
+        height: root.head;
+        background: root.background;
     }
 
     if root.data.state == BrowseState.loading: Rectangle {

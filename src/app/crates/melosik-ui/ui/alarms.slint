@@ -1,5 +1,8 @@
 import { Theme } from "theme.slint";
-import { AddButton, Banner, DragTap, DragWatch, Header, HeaderLeft, Lines, Rule, StatePanel, Switch, Tap, TrashIcon, PressLayer } from "components.slint";
+import {
+    AddButton, Banner, DragTap, DragWatch, Header, HeaderLeft, Lines, PressLayer, Rule, StatePanel,
+    Switch, Tap, TrashIcon
+} from "components.slint";
 
 export struct AlarmRow {
     time: string,
@@ -188,7 +191,6 @@ export component AlarmsPage inherits Rectangle {
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
-
                         }
                     }
                 }

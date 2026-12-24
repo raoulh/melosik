@@ -490,6 +490,9 @@ where
                             tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
                             commands.in_flight = Some(request.ticket);
                             keep_id(&mut request.action, |id| alarm.keeps_id(id));
+                            if request.action.may_play() {
+                                alarm.asked();
+                            }
                             perform.set(run(&rpc, request).fuse());
                         }
                     }

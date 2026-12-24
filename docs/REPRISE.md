@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-23.
+State as of 2026-12-24.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -170,6 +170,9 @@ State as of 2026-12-23.
   Every key and row shows that it is pressed (SQ-95): one set of touch components carries the
   pressed state, a test refuses a touch area written elsewhere:
   [software/ui.md](software/ui.md#press-feedback).
+  An alarm survives a restart and a server cut (SQ-112): the ring or the snooze in progress is
+  saved and goes on after a restart, an answer given while LMS is away is told at its return:
+  [software/alarm.md](software/alarm.md#after-a-restart).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -331,6 +334,8 @@ State as of 2026-12-23.
   and Snooze, slow server, sync group).
 - SQ-95: the 12 steps of `scratch/SQ-95/notes.md` (press feedback, the 100 ms delay, night screens,
   keyboard).
+- SQ-112: the steps of `scratch/SQ-112/notes.md` (time kept without power, power cut during a ring
+  and a snooze, Stop with the Wi-Fi cut).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -478,9 +483,8 @@ State as of 2026-12-23.
   (merged) to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-85 (no server found, choice of the server), SQ-112 (an alarm survives a
-  restart) and SQ-103 (the menu of an item). SQ-49 and the SQ-5 follow-ups wait for board
-  measurements.
+- Code, in progress: SQ-85 (no server found, choice of the server) and SQ-103 (the menu of an
+  item). SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110); print the test pieces of SQ-99 only, the open choices and the

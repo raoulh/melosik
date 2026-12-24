@@ -17,6 +17,12 @@ pub(super) struct Deletion {
     failure: Option<LmsFailure>,
 }
 
+impl Deletion {
+    pub(super) fn id(&self) -> &str {
+        &self.alarm.id
+    }
+}
+
 impl Model {
     /// A finger that came down on the row at `index` is now at (`dx`, `dy`) from there, in
     /// widths of the Delete key.

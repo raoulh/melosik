@@ -5,16 +5,19 @@
 
 mod common;
 
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 use common::*;
-use melosik_core::{PlayerCommand, PlayerEvent};
+use melosik_core::{NextSearch, PlayerCommand, PlayerEvent, ServerAddress, ServerTarget};
 use melosik_lms::Backoff;
 use melosik_player::{Dsco, EngineCommand};
-use tokio::net::UdpSocket;
+use tokio::net::{TcpListener, UdpSocket};
 use tokio::time::{self, Instant};
+
+/// A discovery address where no server listens.
+const UNANSWERED: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 1);
 
 #[tokio::test]
 async fn helo_announces_the_player_and_flags_a_reconnection() {
@@ -401,6 +404,300 @@ async fn an_unanswered_search_is_retried_after_growing_delays() {
         seen += 1;
     }
     assert!(t0.elapsed() >= Duration::from_millis(3500));
+    p.task.abort();
+}
+
+const SECOND_SERVER: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 2);
+
+fn chosen(host: &str, answered: Option<Ipv4Addr>) -> ServerTarget {
+    ServerTarget {
+        address: Some(ServerAddress {
+            host: host.into(),
+            port: 9000,
+        }),
+        answered,
+    }
+}
+
+/// A discovery port where nobody answers.
+async fn deserted(cfg: &mut melosik_net::SlimprotoConfig) -> UdpSocket {
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    cfg.discovery = udp.local_addr().unwrap();
+    udp
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_search_without_an_answer_tells_when_the_next_one_starts() {
+    paused_clock();
+    let mut cfg = config(None, 1);
+    let _udp = deserted(&mut cfg).await;
+    let mut p = start(cfg);
+    let t0 = Instant::now();
+
+    let mut last = None;
+    for (searched_ms, delay_ms) in [(5000, 500), (10_500, 1000), (16_500, 2000)] {
+        let found = within(p.search.wait_for(|s| matches!(s, Some(NextSearch::At(_)))))
+            .await
+            .map(|s| *s)
+            .unwrap();
+        let Some(NextSearch::At(at)) = found else {
+            unreachable!()
+        };
+        assert_ne!(last, found);
+        last = found;
+        let next = Instant::from_std(at) - t0;
+        let expected = Duration::from_millis(searched_ms + delay_ms);
+        assert!(
+            next >= expected && next < expected + Duration::from_millis(100),
+            "{next:?}, not {expected:?}"
+        );
+        within(p.search.wait_for(|s| *s == Some(NextSearch::Running)))
+            .await
+            .map(|_| ())
+            .unwrap();
+    }
+    assert_eq!(*p.connected.borrow(), None);
+    p.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn search_again_does_not_wait_for_the_next_search() {
+    paused_clock();
+    let mut cfg = config(None, 1);
+    cfg.backoff = Backoff::new(Duration::from_secs(300), Duration::from_secs(300));
+    let udp = deserted(&mut cfg).await;
+    let mut p = start(cfg);
+    let mut buf = [0u8; 512];
+    within(udp.recv_from(&mut buf)).await.unwrap();
+    within(p.search.wait_for(Option::is_some))
+        .await
+        .map(|_| ())
+        .unwrap();
+
+    let asked = Instant::now();
+    p.search_again.send_replace(());
+    within(p.search.wait_for(|s| *s == Some(NextSearch::Running)))
+        .await
+        .map(|_| ())
+        .unwrap();
+    assert!(asked.elapsed() < Duration::from_secs(1));
+    within(udp.recv_from(&mut buf)).await.unwrap();
+    p.task.abort();
+}
+
+#[tokio::test]
+async fn a_server_that_shows_up_later_is_joined() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let mut cfg = config(None, port(&lms));
+    cfg.discovery_wait = Duration::from_millis(20);
+    cfg.backoff = Backoff::new(Duration::from_millis(20), Duration::from_millis(20));
+    let udp = deserted(&mut cfg).await;
+    let mut p = start(cfg);
+    within(p.search.wait_for(Option::is_some))
+        .await
+        .map(|_| ())
+        .unwrap();
+
+    let responder = tokio::spawn(async move {
+        let mut buf = [0u8; 512];
+        loop {
+            let (_, from) = udp.recv_from(&mut buf).await.unwrap();
+            let _ = udp.send_to(b"EJSON\x049000", from).await;
+        }
+    });
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    conn.send(b"aude", &[1, 1]).await;
+    within(p.connected.wait_for(Option::is_some))
+        .await
+        .map(|_| ())
+        .unwrap();
+    assert_eq!(*p.search.borrow(), None);
+    responder.abort();
+
+    drop(conn);
+    within(p.connected.wait_for(Option::is_none))
+        .await
+        .map(|_| ())
+        .unwrap();
+    Conn::accept(&lms).await.expect(b"HELO").await;
+    assert_eq!(
+        *p.search.borrow(),
+        None,
+        "a known server that went away is not a missing one"
+    );
+    p.task.abort();
+}
+
+#[tokio::test]
+async fn a_chosen_server_replaces_the_one_in_use_and_stops_its_stream() {
+    let old = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let new = listener(SECOND_SERVER, port(&old)).await;
+    let http = Http::new().await;
+    let mut p = start(config(Some("127.0.0.1"), port(&old)));
+    let mut conn = Conn::accept(&old).await;
+    conn.expect(b"HELO").await;
+    conn.send(
+        b"strm",
+        &strm(b's', http.port(), Ipv4Addr::LOCALHOST, &http_get("/old")),
+    )
+    .await;
+    let (mut stream, _) = http.accept().await;
+    within(p.connected.wait_for(Option::is_some))
+        .await
+        .map(|_| ())
+        .unwrap();
+    while p.engine.try_recv().is_ok() {}
+
+    p.target
+        .send_replace(chosen("127.0.0.2", Some(SECOND_SERVER)));
+    let mut moved = Conn::accept(&new).await;
+    let helo = moved.expect(b"HELO").await;
+    assert_eq!(reconnect_flag(&helo), 0);
+    conn.closed_by_player().await;
+    wait_eof(&mut stream).await;
+    assert!(matches!(
+        p.engine.try_recv(),
+        Ok(EngineCommand::Player(PlayerCommand::Flush))
+    ));
+    moved.send(b"aude", &[1, 1]).await;
+    within(p.connected.wait_for(|c| *c == Some(SECOND_SERVER)))
+        .await
+        .map(|_| ())
+        .unwrap();
+    p.task.abort();
+}
+
+/// The player joined to `lms`, its engine queue full of `Pause`.
+async fn with_a_full_engine(lms: &TcpListener) -> (Player, Conn) {
+    let mut cfg = config(Some("127.0.0.1"), port(lms));
+    cfg.discovery = UNANSWERED;
+    let p = start(cfg);
+    let mut conn = Conn::accept(lms).await;
+    conn.expect(b"HELO").await;
+    for _ in 0..ENGINE_QUEUE {
+        conn.send(b"strm", &strm(b'p', 0, Ipv4Addr::UNSPECIFIED, b""))
+            .await;
+        conn.expect_stat(b"STMp").await;
+    }
+    (p, conn)
+}
+
+/// The next command that is not one of the `Pause` of the old server.
+async fn after_the_pauses(p: &Player) -> EngineCommand {
+    for _ in 0..ENGINE_QUEUE {
+        assert!(matches!(
+            p.engine.try_recv(),
+            Ok(EngineCommand::Player(PlayerCommand::Pause))
+        ));
+    }
+    within(async {
+        loop {
+            if let Ok(cmd) = p.engine.try_recv() {
+                return cmd;
+            }
+            time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+}
+
+fn is_flush(cmd: &EngineCommand) -> bool {
+    matches!(cmd, EngineCommand::Player(PlayerCommand::Flush))
+}
+
+#[tokio::test]
+async fn a_full_engine_is_flushed_before_the_commands_of_the_new_server() {
+    let old = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let new = listener(SECOND_SERVER, port(&old)).await;
+    let (p, mut conn) = with_a_full_engine(&old).await;
+    p.target
+        .send_replace(chosen("127.0.0.2", Some(SECOND_SERVER)));
+    let mut moved = Conn::accept(&new).await;
+    moved.expect(b"HELO").await;
+    conn.closed_by_player().await;
+
+    let pause = strm(b'p', 0, Ipv4Addr::UNSPECIFIED, b"");
+    moved.send(b"strm", &pause).await;
+    moved.expect_stat(b"STMp").await;
+    assert!(is_flush(&after_the_pauses(&p).await));
+    moved.send(b"strm", &pause).await;
+    moved.expect_stat(b"STMp").await;
+    assert!(matches!(
+        p.engine.try_recv(),
+        Ok(EngineCommand::Player(PlayerCommand::Pause))
+    ));
+    p.task.abort();
+}
+
+#[tokio::test]
+async fn a_full_engine_is_flushed_without_waiting_for_the_new_server() {
+    for next in [chosen("127.0.0.2", None), ServerTarget::default()] {
+        let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+        let (p, mut conn) = with_a_full_engine(&lms).await;
+        p.target.send_replace(next);
+        conn.closed_by_player().await;
+        assert!(is_flush(&after_the_pauses(&p).await));
+        p.task.abort();
+    }
+}
+
+#[tokio::test]
+async fn choosing_the_server_in_use_keeps_its_connection() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let mut p = start(config(Some("127.0.0.1"), port(&lms)));
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    conn.send(b"aude", &[1, 1]).await;
+    within(p.connected.wait_for(Option::is_some))
+        .await
+        .map(|_| ())
+        .unwrap();
+    while p.engine.try_recv().is_ok() {}
+
+    p.target
+        .send_replace(chosen("localhost", Some(Ipv4Addr::LOCALHOST)));
+    conn.send(b"setd", &[0]).await;
+    conn.expect(b"SETD").await;
+    conn.send(b"setd", &[0]).await;
+    conn.expect(b"SETD").await;
+    assert!(matches!(p.engine.try_recv(), Err(TryRecvError::Empty)));
+    assert!(p.connected.borrow().is_some());
+    p.task.abort();
+}
+
+#[tokio::test]
+async fn a_server_can_be_chosen_while_none_is_found() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let mut cfg = config(None, port(&lms));
+    cfg.backoff = Backoff::new(Duration::from_secs(3600), Duration::from_secs(3600));
+    cfg.discovery_wait = Duration::from_millis(1);
+    let _udp = deserted(&mut cfg).await;
+    let mut p = start(cfg);
+    within(p.search.wait_for(Option::is_some))
+        .await
+        .map(|_| ())
+        .unwrap();
+
+    p.target
+        .send_replace(chosen("127.0.0.1", Some(Ipv4Addr::LOCALHOST)));
+    Conn::accept(&lms).await.expect(b"HELO").await;
+    assert_eq!(*p.search.borrow(), None);
+    p.task.abort();
+}
+
+#[tokio::test]
+async fn a_server_can_be_chosen_during_a_search() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let mut cfg = config(None, port(&lms));
+    cfg.discovery_wait = Duration::from_secs(3600);
+    let udp = deserted(&mut cfg).await;
+    let p = start(cfg);
+    let mut buf = [0u8; 512];
+    within(udp.recv_from(&mut buf)).await.unwrap();
+
+    p.target.send_replace(chosen("127.0.0.1", None));
+    Conn::accept(&lms).await.expect(b"HELO").await;
     p.task.abort();
 }
 

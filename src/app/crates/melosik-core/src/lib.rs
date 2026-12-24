@@ -11,6 +11,7 @@ pub mod lms;
 pub mod network;
 pub mod night;
 pub mod player;
+pub mod server;
 pub mod ui;
 pub mod waveform;
 
@@ -24,5 +25,6 @@ pub use lms::*;
 pub use network::*;
 pub use night::*;
 pub use player::*;
+pub use server::*;
 pub use ui::*;
 pub use waveform::*;

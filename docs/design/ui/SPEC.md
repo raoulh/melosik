@@ -188,6 +188,7 @@ waits for the server keeps its fill at half strength until the answer.
 - A server that does not answer shows "{address} is not answering", with "Edit the address" (keyboard, text kept) and "Back to automatic search".
 - A search that finds nothing shows "No server found", with "Search again" and "Enter a server".
 - A server set at start-up (`server.host` of the config or the command-line option) wins over the on-screen choice: the screen shows it and says it cannot be changed here.
+- A title that is too long (a long host name) takes two lines, then an ellipsis.
 - Back returns to Settings from the list, and to the list from the other screens.
 
 ### Player name

@@ -12,7 +12,7 @@ pub mod wifi;
 
 pub use cometd::{LmsState, run_cometd};
 pub use cover::{CoverCache, CoverError, MAX_ENCODED};
-pub use discovery::discover;
+pub use discovery::{discover, discover_all};
 pub use download::{Chunks, Download};
 pub use slimproto::{PlayerLink, Resolver, SlimprotoConfig, run_slimproto};
 pub use stream::{StreamRequest, run_stream};

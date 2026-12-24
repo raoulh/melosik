@@ -25,6 +25,7 @@ pub(super) fn posted(language: Language) -> SettingsView {
             host: "192.168.1.20".into(),
             port: 9000,
         }),
+        server_locked: false,
         not_kept: None,
         night_theme: NightTheme::Amber,
     }
@@ -112,7 +113,7 @@ pub(super) fn all() -> Vec<Scene> {
 }
 
 /// The labels of the mockup's +30 % list.
-fn long_settings() -> SettingsData {
+pub(super) fn long_settings() -> SettingsData {
     SettingsData {
         title: "Alarm clock settings".into(),
         night: "Night display theme".into(),

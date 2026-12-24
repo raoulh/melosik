@@ -45,7 +45,6 @@ export component ServerPage inherits OverPage {
         viewport-height: root.data.rows.length * Theme.row-pitch;
         for row[i] in root.data.rows: MenuRow {
             y: i * Theme.row-pitch;
-            width: root.width;
             label: row.label;
             strong: true;
             sub: row.sub;

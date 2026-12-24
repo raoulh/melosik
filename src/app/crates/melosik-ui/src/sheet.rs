@@ -199,11 +199,12 @@ impl Sheet {
         Some(self.open(of, self.offer))
     }
 
-    /// Whatever is still asked for the menu is no longer awaited; a command already run is.
-    /// The content stays, for the slide out.
-    pub fn close(&mut self) -> bool {
-        self.requests.close();
-        std::mem::take(&mut self.open)
+    /// Returns the request of the menu when it is still awaited, to be dropped; a command
+    /// already run stays awaited. The content stays, for the slide out.
+    #[must_use]
+    pub fn close(&mut self) -> Option<Ticket> {
+        self.open = false;
+        self.requests.close()
     }
 
     pub fn is_open(&self) -> bool {
@@ -231,7 +232,8 @@ impl Sheet {
     }
 
     fn press(&mut self, choice: Choice) -> Option<Pressed> {
-        if !self.close() {
+        // The keys can still be touched while the sheet slides out.
+        if !std::mem::take(&mut self.open) {
             return None;
         }
         self.banner = None;
@@ -260,7 +262,6 @@ impl Sheet {
         if self.runs.len() < before {
             self.failed(&LmsFailure::Busy, at);
         } else {
-            self.requests.close();
             self.content = Content::Failed(LmsFailure::Busy);
         }
     }

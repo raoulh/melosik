@@ -95,6 +95,9 @@ pub struct Screen<C, P> {
 pub struct Commands {
     rx: mpsc::Receiver<ToLms>,
     in_flight: Option<Ticket>,
+    /// The last item menu closed before its answer. LMS can take seconds to give a menu, and
+    /// the key pressed next must not wait for it.
+    dropped_menu: watch::Receiver<u64>,
     /// A request queued longer than this is answered `Expired` instead of performed: taps
     /// made while LMS was stalled would otherwise all replay once it answers again.
     expiry: Duration,
@@ -105,8 +108,21 @@ impl Commands {
         Self {
             rx,
             in_flight: None,
+            dropped_menu: watch::channel(0).1,
             expiry,
         }
+    }
+
+    /// `dropped_menu`: see [`crate::commands::CommandQueue::with_dropped_menu`].
+    pub fn dropping(self, dropped_menu: watch::Receiver<u64>) -> Self {
+        Self {
+            dropped_menu,
+            ..self
+        }
+    }
+
+    fn is_dropped(&self, ticket: Ticket) -> bool {
+        ticket.lane == Lane::ItemMenu && ticket.seq <= *self.dropped_menu.borrow()
     }
 
     /// Answers at once a request that cannot reach LMS; a reconnect has nothing to cut short.
@@ -452,9 +468,20 @@ where
                 post(UiUpdate::Answer(LmsAnswer { ticket, result }));
                 None
             }
+            Ok(()) = commands.dropped_menu.changed() => {
+                if commands.in_flight.is_some_and(|t| commands.is_dropped(t)) {
+                    tracing::debug!("lms: item menu closed, its request is dropped");
+                    commands.in_flight = None;
+                    perform.set(Fuse::terminated());
+                }
+                None
+            }
             // Not connected, the queue is drained and answered at once rather than kept.
             Some(command) = commands.rx.recv(), if perform.is_terminated() || !connected(&last.connection) => {
                 match command {
+                    ToLms::Perform(request, _) if commands.is_dropped(request.ticket) => {
+                        tracing::debug!("lms: item menu closed before its request was sent");
+                    }
                     ToLms::Perform(mut request, asked) if connected(&last.connection) => {
                         if asked.elapsed() > commands.expiry {
                             tracing::debug!(ticket = ?request.ticket, "lms: command waited too long, dropped");

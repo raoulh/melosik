@@ -84,10 +84,14 @@ impl SheetScreen {
         ui.set_sheet_open(true);
     }
 
-    /// The one way out: the sheet slides away and its request is given up. What it showed
-    /// stays for the slide.
+    /// The one way out: the sheet slides away and the request of its menu is dropped. What it
+    /// showed stays for the slide.
     pub fn close(&mut self, ui: &AppWindow) {
-        self.sheet.close();
+        if let Some(ticket) = self.sheet.close()
+            && self.sink.send(UiCommand::DropItemMenu(ticket)).is_err()
+        {
+            tracing::debug!("ui: item menu not dropped");
+        }
         ui.set_sheet_open(false);
     }
 
@@ -100,7 +104,7 @@ impl SheetScreen {
 
     fn pressed(&mut self, ui: &AppWindow, pressed: Option<Pressed>) -> Option<List> {
         let pressed = pressed?;
-        ui.set_sheet_open(false);
+        self.close(ui);
         let list = match pressed {
             Pressed::Run(request) => {
                 self.send(request);

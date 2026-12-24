@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime};
 
 use melosik::art::{self, ArtHandle, ArtThread};
-use melosik::commands::{COMMAND_QUEUE, CommandQueue, ToLms};
+use melosik::commands::{COMMAND_QUEUE, CommandQueue};
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::milestones::{self, Milestones};
@@ -267,6 +267,7 @@ fn run(
         );
         let (turns, turns_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
+        let (drop_menu, dropped_menu) = watch::channel(0);
         let (tell_alarm, news) = alarm::server_news();
         let link = alarm::AlarmLink {
             engine: alarm_engine,
@@ -294,7 +295,7 @@ fn run(
                 alarm: tell_alarm,
             },
             turns_rx,
-            to_lms_rx,
+            Commands::new(to_lms_rx, LMS_TIMEOUT).dropping(dropped_menu),
         ));
         let (to_settings, changes) = mpsc::channel(settings::CHANGE_QUEUE);
         let known = settings::Known::new(
@@ -323,7 +324,8 @@ fn run(
             knob_taken.clone(),
             activity.clone(),
         )
-        .with_network(to_network);
+        .with_network(to_network)
+        .with_dropped_menu(drop_menu);
         let post = bridge.clone();
         tasks.spawn(night::run(
             night::rules(&config),
@@ -517,7 +519,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
     player: Mac,
     to_screen: ToScreen<P>,
     turns: mpsc::Receiver<i32>,
-    commands: mpsc::Receiver<ToLms>,
+    commands: Commands,
 ) -> impl Future<Output = ()> + Send + 'static {
     let port = config.server.http_port;
     let configured = config.server.host.clone().map(|host| Server { host, port });
@@ -537,7 +539,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         ),
         post,
         turns,
-        commands: Commands::new(commands, LMS_TIMEOUT),
+        commands,
         thumbs,
         waveforms,
         alarm,

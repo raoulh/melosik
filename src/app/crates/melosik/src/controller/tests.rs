@@ -1915,6 +1915,58 @@ async fn a_request_that_waited_past_the_timeout_is_answered_expired_unsent() {
     );
 }
 
+fn item_menu(seq: u64) -> ToLms {
+    let request = LmsRequest {
+        ticket: Ticket {
+            lane: Lane::ItemMenu,
+            seq,
+        },
+        action: LmsAction::ItemMenu(MenuOf::Queued { track: 7, index: 0 }),
+    };
+    ToLms::Perform(request, tokio::time::Instant::now())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_menu_holds_up_no_key_and_takes_no_other_command_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::default();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (drop_menu, dropped_menu) = watch::channel(0);
+    screen.commands = screen.commands.dropping(dropped_menu);
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            // LMS answers nothing below but what a permit lets through.
+            commands.send(item_menu(1)).await.unwrap();
+            commands.send(item_menu(2)).await.unwrap();
+            commands.send(ask(1, LmsAction::Pause)).await.unwrap();
+            settle().await;
+            assert!(lms.commands("pause").is_empty(), "behind the menu");
+            let menus = lms.sent.borrow().len();
+            drop_menu.send_replace(2);
+            settle().await;
+            assert_eq!(lms.commands("pause").len(), 1);
+            assert_eq!(lms.sent.borrow().len(), menus + 1, "the second is not sent");
+            assert!(answers(&posted).is_empty(), "a dropped menu has no answer");
+
+            // Another menu is dropped while a command is performed: the command stays.
+            drop_menu.send_replace(9);
+            settle().await;
+            lms.gate.add_permits(100);
+            settle().await;
+            assert_eq!(answers(&posted), [(1, Ok(LmsReply::Done))]);
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_slow_command_holds_up_neither_cometd_nor_the_knob() {
     let dir = tempfile::tempdir().unwrap();

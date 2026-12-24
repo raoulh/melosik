@@ -107,7 +107,7 @@ fn the_sheet_waits_then_shows_the_keys_in_our_order_and_the_entries_in_that_of_l
     let answer = menu_answer(&request, album_menu());
     assert_eq!(sheet.answer(&answer, NOW), Answered::Sheet);
     let (keys, rows) = texts(&sheet);
-    assert_eq!(keys, ["Play now", "Play Next", "Add to end"]);
+    assert_eq!(keys, ["Play", "Play Next", "Add to End"]);
     assert_eq!(rows, ["Save to Favorites", "On YouTube"]);
     let Content::Ready { rows, .. } = sheet.content() else {
         panic!("not ready");
@@ -143,8 +143,8 @@ fn labels_follow_the_language() {
 fn a_closed_sheet_ignores_the_answer_and_every_press() {
     let mut sheet = Sheet::new(Lang::En);
     let request = sheet.open(item(), LIBRARY);
-    assert!(sheet.close());
-    assert!(!sheet.close(), "already closed");
+    assert_eq!(sheet.close(), Some(request.ticket));
+    assert_eq!(sheet.close(), None, "already closed");
     assert_eq!(
         sheet.answer(&menu_answer(&request, album_menu()), NOW),
         Answered::Nothing
@@ -152,7 +152,7 @@ fn a_closed_sheet_ignores_the_answer_and_every_press() {
     assert_eq!(*sheet.content(), Content::Waiting);
 
     let mut sheet = opened();
-    sheet.close();
+    assert_eq!(sheet.close(), None, "answered: nothing to drop");
     assert_eq!(sheet.key(0), None);
     assert_eq!(sheet.row(1), None);
 }
@@ -265,7 +265,7 @@ fn a_menu_that_fails_can_be_asked_again() {
         Answered::Nothing
     );
     sheet.answer(&answer_to(&again, Err(LmsFailure::Expired)), NOW);
-    sheet.close();
+    assert_eq!(sheet.close(), None);
     assert_eq!(sheet.retry(), None, "closed");
 }
 

@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use melosik_core::{
     ActionKind, Busy, ConnectionState, ItemEntry, ItemMenu, KnownAction, Lane, Language, LmsAction,
-    LmsReply, MenuItem, MenuPage, NowPlaying, PlayMode, SettingsView, Track,
+    LmsReply, MenuItem, MenuPage, NowPlaying, PlayMode, SettingsView, Ticket, Track,
 };
 
 use slint::Model as _;
@@ -18,6 +18,7 @@ use crate::{BrowseState, Navigator, Screens, offscreen_window, wire_navigation};
 #[derive(Default)]
 struct Sink {
     sent: RefCell<Vec<LmsRequest>>,
+    dropped: RefCell<Vec<Ticket>>,
     full: Cell<bool>,
 }
 
@@ -26,8 +27,10 @@ impl CommandSink for Sink {
         if self.full.get() {
             return Err(Busy);
         }
-        if let UiCommand::Lms(request) = cmd {
-            self.sent.borrow_mut().push(request);
+        match cmd {
+            UiCommand::Lms(request) => self.sent.borrow_mut().push(request),
+            UiCommand::DropItemMenu(ticket) => self.dropped.borrow_mut().push(ticket),
+            _ => {}
         }
         Ok(())
     }
@@ -166,7 +169,7 @@ impl Rig {
         self.ui.invoke_end_slide();
         self.settle(0, &[]);
         let from = self.sink.sent.borrow().len();
-        self.ui.invoke_browse_open_home(1);
+        self.ui.invoke_browse_open_home(0);
         self.settle(from, &[album(0), album(1), album(2)]);
         assert_eq!(self.ui.get_browse_rows().row_count(), 3);
     }
@@ -251,7 +254,7 @@ fn the_sheet_of_a_row_shows_at_once_then_its_menu() {
     assert_eq!(data.state, SheetState::Ready);
     assert_eq!(data.state_title, "");
     assert_eq!(data.title, "Album 1");
-    assert_eq!(rig.keys(), ["Play now", "Play Next", "Add to end"]);
+    assert_eq!(rig.keys(), ["Play", "Play Next", "Add to End"]);
     let rows = [
         ("On YouTube".into(), true),
         ("Save to Favorites".into(), false),
@@ -341,6 +344,7 @@ fn an_answer_after_closing_changes_nothing() {
     let request = rig.last();
     rig.ui.invoke_sheet_close();
     assert!(!rig.ui.get_sheet_open());
+    assert_eq!(*rig.sink.dropped.borrow(), [request.ticket]);
     rig.answer(&request, Ok(LmsReply::ItemMenu(menu())));
     assert!(!rig.ui.get_sheet_open());
     assert_eq!(rig.ui.get_sheet().state, SheetState::Waiting);
@@ -370,6 +374,13 @@ fn a_full_queue_is_told_as_a_failure() {
     assert!(!rig.ui.get_sheet_open());
     let (title, _, error) = rig.toast().unwrap();
     assert_eq!((&*title, error), ("Couldn’t do that", true));
+    assert!(rig.sink.dropped.borrow().is_empty(), "nothing was awaited");
+
+    rig.sink.full.set(false);
+    rig.ui.invoke_browse_item_menu(2);
+    rig.sink.full.set(true);
+    rig.ui.invoke_sheet_close();
+    assert!(!rig.ui.get_sheet_open());
 }
 
 #[test]
@@ -469,7 +480,7 @@ fn a_list_opened_from_now_playing_returns_there() {
     rig.playing(Some(7));
     rig.ui.invoke_now_menu();
     rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
-    // Neither Play now nor Play next is a row, and the first entry follows them.
+    // Neither Play nor Play Next is a row, and the first entry follows them.
     let index = rig.rows().iter().position(|r| r.1).unwrap();
     rig.ui.invoke_sheet_row(index as i32);
     assert_eq!(rig.ui.get_page(), Page::Browse);
@@ -546,6 +557,7 @@ fn back_and_a_transport_key_close_the_sheet() {
     rig.ui.invoke_toggle();
     assert!(!rig.ui.get_sheet_open());
     assert_ne!(rig.last(), request, "the key is sent");
+    assert_eq!(*rig.sink.dropped.borrow(), [request.ticket]);
     rig.answer(&request, Ok(LmsReply::ItemMenu(menu())));
     assert!(!rig.ui.get_sheet_open());
 }

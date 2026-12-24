@@ -1229,8 +1229,13 @@ fn an_action_closes_the_list_it_is_in() {
         let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
         menu_answer(&mut b, &cmd, listing(entries));
         assert_eq!(run_and_close(&mut b, 1), 1);
-        assert_eq!((b.title(), b.status()), ("Radios", Status::Loading));
-        assert_eq!(asked(&b.next_command().unwrap()).0, "radios");
+        // The place in the list is kept while its rows are read anew.
+        assert_eq!((b.title(), b.total()), ("Radios", 5));
+        assert!(b.row(0).is_none());
+        let cmd = b.next_command().unwrap();
+        assert_eq!(asked(&cmd).0, "radios");
+        menu_answer(&mut b, &cmd, page(0, 4));
+        assert_eq!(b.total(), 4);
     }
 }
 

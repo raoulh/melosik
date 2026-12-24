@@ -1,6 +1,6 @@
 //! The text of the field split in lines, with the cursor always on one of those shown.
 
-use super::field::Field;
+use super::field::{Field, wiped};
 
 /// The lines of the field.
 pub const SHOWN: usize = 2;
@@ -26,6 +26,13 @@ impl std::fmt::Debug for Lines {
     }
 }
 
+/// They may hold a password shown in clear.
+impl Drop for Lines {
+    fn drop(&mut self) {
+        self.wipe();
+    }
+}
+
 impl Lines {
     /// Breaks between any two characters: a password has no words. `measure` gives the width of
     /// a text as drawn.
@@ -37,12 +44,21 @@ impl Lines {
         for (to, line) in shown.iter_mut().zip(&lines[first..]) {
             *to = line.concat();
         }
+        let before = lines[caret.line][..caret.col].concat();
+        let caret_x = measure(&before);
+        wiped(before);
         Self {
             shown,
             used: (lines.len() - first).min(SHOWN),
             caret_line: caret.line - first,
-            caret_x: measure(&lines[caret.line][..caret.col].concat()),
+            caret_x,
         }
+    }
+
+    pub(super) fn wipe(&mut self) -> [Vec<u8>; SHOWN] {
+        self.shown
+            .each_mut()
+            .map(|line| wiped(std::mem::take(line)))
     }
 }
 

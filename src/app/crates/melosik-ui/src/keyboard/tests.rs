@@ -215,6 +215,20 @@ fn a_password_shown_in_clear_does_not_reach_the_logs() {
 }
 
 #[test]
+fn the_lines_of_a_password_are_wiped() {
+    let mut keyboard = Keyboard::new(FieldKind::Password, "hunter2hunter2");
+    keyboard.toggle_reveal();
+    let mut lines = keyboard.lines(75.0, &tens);
+    assert_eq!(lines.shown, ["hunter2", "hunter2"]);
+    let left = lines.wipe();
+    assert_eq!(lines.shown, ["", ""]);
+    for bytes in left {
+        assert!(bytes.len() >= 7);
+        assert!(bytes.iter().all(|byte| *byte == 0));
+    }
+}
+
+#[test]
 fn a_password_never_shows_in_the_logs() {
     let keyboard = Keyboard::new(FieldKind::Password, "hunter2hunter2");
     let printed = format!("{keyboard:?}");

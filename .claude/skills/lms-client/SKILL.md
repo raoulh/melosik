@@ -22,7 +22,7 @@ used is checked against a source before it is coded, never from memory:
 |---|---|---|
 | Protocol | SlimProto, TCP 3483, binary | JSON-RPC and Cometd, HTTP 9000 |
 | Data | audio stream over HTTP, requested by the server | menus, state, cover art, alarms |
-| Proposed crates | `slimproto`, `melosik-player` | `lms-client` |
+| Crates | `melosik-slimproto`, `melosik-player` | `melosik-lms` |
 
 - The controller never drives the local player directly: it goes through LMS, which drives
   the player by SlimProto. The only exception is the local fallback alarm sound (rust-app
@@ -76,8 +76,10 @@ used is checked against a source before it is coded, never from memory:
 - `alarms`, `alarm add|update|delete` and the player's alarm preferences, to be checked on
   the test server. Every change received is copied to the local alarm
   ([alarm.md](../../../docs/software/alarm.md)).
-- The knob sends `mixer volume +N` / `-N`; group fast clicks. The gain received by SlimProto
-  is applied by the player; the display follows the value of the subscription.
+- The knob computes the volume and sends an absolute `mixer volume <n>`
+  (`melosik/src/knob.rs`): one command at a time, only the latest value waiting behind it.
+  While it turns the display follows the knob, at rest the value LMS reports. The gain
+  received by SlimProto is applied by the player.
 
 ## Tests
 

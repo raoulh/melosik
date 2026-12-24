@@ -9,7 +9,7 @@
 . "$SQ_LIB/rust.sh"
 # shellcheck source=lib/mutants.sh
 . "$SQ_LIB/mutants.sh"
-WT=$(sq_worktree "${1:-}")
+WT=$(sq_worktree "${1:-}") || exit 2
 SHA=$(git -C "$WT" rev-parse --short=12 HEAD 2>/dev/null) || die "not a git repository: $WT"
 # Uncommitted changes would be verified under a SHA that does not contain them.
 [ -z "$(git -C "$WT" status --porcelain --untracked-files=no)" ] ||
@@ -81,26 +81,33 @@ fi
 
 mrc=0
 task=$(sq_task_id "$WT")
-case $(sq_task_mutation "$WT") in
-    true)
-        sq_mutants_json "$WT" >"$OUT/mutants.txt" 2>&1
-        mrc=$?
-        mut="$(summary_of "$OUT/mutants.txt") (log: $OUT/mutants.txt)"
-        [ $mrc -eq 0 ] || mut="FAILED: $mut"
-        # Survivors here are not blocking by themselves: the review judges them (review.md).
-        sq_mutants_diff "$WT" >"$OUT/cargo-mutants.txt" 2>&1
-        cm=$(grep -E 'mutants tested|^summary:' "$OUT/cargo-mutants.txt" | sed 's/^summary: //' |
-            paste -s -d ';' | sed 's/;/; /g')
-        ;;
-    false)
-        mut="not required (mutation: false in docs/tasks/$task.md)"
-        cm="not run (mutation: false)"
-        ;;
-    *)
-        mut="not run: no mutation flag in docs/tasks/$task.md"
-        cm="not run"
-        ;;
-esac
+flag=$(sq_task_mutation "$WT")
+why="${flag:+mutation: $flag}"
+file=$(sq_task_file "$WT" .md) || file="docs/tasks/$task.md"
+why="${why:-no mutation flag} in $file"
+absent="no $task.mut.json in docs/tasks/ or docs/archive/tasks/, $why"
+if [[ ! $task =~ ^(SQ|P)-[0-9]+$ ]]; then
+    why="no task id"
+    absent=$why
+fi
+runners=$(sq_mutant_runners "$WT")
+if [[ $runners == *json* ]]; then
+    sq_mutants_json "$WT" >"$OUT/mutants.txt" 2>&1
+    mrc=$?
+    mut="$(summary_of "$OUT/mutants.txt") (log: $OUT/mutants.txt)"
+    [ $mrc -eq 0 ] || mut="FAILED: $mut"
+else
+    mut="not run: $absent"
+fi
+if [[ $runners == *diff* ]]; then
+    # Survivors here are not blocking by themselves: the review judges them (review.md).
+    sq_mutants_diff "$WT" >"$OUT/cargo-mutants.txt" 2>&1
+    cm=$(grep -E 'mutants tested|^summary:' "$OUT/cargo-mutants.txt" | sed 's/^summary: //' |
+        paste -s -d ';' | sed 's/;/; /g')
+    [ -n "$cm" ] || cm="failed, see log: $OUT/cargo-mutants.txt"
+else
+    cm="not run: needs mutation: true, $why"
+fi
 
 if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then rc=2
 elif [ $trc -ne 0 ] || [ $lrc -ne 0 ] || { [ $arc -ne 0 ] && [ $arc -ne 3 ]; } || [ $mrc -ne 0 ]; then rc=1

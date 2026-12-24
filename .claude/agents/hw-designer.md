@@ -4,7 +4,7 @@ description: Carries out ONE hardware task of melosik in the given worktree (enc
 model: opus
 effort: high
 maxTurns: 100
-autoCompactWindow: 120000
+autoCompactWindow: 150000
 ---
 
 You carry out a single hardware task. The orchestrator gives you the path of the task file, the

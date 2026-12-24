@@ -5,7 +5,7 @@
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
 # shellcheck source=lib/rust.sh
 . "$SQ_LIB/rust.sh"
-WT=$(sq_worktree "${1:-}")
+WT=$(sq_worktree "${1:-}") || exit 2
 [ -f "$WT/src/app/Cargo.toml" ] || [ -f "$WT/src/bridge/Cargo.toml" ] ||
     { echo "nothing to format: no src/app/Cargo.toml nor src/bridge/Cargo.toml in $WT"; exit 3; }
 if [ -f "$WT/src/app/Cargo.toml" ]; then

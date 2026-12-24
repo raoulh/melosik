@@ -3082,11 +3082,11 @@ async fn rings_its_source(bench: &LmsBench, mac: Mac, url: &str, heard: Option<(
     request(&c, &["playlist", "clear"]).await;
     let mut own = OwnAlarm::start(bench, mac);
     let alarm = &mut own.handle;
-    let (rang, mut told) = watch::channel(false);
+    // Whether the server's alarm has rung, and whether it rings.
+    let (state, mut told) = watch::channel((false, false));
     let on_alarm = |a: Option<ServerAlarm>| {
-        if a.as_ref().and_then(|a| a.state) == Some(ServerAlarmState::Ringing) {
-            rang.send_replace(true);
-        }
+        let rings = a.as_ref().and_then(|a| a.state) == Some(ServerAlarmState::Ringing);
+        state.send_modify(|(rang, now)| (*rang, *now) = (*rang || rings, rings));
         own.tell.server_alarm(a);
     };
     let local = || {
@@ -3119,7 +3119,7 @@ async fn rings_its_source(bench: &LmsBench, mac: Mac, url: &str, heard: Option<(
         let ring = Duration::from_secs(90);
         becomes(&mut alarm.ringing, "ring", ring, Option::is_some).await;
         if let Some((tracks, first)) = heard {
-            becomes(&mut told, "server ring", EVENT_TIMEOUT, |rang| *rang).await;
+            becomes(&mut told, "server ring", EVENT_TIMEOUT, |(rang, _)| *rang).await;
             let np = until(&c, "the source", EVENT_TIMEOUT, |np| {
                 playing(np) && np.tracks == tracks
             })
@@ -3132,16 +3132,15 @@ async fn rings_its_source(bench: &LmsBench, mac: Mac, url: &str, heard: Option<(
                 assert!(Instant::now() < deadline, "no local sound for {url}");
                 tokio::time::sleep(POLL).await;
             }
-            assert!(!*told.borrow(), "{url} rings on the server");
+            assert!(!told.borrow().0, "{url} rings on the server");
             let np = c.now_playing().await.unwrap();
             assert_eq!((np.mode, np.tracks), (PlayMode::Stop, 0), "{url}");
         }
         alarm.inputs.send(AlarmInput::Stop).await.unwrap();
         becomes(&mut alarm.ringing, "stop", FOLLOWED, Option::is_none).await;
-        until(&c, "the stop on the server", EVENT_TIMEOUT, |np| {
-            np.mode != PlayMode::Play
-        })
-        .await;
+        becomes(&mut told, "server stop", EVENT_TIMEOUT, |(_, now)| !now).await;
+        // LMS ends its alarm without pausing the playlist of a player that was already on.
+        request(&c, &["stop"]).await;
         if heard.is_none() {
             assert_eq!(local(), Some("stop"), "the local sound goes on");
         }

@@ -903,3 +903,154 @@ fn the_root_menu_is_read_up_to_a_bound() {
     assert_eq!(asked_pages, ROOT_PAGES);
     assert_eq!(b.status(), Status::Empty);
 }
+
+fn picked_by(text: &str, url: Option<&str>) -> MenuItem {
+    MenuItem {
+        text: text.to_owned(),
+        url: url.map(str::to_owned),
+        actions: vec![
+            (ActionKind::Go, command("browselibrary items", &[], true)),
+            (ActionKind::Play, command("playlistcontrol", &[], false)),
+        ],
+        ..MenuItem::default()
+    }
+}
+
+/// The picker at its home with the root menu read, then in Albums with `items`.
+fn picking(items: Vec<MenuItem>) -> Browse {
+    let mut b = Browse::picker(Lang::En);
+    b.enter();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, root(7));
+    assert_eq!(b.next_command(), None, "the favorites are not counted");
+    let cmd = b.open_home(HomeEntry::Albums).unwrap();
+    let UiCommand::Lms(request) = &cmd else {
+        panic!("not an LMS request: {cmd:?}");
+    };
+    assert_eq!(request.ticket.lane, Lane::Pick);
+    let page = MenuPage {
+        title: None,
+        offset: 0,
+        total: items.len() as u32,
+        items,
+    };
+    menu_answer(&mut b, &cmd, page);
+    b
+}
+
+#[test]
+fn the_picker_home_shows_every_source_even_without_a_server() {
+    let enabled = |b: &Browse| -> Vec<(HomeEntry, bool)> {
+        b.home().iter().map(|r| (r.entry, r.enabled)).collect()
+    };
+    let mut b = Browse::picker(Lang::En);
+    assert_eq!(b.status(), Status::Ready);
+    assert_eq!(b.title(), "Pick a source");
+    let alone = HomeEntry::SOURCES.map(|e| (e, e == HomeEntry::BuiltIn));
+    assert_eq!(enabled(&b), alone);
+    assert_eq!(b.home()[0].title, "Built-in sound");
+    assert_eq!(b.home()[0].subtitle, "Built-in, works without network");
+    assert_eq!(b.home()[1].subtitle, "");
+    assert_eq!(b.open_home(HomeEntry::BuiltIn), None);
+    assert_eq!(b.open_home(HomeEntry::Radios), None);
+    assert_eq!(b.depth(), 0);
+    b.enter();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, root(7));
+    // The test menu has neither saved playlists nor music folders.
+    let has = [
+        HomeEntry::BuiltIn,
+        HomeEntry::Favorites,
+        HomeEntry::Radios,
+        HomeEntry::Albums,
+    ];
+    assert_eq!(
+        enabled(&b),
+        HomeEntry::SOURCES.map(|e| (e, has.contains(&e)))
+    );
+    assert_eq!(HomeEntry::Playlists.node(), Some("myMusicPlaylists"));
+    assert_eq!(HomeEntry::Folders.node(), Some("myMusicMusicFolder"));
+}
+
+#[test]
+fn a_tap_picks_what_has_a_url_and_opens_the_rest() {
+    let longest = "u".repeat(MAX_ALARM_URL);
+    let too_long = "u".repeat(MAX_ALARM_URL + 1);
+    let mut b = picking(vec![
+        picked_by("Album\nArtist", Some("db:album.title=Album")),
+        picked_by("Album without a URL", None),
+        picked_by("Empty", Some("")),
+        picked_by("Longest", Some(&longest)),
+        picked_by("Too long", Some(&too_long)),
+    ]);
+    let pick = |url: &str, name: &str| Some((url.to_owned(), name.to_owned()));
+    assert_eq!(b.pick(0), pick("db:album.title=Album", "Album"));
+    assert_eq!(b.pick(3), pick(&longest, "Longest"));
+    for i in [1, 2, 4, 9] {
+        assert_eq!(b.pick(i), None, "row {i}");
+    }
+    let row = b.row(0).unwrap();
+    assert_eq!(
+        (row.source, row.opens),
+        (Some("db:album.title=Album"), false)
+    );
+    assert_eq!(b.open(0), None, "what is picked does not open");
+    let row = b.row(1).unwrap();
+    assert_eq!((row.source, row.opens), (None, true));
+    assert!(b.open(1).is_some());
+    assert_eq!(b.depth(), 2);
+    assert!(b.back());
+    assert!(b.back());
+    assert!(!b.back());
+}
+
+#[test]
+fn an_entry_that_only_acts_is_inert_in_the_picker() {
+    let act = |kind, item: MenuItem| MenuItem {
+        actions: vec![(kind, command("radio play", &[], false))],
+        ..item
+    };
+    let mut b = picking(vec![
+        act(ActionKind::Play, picked_by("No URL", None)),
+        act(ActionKind::Do, picked_by("Do", Some("http://a"))),
+        act(ActionKind::Go, picked_by("Go", Some("http://a"))),
+        MenuItem {
+            input: Some(MenuInput::default()),
+            ..picked_by("Search", Some("http://a"))
+        },
+        MenuItem {
+            track: true,
+            ..picked_by("Track", None)
+        },
+    ]);
+    for i in 0..5 {
+        let row = b.row(i).unwrap();
+        assert_eq!((row.source, row.opens), (None, false), "row {i}");
+        assert_eq!(b.pick(i), None, "row {i}");
+        assert_eq!(b.open(i), None, "row {i}");
+    }
+    assert_eq!(b.next_command(), None);
+    assert_eq!(b.depth(), 1);
+}
+
+#[test]
+fn the_picker_is_a_list_and_browse_picks_nothing() {
+    let covers = |i: u32| MenuItem {
+        url: Some("file:///a.flac".into()),
+        ..track(i)
+    };
+    let b = picking((0..3).map(covers).collect());
+    assert_eq!(b.style(), Style::List);
+    assert!(!b.can_toggle());
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    let page = MenuPage {
+        title: None,
+        offset: 0,
+        total: 1,
+        items: vec![covers(0)],
+    };
+    menu_answer(&mut b, &cmd, page);
+    assert_eq!(b.pick(0), None);
+    assert_eq!(b.row(0).unwrap().source, None);
+}

@@ -1,5 +1,6 @@
 import "../../../crates/melosik-ui/fonts/Cantarell-VF.otf";
 import { NowData, NowPlayingPage, NowState } from "../../../crates/melosik-ui/ui/now_playing.slint";
+import { Sheet, SheetChoice, SheetIcon, SheetState } from "../../../crates/melosik-ui/ui/sheet.slint";
 import { Theme as UiTheme } from "../../../crates/melosik-ui/ui/theme.slint";
 
 export { NowData, NowState, UiTheme }
@@ -287,7 +288,8 @@ component MenuPage inherits Backdrop {
 
 export component Bench inherits Window {
     // 0 page slide, 1 list, 2 grid, 3 clock, 4 slide from the playing page to the queue,
-    // 5 slide back from the queue to the menu, 6 change of track, 7 rise of the waveform.
+    // 5 slide back from the queue to the menu, 6 change of track, 7 rise of the waveform,
+    // 8 rise of the menu of an item.
     in property <int> scene: 3;
     // Horizontal offset of the slide, or vertical offset of the list and the grid.
     in property <length> offset: 0px;
@@ -447,7 +449,7 @@ export component Bench inherits Window {
         }
 
         // The page of the app itself, so that the bench cannot drift from it.
-        if root.scene >= 6: NowPlayingPage {
+        if root.scene == 6 || root.scene == 7: NowPlayingPage {
             data: root.now;
             cover: root.cover;
             backdrop: root.backdrop;
@@ -462,6 +464,43 @@ export component Bench inherits Window {
             wave-was-shown: root.scene == 6;
             wave-from: root.scene == 6 ? root.old-heights : [];
             wave-rise: root.step;
+        }
+
+        // The sheet of the app over a list of transparent rows, the page it costs the most to redraw.
+        if root.scene == 8: QueuePage {
+            width: root.side;
+            height: root.side;
+            backdrop: root.backdrop;
+            rows: root.rows;
+        }
+        if root.scene == 8: Rectangle {
+            Rectangle {
+                background: UiTheme.sh-veil;
+            }
+            Sheet {
+                width: root.side;
+                y: root.side - self.height * root.step;
+                room: root.side - UiTheme.sh-top-min;
+                data: {
+                    title: "Album",
+                    subtitle: "Artiste",
+                    of-item: true,
+                    cover: root.cover,
+                    has-cover: true,
+                    state: SheetState.ready,
+                };
+                keys: [
+                    { text: "Lire", icon: SheetIcon.play },
+                    { text: "Lire ensuite", icon: SheetIcon.next },
+                    { text: "Ajouter à la fin", icon: SheetIcon.add },
+                ];
+                rows: [
+                    { text: "Enregistrer dans les favoris", icon: SheetIcon.star },
+                    { text: "Titres", icon: SheetIcon.note, opens: true },
+                    { text: "Artiste", icon: SheetIcon.disc, opens: true },
+                ];
+                still: true;
+            }
         }
     }
 }

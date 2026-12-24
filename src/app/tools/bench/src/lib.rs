@@ -6,7 +6,7 @@ use std::time::Duration;
 
 pub const USAGE: &str = "\
 usage: melosik-bench [options]
-  --scene slide|list|grid|clock|queue|menu|fade|bars|all   scene to run (default: all)
+  --scene slide|list|grid|clock|queue|menu|fade|bars|sheet|all   scene to run (default: all)
   --backend NAME       offscreen (bench platform, no display), linuxkms, winit…
                        (default: Slint's choice)
   --size WxH           window size, offscreen and winit (default: 720x720)
@@ -34,10 +34,11 @@ pub enum Scene {
     Menu,
     Fade,
     Bars,
+    Sheet,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 8] = [
+    pub const ALL: [Scene; 9] = [
         Scene::Slide,
         Scene::List,
         Scene::Grid,
@@ -46,6 +47,7 @@ impl Scene {
         Scene::Menu,
         Scene::Fade,
         Scene::Bars,
+        Scene::Sheet,
     ];
 
     pub fn name(self) -> &'static str {
@@ -58,6 +60,7 @@ impl Scene {
             Scene::Menu => "menu",
             Scene::Fade => "fade",
             Scene::Bars => "bars",
+            Scene::Sheet => "sheet",
         }
     }
 
@@ -72,6 +75,7 @@ impl Scene {
             Scene::Menu => 5,
             Scene::Fade => 6,
             Scene::Bars => 7,
+            Scene::Sheet => 8,
         }
     }
 
@@ -272,7 +276,7 @@ pub fn scene_offset(scene: Scene, t: f32, side: f32, content: f32) -> f32 {
     match scene {
         Scene::Slide | Scene::Queue | Scene::Menu => ping_pong(t, side / 0.3, side),
         Scene::List | Scene::Grid => ping_pong(t, 1.5 * side, content - side),
-        Scene::Clock | Scene::Fade | Scene::Bars => 0.0,
+        Scene::Clock | Scene::Fade | Scene::Bars | Scene::Sheet => 0.0,
     }
 }
 
@@ -603,11 +607,11 @@ mod tests {
         assert_eq!(
             names,
             [
-                "slide", "list", "grid", "clock", "queue", "menu", "fade", "bars"
+                "slide", "list", "grid", "clock", "queue", "menu", "fade", "bars", "sheet"
             ]
         );
         let indices: Vec<_> = Scene::ALL.iter().map(|s| s.index()).collect();
-        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     }
 
     #[test]

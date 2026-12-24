@@ -128,6 +128,7 @@ struct Geometry {
     content_grid: f32,
     fade_seconds: f32,
     rise_seconds: f32,
+    slide_seconds: f32,
 }
 
 /// Sizes the UI for a `width`×`height` window and loads the pictures, decoded once at their
@@ -161,6 +162,7 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
         content_grid: ui.get_grid_height(),
         fade_seconds,
         rise_seconds,
+        slide_seconds: ui.global::<UiTheme>().get_slide_time() as f32 / 1000.0,
     }
 }
 
@@ -204,13 +206,14 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration) {
     let content = match scene {
         Scene::List => geo.content_list,
         Scene::Grid => geo.content_grid,
-        Scene::Slide | Scene::Queue | Scene::Menu | Scene::Clock | Scene::Fade | Scene::Bars => 0.0,
+        _ => 0.0,
     };
     ui.set_offset(scene_offset(scene, t.as_secs_f32(), geo.side, content));
     // A new step at every frame, unlike the app: the frame time is that of a drawn step.
     match scene {
         Scene::Fade => ui.set_step(ping_pong(t.as_secs_f32(), 1.0 / geo.fade_seconds, 1.0)),
         Scene::Bars => ui.set_step(ping_pong(t.as_secs_f32(), 1.0 / geo.rise_seconds, 1.0)),
+        Scene::Sheet => ui.set_step(ping_pong(t.as_secs_f32(), 1.0 / geo.slide_seconds, 1.0)),
         _ => {}
     }
     if scene == Scene::Clock {

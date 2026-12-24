@@ -30,7 +30,8 @@ const SCREENS: &[(&str, usize)] = &[
     ("alarms-six", 6),
     ("alarms-empty", 2),
     ("alarms-swipe", 3),
-    ("alarm-edit", 14),
+    ("alarm-edit", 15),
+    ("alarm-edit-saving", 1),
     ("alarm-volume-own", 5),
     ("alarm-volume-default", 5),
     ("delete", 2),
@@ -41,9 +42,12 @@ const SCREENS: &[(&str, usize)] = &[
     ("browse-albums-list", 8),
     ("browse-albums-grid", 8),
     ("browse-error", 2),
+    ("pick-source", 7),
+    ("pick-source-no-server", 2),
+    ("pick-favorites", 6),
     ("queue", 7),
     ("queue-error", 2),
-    ("settings-name-fixed", 6),
+    ("settings-name-fixed", 7),
     ("name-local", 2),
     ("name-fixed", 1),
     ("name", 33),
@@ -135,7 +139,9 @@ fn keys(name: &str) -> Vec<Area> {
         for x in (STEP / 2..SIDE as usize).step_by(STEP) {
             let at = (x as f32, y as f32);
             press(&ui, at);
-            let lit = screen.frame(SEEN);
+            // The first press on a greyed key that repeats redraws it as it was.
+            let painted = screen.frame(SEEN);
+            let lit = painted.filter(|_| screen.pixels != rest);
             cancel(&ui);
             rest_again(&mut screen);
             if let Some(area) = lit {

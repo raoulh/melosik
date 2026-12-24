@@ -143,6 +143,7 @@ component SourceRow inherits MenuRow {
     label: root.data.title;
     sub: root.data.subtitle;
     chevron: !root.data.picks;
+    inert: !root.data.enabled;
     opacity: root.data.enabled ? 1 : Theme.chev-opacity;
     if root.data.icon == BrowseIcon.alarm: AlarmIcon { }
     if root.data.icon == BrowseIcon.favorites: StarIcon { }

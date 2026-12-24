@@ -1029,12 +1029,12 @@ fn a_tap_picks_what_has_a_url_and_opens_the_rest() {
     }
     let row = b.row(0).unwrap();
     assert_eq!(
-        (row.source, row.opens),
-        (Some("db:album.title=Album"), false)
+        (row.source, row.opens, row.acts),
+        (Some("db:album.title=Album"), false, true)
     );
     assert_eq!(b.open(0), None, "what is picked does not open");
     let row = b.row(1).unwrap();
-    assert_eq!((row.source, row.opens), (None, true));
+    assert_eq!((row.source, row.opens, row.acts), (None, true, true));
     assert!(b.open(1).is_some());
     assert_eq!(b.depth(), 2);
     assert!(b.back());

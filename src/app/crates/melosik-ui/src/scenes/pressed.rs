@@ -39,6 +39,7 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         "browse-albums-grid",
         held(126.0, 207.0),
     ),
+    ("pressed-pick-row", "pick-favorites", held(360.0, 459.0)),
     ("pressed-queue-row", "queue", held(360.0, 355.0)),
     ("pressed-alarm-row", "alarms-six", held(360.0, 285.0)),
     ("pressed-text-key", "alarms-six", held(360.0, 645.0)),

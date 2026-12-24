@@ -19,7 +19,7 @@ pub(super) fn later(ui: &AppWindow, by: Duration) -> Vec<slint::Rgb8Pixel> {
 }
 
 /// A tap, with the frame shown under the finger: what the slide starts from.
-fn tap_seen(ui: &AppWindow, at: (f32, f32)) -> Vec<slint::Rgb8Pixel> {
+pub(super) fn tap_seen(ui: &AppWindow, at: (f32, f32)) -> Vec<slint::Rgb8Pixel> {
     press(ui, at);
     let pressed = later(ui, Duration::ZERO);
     release(ui, at);

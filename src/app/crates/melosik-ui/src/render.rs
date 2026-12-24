@@ -90,7 +90,8 @@ pub(crate) struct Area {
 }
 
 /// The last window created on this thread, redrawn into the same buffer: each frame paints
-/// only what changed, as on the board, and says where.
+/// only what changed, as on the board, and says where. One per window: a second one would stay
+/// black where nothing changes.
 #[cfg(test)]
 pub(crate) struct Partial {
     window: Rc<MinimalSoftwareWindow>,

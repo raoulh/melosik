@@ -284,19 +284,20 @@ export component DragTap inherits Rectangle {
 }
 
 // Over a drawing that acts as soon as the finger lands, or needs to know where it was tapped.
+// That drawing shows the press itself, from `lit`.
 export component TouchPad inherits Rectangle {
     callback landed;
     callback lifted;
     callback clicked(length, length);
+    out property <bool> lit: key.lit;
     min-width: Theme.touch;
     min-height: Theme.touch;
-    TouchArea {
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.down {
-                root.landed();
-            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
-                root.lifted();
-            }
+    key := KeyArea {
+        down => {
+            root.landed();
+        }
+        up => {
+            root.lifted();
         }
         clicked => {
             root.clicked(self.mouse-x, self.mouse-y);
@@ -545,6 +546,7 @@ export component MenuRow inherits Tap {
     in property <bool> chevron: true;
     // A lock in place of the chevron: the row shows a value that cannot be changed.
     in property <bool> locked;
+    inert: root.locked;
     // Keeps the two-line weight on a row whose value is not known.
     in property <bool> strong;
     height: Theme.row-h;

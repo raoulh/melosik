@@ -911,6 +911,7 @@ mod tests {
 
     mod delete;
     mod keyboard;
+    mod keyboard_press;
     mod keyboard_slide;
     mod preview;
     mod slide;

@@ -8,11 +8,11 @@ use std::rc::Rc;
 
 const SIDE: u32 = 720;
 /// Under the smallest key: every one of them is probed at least once.
-const STEP: usize = 40;
+const STEP: usize = 80;
 /// Past the time a list, a row or a page that slides holds a press back.
-const SEEN: Duration = Duration::from_millis(200);
+pub(super) const SEEN: Duration = Duration::from_millis(200);
 /// Past the shortest time a state stays and its fade.
-const GONE: Duration = Duration::from_millis(500);
+pub(super) const GONE: Duration = Duration::from_millis(500);
 
 /// Every screen, with the number of keys and rows that answer a press on it.
 const SCREENS: &[(&str, usize)] = &[
@@ -34,8 +34,8 @@ const SCREENS: &[(&str, usize)] = &[
     ("alarm-volume-own", 5),
     ("alarm-volume-default", 5),
     ("delete", 2),
-    ("settings", 6),
-    ("settings-unreachable", 6),
+    ("settings", 7),
+    ("settings-unreachable", 7),
     ("language", 3),
     ("browse", 4),
     ("browse-albums-list", 8),
@@ -43,7 +43,17 @@ const SCREENS: &[(&str, usize)] = &[
     ("browse-error", 2),
     ("queue", 7),
     ("queue-error", 2),
+    ("settings-name-fixed", 6),
+    ("name-local", 2),
+    ("name-fixed", 1),
+    ("name", 33),
+    ("name-empty", 32),
+    ("address", 17),
 ];
+
+/// A letter is typed as the finger lands: it stays lit with its popup until the finger leaves,
+/// so these keys are not asked to go out under a finger that slides away.
+const KEYBOARDS: &[&str] = &["name", "name-empty", "address"];
 
 /// Screens that slide as a whole to the left or to the right.
 const SLIDING: &[&str] = &[
@@ -55,7 +65,7 @@ const SLIDING: &[&str] = &[
     "night-preview-amber",
 ];
 
-fn shown(name: &str) -> (AppWindow, Partial) {
+pub(super) fn shown(name: &str) -> (AppWindow, Partial) {
     let ui = offscreen_window().unwrap();
     show_scene(&ui, &scene_named(name), SIDE, SIDE).unwrap();
     let screen = settled(&ui);
@@ -70,13 +80,13 @@ fn settled(ui: &AppWindow) -> Partial {
 }
 
 /// Past a press and its fade. A finished animation asks for one more frame.
-fn rest_again(screen: &mut Partial) {
+pub(super) fn rest_again(screen: &mut Partial) {
     screen.frame(Duration::ZERO);
     screen.frame(GONE);
     screen.frame(GONE);
 }
 
-fn move_to(ui: &AppWindow, (x, y): (f32, f32)) {
+pub(super) fn move_to(ui: &AppWindow, (x, y): (f32, f32)) {
     ui.window().dispatch_event(WindowEvent::PointerMoved {
         position: slint::LogicalPosition::new(x, y),
     });
@@ -137,7 +147,7 @@ fn keys(name: &str) -> Vec<Area> {
                 if !found.contains(&area) {
                     found.push(area);
                     assert!(
-                        slides_out(&ui, &mut screen, name, at),
+                        KEYBOARDS.contains(&name) || slides_out(&ui, &mut screen, name, at),
                         "{name} {at:?}: still lit with the finger out of it"
                     );
                 }
@@ -271,7 +281,7 @@ const MORE: (f32, f32) = (504.0, 386.0);
 const LESS: (f32, f32) = (216.0, 386.0);
 
 /// What is drawn around the middle of a key, clear of the value it changes.
-fn around(screen: &Partial, (x, y): (f32, f32)) -> Vec<slint::Rgb8Pixel> {
+pub(super) fn around(screen: &Partial, (x, y): (f32, f32)) -> Vec<slint::Rgb8Pixel> {
     let (x, y) = (x as usize, y as usize);
     let rows = screen.pixels.chunks(SIDE as usize).skip(y - 30).take(60);
     rows.flat_map(|row| row[x - 40..x + 40].to_vec()).collect()

@@ -99,6 +99,8 @@ They apply to the whole application, Back and the transport keys included.
 | Switch | `.sw` | `--disc` layer around the switch, in the shape of its touch area (136×88, fully rounded) |
 | Up / Down 88×88 | icon alone | round `--disc` plate |
 | Sheet action key 208×136 | `--disc`, radius 20 px | `--fg` fill, `--base` text and icon |
+| Keyboard key | its own fill | #fff fill, #1a1214 label; a letter also has its popup, up to the lift |
+| Keyboard key white at rest (main key, Shift on) | #fff | `--card` layer over #fff |
 
 No pressed state is drawn for the black screens (night, ringing) beyond the white and amber keys of this
 table, nor for disabled keys: nothing else light ever flashes on them. A key that does nothing shows nothing.

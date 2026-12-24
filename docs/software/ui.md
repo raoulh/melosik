@@ -1084,6 +1084,7 @@ components of `components.slint`, which alone hold a `TouchArea`:
 | `RepeatTap` | a key that repeats while held |
 | `DragTap` | a row that is also swiped; the row draws the layer from `lit` |
 | `PressLayer` | a layer whose shape is not the key's, lit by the `lit` of a key |
+| `TouchPad` | a key of the keyboard and its text field: the drawing above shows the press, from `lit` |
 
 `press-fill` names the layer of the table for the kind of key (the default is `--disc`), in the shape of
 `border-radius`; on the night theme preview it is the theme colour at the strength of `--disc`
@@ -1099,6 +1100,10 @@ so that a tap shorter than a frame interval is still drawn, and the action still
 
 `waiting` keeps the quiet mark on a row that asked the server to do something (play, add, a menu action)
 until the answer or the failure. Opening a level needs none, since the new page shows at once.
+
+A letter of the keyboard acts when the finger lands, so it stays lit up to the lift, even under a finger that
+left it. Its other keys follow the rule above. Each key holds its own press: two quick taps light two keys, and
+a change of page rebuilds the keys, so none stays lit on the new page.
 
 ## Night mode
 

@@ -73,6 +73,14 @@ const PRESSED: &[(&str, &str, Finger)] = &[
             lifted: true,
         },
     ),
+    ("pressed-keyboard-key", "name", held(648.0, 586.0)),
+    ("pressed-keyboard-main", "name", held(610.0, 676.0)),
+    (
+        "pressed-keyboard-shift",
+        "password-shift",
+        held(648.0, 496.0),
+    ),
+    ("pressed-keyboard-eye", "password-masked", held(660.0, 44.0)),
 ];
 
 pub(super) fn all() -> Vec<Scene> {

@@ -5,12 +5,14 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use melosik_config::{Backend, Display};
 use melosik_core::{
-    ButtonId, HalEvent, Lane, LmsAnswer, LmsFailure, LmsReply, RingSound, Ticket, UiUpdate,
+    ButtonId, HalEvent, ItemMenuAnswer, ItemMenuRequests, Lane, LmsAnswer, LmsFailure, LmsReply,
+    MenuCommand, RingSound, Ticket, UiUpdate,
 };
 use melosik_ui::{Lang, Model};
 use tokio::sync::{mpsc, watch};
 
 use super::*;
+use crate::commands::COMMAND_QUEUE;
 
 fn rung(id: &str) -> Ringing {
     Ringing {
@@ -210,6 +212,52 @@ fn answers_keep_the_latest_of_each_lane_and_all_those_of_the_alarms() {
             answer(Lane::Alarms, 2),
         ]
     );
+}
+
+#[test]
+fn every_run_answer_is_kept_in_the_order_posted() {
+    let (bridge, _wakes) = counting();
+    bridge.post(answer(Lane::ItemRun, 1));
+    bridge.post(answer(Lane::ItemMenu, 1));
+    bridge.post(answer(Lane::ItemRun, 2));
+    bridge.post(answer(Lane::ItemMenu, 2));
+    assert_eq!(
+        bridge.take(),
+        [
+            answer(Lane::ItemRun, 1),
+            answer(Lane::ItemMenu, 2),
+            answer(Lane::ItemRun, 2)
+        ]
+    );
+}
+
+#[test]
+fn a_full_queue_of_failed_runs_reaches_the_item_menu_after_a_stall() {
+    let (bridge, _wakes) = counting();
+    let mut requests = ItemMenuRequests::default();
+    let command = MenuCommand {
+        cmd: vec!["favorites".into(), "add".into()],
+        params: Vec::new(),
+        paged: false,
+        next_window: None,
+    };
+    let failure = LmsFailure::Failed("refused".into());
+    for _ in 0..=COMMAND_QUEUE {
+        let ticket = requests.run(&command).ticket;
+        bridge.post(UiUpdate::Answer(LmsAnswer {
+            ticket,
+            result: Err(failure.clone()),
+        }));
+    }
+    let shown = bridge
+        .take()
+        .iter()
+        .filter(|update| {
+            matches!(update, UiUpdate::Answer(a)
+                if requests.answer(a) == Some(ItemMenuAnswer::Ran(Err(&failure))))
+        })
+        .count();
+    assert_eq!(shown, COMMAND_QUEUE + 1);
 }
 
 fn pixels(side: u32) -> melosik_ui::CoverPixels {

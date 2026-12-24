@@ -9,8 +9,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, AlarmSpec, ConnectionState, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuCommand,
-    MenuItem, MenuPage, PlayMode,
+    ActionKind, AlarmSpec, ConnectionState, ItemMenu, ItemMenuRequests, KnownAction, LmsAction,
+    LmsAlarm, MENU_PAGE, Mac, MenuCommand, MenuItem, MenuOf, MenuPage, PlayMode, QueuePage,
 };
 use melosik_lms::client::Reply;
 use melosik_lms::{Backoff, Client, RpcError, Transport, TransportError};
@@ -584,6 +584,372 @@ async fn an_alarm_follows_the_default_volume_until_it_has_its_own() {
     c.perform(&LmsAction::AlarmDelete { id: copy })
         .await
         .unwrap();
+}
+
+/// The first row holding `text` in the list `list` opens, whatever its page.
+async fn row(c: &Client<HyperTransport>, list: &MenuCommand, text: &str) -> MenuItem {
+    let mut start = 0;
+    loop {
+        let action = LmsAction::Menu {
+            command: list.clone(),
+            input: None,
+            start,
+            count: MENU_PAGE,
+        };
+        let page = menu_page(c, action).await;
+        assert!(!page.items.is_empty(), "no {text} in {list:?}");
+        start += u32::try_from(page.items.len()).unwrap();
+        if let Some(found) = page.items.into_iter().find(|i| i.text.contains(text)) {
+            return found;
+        }
+        assert!(start < page.total, "no {text} in {list:?}");
+    }
+}
+
+/// The bench album as Browse shows it, and the list of its tracks.
+async fn bench_album(c: &Client<HyperTransport>) -> (MenuItem, MenuCommand) {
+    let action = LmsAction::RootMenu {
+        start: 0,
+        count: MENU_PAGE,
+    };
+    let root = menu_page(c, action).await;
+    let albums = root
+        .items
+        .iter()
+        .find(|i| i.id.as_deref() == Some("myMusicAlbums"))
+        .unwrap_or_else(|| panic!("no albums entry in {root:?}"));
+    let album = row(c, &command(albums, ActionKind::Go), "Été à Zürich").await;
+    let tracks = command(&album, ActionKind::Go);
+    (album, tracks)
+}
+
+async fn item_menu(c: &Client<HyperTransport>, of: Option<MenuOf>) -> ItemMenu {
+    let of = of.expect("no menu for this item");
+    match c.perform(&LmsAction::ItemMenu(of.clone())).await {
+        Ok(Reply::ItemMenu(menu)) => menu,
+        other => panic!("{of:?}: not a menu: {other:?}"),
+    }
+}
+
+async fn run(c: &Client<HyperTransport>, command: &MenuCommand) {
+    let request = ItemMenuRequests::default().run(command);
+    assert_eq!(
+        c.perform(&request.action).await.unwrap(),
+        Reply::Done,
+        "{command:?}"
+    );
+}
+
+async fn run_known(c: &Client<HyperTransport>, menu: &ItemMenu, action: KnownAction) {
+    let command = menu
+        .known(action)
+        .unwrap_or_else(|| panic!("no {action:?} in {menu:?}"));
+    run(c, command).await;
+}
+
+async fn queue(c: &Client<HyperTransport>) -> QueuePage {
+    let action = LmsAction::QueuePage {
+        start: 0,
+        count: 100,
+    };
+    match c.perform(&action).await {
+        Ok(Reply::Queue(page)) => page,
+        other => panic!("not a queue: {other:?}"),
+    }
+}
+
+/// The queue once it holds `titles` with `current` as its index: LMS answers a command before
+/// the player has followed it.
+async fn queue_is(
+    c: &Client<HyperTransport>,
+    what: &str,
+    titles: &[&str],
+    current: Option<u32>,
+) -> QueuePage {
+    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+    loop {
+        let page = queue(c).await;
+        let got: Vec<&str> = page.items.iter().map(|t| t.title.as_str()).collect();
+        if got == titles && page.current == current {
+            return page;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{what}: {got:?} at {:?}, not {titles:?} at {current:?}",
+            page.current
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+async fn mode_is(c: &Client<HyperTransport>, what: &str, mode: PlayMode) {
+    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+    loop {
+        let np = c.now_playing().await.unwrap();
+        if np.mode == mode {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{what}: {np:?}, not {mode:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+async fn done(c: &Client<HyperTransport>, action: LmsAction) {
+    assert_eq!(c.perform(&action).await.unwrap(), Reply::Done, "{action:?}");
+}
+
+/// Pauses once the sound is out: LMS answers a pause during the buffering and ignores it, and
+/// the elapsed time it reports then may be above zero, so the command is sent until it takes.
+async fn pause(c: &Client<HyperTransport>) {
+    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+    loop {
+        let np = c.now_playing().await.unwrap();
+        if np.mode == PlayMode::Pause {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "not paused: {np:?}");
+        if np.mode == PlayMode::Play && np.elapsed > Duration::ZERO {
+            done(c, LmsAction::Pause).await;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+const A: &str = "Première lueur";
+const B: &str = "Grüße aus Köln";
+const C: &str = "日の出";
+const D: &str = "Clicks";
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_menu_of_a_row_plays_plays_next_and_adds() {
+    let bench = bench();
+    let player = player(&bench, 12);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let (album, tracks) = bench_album(&c).await;
+    let track = item_menu(&c, row(&c, &tracks, B).await.menu()).await;
+    let album = item_menu(&c, album.menu()).await;
+
+    run_known(&c, &track, KnownAction::Play).await;
+    queue_is(&c, "play a track", &[B], Some(0)).await;
+    mode_is(&c, "play a track", PlayMode::Play).await;
+
+    // Paused, the queue does not move on by itself.
+    pause(&c).await;
+    run_known(&c, &album, KnownAction::AddToEnd).await;
+    queue_is(&c, "add an album", &[B, A, B, C, D], Some(0)).await;
+    run_known(&c, &track, KnownAction::PlayNext).await;
+    queue_is(&c, "play a track next", &[B, B, A, B, C, D], Some(0)).await;
+    run_known(&c, &track, KnownAction::AddToEnd).await;
+    queue_is(&c, "add a track", &[B, B, A, B, C, D, B], Some(0)).await;
+
+    run_known(&c, &album, KnownAction::Play).await;
+    queue_is(&c, "play an album", &[A, B, C, D], Some(0)).await;
+    mode_is(&c, "play an album", PlayMode::Play).await;
+    pause(&c).await;
+    run_known(&c, &album, KnownAction::PlayNext).await;
+    queue_is(&c, "play an album next", &[A, A, B, C, D, B, C, D], Some(0)).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_menu_of_a_queued_track_plays_moves_and_removes_it() {
+    let bench = bench();
+    let player = player(&bench, 13);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let (album, _) = bench_album(&c).await;
+    run(&c, &command(&album, ActionKind::Play)).await;
+    mode_is(&c, "play", PlayMode::Play).await;
+    let page = queue_is(&c, "play", &[A, B, C, D], Some(0)).await;
+
+    let playing = item_menu(&c, page.items[0].menu(0)).await;
+    assert_eq!(playing.known(KnownAction::Play), None);
+    assert_eq!(playing.known(KnownAction::PlayNext), None);
+    assert!(playing.known(KnownAction::Remove).is_some());
+    let next = item_menu(&c, page.items[1].menu(1)).await;
+    assert_eq!(next.known(KnownAction::PlayNext), None);
+
+    pause(&c).await;
+    let last = item_menu(&c, page.items[3].menu(3)).await;
+    assert_eq!(last.known(KnownAction::AddToEnd), None);
+    run_known(&c, &last, KnownAction::PlayNext).await;
+    let page = queue_is(&c, "play next", &[A, D, B, C], Some(0)).await;
+
+    let third = item_menu(&c, page.items[2].menu(2)).await;
+    run_known(&c, &third, KnownAction::Remove).await;
+    let page = queue_is(&c, "remove", &[A, D, C], Some(0)).await;
+
+    let last = item_menu(&c, page.items[2].menu(2)).await;
+    run_known(&c, &last, KnownAction::Play).await;
+    queue_is(&c, "play", &[A, D, C], Some(2)).await;
+    mode_is(&c, "play", PlayMode::Play).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn queue_indexes_follow_a_shuffled_order_and_survive_removals() {
+    let bench = bench();
+    let player = player(&bench, 16);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let (album, _) = bench_album(&c).await;
+    let play = command(&album, ActionKind::Play);
+    run(&c, &play).await;
+    queue_is(&c, "play", &[A, B, C, D], Some(0)).await;
+    let shuffle = MenuCommand {
+        cmd: ["playlist", "shuffle", "1"].map(String::from).to_vec(),
+        params: Vec::new(),
+        paged: false,
+        next_window: None,
+    };
+    let mut unshuffle = shuffle.clone();
+    unshuffle.cmd[2] = "0".into();
+    // A shuffle can draw the order the queue already had, which would prove nothing below.
+    let mut shuffles = 0;
+    let shuffled = loop {
+        run(&c, &shuffle).await;
+        let page = queue(&c).await;
+        if page.items.iter().map(|t| t.title.as_str()).ne([A, B, C, D]) {
+            break page;
+        }
+        shuffles += 1;
+        assert!(shuffles < 10, "the shuffle never changed the order");
+        run(&c, &unshuffle).await;
+    };
+    let mut titles: Vec<&str> = shuffled.items.iter().map(|t| t.title.as_str()).collect();
+    assert_eq!(titles.len(), 4, "{titles:?}");
+    done(&c, LmsAction::QueuePlay(2)).await;
+    queue_is(&c, "jump when shuffled", &titles, Some(2)).await;
+    mode_is(&c, "jump when shuffled", PlayMode::Play).await;
+    done(&c, LmsAction::Next).await;
+    queue_is(&c, "next when shuffled", &titles, Some(3)).await;
+    let second = item_menu(&c, shuffled.items[1].menu(1)).await;
+    run_known(&c, &second, KnownAction::Remove).await;
+    titles.remove(1);
+    queue_is(&c, "remove when shuffled", &titles, Some(2)).await;
+    let mut shuffle_off = shuffle;
+    shuffle_off.cmd[2] = "0".to_string();
+    run(&c, &shuffle_off).await;
+
+    run(&c, &play).await;
+    queue_is(&c, "play again", &[A, B, C, D], Some(0)).await;
+    pause(&c).await;
+    done(&c, LmsAction::QueueRemove(0)).await;
+    queue_is(&c, "remove the current in pause", &[B, C, D], Some(0)).await;
+    mode_is(&c, "remove the current in pause", PlayMode::Stop).await;
+
+    done(&c, LmsAction::QueueRemove(2)).await;
+    done(&c, LmsAction::QueueRemove(1)).await;
+    queue_is(&c, "one track left", &[B], Some(0)).await;
+    done(&c, LmsAction::QueueRemove(0)).await;
+    queue_is(&c, "remove the only track", &[], None).await;
+    mode_is(&c, "remove the only track", PlayMode::Stop).await;
+}
+
+// The index rules of docs/software/lms.md, "Menu of an item".
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_queue_is_moved_removed_and_cleared_by_index() {
+    let bench = bench();
+    let player = player(&bench, 14);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let (album, _) = bench_album(&c).await;
+    let play = command(&album, ActionKind::Play);
+    run(&c, &play).await;
+    queue_is(&c, "play", &[A, B, C, D], Some(0)).await;
+    done(&c, LmsAction::QueuePlay(1)).await;
+    queue_is(&c, "jump", &[A, B, C, D], Some(1)).await;
+    mode_is(&c, "jump", PlayMode::Play).await;
+    pause(&c).await;
+
+    let moves = [
+        ("up over the current", 3, 0, [D, A, B, C], 2),
+        ("down over the current", 0, 3, [A, B, C, D], 1),
+        ("one down", 2, 3, [A, B, D, C], 1),
+        ("one up", 3, 2, [A, B, C, D], 1),
+        ("the current down", 1, 3, [A, C, D, B], 3),
+        ("the current up", 3, 0, [B, A, C, D], 0),
+        ("from out of range", 4, 0, [B, A, C, D], 0),
+        ("to out of range", 0, 4, [B, A, C, D], 0),
+    ];
+    for (what, from, to, titles, current) in moves {
+        done(&c, LmsAction::QueueMove { from, to }).await;
+        queue_is(&c, what, &titles, Some(current)).await;
+    }
+
+    run(&c, &play).await;
+    queue_is(&c, "play again", &[A, B, C, D], Some(0)).await;
+    done(&c, LmsAction::QueuePlay(2)).await;
+    queue_is(&c, "jump", &[A, B, C, D], Some(2)).await;
+    mode_is(&c, "jump", PlayMode::Play).await;
+    done(&c, LmsAction::QueueRemove(4)).await;
+    queue_is(&c, "remove out of range", &[A, B, C, D], Some(2)).await;
+    done(&c, LmsAction::QueueRemove(0)).await;
+    queue_is(&c, "remove before the current", &[B, C, D], Some(1)).await;
+    mode_is(&c, "remove before the current", PlayMode::Play).await;
+    done(&c, LmsAction::QueueRemove(1)).await;
+    queue_is(&c, "remove the current", &[B, D], Some(1)).await;
+    mode_is(&c, "remove the current", PlayMode::Play).await;
+    done(&c, LmsAction::QueueRemove(1)).await;
+    queue_is(&c, "remove the current, last", &[B], Some(0)).await;
+    mode_is(&c, "remove the current, last", PlayMode::Play).await;
+
+    run(&c, &play).await;
+    queue_is(&c, "play again", &[A, B, C, D], Some(0)).await;
+    mode_is(&c, "play again", PlayMode::Play).await;
+    done(&c, LmsAction::QueueRemove(3)).await;
+    queue_is(&c, "remove after the current", &[A, B, C], Some(0)).await;
+    mode_is(&c, "remove after the current", PlayMode::Play).await;
+    done(&c, LmsAction::QueueClear).await;
+    queue_is(&c, "clear", &[], None).await;
+    mode_is(&c, "clear", PlayMode::Stop).await;
+}
+
+// The deletion is asked with page numbers, which must not reach its arguments.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_favourite_is_saved_at_once_and_deleted_after_a_confirmation() {
+    let bench = bench();
+    let player = player(&bench, 15);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let (_, tracks) = bench_album(&c).await;
+    let track = row(&c, &tracks, C).await;
+    let favourite = |menu: &ItemMenu, name: &str| {
+        let entry = menu
+            .entries
+            .iter()
+            .find(|e| e.command.cmd.first().is_some_and(|c| c == name));
+        entry
+            .unwrap_or_else(|| panic!("no {name} in {menu:?}"))
+            .clone()
+    };
+
+    let save = favourite(&item_menu(&c, track.menu()).await, "favorites");
+    assert!(!save.opens());
+    run(&c, &save.command).await;
+
+    let delete = favourite(&item_menu(&c, track.menu()).await, "jivefavorites");
+    assert!(delete.opens());
+    let action = LmsAction::Menu {
+        command: delete.command,
+        input: None,
+        start: 0,
+        count: MENU_PAGE,
+    };
+    let page = menu_page(&c, action).await;
+    assert_eq!(page.items.len(), 2, "{page:?}");
+    let confirmed = command(&page.items[1], ActionKind::Go);
+    assert_eq!(confirmed.cmd, ["favorites", "delete"]);
+    run(&c, &confirmed).await;
+
+    favourite(&item_menu(&c, track.menu()).await, "favorites");
 }
 
 #[tokio::test]

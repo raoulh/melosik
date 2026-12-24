@@ -4,7 +4,7 @@ State as of 2026-12-24.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 202 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 233 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D, with the Hublot
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the first print started on
@@ -486,7 +486,8 @@ State as of 2026-12-24.
 - The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
   SQ-97 (page slides, queue preloaded) come from there and are merged. Round 7
   (SQ-98) drew the menu of an item and the management of the queue, asked the same day: SQ-102
-  (merged) to SQ-105.
+  (merged) to SQ-105. Round 8 (SQ-114), chosen on 2026-12-24, drew Stop during a snooze, "Current
+  playlist" among the sources and the alarms of an absent server: SQ-115 and SQ-113.
 
 ## Next launchable tasks
 - Code, in progress: SQ-103 (the menu of an item). SQ-92 (Network screens) can be launched. SQ-49 and

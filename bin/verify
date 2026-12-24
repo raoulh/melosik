@@ -83,7 +83,13 @@ mrc=0
 task=$(sq_task_id "$WT")
 flag=$(sq_task_mutation "$WT")
 why="${flag:+mutation: $flag}"
-why="${why:-no mutation flag} in docs/tasks/$task.md"
+file=$(sq_task_file "$WT" .md) || file="docs/tasks/$task.md"
+why="${why:-no mutation flag} in $file"
+absent="no $task.mut.json in docs/tasks/ or docs/archive/tasks/, $why"
+if [[ ! $task =~ ^(SQ|P)-[0-9]+$ ]]; then
+    why="no task id"
+    absent=$why
+fi
 runners=$(sq_mutant_runners "$WT")
 if [[ $runners == *json* ]]; then
     sq_mutants_json "$WT" >"$OUT/mutants.txt" 2>&1
@@ -91,13 +97,14 @@ if [[ $runners == *json* ]]; then
     mut="$(summary_of "$OUT/mutants.txt") (log: $OUT/mutants.txt)"
     [ $mrc -eq 0 ] || mut="FAILED: $mut"
 else
-    mut="not run: no docs/tasks/$task.mut.json, $why"
+    mut="not run: $absent"
 fi
 if [[ $runners == *diff* ]]; then
     # Survivors here are not blocking by themselves: the review judges them (review.md).
     sq_mutants_diff "$WT" >"$OUT/cargo-mutants.txt" 2>&1
     cm=$(grep -E 'mutants tested|^summary:' "$OUT/cargo-mutants.txt" | sed 's/^summary: //' |
         paste -s -d ';' | sed 's/;/; /g')
+    [ -n "$cm" ] || cm="failed, see log: $OUT/cargo-mutants.txt"
 else
     cm="not run: needs mutation: true, $why"
 fi

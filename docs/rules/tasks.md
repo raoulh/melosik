@@ -75,9 +75,10 @@ Links to the full sections of docs/, hw/ and src/.
 
 ## Mutants `tasks/<ID>.mut.json`
 
-Written by the reviewer (or test-engineer) after the implementation, never by the implementer:
-five guards at most without `mutation: true`. Run by `bin/verify` whenever the file exists
-(see `bin/README.md`).
+Written after the implementation, never by the implementer: by test-engineer before the review
+with `mutation: true`, otherwise by the reviewer, five guards at most. Run by `bin/verify`
+whenever the file exists, also once archived in `docs/archive/tasks/` (see `bin/README.md`).
+The list is never empty.
 
 ```json
 {

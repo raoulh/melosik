@@ -12,7 +12,7 @@
 
 ## On what
 Never a worktree or a build for a review. The reviewer reads:
-1. the task file `docs/tasks/<ID>.md`;
+1. the task file `docs/tasks/<ID>.md` (`docs/archive/tasks/` once the task is closed);
 2. the diff: `gh pr diff <n>` if a PR exists, otherwise `scratch/<ID>/diff.patch`, written by
    explorer with `git diff main...<branch>`;
 3. the pack prepared by explorer: `scratch/<ID>/pack.md`;
@@ -43,9 +43,11 @@ explicit.
 ## Result
 - `scratch/<ID>/review.md` (or `hw-review.md`, `ui-review.md`, `security-review.md`): APPROVE
   or REQUEST CHANGES, SHA reviewed, `[blocking]` / `[nit]` findings with file:line.
-- When the task has guards to prove, the reviewer writes `docs/tasks/<ID>.mut.json` with its
-  first review. The orchestrator commits it with the fixes or with the closing commit, so
-  that it costs no extra CI run.
+- With `mutation: true`, test-engineer writes `docs/tasks/<ID>.mut.json` before the review:
+  without the file the CI is red and nothing is reviewed.
+- Otherwise, when the task has guards to prove, the reviewer writes it with its first review.
+  The orchestrator commits it with the fixes or with the closing commit, so that it costs no
+  extra CI run.
 - REQUEST CHANGES: the orchestrator launches a **new** agent on the existing branch with the
   review file. The previous agent is never woken up. After three review cycles the
   orchestrator chooses between a short fourth round and a follow-up task, and tells the

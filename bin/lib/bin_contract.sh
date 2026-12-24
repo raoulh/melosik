@@ -198,27 +198,42 @@ expect 0 'release/melosik: +ELF' "build: --target host on a shallow clone" \
 rm -rf "$FX/.git"
 
 lib "$GOOD"
-mkdir -p "$FX/docs/tasks"
+mkdir -p "$FX/docs/tasks" "$FX/docs/archive/tasks"
+rm -f "$FX"/docs/tasks/FX.* "$FX"/docs/archive/tasks/FX.*
 
-# choice <flag> <mut.json: yes|no> <runners>
+# choice <folder under docs> <flag> <mut.json: yes|no> <runners>
 choice() {
-    local got
-    printf -- '---\nmutation: %s\n---\n' "$1" >"$FX/docs/tasks/FX.md"
-    rm -f "$FX/docs/tasks/FX.mut.json"
-    [ "$2" = yes ] && : >"$FX/docs/tasks/FX.mut.json"
+    local got d=$FX/docs/$1
+    printf -- '---\nmutation: %s\n---\n' "$2" >"$d/FX.md"
+    rm -f "$d/FX.mut.json"
+    [ "$3" = yes ] && : >"$d/FX.mut.json"
     got=$(SQ_TASK_ID=FX sq_mutant_runners "$FX")
-    if [ "$got" = "$3" ]; then
-        echo "ok   verify: mutant runners, mutation $1, file $2"
+    if [ "$got" = "$4" ]; then
+        echo "ok   verify: mutant runners, $1, mutation $2, file $3"
     else
-        echo "FAIL verify: mutant runners, mutation $1, file $2: '$got', expected '$3'"
+        echo "FAIL verify: mutant runners, $1, mutation $2, file $3: '$got', expected '$4'"
         failed=1
     fi
+    rm -f "$d"/FX.*
 }
-choice true yes 'json diff'
-choice true no 'json diff'
-choice false yes json
-choice false no ''
-rm -f "$FX/docs/tasks/FX.md"
+for d in tasks archive/tasks; do
+    choice "$d" true yes 'json diff'
+    choice "$d" true no 'json diff'
+    choice "$d" false yes json
+    choice "$d" false no ''
+done
+
+# refused <label> <pattern> <content>: an archived mut.json that the runner rejects before it
+# runs anything.
+refused() {
+    printf '%s\n' "$3" >"$FX/docs/archive/tasks/FX.mut.json"
+    expect 1 "$2" "verify: mut.json runner, $1" \
+        python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$SCRATCH/tmp/bin-contract-mut-$(basename "$WT")"
+}
+refused 'empty list' '^summary: mut.json: error, no mutant in FX.mut.json' '{"mutants": []}'
+refused 'no list' '^summary: mut.json: error, FX.mut.json is not a mutant list' '{}'
+refused 'invalid JSON' '^summary: mut.json: error, FX.mut.json is not a mutant list' '{'
+rm -f "$FX/docs/archive/tasks/FX.mut.json"
 
 cat >"$FX/docs/tasks/FX.mut.json" <<'EOF'
 {"task": "FX", "repo": "melosik", "mutants": [

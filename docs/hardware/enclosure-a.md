@@ -501,9 +501,11 @@ standby circuit beside the body (1.06 mm).
   until /ENABLE is low and the booster high (bench log:
   [header and enable current](bench-log.md#amp-pro-header-voltages-and-enable-current), 2026-12-19;
   [pull-ups](bench-log.md#i2c-pull-ups-and-read-errors), 2026-12-20). Still to be measured: the
-  /ENABLE pull-up (ohmmeter from pin 8 to pin 2 or 4, amp unpowered), the I2C error rate and rise time
-  on a soldered harness, how its MA12070P gets its clock without MCLK, and whether it plays at 9.0 V
-  (9 V minimum in its readme, 12 V in its manual). See [audio.md](audio.md#usb-to-i2s-bridge).
+  /ENABLE pull-up (ohmmeter from pin 8 to pin 2 or 4, amp unpowered), the I2C rise time and an
+  i2c-scan run on the hand-soldered bridge board (its firmware counted no I2C failure,
+  [bench log](bench-log.md#playback-from-lms-and-change-of-rate), 2026-12-24), how its MA12070P
+  gets its clock without MCLK, and whether it plays at 9.0 V (9 V minimum in its readme, 12 V in
+  its manual). See [audio.md](audio.md#usb-to-i2s-bridge).
 
 ### Jack and switch
 

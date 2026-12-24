@@ -60,6 +60,14 @@ pub enum TransportKey {
     Seek(f32),
 }
 
+/// A switch moved on screen, and the request that carries it.
+#[derive(Clone, Debug)]
+struct Switched {
+    id: String,
+    on: bool,
+    seq: u64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Model {
     lang: Lang,
@@ -84,9 +92,16 @@ pub struct Model {
     asleep: bool,
     snooze_min: u32,
     alarms: Vec<LmsAlarm>,
+    /// The player's switch over all its alarms: off, none rings and every row shows off.
+    alarms_on: bool,
+    /// LMS took an alarm but not the player's switch. Said only while the copy has the switch
+    /// off: it may have been on in LMS all along.
+    left_off: bool,
+    /// The latest request that turns the alarms on.
+    turn_on_seq: Option<u64>,
     alarm_lane: Tickets,
     /// Switches moved on screen, shown until LMS refuses them or the read-back arrives.
-    switched: Vec<(String, bool)>,
+    switched: Vec<Switched>,
     /// The latest alarm change has no answer yet: a list posted meanwhile predates it.
     switch_pending: bool,
     editor: Option<Editor>,
@@ -149,6 +164,9 @@ impl Model {
             snooze_min: DEFAULT_SNOOZE_MIN,
             asleep: false,
             alarms: Vec::new(),
+            alarms_on: true,
+            left_off: false,
+            turn_on_seq: None,
             alarm_lane: Tickets::new(Lane::Alarms),
             switched: Vec::new(),
             switch_pending: false,
@@ -271,11 +289,17 @@ impl Model {
         rows
     }
 
-    fn shown_enabled(&self, alarm: &LmsAlarm) -> bool {
+    fn tapped(&self, alarm: &LmsAlarm) -> Option<bool> {
         self.switched
             .iter()
-            .find(|(id, _)| *id == alarm.id)
-            .map_or(alarm.spec.enabled, |(_, on)| *on)
+            .find(|s| s.id == alarm.id)
+            .map(|s| s.on)
+    }
+
+    /// Whether the row shows the alarm as one that will ring.
+    fn shown_enabled(&self, alarm: &LmsAlarm) -> bool {
+        self.tapped(alarm)
+            .unwrap_or(alarm.spec.enabled && self.alarms_on)
     }
 
     /// No alarm is changed without the server: the local copy would go out of step with it.
@@ -295,13 +319,23 @@ impl Model {
         spec.enabled = !self.shown_enabled(alarm);
         // Sent back, a default volume would become the alarm's own.
         spec.volume = None;
-        self.switched.retain(|(other, _)| *other != id);
-        self.switched.push((id.clone(), spec.enabled));
+        let ticket = self.alarm_lane.issue();
+        self.switched.retain(|s| s.id != id);
+        self.switched.push(Switched {
+            id: id.clone(),
+            on: spec.enabled,
+            seq: ticket.seq,
+        });
         self.switch_pending = true;
-        Some(UiCommand::Lms(LmsRequest {
-            ticket: self.alarm_lane.issue(),
-            action: LmsAction::AlarmUpdate { id, spec },
-        }))
+        self.left_off = false;
+        // Whatever the copy says of the player's switch: it may have moved since.
+        let action = if spec.enabled {
+            self.turn_on_seq = Some(ticket.seq);
+            LmsAction::AlarmTurnOn { id, spec }
+        } else {
+            LmsAction::AlarmUpdate { id, spec }
+        };
+        Some(UiCommand::Lms(LmsRequest { ticket, action }))
     }
 
     /// The queue to the io thread was full: the switches go back to the local copy.
@@ -315,9 +349,10 @@ impl Model {
         let Some(alarm) = self.alarm_rows().get(index).copied() else {
             return false;
         };
-        // A switch the server took but has not read back yet: OK must not undo it.
+        // A switch the server took but has not read back yet: OK must not undo it. The
+        // player's switch stays out of it: saved, it would erase the alarm's own state.
         let mut alarm = alarm.clone();
-        alarm.spec.enabled = self.shown_enabled(&alarm);
+        alarm.spec.enabled = self.tapped(&alarm).unwrap_or(alarm.spec.enabled);
         self.show_editor(Editor::existing(&alarm, self.alarm_volume.default_volume()));
         true
     }
@@ -327,6 +362,7 @@ impl Model {
     }
 
     fn show_editor(&mut self, editor: Editor) {
+        self.left_off = false;
         self.swipe.close();
         self.alarm_volume.close();
         self.editor = Some(editor);
@@ -373,10 +409,11 @@ impl Model {
         let editor = self.editor.as_mut().filter(|e| !e.saving)?;
         let action = editor.send(self.alarm_volume.default_volume())?;
         self.switch_pending = true;
-        Some(UiCommand::Lms(LmsRequest {
-            ticket: self.alarm_lane.issue(),
-            action,
-        }))
+        let ticket = self.alarm_lane.issue();
+        if matches!(&action, LmsAction::AlarmAdd(spec) if spec.enabled) {
+            self.turn_on_seq = Some(ticket.seq);
+        }
+        Some(UiCommand::Lms(LmsRequest { ticket, action }))
     }
 
     /// The queue to the io thread was full: OK gets no answer.
@@ -387,8 +424,20 @@ impl Model {
         }
     }
 
-    /// An answer to an older request than the lane's latest is dropped.
+    /// An answer to an older request than the lane's latest is dropped, except for the alarms
+    /// it leaves off: when the list reads the same, nothing else puts their rows right.
     fn answer(&mut self, answer: &LmsAnswer, at: Duration) {
+        let left_off = matches!(answer.result, Err(LmsFailure::AlarmsLeftOff(_)));
+        if left_off {
+            self.left_off = true;
+            self.switched.retain(|s| !s.on);
+        } else if answer.ticket.lane == Lane::Alarms {
+            if answer.result.is_err() {
+                self.switched.retain(|s| s.seq != answer.ticket.seq);
+            } else if self.turn_on_seq == Some(answer.ticket.seq) {
+                self.left_off = false;
+            }
+        }
         if self.transport.is_latest(answer.ticket) {
             self.transport_failure = answer.result.as_ref().err().map(|f| (f.clone(), at));
         } else if answer.ticket.lane == Lane::AlarmDefault {
@@ -405,6 +454,8 @@ impl Model {
             if self.editor.as_ref().is_some_and(|e| e.saving) {
                 match answer.result.as_ref().err() {
                     None => self.editor_close(),
+                    // The alarm is saved: a second OK would add it twice. The list says the rest.
+                    Some(_) if left_off => self.editor_close(),
                     Some(failure) => {
                         tracing::warn!(%failure, "alarm not saved");
                         if let Some(editor) = self.editor.as_mut() {
@@ -475,6 +526,14 @@ impl Model {
                 self.alarms = list.clone();
                 self.refresh_editor_volume();
                 if !self.switch_pending {
+                    self.switched.clear();
+                }
+            }
+            UiUpdate::AlarmsOn(on) => {
+                self.alarms_on = *on;
+                if *on {
+                    self.left_off = false;
+                } else if !self.switch_pending {
                     self.switched.clear();
                 }
             }
@@ -843,6 +902,10 @@ impl Model {
             data.banner = true;
             data.banner_title = lang.label(Label::ServerUnreachable).into();
             data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
+        } else if self.left_off && !self.alarms_on {
+            data.banner = true;
+            data.banner_title = lang.label(Label::AlarmLeftOff).into();
+            data.banner_sub = lang.label(Label::AlarmsNotTurnedOn).into();
         }
         data
     }
@@ -1987,6 +2050,233 @@ mod tests {
         }
     }
 
+    fn turn_on(command: Option<UiCommand>) -> (u64, String, melosik_core::AlarmSpec) {
+        match command {
+            Some(UiCommand::Lms(LmsRequest {
+                ticket,
+                action: LmsAction::AlarmTurnOn { id, spec },
+            })) => {
+                assert_eq!(ticket.lane, Lane::Alarms);
+                assert!(spec.enabled);
+                (ticket.seq, id, spec)
+            }
+            other => panic!("not an alarm turned on: {other:?}"),
+        }
+    }
+
+    fn left_off() -> Result<LmsReply, LmsFailure> {
+        Err(LmsFailure::AlarmsLeftOff("refused".into()))
+    }
+
+    /// The state each row shows.
+    fn shown(m: &Model) -> Vec<bool> {
+        rows(m).into_iter().map(|(_, _, on)| on).collect()
+    }
+
+    fn banner(m: &Model) -> Option<(String, String)> {
+        let d = m.alarms_view(S(0));
+        d.banner
+            .then(|| (d.banner_title.to_string(), d.banner_sub.to_string()))
+    }
+
+    /// The list with every alarm shown off by the player's switch.
+    fn switched_off() -> Model {
+        let mut m = connected(Lang::En);
+        assert!(m.apply(&UiUpdate::AlarmsOn(false), S(0)));
+        m
+    }
+
+    #[test]
+    fn the_player_switch_shows_every_alarm_off_and_the_editor_keeps_the_state_of_each() {
+        let mut m = switched_off();
+        assert_eq!(shown(&m), [false; 3]);
+        assert_eq!(banner(&m), None, "nothing was refused");
+        for (index, own) in [(0, true), (1, false)] {
+            assert!(m.editor_open(index));
+            m.editor_step(Field::Hour, 1);
+            let (seq, _, spec) = update(m.editor_ok());
+            assert_eq!(spec.enabled, own, "row {index}");
+            m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+            assert!(!m.editor_is_open());
+        }
+        m.apply(&UiUpdate::AlarmsOn(true), S(0));
+        assert_eq!(shown(&m), [true, false, true]);
+    }
+
+    #[test]
+    fn turning_an_alarm_on_brings_the_others_back_once_the_player_switch_is_on() {
+        let mut m = switched_off();
+        let (seq, id, _) = turn_on(m.alarm_toggle(0));
+        assert_eq!(id, "b");
+        assert_eq!(shown(&m), [true, false, false]);
+        // A reading that crossed the request does not move the switch under the finger.
+        m.apply(&UiUpdate::AlarmsOn(false), S(0));
+        assert_eq!(shown(&m), [true, false, false]);
+        m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+        assert_eq!(shown(&m), [true, false, false], "the others wait for LMS");
+        m.apply(&UiUpdate::AlarmsOn(true), S(0));
+        assert_eq!(shown(&m), [true, false, true]);
+        assert_eq!(banner(&m), None);
+
+        // Switched off elsewhere after the answer: nothing rings, nothing shows on.
+        m.apply(&UiUpdate::AlarmsOn(false), S(0));
+        assert_eq!(shown(&m), [false; 3]);
+    }
+
+    #[test]
+    fn an_alarm_left_off_by_the_player_switch_shows_off_and_the_list_says_so() {
+        let mut m = switched_off();
+        let (seq, ..) = turn_on(m.alarm_toggle(1));
+        assert!(m.apply(&alarm_answer(seq, left_off()), S(0)));
+        assert_eq!(shown(&m), [false; 3]);
+        let said = |title: &str, sub: &str| Some((title.to_owned(), sub.to_owned()));
+        let en = said("Alarm saved, but off", "LMS did not turn the alarms on");
+        assert_eq!(banner(&m), en);
+        // The alarm itself was changed: its read-back does not clear the message.
+        let mut read = alarms();
+        read[1].spec.enabled = true;
+        m.apply(&UiUpdate::Alarms(read.clone()), S(0));
+        assert_eq!(shown(&m), [false; 3]);
+        assert_eq!(banner(&m), en);
+        m.apply(&UiUpdate::Network(false), S(0));
+        assert_eq!(banner(&m).map(|b| b.0), Some("No network".into()));
+        m.apply(&UiUpdate::Network(true), S(0));
+        assert_eq!(banner(&m), en);
+        m.apply(&UiUpdate::AlarmsOn(true), S(0));
+        assert_eq!(banner(&m), None);
+        assert_eq!(shown(&m), [true; 3]);
+
+        let mut m = connected(Lang::Fr);
+        m.apply(&UiUpdate::AlarmsOn(false), S(0));
+        m.apply(&alarm_answer(1, left_off()), S(0));
+        assert_eq!(
+            banner(&m),
+            said(
+                "Réveil enregistré, mais éteint",
+                "LMS n'a pas réactivé les réveils"
+            )
+        );
+    }
+
+    #[test]
+    fn no_banner_says_off_over_alarms_the_player_switch_lets_ring() {
+        let mut m = connected(Lang::En);
+        let (seq, ..) = turn_on(m.alarm_toggle(1));
+        m.apply(&alarm_answer(seq, left_off()), S(0));
+        let mut taken = alarms();
+        taken[1].spec.enabled = true;
+        m.apply(&UiUpdate::Alarms(taken), S(0));
+        assert_eq!(shown(&m), [true; 3]);
+        assert_eq!(banner(&m), None);
+
+        // The copy was behind: the switch was off in LMS.
+        m.apply(&UiUpdate::AlarmsOn(false), S(0));
+        assert_eq!(shown(&m), [false; 3]);
+        assert!(banner(&m).is_some());
+    }
+
+    /// The switch then goes off in LMS before the screen saw it on.
+    #[test]
+    fn the_banner_ends_with_the_next_alarm_turned_on() {
+        let mut m = switched_off();
+        turn_on(m.alarm_toggle(0));
+        let (seq, ..) = turn_on(m.alarm_toggle(1));
+        m.apply(&alarm_answer(seq - 1, left_off()), S(0));
+        assert!(banner(&m).is_some());
+        m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+        m.apply(&UiUpdate::AlarmsOn(false), S(0));
+        assert_eq!(banner(&m), None);
+
+        let mut m = switched_off();
+        turn_on(m.alarm_toggle(0));
+        m.editor_new();
+        let Some(UiCommand::Lms(LmsRequest { ticket, .. })) = m.editor_ok() else {
+            panic!("no addition");
+        };
+        m.apply(&alarm_answer(ticket.seq - 1, left_off()), S(0));
+        assert!(banner(&m).is_some());
+        m.apply(&alarm_answer(ticket.seq, Ok(LmsReply::Done)), S(0));
+        assert_eq!(banner(&m), None);
+    }
+
+    /// The local alarm posts what LMS took, then what it reads: the last one may be all the
+    /// screen sees, equal to what it had before the tap.
+    #[test]
+    fn an_alarm_turned_on_here_then_off_elsewhere_shows_off() {
+        for seen_on in [true, false] {
+            let mut m = switched_off();
+            let (seq, ..) = turn_on(m.alarm_toggle(0));
+            m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+            if seen_on {
+                m.apply(&UiUpdate::AlarmsOn(true), S(0));
+            }
+            m.apply(&UiUpdate::AlarmsOn(false), S(0));
+            assert_eq!(shown(&m), [false; 3], "by the switch, seen on: {seen_on}");
+
+            let mut m = connected(Lang::En);
+            let (seq, ..) = turn_on(m.alarm_toggle(1));
+            m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+            if seen_on {
+                let mut taken = alarms();
+                taken[1].spec.enabled = true;
+                m.apply(&UiUpdate::Alarms(taken), S(0));
+            }
+            m.apply(&UiUpdate::Alarms(alarms()), S(0));
+            assert_eq!(shown(&m), [true, false, true], "by itself: {seen_on}");
+        }
+    }
+
+    /// A second OK would add the alarm twice.
+    #[test]
+    fn an_alarm_added_but_left_off_closes_the_editor() {
+        let mut m = switched_off();
+        m.editor_new();
+        let Some(UiCommand::Lms(LmsRequest {
+            ticket,
+            action: LmsAction::AlarmAdd(spec),
+        })) = m.editor_ok()
+        else {
+            panic!("no addition");
+        };
+        assert!(spec.enabled);
+        m.apply(&alarm_answer(ticket.seq, left_off()), S(0));
+        assert!(!m.editor_is_open());
+        assert!(banner(&m).is_some());
+        m.editor_new();
+        m.editor_close();
+        assert_eq!(banner(&m), None, "read before the next change");
+    }
+
+    /// The list reads the same after the failure, so that no read-back moves the row.
+    #[test]
+    fn an_alarm_not_turned_on_shows_off_even_when_a_later_request_passes() {
+        let mut m = switched_off();
+        let (refused, ..) = turn_on(m.alarm_toggle(1));
+        let (seq, ..) = turn_on(m.alarm_toggle(0));
+        assert_eq!(shown(&m), [true, true, false]);
+        m.apply(
+            &alarm_answer(refused, Err(LmsFailure::Failed("no".into()))),
+            S(0),
+        );
+        assert_eq!(shown(&m), [true, false, false]);
+        m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+        m.apply(&UiUpdate::AlarmsOn(true), S(0));
+        assert_eq!(shown(&m), [true, false, true]);
+    }
+
+    #[test]
+    fn a_later_request_does_not_hide_that_the_alarms_stay_off() {
+        let mut m = switched_off();
+        turn_on(m.alarm_toggle(0));
+        let (seq, ..) = turn_on(m.alarm_toggle(1));
+        m.apply(&alarm_answer(seq - 1, left_off()), S(0));
+        assert_eq!(shown(&m), [false; 3]);
+        assert!(banner(&m).is_some());
+        let (_, id, _) = turn_on(m.alarm_toggle(0));
+        assert_eq!(id, "b", "tapping the switch again is the retry");
+        assert_eq!(banner(&m), None);
+    }
+
     fn alarm_answer(seq: u64, result: Result<LmsReply, LmsFailure>) -> UiUpdate {
         UiUpdate::Answer(LmsAnswer {
             ticket: Ticket {
@@ -2001,7 +2291,7 @@ mod tests {
     #[test]
     fn the_switch_sends_the_spec_with_only_enabled_flipped_and_moves_at_once() {
         let mut m = connected(Lang::En);
-        let (seq, id, spec) = update(m.alarm_toggle(1));
+        let (seq, id, spec) = turn_on(m.alarm_toggle(1));
         assert_eq!((seq, id.as_str()), (1, "a"));
         let mut expected = alarms()[1].spec.clone();
         expected.enabled = true;
@@ -2027,9 +2317,8 @@ mod tests {
     fn a_refused_switch_comes_back() {
         let mut m = connected(Lang::En);
         update(m.alarm_toggle(0));
-        let (seq, _, spec) = update(m.alarm_toggle(0));
-        assert!(spec.enabled, "the second tap flips what the screen shows");
-        assert_eq!(seq, 2);
+        let (seq, ..) = turn_on(m.alarm_toggle(0));
+        assert_eq!(seq, 2, "the second tap flips what the screen shows");
         update(m.alarm_toggle(0));
         assert!(!rows(&m)[0].2);
         m.apply(&alarm_answer(2, Err(LmsFailure::NotConnected)), S(0));
@@ -2191,7 +2480,7 @@ mod tests {
     #[test]
     fn the_editor_keeps_a_switch_not_read_back_yet() {
         let mut m = connected(Lang::En);
-        update(m.alarm_toggle(1));
+        turn_on(m.alarm_toggle(1));
         m.apply(&alarm_answer(1, Ok(LmsReply::Done)), S(0));
         assert!(m.editor_open(1));
         let (_, id, spec) = update(m.editor_ok());

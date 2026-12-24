@@ -112,8 +112,11 @@ pub enum UiUpdate {
     NowPlaying(NowPlaying),
     Menu(MenuPage),
     Queue(QueuePage),
-    /// The local alarm's copy of the server alarms, after each change.
+    /// The local alarm's copy of the server alarms, after each change. `enabled` is the alarm's
+    /// own state: it rings only when `AlarmsOn` is true too.
     Alarms(Vec<LmsAlarm>),
+    /// The player's switch for all its alarms.
+    AlarmsOn(bool),
     Settings(SettingsView),
     Battery(Option<BatteryView>),
     Ambient(AmbientView),

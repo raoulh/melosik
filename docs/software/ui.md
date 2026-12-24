@@ -748,7 +748,9 @@ Each request carries a `Ticket { lane, seq }`. A screen holds one `Tickets` per 
 `is_latest(ticket)` tells whether an answer is for the latest request of that lane. The
 answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the bridge, which
 coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not
-`is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale.
+`is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale. The
+`Alarms` lane is the exception: the bridge keeps all its answers, and an older error still
+puts back the switch it was for, or an alarm that will not ring could stay on on the screen.
 
 `result` is `Ok(LmsReply)` (`Done`, `Menu`, `Queue`, `Alarms`, `AlarmId`, the same type as
 `Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`, `Expired`,
@@ -779,10 +781,18 @@ under a fixed header and a fixed "Add an alarm" button; with no alarm, the empty
 instead. A row tap opens the editor on that alarm, Add on a new one. On the Clock screen the
 Next alarm card opens this list, and its add button opens the editor over it.
 
+While the player's switch for all its alarms is off (`UiUpdate::AlarmsOn`,
+[alarm.md](alarm.md#the-players-switch)), every row shows off, since none will ring.
+
 A switch tap sends `alarm update` with the alarm's whole spec and only `enabled` flipped, on
-the `Alarms` lane, and the switch moves at once (`set_row_data` on that row alone). The moved
-value is kept over the local copy until the read-back that follows the server's answer; an
-error answer to the lane's latest request, or a queue to the io thread that is full, puts the
+the `Alarms` lane, followed by the player's switch when the alarm is turned on: the other alarms
+come back when LMS took it. The tapped switch moves at once (`set_row_data` on that row alone). The moved
+value is kept over the local copy until the read-back that follows the server's answer. When LMS
+took the alarm but not the player's switch, the row goes back to off and the banner says "Alarm
+saved, but off", until an alarm is tapped or opened or the next one is turned on. It shows only
+while the copy has the player's switch off: over alarms that ring, it would be wrong. An
+error answer to an older request puts back the switch it was for. An error answer to the
+lane's latest request, or a queue to the io thread that is full, puts the
 switches back where the copy has them. A newer read-back during a pending request does not
 move a switch back.
 
@@ -842,7 +852,8 @@ columns are fixed instances, not a repeater over the editor's data: a repeater w
 its keys at every step and drop the touch the held key took.
 
 OK sends, on the `Alarms` lane, `alarm update` with the alarm's spec and only the time and the
-days changed (a switch the server took but has not read back yet is kept), the volume only when
+days changed (a switch the server took but has not read back yet is kept; the alarm's own state
+is sent, not the off shown for the player's switch), the volume only when
 the user changed it ("Use default" on an alarm with its own volume sends
 `AlarmReplace`, [lms.md](lms.md#alarms)), or `alarm add` for
 a new one: enabled, repeating, no URL, which LMS stores as `CURRENT_PLAYLIST`: the alarm plays
@@ -852,7 +863,8 @@ unreachable" banners show in place of the Volume row, with the time left before 
 it stands when the editor opens, the edits staying until Back) and while the
 previous OK has no answer; while that answer is awaited the ▲▼ keys and the day pills show
 dimmed and do nothing, so the time and the days stay what was sent. The editor closes on the answer and the list shows the read-back
-that follows. An answer other than success keeps the editor with the edits and a banner: "Server
+that follows; it closes too when a new alarm was added but left off by the player's switch: a
+second OK would add it twice, and the list says it. An answer other than success keeps the editor with the edits and a banner: "Server
 unreachable" with the host when the server is not connected; "Couldn't save the alarm" when the
 server refused the command, when the command expired or when the queue to the io thread was
 full, the server's text going to the log only. Back leaves without sending anything.

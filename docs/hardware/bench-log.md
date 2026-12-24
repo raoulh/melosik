@@ -153,6 +153,9 @@ of continuous playback, the latency and the levels at the amp header. Their step
 - Values, power-up: `errors` `0x00`, `accumulated` `0x4D` (bits 0, 2, 3 and 6), `0x00` after one `c`.
 - Values, one earlier plug: the amp did not answer, `i2c-failed` grew by 8 at each start and the
   LED blinked red. It answered after a replug. Cause not known.
+- Values, first firmware, I2S on GP2 to GP4, one pin off the wiring of this board, 16:13 to 16:33: amp found,
+  but `errors` at `0x04` (PLL) all the time, and the firmware cuts the amp after 60 s. Gone with the image for GP1
+  to GP3, at 16:42.
 - Values, idle: 588 status lines, all with `errors` and `accumulated` at `0x00`, /ERROR high, no I2C
   failure.
 - Values, playing: sound heard in the speaker. `errors` and `accumulated` stay at `0x00`, during and
@@ -195,3 +198,4 @@ of continuous playback, the latency and the levels at the amp header. Their step
   48 kHz, 366 s at 44.1 kHz), the rest idle. `errors` at `0x00` and /ERROR high on every line, no
   register out of place; underruns, overruns, amp resets, I2C failures, I2C bus recoveries and failed
   checks all at 0.
+- Still to do: one hour of continuous playback. These 528 s are the longest recorded so far.

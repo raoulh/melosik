@@ -2974,7 +2974,7 @@ impl OwnAlarm {
             IpAddr::V4(ip) => Some(ip),
             IpAddr::V6(_) => None,
         });
-        let (server, connected) = watch::channel(Some(ip.expect("an IPv4 address")));
+        let (server, connected) = watch::channel(None);
         // Room for every command of the run.
         let (engine, commands) = std::sync::mpsc::sync_channel(1024);
         let (tell, news) = server_news();
@@ -2986,6 +2986,9 @@ impl OwnAlarm {
             news,
         };
         let handle = spawn(&mut tasks, &config, mac, None, link);
+        // After the start, as in the app: the alarm reads the server's address on a change only,
+        // and one it does not know counts as unreachable.
+        server.send_replace(Some(ip.expect("an IPv4 address")));
         Self {
             handle,
             tell,

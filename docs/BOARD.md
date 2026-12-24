@@ -80,7 +80,7 @@ task file goes to `archive/tasks/`.
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
 | [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure, then answer the open choices (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable; `docs/hardware/enclosure-a.md`). `a-drawer` and `a-rear-cap` not before that |
-| [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | sq-111-enclosure-choices | SQ-110 | hw-designer | hw-reviewer | 🧑 | human: answer the six choices of the task file (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable). Then the drawer and the rear cap can be drawn for good |
+| [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | sq-111-enclosure-choices | SQ-110 | hw-designer | hw-reviewer | 🔨 | hw-designer: the answers of D-47 in the model, wires under the Luckfox, no support for the bridge board |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -736,8 +736,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a full settings queue drops a choice in silence, as for every setting;
   - no test covers the night Clock arriving during the slide back from the preview;
 - Hublot form in the CAD, left out of SQ-110 (reviews in `scratch/SQ-110/`):
-  - the choices of the human and the text points of the second review are SQ-111; the decision that
-    amends D-9, D-10 and D-41 is written with the answers;
+  - the choices of the human (D-47) and the text points of the second review are SQ-111;
   - gauge and fuse of the wires from the battery to the amp, before the first power-up;
   - length of the screen ribbon: measure the tail of the screen before buying it;
   - no price read yet for a few screws, the feet, the foam, the sealant and the ribbon;

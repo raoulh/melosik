@@ -23,16 +23,16 @@ close_idle_s = 5
 
 # Speaker protection. Both high-pass sections make one 4th-order Butterworth: without it the cone
 # travels past its Xmax below the tuning. The threshold holds a sine under 12 W, the limit as long
-# as the tuning is not measured. It depends on the voltage a full-scale signal gives at the speaker
-# terminals, not yet measured: it is set for the highest one the amp datasheets allow
-# (docs/hardware/audio.md, "High-pass filter").
+# as the tuning is not measured. It comes from the voltage measured at the speaker terminals of the
+# AMP Pro, 19.8 V RMS at full scale: another amp may give more and needs its own threshold
+# (docs/hardware/audio.md, "Voltage at full scale").
 [eq]
 preamp_db = 0.0
 filters = [
   { type = "highpass", freq_hz = 60.0, q = 0.5412, gain_db = 0.0 },
   { type = "highpass", freq_hz = 60.0, q = 1.3066, gain_db = 0.0 },
 ]
-limiter.threshold_db = -10.5
+limiter.threshold_db = -9.5
 limiter.release_ms = 100
 
 [display]

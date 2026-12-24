@@ -407,10 +407,21 @@ The screens are fed by the controller on the io thread ([lms.md](lms.md#expected
   knob. It follows the `mixer volume` of the status, which LMS reads from its preference, not
   the volume frames of the player: LMS sends one every 50 ms to fade a pause, a resume or a
   track start, and only the audio output follows those. The first status after a connection
-  shows nothing.
-  While the knob turns, the banner counts its notches from the value shown and ignores the
-  status: LMS sends it 1.3 s after a change, so one read in between is older. 2.5 s after the
-  last notch (`KNOB_HOLD`), the last status has the final word, a step LMS refused included.
+  shows nothing. A muted player shows 0, and a notch counts from there.
+  The controller session turns the notches into a volume, from 0 to 100, in one place
+  (`Knob`), and gives the same value to the banner and to LMS
+  ([lms.md](lms.md#knob-volume)):
+  - A notch turned before LMS has told its volume, or after a command that failed, does
+    nothing: no banner, nothing sent. It has the status read at once, one read at a time. After
+    a failure, only a status read since then lets the notches count again: one LMS pushes on
+    its own shows, but may be older than the command.
+  - A status without `mixer volume` comes from a player without volume setting: the banner
+    stays as it is and the notches do nothing.
+  - While the knob turns, it wins over another controller: the banner ignores the status, and
+    each notch sends the value shown. LMS sends its status 1.3 s after a volume change, so one
+    read in between is older.
+  - 2.5 s after the last notch (`KNOB_HOLD`), the knob is let go: nothing leaves any more, the
+    status is read again and LMS wins, whoever set its volume.
 
 The cover is asked from LMS at the side the layout shows it (720 before the first layout),
 cached on disk, then handed to the art thread. A resize that changes the cover side asks it
@@ -421,8 +432,8 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme), each with whether the menu or a link opened it, and whether the full-screen
-menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
+Settings, Language, Night theme, its preview), each with whether the menu or a link opened it,
+and whether the full-screen menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
 `menu-open` back from it. `wire_navigation` connects the window callbacks to it on the UI
 thread; every step is a few vector operations, nothing waits.
 
@@ -721,7 +732,7 @@ would all be replayed once it answers again, a Next skipping several tracks.
 In the session ([lms.md](lms.md#expected-behavior)):
 
 - LMS commands run through `Client::perform`, one at a time, in the order they were sent.
-  The Cometd stream, the knob volume steps and the cover fetches are other arms of the same
+  The Cometd stream, the volume of the knob and the cover fetches are other arms of the same
   `select!`: a slow command delays none of them.
 - While the connection is not `Connected`, a command is answered `NotConnected` at once, so
   a key never waits for a reconnection. A command already sent when the connection drops is
@@ -747,7 +758,9 @@ Each request carries a `Ticket { lane, seq }`. A screen holds one `Tickets` per 
 `is_latest(ticket)` tells whether an answer is for the latest request of that lane. The
 answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the bridge, which
 coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not
-`is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale.
+`is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale. The
+`Alarms` lane is the exception: the bridge keeps all its answers, and an older error still
+puts back the switch it was for, or an alarm that will not ring could stay on on the screen.
 
 `result` is `Ok(LmsReply)` (`Done`, `Menu`, `Queue`, `Alarms`, `AlarmId`, the same type as
 `Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`, `Expired`,
@@ -778,10 +791,18 @@ under a fixed header and a fixed "Add an alarm" button; with no alarm, the empty
 instead. A row tap opens the editor on that alarm, Add on a new one. On the Clock screen the
 Next alarm card opens this list, and its add button opens the editor over it.
 
+While the player's switch for all its alarms is off (`UiUpdate::AlarmsOn`,
+[alarm.md](alarm.md#the-players-switch)), every row shows off, since none will ring.
+
 A switch tap sends `alarm update` with the alarm's whole spec and only `enabled` flipped, on
-the `Alarms` lane, and the switch moves at once (`set_row_data` on that row alone). The moved
-value is kept over the local copy until the read-back that follows the server's answer; an
-error answer to the lane's latest request, or a queue to the io thread that is full, puts the
+the `Alarms` lane, followed by the player's switch when the alarm is turned on: the other alarms
+come back when LMS took it. The tapped switch moves at once (`set_row_data` on that row alone). The moved
+value is kept over the local copy until the read-back that follows the server's answer. When LMS
+took the alarm but not the player's switch, the row goes back to off and the banner says "Alarm
+saved, but off", until an alarm is tapped or opened or the next one is turned on. It shows only
+while the copy has the player's switch off: over alarms that ring, it would be wrong. An
+error answer to an older request puts back the switch it was for. An error answer to the
+lane's latest request, or a queue to the io thread that is full, puts the
 switches back where the copy has them. A newer read-back during a pending request does not
 move a switch back.
 
@@ -841,7 +862,8 @@ columns are fixed instances, not a repeater over the editor's data: a repeater w
 its keys at every step and drop the touch the held key took.
 
 OK sends, on the `Alarms` lane, `alarm update` with the alarm's spec and only the time and the
-days changed (a switch the server took but has not read back yet is kept), the volume only when
+days changed (a switch the server took but has not read back yet is kept; the alarm's own state
+is sent, not the off shown for the player's switch), the volume only when
 the user changed it ("Use default" on an alarm with its own volume sends
 `AlarmReplace`, [lms.md](lms.md#alarms)), or `alarm add` for
 a new one: enabled, repeating, no URL, which LMS stores as `CURRENT_PLAYLIST`: the alarm plays
@@ -851,7 +873,8 @@ unreachable" banners show in place of the Volume row, with the time left before 
 it stands when the editor opens, the edits staying until Back) and while the
 previous OK has no answer; while that answer is awaited the ▲▼ keys and the day pills show
 dimmed and do nothing, so the time and the days stay what was sent. The editor closes on the answer and the list shows the read-back
-that follows. An answer other than success keeps the editor with the edits and a banner: "Server
+that follows; it closes too when a new alarm was added but left off by the player's switch: a
+second OK would add it twice, and the list says it. An answer other than success keeps the editor with the edits and a banner: "Server
 unreachable" with the host when the server is not connected; "Couldn't save the alarm" when the
 server refused the command, when the command expired or when the queue to the io thread was
 full, the server's text going to the log only. Back leaves without sending anything.
@@ -910,8 +933,8 @@ busy opens the screen at its next take.
 
 ### Settings screen
 
-Opened from the menu, its header shows back, which leads to the menu. Three pages: `SettingsPage`
-and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage`
+Opened from the menu, its header shows back, which leads to the menu. Its pages: `SettingsPage`
+and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `NightPreviewPage`
 (`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
 (`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
 after each change; the file and its rules are in
@@ -938,12 +961,35 @@ after each change; the file and its rules are in
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
 - **Night theme**: amber, dimmed white or dark red, each row with a sample of the time in its
-  color. Kept in `settings.toml`, used the next time the night Clock shows.
+  color. A row opens the [preview](#night-theme-preview) of its theme and changes nothing by
+  itself. The choice is kept in `settings.toml`, used the next time the night Clock shows.
 - **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
   says so at the bottom of the Settings page, and the list scrolls above it, its last visible
   row cut so that the scroll shows. Its subtitle gives the reason: storage unavailable (the
   marker `paths.data_unavailable` exists at start-up, or the last write failed) or saved by a
   newer version of the app.
+
+### Night theme preview
+
+The night Clock itself (`NightClock`) in the theme shown, with the current time, date and next
+alarm, the theme name, a dot per theme and "Use this theme". The alarm line is higher than on
+the night Clock, to leave room for the dots and the key.
+
+- A horizontal swipe or a notch of the knob goes to the next or previous theme, in the order of
+  the list, and stops at both ends. The theme changes at once: nothing slides over the black.
+- "Use this theme" sends `SettingChange::NightTheme` and goes back to the list; the close key
+  goes back without sending anything.
+- The page takes the knob with `UiCommand::TakeKnob` like [Alarm volume](#alarm-volume), so
+  the player volume does not move. It is given back when the page is left, under a ringing
+  alarm and under the night Clock.
+- For five minutes after it opens, after a touch, a notch of the knob or a wake, it reports
+  itself as in use once a second: neither the light sensor nor `idle_s` interrupts it, and the
+  backlight stays at the day level. Then it stops, and the [night rules](#night-mode) apply as
+  on any page. By day it stays on screen until left.
+- The night Clock covers it instead of replacing it. Once woken, the preview is there for five
+  more minutes and takes the knob again. The touch or notch that wakes does nothing else; while
+  the night Clock shows, the knob is not taken. An alarm longer than `idle_s`, at night, leaves
+  the night Clock over the preview; a touch brings it back.
 
 ## States
 
@@ -998,7 +1044,8 @@ drives the backlight. Keys: [config.md](config.md#night).
 **Night Clock**
 - It shows when it is night and nobody touched the screen or the knob for `idle_s`. It
   replaces the page in use: the app goes back to the Clock, the menu closes and **an alarm
-  being edited is dropped without being saved**.
+  being edited is dropped without being saved**. The one exception is the
+  [theme preview](#night-theme-preview), found again on waking.
 - The first touch, or the first notch of the knob, lights the day Clock at full brightness and
   does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
   that a page is in use, once a second at most; on a desktop, moving the mouse counts.
@@ -1405,5 +1452,5 @@ pre-rendered glyphs (D-27).
 - Strip layout for enclosure B: mockup round to open when the time comes.
 - Settings: the LMS server and Player rows open nothing yet.
 - Night mode: the thresholds and the levels are starting values, to be set on the board.
-- Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
-  be confirmed or changed on the board with the real encoder.
+- Volume step per knob notch: 2 points (`VOLUME_STEP` in `melosik-ui`), not given by the
+  SPEC; to be confirmed or changed on the board with the real encoder.

@@ -1,6 +1,6 @@
 //! The LMS controller: follows the server, keeps a Cometd session with it, and feeds the screen
-//! with the connection, Now Playing and the cover; the knob's turns go to LMS as volume steps,
-//! and the screens' commands are performed one at a time.
+//! with the connection, Now Playing and the cover; the volume the knob sets goes to the banner
+//! and to LMS, and the screens' commands are performed one at a time.
 
 use std::future::pending;
 use std::net::Ipv4Addr;
@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture, join};
+use melosik_alarm::{Accepted, LocalAlarm};
 use melosik_core::{
-    ConnectionState, CoverImages, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
+    ConnectionState, CoverImages, CoverRef, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure,
+    LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
 use melosik_net::{CoverCache, CoverError, Download, LmsState, run_cometd};
@@ -21,8 +22,8 @@ use unicode_normalization::{UnicodeNormalization, is_nfc};
 use crate::alarm::TellAlarm;
 use crate::art::ArtHandle;
 use crate::commands::ToLms;
+use crate::knob::{KNOB_HOLD, Knob};
 use crate::thumbs::Thumbs;
-use crate::ui::KNOB_STEP;
 use crate::waveforms::{Source, Waveforms};
 
 /// Where covers go: the art thread, or nowhere without a screen.
@@ -79,7 +80,7 @@ pub struct Screen<C, P> {
     pub covers: C,
     pub cache: CoverCache,
     pub post: P,
-    /// Knob notches; each one is [`KNOB_STEP`] points of volume.
+    /// Knob notches.
     pub turns: mpsc::Receiver<i32>,
     pub commands: Commands,
     /// None without a screen.
@@ -134,6 +135,9 @@ fn failed(ticket: Ticket, why: LmsFailure) -> UiUpdate {
     })
 }
 
+/// First and longest wait before a failed status read is asked again on a live connection.
+const REREAD: (Duration, Duration) = (Duration::from_millis(500), Duration::from_secs(5));
+
 /// Why a session gave up its server.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum End {
@@ -167,7 +171,8 @@ pub async fn follow<T, F, C, P>(
     let mut no_network = false;
     loop {
         let Some(server) = target.clone() else {
-            // Notches turned with no server would step the volume of the next one.
+            // A notch left in the queue would count as soon as the next server tells its
+            // volume.
             tokio::select! {
                 changed = joined.changed() => {
                     if changed.is_err() {
@@ -266,10 +271,13 @@ where
     } = screen;
     let waveforms = waveforms.as_ref();
     let mut read = pin!(Fuse::terminated());
+    let mut again = pin!(Fuse::terminated());
+    let mut retries = Backoff::new(REREAD.0, REREAD.1);
     // One request at a time keeps them in the order they were asked.
     let mut perform = pin!(Fuse::terminated());
     let mut cover = pin!(Fuse::terminated());
-    let mut step = pin!(Fuse::terminated());
+    let mut volume = pin!(Fuse::terminated());
+    let mut hold = pin!(Fuse::terminated());
     let mut serving = pin!(
         join(
             async {
@@ -296,9 +304,12 @@ where
     let mut asked: Option<u32> = None;
     let mut on_screen = false;
     let mut resizes = covers.resizes();
-    let mut notches = 0i32;
+    let mut knob = Knob::default();
     loop {
-        let fresh = tokio::select! {
+        let mut reread = false;
+        // `fresh` comes from a read this session asked for.
+        let mut answered = false;
+        let fresh: Option<NowPlaying> = tokio::select! {
             changed = state.changed() => {
                 if changed.is_err() {
                     return End::Closed;
@@ -306,8 +317,13 @@ where
                 let now = state.borrow_and_update().clone();
                 if first || now.connection != last.connection {
                     post(UiUpdate::Connection(now.connection.clone()));
-                    if connected(&now.connection) && !connected(&last.connection) {
-                        read.set(now_playing(&rpc, latest.begin()).fuse());
+                    reread = connected(&now.connection) && !connected(&last.connection);
+                    if !connected(&now.connection) {
+                        knob.lost();
+                        volume.set(Fuse::terminated());
+                        hold.set(Fuse::terminated());
+                        again.set(Fuse::terminated());
+                        retries.success();
                     }
                 }
                 if first || now.no_network != last.no_network {
@@ -319,16 +335,42 @@ where
                 fresh
             }
             (ticket, result) = &mut read => match result {
-                Ok(np) if latest.accepts(ticket) => Some(np),
-                Ok(_) => {
+                Ok(np) if latest.accepts(ticket) => {
+                    answered = true;
+                    Some(np)
+                }
+                Ok(np) => {
                     tracing::debug!("lms: status read older than the last event, dropped");
+                    // Still asked after the failure: waiting for a newer one would leave
+                    // the knob dead for as long as LMS keeps pushing. The event that
+                    // overtook it may hold a newer volume, so one more read follows.
+                    if knob.doubted() {
+                        if let Some(volume) = np.volume {
+                            knob.confirmed();
+                            if let Some(level) = knob.told(volume) {
+                                post(UiUpdate::Volume(level));
+                            }
+                        }
+                        reread = true;
+                    }
                     None
                 }
                 Err(e) => {
-                    tracing::warn!("lms: status: {e}");
+                    if connected(&last.connection) && (latest.accepts(ticket) || knob.doubted()) {
+                        again.set(tokio::time::sleep(retries.failure()).fuse());
+                    }
+                    if retries.failures() <= 1 {
+                        tracing::warn!("lms: status: {e}");
+                    } else {
+                        tracing::debug!("lms: status, asked again: {e}");
+                    }
                     None
                 }
             },
+            () = &mut again => {
+                reread = true;
+                None
+            }
             (key, result) = &mut cover => {
                 match result {
                     Ok(images) => {
@@ -356,34 +398,55 @@ where
                 None
             }
             _ = &mut serving => None,
-            Some(delta) = turns.recv() => {
-                if connected(&last.connection) {
-                    notches = notches.saturating_add(delta);
-                    if step.is_terminated() {
-                        step.set(step_volume(&rpc, std::mem::take(&mut notches)).fuse());
-                    }
+            Some(notches) = turns.recv() => {
+                if let Some(level) = knob.turn(notches) {
+                    post(UiUpdate::Volume(level));
+                    hold.set(tokio::time::sleep(KNOB_HOLD).fuse());
                 } else {
-                    tracing::debug!("lms: not connected, knob notch dropped");
+                    tracing::debug!("lms: volume not known, knob notch dropped");
+                    reread = connected(&last.connection) && read.is_terminated();
                 }
                 None
             }
-            () = &mut step => {
-                if notches != 0 {
-                    step.set(step_volume(&rpc, std::mem::take(&mut notches)).fuse());
+            result = &mut volume => {
+                match result {
+                    // A status asked before the change may carry the volume from before.
+                    Ok(_) => reread = !read.is_terminated(),
+                    Err(e) => {
+                        tracing::warn!("lms: volume: {e}");
+                        knob.failed();
+                        hold.set(Fuse::terminated());
+                        reread = true;
+                    }
                 }
+                None
+            }
+            () = &mut hold => {
+                if volume.is_terminated() {
+                    knob.rest();
+                } else {
+                    tracing::warn!("lms: volume: no answer, given up");
+                    volume.set(Fuse::terminated());
+                    knob.failed();
+                }
+                // LMS pushes no status for a volume set back to what it last pushed.
+                reread = true;
                 None
             }
             (ticket, after, result) = &mut perform => {
                 commands.in_flight = None;
-                match (&result, after) {
-                    (Err(e), _) => tracing::warn!(?ticket, "lms: command: {e}"),
+                if let Err(e) = &result {
+                    tracing::warn!(?ticket, "lms: command: {e}");
+                }
+                match after {
                     // LMS pushes no status for a seek: without a read the bar keeps counting
                     // from the old position until the next event, maybe the end of the track.
-                    (Ok(_), After::Reread) => {
-                        read.set(now_playing(&rpc, latest.begin()).fuse());
+                    After::Reread => {
+                        reread = true;
                     }
-                    (Ok(_), After::Deleted(id)) => alarm.deleted(id),
-                    (Ok(_), After::Nothing) => {}
+                    After::Deleted(id) => alarm.deleted(id),
+                    After::Accepted(accepted) => alarm.accepted(accepted),
+                    After::Nothing => {}
                 }
                 post(UiUpdate::Answer(LmsAnswer { ticket, result }));
                 None
@@ -411,14 +474,45 @@ where
                 None
             }
         };
+        if reread {
+            again.set(Fuse::terminated());
+            read.set(now_playing(&rpc, latest.begin()).fuse());
+        }
+        if volume.is_terminated()
+            && let Some(level) = knob.to_send()
+        {
+            volume.set(set_volume(&rpc, level).fuse());
+        }
         let Some(mut np) = fresh else { continue };
         // Whatever a read in flight brings back is older than this.
         latest.cancel();
+        again.set(Fuse::terminated());
+        retries.success();
+        let level = np.volume;
         let want = np.track.as_ref().and_then(|t| t.cover.clone());
         composed(&mut np);
         let source = np.track.as_ref().and_then(Source::of);
         let playing = np.mode != PlayMode::Stop;
         post(UiUpdate::NowPlaying(np));
+        if connected(&last.connection) {
+            if let Some(level) = level {
+                if answered {
+                    knob.confirmed();
+                }
+                if let Some(level) = knob.told(level) {
+                    post(UiUpdate::Volume(level));
+                }
+            } else {
+                // The player has no volume setting, or no longer has one.
+                knob.lost();
+                volume.set(Fuse::terminated());
+                hold.set(Fuse::terminated());
+            }
+        }
+        // A doubt must end: a read is in flight, or one is asked.
+        if knob.doubted() && read.is_terminated() {
+            read.set(now_playing(&rpc, latest.begin()).fuse());
+        }
         if let Some(waveforms) = waveforms {
             waveforms.current(source, playing);
         }
@@ -509,12 +603,80 @@ async fn fetch<T: Transport>(
     (cover, images)
 }
 
-/// What a command that LMS accepted leaves to do here.
+/// What a command that LMS accepted, even in part, leaves to do here.
 enum After {
     Nothing,
     /// A seek is the one change LMS sends no event for.
     Reread,
     Deleted(String),
+    Accepted(Accepted),
+}
+
+fn after(action: LmsAction, result: &Result<LmsReply, RpcError>) -> After {
+    let accepted = |id: &str, spec, replaces, turned_on| {
+        let alarm = LmsAlarm {
+            id: id.to_owned(),
+            station: None,
+            spec,
+        };
+        After::Accepted(Accepted {
+            alarm: LocalAlarm::from(&alarm),
+            replaces,
+            turned_on,
+        })
+    };
+    match (action, result) {
+        (LmsAction::Seek(_), Ok(_)) => After::Reread,
+        (LmsAction::AlarmDelete { id }, Ok(_)) => After::Deleted(id),
+        (LmsAction::AlarmAdd(spec), Ok(LmsReply::AlarmId(id))) => {
+            let on = spec.enabled;
+            accepted(id, spec, Vec::new(), on)
+        }
+        (LmsAction::AlarmTurnOn { id, spec }, Ok(_)) => accepted(&id, spec, Vec::new(), true),
+        (LmsAction::AlarmUpdate { id, spec }, Ok(_)) => accepted(&id, spec, Vec::new(), false),
+        (
+            LmsAction::AlarmAdd(spec) | LmsAction::AlarmTurnOn { spec, .. },
+            Err(RpcError::AlarmsLeftOff { id, .. }),
+        ) => accepted(id, spec, Vec::new(), false),
+        (
+            LmsAction::AlarmReplace {
+                id,
+                copy,
+                mut spec,
+                default,
+                keep,
+            },
+            Ok(LmsReply::AlarmId(new)),
+        ) => {
+            // An alarm LMS already had got the value of the default, a new one follows it.
+            if *new == id || copy.as_ref() == Some(new) {
+                spec.volume = spec.volume.or(default);
+            }
+            let mut replaces = Vec::from_iter(copy);
+            if !keep {
+                replaces.push(id);
+            }
+            replaces.retain(|gone| gone != new);
+            accepted(new, spec, replaces, false)
+        }
+        // The delete failed: LMS has both.
+        (
+            LmsAction::AlarmReplace {
+                id,
+                copy,
+                mut spec,
+                default,
+                keep,
+            },
+            Err(RpcError::AlarmLeft { copy: left, .. }),
+        ) => {
+            if keep || copy.as_ref() == Some(left) {
+                spec.volume = spec.volume.or(default);
+            }
+            accepted(if keep { &id } else { left }, spec, Vec::new(), false)
+        }
+        _ => After::Nothing,
+    }
 }
 
 /// An alarm that rings, is snoozed or is about to ring here is not replaced: LMS and the local
@@ -533,28 +695,20 @@ async fn run<T: Transport>(
     if let Ok(LmsReply::Menu(page)) = &mut result {
         composed_menu(page);
     }
-    let after = match request.action {
-        LmsAction::Seek(_) => After::Reread,
-        LmsAction::AlarmDelete { id } => After::Deleted(id),
-        _ => After::Nothing,
-    };
+    let after = after(request.action, &result);
     (
         request.ticket,
         after,
         result.map_err(|e| match e {
             RpcError::AlarmLeft { copy, why } => LmsFailure::AlarmLeft { copy, why },
+            RpcError::AlarmsLeftOff { why, .. } => LmsFailure::AlarmsLeftOff(why),
             e => LmsFailure::Failed(e.to_string()),
         }),
     )
 }
 
-/// One step in flight at most: notches turned meanwhile are summed into the next one.
-async fn step_volume<T: Transport>(rpc: &Client<T>, notches: i32) {
-    let points = notches.saturating_mul(KNOB_STEP).clamp(-100, 100);
-    let step = i8::try_from(points).unwrap_or_default();
-    if let Err(e) = rpc.perform(&LmsAction::StepVolume(step)).await {
-        tracing::debug!("lms: volume step: {e}");
-    }
+async fn set_volume<T: Transport>(rpc: &Client<T>, level: u8) -> Result<LmsReply, RpcError> {
+    rpc.perform(&LmsAction::SetVolume(level)).await
 }
 
 #[cfg(test)]

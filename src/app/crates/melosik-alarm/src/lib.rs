@@ -112,6 +112,10 @@ pub struct Saved {
     pub version: u32,
     #[serde(default)]
     pub alarms: Vec<LocalAlarm>,
+    /// The player's switch for all its alarms: off, none rings, and each keeps its own state.
+    /// On in a file without it, whose alarms are already saved off when it was off.
+    #[serde(default = "on")]
+    pub alarms_on: bool,
     /// Unix seconds of the last occurrence that rang: a restart does not ring it again.
     #[serde(default)]
     pub last_fired: Option<u64>,
@@ -123,11 +127,16 @@ pub struct Saved {
     pub default_volume: Option<u8>,
 }
 
+fn on() -> bool {
+    true
+}
+
 impl Default for Saved {
     fn default() -> Self {
         Self {
             version: FILE_VERSION,
             alarms: Vec::new(),
+            alarms_on: on(),
             last_fired: None,
             snooze_s: None,
             default_volume: None,
@@ -147,6 +156,17 @@ pub struct AlarmConfig {
     pub ring_max: Duration,
     /// Local sound volume of an alarm without one, 0 to 100, until the server gives its default.
     pub volume: u8,
+}
+
+/// An alarm as the server just took it from this device: known before any new read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Accepted {
+    /// A volume or a shuffle mode of `None` was left as it is on the server.
+    pub alarm: LocalAlarm,
+    /// Alarms the server deleted in favour of this one.
+    pub replaces: Vec<String>,
+    /// The server turned the player's switch on with it. `false` says nothing of the switch.
+    pub turned_on: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -172,6 +192,12 @@ pub enum AlarmInput {
     },
     /// The alarms as the server has them now.
     Synced(Vec<LocalAlarm>),
+    /// The player's switch for all its alarms, as the server has it now. Given before the
+    /// alarms read with it.
+    AlarmsOn(bool),
+    /// The alarm and the switch together: one without the other would not ring, or would let
+    /// the old time ring.
+    Accepted(Accepted),
     /// The server no longer has the alarm of this id, deleted from this device.
     Deleted(String),
     /// The server's default alarm volume.
@@ -265,13 +291,10 @@ impl Told {
     }
 }
 
-/// Whether an alarm can still hold a ring: a one-shot alarm is disabled by its own ring.
-fn is_live(a: &LocalAlarm) -> bool {
-    a.enabled || !a.repeat
-}
-
 pub struct Scheduler {
+    /// `enabled` is the alarm's own state: ask `rings` whether it is armed.
     alarms: Vec<LocalAlarm>,
+    alarms_on: bool,
     cfg: AlarmConfig,
     tz: TimeZone,
     last_fired: Option<SystemTime>,
@@ -297,6 +320,7 @@ impl Scheduler {
     pub fn new(saved: Saved, cfg: AlarmConfig, tz: TimeZone) -> Self {
         Self {
             alarms: saved.alarms,
+            alarms_on: saved.alarms_on,
             cfg,
             tz,
             last_fired: saved
@@ -319,6 +343,15 @@ impl Scheduler {
             deleted: Vec::new(),
             dirty: false,
         }
+    }
+
+    fn rings(&self, a: &LocalAlarm) -> bool {
+        self.alarms_on && a.enabled
+    }
+
+    /// Whether an alarm can still hold a ring: a one-shot alarm is disabled by its own ring.
+    fn is_live(&self, a: &LocalAlarm) -> bool {
+        self.rings(a) || !a.repeat
     }
 
     /// The next ring, for the screen; `None` when nothing is due.
@@ -356,7 +389,7 @@ impl Scheduler {
             .iter()
             .filter(|a| {
                 current == Some(a.id.as_str())
-                    || a.enabled
+                    || self.rings(a)
                         && self
                             .next_after(a, now)
                             .is_some_and(|due| due <= now + ABOUT_TO_RING)
@@ -379,6 +412,7 @@ impl Scheduler {
         Saved {
             version: FILE_VERSION,
             alarms: self.alarms.clone(),
+            alarms_on: self.alarms_on,
             last_fired: self.last_fired.map(|t| {
                 t.duration_since(SystemTime::UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs())
@@ -392,8 +426,13 @@ impl Scheduler {
         self.server_snooze.unwrap_or(self.cfg.snooze)
     }
 
+    /// The alarms, each with its own state: none rings while [`Self::alarms_on`] is false.
     pub fn alarms(&self) -> &[LocalAlarm] {
         &self.alarms
+    }
+
+    pub fn alarms_on(&self) -> bool {
+        self.alarms_on
     }
 
     pub fn is_ringing(&self) -> bool {
@@ -432,6 +471,22 @@ impl Scheduler {
             AlarmInput::ServerAlarm(Some(alarm)) => self.server_alarm(&alarm, now, &mut out),
             AlarmInput::Server { connected } => self.connected = connected,
             AlarmInput::Synced(alarms) => self.sync(alarms, now, &mut out),
+            AlarmInput::AlarmsOn(on) => {
+                // The copy cannot tell a one-shot alarm that rang from one turned off: only the
+                // switch going off ends its snooze. One asked while off was asked on the device.
+                if self.alarms_on && !on {
+                    self.snoozed = None;
+                }
+                self.dirty |= on != self.alarms_on;
+                self.alarms_on = on;
+                self.end_dead_ring(&mut out);
+            }
+            AlarmInput::Accepted(accepted) => {
+                self.dirty |= accepted.turned_on && !self.alarms_on;
+                self.alarms_on |= accepted.turned_on;
+                let alarms = self.with_accepted(&accepted);
+                self.adopt(alarms, &mut out);
+            }
             AlarmInput::Deleted(id) => self.delete(id, &mut out),
             AlarmInput::DefaultVolume(volume) => {
                 let volume = Some(volume.min(100));
@@ -525,7 +580,7 @@ impl Scheduler {
             && self
                 .alarms
                 .iter()
-                .find(|k| k.id == a.id && k.enabled && k.time_s == a.time_s)
+                .find(|k| k.id == a.id && self.rings(k) && k.time_s == a.time_s)
                 .and_then(|k| self.next_after(k, self.checked.unwrap_or(now)))
                 .is_some_and(|due| due <= now + SAME_ALARM)
     }
@@ -533,10 +588,36 @@ impl Scheduler {
     fn sync(&mut self, mut alarms: Vec<LocalAlarm>, now: SystemTime, out: &mut Vec<AlarmAction>) {
         self.deleted.retain(|d| alarms.iter().any(|a| a.id == *d));
         alarms.retain(|a| !self.deleted.contains(&a.id));
+        for a in &mut alarms {
+            a.enabled |= self.is_one_shot_about_to_ring(a, now);
+        }
+        self.adopt(alarms, out);
+    }
+
+    /// The alarms once the server took `accepted`. One deleted from this device does not come
+    /// back.
+    pub fn with_accepted(&self, accepted: &Accepted) -> Vec<LocalAlarm> {
+        let mut alarms = self.alarms.clone();
+        let mut alarm = accepted.alarm.clone();
+        if self.deleted.contains(&alarm.id) {
+            return alarms;
+        }
+        alarms.retain(|a| a.id == alarm.id || !accepted.replaces.contains(&a.id));
+        match alarms.iter_mut().find(|a| a.id == alarm.id) {
+            Some(known) => {
+                alarm.volume = alarm.volume.or(known.volume);
+                alarm.shuffle = alarm.shuffle.or(known.shuffle);
+                *known = alarm;
+            }
+            None => alarms.push(alarm),
+        }
+        alarms
+    }
+
+    fn adopt(&mut self, mut alarms: Vec<LocalAlarm>, out: &mut Vec<AlarmAction>) {
         let mut too_long = false;
         for a in &mut alarms {
             too_long |= a.url.take_if(|u| u.len() > MAX_URL).is_some();
-            a.enabled |= self.is_one_shot_about_to_ring(a, now);
         }
         // The stored copy keeps the names the server list no longer (or not yet) gives.
         for a in alarms.iter_mut().filter(|a| a.station.is_none()) {
@@ -562,11 +643,18 @@ impl Scheduler {
         }
         self.alarms = alarms;
         self.dirty = true;
-        let live = |id: &str| self.alarms.iter().any(|a| a.id == id && is_live(a));
-        if self.snoozed.as_ref().is_some_and(|s| !live(&s.id)) {
+        self.end_dead_ring(out);
+    }
+
+    /// Ends the ring or the snooze of an alarm that was turned off or that is gone.
+    fn end_dead_ring(&mut self, out: &mut Vec<AlarmAction>) {
+        let dead = |id: &str| !self.alarms.iter().any(|a| a.id == id && self.is_live(a));
+        let snooze_dead = self.snoozed.as_ref().is_some_and(|s| dead(&s.id));
+        let ring_dead = self.ring.as_ref().is_some_and(|r| dead(&r.id));
+        if snooze_dead {
             self.snoozed = None;
         }
-        if self.ring.as_ref().is_some_and(|r| !live(&r.id)) {
+        if ring_dead {
             self.end_ring(out);
         }
     }
@@ -584,7 +672,7 @@ impl Scheduler {
             |a: &LocalAlarm| (0..7).all(|d| a.days.contains(&d) == old.days.contains(&d));
         alarms
             .iter()
-            .filter(|a| is_live(a) && !self.deleted.contains(&a.id))
+            .filter(|a| self.is_live(a) && !self.deleted.contains(&a.id))
             .filter(|a| a.time_s == old.time_s && a.repeat == old.repeat && same_days(a))
             .find(|a| self.alarms.iter().all(|known| known.id != a.id))
             .map(|a| a.id.as_str())
@@ -686,7 +774,7 @@ impl Scheduler {
             .alarms
             .iter()
             .enumerate()
-            .filter(|(_, a)| a.enabled)
+            .filter(|(_, a)| self.rings(a))
             .filter_map(|(i, a)| self.next_after(a, from).map(|t| (t, i)))
             .filter(|(t, _)| *t <= now)
             .max_by_key(|(t, _)| *t);
@@ -757,7 +845,7 @@ impl Scheduler {
         let next = self
             .alarms
             .iter()
-            .filter(|a| a.enabled)
+            .filter(|a| self.rings(a))
             .filter_map(|a| self.next_after(a, now).map(|at| (at, a.id.as_str())))
             .min_by_key(|(at, _)| *at);
         let snooze = self

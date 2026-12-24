@@ -99,7 +99,11 @@ fn connected(s: &LmsState) -> bool {
 }
 
 fn volume_is(v: u8) -> impl FnMut(&LmsState) -> bool {
-    move |s| s.now_playing.as_ref().is_some_and(|np| np.volume == v)
+    move |s| {
+        s.now_playing
+            .as_ref()
+            .is_some_and(|np| np.volume == Some(v))
+    }
 }
 
 #[tokio::test]
@@ -580,4 +584,80 @@ async fn an_alarm_follows_the_default_volume_until_it_has_its_own() {
     c.perform(&LmsAction::AlarmDelete { id: copy })
         .await
         .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_player_switch_leaves_each_alarm_its_own_state() {
+    let bench = bench();
+    let player = player(&bench, 11);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    for a in alarms(&c).await {
+        c.perform(&LmsAction::AlarmDelete { id: a.id })
+            .await
+            .unwrap();
+    }
+    let switch = async |on: &str| {
+        let args = ["playerpref", "alarmsEnabled", on].map(String::from);
+        c.player_request(args.to_vec()).await.unwrap();
+    };
+    let spec = |hour: u64, enabled| AlarmSpec {
+        time: Duration::from_secs(hour * 3600),
+        days: vec![1, 2, 3],
+        enabled,
+        repeat: true,
+        volume: None,
+        url: None,
+        shuffle: None,
+    };
+    let add = async |spec: AlarmSpec| match c.perform(&LmsAction::AlarmAdd(spec)).await {
+        Ok(Reply::AlarmId(id)) => id,
+        other => panic!("no alarm id: {other:?}"),
+    };
+    // The time and the own state of an alarm, as LMS has them.
+    let stored = async |id: &str| {
+        let list = alarms(&c).await;
+        let found = list.into_iter().find(|a| a.id == id);
+        let spec = found.unwrap_or_else(|| panic!("{id} not listed")).spec;
+        (spec.time.as_secs() / 3600, spec.enabled)
+    };
+
+    let on = add(spec(6, true)).await;
+    let off = add(spec(7, false)).await;
+    assert!(c.alarms_enabled().await.unwrap());
+
+    switch("0").await;
+    assert!(!c.alarms_enabled().await.unwrap());
+    assert_eq!(stored(&on).await, (6, true), "the list ignores the switch");
+    let edit = LmsAction::AlarmUpdate {
+        id: on.clone(),
+        spec: spec(8, true),
+    };
+    c.perform(&edit).await.unwrap();
+    assert!(!c.alarms_enabled().await.unwrap(), "an edit leaves it off");
+    switch("1").await;
+    assert!(c.alarms_enabled().await.unwrap());
+    assert_eq!(stored(&on).await, (8, true));
+    assert_eq!(stored(&off).await, (7, false));
+
+    switch("0").await;
+    let turn_on = LmsAction::AlarmTurnOn {
+        id: off.clone(),
+        spec: spec(7, true),
+    };
+    assert_eq!(c.perform(&turn_on).await.unwrap(), Reply::Done);
+    assert!(c.alarms_enabled().await.unwrap());
+    assert_eq!(stored(&off).await, (7, true));
+    assert_eq!(stored(&on).await, (8, true));
+
+    // LMS turns the switch on by itself for the first alarm of a player only.
+    switch("0").await;
+    let quiet = add(spec(9, false)).await;
+    assert!(!c.alarms_enabled().await.unwrap(), "added off");
+    let new = add(spec(10, true)).await;
+    assert!(c.alarms_enabled().await.unwrap(), "added on");
+    for id in [on, off, quiet, new] {
+        c.perform(&LmsAction::AlarmDelete { id }).await.unwrap();
+    }
 }

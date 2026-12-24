@@ -215,7 +215,7 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
     let playing = |secs: u64| {
         UiUpdate::NowPlaying(NowPlaying {
             elapsed: S(secs),
-            volume: (secs % 100) as u8,
+            volume: Some((secs % 100) as u8),
             track: Some(Track {
                 title: format!("Track {secs}"),
                 ..Default::default()
@@ -323,18 +323,6 @@ fn a_page_left_alone_tells_nothing() {
         advance_clock(S(1));
     }
     assert_eq!(sink.touches.get(), 0);
-}
-
-#[test]
-fn a_night_theme_row_asks_for_its_theme() {
-    let (ui, _model, sink) = alarms_with_sink("night-theme");
-    for y in [408.0, 284.0, 160.0] {
-        tap(&ui, 400.0, y);
-    }
-    let asked = [NightTheme::Red, NightTheme::White, NightTheme::Amber]
-        .map(|theme| UiCommand::Setting(SettingChange::NightTheme(theme)));
-    assert_eq!(*sink.sent.borrow(), asked);
-    assert_eq!(ui.get_page(), Page::NightTheme);
 }
 
 /// Each row shows its own color, whatever is selected.

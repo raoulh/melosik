@@ -57,6 +57,7 @@ impl Model {
         }
         let alarm = self.alarm_rows().get(index).copied().cloned();
         self.swipe.close();
+        self.left_off = false;
         self.deletion = alarm.map(|alarm| Deletion {
             alarm,
             sending: false,

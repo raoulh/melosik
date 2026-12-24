@@ -261,7 +261,7 @@ async fn pause_resume_stop_and_volume_reach_the_player() {
     assert!(grows(&player).await, "the file does not grow after resume");
 
     request(&c, &["mixer", "volume", "37"]).await;
-    until(&c, "volume 37", EVENT_TIMEOUT, |np| np.volume == 37).await;
+    until(&c, "volume 37", EVENT_TIMEOUT, |np| np.volume == Some(37)).await;
 
     request(&c, &["stop"]).await;
     until(&c, "stop", EVENT_TIMEOUT, |np| np.mode == PlayMode::Stop).await;
@@ -373,7 +373,7 @@ fn assert_peak(what: &str, mono: &[i32]) {
 
 async fn full_volume(c: &Client<HyperTransport>) {
     request(c, &["mixer", "volume", "100"]).await;
-    until(c, "volume 100", EVENT_TIMEOUT, |np| np.volume == 100).await;
+    until(c, "volume 100", EVENT_TIMEOUT, |np| np.volume == Some(100)).await;
 }
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -2679,12 +2679,12 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
     use melosik::controller::{Commands, Screen, Server, follow};
-    use melosik::ui::{Bridge, LmsVolume, post_with_resync, volume};
+    use melosik::ui::{Bridge, post_with_resync};
     use melosik_core::UiUpdate;
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    // LMS sends its status up to 2.5 s after what it tells.
+    // LMS sends its status 1.3 s after a pause or a volume change, 2.5 s after a track change.
     const LAST_STATUS: Duration = Duration::from_secs(4);
     const SET: u8 = 37;
 
@@ -2703,16 +2703,13 @@ async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
     let cache = tempfile::tempdir().unwrap();
     let last = Rc::new(RefCell::new(None));
     let bridge = Bridge::new(|| {});
-    let (tell_volume, lms_volume) = tokio::sync::watch::channel(LmsVolume::default());
-    let (_knob, notches) = tokio::sync::mpsc::channel(1);
     let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
     let screen = Screen {
         covers: None::<Shown>,
         cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
         post: {
             let last = last.clone();
-            let post =
-                post_with_resync(bridge.clone(), melosik::alarm::server_news().0, tell_volume);
+            let post = post_with_resync(bridge.clone(), melosik::alarm::server_news().0);
             move |u: UiUpdate| {
                 if let UiUpdate::NowPlaying(np) = &u {
                     *last.borrow_mut() = Some(np.clone());
@@ -2749,7 +2746,7 @@ async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
     let script = async {
         let mode = |m: PlayMode| move |np: &NowPlaying| np.mode == m;
         let first = shown(&last, "playback", EVENT_TIMEOUT, mode(PlayMode::Play)).await;
-        assert_eq!(first.volume, 100);
+        assert_eq!(first.volume, Some(100));
         request(&c, &["pause", "1"]).await;
         shown(&last, "pause", EVENT_TIMEOUT, mode(PlayMode::Pause)).await;
         tokio::time::sleep(LAST_STATUS).await;
@@ -2764,13 +2761,97 @@ async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
         assert_eq!(volumes(), None, "on the next track");
 
         request(&c, &["mixer", "volume", &SET.to_string()]).await;
-        shown(&last, "volume set", EVENT_TIMEOUT, |np| np.volume == SET).await;
+        shown(&last, "volume set", EVENT_TIMEOUT, |np| {
+            np.volume == Some(SET)
+        })
+        .await;
         tokio::time::sleep(POLL).await;
         assert_eq!(volumes(), Some(SET));
     };
     tokio::select! {
         () = controller => panic!("the controller ended"),
-        () = volume(lms_volume, notches, bridge.clone()) => panic!("the volume task ended"),
+        () = script => {}
+    }
+}
+
+/// The notches come faster than LMS answers, and go on past each end of the volume.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume() {
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik::knob::KNOB_HOLD;
+    use melosik_core::UiUpdate;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    const NOTCH: Duration = Duration::from_millis(5);
+
+    let bench = bench();
+    let player = Player::start(&bench, 75);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    request(&c, &["mixer", "volume", "4"]).await;
+    until(&c, "volume 4", EVENT_TIMEOUT, |np| np.volume == Some(4)).await;
+
+    let cache = tempfile::tempdir().unwrap();
+    let last = Rc::new(RefCell::new(None));
+    let banner = Rc::new(Cell::new(None));
+    let (notches, turns) = tokio::sync::mpsc::channel(8);
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
+        post: {
+            let (last, banner) = (last.clone(), banner.clone());
+            move |u: UiUpdate| match u {
+                UiUpdate::NowPlaying(np) => *last.borrow_mut() = Some(np),
+                UiUpdate::Volume(v) => banner.set(Some(v)),
+                _ => {}
+            }
+        },
+        turns,
+        commands: Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: None,
+        alarm: melosik::alarm::server_news().0,
+    };
+    let server = Server {
+        host: bench.host().to_owned(),
+        port: bench.http_port(),
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let (_joined_tx, joined) = tokio::sync::watch::channel(None);
+    let controller = follow(Some(server), joined, 0, connect, player.mac, screen);
+    let script = async {
+        shown(&last, "volume 4", EVENT_TIMEOUT, |np| np.volume == Some(4)).await;
+        for (past, back, end) in [(-5, 3, 6), (60, -3, 94), (-60, 2, 4)] {
+            for turn in [past, back] {
+                for _ in 0..i32::abs(turn) {
+                    notches.send(turn.signum()).await.unwrap();
+                    tokio::time::sleep(NOTCH).await;
+                }
+            }
+            until(&c, "the volume shown", EVENT_TIMEOUT, |np| {
+                np.volume == Some(end)
+            })
+            .await;
+            // Past the status LMS pushes and the one read when the knob rests.
+            tokio::time::sleep(KNOB_HOLD + Duration::from_secs(1)).await;
+            let lms = c.now_playing().await.unwrap().volume;
+            assert_eq!(
+                (lms, banner.get()),
+                (Some(end), Some(end)),
+                "after {past} {back}"
+            );
+        }
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
         () = script => {}
     }
 }
@@ -2939,7 +3020,8 @@ async fn becomes<T: std::fmt::Debug>(
     }
 }
 
-/// Another client changes, snoozes and stops the alarm on the server; the local alarm, fed by
+/// Another client switches all alarms off, then turns on, snoozes and stops the alarm on
+/// the server; the local alarm, fed by
 /// Cometd as in the app, follows. Takes up to 3 minutes: LMS sets alarms to the minute.
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
@@ -3069,6 +3151,9 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
         })
         .await;
 
+        request(&c, &["playerpref", "alarmsEnabled", "0"]).await;
+        becomes(&mut alarm.alarms_on, "switch off", FOLLOWED, |on| !on).await;
+
         // The bench LMS and this test both run in UTC. The minute after the next one when the
         // next is too close for the change to be read in time.
         let now = std::time::SystemTime::now()
@@ -3078,13 +3163,14 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
         let due = ((now + 15) / 60 + 1) * 60 % DAY;
         spec.time = Duration::from_secs(due);
         spec.enabled = true;
-        let update = LmsAction::AlarmUpdate {
+        let turn_on = LmsAction::AlarmTurnOn {
             id: id.clone(),
             spec,
         };
-        c.perform(&update).await.unwrap();
+        c.perform(&turn_on).await.unwrap();
         let due = u32::try_from(due).unwrap();
         let moved = becomes(&mut alarm.alarms, "moved alarm", FOLLOWED, at(due)).await;
+        becomes(&mut alarm.alarms_on, "switch on", FOLLOWED, |on| *on).await;
 
         let rings = |r: &Option<melosik_core::Ringing>| r.as_ref().is_some_and(|r| r.id == id);
         let quiet = |r: &Option<melosik_core::Ringing>| r.is_none();

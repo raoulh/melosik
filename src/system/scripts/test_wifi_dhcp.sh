@@ -43,11 +43,23 @@ esac
 case $args in
 	-S*"-- -f -S -i wlan0")
 		[ ! -e "$T/client" ] || { echo "already running" >>"$T/events"; exit 1; }
+		[ ! -e "$T/slow" ] || /bin/sleep 0.3
 		echo start >>"$T/events"
+		[ ! -e "$T/late" ] || exit 0
 		: >"$T/client"
+		# Lives until released; `lingered` also appears if it gives up first, after 30 s.
+		[ ! -e "$T/lingers" ] || (
+			i=0
+			while [ ! -e "$T/release" ] && [ $i -lt 600 ]; do /bin/sleep 0.05; i=$((i + 1)); done
+			: >"$T/lingered"
+		) >/dev/null 2>&1 &
 		;;
 	-K*" -t") [ -e "$T/client" ] ;;
-	-K*" -s USR1") [ -e "$T/client" ] && echo renew >>"$T/events" ;;
+	-K*" -s USR1")
+		[ -e "$T/client" ] || exit 1
+		[ ! -e "$T/slow" ] || /bin/sleep 0.3
+		echo renew >>"$T/events"
+		;;
 	-K*" -s KILL") echo kill >>"$T/events"; [ -e "$T/gone-after" ] || rm -f "$T/client" ;;
 	-K*/udhcpc) echo stop >>"$T/events"; [ -e "$T/stuck" ] || rm -f "$T/client" ;;
 	*) echo "unexpected: $args" >>"$T/events"; exit 1 ;;
@@ -57,6 +69,8 @@ stub wpa_cli <<'END'
 #!/bin/sh
 [ "$*" = "-i wlan0 status" ] || { echo "unexpected: wpa_cli $*" >>"$T/events"; exit 1; }
 [ ! -e "$T/no-daemon" ] || exit 255
+: >"$T/asked"
+while [ -e "$T/hangs" ]; do /bin/sleep 0.05; done
 printf '%s\n' "bssid=02:00:00:00:00:01" "ssid=$(cat "$T/ssid")" "id=0" "wpa_state=COMPLETED"
 END
 stub logger <<'END'
@@ -66,6 +80,9 @@ END
 stub sleep <<'END'
 #!/bin/sh
 echo pause >>"$T/pauses"
+if [ -e "$T/late" ] && [ "$(grep -c pause "$T/pauses")" = "$(cat "$T/late")" ]; then
+	: >"$T/client"
+fi
 [ -e "$T/gone-after" ] || exit 0
 [ "$(grep -c pause "$T/pauses")" -lt "$(cat "$T/gone-after")" ] || rm -f "$T/client"
 END
@@ -87,6 +104,23 @@ event() {
 	cat "$t/log" >>"$t/logs" 2>/dev/null || true
 	: >"$t/log"
 	$shell "$script" wlan0 "$1" || fail "$1 failed"
+}
+# Runs two events at once: the second one comes while the first one waits for wpa_cli.
+twice() {
+	: >"$t/events"
+	rm -f "$t/asked"
+	: >"$t/slow"
+	: >"$t/hangs"
+	$shell "$script" wlan0 CONNECTED &
+	first=$!
+	while [ ! -e "$t/asked" ]; do /bin/sleep 0.05; done
+	$shell "$script" wlan0 CONNECTED &
+	second=$!
+	/bin/sleep 0.3
+	rm "$t/hangs"
+	wait "$first" || fail "first run failed"
+	wait "$second" || fail "second run failed"
+	rm "$t/slow"
 }
 on() { printf '%s' "$1" >"$t/ssid"; }
 up=100
@@ -111,6 +145,7 @@ expect "the first network starts it again" stop start
 logged "the first network" "asking for an address"
 event DISCONNECTED
 expect "a lost link leaves it alone"
+later 15
 event CONNECTED
 expect "the same network renews the address" renew
 [ ! -s "$t/log" ] || fail "a renewal is logged"
@@ -124,6 +159,7 @@ on Cabin
 event CONNECTED
 expect "another network does not wait" stop start
 logged "another network" "another network, asking for an address"
+later 15
 event CONNECTED
 expect "the new network is the one remembered" renew
 renewed=$t/run/udhcpc.wlan0.renewed
@@ -134,6 +170,7 @@ event start
 [ ! -e "$renewed" ] || fail "a restart of Wi-Fi forgets the last renewal"
 event CONNECTED
 expect "a restart of Wi-Fi forgets the network" stop start
+later 15
 event CONNECTED
 expect "and the next drop renews" renew
 event CTRL-EVENT-CHANNEL-SWITCH
@@ -143,6 +180,7 @@ expect "another event does nothing"
 on '$(touch $T/run/x) `id` \" \\ \n \xff *'
 event CONNECTED
 expect "a hostile name is another network" stop start
+later 15
 event CONNECTED
 expect "a hostile name is recognised" renew
 [ ! -e "$t/run/x" ] || fail "a name was run"
@@ -155,6 +193,7 @@ rm -f "$t/client"
 event CONNECTED
 expect "a client that has died is started" stop start
 logged "a client that has died" "asking for an address"
+later 15
 event CONNECTED
 expect "it is renewed" renew
 rm -f "$t/client"
@@ -186,3 +225,52 @@ pauses 30
 rm "$t/gone-after" "$t/stuck"
 event CONNECTED
 expect "and the next event tries again" stop start
+event CONNECTED
+expect "a client just started is not disturbed"
+
+later 15
+twice
+expect "two events at once renew once" renew
+rm -f "$t/client"
+twice
+expect "two events at once start one client" stop start
+on Cabin
+twice
+expect "two events at once change network once" stop start
+
+# start-stop-daemon returns before the client has its pid file.
+echo 2 >"$t/late"
+on Home
+event CONNECTED
+expect "a client slow to appear" stop start
+pauses 2
+event CONNECTED
+expect "a client slow to appear is not started twice"
+echo 99 >"$t/late"
+on Cabin
+event CONNECTED
+expect "a client that does not appear" stop start
+pauses 10
+rm "$t/late"
+
+# The client lives on: it must not keep the lock.
+: >"$t/lingers"
+on Home
+event CONNECTED
+rm "$t/lingers"
+event CONNECTED
+[ ! -e "$t/lingered" ] || fail "an event waited for the client to end"
+: >"$t/release"
+while [ ! -e "$t/lingered" ]; do /bin/sleep 0.05; done
+echo "ok: an event after a start does not wait"
+
+rm -f "$t/asked"
+: >"$t/hangs"
+$shell "$script" wlan0 CONNECTED &
+first=$!
+while [ ! -e "$t/asked" ]; do /bin/sleep 0.05; done
+kill -9 "$first"
+wait "$first" || true
+flock -n "$t/run/udhcpc.wlan0.lock" true || fail "a killed run keeps the lock"
+rm "$t/hangs"
+echo "ok: a killed run frees the lock"

@@ -21,8 +21,8 @@ use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
-    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData, NightThemeData,
-    Page, RingingData, SettingsData, VolumeData,
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData,
+    NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -105,6 +105,7 @@ pub struct Scene {
     pub settings_text: Option<SettingsData>,
     pub language_text: Option<LanguageData>,
     pub night_theme_text: Option<NightThemeData>,
+    pub night_preview_text: Option<NightPreviewData>,
     pub volume_text: Option<VolumeData>,
     /// A frame of a change of track, over the final state of the model.
     pub midway: Option<transition::Midway>,
@@ -160,7 +161,7 @@ fn track(title: &str, artist: &str, album: &str) -> Track {
 fn now(track: Option<Track>, volume: u8) -> UiUpdate {
     UiUpdate::NowPlaying(NowPlaying {
         mode: PlayMode::Play,
-        volume,
+        volume: Some(volume),
         elapsed: Duration::from_secs(80),
         tracks: if track.is_some() { 12 } else { 0 },
         track,
@@ -248,6 +249,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         settings_text: None,
         language_text: None,
         night_theme_text: None,
+        night_preview_text: None,
         volume_text: None,
         midway: None,
         finger: None,
@@ -340,6 +342,19 @@ fn at_rest() -> Vec<Scene> {
     let saving = |lang| {
         let mut m = editing(lang, connected());
         assert!(m.editor_ok().is_some(), "a request left without answer");
+        m
+    };
+    // An alarm that LMS saved without turning the player's switch on.
+    let left_off = |lang, playlist| {
+        let mut m = alarms(lang, alarm_list("Radio Nova", playlist), connected());
+        m.apply(&UiUpdate::AlarmsOn(false), T);
+        if let Some(UiCommand::Lms(request)) = m.alarm_toggle(0) {
+            let answer = LmsAnswer {
+                ticket: request.ticket,
+                result: Err(LmsFailure::AlarmsLeftOff("refused".into())),
+            };
+            m.apply(&UiUpdate::Answer(answer), T);
+        }
         m
     };
     // The play/pause key pressed, then the answer LMS or the io thread gave.
@@ -637,6 +652,18 @@ fn at_rest() -> Vec<Scene> {
             "alarms-swipe-offline",
             Alarms,
             swiped(Lang::En, "Morning playlist", retrying()),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarms-left-off",
+            Alarms,
+            left_off(Lang::En, "Morning playlist"),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarms-left-off-fr",
+            Alarms,
+            left_off(Lang::Fr, "Playlist Matin"),
             Some(Art::Warm),
         ),
         scene(

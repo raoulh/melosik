@@ -308,6 +308,13 @@ the solder joints of U1 take every push.
   J1 and would twist it on the pins of the amp.
 - The USB cable is tied to the tray above, so its weight and its pulls do not reach the board.
 
+**The board is plugged on the amp, and unplugged, outside the drawer.** In the drawer it has 1.3 mm
+above it, less than the length of the pins. The amp and the board slide together through the open front
+of the drawer, the header pins of the amp in the opening of the lower tray. To take the board out: the
+drawer out of the enclosure, the tie cut, the USB-C plug pulled forward, the wires and the screws of the amp
+undone, the amp lifted 0.5 mm and slid forward. The gestures are in the
+[assembly order](../../docs/hardware/enclosure-a.md#assembly-order).
+
 ### Placement
 
 - Fix the place of U1 first, then the rest: the wing is **dense**. Of its 1342 mm² (22 × 61 mm),
@@ -423,7 +430,7 @@ The plastic of the end strip passes 0.35 mm from the zone of the parts at the ba
 #### Seen and reached from below only
 
 The LED, BOOT, RESET and the USB-C are under the board. In the enclosure, the tray is 18.5 mm
-under them: BOOT, RESET and the USB-C need the drawer out, and the
+under them: the USB-C needs the drawer out, BOOT and RESET need the amp out of the drawer too, and the
 LED faces the tray.
 
 ### The footprint comes from the Waveshare drawing

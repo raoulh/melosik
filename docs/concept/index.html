@@ -373,7 +373,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
     <div class="concept-body">
       <ol class="keys">
         <li>Snooze pad on the top, held on four printed leaves, findable with eyes closed</li>
-        <li>Standby button, Ø9.5 cap on a tactile switch</li>
+        <li>Standby button, printed cap flush with the top, on a tactile switch</li>
         <li>Volume knob with 24 detents, Ø35 aluminum knob, click for pause</li>
         <li>4″ 720×720 capacitive touch screen; light sensor under the top, near the partition</li>
         <li>4″ full-range Dayton RS100-4 speaker, left bare in its printed ring</li>
@@ -382,8 +382,8 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <li>12.6 V jack and RJ45 on the rear plate, battery switch behind the rear cap</li>
         <li>Electronics drawer: amp and Luckfox on two shelves, removable from the back</li>
         <li>Black face, printed separately and set flush in the body</li>
-        <li>Rear cap on four magnets, with holes in front of the radiator and an opening for the connectors</li>
-        <li>Plinth; the fresh air comes in through the floor above it</li>
+        <li>Rear cap on four pairs of magnets, with holes in front of the radiator and an opening for the connectors</li>
+        <li>Plinth on four stick-on feet; the fresh air comes in under it, through the floor above</li>
       </ol>
       <p>The layout of the original Radio, speaker on the left and screen on the right, with a front tilted by 9° to be read from the pillow. The chamber is about 1.1 L net with its passive radiator. The radiator sits behind the speaker, which makes the enclosure about 152 mm deep. It is the simplest to print and tune, so the best candidate for a first prototype.</p>
     </div>
@@ -683,7 +683,8 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
             <tr><td>Dayton DMA105-PR</td><td>square flange 104, cutout 98, 52 deep with the nut, travel about 9</td><td>Dayton datasheet</td></tr>
             <tr><td>Bourns PEC11R encoder and aluminum knob</td><td>M7 × 0.75 barrel of 5, D shaft of 15, 24 detents, 10.2 below the top pins included, Ø7.5 hole; knob Ø35 × 16.3</td><td>Bourns datasheet, Audiophonics</td></tr>
             <tr><td>Snooze pad</td><td>pad 46 × 24, two Omron D2F-01F micro switches of 12.8 × 5.8 × 6.5, 0.74 N each, overtravel 0.25</td><td>Omron datasheet</td></tr>
-            <tr><td>Standby button</td><td>Omron B3F-4055 (12 × 12) and B32-1610 cap Ø9.5, hole Ø11, 1.5 above the top</td><td>Omron datasheets</td></tr>
+            <tr><td>Standby button</td><td>Omron B3F-4055 (12 × 12, 7.3 high), printed cap Ø11 in a Ø12 hole, flush with the top</td><td>Omron datasheet, 3D model</td></tr>
+            <tr><td>Stick-on feet</td><td>four, Ø20.6 × 5, under the plinth</td><td>Reichelt, FREI GF 62-6</td></tr>
           </tbody>
         </table>
       </div>
@@ -967,7 +968,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <tr><th>Sensors</th><td>Ambient light to switch to a night clock on a black background (amber, dimmed white or red, selectable), backed-up RTC</td></tr>
         <tr><th>Battery</th><td>3×18650 in series on a UPS Module 3S (Waveshare, or the same board sold by LAFVIN), about 32 Wh. Regulated 5 V output for the board and the screen, 9 to 12.6 V output for the amp (2 A according to Waveshare), seamless switchover, I2C gauge (INA219). Cells without a protection circuit, 67 mm at most</td></tr>
         <tr><th>Power</th><td>12.6 V 2 A mains adapter. PoE only in a version without battery, to be decided</td></tr>
-        <tr><th>Enclosure</th><td>3D-printed, 3 mm walls: matt PLA for the first prototype, PETG or ASA to be chosen for the final one. Body in one piece with the partition, separate black face, chamber back screwed and sealed, electronics drawer removable from the back behind a magnetic rear cap, plinth, M3 inserts</td></tr>
+        <tr><th>Enclosure</th><td>3D-printed, 3 mm walls: matt PLA for the first prototype, PETG or ASA to be chosen for the final one. Body in one piece with the partition, separate black face, chamber back screwed and sealed, electronics drawer removable from the back behind a magnetic rear cap, plinth on four stick-on feet, M3 inserts</td></tr>
       </tbody>
     </table>
   </div>
@@ -1002,11 +1003,11 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
           <tr><td>12.6 V mains adapter</td><td class="num">10 €</td></tr>
           <tr><td>Encoder, volume knob, switches, sensor, wiring</td><td class="num">20 €</td></tr>
           <tr><td>Filament, 2 spools</td><td class="num">60 €</td></tr>
-          <tr><td>Inserts, screws, standoffs, magnets</td><td class="num">27 €</td></tr>
+          <tr><td>Inserts, screws, standoffs, magnets, feet</td><td class="num">29 €</td></tr>
         </tbody>
-        <tfoot><tr><td>Total</td><td class="num">367 €</td></tr></tfoot>
+        <tfoot><tr><td>Total</td><td class="num">369 €</td></tr></tfoot>
       </table>
-      <p class="note">Noted prices: the RS100-4 and the DMA105-PR at Audiophonics (€47.90 and €12.90), the LAFVIN UPS module on Amazon (€28, without cells), the encoder and the volume knob at Audiophonics (€3 and €5.90), the Omron switches at DigiKey or TME (about €4 for the four), the inserts at 3DJake, the magnets at supermagnete and most of the screws and standoffs at Audiophonics (about €27; a few screws have no price yet). The filament is estimated from a matt PLA at €29.99 a spool at 3DJake. The other prices are estimates, to be confirmed before ordering. The prototype starts with an Innomaker AMP Pro already in hand; the budget counts the Amp4. With the Louder Raspberry HAT instead of the Amp4, the total drops by about €65, and by about €45 with the Innomaker AMP Pro.</p>
+      <p class="note">Noted prices: the RS100-4 and the DMA105-PR at Audiophonics (€47.90 and €12.90), the LAFVIN UPS module on Amazon (€28, without cells), the encoder and the volume knob at Audiophonics (€3 and €5.90), the Omron switches at DigiKey or TME (about €4 for the three), the inserts at 3DJake, the magnets at supermagnete, the feet at Reichelt and most of the screws and standoffs at Audiophonics (about €29; a few screws have no price yet). The filament is estimated from a matt PLA at €29.99 a spool at 3DJake. The other prices are estimates, to be confirmed before ordering. The prototype starts with an Innomaker AMP Pro already in hand; the budget counts the Amp4. With the Louder Raspberry HAT instead of the Amp4, the total drops by about €65, and by about €45 with the Innomaker AMP Pro.</p>
     </div>
     <div class="stack">
       <h2>To decide</h2>

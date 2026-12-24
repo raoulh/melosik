@@ -41,10 +41,9 @@ Notes:
 |---|---|---|---|
 | Omron D2F-01F | snooze pad micro switch | 2 | €1.53 (TME), €1.84 (DigiKey) |
 | Omron B3F-4055 | 12 × 12 tactile button, standby | 1 | €0.48 (DigiKey) |
-| Omron B32-1610 | Ø9.5 cap for B3F | 1 | €0.46 (DigiKey) |
 | Bourns PEC11R-4215F-S0024 | spare encoder (24 pulses per turn) | option | €2.71 (DigiKey) |
 
-About €4 for the four switches and the cap, excl. shipping.
+€3.5 to 4.2 for the three switches, excl. shipping. The standby cap is printed.
 
 ## Amazon
 
@@ -122,13 +121,13 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | M2.5 nut, 2 mm high: Luckfox | 4 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
 | Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 | 2026-12-24 |
 | Magnet Ø6 × 2 mm: speaker ring (6), rear cap (8) | 14 | supermagnete S-06-02-N, 2 packs of 10 at €0.31 each | €6.20 | 2026-12-24 |
-| | | **Total read** | **€27.30** | |
+| Stick-on foot Ø20.6 × 5 mm, black polyurethane, under the plinth | 4 | Reichelt, FREI GF 62-6, pack of 6 | €1.90 | 2026-12-24 |
+| | | **Total read** | **€29.20** | |
 | ISO 10642 countersunk screw M3 × 14: UPS module | 4 | | not read | |
 | M2.5 × 14 screw: Luckfox | 4 | | not read | |
-| Stick-on feet, under the plinth | 4 | | not read | |
 | Foam 1 mm thick, behind the screen | 1 | | not read | |
 | Sealant for the chamber back and the wire hole, glue dot for the light sensor board | 1 each | | not read | |
-| Strip board 1.6 mm, for the snooze and standby circuits (standby: 32 × 24 mm) | 1 | | not read | |
+| Strip board 1.6 mm, for the snooze and standby circuits (standby: 34 × 24 mm) | 1 | | not read | |
 
 - The speaker screws must be steel: the magnets of the ring stick to their heads. A stainless A2
   or A4 screw does not hold them.
@@ -136,9 +135,8 @@ date they were read; "not read" means no vendor page was read, and the line is n
   2026-12-24). It is not the pull of the cap, magnet to magnet through the prints: to be tried.
 - 12328, the M3 × 16 screws: the address of the page says "wood screw", its title an M3 cap screw.
   Check the thread on receipt.
-- The eight magnets of the rear cap are not needed if it is held by clips, and the feet can be
-  printed: both are
-  [choices to confirm](enclosure-a.md#choices-to-confirm-before-printing) before any order.
+- Feet: the page gives 5 mm in its title and 6 mm in its technical data. 5 mm is drawn; at least 4.6 mm
+  is needed for the [air inlet](enclosure-a.md#layout). To be measured on receipt.
 - No M3 × 14 countersunk screw was seen in the part of the Audiophonics list that was read
   (8, 10, 12, 16 and 20 mm). The screws of the AMP Pro are not counted: its holes are to be
   measured.
@@ -179,8 +177,8 @@ shipping.
 | 12.6 V mains adapter | €10 |
 | Encoder, volume knob, switches, sensor, wiring | €20 |
 | Filament, 2 spools | €60 |
-| Inserts, screws, standoffs, magnets (read prices only) | €27 |
-| **Total** | **€367** |
+| Inserts, screws, standoffs, magnets, feet (read prices only) | €29 |
+| **Total** | **€369** |
 
 With the Louder Raspberry HAT instead of the Amp4: about €65 less. With the Innomaker
 AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype starts with the
@@ -211,4 +209,5 @@ AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
   [4483](https://www.audiophonics.fr/en/visserie-ecrous/nut-metal-m3-din-934-8-x10-p-4483.html),
   [10274](https://www.audiophonics.fr/en/visserie-ecrous/inox-hex-nuts-a2-din934-m25x2mm-x10-p-10274.html)
 - Magnets: https://www.supermagnete.fr/eng/disc-magnets-neodymium/disc-magnet-6mm-2mm_S-06-02-N
+- Feet: https://www.reichelt.com/de/en/shop/product/adhesive_feet_20_6_mm_5_mm_black_6-pack-53677
 - Matt PLA: https://www.3djake.com/bambu-lab/pla-matte

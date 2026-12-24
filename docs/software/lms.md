@@ -39,7 +39,10 @@ not answer with a JSON error: LMS closes the socket with an empty reply.
 
 The app looks for servers by UDP broadcast on port 3483. Request: `e` followed by TLVs (4-byte
 tag, 1-byte length, value), here `NAME`, `IPAD`, `JSON` (HTTP port), `VERS`, `UUID` with length
-0; reply: `E` followed by the same TLVs filled. An empty `IPAD` means the sender's address.
+0; reply: `E` followed by the same TLVs filled. An empty `IPAD` means the sender's address. `UUID` is the
+`uuid` of `serverstatus` (`Slim/Networking/Discovery.pm`, `Slim/Control/Queries.pm`, 9.1.2): it tells
+a server from another whatever its address, and so whose the alarms are
+([alarm.md](alarm.md#the-usual-server)).
 
 Anything on the network can answer. A reply that announces something else than an IPv4 address
 is dropped, a control character in a name becomes a space, and the list keeps 32 servers, 4 at
@@ -90,12 +93,14 @@ old one goes:
   close, nothing is saved. A default alarm volume moved but not sent yet is dropped;
 - the orders of a ring to the server (stop, snooze, pause) and to its stream, when they are still
   on their way or due to be sent again, and the answer to a ring kept for the server while it was
-  away. The same server lost and back keeps them.
+  away. The same server lost and back keeps them, and so does a server found by the search for
+  the answer to a ring: it waits for the usual server.
 
-The copy of the alarms stays, and rings as without a server, as long as the new server has not
-given a complete list ([alarm.md](alarm.md)). Until then the Alarms page shows it without letting
-it be changed ([ui.md](ui.md#alarms-screen)): its ids mean nothing to the new server, which answers
-"success" to an id it does not know. A ring or a snooze already begun outlives that list and runs
+The copy of the alarms belongs to [the usual server](alarm.md#the-usual-server). A server found by
+the search never replaces it, whatever its list. One chosen by hand does, once it has given a
+complete list; the copy rings as without a server before that. As long as the copy is not that of
+the server joined, the Alarms page shows it without letting it be changed ([ui.md](ui.md#alarms-screen)): its ids mean nothing to the new server, which answers
+"success" to an id it does not know. A ring or a snooze already begun outlives the change and runs
 to its end, unknown to the new server ([alarm.md](alarm.md#ring-kept-when-the-server-changes)).
 
 ## Player identity

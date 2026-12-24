@@ -823,12 +823,20 @@ switches stay inert. Before the first connection (disconnected, connecting) they
 without a banner. The banner sits above the button and may cover the last visible row, which
 the list scrolls out from under it.
 
-The same holds after a [change of server](lms.md#server-discovery), without a banner: the rows of
-the old server stay, since they still ring, and the switches, OK, Delete and the default alarm
-volume are inert until the list of the new one is on screen. The controller reads the ids of the
-new server for this (`UiUpdate::ServerAlarms`): the local alarm posts its copy again for its own
-changes, and does not post a list that is the same on both servers, so a list received does not
-tell whose it is.
+The rows change nothing either as long as the list of the server joined has not been read, without a
+banner: they may be those of the server before. The local alarm says so (`UiUpdate::AlarmsOf`,
+posted after the list it speaks of): `Unread` until then, `Joined` once the rows are those of the
+server joined.
+
+`Absent` is the state of SPEC "Alarms of an absent server": the player is with another server than
+[the usual one](alarm.md#the-usual-server). A banner above the list names the absent one, and its
+key opens Settings > LMS server. The rows and the add key are greyed; a tap on any of them shows
+"Cannot be edited without Salon" in place of the key for 2 s, and a new tap starts the 2 s again. A
+row does not swipe, an editor left open closes with nothing sent, and the default alarm volume in
+Settings is inert. The rows keep the state of their switch, since these alarms ring. On the Clock
+the Next alarm card says "Built-in" instead of the station. With an empty list the empty state shows
+under the banner. When the network or the server is down, the banners above win: nothing changes
+from the behaviour without a server.
 
 ### Deleting an alarm
 

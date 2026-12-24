@@ -565,9 +565,17 @@ level opened from it counts for two. Two cases close less:
   full-screen menu open: closing it would act on the page they went to.
 
 After `parent` and `grandparent`, the level then shown is read again, whether one was closed or
-not: the user may already be back on the list the action changed. Its length is kept until the
-answer, so the list stays at the same place. `parentNoRefresh` keeps the rows. An action run from
-the menu of an item closes the sheet only; the list under it follows the same rule.
+not: the user may already be back on the list the action changed. `parentNoRefresh` reads nothing.
+An action run from the menu of an item closes the sheet only; the list under it follows the same
+rule.
+
+A list read again keeps its rows and its place until the answer: the pages around the window are
+asked one after the other, and each replaces the old one when it comes. The total follows the
+answer. Meanwhile a tap acts on the item displayed, even one the action removed. When the answer
+puts another item in a row, the rows are made again, so a finger held on one does not open the item
+that takes its place; a page that comes back identical changes no row and asks no cover. A reading
+refused keeps the old rows under the banner; it is asked again when a scroll changes the pages
+wanted, or when the server is back.
 
 "Play" from the menu of an item opens Now playing only when Browse still shows the list the menu
 was opened from, with neither another sheet nor the full-screen menu over it.
@@ -698,6 +706,11 @@ during a page slide, even for a press begun before.
 - the sheet shows at once with the title and the cover of the item, then waits; an answer that
   comes while it slides in shows at the end of the slide, since laying the menu out takes a long
   frame and the sheet would jump;
+- what follows an action waits in the same way for the sheet to be gone: reading the list again,
+  or "Play" opening Now playing. Its banner shows at once. Several actions make one reading. With
+  another sheet opened meanwhile, "Play" leads nowhere and the reading waits for that sheet to be
+  gone too. Whether "Play" may still change the page is judged at that moment. A sheet that leaves
+  without a slide (page change, alarm, night mode) keeps nothing back;
 - closing it while the menu is awaited drops the request in the controller too
   ([Dropped menu](#dropped-menu)), and a late answer changes nothing; a transport key closes the
   sheet, so it does not wait behind the menu;
@@ -709,8 +722,8 @@ during a page slide, even for a press begun before.
 
 `SheetScreen::close` is the only way to close it, whoever asks: a key or a row pressed, the close
 key, the veil, Back, a transport key, a page change, a ringing alarm, night mode, a change of
-server. After a change of server, what the old one still answers to an action is ignored too, and
-its banner goes.
+server. After a change of server, what the old one still answers to an action is ignored too, what
+was waiting for the sheet to be gone is forgotten, and its banner goes.
 
 An entry with a chevron closes the sheet and opens a Browse level. Back returns to the list at the
 same place, or to Now playing when the menu was opened there.
@@ -1519,7 +1532,9 @@ The sheet of an item, measured on 2026-12-24 the same way (loaded host, medians 
 | 1080×1080 | 2.31 | 3.79 | 2.92 | 5.25 | 38 MiB |
 
 On average a frame of the sheet costs 1.3 to 1.5 times a plain slide and less than one of the
-menu; its 95th percentile is 1.2 to 1.3 times the menu's (1.99 and 4.34 ms). Not measured on the board yet.
+menu; its 95th percentile is 1.2 to 1.3 times the menu's (1.99 and 4.34 ms). The scene slides a
+sheet already filled: the frame that lays the menu out at the end of the opening slide is not in
+these figures. Not measured on the board yet.
 
 armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 

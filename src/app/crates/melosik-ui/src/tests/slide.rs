@@ -283,6 +283,10 @@ fn the_volume_page_keeps_its_content_until_it_is_out() {
 #[test]
 fn the_volume_keys_that_leave_take_no_touch() {
     let (ui, _model, sink) = moved_volume();
+    // A repeat of the value already shown would not show in what is sent.
+    let presses = Rc::new(std::cell::Cell::new(0));
+    let seen = presses.clone();
+    ui.on_volume_press(move |_| seen.set(seen.get() + 1));
     tap(&ui, BACK.0, BACK.1);
     for by in [Duration::ZERO, slide_time(&ui) / 10] {
         later(&ui, by);
@@ -295,6 +299,7 @@ fn the_volume_keys_that_leave_take_no_touch() {
         assert!(ui.get_sliding());
     }
     rest(&ui);
+    assert_eq!(presses.get(), 0);
     assert_eq!(ui.get_page(), Page::Settings);
     assert_sent(&sink, &[37]);
 }

@@ -133,6 +133,9 @@ fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     volume.into_iter().chain(banner).chain(track).min()
 }
 
+/// How often a knob use refused by a full command queue is offered again.
+const KNOB_RETRY: Duration = Duration::from_millis(100);
+
 /// Arms `timer` to run `refresh` when the next thing shown changes by itself, or stops it.
 pub fn arm_hide(
     timer: &slint::Timer,
@@ -247,10 +250,23 @@ pub fn wire_commands(
         show_volume(&ui, &model, at);
     });
     let knob_sink = sink.clone();
+    let knob_retry = Rc::new(slint::Timer::default());
     ui.on_take_knob(move |taken| {
-        if knob_sink.send(UiCommand::TakeKnob(taken)).is_err() {
-            tracing::warn!("the knob keeps its previous use");
+        knob_retry.stop();
+        let sink = knob_sink.clone();
+        let offer = move || sink.send(UiCommand::TakeKnob(taken)).is_ok();
+        if offer() {
+            return;
         }
+        // Dropped, it would leave the knob on a page that is gone.
+        let timer = Rc::downgrade(&knob_retry);
+        knob_retry.start(slint::TimerMode::Repeated, KNOB_RETRY, move || {
+            if offer()
+                && let Some(timer) = timer.upgrade()
+            {
+                timer.stop();
+            }
+        });
     });
     let send_clock = clock.clone();
     let send = move |key: TransportKey| {
@@ -2061,6 +2077,21 @@ mod tests {
             }
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_knob_use_refused_by_a_full_queue_is_offered_again() {
+        let (ui, _model, sink) = alarms_with_sink("settings");
+        sink.full.set(true);
+        ui.invoke_take_knob(true);
+        // The latest use wins over the one still waiting.
+        ui.invoke_take_knob(false);
+        render::advance_clock(KNOB_RETRY);
+        assert!(knob_uses(&sink).is_empty());
+        sink.full.set(false);
+        render::advance_clock(KNOB_RETRY);
+        render::advance_clock(KNOB_RETRY);
+        assert_eq!(knob_uses(&sink), [false]);
     }
 
     #[test]

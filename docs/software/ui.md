@@ -1307,7 +1307,7 @@ root of the main checkout, `~/repos/calaos-squeeze`, once this bench is merged.
      (`alsa-utils`) is then optional: step 7 has a path without it.
 6. Open a shell on the board, `ssh -t pico@172.32.0.70`. `scp` copied the binaries to the
    home folder, where the shell starts; run everything from there. Idle system, 20 s per
-   scene, about 2 min per command. Every command runs under `sudo`, so that all three
+   scene, about 3 min per command. Every command runs under `sudo`, so that all three
    can append to the same root-owned `bench.csv`:
    ```
    sudo ./melosik-bench --backend linuxkms --seconds 20 --csv bench.csv --label idle

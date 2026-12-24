@@ -1182,6 +1182,7 @@ components of `components.slint`, which alone hold a `TouchArea`:
 | `RepeatTap` | a key that repeats while held |
 | `DragTap` | a row that is also swiped; the row draws the layer from `lit` |
 | `HoldTap` | a row or a block that also has a long press: `clicked`, `held` |
+| `Veil` | the veil under a sheet, a tap on it closes the sheet |
 | `PressLayer` | a layer whose shape is not the key's, lit by the `lit` of a key |
 | `TouchPad` | a key of the keyboard and its text field: the drawing above shows the press, from `lit` |
 

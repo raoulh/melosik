@@ -3,7 +3,7 @@ import { ClockData, ClockPage, PlayCard } from "clock.slint";
 import { NowData, NowPlayingPage, NowState } from "now_playing.slint";
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
-import { ActivityArea, Hold, Shield, VolumeOverlay, WheelArea } from "components.slint";
+import { ActivityArea, Hold, Shield, Veil, VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
@@ -658,8 +658,7 @@ export component AppWindow inherits Window {
             if root.sheet-open || root.sheet-rise > 0: Rectangle {
                 width: root.side;
                 height: root.side;
-                Shield {
-                    background: Theme.sh-veil;
+                Veil {
                     clicked => { root.sheet-close(); }
                 }
                 Sheet {

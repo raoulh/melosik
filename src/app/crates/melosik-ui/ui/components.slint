@@ -448,7 +448,15 @@ export component DragWatch inherits Rectangle {
 
 // Keeps taps and swipes from reaching what lies beneath.
 export component Shield inherits Rectangle {
+    TouchArea { }
+}
+
+// Over a page, under what is open on it: a tap beside that closes it.
+export component Veil inherits Rectangle {
     callback clicked;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    background: Theme.sh-veil;
     TouchArea {
         clicked => {
             root.clicked();

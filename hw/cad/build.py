@@ -41,7 +41,7 @@ SPEAKER = ("speaker", "speaker-heads", "magnets", "radiator")
 BOARDS = ("ups", "amp", "bridge", "rp2040", "usb-plug", "usb-joints", "usb-cable", "luckfox")
 CONTROLS = ("encoder", "knob", "snooze-circuit", "snooze-switches", "snooze-screws",
             "standby-circuit", "standby-switch", "standby-screws", "light-board")
-CLOSED = (*PARTS, *CONTROLS, "screen", "speaker")
+CLOSED = (*PARTS, *CONTROLS, "screen", "speaker", "feet")
 OPENED = tuple(name for name in PARTS if name != "rear-cap")
 # How far each part stands from its place in the exploded view.
 APART = {
@@ -49,6 +49,7 @@ APART = {
     "screen": (0, -65, 0), "screen-clamp": (0, -65, -170), "chamber-back": (0, 90, 0),
     "radiator": (0, 160, 0), "drawer": (0, 190, 0),
     **{name: (0, 190, 0) for name in BOARDS}, "rear-cap": (0, 330, 0), "plinth": (0, 0, -80),
+    "feet": (0, 0, -110),
     "knob": (0, 0, 130), "encoder": (0, 0, 105), "snooze-pad": (0, 0, 130),
     "snooze-switches": (0, 0, 95), "snooze-circuit": (0, 0, 95), "snooze-stop": (0, 0, 70),
     "standby-cap": (0, 0, 130), "standby-switch": (0, 0, 105), "standby-circuit": (0, 0, 105),
@@ -69,7 +70,7 @@ VIEWS = {
     "side": (CLOSED, 90, 0, None),
     "exploded": ((*PARTS, *(name for name in APART if name not in PARTS)), 55, 25, explode),
     "back-open": ((*OPENED, *BOARDS, *CONTROLS, "radiator"), 150, 22, None),
-    "under": ((*PARTS, *BOARDS), 150, -35, None),
+    "under": ((*PARTS, *BOARDS, "feet"), 150, -35, None),
     "chamber-back": (("chamber-back",), 160, 25, None),
     "drawer": (("drawer", *BOARDS), 150, 30, None),
     "drawer-front": (("drawer", *BOARDS), 30, 30, None),

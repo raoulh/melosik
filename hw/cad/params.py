@@ -49,7 +49,10 @@ CAP_PEGS = dict(body=((-4.4, 24.0), (-4.4, 96.0)), drawer=((214.0, 38.0), (214.0
 PLINTH = dict(x0=40.0, x1=176.0, y0=14.0, y1=124.0, h=4.0, r=25.0)
 PLINTH_SCREWS = ((64.0, 30.0), (64.0, 104.0), (166.0, 30.0), (166.0, 104.0))  # (x, y)
 INLET = dict(x0=121.0, pitch=7.0, count=5, w=3.0, y0=40.0, y1=96.0)  # slots of the floor
-PLINTH_AIR = dict(x0=117.0, x1=157.0, y0=36.0, y1=100.0)
+PLINTH_AIR = dict(x0=117.0, x1=157.0, y0=38.0, y1=98.0)
+# Beside the screws, so that the plinth comes off with its feet on. The left ones are under the speaker,
+# the heaviest part.
+FEET = ((52.0, 39.0), (52.0, 95.0), (152.0, 25.4), (152.0, 112.6))  # (x, y)
 
 # --- light sensor -------------------------------------------------------------------------------
 # Grooves holding the two long edges of the board. Free width along these edges: to be measured.

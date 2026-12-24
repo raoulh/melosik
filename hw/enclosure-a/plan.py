@@ -24,7 +24,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "cad")]
 import form
 import params as P
 from dims import (ADAPTER, AMP, AMP_HEADER, BLOCK, BRIDGE, BRIDGE_SOCKET, CHAMBER,
-                  CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, FACE, FORM, FRONT, GASKET, JACK, LF,
+                  CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, FACE, FOOT, FORM, FRONT, GASKET, JACK, LF,
                   LF_RJ45, LF_USB_A, LIGHT_BOARD, PR, RING, RP2040, SCREEN, SHELF1, SHELF2, SIN, SPK, SWITCH,
                   UPS, USB_C, VENTS, derived)
 
@@ -280,7 +280,9 @@ def plate_overview(d):
     r = ENC["knob"] / 2
     plinth = P.PLINTH
     base = FORM["z0"] - plinth["h"]
+    table = base - FOOT["h"]
 
+    o += feet(fv, 0)
     o.append(box(fv, plinth["x0"], FORM["z0"] + 3, plinth["x1"], base, "part"))
     o.append(box(fv, knob["x"] - r, KNOB_Z, knob["x"] + r, KNOB_Z + ENC["knob_h"], "part", 4))
     o.append(shape(fv, form.section_y(129.5), "case"))
@@ -307,8 +309,8 @@ def plate_overview(d):
 
     x0, x1 = FORM["x0"], FORM["x1"]
     o.append(dim_h(fv.p(x0, 0)[0], fv.p(x1, 0)[0], 382, f"{f(x1 - x0)} mm"))
-    height = max(z for _, z in form.side(form.CX)) - base
-    o.append(dim_v(26, fv.p(0, base + height)[1], fv.p(0, base)[1], f"{f(height)} without feet"))
+    height = max(z for _, z in form.side(form.CX)) - table
+    o.append(dim_v(26, fv.p(0, table + height)[1], fv.p(0, table)[1], f"{f(height)} mm"))
 
     o.append(key(fv.p(pad["x"] - 26, 0)[0], fv.p(0, 141)[1], 1))
     o.append(key(fv.p(stand["x"] + 14, 0)[0], fv.p(0, 141)[1], 2))
@@ -320,6 +322,7 @@ def plate_overview(d):
 
     # side view, from the screen side
     o.append(box(sv, knob["y"] - r, KNOB_Z, knob["y"] + r, KNOB_Z + ENC["knob_h"], "part", 4))
+    o += feet(sv, 1)
     o.append(box(sv, plinth["y0"], FORM["z0"] + 3, plinth["y1"], base, "part"))
     o.append(shape(sv, tilted(FRONT - RING["proud"], FRONT, SPK_S - RING["outer"] / 2, SPK_S + RING["outer"] / 2), "part"))
     shell = form.side(form.CX)
@@ -362,6 +365,14 @@ def shell_section(v, x, room):
               shape(v, clip(inside, lambda q: beyond(q) - n["t"]), "void"),
               box(v, PLATE[1] + 1, edge, SPLIT, edge + e * n["t"], "wall")]
     return o
+
+
+def feet(v, axis, cls="part"):
+    """The feet seen along Y (axis 0) or along X (axis 1)."""
+    low, r = FORM["z0"] - P.PLINTH["h"], FOOT["d"] / 2
+    seen = sorted({foot[axis] for foot in P.FEET})
+    pairs = [sorted((at - r, at + r), key=lambda a: v.p(a, 0)[0]) for at in seen]
+    return [box(v, a, low, b, low - FOOT["h"], cls) for a, b in pairs]
 
 
 def plinth_section(v):
@@ -446,6 +457,7 @@ def electronics_section(v):
     # air: floor, drawer plate, niche
     slot = P.INLET
     o.append(box(v, slot["y0"], FORM["z0"] - .3, slot["y1"], FORM["z0"] + 3.3, "void"))
+    o += feet(v, 1, "hid")
     o += plinth_section(v)
     o.append(arrow(v, (-12, -18), (52, -18), (52, 0)))
     o.append(arrow(v, (52, -18), (84, -18), (84, 0)))
@@ -500,6 +512,7 @@ def speaker_section(v):
             at = z + i * P.GRILLE["pitch"]
             o.append(box(v, CAP_FLOOR - .2, at - hole / 2, FORM["rear"] + .5, at + hole / 2, "void"))
     low, top_z = FORM["z0"] - P.PLINTH["h"], FORM["z0"]
+    o += feet(v, 1)
     o.append(box(v, P.PLINTH["y0"], low, P.PLINTH["y1"], top_z, "part"))
     return o
 
@@ -567,7 +580,7 @@ SECTIONS_CAPTION = (
     "Same scale as the front view, front on the left. Dashed parts are beside the section: the header of the "
     "AMP Pro, and the bridge board with its RP2040 module. The screen and the speaker are held from the inside, "
     "against the front. The electronics slide out of the back on their drawer once the rear cap is pulled off its "
-    "magnets. Cool air comes in under the plinth, through the slots of the floor, passes the boards and leaves "
+    "magnets. Cool air comes in under the plinth, between its feet, through the slots of the floor, passes the boards and leaves "
     "through the drawer plate, behind the connectors; none of it crosses the chamber. The clearances between "
     "boards, shelves, speaker and radiator are computed with this drawing; those against a curved or cut-out part "
     "(shell, controls, ribbon) are measured on the 3D model, and a gap under 1 mm fails either check.")
@@ -681,6 +694,7 @@ def holes(v):
 def rear_view(v):
     n, low = P.NICHE, FORM["z0"] - P.PLINTH["h"]
     o = [box(v, P.PLINTH["x1"], FORM["z0"], P.PLINTH["x0"], low, "part"),
+         *feet(v, 0),
          shape(v, form.section_y(SPLIT), "case"),
          shape(v, form.section_y(FORM["rear"]), "ring"),
          holes(v)]

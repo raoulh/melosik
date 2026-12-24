@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from itertools import combinations
+from math import dist
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +18,7 @@ from check_controls import check_controls
 from check_drawer import check_drawer, check_ribbon, check_usb_link, check_vendor
 from check_form import check_form
 from envelopes import ENVELOPES
-from fixings import DRAWER_Y, light_roof
+from fixings import DRAWER_Y, FLOOR, light_roof
 from front import SPK_AT, hull
 from measure import HW, OVERLAP, Report, overlap, spread
 from parts import PARTS
@@ -65,6 +66,7 @@ CONTACTS = {
     ("body", "drawer"): "rear plate on its bosses",
     ("body", "rear-cap"): "rim against the body",
     ("body", "plinth"): "screwed under the floor",
+    ("plinth", "feet"): "feet stuck under it",
     ("body", "light-board"): "board in its two grooves",
     ("chamber-back", "radiator"): "flange on its gasket, body in its cutout",
     ("chamber-back", "rear-cap"): "pegs in their holes",
@@ -287,6 +289,23 @@ def write_stl(folder, name, shape):
     return path
 
 
+def check_feet(report, parts):
+    """The feet stick on plain material, and leave under the plinth the section of the slots of the floor."""
+    low, r, slot, air = FLOOR - PLINTH["h"], d.FOOT["d"] / 2, INLET, PLINTH_AIR
+    around = box(PLINTH["x0"] - 20, PLINTH["x1"] + 20, PLINTH["y0"] - 20, PLINTH["y1"] + 20, low, low + 0.2)
+    empty = around - parts["plinth"]
+    for x, y in FEET:
+        report.gap(f"foot at {x:g}, {y:g} / edge, screws and opening of the plinth",
+                   cyl_z(x, y, d.FOOT["d"], low, low + 0.2), empty)
+    # Shortest line around the opening: along each of its edges, or through a foot when that is shorter.
+    corners = [(air[i], air[j]) for i, j in (("x0", "y0"), ("x1", "y0"), ("x1", "y1"), ("x0", "y1"))]
+    line = sum(min([dist(a, b)] + [dist(a, foot) + dist(b, foot) - 2 * r for foot in FEET])
+               for a, b in zip(corners, corners[1:] + corners[:1]))
+    section, need = line * d.FOOT["h"], slot["count"] * slot["w"] * (slot["y1"] - slot["y0"])
+    report.add(section >= need, f"air under the plinth, between the feet: {section:.0f} mm2 "
+                                f"(slots of the floor {need:.0f} mm2)")
+
+
 def run(parts, folder):
     """Runs every check on the built parts, whose STL files are in folder. True if all pass."""
     report = Report()
@@ -297,6 +316,7 @@ def run(parts, folder):
     check_rear_seats(report, parts, bought)
     check_screws(report, parts)
     check_grille(report)
+    check_feet(report, parts)
     # Drawn at full excursion.
     report.gap("radiator at full travel / rear cap", bought["radiator"], parts["rear-cap"])
     check_drawer(report, parts, bought)

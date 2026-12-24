@@ -44,7 +44,7 @@ BALL_BLADE = 4.0  # mm, ball-ended 2.5 mm key, held up to TILT away from its scr
 # Way out of each group, as successive moves.
 WAYS = (
     ("rear cap", ("rear-cap",), ((0, 40, 0),)),
-    ("plinth", ("plinth",), ((0, 0, -20),)),
+    ("plinth", ("plinth", "feet"), ((0, 0, -20),)),
     ("loaded drawer", DRAWER, ((0, 112, 0),)),
     ("knob", ("knob",), ((0, 0, 30),)),
     ("encoder", ("encoder",), ((0, 0, -45), (0, 60, 0))),

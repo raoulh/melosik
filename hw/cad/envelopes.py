@@ -9,7 +9,7 @@ from build123d import Circle, FilletPolyline, Part, Plane, Pos, Rectangle, Rot, 
 import controls
 import front
 import snooze
-from fixings import light_roof
+from fixings import FLOOR, light_roof
 from params import *
 from shapes import (around_speaker, box, cyl_y, cyl_z, face_box, face_cyl, face_square, in_block, panel,
                     panel_box, panel_cyl)
@@ -339,6 +339,12 @@ def standby_screws():
     return screws_from_below(STANDBY_BOARD["screws"], controls.standby_level(front.hull()) - STRIP_T, STANDBY_SCREW)
 
 
+def feet():
+    foot = d.FOOT
+    low = FLOOR - PLINTH["h"]
+    return Part() + [cyl_z(x, y, foot["d"], low - foot["h"], low) for x, y in FEET]
+
+
 ENVELOPES = {
     "speaker": speaker,
     "speaker-heads": speaker_heads,
@@ -370,6 +376,7 @@ ENVELOPES = {
     "standby-circuit": standby_circuit,
     "standby-switch": standby_switch,
     "standby-screws": standby_screws,
+    "feet": feet,
 }
 
 # Manufacturer models: path below hw/vendor/, rotation about Z, then position of the file's

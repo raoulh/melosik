@@ -97,6 +97,9 @@ LIGHT_BOARD = dict(x=117.0, y=102.0, w=13.5, l=18.5, t=2.3, y0=91.0)
 # of the flange and of the nut, over the length front on each side of the plate.
 JACK = dict(x=193.0, z=24.0, d=10.9, body=14.0, back=30.0, flange=14.0, front=5.0)
 SWITCH = dict(x=216.5, z=56.3, d=16.0, body=16.0, back=30.0, flange=18.0, front=5.0)
+# Stick-on foot, hw/vendor/README.md. The page of the shop gives 5 and 6 mm of height: the lower one
+# is taken, the air that comes in under the plinth depends on it. To be measured on the part.
+FOOT = dict(d=20.6, h=5.0)
 # Slots of the rear plate, from the first one.
 VENTS = dict(x0=129.0, pitch=7.0, count=5, w=3.0, z0=42.0, z1=70.0)
 

@@ -63,7 +63,9 @@ SPK_HEAD = dict(d=5.7, k=1.65)
 RING = dict(outer=104.0, inner=83.0, proud=2.5, n1=-4.5)  # n1: back, on the flange of the speaker
 MAGNET = dict(d=6.0, t=2.0)
 
-UPS = dict(x0=125.0, x1=185.0, y0=27.0, y1=120.0, z0=7.0, pcb=1.6, holder=21.5, under=4.0)
+# strip: free of the cell holder along both short edges, Waveshare STEP file. The front one carries the
+# four XH connectors; plug: height of a mated one above the board, JST XH datasheet.
+UPS = dict(x0=125.0, x1=185.0, y0=27.0, y1=120.0, z0=7.0, pcb=1.6, holder=21.5, under=4.0, strip=7.6, plug=9.8)
 SHELF1 = dict(z0=36.0, z1=39.0, y0=34.0, x0=112.0)
 # AMP Pro: board, height of the capacitors and length of the header measured on the part
 # (docs/hardware/audio.md). The place of the header and the parts under the board are to be measured.
@@ -97,6 +99,15 @@ LIGHT_BOARD = dict(x=117.0, y=102.0, w=13.5, l=18.5, t=2.3, y0=91.0)
 # of the flange and of the nut, over the length front on each side of the plate.
 JACK = dict(x=193.0, z=24.0, d=10.9, body=14.0, back=30.0, flange=14.0, front=5.0)
 SWITCH = dict(x=216.5, z=56.3, d=16.0, body=16.0, back=30.0, flange=18.0, front=5.0)
+# In-line holder of the fuse of the amp, ESKA datasheet: two tubes of diameter d and, from collar[0] to
+# collar[1], an oval collar taken round at its largest width.
+FUSE_HOLDER = dict(d=9.0, length=57.0, collar_d=14.0, collar=(19.0, 38.0))
+# Adhesive base of its cable tie, HellermannTyton datasheet: side and largest height; tie: the largest
+# that goes through it.
+TIE_BASE = dict(side=13.1, h=4.4, tie_w=2.7, tie_t=1.0)
+# Wires of the amp: largest insulation the XH contact takes, JST datasheet; length: of the leads, as
+# the shop gives it. Both to be measured.
+AMP_WIRE = dict(d=1.9, length=300.0)
 # Stick-on foot, hw/vendor/README.md. The page of the shop gives 5 and 6 mm of height: the lower one
 # is taken, the air that comes in under the plinth depends on it. To be measured on the part.
 FOOT = dict(d=20.6, h=5.0)

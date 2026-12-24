@@ -435,7 +435,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <rect class="shelf" x="260.3" y="204.6" width="112" height="6"/>
         <rect class="shelf" x="182.3" y="346.6" width="190" height="6"/>
         <rect class="pcb" x="182.3" y="333.4" width="186" height="3.2"/>
-        <rect class="shelf" x="196.3" y="290.4" width="155.6" height="43" rx="2"/>
+        <rect class="shelf" x="197.5" y="290.4" width="155.6" height="43" rx="2"/>
         <rect class="cell" x="206.3" y="293.4" width="134" height="37" rx="3"/>
         <rect class="pcb" x="236.3" y="245.4" width="130" height="3.2"/>
         <rect class="pcb" x="242.3" y="218" width="118" height="27.4"/>
@@ -692,7 +692,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <h3>Wiring and assembly</h3>
         <ul class="plain">
           <li>The 5 V and the I2C gauge go from the UPS module 2×4 connector to the Luckfox pins. A USB-C cable would have no room to bend in front of the board.</li>
-          <li>The amp takes the module battery output on its power terminal block, not its jack: a plug would stick out by about 30 mm.</li>
+          <li>The amp takes the module battery output on its power terminal block, not its jack: a plug would stick out by about 30 mm. Two AWG 22 wires, the largest the battery connector takes, and a 3.15 A fuse on the plus wire, in a holder tied to the floor of the drawer beside the module.</li>
           <li>The sound goes from the Luckfox to the amp through a small USB to I2S bridge board plugged onto the amp header. Its USB cable is soldered under the Luckfox USB-A port, is tied to the shelf and stays inside the drawer; the rear plate closes that port.</li>
           <li>The screen ribbon rises between the screen and the shelves, then passes above the Luckfox shelf: plan a 200 mm 40-pin ribbon, plugged with the drawer pulled out by 56 mm.</li>
           <li>All controls sit above the electronics compartment, so the chamber is pierced only for the speaker wires.</li>
@@ -706,7 +706,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <h3>To measure on arrival</h3>
         <ul class="plain">
           <li>The place of the flat cable of the screen behind the glass, and the length of its ribbon.</li>
-          <li>The height under the UPS module, and the sizes of the supplied jack (14 mm wide at most) and switch (19 mm wide at most).</li>
+          <li>The height under the UPS module, the place and the polarity of its battery connector, and the sizes of the supplied jack (14 mm wide at most) and switch (19 mm wide at most).</li>
           <li>The real depth of the passive radiator, rod included: 1.5 mm is left in front of the rear cap at full travel.</li>
           <li>On the AMP Pro, the first amp of the prototype: the holes, the place of the header and the height of the parts under the board. Its tall parts stop 1.0 mm beside the bridge board, the minimum.</li>
         </ul>
@@ -1001,13 +1001,14 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
           <tr><td>Dayton DMA105-PR passive radiator</td><td class="num">13 €</td></tr>
           <tr><td>UPS Module 3S (LAFVIN, Amazon) and 3 18650 cells</td><td class="num">46 €</td></tr>
           <tr><td>12.6 V mains adapter</td><td class="num">10 €</td></tr>
+          <tr><td>Fuse, holder and wires from the battery to the amp</td><td class="num">6 €</td></tr>
           <tr><td>Encoder, volume knob, switches, sensor, wiring</td><td class="num">20 €</td></tr>
           <tr><td>Filament, 2 spools</td><td class="num">60 €</td></tr>
           <tr><td>Inserts, screws, standoffs, magnets, feet</td><td class="num">29 €</td></tr>
         </tbody>
-        <tfoot><tr><td>Total</td><td class="num">369 €</td></tr></tfoot>
+        <tfoot><tr><td>Total</td><td class="num">375 €</td></tr></tfoot>
       </table>
-      <p class="note">Noted prices: the RS100-4 and the DMA105-PR at Audiophonics (€47.90 and €12.90), the LAFVIN UPS module on Amazon (€28, without cells), the encoder and the volume knob at Audiophonics (€3 and €5.90), the Omron switches at DigiKey or TME (about €4 for the three), the inserts at 3DJake, the magnets at supermagnete, the feet at Reichelt and most of the screws and standoffs at Audiophonics (about €29; a few screws have no price yet). The filament is estimated from a matt PLA at €29.99 a spool at 3DJake. The other prices are estimates, to be confirmed before ordering. The prototype starts with an Innomaker AMP Pro already in hand; the budget counts the Amp4. With the Louder Raspberry HAT instead of the Amp4, the total drops by about €65, and by about €45 with the Innomaker AMP Pro.</p>
+      <p class="note">Noted prices: the RS100-4 and the DMA105-PR at Audiophonics (€47.90 and €12.90), the LAFVIN UPS module on Amazon (€28, without cells), the encoder and the volume knob at Audiophonics (€3 and €5.90), the Omron switches at DigiKey or TME (about €4 for the three), the inserts at 3DJake, the magnets at supermagnete, the feet at Reichelt and most of the screws and standoffs at Audiophonics (about €29; a few screws have no price yet), the fuse and its holder at Reichelt, the wires at UUGear. The filament is estimated from a matt PLA at €29.99 a spool at 3DJake. The other prices are estimates, to be confirmed before ordering. The prototype starts with an Innomaker AMP Pro already in hand; the budget counts the Amp4. With the Louder Raspberry HAT instead of the Amp4, the total drops by about €65, and by about €45 with the Innomaker AMP Pro.</p>
     </div>
     <div class="stack">
       <h2>To decide</h2>

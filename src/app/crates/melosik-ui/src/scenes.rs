@@ -2,6 +2,7 @@
 
 pub mod browse;
 mod keyboard;
+mod network;
 mod night;
 pub mod pick;
 pub mod pressed;
@@ -118,6 +119,7 @@ pub struct Scene {
     /// The player name page with the widest words of +30 %.
     pub name_text: Option<crate::NameData>,
     pub server_text: Option<crate::ServerData>,
+    pub network_text: Option<crate::NetworkData>,
     pub clock_text: Option<crate::ClockData>,
     /// A frame of a change of track, over the final state of the model.
     pub midway: Option<transition::Midway>,
@@ -270,6 +272,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         keyboard: None,
         name_text: None,
         server_text: None,
+        network_text: None,
         clock_text: None,
         midway: None,
         finger: None,
@@ -933,6 +936,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(volume::all());
     scenes.extend(keyboard::all());
     scenes.extend(server::all());
+    scenes.extend(network::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(pick_scenes(&|lang| editing(lang, connected())));
     scenes.extend(queue_scenes(playing(Lang::En)));

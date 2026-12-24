@@ -921,6 +921,12 @@ pub fn show_scene(
             ..server.clone()
         });
     }
+    if let Some(network) = &scene.network_text {
+        ui.set_network(NetworkData {
+            rows: copied_rows(&network.rows),
+            ..network.clone()
+        });
+    }
     if let Some(clock) = &scene.clock_text {
         ui.set_clock(clock.clone());
     }
@@ -1009,6 +1015,7 @@ mod tests {
     mod keyboard;
     mod keyboard_press;
     mod keyboard_slide;
+    mod network;
     mod pick;
     mod preview;
     mod server;

@@ -137,6 +137,7 @@ export component NetworkPage inherits OverPage {
         height: Theme.set-list-h;
         near <=> root.near;
         Flickable {
+            y: 0;
             height: root.data.toast != "" || root.data.other != "" ? Theme.sv-toast-list-h
                 : Theme.set-list-h;
             viewport-height: root.data.rows.length * Theme.row-pitch;

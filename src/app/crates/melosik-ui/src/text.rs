@@ -430,10 +430,10 @@ impl Lang {
             (Lang::En, NetworkRefused) => "Cannot join this network",
             (Lang::Fr, NetworkRefused) => "Connexion impossible",
             (Lang::En, NetworkRefusedNote) => {
-                "The Wi-Fi service cannot store this name or password, or does not support this network."
+                "The Wi-Fi service did not accept this network or its password."
             }
             (Lang::Fr, NetworkRefusedNote) => {
-                "Le service Wi-Fi ne peut pas enregistrer ce nom ou ce mot de passe, ou ne gère pas ce réseau."
+                "Le service Wi-Fi n’accepte pas ce réseau ou son mot de passe."
             }
             (Lang::En, NetworkNotSaved) => {
                 "It could not be saved: it will be lost at the next start."

@@ -309,6 +309,27 @@ fn a_search_asked_by_hand_shows_to_its_end() {
 }
 
 #[test]
+fn a_search_that_still_waits_is_not_asked_twice() {
+    let mut m = opened(&wifi(vec![]));
+    m.network_main(NOW);
+    m.network_leave();
+    m.network_open(NOW);
+    m.network_main(NOW);
+    assert_eq!(
+        taken(&mut m, NOW),
+        [UiCommand::Network(NetworkCommand::Search)]
+    );
+    // Once it has left, the next one leaves too.
+    m.network_leave();
+    m.network_open(NOW);
+    m.network_main(NOW);
+    assert_eq!(
+        taken(&mut m, NOW),
+        [UiCommand::Network(NetworkCommand::Search)]
+    );
+}
+
+#[test]
 fn the_list_does_not_change_under_a_finger() {
     let mut m = opened(&home());
     m.network_held(true, NOW);

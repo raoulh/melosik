@@ -515,7 +515,11 @@ impl Model {
                 } else {
                     Asked::Sent
                 };
-                state.send(NetworkCommand::Search);
+                // One that still waits will do: a second would search again behind it.
+                let search = UiCommand::Network(NetworkCommand::Search);
+                if !state.outbox.contains(&search) {
+                    state.outbox.push_back(search);
+                }
             }
             Some(Stage::Failed { ssid, typed, why }) => match why {
                 JoinError::WrongPassword => state.ask_password(ssid, typed.as_ref()),

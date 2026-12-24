@@ -28,7 +28,7 @@ Positions of bought parts are in [dims.py](../../hw/enclosure-a/dims.py), those 
 | Chamber | left, X up to the partition at 109 to 112 | 1.31 L gross, 1.11 L net once the envelope of the speaker is taken out (0.20 L, an upper bound read on its STEP file) |
 | Passive radiator | on the chamber back, centre X 56, Z 60 | faces the rear cap |
 | Screen | front right, centre X 159.5, Z 62 | 84 mm glass in the face, 74 mm window |
-| Electronics | right of the partition, on the drawer | from the bottom: UPS module, tray 1 with the amp, bridge board on its support, tray 2 with the Luckfox |
+| Electronics | right of the partition, on the drawer | from the bottom: UPS module, tray 1 with the amp, bridge board on the header of the amp, tray 2 with the Luckfox |
 | Top | in the body | snooze pad (148, 52), volume knob (148, 102) in its dish, standby (179, 102), light hole (117, 102), as (X, Y) |
 | Rear | cap from Y 125 | grille of 283 holes, 16 cm², in front of the radiator; niche X 126 to 201 around the jack and the ports; the switch is behind the cap, X 216.5, Z 58 |
 
@@ -40,8 +40,8 @@ With the cap on, the 12.6 V jack and the RJ45 stay within reach. Two things do n
 
 - **The switch of the UPS module** is on the drawer plate, behind the closed part of the cap, on the
   right seen from the front. It cuts the battery and is rarely used: take the cap off to reach it.
-- **The rear USB-A port is no longer free**: it feeds the bridge board, and the Luckfox has
-  [no second one](cpu-display.md#audio-output).
+- **The rear USB-A port is closed off** by the drawer plate: its pads feed the bridge board, and the
+  Luckfox has [no second one](cpu-display.md#audio-output). The connector stays on its board, unused.
 
 Air enters under the plinth, by 5 slots in the floor (about 840 mm²), and leaves at the rear by two
 rows of slots in the drawer plate and the niche of the cap (about 690 mm²). Nothing opens on the top,
@@ -81,29 +81,52 @@ The jack and the switch are taken at assumed sizes, larger than their holes:
 [largest sizes accepted](#jack-and-switch).
 
 The USB-A and RJ45 ports of the Luckfox stop 0.2 to 0.4 mm in front of the drawer plate. This is not
-one of the clearances above: they face their common opening, which leaves 1.1 mm around them.
+one of the clearances above. The RJ45 faces its opening, 1 mm larger all around. The USB-A faces a
+pocket 0.8 mm deep in the front of the plate, 1.15 mm away: 2.2 mm of plastic stay behind it, and
+nothing shows outside. The two ports are 0.88 mm apart, so the RJ45 opening passes 0.12 mm over the
+shell of the USB-A: too little to plug anything.
+
+The soldered USB link is measured on the solids too, with the sizes of
+[its section](#route-of-the-usb-cable-of-the-bridge):
+
+| Between | Clearance (mm) |
+|---|---|
+| Solder joints under the USB-A / edges of the slot of tray 2 | 1.25 |
+| Solder joints under the USB-A / bridge board | 1.75 |
+| USB cable / Luckfox | 1.22 |
+| USB cable / tray 2 | 1.25 |
+| USB cable / loop of the screen ribbon | 1.33 |
+| USB cable / bridge board | 2.14 |
+| USB cable / amp | 1.95 |
+| USB cable / screen clamp | 3.68 |
+| Cable tie / bridge board | 1.33 |
+| Cable tie / amp | 1.65 |
+| USB-C plug / bridge board | 1.76 |
+| USB-C plug / screen clamp | 8.53 |
+
+The first four have little margin and the cable is flexible: its real path is checked on the dry fit.
 
 `bin/test <worktree> hw_cad` checks the solids too: no part inside another, 1 mm around the bought
 parts, screw lengths, walls, room for the tools. It follows the screen ribbon with the drawer in and
-at the position where it is plugged, and that the cap covers no slot of the drawer plate. It does not
-see the wires, the other plugged connectors, the strength of the prints, nor the lengths of the screws
-of the UPS module, the Luckfox and the bridge board.
+at the position where it is plugged, and that the cap covers no slot of the drawer plate. It follows
+the soldered USB cable of the bridge, from its joints to its plug. It does not see the other wires, the
+other plugged connectors, the strength of the prints, nor the lengths of the screws of the UPS module
+and the Luckfox.
 
 ## Wiring
 
 - 5 V and I2C gauge: from the 2×4 connector of the UPS module to the Luckfox pins.
 - Amp: battery output of the module to its power terminal. The gauge of these wires and their fuse
   are not defined.
-- Luckfox to amp, through the USB to I2S bridge (D-30): a USB cable from the Luckfox USB-A port to
-  the RP2040-Zero of the [bridge board](../../hw/bridge-board/README.md), which takes its power from
-  it. The board plugs onto the 40-pin header of the amp and carries I2S, I2C with its pull-ups, the
+- Luckfox to amp, through the USB to I2S bridge (D-30): four wires (5 V, D-, D+, ground) soldered
+  under the USB-A port of the Luckfox, then the USB-C plug of the RP2040-Zero of the
+  [bridge board](../../hw/bridge-board/README.md), which takes its power from it. The board plugs onto the 40-pin header of the amp and carries I2S, I2C with its pull-ups, the
   booster, /ENABLE and /MUTE lines. The bench uses wires instead:
   [audio.md](audio.md#usb-to-i2s-bridge). No 5 V between the bridge and the amp, and pin 8 (/ENABLE,
   its pull-up reads 4.2 V) never wired straight to the RP2040. The USB ground and the battery ground
   shared by the amp and the Luckfox close a loop: if a hum shows at idle, note it.
-- **The USB cable of the bridge has no route in the model.** The USB-A port faces the rear: a cable
-  plugged there comes out of the enclosure and needs a way back in. `a-drawer` is not printed before
-  a route is chosen: [recommended route](#route-of-the-usb-cable-of-the-bridge).
+- That USB cable stays inside the drawer. It goes down through a slot of tray 2 and is tied to that
+  tray: [its route](#route-of-the-usb-cable-of-the-bridge).
 - Screen ribbon (200 mm, 40 pins): up between the screen and the trays, then over the Luckfox tray. It
   takes 135 mm with the drawer in and 199 mm at the position where it is plugged. With the drawer in,
   the spare 57 mm hangs in a loop between the screen and the amp, 5 mm from the amp.
@@ -137,16 +160,15 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 | `a-body` | 244.5 × 159.8 × 132.9 | 935 | front | yes, see below |
 | `a-face` | 230.5 × 129.8 × 4.0 | 58 | back | the lip over the tail of the screen (55 × 5 mm), hidden |
 | `a-rear-cap` | 244.5 × 142.0 × 31.6 | 127 | outer face | first 4.5 mm of the rounded edge, **visible** |
-| `a-drawer` | 113.7 × 133.8 × 98.0 | 167 | rear plate | none expected, bridges up to 28 × 3 mm |
+| `a-drawer` | 113.7 × 133.8 × 98.0 | 166 | rear plate | none expected, bridges up to 28 × 3 mm |
 | `a-chamber-back` | 123.1 × 138.6 × 9.5 | 34 | rear face | none |
 | `a-plinth` | 136.0 × 110.0 × 5.0 | 68 | underside | none |
 | `a-speaker-ring` | 104.0 × 104.0 × 6.0 | 20 | back | none, 6.2 mm bridges over the screw heads |
 | `a-snooze-pad` | 69.6 × 43.6 × 11.2 | 18 | underside | none, two 7.8 mm bridges |
 | `a-snooze-stop` | 70.0 × 46.0 × 8.2 | 19 | underside | none |
 | `a-screen-clamp` | 75.0 × 111.4 × 5.8 | 17 | rear face | none |
-| `a-bridge-support` | 20.0 × 7.0 × 22.1 | 2 | underside | none |
 
-About 1.47 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
+About 1.46 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
 because its top follows the rounded underside.
 
 Supports of the body, read as the surfaces past 45°, no slicer run:
@@ -185,7 +207,6 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 | Screen clamp | 4 | M3 × 8 ISO 4762 | the plastic of the face, Ø2.5 hole |
 | UPS module on its rails | 4 | M3 × 14 countersunk and nut | crosses 12.0 mm: rail 8.0, board 1.6, nut 2.4 |
 | Luckfox | 4 | M2.5 × 14 and nut | crosses 11.8 mm: tray 3, standoff 5.2, board 1.6, nut 2 |
-| Bridge board on its support | 2 | M2.5 × 30 and nut | crosses 28.7 mm: tray 3, support 22.1, board 1.6, nut 2 |
 | Amp | not counted | not chosen | the holes of the AMP Pro are to be measured |
 
 - The speaker screws are in steel because the magnets of the ring stick to their heads. A2 or A4
@@ -236,10 +257,18 @@ clamp.
 6. **Light sensor** from the rear into its two grooves, a dot of glue.
 7. **Standby** circuit, 2 screws from below; then snooze pad, stop and circuit, 4 screws from below.
 8. **Encoder** from below, its nut on the floor of the dish, then the knob.
-9. **Drawer**, on the bench: the bolts of the bridge support from below first, the UPS module hides
-   them. Then the jack, from the rear, its nut before the UPS module goes in. The switch from the rear
-   too, its cable first, its nut from inside, the cable through the opening of the right wall. Then
-   the UPS module, the amp, the bridge board, the Luckfox last.
+9. **Drawer**, on the bench: the jack, from the rear, its nut before the UPS module goes in. The
+   switch from the rear too, its cable first, its nut from inside, the cable through the opening of
+   the right wall. Then the UPS module and the amp with the bridge board already on its header.
+   **This way in is not free on the model**: tray 2 stops the pair 1.3 mm up, and the header pins
+   of the amp, 2 mm deep in the opening of tray 1, need more. Measure the header and settle this
+   before printing `a-drawer`.
+   The Luckfox comes last, with its USB cable:
+   - Solder the cable with the Luckfox upside down, beside the drawer. The board must work on the
+     bench before it goes in: under the drawer plate, the joints are out of reach.
+   - Lower the cable through the open front of the slot of tray 2, plug it into the RP2040-Zero while
+     holding the bridge board, then screw the Luckfox down.
+   - Tie the cable to tray 2 last, without pulling on the joints.
 10. **Plug the ribbon and the wires, then close the drawer.** The ribbon is already on the adapter of
     the screen.
     - Slide the drawer in and stop **56 mm before the end**. The ribbon connector of the Luckfox then
@@ -285,7 +314,7 @@ Parameters are in `hw/cad/params.py`.
    | `a-body` | tightened gasket; holes of the speaker flange; standby cap, [decided](#choices-to-confirm-before-printing) |
    | `a-chamber-back` | depth of the radiator and height of its surround |
    | `a-rear-cap` | depth of the radiator; magnets or clips, decided |
-   | `a-drawer` | underside, holes and free strips of the UPS module; holes and header of the AMP Pro; **right edge of its tall parts, from the left edge of the board: 47.5 mm at most**; size of the bridge board; [jack and switch](#jack-and-switch), their place decided; route of the USB cable, decided |
+   | `a-drawer` | underside, holes and free strips of the UPS module; holes and header of the AMP Pro; **right edge of its tall parts, from the left edge of the board: 47.5 mm at most**; size of the bridge board; [jack and switch](#jack-and-switch), their place decided; jacket, bend and plug of the [USB cable](#route-of-the-usb-cable-of-the-bridge) |
 
 2. **Chamber**: `a-body`, `a-chamber-back`. Close it alone, with the speaker and the radiator, and
    measure the tightened gaskets.
@@ -308,7 +337,8 @@ Parameters are in `hw/cad/params.py`.
 | Speaker cone pushed out 4 mm | stays inside the ring |
 | Snooze pad pressed at its centre and at both ends | both switches click before the stop |
 | Ribbon path, drawer in | no crease, no pull on the connectors, its loop does not touch the amp |
-| Plugs through the common USB-A and RJ45 opening | go fully in |
+| RJ45 plug through its opening | goes fully in and locks |
+| USB cable of the bridge, tied, pulled by hand | the joints do not move; the cable touches neither the ribbon nor the amp |
 
 6. Before taking the dry fit apart, with the screen running, do the lux test of the
    [light sensor](#places-for-the-light-sensor). There is still no battery: power the Luckfox from a
@@ -336,10 +366,11 @@ the underside of the Luckfox above its tray (1.04 mm).
 - **AMP Pro**: holes, place of the header, height of the parts under the board (7 mm taken), and the
   right edge of the tall parts from the left edge of the board: 47.5 mm taken, **47.5 mm at most**, no
   margin. The bridge board goes down beside them, not above.
-- **USB cable of the bridge**: [the sizes of its route](#route-of-the-usb-cable-of-the-bridge).
+- **USB cable of the bridge**: jacket (Ø4.5 mm taken), bend, plug, height of the joints:
+  [the sizes of its route](#route-of-the-usb-cable-of-the-bridge).
 - **Bridge board**: its size and the height of its parts, the plug of the USB cable (12.8 × 7 × 30 mm
   taken, the largest of the specification), the length of the pins above the AMP Pro. The whole list
-  is in [before ordering the PCB](../../hw/bridge-board/README.md#before-ordering-the-pcb).
+  is in [the README of the board](../../hw/bridge-board/README.md#before-ordering-the-pcb).
 - **Luckfox**: heads of its M2.5 screws (taken as Ø4.5 × 2.5 mm), two of them hang over the bridge
   board.
 - **Speaker**: basket, 84 mm in its STEP file for a 77.2 mm cutout in its datasheet; angle of its six
@@ -399,46 +430,49 @@ The model draws the first option of each line.
 | Rear cap on the bed | outer face down, supports on a visible rounded edge | rim down, supports inside |
 | Place of the switch of the UPS module | behind the closed part of the rear cap, X 216.5, Z 58: free over 80 mm behind it, but the cap comes off to use it | low in the niche, X 194, Z 19: reachable with the cap on, but exactly 1.0 mm on each side for Ø16, and the jack has to go elsewhere. Beside or above the UPS module at X 168: impossible, the module fills the place |
 | Length and plugging of the screen ribbon | 200 mm, plugged with the drawer pulled out by 56 mm | 250 mm: the drawer comes almost fully out, but 107 mm of ribbon to store once it is in |
-| Route of the USB cable of the bridge | none, `a-drawer` waits for it | **recommended**: angled plug in the niche, loop behind the cap, return through a hole of the plate. Fallback: wires soldered under the board. [Details](#route-of-the-usb-cable-of-the-bridge) |
+| Route of the USB cable of the bridge | **chosen**: wires soldered under the USB-A port, cable inside the drawer. [Details](#route-of-the-usb-cable-of-the-bridge) | angled plug in the niche, loop behind the cap, return through a hole of the plate |
 
 ### Route of the USB cable of the bridge
 
-Nothing of this is in the model: the hole, the notch and the cable are drawn once the route is chosen.
+**Chosen: soldered under the Luckfox.** The USB-A port faces the rear, so a cable plugged there would
+leave the enclosure. Its four pads are used from below instead, and the plate closes the port.
 
-**Recommended**, from the Luckfox to the RP2040-Zero:
+1. Take a USB cable that ends in USB-C and cut its other end. Solder its four wires (5 V, D-, D+,
+   ground) on the pins of the USB-A connector, under the Luckfox. Read the order of the pins on the
+   board with a meter, before soldering.
+2. The joints and the cable hang in a slot of tray 2, 7 mm wide and open at the front.
+3. The cable comes forward under the Luckfox, is tied to tray 2, then goes down in front of the amp,
+   behind the loop of the screen ribbon. About 100 mm from the joints to the plug.
+4. It ends in the USB-C of the RP2040-Zero, by a normal plug: the bridge can be unplugged, and
+   flashed from a computer.
 
-1. An angled USB-A plug in the niche, whose cable leaves along the wide side of the plug: a "left" or
-   "right" angle, not "up" or "down". The port stands on edge, so the cable goes down. Which of the two
-   goes down is read on the board.
-2. The cable passes right under the RJ45, below Z 75, and leaves the niche by a notch in the front edge
-   of its right wall (X 201 to 202.5), open towards the plate: the cap still pulls straight off.
-3. The spare length is tied behind the cap, between X 202.5 and the body.
-4. It comes back in through a hole of the plate, **14 × 9 mm centred at X 214, Z 91.2**, between the
-   upper socket of the cap pegs and the boss of the upper right screw: 1.9 mm to each, 2.0 mm to the
-   body, 19.7 mm to the switch. The plug that goes through it must pass.
-5. It runs forward along the right wall of the drawer to the USB-C of the RP2040, with an angled or
-   short plug: a straight 35 mm plug would end 3.6 mm from the screen clamp.
-
-Both ends stay on the drawer, the RJ45 stays reachable with the cap on, and the cable is a standard one
-that can be replaced.
-
-**Fallback**: wires soldered on the USB-A pads, under the board. Permanent, no strain relief, and the
-parts under the board already take 2.5 of the 3.5 mm of the standoffs.
+- **Tie**: an eyelet beside the slot, in the thickness of tray 2, for a cable tie of 2.5 × 1.3 mm at
+  most. The tie takes the pull, not the pads. The pins pass 1.2 to 1.9 mm under the board (STEP of the
+  Luckfox), in the 3.5 mm of the standoffs.
+- **Plug**: drawn 30 mm long. It leaves 8.5 mm to the screen clamp, where the cable turns with a bend
+  radius of 5 mm at its centre. This is tight for a Ø4.5 mm jacket: prefer a short or right-angle plug
+  and a thin cable, or strip the jacket after the tie.
+- **To flash the bridge**: take the drawer out, then pull the plug forward while holding the bridge
+  board. Only [its header](../../hw/bridge-board/README.md#nothing-else-holds-the-board) holds it.
+- With a powered cable in the USB-C of the Luckfox, the USB-A pads are cut off and the sound stops:
+  [cpu-display.md](cpu-display.md#audio-output).
 
 Set aside:
 
+- Angled plug in the niche, loop behind the cap, return through a hole of the plate: a standard cable,
+  but a visible plug beside the RJ45 and a second hole.
 - Loop fully outside: visible, and it catches.
 - Luckfox set back with an angled plug: needs 20 to 30 mm, buries the RJ45, redraws tray 2 and shortens
   the room of the ribbon.
 - Another port: there is none, the Luckfox has one USB controller behind a switch.
 
-To be measured before drawing it:
+To be measured on the cable bought, before printing `a-drawer`:
 
-- the angled plug: 29 mm at most behind the plate, 25 mm preferred, for the cap to close;
-- its width beside an RJ45 plug: about 2 mm between the two, try both together;
-- its overmould against the opening of the plate (1.1 mm around the ports);
-- the real USB-C plug, and whether it passes through the 14 × 9 mm hole;
-- the length of the cable, 25 to 30 cm estimated.
+- the diameter of the jacket (4.5 mm taken) and how tight it bends (5 mm taken);
+- the body of the USB-C plug (12.8 × 7 × 30 mm taken);
+- the joints and the spread wires: the model keeps for them 4.5 mm in width and 8.2 mm under the
+  board, between Y 100 and Y 111 (coordinates of the boards);
+- the tie: 2.5 × 1.3 mm at most.
 
 ## Enclosures B and C
 

@@ -83,8 +83,8 @@ on the AYWHP board: red blinking for "no amp found" (2026-12-19,
 
 Parts of the board that plugs the RP2040-Zero onto the AMP Pro
 ([hw/bridge-board](../../hw/bridge-board/README.md): values, footprints and computations). It
-has not been laid out or ordered. Prices not read: about €5 (estimated), inside the wiring line
-of the budget; the PCB itself is not priced.
+is built by hand on a prototyping board, no PCB is ordered. Prices not read: about €5 (estimated),
+inside the wiring line of the budget; the prototyping board itself is not priced.
 
 | Part | Qty | Status |
 |---|---|---|
@@ -99,8 +99,8 @@ of the budget; the PCB itself is not priced.
 | 2×20 female header, 2.54 mm | 1 | to buy, once the pins above the amp are measured |
 | right-angle 1×2 pin header with its jumper cap | 2 | to buy |
 | male strip 2.54 mm, 23 pins cut in 9 + 5 + 9, for the RP2040-Zero | 1 | to buy |
-| USB cable, USB-A to USB-C, from the Luckfox to the RP2040-Zero | 1 | to be chosen before the layout: its plug sets the place of the module. An angled USB-A plug and about 25 to 30 cm (estimated) for the [recommended route](enclosure-a.md#route-of-the-usb-cable-of-the-bridge), not decided; price not read |
-| M2.5 × 30 screws and nuts, on the printed support of the 3D model | 2 | see [Screws, inserts and small hardware](#screws-inserts-and-small-hardware) |
+| USB cable that ends in USB-C, other end cut and [soldered under the Luckfox](enclosure-a.md#route-of-the-usb-cable-of-the-bridge) | 1 | to buy: with data wires, thin and supple, short or right-angle USB-C plug; about 100 mm are used, plus slack; price not read |
+| cable tie, 2.5 × 1.3 mm at most, holds that cable on tray 2 | 1 | to buy, price not read |
 
 ## Screws, inserts and small hardware
 
@@ -119,13 +119,12 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | ISO 7380-1 button head screw M3 × 10, **steel**: speaker | 6 | Audiophonics 6210, black steel 10.9, bag of 10 | €1.20 | 2026-12-24 |
 | M3 washer, 0.5 mm thick, speaker, covering a Ø4.3 hole | 6 | Audiophonics 12048, stainless, bag of 10 | €0.70 | 2026-12-24 |
 | M3 nut, 2.4 mm high: UPS module | 4 | Audiophonics 4483, steel DIN 934, bag of 10 | €0.80 | 2026-12-24 |
-| M2.5 nut, 2 mm high: Luckfox (4), bridge board (2) | 6 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
+| M2.5 nut, 2 mm high: Luckfox | 4 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
 | Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 | 2026-12-24 |
 | Magnet Ø6 × 2 mm: speaker ring (6), rear cap (8) | 14 | supermagnete S-06-02-N, 2 packs of 10 at €0.31 each | €6.20 | 2026-12-24 |
 | | | **Total read** | **€27.30** | |
 | ISO 10642 countersunk screw M3 × 14: UPS module | 4 | | not read | |
 | M2.5 × 14 screw: Luckfox | 4 | | not read | |
-| M2.5 × 30 screw: bridge board | 2 | | not read | |
 | Stick-on feet, under the plinth | 4 | | not read | |
 | Foam 1 mm thick, behind the screen | 1 | | not read | |
 | Sealant for the chamber back and the wire hole, glue dot for the light sensor board | 1 each | | not read | |
@@ -161,7 +160,7 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | Ambient light sensor: BH1750 on a GY-302 module (purchase accepted on 2026-12-19, not ordered yet) | €2.40 incl. VAT (BerryBase, read 2026-12-19) | I2C 0x23, [controls.md](controls.md#light-sensor); alternatives Adafruit 4681 €4.50, M5Stack U136 €6.50 (BerryBase, same day) |
 | 3.3 kΩ (×2) and 820 Ω (×2) resistors, wires, Dupont connectors | estimated in the wiring line | [controls.md](controls.md#pins) |
 | 2 × 2.2 kΩ I2C pull-ups, a jumper and a wire for the AMP Pro /ENABLE and booster | estimated in the wiring line | bench wiring, replaced by the [bridge board](#bridge-board); mandatory: the AMP-PRO V3.2 has no I2C pull-ups and stays off without /ENABLE low and the booster high; no level shifter ([audio.md](audio.md#usb-to-i2s-bridge)) |
-| Matt PLA filament, 2 spools of 1 kg: sand and black | €60 (estimated) | from Spectrum PLA Matte at €29.99 a spool, 3DJake, read 2026-12-24; brand and sand colour not chosen. The parts weigh 1.47 kg if printed solid, less with infill; supports are not counted. The material of the final enclosure (PETG or ASA) is still open. No fabric: the grille is printed |
+| Matt PLA filament, 2 spools of 1 kg: sand and black | €60 (estimated) | from Spectrum PLA Matte at €29.99 a spool, 3DJake, read 2026-12-24; brand and sand colour not chosen. The parts weigh 1.46 kg if printed solid, less with infill; supports are not counted. The material of the final enclosure (PETG or ASA) is still open. No fabric: the grille is printed |
 
 Innomaker HiFi AMP Pro, if it replaces the Amp4: $39 to 42 on the Innomaker site, excl.
 shipping.

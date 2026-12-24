@@ -4,7 +4,8 @@ import math
 from itertools import pairwise
 
 from check_assembly import DRAWER
-from envelopes import VENDOR, luckfox_under, ribbon_path, screen_ribbon, ups_under, vendor_models
+from envelopes import (VENDOR, luckfox_under, ribbon_path, screen_ribbon, ups_under, usb_joints, usb_tie,
+                       vendor_models)
 from measure import HW, OVERLAP, overlap, spread
 from rear import REAR, lf_standoffs, ups_tray, vent_slots
 from shapes import *  # noqa: F403
@@ -25,6 +26,37 @@ def check_drawer(report, parts, bought):
     # A slot that faces the closed part of the cap lets no air out.
     closed = overlap(in_block(vent_slots(REAR, FAR)), parts["rear-cap"])
     report.add(closed <= OVERLAP, f"slots of the plate, behind them: {closed:.1f} mm3 of the rear cap")
+
+
+def connector(port):
+    """What faces a connector of the Luckfox, through the drawer plate."""
+    x, face = d.LF["x0"], d.derived()["lf_face"]
+    return in_block(box(x + port["x0"], x + port["x1"], REAR, d.D, face, face + port["z1"]))
+
+
+def check_usb_link(report, parts, bought):
+    drawer = parts["drawer"]
+    ahead = connector(d.LF_USB_A)
+    left = drawer & ahead
+    # The opening of the RJ45 bites 0.12 mm into the width of the USB-A.
+    size, thick = ahead.bounding_box().size, d.E - USB_A_POCKET["depth"]
+    open_part = 1 - left.volume / (size.X * size.Z * thick)
+    report.add(open_part <= 0.02, f"plate behind the USB-A: {thick:.1f} mm thick, {100 * open_part:.1f} % open")
+    report.add(overlap(connector(d.LF_RJ45), drawer) <= OVERLAP, "plate open behind the RJ45")
+    tails, v = LF_USB_TAILS, d.derived()
+    x, y = d.LF["x0"] + tails["x"], d.LF["y0"]
+    under = in_block(box(x - 0.5, x + 0.5, y + tails["y0"], y + tails["y1"], v["lf_bottom"] - 1, v["lf_bottom"]))
+    report.add(overlap(under, usb_joints()) >= under.volume - OVERLAP, "joints under all the tails of the USB-A")
+    tie = usb_tie()
+    # The hole and the slot leave only the strip in the loop.
+    x0, x1, y0, y1 = USB_TIE["hole"]
+    tray = d.SHELF2
+    strip = in_block(box(x1, USB_SLOT["x0"], y0, y1, tray["z0"], tray["z1"]))
+    report.add(overlap(strip, drawer) >= strip.volume - OVERLAP and overlap(tie, drawer) <= strip.volume,
+               f"strip of the cable tie: {USB_SLOT['x0'] - x1:g} mm wide")
+    for name in ("amp", "bridge", "rp2040", "luckfox"):
+        report.gap(f"cable tie / {name}", tie, bought[name])
+    report.gap("cable tie / loop of the ribbon", tie, ribbon_loop())
 
 
 def ribbon_used(out):

@@ -29,8 +29,9 @@ SCREEN = ("screen", "screen-adapter", "screen-tail", "screen-tail-deep")
 SNOOZE = ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-switches", "snooze-screws")
 STANDBY_GROUP = ("standby-circuit", "standby-switch", "standby-screws")
 CLAMP_GROUP = ("screen-clamp", "clamp-foam", "clamp-heads")
-BRIDGE = ("bridge-support", "bridge", "rp2040", "usb-plug")
-DRAWER = ("drawer", *BRIDGE, "ups", "amp", "luckfox", "jack", "switch")
+BRIDGE = ("bridge", "rp2040")
+USB_LINK = ("usb-joints", "usb-cable", "usb-plug")
+DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", "luckfox", "jack", "switch")
 FLEXIBLE = ("screen-ribbon",)
 
 # Blades of the drivers. No driver is chosen yet: sizes assumed, a longer blade only helps.
@@ -56,11 +57,14 @@ WAYS = (
     ("chamber back", ("chamber-back", "radiator"), ((0, 60, 0),)),
 )
 # On the bench: what leaves, from what. The folded tail of the screen is a flex: it is threaded
-# through the face, not pushed through it as a solid.
+# through the face, not pushed through it as a solid. The cable of the bridge is unplugged and untied
+# first, then follows the Luckfox by hand.
 BENCH = (
     ("screen out of the face", SCREEN[:2], ("face",), (tuple(60 * v for v in FRONT),)),
-    ("Luckfox", ("luckfox",), DRAWER, ((0, 0, 40),)),
-    ("bridge on its support", BRIDGE, ("drawer", "ups", "amp"), ((0, 0, 1), (0, -140, 0))),
+    ("Luckfox and its joints", ("luckfox", "usb-joints"),
+     tuple(name for name in DRAWER if name not in USB_LINK), ((0, 0, 40),)),
+    # The pins of the amp are not in the envelopes: the board has only 1.3 mm above it to leave them.
+    ("bridge board, pins of the header ignored", BRIDGE, ("drawer", "ups", "amp"), ((0, 0, 1), (0, -140, 0))),
     ("amp", ("amp",), ("drawer", "ups"), ((0, 0, 2.5), (0, -140, 0))),
     ("UPS", ("ups",), ("drawer",), ((0, 0, 1), (0, -140, 0))),
 )

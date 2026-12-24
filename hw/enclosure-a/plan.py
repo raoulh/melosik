@@ -25,8 +25,8 @@ import form
 import params as P
 from dims import (ADAPTER, AMP, AMP_HEADER, BLOCK, BRIDGE, BRIDGE_SOCKET, CHAMBER,
                   CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, FACE, FORM, FRONT, GASKET, JACK, LF,
-                  LIGHT_BOARD, PR, RING, RP2040, SCREEN, SHELF1, SHELF2, SIN, SPK, SWITCH, UPS,
-                  USB_C, VENTS, derived)
+                  LF_RJ45, LF_USB_A, LIGHT_BOARD, PR, RING, RP2040, SCREEN, SHELF1, SHELF2, SIN, SPK, SWITCH,
+                  UPS, USB_C, VENTS, derived)
 
 PAGE = HERE.parents[1] / "docs" / "concept" / "index.html"
 
@@ -331,7 +331,7 @@ def plate_overview(d):
     o.append(box(sv, UPS["y0"], UPS["z0"] - UPS["under"], UPS["y1"], LEVEL["ups_top"], "hid", 3))
     o.append(box(sv, SHELF1["y0"], SHELF1["z0"], PLATE[1], LEVEL["lf_top"], "hid", 3))
     o.append(box(sv, RADIATOR_Y, PR["z"] - PR["flange"] / 2, RADIATOR_Y + PR["flange_t"], PR["z"] + PR["flange"] / 2, "hid", 1))
-    ports = SHELF2["z1"], LEVEL["lf_face"] + P.PORTS["z1"]
+    ports = SHELF2["z1"], LEVEL["lf_face"] + P.RJ45_HOLE["z1"]
     o.append(box(sv, PLATE[1], ports[0], PLATE[1] + 3, ports[1], "hid"))
     o.append(box(sv, PLATE[1], SWITCH["z"] - SWITCH["d"] / 2, PLATE[1] + 3, SWITCH["z"] + SWITCH["d"] / 2, "hid"))
     y0, y1 = min(y for y, _ in shell), FORM["rear"]
@@ -524,7 +524,7 @@ def plate_sections(d, c):
     o.append(tag(a, 98, 140, a.p(80, 0)[0], 42, "knob", "left"))
     right = a.p(FORM["rear"], 0)[0] + 12
     o.append(tag(a, 137, 129.5, right, a.p(0, 132)[1], "rear cap"))
-    o.append(tag(a, LF["y1"] - 6, LEVEL["lf_face"] + 9, right, a.p(0, 87)[1], "RJ45, USB-A"))
+    o.append(tag(a, LF["y1"] - 6, LEVEL["lf_face"] + 9, right, a.p(0, 87)[1], "RJ45"))
     o.append(tag(a, 134, P.NICHE["z0"] - .7, right, a.p(0, 13)[1], "niche for the"))
     o.append(text(right + 4, a.p(0, 13)[1] + 19, "connectors"))
     o.append(tag(a, PLATE[0] + 1.5, 32, right, a.p(0, 32)[1], "drawer plate"))
@@ -692,9 +692,10 @@ def rear_view(v):
             at = w["x0"] + i * w["pitch"]
             seen = "dot" if at > n["x0"] else "hid"
             o.append(box(v, at + w["w"], w["z1"], at, w["z0"], seen, 1.5 * v.k))
-    o.append(box(v, LF["x0"] + P.PORTS["x1"], LEVEL["lf_face"] + P.PORTS["z1"], LF["x0"] + P.PORTS["x0"], SHELF2["z1"], "dot"))
-    for x0, x1, h in ((6.2, 22.2, 13.4), (23.1, 30.3, 14.15)):
-        o.append(box(v, LF["x1"] - x0, LEVEL["lf_face"] + h, LF["x1"] - x1, LEVEL["lf_face"], "pcb"))
+    hole = P.RJ45_HOLE
+    o.append(box(v, LF["x0"] + hole["x1"], LEVEL["lf_face"] + hole["z1"], LF["x0"] + hole["x0"], SHELF2["z1"], "dot"))
+    for port, look in ((LF_RJ45, "pcb"), (LF_USB_A, "hid")):
+        o.append(box(v, LF["x0"] + port["x1"], LEVEL["lf_face"] + port["z1"], LF["x0"] + port["x0"], LEVEL["lf_face"], look))
     for q, look in ((JACK, "pcb"), (SWITCH, "hid")):
         o.append(circle(*v.p(q["x"], q["z"]), q["d"] / 2 * v.k, look))
     # behind the cap
@@ -740,7 +741,7 @@ def plate_top(d):
     left, right = 790, 1180
     port = LF["x1"] - 27, LEVEL["lf_face"] + 9
     o.append(tag(b, P.VENTS_HIGH["x0"] + 9 * P.VENTS_HIGH["pitch"] + 1.5, 103, left, 74, "Air vents", "left"))
-    o.append(tag(b, LF["x1"] - 9, port[1], left, 104, "RJ45, USB-A", "left"))
+    o.append(tag(b, LF["x1"] - 9, port[1], left, 104, "RJ45", "left"))
     o.append(tag(b, *P.CAP_PEGS["drawer"][1], left, 134, "Peg", "left"))
     o.append(tag(b, SWITCH["x"], SWITCH["z"], left, 168, "Switch, under the cap", "left"))
     o.append(tag(b, P.NICHE["x1"], 45, left, 200, "Niche", "left"))
@@ -758,11 +759,12 @@ def plate_top(d):
 TOP_CAPTION = (
     "Scale 3/4 of the front view. On the left, dotted parts are above the cut: the Luckfox and its connectors, the "
     "volume knob, the standby button, the snooze pad and, near the partition, the light sensor board. Dashed parts "
-    "are under the amp. The bridge board is held under the amp board, next to its header, so that the RP2040 module "
+    "are under the amp. The bridge board holds by the header of the amp alone, so that the RP2040 module "
     "stands in the free strip beside it. On the right, dashed parts are behind the rear cap: the radiator, the "
-    "chamber back, the drawer plate, the battery switch and the four pegs, whose magnets hold the cap. The niche "
-    "leaves the connectors and the air vents open, and its edge gives the fingers a hold to pull the cap. The place "
-    "of the header and the sizes of the bridge board, of the jack and of the switch are to be measured on the parts."
+    "chamber back, the drawer plate, the USB-A port that it closes off, the battery switch and the four pegs, "
+    "whose magnets hold the cap. The niche leaves the connectors and the air vents open, and its edge gives the "
+    "fingers a hold to pull the cap. The place of the header and the sizes of the bridge board, of the jack and of"
+    " the switch are to be measured on the parts."
 )
 
 

@@ -144,9 +144,6 @@ UPS_TRAY = dict(z0=-1.0, x0=124.0, rim=12.0)  # floor under the rails
 UPS_FREE_W = 11.0
 AMP_PRO_HOLES = []  # (x, y, diameter), to be measured
 WIRING_HOLES = []  # (x, y, diameter), to be measured
-# hw/bridge-board/README.md: two holes and the ring kept clear around them. To be measured.
-BRIDGE_HOLES = [(183.0, 106.0), (196.0, 106.0)]
-BRIDGE_COLUMN = 7.0
 VENTS_HIGH = dict(x0=131.0, pitch=7.0, count=10, w=3.0, z0=97.0, z1=106.0)  # above the Luckfox
 LF_HOLE_INSET = d.LF["hole"]  # Luckfox STEP file: 4 holes Ø2.7, 45 mm apart
 LF_STANDOFF = 5.2
@@ -172,8 +169,23 @@ SWITCH_CABLE = dict(y0=70.0, y1=86.0, z0=16.0, z1=30.0)
 DRAWER_LEFT = dict(x0=113.0, x1=116.0, z1=50.0)
 DRAWER_RIGHT = dict(x0=203.0, x1=206.0, z1=106.0, front_z=50.0)
 TRAY_RIB = 6.0
-# One opening for the USB-A and the RJ45 of the Luckfox, too close for a wall between them.
-PORTS = dict(x0=d.LF_PORTS["x0"] - d.GAP, x1=d.LF_PORTS["x1"] + d.GAP, z1=d.LF_PORTS["z1"] + d.GAP)
+# Only the RJ45 of the Luckfox opens at the rear. Its USB-A, soldered from below to the bridge board,
+# stays behind the plate, thinned by a pocket: the connector ends too close to it.
+RJ45_HOLE = dict(x0=d.LF_RJ45["x0"] - d.GAP, x1=d.LF_RJ45["x1"] + d.GAP, z1=d.LF_RJ45["z1"] + d.GAP)
+USB_A_POCKET = dict(x0=d.LF_USB_A["x0"] - d.GAP, x1=d.LF_USB_A["x1"] + d.GAP, z1=d.LF_USB_A["z1"] + d.GAP,
+                    depth=0.8)
+# Luckfox STEP file: the four signal tails of the USB-A under the board. X from its left edge, Y from
+# its front edge.
+LF_USB_TAILS = dict(x=23.3, y0=33.35, y1=39.77)
+# USB cable cut at one end, coordinates of the boards. x, z: its centre in the slot of the upper tray.
+# Diameter and tightest bend (at the centre) assumed, to be measured on the cable.
+USB_CABLE = dict(d=4.5, bend=5.0, x=167.5, z=70.5)
+# Open at the front: the cable, already soldered, comes down with the Luckfox.
+USB_SLOT = dict(x0=164.0, x1=171.0, y1=112.5)
+USB_JOINTS = dict(y0=100.0, y1=111.0)
+# Eyelet at the end of the upper tray, beside the slot. w, t: largest cable tie, whose loop takes the
+# cable and the strip between the hole and the slot.
+USB_TIE = dict(x0=155.5, y0=58.0, hole=(158.5, 161.0, 61.0, 65.0), w=2.5, t=1.3)
 
 # --- under the top -------------------------------------------------------------------------------
 ENC_BODY = (12.5, d.ENC["body_w"])  # Bourns PEC11R datasheet

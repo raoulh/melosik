@@ -14,7 +14,7 @@ from build123d import export_stl
 
 from check_assembly import check_assembly
 from check_controls import check_controls
-from check_drawer import check_drawer, check_ribbon, check_vendor
+from check_drawer import check_drawer, check_ribbon, check_usb_link, check_vendor
 from check_form import check_form
 from envelopes import ENVELOPES
 from fixings import DRAWER_Y, light_roof
@@ -57,6 +57,9 @@ CONTACTS = {
     ("amp", "bridge"): "socket on the header of the amp",
     ("bridge", "rp2040"): "module soldered under the board",
     ("rp2040", "usb-plug"): "plug in its connector",
+    ("usb-plug", "usb-cable"): "cable of the plug",
+    ("usb-joints", "usb-cable"): "wires out of the jacket",
+    ("usb-joints", "luckfox"): "soldered under the USB-A port",
     ("screen-adapter", "screen-tail-deep"): "tail in its connector",
     ("body", "chamber-back"): "plate on its seat, sealant between them",
     ("body", "drawer"): "rear plate on its bosses",
@@ -66,12 +69,10 @@ CONTACTS = {
     ("chamber-back", "radiator"): "flange on its gasket, body in its cutout",
     ("chamber-back", "rear-cap"): "pegs in their holes",
     ("drawer", "rear-cap"): "pegs in their sockets",
-    ("drawer", "bridge-support"): "foot on the lower tray",
     ("drawer", "ups"): "board on its rails",
     ("drawer", "luckfox"): "board on its standoffs",
     ("drawer", "jack"): "in its hole of the plate",
     ("drawer", "switch"): "in its hole of the plate",
-    ("bridge-support", "bridge"): "board on its two columns",
     ("body", "snooze-pad"): "block in its opening, leaves on their bosses",
     ("body", "snooze-stop"): "both screwed on the bosses, the leaf between them",
     ("body", "snooze-screws"): "screws in their inserts",
@@ -183,14 +184,12 @@ def check_rear_seats(report, parts, bought):
             for name, places in CAP_PEGS.items()}
     sockets = sum((cyl_y(x, z, CAP_PEG["d"] + SKIN, -FAR, PLATE + GAP)
                    for x, z in CAP_PEGS["drawer"]), Part())
-    foot = box(-FAR, FAR, -FAR, FAR, -FAR, d.SHELF1["z1"] + d.BLOCK[1] + d.E / 2)
     # The board lies on the roof of its slot: only what is below is compared.
     ahead = between(-FAR, d.LIGHT_BOARD["y0"] + SKIN) & box(-FAR, FAR, -FAR, FAR, -FAR, light_roof(hull()) - SKIN)
     for label, shape, other, minimum in (
             ("bosses of the chamber back / body", back & between(-FAR, seat - SKIN), body, GAP),
             ("drawer without its plate / body", drawer & between(-FAR, DRAWER_Y - SKIN), body, GAP),
             ("rear cap without its pegs / drawer", cap - sockets, drawer, GAP),
-            ("bridge support above its foot / drawer", parts["bridge-support"] - foot, drawer, GAP),
             # The play of the seats themselves, smaller than GAP.
             ("chamber back / edge of its seat", back & between(seat + SKIN, FAR), body & between(seat + SKIN, FAR),
              BACK_GAP),
@@ -300,6 +299,7 @@ def run(parts, folder):
     # Drawn at full excursion.
     report.gap("radiator at full travel / rear cap", bought["radiator"], parts["rear-cap"])
     check_drawer(report, parts, bought)
+    check_usb_link(report, parts, bought)
     check_ribbon(report, parts, bought)
     check_vendor(report, parts)
     check_controls(report, parts, bought)

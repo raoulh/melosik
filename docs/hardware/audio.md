@@ -391,9 +391,9 @@ This table is the bench wiring, with jumper wires. The board that replaces it is
 
 | Signal | RP2040 | Pico pin | RP2040-Zero pin | AMP Pro header pin |
 |---|---|---|---|---|
-| I2S data | GP2 | 4 | 3 | 40 (GPIO21, IIS_DOUT) |
-| I2S bit clock | GP3 | 5 | 4 | 12 (GPIO18, IIS_BCLK) |
-| I2S word clock | GP4 | 6 | 5 | 35 (GPIO19, IIS_LRCLK) |
+| I2S data | GP1 | 2 | 2 | 40 (GPIO21, IIS_DOUT) |
+| I2S bit clock | GP2 | 4 | 3 | 12 (GPIO18, IIS_BCLK) |
+| I2S word clock | GP3 | 5 | 4 | 35 (GPIO19, IIS_LRCLK) |
 | I2C SDA | GP6 | 9 | 7 | 3 (SDA1) |
 | I2C SCL | GP7 | 10 | 8 | 5 (SCL1) |
 | amp booster | 3V3 | 36 (3V3(OUT)) | 21 | 11 (GPIO17) |
@@ -423,8 +423,9 @@ used on the bench (same
 A board carries the RP2040-Zero, soldered under it, and plugs onto the 40-pin header of the AMP
 Pro. Schematic,
 values with their computation, parts and checks before ordering:
-[hw/bridge-board/README.md](../../hw/bridge-board/README.md). Not built yet. The I2S and I2C
-pins are those of the table above; the board also wires the amp control pins:
+[hw/bridge-board/README.md](../../hw/bridge-board/README.md). Built by hand on a
+prototyping board, no PCB yet. The I2S and I2C pins are those of the table above; the board also
+wires the amp control pins:
 
 | Signal | RP2040 | RP2040-Zero pin | AMP Pro header pin | Between the two | RP2040 in reset, in BOOTSEL or without USB |
 |---|---|---|---|---|---|

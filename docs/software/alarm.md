@@ -28,6 +28,8 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   is not looked up again until the app restarts or the server changes. That list holds the
   favorites and the saved playlists, not an album nor a radio that is not a favorite: a source
   picked on the screen goes into the copy with the name of its row, once LMS took the alarm. A
+  name is looked up by URL and only when missing: a favorite renamed in LMS keeps its old name
+  here, and rings the same. A
   file without `station` reads as unnamed. The file also holds the player's switch for all its alarms
   ([below](#the-players-switch)), the server's snooze duration, its default alarm volume,
   and the last occurrence that rang, so that a restart never rings it twice.
@@ -73,7 +75,10 @@ command; it does not know this one, refuses it, and touches neither the player n
   playing for LMS after the pause is stopped. A stream that starts during the ring does not
   replace the sound;
 - the header is "Alarm · Built-in sound" in every case. Snooze and Stop act as on any local
-  ring. What the server tells of its own alarms does not end this one.
+  ring. What the server tells of its own alarms does not end this one;
+- **a restart of the app during the ring or its snooze leaves this alarm silent for the day**:
+  the occurrence is saved as rung when the ring starts, so that a restart never rings it
+  twice, and no server goes on in its place.
 
 The sound is the one of a fallback, `alarm.sound` or the generated beeps. Where the URL is not
 understood:
@@ -283,6 +288,16 @@ rings. LMS does not do it alone: it ends its alarm and lets the music play
 - **During a snooze**, nothing rings: LMS gets `jivealarm stop:1` alone, so that music started
   since then goes on.
 - What played before the alarm does not resume.
+- **An order still on its way to a slow server** is dropped when the next one leaves and when a
+  new ring starts: a late `stop` does not cut the stream of the next alarm. A request LMS has
+  already received still runs. A "play" from the screen does not drop it: on a slow server,
+  music started right after Arrêter may be stopped once.
+- **With the server away**, Arrêter silences the device, but the server is not told, then or
+  later: music may start again when it comes back.
+- **In a sync group**, `pause` and `stop` apply to every active player of the group
+  (`Slim/Player/StreamingController.pm`, `_Pause` and `_Stop`): Arrêter, and the pause made by
+  an alarm on the built-in sound, silence the other players too. Read in the code of LMS, not
+  yet checked on real players.
 
 ## The player's switch
 

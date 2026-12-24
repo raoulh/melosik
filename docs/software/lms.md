@@ -364,7 +364,8 @@ one value the banner showed, never a sum. A volume set by another controller les
   pages of 100, ten at most; an entry without a URL ("Use Current Playlist") is skipped.
   Each page is bounded like every reply, at 4 MiB (`MAX_REPLY`, `melosik-net/src/transport.rs`).
   An alarm URL longer than 4096 bytes is not kept in the local copy, with a WARN: such an alarm
-  still rings, but editing it from the screen sets it to the current playlist. The screen does not
+  still rings, but the editor shows "Current playlist" for it, and OK after any change, the time
+  alone included, sends `url:0`: the source is lost in LMS too. The screen does not
   offer such a source (`MAX_ALARM_URL`, `melosik-core`).
   The fixture `alarm_playlists.json` is recorded from the bench server (LMS 9.1.2).
 

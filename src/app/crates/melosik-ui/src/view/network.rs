@@ -95,6 +95,8 @@ pub(super) struct NetworkState {
     view: Option<NetworkView>,
     /// What the list shows while a finger is on it.
     held: Option<NetworkView>,
+    /// What the screen shown needs of the service.
+    watch: Watch,
     asked: Asked,
     /// The network just joined, and when to stop saying so.
     joined: Option<(Ssid, Duration)>,
@@ -386,6 +388,9 @@ impl NetworkState {
 impl Model {
     pub(super) fn network_apply(&mut self, view: &NetworkView, at: Duration) {
         let state = &mut self.network;
+        if state.view.is_none() && state.watch != Watch::Nothing {
+            state.send(NetworkCommand::Watch(state.watch));
+        }
         state.view = Some(view.clone());
         let wifi = view.wifi.as_ref();
         if wifi.is_none_or(|w| w.join.is_none() && w.forget_failed.is_none()) {
@@ -459,6 +464,11 @@ impl Model {
 
     /// What the screen shown needs of the service.
     pub fn network_watch(&mut self, watch: Watch) {
+        self.network.watch = watch;
+        // Without a view, no service would take the command: it leaves with the first one.
+        if self.network.view.is_none() {
+            return;
+        }
         let outbox = &mut self.network.outbox;
         if let Some(UiCommand::Network(NetworkCommand::Watch(last))) = outbox.back_mut() {
             *last = watch;

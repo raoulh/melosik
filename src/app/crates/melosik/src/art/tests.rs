@@ -1,4 +1,5 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
 
 use image::ExtendedColorType;
 use image::ImageEncoder;
@@ -615,13 +616,18 @@ fn thread_name() -> String {
     std::thread::current().name().unwrap_or("").to_owned()
 }
 
+/// A missing message fails the test instead of hanging it, even on a loaded runner.
+const WAIT: Duration = Duration::from_secs(10);
+
 /// An art thread whose preparation reports what it got, then waits for `gate`; the cover it
 /// returns is as wide as its key is long.
 struct Fixture {
+    // Before `thread`: a failing test drops it first, so a worker held at the gate lets go and
+    // the thread can be joined.
+    gate: Sender<()>,
     thread: ArtThread,
     art: ArtHandle,
     started: Receiver<(String, CoverSides, String)>,
-    gate: Sender<()>,
     delivered: Receiver<(String, Option<u32>)>,
 }
 
@@ -674,13 +680,16 @@ fn work_runs_on_the_art_thread_and_hands_over_pixels() {
     let f = fixture();
     f.art.resize(SIDES);
     f.art.request(images("abcd"));
-    let (key, sides, thread) = f.started.recv().unwrap();
+    let (key, sides, thread) = f.started.recv_timeout(WAIT).unwrap();
     assert_eq!(
         (key.as_str(), sides, thread.as_str()),
         ("abcd", SIDES, "melosik-art")
     );
     f.open(1);
-    assert_eq!(f.delivered.recv().unwrap(), ("melosik-art".into(), Some(4)));
+    assert_eq!(
+        f.delivered.recv_timeout(WAIT).unwrap(),
+        ("melosik-art".into(), Some(4))
+    );
 }
 
 #[test]
@@ -688,13 +697,13 @@ fn a_cover_replaced_while_prepared_is_dropped_and_the_waiting_one_skipped() {
     let f = fixture();
     f.art.resize(SIDES);
     f.art.request(images("a"));
-    assert_eq!(f.started.recv().unwrap().0, "a");
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "a");
     f.art.request(images("bb"));
     f.art.request(images("ccc"));
     f.open(1);
-    assert_eq!(f.started.recv().unwrap().0, "ccc");
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "ccc");
     f.open(1);
-    assert_eq!(f.delivered.recv().unwrap().1, Some(3));
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(3));
     let (started, delivered) = f.finish();
     assert!(started.is_empty());
     assert!(delivered.is_empty());
@@ -705,10 +714,10 @@ fn the_same_cover_asked_while_it_is_prepared_is_prepared_once() {
     let f = fixture();
     f.art.resize(SIDES);
     f.art.request(images("a"));
-    assert_eq!(f.started.recv().unwrap().0, "a");
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "a");
     f.art.request(images("a"));
     f.open(8);
-    assert_eq!(f.delivered.recv().unwrap().1, Some(1));
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(1));
     let (started, delivered) = f.finish();
     assert!(started.is_empty());
     assert!(delivered.is_empty());
@@ -721,7 +730,7 @@ fn a_cover_asked_again_after_its_delivery_is_delivered_again() {
     f.art.resize(SIDES);
     for _ in 0..2 {
         f.art.request(images("a"));
-        assert_eq!(f.delivered.recv().unwrap().1, Some(1));
+        assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(1));
     }
     let (_, delivered) = f.finish();
     assert!(delivered.is_empty());
@@ -733,16 +742,16 @@ fn nothing_is_prepared_before_the_sizes_are_known_and_a_new_size_prepares_again(
     f.open(8);
     f.art.request(images("a"));
     f.art.resize(SIDES);
-    assert_eq!(f.started.recv().unwrap().1, SIDES);
-    assert_eq!(f.delivered.recv().unwrap().1, Some(1));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().1, SIDES);
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(1));
     f.art.resize(SIDES);
     let larger = CoverSides {
         viewport: 1080,
         ..SIDES
     };
     f.art.resize(larger);
-    assert_eq!(f.started.recv().unwrap().1, larger);
-    assert_eq!(f.delivered.recv().unwrap().1, Some(1));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().1, larger);
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(1));
     let (started, delivered) = f.finish();
     assert!(started.is_empty());
     assert!(delivered.is_empty());
@@ -763,15 +772,18 @@ fn clearing_shows_the_missing_state_at_once_and_drops_a_cover_in_progress() {
     f.art.resize(SIDES);
     f.art.clear();
     f.art.request(images("ab"));
-    assert_eq!(f.started.recv().unwrap().0, "ab");
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "ab");
     f.art.clear();
-    assert_eq!(f.delivered.recv().unwrap(), (thread_name(), None));
+    assert_eq!(
+        f.delivered.recv_timeout(WAIT).unwrap(),
+        (thread_name(), None)
+    );
     f.art.clear();
     f.open(1);
     f.art.request(images("ab"));
-    assert_eq!(f.started.recv().unwrap().0, "ab");
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "ab");
     f.open(1);
-    assert_eq!(f.delivered.recv().unwrap().1, Some(2));
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(2));
     let (_, delivered) = f.finish();
     assert!(delivered.is_empty());
 }
@@ -790,9 +802,9 @@ fn a_preparation_that_panics_shows_the_missing_state_and_the_thread_goes_on() {
     let art = thread.handle();
     art.resize(SIDES);
     art.request(images("boom"));
-    assert_eq!(delivered.recv().unwrap(), None);
+    assert_eq!(delivered.recv_timeout(WAIT).unwrap(), None);
     art.request(images("ok"));
-    assert_eq!(delivered.recv().unwrap(), Some(2));
+    assert_eq!(delivered.recv_timeout(WAIT).unwrap(), Some(2));
 }
 
 #[test]
@@ -806,7 +818,7 @@ fn a_handle_works_from_another_thread_and_does_nothing_once_the_worker_is_gone()
     })
     .join()
     .unwrap();
-    assert_eq!(f.delivered.recv().unwrap().1, Some(3));
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(3));
     let art = f.art.clone();
     let (started, _) = f.finish();
     assert_eq!(started, ["abc"]);
@@ -824,7 +836,7 @@ fn a_cover_in_progress_when_the_worker_stops_is_not_delivered() {
     let f = fixture();
     f.art.resize(SIDES);
     f.art.request(images("ab"));
-    assert_eq!(f.started.recv().unwrap().0, "ab");
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "ab");
     let art = f.art.clone();
     let stopping = std::thread::spawn(move || drop(f.thread));
     while !art.shared.lock().closed {
@@ -869,7 +881,6 @@ fn a_change_of_the_cover_side_is_signalled_and_other_sizes_are_not() {
 #[test]
 fn the_same_cover_at_a_new_side_replaces_the_one_in_hand() {
     let f = fixture();
-    f.open(8);
     f.art.resize(SIDES);
     let at = |size, bytes: &str| CoverImages {
         size,
@@ -877,11 +888,15 @@ fn the_same_cover_at_a_new_side_replaces_the_one_in_hand() {
         ..images("a")
     };
     f.art.request(at(300, "a"));
-    assert_eq!(f.delivered.recv().unwrap().1, Some(1));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "a");
+    f.open(1);
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(1));
     f.art.request(at(450, "a450"));
-    assert_eq!(f.delivered.recv().unwrap().1, Some(4));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "a450");
     f.art.request(at(450, "again"));
+    f.open(1);
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(4));
     let (started, delivered) = f.finish();
-    assert_eq!(started, ["a", "a450"]);
+    assert!(started.is_empty());
     assert!(delivered.is_empty());
 }

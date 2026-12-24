@@ -371,12 +371,18 @@ pub fn post_with_resync(bridge: Arc<Bridge>, alarm: TellAlarm) -> impl Fn(UiUpda
     }
 }
 
-/// One pending update of each kind, and one answer per lane. The alarms keep them all: each may
-/// tell that an alarm on screen will not ring.
+/// One pending update of each kind, and one answer per lane. The alarms and the menu entry runs
+/// keep them all, or a later answer would hide an alarm that will not ring or a failed command.
+/// A stalled UI thread sends nothing more, so only the commands already queued can pile up.
 fn same_slot(a: &UiUpdate, b: &UiUpdate) -> bool {
     match (a, b) {
         (UiUpdate::Answer(a), UiUpdate::Answer(b)) => {
-            a.ticket.lane == b.ticket.lane && a.ticket.lane != Lane::Alarms
+            a.ticket.lane == b.ticket.lane
+                && match a.ticket.lane {
+                    Lane::Alarms => false,
+                    Lane::ItemRun => a.ticket.seq == b.ticket.seq,
+                    _ => true,
+                }
         }
         _ => discriminant(a) == discriminant(b),
     }

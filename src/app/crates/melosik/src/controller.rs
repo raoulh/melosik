@@ -11,9 +11,9 @@ use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture, join};
 use melosik_alarm::{Accepted, LocalAlarm};
 use melosik_core::{
-    AlarmSpec, ConnectionState, CoverImages, CoverRef, Lane, LmsAction, LmsAlarm, LmsAnswer,
-    LmsFailure, LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket,
-    UiUpdate,
+    AlarmSpec, ConnectionState, CoverImages, CoverRef, ItemMenu, Lane, LmsAction, LmsAlarm,
+    LmsAnswer, LmsFailure, LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode,
+    Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
 use melosik_net::{CoverCache, CoverError, Download, LmsState, run_cometd};
@@ -576,6 +576,15 @@ fn composed_menu(page: &mut MenuPage) {
     }
 }
 
+fn composed_item_menu(menu: &mut ItemMenu) {
+    if let Some(title) = &mut menu.title {
+        compose(title);
+    }
+    for entry in &mut menu.entries {
+        compose(&mut entry.text);
+    }
+}
+
 fn compose(s: &mut String) {
     if !is_nfc(s) {
         *s = s.nfc().collect();
@@ -696,14 +705,24 @@ async fn run<T: Transport>(
     if let Ok(LmsReply::Menu(page)) = &mut result {
         composed_menu(page);
     }
+    if let Ok(LmsReply::ItemMenu(menu)) = &mut result {
+        composed_item_menu(menu);
+    }
     let after = after(request.action, &result);
     (
         request.ticket,
         after,
         result.map_err(|e| match e {
             RpcError::AlarmLeft { copy, why } => LmsFailure::AlarmLeft { copy, why },
-            RpcError::AlarmsLeftOff { why, .. } => LmsFailure::AlarmsLeftOff(why),
-            e => LmsFailure::Failed(e.to_string()),
+            RpcError::AlarmsLeftOff { mut why, .. } => {
+                compose(&mut why);
+                LmsFailure::AlarmsLeftOff(why)
+            }
+            e => {
+                let mut why = e.to_string();
+                compose(&mut why);
+                LmsFailure::Failed(why)
+            }
         }),
     )
 }

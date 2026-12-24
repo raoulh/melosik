@@ -755,7 +755,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the test LMS has no playlist folder (`bin/lib/lms_bench.sh`): no saved playlist on the bench;
 - Press feedback, left out of SQ-95 (reviews in `scratch/SQ-95/`):
   - the round plate of the eye key of the keyboard also holds the counter: the eye is off its centre;
-  - the unit tests of `melosik-ui` take 677 s in the coverage build: find what costs the most;
   - the walk of the screens (`tests/press.rs`) no longer sees an inert key that redraws its area, or the
     whole page, without changing the image: bound the painted area before the filter; it takes one
     frame per press, so a shorter flash passes; its failure message forgets `TouchPad`;

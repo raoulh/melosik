@@ -1912,6 +1912,55 @@ async fn start_up_beats_while_its_reads_hang() {
 }
 
 #[tokio::test]
+async fn the_alarms_are_read_at_the_port_of_the_server_chosen() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = melosik_config::Env {
+        home: Some(dir.path().into()),
+        ..melosik_config::Env::default()
+    };
+    let mut config = melosik_config::parse("version = 1\n", None, &env).unwrap();
+    config.paths.data_dir = dir.path().into();
+    let old = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let new = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let at = |lms: &TcpListener| ServerTarget {
+        address: Some(melosik_core::ServerAddress {
+            host: "127.0.0.1".to_owned(),
+            port: lms.local_addr().unwrap().port(),
+        }),
+        answered: Some(Ipv4Addr::LOCALHOST),
+    };
+    let (target, targets) = watch::channel(at(&old));
+    let (server, watched) = watch::channel(Some(Ipv4Addr::LOCALHOST));
+    let (engine, _queue) = sync_channel(4);
+    let (_tell, news) = server_news();
+    let link = AlarmLink {
+        engine,
+        status: Arc::default(),
+        server: watched,
+        target: targets,
+        news,
+    };
+    let mut tasks = JoinSet::new();
+    let _handle = spawn(&mut tasks, &config, Mac([2, 0, 0, 0, 0, 1]), None, link);
+    let asked = |lms: TcpListener| async move {
+        let (mut stream, _) = tokio::time::timeout(Duration::from_secs(10), lms.accept())
+            .await
+            .expect("the alarms are not asked")
+            .unwrap();
+        let mut head = [0; 18];
+        stream.read_exact(&mut head).await.unwrap();
+        assert_eq!(&head, b"POST /jsonrpc.js H");
+    };
+    asked(old).await;
+
+    server.send_replace(None);
+    target.send_replace(at(&new));
+    server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    asked(new).await;
+    tasks.abort_all();
+}
+
+#[tokio::test]
 async fn spawned_alarm_beats_while_its_alarm_file_hangs() {
     let dir = tempfile::tempdir().unwrap();
     let path = fifo(&dir, FILE);

@@ -3361,3 +3361,150 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
         "what the server told"
     );
 }
+
+/// The network has no server that answers a search, then the bench server is chosen on the
+/// screen: the player joins it and the controller shows it, in the same run of the app.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_player_that_found_no_server_joins_the_one_chosen_on_the_screen() {
+    use melosik::controller::{Screen, Server, follow};
+    use melosik::server::{Lan, Links, run};
+    use melosik_core::{NextSearch, ServerCommand, ServerOutcome, UiUpdate};
+    use melosik_net::{PlayerLink, SlimprotoConfig, run_slimproto};
+    use melosik_player::{PlayerInfo, Session};
+    use tokio::sync::{mpsc, watch};
+
+    let bench = bench();
+    let mac = Mac([0x02, 0x00, 0x00, 0x00, 0x29, 0x85]);
+    let chosen = ServerAddress {
+        host: bench.host().to_owned(),
+        port: bench.http_port(),
+    };
+
+    // Searches go to a port that never answers: a broadcast could reach the bench server.
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let config = SlimprotoConfig {
+        discovery: silent.local_addr().unwrap(),
+        discovery_wait: Duration::from_millis(500),
+        ..SlimprotoConfig::new(None, 3483, 64 * 1024)
+    };
+    let status = std::sync::Arc::<melosik_player::EngineStatus>::default();
+    let info = PlayerInfo {
+        mac,
+        name: NAME.to_owned(),
+        max_rate: 48_000,
+    };
+    let session = Session::new(info, status.clone(), std::time::Instant::now());
+    // Room for every command of the run: nothing plays them.
+    let (engine, _commands) = std::sync::mpsc::sync_channel(1024);
+    let (_events, events) = mpsc::channel(1);
+    let (_rename, rename) = watch::channel(NAME.to_owned());
+    let (to_target, target) = watch::channel(ServerTarget::default());
+    let (connected, joined) = watch::channel(None);
+    let (search_again, asked_again) = watch::channel(());
+    let (search, next_search) = watch::channel(None);
+    let link = PlayerLink {
+        engine,
+        events,
+        status,
+        rename,
+        name: watch::channel(NAME.to_owned()).0,
+        connected,
+        target: target.clone(),
+        search_again: asked_again,
+        search,
+    };
+    let links = Links {
+        target: to_target,
+        joined: joined.clone(),
+        search_again,
+        next_search,
+        locked: false,
+        http_port: 9000,
+    };
+
+    let (choices, chosen_on_screen) = mpsc::channel(4);
+    let (view, mut views) = watch::channel(None);
+    let chooser = run(chosen_on_screen, Lan::new(mac), links, |u| {
+        if let UiUpdate::Server(v) = u {
+            view.send_replace(Some(v));
+        }
+    });
+
+    let cache = tempfile::tempdir().unwrap();
+    let (title_shown, mut titles) = watch::channel(String::new());
+    let (_turns_tx, turns) = mpsc::channel(1);
+    let screen = Screen {
+        covers: Shown::default(),
+        cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
+        post: |u| {
+            if let UiUpdate::NowPlaying(np) = u {
+                title_shown.send_replace(title(&np).to_owned());
+            }
+        },
+        turns,
+        commands: melosik::controller::Commands::new(mpsc::channel(1).1, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: None,
+        alarm: melosik::alarm::server_news().0,
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let controller = follow(target.clone(), joined.clone(), 9000, connect, mac, screen);
+
+    let script = async {
+        let missing = views.wait_for(|v| {
+            v.as_ref()
+                .is_some_and(|v| matches!(v.missing, Some(NextSearch::At(_))))
+        });
+        tokio::time::timeout(EVENT_TIMEOUT, missing)
+            .await
+            .expect("the search never ended")
+            .unwrap();
+        assert_eq!(*joined.borrow(), None);
+        assert_eq!(*titles.borrow(), "", "no server to show");
+
+        let choice = ServerCommand::Choose {
+            attempt: 1,
+            server: Some(chosen.clone()),
+        };
+        choices.send(choice).await.unwrap();
+        let settled = views.wait_for(|v| {
+            v.as_ref()
+                .is_some_and(|v| v.outcome.is_some() && v.joined.is_some())
+        });
+        let settled = tokio::time::timeout(PLAYER_TIMEOUT, settled)
+            .await
+            .expect("the chosen server is not joined")
+            .unwrap()
+            .clone()
+            .unwrap();
+        assert!(
+            matches!(settled.outcome, Some((1, ServerOutcome::Connected(_)))),
+            "{settled:?}"
+        );
+        assert_eq!(settled.chosen.as_ref(), Some(&chosen));
+        assert_eq!(settled.missing, None);
+
+        let c = client(&bench, mac);
+        seen(&c).await;
+        request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
+        let shown = titles.wait_for(|t| t == "Première lueur");
+        tokio::time::timeout(EVENT_TIMEOUT, shown)
+            .await
+            .expect("the controller does not show the chosen server")
+            .unwrap();
+        request(&c, &["stop"]).await;
+    };
+    tokio::select! {
+        () = run_slimproto(config, session, link) => panic!("the player ended"),
+        () = chooser => panic!("the chooser ended"),
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
+}

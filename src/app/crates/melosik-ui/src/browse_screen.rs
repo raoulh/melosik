@@ -114,6 +114,8 @@ pub struct BrowseScreen {
     places: Vec<Place>,
     /// The level `rows` was filled for.
     rows_level: i32,
+    /// The row of the list `rows` starts at.
+    rows_first: u32,
     favorites: bool,
     /// The latest play, add or action, when it failed.
     failed: Option<(ActionKind, LmsFailure)>,
@@ -141,6 +143,7 @@ impl BrowseScreen {
             start: 0.0,
             places: Vec::new(),
             rows_level: 0,
+            rows_first: 0,
             favorites: false,
             failed: None,
             server: String::new(),
@@ -610,8 +613,8 @@ impl BrowseScreen {
     /// The window holds a screen of rows on each side of those in view, so a fling draws
     /// rows already set; covers are asked for the rows in view only. Its length depends on
     /// the count in view and the total only: a new length rebuilds every row, and a finger
-    /// held on one loses its press. A new level rebuilds them too, so a press held across it
-    /// does not open the row the new level puts under the finger.
+    /// held on one loses its press. A new level or another item in a row rebuilds them too, so
+    /// a press held across it does not open what comes under the finger.
     fn show_rows(&mut self, ui: &AppWindow) {
         if self.host.sliding(ui) {
             return;
@@ -639,7 +642,11 @@ impl BrowseScreen {
             .collect();
         self.covers.keep(&window);
         let rows: Vec<BrowseRow> = (first..end).map(|i| self.row(i)).collect();
-        if self.rows.row_count() == rows.len() && self.rows_level == self.level {
+        let same = self.rows.row_count() == rows.len()
+            && self.rows_level == self.level
+            && !self.replaces(first, &rows);
+        self.rows_first = first;
+        if same {
             for (i, row) in rows.into_iter().enumerate() {
                 // `Image` equality compares the buffer pointers, not the pixels.
                 if self.rows.row_data(i).as_ref() != Some(&row) {
@@ -651,6 +658,17 @@ impl BrowseScreen {
             self.rows_level = self.level;
         }
         self.host.set_first(ui, first as i32);
+    }
+
+    /// Whether `rows`, from the row `first`, put another item in a row already shown.
+    fn replaces(&self, first: u32, rows: &[BrowseRow]) -> bool {
+        (first..).zip(rows).any(|(index, new)| {
+            let at = index.checked_sub(self.rows_first);
+            let old = at.and_then(|i| self.rows.row_data(i as usize));
+            old.is_some_and(|old| {
+                old.loaded && new.loaded && (old.title != new.title || old.subtitle != new.subtitle)
+            })
+        })
     }
 
     fn row(&self, index: u32) -> BrowseRow {

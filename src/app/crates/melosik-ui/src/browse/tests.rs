@@ -1267,9 +1267,9 @@ fn an_action_closes_the_list_it_is_in() {
         let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
         menu_answer(&mut b, &cmd, listing(entries));
         assert_eq!(run_and_close(&mut b, 1), 1);
-        // The place in the list is kept while its rows are read anew.
+        // The rows and the place in the list are kept until the answer.
         assert_eq!((b.title(), b.total()), ("Radios", 5));
-        assert!(b.row(0).is_none());
+        assert_eq!(title(&b, 0).unwrap(), "Track 0");
         let cmd = b.next_command().unwrap();
         assert_eq!(asked(&cmd).0, "radios");
         menu_answer(&mut b, &cmd, page(0, 4));
@@ -1341,14 +1341,120 @@ fn a_page_on_its_way_when_the_list_changes_is_asked_again() {
     let before = b.next_command().unwrap();
     b.reread();
     let after = b.next_command().unwrap();
-    menu_answer(&mut b, &before, page(0, 5));
-    assert!(b.row(0).is_none(), "read before the change");
+    menu_answer(&mut b, &before, page(0, 7));
+    assert_eq!(b.total(), 5, "read before the change");
     menu_answer(&mut b, &after, page(0, 4));
     assert_eq!(b.total(), 4);
 
     // The home has no rows of its own to read again.
     b.back();
     b.reread();
+    assert_eq!(b.next_command(), None);
+}
+
+/// The page at `offset` of `total` tracks, once the first one of the list is gone.
+fn page_without_the_first(offset: u32, total: u32) -> MenuPage {
+    MenuPage {
+        offset,
+        total,
+        items: (offset..total.min(offset + MENU_PAGE))
+            .map(|i| track(i + 1))
+            .collect(),
+        ..page(0, 0)
+    }
+}
+
+/// `total` tracks with the rows 90 to 98 in view: the first two pages are wanted and read.
+fn between_two_pages(total: u32) -> Browse {
+    let mut b = in_radios(total);
+    b.set_window(90, 8);
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(100, total));
+    assert_eq!(b.next_command(), None);
+    b
+}
+
+fn title(b: &Browse, index: u32) -> Option<String> {
+    b.row(index).map(|r| r.title.to_owned())
+}
+
+#[test]
+fn a_list_read_again_keeps_each_page_until_its_answer() {
+    let mut b = between_two_pages(250);
+    b.set_window(150, 8);
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(200, 250));
+    b.set_window(90, 8);
+    assert_eq!(b.loaded_pages(), [0, 1, 2]);
+
+    b.reread();
+    assert_eq!(
+        b.loaded_pages(),
+        [0, 1],
+        "a page out of the window is freed"
+    );
+    assert_eq!(title(&b, 0).unwrap(), "Track 0");
+    let first = b.next_command().unwrap();
+    assert_eq!(asked(&first), ("radios".into(), 0, MENU_PAGE));
+    menu_answer(&mut b, &first, page_without_the_first(0, 249));
+    assert_eq!(b.total(), 249);
+    assert_eq!(title(&b, 0).unwrap(), "Track 1");
+    assert_eq!(title(&b, 100).unwrap(), "Track 100", "not answered yet");
+
+    let second = b.next_command().unwrap();
+    assert_eq!(asked(&second), ("radios".into(), 100, MENU_PAGE));
+    menu_answer(&mut b, &second, page_without_the_first(100, 249));
+    assert_eq!(title(&b, 100).unwrap(), "Track 101");
+    assert_eq!(b.next_command(), None);
+}
+
+#[test]
+fn a_list_read_again_follows_the_length_of_the_answer() {
+    // Shorter than the pages held.
+    let mut b = between_two_pages(150);
+    b.reread();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(0, 60));
+    assert_eq!((b.total(), b.loaded_pages()), (60, vec![0]));
+    assert_eq!(b.next_command(), None);
+
+    // Longer: the rows added are to be read, not unavailable.
+    let mut b = between_two_pages(150);
+    b.reread();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(0, 152));
+    assert_eq!(b.total(), 152);
+    assert_eq!(title(&b, 149).unwrap(), "Track 149");
+    assert_eq!(title(&b, 150), None);
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(100, 152));
+    assert_eq!(title(&b, 151).unwrap(), "Track 151");
+}
+
+#[test]
+fn a_reading_refused_keeps_the_rows_and_is_not_asked_in_a_loop() {
+    let mut b = between_two_pages(250);
+    b.reread();
+    let cmd = b.next_command().unwrap();
+    answer(&mut b, &cmd, Err(LmsFailure::Expired));
+    assert_eq!(b.failure(), Some(&LmsFailure::Expired));
+    assert_eq!((b.status(), b.total()), (Status::Ready, 250));
+    assert_eq!(title(&b, 0).unwrap(), "Track 0");
+    assert_eq!(title(&b, 199).unwrap(), "Track 199");
+    assert_eq!(b.next_command(), None);
+    b.set_window(150, 8);
+    let cmd = b.next_command().unwrap();
+    assert_eq!(asked(&cmd).1, 100, "asked again once the user scrolls on");
+}
+
+#[test]
+fn a_page_read_again_and_not_served_loses_its_old_rows() {
+    let mut b = between_two_pages(150);
+    b.reread();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(100, 150));
+    assert_eq!(title(&b, 0).unwrap(), "Unavailable");
+    assert_eq!(title(&b, 100).unwrap(), "Track 100");
     assert_eq!(b.next_command(), None);
 }
 

@@ -601,13 +601,13 @@ impl Browse {
         self.levels.last().map(|l| l.id)
     }
 
-    /// Reads the level shown again: an action changed what it lists. Its length is kept
-    /// meanwhile, and the place in it with it.
+    /// Reads the level shown again: an action changed what it lists. Its rows and its length
+    /// are kept meanwhile, and the place in it with them.
     pub fn reread(&mut self) {
         let Some(level) = self.levels.last_mut().filter(|l| l.command.is_some()) else {
             return;
         };
-        level.rows.clear();
+        level.rows.reread();
         level.failure = None;
         // The page on its way was read before the change.
         if let Some((_, Want::Fetch(Fetch::Page { level: id, .. }))) = self.pending

@@ -8,10 +8,25 @@ use melosik_core::MENU_PAGE;
 /// Repeater instances before the first window is reported.
 pub const FIRST_WINDOW: u32 = 8;
 
+struct Page<T> {
+    items: Vec<T>,
+    /// Shown until the list, which changed, is read again.
+    stale: bool,
+}
+
+impl<T> From<Vec<T>> for Page<T> {
+    fn from(items: Vec<T>) -> Self {
+        Self {
+            items,
+            stale: false,
+        }
+    }
+}
+
 /// The rows of one list, `MENU_PAGE` per page, only some pages held.
 pub struct Paged<T> {
     total: Option<u32>,
-    pages: BTreeMap<u32, Vec<T>>,
+    pages: BTreeMap<u32, Page<T>>,
     /// First and last page to keep loaded.
     wanted: (u32, u32),
     /// False for a list held whole, whose pages are never dropped.
@@ -52,6 +67,15 @@ impl<T> Paged<T> {
         self.pages.clear();
     }
 
+    /// Has the wanted pages read again, their rows kept until then; the others are dropped.
+    pub fn reread(&mut self) {
+        let (lo, hi) = self.wanted;
+        self.pages.retain(|p, _| (lo..=hi).contains(p));
+        for page in self.pages.values_mut() {
+            page.stale = true;
+        }
+    }
+
     /// The rows shown, `first` to `first + count`: pages around them are wanted, those far
     /// from them are dropped. Returns false when the wanted pages did not change.
     pub fn set_window(&mut self, first: u32, count: u32) -> bool {
@@ -71,14 +95,19 @@ impl<T> Paged<T> {
         true
     }
 
-    /// The first wanted page not held; the first page while the total is unknown.
+    /// The first wanted page not held or to read again; the first page while the total is
+    /// unknown.
     pub fn missing(&self) -> Option<u32> {
         let last = match self.total {
             None => return Some(self.wanted.0),
             Some(0) => return None,
             Some(total) => (total - 1) / MENU_PAGE,
         };
-        (self.wanted.0..=self.wanted.1.min(last)).find(|p| !self.pages.contains_key(p))
+        (self.wanted.0..=self.wanted.1.min(last)).find(|p| !self.fresh(*p))
+    }
+
+    fn fresh(&self, page: u32) -> bool {
+        self.pages.get(&page).is_some_and(|p| !p.stale)
     }
 
     /// Whether a page answered now would be held.
@@ -87,7 +116,7 @@ impl<T> Paged<T> {
     }
 
     pub fn insert(&mut self, page: u32, items: Vec<T>) {
-        self.pages.insert(page, items);
+        self.pages.insert(page, items.into());
     }
 
     /// Files a page asked as page `index`, where the server says it starts, and keeps it as
@@ -101,12 +130,12 @@ impl<T> Paged<T> {
         };
         let held = self.keeps(at).then(|| {
             items.truncate(MENU_PAGE as usize);
-            self.pages.insert(at, items);
+            self.pages.insert(at, items.into());
             at
         });
         // Asked and not served: answered, so it is not asked again.
-        if at != index && self.keeps(index) {
-            self.pages.entry(index).or_default();
+        if at != index && self.keeps(index) && !self.fresh(index) {
+            self.pages.insert(index, Vec::new().into());
         }
         self.set_total(total);
         held
@@ -115,12 +144,13 @@ impl<T> Paged<T> {
     pub fn get(&self, index: u32) -> Option<&T> {
         self.pages
             .get(&(index / MENU_PAGE))?
+            .items
             .get((index % MENU_PAGE) as usize)
     }
 
     /// The page of `index` was answered, with the row or without it.
     pub fn answered(&self, index: u32) -> bool {
-        self.pages.contains_key(&(index / MENU_PAGE))
+        self.fresh(index / MENU_PAGE)
     }
 
     pub fn loaded_pages(&self) -> Vec<u32> {
@@ -129,7 +159,7 @@ impl<T> Paged<T> {
 
     /// The page holding `index`, if held.
     pub fn page(&self, page: u32) -> Option<&[T]> {
-        self.pages.get(&page).map(Vec::as_slice)
+        self.pages.get(&page).map(|p| p.items.as_slice())
     }
 }
 

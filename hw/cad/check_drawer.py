@@ -93,6 +93,20 @@ def check_ribbon(report, parts, bought):
             report.gap(f"loop of the ribbon / {name}", loop, shape)
 
 
+def near_pieces(model, part):
+    """Solids of the model, each with what the part has within GAP of its box.
+
+    One call on the whole model, with its tens of thousands of faces, takes more than 20 minutes.
+    """
+    for solid in model.solids():
+        b = solid.bounding_box()
+        around = box(b.min.X - GAP, b.max.X + GAP, b.min.Y - GAP, b.max.Y + GAP, b.min.Z - GAP, b.max.Z + GAP)
+        if spread(around, part) == 0:
+            piece = around & part
+            if piece is not None and piece.solids():
+                yield solid, piece
+
+
 def check_vendor(report, parts):
     """The boxes of envelopes.py against the manufacturer models, when they are downloaded."""
     models, missing = vendor_models(HW / "vendor")
@@ -100,7 +114,7 @@ def check_vendor(report, parts):
     for name, model in models.items():
         for other, part in parts.items():
             if (other, name) == ("drawer", "luckfox"):
-                common = overlap(model, part)
+                common = sum(overlap(*pair) for pair in near_pieces(model, part))
                 report.add(common <= OVERLAP, f"{name} model / drawer: overlap of {common:.1f} mm3")
                 board = d.derived()["lf_pcb"] + d.BLOCK[1]
                 under = [s for s in model.solids() if s.bounding_box().min.Z < board - 0.05]
@@ -112,7 +126,9 @@ def check_vendor(report, parts):
                            f"{len(under)} parts under the {name} model / standoffs: {gap:.2f} mm")
                 part = part - posts
             if spread(model, part) < GAP:
-                report.gap(f"{name} model / {other}", model, part)
+                gaps = [a.distance_to(b) for a, b in near_pieces(model, part)]
+                found = f"{min(gaps):.2f} mm" if gaps else "nothing near"
+                report.add(not gaps or min(gaps) >= GAP - 1e-6, f"{name} model / {other}: {found} (minimum {GAP:g})")
         report.info(f"{name} model checked: {VENDOR[name][0]}")
     for path in missing:
         report.info(f"hw/vendor/{path} not downloaded: only its envelope is checked")

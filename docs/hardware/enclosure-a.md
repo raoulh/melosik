@@ -289,6 +289,7 @@ clamp.
    - Slide the pair in from the front, 0.5 mm above its place, over about 140 mm. The header pins pass
      through the opening of tray 1, open at the front. 0.8 mm at the tightest: go slowly.
    - Set it down on its standoffs and screw it.
+
    The Luckfox comes last, with its USB cable:
    - Solder the cable with the Luckfox upside down, beside the drawer. The board must work on the
      bench before it goes in: under the drawer plate, the joints are out of reach.

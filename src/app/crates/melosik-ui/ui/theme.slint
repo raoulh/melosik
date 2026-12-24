@@ -48,6 +48,12 @@ export global Theme {
     // Change of track. A step is a frame, of the whole screen for the fade: fewer steps for a
     // slower board, one for no animation.
     out property <duration> fade-time: 300ms;
+    // The pressed state of a key or a row.
+    out property <duration> press-time: 120ms;
+    out property <duration> press-fade-time: 150ms;
+    out property <float> press-quiet: 0.5;
+    out property <length> press-grow: 8px * scale;
+    out property <length> press-radius: 6px * scale;
     out property <int> fade-steps: 8;
     out property <duration> wave-rise-time: 400ms;
     out property <int> wave-rise-steps: 16;

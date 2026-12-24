@@ -801,7 +801,9 @@ pub fn capture_scene(
 ) -> Result<Capture, String> {
     use slint::ComponentHandle;
     show_scene(ui, scene, width, height)?;
-    let captured = if ui.get_sliding() {
+    let captured = if let Some(finger) = scene.finger {
+        capture_pressed(ui, finger, width, height)
+    } else if ui.get_sliding() {
         let slide = ui.global::<Theme>().get_slide_time();
         let part = Duration::from_millis(u64::try_from(slide / 3).unwrap_or(0));
         render::render_after(ui, width, height, part)
@@ -811,9 +813,42 @@ pub fn capture_scene(
     captured.map_err(|e| format!("{}: {e}", scene.name))
 }
 
+/// Renders the screen under `finger`, once what it animates on appearing is over.
+fn capture_pressed(
+    ui: &AppWindow,
+    finger: scenes::pressed::Finger,
+    width: u32,
+    height: u32,
+) -> Result<Capture, render::CaptureError> {
+    use slint::ComponentHandle;
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let settle = Duration::from_millis(500);
+    render::render_after(ui, width, height, settle)?;
+    render::render_after(ui, width, height, settle)?;
+    let (x, y) = finger.on(width, height);
+    let position = slint::LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    ui.window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    if finger.lifted {
+        ui.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+    }
+    // Past the delay of a scrolling list, or past the press itself once the finger has left.
+    let by = if finger.lifted {
+        settle
+    } else {
+        Duration::from_millis(200)
+    };
+    let captured = render::render_after(ui, width, height, by);
+    ui.window().dispatch_event(WindowEvent::PointerExited);
+    captured
+}
+
 #[cfg(test)]
 mod tests {
     mod night;
+    mod press;
 
     use super::*;
 

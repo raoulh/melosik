@@ -118,6 +118,7 @@ export component SettingsPage inherits OverPage {
             }
         }
         MenuRow {
+            inert: true;
             y: 2 * Theme.row-pitch;
             label: root.data.server;
             strong: true;
@@ -125,6 +126,7 @@ export component SettingsPage inherits OverPage {
             CloudIcon { }
         }
         MenuRow {
+            inert: true;
             y: 3 * Theme.row-pitch;
             label: root.data.player;
             strong: true;

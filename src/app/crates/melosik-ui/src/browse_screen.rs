@@ -103,6 +103,7 @@ impl BrowseScreen {
             Some(Outcome::Done { next_window }) => {
                 self.failed = None;
                 if next_window.as_deref() == Some("nowPlaying") {
+                    self.show(ui);
                     // A page on its way out does not lead anywhere any more.
                     return ui.get_page() == Page::Browse;
                 }
@@ -473,6 +474,8 @@ impl BrowseScreen {
             loaded: true,
             available: row.available,
             opens: row.opens,
+            acts: row.acts,
+            waiting: self.browse.waiting() == Some(index),
         }
     }
 }

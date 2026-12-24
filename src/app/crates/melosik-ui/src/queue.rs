@@ -37,7 +37,7 @@ pub struct Row<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Want {
     Page(u32),
-    Play,
+    Play(u32),
 }
 
 /// How far the queue is followed.
@@ -219,7 +219,15 @@ impl Queue {
     pub fn play(&mut self, index: u32) -> Option<UiCommand> {
         self.rows.get(index)?;
         self.outcome = None;
-        Some(self.send(Want::Play, LmsAction::QueuePlay(index)))
+        Some(self.send(Want::Play(index), LmsAction::QueuePlay(index)))
+    }
+
+    /// The track asked to play that the server has not answered yet.
+    pub fn waiting(&self) -> Option<u32> {
+        match self.pending {
+            Some((_, Want::Play(index))) => Some(index),
+            _ => None,
+        }
     }
 
     /// Takes the outcome of the latest tap, once.
@@ -277,7 +285,7 @@ impl Queue {
         }
         self.pending = None;
         match (want, answer.result) {
-            (Want::Play, Ok(_)) => self.outcome = Some(Outcome::Played),
+            (Want::Play(_), Ok(_)) => self.outcome = Some(Outcome::Played),
             (Want::Page(index), Ok(LmsReply::Queue(page))) => self.page(index, page),
             (want, Ok(_)) => self.fail(want, LmsFailure::Failed("not a queue page".into())),
             (want, Err(f)) => self.fail(want, f),
@@ -307,7 +315,7 @@ impl Queue {
         tracing::warn!(?want, %failure, "queue request failed");
         match want {
             Want::Page(_) => self.failure = Some(failure),
-            Want::Play => self.outcome = Some(Outcome::Failed(failure)),
+            Want::Play(_) => self.outcome = Some(Outcome::Failed(failure)),
         }
     }
 

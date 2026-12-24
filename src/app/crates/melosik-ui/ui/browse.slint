@@ -1,8 +1,5 @@
 import { Theme } from "theme.slint";
-import {
-    Banner, ChevronIcon, CloudIcon, DiscIcon, Header, HeaderLeft, HeaderRight, NoteIcon,
-    RadioIcon, Rule, SearchIcon, Shield, Skeleton, StarIcon, StatePanel, Tap,
-} from "components.slint";
+import { Banner, ChevronIcon, CloudIcon, DiscIcon, Header, HeaderLeft, HeaderRight, NoteIcon, RadioIcon, Rule, SearchIcon, Shield, Skeleton, StarIcon, StatePanel, Tap, PressLayer } from "components.slint";
 
 export enum BrowseState { ready, loading, empty, error }
 export enum BrowseIcon { library, radios, favorites, services, search }
@@ -23,6 +20,8 @@ export struct BrowseRow {
     loaded: bool,
     available: bool,
     opens: bool,
+    acts: bool,
+    waiting: bool,
 }
 
 export struct BrowseData {
@@ -80,6 +79,7 @@ component RowTitle inherits Text {
 component HomeRow inherits Tap {
     in property <BrowseHome> data;
     height: Theme.br-home-h;
+    inert: !root.data.enabled;
     opacity: root.data.enabled ? 1 : Theme.chev-opacity;
     Rectangle {
         x: Theme.row-ic-x;
@@ -152,6 +152,8 @@ component ListRow inherits Tap {
     in property <BrowseRow> data;
     in property <int> index;
     height: Theme.row-h;
+    inert: !root.data.acts;
+    waiting: root.data.waiting;
     if !root.data.loaded: SkeletonRow {
         step: root.index;
     }
@@ -211,6 +213,20 @@ component GridCell inherits Tap {
     in property <BrowseRow> data;
     width: Theme.br-cell;
     height: Theme.br-cell-pitch-y;
+    inert: !root.data.acts;
+    waiting: root.data.waiting;
+    // The plate goes around the cover, not over the whole cell.
+    press-fill: transparent;
+    PressLayer {
+        x: -Theme.press-grow;
+        y: -Theme.press-grow;
+        width: Theme.br-cell + 2 * Theme.press-grow;
+        height: self.width;
+        background: Theme.disc;
+        border-radius: Theme.press-radius;
+        lit: root.lit;
+        waiting: root.waiting;
+    }
     // Without y, a child shorter than the cell is centered in it.
     if !root.data.loaded: Skeleton {
         y: 0;

@@ -952,6 +952,29 @@ server unreachable (full screen with "Réessayer", or a banner if the screen is 
 network down (banner, content kept), missing cover art, long texts (two lines then ellipsis,
 never permanent automatic scrolling).
 
+## Press feedback
+
+Every key and row shows the pressed state of the SPEC table. All of them take touch through the shared
+components of `components.slint`, which alone hold a `TouchArea`:
+
+| Component | For |
+|---|---|
+| `Tap` | a key or a row: `clicked`, the layer under its content |
+| `RepeatTap` | a key that repeats while held |
+| `DragTap` | a row that is also swiped; the row draws the layer from `lit` |
+| `PressLayer` | a layer whose shape is not the key's, lit by the `lit` of a key |
+
+`press-fill` names the layer of the table for the kind of key (the default is `--disc`), in the shape of
+`border-radius`. A key that does nothing sets `inert`. A new touch area outside these components fails a
+test, unless it is added with its reason to the list of areas that are not keys.
+
+The state is held from the press event, not read from `pressed`: a list delays the press to its rows and
+replays a quick tap at once. It lasts `Theme.press-time`, so that a tap shorter than a frame interval is
+still drawn, and the action still leaves on release.
+
+`waiting` keeps the quiet mark on a row that asked the server to do something (play, add, a menu action)
+until the answer or the failure. Opening a level needs none, since the new page shows at once.
+
 ## Night mode
 
 #000 background, time, date and next alarm only. Three themes to choose from: amber #b8741a,

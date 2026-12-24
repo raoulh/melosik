@@ -99,7 +99,12 @@ They apply to the whole application, Back and the transport keys included.
 | Up / Down 88×88 | icon alone | round `--disc` plate |
 | Sheet action key 208×136 | `--disc`, radius 20 px | `--fg` fill, `--base` text and icon |
 
-No pressed state is drawn for the black screens (night, ringing) beyond the amber key, nor for disabled keys.
+No pressed state is drawn for the black screens (night, ringing) beyond the white and amber keys of this
+table, nor for disabled keys: nothing else light ever flashes on them. A key that does nothing shows nothing.
+
+A press is seen from the first frame after the finger lands and for at least 120 ms, then fades within
+150 ms. A finger that drags a list or swipes a row is not a press, and a press that slides out of its key
+goes out. A row whose action waits for the server keeps its fill at half strength until the answer.
 
 ## 4. States and behaviors
 - Loading: `.skel` skeletons + `.spin`, never an empty screen. Empty: icon, title, action ("Add an alarm"). Server error: full-screen `.state` with "Retry"; on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.

@@ -903,3 +903,27 @@ fn the_root_menu_is_read_up_to_a_bound() {
     assert_eq!(asked_pages, ROOT_PAGES);
     assert_eq!(b.status(), Status::Empty);
 }
+
+#[test]
+fn the_entry_whose_action_is_out_is_marked_until_the_answer() {
+    let mut b = in_radios(5);
+    assert_eq!(b.waiting(), None);
+    for result in [Ok(LmsReply::Done), Err(LmsFailure::Expired)] {
+        let cmd = b.play(2).unwrap();
+        assert_eq!(b.waiting(), Some(2));
+        answer(&mut b, &cmd, result);
+        assert_eq!(b.waiting(), None);
+    }
+    b.add(3).unwrap();
+    assert_eq!(b.waiting(), Some(3));
+    b.refused();
+    assert_eq!(b.waiting(), None);
+}
+
+#[test]
+fn the_mark_of_an_action_does_not_follow_to_another_level() {
+    let mut b = in_radios(5);
+    b.play(2).unwrap();
+    b.back();
+    assert_eq!(b.waiting(), None);
+}

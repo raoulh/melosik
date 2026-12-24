@@ -13,8 +13,12 @@ use melosik_core::{
 };
 use serde::{Deserialize, Serialize};
 
+mod owed;
 #[cfg(test)]
 mod tests;
+
+use owed::Owed;
+pub use owed::{Answer, RETURN_WINDOW, Untold};
 
 /// Version of the alarm file this build writes and reads.
 pub const FILE_VERSION: u32 = 1;
@@ -240,6 +244,11 @@ pub enum AlarmInput {
     Named(Vec<(String, String)>),
     Snooze,
     Stop,
+    /// This answer could not be told to the server.
+    Untold(Untold),
+    /// The screen asked the server for something that may play: what plays from now on is not
+    /// left over from an alarm.
+    Asked,
     /// The last `SetRtcWake` or `ClearRtcWake` failed: nothing is armed.
     RtcFailed,
     /// The system time zone changed.
@@ -258,6 +267,8 @@ pub enum AlarmAction {
     PauseStream,
     /// For the screen: an alarm is ringing (or is no longer).
     Ringing(bool),
+    /// Tells the server an answer it missed.
+    Tell(Untold),
     SetRtcWake(SystemTime),
     ClearRtcWake,
     /// [`Scheduler::saved`] changed and must be written; always the last action of a batch, so
@@ -348,6 +359,7 @@ pub struct Scheduler {
     ring: Option<Ring>,
     snoozed: Option<Snoozed>,
     told: Option<Told>,
+    owed: Owed,
     server_snooze: Option<Duration>,
     default_volume: Option<u8>,
     /// What the RTC was last asked to do: `Some(None)` cleared, `None` unknown.
@@ -385,6 +397,7 @@ impl Scheduler {
             ring: None,
             snoozed,
             told: None,
+            owed: Owed::default(),
             server_snooze: saved
                 .snooze_s
                 .map(Duration::from_secs)
@@ -508,6 +521,7 @@ impl Scheduler {
     pub fn on_input(&mut self, input: AlarmInput, now: SystemTime) -> Vec<AlarmAction> {
         let mut out = Vec::new();
         let ring = self.saved_ring();
+        self.forget_old_answer(now);
         match input {
             AlarmInput::Tick => {}
             AlarmInput::Boot => {
@@ -531,9 +545,20 @@ impl Scheduler {
                     self.end_ring(&mut out);
                 }
             }
-            AlarmInput::ServerAlarm(None) => self.told = None,
+            AlarmInput::ServerAlarm(None) => {
+                if let Some(told) = self.told.take() {
+                    self.owed.next = told.next;
+                }
+                self.owed.returned = Some(now);
+            }
             AlarmInput::ServerAlarm(Some(alarm)) => self.server_alarm(&alarm, now, &mut out),
-            AlarmInput::Server { connected } => self.connected = connected,
+            AlarmInput::Server { connected } => {
+                let came = connected && !self.connected;
+                self.connected = connected;
+                if came {
+                    self.server_came(now, &mut out);
+                }
+            }
             AlarmInput::Synced(alarms) => self.sync(alarms, now, &mut out),
             AlarmInput::AlarmsOn(on) => {
                 // The copy cannot tell a one-shot alarm that rang from one turned off: only the
@@ -560,6 +585,8 @@ impl Scheduler {
             AlarmInput::Named(names) => self.name(&names),
             AlarmInput::Snooze => self.snooze(now, &mut out),
             AlarmInput::Stop => self.stop(&mut out),
+            AlarmInput::Untold(untold) => self.untold(untold, &mut out),
+            AlarmInput::Asked => self.owed.asked = Some(now),
             AlarmInput::RtcFailed => {
                 self.armed = None;
                 self.rtc_retry = Some(now + RTC_RETRY);
@@ -630,7 +657,12 @@ impl Scheduler {
         }
         let Some(state) = alarm.state else { return };
         let before = self.told;
-        self.told = Some(Told::after(before, state, alarm.next, now));
+        let mut told = Told::after(before, state, alarm.next, now);
+        if before.is_none() && state != ServerAlarmState::Idle {
+            told.due = self.due_since_answer(now);
+        }
+        self.told = Some(told);
+        self.settle(alarm.playing, now, out);
         let Some(before) = before else { return };
         let ring = self
             .ring
@@ -821,6 +853,7 @@ impl Scheduler {
             .unwrap_or(self.cfg.volume);
         self.end_ring(out);
         self.snoozed = None;
+        self.owed.answer = None;
         self.ring = Some(Ring {
             id,
             volume,

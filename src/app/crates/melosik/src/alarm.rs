@@ -15,8 +15,8 @@ use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use melosik_alarm::{
-    Accepted, AlarmAction, AlarmConfig, AlarmInput, FILE_VERSION, LocalAlarm, Saved, Scheduler,
-    Upcoming, station_for,
+    Accepted, AlarmAction, AlarmConfig, AlarmInput, Answer, FILE_VERSION, LocalAlarm, Saved,
+    Scheduler, Untold, Upcoming, station_for,
 };
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
@@ -30,7 +30,7 @@ use melosik_net::HyperTransport;
 use melosik_player::{EngineCommand, EngineStatus, beeps, convert_sound, decode_sound, sound_rate};
 use serde::Deserialize;
 use tokio::sync::{Notify, mpsc, watch};
-use tokio::task::{AbortHandle, JoinSet};
+use tokio::task::{JoinHandle, JoinSet};
 
 use crate::{Blocking, READ_TIMEOUT};
 
@@ -87,6 +87,25 @@ pub enum Told {
     SnoozeStopped,
     /// An alarm rings here without the server: what it plays is paused.
     Pause,
+}
+
+impl From<Answer> for Told {
+    fn from(answer: Answer) -> Self {
+        match answer {
+            Answer::Snoozed => Self::Snoozed,
+            Answer::Stopped => Self::Stopped,
+            Answer::SnoozeStopped => Self::SnoozeStopped,
+        }
+    }
+}
+
+/// An order on its way to the server, dropped with this. Gives the answer it could not tell.
+struct Telling(JoinHandle<Option<Untold>>);
+
+impl Drop for Telling {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 pub struct AlarmLink {
@@ -163,6 +182,11 @@ impl TellAlarm {
     /// before it is due.
     pub fn accepted(&self, accepted: Accepted) {
         self.changed(AlarmInput::Accepted(accepted));
+    }
+
+    /// The screen asked the server for something that may play.
+    pub fn asked(&self) {
+        self.tell(AlarmInput::Asked);
     }
 
     fn changed(&self, input: AlarmInput) {
@@ -900,8 +924,13 @@ pub struct Alarm {
     default_volume: watch::Sender<Option<u8>>,
     kept: watch::Sender<Vec<String>>,
     tell: Teller,
-    /// The last order to the server. A slow one must not reach what was started after it.
-    telling: Option<AbortHandle>,
+    /// The last order to the server, which holds those it waits for. A slow one must not reach
+    /// what was started after it.
+    telling: Option<Telling>,
+    /// Number of the last order: what became of an older one no longer matters.
+    order: u64,
+    untold_tx: mpsc::UnboundedSender<(u64, Untold)>,
+    untold: mpsc::UnboundedReceiver<(u64, Untold)>,
     server: Option<Ipv4Addr>,
 }
 
@@ -944,6 +973,7 @@ impl Alarm {
                 }
             }
         };
+        let (untold_tx, untold) = mpsc::unbounded_channel();
         Self {
             scheduler: Scheduler::new(saved, setup.cfg, setup.tz),
             engine,
@@ -962,6 +992,9 @@ impl Alarm {
             kept: setup.kept,
             tell: setup.tell,
             telling: None,
+            order: 0,
+            untold_tx,
+            untold,
             server: None,
         }
     }
@@ -1008,6 +1041,11 @@ impl Alarm {
                 Some(input) = news.recv() => {
                     self.feed(input, clock()).await;
                 }
+                Some((order, untold)) = self.untold.recv() => {
+                    if order == self.order {
+                        self.feed(AlarmInput::Untold(untold), clock()).await;
+                    }
+                }
                 changed = server.changed(), if server_open => match changed {
                     Ok(()) => {
                         self.server = *server.borrow_and_update();
@@ -1032,19 +1070,23 @@ impl Alarm {
         );
         // The server may ring its own alarm on this player; it ignores this otherwise.
         match &input {
-            AlarmInput::Snooze if rang => self.tell_server(Told::Snoozed),
-            AlarmInput::Stop if rang => self.silence(),
-            AlarmInput::Stop if snoozed => self.tell_server(Told::SnoozeStopped),
+            AlarmInput::Snooze if rang => self.answer(Answer::Snoozed, now),
+            AlarmInput::Stop if rang => self.answer(Answer::Stopped, now),
+            AlarmInput::Stop if snoozed => self.answer(Answer::SnoozeStopped, now),
             _ => {}
         }
+        let gone = if rang {
+            Answer::Stopped
+        } else {
+            Answer::SnoozeStopped
+        };
+        let gone = self.scheduler.answered(gone, now).filter(|_| edited);
         let mut actions = VecDeque::from(self.step(input, now));
         // The server keeps ringing an alarm deleted or turned off while it rings.
-        if edited && self.scheduler.current_id().is_none() {
-            if rang {
-                self.silence();
-            } else if snoozed {
-                self.tell_server(Told::SnoozeStopped);
-            }
+        if let Some(gone) = gone
+            && self.scheduler.current_id().is_none()
+        {
+            self.tell_answer(gone);
         }
         while let Some(action) = actions.pop_front() {
             if let Some(next) = self.act(action).await {
@@ -1081,34 +1123,72 @@ impl Alarm {
             .send_if_modified(|current| std::mem::replace(current, volume) != volume);
     }
 
-    /// Ends the ring on the server and what plays for it, here without waiting for the server.
-    /// The engine drops the stream rather than pausing it: a pause leaves alone a stream that is
-    /// still filling, and what is buffered could play later.
-    fn silence(&mut self) {
-        self.send(PlayerCommand::Stop);
-        self.tell_server(Told::Stopped);
+    fn answer(&mut self, answer: Answer, now: SystemTime) {
+        if let Some(untold) = self.scheduler.answered(answer, now) {
+            self.tell_answer(untold);
+        }
     }
 
-    fn tell_server(&mut self, told: Told) {
+    /// What plays for a stopped alarm ends here without waiting for the server. The engine drops
+    /// the stream rather than pausing it: a pause leaves alone a stream that is still filling,
+    /// and what is buffered could play later.
+    fn tell_answer(&mut self, untold: Untold) {
+        // An order that is over says so in the queue only: its end may be old news.
+        self.telling.take_if(|t| t.0.is_finished());
+        while let Ok((order, missed)) = self.untold.try_recv() {
+            if order == self.order {
+                self.scheduler.owe(missed);
+            }
+        }
+        let untold = self.scheduler.telling(untold);
+        if untold.answer == Answer::Stopped {
+            self.send(PlayerCommand::Stop);
+        }
+        self.tell_server(untold.answer.into(), Some(untold));
+    }
+
+    /// A snooze and the end of a snooze wait for the order before them, which they complete:
+    /// without its pause or its snooze, the server would play on. Another order replaces it.
+    fn tell_server(&mut self, told: Told, untold: Option<Untold>) {
+        let before = match told {
+            Told::Snoozed | Told::SnoozeStopped => self.telling.take(),
+            Told::Stopped | Told::Pause => None,
+        };
         self.drop_telling();
-        let Some(ip) = self.server else { return };
-        let tell = (self.tell)(ip, told);
-        let telling = tokio::spawn(async move {
-            match tokio::time::timeout(TELL_TIMEOUT, tell).await {
-                Ok(Ok(())) => {}
+        let Some(ip) = self.server else {
+            if let Some(untold) = untold {
+                self.scheduler.owe(untold);
+            }
+            return;
+        };
+        let (order, failed) = (self.order, self.untold_tx.clone());
+        let teller = self.tell.clone();
+        self.telling = Some(Telling(tokio::spawn(async move {
+            let mut untold = untold;
+            if let Some(mut before) = before
+                && let Ok(Some(missed)) = (&mut before.0).await
+            {
+                untold = untold.map(|u| u.over(missed));
+            }
+            let told = untold.map_or(told, |u| u.answer.into());
+            match tokio::time::timeout(TELL_TIMEOUT, teller(ip, told)).await {
+                Ok(Ok(())) => return None,
                 Ok(Err(e)) => tracing::warn!("alarm: server not told {told:?}: {e}"),
                 Err(_) => {
                     tracing::warn!("alarm: server not told {told:?} within {TELL_TIMEOUT:?}");
                 }
             }
-        });
-        self.telling = Some(telling.abort_handle());
+            if let Some(untold) = untold {
+                // The alarm only stops with the app.
+                let _ = failed.send((order, untold));
+            }
+            untold
+        })));
     }
 
     fn drop_telling(&mut self) {
-        if let Some(telling) = self.telling.take() {
-            telling.abort();
-        }
+        self.telling = None;
+        self.order += 1;
     }
 
     /// The ring and the ids to keep are published before the actions are run: a slow RTC must
@@ -1149,15 +1229,18 @@ impl Alarm {
             // play again once the ring is answered.
             AlarmAction::PauseStream => {
                 self.send(PlayerCommand::Pause);
-                self.tell_server(Told::Pause);
+                self.tell_server(Told::Pause, None);
             }
             // Comes before the `PauseStream` of the same ring, which is then told.
             AlarmAction::Ringing(on) => {
                 tracing::info!(on, "alarm: ringing");
                 if on {
                     self.drop_telling();
+                    // A stop of the ring before would cut the music of this one.
+                    self.unsent_stream = None;
                 }
             }
+            AlarmAction::Tell(untold) => self.tell_answer(untold),
             AlarmAction::SetRtcWake(at) => {
                 return self.rtc_call(move |r| r.set_wake(at).map(|()| None)).await;
             }

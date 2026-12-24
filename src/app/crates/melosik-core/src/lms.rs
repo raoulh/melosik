@@ -76,6 +76,21 @@ pub enum LmsAction {
     },
 }
 
+impl LmsAction {
+    /// Whether what plays afterwards may be what was asked here.
+    pub fn may_play(&self) -> bool {
+        matches!(
+            self,
+            Self::Play
+                | Self::Next
+                | Self::Previous
+                | Self::Seek(_)
+                | Self::QueuePlay(_)
+                | Self::Menu { .. }
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum ConnectionState {
     #[default]
@@ -258,4 +273,43 @@ pub struct LmsAlarm {
     /// Display name of `spec.url`, which LMS does not give with the alarm; never sent back.
     pub station: Option<String>,
     pub spec: AlarmSpec,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_actions_that_start_music_may_play() {
+        let menu = LmsAction::Menu {
+            command: MenuCommand {
+                cmd: vec!["playlist".into(), "play".into()],
+                params: Vec::new(),
+                paged: false,
+                next_window: None,
+            },
+            input: None,
+            start: 0,
+            count: 1,
+        };
+        for action in [
+            LmsAction::Play,
+            LmsAction::Next,
+            LmsAction::Previous,
+            LmsAction::Seek(Duration::ZERO),
+            LmsAction::QueuePlay(0),
+            menu,
+        ] {
+            assert!(action.may_play(), "{action:?}");
+        }
+        for action in [
+            LmsAction::Pause,
+            LmsAction::SetVolume(10),
+            LmsAction::QueueClear,
+            LmsAction::QueueRemove(0),
+            LmsAction::Alarms,
+        ] {
+            assert!(!action.may_play(), "{action:?}");
+        }
+    }
 }

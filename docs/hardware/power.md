@@ -175,9 +175,20 @@ If the fuse blows at step 8, do not put a larger one: switch off and look for th
 | Shunt | R2, 10 mΩ, declared as `shunt-resistor = <10000>` (µΩ). The schematic draws R2 as 0.1 Ω, see below | part: UPS schematic; value: Waveshare demo (0.01 Ω), marking R010 on the photo of the product page |
 | Linux | kernel `ina2xx` hwmon driver, device `ina219`: `in1_input` (bus voltage, mV), `curr1_input` (mA) | device tree, board config |
 
-The sources do not agree on R2: 0.1 Ω, 1 %, on the schematic, 10 mΩ in the demo and on the photo.
-With 0.1 Ω on the board and 10 mΩ declared, every current would read ten times too high. R21 and
-R22 are not the shunt of the gauge: they are the sense resistors of the
+Three readings of R2, which do not agree:
+
+| Where | R2 |
+|---|---|
+| Waveshare schematic | 0.1 Ω, 1 % |
+| Waveshare demo `INA219.py` | 0.01 Ω |
+| photo of the product page, marking | R010, i.e. 10 mΩ |
+
+10 mΩ is kept: the photo shows the part fitted on a Waveshare module, and the maker's own code
+computes its currents with that value; only the drawing differs. This is not a reading of the unit in hand:
+**read the marking of its R2 before trusting any current**. With 0.1 Ω on the board and 10 mΩ
+declared, every current would read ten times too high.
+
+R21 and R22 are not the shunt of the gauge: they are the sense resistors of the
 [battery protection](#why-the-module-does-not-protect-the-wire).
 
 The LAFVIN unit is a clone: its address, its shunt and the sign of its current are **to be

@@ -178,24 +178,24 @@ capacitors are on the RP2040-Zero. The load of this board on 3V3 is 3 mA (R4 and
 
 ## Bill of materials
 
-Prices: none was read; about €5 in all without the prototyping board (estimated). The parts fitted on
-the hand-built board are not recorded, and "In hand" does not count them.
+Prices: none was read; about €5 in all without the prototyping board (estimated). "Not noted": the
+hand-built board exists, but the exact part soldered on it was not recorded.
 
 | Reference | Value | Footprint | Qty | Part | In hand |
 |---|---|---|---|---|---|
 | U1 | RP2040-Zero | `bridge-board:RP2040-Zero`, on the **underside** | 1 | AYWHP RP2040-Zero, clone of the Waveshare | yes |
-| J1 | 2×20 female, 2.54 mm | `PinSocket_2x20_P2.54mm_Vertical`, on the **underside** | 1 | socket, 8.5 mm high (assumed) | to buy |
+| J1 | 2×20 female, 2.54 mm | `PinSocket_2x20_P2.54mm_Vertical`, on the **underside** | 1 | socket, 8.5 mm high (assumed) | yes, not noted |
 | Q1 | 2N3904 | `TO-92_W4.0mm_StaggerEven_Horizontal_FlatSideDown` | 1 | onsemi 2N3904 or equal, TO-92 | yes |
-| R1, R2, R3 | 100 Ω | `R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal` | 3 | 1/4 W, 1 or 5 % | to buy |
+| R1, R2, R3 | 100 Ω | `R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal` | 3 | 1/4 W, 1 or 5 % | yes, not noted |
 | R4, R5, R6, R12 | 2.2 kΩ | same | 4 | same | yes |
 | R7 | 4.7 kΩ | same | 1 | same | yes |
-| R8, R10 | 1 kΩ | same | 2 | same | to buy |
-| R9, R11 | 10 kΩ | same | 2 | same | to buy |
-| C1 | 100 nF | `C_Disc_D3.8mm_W2.6mm_P2.50mm` | 1 | KEMET C315C104K5R5TA (X7R), upright | to buy |
-| C2 | 10 µF, 25 V | `C_Disc_D5.0mm_W2.5mm_P2.50mm`, mounted **lying** | 1 | KEMET C320C106K3R5TA class (X7R) | to buy |
-| JP1, JP2 | 1×2, 2.54 mm, right angle | `PinHeader_1x02_P2.54mm_Horizontal` | 2 | pin header and jumper cap | to buy |
+| R8, R10 | 1 kΩ | same | 2 | same | yes |
+| R9, R11 | 10 kΩ | same | 2 | same | yes, not noted |
+| C1 | 100 nF | `C_Disc_D3.8mm_W2.6mm_P2.50mm` | 1 | KEMET C315C104K5R5TA (X7R), upright | yes, not noted |
+| C2 | 10 µF, 25 V | `C_Disc_D5.0mm_W2.5mm_P2.50mm`, mounted **lying** | 1 | KEMET C320C106K3R5TA class (X7R) | yes, not noted |
+| JP1, JP2 | 1×2, 2.54 mm, right angle | `PinHeader_1x02_P2.54mm_Horizontal` | 2 | pin header and jumper cap | yes, not noted |
 | TP1 to TP13 | pad, hole Ø1.0 mm | `TestPoint_THTPad_D2.0mm_Drill1.0mm` | 13 | none, bare pads | - |
-| for U1 | male strip, 1 row, 2.54 mm | - | 1 | 23 pins, cut in 9 + 5 + 9; plastic 2.54 mm high, as Harwin M20-999 | to buy |
+| for U1 | male strip, 1 row, 2.54 mm | - | 1 | 23 pins, cut in 9 + 5 + 9; plastic 2.54 mm high, as Harwin M20-999 | yes, not noted |
 | for U1 | USB cable that ends in USB-C, other end cut and [soldered under the Luckfox](../../docs/hardware/enclosure-a.md#route-of-the-usb-cable-of-the-bridge) | - | 1 | **to be chosen before U1 is placed**: its plug sets the place of U1 | to buy |
 
 The footprint of C2 only gives its two holes; it draws an upright disc. KiCad has none for a radial

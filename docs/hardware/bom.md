@@ -82,7 +82,9 @@ on the AYWHP board: red blinking for "no amp found" (2026-12-19,
 
 Parts of the board that plugs the RP2040-Zero onto the AMP Pro
 ([hw/bridge-board](../../hw/bridge-board/README.md): values, footprints and computations). It
-is built by hand on a prototyping board, no PCB is ordered. Prices not read: about €5 (estimated),
+is built by hand on a prototyping board and plays
+([bench log](bench-log.md#2026-12-24)), no PCB is ordered. "Fitted part not noted": the board is
+built, but the exact part soldered on it was not recorded. Prices not read: about €5 (estimated),
 inside the wiring line of the budget; the prototyping board itself is not priced.
 
 | Part | Qty | Status |
@@ -90,14 +92,14 @@ inside the wiring line of the budget; the prototyping board itself is not priced
 | 2N3904 transistor, TO-92 | 1 | in hand |
 | 2.2 kΩ resistor | 4 | in hand |
 | 4.7 kΩ resistor | 1 | in hand |
-| 100 Ω resistor | 3 | to buy |
-| 1 kΩ resistor | 2 | to buy |
-| 10 kΩ resistor | 2 | to buy |
-| 100 nF X7R capacitor, 2.5 mm pitch | 1 | to buy |
-| 10 µF 25 V X7R capacitor, 2.5 mm pitch, 4.07 mm thick at most, mounted lying (KEMET C320 class) | 1 | to buy |
-| 2×20 female header, 2.54 mm | 1 | to buy, once the pins above the amp are measured |
-| right-angle 1×2 pin header with its jumper cap | 2 | to buy |
-| male strip 2.54 mm, 23 pins cut in 9 + 5 + 9, for the RP2040-Zero | 1 | to buy |
+| 100 Ω resistor | 3 | in hand, fitted part not noted |
+| 1 kΩ resistor | 2 | in hand, about 1 kΩ read on the board |
+| 10 kΩ resistor | 2 | in hand, fitted part not noted |
+| 100 nF X7R capacitor, 2.5 mm pitch | 1 | in hand, fitted part not noted |
+| 10 µF 25 V X7R capacitor, 2.5 mm pitch, 4.07 mm thick at most, mounted lying (KEMET C320 class) | 1 | in hand, fitted part not noted: its thickness and place are to be measured |
+| 2×20 female header, 2.54 mm | 1 | in hand, fitted part not noted: its height is to be measured |
+| right-angle 1×2 pin header with its jumper cap | 2 | in hand, fitted part not noted |
+| male strip 2.54 mm, 23 pins cut in 9 + 5 + 9, for the RP2040-Zero | 1 | in hand, fitted part not noted |
 | USB cable that ends in USB-C, other end cut and [soldered under the Luckfox](enclosure-a.md#route-of-the-usb-cable-of-the-bridge) | 1 | to buy: with data wires, thin and supple, short or right-angle USB-C plug; about 100 mm are used, plus slack; price not read |
 | cable tie, 2.5 × 1.3 mm at most, holds that cable on tray 2 | 1 | to buy, price not read |
 

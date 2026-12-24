@@ -151,6 +151,8 @@ of continuous playback, the latency and the levels at the amp header. Their step
   `accumulated` is `0x6D`. Register dumps (`d`) idle and playing. Playing: a 200 Hz sine at
   -6 dBFS peak, 48 kHz, 16-bit, `PCM` at -23 dB, 14 s.
 - Values, power-up: `errors` `0x00`, `accumulated` `0x4D` (bits 0, 2, 3 and 6), `0x00` after one `c`.
+- Values, one earlier plug: the amp did not answer, `i2c-failed` grew by 8 at each start and the
+  LED blinked red. It answered after a replug. Cause not known.
 - Values, idle: 588 status lines, all with `errors` and `accumulated` at `0x00`, /ERROR high, no I2C
   failure.
 - Values, playing: sound heard in the speaker. `errors` and `accumulated` stay at `0x00`, during and
@@ -191,4 +193,5 @@ of continuous playback, the latency and the levels at the amp header. Their step
   left.
 - Values, whole recording: 1941 lines, from t = 839 s to 2777 s, 528 s of them playing (about 160 s at
   48 kHz, 366 s at 44.1 kHz), the rest idle. `errors` at `0x00` and /ERROR high on every line, no
-  register out of place; underruns, overruns, amp resets, I2C failures and failed checks all at 0.
+  register out of place; underruns, overruns, amp resets, I2C failures, I2C bus recoveries and failed
+  checks all at 0.

@@ -472,16 +472,23 @@ Wiring rules and open points:
   `00b628d`, [bench log](bench-log.md#pll-lock), 2026-12-20). The single-read `0x01` (FCOV,
   not tolerated: a non-zero read is confirmed by a second read) seen with the clocks running
   was gone on a re-read 430 µs later every time (scan tool at `a7ea089`, 0 of 9 confirmed,
-  [bench log](bench-log.md#pll-lock), 2026-12-20). The lock time at 9.0 V and after a rate
-  change: **to be measured** on the bridge's serial port (`PLL settling` then `check passed`
-  event lines, [Diagnostics](../../src/bridge/README.md#diagnostics)), or with the i2c-scan
-  watch phase for a 5 ms resolution. The MA12070P also keeps every error bit seen since its
-  last clear in `0x6D`, cleared by setting then clearing bit 2 (`eh_clear`) of `0x2D`
+  [bench log](bench-log.md#pll-lock), 2026-12-20). On the hand-built bridge board at
+  12 V, the PLL is locked at 48 and at 44.1 kHz: `0x7C` reads `0x00` on every status line. After
+  one change from 48 to 44.1 kHz, `check passed` came 0.2 s after the new rate, under the mute,
+  with no `PLL settling` event
+  ([bench log](bench-log.md#playback-from-lms-and-change-of-rate), 2026-12-24). The lock time at
+  9.0 V: **to be measured** on the bridge's serial port (`PLL settling` then `check passed`
+  event lines, [Diagnostics](../../src/bridge/README.md#diagnostics)); the i2c-scan watch phase
+  gives a 5 ms resolution, not yet run on the bridge board. The MA12070P also keeps every
+  error bit seen since its last clear in `0x6D`, cleared by setting then clearing bit 2 (`eh_clear`) of `0x2D`
   (datasheet V1.1, register map; same bit meanings as `0x7C`): the bridge shows it as
   `accumulated` and clears it on `c`. The same toggle also clears the error register that
   holds a DC protection shutdown and restarts the power stage (datasheet V1.1 p.17, DC
   protection; p.26; register `0x2D` p.77), so the bridge refuses `c` while `0x7C` is non-zero.
-  Not yet checked on the board.
+  On the bridge board `c` cleared the `0x4D` left by the power-up
+  ([bench log](bench-log.md#error-registers-idle-and-playing), 2026-12-24) and the `0x04` left by
+  the change of rate, which did not come back. The refusal, and the restart after a DC protection
+  shutdown, are not yet checked on the board.
 - Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the
   RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
   has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its
@@ -502,10 +509,13 @@ Wiring rules and open points:
   harness ([bench log](bench-log.md#i2c-pull-ups-and-read-errors), 2026-12-20): 0 read
   errors in 1600 with the clocks off; with the clocks running, 0.87 % with 2.2 kΩ against
   1.73 % with 4.7 kΩ, and 0.81 to 1.00 % at `a7ea089`, absorbed by the firmware retries. The rest is attributed to coupling between the
-  breadboard wires, not proven: the error rate on a soldered harness (pass: 0 failures over a
-  watch run at 48 and 44.1 kHz) and the SDA and SCL rise time (under 1 µs, MA12070P datasheet
-  V1.1, Table 8-13 p.25) are **to be measured**. On another board revision, measure SDA and
-  SCL first, as in step 0 of the bench protocol: about 3.3 V needs no pull-ups; above 3.6 V
+  breadboard wires, not proven. On the hand-soldered bridge board the firmware counted 0 failed
+  transfers and 0 bus recoveries, so no failed first try either, over 1941 s of status lines,
+  528 s of them playing (about 160 s at 48 kHz, 366 s at 44.1 kHz;
+  [bench log](bench-log.md#playback-from-lms-and-change-of-rate), 2026-12-24). The i2c-scan
+  watch run on that board (pass: 0 failures at 48 and 44.1 kHz) and the SDA and SCL rise time
+  (under 1 µs, MA12070P datasheet V1.1, Table 8-13 p.25) are **to be measured**.
+  On another board revision, measure SDA and SCL first, as in step 0 of the bench protocol: about 3.3 V needs no pull-ups; above 3.6 V
   needs a level shifter, the RP2040 pins not being 5 V tolerant (input high at most IOVDD +
   0.3 V, table 646).
 - /ENABLE (pin 8) and booster (pin 11) must both be set, or the MA12070P stays off and does
@@ -519,10 +529,12 @@ Wiring rules and open points:
   drives both pins. On the bench
   pin 8 was grounded after power-up; the `merus-amp` driver sets the booster, waits 200 ms
   "until stable PVDD", then pulls /ENABLE low (`ma120x0p.c`, probe). Starting with pin 8 already
-  grounded at power-up: **to be measured**. Pin 10 is left unwired on the
-  bench, pulled low by the amp (the bridge board drives it from GP9); whether the amp plays
-  sound that way: **to be measured**. With 3.3 V on pin 10, measured on the header, the
-  AMP-PRO V3.2 gave no sound
+  grounded at power-up: **to be measured**. With the bridge board, GP9 high on pin 10 through
+  about 1 kΩ, sound comes out of the speaker
+  ([bench log](bench-log.md#error-registers-idle-and-playing), 2026-12-24); the level on pin 10
+  was not read. On the jumper wiring pin 10 is left unwired, pulled low by the amp; whether the
+  amp plays sound that way: **to be measured**. With 3.3 V on pin 10, measured on the header, the
+  AMP-PRO V3.2 gave no sound on the jumper wiring
   ([bench log](bench-log.md#no-sound-from-the-amp-pro-v32), 2026-12-21). Whether header pin 10
   reaches pin 34 (/MUTE) of the MA12070P on the V3.2: **to be measured** (continuity,
   unpowered).

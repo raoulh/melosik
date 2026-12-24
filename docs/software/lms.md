@@ -89,12 +89,14 @@ old one goes:
 - the alarm being edited, with the source picked for it, and the question before a deletion: they
   close, nothing is saved. A default alarm volume moved but not sent yet is dropped;
 - the orders of a ring to the server (stop, snooze, pause) and to its stream, when they are still
-  on their way or due to be sent again. The same server lost and back keeps them.
+  on their way or due to be sent again, and the answer to a ring kept for the server while it was
+  away. The same server lost and back keeps them.
 
 The copy of the alarms stays, and rings as without a server, as long as the new server has not
 given a complete list ([alarm.md](alarm.md)). Until then the Alarms page shows it without letting
 it be changed ([ui.md](ui.md#alarms-screen)): its ids mean nothing to the new server, which answers
-"success" to an id it does not know.
+"success" to an id it does not know. A ring or a snooze already begun outlives that list and runs
+to its end, unknown to the new server ([alarm.md](alarm.md#ring-kept-when-the-server-changes)).
 
 ## Player identity
 

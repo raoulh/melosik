@@ -98,8 +98,9 @@ impl Owed {
 }
 
 impl Scheduler {
-    /// The alarm ringing or snoozed, answered now.
+    /// The alarm ringing or snoozed, answered now; `None` too for that of a server left since.
     pub fn answered(&self, answer: Answer, at: SystemTime) -> Option<Untold> {
+        self.own_id()?;
         let ring = self.ring.as_ref().map(|r| (r.due, r.built_in));
         let (due, built_in) =
             ring.or_else(|| self.snoozed.as_ref().map(|s| (s.due, s.built_in)))?;

@@ -1031,6 +1031,19 @@ impl Alarm {
         let mut server_open = true;
         loop {
             tokio::select! {
+                // What a new server says must not be read as said by the one left.
+                biased;
+                changed = server.changed(), if server_open => match changed {
+                    Ok(()) => {
+                        self.server = *server.borrow_and_update();
+                        if self.forget_other_server() {
+                            self.feed(AlarmInput::OtherServer, clock()).await;
+                        }
+                        let connected = self.server.is_some();
+                        self.feed(AlarmInput::Server { connected }, clock()).await;
+                    }
+                    Err(_) => server_open = false,
+                },
                 _ = ticks.tick() => {
                     beats.fetch_add(1, Relaxed);
                     let now = clock();
@@ -1061,15 +1074,6 @@ impl Alarm {
                         self.feed(AlarmInput::Untold(untold), clock()).await;
                     }
                 }
-                changed = server.changed(), if server_open => match changed {
-                    Ok(()) => {
-                        self.server = *server.borrow_and_update();
-                        self.forget_other_server();
-                        let connected = self.server.is_some();
-                        self.feed(AlarmInput::Server { connected }, clock()).await;
-                    }
-                    Err(_) => server_open = false,
-                },
             }
         }
     }
@@ -1204,13 +1208,15 @@ impl Alarm {
     }
 
     /// What was meant for the server left must not reach another one. The local sound is ours:
-    /// its commands stay.
-    fn forget_other_server(&mut self) {
-        let Some(ip) = self.server else { return };
-        if self.last_server.replace(ip).is_some_and(|last| last != ip) {
+    /// its commands stay. Returns whether the player joined another server than the last one.
+    fn forget_other_server(&mut self) -> bool {
+        let Some(ip) = self.server else { return false };
+        let other = self.last_server.replace(ip).is_some_and(|last| last != ip);
+        if other {
             self.drop_telling();
             self.unsent_stream = None;
         }
+        other
     }
 
     fn drop_telling(&mut self) {

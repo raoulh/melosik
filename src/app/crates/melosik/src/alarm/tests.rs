@@ -2683,24 +2683,87 @@ async fn server_alarm_that_goes_silent_while_connected_gets_the_local_sound() {
 }
 
 /// The player that leaves its server stops the stream without a stop from the server.
+/// Chosen on the screen, or found by itself after the first one went down.
 #[tokio::test(start_paused = true)]
 async fn a_change_of_server_during_a_ring_gets_the_local_sound() {
-    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
-    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
-    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
-    r.status.stream_playing.store(true, Relaxed);
-    r.status.stream_audible.store(true, Relaxed);
-    tokio::time::sleep(TICK * 3).await;
-    r.status.stream_playing.store(false, Relaxed);
-    r.status.stream_audible.store(false, Relaxed);
-    r.server.send_replace(None);
-    tokio::time::sleep(TICK * 3).await;
-    r.server.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
-    tokio::time::sleep(cfg().fallback_delay + TICK * 5).await;
-    let played = r.commands();
-    assert_eq!(played.len(), 1);
-    assert!(is_play(&played[0]) && r.ringing.borrow().is_some());
-    r.task.abort();
+    for lost in [false, true] {
+        let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+        r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+        r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+        r.status.stream_playing.store(true, Relaxed);
+        r.status.stream_audible.store(true, Relaxed);
+        tokio::time::sleep(TICK * 3).await;
+        r.status.stream_playing.store(false, Relaxed);
+        r.status.stream_audible.store(false, Relaxed);
+        if lost {
+            r.server.send_replace(None);
+            tokio::time::sleep(TICK * 3).await;
+        }
+        r.server.send_replace(Some(OTHER));
+        // Both are ready at once: the list must be taken for the one of the new server.
+        r.inputs.send(AlarmInput::AlarmsOn(false)).await.unwrap();
+        r.inputs.send(AlarmInput::Synced(vec![])).await.unwrap();
+        tokio::time::sleep(cfg().fallback_delay + TICK * 5).await;
+        assert!(r.alarms.borrow().is_empty());
+        let played = r.commands();
+        assert_eq!(played.len(), 1, "{lost}: {played:?}");
+        assert!(is_play(&played[0]) && r.ringing.borrow().is_some());
+
+        r.status.stream_playing.store(true, Relaxed);
+        r.inputs.send(AlarmInput::Stop).await.unwrap();
+        r.until("stopped", |r| r.ringing.borrow().is_none()).await;
+        tokio::time::sleep(TICK * 3).await;
+        assert_eq!(r.commands(), [PlayerCommand::StopLocal]);
+        assert_eq!(r.tells(), []);
+        r.task.abort();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_made_without_a_server_is_told_to_the_one_that_rang_only() {
+    let same = Ipv4Addr::LOCALHOST;
+    for (back, expected) in [(OTHER, vec![]), (same, vec![(same, Told::Stopped)])] {
+        let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+        r.server.send_replace(Some(same));
+        r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+        r.server.send_replace(None);
+        tokio::time::sleep(TICK * 3).await;
+        r.inputs.send(AlarmInput::Stop).await.unwrap();
+        r.until("stopped", |r| r.ringing.borrow().is_none()).await;
+        assert_eq!(r.tells(), []);
+
+        r.server.send_replace(Some(back));
+        r.news
+            .send(told(ServerAlarmState::Ringing, cfg().snooze))
+            .unwrap();
+        tokio::time::sleep(TICK * 3).await;
+        assert_eq!(r.tells(), expected);
+        r.task.abort();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_order_is_not_told_again_once_its_server_is_left() {
+    for (other, told_again) in [(false, true), (true, false)] {
+        let r = rig_deaf(1).await;
+        r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+        r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+        r.inputs.send(AlarmInput::Stop).await.unwrap();
+        r.until("told", |r| r.tells().len() == 1).await;
+        if other {
+            r.server.send_replace(Some(OTHER));
+        }
+        for _ in 0..3 {
+            tokio::time::sleep(TICK).await;
+            r.news
+                .send(told(ServerAlarmState::Ringing, cfg().snooze))
+                .unwrap();
+        }
+        tokio::time::sleep(TICK * 3).await;
+        assert_eq!(r.tells().len() > 1, told_again, "{:?}", r.tells());
+        assert!(r.tells().iter().all(|(ip, _)| *ip == Ipv4Addr::LOCALHOST));
+        r.task.abort();
+    }
 }
 
 fn told(state: ServerAlarmState, snooze: Duration) -> AlarmInput {

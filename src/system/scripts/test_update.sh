@@ -235,3 +235,4 @@ echo "ok: migrate-data skips a stale record, keeps a newer format, stops on a fa
 
 sh "$here/test_supervise.sh"
 sh "$here/test_wifi_dhcp.sh"
+sh "$here/test_wifi_supervise.sh"

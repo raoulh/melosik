@@ -99,7 +99,11 @@ fn connected(s: &LmsState) -> bool {
 }
 
 fn volume_is(v: u8) -> impl FnMut(&LmsState) -> bool {
-    move |s| s.now_playing.as_ref().is_some_and(|np| np.volume == v)
+    move |s| {
+        s.now_playing
+            .as_ref()
+            .is_some_and(|np| np.volume == Some(v))
+    }
 }
 
 #[tokio::test]

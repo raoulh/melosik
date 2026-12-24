@@ -351,7 +351,7 @@ mod tests {
         let status = status.unwrap();
         assert_eq!(
             (status.mode, status.volume, status.tracks),
-            (PlayMode::Stop, 50, 3)
+            (PlayMode::Stop, Some(50), 3)
         );
     }
 
@@ -361,7 +361,7 @@ mod tests {
         let events = s
             .on_response(include_bytes!("../fixtures/cometd_longpoll_volume.json"))
             .unwrap();
-        assert!(matches!(&events[..], [CometdEvent::PlayerStatus(np, _)] if np.volume == 37));
+        assert!(matches!(&events[..], [CometdEvent::PlayerStatus(np, _)] if np.volume == Some(37)));
     }
 
     #[test]

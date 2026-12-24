@@ -153,6 +153,8 @@ State as of 2026-12-23.
   The network service is merged (SQ-91), without its screens (SQ-92): Wi-Fi and wired state,
   search, join, cancel and forget through `wpa_supplicant`, a new address asked after a change of
   network: [software/architecture.md](software/architecture.md).
+  The knob and LMS share one volume (SQ-107): the banner shows the number that is sent, and nothing
+  is sent late after a network cut: [software/ui.md](software/ui.md).
   Wi-Fi is supervised (SQ-108): a daemon, event client or DHCP client that ends is started again
   within seconds, and a damaged configuration is replaced at boot by the default one:
   [software/system.md](software/system.md).
@@ -304,6 +306,8 @@ State as of 2026-12-23.
   with LMS then without network). To decide, optional: a minimum alarm volume.
 - SQ-91: part 1 of `scratch/SQ-91/notes.md` (two networks joined by hand and their addresses,
   short drops during a stream, channels and country of the driver, cable in and out).
+- SQ-107: `scratch/SQ-107/notes.md` (knob at both ends, network cut while turning, mute, night),
+  with a very quiet track.
 - SQ-108: `scratch/SQ-108/notes.md`, from the serial console (programs killed, stop and start,
   damaged configuration, power cut during a join).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
@@ -454,8 +458,8 @@ State as of 2026-12-23.
 
 ## Next launchable tasks
 - Code, in progress: SQ-88 (source of an alarm), SQ-90 (keyboard), SQ-93 (night theme preview),
-  SQ-95 (press feedback), SQ-102 (menu of an item) and SQ-107 (knob volume). SQ-49 and the SQ-5
-  follow-ups wait for board measurements.
+  SQ-95 (press feedback) and SQ-102 (menu of an item). SQ-49 and the SQ-5 follow-ups wait for board
+  measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   Print none of the present enclosure parts, the test pieces of SQ-99 only; SQ-110, in progress,

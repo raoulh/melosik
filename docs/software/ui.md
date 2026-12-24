@@ -407,10 +407,21 @@ The screens are fed by the controller on the io thread ([lms.md](lms.md#expected
   knob. It follows the `mixer volume` of the status, which LMS reads from its preference, not
   the volume frames of the player: LMS sends one every 50 ms to fade a pause, a resume or a
   track start, and only the audio output follows those. The first status after a connection
-  shows nothing.
-  While the knob turns, the banner counts its notches from the value shown and ignores the
-  status: LMS sends it 1.3 s after a change, so one read in between is older. 2.5 s after the
-  last notch (`KNOB_HOLD`), the last status has the final word, a step LMS refused included.
+  shows nothing. A muted player shows 0, and a notch counts from there.
+  The controller session turns the notches into a volume, from 0 to 100, in one place
+  (`Knob`), and gives the same value to the banner and to LMS
+  ([lms.md](lms.md#knob-volume)):
+  - A notch turned before LMS has told its volume, or after a command that failed, does
+    nothing: no banner, nothing sent. It has the status read at once, one read at a time. After
+    a failure, only a status read since then lets the notches count again: one LMS pushes on
+    its own shows, but may be older than the command.
+  - A status without `mixer volume` comes from a player without volume setting: the banner
+    stays as it is and the notches do nothing.
+  - While the knob turns, it wins over another controller: the banner ignores the status, and
+    each notch sends the value shown. LMS sends its status 1.3 s after a volume change, so one
+    read in between is older.
+  - 2.5 s after the last notch (`KNOB_HOLD`), the knob is let go: nothing leaves any more, the
+    status is read again and LMS wins, whoever set its volume.
 
 The cover is asked from LMS at the side the layout shows it (720 before the first layout),
 cached on disk, then handed to the art thread. A resize that changes the cover side asks it
@@ -721,7 +732,7 @@ would all be replayed once it answers again, a Next skipping several tracks.
 In the session ([lms.md](lms.md#expected-behavior)):
 
 - LMS commands run through `Client::perform`, one at a time, in the order they were sent.
-  The Cometd stream, the knob volume steps and the cover fetches are other arms of the same
+  The Cometd stream, the volume of the knob and the cover fetches are other arms of the same
   `select!`: a slow command delays none of them.
 - While the connection is not `Connected`, a command is answered `NotConnected` at once, so
   a key never waits for a reconnection. A command already sent when the connection drops is
@@ -1394,5 +1405,5 @@ pre-rendered glyphs (D-27).
 - Strip layout for enclosure B: mockup round to open when the time comes.
 - Settings: the LMS server and Player rows open nothing yet.
 - Night mode: the thresholds and the levels are starting values, to be set on the board.
-- Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
-  be confirmed or changed on the board with the real encoder.
+- Volume step per knob notch: 2 points (`VOLUME_STEP` in `melosik-ui`), not given by the
+  SPEC; to be confirmed or changed on the board with the real encoder.

@@ -59,6 +59,8 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   disables itself when it starts it (see [Time and RTC](#time-and-rtc)). An alarm deleted from
   the screen leaves the copy before that list ([below](#a-deleted-alarm)). Editing alarms without
   a server is not offered (SQ-16 decides the screens); there is no merge.
+- **Another server** replaces the copy the same way, but a ring or a snooze begun before the
+  change [runs to its end](#ring-kept-when-the-server-changes).
 - A file the app cannot read is moved aside as `alarms.toml.bad` and logged at ERROR; a file
   written by a newer app (`version` higher than known) is left untouched, never overwritten,
   and the app runs without saved alarms until the server answers.
@@ -209,6 +211,14 @@ A server going from `active` to `set` or `none` may never have received a Répé
 unreachable), so the snooze stays. The other side of this: a stop made on the server before it has
 told its own snooze is ignored, and the alarm rings again.
 
+A pending snooze ends on the server's word only while the player is connected, and from the second
+state told after its return. LMS forgets a player away for more than 300 s
+(`Slim/Networking/Slimproto.pm`, `$forget_disconnected_time`), and the player created at its return
+has no alarm in progress (`Slim/Player/Client.pm`, `Slim/Control/Queries.pm`, 9.1.2): the server
+then goes from `snooze` to `set` or `none` though nobody stopped anything. The other side of this:
+a snooze stopped from another controller while the player is away, or just as it returns, still
+rings at its end.
+
 - A stream that stops alone is then no answer: the local sound covers it after
   `alarm.fallback_delay_s`. LMS ends its alarm on a `stop`, `pause` or `power` *command*
   (`Slim/Utils/Alarm.pm`, `_setAlarmSubscription` and `_alarmEnd`, 9.1.2). A stream error and
@@ -293,6 +303,8 @@ rings. LMS does not do it alone: it ends its alarm and lets the music play
   it instead, so that a pause made for the built-in sound is not lost. A request LMS has already
   received still runs. A "play" from the screen does not drop an order: on a slow server, music
   started right after Arrêter may be stopped once.
+- An order still on its way when the player changes server is dropped, never sent to the
+  new one ([below](#ring-kept-when-the-server-changes)).
 - A new ring drops the `stop` of the ring before it even when LMS does not play the new one
   (deleted there, for example): the server then goes on with the music of the first, and the new
   ring takes it for its own source. Arrêter on the new ring stops it.
@@ -312,7 +324,7 @@ at most, and told at the next state the server gives of its alarm:
 |---|---|---|
 | Arrêter, or the alarm deleted or turned off | this alarm is `active` or `snooze` | `jivealarm stop:1`, then `stop` |
 | Répéter | this alarm is `active` | `jivealarm snooze:1`; the snooze made here keeps its own end |
-| Arrêter, and something that may play was asked from the screen since | this alarm is `active` or `snooze` | `jivealarm stop:1` only, so that the music asked goes on |
+| Arrêter or Répéter, and something that may play was asked from the screen since | this alarm is `active` (or `snooze`, for Arrêter) | `jivealarm stop:1` only, so that the music asked goes on; the snooze made here rings at its end |
 | Arrêter or Répéter | no alarm, but music plays | `stop`, under the conditions below; the snooze made here goes on and rings at its end |
 | any | no alarm and no music, or another alarm | nothing, and the answer is dropped |
 
@@ -333,6 +345,9 @@ at most, and told at the next state the server gives of its alarm:
   stopped even outside the 10 s, unless something was asked from the screen since. Music started
   meanwhile from another controller is then stopped too. After 5 failures the answer is given up
   with a WARN; a new answer starts from zero.
+- An order may be done by LMS and still be taken for failed (reply lost or late). It is dropped, not
+  told again, when a state told since it was sent, with the player connected, had neither alarm nor
+  music: music heard after that is not the one of the alarm.
 - **Music can be heard** between that return and our `stop`. LMS starts it as soon as the
   player is back, and the answer leaves with the first state read on the Cometd connection, which
   returns on its own. A server that is reachable again is tried at most 30 s later
@@ -351,8 +366,34 @@ at most, and told at the next state the server gives of its alarm:
   - a snooze told late ends later on LMS than here. The device rings at its own end, but the
     stream comes with the one of LMS: the local sound may wait `alarm.fallback_delay_s` for it;
   - when the link is lost while the order of Répéter is in flight, the end of that snooze may be
-    told only as the end of a snooze, and a server that missed the snooze goes on playing;
-  - the answer does not know which server it was meant for.
+    told only as the end of a snooze, and a server that missed the snooze goes on playing.
+- The answer is for the server that rang: joining another one drops it.
+
+### Ring kept when the server changes
+
+The player joins another server when it is chosen on the screen, or by itself when the first one
+falls and discovery finds another. The alarm that rings or is snoozed is then not in the list of
+the new server. It was still asked for, so it does not end for that:
+
+- the ring goes on with the built-in sound, at the volume it had, and ends with Arrêter or after
+  `alarm.ring_max_min`. A snooze rings at its end;
+- the new server has no say in it: its list, its alarm state, a stop it commands and its player's
+  switch turned off speak of its own alarms;
+- nothing done with the ring is told to the new server, nor kept for the old one: Arrêter is
+  silent here, and the music of the new server is heard again after it;
+- an alarm of the new server that comes due rings as usual, and takes the place of that ring or
+  of that snooze.
+
+Limits:
+
+- a snooze that rings at its end pauses the music of the new server, as any alarm on the built-in
+  sound does;
+- back on the first server, the ring stays apart from it: Arrêter is not told there;
+- until the list of the new server is read, the alarms of the first one still ring, with the
+  built-in sound;
+- servers are told apart by their address: the same LMS found at a new address is another one;
+- an app restarted once the list of the new server was read does not take the ring up again: its
+  alarm is no longer in the file.
 
 ### After a restart
 
@@ -366,7 +407,7 @@ app starts:
 | a snooze whose end is to come | goes on; the RTC wake is armed for its end |
 | a snooze that ended less than `alarm.ring_max_min` ago | rings at once |
 | a ring or a snooze answered, or ended alone | nothing |
-| an alarm since deleted or turned off | nothing; a one-shot alarm that LMS disabled because it rang still rings |
+| an alarm since deleted or turned off, or replaced by the list of another server | nothing; a one-shot alarm that LMS disabled because it rang still rings |
 | a ring or a snooze more than a day ahead of the clock | set aside: the clock has lost the time |
 
 - **A clock that lost the time** (an RTC without its backup, back in 1970) tells nothing about the
@@ -410,7 +451,8 @@ rings only when both are on.
 - While it is off, no alarm is armed, the RTC included, and the ring or the snooze of a repeating
   alarm ends. A one-shot alarm that already rings goes on, as when LMS disables it
   ([Time and RTC](#time-and-rtc)); one that does not ring yet has no 30 s grace. Its snooze ends
-  when the switch goes off, but not when LMS disables the alarm because it rang.
+  when the switch goes off, but not when LMS disables the alarm because it rang. The switch of
+  [another server](#ring-kept-when-the-server-changes) ends neither.
 - On the screen every alarm is off, and there is no next alarm. The editor saves the alarm's own
   state, not the one shown.
 - An alarm turned on or added from the device turns the player's switch on too, once LMS took
@@ -489,9 +531,9 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
 
 - In CI: alarm logic with a simulated clock (time change, daylight saving, alarm missed at
   reboot, ring and snooze taken up after a restart, server list changes, each state the server
-  tells, answers told at its return), the app's alarm task on a paused
-  clock with a fake engine and a fake RTC, the alarm sound mixed by the engine at its own
-  volume with the playback volume at zero.
+  tells, answers told at its return, another server joined during a ring), the app's alarm task
+  on a paused clock with a fake engine and a fake RTC, the alarm sound mixed by the engine at its
+  own volume with the playback volume at zero.
 - On the [LMS bench](tests.md#lms-bench): another client adds an alarm of a real LMS,
   switches all the player's alarms off, turns this one on, snoozes and stops it, and the local
   alarm follows

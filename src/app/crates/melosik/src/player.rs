@@ -7,10 +7,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use melosik_config::{Audio, Config, Equalizer, FilterKind, Resample};
-use melosik_core::{PlayerEvent, PlayerIdentity};
+use melosik_core::{NextSearch, PlayerEvent, PlayerIdentity, ServerTarget};
 use melosik_net::{PlayerLink, SlimprotoConfig, run_slimproto};
 use melosik_player::{
     Engine, EngineCommand, EngineConfig, EngineStatus, EqConfig, EqFilter, EqKind, EqLimiter,
@@ -217,6 +217,10 @@ pub struct IoLinks {
     pub rename: watch::Sender<String>,
     /// The last name is not on disk.
     pub name_lost: watch::Receiver<bool>,
+    /// Starts the next search for a server at once.
+    pub search_again: watch::Sender<()>,
+    /// The next search of a player that found no server.
+    pub next_search: watch::Receiver<Option<NextSearch>>,
 }
 
 /// Spawns the SlimProto link, the name keeper, the milestone of the first server answer and
@@ -227,21 +231,18 @@ pub fn spawn_io(
     identity: &PlayerIdentity,
     stored: Stored,
     engine: EngineLink,
+    target: watch::Receiver<ServerTarget>,
     milestones: Arc<Milestones>,
-    started: Instant,
 ) -> IoLinks {
     let ring = config.audio.stream_buffer_kb as usize * 1024;
-    let slimproto = SlimprotoConfig::new(
-        config.server.host.clone(),
-        config.server.slimproto_port,
-        ring,
-    );
+    let host = target.borrow().address.clone().map(|a| a.host);
+    let slimproto = SlimprotoConfig::new(host, config.server.slimproto_port, ring);
     let info = PlayerInfo {
         mac: identity.mac,
         name: identity.name.clone(),
         max_rate: output::max_rate(&config.audio),
     };
-    let session = Session::new(info, engine.status.clone(), started);
+    let session = Session::new(info, engine.status.clone(), milestones.started());
     let (name, names) = watch::channel(identity.name.clone());
     let (rename, asked) = watch::channel(identity.name.clone());
     let (connected, mut is_connected) = watch::channel(None);
@@ -249,6 +250,8 @@ pub fn spawn_io(
     let player_name = names.clone();
     let (lost, name_lost) = watch::channel(false);
     let to_keep = asked.clone();
+    let (search_again, asked_again) = watch::channel(());
+    let (search, next_search) = watch::channel(None);
     let link = PlayerLink {
         engine: engine.commands,
         events: engine.events,
@@ -256,6 +259,9 @@ pub fn spawn_io(
         rename: asked,
         name,
         connected,
+        target,
+        search_again: asked_again,
+        search,
     };
     tasks.spawn(run_slimproto(slimproto, session, link));
     let data_dir: PathBuf = config.paths.data_dir.clone();
@@ -280,6 +286,8 @@ pub fn spawn_io(
         player_name,
         rename,
         name_lost,
+        search_again,
+        next_search,
     }
 }
 
@@ -294,9 +302,9 @@ pub async fn beat(beats: Arc<AtomicU64>) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::Instant;
 
-    use melosik_core::{Gain, LocalSound, Mac, PlayerCommand};
+    use melosik_core::{Gain, LocalSound, Mac, PlayerCommand, ServerAddress};
     use melosik_linux::file_output::NullOutput;
     use melosik_testkit::fake::MemoryOutput;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -559,14 +567,21 @@ mod tests {
         };
         let milestones = Arc::new(Milestones::new(Instant::now(), || None));
         let mut tasks = JoinSet::new();
+        let (_choose, target) = watch::channel(ServerTarget {
+            address: config.server.host.clone().map(|host| ServerAddress {
+                host,
+                port: config.server.http_port,
+            }),
+            answered: None,
+        });
         let IoLinks { beats, server, .. } = spawn_io(
             &mut tasks,
             &config,
             &identity,
             Stored::default(),
             engine,
+            target,
             milestones.clone(),
-            Instant::now(),
         );
         let bound = Duration::from_secs(10);
         let (mut sock, _) = tokio::time::timeout(bound, lms.accept())

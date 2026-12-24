@@ -956,7 +956,7 @@ async fn knob_notches_with_no_server_to_join_are_drained() {
     let (screen, _posted, turns) = screen(dir.path(), Shown::default());
     let (_joined_tx, joined) = watch::channel(None);
     let connect = |_: &Server| -> (Lms, Lms) { panic!("nothing to join") };
-    let follower = follow(None, joined, 9000, connect, MAC, screen);
+    let follower = follow(automatic(), joined, 9000, connect, MAC, screen);
     let driver = async {
         settle().await;
         for _ in 0..turns.max_capacity() {
@@ -1021,7 +1021,7 @@ async fn the_controller_moves_only_to_a_different_server() {
             (Lms::default(), Lms::default())
         }
     };
-    let follower = follow(None, joined, 9000, connect, MAC, screen);
+    let follower = follow(automatic(), joined, 9000, connect, MAC, screen);
     let driver = async {
         settle().await;
         for ip in [
@@ -1054,11 +1054,7 @@ async fn a_configured_server_is_kept_and_a_gone_player_ends_the_wait() {
             (Lms::default(), Lms::default())
         }
     };
-    let configured = Some(Server {
-        host: "lms.local".into(),
-        port: 9000,
-    });
-    let follower = follow(configured, joined, 9000, connect, MAC, screen);
+    let follower = follow(named("lms.local"), joined, 9000, connect, MAC, screen);
     let driver = async {
         settle().await;
         joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 9)));
@@ -1074,7 +1070,174 @@ async fn a_configured_server_is_kept_and_a_gone_player_ends_the_wait() {
     let (joined_tx, joined) = watch::channel(None);
     drop(joined_tx);
     let connect = |_: &Server| -> (Lms, Lms) { panic!("nothing to join") };
-    follow(None, joined, 9000, connect, MAC, screen).await;
+    follow(automatic(), joined, 9000, connect, MAC, screen).await;
+}
+
+/// The server the player found.
+fn automatic() -> watch::Receiver<ServerTarget> {
+    watch::channel(ServerTarget::default()).1
+}
+
+fn chosen(host: &str) -> ServerTarget {
+    ServerTarget {
+        address: Some(ServerAddress {
+            host: host.into(),
+            port: 9000,
+        }),
+        answered: None,
+    }
+}
+
+fn named(host: &str) -> watch::Receiver<ServerTarget> {
+    watch::channel(chosen(host)).1
+}
+
+/// The hosts `follow` connects to.
+fn hosts_of(hosts: &Rc<RefCell<Vec<String>>>) -> impl Fn(&Server) -> (Lms, Lms) + use<> {
+    let hosts = hosts.clone();
+    move |s| {
+        hosts.borrow_mut().push(s.host.clone());
+        (Lms::default(), Lms::default())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chosen_server_replaces_the_joined_one_and_the_search_takes_over_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (screen, _posted, _turns) = screen(dir.path(), Shown::default());
+    let (joined_tx, joined) = watch::channel(Some(Ipv4Addr::new(10, 0, 0, 1)));
+    let (target_tx, target) = watch::channel(ServerTarget::default());
+    let hosts = Rc::new(RefCell::new(Vec::new()));
+    let follower = follow(target, joined, 9000, hosts_of(&hosts), MAC, screen);
+    let driver = async {
+        settle().await;
+        target_tx.send_replace(chosen("nas.lan"));
+        settle().await;
+        assert_eq!(*hosts.borrow(), ["10.0.0.1", "nas.lan"]);
+        // The player joins the chosen server: it is already followed.
+        joined_tx.send_replace(None);
+        joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
+        settle().await;
+        assert_eq!(hosts.borrow().len(), 2);
+        target_tx.send_replace(ServerTarget {
+            address: None,
+            answered: Some(Ipv4Addr::new(10, 0, 0, 3)),
+        });
+        settle().await;
+        assert_eq!(hosts.borrow()[2..], ["10.0.0.3"]);
+        drop(target_tx);
+        joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 4)));
+        settle().await;
+        assert_eq!(hosts.borrow()[3..], ["10.0.0.4"]);
+    };
+    tokio::select! {
+        () = follower => panic!("follow ended"),
+        () = driver => {}
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_server_drops_all_that_belongs_to_the_old_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut screen, posted, (turns, commands)) = commanded(dir.path(), Shown::default());
+    screen.commands.in_flight = Some(Ticket {
+        lane: Lane::Transport,
+        seq: 1,
+    });
+    let cover = dir.path().join("cover");
+    let (joined_tx, joined) = watch::channel(Some(Ipv4Addr::new(10, 0, 0, 1)));
+    let connect = |_: &Server| (Lms::default(), Lms::default());
+    let follower = follow(automatic(), joined, 9000, connect, MAC, screen);
+    let emptied = |posted: &Posted| {
+        let posted = posted.borrow();
+        let at = posted
+            .iter()
+            .position(|u| matches!(u, UiUpdate::ServerChanged));
+        at.map(|at| {
+            posted[at + 1..]
+                .iter()
+                .any(|u| *u == UiUpdate::NowPlaying(NowPlaying::default()))
+        })
+    };
+    let driver = async {
+        settle().await;
+        std::fs::write(&cover, "old").unwrap();
+        // The same server after a cut: nothing is dropped.
+        joined_tx.send_replace(None);
+        joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 1)));
+        settle().await;
+        assert_eq!(emptied(&posted), None);
+        assert!(answers(&posted).is_empty());
+        assert!(cover.exists());
+        turns.send(3).await.unwrap();
+        commands.send(ask(2, LmsAction::Play)).await.unwrap();
+        joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
+        settle().await;
+        assert_eq!(emptied(&posted), Some(true));
+        let refused = Err(LmsFailure::NotConnected);
+        assert_eq!(answers(&posted), [(1, refused.clone()), (2, refused)]);
+        assert_eq!(turns.capacity(), turns.max_capacity());
+        assert!(!cover.exists());
+    };
+    tokio::select! {
+        () = follower => panic!("follow ended"),
+        () = driver => {}
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_alarms_of_another_server_are_told_once_it_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut screen, posted, _turns) = screen(dir.path(), Shown::default());
+    let told = || {
+        let posted = posted.borrow();
+        let told = posted.iter().filter_map(|u| match u {
+            UiUpdate::ServerAlarms(ids) => Some(ids.clone()),
+            _ => None,
+        });
+        told.collect::<Vec<_>>()
+    };
+    let lms = Lms::at(20);
+    let asked = || lms.commands("alarms").len();
+    let (state_tx, state) = watch::channel(connected(None));
+    let run = session(Client::new(lms.clone(), MAC), state, &mut screen);
+    let driver = async {
+        settle().await;
+        assert_eq!(asked(), 0, "the server did not change");
+        drop(state_tx);
+    };
+    tokio::join!(run, driver);
+
+    screen.leave();
+    lms.refuse(Some("alarms"));
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let run = session(Client::new(lms.clone(), MAC), state, &mut screen);
+    let driver = async {
+        settle().await;
+        assert_eq!(asked(), 0, "no server yet");
+        state_tx.send_replace(connected(None));
+        settle().await;
+        assert!(asked() > 0);
+        state_tx.send_replace(LmsState::default());
+        settle().await;
+        let before = asked();
+        tokio::time::sleep(REREAD.1 * 2).await;
+        assert_eq!(asked(), before, "nothing is asked of a lost server");
+        state_tx.send_replace(connected(None));
+        settle().await;
+        assert!(told().is_empty());
+        lms.refuse(None);
+        tokio::time::sleep(REREAD.1).await;
+        assert_eq!(told(), [["a"]]);
+        let before = asked();
+        state_tx.send_replace(LmsState::default());
+        settle().await;
+        state_tx.send_replace(connected(None));
+        settle().await;
+        assert_eq!(asked(), before, "the same server after a cut");
+        drop(state_tx);
+    };
+    tokio::join!(run, driver);
 }
 
 fn screen_again(
@@ -1741,7 +1904,7 @@ async fn an_alarm_command_cut_with_its_session_reads_the_alarms_again() {
         screen.commands.in_flight = Some(Ticket { lane, seq: 7 });
         let (joined_tx, joined) = watch::channel(Some(Ipv4Addr::new(10, 0, 0, 1)));
         let connect = |_: &Server| (Lms::default(), Lms::default());
-        let follower = follow(None, joined, 9000, connect, MAC, screen);
+        let follower = follow(automatic(), joined, 9000, connect, MAC, screen);
         let driver = async {
             settle().await;
             assert_eq!(answers(&posted), []);
@@ -1987,7 +2150,7 @@ async fn retry_restarts_the_session_on_the_same_server_at_once() {
             (Down, Down)
         }
     };
-    let follower = follow(None, joined, 9000, connect, MAC, screen);
+    let follower = follow(automatic(), joined, 9000, connect, MAC, screen);
     let driver = async {
         settle().await;
         let waiting = |posted: &Posted| {
@@ -2063,7 +2226,7 @@ async fn retry_with_no_network_keeps_the_banner_during_the_attempt() {
     let (screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
     let (_joined_tx, joined) = watch::channel(Some(Ipv4Addr::new(10, 0, 0, 1)));
     let follower = follow(
-        None,
+        automatic(),
         joined,
         9000,
         |_: &Server| (NoRoute, NoRoute),
@@ -2105,7 +2268,7 @@ async fn commands_with_no_server_to_join_are_answered_at_once() {
     let (screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
     let (_joined_tx, joined) = watch::channel(None);
     let connect = |_: &Server| -> (Lms, Lms) { panic!("nothing to join") };
-    let follower = follow(None, joined, 9000, connect, MAC, screen);
+    let follower = follow(automatic(), joined, 9000, connect, MAC, screen);
     let driver = async {
         commands.send(ask(1, LmsAction::Play)).await.unwrap();
         commands.send(ToLms::Reconnect).await.unwrap();
@@ -2272,7 +2435,7 @@ async fn the_track_of_a_server_is_forgotten_with_it() {
     screen.waveforms = Some(waves.clone());
     let (joined_tx, joined) = watch::channel(Some(Ipv4Addr::new(10, 0, 0, 1)));
     let connect = |_: &Server| (Lms::default(), Lms::default());
-    let follower = follow(None, joined, 9000, connect, MAC, screen);
+    let follower = follow(automatic(), joined, 9000, connect, MAC, screen);
     let driver = async {
         settle().await;
         waves.current(Source::of(&library_track(7)), true);

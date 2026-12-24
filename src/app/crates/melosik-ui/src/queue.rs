@@ -142,6 +142,13 @@ impl Queue {
         self.rows = Paged::bounded();
     }
 
+    /// Another server answers from now on: a page of the old one says nothing of its queue, even
+    /// with the same timestamp and count. The player state has its own update.
+    pub fn server_changed(&mut self) {
+        self.forget();
+        self.generation += 1;
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation
     }

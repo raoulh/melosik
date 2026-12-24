@@ -56,6 +56,19 @@ fn open_row(ui: &AppWindow) -> Option<i32> {
 }
 
 #[test]
+fn another_server_closes_the_question() {
+    let (ui, model, sink) = asked("alarms");
+    assert!(ui.get_confirm().open);
+    model
+        .borrow_mut()
+        .apply(&UiUpdate::ServerChanged, Duration::ZERO);
+    present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
+    assert!(!ui.get_confirm().open);
+    ui.invoke_confirm_ok();
+    assert!(super::asked(&sink).is_empty());
+}
+
+#[test]
 fn a_page_change_closes_the_question() {
     let (ui, model, _) = asked("alarms");
     ui.set_page(Page::Clock);

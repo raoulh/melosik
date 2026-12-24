@@ -100,7 +100,7 @@ impl Slides {
         // Kept on the frames of the slide only.
         match ui.get_page_left() {
             Page::AlarmVolume => ui.set_alarm_volume(VolumeData::default()),
-            Page::PlayerName => keyboard_screen::clear(ui),
+            page if keyboard_screen::dropped(page) => keyboard_screen::clear(ui),
             _ => {}
         }
         ui.invoke_page_shown(self.shown.get().page);

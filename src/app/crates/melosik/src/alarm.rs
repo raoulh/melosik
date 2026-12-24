@@ -21,7 +21,7 @@ use melosik_alarm::{
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
     ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayMode, PlayerCommand,
-    Ringing, ServerAlarm, UiCommand,
+    Ringing, ServerAlarm, ServerTarget, UiCommand,
 };
 use melosik_hal::{InputSource, OutputFormat, Rtc};
 use melosik_lms::client::Reply;
@@ -32,6 +32,7 @@ use serde::Deserialize;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::server::http_port;
 use crate::{Blocking, READ_TIMEOUT};
 
 /// Under `paths.data_dir`.
@@ -113,6 +114,7 @@ pub struct AlarmLink {
     pub status: Arc<EngineStatus>,
     /// The server's address while it is connected.
     pub server: watch::Receiver<Option<Ipv4Addr>>,
+    pub target: watch::Receiver<ServerTarget>,
     pub news: ServerNews,
 }
 
@@ -254,11 +256,14 @@ pub fn spawn(
     let (alarms, list) = watch::channel(Vec::new());
     let (alarms_on, on) = watch::channel(true);
     let beats = Arc::new(AtomicU64::new(0));
-    let port = config.server.http_port;
+    let target = link.target;
+    let default_port = config.server.http_port;
+    let port = move || http_port(&target.borrow(), default_port);
+    let (list_port, names_port) = (port.clone(), port.clone());
     tasks.spawn(sync(
         link.server.clone(),
-        move |ip| fetch_alarms(ip, port, mac),
-        move |ip| fetch_sound_names(ip, port, mac),
+        move |ip| fetch_alarms(ip, list_port(), mac),
+        move |ip| fetch_sound_names(ip, names_port(), mac),
         list.clone(),
         link.news.tell,
     ));
@@ -295,7 +300,7 @@ pub fn spawn(
         snooze,
         default_volume,
         kept: link.news.kept,
-        tell: Arc::new(move |ip, told| Box::pin(tell_server(ip, port, mac, told))),
+        tell: Arc::new(move |ip, told| Box::pin(tell_server(ip, port(), mac, told))),
         start_timeout: START_TIMEOUT,
     };
     let beat = beats.clone();
@@ -594,7 +599,14 @@ pub async fn sync<F, Fut, N, NFut>(
         };
         let Some(ip) = ip else { continue };
         let begun = *tell.changes();
-        match fetch(ip).await {
+        let read = fetch(ip).await;
+        // The list of a server left meanwhile must not replace the copy, nor count as a failure.
+        if server.borrow().is_some_and(|now| now != ip) {
+            unlisted.clear();
+            names_failing = false;
+            continue;
+        }
+        match read {
             Ok(ServerAlarms {
                 alarms,
                 alarms_on,
@@ -932,6 +944,8 @@ pub struct Alarm {
     untold_tx: mpsc::UnboundedSender<(u64, Untold)>,
     untold: mpsc::UnboundedReceiver<(u64, Untold)>,
     server: Option<Ipv4Addr>,
+    /// Kept while `server` is None, to tell another server from the same one back.
+    last_server: Option<Ipv4Addr>,
 }
 
 impl Alarm {
@@ -996,6 +1010,7 @@ impl Alarm {
             untold_tx,
             untold,
             server: None,
+            last_server: None,
         }
     }
 
@@ -1016,6 +1031,19 @@ impl Alarm {
         let mut server_open = true;
         loop {
             tokio::select! {
+                // What a new server says must not be read as said by the one left.
+                biased;
+                changed = server.changed(), if server_open => match changed {
+                    Ok(()) => {
+                        self.server = *server.borrow_and_update();
+                        if self.forget_other_server() {
+                            self.feed(AlarmInput::OtherServer, clock()).await;
+                        }
+                        let connected = self.server.is_some();
+                        self.feed(AlarmInput::Server { connected }, clock()).await;
+                    }
+                    Err(_) => server_open = false,
+                },
                 _ = ticks.tick() => {
                     beats.fetch_add(1, Relaxed);
                     let now = clock();
@@ -1046,14 +1074,6 @@ impl Alarm {
                         self.feed(AlarmInput::Untold(untold), clock()).await;
                     }
                 }
-                changed = server.changed(), if server_open => match changed {
-                    Ok(()) => {
-                        self.server = *server.borrow_and_update();
-                        let connected = self.server.is_some();
-                        self.feed(AlarmInput::Server { connected }, clock()).await;
-                    }
-                    Err(_) => server_open = false,
-                },
             }
         }
     }
@@ -1185,6 +1205,18 @@ impl Alarm {
             }
             untold
         })));
+    }
+
+    /// What was meant for the server left must not reach another one. The local sound is ours:
+    /// its commands stay. Returns whether the player joined another server than the last one.
+    fn forget_other_server(&mut self) -> bool {
+        let Some(ip) = self.server else { return false };
+        let other = self.last_server.replace(ip).is_some_and(|last| last != ip);
+        if other {
+            self.drop_telling();
+            self.unsent_stream = None;
+        }
+        other
     }
 
     fn drop_telling(&mut self) {

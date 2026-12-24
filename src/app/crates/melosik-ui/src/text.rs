@@ -113,6 +113,20 @@ pub enum Label {
     Save,
     Connect,
     BadAddress,
+    SearchingServers,
+    EnterAddress,
+    AutomaticSearch,
+    FindServer,
+    NotAnsweringHint,
+    EditAddress,
+    BackToAutomatic,
+    NoServer,
+    NoServerHint,
+    SearchNow,
+    SearchAgain,
+    EnterServer,
+    EnterServerWhere,
+    ServerFixedNote,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -151,6 +165,40 @@ impl Lang {
             (Lang::Fr, Connect) => "Connecter",
             (Lang::En, BadAddress) => "Not a valid address",
             (Lang::Fr, BadAddress) => "Adresse non valide",
+            (Lang::En, SearchingServers) => "Searching for servers…",
+            (Lang::Fr, SearchingServers) => "Recherche des serveurs…",
+            (Lang::En, EnterAddress) => "Enter an address",
+            (Lang::Fr, EnterAddress) => "Saisir une adresse",
+            (Lang::En, AutomaticSearch) => "Automatic search",
+            (Lang::Fr, AutomaticSearch) => "Recherche automatique",
+            (Lang::En, FindServer) => "Find a server on the network",
+            (Lang::Fr, FindServer) => "Chercher un serveur sur le réseau",
+            (Lang::En, NotAnsweringHint) => "Check that the server is on and the address is right.",
+            (Lang::Fr, NotAnsweringHint) => {
+                "Vérifiez que le serveur est allumé et que l’adresse est bonne."
+            }
+            (Lang::En, EditAddress) => "Edit the address",
+            (Lang::Fr, EditAddress) => "Modifier l’adresse",
+            (Lang::En, BackToAutomatic) => "Back to automatic search",
+            (Lang::Fr, BackToAutomatic) => "Revenir à la recherche auto",
+            (Lang::En, NoServer) => "No server found",
+            (Lang::Fr, NoServer) => "Aucun serveur trouvé",
+            (Lang::En, NoServerHint) => "Check that LMS is running on this network.",
+            (Lang::Fr, NoServerHint) => "Vérifiez que LMS tourne sur ce réseau.",
+            (Lang::En, SearchNow) => "Search again",
+            (Lang::Fr, SearchNow) => "Chercher encore",
+            (Lang::En, SearchAgain) => "Search again",
+            (Lang::Fr, SearchAgain) => "Chercher à nouveau",
+            (Lang::En, EnterServer) => "Enter a server",
+            (Lang::Fr, EnterServer) => "Saisir un serveur",
+            (Lang::En, EnterServerWhere) => "Settings · LMS server",
+            (Lang::Fr, EnterServerWhere) => "Réglages · Serveur LMS",
+            (Lang::En, ServerFixedNote) => {
+                "This server was set at start-up. It cannot be changed here."
+            }
+            (Lang::Fr, ServerFixedNote) => {
+                "Ce serveur a été fixé au démarrage. Il ne peut pas être changé ici."
+            }
             (Lang::En, NextAlarm) => "Next alarm",
             (Lang::Fr, NextAlarm) => "Prochain réveil",
             (Lang::En, Playing) => "Playing",
@@ -406,6 +454,58 @@ impl Lang {
         format!("{time} · {label}")
     }
 
+    /// "No server found · searching again in {n} s"
+    pub fn no_server(self, secs: u64) -> String {
+        match self {
+            Lang::En => format!("No server found · searching again in {secs} s"),
+            Lang::Fr => format!("Aucun serveur trouvé · nouvelle recherche dans {secs} s"),
+        }
+    }
+
+    /// "Next search in {n} s"
+    pub fn next_search(self, secs: u64) -> String {
+        match self {
+            Lang::En => format!("Next search in {secs} s"),
+            Lang::Fr => format!("Prochaine recherche dans {secs} s"),
+        }
+    }
+
+    /// The server found by the automatic search; a server may give no name.
+    pub fn current_server(self, name: &str, ip: &str) -> String {
+        let shown = if name.is_empty() {
+            ip.to_owned()
+        } else {
+            format!("{name} · {ip}")
+        };
+        match self {
+            Lang::En => format!("Now: {shown}"),
+            Lang::Fr => format!("Actuel : {shown}"),
+        }
+    }
+
+    pub fn connecting_to(self, server: &ServerAddress) -> String {
+        let address = self.address(server);
+        match self {
+            Lang::En => format!("Connecting to {address}…"),
+            Lang::Fr => format!("Connexion à {address}…"),
+        }
+    }
+
+    pub fn not_answering(self, server: &ServerAddress) -> String {
+        let address = self.address(server);
+        match self {
+            Lang::En => format!("{address} is not answering"),
+            Lang::Fr => format!("{address} ne répond pas"),
+        }
+    }
+
+    pub fn connected_to(self, server: &str) -> String {
+        match self {
+            Lang::En => format!("Connected to {server}"),
+            Lang::Fr => format!("Connecté à {server}"),
+        }
+    }
+
     /// "Retrying in {n} s"
     pub fn retrying_in(self, secs: u64) -> String {
         match self {
@@ -598,7 +698,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 90] = [
+    const LABELS: [Label; 104] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -689,6 +789,20 @@ mod tests {
         Label::Save,
         Label::Connect,
         Label::BadAddress,
+        Label::SearchingServers,
+        Label::EnterAddress,
+        Label::AutomaticSearch,
+        Label::FindServer,
+        Label::NotAnsweringHint,
+        Label::EditAddress,
+        Label::BackToAutomatic,
+        Label::NoServer,
+        Label::NoServerHint,
+        Label::SearchNow,
+        Label::SearchAgain,
+        Label::EnterServer,
+        Label::EnterServerWhere,
+        Label::ServerFixedNote,
     ];
 
     #[test]
@@ -734,6 +848,48 @@ mod tests {
         );
         assert_eq!(Lang::En.retrying_in(12), "Retrying in 12 s");
         assert_eq!(Lang::Fr.retrying_in(12), "Nouvelle tentative dans 12 s");
+        assert_eq!(
+            Lang::En.no_server(28),
+            "No server found · searching again in 28 s"
+        );
+        assert_eq!(
+            Lang::Fr.no_server(28),
+            "Aucun serveur trouvé · nouvelle recherche dans 28 s"
+        );
+        assert_eq!(Lang::En.next_search(28), "Next search in 28 s");
+        assert_eq!(Lang::Fr.next_search(28), "Prochaine recherche dans 28 s");
+        let ip = "192.168.1.20";
+        assert_eq!(
+            Lang::En.current_server("Living room", ip),
+            "Now: Living room · 192.168.1.20"
+        );
+        assert_eq!(
+            Lang::Fr.current_server("Salon", ip),
+            "Actuel : Salon · 192.168.1.20"
+        );
+        assert_eq!(Lang::En.current_server("", ip), "Now: 192.168.1.20");
+        let server = ServerAddress {
+            host: ip.into(),
+            port: 9000,
+        };
+        assert_eq!(
+            Lang::En.connecting_to(&server),
+            "Connecting to 192.168.1.20:9000…"
+        );
+        assert_eq!(
+            Lang::Fr.connecting_to(&server),
+            "Connexion à 192.168.1.20\u{a0}:\u{a0}9000…"
+        );
+        assert_eq!(
+            Lang::En.not_answering(&server),
+            "192.168.1.20:9000 is not answering"
+        );
+        assert_eq!(
+            Lang::Fr.not_answering(&server),
+            "192.168.1.20\u{a0}:\u{a0}9000 ne répond pas"
+        );
+        assert_eq!(Lang::En.connected_to("Attic"), "Connected to Attic");
+        assert_eq!(Lang::Fr.connected_to("Grenier"), "Connecté à Grenier");
         assert_eq!(Lang::En.percent(35), "35%");
         assert_eq!(Lang::Fr.percent(35), "35\u{a0}%");
         let header = |lang: Lang, station| lang.ringing_header(RingSound::Server, station);
@@ -851,6 +1007,16 @@ mod tests {
             all.push(lang.same_as_settings(35));
             all.push(lang.unreachable_host("lms", 5));
             all.push(lang.retrying_in(5));
+            all.push(lang.no_server(5));
+            all.push(lang.next_search(5));
+            all.push(lang.current_server("x", "1.2.3.4"));
+            all.push(lang.connected_to("x"));
+            let server = ServerAddress {
+                host: "1.2.3.4".into(),
+                port: 9000,
+            };
+            all.push(lang.connecting_to(&server));
+            all.push(lang.not_answering(&server));
             all.push(lang.tracks(1));
             all.push(lang.tracks(2));
             all.push(lang.items(1));

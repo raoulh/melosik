@@ -64,7 +64,7 @@ impl KeyboardScene {
     }
 }
 
-fn posted(lang: Lang) -> SettingsView {
+pub(super) fn posted(lang: Lang) -> SettingsView {
     settings::posted(match lang {
         Lang::En => Language::English,
         Lang::Fr => Language::French,

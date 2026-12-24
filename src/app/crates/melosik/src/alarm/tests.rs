@@ -112,13 +112,26 @@ async fn rig(file: Option<&str>, rtc: Option<(FakeRtc, bool)>, queue: usize) -> 
     .await
 }
 
-/// `file`: written as the alarm file before the start. `rtc`: `(fake, rtc.wake)`. The server is
-/// told nothing: what it would be told is recorded, and the telling never ends.
+/// The server is told nothing: what it would be told is recorded, and the telling never ends.
 async fn rig_with(
     file: Option<&str>,
     rtc: Option<(FakeRtc, bool)>,
     queue: usize,
     save: Saver,
+) -> Rig {
+    let tell: Teller = Arc::new(|_, _| Box::pin(std::future::pending()));
+    rig_full(file, rtc, queue, save, tell, |_| {}).await
+}
+
+/// `file`: written as the alarm file before the start. `rtc`: `(fake, rtc.wake)`. `prepare`: run
+/// on the alarm before its first tick.
+async fn rig_full(
+    file: Option<&str>,
+    rtc: Option<(FakeRtc, bool)>,
+    queue: usize,
+    save: Saver,
+    tell_server: Teller,
+    prepare: impl FnOnce(&mut Alarm) + Send + 'static,
 ) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("data").join(FILE);
@@ -163,7 +176,7 @@ async fn rig_with(
         kept: kept_tx,
         tell: Arc::new(move |ip, what| {
             told.lock().unwrap().push((ip, what));
-            Box::pin(std::future::pending())
+            tell_server(ip, what)
         }),
         start_timeout: START_TIMEOUT,
     };
@@ -173,7 +186,8 @@ async fn rig_with(
     let beat = beats.clone();
     let queue_tx = engine_tx.clone();
     let task = tokio::spawn(async move {
-        let alarm = Alarm::start(setup, engine_tx, ringing_tx).await;
+        let mut alarm = Alarm::start(setup, engine_tx, ringing_tx).await;
+        prepare(&mut alarm);
         alarm
             .run(received, news_rx, server_rx, st, beat, move || {
                 base() + start.elapsed()
@@ -572,11 +586,42 @@ async fn a_full_engine_queue_gets_the_command_at_the_next_tick() {
     r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     r.inputs.send(AlarmInput::Stop).await.unwrap();
     r.until("stopped", |r| r.ringing.borrow().is_none()).await;
-    // Play took the only slot; Stop waits for it.
+    // Play took the only slot; both stops wait for it.
     assert!(is_play(&r.commands()[0]));
-    tokio::time::sleep(TICK * 2).await;
-    assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        tokio::time::sleep(TICK).await;
+        seen.extend(r.commands());
+    }
+    assert_eq!(seen, SILENCED);
     r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_the_queue_takes_does_not_drop_the_one_it_refused() {
+    let [stream, local] = SILENCED;
+    for (refused, taken) in [(stream.clone(), local.clone()), (local, stream)] {
+        // Nobody waits on it: a queue without a slot refuses everything.
+        let (full, _reader) = sync_channel(0);
+        let sent = [taken.clone(), refused.clone()];
+        let r = rig_full(
+            None,
+            None,
+            8,
+            Arc::new(|path, saved| Box::pin(save_file(path, saved))),
+            Arc::new(|_, _| Box::pin(std::future::pending())),
+            move |alarm| {
+                let engine = std::mem::replace(&mut alarm.engine, full);
+                alarm.send(refused);
+                alarm.engine = engine;
+                alarm.send(taken);
+            },
+        )
+        .await;
+        tokio::time::sleep(TICK * 2).await;
+        assert_eq!(r.commands(), sent);
+        r.task.abort();
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -1890,6 +1935,77 @@ async fn the_built_in_sound_pauses_what_plays_here_and_on_the_server() {
         assert_eq!(r.commands(), SILENCED);
         r.task.abort();
     }
+}
+
+/// A server that acts on an order 2.5 s after it was told, and what it acted on.
+fn slow_server() -> (Teller, Arc<Mutex<Vec<Told>>>) {
+    let done = Arc::new(Mutex::new(Vec::new()));
+    let acted = done.clone();
+    let tell: Teller = Arc::new(move |_, what| {
+        let acted = acted.clone();
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            acted.lock().unwrap().push(what);
+            Ok(())
+        })
+    });
+    (tell, done)
+}
+
+async fn rig_slow(alarms: Vec<LocalAlarm>) -> (Rig, Arc<Mutex<Vec<Told>>>) {
+    let (tell, done) = slow_server();
+    let r = rig_full(
+        Some(&toml_of(&saved(alarms))),
+        None,
+        8,
+        Arc::new(|path, saved| Box::pin(save_file(path, saved))),
+        tell,
+        |_| {},
+    )
+    .await;
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.status.stream_playing.store(true, Relaxed);
+    r.status.stream_audible.store(true, Relaxed);
+    (r, done)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_stop_does_not_reach_the_alarm_that_rings_after_it() {
+    let next = LocalAlarm {
+        id: "b".into(),
+        time_s: 7 * 3600 + 2,
+        ..seven(None)
+    };
+    for (alarms, acted) in [
+        (vec![seven(None)], vec![Told::Stopped]),
+        (vec![seven(None), next], vec![]),
+    ] {
+        let second = alarms.len() == 2;
+        let (r, done) = rig_slow(alarms).await;
+        r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+        r.inputs.send(AlarmInput::Stop).await.unwrap();
+        tokio::time::sleep(TICK * 6).await;
+        assert_eq!(r.ringing.borrow().is_some(), second);
+        assert_eq!(r.tells(), [(Ipv4Addr::LOCALHOST, Told::Stopped)]);
+        assert_eq!(*done.lock().unwrap(), acted);
+        r.task.abort();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_replaces_the_slow_pause_of_its_own_ring() {
+    let built_in = LocalAlarm {
+        url: Some(BUILT_IN_SOUND.into()),
+        ..seven(None)
+    };
+    let (r, done) = rig_slow(vec![built_in]).await;
+    r.until("told", |r| r.tells().len() == 1).await;
+    r.inputs.send(AlarmInput::Stop).await.unwrap();
+    tokio::time::sleep(TICK * 6).await;
+    let tells: Vec<_> = r.tells().into_iter().map(|(_, what)| what).collect();
+    assert_eq!(tells, [Told::Pause, Told::Stopped]);
+    assert_eq!(*done.lock().unwrap(), [Told::Stopped]);
+    r.task.abort();
 }
 
 #[tokio::test(start_paused = true)]

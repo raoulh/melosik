@@ -30,7 +30,7 @@ use melosik_net::HyperTransport;
 use melosik_player::{EngineCommand, EngineStatus, beeps, convert_sound, decode_sound, sound_rate};
 use serde::Deserialize;
 use tokio::sync::{Notify, mpsc, watch};
-use tokio::task::JoinSet;
+use tokio::task::{AbortHandle, JoinSet};
 
 use crate::{Blocking, READ_TIMEOUT};
 
@@ -882,9 +882,11 @@ type RtcCell = Blocking<Box<dyn Rtc>, Option<SystemTime>>;
 pub struct Alarm {
     scheduler: Scheduler,
     engine: SyncSender<EngineCommand>,
-    /// The last command the engine queue refused, sent again at the next tick: only the latest
-    /// start or stop matters.
-    unsent: Option<PlayerCommand>,
+    /// The last commands the engine queue refused, sent again at the next tick. Only the latest
+    /// start or stop matters, but the stream and the local sound have one each: neither may
+    /// drop the stop of the other.
+    unsent_stream: Option<PlayerCommand>,
+    unsent_local: Option<PlayerCommand>,
     sound: LocalSound,
     rtc: Option<RtcCell>,
     ringing: watch::Sender<Option<Ringing>>,
@@ -898,6 +900,8 @@ pub struct Alarm {
     default_volume: watch::Sender<Option<u8>>,
     kept: watch::Sender<Vec<String>>,
     tell: Teller,
+    /// The last order to the server. A slow one must not reach what was started after it.
+    telling: Option<AbortHandle>,
     server: Option<Ipv4Addr>,
 }
 
@@ -943,7 +947,8 @@ impl Alarm {
         Self {
             scheduler: Scheduler::new(saved, setup.cfg, setup.tz),
             engine,
-            unsent: None,
+            unsent_stream: None,
+            unsent_local: None,
             sound,
             rtc,
             ringing,
@@ -956,6 +961,7 @@ impl Alarm {
             default_volume: setup.default_volume,
             kept: setup.kept,
             tell: setup.tell,
+            telling: None,
             server: None,
         }
     }
@@ -980,7 +986,8 @@ impl Alarm {
                 _ = ticks.tick() => {
                     beats.fetch_add(1, Relaxed);
                     let now = clock();
-                    if let Some(cmd) = self.unsent.take() {
+                    let unsent = [self.unsent_stream.take(), self.unsent_local.take()];
+                    for cmd in unsent.into_iter().flatten() {
                         self.send(cmd);
                     }
                     // Before the stream state: the stop must be seen while the stream still
@@ -1082,10 +1089,11 @@ impl Alarm {
         self.tell_server(Told::Stopped);
     }
 
-    fn tell_server(&self, told: Told) {
+    fn tell_server(&mut self, told: Told) {
+        self.drop_telling();
         let Some(ip) = self.server else { return };
         let tell = (self.tell)(ip, told);
-        tokio::spawn(async move {
+        let telling = tokio::spawn(async move {
             match tokio::time::timeout(TELL_TIMEOUT, tell).await {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => tracing::warn!("alarm: server not told {told:?}: {e}"),
@@ -1094,6 +1102,13 @@ impl Alarm {
                 }
             }
         });
+        self.telling = Some(telling.abort_handle());
+    }
+
+    fn drop_telling(&mut self) {
+        if let Some(telling) = self.telling.take() {
+            telling.abort();
+        }
     }
 
     /// The ring and the ids to keep are published before the actions are run: a slow RTC must
@@ -1136,7 +1151,13 @@ impl Alarm {
                 self.send(PlayerCommand::Pause);
                 self.tell_server(Told::Pause);
             }
-            AlarmAction::Ringing(on) => tracing::info!(on, "alarm: ringing"),
+            // Comes before the `PauseStream` of the same ring, which is then told.
+            AlarmAction::Ringing(on) => {
+                tracing::info!(on, "alarm: ringing");
+                if on {
+                    self.drop_telling();
+                }
+            }
             AlarmAction::SetRtcWake(at) => {
                 return self.rtc_call(move |r| r.set_wake(at).map(|()| None)).await;
             }
@@ -1149,11 +1170,15 @@ impl Alarm {
     }
 
     fn send(&mut self, cmd: PlayerCommand) {
+        let unsent = match cmd {
+            PlayerCommand::PlayLocal(_) | PlayerCommand::StopLocal => &mut self.unsent_local,
+            _ => &mut self.unsent_stream,
+        };
         match self.engine.try_send(EngineCommand::Player(cmd)) {
-            Ok(()) => self.unsent = None,
+            Ok(()) => *unsent = None,
             Err(TrySendError::Full(EngineCommand::Player(cmd))) => {
                 tracing::warn!("alarm: engine busy, {cmd:?} sent again in {TICK:?}");
-                self.unsent = Some(cmd);
+                *unsent = Some(cmd);
             }
             Err(e) => tracing::error!("alarm: engine gone: {e}"),
         }

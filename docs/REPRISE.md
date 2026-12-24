@@ -167,6 +167,9 @@ State as of 2026-12-23.
   The source of an alarm is merged (SQ-88): the editor picks a favorite, a radio, a playlist, an
   album or the built-in sound, which the local alarm rings on the minute; Stop also silences the
   music LMS started: [software/alarm.md](software/alarm.md).
+  Every key and row shows that it is pressed (SQ-95): one set of touch components carries the
+  pressed state, a test refuses a touch area written elsewhere:
+  [software/ui.md](software/ui.md#press-feedback).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -326,6 +329,8 @@ State as of 2026-12-23.
   neither the drawer nor the rear cap before.
 - SQ-88: the 43 steps of `scratch/SQ-88/notes.md` (sources, built-in sound without the network, Stop
   and Snooze, slow server, sync group).
+- SQ-95: the 12 steps of `scratch/SQ-95/notes.md` (press feedback, the 100 ms delay, night screens,
+  keyboard).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -468,13 +473,13 @@ State as of 2026-12-23.
   keyboard, the server, the player name, the network and the night theme preview: SQ-85 and
   SQ-90 to SQ-93.
 - The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
-  SQ-97 (page slides, queue preloaded) come from there and go first: SQ-96 and SQ-97 are merged,
-  SQ-95 is in progress. Round 7 (SQ-98) drew the menu of an item and the management of the queue,
-  asked the same day: SQ-102 (merged) to SQ-105.
+  SQ-97 (page slides, queue preloaded) come from there and are merged. Round 7
+  (SQ-98) drew the menu of an item and the management of the queue, asked the same day: SQ-102
+  (merged) to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-95 (press feedback) and SQ-85 (no server found, choice of the server).
-  SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code, in progress: SQ-85 (no server found, choice of the server), SQ-112 (an alarm survives a
+  restart) and SQ-103 (the menu of an item). SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110); print the test pieces of SQ-99 only, the open choices and the

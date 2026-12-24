@@ -435,3 +435,16 @@ fn rows_read_ahead_outlive_another_page_not_another_playlist() {
     q.prepare();
     assert_eq!(sent(q.next_command()).1, asked(0));
 }
+
+#[test]
+fn the_track_asked_to_play_is_marked_until_the_answer() {
+    let mut q = opened(0, 6);
+    assert_eq!(q.waiting(), None);
+    let (ticket, _) = sent(q.play(3));
+    assert_eq!(q.waiting(), Some(3));
+    q.answer(LmsAnswer {
+        ticket,
+        result: Ok(LmsReply::Done),
+    });
+    assert_eq!(q.waiting(), None);
+}

@@ -1144,6 +1144,38 @@ server unreachable (full screen with "Réessayer", or a banner if the screen is 
 network down (banner, content kept), missing cover art, long texts (two lines then ellipsis,
 never permanent automatic scrolling).
 
+## Press feedback
+
+Every key and row shows the pressed state of the SPEC table. All of them take touch through the shared
+components of `components.slint`, which alone hold a `TouchArea`:
+
+| Component | For |
+|---|---|
+| `Tap` | a key or a row: `clicked`, the layer under its content |
+| `RepeatTap` | a key that repeats while held |
+| `DragTap` | a row that is also swiped; the row draws the layer from `lit` |
+| `PressLayer` | a layer whose shape is not the key's, lit by the `lit` of a key |
+| `TouchPad` | a key of the keyboard and its text field: the drawing above shows the press, from `lit` |
+
+`press-fill` names the layer of the table for the kind of key (the default is `--disc`), in the shape of
+`border-radius`; on the night theme preview it is the theme colour at the strength of `--disc`
+(`Theme.press-tint`). A key that does nothing sets `inert`; a `RepeatTap` keeps the `inert` it had when the
+finger landed, since its press may bring the value to the limit. A new touch area outside these components
+fails a test, unless it is added with its reason to the list of areas that are not keys.
+
+The state is held from the press event, not read from `pressed`: a list, a row that is swiped or a page that
+slides (Clock, Now playing, night theme preview) delays the press to its keys by 100 ms, to know a drag from a
+press, and replays a quick tap at once. So a tap is drawn from its first frame, a finger that stays lights the
+key after 100 ms, and a slide that starts on a key does not make it flash. The state lasts `Theme.press-time`,
+so that a tap shorter than a frame interval is still drawn, and the action still leaves on release.
+
+`waiting` keeps the quiet mark on a row that asked the server to do something (play, add, a menu action)
+until the answer or the failure. Opening a level needs none, since the new page shows at once.
+
+A letter of the keyboard acts when the finger lands, so it stays lit up to the lift, even under a finger that
+left it. Its other keys follow the rule above. Each key holds its own press: two quick taps light two keys, and
+a change of page rebuilds the keys, so none stays lit on the new page.
+
 ## Night mode
 
 #000 background, time, date and next alarm only. Three themes to choose from: amber #b8741a,
@@ -1501,7 +1533,7 @@ root of the main checkout, `~/repos/calaos-squeeze`, once this bench is merged.
      (`alsa-utils`) is then optional: step 7 has a path without it.
 6. Open a shell on the board, `ssh -t pico@172.32.0.70`. `scp` copied the binaries to the
    home folder, where the shell starts; run everything from there. Idle system, 20 s per
-   scene, about 2 min per command. Every command runs under `sudo`, so that all three
+   scene, about 3 min per command. Every command runs under `sudo`, so that all three
    can append to the same root-owned `bench.csv`:
    ```
    sudo ./melosik-bench --backend linuxkms --seconds 20 --csv bench.csv --label idle

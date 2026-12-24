@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { CloseIcon, DeleteIcon, EyeIcon, Shield, ShiftIcon, Tap, TouchPad } from "components.slint";
+import { CloseIcon, DeleteIcon, EyeIcon, PressLayer, Shield, ShiftIcon, Tap, TouchPad } from "components.slint";
 
 export enum KeyGrid { letters, signs, pad }
 export enum KeyPlace { grid, first, second, space, delete, send }
@@ -63,8 +63,12 @@ component KeyView inherits Rectangle {
     callback lifted;
     // Its label would show under the popup that repeats it.
     in property <bool> popped;
+    // A letter stays white with its popup, up to the lift, even when the finger leaves the key.
     property <bool> held;
-    property <bool> white: root.held || root.key.on || root.key.tone == KeyTone.main;
+    property <bool> lit: !root.key.off && (root.held || touch.lit);
+    // Read when the finger lands: a tap on Shift turns it on or off under the press.
+    property <bool> on-white;
+    property <bool> white: root.lit || root.key.on || root.key.tone == KeyTone.main;
     property <length> cell-w: root.grid == KeyGrid.letters ? Theme.kb-abc-w
         : root.grid == KeyGrid.signs ? Theme.kb-sign-w : Theme.kb-pad-w;
     property <length> cell-h: root.grid == KeyGrid.letters ? Theme.kb-abc-h : Theme.kb-tall-h;
@@ -99,6 +103,12 @@ component KeyView inherits Rectangle {
     border-width: root.key.tone == KeyTone.function && !root.white ? Theme.line : 0;
     border-color: Theme.kb-ring;
     opacity: root.key.off ? Theme.kb-off : 1;
+    // The only keys that are white at rest.
+    if root.key.tone == KeyTone.main || root.key.icon == KeyIcon.shift: PressLayer {
+        lit: root.lit && root.on-white;
+        background: Theme.card;
+        border-radius: root.border-radius;
+    }
     if root.key.icon == KeyIcon.shift: ShiftIcon {
         width: Theme.ic-s;
         height: Theme.ic-s;
@@ -142,10 +152,11 @@ component KeyView inherits Rectangle {
     }
     // A character is typed when the finger lands, so that the next one can land before this
     // one has lifted. The other keys change the page or leave it: they wait for the lift.
-    TouchPad {
+    touch := TouchPad {
         landed => {
-            root.held = true;
+            root.on-white = root.key.on || root.key.tone == KeyTone.main;
             if root.key.tone == KeyTone.plain {
+                root.held = true;
                 root.landed();
                 root.typed();
             }
@@ -197,6 +208,7 @@ export component KeyboardPage inherits Rectangle {
         y: 0;
         width: Theme.touch;
         height: Theme.touch;
+        border-radius: self.height / 2;
         clicked => {
             root.close();
         }
@@ -284,6 +296,7 @@ export component KeyboardPage inherits Rectangle {
         y: 0;
         width: Theme.touch;
         height: Theme.touch;
+        border-radius: self.height / 2;
         clicked => {
             root.reveal();
         }

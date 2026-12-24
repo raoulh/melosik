@@ -1520,3 +1520,17 @@ fn a_page_built_with_a_level_open_is_placed_where_the_level_is() {
     ui.set_page(Page::Browse);
     assert!(screen.above_banner() == scrolled);
 }
+
+#[test]
+fn a_row_keeps_its_mark_while_the_server_answers() {
+    let rig = Rig::new();
+    rig.radios(5);
+    for result in [Err(LmsFailure::Busy), Ok(LmsReply::Done)] {
+        rig.ui.invoke_browse_open(2);
+        let play = rig.last();
+        let marked: Vec<bool> = rig.rows().iter().map(|r| r.waiting).collect();
+        assert_eq!(marked, [false, false, true, false, false]);
+        rig.reply(&play, result);
+        assert!(rig.rows().iter().all(|r| !r.waiting));
+    }
+}

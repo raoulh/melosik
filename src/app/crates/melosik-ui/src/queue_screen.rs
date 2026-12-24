@@ -73,6 +73,7 @@ impl QueueScreen {
                 self.failed = None;
                 // A page on its way out does not lead anywhere any more.
                 if ui.get_page() == Page::Queue {
+                    self.show(ui);
                     return true;
                 }
             }
@@ -425,11 +426,13 @@ impl QueueScreen {
 
     fn row(&self, index: u32) -> QueueRow {
         let current = self.queue.current() == Some(index);
+        let waiting = self.queue.waiting() == Some(index);
         if self.queue.unavailable(index) {
             return QueueRow {
                 title: self.label(Label::Unavailable).into(),
                 loaded: true,
                 current,
+                waiting,
                 ..QueueRow::default()
             };
         }
@@ -445,6 +448,7 @@ impl QueueScreen {
             loaded: true,
             available: true,
             current,
+            waiting,
         }
     }
 }

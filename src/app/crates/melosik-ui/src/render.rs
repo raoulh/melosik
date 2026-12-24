@@ -79,6 +79,62 @@ pub(crate) fn redrawn(by: Duration) -> bool {
     })
 }
 
+/// A rectangle of physical pixels.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The last window created on this thread, redrawn into the same buffer: each frame paints
+/// only what changed, as on the board, and says where. One per window: a second one would stay
+/// black where nothing changes.
+#[cfg(test)]
+pub(crate) struct Partial {
+    window: Rc<MinimalSoftwareWindow>,
+    width: usize,
+    pub pixels: Vec<Rgb8Pixel>,
+}
+
+#[cfg(test)]
+impl Partial {
+    pub fn new(ui: &impl ComponentHandle, width: u32, height: u32) -> Self {
+        render_capture(ui, width, height).expect("a capture");
+        let window = WINDOW.with(|w| w.borrow().clone()).expect("a window");
+        let mut partial = Self {
+            window,
+            width: width as usize,
+            pixels: vec![Rgb8Pixel::default(); width as usize * height as usize],
+        };
+        partial.window.request_redraw();
+        partial.frame(Duration::ZERO);
+        partial
+    }
+
+    /// The area painted `by` later, `None` when nothing changed.
+    pub fn frame(&mut self, by: Duration) -> Option<Area> {
+        advance_clock(by);
+        let mut area = None;
+        self.window.draw_if_needed(|r| {
+            r.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
+            let region = r.render(&mut self.pixels, self.width);
+            let (at, size) = (region.bounding_box_origin(), region.bounding_box_size());
+            if size.width > 0 && size.height > 0 {
+                area = Some(Area {
+                    x: at.x,
+                    y: at.y,
+                    width: size.width,
+                    height: size.height,
+                });
+            }
+        });
+        area
+    }
+}
+
 /// The areas (x, y, width, height) of the last window created on this thread that `act` makes
 /// drawn again, on a screen that keeps its previous frame.
 #[cfg(test)]

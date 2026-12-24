@@ -930,6 +930,44 @@ fn the_root_menu_is_read_up_to_a_bound() {
     assert_eq!(b.status(), Status::Empty);
 }
 
+#[test]
+fn the_entry_whose_action_is_out_is_marked_until_the_answer() {
+    let mut b = in_radios(5);
+    assert_eq!(b.waiting(), None);
+    for result in [Ok(LmsReply::Done), Err(LmsFailure::Expired)] {
+        let cmd = b.play(2).unwrap();
+        assert_eq!(b.waiting(), Some(2));
+        answer(&mut b, &cmd, result);
+        assert_eq!(b.waiting(), None);
+    }
+    b.add(3).unwrap();
+    assert_eq!(b.waiting(), Some(3));
+    b.refused();
+    assert_eq!(b.waiting(), None);
+}
+
+#[test]
+fn a_press_that_asks_nothing_leaves_the_mark_where_it_is() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    let mut rows = page(0, 5);
+    rows.items[3].actions.clear();
+    menu_answer(&mut b, &cmd, rows);
+    let cmd = b.play(2).unwrap();
+    assert_eq!(b.open(3), None);
+    assert_eq!(b.waiting(), Some(2));
+    answer(&mut b, &cmd, Ok(LmsReply::Done));
+    assert_eq!(b.waiting(), None);
+}
+
+#[test]
+fn the_mark_of_an_action_does_not_follow_to_another_level() {
+    let mut b = in_radios(5);
+    b.play(2).unwrap();
+    b.back();
+    assert_eq!(b.waiting(), None);
+}
+
 fn picked_by(text: &str, url: Option<&str>) -> MenuItem {
     MenuItem {
         text: text.to_owned(),
@@ -1017,12 +1055,12 @@ fn a_tap_picks_what_has_a_url_and_opens_the_rest() {
     }
     let row = b.row(0).unwrap();
     assert_eq!(
-        (row.source, row.opens),
-        (Some("db:album.title=Album"), false)
+        (row.source, row.opens, row.acts),
+        (Some("db:album.title=Album"), false, true)
     );
     assert_eq!(b.open(0), None, "what is picked does not open");
     let row = b.row(1).unwrap();
-    assert_eq!((row.source, row.opens), (None, true));
+    assert_eq!((row.source, row.opens, row.acts), (None, true, true));
     assert!(b.open(1).is_some());
     assert_eq!(b.depth(), 2);
     assert!(b.back());
@@ -1067,7 +1105,11 @@ fn an_entry_that_only_acts_is_inert_in_the_picker() {
     ]);
     for i in 0..5 {
         let row = b.row(i).unwrap();
-        assert_eq!((row.source, row.opens), (None, false), "row {i}");
+        assert_eq!(
+            (row.source, row.opens, row.acts),
+            (None, false, false),
+            "row {i}"
+        );
         assert_eq!(b.pick(i), None, "row {i}");
         assert_eq!(b.open(i), None, "row {i}");
         assert_eq!((b.play(i), b.add(i)), (None, None), "row {i}");

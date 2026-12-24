@@ -1,17 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    AddButton,
-    Banner,
-    DragTap,
-    DragWatch,
-    Header,
-    HeaderLeft,
-    Lines,
-    Rule,
-    StatePanel,
-    Switch,
-    Tap,
-    TrashIcon,
+    AddButton, Banner, DragTap, DragWatch, Header, HeaderLeft, Lines, PressLayer, Rule, StatePanel,
+    Switch, Tap, TrashIcon
 } from "components.slint";
 
 export struct AlarmRow {
@@ -75,6 +65,7 @@ export component AlarmsPage inherits Rectangle {
     }
     // Takes the taps and swipes meant for the page underneath.
     Tap {
+        inert: true;
         clicked => {
             root.elsewhere();
         }
@@ -128,6 +119,10 @@ export component AlarmsPage inherits Rectangle {
                             x: -parent.shown;
                             width: parent.width;
                             opacity: row.enabled ? 1 : Theme.al-off;
+                            PressLayer {
+                                lit: drag.lit;
+                                background: Theme.disc;
+                            }
                             Text {
                                 x: Theme.al-time-x;
                                 y: Theme.al-time-y;
@@ -155,7 +150,8 @@ export component AlarmsPage inherits Rectangle {
                             }
                             Rule { }
                             // Over the switch as well: a quick swipe may start and end on it.
-                            DragTap {
+                            drag := DragTap {
+                                inert: root.swipe.shown > 0;
                                 tapped(x, y, dx, dy) => {
                                     if (root.tapped(i, dx / root.key-w, dy / root.key-w)) {
                                         if (x >= switch.x && x < switch.x + switch.width
@@ -172,6 +168,12 @@ export component AlarmsPage inherits Rectangle {
                             x: parent.width - parent.shown;
                             width: root.key-w;
                             background: Theme.rg-stop;
+                            if root.swipe.open: Tap {
+                                press-fill: Theme.card;
+                                clicked => {
+                                    root.delete(i);
+                                }
+                            }
                             TrashIcon {
                                 y: (parent.height - self.height - Theme.fs-body * 1.25) / 2;
                                 width: Theme.ic;
@@ -188,11 +190,6 @@ export component AlarmsPage inherits Rectangle {
                                 font-weight: 600;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
-                            }
-                            if root.swipe.open: Tap {
-                                clicked => {
-                                    root.delete(i);
-                                }
                             }
                         }
                     }
@@ -232,6 +229,7 @@ export component AlarmsPage inherits Rectangle {
         subtitle: root.data.banner-sub;
     }
     if root.data.banner && root.swipe.shown > 0: Tap {
+        inert: true;
         y: root.data.rows.length > 0 ? Theme.al-banner-y : Theme.row-top;
         height: Theme.err-h;
         clicked => {

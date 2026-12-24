@@ -53,6 +53,7 @@ component TimeColumn inherits Rectangle {
         y: Theme.ed-up-y;
         width: Theme.ed-col-w;
         height: Theme.touch;
+        inert: !root.editable;
         background: Theme.card-solid;
         border-radius: Theme.radius;
         opacity: root.editable ? 1 : Theme.al-off;
@@ -85,6 +86,7 @@ component TimeColumn inherits Rectangle {
         y: Theme.ed-down-y;
         width: Theme.ed-col-w;
         height: Theme.touch;
+        inert: !root.editable;
         background: Theme.card-solid;
         border-radius: Theme.radius;
         opacity: root.editable ? 1 : Theme.al-off;
@@ -195,6 +197,8 @@ export component EditorScreen inherits Rectangle {
         background: day.on ? Theme.fg : Theme.card-solid;
         border-width: day.on ? 0 : Theme.line;
         border-color: Theme.inset;
+        press-fill: day.on ? Theme.card : Theme.disc;
+        inert: !root.data.editable;
         opacity: root.data.editable ? 1 : Theme.al-off;
         clicked => {
             root.day(i);
@@ -212,6 +216,7 @@ export component EditorScreen inherits Rectangle {
         label: root.data.source;
         strong: true;
         sub: root.data.source-sub;
+        inert: !root.data.editable;
         opacity: root.data.editable ? 1 : Theme.al-off;
         clicked => {
             root.open-source();
@@ -223,6 +228,7 @@ export component EditorScreen inherits Rectangle {
         label: root.data.volume;
         strong: true;
         sub: root.data.volume-sub;
+        inert: !root.data.editable;
         opacity: root.data.editable ? 1 : Theme.al-off;
         clicked => {
             root.open-volume();

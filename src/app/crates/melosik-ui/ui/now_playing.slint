@@ -89,6 +89,7 @@ export component NowPlayingPage inherits Rectangle {
         y: 0;
         width: Theme.touch;
         height: Theme.touch;
+        border-radius: self.width / 2;
         clicked => {
             root.queue();
         }
@@ -161,11 +162,13 @@ export component NowPlayingPage inherits Rectangle {
                 root.seek(f);
             }
         }
-        Tap {
+        prev-key := Tap {
             x: Theme.pl-prev-x;
             y: Theme.pl-ctl-y;
             width: Theme.touch;
             height: Theme.touch;
+            border-radius: self.width / 2;
+            press-fill: Theme.fg;
             clicked => {
                 root.previous();
             }
@@ -173,14 +176,21 @@ export component NowPlayingPage inherits Rectangle {
                 width: Theme.ic;
                 height: Theme.ic;
             }
+            PrevIcon {
+                width: Theme.ic;
+                height: Theme.ic;
+                fill: Theme.base;
+                opacity: prev-key.glow;
+            }
         }
-        Tap {
+        play-key := Tap {
             x: Theme.pl-disc-x;
             y: Theme.pl-disc-y;
             width: Theme.disc-size;
             height: Theme.disc-size;
             border-radius: self.width / 2;
             background: Theme.disc;
+            press-fill: Theme.fg;
             clicked => {
                 root.toggle();
             }
@@ -192,18 +202,38 @@ export component NowPlayingPage inherits Rectangle {
                 width: Theme.disc-icon;
                 height: Theme.disc-icon;
             }
+            if root.data.playing: PauseIcon {
+                width: Theme.disc-icon;
+                height: Theme.disc-icon;
+                fill: Theme.base;
+                opacity: play-key.glow;
+            }
+            if !root.data.playing: PlayIcon {
+                width: Theme.disc-icon;
+                height: Theme.disc-icon;
+                fill: Theme.base;
+                opacity: play-key.glow;
+            }
         }
-        Tap {
+        next-key := Tap {
             x: Theme.pl-next-x;
             y: Theme.pl-ctl-y;
             width: Theme.touch;
             height: Theme.touch;
+            border-radius: self.width / 2;
+            press-fill: Theme.fg;
             clicked => {
                 root.next();
             }
             NextIcon {
                 width: Theme.ic;
                 height: Theme.ic;
+            }
+            NextIcon {
+                width: Theme.ic;
+                height: Theme.ic;
+                fill: Theme.base;
+                opacity: next-key.glow;
             }
         }
     }

@@ -4,6 +4,7 @@ pub mod browse;
 mod keyboard;
 mod night;
 pub mod pick;
+pub mod pressed;
 pub mod queue;
 mod settings;
 pub mod transition;
@@ -115,6 +116,7 @@ pub struct Scene {
     pub name_text: Option<crate::NameData>,
     /// A frame of a change of track, over the final state of the model.
     pub midway: Option<transition::Midway>,
+    pub finger: Option<pressed::Finger>,
 }
 
 /// A wheel turn longer than any list here, at the middle of the window.
@@ -262,6 +264,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         keyboard: None,
         name_text: None,
         midway: None,
+        finger: None,
     }
 }
 
@@ -274,6 +277,12 @@ fn long_track() -> Track {
 }
 
 pub fn all() -> Vec<Scene> {
+    let mut scenes = at_rest();
+    scenes.extend(pressed::all());
+    scenes
+}
+
+fn at_rest() -> Vec<Scene> {
     let song = || Some(track("Teardrop", "Massive Attack", "Mezzanine"));
     let long = || Some(long_track());
     let playing = |lang| model(lang, &[alarm(), now(song(), 35)], true);

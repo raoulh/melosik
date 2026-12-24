@@ -147,11 +147,89 @@ export component StopIcon inherits Icon {
 }
 
 // Every touch target is at least Theme.touch on each side, whatever its visible content.
-export component Tap inherits Rectangle {
+// A list, a row or a page that follows the finger delays the press by 100 ms, to know a drag from
+// a press, and replays a quick tap at once: the pressed state is held from the press event and
+// not read from `pressed`.
+component KeyArea inherits Rectangle {
+    // A key that does nothing shows nothing.
+    in property <bool> inert;
+    callback down;
+    callback up;
     callback clicked;
+    out property <length> mouse-x <=> touch.mouse-x;
+    out property <length> mouse-y <=> touch.mouse-y;
+    out property <length> pressed-x <=> touch.pressed-x;
+    out property <length> pressed-y <=> touch.pressed-y;
+    property <bool> holding;
+    property <bool> inside: touch.mouse-x >= 0 && touch.mouse-x <= touch.width
+        && touch.mouse-y >= 0 && touch.mouse-y <= touch.height;
+    out property <bool> lit: !self.inert && self.inside && (self.holding || touch.pressed);
     min-width: Theme.touch;
     min-height: Theme.touch;
-    TouchArea {
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+        // A list taking the finger for a scroll cancels the press.
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                root.holding = true;
+                hold.restart();
+                root.down();
+            } else if (event.kind == PointerEventKind.cancel) {
+                root.holding = false;
+                root.up();
+            } else if (event.kind == PointerEventKind.up) {
+                root.up();
+            }
+        }
+    }
+    hold := Timer {
+        running: root.holding;
+        interval: Theme.press-time;
+        triggered => {
+            root.holding = false;
+        }
+    }
+}
+
+export component PressLayer inherits Rectangle {
+    in property <bool> lit;
+    // An action asked of the server and not yet answered.
+    in property <bool> waiting;
+    opacity: 0;
+    states [
+        lit when root.lit: {
+            opacity: 1;
+            out {
+                animate opacity { duration: Theme.press-fade-time; }
+            }
+        }
+        waiting when root.waiting: {
+            opacity: Theme.press-quiet;
+        }
+    ]
+}
+
+// A key or a row: `press-fill` is the layer of the SPEC table for its kind, drawn over its own
+// background, under its content, in its own shape.
+export component Tap inherits Rectangle {
+    callback clicked;
+    out property <float> glow: layer.opacity;
+    in property <brush> press-fill: Theme.disc;
+    in property <bool> inert;
+    in property <bool> waiting;
+    out property <bool> lit: key.lit;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    layer := PressLayer {
+        lit: key.lit;
+        waiting: root.waiting;
+        background: root.press-fill;
+        border-radius: root.border-radius;
+    }
+    key := KeyArea {
+        inert: root.inert;
         clicked => {
             root.clicked();
         }
@@ -163,26 +241,41 @@ export component Tap inherits Rectangle {
 export component RepeatTap inherits Rectangle {
     callback pressed;
     callback released;
+    in property <brush> press-fill: Theme.disc;
+    in property <bool> inert;
+    out property <bool> lit: key.lit;
+    // `inert` when the finger landed: the press may bring the value to its limit, and the key
+    // has to show it all the same.
+    property <bool> dead;
     min-width: Theme.touch;
     min-height: Theme.touch;
-    TouchArea {
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.down {
-                root.pressed();
-            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
-                root.released();
-            }
+    PressLayer {
+        lit: key.lit;
+        background: root.press-fill;
+        border-radius: root.border-radius;
+    }
+    key := KeyArea {
+        inert: root.dead;
+        down => {
+            root.dead = root.inert;
+            root.pressed();
+        }
+        up => {
+            root.released();
         }
     }
 }
 
 // A tap told with where it was pressed and how far the finger had moved when it let go: a quick
-// swipe comes as a tap too.
+// swipe comes as a tap too. It lies over its row, which draws the pressed state under its content.
 export component DragTap inherits Rectangle {
     callback tapped(length, length, length, length);
+    in property <bool> inert;
+    out property <bool> lit: key.lit;
     min-width: Theme.touch;
     min-height: Theme.touch;
-    TouchArea {
+    key := KeyArea {
+        inert: root.inert || abs(self.mouse-x - self.pressed-x) > Theme.al-swipe-min;
         clicked => {
             root.tapped(self.pressed-x, self.pressed-y, self.mouse-x - self.pressed-x,
                 self.mouse-y - self.pressed-y);
@@ -191,19 +284,20 @@ export component DragTap inherits Rectangle {
 }
 
 // Over a drawing that acts as soon as the finger lands, or needs to know where it was tapped.
+// That drawing shows the press itself, from `lit`.
 export component TouchPad inherits Rectangle {
     callback landed;
     callback lifted;
     callback clicked(length, length);
+    out property <bool> lit: key.lit;
     min-width: Theme.touch;
     min-height: Theme.touch;
-    TouchArea {
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.down {
-                root.landed();
-            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
-                root.lifted();
-            }
+    key := KeyArea {
+        down => {
+            root.landed();
+        }
+        up => {
+            root.lifted();
         }
         clicked => {
             root.clicked(self.mouse-x, self.mouse-y);
@@ -324,6 +418,7 @@ export component WheelArea inherits Rectangle {
 
 // Header button: the menu at the top left of every screen.
 export component MenuButton inherits Tap {
+    border-radius: self.height / 2;
     x: Theme.hdr-side;
     y: 0;
     width: Theme.touch;
@@ -363,6 +458,7 @@ export component Header inherits Rectangle {
     y: 0;
     height: Theme.touch;
     if root.left-button != HeaderLeft.none: Tap {
+        border-radius: self.height / 2;
         x: Theme.hdr-side;
         y: 0;
         width: Theme.touch;
@@ -394,6 +490,7 @@ export component Header inherits Rectangle {
     }
     if root.right-button == HeaderRight.close || root.right-button == HeaderRight.grid
         || root.right-button == HeaderRight.list: Tap {
+        border-radius: self.height / 2;
         x: root.width - Theme.hdr-side - Theme.touch;
         y: 0;
         width: Theme.touch;
@@ -415,6 +512,8 @@ export component Header inherits Rectangle {
         }
     }
     if root.right-button == HeaderRight.text: Tap {
+        inert: root.right-dim;
+        border-radius: self.height / 2;
         x: root.width - Theme.hdr-side - Theme.hdr-text-w;
         y: 0;
         width: Theme.hdr-text-w;
@@ -503,6 +602,7 @@ export component Button inherits Tap {
     // The one key of a choice that acts.
     in property <bool> strong;
     in property <bool> icon-plus;
+    press-fill: root.strong ? Theme.card : Theme.disc;
     height: Theme.touch;
     border-radius: Theme.radius;
     background: root.strong ? Theme.rg-stop : Theme.card-solid;
@@ -596,6 +696,7 @@ export component Switch inherits Tap {
     in property <bool> on;
     width: Theme.sw-tap-w;
     height: Theme.touch;
+    border-radius: self.height / 2;
     Rectangle {
         width: Theme.sw-w;
         height: Theme.sw-h;

@@ -162,6 +162,7 @@ impl BrowseScreen {
             Some(Outcome::Done { next_window }) => {
                 self.failed = None;
                 if next_window.as_deref() == Some("nowPlaying") {
+                    self.show(ui);
                     // A page on its way out does not lead anywhere any more.
                     return ui.get_page() == Page::Browse;
                 }
@@ -564,6 +565,8 @@ impl BrowseScreen {
             // Something that neither plays nor opens is no source: shown, but dimmed.
             available: row.available && (!self.browse.picks() || row.opens || row.source.is_some()),
             opens: row.opens,
+            acts: row.acts,
+            waiting: self.browse.waiting() == Some(index),
             picks: row.source.is_some(),
             picked: row.source.is_some() && row.source == self.current.as_deref(),
         }

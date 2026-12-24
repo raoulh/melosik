@@ -37,6 +37,7 @@ export component PlayerNamePage inherits OverPage {
         strong: true;
         sub: root.data.action;
         chevron: false;
+        inert: true;
         LockIcon { }
     }
     if root.data.stage == NameStage.locked: Text {

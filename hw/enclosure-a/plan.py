@@ -49,6 +49,7 @@ CONTROL = form.heights(P)
 
 SPLIT = FORM["split"]
 CAP_FLOOR = FORM["rear"] - P.CAP_T
+CAP_R = P.STANDBY["hole"] / 2 - P.STANDBY_CAP["play"]
 PLATE = (D - E + BLOCK[0], D + BLOCK[0])  # rear plate of the drawer
 
 
@@ -101,7 +102,7 @@ def clearances(d):
         "Jack / edge of the niche": min(niche["x1"] - JACK["x"], niche["r"] - corner) - jack,
         "Switch / wall of the drawer": SWITCH["x"] - switch - wall["x1"],
         "Switch / sockets of the cap pegs": min(abs(SWITCH["z"] - z) for _, z in P.CAP_PEGS["drawer"]) - switch - socket,
-        "Knob / standby cap": P.STANDBY["x"] - P.KNOB["x"] - ENC["knob"] / 2 - P.B3F["cap"][0] / 2,
+        "Knob / standby cap": P.STANDBY["x"] - P.KNOB["x"] - ENC["knob"] / 2 - CAP_R,
         "Radiator at full travel / speaker magnet": nut_travel - form.at_face(magnet_n, (nut_top + magnet_n * SIN) / COS)[0],
         "Radiator at full travel / rear cap": CAP_FLOOR - (SPLIT + GASKET + PR["flange_t"] + PR["xmax"] + 1),
         "Net volume of the chamber (L)": chamber_volume() - CHAMBER_DISPLACEMENT_L,
@@ -277,13 +278,11 @@ def plate_overview(d):
 
     knob, stand = P.KNOB, P.STANDBY
     r = ENC["knob"] / 2
-    top_of_cap = form.surface(stand["x"], stand["y"]) + P.STANDBY_OUT
     plinth = P.PLINTH
     base = FORM["z0"] - plinth["h"]
 
     o.append(box(fv, plinth["x0"], FORM["z0"] + 3, plinth["x1"], base, "part"))
     o.append(box(fv, knob["x"] - r, KNOB_Z, knob["x"] + r, KNOB_Z + ENC["knob_h"], "part", 4))
-    o.append(box(fv, stand["x"] - 4.75, 120, stand["x"] + 4.75, top_of_cap, "part", 1))
     o.append(shape(fv, form.section_y(129.5), "case"))
     o.append(shape(fv, on_front(form.front_outline()), "ring"))
     o.append(shape(fv, on_front(PANE), "glass"))
@@ -658,7 +657,7 @@ def top_section(v):
     pad, knob, light = P.PAD, P.KNOB, LIGHT_BOARD
     o.append(box(v, pad["x"] - PAD_X, pad["y"] - pad["half_w"], pad["x"] + PAD_X, pad["y"] + pad["half_w"], "above", pad["half_w"] * v.k))
     o.append(circle(*v.p(knob["x"], knob["y"]), ENC["knob"] / 2 * v.k, "above"))
-    o.append(circle(*v.p(P.STANDBY["x"], P.STANDBY["y"]), 4.75 * v.k, "above"))
+    o.append(circle(*v.p(P.STANDBY["x"], P.STANDBY["y"]), CAP_R * v.k, "above"))
     o.append(box(v, light["x"] - light["w"] / 2, light["y0"], light["x"] + light["w"] / 2, light["y0"] + light["l"], "above"))
     return o
 

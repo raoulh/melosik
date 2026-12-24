@@ -112,7 +112,7 @@ TOP_ROOF = 3.0  # thickness of the material around them, under the lowest point 
 PAD = dict(x=148.0, y=52.0, half_l=23.0, half_w=12.0, rim=4.0)
 KNOB = dict(x=148.0, y=102.0, dish=6.0, gap=2.0, flare=0.5, land=46.0, panel=2.0)
 DISH_PROBE = 2.5  # the dish is measured from the surface this far outside its floor
-STANDBY = dict(x=179.0, y=102.0, land=19.0, hole=11.0)
+STANDBY = dict(x=179.0, y=102.0, land=19.0, hole=12.0)
 LIGHT = dict(x=117.0, y=102.0, d=3.5)
 
 # --- screen ribbon ------------------------------------------------------------------------------
@@ -216,11 +216,18 @@ TOUCH = dict(
 TOUCH_FRAME = dict(x0=113.0, x1=183.0, y0=29.0, y1=75.0, corner=3.0, window=(26.0, 9.0))  # the board too
 TOUCH_SCREW = 16.0  # M3 ISO 4762, from under the board to the inserts of the roof
 
-# Standby button. Omron B3F-4055, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf, and
-# its cap B32-1610, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b32.pdf. case_h: height of the
-# flat version of the switch, plunger included; cap: diameter, underside and top above the board.
-B3F = dict(side=12.0, case_h=4.3, cap=(9.5, 4.5, 11.5))
-STANDBY_OUT = 1.5  # top of the cap above the surface, on its axis
-STANDBY_BOARD = dict(x0=165.0, x1=197.0, y0=85.0, y1=109.0, screws=((170.4, 89.9), (190.4, 104.0)))
+# Standby button. Omron B3F-4055, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf.
+# Above the board: case_h, the case with its shoulder, and top, the plunger at rest. plunger: side of
+# its square head. pretravel: the largest one.
+B3F = dict(side=12.0, case_h=4.3, plunger=3.8, top=7.3, pretravel=0.5)
+# Printed cap, flush with the lowest edge of its hole and kept in by a flange under the roof.
+STANDBY_CAP = dict(
+    play=0.5,  # around it, wherever it stands in its hole
+    lift=0.5,  # flange to roof at rest: the 0.2 of the switch and that of the print never load it
+    flange=1.2, lap=1.5,  # thickness, and what stands past the edge of the hole
+    hollow=0.5, chamfer=0.4,
+    travel=1.0,  # total travel of the switch, not published: taken past the pretravel, to be measured
+)
+STANDBY_BOARD = dict(x0=165.0, x1=199.0, y0=85.0, y1=109.0, screws=((170.4, 89.9), (192.4, 104.0)))
 STANDBY_SCREW = 6.0
 M3_CAP = dict(d=5.5, h=3.0)  # head of ISO 4762 M3

@@ -51,7 +51,7 @@ APART = {
     **{name: (0, 190, 0) for name in BOARDS}, "rear-cap": (0, 330, 0), "plinth": (0, 0, -80),
     "knob": (0, 0, 130), "encoder": (0, 0, 105), "snooze-pad": (0, 0, 130),
     "snooze-switches": (0, 0, 95), "snooze-circuit": (0, 0, 95), "snooze-stop": (0, 0, 70),
-    "standby-switch": (0, 0, 105), "standby-circuit": (0, 0, 105),
+    "standby-cap": (0, 0, 130), "standby-switch": (0, 0, 105), "standby-circuit": (0, 0, 105),
 }
 
 
@@ -82,7 +82,9 @@ VIEWS = {
     "screen-clamp": (("screen-clamp",), 30, 25, None),
     "snooze-pad": (("snooze-pad",), 30, -35, None),
     "snooze-stop": (("snooze-stop",), 30, 35, None),
-    "controls-under": (("snooze-pad", "snooze-stop", *CONTROLS), 150, -30, None),
+    "standby-cap": (("standby-cap",), 30, 35, None),
+    "standby-section": (("body", "standby-cap", *CONTROLS), 270, 0, cut_at(STANDBY["x"])),
+    "controls-under": (("snooze-pad", "snooze-stop", "standby-cap", *CONTROLS), 150, -30, None),
     "controls-section": (("body", "snooze-pad", "snooze-stop", *CONTROLS), 270, 0,
                          cut_at(PAD["x"])),
     "snooze-section": (("body", "snooze-pad", "snooze-stop", *CONTROLS), 0, 0, cut_snooze),

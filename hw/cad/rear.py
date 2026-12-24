@@ -114,8 +114,9 @@ def trays():
     c = SWITCH_CABLE
     s -= box(right["x0"] - 1, right["x1"] + 1, c["y0"], c["y1"], c["z0"], c["z1"])
 
+    # Open to the front edge: the bridge board only leaves with the amp, whose header hangs in the tray.
     h = d.AMP_HEADER
-    s -= box(h["x0"] - GAP, h["x1"] + GAP, h["y0"] - GAP, h["y1"] + GAP, low["z0"] - 1, low["z1"] + 1)
+    s -= box(h["x0"] - GAP, h["x1"] + GAP, low["y0"] - 1, h["y1"] + GAP, low["z0"] - 1, low["z1"] + 1)
     for x, y, dia in AMP_PRO_HOLES + WIRING_HOLES:
         s -= cyl_z(x, y, hole(dia), low["z0"] - 1, low["z1"] + 1)
     lf = d.LF

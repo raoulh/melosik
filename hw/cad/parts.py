@@ -3,6 +3,7 @@
 import math
 from typing import Callable, NamedTuple
 
+from controls import standby_cap
 from front import body, face, hull, screen_clamp, speaker_ring
 from rear import chamber_back, drawer, plinth, rear_cap
 from shapes import *  # noqa: F403
@@ -31,4 +32,5 @@ PARTS = {
     "plinth": Printed(plinth, (0, 0, 0)),
     "snooze-pad": Printed(lambda: snooze_pad(hull()), (0, 0, 0), lambda: snooze_pad(hull(), bend=0)),
     "snooze-stop": Printed(lambda: snooze_stop(hull()), (0, 0, 0)),
+    "standby-cap": Printed(lambda: standby_cap(hull()), (0, 0, 0)),
 }

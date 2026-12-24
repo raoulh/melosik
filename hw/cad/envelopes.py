@@ -330,9 +330,9 @@ def standby_circuit():
 
 def standby_switch():
     z, half = controls.standby_level(front.hull()), B3F["side"] / 2
-    x, y, (dia, low, high) = STANDBY["x"], STANDBY["y"], B3F["cap"]
+    x, y, head = STANDBY["x"], STANDBY["y"], B3F["plunger"] / 2
     return (box(x - half, x + half, y - half, y + half, z, z + B3F["case_h"])
-            + cyl_z(x, y, 4, z + B3F["case_h"], z + low) + cyl_z(x, y, dia, z + low, z + high))
+            + box(x - head, x + head, y - head, y + head, z + B3F["case_h"], z + B3F["top"]))
 
 
 def standby_screws():

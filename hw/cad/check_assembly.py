@@ -16,6 +16,7 @@ from rear import radiator_screws
 from shapes import *  # noqa: F403
 
 STEP = 2.0  # mm, below the depth of any wall or block standing in the way
+PASSAGE = 0.3  # mm, least room on a way walked by hand between two boards
 
 
 def leaned(x, y, z):
@@ -27,7 +28,7 @@ def leaned(x, y, z):
 FRONT = leaned(0, -1, 0)  # out of the front panel
 SCREEN = ("screen", "screen-adapter", "screen-tail", "screen-tail-deep")
 SNOOZE = ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-switches", "snooze-screws")
-STANDBY_GROUP = ("standby-circuit", "standby-switch", "standby-screws")
+STANDBY_GROUP = ("standby-circuit", "standby-switch", "standby-screws", "standby-cap")
 CLAMP_GROUP = ("screen-clamp", "clamp-foam", "clamp-heads")
 BRIDGE = ("bridge", "rp2040")
 USB_LINK = ("usb-joints", "usb-cable", "usb-plug")
@@ -63,11 +64,11 @@ BENCH = (
     ("screen out of the face", SCREEN[:2], ("face",), (tuple(60 * v for v in FRONT),)),
     ("Luckfox and its joints", ("luckfox", "usb-joints"),
      tuple(name for name in DRAWER if name not in USB_LINK), ((0, 0, 40),)),
-    # The pins of the amp are not in the envelopes: the board has only 1.3 mm above it to leave them.
-    ("bridge board, pins of the header ignored", BRIDGE, ("drawer", "ups", "amp"), ((0, 0, 1), (0, -140, 0))),
-    ("amp", ("amp",), ("drawer", "ups"), ((0, 0, 2.5), (0, -140, 0))),
     ("UPS", ("ups",), ("drawer",), ((0, 0, 1), (0, -140, 0))),
 )
+# The bridge board has no room above it to leave the pins of the amp: the two go out as one.
+AMP_OUT = ("amp and its bridge board", ("amp", *BRIDGE), ("drawer", "ups", "luckfox", "usb-joints"),
+           ((0, 0, 0.5), (0, -140, 0)))
 
 
 def along(path):
@@ -107,6 +108,23 @@ def way_out(report, label, moving, fixed, path):
     if not hits:
         moves = ", then ".join("(" + " ".join(f"{round(v, 1):g}" for v in m) + ")" for m in path)
         report.add(True, f"{label}: way out free, {moves} mm")
+
+
+def passage(report, label, moving, fixed, path):
+    """Least distance along the path, the start apart: the clearances at rest are checked elsewhere."""
+    points, least = along(path), (math.inf, "nothing within 1 mm")
+    for name, shape in moving.items():
+        swept = way(shape, points)
+        for other, still in fixed.items():
+            near = still & swept if spread(still, swept) == 0 else None
+            if near and near.solids():
+                for at in points:
+                    there = Pos(*at) * shape
+                    # The distance between boxes costs little and spares most of the real ones.
+                    if spread(there, near) < least[0]:
+                        least = min(least, (there.distance_to(near), f"{name} / {other}"))
+    report.add(least[0] >= PASSAGE, f"{label}: {least[0]:.2f} mm at the tightest of the way ({least[1]}), "
+                                    f"minimum {PASSAGE:g}")
 
 
 def blade(at, way, dia, length):
@@ -177,3 +195,5 @@ def check_assembly(report, parts, bought):
     for label, names, others, path in BENCH:
         way_out(report, f"bench, {label}", {n: every[n] for n in names},
                 {n: every[n] for n in others if n not in names}, path)
+    label, names, others, path = AMP_OUT
+    passage(report, f"bench, {label}", {n: every[n] for n in names}, {n: every[n] for n in others}, path)

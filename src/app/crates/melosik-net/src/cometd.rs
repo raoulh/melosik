@@ -237,6 +237,7 @@ mod tests {
                 state: Some(ServerAlarmState::Idle),
                 next,
                 snooze: Some(Duration::from_secs(540)),
+                playing: false,
             })
         };
         let script = vec![

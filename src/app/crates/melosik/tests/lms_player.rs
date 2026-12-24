@@ -3183,7 +3183,7 @@ struct OwnAlarm {
     handle: AlarmHandle,
     tell: TellAlarm,
     commands: std::sync::mpsc::Receiver<EngineCommand>,
-    _server: watch::Sender<Option<Ipv4Addr>>,
+    server: watch::Sender<Option<Ipv4Addr>>,
     _tasks: JoinSet<()>,
     _data: TempDir,
 }
@@ -3223,7 +3223,7 @@ impl OwnAlarm {
             handle,
             tell,
             commands,
-            _server: server,
+            server,
             _tasks: tasks,
             _data: data,
         }
@@ -3428,6 +3428,90 @@ async fn an_alarm_plays_what_was_picked_for_it() {
     let added = items.iter().find(|i| i["name"] == FAVORITE);
     let id = added.and_then(|i| i["id"].as_str()).expect("the favorite");
     request(&c, &["favorites", "delete", &format!("item_id:{id}")]).await;
+}
+
+/// The player and the app lose the server while its alarm plays, and Arrêter is pressed: the
+/// server, which goes on playing, stops once they are back. Takes up to 90 s: LMS sets alarms to
+/// the minute.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn an_alarm_stopped_with_the_server_away_stops_there_at_its_return() {
+    const FOLLOWED: Duration = Duration::from_secs(5);
+    let bench = bench();
+    let player = ReferencePlayer::start(&bench, reference_mac(83), PLAYER_TIMEOUT).unwrap();
+    let mac = player.mac();
+    let c = client(&bench, mac);
+    seen(&c).await;
+    delete_alarms(&c).await;
+    let mut own = OwnAlarm::start(&bench, mac);
+    let alarm = &mut own.handle;
+    let address = *own.server.borrow();
+    let (state, mut told) = watch::channel(None);
+    let on_alarm = |a: Option<ServerAlarm>| {
+        state.send_replace(a.as_ref().and_then(|a| a.state));
+        own.tell.server_alarm(a);
+    };
+    let (link, mut linked) = watch::channel(true);
+    let feed = async {
+        loop {
+            tokio::select! {
+                () = cometd(&bench, mac, &on_alarm) => panic!("the Cometd loop ended"),
+                cut = linked.wait_for(|up| !up) => drop(cut),
+            }
+            on_alarm(None);
+            drop(linked.wait_for(|up| *up).await);
+        }
+    };
+    let script = async {
+        let add = LmsAction::AlarmAdd(AlarmSpec {
+            time: Duration::from_secs(next_minute()),
+            days: (0..7).collect(),
+            enabled: true,
+            repeat: true,
+            volume: Some(40),
+            url: Some("file:///music/album/02.flac".into()),
+            shuffle: None,
+            picked: None,
+        });
+        assert!(matches!(c.perform(&add).await, Ok(Reply::AlarmId(_))));
+        let ring = Duration::from_secs(90);
+        becomes(&mut alarm.ringing, "ring", ring, Option::is_some).await;
+        let ringing = |s: &Option<ServerAlarmState>| *s == Some(ServerAlarmState::Ringing);
+        becomes(&mut told, "server ring", EVENT_TIMEOUT, ringing).await;
+        until(&c, "the alarm", EVENT_TIMEOUT, playing).await;
+        // The track must not end by itself before the server is back.
+        request(&c, &["playlist", "repeat", "2"]).await;
+
+        own.server.send_replace(None);
+        link.send_replace(false);
+        drop(player);
+        becomes(&mut told, "lost server", FOLLOWED, Option::is_none).await;
+        // The alarm reads the loss and the answer from two channels.
+        tokio::time::sleep(POLL).await;
+        let _ = own.commands.try_iter().count();
+        alarm.inputs.send(AlarmInput::Stop).await.unwrap();
+        becomes(&mut alarm.ringing, "stop", FOLLOWED, Option::is_none).await;
+        let stops = |c: EngineCommand| matches!(c, EngineCommand::Player(PlayerCommand::Stop));
+        assert!(own.commands.try_iter().any(stops), "the device plays on");
+
+        let _player = ReferencePlayer::start(&bench, mac, PLAYER_TIMEOUT).unwrap();
+        until(&c, "the music, still on", EVENT_TIMEOUT, playing).await;
+        own.server.send_replace(address);
+        link.send_replace(true);
+        until(&c, "silence", EVENT_TIMEOUT, |np| np.mode == PlayMode::Stop).await;
+        becomes(&mut told, "end of the alarm", EVENT_TIMEOUT, |s| {
+            *s == Some(ServerAlarmState::Idle)
+        })
+        .await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let np = c.now_playing().await.unwrap();
+        assert_eq!(np.mode, PlayMode::Stop, "the music came back");
+        delete_alarms(&c).await;
+    };
+    tokio::select! {
+        () = feed => {}
+        () = script => {}
+    }
 }
 
 /// Another client switches all alarms off, then turns on, snoozes and stops the alarm on the

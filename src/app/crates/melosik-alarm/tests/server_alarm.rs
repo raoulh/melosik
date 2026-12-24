@@ -91,6 +91,7 @@ fn tell_next(
         state: Some(state),
         next,
         snooze: None,
+        playing: state == ServerAlarmState::Ringing,
     };
     s.on_input(AlarmInput::ServerAlarm(Some(alarm)), now)
 }

@@ -483,7 +483,7 @@ which is the reference for the catalogue.
 | Network, confirmation text | The password is erased. Without a cable, the player goes offline. | Le mot de passe est effacé. Sans câble, le lecteur sera hors ligne. |
 | Network, confirmation button | Forget | Oublier |
 | Network, forgotten but not saved (added 2026-12-24) | Not saved | Non enregistré |
-| Network, forgotten but not saved, text (added 2026-12-24) | {ssid} is forgotten, but comes back at the next start. | {ssid} est oublié, mais reviendra au prochain démarrage. |
+| Network, forgotten but not saved, text (added 2026-12-24) | {ssid} is still stored on the player, with its password if it has one. It comes back at the next start. | {ssid} est encore enregistré dans le lecteur, avec son mot de passe s’il en a un. Il reviendra au prochain démarrage. |
 | Network, forget without an answer (added 2026-12-24) | Network not forgotten | Réseau non oublié |
 | Network, forget without an answer, text (added 2026-12-24) | {ssid} may still be known: the Wi-Fi service did not answer. | {ssid} est peut-être encore connu : le service Wi-Fi n’a pas répondu. |
 | Network, empty | No network in range | Aucun réseau à portée |

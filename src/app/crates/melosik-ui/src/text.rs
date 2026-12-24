@@ -688,8 +688,14 @@ impl Lang {
 
     pub fn forget_not_saved(self, network: &str) -> String {
         match self {
-            Lang::En => format!("{network} is forgotten, but comes back at the next start."),
-            Lang::Fr => format!("{network} est oublié, mais reviendra au prochain démarrage."),
+            Lang::En => format!(
+                "{network} is still stored on the player, with its password if it has one. \
+                 It comes back at the next start."
+            ),
+            Lang::Fr => format!(
+                "{network} est encore enregistré dans le lecteur, avec son mot de passe s’il en \
+                 a un. Il reviendra au prochain démarrage."
+            ),
         }
     }
 

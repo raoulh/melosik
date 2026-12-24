@@ -459,6 +459,20 @@ fn long() -> Vec<Scene> {
         Scene {
             settings_text: Some(SettingsData {
                 network: "Network connection".into(),
+        longer(
+            page("network-not-forgotten-30", not_forgotten(en)),
+            |data| {
+                said(
+                    data,
+                    [
+                        "This change is not saved",
+                        "Livebox-4F2A is still stored on the player, together with its own password if there is one. It will be back again after the next start of the player.",
+                        "I understand",
+                        "",
+                    ],
+                );
+            },
+        ),
                 network_sub: "Livebox-4F2A of the living room".into(),
                 network_icon: NetworkIcon::WifiGood,
                 ..settings::long_settings()

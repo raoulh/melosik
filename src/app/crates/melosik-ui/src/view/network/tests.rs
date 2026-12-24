@@ -686,7 +686,8 @@ fn a_forget_that_failed_says_so() {
             ForgetError::NotSaved,
             [
                 "Not saved",
-                "Home is forgotten, but comes back at the next start.",
+                "Home is still stored on the player, with its password if it has one. \
+                 It comes back at the next start.",
             ],
         ),
         (

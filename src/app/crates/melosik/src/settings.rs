@@ -9,11 +9,15 @@ use std::time::Duration;
 
 use melosik_config::{Config, store};
 use melosik_core::{
-    Language, NightTheme, NotKept, ServerAddress, SettingChange, SettingsView, UiUpdate,
+    Language, NightTheme, NotKept, ServerAddress, ServerTarget, SettingChange, SettingsView,
+    UiUpdate,
 };
+use melosik_ui::keyboard::address;
 use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 use toml::{Table, Value};
+
+use crate::server::http_port;
 
 pub const FILE: &str = "settings.toml";
 const FILE_VERSION: i64 = 1;
@@ -21,6 +25,9 @@ const FILE_VERSION: i64 = 1;
 const LANGUAGE: &str = "language";
 const WAVEFORM: &str = "waveform";
 const NIGHT_THEME: &str = "night_theme";
+const SERVER: &str = "server";
+const SERVER_HOST: &str = "host";
+const SERVER_PORT: &str = "http_port";
 
 /// Changes waiting for the task: more taps than this at once are a stuck io thread.
 pub const CHANGE_QUEUE: usize = 8;
@@ -88,6 +95,7 @@ impl Store {
             (LANGUAGE, language(&table).is_some()),
             (WAVEFORM, waveform(&table).is_some()),
             (NIGHT_THEME, night_theme(&table).is_some()),
+            (SERVER, server(&table).is_some()),
         ] {
             if let Some(value) = table.get(key).filter(|_| !known) {
                 tracing::warn!("{}: {key} = {value} ignored", path.display());
@@ -125,6 +133,30 @@ impl Store {
 
     pub fn night_theme(&self) -> NightTheme {
         night_theme(&lock(&self.state).table).unwrap_or_default()
+    }
+
+    /// The server chosen on the screen; `None` searches the network.
+    pub fn server(&self) -> Option<ServerAddress> {
+        server(&lock(&self.state).table)
+    }
+
+    fn set_server(&self, chosen: Option<&ServerAddress>) {
+        let mut state = lock(&self.state);
+        let kept = state.table.get(SERVER).cloned();
+        match chosen {
+            Some(ServerAddress { host, port }) => {
+                let host = (SERVER_HOST.to_owned(), Value::from(host.as_str()));
+                let port = (SERVER_PORT.to_owned(), Value::from(i64::from(*port)));
+                let table = Table::from_iter([host, port]);
+                state.table.insert(SERVER.into(), Value::Table(table));
+            }
+            None => {
+                state.table.remove(SERVER);
+            }
+        }
+        if state.table.get(SERVER) != kept.as_ref() {
+            state.unsaved = !self.read_only;
+        }
     }
 
     /// Calls `switch` with the setting at once, then on the io thread at each change of it. It
@@ -260,9 +292,19 @@ fn night_theme(table: &Table) -> Option<NightTheme> {
         .find(|t| theme_code(*t) == written)
 }
 
+/// Checked like an address typed on the screen: the file can be edited by hand.
+fn server(table: &Table) -> Option<ServerAddress> {
+    let written = table.get(SERVER)?.as_table()?;
+    let host = written.get(SERVER_HOST)?.as_str()?;
+    let port = written.get(SERVER_PORT)?.as_integer()?;
+    address::parse(&format!("{host}:{port}")).ok()
+}
+
 /// What the page shows and other tasks know.
 pub struct Known {
-    configured: Option<ServerAddress>,
+    target: watch::Receiver<ServerTarget>,
+    /// The server comes from the config or an option: it is not a choice to keep.
+    server_locked: bool,
     http_port: u16,
     joined: watch::Receiver<Option<Ipv4Addr>>,
     player: watch::Receiver<String>,
@@ -275,19 +317,16 @@ impl Known {
     /// `player_locked`: the name was given on the command line, the screen cannot change it.
     pub fn new(
         config: &Config,
+        target: watch::Receiver<ServerTarget>,
         joined: watch::Receiver<Option<Ipv4Addr>>,
         player: watch::Receiver<String>,
         name_lost: watch::Receiver<bool>,
         player_locked: bool,
     ) -> Self {
-        let http_port = config.server.http_port;
-        let configured = config.server.host.clone().map(|host| ServerAddress {
-            host,
-            port: http_port,
-        });
         Self {
-            configured,
-            http_port,
+            target,
+            server_locked: config.server.host.is_some(),
+            http_port: config.server.http_port,
             joined,
             player,
             name_lost,
@@ -295,20 +334,33 @@ impl Known {
         }
     }
 
+    /// Hands the server in use to the store; true when it was not the one kept.
+    fn keep_server(&mut self, store: &Store) -> bool {
+        let chosen = self.target.borrow_and_update().address.clone();
+        let new = !self.server_locked && chosen != store.server();
+        if new {
+            store.set_server(chosen.as_ref());
+        }
+        new
+    }
+
     fn view(&mut self, store: &Store) -> SettingsView {
         let joined = *self.joined.borrow_and_update();
+        let target = self.target.borrow().clone();
+        let port = http_port(&target, self.http_port);
         SettingsView {
             language: store.language(),
             waveform: store.waveform(),
             night_theme: store.night_theme(),
             player_locked: self.player_locked,
             player_name: self.player.borrow_and_update().clone(),
-            server: self.configured.clone().or_else(|| {
+            server: target.address.or_else(|| {
                 joined.map(|ip| ServerAddress {
                     host: ip.to_string(),
-                    port: self.http_port,
+                    port,
                 })
             }),
+            server_locked: self.server_locked,
             not_kept: store.not_kept().or_else(|| {
                 self.name_lost
                     .borrow_and_update()
@@ -346,9 +398,19 @@ async fn apply_each(
         post(UiUpdate::Settings(known.view(store)));
         tokio::select! {
             change = changes.recv() => {
-                let Some(change) = change else { return };
+                let Some(change) = change else {
+                    if known.keep_server(store) {
+                        changed.send_replace(());
+                    }
+                    return;
+                };
                 store.apply(change);
                 changed.send_replace(());
+            }
+            Ok(()) = known.target.changed() => {
+                if known.keep_server(store) {
+                    changed.send_replace(());
+                }
             }
             Ok(()) = known.joined.changed() => {}
             Ok(()) = known.player.changed() => {}
@@ -420,6 +482,7 @@ mod tests {
     /// The task over `store`, with what it posts.
     struct Task {
         changes: Option<mpsc::Sender<SettingChange>>,
+        target: watch::Sender<ServerTarget>,
         joined: watch::Sender<Option<Ipv4Addr>>,
         player: watch::Sender<String>,
         name_lost: watch::Sender<bool>,
@@ -433,11 +496,12 @@ mod tests {
 
     fn start_named(store: &Arc<Store>, config: &Config, locked: bool) -> Task {
         let (changes, changes_rx) = mpsc::channel(CHANGE_QUEUE);
+        let (target, target_rx) = watch::channel(crate::server::first_target(config, store));
         let (joined, joined_rx) = watch::channel(None);
         let (player, player_rx) = watch::channel("Kitchen".to_owned());
         let (name_lost, lost_rx) = watch::channel(false);
         let (post, posts) = mpsc::unbounded_channel();
-        let known = Known::new(config, joined_rx, player_rx, lost_rx, locked);
+        let known = Known::new(config, target_rx, joined_rx, player_rx, lost_rx, locked);
         let task = tokio::spawn(run(store.clone(), changes_rx, known, move |u| {
             if let UiUpdate::Settings(view) = u {
                 let _ = post.send(view);
@@ -445,6 +509,7 @@ mod tests {
         }));
         Task {
             changes: Some(changes),
+            target,
             joined,
             player,
             name_lost,
@@ -507,6 +572,98 @@ mod tests {
             assert_eq!(text, format!("night_theme = \"{written}\"\nversion = 1\n"));
             assert_eq!(open(dir.path()).night_theme(), theme);
         }
+    }
+
+    fn address(host: &str, port: u16) -> ServerAddress {
+        ServerAddress {
+            host: host.into(),
+            port,
+        }
+    }
+
+    fn chosen(host: &str, port: u16) -> ServerTarget {
+        ServerTarget {
+            address: Some(address(host, port)),
+            answered: Some(Ipv4Addr::LOCALHOST),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_chosen_server_is_kept_across_a_restart_and_the_automatic_search_too() {
+        let dir = TempDir::new().unwrap();
+        let config = settings(dir.path(), "");
+        let store = open(dir.path());
+        let mut task = start(&store, &config);
+        assert_eq!(task.posts.recv().await.unwrap().server, None);
+        task.target.send_replace(chosen("nas.lan", 9001));
+        let view = task.posts.recv().await.unwrap();
+        assert_eq!(view.server, Some(address("nas.lan", 9001)));
+        assert!(!view.server_locked);
+        task.changes = None;
+        task.task.await.unwrap();
+        let text = file(dir.path());
+        assert!(
+            text.contains("[server]\nhost = \"nas.lan\"\nhttp_port = 9001\n"),
+            "{text}"
+        );
+
+        let store = open(dir.path());
+        assert_eq!(store.server(), Some(address("nas.lan", 9001)));
+        let mut task = start(&store, &config);
+        // The screen is gone at once: the choice before it still counts.
+        task.target.send_replace(ServerTarget::default());
+        task.changes = None;
+        task.task.await.unwrap();
+        assert_eq!(open(dir.path()).server(), None);
+        assert!(!file(dir.path()).contains("server"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_of_the_config_is_shown_locked_and_never_replaces_the_choice() {
+        let dir = TempDir::new().unwrap();
+        open(dir.path()).set_server(None);
+        let store = open(dir.path());
+        store.set_server(Some(&address("10.0.0.2", 9000)));
+        store.flush();
+        let config = settings(dir.path(), "[server]\nhost = \"lms.lan\"\nhttp_port = 9002");
+        let store = Store::open(&config);
+        let mut task = start(&store, &config);
+        let view = task.posts.recv().await.unwrap();
+        assert_eq!(view.server, Some(address("lms.lan", 9002)));
+        assert!(view.server_locked);
+        task.changes = None;
+        task.task.await.unwrap();
+        assert_eq!(open(dir.path()).server(), Some(address("10.0.0.2", 9000)));
+    }
+
+    #[test]
+    fn a_server_written_by_hand_is_checked() {
+        for (written, ignored) in [
+            ("server = \"10.0.0.2\"", true),
+            ("[server]\nhost = \"10.0.0\"\nhttp_port = 9000", true),
+            ("[server]\nhost = \"10.0.0.2:1\"\nhttp_port = 9000", true),
+            ("[server]\nhost = \"10.0.0.2\"\nhttp_port = 0", true),
+            ("[server]\nhost = \"10.0.0.2\"\nhttp_port = 70000", true),
+            ("[server]\nhost = \"10.0.0.2\"\nhttp_port = 9000", false),
+        ] {
+            let dir = TempDir::new().unwrap();
+            fs::write(dir.path().join(FILE), written).unwrap();
+            let (store, log) = logged(|| open(dir.path()));
+            assert_eq!(store.server().is_none(), ignored, "{written}");
+            assert_eq!(log.contains("ignored"), ignored, "{log}");
+        }
+    }
+
+    #[test]
+    fn the_server_already_kept_is_not_written_again() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        store.set_server(None);
+        assert!(!lock(&store.state).unsaved);
+        store.set_server(Some(&address("10.0.0.2", 9000)));
+        store.flush();
+        store.set_server(Some(&address("10.0.0.2", 9000)));
+        assert!(!lock(&store.state).unsaved);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use crate::{
     ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NetworkCommand, NetworkView,
-    NextAlarm, NowPlaying, QueuePage, Waveform, WaveformKey,
+    NextAlarm, NowPlaying, QueuePage, ServerCommand, ServerView, Waveform, WaveformKey,
 };
 
 /// An alarm that rings, snoozes aside.
@@ -72,6 +72,8 @@ pub struct SettingsView {
     pub player_locked: bool,
     /// `None` until a server is configured or found.
     pub server: Option<ServerAddress>,
+    /// The server was given at start-up: the screen cannot change it.
+    pub server_locked: bool,
     /// Why a change applies but is lost at the next restart, when it is.
     pub not_kept: Option<NotKept>,
 }
@@ -96,6 +98,7 @@ pub enum UiCommand {
     Touched,
     Setting(SettingChange),
     Network(NetworkCommand),
+    Server(ServerCommand),
     /// The screen shown takes the knob: its turns come back as [`UiUpdate::Knob`] instead of
     /// changing the volume that plays.
     TakeKnob(bool),
@@ -131,6 +134,13 @@ pub enum UiUpdate {
     Network(bool),
     /// The wired and Wi-Fi networks, whole after each change.
     Networks(NetworkView),
+    Server(ServerView),
+    /// The player moves to another server: what the last one gave is not valid any more. State
+    /// with an update of its own is posted apart.
+    ServerChanged,
+    /// The ids of the alarms of the server just joined, read once after a `ServerChanged`:
+    /// `Alarms` is not posted again when the two servers have the same list, an empty one.
+    ServerAlarms(Vec<String>),
     /// Volume changed on the device (knob, keys), before LMS confirms it.
     Volume(u8),
     /// Knob notches for the screen that took it, see [`UiCommand::TakeKnob`].

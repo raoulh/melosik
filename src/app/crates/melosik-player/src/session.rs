@@ -169,6 +169,18 @@ impl Session {
         })
     }
 
+    /// Another server was chosen on the player: nothing the last one asked for goes on, and its
+    /// sync group means nothing to the next one. Not a `Stop`: it would pass for the server
+    /// stopping its alarm, and the local sound would not take over.
+    pub fn leave(&mut self) -> Vec<Action> {
+        self.active = false;
+        self.hold = None;
+        self.start_when_ready = false;
+        self.last_stat = None;
+        self.sync_group = None;
+        vec![Action::Player(PlayerCommand::Flush), Action::CloseStream]
+    }
+
     fn jiffies(&self, now: Instant) -> u32 {
         let ms = now.saturating_duration_since(self.epoch).as_millis();
         u32::try_from(ms % (1 << 32)).unwrap_or(0)

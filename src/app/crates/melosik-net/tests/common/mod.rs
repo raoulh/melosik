@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::{Duration, Instant};
 
-use melosik_core::{Mac, PlayerEvent};
+use melosik_core::{Mac, NextSearch, PlayerEvent, ServerTarget};
 use melosik_lms::Backoff;
 use melosik_net::{PlayerLink, SlimprotoConfig, run_slimproto};
 use melosik_player::{EngineCommand, EngineStatus, PlayerInfo, Session};
@@ -144,6 +144,9 @@ pub struct Player {
     pub rename: watch::Sender<String>,
     pub name: watch::Receiver<String>,
     pub connected: watch::Receiver<Option<Ipv4Addr>>,
+    pub target: watch::Sender<ServerTarget>,
+    pub search_again: watch::Sender<()>,
+    pub search: watch::Receiver<Option<NextSearch>>,
 }
 
 pub fn config(host: Option<&str>, port: u16) -> SlimprotoConfig {
@@ -165,6 +168,9 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
     };
     let session = Session::new(info, Arc::clone(&status), Instant::now());
     let (rename, rename_rx) = watch::channel(String::new());
+    let (target, target_rx) = watch::channel(ServerTarget::default());
+    let (search_again, search_again_rx) = watch::channel(());
+    let (search_tx, search) = watch::channel(None);
     let link = PlayerLink {
         rename: rename_rx,
         engine: engine_tx,
@@ -172,6 +178,9 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
         status: Arc::clone(&status),
         name: name_tx,
         connected: connected_tx,
+        target: target_rx,
+        search_again: search_again_rx,
+        search: search_tx,
     };
     let task = tokio::spawn(run_slimproto(cfg, session, link));
     Player {
@@ -182,6 +191,9 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
         rename,
         name,
         connected,
+        target,
+        search_again,
+        search,
     }
 }
 

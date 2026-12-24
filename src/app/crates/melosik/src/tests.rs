@@ -782,14 +782,14 @@ mod running {
         [battery]\nhwmon_name = \"ina219\"\nempty_mv = 9000\nfull_mv = 12600\n";
 
     #[test]
-    fn the_blocking_pool_has_a_thread_per_device_plus_lookup_and_writes() {
-        assert_eq!(blocking_threads(&config("version = 1\n")), 3);
-        assert_eq!(blocking_threads(&config(SENSORS)), 5);
+    fn the_blocking_pool_has_a_thread_per_device_plus_lookups_and_writes() {
+        assert_eq!(blocking_threads(&config("version = 1\n")), 4);
+        assert_eq!(blocking_threads(&config(SENSORS)), 6);
         let backlight = "version = 1\n[backlight]\npath = \"/none/bl\"\n";
-        assert_eq!(blocking_threads(&config(backlight)), 4);
+        assert_eq!(blocking_threads(&config(backlight)), 5);
     }
 
-    /// Two sensor reads hung in their driver and a hung name lookup: does a file write still
+    /// Two sensor reads hung in their driver and two hung name lookups: does a file write still
     /// get a blocking thread within `wait`?
     fn write_through_hung_drivers(pool: usize, wait: Duration) -> bool {
         let rt = io_runtime(pool).unwrap();
@@ -798,10 +798,12 @@ mod running {
         let hang = |rx: &mut std::sync::mpsc::Receiver<()>| rx.recv().map_err(io::Error::other);
         let (light_tx, light_rx) = std::sync::mpsc::channel();
         let (gauge_tx, gauge_rx) = std::sync::mpsc::channel();
+        let (tried, tried_rx) = std::sync::mpsc::channel::<()>();
         let wrote = rt.block_on(async {
             let mut light = Blocking::new(light_rx, Duration::from_millis(20), hang);
             let mut gauge = Blocking::new(gauge_rx, Duration::from_millis(20), hang);
             let lookup = tokio::task::spawn_blocking(move || hung.recv());
+            let trial = tokio::task::spawn_blocking(move || tried_rx.recv());
             for _ in 0..3 {
                 assert!(light.read().await.is_err());
                 assert!(gauge.read().await.is_err());
@@ -813,10 +815,11 @@ mod running {
             };
             let write = tokio::task::spawn_blocking(move || identity::save(&path, &stored));
             let wrote = matches!(tokio::time::timeout(wait, write).await, Ok(Ok(Ok(()))));
-            for tx in [light_tx, gauge_tx, release] {
+            for tx in [light_tx, gauge_tx, release, tried] {
                 tx.send(()).unwrap();
             }
             let _ = lookup.await;
+            let _ = trial.await;
             wrote
         });
         wrote && dir.path().join(identity::FILE).exists()

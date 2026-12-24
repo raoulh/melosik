@@ -18,6 +18,7 @@ use melosik::night::{self, Activity};
 use melosik::output;
 use melosik::player::{self, Fault};
 use melosik::ready::{self, ReadyFile};
+use melosik::server::{self, Lan, SERVER_QUEUE};
 use melosik::settings::{self, Store};
 use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
@@ -25,7 +26,7 @@ use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env};
-use melosik_core::{CommandSink, Lane, Language, Mac, SettingChange, UiUpdate};
+use melosik_core::{CommandSink, Lane, Language, Mac, ServerTarget, SettingChange, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system::{self, RealtimeCpu};
 use melosik_lms::CONNECT_HOLD;
@@ -249,20 +250,23 @@ fn run(
             });
         }
         let status = engine.status.clone();
+        let (to_target, target) = watch::channel(server::first_target(&config, &user));
         let player::IoLinks {
             beats,
             server,
             player_name,
             rename,
             name_lost,
+            search_again,
+            next_search,
         } = player::spawn_io(
             &mut tasks,
             &config,
             &who,
             stored,
             engine,
+            target.clone(),
             milestones.clone(),
-            started,
         );
         let (turns, turns_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
@@ -271,6 +275,7 @@ fn run(
             engine: alarm_engine,
             status: status.clone(),
             server: server.clone(),
+            target: target.clone(),
             news,
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
@@ -283,6 +288,7 @@ fn run(
             .flatten();
         tasks.spawn(lms_controller(
             &config,
+            target.clone(),
             server.clone(),
             who.mac,
             ToScreen {
@@ -298,13 +304,29 @@ fn run(
         let (to_settings, changes) = mpsc::channel(settings::CHANGE_QUEUE);
         let known = settings::Known::new(
             &config,
-            server,
+            target,
+            server.clone(),
             player_name,
             name_lost,
             sources.name_is_fixed(),
         );
         let post = bridge.clone();
         tasks.spawn(settings::run(user, changes, known, move |u| post.post(u)));
+        let post = bridge.clone();
+        let to_server = screen.is_some().then(|| {
+            let (to_server, choices) = mpsc::channel(SERVER_QUEUE);
+            let links = server::Links {
+                target: to_target,
+                joined: server,
+                search_again,
+                next_search,
+                locked: config.server.host.is_some(),
+                http_port: config.server.http_port,
+            };
+            let lan = Lan::new(who.mac);
+            tasks.spawn(server::run(choices, lan, links, move |u| post.post(u)));
+            to_server
+        });
         let post = bridge.clone();
         let class = Path::new(melosik_linux::NET_CLASS);
         let network = network::service(&config.network, class, move |view| {
@@ -322,7 +344,8 @@ fn run(
             knob_taken.clone(),
             activity.clone(),
         )
-        .with_network(to_network);
+        .with_network(to_network)
+        .with_server(to_server);
         let post = bridge.clone();
         tasks.spawn(night::run(
             night::rules(&config),
@@ -512,6 +535,7 @@ struct ToScreen<P> {
 
 fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
     config: &Config,
+    target: watch::Receiver<ServerTarget>,
     joined: watch::Receiver<Option<Ipv4Addr>>,
     player: Mac,
     to_screen: ToScreen<P>,
@@ -519,7 +543,6 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
     commands: mpsc::Receiver<ToLms>,
 ) -> impl Future<Output = ()> + Send + 'static {
     let port = config.server.http_port;
-    let configured = config.server.host.clone().map(|host| Server { host, port });
     let ToScreen {
         art,
         thumbs,
@@ -547,7 +570,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
             HyperTransport::new(&s.host, s.port, CONNECT_HOLD + LMS_TIMEOUT),
         )
     };
-    controller::follow(configured, joined, port, connect, player, screen)
+    controller::follow(target, joined, port, connect, player, screen)
 }
 
 /// The clock minute and a resized window are picked up within this.

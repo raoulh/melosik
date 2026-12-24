@@ -120,6 +120,11 @@ impl Editor {
         }
     }
 
+    /// None for a new alarm.
+    pub fn id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
     /// What the alarm plays, None for the current playlist.
     pub fn url(&self) -> Option<&str> {
         self.base.url.as_deref()

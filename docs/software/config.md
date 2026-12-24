@@ -90,11 +90,16 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 
 ### `[server]`
 
+Without `host`, the server is the one chosen on the screen, kept in `settings.toml`, or the
+first one found. With `host`, here or by the `-s` option, that server is always used: the choice
+kept is ignored but not erased, and the LMS server page says that it cannot be changed
+([lms.md](lms.md#server-discovery)).
+
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `host` | string | discovery | LMS host name or address; absent: UDP discovery on port 3483 |
+| `host` | string | absent | LMS host name or address, which locks the choice on the screen; absent: the server chosen there, or UDP discovery on port 3483 |
 | `slimproto_port` | int | 3483 | SlimProto port |
-| `http_port` | int | 9000 | JSON-RPC, Cometd and cover art port; a value announced by discovery wins when `host` is absent |
+| `http_port` | int | 9000 | JSON-RPC, Cometd and cover art port, of `host` and of a server found by the automatic search; a server chosen on the screen has its own |
 
 ### `[audio]`
 
@@ -242,7 +247,7 @@ missing at boot or goes away is opened again, every 1 s doubling up to 30 s; a w
 |---|---|---|---|
 | `data_dir` | path | `$XDG_DATA_HOME/melosik` (`~/.local/share/melosik`) | settings, alarms, identity; the board config sets `/data/melosik` |
 | `cache_dir` | path | `$XDG_CACHE_HOME/melosik` (`~/.cache/melosik`) | cover art cache; the board config sets `/data/melosik/cache` |
-| `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side). Every file in that folder counts in the bound and is evicted oldest first, except the `.part` files: a `.part` is a cover being written, neither counted nor evicted, renamed or removed by its writer even when the fetch is cancelled; the ones a power cut left are removed at start, which then trims a folder over the bound. The folder is read at start, then its size is counted at each write, a cancelled one included; over the bound, the files written first go until the folder is an eighth below it. The bound is cut to a quarter of the filesystem's size, and a cover that would leave less than 2 MiB free on it first evicts older ones: see below |
+| `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side). Every file in that folder counts in the bound and is evicted oldest first, except `.server`, which names the server the covers come from ([lms.md](lms.md#server-discovery)), and the `.part` files: a `.part` is a cover being written, neither counted nor evicted, renamed or removed by its writer even when the fetch is cancelled; the ones a power cut left are removed at start, which then trims a folder over the bound. The folder is read at start, then its size is counted at each write, a cancelled one included; over the bound, the files written first go until the folder is an eighth below it. The bound is cut to a quarter of the filesystem's size, and a cover that would leave less than 2 MiB free on it first evicts older ones: see below |
 | `data_unavailable` | path | absent | marker file: when it exists at start, `data_dir` is a stand-in lost at the next restart, and the Settings page says so. The board config sets `/run/data-unavailable`, written by the image when the data partition cannot be mounted ([system.md](system.md#pico-ultra-w-image)) |
 
 The cover cache shares its filesystem with the alarm copy, the identity and the settings,

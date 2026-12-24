@@ -72,6 +72,15 @@ impl VolumeState {
     pub(super) fn close(&mut self) {
         self.page = None;
     }
+
+    /// A value moved for the server left is not sent to the next one.
+    pub(super) fn forget_server(&mut self) {
+        self.lane.forget();
+        self.sent = None;
+        if let Some(Page::Default(moved)) = &mut self.page {
+            *moved = None;
+        }
+    }
 }
 
 impl Model {

@@ -222,6 +222,29 @@ fn stop_and_flush_close_the_stream() {
 }
 
 #[test]
+fn another_server_gets_nothing_of_the_last_one() {
+    let (mut s, _, now) = session();
+    let group = ServerMessage::Serv {
+        ip: LMS,
+        sync_group: b"0123456789".to_vec(),
+    };
+    s.on_server(group, now);
+    s.on_server(ServerMessage::Strm(strm_start(b'f', *b"????")), now);
+    assert_eq!(
+        s.leave(),
+        [Action::Player(PlayerCommand::Flush), Action::CloseStream]
+    );
+    assert!(
+        s.on_tick(now + Duration::from_secs(5)).is_empty(),
+        "no status of a stream of the last server"
+    );
+    let ClientMessage::Helo(helo) = s.connected(LMS, false) else {
+        panic!("a HELO opens each connection");
+    };
+    assert!(!helo.capabilities.contains("SyncgroupID"), "{helo:?}");
+}
+
+#[test]
 fn pause_unpause_and_status_answer_with_their_codes() {
     let (mut s, _, now) = session();
     let p = s.on_server(

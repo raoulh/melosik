@@ -373,6 +373,7 @@ fn a_saved_name_comes_back_to_settings_and_says_so_for_a_while() {
         player_name: "attic".into(),
         player_locked: false,
         server: None,
+        server_locked: false,
         not_kept: None,
         night_theme: NightTheme::Amber,
     };

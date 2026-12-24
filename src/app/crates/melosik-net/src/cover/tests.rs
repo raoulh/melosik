@@ -208,6 +208,76 @@ async fn the_cache_keeps_to_its_bound_oldest_first() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[tokio::test]
+async fn the_covers_of_another_server_are_dropped_across_a_restart() {
+    let dir = temp_dir("server");
+    let cover = CoverRef::Artwork("8a2c".into());
+    let name = cover_cache_key(&cover, 300);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(&name), "img of no known server").unwrap();
+    let cache = CoverCache::new(&dir, 32, img);
+    cache.belong_to("a:9000").await.unwrap();
+    assert_eq!(names(&dir), [".server"]);
+    cache.fetch(&replying(b"img"), &cover, 300).await.unwrap();
+
+    let same = CoverCache::new(&dir, 32, img);
+    same.clean().await.unwrap();
+    same.belong_to("a:9000").await.unwrap();
+    assert_eq!(names(&dir), [".server", name.as_str()]);
+
+    let next = CoverCache::new(&dir, 32, img);
+    next.clean().await.unwrap();
+    next.belong_to("b:9000").await.unwrap();
+    assert_eq!(names(&dir), [".server"]);
+    let other = next.fetch(&replying(b"img other"), &cover, 300).await;
+    assert_eq!(other.unwrap(), b"img other");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn the_name_of_the_server_is_never_evicted() {
+    let dir = temp_dir("owner");
+    let cache = CoverCache::new(&dir, 0, img);
+    cache.belong_to("a:9000").await.unwrap();
+    aged(&dir.join(".server"), 1);
+    cache.clean().await.unwrap();
+    let cover = CoverRef::Artwork("8a2c".into());
+    cache.fetch(&replying(b"img"), &cover, 64).await.unwrap();
+    assert_eq!(names(&dir), [".server", &cover_cache_key(&cover, 64)]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_server_is_not_named_over_the_covers_of_another() {
+    let dir = temp_dir("covers-left");
+    CoverCache::new(&dir, 32, img)
+        .belong_to("a:9000")
+        .await
+        .unwrap();
+    std::fs::write(dir.join("old.img"), "img").unwrap();
+    let covers_stay = Disk {
+        remove: |path| {
+            if path.extension().is_some() {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
+            remove(path)
+        },
+        ..Disk::SYSTEM
+    };
+    let stuck = CoverCache::on(covers_stay, &dir, 32, img);
+    assert!(stuck.belong_to("b:9000").await.is_err());
+    assert_eq!(names(&dir), ["old.img"]);
+
+    let unsynced = Disk {
+        sync_file: |_| Err(io::Error::from(io::ErrorKind::StorageFull)),
+        ..Disk::SYSTEM
+    };
+    let unsynced = CoverCache::on(unsynced, &dir, 32, img);
+    assert!(unsynced.belong_to("b:9000").await.is_err());
+    assert!(names(&dir).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 static WRITING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(0);
 static SYNC_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

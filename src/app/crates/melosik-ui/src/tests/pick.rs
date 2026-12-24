@@ -365,3 +365,86 @@ fn an_answer_for_the_picker_changes_nothing_in_a_window_without_one() {
     let after = (ui.get_page(), ui.get_browse_data(), ui.get_pick_data());
     assert_eq!(after, before);
 }
+
+fn change_server(rig: &Rig) {
+    let update = UiUpdate::ServerChanged;
+    // The order of the application's tick.
+    rig.screens.apply(&rig.ui, &update);
+    rig.model.borrow_mut().apply(&update, Duration::ZERO);
+    let wall = &scenes::all()[0].wall;
+    present(&rig.ui, &rig.model.borrow(), wall, Duration::ZERO);
+    render_capture(&rig.ui, 720, 720).unwrap();
+}
+
+#[test]
+fn another_server_closes_the_picker_and_its_editor() {
+    let rig = Rig::new("alarm-edit");
+    let source = rig.source();
+    rig.open();
+    rig.tap(row(ALBUMS));
+    let sent = rig.sink.sent.borrow().len();
+    change_server(&rig);
+    assert!(!rig.ui.get_editor().open);
+    assert!(!rig.ui.get_picking());
+    assert_eq!(rig.ui.get_pick_rows().row_count(), 0);
+    assert_eq!(rig.sink.sent.borrow().len(), sent, "nothing is read for it");
+    // The list the old server was asked for.
+    rig.settle();
+    assert_eq!(rig.ui.get_pick_rows().row_count(), 0);
+
+    rig.tap(ROW);
+    assert!(rig.ui.get_editor().open);
+    assert!(!rig.ui.get_picking());
+    assert_eq!(rig.source(), source);
+    rig.tap(SOURCE);
+    let enabled = rig.ui.get_pick_home().iter().filter(|r| r.enabled).count();
+    assert_eq!(
+        enabled, 1,
+        "the built-in sound, before the new server answers"
+    );
+}
+
+#[test]
+fn a_source_picked_on_the_server_left_is_not_saved_on_the_next_one() {
+    let rig = Rig::new("alarm-edit");
+    rig.open();
+    rig.tap(row(ALBUMS));
+    rig.settle();
+    rig.tap(row(0));
+    assert_eq!(rig.url().as_deref(), Some(ALBUM_URL));
+    change_server(&rig);
+    assert!(!rig.ui.get_editor().open);
+    rig.ui.invoke_editor_ok();
+    rig.only_menus();
+    rig.tap(ROW);
+    assert_ne!(rig.url().as_deref(), Some(ALBUM_URL));
+}
+
+#[test]
+fn another_server_leaves_the_volume_of_an_alarm_with_its_editor() {
+    let rig = Rig::new("alarm-edit");
+    rig.tap(VOLUME_ROW);
+    rig.tap(MORE);
+    assert!(rig.ui.get_alarm_volume().for_alarm);
+    change_server(&rig);
+    assert!(!rig.ui.get_alarm_volume().for_alarm);
+    assert_eq!(rig.ui.get_page(), Page::Alarms);
+    assert!(!rig.ui.get_editor().open);
+    assert!(asked(&rig.sink).is_empty());
+    assert_eq!(knob_uses(&rig.sink), [true, false]);
+}
+
+#[test]
+fn a_default_volume_moved_for_the_server_left_is_not_sent_to_the_next_one() {
+    let rig = Rig::new("settings");
+    rig.tap(settings_row(4));
+    let before = rig.ui.get_alarm_volume().value;
+    rig.tap(MORE);
+    assert_ne!(rig.ui.get_alarm_volume().value, before);
+    change_server(&rig);
+    assert_eq!(rig.ui.get_page(), Page::AlarmVolume);
+    assert_eq!(rig.ui.get_alarm_volume().value, before);
+    rig.tap(BACK);
+    assert_ne!(rig.ui.get_page(), Page::AlarmVolume);
+    assert!(asked(&rig.sink).is_empty());
+}

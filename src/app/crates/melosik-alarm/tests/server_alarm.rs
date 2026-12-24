@@ -515,3 +515,28 @@ fn a_url_too_long_is_not_kept() {
     assert!(out.is_empty());
     assert!(s.on_input(Tick, at(7, 0, 0)).contains(&Ringing(true)));
 }
+
+#[test]
+fn a_snooze_outlives_a_server_that_forgot_the_player() {
+    let start = at(7, 0, 10);
+    for away in [false, true] {
+        for stopped in [false, true] {
+            let mut s = ringing_both();
+            tell(&mut s, Snoozed, start);
+            assert!(s.is_snoozed());
+            s.on_input(Server { connected: false }, start + SEC);
+            if away {
+                tell(&mut s, Idle, start + 320 * SEC);
+                tell(&mut s, Snoozed, start + 321 * SEC);
+            }
+            s.on_input(Server { connected: true }, start + 330 * SEC);
+            tell(&mut s, Idle, start + 331 * SEC);
+            assert!(s.is_snoozed());
+            if stopped {
+                tell(&mut s, Snoozed, start + 332 * SEC);
+                tell(&mut s, Idle, start + 333 * SEC);
+            }
+            assert_eq!(s.is_snoozed(), !stopped);
+        }
+    }
+}

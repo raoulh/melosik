@@ -353,6 +353,76 @@ fn a_stop_that_failed_halfway_leaves_the_music_started_after_a_silence() {
 }
 
 #[test]
+fn an_order_said_to_fail_after_a_silence_is_not_told_again() {
+    let at = due() + 20 * MIN;
+    for music in [false, true] {
+        let mut s = cut(seven());
+        let untold = stop_told(&mut s, at);
+        assert_eq!(state(&mut s, Idle, false, at + SEC), []);
+        if music {
+            assert_eq!(state(&mut s, Idle, true, at + 2 * SEC), []);
+        }
+        assert_eq!(failed(&mut s, untold, at + 3 * SEC), []);
+        assert_eq!(state(&mut s, Idle, true, at + 4 * SEC), []);
+        come_back(&mut s, at + 5 * SEC);
+        assert_eq!(state(&mut s, Idle, true, at + 6 * SEC), []);
+    }
+}
+
+#[test]
+fn a_silence_while_the_player_is_away_does_not_tell_that_the_order_was_done() {
+    let at = due() + 20 * MIN;
+    let mut s = cut(seven());
+    let untold = stop_told(&mut s, at);
+    s.on_input(Server { connected: false }, at + SEC);
+    state(&mut s, Idle, false, at + 2 * SEC);
+    s.on_input(Server { connected: true }, at + 3 * SEC);
+    assert_eq!(failed(&mut s, untold, at + 4 * SEC), []);
+    let got = state(&mut s, Idle, true, at + 5 * SEC);
+    assert_eq!(answers(&got), [Answer::Stopped]);
+}
+
+#[test]
+fn an_alarm_ringing_again_after_a_silence_is_stopped() {
+    let at = due() + 20 * MIN;
+    let mut s = cut(seven());
+    let untold = stop_told(&mut s, at);
+    state(&mut s, Idle, false, at + SEC);
+    state_due(&mut s, Ringing, true, DUE, at + 2 * SEC);
+    let got = failed(&mut s, untold, at + 3 * SEC);
+    assert_eq!(answers(&got), [Answer::Stopped]);
+}
+
+#[test]
+fn a_snooze_said_to_fail_but_done_is_not_told_again_when_the_server_rings() {
+    let at = due() + 10 * SEC;
+    let mut s = cut(seven());
+    come_back(&mut s, due() + 6 * SEC);
+    state(&mut s, Ringing, true, due() + 7 * SEC);
+    let untold = s.answered(Answer::Snoozed, at).expect("a ring to snooze");
+    s.on_input(Snooze, at);
+    let untold = s.telling(untold);
+    assert_eq!(state(&mut s, Snoozed, false, at + SEC), []);
+    assert_eq!(failed(&mut s, untold, at + 2 * SEC), []);
+    assert_eq!(state(&mut s, Ringing, true, at + 9 * MIN), []);
+}
+
+#[test]
+fn music_asked_after_a_snooze_outlives_it_and_the_snooze_still_rings() {
+    let mut s = cut(seven());
+    let at = due() + 10 * SEC;
+    press(&mut s, Snooze, at);
+    s.on_input(Asked, due() + 20 * SEC);
+    come_back(&mut s, due() + 60 * SEC);
+    let got = state(&mut s, Ringing, true, due() + 61 * SEC);
+    assert_eq!(answers(&got), [Answer::SnoozeStopped]);
+    assert_eq!(state(&mut s, Idle, true, due() + 62 * SEC), []);
+    assert!(s.is_snoozed());
+    s.on_input(Tick, at + 9 * MIN);
+    assert!(s.is_ringing());
+}
+
+#[test]
 fn an_answer_the_server_keeps_refusing_is_given_up() {
     for running in [Ringing, Idle] {
         let mut s = cut(seven());

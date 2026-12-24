@@ -216,6 +216,25 @@ async fn wanted_thumbnails_are_fetched_once_and_kept() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_thumbnails_of_another_server_are_dropped() {
+    let mut rig = rig(CACHE_BYTES);
+    let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
+    rig.serving(async {
+        rig.thumbs.want([key("a")]);
+        assert_eq!(next(&mut rx).await, (key("a"), Some(72)));
+        rig.thumbs.want([key("a"), key("held")]);
+        until(|| rig.server.asked("held") == 1).await;
+        rig.thumbs.forget();
+        rig.cache.belong_to("other:9000").await.unwrap();
+        assert!(rig.thumbs.want([key("a")]).is_empty());
+        assert_eq!(next(&mut rx).await, (key("a"), Some(72)));
+    })
+    .await;
+    assert_eq!((rig.server.asked("a"), rig.server.asked("held")), (2, 1));
+    assert!(rx.try_recv().is_err());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_fetch_no_longer_wanted_is_dropped() {
     let mut rig = rig(CACHE_BYTES);
     let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);

@@ -312,7 +312,8 @@ at most, and told at the next state the server gives of its alarm:
 |---|---|---|
 | Arrêter, or the alarm deleted or turned off | this alarm is `active` or `snooze` | `jivealarm stop:1`, then `stop` |
 | Répéter | this alarm is `active` | `jivealarm snooze:1`; the snooze made here keeps its own end |
-| Arrêter | no alarm, but music plays | `stop`, once, under the conditions below |
+| Arrêter, and something that may play was asked from the screen since | this alarm is `active` or `snooze` | `jivealarm stop:1` only, so that the music asked goes on |
+| Arrêter or Répéter | no alarm, but music plays | `stop`, under the conditions below; the snooze made here goes on and rings at its end |
 | any | no alarm and no music, or another alarm | nothing, and the answer is dropped |
 
 - "Another alarm" is one due more than 30 s away from the one answered, as for an
@@ -322,8 +323,16 @@ at most, and told at the next state the server gives of its alarm:
 - LMS forgets a player away for more than 300 s (`Slim/Networking/Slimproto.pm`,
   `$forget_disconnected_time`, 9.1.2): the alarm is lost, and LMS starts the music again by itself
   when the player comes back. That music is stopped only if it plays in a state told within 10 s
-  of the return, and if nothing that may play was asked from the screen since Arrêter. Music
-  started from another controller within these 10 s is stopped too.
+  of the return, and if nothing that may play was asked from the screen since the answer. An
+  action that LMS refused counts as asked; reading a menu does not.
+- These 10 s follow any return, even after a short cut: a restarted LMS forgets the player at
+  once, so the length of the absence says nothing. Music started from another controller during
+  the cut, or within these 10 s, is stopped too.
+- An order that failed is told again at the next state of the server. `jivealarm stop:1` may have
+  passed and `stop` failed: after a failed Arrêter, the music of a server without an alarm is
+  stopped even outside the 10 s, unless something was asked from the screen since. Music started
+  meanwhile from another controller is then stopped too. After 5 failures the answer is given up
+  with a WARN; a new answer starts from zero.
 - **Music can be heard** between that return and our `stop`. LMS starts it as soon as the
   player is back, and the answer leaves with the first state read on the Cometd connection, which
   returns on its own. A server that is reachable again is tried at most 30 s later
@@ -334,10 +343,15 @@ at most, and told at the next state the server gives of its alarm:
   it was given.
 - Limits:
   - the answer is not saved: a restart of the app before the return of the server loses it;
-  - Répéter does not stop the music that LMS starts again for a player it had forgotten: it
-    plays during the snooze;
-  - an alarm on the built-in sound has no state on the server, so only the music started again
-    after Arrêter is stopped;
+  - an alarm on the built-in sound has no state on the server, so only the music started again is
+    stopped;
+  - a built-in ring that started with the server away did not pause what the server played: LMS
+    may send that stream again to a player back within 300 s, and Répéter lets it play once the
+    10 s are over;
+  - a snooze told late ends later on LMS than here. The device rings at its own end, but the
+    stream comes with the one of LMS: the local sound may wait `alarm.fallback_delay_s` for it;
+  - when the link is lost while the order of Répéter is in flight, the end of that snooze may be
+    told only as the end of a snooze, and a server that missed the snooze goes on playing;
   - the answer does not know which server it was meant for.
 
 ### After a restart
@@ -353,13 +367,27 @@ app starts:
 | a snooze that ended less than `alarm.ring_max_min` ago | rings at once |
 | a ring or a snooze answered, or ended alone | nothing |
 | an alarm since deleted or turned off | nothing; a one-shot alarm that LMS disabled because it rang still rings |
+| a ring or a snooze more than a day ahead of the clock | set aside: the clock has lost the time |
 
+- **A clock that lost the time** (an RTC without its backup, back in 1970) tells nothing about the
+  age of the ring. It is set aside with a WARN, without a sound nor an RTC wake, and stays in the
+  file. When the clock is set, the table above applies, once: the catch-up does not ring the same
+  alarm again. Without a network nothing sets the clock: the ring stays set aside, across restarts
+  too, and does not sound. A new ring takes its place; the alarm deleted or turned off removes it.
+- `alarm.ring_max_min` is checked again when a ring or a snooze read from the file starts to
+  sound, as the clock may have been corrected since the start. A Répéter asked since the start
+  always rings at its end.
+- With **a clock ahead at the start**, by `alarm.ring_max_min` or more, the ring looks over: it is
+  dropped with a WARN, and lost.
+- **A ring that crashes the app** is resumed at each restart by the supervisor, for up to
+  `alarm.ring_max_min`.
 - Another alarm that came due while the app was stopped, recently enough to be caught up, takes
   the place of the saved ring or snooze.
 - The ring waits for neither the server nor the screen: the local sound starts with the app, and
   gives way to the stream of the server as in any ring.
 - The file is written after the sound starts and after the answer: **a power cut right after
-  Arrêter, before the write, rings again** at the next start. The other way round, a cut right
+  Arrêter, before the write, rings again** at the next start, and so does an app stopped at that
+  moment. The other way round, a cut right
   after the start of the ring is an alarm missed, caught up as
   [below](#time-and-rtc).
 - An older app ignores the ring in progress, and stays silent after a restart.
@@ -424,10 +452,15 @@ rings only when both are on.
   Arrêter, ends it.
 - With a server clock more than 30 s ahead, the local backup of a one-shot alarm is lost if the
   list is read earlier than 30 s before the local time.
-- A last ring saved more than a day ahead of the clock (a clock that was once wrong) is
-  forgotten with a WARN, so that it does not hold the next occurrences back.
+- A last ring saved more than a day ahead of the clock is ignored with a WARN, so that it does not
+  hold the next occurrences back, but it stays in the file. If the clock had lost the time, it
+  counts again once the clock is set: an alarm already answered does not ring twice. If the last
+  ring was stamped by a clock that was ahead, it is dropped when the clock comes within a day of
+  it. An app that is off at that moment misses this: the alarms up to that stamp may then not
+  ring, a day at most.
 - With `rtc.wake`, the RTC is armed with the next due time (alarm or snooze) at start and at
-  each change; a refused wake is logged and tried again a minute later. Without an RTC or with
+  each change; a refused wake is logged and tried again a minute later, or at once if the clock
+  went back. Without an RTC or with
   `rtc.wake = false`, a WARN at start says that alarms ring only while the app runs.
 
 ## Battery

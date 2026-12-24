@@ -578,7 +578,9 @@ then touches no network.
 - **A file that could not be saved is told.** A join then ends as joined with `saved` false: the
   link is kept, but the network is lost at the next start. A forget that is not saved, or that
   the service refused or did not answer, is told by `forget_failed`. Asking again for the same
-  thing tries again.
+  thing tries again. The limit: an entry without a name, or the network of a cut join, that the
+  service never agrees to remove blocks every save, and the user reads "not saved" at each
+  request.
 - **A join that does not succeed leaves no trace.** The service saves its file only once the
   new network is joined, and writes it to a temporary file that it renames. On a failure or a
   cancel, the added network is removed, a known one gets back its state, the other networks
@@ -588,9 +590,23 @@ then touches no network.
   cuts the link, so it is done once. With no screen open, that contact is the next screen that
   asks or the next start of the app. This reading also loses a network joined but never saved, and
   a file that itself holds a disabled network makes the link drop once at each start of the app.
-  If the service refuses to read its file, the disabled networks are only enabled again.
+  If the service refuses to read its file, the disabled networks are only enabled again, and
+  the network the cut join added is removed, one it had enabled being disabled again. If the
+  service refuses that too, the file is not written while that network is there: each save tries
+  again first, without cutting the link when that network is the one in use, and it is saved
+  only once the user joins it. One exception: a join with a new password removes the old entry
+  just before the save. Cut there, the new entry is the only one left of that network: it is
+  kept, enabled, unless the silence lasts more than 60 s and the service then accepts to read
+  its file again, which cuts the link and brings back the old password: the new one has to be
+  typed again. After a restart of the app the added network is not known any more: it stays
+  in the service and can be saved with the next change.
 - **The address is that of the interface**, not of the network. After a change of network the
-  one of before is not shown: the address stays empty until it changes, for 10 s at most.
+  one of before is not shown: the address stays empty until it changes, for 10 s at most. If
+  that of before was never read, the first one read is taken for it. The limit: when the app
+  knows no address at all, as when it starts or when the first screen opens, the first one read
+  is shown at once, even if the service has just changed network. An address that changed
+  while no screen was open waits the same way, even when the network is the same: the service
+  may have gone elsewhere and back unseen.
 - **One row per name.** When its access points do not have the same protection, the row is
   `mixed` and shows the highest protection this device can join. The limit: a name is all there
   is to tell a network from its copy. An open row may be the twin of a network this device cannot

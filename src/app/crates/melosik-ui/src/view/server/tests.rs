@@ -385,6 +385,7 @@ fn the_clock_counts_down_to_the_next_search() {
     let first = m.no_server(NOW).flatten().unwrap();
     assert_eq!(clock.banner_title, Lang::En.no_server(first).as_str());
     assert_eq!(clock.search, "Search again");
+    assert!(!clock.searching);
     assert_eq!(clock.search_sub, Lang::En.next_search(first).as_str());
     assert_eq!(clock.enter, "Enter a server");
     let later = NOW + Duration::from_secs(15);
@@ -395,6 +396,7 @@ fn the_clock_counts_down_to_the_next_search() {
     let clock = m.clock_view(&wall, NOW);
     assert_eq!(clock.banner_title, "Searching for servers…");
     assert_eq!(clock.search_sub, "");
+    assert!(clock.searching);
     assert_eq!(m.settings_view(NOW).server_sub, "No server found");
 }
 

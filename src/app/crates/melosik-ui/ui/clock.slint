@@ -25,6 +25,8 @@ export struct ClockData {
     no-server: bool,
     search: string,
     search-sub: string,
+    // A search is running: asking for another one does nothing.
+    searching: bool,
     enter: string,
     enter-sub: string,
     // The next alarm, which the cards no longer show; empty when there is none.
@@ -225,6 +227,7 @@ export component ClockPage inherits Rectangle {
         label: root.data.search;
         strong: true;
         sub: root.data.search-sub;
+        inert: root.data.searching;
         clicked => {
             root.search-server();
         }

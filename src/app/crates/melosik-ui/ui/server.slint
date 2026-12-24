@@ -131,6 +131,7 @@ export component ServerPage inherits OverPage {
         strong: true;
         sub: root.data.main;
         chevron: false;
+        inert: true;
         LockIcon { }
     }
     if root.data.stage == ServerStage.fixed: Text {

@@ -691,6 +691,7 @@ impl Model {
                 None => lang.label(Label::SearchingServers).into(),
             };
             data.search = lang.label(Label::SearchNow).into();
+            data.searching = next.is_none();
             data.search_sub = next
                 .map(|secs| lang.next_search(secs))
                 .unwrap_or_default()

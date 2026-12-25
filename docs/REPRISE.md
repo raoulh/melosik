@@ -66,8 +66,8 @@ State as of 2026-12-24.
   (SQ-46): after a group pause and resume it restarts 22 to 48 ms ahead and LMS corrects it
   at its first check, about 2 s later; why it restarts ahead waits for board measurements
   (SQ-49): [software/lms.md](software/lms.md#group-sync).
-  The CI is merged (SQ-23): one GitHub Actions job runs `bin/verify` on the head of every PR
-  and on `main`: about 27 minutes cold, 13 warm (images and caches restored). The tests that
+  The CI is merged (SQ-23): two GitHub Actions jobs run on the head of every PR and on `main`
+  (P-12), `bin/verify --no-bench` (about 65 minutes cold) and the LMS bench (24). The tests that
   failed on its 2-core runner wait on a deadline or measure again (SQ-45); a bench test that
   finds the host too loaded is run again alone, twice at most, and a sync defect stays red on
   the first try (SQ-50): [software/tests.md](software/tests.md). `bin/verify` keeps the UI
@@ -510,9 +510,10 @@ State as of 2026-12-24.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).
-- Remote repository `origin` on GitHub, CI merged (SQ-23): GitHub Actions runs `bin/verify` on
-  every PR and every push to `main`. `main` moves only through a PR with a green CI, merged by
-  the session with `gh pr merge --merge`, board commits included (D-32); the session pushes
+- Remote repository `origin` on GitHub, CI merged (SQ-23): GitHub Actions runs `bin/verify` and
+  the LMS bench on every PR and every push to `main`. `main` moves only through a PR with a
+  green CI, merged by the session with `gh pr merge --merge`, board
+  commits included (D-32); the session pushes
   the `sq-*` branches without asking. Force push, tags and other branches need the human.
 - `docs/concept/index.html`: generated `plan-a` blocks, page published only on request.
 - The repository uses SHA-256 object IDs: git in a container must support them, and tools

@@ -139,8 +139,8 @@ t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }
 # The bench control loop against a fake docker: offline.
 t_lms_ctl() { bash "$SQ_LIB/test_lms_bench.sh" "$1"; }
 
-# Not in SQ_TESTS: needs Docker images and runs for minutes; bin/verify runs it. The tests are
-# built first on the default network, the bench network has no way out.
+# Not in SQ_TESTS: needs Docker images and runs for minutes; bin/verify runs it, and in CI the
+# job lms-bench. The tests are built first on the default network, the bench network has no way out.
 SQ_BENCH_TESTS=(-p melosik-net -p melosik --test lms_bench --test lms_player)
 # The group offset held over minutes, left to t_lms_long.
 SQ_BENCH_LONG=melosik_holds_its_group_offset_over_minutes
@@ -258,7 +258,8 @@ t_lms_bench() {
 
 # Not in SQ_TESTS either: one sync group for about six minutes, up to sixteen on a loaded host
 # (three minutes left out, each waiting a minute more to be quiet, and those waiting minutes
-# count too); bin/verify runs it. Its offsets per minute stay in the log even when it passes.
+# count too); run by the same callers as t_lms_bench. Its offsets per minute stay in the log even
+# when it passes.
 t_lms_long() {
     local status
     # A renamed test matches nothing, and cargo passes a run of 0 tests.

@@ -20,6 +20,10 @@ sq_worktree() {
     readlink -f "$1"
 }
 
+sq_duration() {  # sq_duration <seconds>
+    if [ "$1" -lt 60 ]; then echo "$1 s"; else printf '%d min %02d s\n' $(($1 / 60)) $(($1 % 60)); fi
+}
+
 sq_log() {  # sq_log <worktree> <step>
     mkdir -p "$SCRATCH/logs"
     echo "$SCRATCH/logs/$(basename "$1")-$2-$(date +%Y%m%d-%H%M%S).log"

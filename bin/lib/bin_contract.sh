@@ -435,4 +435,45 @@ expect 0 '^none \(step ui_captures skipped or failed\)$' "captures: empty folder
     sq_keep_captures "$CPW" "$CP/out"
 [ ! -e "$CP/out/captures" ] || { echo "FAIL captures: stale files kept under none"; failed=1; }
 rm -rf "$CP" "$SCRATCH/cache/target/$(basename "$CPW")"
+
+# The CI cache clean-up: a dependency stays, what the project builds goes.
+CC=$SCRATCH/tmp/bin-contract-cache-$(basename "$WT")
+prof=$CC/target/wt/debug
+rm -rf "$CC" && mkdir -p "$prof"/{build/serde/h/out/tmp,build/fixture/h/out,incremental/fixture-h}
+touch "$prof/.cargo-lock" "$prof/build/serde/h/out/tmp/keep" "$prof/build/fixture/h/out/lib" \
+    "$prof/incremental/fixture-h/dep-graph" "$prof/melosik"
+expect 0 'removed build folders' "cache: prune" bash "$SQ_LIB/ci.sh" prune "$CC" "$FX"
+if [ -f "$prof/build/serde/h/out/tmp/keep" ] && [ -f "$prof/.cargo-lock" ] &&
+    [ ! -e "$prof/build/fixture" ] && [ ! -e "$prof/incremental" ] && [ ! -e "$prof/melosik" ]; then
+    echo "ok   cache: a dependency is kept, the project's crate is removed"
+else
+    echo "FAIL cache: after prune:"
+    find "$CC"
+    failed=1
+fi
+rm -rf "$CC"
+
+# A partial run leaves no result a full one reuses. A copy of the runner with a stub build and
+# test, in its own repository so that its scratch/ is not the real one.
+PV=$SCRATCH/tmp/bin-contract-partial-$(basename "$WT")
+rm -rf "$PV" && mkdir -p "$PV/bin"
+cp -r "$SQ_BIN/verify" "$SQ_LIB" "$PV/bin/"
+printf '#!/bin/sh\nexit 0\n' >"$PV/bin/build"
+cp "$PV/bin/build" "$PV/bin/test"
+chmod +x "$PV/bin/build" "$PV/bin/test"
+git -C "$PV" init -q -b main &&
+    git -C "$PV" -c user.name=fixture -c user.email=fixture@invalid commit -q --allow-empty -m one
+pv() {
+    env -u GITHUB_ACTIONS -u GITHUB_STEP_SUMMARY -u GITHUB_HEAD_REF -u SQ_TASK_ID \
+        "$PV/bin/verify" "$PV" "$@"
+}
+expect 2 'usage: verify' "verify: unknown option" pv --bogus
+expect 0 'GREEN \(partial: LMS bench not run\)' "verify: --no-bench" pv --no-bench
+if compgen -G "$PV/scratch/verify/*/rc" >/dev/null; then
+    echo "FAIL verify: a partial run left a reusable result"
+    failed=1
+fi
+expect 0 '^GREEN: ' "verify: a full run after a partial one runs again" pv
+expect 0 '^already verified' "verify: a full result is reused" pv
+rm -rf "$PV"
 [ $failed -eq 0 ] || exit 1

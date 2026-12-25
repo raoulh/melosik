@@ -13,20 +13,24 @@ concurrency:
   group: verify-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # The runner has 4 vCPUs; bin/ defaults to 16 jobs for the local 64-core host.
+  SQ_JOBS: "4"
+  # Incremental data is of no use to a fresh runner and takes a large part of the cache.
+  CARGO_INCREMENTAL: "0"
+
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      # The runner has 4 vCPUs; bin/ defaults to 16 jobs for the local 64-core host.
-      SQ_JOBS: "4"
+    timeout-minutes: 120
     steps:
       # actions/checkout initialises a SHA-1 repository: fetching this SHA-256 repository
       # into it fails. A plain git fetch works, and fetching the SHA also covers forks.
       # The CI tests the head of the PR, not its merge with main. Full history and a local
       # main: the mutants step takes the merge base with main. The initial branch is not
       # main, or the fetch into refs/heads/main is refused.
-      - name: Checkout
+      - &checkout
+        name: Checkout
         env:
           EVENT: ${{ github.event_name }}
           PR_SHA: ${{ github.event.pull_request.head.sha }}
@@ -41,7 +45,8 @@ jobs:
           git log --oneline -1
 
       # The runner's disk is too small for three targets, coverage and the Docker images.
-      - name: Free disk space
+      - &free-disk
+        name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
 
       # The board image tests build FAT and ext4 images with the host tools; ubuntu-24.04 ships
@@ -50,7 +55,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dosfstools
 
       # Only main saves a cache (below); a PR restores main's.
-      - name: Restore caches
+      - &restore
+        name: Restore caches
         id: cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
@@ -62,19 +68,21 @@ jobs:
             verify-
 
       # bin/ tags and builds the images itself; loading them only skips the long cargo install.
-      # A truncated tar is dropped: a cache problem must not turn the job red.
-      - name: Load cached images
-        run: |
-          for f in scratch/cache/images/*.tar; do
-            [ -f "$f" ] || continue
-            docker load --quiet --input "$f" || rm -f "$f"
-          done
-          true
+      - &load-images
+        name: Load cached images
+        run: bash bin/lib/ci.sh load-images
 
       # A PR never saves the cache, so the tars only take disk next to the loaded images.
       - name: Drop the image tars
         if: github.event_name == 'pull_request'
         run: rm -f scratch/cache/images/*.tar
+
+      # Cargo keeps every crate it ever built: on main, a changed lock file or toolchain
+      # starts the folders again, or the saved cache only grows.
+      - name: Drop stale build folders
+        if: github.event_name == 'push' && steps.cache.outcome == 'success'
+        continue-on-error: true
+        run: bash bin/lib/ci.sh stamp "$GITHUB_WORKSPACE"
 
       # A branch sq-<n>-… is task SQ-<n>: bin/verify reads its mutation flag. Elsewhere
       # (push on main) there is no task and the mutant rows say "not run".
@@ -83,7 +91,7 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
         run: |
           if [[ $HEAD_REF =~ ^sq-([0-9]+)- ]]; then export SQ_TASK_ID="SQ-${BASH_REMATCH[1]}"; fi
-          bin/verify "$GITHUB_WORKSPACE"
+          bin/verify "$GITHUB_WORKSPACE" --no-bench
 
       - name: Disk usage
         if: always()
@@ -100,32 +108,62 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      # Keep only the images bin/ uses for this commit, so the entry does not grow with
-      # every Dockerfile change.
+      # One entry serves both jobs, and only this one saves it: what the LMS bench needs is
+      # built here. A cache problem must not turn the job red.
+      - name: Build what the LMS bench needs
+        if: github.event_name == 'push' && !cancelled() && steps.cache.outcome == 'success'
+        continue-on-error: true
+        run: bash bin/lib/ci.sh bench-deps "$GITHUB_WORKSPACE"
+
+      - name: Prune the cache
+        if: github.event_name == 'push' && !cancelled() && steps.cache.outcome == 'success'
+        continue-on-error: true
+        run: bash bin/lib/ci.sh prune scratch/cache "$GITHUB_WORKSPACE"
+
       - name: Save images
         if: github.event_name == 'push' && !cancelled() && steps.cache.outcome == 'success'
-        run: |
-          . bin/lib/common.sh
-          . bin/lib/rust.sh
-          mkdir -p scratch/cache/images
-          # The list goes to a file first: if it fails, the step stops before the purge.
-          list=$(mktemp)
-          keep=$(mktemp)
-          sq_current_images "$GITHUB_WORKSPACE" >"$list"
-          while read -r ref; do
-            name=$(echo "$ref" | tr ':/' '__').tar
-            echo "$name" >>"$keep"
-            [ -f "scratch/cache/images/$name" ] || ! docker image inspect "$ref" >/dev/null 2>&1 ||
-              docker save --output "scratch/cache/images/$name" "$ref"
-          done <"$list"
-          for f in scratch/cache/images/*.tar; do
-            [ -f "$f" ] || continue
-            grep -qxF "$(basename "$f")" "$keep" || rm -f "$f"
-          done
+        continue-on-error: true
+        run: bash bin/lib/ci.sh save-images "$GITHUB_WORKSPACE"
+
+      - name: Cache size
+        if: github.event_name == 'push' && !cancelled() && steps.cache.outcome == 'success'
+        continue-on-error: true
+        run: bash bin/lib/ci.sh size
 
       - name: Save caches
         if: github.event_name == 'push' && !cancelled() && steps.cache.outcome == 'success'
+        continue-on-error: true
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: scratch/cache
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  lms-bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *free-disk
+      - *restore
+      - *load-images
+
+      - name: Drop the image tars
+        run: rm -f scratch/cache/images/*.tar
+
+      - name: LMS bench
+        run: bin/test "$GITHUB_WORKSPACE" lms_bench lms_long
+
+      - name: Disk usage
+        if: always()
+        run: df -h /
+
+      - name: Upload the bench logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lms-bench-${{ github.run_id }}
+          path: |
+            scratch/verify
+            scratch/logs
+          retention-days: 7
+          if-no-files-found: ignore

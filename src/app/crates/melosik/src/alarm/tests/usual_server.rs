@@ -421,7 +421,9 @@ async fn only_a_new_stream_of_the_usual_server_takes_over_the_ring_at_its_return
     move_to(&r, USUAL).await;
     tokio::time::sleep(TICK * 60).await;
     assert_eq!(owner(&r), AlarmsOwner::Joined);
-    assert_eq!(r.commands(), [PlayerCommand::Stop]);
+    // The server joined never started that stream: a `DSCO` could make it skip the track of
+    // the alarm it is about to play.
+    assert_eq!(r.commands(), [PlayerCommand::Discard]);
 
     r.status.streams.fetch_add(1, Relaxed);
     tokio::time::sleep(TICK * 2).await;

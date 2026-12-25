@@ -286,9 +286,10 @@ pub enum AlarmAction {
     /// Pauses what the server plays: the ring does not come from it, and the music must not
     /// come back when it is answered.
     PauseStream,
-    /// Drops what a server other than the usual one plays: the end of the ring would uncover
-    /// it, and a pause does not hold a stream still filling. That server is told nothing, as it
-    /// may not have said who it is.
+    /// Drops what a server other than the usual one plays, or what the server left at a change
+    /// during a ring: the end of the ring would uncover it, and a pause does not hold a stream
+    /// still filling. The server joined is told nothing: it may not have said who it is, and
+    /// after a change it never started that stream.
     DropStream,
     /// For the screen: an alarm is ringing (or is no longer).
     Ringing(bool),

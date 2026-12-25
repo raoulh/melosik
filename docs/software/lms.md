@@ -471,9 +471,10 @@ measured on the bench.
   after the play and closes 60 s later: LMS asks Melosik for it again at 45.7 s and the
   reference at 52.2 s, and both play on. With `DSCO 4` Melosik got no new GET in 150 s.
 - Stream dropped by the player: the engine closes it and the player sends `DSCO 1`, which LMS
-  takes for a failed stream: it starts the next track. This is not wanted when the engine drops
-  the music of another server at the end of an alarm: `PlayerCommand::Discard` drops it as
-  `Stop` does, without any `DSCO` ([alarm.md](alarm.md#the-usual-server)).
+  takes for a failed stream: it starts the next track. This is not wanted when an alarm drops a
+  stream, at the end of a ring with another server or when the player changes server during a
+  ring: `PlayerCommand::Discard` drops it as `Stop` does, without any `DSCO`
+  ([alarm.md](alarm.md#the-usual-server)).
 - An endless stream sends no `STMd` while it is alive ([audio.md](audio.md#endless-streams)).
 - Bench: `bin/test <wt> lms_bench` plays a paced MP3 radio with titles and a cut to both
   players. LMS shows the title for both within 0.3 s; Melosik's capture repeats the source

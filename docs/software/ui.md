@@ -924,14 +924,15 @@ posted after the list it speaks of): `Unread` until then, `Joined` once the rows
 server joined.
 
 `Absent` is the state of SPEC "Alarms of an absent server": the player is with another server than
-[the usual one](alarm.md#the-usual-server). A banner above the list names the absent one, and its
-key opens Settings > LMS server. The rows and the add key are greyed; a tap on any of them shows
-"Cannot be edited without Salon" in place of the key for 2 s, and a new tap starts the 2 s again. A
-row does not swipe, an editor left open closes with nothing sent, and the default alarm volume in
-Settings is inert. The rows keep the state of their switch, since these alarms ring. On the Clock
-the Next alarm card says "Built-in" instead of the station. With an empty list the empty state shows
-under the banner, without its "Add one to wake up to". When the network or the server is down, the banners above win: nothing changes
-from the behaviour without a server.
+[the usual one](alarm.md#the-usual-server). A banner above the list names the absent one, ahead of
+the one about an alarm left off, and its key opens Settings > LMS server. The rows and the add key
+are greyed; a tap on any of them shows "Cannot be edited without Salon" in place of the key for 2 s,
+and a new tap starts the 2 s again. A row does not swipe, an editor left open closes with nothing
+sent, and the default alarm volume in Settings is inert. The rows keep the state of their switch,
+since these alarms ring. On the Clock the Next alarm card says "Built-in" instead of the station.
+With an empty list the empty state shows under the banner, without its "Add one to wake up to". When
+the network or the server is down, the banners above win: nothing changes from the behaviour without
+a server.
 
 ### Deleting an alarm
 

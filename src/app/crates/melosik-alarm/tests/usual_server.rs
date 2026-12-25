@@ -263,7 +263,7 @@ fn music_of_another_server_is_paused_when_it_says_who_it_is_during_a_ring() {
     assert_eq!(identify(&mut s, server, 0, due() + 4 * SEC), []);
 }
 
-/// It is still buffered when the usual server is back, whose alarm it is not.
+/// Still buffered when the usual server is back, it is not the alarm of that server.
 #[test]
 fn music_of_another_server_is_not_taken_for_the_alarm_of_the_usual_one() {
     let mut s = away();

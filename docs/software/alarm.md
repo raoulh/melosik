@@ -430,7 +430,12 @@ Limits:
 - between the join and the first reading, a server at the address of the usual one is taken for
   it. If another LMS took that address meanwhile, an answer owed may be told to it;
 - the name shown is the one of the discovery reply, asked once per address. A server that does not
-  answer it is named by its address, and its first list waits for that second.
+  answer it is named by its address, and its first list waits for that second;
+- a server not identified yet when the ring ends, which turns out to be the usual one, is not told
+  of the drop either: it shows its track as playing until another one is chosen;
+- with the command queue of the engine full at the end of the ring, the drop is tried again one
+  second later and may hit a stream started meanwhile. Without that, a stream whose start reached
+  the engine just before the drop goes with it, and one that comes just after plays.
 
 ### Ring kept when the server changes
 
@@ -446,7 +451,8 @@ A ring or a snooze in progress does not end because the player joins another ser
 - after a choice by hand, an alarm of the new server that comes due rings as usual, and takes the
   place of that ring or of that snooze;
 - what the server left was playing is dropped at the change: it is not taken for the alarm of the
-  new one, and is not heard when the built-in sound ends.
+  new one, and is not heard when the built-in sound ends. The server joined, which never started
+  that stream, is told nothing of it.
 
 Limit: music started during that ring by a server chosen by hand is not dropped at the end of the
 ring. It goes on once the built-in sound stops.

@@ -2788,7 +2788,7 @@ async fn a_change_of_server_during_a_ring_gets_the_local_sound() {
         // What is left of the server before must not be heard once the local sound ends.
         assert_eq!(played.len(), 2, "{lost}");
         let (drop, play) = if lost { (1, 0) } else { (0, 1) };
-        assert_eq!(played[drop], PlayerCommand::Stop, "{lost}");
+        assert_eq!(played[drop], PlayerCommand::Discard, "{lost}");
         assert!(is_play(&played[play]) && r.ringing.borrow().is_some());
 
         r.status.stream_playing.store(true, Relaxed);

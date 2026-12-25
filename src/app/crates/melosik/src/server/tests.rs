@@ -8,6 +8,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use super::*;
+use crate::alarm::server_news;
 use crate::tests::config;
 
 const MAC: Mac = Mac([2, 0, 0, 0, 0, 1]);
@@ -58,6 +59,7 @@ struct Bench {
     joined: watch::Sender<Option<Ipv4Addr>>,
     search_again: watch::Receiver<()>,
     next_search: watch::Sender<Option<NextSearch>>,
+    alarm: TellAlarm,
     posts: UnboundedReceiver<ServerView>,
     task: JoinHandle<()>,
 }
@@ -70,11 +72,13 @@ fn start(target: ServerTarget, joined: Option<Ipv4Addr>, locked: bool) -> Bench 
     let (search_again, again_rx) = watch::channel(());
     let (next_search, next_rx) = watch::channel(None);
     let (post, posts) = unbounded_channel();
+    let (alarm, _) = server_news();
     let links = Links {
         target,
         joined: joined_rx,
         search_again,
         next_search: next_rx,
+        alarm: alarm.clone(),
         locked,
         http_port: 9000,
     };
@@ -90,6 +94,7 @@ fn start(target: ServerTarget, joined: Option<Ipv4Addr>, locked: bool) -> Bench 
         joined,
         search_again: again_rx,
         next_search,
+        alarm,
         posts,
         task,
     }
@@ -323,6 +328,28 @@ async fn the_same_server_chosen_again_wakes_the_player_that_lost_it() {
         assert_eq!(*b.target.borrow(), target);
         assert_eq!(b.search_again.has_changed().unwrap(), wakes, "{joined:?}");
     }
+}
+
+/// A new LMS at the address in use is taken by choosing it again, which moves nothing else.
+#[tokio::test]
+async fn each_server_chosen_is_a_choice_even_the_one_in_use() {
+    let new = address("10.0.0.2", 9000);
+    let mut b = start(ServerTarget::default(), None, false);
+    b.settle().await;
+    for (attempt, answers, choices) in [(1, false, 0), (2, true, 1), (3, true, 2)] {
+        b.choose(attempt, Some(new.clone())).await;
+        let answer = b.probe(&new).await;
+        b.name(NEW).await.send(Some("Cellar".into())).unwrap();
+        answer.send(answers.then_some(NEW)).unwrap();
+        b.settle().await;
+        assert_eq!(b.alarm.choice(), choices, "attempt {attempt}");
+    }
+    // The automatic search chooses no server in particular.
+    b.choose(4, None).await;
+    b.list().await.send(vec![at(OLD, 9000, "")]).unwrap();
+    b.settle().await;
+    assert_eq!(b.target.borrow().answered, Some(OLD));
+    assert_eq!(b.alarm.choice(), 2);
 }
 
 #[tokio::test]

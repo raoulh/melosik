@@ -6,14 +6,17 @@
 mod common;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 use common::*;
 use melosik_core::{NextSearch, PlayerCommand, PlayerEvent, ServerAddress, ServerTarget};
 use melosik_lms::Backoff;
-use melosik_player::{Dsco, EngineCommand};
-use tokio::net::{TcpListener, UdpSocket};
+use melosik_player::{Dsco, Engine, EngineCommand};
+use melosik_testkit::fake::MemoryOutput;
+use tokio::io::AsyncWriteExt;
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::time::{self, Instant};
 
 /// A discovery address where no server listens.
@@ -375,6 +378,95 @@ async fn a_stream_the_engine_cannot_take_is_reported_to_lms() {
             .try_iter()
             .all(|c| matches!(c, EngineCommand::Player(PlayerCommand::Pause)))
     );
+    p.task.abort();
+}
+
+/// `strm s` of a FLAC track, whose body overruns the ring, up to the engine.
+async fn body_in_flight(
+    p: &Player,
+    conn: &mut Conn,
+    http: &Http,
+    engine: &mut Engine<MemoryOutput>,
+) -> TcpStream {
+    let get = http_get("/track");
+    let mut frame = strm(b's', http.port(), Ipv4Addr::UNSPECIFIED, &get);
+    frame[2] = b'f';
+    conn.send(b"strm", &frame).await;
+    let (mut sock, _) = http.accept().await;
+    sock.write_all(b"HTTP/1.0 200 OK\r\n\r\n").await.unwrap();
+    within(sock.write_all(&vec![0x55; RING + 1024]))
+        .await
+        .unwrap();
+    within(async {
+        while p.status.bytes_received.load(Relaxed) < RING as u64 {
+            time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    let mut streams = 0;
+    for c in p.engine.try_iter() {
+        streams += u32::from(matches!(c, EngineCommand::Stream(..)));
+        engine.handle(c);
+    }
+    assert_eq!(streams, 1);
+    sock
+}
+
+/// LMS starts the next track on a DSCO.
+#[tokio::test]
+async fn a_discarded_stream_sends_no_dsco_and_the_failure_of_the_next_one_does() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let http = Http::new().await;
+    let p = start(config(Some("127.0.0.1"), port(&lms)));
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    let (mut engine, events) = engine(&p.status);
+
+    let mut sock = body_in_flight(&p, &mut conn, &http, &mut engine).await;
+    engine.handle(EngineCommand::Player(PlayerCommand::Discard));
+    wait_eof(&mut sock).await;
+    conn.send(b"strm", &strm(b't', 0, Ipv4Addr::UNSPECIFIED, b""))
+        .await;
+    loop {
+        let (op, body) = within(conn.frame()).await.unwrap();
+        assert_ne!(&op, b"DSCO", "the discarded stream was told: {body:?}");
+        if &op == b"STAT" && body.starts_with(b"STMt") {
+            break;
+        }
+    }
+
+    let _sock = body_in_flight(&p, &mut conn, &http, &mut engine).await;
+    let mut seen = Vec::new();
+    for _ in 0..10_000 {
+        engine.step();
+        seen.extend(events.try_iter());
+        if matches!(seen.last(), Some(PlayerEvent::DecodeError(_))) {
+            break;
+        }
+    }
+    assert!(
+        matches!(seen.last(), Some(PlayerEvent::DecodeError(_))),
+        "{seen:?}"
+    );
+    assert_eq!(conn.expect(b"DSCO").await, [Dsco::LocalReset as u8]);
+    p.task.abort();
+}
+
+/// The next track asked before the player saw the end of the discarded one.
+#[tokio::test]
+async fn a_stream_right_after_a_discard_is_followed_as_any_other() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let http = Http::new().await;
+    let p = start(config(Some("127.0.0.1"), port(&lms)));
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    let (mut engine, _events) = engine(&p.status);
+
+    let _first = body_in_flight(&p, &mut conn, &http, &mut engine).await;
+    engine.handle(EngineCommand::Player(PlayerCommand::Discard));
+    let _second = body_in_flight(&p, &mut conn, &http, &mut engine).await;
+    engine.handle(EngineCommand::Player(PlayerCommand::Stop));
+    assert_eq!(conn.expect(b"DSCO").await, [Dsco::LocalReset as u8]);
     p.task.abort();
 }
 

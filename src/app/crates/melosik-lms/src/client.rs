@@ -20,6 +20,9 @@ const ALARM_SOUND_PAGE: usize = 100;
 /// Bounds the reading when LMS keeps announcing more entries than it sends.
 const ALARM_SOUND_PAGES: usize = 10;
 
+/// LMS writes 36 characters; the uuid is kept in a file.
+const UUID_MAX: usize = 128;
+
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RpcError {
     #[error(transparent)]
@@ -98,6 +101,15 @@ impl<T: Transport> Client<T> {
     /// A command that concerns the server and no player, e.g. `["serverstatus", "0", "50"]`.
     pub async fn server_request(&self, args: Vec<String>) -> Result<Value, RpcError> {
         self.call(Target::Server, args).await
+    }
+
+    /// What tells this server from another, whatever its address. `None`: it has none.
+    pub async fn server_uuid(&self) -> Result<Option<String>, RpcError> {
+        let r = self
+            .server_request(strings(&["serverstatus", "0", "0"]))
+            .await?;
+        let uuid = crate::json::field_str(&r, "uuid");
+        Ok(uuid.filter(|uuid| uuid.len() <= UUID_MAX))
     }
 
     pub async fn version(&self) -> Result<String, RpcError> {
@@ -908,6 +920,25 @@ mod tests {
         replies: Vec<Answer>,
     ) -> (Result<Reply, RpcError>, Vec<Value>) {
         replaced_with(Some(35), copy, volume, keep, replies)
+    }
+
+    fn uuid_from(serverstatus: Value) -> Option<String> {
+        let client = Client::new(FakeTransport::default(), MAC);
+        let reply = Ok(Some(serverstatus));
+        client.transport().replies.borrow_mut().push_back(reply);
+        let uuid = block(client.server_uuid()).unwrap();
+        let sent = client.transport().sent.borrow();
+        assert_eq!(sent[0].1["params"], json!(["", ["serverstatus", "0", "0"]]));
+        uuid
+    }
+
+    #[test]
+    fn a_server_is_known_by_the_uuid_of_its_status() {
+        let uuid = "6a1c3b52-0e3d-4b51-9c0e-0a8f5f0d2b11";
+        let status = json!({"version": "9.1.2", "uuid": uuid, "player count": 1});
+        assert_eq!(uuid_from(status).as_deref(), Some(uuid));
+        assert_eq!(uuid_from(json!({"version": "7.7.2"})), None);
+        assert_eq!(uuid_from(json!({"uuid": "x".repeat(UUID_MAX + 1)})), None);
     }
 
     fn replaced_with(

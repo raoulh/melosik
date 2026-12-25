@@ -1581,6 +1581,8 @@ buffers and the history then no longer advance together.
 The logic is `melosik-scanout`, tested on the host against whole redraws. It is called from our
 copy of Slint's `linuxkms` backend ([why, and how to update it](../../src/app/vendor/README.md)).
 
+- A frame that changes the whole page, such as a page slide, is drawn and copied whole: the copy
+  adds 3.6 ms at 720×720 ([figures](#display-path-2026-12-26)).
 - Memory: one more frame, 2 MiB at 720×720 and 4.5 MiB at 1080×1080.
 - `/dev/fb0`, a desktop window and a DRM driver whose buffers are not write-combined keep
   Slint's own path.
@@ -1691,7 +1693,7 @@ The sheet of an item, measured on 2026-12-24 the same way (loaded host, medians 
 On average a frame of the sheet costs 1.3 to 1.5 times a plain slide and less than one of the
 menu; its 95th percentile is 1.2 to 1.3 times the menu's (1.99 and 4.34 ms). The scene slides a
 sheet already filled: the frame that lays the menu out at the end of the opening slide is not in
-these figures. Not measured on the board yet.
+these figures. On the board: [Display path, 2026-12-26](#display-path-2026-12-26).
 
 armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 
@@ -1882,6 +1884,57 @@ Off-screen, a frame costs 14.7 ms on `slide`, 15.6 to 15.9 ms on `list` and 9.7 
 On screen: no tearing; small hitches while scrolling, idle and under load alike. `list`
 saturates the core under load (system CPU 100 %). Decisions: RV1106 kept (D-26),
 pre-rendered glyphs (D-27).
+
+#### Display path, 2026-12-26
+
+Pico Ultra W, project image, 720×720 screen at 48.9 Hz, pre-rendered font. "Published" is Slint's
+own path (`SLINT_KMS_NO_SHADOW_BUFFER=1`), "Display path" the one described in
+[Display path](#display-path). Both include the lighter change of title on a change of track. The
+vertical sync keeps a frame from going below about 19.7 ms.
+
+`melosik-bench`, mean / 95th percentile / max in ms per frame, and CPU of the process. `change` is
+the change of track of the app, `tick` its update of the elapsed time each second:
+
+| Scene | Published | CPU | Display path | CPU |
+|---|---|---|---|---|
+| `change` | 73.33 / 85.05 / 122.59 | 98.6 % | 24.66 / 43.94 / 86.28 | 80.1 % |
+| `fade` | 80.90 / 85.88 / 95.32 | not noted | 30.96 / 43.42 / 74.32 | 98.2 % |
+| `tick` | 55.63 / 60.27 / 85.05 | 98.6 % | 19.70 / 19.96 / 84.10 | 19.5 % |
+| `bars` | 57.87 / 62.29 / 87.63 | not noted | 19.71 / 19.72 / 78.25 | 37.5 % |
+| `sheet` | 138.77 / 151.44 / 199.35 | not noted | 31.34 / 55.12 / 81.58 | 92.9 % |
+| `slide` | 19.66 / 19.84 / 50.69 | 70.2 % | 19.88 / 21.09 / 51.28 | 98.0 % |
+| `list` | 19.68 / 19.69 / 68.80 | 87.7 % | 20.22 / 20.40 / 78.52 | 98.1 % |
+| `grid` | 19.64 / 19.89 / 50.62 | 45.0 % | 19.68 / 19.90 / 65.03 | 80.8 % |
+
+Peak RSS: 24.7 to 25.3 MiB. `sheet` is 4.4 times faster but still misses its target of 40 fps with
+a 95th percentile under 25 ms.
+
+`slide`, `list` and `grid` redraw the whole page at every frame. The copy of the page (3.6 ms) and
+the reading back in ordinary memory come on top: the CPU rises, the pace holds. With a dummy load
+of about 30 % of the core, that of a playback, they lose: `slide` goes from 25.18 to 31.83 ms per
+frame, `list` from 29.50 to 33.69 ms.
+
+The app, slides through the menu and back, with injected touches: mean gap between frames, without
+the first two gaps (the page is being built), then number of frames of the slide, press included.
+"Loaded": a loop takes about half the core, more than playback does.
+
+| Slide | Published | Display path | Published, loaded | Display path, loaded |
+|---|---|---|---|---|
+| Clock → Queue | 35.6 ms, 5.5 | 33.4 ms, 12.5 | 47.3 ms, 5 | 54.7 ms, 9.5 |
+| Queue → Browse | 22.3 ms, 7.5 | 29.4 ms, 12.5 | 32.7 ms, 5 | 49.1 ms, 9 |
+| Browse → Settings | 27.0 ms, 5.5 | 37.2 ms, 10 | 73.8 ms, 4 | 65.2 ms, 7 |
+| Settings → Browse (back) | 80.9 ms, 7.5 | 40.2 ms, 10.5 | gaps above 150 ms | 65.9 ms, 8 |
+| Alarms → Browse (back) | 73.8 ms, 8 | 36.1 ms, 11 | gaps above 150 ms | 60.1 ms, 9 |
+| Queue → Now playing | 61.2 ms, 4 | 44.1 ms, 9 | gaps above 150 ms | 75.2 ms, 7 |
+| Now playing → Clock | 64.2 ms, 4 | 43.0 ms, 9 | gaps above 150 ms | 68.9 ms, 7 |
+| List scrolled | 19.1 ms | 19.9 ms | 28.8 ms | 20.2 ms |
+
+A lower mean under "Published" (Queue → Browse, Browse → Settings) is not a smoother slide: it
+shows fewer frames, because its first gaps, left out of the mean, are much longer (130 ms at the
+start). The menu opens at 67 ms per frame on average, against more than 150 ms before.
+
+Drawing a page slide straight in the screen buffer was tried and dropped: it is worth it only for
+flat pages, without a translucent part, and the slides of the app show more frames with the copy.
 
 ## To do
 

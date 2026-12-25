@@ -270,6 +270,9 @@ The logic is `melosik_ui::transition`, driven by the time it is given; the drawi
 `Backdrop` and `SeekBar` in `components.slint`. The durations and the number of steps are theme
 tokens (`fade-time`, `fade-steps`, `wave-rise-time`, `wave-rise-steps`), read once at launch.
 
+The areas named below are what Slint is asked to redraw. Through DRM on the board, the whole page
+is drawn at every frame today, whatever changed ([Board results](#board-results)).
+
 - **Steps, not `animate`.** Slint's `animate` redraws at every refresh of the screen. Here a
   single-shot timer sets one progress value per step: 8 steps in 300 ms for the fade, 16 in
   400 ms for the bars. A slow board skips steps and still ends on time; fewer steps leave more
@@ -1682,10 +1685,9 @@ binaries ran in turn on a loaded host, 720×720, pre-rendered font, 320 frames, 
 | `tick` | 0.83 / 0.84 / 0.89 | 0.07 / 0.09 / 0.31 |
 | `bars` | 0.27 / 0.30 / 0.36 | 0.26 / 0.29 / 0.31 |
 
-What is left at the top of `change` and `fade` are the two frames that replace the background, the
-half-way image and the last one: each draws the whole page. Not yet measured on the board.
-Before the change, a step of the fade took 50 to 60 ms there: at the same ratio these two frames
-would take about 30 ms, the limit asked for, so only a run on the board can tell.
+The two frames that replace the background, the half-way image and the last one, are still the
+longest of `change` and `fade`. The board figures are in [Board results](#board-results); the
+ratio between mean, p95 and max seen on the host does not hold there.
 
 The slides of a full list, measured later (2026-12-23) on a loaded host, medians of 5 runs of
 300 frames, pre-rendered font, so to compare within this table only:
@@ -1900,6 +1902,49 @@ Off-screen, a frame costs 14.7 ms on `slide`, 15.6 to 15.9 ms on `list` and 9.7 
 On screen: no tearing; small hitches while scrolling, idle and under load alike. `list`
 saturates the core under load (system CPU 100 %). Decisions: RV1106 kept (D-26),
 pre-rendered glyphs (D-27).
+
+#### Change of track, 2026-12-25
+
+Pico Ultra W, board image of the project (Buildroot, glibc), app stopped, no audio load,
+720×720, pre-rendered font, 320 frames. The same bench scenes were built on the code before and
+after the next cover was prepared ahead, the background went through one opaque image and the page
+was fed by smaller structs. "linuxfb" is `SLINT_BACKEND_LINUXFB=1`. Mean / p95 / max in ms:
+
+| Scene | Before, DRM | After, DRM |
+|---|---|---|
+| `change` | 171.91 / 230.28 / 266.76 | 73.23 / 84.91 / 126.36 |
+| `fade` | 216.42 / 230.36 / 232.63 | 80.90 / 85.88 / 95.32 |
+| `tick` | 55.98 / 60.77 / 90.62 | 55.83 / 59.88 / 88.65 |
+| `bars` | 58.11 / 62.09 / 86.35 | 57.87 / 62.29 / 87.63 |
+
+| Scene | Before, off-screen | After, off-screen | After, linuxfb |
+|---|---|---|---|
+| `change` | 35.66 / 71.86 / 80.50 | 12.89 / 30.30 / 36.01 | 19.57 / 42.01 / 78.04 |
+| `fade` | 69.16 / 75.72 / 142.59 | 19.75 / 29.80 / 35.50 | 30.62 / 41.65 / 67.46 |
+| `tick` | 13.04 / 13.23 / 23.09 | 2.15 / 2.40 / 7.91 | 5.24 / 5.61 / 36.25 |
+| `bars` | 5.25 / 5.67 / 6.57 | 5.17 / 5.48 / 10.10 | not run |
+
+Peak RSS: 17.7 to 20.2 MiB before, 24.1 to 24.8 MiB after, about 26 MiB with linuxfb.
+
+Page slides through DRM on the same image: `slide` 50.8 fps, `list` 50.8 fps, `grid` 50.9 fps
+(19.7 ms per frame). Off-screen they cost 13.1, 14.7 and 8.5 ms per frame.
+
+`tick`, the one-second update of the time and of the bar, changes 3 % of the page at most. It
+costs about 56 ms through DRM and 2 ms off-screen. The cause is in the LinuxKMS software renderer
+of Slint 1.19 (`display/swdisplay/dumbbuffer.rs`, `renderer/sw.rs`):
+
+- It turns over three buffers. The one it draws in is then three frames old, a case it handles by
+  drawing the whole page.
+- It draws straight in the buffer of the screen, whose memory is slow to read, and blending reads
+  it.
+
+The fbdev path keeps one frame in ordinary memory, redraws only what changed and copies the whole
+frame. It shows what a partial redraw would give, without vertical sync. Slint's development
+branch does the same as 1.19.1 (checked 2026-12-25).
+
+Through DRM, the change divides the mean cost of a frame by 2.3 for `change` and by 2.7 for
+`fade`. The limit of no frame above 30 ms is not reached there as long as each frame draws the
+whole page. Off-screen, the p95 is about 30 ms.
 
 ## To do
 

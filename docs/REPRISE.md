@@ -373,6 +373,7 @@ State as of 2026-12-25.
   `scratch/SQ-119/notes.md` passed, except `aplay` on the default device (3.2).
 - SQ-104: the steps of `scratch/SQ-104/notes.md`, the move mode first.
 - SQ-126: measure the glass of the screen and lay it in the face (`scratch/SQ-126/notes.md`).
+- SQ-127: two starts from power off, a finger on the screen after each (`scratch/SQ-127/notes.md`).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -519,10 +520,10 @@ State as of 2026-12-25.
 
 ## Next launchable tasks
 - Code, in progress: SQ-115 (Stop during a snooze), SQ-122 (a track change lagged on the board) and
-  SQ-127 (the touch controller missing after some restarts). SQ-105 (save the queue as a playlist) is
-  launchable. Then SQ-123 (volume banner), SQ-124 (repeat
-  and shuffle), SQ-125 (play a whole list) and SQ-121 (search), one after the other: they change the
-  same files. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+  SQ-128 (the display library redraws the whole page at every frame). SQ-105 (save the queue as a
+  playlist) is launchable, better after SQ-115: both change `text.rs`. Then SQ-123 (volume banner),
+  SQ-124 (repeat and shuffle), SQ-125 (play a whole list) and SQ-121 (search), one after the other:
+  they change the same files. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come

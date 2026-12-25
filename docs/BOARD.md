@@ -82,7 +82,7 @@ task file goes to `archive/tasks/`.
 | [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure (`docs/hardware/enclosure-a.md`, To be measured on receipt); the choices are drawn (SQ-111) |
 | [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | merged (PR #82) | SQ-110 | hw-designer | hw-reviewer | ⏸ | human: buy the feet, a thin USB-C data cable and a tie (`docs/hardware/bom.md`); print the standby cap with a piece of the top; read the sizes of `docs/hardware/enclosure-a.md` (To be measured on receipt) before printing `a-drawer` |
 | [SQ-112](tasks/SQ-112.md) | An alarm survives a restart and a server cut | merged (PR #78) | SQ-88 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-112/notes.md`, first of all: does the board keep the time with mains and battery cut for 15 min? |
-| [SQ-113](tasks/SQ-113.md) | Alarms: those of the usual server survive a server found by the search | sq-113-usual-server | SQ-85, SQ-112, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 🔨 | decided by the human on 2026-12-24 (D-48), screens chosen on round 8 (A1-A) |
+| [SQ-113](tasks/SQ-113.md) | Alarms: those of the usual server survive a server found by the search | merged (PR #86) | SQ-85, SQ-112, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-113/notes.md` on the board, with two LMS; first: stop the usual one and wait for an alarm |
 | [SQ-114](tasks/SQ-114.md) | Mockup round 8: Stop during a snooze, "Current playlist", alarms of an absent server | merged (PR #83) | SQ-88, SQ-98 | ui-designer | the human's choices | ✅ | round 8 chosen and in the reference mockup; the code is SQ-115 and SQ-113 |
 | [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | sq-115-snooze-stop | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85 and SQ-103 (same screens); decided by the human on 2026-12-24 (D-48, round 8) |
 | [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses, the base and the sleeve (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the checks of `docs/hardware/power.md`; the amp stays off the battery until then |
@@ -757,8 +757,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     whole page, without changing the image: bound the painted area before the filter; it takes one
     frame per press, so a shorter flash passes; its failure message forgets `TouchPad`;
 - Alarm across a restart and a server cut, left out of SQ-112 (reviews in `scratch/SQ-112/`):
-  - with two LMS and the automatic search, the list of the server found replaces the copy when the
-    usual one falls, so the alarms disappear without a warning: SQ-113;
   - the answer still to be told is not saved: a restart before the return of the server loses it;
   - after a cut of more than 300 s LMS starts the music again by itself, heard until our `stop`: only
     the player could refuse that stream;
@@ -778,13 +776,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the way out of the amp is checked without its spacers, screws and wires: to add when its holes are
     measured, before `a-drawer`;
 - Choice of the server, left out of SQ-85 (reviews in `scratch/SQ-85/`):
-  - a player forgotten by LMS (away for more than 300 s) during a ring comes back without an alarm, which
-    ends the local ring: SQ-113;
   - a server typed by host name and the same one found by address are two rows of the list, and going
     from one to the other empties the cover cache;
   - a server that answers over HTTP but refuses the player is kept as the choice; any HTTP service that
     gives a version passes the check;
-  - an app restarted after the list of the new server was read does not take up the ring of the old one;
   - the page of a server that does not answer leaves "right." alone on a line in English;
   - the covers of the old server may still show when emptying the cache fails; the "address" of a
     server is its IP for the alarms and host:port for the covers;
@@ -848,6 +843,19 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     U+3164);
   - after a join the connected network goes to the top of the list, the mockup keeps the order: to settle
     with the choice above;
+- Alarms of the usual server, left out of SQ-113 (reviews in `scratch/SQ-113/`):
+  - a transfer of the player asked by the configured server is followed without a choice on the screen;
+  - the name of a server is asked by discovery once per address and only the last one is kept: up to
+    1 s before the first list at each change of server;
+  - a stop made from another device while the player is away, or up to about 2.5 s after its return,
+    cannot be told from a player LMS forgot: the ring goes on until Stop, Snooze or its end;
+  - the device does not go back to the usual server by itself while the other one answers;
+  - the other server is not told that its music was cut at the end of a ring: seen on the bench, LMS 9.1.2
+    still shows it as playing and "Play" there does nothing until a track is chosen; "Pause" then "Play"
+    was not tried;
+  - with that banner three alarms fill the list exactly: nothing shows that a fourth one is below;
+  - the first stream of a server joined during a ring, when it comes in the same packet as the first
+    message, may not be counted: the built-in sound then goes on until Stop, Snooze or its end;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

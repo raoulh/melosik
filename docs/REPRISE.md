@@ -180,6 +180,9 @@ State as of 2026-12-24.
   [software/ui.md](software/ui.md#menu-of-an-item).
   The Network screens are merged (SQ-92): list, join with the keyboard, details, forget, and
   "Choose your network" at the first start: [software/ui.md](software/ui.md).
+  The alarms belong to the usual server (SQ-113): another server found by the search does not replace
+  them, they ring with the built-in sound and the screen says which server is missing:
+  [software/alarm.md](software/alarm.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -354,6 +357,8 @@ State as of 2026-12-24.
   [hardware/power.md](hardware/power.md#checks-before-the-first-power-up-on-battery) done.
 - SQ-92: the steps of `scratch/SQ-92/notes.md` (join, wrong password, forget, first start), after
   part 1 of `scratch/SQ-91/notes.md`.
+- SQ-113: the steps of `scratch/SQ-113/notes.md` with two servers (the usual one stopped, an alarm
+  rings, Stop, its return).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -496,8 +501,8 @@ State as of 2026-12-24.
   playlist" among the sources and the alarms of an absent server: SQ-115 and SQ-113.
 
 ## Next launchable tasks
-- Code, in progress: SQ-113 (alarms of the usual server) and SQ-104 (the queue). SQ-49 and the SQ-5
-  follow-ups wait for board measurements.
+- Code, in progress: SQ-104 (the queue). SQ-115 (Stop during a snooze, "Current playlist", minimum
+  volume) is launchable. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come

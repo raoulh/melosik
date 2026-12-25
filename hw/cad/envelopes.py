@@ -109,9 +109,63 @@ def ups_under():
 
 
 def ups():
+    """The place of the four XH connectors along the front edge is reserved over its whole width."""
     u = d.UPS
-    at = u["x0"], u["x1"], u["y0"], u["y1"]
-    return in_block(box(*at, u["z0"], d.derived()["ups_top"]) + ups_under())
+    x0, x1, y0, y1, face = u["x0"], u["x1"], u["y0"], u["y1"], u["z0"] + u["pcb"]
+    return in_block(box(x0, x1, y0, y1, u["z0"], face + u["plug"])
+                    + box(x0, x1, y0 + u["strip"], y1, face, d.derived()["ups_top"]) + ups_under())
+
+
+def fuse_axis():
+    """Height of the holder, laid on the base stuck on the floor of the drawer."""
+    return UPS_TRAY["z0"] + d.E + d.TIE_BASE["h"] + d.FUSE_HOLDER["d"] / 2
+
+
+def fuse_front():
+    """Half of the holder that is pulled off to change the fuse, collar included: it may turn."""
+    h, x, y, z = d.FUSE_HOLDER, AMP_FUSE["x"], AMP_FUSE["y0"], fuse_axis()
+    return in_block(cyl_y(x, z, h["d"], y, y + h["collar"][0])
+                    + cyl_y(x, z, h["collar_d"], y + h["collar"][0], y + h["collar"][1]))
+
+
+def amp_fuse():
+    """Holder, base and cable tie, without the head of the tie: it goes above."""
+    h, b, x, y, z = d.FUSE_HOLDER, d.TIE_BASE, AMP_FUSE["x"], AMP_FUSE["tie_y"], fuse_axis()
+    half, floor = b["side"] / 2, UPS_TRAY["z0"] + d.E
+    return fuse_front() + in_block(
+        cyl_y(x, z, h["d"], AMP_FUSE["y0"] + h["collar"][1], AMP_FUSE["y0"] + h["length"])
+        + cyl_y(x, z, h["d"] + 2 * b["tie_t"], y - b["tie_w"] / 2, y + b["tie_w"] / 2)
+        + box(x - half, x + half, y - half, y + half, floor, floor + b["h"]))
+
+
+def amp_wire_paths():
+    """BAT to the holder, holder to the terminal of the amp, terminal to BAT.
+
+    All go along the front edge of the UPS module, then between the left wall and the amp, below its
+    board. They stop beside the terminal: unscrewed, they stay there while the amp slides out.
+    """
+    w, u, f, z = AMP_WIRES, d.UPS, AMP_FUSE, fuse_axis()
+    top, y = u["z0"] + u["pcb"] + u["plug"], u["y0"] + u["strip"] / 2
+    rear, turn, high = f["y0"] + d.FUSE_HOLDER["length"], 6.0, d.derived()["amp_pcb"] + 5
+    plus, minus = w["bat"] + 1.25, w["bat"] - 1.25
+    return {
+        "BAT to fuse": ((plus, y, top), (plus, y, 23), (f["x"], y, 23), (f["x"], f["y0"] - 7, 23),
+                        (f["x"], f["y0"] - 7, z), (f["x"], f["y0"], z)),
+        "fuse to amp": ((f["x"], rear, z), (f["x"], rear + turn, z), (f["x"], rear + turn, 28),
+                        (f["x"], u["y0"] + 0.5, 28), (w["plus"], u["y0"] + 0.5, 28),
+                        (w["plus"], u["y0"] + 0.5, 46), (w["plus"], w["end"], 46), (w["plus"], w["end"], high)),
+        "amp to BAT": ((minus, y, top), (minus, y, 23), (w["minus"], y, 23), (w["minus"], y, 42),
+                       (w["minus"], w["end"] - 5, 42), (w["minus"], w["end"] - 5, high)),
+    }
+
+
+def amp_wires():
+    wires = Part()
+    for name, points in amp_wire_paths().items():
+        path = FilletPolyline(*points, radius=AMP_WIRES["bend"])
+        radius = d.AMP_WIRE["d"] / 2 + (d.AMP_SLEEVE["wall"] if name == "BAT to fuse" else 0)
+        wires += sweep(Plane(path @ 0, z_dir=path % 0) * Circle(radius), path)
+    return in_block(wires)
 
 
 def amp():
@@ -359,6 +413,8 @@ ENVELOPES = {
     "screen-ribbon": screen_ribbon,
     "ups": ups,
     "amp": amp,
+    "amp-fuse": amp_fuse,
+    "amp-wires": amp_wires,
     "bridge": bridge,
     "rp2040": rp2040,
     "usb-plug": usb_plug,

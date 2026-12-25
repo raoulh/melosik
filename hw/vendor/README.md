@@ -16,7 +16,9 @@ The dimensions taken from them are copied, with their source, into
 | Luckfox Lyra Ultra W | https://github.com/LuckfoxTECH/Luckfox-Lyra-docs | STEP, DXF and PoE module of the Lyra |
 | Dayton RS100-4 | https://www.daytonaudio.com/images/resources/3D-Scans/rs100-4_and_-8_3D_Files.zip | speaker envelope, displaced volume |
 | HiFiBerry Amp4 | https://www.hifiberry.com/wp-content/uploads/2023/09/amp4.zip | board and standoff dimensions |
-| Waveshare UPS Module 3S | https://www.waveshare.com/img/devkit/accBoard/UPS-Module-3S/UPS-Module-3S-details-size.jpg | board dimensions (drawing, no STEP found) |
+| Waveshare UPS Module 3S | https://www.waveshare.com/img/devkit/accBoard/UPS-Module-3S/UPS-Module-3S-details-size.jpg | board dimensions (drawing) |
+| Waveshare UPS Module 3S, STEP (read 2026-12-24) | https://files.waveshare.com/upload/3/38/UPS_Module_3Sstep.zip | cell holder, holes; the XH connectors are not in it |
+| Waveshare UPS Module 3S, DXF (read 2026-12-24) | https://files.waveshare.com/upload/f/f6/UPS_Module_3Sdxf.zip | board outline, holes |
 | Luckfox LF40-720720-ARK screen | https://www.luckfox.com/image/catalog/LCD-OLED/LF40-720720-ARK/LF40-720720-ARK-details-size.jpg | glass, active area, adapter board; tail scaled on the drawing (no STEP found) |
 
 ## Datasheets
@@ -38,6 +40,14 @@ The dimensions taken from them are copied, with their source, into
 | Infineon KIT_40W_AMP_HAT_ZW, user manual | https://www.infineon.com/assets/row/public/documents/24/44/infineon-class-d-audio-amplifier-evaluation-board-kit-40w-amp-hat-zw-usermanual-en.pdf |
 | Infineon KIT_40W_AMP_HAT_ZW, application note | https://www.mouser.com/datasheet/2/196/Infineon-KIT_40W_AMP_HAT_ZW-ApplicationNotes-v01_0-1775652.pdf |
 | Waveshare UPS Module 3S | https://www.waveshare.com/wiki/UPS_Module_3S |
+| Waveshare UPS Module 3S, schematic (read 2026-12-24) | https://files.waveshare.com/wiki/UPS%20Module%203S/Ups01.pdf |
+| ABLIC S-8254A, battery protection of that module (read 2026-12-24) | https://www.ablic.com/en/doc/datasheet/battery_protection/S8254A_E.pdf |
+| JST XH connector (copy, read 2026-12-24) | https://pcb.mit.edu/labs/lab_01_Altium/eXH.pdf |
+| Littelfuse 215 fuse (copy, read 2026-12-24) | https://elog.ph.ed.ac.uk/AIDA/180623_023435/2290195.pdf |
+| ESKA 121710 fuse holder (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/C400/ESKA-SICHERUNGSHALTER.pdf |
+| HellermannTyton MB2APT-A adhesive base (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/C700/HT%20151-02243.pdf |
+| Belden 9921, AWG 22 reference wire (read 2026-12-24) | https://catalog.belden.com/techdata/EN/9921_techdata.pdf |
+| PX-55 heat-shrink sleeve, FREI SDH 3,2 SW (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/D800/DATENBLATTPX55.pdf |
 | Dayton RS100-4 | https://www.daytonaudio.com/images/resources/295-378-dayton-audio-rs100-4-spec-sheet-revised.pdf |
 | Dayton DMA105-PR | https://www.daytonaudio.com/images/resources/295-597--dayton-audio-dma105-pr-specification-sheet.pdf |
 | Dayton RS100-4, copy read on 22 Dec 2026 | https://docs.soundimports.eu/pdf_dayton%20audio_RS100-4_1.pdf |

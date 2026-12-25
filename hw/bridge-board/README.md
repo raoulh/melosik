@@ -12,8 +12,14 @@ The board is built by hand on a prototyping board, from this schematic: no PCB i
 positions below hold for both. What names KiCad, layers or copper serves only if a PCB is drawn
 one day.
 
-**The board has never been built.** The values below are computed from the sources listed at
-the end; what no source gives is marked "to be measured".
+**One board is built by hand and works** ([bench log](../../docs/hardware/bench-log.md#2026-12-24),
+2026-12-24), the amp supplied first, then USB: the amp answers on I2C and reports no error, and the
+sound comes out at 48 and 44.1 kHz with GP8, GP9 and GP11 driven by the firmware. On that board only
+R8, R10 and R12 were read with an ohmmeter.
+
+The other values below are computed from the sources listed at the end. No voltage, current or edge
+was measured on the board: what is marked "to be measured" still is, and the levels are checked in the
+[first power-up](../../src/bridge/README.md#first-power-up-of-the-bridge-board).
 
 ## Nets
 
@@ -76,6 +82,7 @@ Limits used: MA12070P logic inputs, VIH 2 V min and VIL 0.8 V max (Table 6-1); R
   170 Ω, plus 100 and 22 Ω, 292 Ω. With 30 pF of load (assumed) the time constant is 9 ns,
   against a BCLK half period of 163 ns at 48 kHz. The firmware takes 44.1 and 48 kHz; at 96 kHz,
   81 ns, it is margin only.
+- The hand-built board plays at both rates without an amp error. That does not give the margin.
 - **To be measured**: the edges on TP1 to TP3. The input capacitance and the setup and hold
   times of the MA12070P are not published. If an edge takes more than about 40 ns, change the
   firmware, not the resistors: fast slew first, then 8 mA of drive (today slow slew, 4 mA).
@@ -85,6 +92,8 @@ Limits used: MA12070P logic inputs, VIH 2 V min and VIL 0.8 V max (Table 6-1); R
 - 1.5 mA at 3.3 V, under the 4 mA of the RP2040 pad. The MA12070P datasheet gives 2.2 kΩ for
   400 kHz. A 300 ns rise allows 300 / (0.847 × 2.2 k) = 161 pF of bus.
 - The amp has none: SDA and SCL read about 1.15 V with the amp alone.
+- On the hand-built board, no I2C failure while the bridge polls the amp, idle or playing
+  ([bench log](../../docs/hardware/bench-log.md#playback-from-lms-and-change-of-rate)).
 
 ### Q1, R6 and R7, /ENABLE
 
@@ -104,6 +113,7 @@ current is chosen for the smallest pull-up Q1 can hold low.
 - Floating, GP8 leaks 1 µA at most: 1 µA × 4.7 k = 5 mV on the base, Q1 off, 50 nA in the
   collector. Even with the internal pull-up of the RP2040 (50 kΩ at least) the base stays at
   0.28 V.
+- On the hand-built board Q1 enables the amp, which plays. The level of pin 8 was not read.
 - **To be measured**: the current from pin 8 to GND, through an ammeter, amp powered. Above
   6 mA, fit 1 kΩ for R6.
 
@@ -118,10 +128,10 @@ current is chosen for the smallest pull-up Q1 can hold low.
 - **To be measured** on pins 10 and 11, ohmmeter to GND, amp unpowered: a pull-down of the amp
   under 4.8 kΩ would bring the high level under 2 V. Then fit 470 Ω or less for R8 or R10.
 - **To be measured**: what pin 11 needs. It drives the booster of the amp, not the MA12070P, and
-  its threshold is not published. It is only known to start at 3.3 V and to be off at 0 V.
-- Not proven: that header pin 10 reaches the /MUTE pin of the MA12070P on the V3.2. With pin 10
-  at 3.3 V the amp gave no sound on 2026-12-21
-  ([bench log](../../docs/hardware/bench-log.md#no-sound-from-the-amp-pro-v32)).
+  its threshold is not published. It is only known to start at 3.3 V and to be off at 0 V, and
+  the amp plays with GP11 high through R10 and R11: 3.0 V computed, not read.
+- Not proven: that header pin 10 reaches the /MUTE pin of the MA12070P on the V3.2. The amp plays
+  with GP9 high, which does not show that GP9 low mutes it.
 
 ### R12, /ERROR: 2.2 kΩ
 
@@ -132,6 +142,8 @@ current is chosen for the smallest pull-up Q1 can hold low.
 - The internal pull-down of the RP2040, on after a reset, loads the pull-up of the amp, whose
   value is unknown. The firmware must turn it off, and ignore /ERROR while the amp is off:
   the line then reads low.
+- On the hand-built board the firmware reads the line high, idle and playing. No error was present,
+  so the low level has not been seen.
 
 ### C1 and C2
 
@@ -150,6 +162,8 @@ capacitors are on the RP2040-Zero. The load of this board on 3V3 is 3 mA (R4 and
 | USB on, amp off, lines high or running | 0 V | 2.7 mA at most | 2.7 mA at most | 22 mA peak a line, 33 mA on average for the three | off; 42 mA on average into the amp |
 | Bridge not plugged | 4.2 V | 0.2 V read | 0 V read | - | disabled, muted, booster off |
 
+- The last row and the 4.2 V of pin 8 were read on the amp alone. The other levels and currents are
+  computed, not read on a board.
 - **Supply order: the amp first, then USB. To stop, USB first, then the amp.** The firmware runs
   BCLK and LRCLK from its boot, amp there or not: without the amp they push about 22 mA on average
   into it. The resistors keep the RP2040 under its limit; nothing published says what an unpowered
@@ -164,23 +178,24 @@ capacitors are on the RP2040-Zero. The load of this board on 3V3 is 3 mA (R4 and
 
 ## Bill of materials
 
-Prices: none was read; about €5 in all without the prototyping board (estimated).
+Prices: none was read; about €5 in all without the prototyping board (estimated). "Not noted": the
+hand-built board exists, but the exact part soldered on it was not recorded.
 
 | Reference | Value | Footprint | Qty | Part | In hand |
 |---|---|---|---|---|---|
 | U1 | RP2040-Zero | `bridge-board:RP2040-Zero`, on the **underside** | 1 | AYWHP RP2040-Zero, clone of the Waveshare | yes |
-| J1 | 2×20 female, 2.54 mm | `PinSocket_2x20_P2.54mm_Vertical`, on the **underside** | 1 | socket, 8.5 mm high (assumed) | to buy |
+| J1 | 2×20 female, 2.54 mm | `PinSocket_2x20_P2.54mm_Vertical`, on the **underside** | 1 | socket, 8.5 mm high (assumed) | yes, not noted |
 | Q1 | 2N3904 | `TO-92_W4.0mm_StaggerEven_Horizontal_FlatSideDown` | 1 | onsemi 2N3904 or equal, TO-92 | yes |
-| R1, R2, R3 | 100 Ω | `R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal` | 3 | 1/4 W, 1 or 5 % | to buy |
+| R1, R2, R3 | 100 Ω | `R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal` | 3 | 1/4 W, 1 or 5 % | yes, not noted |
 | R4, R5, R6, R12 | 2.2 kΩ | same | 4 | same | yes |
 | R7 | 4.7 kΩ | same | 1 | same | yes |
-| R8, R10 | 1 kΩ | same | 2 | same | to buy |
-| R9, R11 | 10 kΩ | same | 2 | same | to buy |
-| C1 | 100 nF | `C_Disc_D3.8mm_W2.6mm_P2.50mm` | 1 | KEMET C315C104K5R5TA (X7R), upright | to buy |
-| C2 | 10 µF, 25 V | `C_Disc_D5.0mm_W2.5mm_P2.50mm`, mounted **lying** | 1 | KEMET C320C106K3R5TA class (X7R) | to buy |
-| JP1, JP2 | 1×2, 2.54 mm, right angle | `PinHeader_1x02_P2.54mm_Horizontal` | 2 | pin header and jumper cap | to buy |
+| R8, R10 | 1 kΩ | same | 2 | same | yes |
+| R9, R11 | 10 kΩ | same | 2 | same | yes, not noted |
+| C1 | 100 nF | `C_Disc_D3.8mm_W2.6mm_P2.50mm` | 1 | KEMET C315C104K5R5TA (X7R), upright | yes, not noted |
+| C2 | 10 µF, 25 V | `C_Disc_D5.0mm_W2.5mm_P2.50mm`, mounted **lying** | 1 | KEMET C320C106K3R5TA class (X7R) | yes, not noted |
+| JP1, JP2 | 1×2, 2.54 mm, right angle | `PinHeader_1x02_P2.54mm_Horizontal` | 2 | pin header and jumper cap | yes, not noted |
 | TP1 to TP13 | pad, hole Ø1.0 mm | `TestPoint_THTPad_D2.0mm_Drill1.0mm` | 13 | none, bare pads | - |
-| for U1 | male strip, 1 row, 2.54 mm | - | 1 | 23 pins, cut in 9 + 5 + 9; plastic 2.54 mm high, as Harwin M20-999 | to buy |
+| for U1 | male strip, 1 row, 2.54 mm | - | 1 | 23 pins, cut in 9 + 5 + 9; plastic 2.54 mm high, as Harwin M20-999 | yes, not noted |
 | for U1 | USB cable that ends in USB-C, other end cut and [soldered under the Luckfox](../../docs/hardware/enclosure-a.md#route-of-the-usb-cable-of-the-bridge) | - | 1 | **to be chosen before U1 is placed**: its plug sets the place of U1 | to buy |
 
 The footprint of C2 only gives its two holes; it draws an upright disc. KiCad has none for a radial
@@ -445,13 +460,14 @@ LED faces the tray.
 | USB-C past the edge | - | 1.21 mm |
 
 The board in hand is an AYWHP clone: **measure its outline, its pitch, the distance between the
-rows and the pinout printed on it before building the board**. Its holes, if they are 0.90 mm like
+rows and the pinout printed on it before drawing a PCB**. Its holes, if they are 0.90 mm like
 the original, are tight for a square 0.64 mm pin (0.905 mm across the corners): try a strip
 first.
 
 ## Before ordering the PCB
 
-No PCB is ordered: the same list goes before the first solder joint on the prototyping board.
+No PCB is ordered. The hand-built board works, but none of these measurements is recorded for it: go
+through the list before a PCB is drawn or another board is built.
 
 | To measure | Why | What changes |
 |---|---|---|
@@ -467,15 +483,17 @@ No PCB is ordered: the same list goes before the first solder joint on the proto
 | Socket bought: height, length of its solder tails | 8.5 mm assumed; tails not published | board plane; tails cut above 6 mm |
 | Pin 8 to GND through an ammeter, amp on | pull-up unknown | R6 1 kΩ above 6 mA |
 | Pins 10 and 11 to GND, ohmmeter, amp off | pull-downs unknown | R8, R10 if under 4.8 kΩ |
-| Booster with pin 11 through 1 kΩ, 10 kΩ to GND | threshold unknown | R10 |
+| Level of pin 11 with GP11 high | the amp plays with these values; threshold unknown | R10 |
 | Continuity from header pin 10 to pin 34 of the MA12070P | mute not proven | the use of GP9 |
 
-The three electrical tests of the values can be done on the breadboard with the same resistors.
+Pins 8, 10 and 11 to GND are read on the amp with the board unplugged, otherwise R9 and R11 are in
+parallel with its pull-downs. The level of pin 11 is read with the board fitted.
 
 ## Before the first power-up
 
 **Order of the supplies: the amp first, then USB. To stop, USB first, then the amp.** The AMP Pro
-manual forbids plugging or unplugging its header with the power on: remove both supplies first.
+manual forbids plugging or unplugging its header with the power on: remove both supplies first. These
+steps are for a board just built or rewired.
 
 1. **Flash the firmware of this wiring before the board goes on the amp.** It must drive GP8 as an
    active-high enable. An older build, made for the bench wiring, holds GP8 high from its boot: Q1
@@ -515,6 +533,8 @@ Datasheets and drawings are not in the repository; URLs in
 - Voltages on the amp header, 22 Ω resistors:
   [bench log](../../docs/hardware/bench-log.md#amp-pro-header-voltages-and-enable-current),
   2026-12-19.
+- Hand-built board, resistances and playback:
+  [bench log](../../docs/hardware/bench-log.md#2026-12-24), 2026-12-24.
 - MA12070P datasheet, Infineon V1.1 (2022-02-09): Table 6-1 p.8, I2C p.25-26.
 - RP2040 datasheet: Table 346 p.292, Tables 635 and 636 p.588, Table 643 p.590-591,
   Table 646 p.591-592.

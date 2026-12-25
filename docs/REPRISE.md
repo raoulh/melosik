@@ -344,6 +344,9 @@ State as of 2026-12-24.
   and a snooze, Stop with the Wi-Fi cut).
 - SQ-85: the 38 steps of `scratch/SQ-85/notes.md` (no server, address typed, change between two real
   servers, alarm rung during the change).
+- SQ-116: the amp is not connected to the battery before the parts are bought, the sizes read
+  (`scratch/SQ-116/notes.md`) and the checks of
+  [hardware/power.md](hardware/power.md#checks-before-the-first-power-up-on-battery) done.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains

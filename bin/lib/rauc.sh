@@ -6,21 +6,31 @@
 # stays with the human: docs/software/system.md, "Signing".
 SQ_RAUC_KEYS=${SQ_RAUC_KEYS:-$SCRATCH/keys/rauc-dev}
 
+# A hash of every file the build reads: the Dockerfile and the BusyBox patches, if any, names
+# included.
 sq_rauc_image_tag() {  # sq_rauc_image_tag <worktree>
-    local df=$1/src/system/container/rauc/Dockerfile
-    [ -f "$df" ] || { echo "no $df" >&2; return 2; }
-    echo "melosik-rauc:$(sha256sum "$df" | cut -c1-12)"
+    local sys=$1/src/system sums
+    [ -f "$sys/container/rauc/Dockerfile" ] ||
+        { echo "no $sys/container/rauc/Dockerfile" >&2; return 2; }
+    sums=$(
+        cd "$sys" && LC_ALL=C || exit 2
+        set -- container/rauc/Dockerfile
+        for f in patches/busybox/*; do [ ! -e "$f" ] || set -- "$@" "$f"; done
+        sha256sum "$@"
+    ) || return 2
+    echo "melosik-rauc:$(sha256sum <<<"$sums" | cut -c1-12)"
 }
 
 sq_rauc_image() {  # sq_rauc_image <worktree>
-    local dir=$1/src/system/container/rauc tag
+    local sys=$1/src/system tag
     tag=$(sq_rauc_image_tag "$1") || return 2
     if ! docker image inspect "$tag" >/dev/null 2>&1; then
         mkdir -p "$SCRATCH/cache"
         (
             flock 9
             docker image inspect "$tag" >/dev/null 2>&1 ||
-                nice -n 19 docker build --label melosik.image=rauc -t "$tag" "$dir" >&2
+                nice -n 19 docker build --label melosik.image=rauc -t "$tag" \
+                    -f "$sys/container/rauc/Dockerfile" "$sys" >&2
         ) 9>"$SCRATCH/cache/rauc-image.lock" || return 2
     fi
     echo "$tag"

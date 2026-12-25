@@ -286,7 +286,8 @@ t_image() {
         --config-ref "$1/src/system/melosik/enclosure-a.toml" --dts "$out/board.dts" \
         --input-codes "$out/input-event-codes.h" --kernel-config "$out/kernel/.config" \
         --busybox-fragment "$1/src/system/board/pico-ultra-w/busybox.fragment" \
-        --busybox-config "${bb:-$out/buildroot/build/busybox/.config}"
+        --busybox-config "${bb:-$out/buildroot/build/busybox/.config}" \
+        --busybox-tested "$1/src/system/container/rauc/Dockerfile"
 }
 
 # The RAUC container is built once (a few minutes cold), then the run takes seconds.
@@ -296,7 +297,7 @@ t_rauc_bundle() {
     sq_rauc "$1" none sh /work/src/system/scripts/test_bundle.sh
 }
 
-# Debian's dash in the RAUC container rather than the host's sh: closer to the board's ash.
+# In the RAUC container: dash, and the BusyBox of the image, whose ash runs them on the board.
 t_update_scripts() {
     # shellcheck source=rauc.sh
     . "$SQ_LIB/rauc.sh"

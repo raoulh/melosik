@@ -58,6 +58,7 @@ jobs:
       - &restore
         name: Restore caches
         timeout-minutes: 10
+        continue-on-error: true
         id: cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
@@ -68,15 +69,25 @@ jobs:
             verify-${{ hashFiles('src/container/Dockerfile', 'src/container/bench/**') }}-
             verify-
 
+      # A restore cut off leaves half-extracted folders, which would break the build.
+      - &drop-partial
+        name: Drop a partial restore
+        timeout-minutes: 10
+        if: steps.cache.outcome != 'success'
+        continue-on-error: true
+        run: rm -rf scratch/cache
+
       # bin/ tags and builds the images itself; loading them only skips the long cargo install.
       - &load-images
         name: Load cached images
         timeout-minutes: 10
+        continue-on-error: true
         run: bash bin/lib/ci.sh load-images
 
       # A PR never saves the cache, so the tars only take disk next to the loaded images.
       - name: Drop the image tars
         timeout-minutes: 10
+        continue-on-error: true
         if: github.event_name == 'pull_request'
         run: rm -f scratch/cache/images/*.tar
 
@@ -154,10 +165,12 @@ jobs:
       - *checkout
       - *free-disk
       - *restore
+      - *drop-partial
       - *load-images
 
       - name: Drop the image tars
         timeout-minutes: 10
+        continue-on-error: true
         run: rm -f scratch/cache/images/*.tar
 
       - name: LMS bench

@@ -112,6 +112,8 @@ by image. The image carries `melosik.image=rust` (`cad` for the CAD one).
   registry, target dirs, and the images of the current commit, `sq_current_images`: Rust, RAUC,
   CAD and bench, via `docker save`). The pinned LMS image is not cached: pulled by digest it has
   no tag, and `docker save` then writes no name, so after a `docker load` it is pulled again.
+  A restore or load that fails or times out leaves the job cold, not red: the half-extracted
+  folders are removed.
 - Only a push on `main` saves the cache, from the job `verify`; a PR restores it. A PR is
   therefore cold until `main` has saved a cache, and a PR never evicts `main`'s entry. Without
   a cache `lms-bench` builds the Rust image and the dependencies itself.

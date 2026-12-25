@@ -436,13 +436,19 @@ expect 0 '^none \(step ui_captures skipped or failed\)$' "captures: empty folder
 [ ! -e "$CP/out/captures" ] || { echo "FAIL captures: stale files kept under none"; failed=1; }
 rm -rf "$CP" "$SCRATCH/cache/target/$(basename "$CPW")"
 
+# A copy of ci.sh in its own repository: a regression that falls back on $SCRATCH/cache must
+# not reach the shared one. Without the .git, git would find the real repository above.
+CIF=$SCRATCH/tmp/bin-contract-ci-$(basename "$WT")
+rm -rf "$CIF" && mkdir -p "$CIF/bin" && cp -r "$SQ_LIB" "$CIF/bin/" && git -C "$CIF" init -q
+ci() { [ -d "$CIF/.git" ] && bash "$CIF/bin/lib/ci.sh" "$@"; }
+
 # The CI cache clean-up: a dependency stays, what the project builds goes.
 CC=$SCRATCH/tmp/bin-contract-cache-$(basename "$WT")
 prof=$CC/target/wt/debug
 rm -rf "$CC" && mkdir -p "$prof"/{build/serde/h/out/tmp,build/fixture/h/out,incremental/fixture-h}
 touch "$prof/.cargo-lock" "$prof/build/serde/h/out/tmp/keep" "$prof/build/fixture/h/out/lib" \
     "$prof/incremental/fixture-h/dep-graph" "$prof/melosik"
-expect 0 'removed build folders' "cache: prune" bash "$SQ_LIB/ci.sh" prune "$CC" "$FX"
+expect 0 'removed build folders' "cache: prune" ci prune "$CC" "$FX"
 if [ -f "$prof/build/serde/h/out/tmp/keep" ] && [ -f "$prof/.cargo-lock" ] &&
     [ ! -e "$prof/build/fixture" ] && [ ! -e "$prof/incremental" ] && [ ! -e "$prof/melosik" ]; then
     echo "ok   cache: a dependency is kept, the project's crate is removed"
@@ -459,7 +465,7 @@ SC=$ST/cache
 rm -rf "$ST" && mkdir -p "$ST/wt/src"/{container,app,bridge} "$SC"/{target,cargo}
 echo image >"$ST/wt/src/container/Dockerfile"
 echo app >"$ST/wt/src/app/Cargo.lock"
-stamp() { bash "$SQ_LIB/ci.sh" stamp "$SC" "$@"; }
+stamp() { ci stamp "$SC" "$@"; }
 # cached <label> <number of cached folders left>
 cached() {
     local n=0 d
@@ -488,7 +494,7 @@ cached "stamp: same files drop nothing" 2
 echo changed >>"$ST/wt/src/app/Cargo.lock"
 expect 0 'dropping the cached' "stamp: changed lock file" stamp "$ST/wt"
 cached "stamp: a changed lock file drops the folders again" 0
-rm -rf "$ST"
+rm -rf "$ST" "$CIF"
 
 # A partial run leaves no result a full one reuses. A copy of the runner with a stub build and
 # test, in its own repository so that its scratch/ is not the real one.

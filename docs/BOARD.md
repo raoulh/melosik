@@ -16,7 +16,7 @@ task file goes to `archive/tasks/`.
 | [SQ-37](tasks/SQ-37.md) | Player: group sync, timed commands | merged (`7b65160`) | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-37/notes.md` (S1 to S10, P1 to P8), after SQ-4 and SQ-5 |
 | [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
 | [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | merged (PR #7) | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-40/notes.md` (G1 to G4, O1, C1, D1, D1b, D2, D3); G4, C1, D2 and D3 with the board kit now, the rest after SQ-4 and SQ-5; the expected results of G3 and G4 are replaced by R2 to R5 of `scratch/SQ-46/notes.md` |
-| [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | merged (PR #10) | SQ-2 | implementer | reviewer | ⏸ | human: flash the image, then the on-board protocol in `scratch/SQ-4/notes.md` (sections 1 to 8, with 3b power cuts and 3c damaged `/data`) |
+| [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | merged (PR #10) | SQ-2 | implementer | reviewer | ⏸ | flashed on 2026-12-24, runs on the board since 2026-12-25 (network, picture, touch, sound, 107 min of playback); left: power cuts (3b), damaged `/data` (3c) and boot time in `scratch/SQ-4/notes.md`, on the image of SQ-119 |
 | [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | merged (PR #11) | SQ-40 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-46/notes.md` (R0 to R11); R0, R3, R5 and R6 with the board kit, the others after SQ-4 and SQ-5 |
 | [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
@@ -87,7 +87,7 @@ task file goes to `archive/tasks/`.
 | [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | sq-115-snooze-stop | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85 and SQ-103 (same screens); decided by the human on 2026-12-24 (D-48, round 8) |
 | [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses, the base and the sleeve (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the checks of `docs/hardware/power.md`; the amp stays off the battery until then |
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
-| [SQ-119](tasks/SQ-119.md) | Image: what the first boot on the board showed | sq-119-image-first-boot | SQ-4, SQ-5, SQ-9, SQ-77 | implementer | reviewer, embedded-reviewer | 🔨 | first boot on 2026-12-25: no `/data`, no network, no sound, a stop that never comes back; repaired by hand on slot B of the board |
+| [SQ-119](tasks/SQ-119.md) | Image: what the first boot on the board showed | merged (PR #90) | SQ-4, SQ-5, SQ-9, SQ-77 | implementer | reviewer, embedded-reviewer | ⏸ | human: sections 1 to 6 of `scratch/SQ-119/notes.md` (image on slot A, backlight, interfaces, ALSA, stop and reboot times, tries, boot script); slot A holds the faulty image of 2026-12-24 until then |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -857,6 +857,33 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - with that banner three alarms fill the list exactly: nothing shows that a fourth one is below;
   - the first stream of a server joined during a ring, when it comes in the same packet as the first
     message, may not be counted: the built-in sound then goes on until Stop, Snooze or its end;
+- Board image after the first boot, left out of SQ-119 (reviews in `scratch/SQ-119/`):
+  - one ALSA line in the log every 5 s while the bridge is unplugged;
+  - `regulatory.db` is missing, so the Wi-Fi country stays the world domain;
+  - on a bare board the button and knob inputs float: phantom keys, a bench config without inputs is
+    needed at each boot;
+  - `udhcpc` broadcasts a discover about every 3 s on the interface without a network: not examined;
+  - the procedure that writes a new boot script does not have the old one saved in the form
+    `fw_setenv -s` reads (`docs/software/system.md`): add it with the results of the board;
+  - a try counter that is not a number never runs out; nothing writes one;
+  - `bin/README.md` is behind in three places: `update_scripts` (dash, then BusyBox, in the container),
+    the tag of `rauc_bundle`, the list of checks of `image`;
+  - nits of the code review, findings 3 to 10 of `review-code-1.md`.
+- Seen while the board played on 2026-12-25 (records in `scratch/SQ-4/notes.md`):
+  - one output underrun in 107 minutes, at two track changes within 1.5 s, the second one converted from
+    22.05 kHz, while a waveform started;
+  - a waveform takes 11 to 19 s of the whole core (nice 19); libinput then says that touches are read
+    25 to 128 ms late;
+  - a cover LMS answers with an HTTP 500 is asked again every minute while its row is shown;
+  - `SlimBrowse action with a non-scalar cmd ignored`, several times on a real library.
+- Voice control, an idea of the human put aside on 2026-12-25 (💤, not to be started without them): the
+  Pico Ultra W has a microphone (capture of `rv1106acodec`), NEON and an NPU never tried; playback leaves
+  about 70 % of the core and 157 MB of RAM. Within reach on the board: a wake word and a few fixed commands;
+  free speech needs a server at home or on line. To solve: a hole for the microphone in the enclosure,
+  loud music or an alarm over the voice, privacy (off by default, a visible state).
+- Alarms of the usual server, last nits of SQ-113 (`scratch/SQ-113/review-embedded-4-7ba2d20.md`):
+  `docs/software/alarm.md` should say "at the end of the ring or at a change of server" about the stream
+  dropped, and one `old` text of `docs/tasks/SQ-8.mut.json` is no longer in `melosik-player/src/engine.rs`.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

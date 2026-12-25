@@ -312,13 +312,16 @@ mod tests {
 
     #[test]
     fn a_name_is_shown_without_what_cannot_be_seen() {
-        for c in [
+        #[rustfmt::skip]
+        let unseen = [
             // Direction.
-            '\u{61c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202c}', '\u{202e}', '\u{2066}',
-            '\u{2069}', // No width.
-            '\u{200b}', '\u{200d}', '\u{2060}', '\u{feff}', // Separators.
+            '\u{61c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202c}', '\u{202e}', '\u{2066}', '\u{2069}',
+            // No width.
+            '\u{200b}', '\u{200d}', '\u{2060}', '\u{feff}',
+            // Separators.
             '\u{2028}', '\u{2029}',
-        ] {
+        ];
+        for c in unseen {
             let name = Ssid::new(format!("ho{c}me")).unwrap();
             assert_eq!(name.to_string(), "ho\u{fffd}me", "{c:?}");
             assert_eq!(name.as_bytes(), format!("ho{c}me").as_bytes(), "{c:?}");

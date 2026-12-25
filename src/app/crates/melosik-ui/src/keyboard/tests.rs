@@ -226,6 +226,11 @@ fn the_lines_of_a_password_are_wiped() {
         assert!(bytes.len() >= 7);
         assert!(bytes.iter().all(|byte| *byte == 0));
     }
+
+    let lines = keyboard.lines(75.0, &tens);
+    let before = lines::WIPED_BYTES.get();
+    drop(lines);
+    assert!(lines::WIPED_BYTES.get() - before >= "hunter2hunter2".len());
 }
 
 #[test]

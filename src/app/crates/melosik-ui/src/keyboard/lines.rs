@@ -6,6 +6,12 @@ use super::field::{Field, wiped};
 pub const SHOWN: usize = 2;
 const MASK: &str = "•";
 
+// What a drop wipes cannot be read back afterwards: a test only sees this count.
+#[cfg(test)]
+thread_local! {
+    pub(super) static WIPED_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Lines {
     pub shown: [String; SHOWN],
@@ -56,9 +62,13 @@ impl Lines {
     }
 
     pub(super) fn wipe(&mut self) -> [Vec<u8>; SHOWN] {
-        self.shown
+        let left = self
+            .shown
             .each_mut()
-            .map(|line| wiped(std::mem::take(line)))
+            .map(|line| wiped(std::mem::take(line)));
+        #[cfg(test)]
+        WIPED_BYTES.set(WIPED_BYTES.get() + left.iter().map(Vec::len).sum::<usize>());
+        left
     }
 }
 

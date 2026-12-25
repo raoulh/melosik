@@ -57,7 +57,7 @@ component Row inherits Rectangle {
         label-w: Theme.nw-lbl-w;
         chevron: false;
         inert: root.entry.fixed;
-        opacity: root.entry.dimmed ? Theme.chev-opacity : 1;
+        opacity: root.entry.dimmed ? Theme.al-off : 1;
         clicked => {
             root.clicked();
         }
@@ -76,7 +76,7 @@ component Row inherits Rectangle {
         y: Theme.row-chev-y;
         width: Theme.ic-s;
         height: Theme.ic-s;
-        opacity: root.entry.dimmed ? Theme.chev-opacity * Theme.chev-opacity : Theme.chev-opacity;
+        opacity: root.entry.dimmed ? Theme.chev-opacity * Theme.al-off : Theme.chev-opacity;
     }
 }
 

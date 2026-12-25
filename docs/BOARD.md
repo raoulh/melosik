@@ -94,7 +94,7 @@ task file goes to `archive/tasks/`.
 | [SQ-124](tasks/SQ-124.md) | Repeat and shuffle, on Now playing and on the Queue | sq-124-repeat-shuffle | SQ-104, SQ-120, SQ-122, SQ-123 | implementer | reviewer, ui-reviewer | 📋 | P1-A with the two Queue keys of P1-B; a shuffle reorders the queue |
 | [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | sq-125-play-all | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | 📋 | L1-A of round 10 |
 | [SQ-126](tasks/SQ-126.md) | Square corners for the glass of the screen, assumed values listed before each print | merged (PR #92) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: measure both sides of the glass (stop above 84.2 mm), then lay it in the filed face or in the new one (`scratch/SQ-126/notes.md`) |
-| [SQ-127](tasks/SQ-127.md) | Image: the touch controller keeps its address across restarts | sq-127-touch-address | SQ-4, SQ-119 | implementer-light | reviewer, embedded-reviewer | 👀 | the board DTS drives both lines of the GT911; ten restarts of the board left (`scratch/SQ-127/notes.md`) |
+| [SQ-127](tasks/SQ-127.md) | Image: the touch controller keeps its address across restarts | merged (PR #93) | SQ-4, SQ-119 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: cut the power of the board twice and touch the screen after each start (`scratch/SQ-127/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -905,6 +905,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the RP2040 bridge left the USB bus twice, at 21:13 and at 21:54, the second time without a restart;
     a power cycle of the port from Linux did not bring it back, plugging it again did. Contact or
     firmware: not known.
+- `image.py check` does not ask the kernel for the GT911 driver: `DRIVERS` has no `goodix,gt911`,
+  an image without `CONFIG_TOUCHSCREEN_GOODIX` would pass (SQ-127, review).
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

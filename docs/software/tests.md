@@ -279,8 +279,8 @@ back at a resume: it restarts ahead by itself, and LMS corrects it at the first 
 ([group sync](lms.md#group-sync)).
 
 `melosik_holds_its_group_offset_over_minutes` is the long run: five minutes kept in one group.
-It is outside `lms_bench`, `bin/verify` and the CI job `lms-bench` run it after it, and it prints its offsets even when it
-passes:
+It is not part of the `lms_bench` test: `bin/verify` and the CI job `lms-bench` run it
+after that test. It prints its offsets even when it passes:
 
 ```
 bin/test <worktree> lms_long

@@ -1,10 +1,10 @@
 # Merge
 
 `main` moves only through a PR whose CI is green on its head (D-32): the two jobs, `verify`
-and `lms-bench`. `main` is protected on GitHub: the `verify` check is required (not
-`lms-bench`: check it before merging), the branch must contain the latest `main`, no direct
-or force push, administrators included. The session merges; the local `bin/verify` is not a
-merge condition, it stays the tool to reproduce a red CI run.
+and `lms-bench`. `main` is protected on GitHub: both checks are required, the branch must
+contain the latest `main`, no direct or force push, administrators included. The session
+merges; the local `bin/verify` is not a merge condition, it stays the tool to reproduce a red
+CI run.
 
 ## Conditions (all)
 1. Review closed: APPROVE from every reviewer requested by the task file, or blocking points

@@ -69,11 +69,11 @@ jobs:
             verify-${{ hashFiles('src/container/Dockerfile', 'src/container/bench/**') }}-
             verify-
 
-      # A restore cut off leaves half-extracted folders, which would break the build.
+      # A failed extraction leaves partial folders, yet the action reports success, with no key.
       - &drop-partial
         name: Drop a partial restore
         timeout-minutes: 10
-        if: steps.cache.outcome != 'success'
+        if: steps.cache.outputs.cache-matched-key == ''
         continue-on-error: true
         run: rm -rf scratch/cache
 

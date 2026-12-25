@@ -808,8 +808,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - "The password is erased" is also said for an open network;
   - the "LMS server" page asks on the first frame of its slide, and its row in Settings has no pressed
     state (`inert: true`, `melosik-ui/ui/settings.slint`);
-  - the two calls that stop the search when the screen is lost (`melosik/src/main.rs`) and the wiping of
-    a typed password when it is dropped have no test that sees them disappear;
+  - the two calls that stop the search when the screen is lost (`melosik/src/main.rs`) have no test that
+    sees them disappear;
   - some invisible characters of a network name are not replaced (U+00AD, U+180E, U+2061 to U+2064,
     U+3164);
   - after a join the connected network goes to the top of the list, the mockup keeps the order: to settle

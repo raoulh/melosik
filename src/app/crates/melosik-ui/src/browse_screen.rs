@@ -7,13 +7,13 @@ use std::time::Duration;
 
 use melosik_core::{
     ActionKind, BUILT_IN_SOUND, CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuCommand, MenuOf,
-    UiCommand, UiUpdate,
+    Ticket, UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 use crate::browse::{Browse, HomeEntry, Outcome, Status, Style};
 use crate::covers::{Arrived, Covers};
-use crate::sheet_screen::Head;
+use crate::sheet_screen::{Head, moving};
 use crate::text::{Label, Lang};
 use crate::view::Model;
 use crate::window::{FIRST_WINDOW, rows_around};
@@ -57,8 +57,8 @@ enum Host {
 
 impl Host {
     /// The picker covers the editor at once, whatever moves under it.
-    fn sliding(self, ui: &AppWindow) -> bool {
-        self == Self::Page && ui.get_sliding()
+    fn moving(self, ui: &AppWindow) -> bool {
+        self == Self::Page && moving(ui)
     }
 
     fn above(self, ui: &AppWindow) -> f32 {
@@ -102,6 +102,8 @@ pub struct BrowseScreen {
     current: Option<String>,
     lang: Lang,
     sink: Rc<dyn CommandSink>,
+    /// Told of each command sent that changes the queue of the player.
+    edited: Option<Box<dyn Fn(Ticket)>>,
     covers: Covers,
     home: Rc<VecModel<BrowseHome>>,
     rows: Rc<VecModel<BrowseRow>>,
@@ -116,6 +118,7 @@ pub struct BrowseScreen {
     rows_level: i32,
     /// The row of the list `rows` starts at.
     rows_first: u32,
+    rows_total: u32,
     favorites: bool,
     /// The latest play, add or action, when it failed.
     failed: Option<(ActionKind, LmsFailure)>,
@@ -135,6 +138,7 @@ impl BrowseScreen {
             current: None,
             lang,
             sink,
+            edited: None,
             covers: Covers::new(thumbs),
             home: Rc::new(VecModel::default()),
             rows: Rc::new(VecModel::default()),
@@ -144,6 +148,7 @@ impl BrowseScreen {
             places: Vec::new(),
             rows_level: 0,
             rows_first: 0,
+            rows_total: 0,
             favorites: false,
             failed: None,
             server: String::new(),
@@ -163,6 +168,10 @@ impl BrowseScreen {
             browse: Browse::picker(lang),
             ..Self::new(lang, sink, thumbs)
         }
+    }
+
+    pub(crate) fn on_edited(&mut self, tell: impl Fn(Ticket) + 'static) {
+        self.edited = Some(Box::new(tell));
     }
 
     /// The model, for what the screen does not show.
@@ -307,6 +316,14 @@ impl BrowseScreen {
             self.rows.set_vec(Vec::new());
         }
         self.show(ui);
+    }
+
+    /// The sheet over the page is at rest: what came while it moved is asked and shown.
+    pub(crate) fn settle(&mut self, ui: &AppWindow) {
+        self.pump(ui);
+        if self.stale {
+            self.show(ui);
+        }
     }
 
     fn open_root(&mut self, ui: &AppWindow) {
@@ -478,13 +495,15 @@ impl BrowseScreen {
     fn send(&mut self, command: UiCommand) {
         if self.sink.send(command).is_err() {
             self.browse.refused();
+        } else if let (Some(tell), Some(ticket)) = (&self.edited, self.browse.edits()) {
+            tell(ticket);
         }
     }
 
     /// A refused request is marked failed and not asked again until a retry or a scroll, so
-    /// this ends. Nothing is asked while a page slides: its end comes here again.
+    /// this ends. Nothing is asked while a page or a sheet moves: its end comes here again.
     fn pump(&mut self, ui: &AppWindow) {
-        if self.host.sliding(ui) {
+        if self.host.moving(ui) {
             return;
         }
         while let Some(command) = self.browse.next_command() {
@@ -508,9 +527,10 @@ impl BrowseScreen {
         self.lang.label(label).to_owned()
     }
 
-    /// Nothing changes on a page that slides; the end of the slide shows it all.
+    /// Nothing changes on a page that slides or under a sheet that moves; `page_shown` and
+    /// `settle` show it all.
     fn show(&mut self, ui: &AppWindow) {
-        self.stale = self.host.sliding(ui);
+        self.stale = self.host.moving(ui);
         if self.stale {
             return;
         }
@@ -616,7 +636,8 @@ impl BrowseScreen {
     /// held on one loses its press. A new level or another item in a row rebuilds them too, so
     /// a press held across it does not open what comes under the finger.
     fn show_rows(&mut self, ui: &AppWindow) {
-        if self.host.sliding(ui) {
+        if self.host.moving(ui) {
+            self.stale = true;
             return;
         }
         let b = &self.browse;
@@ -644,8 +665,11 @@ impl BrowseScreen {
         let rows: Vec<BrowseRow> = (first..end).map(|i| self.row(i)).collect();
         let same = self.rows.row_count() == rows.len()
             && self.rows_level == self.level
+            // Near the end of a list that got shorter or longer, the window moves with it.
+            && (self.rows_first == first || self.rows_total == total)
             && !self.replaces(first, &rows);
         self.rows_first = first;
+        self.rows_total = total;
         if same {
             for (i, row) in rows.into_iter().enumerate() {
                 // `Image` equality compares the buffer pointers, not the pixels.

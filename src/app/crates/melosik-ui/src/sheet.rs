@@ -19,10 +19,28 @@ const FAILED_FOR: Duration = Duration::from_secs(4);
 /// `ItemMenuRequests` awaits no more than its last 10 runs.
 const MAX_RUNS: usize = 10;
 
-/// How an action known by its command is drawn.
+/// What the app does itself on the queue: the row named is the one the queue holds, followed
+/// when the queue changes, which a command of the menu is not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueueAct {
+    Play,
+    PlayNext,
+    Move,
+    Remove,
+    Clear,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Does {
+    /// Runs the command LMS gives in the menu.
+    Menu(KnownAction),
+    Queue(QueueAct),
+}
+
+/// How an action known by the app is drawn.
 #[derive(Clone, Copy, Debug)]
 pub struct Look {
-    pub action: KnownAction,
+    pub does: Does,
     pub label: Label,
     pub icon: SheetIcon,
     /// Said in the banner once it worked.
@@ -30,15 +48,18 @@ pub struct Look {
 }
 
 /// The actions of one kind of item: `keys` as big keys, `rows` before the entries of LMS.
-/// One that LMS leaves out is not drawn.
 #[derive(Clone, Copy, Debug)]
 pub struct Offer {
     pub keys: &'static [Look],
     pub rows: &'static [Look],
+    /// An action that would do nothing is drawn dimmed; otherwise it is left out.
+    pub dims: bool,
+    /// The queue has another place to move the track to.
+    pub moves: bool,
 }
 
 const PLAY_NEXT: Look = Look {
-    action: KnownAction::PlayNext,
+    does: Does::Menu(KnownAction::PlayNext),
     label: Label::PlayNext,
     icon: SheetIcon::Next,
     done: Some(Label::PlaysNext),
@@ -48,27 +69,29 @@ const PLAY_NEXT: Look = Look {
 pub const LIBRARY: Offer = Offer {
     keys: &[
         Look {
-            action: KnownAction::Play,
+            does: Does::Menu(KnownAction::Play),
             label: Label::PlayNow,
             icon: SheetIcon::Play,
             done: None,
         },
         PLAY_NEXT,
         Look {
-            action: KnownAction::AddToEnd,
+            does: Does::Menu(KnownAction::AddToEnd),
             label: Label::AddToEnd,
             icon: SheetIcon::Add,
             done: Some(Label::AddedToEnd),
         },
     ],
     rows: &[],
+    dims: false,
+    moves: false,
 };
 
-/// A track of the queue.
+/// The track playing, from Now Playing.
 pub const QUEUED: Offer = Offer {
     keys: &[
         Look {
-            action: KnownAction::Play,
+            does: Does::Menu(KnownAction::Play),
             label: Label::PlayTrack,
             icon: SheetIcon::Play,
             done: None,
@@ -76,11 +99,44 @@ pub const QUEUED: Offer = Offer {
         PLAY_NEXT,
     ],
     rows: &[Look {
-        action: KnownAction::Remove,
+        does: Does::Menu(KnownAction::Remove),
         label: Label::Remove,
         icon: SheetIcon::Trash,
         done: None,
     }],
+    dims: false,
+    moves: false,
+};
+
+/// A row of the queue.
+pub const QUEUE_ROW: Offer = Offer {
+    keys: &[
+        Look {
+            does: Does::Queue(QueueAct::Play),
+            label: Label::PlayTrack,
+            icon: SheetIcon::Play,
+            done: None,
+        },
+        Look {
+            does: Does::Queue(QueueAct::PlayNext),
+            done: None,
+            ..PLAY_NEXT
+        },
+        Look {
+            does: Does::Queue(QueueAct::Move),
+            label: Label::Move,
+            icon: SheetIcon::Move,
+            done: None,
+        },
+    ],
+    rows: &[Look {
+        does: Does::Queue(QueueAct::Remove),
+        label: Label::Remove,
+        icon: SheetIcon::Trash,
+        done: None,
+    }],
+    dims: true,
+    moves: true,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +149,7 @@ enum Act {
         title: String,
         command: MenuCommand,
     },
+    Queue(QueueAct),
 }
 
 /// A key or a row.
@@ -100,12 +157,34 @@ enum Act {
 pub struct Choice {
     pub text: String,
     pub icon: SheetIcon,
-    act: Act,
+    /// It leads to a list.
+    pub opens: bool,
+    /// None when it does nothing now: drawn dimmed, and it takes no press.
+    act: Option<Act>,
 }
 
 impl Choice {
-    pub fn opens(&self) -> bool {
-        matches!(self.act, Act::List { .. })
+    fn new(text: String, icon: SheetIcon, act: Option<Act>) -> Self {
+        Self {
+            text,
+            icon,
+            opens: matches!(act, Some(Act::List { .. })),
+            act,
+        }
+    }
+
+    pub fn dim(&self) -> bool {
+        self.act.is_none()
+    }
+
+    /// Whether it names a track of the queue by its index, which is not to be trusted while the
+    /// queue changes. Clearing names none.
+    pub fn names_an_index(&self) -> bool {
+        match &self.act {
+            Some(Act::Queue(act)) => *act != QueueAct::Clear,
+            Some(Act::Run { command, .. } | Act::List { command, .. }) => command.names_an_index(),
+            None => false,
+        }
     }
 }
 
@@ -124,6 +203,7 @@ pub enum Content {
 pub enum Pressed {
     Run(LmsRequest),
     List { title: String, command: MenuCommand },
+    Queue(QueueAct),
 }
 
 /// What an answer changed.
@@ -155,6 +235,8 @@ struct Run {
     done: Option<Label>,
     plays: bool,
     changes: bool,
+    /// It changes the queue.
+    edits: bool,
     from: Option<u64>,
 }
 
@@ -204,6 +286,57 @@ impl Sheet {
         self.requests.open(of)
     }
 
+    /// The menu of the whole queue: the app has all of it.
+    pub fn open_queue(&mut self) {
+        self.open = true;
+        self.banner = None;
+        self.of = None;
+        self.content = Content::Ready {
+            keys: Vec::new(),
+            rows: vec![Choice::new(
+                self.lang.label(Label::ClearQueue).to_owned(),
+                SheetIcon::Trash,
+                Some(Act::Queue(QueueAct::Clear)),
+            )],
+        };
+    }
+
+    /// The queue changed: until its track is found again, nothing can be asked on it. Returns
+    /// the request of the menu when it is still awaited, to be dropped.
+    #[must_use]
+    pub fn hold_back(&mut self) -> Option<Ticket> {
+        match &mut self.content {
+            Content::Ready { keys, rows } => {
+                for choice in keys.iter_mut().chain(rows) {
+                    choice.act = None;
+                }
+            }
+            content => *content = Content::Waiting,
+        }
+        self.requests.close()
+    }
+
+    /// Asks for the menu of the item at its new place. The content stays until the answer.
+    pub fn reread(&mut self, of: MenuOf, offer: Offer) -> (Option<Ticket>, LmsRequest) {
+        let dropped = self.requests.close();
+        if matches!(self.content, Content::Failed(_)) {
+            self.content = Content::Waiting;
+        }
+        self.of = Some(of.clone());
+        self.offer = offer;
+        (dropped, self.requests.open(of))
+    }
+
+    /// Says that what the user was working on is no longer the one it was.
+    pub fn queue_changed(&mut self, at: Duration) {
+        self.banner = Some(Banner {
+            title: Label::QueueChanged,
+            server: false,
+            error: true,
+            until: at + FAILED_FOR,
+        });
+    }
+
     /// Asks again for a menu that failed.
     pub fn retry(&mut self) -> Option<LmsRequest> {
         if !self.open || !matches!(self.content, Content::Failed(_)) {
@@ -237,29 +370,50 @@ impl Sheet {
         &self.content
     }
 
-    pub fn key(&mut self, index: usize) -> Option<Pressed> {
+    /// Whether it is open on the menu of `of`.
+    pub fn is_of(&self, of: &MenuOf) -> bool {
+        self.of.as_ref() == Some(of)
+    }
+
+    /// Whether the command sent under `ticket` changes the queue.
+    pub fn edits(&self, ticket: Ticket) -> bool {
+        self.runs.iter().any(|r| r.ticket == ticket && r.edits)
+    }
+
+    /// The track of the sheet was moved after the one playing.
+    pub fn plays_next(&mut self, at: Duration) {
+        self.done(Label::PlaysNext, at);
+    }
+
+    /// `busy`: the queue takes no command that names a track by its index now.
+    pub fn key(&mut self, index: usize, busy: bool) -> Option<Pressed> {
         let Content::Ready { keys, .. } = &self.content else {
             return None;
         };
         let choice = keys.get(index)?.clone();
-        self.press(choice)
+        self.press(choice, busy)
     }
 
-    pub fn row(&mut self, index: usize) -> Option<Pressed> {
+    pub fn row(&mut self, index: usize, busy: bool) -> Option<Pressed> {
         let Content::Ready { rows, .. } = &self.content else {
             return None;
         };
         let choice = rows.get(index)?.clone();
-        self.press(choice)
+        self.press(choice, busy)
     }
 
-    fn press(&mut self, choice: Choice) -> Option<Pressed> {
+    fn press(&mut self, choice: Choice, busy: bool) -> Option<Pressed> {
+        if busy && choice.names_an_index() {
+            return None;
+        }
+        let act = choice.act?;
         // The keys can still be touched while the sheet slides out.
         if !std::mem::take(&mut self.open) {
             return None;
         }
         self.banner = None;
-        Some(match choice.act {
+        Some(match act {
+            Act::Queue(act) => Pressed::Queue(act),
             Act::List { title, command } => Pressed::List { title, command },
             Act::Run { command, done } => {
                 let request = self.requests.run(&command);
@@ -274,6 +428,7 @@ impl Sheet {
                         command.next_window.as_deref(),
                         Some("parent" | "grandparent")
                     ),
+                    edits: command.changes_the_queue(),
                     from: self.from,
                 });
                 Pressed::Run(request)
@@ -315,12 +470,7 @@ impl Sheet {
                 }
                 let done = run.as_ref().and_then(|r| r.done);
                 if let Some(title) = done {
-                    self.banner = Some(Banner {
-                        title,
-                        server: false,
-                        error: false,
-                        until: at + DONE_FOR,
-                    });
+                    self.done(title, at);
                 }
                 if let Some(run) = run.as_ref().filter(|r| r.plays) {
                     Answered::Plays { from: run.from }
@@ -335,11 +485,19 @@ impl Sheet {
         }
     }
 
+    fn done(&mut self, title: Label, at: Duration) {
+        self.banner = Some(Banner {
+            title,
+            server: false,
+            error: false,
+            until: at + DONE_FOR,
+        });
+    }
+
     fn failed(&mut self, why: &LmsFailure, at: Duration) {
         self.banner = Some(Banner {
             title: match why {
                 LmsFailure::NotConnected => Label::ServerUnreachable,
-                // LMS may have performed it all the same.
                 LmsFailure::Expired => Label::NoResponse,
                 _ => Label::CouldntAct,
             },
@@ -363,16 +521,11 @@ fn ready(lang: Lang, menu: &ItemMenu, offer: &Offer) -> Content {
     let drawn = |looks: &[Look]| -> Vec<Choice> {
         looks
             .iter()
-            .filter_map(|look| {
-                Some(Choice {
-                    text: lang.label(look.label).to_owned(),
-                    icon: look.icon,
-                    act: Act::Run {
-                        command: menu.known(look.action)?.clone(),
-                        done: look.done,
-                    },
-                })
+            .map(|look| {
+                let text = lang.label(look.label).to_owned();
+                Choice::new(text, look.icon, act(menu, look, offer))
             })
+            .filter(|choice| offer.dims || !choice.dim())
             .collect()
     };
     let mut rows = drawn(offer.rows);
@@ -383,12 +536,26 @@ fn ready(lang: Lang, menu: &ItemMenu, offer: &Offer) -> Content {
     }
 }
 
+/// What `look` does on this item, if anything: LMS leaves out what would do nothing.
+fn act(menu: &ItemMenu, look: &Look, offer: &Offer) -> Option<Act> {
+    match look.does {
+        Does::Menu(action) => menu.known(action).map(|command| Act::Run {
+            command: command.clone(),
+            done: look.done,
+        }),
+        Does::Queue(QueueAct::Play) if menu.known(KnownAction::Play).is_none() => None,
+        Does::Queue(QueueAct::PlayNext) if menu.known(KnownAction::PlayNext).is_none() => None,
+        Does::Queue(QueueAct::Move) if !offer.moves => None,
+        Does::Queue(act) => Some(Act::Queue(act)),
+    }
+}
+
 fn entry(entry: &ItemEntry) -> Choice {
     let command = entry.command.clone();
-    Choice {
-        text: entry.text.clone(),
-        icon: icon(entry),
-        act: if entry.opens() {
+    Choice::new(
+        entry.text.clone(),
+        icon(entry),
+        Some(if entry.opens() {
             Act::List {
                 title: entry.text.clone(),
                 command,
@@ -398,8 +565,8 @@ fn entry(entry: &ItemEntry) -> Choice {
                 command,
                 done: entry.saves_favorite().then_some(Label::Saved),
             }
-        },
-    }
+        }),
+    )
 }
 
 /// Told by the command, the text being in the language of the server. Plugins add entries of

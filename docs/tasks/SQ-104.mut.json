@@ -1,0 +1,46 @@
+{
+  "task": "SQ-104",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "track-found-twice-is-followed",
+      "file": "src/app/crates/melosik-ui/src/queue/held.rs",
+      "old": "if search.found.replace(index).is_some() {",
+      "new": "if search.found.replace(index).is_some() && false {",
+      "why": "A track there twice in the new queue cannot be told apart: following one of the two could act on the wrong one.",
+      "expect": ["a_track_gone_or_there_twice_is_lost"]
+    },
+    {
+      "id": "index-not-followed",
+      "file": "src/app/crates/melosik-ui/src/queue/held.rs",
+      "old": "self.index = index;",
+      "new": "let _ = index;",
+      "why": "LMS edits the queue by index: the old index after a change names another track.",
+      "expect": ["a_track_held_is_followed_when_the_queue_changes"]
+    },
+    {
+      "id": "sheet-of-now-playing-keeps-a-stale-index",
+      "file": "src/app/crates/melosik-ui/src/sheet_screen.rs",
+      "old": "if !self.sheet.is_of(&of) {",
+      "new": "if false {",
+      "why": "The menu of the playing track names its index: once the queue moved, its keys would act on another track.",
+      "expect": ["the_sheet_of_now_playing_names_no_stale_index"]
+    },
+    {
+      "id": "second-edit-while-one-is-under-way",
+      "file": "src/app/crates/melosik-ui/src/queue.rs",
+      "old": "if self.busy() {",
+      "new": "if false {",
+      "why": "Until the new playlist is read, the rows shown carry the indexes from before the first edit.",
+      "expect": ["no_second_command_while_an_edit_is_under_way"]
+    },
+    {
+      "id": "edit-while-the-track-is-searched",
+      "file": "src/app/crates/melosik-ui/src/queue.rs",
+      "old": ".filter(|held| !held.searching())",
+      "new": ".filter(|_| true)",
+      "why": "While the track is searched its index is the one from before the change.",
+      "expect": ["a_track_held_is_followed_when_the_queue_changes"]
+    }
+  ]
+}

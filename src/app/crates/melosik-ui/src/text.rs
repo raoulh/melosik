@@ -65,6 +65,11 @@ pub enum Label {
     PlayNext,
     AddToEnd,
     Remove,
+    Move,
+    ClearQueue,
+    ClearQueueAsk,
+    Clear,
+    QueueChanged,
     AddedToEnd,
     PlaysNext,
     Saved,
@@ -280,7 +285,7 @@ impl Lang {
             (Lang::En, NowPlaying) => "Now playing",
             (Lang::Fr, NowPlaying) => "Lecture en cours",
             (Lang::En, Queue) => "Queue",
-            (Lang::Fr, Queue) => "File d'attente",
+            (Lang::Fr, Queue) => "File d’attente",
             (Lang::En, Alarms) => "Alarms",
             (Lang::Fr, Alarms) => "Réveils",
             (Lang::En, Settings) => "Settings",
@@ -389,6 +394,16 @@ impl Lang {
             (Lang::Fr, AlarmsNotTurnedOn) => "LMS n'a pas réactivé les réveils",
             (Lang::En, DeleteAsk) => "Delete this alarm?",
             (Lang::Fr, DeleteAsk) => "Supprimer ce réveil\u{a0}?",
+            (Lang::En, Move) => "Move",
+            (Lang::Fr, Move) => "Déplacer",
+            (Lang::En, ClearQueue) => "Clear queue",
+            (Lang::Fr, ClearQueue) => "Vider la file",
+            (Lang::En, ClearQueueAsk) => "Clear the queue?",
+            (Lang::Fr, ClearQueueAsk) => "Vider la file d’attente\u{a0}?",
+            (Lang::En, Clear) => "Clear",
+            (Lang::Fr, Clear) => "Vider",
+            (Lang::En, QueueChanged) => "The queue has changed",
+            (Lang::Fr, QueueChanged) => "La file a changé",
             (Lang::En, Cancel) => "Cancel",
             (Lang::Fr, Cancel) => "Annuler",
             (Lang::En, Delete) => "Delete",
@@ -556,6 +571,31 @@ impl Lang {
             (Lang::Fr, 1) => "1 titre".to_owned(),
             (Lang::En, _) => format!("{n} tracks"),
             (Lang::Fr, _) => format!("{n} titres"),
+        }
+    }
+
+    /// "Queue, {n} tracks", over the menu of the queue.
+    pub fn queue_of(self, n: u32) -> String {
+        match self {
+            Lang::En => format!("Queue, {}", self.tracks(n)),
+            Lang::Fr => format!("File d’attente, {}", self.tracks(n)),
+        }
+    }
+
+    /// What clearing a queue of `n` tracks does.
+    pub fn clears(self, n: u32) -> String {
+        match (self, n) {
+            (Lang::En, _) => format!("{} will be removed and the music stops.", self.tracks(n)),
+            (Lang::Fr, 1) => "1 titre sera retiré et la musique s’arrête.".to_owned(),
+            (Lang::Fr, _) => format!("{} seront retirés et la musique s’arrête.", self.tracks(n)),
+        }
+    }
+
+    /// The hint of a move.
+    pub fn place_of(self, title: &str) -> String {
+        match self {
+            Lang::En => format!("Tap where to put {title}"),
+            Lang::Fr => "Touchez la nouvelle place".to_owned(),
         }
     }
 
@@ -952,7 +992,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 152] = [
+    const LABELS: &[Label] = &[
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -990,6 +1030,11 @@ mod tests {
         Label::CouldntLoad,
         Label::CouldntPlay,
         Label::CouldntAct,
+        Label::Move,
+        Label::ClearQueue,
+        Label::ClearQueueAsk,
+        Label::Clear,
+        Label::QueueChanged,
         Label::PlayNow,
         Label::PlayTrack,
         Label::PlayNext,
@@ -1109,7 +1154,7 @@ mod tests {
 
     #[test]
     fn every_label_is_translated() {
-        for label in LABELS {
+        for &label in LABELS {
             let en = Lang::En.label(label);
             let fr = Lang::Fr.label(label);
             assert!(!en.is_empty() && !fr.is_empty());
@@ -1148,6 +1193,27 @@ mod tests {
             Lang::Fr.unreachable_host("lms.local", 5),
             "lms.local · nouvelle tentative dans 5 s"
         );
+        assert_eq!(Lang::En.queue_of(1), "Queue, 1 track");
+        assert_eq!(Lang::Fr.queue_of(18), "File d’attente, 18 titres");
+        assert_eq!(Lang::Fr.label(Label::Queue), "File d’attente");
+        assert_eq!(
+            Lang::Fr.label(Label::ClearQueueAsk),
+            "Vider la file d’attente\u{a0}?"
+        );
+        assert_eq!(
+            Lang::En.clears(18),
+            "18 tracks will be removed and the music stops."
+        );
+        assert_eq!(
+            Lang::Fr.clears(1),
+            "1 titre sera retiré et la musique s’arrête."
+        );
+        assert_eq!(
+            Lang::Fr.clears(2),
+            "2 titres seront retirés et la musique s’arrête."
+        );
+        assert_eq!(Lang::En.place_of("Aline"), "Tap where to put Aline");
+        assert_eq!(Lang::Fr.place_of("Aline"), "Touchez la nouvelle place");
         assert_eq!(Lang::En.retrying_in(12), "Retrying in 12 s");
         assert_eq!(Lang::Fr.retrying_in(12), "Nouvelle tentative dans 12 s");
         assert_eq!(

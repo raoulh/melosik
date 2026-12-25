@@ -4,7 +4,7 @@ State as of 2026-12-25.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 233 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 294 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D, with the Hublot
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
@@ -70,11 +70,12 @@ State as of 2026-12-25.
   at its first check, about 2 s later; why it restarts ahead waits for board measurements
   (SQ-49): [software/lms.md](software/lms.md#group-sync).
   The CI is merged (SQ-23): two GitHub Actions jobs run on the head of every PR and on `main`
-  (P-12), `bin/verify --no-bench` (about 65 minutes cold) and the LMS bench (24). The tests that
-  failed on its 2-core runner wait on a deadline or measure again (SQ-45); a bench test that
-  finds the host too loaded is run again alone, twice at most, and a sync defect stays red on
-  the first try (SQ-50): [software/tests.md](software/tests.md). `bin/verify` keeps the UI
-  captures of its SHA in its output folder (SQ-55).
+  (P-12), `bin/verify --no-bench` (about 65 minutes cold, 40 with the cache and 65 with a
+  `mut.json`) and the LMS bench (24). The tests that failed on its 2-core runner wait on a deadline
+  or measure again (SQ-45); a bench test that finds the host too loaded is run again alone, twice at
+  most, and a sync defect stays red on the first try (SQ-50):
+  [software/tests.md](software/tests.md). `bin/verify` keeps the UI captures of its SHA in its
+  output folder (SQ-55).
   First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
@@ -189,6 +190,8 @@ State as of 2026-12-25.
   The board image starts by itself (SQ-119): `/data`, interface names, ALSA config, backlight, stop of the
   app and the three tries of an update, all wrong at the first boot of 2026-12-25, are fixed and checked
   at build time: [software/system.md](software/system.md).
+  The queue is edited on the screen (SQ-104): play, move, remove, clear, with the held track followed when
+  the queue changes: [software/ui.md](software/ui.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -365,6 +368,7 @@ State as of 2026-12-25.
 - SQ-113: the steps of `scratch/SQ-113/notes.md` with two servers (the usual one stopped, an alarm
   rings, Stop, its return).
 - SQ-119: the steps of `scratch/SQ-119/notes.md`, slot A of the board first.
+- SQ-104: the steps of `scratch/SQ-104/notes.md`, the move mode first.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -505,12 +509,15 @@ State as of 2026-12-25.
   (SQ-98) drew the menu of an item and the management of the queue, asked the same day: SQ-102
   (merged) to SQ-105. Round 8 (SQ-114), chosen on 2026-12-24, drew Stop during a snooze, "Current
   playlist" among the sources and the alarms of an absent server: SQ-115 and SQ-113.
+  Rounds 9 and 10 (SQ-120), chosen on 2026-12-25 after the first use on the board, drew the volume
+  banner, repeat and shuffle, the header of an opened list and the search: SQ-123, SQ-124, SQ-125 and
+  SQ-121, in that order.
 
 ## Next launchable tasks
-- Code, in progress: SQ-104 (the queue), SQ-115 (Stop during a snooze) and SQ-122 (a track change lagged
-  on the board). SQ-120 draws the volume banner, repeat and shuffle, the search and the header of an
-  opened list, asked by the human on 2026-12-25; SQ-121 (search) follows. SQ-49 and the SQ-5
-  follow-ups wait for board measurements.
+- Code, in progress: SQ-115 (Stop during a snooze) and SQ-122 (a track change lagged on the board).
+  SQ-105 (save the queue as a playlist) is launchable. Then SQ-123 (volume banner), SQ-124 (repeat
+  and shuffle), SQ-125 (play a whole list) and SQ-121 (search), one after the other: they change the
+  same files. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come

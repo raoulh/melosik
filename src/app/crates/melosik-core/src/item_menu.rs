@@ -32,6 +32,41 @@ pub enum KnownAction {
     Remove,
 }
 
+impl MenuCommand {
+    /// Tells an action by its command alone: its text is in the server's language.
+    pub fn known_action(&self) -> Option<KnownAction> {
+        let cmd: Vec<&str> = self.cmd.iter().map(String::as_str).collect();
+        let verb = match cmd[..] {
+            ["playlist", "jump", _] => return Some(KnownAction::Play),
+            ["playlist", "move", _, _] => return Some(KnownAction::PlayNext),
+            ["playlist", "delete", _] => return Some(KnownAction::Remove),
+            ["playlistcontrol"] => self.params.iter().find(|(k, _)| k == "cmd")?.1.as_str(),
+            // The favourites and the plugins: `<query> playlist play|insert|add`.
+            [_, .., "playlist", verb] => verb,
+            _ => return None,
+        };
+        match verb {
+            "load" | "play" => Some(KnownAction::Play),
+            "insert" => Some(KnownAction::PlayNext),
+            "add" => Some(KnownAction::AddToEnd),
+            _ => None,
+        }
+    }
+
+    /// Names a track of the queue by its index: on a queue that changed, it acts on another one.
+    pub fn names_an_index(&self) -> bool {
+        let verb = self.cmd.get(1).map(String::as_str);
+        let playlist = self.cmd.first().is_some_and(|c| c == "playlist");
+        playlist && matches!(verb, Some("jump" | "move" | "delete"))
+            || self.params.iter().any(|(k, _)| k == "playlist_index")
+    }
+
+    /// Whether the indexes read before it may name other tracks after it. A jump moves none.
+    pub fn changes_the_queue(&self) -> bool {
+        self.known_action().is_some() && self.cmd.get(1).is_none_or(|verb| verb != "jump")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ItemEntry {
     /// In the server's language.
@@ -240,6 +275,53 @@ mod tests {
             item.actions = vec![(ActionKind::More, asks)];
             assert_eq!(item.menu(), None, "{marker}");
         }
+    }
+
+    #[test]
+    fn a_command_on_an_index_of_the_queue_is_told_from_the_others() {
+        let of = |cmd: &[&str], params: &[(&str, &str)]| MenuCommand {
+            cmd: cmd.iter().map(|c| (*c).to_owned()).collect(),
+            params: params
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            ..MenuCommand::default()
+        };
+        for verb in ["jump", "move", "delete"] {
+            assert!(of(&["playlist", verb, "3"], &[]).names_an_index(), "{verb}");
+        }
+        assert!(of(&["trackinfo", "items"], &[("playlist_index", "3")]).names_an_index());
+        for cmd in [
+            &["playlist", "clear"][..],
+            &["playlistcontrol"],
+            &["radios", "playlist", "delete"],
+            &["playlist"],
+            &[],
+        ] {
+            let command = of(cmd, &[("track_id", "3")]);
+            assert!(!command.names_an_index(), "{cmd:?}");
+        }
+    }
+
+    #[test]
+    fn what_changes_the_queue_is_told_from_what_does_not() {
+        let of = |cmd: &[&str], verb: &str| {
+            let command = MenuCommand {
+                cmd: cmd.iter().map(|c| (*c).to_owned()).collect(),
+                params: vec![("cmd".to_owned(), verb.to_owned())],
+                ..MenuCommand::default()
+            };
+            command.changes_the_queue()
+        };
+        for verb in ["load", "insert", "add"] {
+            assert!(of(&["playlistcontrol"], verb), "{verb}");
+        }
+        assert!(of(&["playlist", "move", "3", "1"], ""));
+        assert!(of(&["playlist", "delete", "3"], ""));
+        assert!(of(&["radios", "playlist", "play"], ""));
+        assert!(!of(&["playlist", "jump", "3"], ""));
+        assert!(!of(&["favorites", "add"], ""));
+        assert!(!of(&["trackinfo", "items"], ""));
     }
 
     #[test]

@@ -3,20 +3,29 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
-## P-12 — The CI job is close to its time limit    state: proposed
+## P-12 — The CI job is at its time limit and its cache is lost    state: proposed
 - Repository: melosik (`.github/workflows/verify.yml`, `bin/verify`)
-- Revealed by: SQ-103, orchestrator, 2026-12-25
-- Gap: the green run of SQ-103 took 84 minutes, 62 on `main` without mutants, for a limit of 90.
-  A run above it is cut, its result is lost and the PR waits for another one: one run of SQ-103, then
-  one of SQ-92 at 2878d48. In that last run every test and the LMS bench were green after 69 minutes:
-  6 to set up, 38 for the build and the default tests (`rust_test` alone 16), 25 for the bench. The
-  five mutants had not finished 21 minutes later: they build everything again, in a folder that `main`
-  never puts in the cache. The log gives no duration per step.
-- Proposal: `timeout-minutes: 120` now. Then the LMS bench (`lms_bench`, `lms_long`) in a second job
-  that runs beside the first one, both required for a merge; `bin/verify` run by hand keeps doing
-  everything. Print the duration of each step in the summary.
-- Impact: every merge waits for a run on the up-to-date branch. About 27 minutes less per run,
-  minus what the second job needs to restore the caches and build.
+- Revealed by: SQ-103, then SQ-104 and SQ-113, orchestrator, 2026-12-25
+- Gap: the job is cut at 90 minutes. With the cache of `main`, a PR with its five mutants takes 84
+  to 85 minutes, and two runs were cut (SQ-103, SQ-92). In the last one the tests and the LMS bench
+  were green after 69 minutes: 6 to set up, 38 for the build and the default tests (`rust_test`
+  alone 16), 25 for the bench; the mutants build everything again in a folder never cached.
+  Since 2026-12-25 there is no cache at all: GitHub keeps 10 GB per repository, `main` saved 9.8,
+  then 12.5, then 12.9 GB, and both last entries were deleted. Without a cache a PR takes 89
+  minutes before its mutants (SQ-104), so a PR with mutants cannot pass, and `main` is cut before
+  it saves a new cache. In a target folder of 47 GB, about 30 are the crates of the project and
+  their incremental state, which a PR compiles again anyway, and each run of `main` keeps the
+  files of the previous ones.
+- Proposal, in this order:
+  1. `timeout-minutes: 120`;
+  2. a cache under 10 GB: `CARGO_INCREMENTAL=0` in the CI, and before saving, the files of the
+     project's own crates deleted, so that only the dependencies and the images stay; the job
+     prints the size saved and warns above 9 GB;
+  3. the LMS bench (`lms_bench`, `lms_long`) in a second job beside the first one, both required for
+     a merge; `bin/verify` run by hand keeps doing everything;
+  4. the duration of each step in the summary.
+- Impact: 1 and 2 unblock the merges. 3 saves about 25 minutes per run, minus what the second job
+  needs to restore the cache and build; adding a required check is a GitHub setting.
 
 ## P-11 — `bin/verify` in CI does not know the tasks `P-<n>`    state: proposed
 - Repository: melosik (`.github/workflows/verify.yml`, `.claude/skills/lms-client/SKILL.md`)

@@ -816,6 +816,19 @@ app_is up
 term "after a stop then a start"
 echo "ok: after S99melosik stop neither init nor the supervisor brings the app back, start does"
 
+start_supervisor 1000 'polite up'
+app_is polite
+service stop
+[ "$(count 'app: ended by TERM')" -eq 1 ] || fail "the TERM of S99melosik stop does not reach the app"
+supervisor_ends "from S99melosik"
+[ "$(count ' kill -9 ')" -eq 0 ] || fail "an app that ends on TERM is killed"
+service start
+launch
+wait_for '[ "$(runs)" = 2 ]' "the app is not back after a stop then a start"
+app_is up
+term "after a stop then a start"
+echo "ok: S99melosik stop reaches the app with a TERM, and the app is back after start"
+
 for kind in polite deaf; do
 	start_supervisor 1000 "$kind up"
 	app_is $kind

@@ -1,8 +1,21 @@
 #!/bin/sh
 # The board's update, confirm-guard and migrate-data scripts, run on a fake root with the
 # U-Boot environment, rauc, logger and reboot stubbed. Neither reboots nor installs anything.
+# usage: test_update.sh [shell]; without a shell, under dash then under BusyBox's ash, which the
+# board runs, followed by the tests of the other scripts of the board.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+
+if [ $# -eq 0 ]; then
+	for s in dash 'busybox ash'; do
+		echo "update scripts under $s"
+		sh "$0" "$s" || exit 1
+	done
+	for s in asound supervise wifi_dhcp wifi_supervise; do sh "$here/test_$s.sh" || exit 1; done
+	exit 0
+fi
+shell=$1
+
 board=$here/../board/pico-ultra-w/rootfs-overlay
 libexec=$board/usr/libexec/melosik
 t=$(mktemp -d)
@@ -46,7 +59,40 @@ reset() {
 bundle() { printf "RAUC_MF_COMPATIBLE='melosik-pico-ultra-w'\nRAUC_MF_VERSION='%s'\n" "$1" >"$STUB/info"; }
 logged() { grep -qF -- "$1" "$STUB/log" || fail "$2: no '$1' in the log: $(cat "$STUB/log")"; }
 installed() { grep -q '^install' "$STUB/rauc" 2>/dev/null; }
-update() { sh "$libexec/update" once || true; }
+update() { $shell "$libexec/update" once || true; }
+
+# slot.sh
+ab() { ROOT=$MELOSIK_ROOT $shell -c '. "$0/slot.sh"; "$@"' "$libexec" "$@"; }
+for v in 0:0 2:2 3:3 0x0:0 0x2:2 0X3:3 0xa:10; do
+	reset B "B A" "${v%:*}" 3
+	got=$(ab slot_left A) || fail "slot_left refuses ${v%:*}"
+	[ "$got" = "${v#*:}" ] || fail "slot_left reads ${v%:*} as $got"
+done
+for v in '' 0x 0X x2 0xg 2x -1 0x-1 '0x2 3' '2;3'; do
+	reset B "B A" "$v" 3
+	! got=$(ab slot_left A) || fail "slot_left reads '$v' as '$got'"
+	! ab fallback_slot B >/dev/null || fail "a slot with the counter '$v' is a fallback"
+	! ab slot_confirmed A || fail "a slot with the counter '$v' is confirmed"
+done
+rm "$STUB/env/BOOT_A_LEFT"
+! ab slot_left A || fail "slot_left reads a missing counter"
+for v in 3 0x3; do
+	reset B "B A" 0 $v
+	ab slot_confirmed B || fail "a slot with $v tries is not confirmed"
+done
+for v in 0 2 0x0 0x2 0x33; do
+	reset B "B A" 3 $v
+	! ab slot_confirmed B || fail "a slot with $v tries is confirmed"
+done
+for v in 1 0x1 0x2; do
+	reset B "B A" $v 0x2
+	[ "$(ab fallback_slot B)" = A ] || fail "a slot with $v tries is no fallback"
+done
+for v in 0 0x0; do
+	reset B "B A" $v 0x2
+	! ab fallback_slot B || fail "a slot with $v tries is a fallback"
+done
+echo "ok: the try counters are read in decimal and in the 0x form of the bootcmd"
 
 # update
 reset A A 3 0
@@ -140,7 +186,7 @@ echo "ok: update calls rauc for an https URL only"
 # confirm-guard
 # The guard does not wait for its logger: the pipe holds until every line is written.
 guard() {
-	{ rc=0; sh "$libexec/confirm-guard" || rc=$?; echo $rc >"$t/guard.rc"; } | cat
+	{ rc=0; $shell "$libexec/confirm-guard" || rc=$?; echo $rc >"$t/guard.rc"; } | cat
 	return "$(cat "$t/guard.rc")"
 }
 reset A A 2 0
@@ -184,6 +230,15 @@ stub sleep ':'
 reset B "B A" 0 2
 guard
 [ -e "$STUB/reboot" ] && fail "guard rebooted towards a slot without tries"
+reset B "B A" 0x0 0x2
+guard
+[ -e "$STUB/reboot" ] && fail "guard rebooted towards a slot whose tries are all spent"
+reset B "B A" 0x2 0x2
+guard
+[ -e "$STUB/reboot" ] || fail "guard ignores a fallback that spent a try"
+reset B "B A" 0x2 0x3
+guard
+[ -e "$STUB/reboot" ] && fail "guard rebooted a slot confirmed in the 0x form"
 reset B B 3 2
 guard
 [ -e "$STUB/reboot" ] && fail "guard rebooted towards a slot out of BOOT_ORDER"
@@ -191,7 +246,7 @@ echo "ok: confirm-guard reboots only an unconfirmed slot with a fallback"
 
 # migrate-data, three formats: 1 and 3 count their runs, 2 is cut on its first run.
 mig=$MELOSIK_ROOT/usr/libexec/melosik
-migrate() { sh "$mig/migrate-data" >/dev/null 2>&1; }
+migrate() { $shell "$mig/migrate-data" >/dev/null 2>&1; }
 setup_migrations() {
 	mkdir -p "$mig/migrations"
 	sed 's/^FORMAT=1$/FORMAT=3/' "$libexec/migrate-data" >"$mig/migrate-data"
@@ -232,7 +287,3 @@ echo 1 >"$MELOSIK_ROOT/data/.format"
 migrate && fail "a failed migration passed"
 [ "$(cat "$MELOSIK_ROOT/data/.format")" = 1 ] || fail "format moved past a failed migration"
 echo "ok: migrate-data skips a stale record, keeps a newer format, stops on a failure"
-
-sh "$here/test_supervise.sh"
-sh "$here/test_wifi_dhcp.sh"
-sh "$here/test_wifi_supervise.sh"

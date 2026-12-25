@@ -14,6 +14,8 @@ use crate::{
     wire_navigation,
 };
 
+mod redraw;
+
 const MS: fn(u64) -> Duration = Duration::from_millis;
 const START: Duration = Duration::from_secs(100);
 const LENGTH: Duration = Duration::from_secs(200);

@@ -697,12 +697,14 @@ impl Screens {
     }
 
     pub fn apply(&self, ui: &AppWindow, update: &UiUpdate) {
+        // Before the pages: one that waits for a sheet closed here before its first frame would
+        // never be told that it is gone.
+        if let Some(sheet) = &self.sheet {
+            sheet.borrow_mut().apply(ui, update);
+        }
         self.browse.borrow_mut().apply(ui, update);
         if let Some(picker) = &self.picker {
             picker.borrow_mut().apply(ui, update);
-        }
-        if let Some(sheet) = &self.sheet {
-            sheet.borrow_mut().apply(ui, update);
         }
         self.queue.borrow_mut().apply(ui, update);
     }

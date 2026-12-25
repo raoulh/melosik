@@ -628,6 +628,7 @@ fn show(
         window,
         SheetScreen::new(lang, commands.clone(), move || started.elapsed()),
         browse.clone(),
+        queue.clone(),
         model.clone(),
     );
     let screens = melosik_ui::wire_pages(window, browse, queue)

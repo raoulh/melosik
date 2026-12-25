@@ -179,6 +179,7 @@ pub fn show(ui: &AppWindow, scene: SheetScene, model: &Model) {
         ui,
         SheetScreen::new(scene.lang, sink.clone(), || Duration::ZERO),
         browse.clone(),
+        queue.clone(),
         Rc::new(RefCell::new(model.clone())),
     );
     let screens = crate::wire_pages(ui, browse, queue).with_sheet(sheet.clone());

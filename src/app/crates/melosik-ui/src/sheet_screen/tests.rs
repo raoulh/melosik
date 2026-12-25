@@ -127,6 +127,7 @@ impl Rig {
             &ui,
             SheetScreen::new(Lang::En, sink.clone(), move || clock.get()),
             browse.clone(),
+            queue.clone(),
             model.clone(),
         );
         let screens = crate::wire_pages(&ui, browse, queue).with_sheet(sheet.clone());
@@ -276,6 +277,15 @@ impl Rig {
         assert_eq!(self.ui.get_sheet_rise(), 0.0);
     }
 
+    /// Lets a sheet that closes slide out.
+    fn gone(&self) {
+        assert!(!self.ui.get_sheet_open());
+        if self.ui.get_sheet_rise() > 0.0 {
+            self.wait(Duration::from_secs(1));
+        }
+        assert_eq!(self.ui.get_sheet_rise(), 0.0);
+    }
+
     /// On the list that confirms a deletion, opened from Now playing.
     fn confirming() -> Self {
         let rig = Self::new();
@@ -286,6 +296,7 @@ impl Rig {
         let index = rig.rows().iter().position(|r| r.1).unwrap();
         rig.ui.invoke_sheet_row(index as i32);
         rig.ui.invoke_end_slide();
+        rig.gone();
         let page = level(confirmation());
         rig.answer(&rig.last(), Ok(LmsReply::Menu(page)));
         assert_eq!(rig.ui.get_browse_rows().row_count(), 3);
@@ -298,14 +309,17 @@ impl Rig {
         advance_clock(time);
     }
 
-    /// Another server is chosen; returns how many requests were sent by then.
+    /// Another server is chosen; returns how many requests are sent once its home is asked,
+    /// which a sheet on its way out holds back.
     fn change_server(&self) -> usize {
         self.screens.apply(&self.ui, &UiUpdate::ServerChanged);
-        self.sink.sent.borrow().len()
+        let held = !self.ui.get_sliding() && self.ui.get_sheet_rise() > 0.0;
+        self.sink.sent.borrow().len() + usize::from(held)
     }
 
     /// The home of Browse, still asked, with nothing over it.
     fn at_home(&self) {
+        self.gone();
         assert_eq!(self.ui.get_page(), Page::Browse);
         assert!(self.ui.get_browse_data().home);
         assert_eq!(self.ui.get_browse_rows().row_count(), 0);
@@ -840,6 +854,8 @@ fn an_entry_that_opens_a_list_pushes_a_level_and_back_returns_to_the_row() {
         panic!("no list asked");
     };
     assert_eq!(command.cmd, ["youtube", "items"]);
+    assert_eq!(rig.ui.get_browse_data().title, "Radios");
+    rig.gone();
     assert_eq!(rig.ui.get_browse_data().title, "On YouTube");
     assert_eq!(rig.ui.get_browse_data().state, BrowseState::Loading);
     assert!(!rig.ui.get_browse_data().leaves);
@@ -861,8 +877,9 @@ fn a_list_opened_from_now_playing_returns_there() {
     let index = rig.rows().iter().position(|r| r.1).unwrap();
     rig.ui.invoke_sheet_row(index as i32);
     assert_eq!(rig.ui.get_page(), Page::Browse);
-    assert_eq!(rig.ui.get_browse_data().title, "On YouTube");
     rig.ui.invoke_end_slide();
+    rig.gone();
+    assert_eq!(rig.ui.get_browse_data().title, "On YouTube");
     assert!(rig.ui.get_browse_data().leaves);
     rig.ui.invoke_back();
     assert_eq!(rig.ui.get_page(), Page::NowPlaying);
@@ -887,6 +904,7 @@ fn a_confirmation_closes_with_the_menu_it_came_from() {
     for (index, read_again) in [(0, false), (1, true), (2, true)] {
         let rig = Rig::opened();
         rig.ui.invoke_sheet_row(0);
+        rig.gone();
         let page = level(confirmation());
         rig.answer(&rig.last(), Ok(LmsReply::Menu(page)));
         rig.ui.invoke_browse_open(index);
@@ -986,6 +1004,7 @@ fn a_late_answer_leaves_the_menu_open() {
 fn a_list_back_on_screen_before_the_answer_is_read_again() {
     let rig = Rig::opened();
     rig.ui.invoke_sheet_row(0);
+    rig.gone();
     rig.answer(&rig.last(), Ok(LmsReply::Menu(level(confirmation()))));
     rig.ui.invoke_browse_open(1);
     let run = rig.last();
@@ -1013,6 +1032,51 @@ fn an_action_of_the_sheet_that_changes_the_list_has_it_read_again() {
         let left = if read_again { 2 } else { 3 };
         assert_eq!(rig.ui.get_browse_rows().row_count(), left, "{next_window}");
     }
+}
+
+#[test]
+fn the_rows_under_a_sheet_that_moves_change_once_it_is_at_rest() {
+    // Halfway up, then halfway down.
+    for down in [false, true] {
+        let rig = Rig::removing();
+        rig.finish(&rig.last());
+        let page = rig.last();
+        assert_eq!(page.ticket.lane, Lane::Browse);
+        rig.ui.invoke_browse_item_menu(2);
+        if down {
+            rig.up();
+            rig.ui.invoke_sheet_close();
+        }
+        rig.wait(Duration::from_millis(50));
+        let sent = rig.sink.sent.borrow().len();
+        let left = level(vec![album(0), album(2)]);
+        rig.answer(&page, Ok(LmsReply::Menu(left)));
+        rig.wait(Duration::from_millis(50));
+        let rise = rig.ui.get_sheet_rise();
+        assert!(rise > 0.0 && rise < 1.0, "{rise}");
+        assert_eq!(rig.ui.get_browse_rows().row_count(), 3);
+        assert_eq!(rig.ui.get_browse_data().total, 3);
+        assert_eq!(rig.sink.sent.borrow().len(), sent);
+        rig.wait(Duration::from_secs(1));
+        assert_eq!(rig.ui.get_browse_rows().row_count(), 2);
+        assert_eq!(rig.ui.get_browse_data().total, 2);
+    }
+}
+
+#[test]
+fn a_page_waits_for_the_sheet_to_ask_for_more_rows() {
+    let rig = Rig::new();
+    rig.albums();
+    rig.ui.invoke_browse_item_menu(1);
+    rig.up();
+    rig.ui.invoke_sheet_close();
+    rig.wait(Duration::from_millis(50));
+    let sent = rig.sink.sent.borrow().len();
+    rig.screens.browse.borrow_mut().reread(&rig.ui);
+    assert_eq!(rig.sink.sent.borrow().len(), sent);
+    rig.wait(Duration::from_secs(1));
+    assert_eq!(rig.sink.sent.borrow().len(), sent + 1);
+    assert_eq!(rig.last().ticket.lane, Lane::Browse);
 }
 
 #[test]

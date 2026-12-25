@@ -12,6 +12,7 @@ use slint::{ComponentHandle, Image, ModelRc, SharedPixelBuffer, VecModel};
 
 use crate::art::{self, RgbImage};
 use crate::browse_screen::{BrowseScreen, Then};
+use crate::queue_screen::QueueScreen;
 use crate::sheet::{Answered, Choice, Content, LIBRARY, Offer, Pressed, QUEUED, Sheet};
 use crate::text::{Label, Lang};
 use crate::{AppWindow, Model, Page, SheetChoice, SheetData, SheetState, Theme, ToastData};
@@ -276,6 +277,18 @@ fn may_open(ui: &AppWindow) -> bool {
     !ui.get_ringing() && !ui.get_asleep() && !ui.get_sliding()
 }
 
+/// Whether the frames are taken by a page or a sheet on its way: the page under it builds, asks
+/// and shows nothing then. A sheet asked for whose first frame is still to come counts.
+pub(crate) fn moving(ui: &AppWindow) -> bool {
+    let rise = ui.get_sheet_rise();
+    let sheet = if ui.get_sheet_open() {
+        rise < 1.0
+    } else {
+        rise > 0.0
+    };
+    sheet || ui.get_sliding()
+}
+
 /// `cover` at the size of the header: the renderer has no filter to reduce it, and would do it
 /// again on each frame of the slide.
 fn reduced(cover: Image, side: u32) -> Image {
@@ -301,6 +314,7 @@ pub fn wire_sheet(
     ui: &AppWindow,
     screen: Rc<RefCell<SheetScreen>>,
     browse: Rc<RefCell<BrowseScreen>>,
+    queue: Rc<RefCell<QueueScreen>>,
     model: Rc<RefCell<Model>>,
 ) -> Rc<RefCell<SheetScreen>> {
     {
@@ -346,11 +360,18 @@ pub fn wire_sheet(
         });
     });
     let (weak, down, list) = (ui.as_weak(), handle.clone(), browse.clone());
+    let lists = (browse.clone(), queue);
+    let settle = move |ui: &AppWindow| {
+        lists.0.borrow_mut().settle(ui);
+        lists.1.borrow_mut().settle(ui);
+    };
+    let at_rest = settle.clone();
     let gone = move || {
         if let Some(ui) = weak.upgrade() {
             let shown = list.borrow().browse().shown_level();
             let then = down.borrow_mut().follow_up(&ui, shown);
             crate::follow(&ui, then, &list);
+            at_rest(&ui);
         }
     };
     let (w, g) = (with.clone(), gone.clone());
@@ -367,6 +388,7 @@ pub fn wire_sheet(
     ui.on_sheet_up(move || {
         w(&|s, ui| {
             s.up(ui);
+            settle(ui);
             None
         });
     });

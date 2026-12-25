@@ -10,6 +10,7 @@ use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 use crate::browse_screen::{MAX_ROWS, Thumbnails};
 use crate::covers::{Arrived, Covers};
 use crate::queue::{Change, Outcome, Queue, Status};
+use crate::sheet_screen::moving;
 use crate::text::{Label, Lang};
 use crate::window::{FIRST_WINDOW, rows_around};
 use crate::{AppWindow, Page, QueueData, QueueRow, QueueState, Theme};
@@ -209,6 +210,14 @@ impl QueueScreen {
         self.show(ui);
     }
 
+    /// The sheet over the page is at rest: what came while it moved is asked and shown.
+    pub(crate) fn settle(&mut self, ui: &AppWindow) {
+        self.pump(ui);
+        if self.stale {
+            self.show(ui);
+        }
+    }
+
     /// Once the length is known, the list scrolls to the current track, given by the first
     /// page when the player state had none.
     fn place(&mut self) {
@@ -268,9 +277,9 @@ impl QueueScreen {
     }
 
     /// A refused request is marked failed and not asked again until a retry or a scroll, so
-    /// this ends. Nothing is asked while a page slides: its end comes here again.
+    /// this ends. Nothing is asked while a page or a sheet moves: its end comes here again.
     fn pump(&mut self, ui: &AppWindow) {
-        if ui.get_sliding() {
+        if moving(ui) {
             return;
         }
         while let Some(command) = self.queue.next_command() {
@@ -294,9 +303,10 @@ impl QueueScreen {
         self.lang.label(label).to_owned()
     }
 
-    /// Nothing changes on a page that slides; the end of the slide shows it all.
+    /// Nothing changes on a page that slides or under a sheet that moves; `page_shown` and
+    /// `settle` show it all.
     fn show(&mut self, ui: &AppWindow) {
-        self.stale = ui.get_sliding();
+        self.stale = moving(ui);
         if self.stale {
             return;
         }
@@ -360,7 +370,8 @@ impl QueueScreen {
     /// so a finger held on a row keeps its press while scrolling. A changed queue rebuilds
     /// the rows, so a press held across it does not play the track that moved under it.
     fn show_rows(&mut self, ui: &AppWindow) {
-        if ui.get_sliding() {
+        if moving(ui) {
+            self.stale = true;
             return;
         }
         if self.queue.away() {

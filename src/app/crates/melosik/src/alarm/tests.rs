@@ -10,6 +10,8 @@ use tokio::task::JoinHandle;
 
 use super::*;
 
+mod usual_server;
+
 /// Wednesday 2026-12-16, 06:59:50 UTC: ten seconds before the test alarm.
 fn base() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_404_390)
@@ -48,6 +50,9 @@ fn cfg() -> AlarmConfig {
 
 /// What the engine gets when a ring with the local sound is stopped here.
 const SILENCED: [PlayerCommand; 2] = [PlayerCommand::Stop, PlayerCommand::StopLocal];
+/// The same with a server that is not the usual one: LMS would answer the end of its stream
+/// with the next track.
+const SILENCED_UNTOLD: [PlayerCommand; 2] = [PlayerCommand::Discard, PlayerCommand::StopLocal];
 
 struct Rig {
     engine: Receiver<EngineCommand>,
@@ -62,8 +67,9 @@ struct Rig {
     upcoming: watch::Receiver<Option<Upcoming>>,
     alarms: watch::Receiver<Vec<LocalAlarm>>,
     alarms_on: watch::Receiver<bool>,
+    owner: watch::Receiver<AlarmsOwner>,
     /// What the controller tells of the server's alarms.
-    news: mpsc::UnboundedSender<AlarmInput>,
+    news: Said,
     tell: TellAlarm,
     snooze: watch::Receiver<Duration>,
     default_volume: watch::Receiver<Option<u8>>,
@@ -147,7 +153,9 @@ async fn rig_full(
     let (upcoming_tx, upcoming) = watch::channel(None);
     let (alarms_tx, alarms) = watch::channel(Vec::new());
     let (alarms_on_tx, alarms_on) = watch::channel(true);
-    let (tell, news_rx) = tell_all();
+    let (tell, news) = server_news();
+    let news_rx = news.inputs;
+    let (owner_tx, owner) = watch::channel(AlarmsOwner::Unread);
     let (snooze_tx, snooze) = watch::channel(cfg().snooze);
     let (default_tx, default_volume) = watch::channel(None);
     let (kept_tx, kept) = watch::channel(Vec::new());
@@ -175,6 +183,8 @@ async fn rig_full(
         snooze: snooze_tx,
         default_volume: default_tx,
         kept: kept_tx,
+        copy: news.copy,
+        owner: owner_tx,
         tell: Arc::new(move |ip, what| {
             told.lock().unwrap().push((ip, what));
             tell_server(ip, what)
@@ -207,7 +217,8 @@ async fn rig_full(
         upcoming,
         alarms,
         alarms_on,
-        news: tell.inputs.clone(),
+        owner,
+        news: Said(tell.clone()),
         tell,
         snooze,
         default_volume,
@@ -598,13 +609,13 @@ async fn a_full_engine_queue_gets_the_command_at_the_next_tick() {
     r.task.abort();
 }
 
+/// The stream is stopped first all the same: the end of the local sound would uncover it.
 #[tokio::test(start_paused = true)]
 async fn a_stop_the_queue_takes_does_not_drop_the_one_it_refused() {
     let [stream, local] = SILENCED;
     for (refused, taken) in [(stream.clone(), local.clone()), (local, stream)] {
         // Nobody waits on it: a queue without a slot refuses everything.
         let (full, _reader) = sync_channel(0);
-        let sent = [taken.clone(), refused.clone()];
         let r = rig_full(
             None,
             None,
@@ -620,7 +631,7 @@ async fn a_stop_the_queue_takes_does_not_drop_the_one_it_refused() {
         )
         .await;
         tokio::time::sleep(TICK * 2).await;
-        assert_eq!(r.commands(), sent);
+        assert_eq!(r.commands(), SILENCED);
         r.task.abort();
     }
 }
@@ -693,6 +704,13 @@ async fn newer_alarm_file_is_never_overwritten() {
 
 fn all(alarms: Vec<LmsAlarm>) -> ServerAlarms {
     ServerAlarms {
+        server: KnownServer {
+            uuid: Some("one".into()),
+            address: Ipv4Addr::LOCALHOST,
+            name: None,
+            chosen: None,
+        },
+        choice: 0,
         alarms,
         alarms_on: true,
         unread: Vec::new(),
@@ -719,7 +737,7 @@ fn lms(id: &str) -> LmsAlarm {
 }
 
 /// The next list `sync` sends, after the player's switch it is read with.
-async fn synced(got: &mut mpsc::UnboundedReceiver<AlarmInput>) -> Vec<LocalAlarm> {
+async fn synced(got: &mut Got) -> Vec<LocalAlarm> {
     assert_eq!(got.recv().await, Some(AlarmInput::AlarmsOn(true)));
     match got.recv().await {
         Some(AlarmInput::Synced(alarms)) => alarms,
@@ -963,7 +981,7 @@ async fn a_status_of_the_server_has_its_alarms_read_and_a_lost_connection_does_n
         AlarmInput::ServerAlarm(Some(ServerAlarm::default())),
         AlarmInput::Deleted("a".into()),
     ] {
-        assert_eq!(news.inputs.recv().await, Some(input));
+        assert_eq!(news.inputs.recv().await.map(|n| n.input), Some(input));
     }
 }
 
@@ -1175,15 +1193,24 @@ async fn answer(mut sock: tokio::net::TcpStream, body: &str) -> String {
     String::from_utf8_lossy(&seen).into_owned()
 }
 
+const UUID: &str = r#"{"id": 4, "result": {"uuid": "one"}}"#;
+
 #[tokio::test]
 async fn server_alarms_are_read_over_json_rpc() {
     let body = include_str!("../../../melosik-lms/fixtures/alarms_one.json");
     let on = include_str!("../../../melosik-lms/fixtures/alarms_enabled_on.json");
     let volume = include_str!("../../../melosik-lms/fixtures/alarm_default_volume.json");
-    let (port, _) = serve(vec![body, on, volume]).await;
+    let (port, _) = serve(vec![body, on, volume, UUID]).await;
     let mac = Mac([2, 0, 0, 0, 0, 1]);
     let read = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await.unwrap();
     assert_eq!(read.default_volume, Some(50));
+    let one = KnownServer {
+        uuid: Some("one".into()),
+        address: Ipv4Addr::LOCALHOST,
+        name: None,
+        chosen: None,
+    };
+    assert_eq!((read.server, read.choice), (one, 0));
     assert_eq!(read.default_volume_error, None);
     assert!(read.alarms_on);
     let alarms = read.alarms;
@@ -1193,11 +1220,27 @@ async fn server_alarms_are_read_over_json_rpc() {
     assert!(alarms[0].spec.enabled);
 }
 
+/// Its alarms could be taken for those of the usual server.
+#[tokio::test]
+async fn the_alarms_of_a_server_that_does_not_say_who_it_is_are_not_read() {
+    let body = include_str!("../../../melosik-lms/fixtures/alarms_one.json");
+    let on = include_str!("../../../melosik-lms/fixtures/alarms_enabled_on.json");
+    let volume = include_str!("../../../melosik-lms/fixtures/alarm_default_volume.json");
+    let mac = Mac([2, 0, 0, 0, 0, 1]);
+    let (port, _) = serve(vec![body, on, volume, "not json"]).await;
+    let read = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await;
+    assert!(read.is_err(), "{read:?}");
+    let without = r#"{"id": 4, "result": {}}"#;
+    let (port, _) = serve(vec![body, on, volume, without]).await;
+    let read = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await.unwrap();
+    assert_eq!(read.server.uuid, None);
+}
+
 #[tokio::test]
 async fn the_alarms_are_kept_when_only_the_default_volume_is_unreadable() {
     let body = include_str!("../../../melosik-lms/fixtures/alarms_one.json");
     let on = include_str!("../../../melosik-lms/fixtures/alarms_enabled_on.json");
-    let (port, mut requests) = serve(vec![body, on, "not json"]).await;
+    let (port, mut requests) = serve(vec![body, on, "not json", UUID]).await;
     let mac = Mac([2, 0, 0, 0, 0, 1]);
     let read = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await.unwrap();
     assert_eq!(read.alarms.len(), 1);
@@ -1220,7 +1263,7 @@ async fn alarms_switched_off_for_the_player_keep_their_own_state() {
     let body = include_str!("../../../melosik-lms/fixtures/alarms_one.json");
     let off = include_str!("../../../melosik-lms/fixtures/alarms_enabled_off.json");
     let volume = include_str!("../../../melosik-lms/fixtures/alarm_default_volume.json");
-    let (port, mut requests) = serve(vec![body, off, volume]).await;
+    let (port, mut requests) = serve(vec![body, off, volume, UUID]).await;
     let mac = Mac([2, 0, 0, 0, 0, 1]);
     let read = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await.unwrap();
     assert!(!read.alarms_on);
@@ -1378,10 +1421,43 @@ async fn an_alarm_disabled_while_ringing_goes_silent() {
     r.task.abort();
 }
 
+/// What the controller says of whichever server is joined.
+struct Said(TellAlarm);
+
+impl Said {
+    fn send(&self, input: AlarmInput) -> Result<(), ()> {
+        self.0.tell(input);
+        Ok(())
+    }
+}
+
+/// What reaches the scheduler, but for who the server is.
+struct Got(mpsc::UnboundedReceiver<News>);
+
+impl Got {
+    async fn recv(&mut self) -> Option<AlarmInput> {
+        loop {
+            let input = self.0.recv().await?.input;
+            if !matches!(input, AlarmInput::Identified { .. }) {
+                return Some(input);
+            }
+        }
+    }
+
+    fn try_recv(&mut self) -> Result<AlarmInput, mpsc::error::TryRecvError> {
+        loop {
+            let input = self.0.try_recv()?.input;
+            if !matches!(input, AlarmInput::Identified { .. }) {
+                return Ok(input);
+            }
+        }
+    }
+}
+
 /// The way of the changes and reads to the scheduler, and what it carried.
-fn tell_all() -> (TellAlarm, mpsc::UnboundedReceiver<AlarmInput>) {
+fn tell_all() -> (TellAlarm, Got) {
     let (tell, news) = server_news();
-    (tell, news.inputs)
+    (tell, Got(news.inputs))
 }
 
 fn upcoming_at(r: &Rig) -> Option<SystemTime> {
@@ -2287,6 +2363,7 @@ fn killed(from: SystemTime) -> Saved {
             id: "a".into(),
             due,
             from: unix(from),
+            foreign: None,
         }),
         ..saved(vec![alarm])
     }
@@ -2511,6 +2588,8 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
         default_volume: watch::channel(None).0,
         alarms_on: watch::channel(true).0,
         kept: watch::channel(Vec::new()).0,
+        copy: watch::channel(CopyOwner::default()).0,
+        owner: watch::channel(AlarmsOwner::Unread).0,
         tell: Arc::new(|_, _| Box::pin(async { Ok(()) })),
         start_timeout: Duration::from_millis(200),
     };
@@ -2706,8 +2785,11 @@ async fn a_change_of_server_during_a_ring_gets_the_local_sound() {
         tokio::time::sleep(cfg().fallback_delay + TICK * 5).await;
         assert!(r.alarms.borrow().is_empty());
         let played = r.commands();
-        assert_eq!(played.len(), 1, "{lost}: {played:?}");
-        assert!(is_play(&played[0]) && r.ringing.borrow().is_some());
+        // What is left of the server before must not be heard once the local sound ends.
+        assert_eq!(played.len(), 2, "{lost}");
+        let (drop, play) = if lost { (1, 0) } else { (0, 1) };
+        assert_eq!(played[drop], PlayerCommand::Discard, "{lost}");
+        assert!(is_play(&played[play]) && r.ringing.borrow().is_some());
 
         r.status.stream_playing.store(true, Relaxed);
         r.inputs.send(AlarmInput::Stop).await.unwrap();
@@ -2833,7 +2915,7 @@ async fn the_snooze_of_the_server_is_kept_across_a_restart_without_it() {
 #[tokio::test(start_paused = true)]
 async fn the_alarm_goes_on_when_the_controller_is_gone() {
     let mut r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
-    r.news = mpsc::unbounded_channel().0;
+    r.news = Said(server_news().0);
     r.tell = server_news().0;
     r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     assert!(is_play(&r.commands()[0]));

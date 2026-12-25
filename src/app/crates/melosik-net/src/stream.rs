@@ -55,10 +55,10 @@ pub struct StreamRequest {
 }
 
 /// Streams one track into `ring` and reports its progress on `events`, ending with
-/// `StreamEvent::Closed`. Dropping the future closes the socket; the producer is dropped on
-/// return, which tells the engine that no more bytes will come. Audio bytes are added to
-/// `status.bytes_received`, metadata bytes are not, as in squeezelite. `status.stream_whole` is
-/// set when the server ends the body.
+/// `StreamEvent::Closed` unless the engine discarded the stream. Dropping the future closes the
+/// socket; the producer is dropped on return, which tells the engine that no more bytes will
+/// come. Audio bytes are added to `status.bytes_received`, metadata bytes are not, as in
+/// squeezelite. `status.stream_whole` is set when the server ends the body.
 pub async fn run_stream(
     mut req: StreamRequest,
     mut ring: StreamProducer,
@@ -67,6 +67,9 @@ pub async fn run_stream(
 ) {
     let reason = stream(&mut req, &mut ring, &status, &events).await;
     tracing::debug!(addr = %req.addr, ?reason, "stream closed");
+    if ring.discarded() {
+        return;
+    }
     // Nobody listens any more when the stream was replaced: nothing to report.
     let _ = events.send(StreamEvent::Closed(reason)).await;
 }

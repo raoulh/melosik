@@ -12,8 +12,8 @@ use jiff::Timestamp;
 use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{
-    AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply, NextAlarm, Ringing,
-    UiUpdate,
+    AlarmDay, AlarmsOwner, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply, NextAlarm,
+    Ringing, UiUpdate,
 };
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
@@ -286,6 +286,7 @@ pub async fn next_alarm_card(
 /// list is up to date without the network or the controller.
 pub async fn alarm_screen(
     mut alarms: watch::Receiver<Vec<LocalAlarm>>,
+    mut owner: watch::Receiver<AlarmsOwner>,
     mut alarms_on: watch::Receiver<bool>,
     mut ringing: watch::Receiver<Option<Ringing>>,
     mut snooze: watch::Receiver<Duration>,
@@ -293,6 +294,7 @@ pub async fn alarm_screen(
     bridge: Arc<Bridge>,
 ) {
     alarms.mark_changed();
+    owner.mark_changed();
     alarms_on.mark_changed();
     ringing.mark_changed();
     snooze.mark_changed();
@@ -315,6 +317,14 @@ pub async fn alarm_screen(
                 }
                 let list = alarms.borrow_and_update().iter().map(LmsAlarm::from).collect();
                 bridge.post(UiUpdate::Alarms(list));
+            }
+            // After the list it goes with.
+            changed = owner.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let owner = owner.borrow_and_update().clone();
+                bridge.post(UiUpdate::AlarmsOf(owner));
             }
             changed = ringing.changed() => {
                 if changed.is_err() {

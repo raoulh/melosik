@@ -8,10 +8,15 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::{Duration, Instant};
 
-use melosik_core::{Mac, NextSearch, PlayerEvent, ServerTarget};
+use melosik_core::{
+    Mac, NextSearch, PlayerEvent, ServerTarget, StreamFormat, StreamStart, Transition,
+};
 use melosik_lms::Backoff;
 use melosik_net::{PlayerLink, SlimprotoConfig, run_slimproto};
-use melosik_player::{EngineCommand, EngineStatus, PlayerInfo, Session};
+use melosik_player::{
+    Engine, EngineCommand, EngineConfig, EngineStatus, PlayerInfo, Session, StreamConsumer,
+};
+use melosik_testkit::fake::MemoryOutput;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
@@ -195,6 +200,26 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
         search_again,
         search,
     }
+}
+
+/// An engine that moves only when the test makes it.
+pub fn engine(status: &Arc<EngineStatus>) -> (Engine<MemoryOutput>, Receiver<PlayerEvent>) {
+    let (tx, events) = sync_channel(64);
+    let cfg = EngineConfig::default();
+    let engine = Engine::new(MemoryOutput::new(), cfg, Arc::clone(status), tx);
+    (engine, events)
+}
+
+pub fn flac_stream(ring: StreamConsumer) -> EngineCommand {
+    let start = StreamStart {
+        format: StreamFormat::Flac,
+        autostart: true,
+        threshold: 4096,
+        replay_gain: 0,
+        transition: Transition::None,
+        transition_secs: 0,
+    };
+    EngineCommand::Stream(start, ring)
 }
 
 /// An HTTP server that answers one request with `reply` and keeps the socket open.

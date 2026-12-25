@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    AddButton, Banner, DragTap, DragWatch, Header, HeaderLeft, Lines, PressLayer, RevealedKey, Rule,
-    StatePanel, Switch, Tap
+    AddButton, Banner, Button, CloudIcon, DragTap, DragWatch, Header, HeaderLeft, Lines, PressLayer,
+    RevealedKey, Rule, StatePanel, Switch, Tap
 } from "components.slint";
 
 export struct AlarmRow {
@@ -28,6 +28,55 @@ export struct AlarmsData {
     banner: bool,
     banner-title: string,
     banner-sub: string,
+    // The server the alarms come from is not the one joined: they show, but take no change.
+    absent: bool,
+    choose: string,
+    // Why a tap changed nothing, over the add key.
+    notice: string,
+}
+
+component AbsentBanner inherits Rectangle {
+    in property <AlarmsData> data;
+    callback choose <=> key.clicked;
+    height: Theme.gone-h;
+    border-radius: Theme.radius;
+    background: Theme.card-solid;
+    border-width: Theme.line;
+    border-color: Theme.inset;
+    CloudIcon {
+        x: Theme.gone-icon-x;
+        y: Theme.gone-icon-y;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+    }
+    Text {
+        x: Theme.gone-title-x;
+        y: Theme.gone-title-y;
+        width: Theme.gone-title-w;
+        height: Theme.gone-title-h;
+        text: root.data.banner-title;
+        color: Theme.fg;
+        font-size: Theme.fs-body;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Lines {
+        x: Theme.gone-icon-x;
+        y: Theme.gone-sub-y;
+        width: Theme.gone-sub-w;
+        height: Theme.gone-sub-h;
+        text: root.data.banner-sub;
+        color: Theme.fg-dim;
+        horizontal-alignment: left;
+    }
+    key := Button {
+        x: Theme.gone-btn-x;
+        y: Theme.gone-btn-y;
+        width: Theme.gone-btn-w;
+        text: root.data.choose;
+        strong: true;
+    }
 }
 
 // Opaque, so that it covers the pages that slide underneath.
@@ -39,6 +88,9 @@ export component AlarmsPage inherits Rectangle {
     callback toggle(int);
     callback add;
     callback open(int);
+    // A tap on what cannot be changed now.
+    callback locked;
+    callback choose-server;
     in property <RowSwipeData> swipe;
     // A finger moving a row: the row, then the distance from its press in widths of the key.
     callback swiped(int, float, float);
@@ -49,6 +101,7 @@ export component AlarmsPage inherits Rectangle {
     callback delete(int);
     // The key holds one word whole, longer in some languages.
     property <length> key-w: max(Theme.al-del-w, key-word.preferred-width + Theme.gap);
+    property <length> row-pitch: root.data.absent ? Theme.gone-row-pitch : Theme.al-row-pitch;
     background: Theme.base;
     clip: true;
     key-word := Text {
@@ -78,15 +131,16 @@ export component AlarmsPage inherits Rectangle {
         }
     }
     if root.data.rows.length > 0: Rectangle {
-        y: Theme.row-top;
-        height: root.data.banner ? Theme.al-list-banner-h : Theme.al-list-h;
+        y: root.data.absent ? Theme.gone-list-y : Theme.row-top;
+        height: root.data.absent ? Theme.gone-list-h
+            : root.data.banner ? Theme.al-list-banner-h : Theme.al-list-h;
         watch := DragWatch {
             scroll: list.viewport-y;
             clicked => {
                 root.elsewhere();
             }
             list := Flickable {
-                viewport-height: root.data.rows.length * Theme.al-row-pitch;
+                viewport-height: root.data.rows.length * root.row-pitch;
                 interactive: !rows.swiping && !watch.sideways;
                 flicked => {
                     root.elsewhere();
@@ -94,13 +148,13 @@ export component AlarmsPage inherits Rectangle {
                 // Takes the vertical moves too, or a row would follow a finger that turned
                 // sideways, in a list too short to scroll.
                 rows := SwipeGestureHandler {
-                    height: root.data.rows.length * Theme.al-row-pitch;
+                    height: root.data.rows.length * root.row-pitch;
                     handle-swipe-left: true;
                     handle-swipe-right: root.swipe.shown > 0;
                     handle-swipe-up: true;
                     handle-swipe-down: true;
                     moved => {
-                        root.swiped(floor(self.pressed-position.y / Theme.al-row-pitch),
+                        root.swiped(floor(self.pressed-position.y / root.row-pitch),
                             (self.current-position.x - self.pressed-position.x) / root.key-w,
                             (self.current-position.y - self.pressed-position.y) / root.key-w);
                     }
@@ -113,19 +167,20 @@ export component AlarmsPage inherits Rectangle {
                     for row[i] in root.data.rows: Rectangle {
                         property <length> shown: root.swipe.row == i
                             ? root.swipe.shown * root.key-w : 0;
-                        y: i * Theme.al-row-pitch;
-                        height: Theme.al-row-h;
+                        y: i * root.row-pitch;
+                        height: root.data.absent ? root.row-pitch : Theme.al-row-h;
                         Rectangle {
                             x: -parent.shown;
                             width: parent.width;
-                            opacity: row.enabled ? 1 : Theme.al-off;
+                            opacity: root.data.absent ? Theme.al-locked
+                                : row.enabled ? 1 : Theme.al-off;
                             PressLayer {
-                                lit: drag.lit;
+                                lit: drag.lit && !root.data.absent;
                                 background: Theme.disc;
                             }
                             Text {
                                 x: Theme.al-time-x;
-                                y: Theme.al-time-y;
+                                y: (parent.height - self.height) / 2;
                                 width: Theme.al-time-w;
                                 height: Theme.lh-time;
                                 text: row.time;
@@ -145,7 +200,7 @@ export component AlarmsPage inherits Rectangle {
                             }
                             switch := Switch {
                                 x: Theme.al-sw-x;
-                                y: Theme.al-sw-y;
+                                y: (parent.height - self.height) / 2;
                                 on: row.enabled;
                             }
                             Rule { }
@@ -154,7 +209,9 @@ export component AlarmsPage inherits Rectangle {
                                 inert: root.swipe.shown > 0;
                                 tapped(x, y, dx, dy) => {
                                     if (root.tapped(i, dx / root.key-w, dy / root.key-w)) {
-                                        if (x >= switch.x && x < switch.x + switch.width
+                                        if (root.data.absent) {
+                                            root.locked();
+                                        } else if (x >= switch.x && x < switch.x + switch.width
                                             && y >= switch.y && y < switch.y + switch.height) {
                                             root.toggle(i);
                                         } else {
@@ -180,7 +237,7 @@ export component AlarmsPage inherits Rectangle {
             }
         }
     }
-    if root.data.rows.length > 0: AddButton {
+    if root.data.rows.length > 0 && !root.data.absent: AddButton {
         x: Theme.gap;
         y: Theme.al-btn-y;
         width: Theme.ovl-w;
@@ -189,15 +246,52 @@ export component AlarmsPage inherits Rectangle {
             root.add();
         }
     }
+    // Greyed, and still there to say why it does nothing.
+    if root.data.absent && root.data.notice == "": AddButton {
+        x: Theme.gap;
+        y: Theme.gone-add-y;
+        width: Theme.ovl-w;
+        text: root.data.add;
+        opacity: Theme.al-locked-key;
+        clicked => {
+            root.locked();
+        }
+    }
+    if root.data.absent && root.data.notice != "": Rectangle {
+        x: Theme.gap;
+        y: Theme.gone-add-y;
+        width: Theme.ovl-w;
+        height: Theme.touch;
+        border-radius: Theme.radius;
+        background: Theme.card-solid;
+        Lines {
+            x: Theme.gap;
+            width: parent.width - 2 * Theme.gap;
+            height: parent.height;
+            text: root.data.notice;
+            color: Theme.fg-dim;
+        }
+    }
     if root.data.rows.length == 0: StatePanel {
-        y: root.data.banner ? Theme.al-state-banner-y : Theme.al-state-y;
+        y: root.data.absent ? Theme.gone-list-y
+            : root.data.banner ? Theme.al-state-banner-y : Theme.al-state-y;
         width: parent.width;
         alarm: true;
         title: root.data.empty-title;
-        subtitle: root.data.empty-text;
-        action: root.data.add;
+        // An alarm cannot be added there.
+        subtitle: root.data.absent ? "" : root.data.empty-text;
+        action: root.data.absent ? "" : root.data.add;
         act => {
             root.add();
+        }
+    }
+    if root.data.absent: AbsentBanner {
+        x: Theme.gap;
+        y: Theme.gone-y;
+        width: Theme.ovl-w;
+        data: root.data;
+        choose => {
+            root.choose-server();
         }
     }
     if root.data.banner: Banner {

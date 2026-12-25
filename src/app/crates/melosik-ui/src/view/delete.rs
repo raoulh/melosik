@@ -27,7 +27,7 @@ impl Model {
     /// A finger that came down on the row at `index` is now at (`dx`, `dy`) from there, in
     /// widths of the Delete key.
     pub fn row_moved(&mut self, index: usize, dx: f32, dy: f32) {
-        if index < self.alarms.len() {
+        if index < self.alarms.len() && self.absent_server().is_none() {
             self.swipe.moved(index, dx, dy);
         }
     }

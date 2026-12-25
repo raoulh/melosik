@@ -6,12 +6,14 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, BUILT_IN_SOUND, CommandSink, CoverRef, LmsAnswer, LmsFailure, UiCommand, UiUpdate,
+    ActionKind, BUILT_IN_SOUND, CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuCommand, MenuOf,
+    UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 use crate::browse::{Browse, HomeEntry, Outcome, Status, Style};
 use crate::covers::{Arrived, Covers};
+use crate::sheet_screen::Head;
 use crate::text::{Label, Lang};
 use crate::view::Model;
 use crate::window::{FIRST_WINDOW, rows_around};
@@ -82,6 +84,17 @@ impl Host {
     }
 }
 
+/// The page an answer leads to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Then {
+    Stay,
+    NowPlaying,
+    /// The list another page opened is done with.
+    Back,
+    /// The list shown in Browse changed.
+    Reread,
+}
+
 pub struct BrowseScreen {
     host: Host,
     browse: Browse,
@@ -101,6 +114,8 @@ pub struct BrowseScreen {
     places: Vec<Place>,
     /// The level `rows` was filled for.
     rows_level: i32,
+    /// The row of the list `rows` starts at.
+    rows_first: u32,
     favorites: bool,
     /// The latest play, add or action, when it failed.
     failed: Option<(ActionKind, LmsFailure)>,
@@ -108,6 +123,8 @@ pub struct BrowseScreen {
     server: String,
     /// Whether something changed while a page slid, not shown yet.
     stale: bool,
+    /// A list is open for a page that slides in on it: entering must not start at the home.
+    opening: bool,
 }
 
 impl BrowseScreen {
@@ -126,10 +143,12 @@ impl BrowseScreen {
             start: 0.0,
             places: Vec::new(),
             rows_level: 0,
+            rows_first: 0,
             favorites: false,
             failed: None,
             server: String::new(),
             stale: false,
+            opening: false,
         }
     }
 
@@ -152,11 +171,11 @@ impl BrowseScreen {
     }
 
     /// A browse answer; one for a level left or a page closed changes nothing.
-    /// Returns whether Now Playing is to be shown: the action asked for it.
+    /// Returns where the action it answers leads.
     #[must_use]
-    pub fn answer(&mut self, ui: &AppWindow, answer: LmsAnswer) -> bool {
+    pub fn answer(&mut self, ui: &AppWindow, answer: LmsAnswer) -> Then {
         if !self.browse.answer(answer) {
-            return false;
+            return Then::Stay;
         }
         match self.browse.take_outcome() {
             Some(Outcome::Done { next_window }) => {
@@ -164,7 +183,23 @@ impl BrowseScreen {
                 if next_window.as_deref() == Some("nowPlaying") {
                     self.show(ui);
                     // A page on its way out does not lead anywhere any more.
-                    return ui.get_page() == Page::Browse;
+                    return if ui.get_page() == Page::Browse {
+                        Then::NowPlaying
+                    } else {
+                        Then::Stay
+                    };
+                }
+                // Back would act on the menu, or on the page that comes.
+                let may_leave = ui.get_page() == Page::Browse && !ui.get_menu_open();
+                let closed = self.browse.close_after(next_window.as_deref(), may_leave);
+                if closed > 0 {
+                    if self.browse.leaves() && self.browse.depth() == 0 {
+                        return Then::Back;
+                    }
+                    let kept = self.places.len().saturating_sub(closed - 1);
+                    self.places.truncate(kept);
+                    let place = self.places.pop().unwrap_or(Place::TOP);
+                    self.new_level(place);
                 }
             }
             Some(Outcome::Failed { action, failure }) => self.failed = Some((action, failure)),
@@ -172,7 +207,14 @@ impl BrowseScreen {
         }
         self.pump(ui);
         self.show(ui);
-        false
+        Then::Stay
+    }
+
+    /// An action run from an item's menu changed the list under it.
+    pub fn reread(&mut self, ui: &AppWindow) {
+        self.browse.reread();
+        self.pump(ui);
+        self.show(ui);
     }
 
     /// Network, connection and language changes; answers go to `answer`.
@@ -195,6 +237,10 @@ impl BrowseScreen {
             } else if self.covers.shown() {
                 self.covers.clear();
                 self.open_root(ui);
+                self.show(ui);
+            } else if std::mem::take(&mut self.opening) {
+                // The page still slides in: it will ask the home of the new server.
+                self.browse.leave();
                 self.show(ui);
             }
             return;
@@ -238,6 +284,9 @@ impl BrowseScreen {
             if shown {
                 self.pump(ui);
             }
+            if !shown && std::mem::take(&mut self.opening) {
+                self.browse.leave();
+            }
             if shown || self.stale {
                 self.show(ui);
             }
@@ -245,7 +294,11 @@ impl BrowseScreen {
         }
         if shown {
             self.covers.enter();
-            self.open_root(ui);
+            if std::mem::take(&mut self.opening) {
+                self.pump(ui);
+            } else {
+                self.open_root(ui);
+            }
         } else {
             self.failed = None;
             self.places.clear();
@@ -294,6 +347,38 @@ impl BrowseScreen {
             self.browse.open(index)
         };
         self.run(ui, depth, command);
+    }
+
+    /// The list an entry of an item's menu opens: over the level shown, or as the first one
+    /// when Browse is not on screen. The caller then slides the page in, this screen free
+    /// again.
+    pub fn open_list(&mut self, ui: &AppWindow, title: String, command: &MenuCommand) {
+        if self.covers.shown() {
+            let depth = self.browse.depth();
+            let command = self.browse.open_list(title, command);
+            self.run(ui, depth, Some(command));
+            return;
+        }
+        self.opening = true;
+        self.failed = None;
+        self.favorites = false;
+        self.places.clear();
+        self.browse.enter_list(title, command.clone());
+        self.new_level(Place::TOP);
+        self.show(ui);
+    }
+
+    /// What the menu of the row at `index` shows of it, and where to ask it.
+    pub fn menu_of(&self, index: i32) -> Option<(Head, MenuOf)> {
+        let index = u32::try_from(index).ok()?;
+        let of = self.browse.menu(index)?;
+        let row = self.browse.row(index)?;
+        let head = Head {
+            title: row.title.to_owned(),
+            subtitle: row.subtitle.to_owned(),
+            cover: row.cover.and_then(|c| self.covers.get(c)).cloned(),
+        };
+        Some((head, of))
     }
 
     /// Gives the window the lists of the picker.
@@ -489,6 +574,7 @@ impl BrowseScreen {
         let data = BrowseData {
             title: b.title().into(),
             home: b.depth() == 0,
+            leaves: b.leaves(),
             picker: b.picks(),
             can_toggle: b.can_toggle(),
             grid: b.style() == Style::Grid,
@@ -527,8 +613,8 @@ impl BrowseScreen {
     /// The window holds a screen of rows on each side of those in view, so a fling draws
     /// rows already set; covers are asked for the rows in view only. Its length depends on
     /// the count in view and the total only: a new length rebuilds every row, and a finger
-    /// held on one loses its press. A new level rebuilds them too, so a press held across it
-    /// does not open the row the new level puts under the finger.
+    /// held on one loses its press. A new level or another item in a row rebuilds them too, so
+    /// a press held across it does not open what comes under the finger.
     fn show_rows(&mut self, ui: &AppWindow) {
         if self.host.sliding(ui) {
             return;
@@ -556,7 +642,11 @@ impl BrowseScreen {
             .collect();
         self.covers.keep(&window);
         let rows: Vec<BrowseRow> = (first..end).map(|i| self.row(i)).collect();
-        if self.rows.row_count() == rows.len() && self.rows_level == self.level {
+        let same = self.rows.row_count() == rows.len()
+            && self.rows_level == self.level
+            && !self.replaces(first, &rows);
+        self.rows_first = first;
+        if same {
             for (i, row) in rows.into_iter().enumerate() {
                 // `Image` equality compares the buffer pointers, not the pixels.
                 if self.rows.row_data(i).as_ref() != Some(&row) {
@@ -568,6 +658,17 @@ impl BrowseScreen {
             self.rows_level = self.level;
         }
         self.host.set_first(ui, first as i32);
+    }
+
+    /// Whether `rows`, from the row `first`, put another item in a row already shown.
+    fn replaces(&self, first: u32, rows: &[BrowseRow]) -> bool {
+        (first..).zip(rows).any(|(index, new)| {
+            let at = index.checked_sub(self.rows_first);
+            let old = at.and_then(|i| self.rows.row_data(i as usize));
+            old.is_some_and(|old| {
+                old.loaded && new.loaded && (old.title != new.title || old.subtitle != new.subtitle)
+            })
+        })
     }
 
     fn row(&self, index: u32) -> BrowseRow {
@@ -585,6 +686,7 @@ impl BrowseScreen {
             available: row.available && (!self.browse.picks() || row.opens || row.source.is_some()),
             opens: row.opens,
             acts: row.acts,
+            menu: row.menu,
             waiting: self.browse.waiting() == Some(index),
             picks: row.source.is_some(),
             picked: row.source.is_some() && row.source == self.current.as_deref(),

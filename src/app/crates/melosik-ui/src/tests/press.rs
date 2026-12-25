@@ -16,10 +16,10 @@ pub(super) const GONE: Duration = Duration::from_millis(500);
 
 /// Every screen, with the number of keys and rows that answer a press on it.
 const SCREENS: &[(&str, usize)] = &[
-    ("now-playing", 5),
+    ("now-playing", 6),
     ("now-nothing", 3),
     ("now-unreachable", 2),
-    ("now-playing-volume", 2),
+    ("now-playing-volume", 3),
     ("clock-day", 3),
     ("menu", 7),
     ("ringing", 2),
@@ -39,7 +39,7 @@ const SCREENS: &[(&str, usize)] = &[
     ("settings-unreachable", 7),
     ("language", 3),
     ("browse", 4),
-    ("browse-albums-list", 8),
+    ("browse-albums-list", 14),
     ("browse-albums-grid", 8),
     ("browse-error", 2),
     ("pick-source", 7),
@@ -53,6 +53,11 @@ const SCREENS: &[(&str, usize)] = &[
     ("name", 33),
     ("name-empty", 32),
     ("address", 17),
+    ("album-menu", 5),
+    ("album-menu-many", 8),
+    ("now-menu", 7),
+    ("sheet-waiting", 1),
+    ("sheet-unreachable", 2),
     ("clock-no-server", 3),
     ("clock-server-search", 2),
     ("now-no-server", 2),
@@ -557,6 +562,7 @@ const NOT_KEYS: &[(&str, &str)] = &[
     ),
     ("Shield", "swallows the touches of a page that slides"),
     ("WakeArea", "a touch anywhere wakes the night screen"),
+    ("Veil", "a touch anywhere beside a sheet closes it"),
     ("ActivityArea", "only tells that the screen was touched"),
     (
         "WheelArea",

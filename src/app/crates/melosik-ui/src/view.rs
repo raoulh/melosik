@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use melosik_core::{
     BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest,
-    NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, Ringing, SettingChange, SettingsView,
-    Tickets, Track, UiCommand, UiUpdate,
+    MenuOf, NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, Ringing, SettingChange,
+    SettingsView, Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -801,6 +801,13 @@ impl Model {
         data
     }
 
+    /// The track playing, and where its menu is asked.
+    pub fn now_item(&self) -> Option<(&Track, MenuOf)> {
+        let track = self.track()?;
+        let of = track.menu(self.now.as_ref()?.index?)?;
+        Some((track, of))
+    }
+
     pub fn now_view(&self, at: Duration) -> NowData {
         let lang = self.lang;
         let mut data = NowData {
@@ -888,6 +895,7 @@ impl Model {
         data.album = track.album.as_str().into();
         data.playing = now.mode == PlayMode::Play;
         data.has_cover = self.transition.has_cover;
+        data.menu = self.now_item().is_some();
         data
     }
 

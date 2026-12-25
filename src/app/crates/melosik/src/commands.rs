@@ -36,6 +36,7 @@ pub struct CommandQueue {
     settings: mpsc::Sender<SettingChange>,
     names: watch::Sender<String>,
     network: Option<mpsc::Sender<NetworkCommand>>,
+    dropped_menu: watch::Sender<u64>,
     server: Option<mpsc::Sender<ServerCommand>>,
     knob: Arc<AtomicBool>,
     activity: Arc<Activity>,
@@ -58,6 +59,7 @@ impl CommandQueue {
             settings,
             names,
             network: None,
+            dropped_menu: watch::Sender::default(),
             server: None,
             knob,
             activity,
@@ -67,6 +69,15 @@ impl CommandQueue {
     /// `None` when the config names no network: its commands are then dropped.
     pub fn with_network(self, network: Option<mpsc::Sender<NetworkCommand>>) -> Self {
         Self { network, ..self }
+    }
+
+    /// Told the last item menu dropped, see [`crate::controller::Commands::dropping`]. Not in
+    /// the queue of the LMS commands: it would wait behind the very request it drops.
+    pub fn with_dropped_menu(self, dropped_menu: watch::Sender<u64>) -> Self {
+        Self {
+            dropped_menu,
+            ..self
+        }
     }
 
     /// `None` without a screen: nothing chooses a server.
@@ -89,6 +100,10 @@ impl CommandSink for CommandQueue {
                     self.names.send_replace(name.clone());
                 }
                 offer(&self.lms, ToLms::Perform(request, Instant::now()))
+            }
+            UiCommand::DropItemMenu(ticket) => {
+                self.dropped_menu.send_replace(ticket.seq);
+                Ok(())
             }
             UiCommand::Reconnect => offer(&self.lms, ToLms::Reconnect),
             UiCommand::Setting(change) => offer(&self.settings, change),
@@ -321,6 +336,22 @@ mod tests {
         with.send(UiCommand::Network(search.clone())).unwrap();
         assert_eq!(with.send(UiCommand::Network(search.clone())), Err(Busy));
         assert_eq!(network_rx.try_recv().unwrap(), search);
+    }
+
+    #[test]
+    fn a_dropped_menu_is_told_even_when_the_lms_queue_is_full() {
+        let (tell, told) = watch::channel(0);
+        let (queue, mut lms, _alarm) = queue(1);
+        let queue = queue.with_dropped_menu(tell);
+        queue.send(UiCommand::Reconnect).unwrap();
+        let menu = Ticket {
+            lane: Lane::ItemMenu,
+            seq: 3,
+        };
+        queue.send(UiCommand::DropItemMenu(menu)).unwrap();
+        assert_eq!(*told.borrow(), 3);
+        assert_eq!(lms.try_recv().unwrap(), ToLms::Reconnect);
+        assert!(lms.try_recv().is_err());
     }
 
     #[test]

@@ -63,8 +63,8 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   as a still image. Never a blur recomputed during an animation.
 - Only opaque surfaces move. No translucent panel in motion.
 - No animated zoom or rotation of the cover art.
-- Allowed animations: full-page slide, short fades, small areas. The change of track is one of
-  them: [below](#change-of-track).
+- Allowed animations: full-page slide, the slide of the [menu of an item](#menu-of-an-item),
+  short fades, small areas. The change of track is one of them: [below](#change-of-track).
 - A slide builds, decodes and asks nothing on its frames: see [Page slides](#page-slides).
 - Cover art resized once to the sizes used at the current scale, then cached: scrolling only
   does opaque copies.
@@ -552,6 +552,35 @@ Opening an entry, in this order:
 none ([lms.md](lms.md#slimbrowse-menus)). `back` pops one level and never the home; the
 page the level left was waiting for is given up, so the level above asks its own at once.
 
+`menu(index)` is the request for the menu of an entry, from its `more` action; there is none in
+the source picker. A list opened from that menu is a level like the others (`open_list`), and
+`enter_list` starts Browse on it when it comes from another page: `leaves()` then tells that
+Back returns to that page instead of the home.
+
+An action may ask to close windows with `nextWindow`: `parent` and `parentNoRefresh` close the
+level it is in, `grandparent` the one above too. LMS counts the menu of an item as a window, so a
+level opened from it counts for two. Two cases close less:
+
+- nothing is closed when the user has left the level in between;
+- the last level of a list opened from another page stays when the user has left Browse or has the
+  full-screen menu open: closing it would act on the page they went to.
+
+After `parent` and `grandparent`, the level then shown is read again, whether one was closed or
+not: the user may already be back on the list the action changed. `parentNoRefresh` reads nothing.
+An action run from the menu of an item closes the sheet only; the list under it follows the same
+rule.
+
+A list read again keeps its rows and its place until the answer: the pages around the window are
+asked one after the other, and each replaces the old one when it comes. The total follows the
+answer. Meanwhile a tap acts on the item displayed, even one the action removed. When the answer
+puts another item in a row, the rows are made again, so a finger held on one does not open the item
+that takes its place; a page that comes back identical changes no row and asks no cover. A reading
+refused keeps the old rows under the banner; it is asked again when a scroll changes the pages
+wanted, or when the server is back.
+
+"Play" from the menu of an item opens Now playing only when Browse still shows the list the menu
+was opened from, with neither another sheet nor the full-screen menu over it.
+
 A level is read by pages of `MENU_PAGE` entries ([lms.md](lms.md#page-size)). The window
 reports the rows it shows with `set_window(first, count)`; the pages under them, plus half a
 page on each side, are read, and pages more than one page beyond those are dropped, so a long list
@@ -649,6 +678,61 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
 Memory: the rows of the window (three screens of rows) and their images, shared with the
 8 MiB thumbnail cache. The worst case of the cover paths together is summed under
 [Thumbnails](#worst-case-of-the-cover-paths).
+
+### Menu of an item
+
+The sheet over the page (SPEC, "Context menu") is `Sheet` in `ui/sheet.slint`, with its banner
+`Toast`. It knows nothing of the page that opens it: the header, the three keys and the rows are
+data, and the tap of a key or a row comes back as an index. With no keys the rows start under the
+header. On a low screen the sheet stops at the top of the SPEC, the header and keys stay and the
+rows scroll. Only the rows in view exist, as in Browse.
+
+| File | Role |
+|---|---|
+| `sheet.rs` | what the sheet shows, from the request to the last answer: pure Rust |
+| `sheet_screen.rs` | opens it from Browse and Now playing, sends its requests, shows the banner |
+| `hold.rs` | the long press: pure timing on an injected clock |
+
+**Long press.** `HoldTap` tells `hold.rs` when the finger lands, moves and leaves. A list or a
+page that slides delays the press by 100 ms: the 500 ms count from the landing all the same. The
+timer runs only while a finger is down. A drift of more than a quarter of a key, a scroll, a page
+slide, or a row that leaves the screen gives the press up. Once the menu is open, what that
+finger does next runs nothing. The menu is that of the item shown when the hold ends: a track that
+changes under the finger gives its own. None opens while the alarm rings, under the night clock or
+during a page slide, even for a press begun before.
+
+**Requests.** The menu has its lane and the entries run from it have another
+([Tickets and answers](#tickets-and-answers)):
+
+- the sheet shows at once with the title and the cover of the item, then waits; an answer that
+  comes while it slides in shows at the end of the slide, since laying the menu out takes a long
+  frame and the sheet would jump;
+- what follows an action waits in the same way for the sheet to be gone: reading the list again,
+  or "Play" opening Now playing. Its banner shows at once. Several actions make one reading. With
+  another sheet opened meanwhile, "Play" leads nowhere and the reading waits for that sheet to be
+  gone too. Whether "Play" may still change the page is judged at that moment. A sheet that leaves
+  without a slide (page change, alarm, night mode) keeps nothing back;
+- closing it while the menu is awaited drops the request in the controller too
+  ([Dropped menu](#dropped-menu)), and a late answer changes nothing; a transport key closes the
+  sheet, so it does not wait behind the menu;
+- an action already sent is never dropped: it runs, and its banner shows even if the sheet is gone;
+- a menu that fails shows "Server unreachable" and Retry when no server answered in time, else
+  "Couldn’t load this list" and Retry, an answer that is not a menu included;
+- an action that fails shows a banner: "Server unreachable", "No response" when LMS did not
+  answer in time, else "Couldn’t do that", a full command queue included.
+
+`SheetScreen::close` is the only way to close it, whoever asks: a key or a row pressed, the close
+key, the veil, Back, a transport key, a page change, a ringing alarm, night mode, a change of
+server. After a change of server, what the old one still answers to an action is ignored too, what
+was waiting for the sheet to be gone is forgotten, and its banner goes.
+
+An entry with a chevron closes the sheet and opens a Browse level. Back returns to the list at the
+same place, or to Now playing when the menu was opened there.
+
+**Drawing.** The sheet is opaque and only its own area is redrawn while it slides. The veil is
+painted once when it opens and cleared once when it is gone. The shadow of the mockup is left out
+of the sheet, since it would be blurred on every frame, and kept under the banner, which does not
+move. The loader is the 72 px one of the other screens.
 
 ### Queue screen
 
@@ -768,8 +852,8 @@ puts back the switch it was for, or an alarm that will not ring could stay on on
 than the command queue and the one in flight can wait there.
 
 The [menu of an item](lms.md#menu-of-an-item) holds its two lanes in `ItemMenuRequests`, one
-for the whole app: `ItemMenu` for the menu, `ItemRun` for the entries run from it. `forget()`,
-called when the menu closes, makes the answer still in flight stale without asking again.
+for the whole app: `ItemMenu` for the menu, `ItemRun` for the entries run from it. `close()`
+makes the answer still awaited stale, and gives its ticket for the drop below.
 
 `result` is `Ok(LmsReply)` (`Done`, `Menu`, `Queue`, `Alarms`, `AlarmId`, `ItemMenu`, the same
 type as `Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`, `Expired`,
@@ -788,6 +872,16 @@ failure (`TRANSPORT_HIDE_AFTER`), and a new failure starts the delay over. `next
 binary the one instant its hide timer waits for, the end of the volume overlay or of this
 banner; it is None, and the timer stopped, when neither is shown. Under the menu, the ring
 screen or another page, this banner arms nothing.
+
+#### Dropped menu
+
+LMS can take 10 s to give the menu of an item, and it performs one command at a time: Pause would
+wait behind a menu nobody looks at any more. `UiCommand::DropItemMenu(ticket)` tells the
+controller that this menu is closed. It does not go through the command queue, where it would
+wait behind the request it drops, but through a `watch` channel that holds the last menu dropped.
+The controller stops waiting for that menu, or does not send it when it is still queued, and
+performs the next command. No answer is posted. Only the `ItemMenu` lane can be dropped: any
+other command may already have changed something in LMS.
 
 ### Alarms screen
 
@@ -1207,6 +1301,8 @@ components of `components.slint`, which alone hold a `TouchArea`:
 | `Tap` | a key or a row: `clicked`, the layer under its content |
 | `RepeatTap` | a key that repeats while held |
 | `DragTap` | a row that is also swiped; the row draws the layer from `lit` |
+| `HoldTap` | a row or a block that also has a long press: `clicked`, `held` |
+| `Veil` | the veil under a sheet, a tap on it closes the sheet |
 | `PressLayer` | a layer whose shape is not the key's, lit by the `lit` of a key |
 | `TouchPad` | a key of the keyboard and its text field: the drawing above shows the press, from `lit` |
 
@@ -1410,10 +1506,14 @@ Scenes (`--scene`, default `all`, one after the other):
 | `clock` | the time text, woken once a second; the text changes once a minute | screen at rest |
 | `fade` | the Now Playing page of the app, between two covers, backgrounds and waveforms | change of track |
 | `bars` | the same page, its bars between the plain bar and their height | waveform that comes during the track |
+| `sheet` | the sheet of an item at its full height, three keys and more rows than it shows, rises and falls over a page of rows under its veil, with the animation of the app | menu of an item |
 
 `fade` and `bars` go back and forth at the speed of the theme tokens but draw a new step at
 every frame, where the app draws only 8 and 16: their fps is what the board can do, not what the
-app asks for.
+app asks for. `sheet` must hold 40 fps on the board, with a 95th percentile under 25 ms, idle and
+while a FLAC plays, and is compared with `menu` in the same run. If it does not, the veil is painted
+in a frame of its own, before or after the slide; if that is not enough, the sheet shows without a
+slide.
 
 Per scene, the bench reports on the console, and appends to the CSV (`--csv`):
 
@@ -1467,6 +1567,19 @@ The slides of a full list, measured later (2026-12-23) on a loaded host, medians
 
 A page over an image backdrop costs 1.4 to 1.6 times the plain slide, the way back to the
 shaded menu 1.6 to 1.7 times. Neither scene has been measured on the board yet.
+
+The sheet of an item, measured on 2026-12-24 the same way (loaded host, medians of 5 runs of
+300 frames, the scenes in turn), mean and 95th percentile in ms per frame:
+
+| Size | slide | menu | sheet | sheet, p95 | Peak RSS, sheet |
+|---|---|---|---|---|---|
+| 720×720 | 1.02 | 1.77 | 1.51 | 2.62 | 26 MiB |
+| 1080×1080 | 2.31 | 3.79 | 2.92 | 5.25 | 38 MiB |
+
+On average a frame of the sheet costs 1.3 to 1.5 times a plain slide and less than one of the
+menu; its 95th percentile is 1.2 to 1.3 times the menu's (1.99 and 4.34 ms). The scene slides a
+sheet already filled: the frame that lays the menu out at the end of the opening slide is not in
+these figures. Not measured on the board yet.
 
 armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 

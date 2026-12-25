@@ -159,7 +159,7 @@ const LONG_ALBUMS: [(&str, &str); 4] = [
     ("Музыка для фильма, полная версия", "Оркестр кинематографии"),
 ];
 
-fn albums(offset: u32, total: u32, long: bool) -> MenuPage {
+pub(super) fn albums(offset: u32, total: u32, long: bool) -> MenuPage {
     let items = (offset..total.min(offset + MENU_PAGE))
         .map(|i| {
             let (title, artist) = if long {
@@ -170,7 +170,10 @@ fn albums(offset: u32, total: u32, long: bool) -> MenuPage {
             MenuItem {
                 text: format!("{title}\n{artist}"),
                 icon: Some(CoverRef::Artwork(i.to_string())),
-                actions: vec![(ActionKind::Go, command("browselibrary items", true))],
+                actions: vec![
+                    (ActionKind::Go, command("browselibrary items", true)),
+                    (ActionKind::More, command("albuminfo items", true)),
+                ],
                 ..MenuItem::default()
             }
         })
@@ -185,7 +188,7 @@ fn albums(offset: u32, total: u32, long: bool) -> MenuPage {
 
 /// Answers each request until the screen asks nothing more; `level` answers a level page,
 /// None leaves it unanswered.
-fn settle(
+pub(super) fn settle(
     screens: &crate::Screens,
     ui: &AppWindow,
     sink: &Sink,
@@ -298,7 +301,7 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
     }
     // Before the longer strings, which the screen overwrites when it learns of the scroll.
     if scene.to_end {
-        super::scroll_to_end(ui);
+        super::scroll_to_end(ui, 0.5);
     }
     if ui.get_browse_data().can_toggle && (long || scene.long_labels) {
         let mut data = ui.get_browse_data();

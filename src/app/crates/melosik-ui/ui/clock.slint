@@ -21,6 +21,8 @@ export struct ClockData {
     banner: bool,
     banner-title: string,
     banner-sub: string,
+    // Whether the banner leads to the list of networks.
+    banner-opens: bool,
     // No server was found: the banner and two rows take the place of the cards.
     no-server: bool,
     search: string,
@@ -72,6 +74,7 @@ export component ClockPage inherits Rectangle {
     callback open-playing;
     callback search-server;
     callback enter-server;
+    callback open-network;
 
     background: Theme.base;
     clip: true;
@@ -242,15 +245,29 @@ export component ClockPage inherits Rectangle {
         }
         GearIcon { }
     }
-    if root.data.banner && !root.data.no-server: Banner {
+    if root.data.banner && !root.data.no-server: key := Tap {
         x: Theme.gap;
         width: root.width - 2 * Theme.gap;
-        y: Theme.ck-banner-top;
-        height: Theme.ck-banner-h;
-        icon-y: Theme.ck-banner-icon-top;
-        text-y: Theme.ck-banner-text-top;
-        text-h: Theme.ck-banner-text-h;
-        title: root.data.banner-title;
-        subtitle: root.data.banner-sub;
+        y: Theme.ck-banner-top - (Theme.touch - Theme.ck-banner-h) / 2;
+        height: Theme.touch;
+        // The banner is shorter than the touch area and lights itself.
+        press-fill: transparent;
+        inert: !root.data.banner-opens;
+        clicked => {
+            if (root.data.banner-opens) {
+                root.open-network();
+            }
+        }
+        Banner {
+            y: (Theme.touch - Theme.ck-banner-h) / 2;
+            height: Theme.ck-banner-h;
+            icon-y: Theme.ck-banner-icon-top;
+            text-y: Theme.ck-banner-text-top;
+            text-h: Theme.ck-banner-text-h;
+            title: root.data.banner-title;
+            subtitle: root.data.banner-sub;
+            keyed: true;
+            lit: key.lit;
+        }
     }
 }

@@ -24,7 +24,7 @@ fn save(m: &mut Model, text: &str) -> Ticket {
     }
     let keys = m.keyboard().unwrap().keys(Lang::En);
     let send = keys.iter().position(|k| k.key == Key::Send).unwrap();
-    let Some(UiCommand::Lms(request)) = m.keyboard_press(send) else {
+    let Some(UiCommand::Lms(request)) = m.keyboard_press(send, Duration::ZERO) else {
         panic!("no request");
     };
     assert_eq!(request.action, LmsAction::Rename(text.trim().into()));

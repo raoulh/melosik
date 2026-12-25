@@ -21,12 +21,14 @@ use crate::{
 };
 
 mod delete;
+mod network;
 mod player_name;
 mod preview;
 mod server;
 mod transition;
 mod typing;
 mod volume;
+use network::NetworkState;
 use player_name::NameState;
 use server::ServerState;
 pub use volume::VOLUME_STEP;
@@ -128,6 +130,7 @@ pub struct Model {
     alarm_volume: VolumeState,
     name: NameState,
     server: ServerState,
+    network: NetworkState,
     /// The theme on the preview page, while it is open.
     preview: Option<NightTheme>,
     preview_turns: i32,
@@ -198,6 +201,7 @@ impl Model {
             alarm_volume: VolumeState::new(),
             name: NameState::new(),
             server: ServerState::default(),
+            network: NetworkState::default(),
             preview: None,
             preview_turns: 0,
             // Until the settings come: a drawn waveform must not blink into the bar.
@@ -607,10 +611,16 @@ impl Model {
             }
             UiUpdate::Network(up) => self.network_up = *up,
             UiUpdate::NextAlarm(next) => self.next_alarm = next.clone(),
-            UiUpdate::AlarmRinging(ring) => self.ringing = ring.clone(),
+            UiUpdate::AlarmRinging(ring) => {
+                self.ringing = ring.clone();
+                if let Some(keyboard) = self.keyboard_mut().filter(|_| ring.is_some()) {
+                    keyboard.hide();
+                }
+            }
             UiUpdate::Settings(settings) => {
                 self.lang = settings.language.into();
                 self.settings = settings.clone();
+                self.network_told(at);
             }
             UiUpdate::Ambient(ambient) => self.asleep = ambient.asleep,
             UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
@@ -653,6 +663,7 @@ impl Model {
                 self.refresh_editor();
             }
             UiUpdate::Server(view) => self.server_apply(view, at),
+            UiUpdate::Networks(view) => self.network_apply(view, at),
             // What has its own update keeps it: a newer one may already have been applied.
             UiUpdate::ServerChanged => {
                 self.waveform = None;
@@ -763,6 +774,7 @@ impl Model {
             data.banner = true;
             data.banner_title = lang.label(Label::NoNetwork).into();
             data.banner_sub = lang.label(Label::WifiLost).into();
+            data.banner_opens = self.network_there();
             (PlayCard::Warn, lang.label(Label::NoNetwork).to_owned())
         } else if self.retry_secs(at).is_some() {
             (
@@ -962,6 +974,12 @@ impl Model {
             language_sub: lang.name().into(),
             ..Default::default()
         };
+        if self.network_there() {
+            let (sub, icon) = self.network_summary();
+            data.network = lang.label(Label::Network).into();
+            data.network_sub = sub.into();
+            data.network_icon = icon;
+        }
         if let Some(why) = self.settings.not_kept {
             data.banner = true;
             data.banner_title = lang.label(Label::NotKept).into();

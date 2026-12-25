@@ -26,6 +26,8 @@ export global Theme {
     // Icon opacity: the note of a missing cover, and the icons of the state panels.
     out property <float> icon-cover-none: 0.6;
     out property <float> icon-state: 0.85;
+    // An arc of the Wi-Fi icon the signal does not reach.
+    out property <float> icon-arc-off: 0.25;
 
     // Text.
     out property <length> fs-body: 28px * scale;
@@ -50,6 +52,8 @@ export global Theme {
     out property <duration> fade-time: 300ms;
     // The pressed state of a key or a row.
     out property <duration> press-time: 120ms;
+    // Longer than a list keeps a press to itself.
+    out property <duration> near-time: 300ms;
     out property <duration> press-fade-time: 150ms;
     out property <float> press-quiet: 0.5;
     // The alpha of `disc`, for a layer tinted like the night theme.
@@ -445,6 +449,20 @@ export global Theme {
     out property <length> sv-btn-w: 500px * scale;
     out property <length> sv-toast-y: 620px * scale;
     out property <length> sv-toast-list-h: 516px * scale;
+
+    // Network.
+    out property <length> nw-lbl-w: 460px * scale;
+    out property <length> nw-check-r: 92px * scale;
+    out property <length> nw-lock-r: 28px * scale;
+    out property <length> nw-title-w: 664px * scale;
+    out property <length> fs-state-title: 40px * scale;
+    out property <length> nw-title-h: 104px * scale;
+    out property <length> nw-icon-y: 150px * scale;
+    out property <length> nw-level-y: 290px * scale;
+    out property <length> nw-address-y: 350px * scale;
+    out property <length> nw-ask-y: 180px * scale;
+    out property <length> nw-ask-text-y: 300px * scale;
+    out property <length> nw-forget-y: 500px * scale;
 
     // Clock without a server.
     out property <length> ck-line-y: 308px * scale;

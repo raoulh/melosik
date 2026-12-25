@@ -3,6 +3,21 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-12 — The CI job is close to its time limit    state: proposed
+- Repository: melosik (`.github/workflows/verify.yml`, `bin/verify`)
+- Revealed by: SQ-103, orchestrator, 2026-12-25
+- Gap: the green run of SQ-103 took 84 minutes, 62 on `main` without mutants, for a limit of 90.
+  A run above it is cut, its result is lost and the PR waits for another one: one run of SQ-103, then
+  one of SQ-92 at 2878d48. In that last run every test and the LMS bench were green after 69 minutes:
+  6 to set up, 38 for the build and the default tests (`rust_test` alone 16), 25 for the bench. The
+  five mutants had not finished 21 minutes later: they build everything again, in a folder that `main`
+  never puts in the cache. The log gives no duration per step.
+- Proposal: `timeout-minutes: 120` now. Then the LMS bench (`lms_bench`, `lms_long`) in a second job
+  that runs beside the first one, both required for a merge; `bin/verify` run by hand keeps doing
+  everything. Print the duration of each step in the summary.
+- Impact: every merge waits for a run on the up-to-date branch. About 27 minutes less per run,
+  minus what the second job needs to restore the caches and build.
+
 ## P-11 — `bin/verify` in CI does not know the tasks `P-<n>`    state: proposed
 - Repository: melosik (`.github/workflows/verify.yml`, `.claude/skills/lms-client/SKILL.md`)
 - Revealed by: P-5, implementer-light, 2026-12-24

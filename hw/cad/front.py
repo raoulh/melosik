@@ -105,8 +105,8 @@ def face():
     front, back = d.FRONT - 1, BACK + 1
     s = pane(d.FACE["inset"], d.FRONT, BACK)
     s -= face_cyl(*SPK_AT, d.RING["outer"] + 2 * RING_GAP, front, back)
-    s -= face_square(GLASS["x"], GLASS["s"], d.SCREEN["glass"] + 2 * GLASS_GAP, d.SCREEN["corner"] + GLASS_GAP,
-                     front, d.FRONT + POCKET)
+    # The corners of the glass are square: a larger radius here stops the glass on them.
+    s -= face_square(GLASS["x"], GLASS["s"], d.SCREEN["glass"] + 2 * GLASS_GAP, GLASS_GAP, front, d.FRONT + POCKET)
     gap, lip = MODULE_GAP["face"], d.FRONT + LIP_T
     s -= face_box(MODULE["x0"] - gap, MODULE["x1"] + gap, GLASS["s0"] - GLASS_GAP, MODULE["s1"] + gap, lip, back)
     s -= face_box(GLASS["x"] + d.TAIL["x0"] - GAP, GLASS["x"] + d.TAIL["x1"] + GAP,

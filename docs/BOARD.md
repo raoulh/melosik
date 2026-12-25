@@ -87,12 +87,13 @@ task file goes to `archive/tasks/`.
 | [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | sq-115-snooze-stop | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85 and SQ-103 (same screens); decided by the human on 2026-12-24 (D-48, round 8) |
 | [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses, the base and the sleeve (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the checks of `docs/hardware/power.md`; the amp stays off the battery until then |
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
-| [SQ-119](tasks/SQ-119.md) | Image: what the first boot on the board showed | merged (PR #90) | SQ-4, SQ-5, SQ-9, SQ-77 | implementer | reviewer, embedded-reviewer | ⏸ | human: sections 1 to 6 of `scratch/SQ-119/notes.md` (image on slot A, backlight, interfaces, ALSA, stop and reboot times, tries, boot script); slot A holds the faulty image of 2026-12-24 until then |
+| [SQ-119](tasks/SQ-119.md) | Image: what the first boot on the board showed | merged (PR #90) | SQ-4, SQ-5, SQ-9, SQ-77 | implementer | reviewer, embedded-reviewer | ⏸ | human: a start after a power cut, and a `rauc install` of a bundle; the image is on slot A since 2026-12-25, confirmed by itself, boot script replaced, 8 restarts in a row good; sections 1, 2, 4, 5 and 6 of `scratch/SQ-119/notes.md` passed, 3.3 (bridge unplugged) not run, 3.2 fails (follow-ups below) |
 | [SQ-120](tasks/SQ-120.md) | Mockup rounds 9 and 10: volume, repeat and shuffle, play a whole list, search | merged (PR #91) | SQ-90, SQ-103, SQ-114 | ui-designer | the human's choices | ✅ | rounds 9 and 10 chosen and in the reference mockup; the code is SQ-123, SQ-124, SQ-125, then SQ-121, one after the other (same files) |
 | [SQ-121](tasks/SQ-121.md) | UI: search in Browse | sq-121-search | SQ-90, SQ-104, SQ-120, SQ-125 | implementer | reviewer, ui-reviewer | 📋 | the Search rows have been inert since the Browse screen, and no task said so; R1-B |
 | [SQ-123](tasks/SQ-123.md) | UI: the volume banner between the two keys of the header | sq-123-volume-banner | SQ-115, SQ-120, SQ-122 | implementer-light | reviewer, ui-reviewer | 📋 | the card at the bottom hides the transport keys of Now playing; V1-B |
 | [SQ-124](tasks/SQ-124.md) | Repeat and shuffle, on Now playing and on the Queue | sq-124-repeat-shuffle | SQ-104, SQ-120, SQ-122, SQ-123 | implementer | reviewer, ui-reviewer | 📋 | P1-A with the two Queue keys of P1-B; a shuffle reorders the queue |
 | [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | sq-125-play-all | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | 📋 | L1-A of round 10 |
+| [SQ-126](tasks/SQ-126.md) | Square corners for the glass of the screen, assumed values listed before each print | merged (PR #92) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: measure both sides of the glass (stop above 84.2 mm), then lay it in the filed face or in the new one (`scratch/SQ-126/notes.md`) |
 | [SQ-127](tasks/SQ-127.md) | Image: the touch controller keeps its address across restarts | sq-127-touch-address | SQ-4, SQ-119 | implementer-light | reviewer, embedded-reviewer | 👀 | the board DTS drives both lines of the GT911; ten restarts of the board left (`scratch/SQ-127/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -897,6 +898,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     one (`queue.rs`, `ahead`);
   - nits: no mutant on `self.queue.ahead()` (`queue_screen.rs`), `now_playing_does_not_wait_for_ever_for_the_player_state`
     should also look at the key after the wait, a move to the same place is silent, a partly covered dashed place;
+- Seen on the board on 2026-12-25 with the image of SQ-119:
+  - `aplay` without a device answers "unable to open timer": the kernel has no `CONFIG_SND_PCM_TIMER`,
+    which the `dmix` of the default ALSA device needs. The app names the card and is not concerned. Enable
+    it, or make the default a `plug` on the card, and have the check of the image tell;
+  - the RP2040 bridge left the USB bus twice, at 21:13 and at 21:54, the second time without a restart;
+    a power cycle of the port from Linux did not bring it back, plugging it again did. Contact or
+    firmware: not known.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

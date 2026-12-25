@@ -70,6 +70,7 @@ hardware sit at the edges, behind traits, so the logic is tested without a board
 | `melosik-player` | logic | audio engine (stream buffer, decoding, equalizer, volume, sources) and the SlimProto player session |
 | `melosik-lms` | logic | JSON-RPC requests, Cometd session, SlimBrowse menus, discovery packets, cover art URLs |
 | `melosik-alarm` | logic | local alarms, snooze, catch-up, fallback sound decision |
+| `melosik-scanout` | logic | frame kept in ordinary memory and the rectangles each screen buffer misses ([ui.md](ui.md#display-path)) |
 | `melosik-ui` | UI | Slint components, theme, layouts, models bound to the UI, scale and layout choice |
 | `melosik-config` | edge | config file, command-line options, validation, atomic writing of the state files |
 | `melosik-linux` | adapter | Linux implementations of the `melosik-hal` traits: sysfs, IIO, hwmon, RTC, evdev, GPIO, ALSA, file output; link state of the wired interface |
@@ -91,6 +92,7 @@ melosik-alarm       → core
 melosik-player      → core, slimproto, hal
 melosik-ui          → core
 melosik-config      → core
+melosik-scanout     → (none of the workspace)
 melosik-linux       → core, hal
 melosik-net         → core, slimproto, lms, player
 melosik (binary)    → all of the above
@@ -101,6 +103,8 @@ tools               → ui, player, core, hal (fake)
 Rules, checked in review and by the `rust_deps` step of `bin/test` (`bin/lib/check_deps.py`,
 which reads `cargo metadata`; the graph above is its data table):
 
+- `melosik-scanout` is called by our copy of Slint's `linuxkms` backend, outside the workspace
+  (`src/app/vendor/`); the binary has it as a dev-dependency only.
 - The graph has no cycle. A logic crate never depends on an adapter (`melosik-linux`,
   `melosik-net`) nor on the binary.
 - tokio appears only in `melosik-net`, `melosik-linux` (async sources) and the binary; a logic
@@ -766,6 +770,7 @@ checked" marks what was not verified. "Size" is qualitative: SQ-3 measures the b
 | GPIO | **gpiocdev** 0.8.0 | Apache-2.0/MIT | maintained, release 2025-11 | pure Rust | character device uAPI v2, `async_tokio` | small | **chosen** |
 | GPIO | gpio-cdev 0.6.0 | Apache-2.0/MIT | release 2023; uAPI v2 support to be checked | yes | uAPI v1 documented | small | rejected |
 | GPIO | libgpiod 1.0.0 | Apache-2.0/BSD-3 (wrapper); C library license to be checked | maintained | needs libgpiod ≥ 2.0 | full | C library | rejected: C dependency without need |
+| Display | **i-slint-backend-linuxkms** 1.19.1, copied into `src/app/vendor/` with our changes | GPL-3.0-only (or Slint's other licenses) | maintained with Slint; the copy is ours to update | yes | KMS output of Slint; the software renderer draws in ordinary memory first | same as the published crate | **chosen** while Slint draws straight into the DRM buffers ([why](../../src/app/vendor/README.md)) |
 
 Other dependencies, same date, licenses from crates.io: tokio 1.54.2 (MIT, `rt`
 current-thread; MSRV 1.85), tracing 0.1.45 and tracing-subscriber 0.3.24 (MIT); toml 1.2.3,

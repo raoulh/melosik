@@ -230,7 +230,8 @@ term at its bound (not yet checked on the board):
 | Now Playing covers kept: old and new set during the fade, and a prepared one the UI thread has not taken yet: 3 × 4.0 MiB | 12 MiB |
 | Browse images, shared with the thumbnail cache | 0 |
 | Browse rows: three screens of grid cells, their strings and the read pages | < 1 MiB |
-| **Total** | **under 100 MiB** |
+| Frame kept in ordinary memory by the [display path](#display-path) | 4.5 MiB |
+| **Total** | **under 105 MiB** |
 
 Each encoded cover is at most 8 MiB, the bound of a cover read. The io thread reads a newer
 track's cover while the art thread still prepares one and holds another waiting, so the three
@@ -1556,6 +1557,34 @@ drawn. A test checks that each subset holds exactly the characters of its string
 size means adding a `Subset` and its strings, and using the family in the `.slint` file.
 `BitmapFont` is reached through Slint's `private_unstable_api`, which the exact Slint pin
 (`=1.19.1`) keeps stable: a Slint upgrade must check its fields again.
+
+## Display path
+
+On the board the screen has three DRM buffers, shown in turn at the vertical sync. Their memory is
+write-combined: writing a row is fast, reading it back to blend a pixel is very slow. Slint's
+software renderer draws straight into them, and because each buffer is three frames old it
+draws again what the last three frames changed.
+
+The app draws in ordinary memory instead:
+
+1. The renderer draws into one frame of ordinary memory that is never swapped. It still holds the
+   last frame, so only what changed is drawn.
+2. The screen buffer receives the rectangles it misses: those of this frame and those of the
+   `age - 1` frames before, `age` being the number of frames since that buffer was drawn. Where
+   rectangles overlap, each pixel is copied once.
+3. The buffer is shown at the vertical sync, as before.
+
+The whole frame is copied when the age is unknown (0) or beyond the four frames remembered, after
+a change of size, on a rotated screen, and after a frame that could not be drawn or shown: the
+buffers and the history then no longer advance together.
+
+The logic is `melosik-scanout`, tested on the host against whole redraws. It is called from our
+copy of Slint's `linuxkms` backend ([why, and how to update it](../../src/app/vendor/README.md)).
+
+- Memory: one more frame, 2 MiB at 720×720 and 4.5 MiB at 1080×1080.
+- `/dev/fb0`, a desktop window and a DRM driver whose buffers are not write-combined keep
+  Slint's own path.
+- `SLINT_KMS_NO_SHADOW_BUFFER`, set to any value, turns it off, to compare on the board.
 
 ## Measurements
 

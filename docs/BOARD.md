@@ -88,6 +88,7 @@ task file goes to `archive/tasks/`.
 | [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses, the base and the sleeve (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the checks of `docs/hardware/power.md`; the amp stays off the battery until then |
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
 | [SQ-119](tasks/SQ-119.md) | Image: what the first boot on the board showed | merged (PR #90) | SQ-4, SQ-5, SQ-9, SQ-77 | implementer | reviewer, embedded-reviewer | ⏸ | human: sections 1 to 6 of `scratch/SQ-119/notes.md` (image on slot A, backlight, interfaces, ALSA, stop and reboot times, tries, boot script); slot A holds the faulty image of 2026-12-24 until then |
+| [SQ-126](tasks/SQ-126.md) | Square corners for the glass of the screen, assumed values listed before each print | sq-126-glass-corners | SQ-111 | hw-designer | hw-reviewer | 🔨 | the face printed on 2026-12-25 does not take the glass: its corners are square, the model had assumed 1 mm |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

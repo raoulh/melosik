@@ -429,6 +429,7 @@ Parameters are in `hw/cad/params.py`.
 | Speaker boss | `a-body`, around one hole of the speaker, first 20 mm above the bed | insert flush, no split | `SPK_BOSS_N`, `INSERT` |
 | Leaves of the snooze pad, 0.8 × 4 mm | `a-snooze-pad`, whole | bent 1.5 mm several hundred times: no crack, no set | `TOUCH` |
 | Pocket of the glass | `a-face`, whole | the glass goes in, flush, and holds by its tape | `GLASS_GAP`, `POCKET` |
+| Pocket of an `a-face` printed with rounded corners (1.3 mm) | none: correct the printed part | the glass, whose corners are square, stops on the four corners | open the four corners by about 0.5 mm with a small square file, down to the floor of the pocket; do not touch the sides |
 | Pads of the clamp | `a-screen-clamp`, whole | they press the foam only, on the free strips of the module | `PAD_H`, `CLAMP` |
 | Peg and magnet | `a-rear-cap`, one peg, and `a-drawer`, one of its sockets | goes in without forcing, magnet flush, the pull is enough | `CAP_PEG`, `MAGNET_SEAT` |
 | Luckfox standoff Ø5.2 | `a-drawer`, one standoff with its tray and its piece of plate | wall complete, the M2.5 screw passes, no break when tightened | `LF_STANDOFF`, `M25` |
@@ -439,15 +440,39 @@ Parameters are in `hw/cad/params.py`.
 
 ### Print order and dry fit
 
-1. **Test pieces and measurements first.**
+1. **Test pieces and measurements first.** Every value below is assumed, read on a photo or taken from a
+   drawing alone: measure it before printing the part. The [test pieces](#test-pieces) come on top.
 
-   | Before printing | Measure or decide |
-   |---|---|
-   | `a-face`, `a-screen-clamp` | tail of the screen: distance behind the front of the glass, edges against the [reserve](#screen-tail); free strips of the module for the pads |
-   | `a-body` | tightened gasket; **diameter of the speaker basket behind its flange**, for an opening of 78.2 mm; holes of the flange; height and travel of the B3F, once soldered |
-   | `a-chamber-back` | depth of the radiator and height of its surround |
-   | `a-rear-cap` | depth of the radiator |
-   | `a-drawer` | underside, holes and free strips of the UPS module; holes and header of the AMP Pro; **right edge of its tall parts, from the left edge of the board: 47.5 mm at most**; size of the bridge board; [jack and switch](#jack-and-switch); jacket, bend and plug of the [USB cable](#route-of-the-usb-cable-of-the-bridge) |
+   | Before printing | To be measured (value taken) | If it is off |
+   |---|---|---|
+   | `a-face` | side of the glass (84 mm, 0.3 mm of gap all around) | the glass does not go in, or its gap shows |
+   | | module behind the glass: size (76.4 × 78.5 mm) and offsets from the left and bottom edges of the glass (4.2 and 0.5 mm), read on photos | the module stops on the edge of its window, 0.6 mm around it: the glass is not flush |
+   | | [tail](#screen-tail): distance behind the front of the glass (1 mm), left and right ends, fold | the tail is pinched below the glass |
+   | `a-screen-clamp` | the same module and tail | the clamp presses the tail or does not sit around the module |
+   | | strips of the module free for the pads, read on photos | a pad presses a part of the module |
+   | | adapter board: height and place | it touches the edge of the opening of the clamp, 7.5 mm around it |
+   | | foam under the pads (1.0 mm, nominal) | thinner, the module is held by the tape alone; thicker, the clamp pushes the glass out |
+   | `a-body` | tightened gasket of the speaker (1.5 mm) | speaker and ring stand out or sink by as much |
+   | | **diameter of the speaker basket behind its flange**, for an opening of 78.2 mm; angle of the six holes | the speaker does not go in, to be filed; the screws miss their inserts |
+   | | same module and tail of the screen as `a-face` | they touch the edge of the window of the body, 1.5 mm around the module |
+   | | B3F and D2F: height once soldered; thickness of the strip boards (1.6 mm) | standby cap and snooze pad stand proud, sink or do not click: correct them on `a-standby-cap` and `a-snooze-stop` |
+   | | knob: depth of its recess over the encoder nut, and its bore | the knob rubs on its dish or stands high |
+   | | light sensor: place of the chip, free width along the edges of its board | the hole misses the chip, the board does not go in its seat |
+   | `a-chamber-back` | radiator: its holes (Ø128.7 mm) and its opening (99 mm), from the datasheet: lay the part on them. Nothing else is assumed: any gasket up to 3 mm is covered | the screws miss their inserts, the surround rubs |
+   | `a-speaker-ring` | tightened gasket of the speaker (1.5 mm) | the ring stands out more or less than its 2.5 mm, by the difference |
+   | | angle of the six holes, once the speaker is screwed down | the screw heads miss their pockets, the ring does not sit flat |
+   | | rest position of the cone | the cone, 4 mm out, comes nearer the ring |
+   | `a-snooze-stop` | D2F: height once soldered (7.0 mm, ±0.3 in its datasheet) | beyond that tolerance: 0.10 mm higher, a switch stays pressed; 0.18 mm lower, the pad stops before the click |
+   | `a-snooze-pad` | same D2F height; strength of the flexed leaves, on the test piece | the pad does not come back, or a leaf cracks |
+   | `a-standby-cap` | B3F: height once soldered (7.3 mm, datasheet), total travel (1.0 mm, not published) | the cap stands proud or sinks by as much, to be corrected on the cap; a longer travel uses up its 2.00 mm to the case of the switch |
+   | `a-plinth` | nothing assumed in its shape. The feet set the air under it: height (5 mm, 4.6 at least), diameter (20.6 mm) | lower, less air than through the slots; wider, they pass the edge, 1.04 mm away |
+   | `a-rear-cap` | radiator: depth, height of its surround (1 mm); its tightened gasket (1.5 mm) | the radiator hits the cap: 1.50 mm left at full travel |
+   | | [jack and switch](#jack-and-switch) | they do not go in the niche, or their nuts touch the cap |
+   | `a-drawer` | UPS module: underside, holes, free strips | the board does not lie on its rails, the screws miss |
+   | | AMP Pro: holes, header, underside; **right edge of its tall parts, from the left edge of the board: 47.5 mm at most** | the bridge board does not go down beside the amp; no standoff can be placed |
+   | | bridge board: size, height of its parts, plug and pins | it touches the amp or tray 1 |
+   | | [jack and switch](#jack-and-switch); jacket, bend and plug of the [USB cable](#route-of-the-usb-cable-of-the-bridge); supply wires of the amp; cable of the switch | the holes are wrong, the cables do not follow their slots |
+   | | ribbon: width, thickness, fold; height of the screw heads of the Luckfox | the ribbon creases; the heads touch the bridge board |
 
 2. **Chamber**: `a-body`, `a-chamber-back`. Close it alone, with the speaker and the radiator, and
    measure the tightened gaskets.
@@ -498,9 +523,10 @@ underside of the Luckfox above its tray, the feet at the edges of the plinth (1.
 standby circuit beside the body (1.06 mm).
 
 - **Screen**: distance of the tail behind the front of the glass (taken as 1 mm); left and right ends
-  of its connector; size and corner of the glass; height and place of the adapter board; strips free
-  for the pads of the clamp, read on photos; width, thickness and fold of the ribbon (taken as 21, 0.5
-  and 2 mm).
+  of its connector; side of the glass (84 mm, from the Luckfox drawing alone); size of the module behind
+  it and its offsets from the edges of the glass, read on photos; height and place of the adapter board;
+  strips free for the pads of the clamp, read on photos; thickness of the foam under them (1.0 mm,
+  nominal); width, thickness and fold of the ribbon (taken as 21, 0.5 and 2 mm).
 - **UPS module**: height of the pins below, place and thread of its holes, strips free of pins on its
   long edges (11 mm assumed), room above the board for the nuts; order and place of the four XH
   connectors (BAT taken at X 150.5, read on a photo), polarity of BAT.
@@ -534,7 +560,7 @@ standby circuit beside the body (1.06 mm).
 - **Controls**: height of the D2F and B3F once soldered, total travel of the B3F (not published, 1.0 mm
   taken), depth of the recess of the knob over the encoder nut and of its bore.
 - **Feet**: height, 5 mm taken. The [vendor page](bom.md#screws-inserts-and-small-hardware) gives 5 and 6 mm;
-  4.6 mm at least.
+  4.6 mm at least. Diameter, 20.6 mm taken, 1.04 mm to the edges of the plinth.
 - **Light sensor**: place of the chip on the GY-302, free width along its edges, side of its pins.
 - **AMP Pro, electrical**: the V3.2 in hand has no I2C pull-ups (SDA and SCL float at about 1.15 V,
   header pin 1 at 0 V and not needed), so 2.2 kΩ pull-ups to the RP2040 3V3 are fitted; it stays off

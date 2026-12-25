@@ -145,7 +145,8 @@ Luckfox Core3566 (not studied).
 | Panel | 4″ IPS 720×720, capacitive touch | Luckfox |
 | Touch | GT911, I2C | Luckfox |
 | Interface | parallel RGB, 40-pin 0.5 mm FPC | Luckfox |
-| Glass | 84 × 84 mm | Luckfox drawing |
+| Glass | 84 × 84 mm | Luckfox drawing alone, not measured on the part: **to be measured** |
+| Corners of the glass | square | seen on the part by the human, 2026-12-25 |
 | Active area | 71.93 × 71.93 mm | Luckfox drawing |
 | Tail (flat cable) | leaves the bottom edge; bottom of its connector about 15 mm below the glass when flat | scaled on the Luckfox drawing, ±0.5 mm: **to be measured** |
 | Tail, width and place, on the part | 49 mm, -22 to +27 mm from the axis of the glass, seen from the front, touch part and chip included | measured by the human, 2026-12-22 |

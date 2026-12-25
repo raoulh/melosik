@@ -87,7 +87,6 @@ task file goes to `archive/tasks/`.
 | [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | sq-115-snooze-stop | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85 and SQ-103 (same screens); decided by the human on 2026-12-24 (D-48, round 8) |
 | [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses, the base and the sleeve (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the checks of `docs/hardware/power.md`; the amp stays off the battery until then |
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
-| [P-12](tasks/P-12.md) | CI: under its time limit, with a cache GitHub keeps | sq-p12-ci-time | | implementer-light | reviewer | 🔨 | implementer at work; then `lms-bench` made a required check |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -158,7 +157,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   `--show-output` in `bin/lib/tests.sh`).
 - Bench load retries (SQ-50): a second test with a load verdict is not rerun once the first
   stays red; the 1500 s retry window is checked before each try only; the worst case, 27 + 20
-  + 27 minutes, leaves 16 minutes under the CI's 90-minute timeout; no pass under busy loops
+  + 27 minutes, does not fit in the 75 minutes of the CI job `lms-bench`; no pass under busy loops
   was redone after the late-window rule. `bin_contract`'s bench case expects rc 1 with an
   empty pattern, and its `wc -l <cargo.runs` prints an error when the file is missing.
 - cargo-mutants on the diff (`bin/verify`) runs `cargo test -p <crate>` without features, so

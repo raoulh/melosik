@@ -3,7 +3,7 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
-## P-12 — The CI job is at its time limit and its cache is lost    state: approved 2026-12-25
+## P-12 — The CI job is at its time limit and its cache is lost    state: applied 2026-12-25 150e58d
 - Repository: melosik (`.github/workflows/verify.yml`, `bin/verify`)
 - Revealed by: SQ-103, then SQ-104 and SQ-113, orchestrator, 2026-12-25
 - Gap: the job is cut at 90 minutes. With the cache of `main`, a PR with its five mutants takes 84

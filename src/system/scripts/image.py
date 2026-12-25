@@ -3,6 +3,7 @@
 rootfs.
 
 usage: image.py env <env.txt> <outdir>
+       image.py bootcmd <env.txt>        (a script for fw_setenv -s)
        image.py check --tree <dir> --env <env.img> [--listing <file>] [--flash <dir>]
                       [--config-ref <toml>] [--dts <dts> --input-codes <h>
                       [--kernel-config <.config>]]
@@ -136,6 +137,11 @@ def cmd_env(args):
     return 0
 
 
+def cmd_bootcmd(args):
+    print("bootcmd", parse_env_txt(args.env_txt)["bootcmd"])
+    return 0
+
+
 def check_env(env, p):
     try:
         parts = parse_parts(env.get("blkdevparts", ""))
@@ -204,10 +210,15 @@ def check_bootcmd(cmd, names, p):
     # A slot missing from BOOT_ORDER may be empty or half written: it never boots.
     for slot in BOOT_PART:
         take = (f'test "x${{BOOT_SLOT}}" = "x{slot}"; then setenv known 1; '
-                f'if test -z "${{slot}}" && test ${{BOOT_{slot}_LEFT}} -gt 0; then '
+                f'if test -z "${{slot}}" && '
+                f'test "${{BOOT_{slot}_LEFT}}" != 0 && test "${{BOOT_{slot}_LEFT}}" != 0x0; then '
                 f'setexpr BOOT_{slot}_LEFT ${{BOOT_{slot}_LEFT}} - 1; setenv slot {slot};')
         if take not in cmd or cmd.count(f"setenv slot {slot}") != 1:
             p.error(f"env: bootcmd must take slot {slot} only from BOOT_ORDER, on its own counter")
+    number = r"-(?:eq|ne|[gl][te])"
+    if re.search(rf'BOOT_[AB]_LEFT\}}?"?\s+{number}\s|\s{number}\s+"?\$\{{?BOOT_[AB]_LEFT', cmd):
+        p.error("env: bootcmd compares a try counter as a number: setexpr leaves 0x2, which "
+                "test reads in base 10, so as 0")
     orders = set(re.findall(r"setenv BOOT_ORDER ([^;\s]+)", cmd))
     if orders != {"A"}:
         p.error(f"env: bootcmd may only reset BOOT_ORDER to A, not {sorted(orders - {'A'})}")
@@ -221,7 +232,7 @@ def panics(words):
 
 def read_text(path):
     try:
-        with open(path) as f:
+        with open(path, errors="replace") as f:
             return f.read()
     except OSError:
         return ""
@@ -397,6 +408,24 @@ def check_fstab(tree, parts, p):
             p.error(f"fstab: the mount point {mnt} is not a directory of the image")
 
 
+def join_rules(text):
+    """The rules of a file, joined as eudev does: a comment line never goes on, even ending in
+    "\\", and nothing replaces the "\\" of a rule that goes on."""
+    rule = None
+    for line in text.split("\n"):
+        if rule is None and line.lstrip().startswith("#"):
+            continue
+        rule = (rule or "") + line
+        if line.endswith("\\"):
+            rule = rule[:-1]
+            continue
+        if rule.strip():
+            yield rule
+        rule = None
+    if rule:
+        yield rule
+
+
 def udev_rules(tree):
     """Rules udevd reads, as (file, rule): a file in /etc replaces the one of the same name in
     /lib, and a link to /dev/null leaves nothing of it."""
@@ -409,9 +438,8 @@ def udev_rules(tree):
     for name, path in sorted(files.items()):
         if os.path.islink(path):
             path = target_path(tree, "/" + os.path.relpath(path, tree))
-        for rule in read_text(path).replace("\\\n", " ").splitlines():
-            if rule.strip() and not rule.lstrip().startswith("#"):
-                yield name, rule
+        for rule in join_rules(read_text(path)):
+            yield name, rule
 
 
 def check_interfaces(tree, p):
@@ -422,6 +450,8 @@ def check_interfaces(tree, p):
         full = os.path.join(tree, d)
         for name in os.listdir(full) if os.path.isdir(full) else []:
             used |= set(re.findall(r"\b(?:eth|wlan)\d+\b", read_text(os.path.join(full, name))))
+    if not used:
+        p.error("udev: no interface name found in the init scripts, renaming rules not checked")
     for name, rule in udev_rules(tree):
         new = re.search(r'\bNAME\s*:?=\s*"([^"]*)"', rule)
         kernel = re.search(r'\bKERNEL\s*==\s*"([^"]*)"', rule)
@@ -712,17 +742,17 @@ def check_audio(tree, cfg, p):
     if not os.path.isfile(path):
         p.error(f"audio: /etc/asound.conf missing, audio.output is card {card}")
         return
-    found = {key: (bang, value) for key, bang, value in re.findall(
-        r"^\s*defaults\.(pcm|ctl)\.(!?)card\s+(\S+)", read_text(path), re.M)}
+    found = re.findall(r"^\s*defaults\.(pcm|ctl)\.(!?)card\s+(\S+)", read_text(path), re.M)
     for key in ("pcm", "ctl"):
-        bang, value = found.get(key, ("", None))
-        if value is None:
-            p.error(f"audio: /etc/asound.conf has no defaults.{key}.!card, audio.output is card {card}")
-        elif not bang:
+        if any(k == key and not bang for k, bang, _ in found):
             # alsa.conf already sets it to a number; a name is another type, refused without "!",
             # and alsa-lib then drops its whole configuration.
             p.error(f"audio: /etc/asound.conf sets defaults.{key}.card without the ! that replaces "
                     f"the number of alsa.conf")
+            continue
+        value = next((v for k, _, v in reversed(found) if k == key), None)
+        if value is None:
+            p.error(f"audio: /etc/asound.conf has no defaults.{key}.!card, audio.output is card {card}")
         elif value != card:
             p.error(f"audio: /etc/asound.conf defaults.{key}.!card is {value}, "
                     f"audio.output is card {card}")
@@ -1222,6 +1252,8 @@ def main(argv=None):
     e = sub.add_parser("env")
     e.add_argument("env_txt")
     e.add_argument("outdir")
+    b = sub.add_parser("bootcmd")
+    b.add_argument("env_txt")
     c = sub.add_parser("check")
     c.add_argument("--tree", required=True)
     c.add_argument("--env", required=True)
@@ -1235,7 +1267,7 @@ def main(argv=None):
     c.add_argument("--busybox-config", help="the .config of the built BusyBox")
     c.add_argument("--busybox-tested", help="the Dockerfile whose BusyBox runs the script tests")
     args = ap.parse_args(argv)
-    return cmd_env(args) if args.cmd == "env" else cmd_check(args)
+    return {"env": cmd_env, "bootcmd": cmd_bootcmd, "check": cmd_check}[args.cmd](args)
 
 
 if __name__ == "__main__":

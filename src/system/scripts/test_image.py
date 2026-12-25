@@ -4,6 +4,7 @@ config: the good tree passes, each broken copy fails on its own message."""
 import contextlib
 import io
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -319,6 +320,14 @@ def main():
             print(f"FAILED: partitions.txt:\n{table}")
             failures += 1
 
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            image.main(["bootcmd", os.path.join(BOARD, "env.txt")])
+        # fw_setenv -s takes the rest of the line as the value, and refuses a line without its end.
+        if "\n" in env["bootcmd"] or out.getvalue() != f"bootcmd {env['bootcmd']}\n":
+            print(f"FAILED: bootcmd for fw_setenv:\n{out.getvalue()}")
+            failures += 1
+
         good = make_tree(os.path.join(root, "good"))
         rc, out = run_check(root, good, env_img, listing_of(good), flash)
         if rc != 0 or "image check: ok" not in out:
@@ -384,6 +393,25 @@ def main():
         broken("udev-renames-wlan", "udev: 70-net.rules renames wlan0, named by the init",
                lambda t: write(os.path.join(t, "etc/udev/rules.d/70-net.rules"),
                                'SUBSYSTEM=="net", KERNEL=="wlan*", NAME="wifi"\n'))
+        broken("udev-renames-after-comment", "udev: 70-net.rules renames wlan0, named by the init",
+               lambda t: write(os.path.join(t, "etc/udev/rules.d/70-net.rules"),
+                               '# Wi-Fi \\\nSUBSYSTEM=="net", KERNEL=="wlan*", NAME="wifi"\n'))
+        # "\\" is dropped with nothing in its place: the match and its value may be cut anywhere.
+        broken("udev-renames-continued", "udev: 70-net.rules renames wlan0, named by the init",
+               lambda t: write(os.path.join(t, "etc/udev/rules.d/70-net.rules"),
+                               'SUBSYSTEM=="net", KERNEL=="wl\\\nan*", \\\nNAME="wifi"\n'))
+        broken("udev-renames-not-utf8", "udev: 70-net.rules renames wlan0, named by the init",
+               lambda t: write(os.path.join(t, "etc/udev/rules.d/70-net.rules"),
+                               b'# \xe9\nSUBSYSTEM=="net", KERNEL=="wlan*", NAME="wifi"\n', "wb"))
+
+        def no_interface(tree):
+            for d in image.WATCHED:
+                for base, _, files in os.walk(os.path.join(tree, d)):
+                    for path in (os.path.join(base, f) for f in files):
+                        text = image.read_text(path)
+                        if re.search(r"(eth|wlan)\d", text):
+                            write(path, re.sub(r"(eth|wlan)\d+", "lan", text))
+        broken("udev-no-interface", "udev: no interface name found in the init scripts", no_interface)
         broken("root-rw", "fstab: / must be squashfs ro", sub("etc/fstab", "squashfs\tro", "squashfs\trw"))
         broken("data-p7", "fstab: /data must be ext4 rw", sub("etc/fstab", "mmcblk0p8", "mmcblk0p7"))
         broken("tmpfs-unbounded", "fstab: tmpfs /tmp has no size", sub("etc/fstab", "mode=1777,size=32m", "mode=1777"))
@@ -516,7 +544,11 @@ def main():
         broken("bootcmd-fixed-list", "bootcmd must walk BOOT_ORDER", lambda t: None,
                env_override=bootcmd('for BOOT_SLOT in "${BOOT_ORDER}"; do', "for BOOT_SLOT in A B; do"))
         broken("bootcmd-wrong-counter", "take slot B only from BOOT_ORDER", lambda t: None,
-               env_override=bootcmd("test ${BOOT_B_LEFT} -gt 0", "test ${BOOT_A_LEFT} -gt 0"))
+               env_override=bootcmd('test "${BOOT_B_LEFT}" != 0 &&', 'test "${BOOT_A_LEFT}" != 0 &&'))
+        for name, new in (("bootcmd-counter-number", "test ${BOOT_A_LEFT} -gt 0"),
+                          ("bootcmd-counter-number-right", 'test 0 -lt "${BOOT_A_LEFT}"')):
+            broken(name, "compares a try counter as a number", lambda t: None, env_override=bootcmd(
+                'test "${BOOT_A_LEFT}" != 0 && test "${BOOT_A_LEFT}" != 0x0', new))
         broken("bootcmd-unlisted-fallback", "take slot B only from BOOT_ORDER", lambda t: None,
                env_override=bootcmd("if test -z \"${known}\"", "setenv slot B; if test -z \"${known}\""))
         broken("bootcmd-default-ab", "reset BOOT_ORDER to A, not ['\"A']", lambda t: None,
@@ -813,6 +845,8 @@ def main():
         for key in ("pcm", "ctl"):
             broken(f"audio-asound-{key}-plain", f"sets defaults.{key}.card without the !",
                    sub("etc/asound.conf", f"defaults.{key}.!card", f"defaults.{key}.card"))
+            broken(f"audio-asound-{key}-plain-first", f"sets defaults.{key}.card without the !",
+                   sub("etc/asound.conf", f"defaults.{key}.!card", f"defaults.{key}.card 0\ndefaults.{key}.!card"))
         broken("audio-usb-otg",
                "dts: audio.output is the USB card bridge, no enabled snps,dwc3 node in host mode",
                nothing, dts=DTS.replace('dr_mode = "host";', 'dr_mode = "otg";'))

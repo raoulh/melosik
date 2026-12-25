@@ -496,8 +496,8 @@ State as of 2026-12-24.
   playlist" among the sources and the alarms of an absent server: SQ-115 and SQ-113.
 
 ## Next launchable tasks
-- Code, in progress: SQ-113 (alarms of the usual server). SQ-104 (the queue) can be launched. SQ-49 and
-  the SQ-5 follow-ups wait for board measurements.
+- Code, in progress: SQ-113 (alarms of the usual server) and SQ-104 (the queue). SQ-49 and the SQ-5
+  follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come

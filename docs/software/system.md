@@ -170,11 +170,61 @@ network is there, RTC otherwise. SSH access only in development images.
 
 ## Flash and console
 
-- Flash the eMMC over USB-C in Rockchip download mode, with the Luckfox tools (exact tool and
-  procedure to be checked on each board's wiki).
-- Serial console on the debug UART (pins and speed to be checked on the wiki).
-- The agent has no access to the board: each system task delivers a validation protocol for
-  the human (see the luckfox-bsp skill).
+The agent has no access to the board: each system task delivers a validation protocol for the
+human (see the luckfox-bsp skill). What follows is for the Pico Ultra W.
+
+### Flash over USB-C
+
+This writes the whole eMMC layout and slot A. It is needed for a blank board, a new partition
+layout, or a board whose environment or U-Boot is lost.
+
+1. Unplug the board, hold BOOT, plug USB-C, release BOOT. `lsusb` lists `2207:110c`: the boot ROM
+   waits for a loader.
+2. Use `rkdeveloptool` 1.32, the Debian trixie package, in a container that sees
+   `/dev/bus/usb` (`docker run -v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule 'c 189:* rmw'`)
+   and the `flash/` folder of the image. The `rkdeveloptool` 1.2 and the `upgrade_tool` 1.54 of the
+   SDK do not know the `LDR ` header of our `download.bin`.
+3. `rkdeveloptool db download.bin` loads the loader into RAM, once: a second `db` fails until the
+   board is unplugged. `rkdeveloptool rfi` tells whether it already runs.
+4. `rkdeveloptool wl <first sector> <file>` for each line of `partitions.txt` that names a file.
+   Only these sectors are written: `boot_b`, `rootfs_b` and `data` keep what they held.
+5. Read each partition back before the restart: `rkdeveloptool rl <first sector> <length> <file>`,
+   then compare with `cmp -n <size of the image>`. The length is in bytes, a multiple of 512, where
+   `wl` counts sectors. The tool can end with 0 after a failure: read its output too.
+6. `rkdeveloptool rd` restarts the board.
+
+### Serial console
+
+115200 baud, 8N1, 3.3 V levels, on header 1: pin 8 is the board's TX, pin 10 its RX, pin 9 the
+ground. Login `root`, without password on a development image. The port is `ttyFIQ0`: a serial
+break opens the kernel's FIQ debugger instead of reaching the shell, so never send one.
+
+### Writing an image on the other slot
+
+No cable and no BOOT button, and the running slot stays as a fallback. `rauc.slot=` in
+`/proc/cmdline` names the running slot; never write that one. For slot B, from the host, with
+`boot.img` and `rootfs.img` of the flash set:
+
+```sh
+ssh root@<board> 'cat >/dev/mmcblk0p5' <boot.img
+ssh root@<board> 'cat >/dev/mmcblk0p7' <rootfs.img
+ssh root@<board> 'sync; echo 3 >/proc/sys/vm/drop_caches'
+ssh root@<board> "head -c $(stat -c %s boot.img) /dev/mmcblk0p5 | sha256sum"
+ssh root@<board> "head -c $(stat -c %s rootfs.img) /dev/mmcblk0p7 | sha256sum"
+sha256sum boot.img rootfs.img
+```
+
+Only when both sums are those of the files, on the board:
+
+```sh
+fw_setenv BOOT_B_LEFT 3
+fw_setenv BOOT_ORDER "B A"
+reboot
+```
+
+Slot A is p4 and p6, with `BOOT_A_LEFT` and the order `"A B"`. The images are not copied to
+`/tmp` first: the rootfs is larger than this tmpfs. Nothing checks a signature or a version on
+this path; the normal one is [`rauc install`](#ab-update).
 
 ## Pico Ultra W image
 
@@ -200,6 +250,14 @@ which shares SARADC_IN0 with the knob click
 ([controls.md](../hardware/controls.md#buttons-adc-keys-on-the-saradc)). `0002` makes it
 load the FIT from the partition named by `boot_part`, set by the A/B boot script.
 
+`src/system/patches/<package>/*.patch` are applied by Buildroot (`BR2_GLOBAL_PATCH_DIR`).
+Buildroot patches a package only when it extracts it, so `build-image.sh` extracts BusyBox again at
+each build, and fails when a patch of the folder was not applied. The BusyBox patch fixes `read`
+in ash 1.38.0: once a trap has run for a caught signal, every later `read` of the shell spins at
+100 % CPU. `supervise` reads files after its TERM trap. The container of the script tests builds the
+same version with the same patch, and `image.py check` fails when the image has another version: a
+new Buildroot changes both, and drops the patch once its BusyBox has the fix.
+
 Toolchain: Buildroot builds its own glibc toolchain (Cortex-A7, NEON-VFPv4, hard-float, kernel
 headers 5.10). The app is not built by Buildroot: the Rust container cross-builds it for
 `armv7-unknown-linux-gnueabihf` in the `image` profile (stripped, fat LTO), and the `melosik`
@@ -212,6 +270,11 @@ Device tree: `rv1106g-melosik-pico-ultra-w.dts` includes the SDK's
 GT911 touch on I2C3, Ethernet and the SDIO Wi-Fi. It disables the camera chain (CSI, CIF, ISP,
 I2C4): no camera on Melosik, and its memory is given back. Not yet checked on the board: no
 `pinctrl` or probe error after the camera nodes are disabled.
+- Backlight: the board DT adds `backlight = <&backlight>` to the SDK's `panel` node. The DT is built
+  with symbols (`dtc -@`), so every labelled node has a phandle, and `pwm-backlight` then stays off
+  at probe, waiting for a panel driver to turn it on. Without the link the VOP scans the picture out
+  behind a dark screen; `echo 0 >/sys/class/backlight/backlight/bl_power` lights it by hand.
+  `image.py check` fails when the enabled `simple-panel` does not name an enabled `pwm-backlight`.
 - **I2S0 is not free**: pins 64 to 71 (GPIO2_A0 to A7) are `lcd_d8` to `lcd_d15` of the RGB
   screen. Hence the USB audio bridge (D-30).
 - USB: `&usbdrd_dwc3` is `dr_mode = "peripheral"` in the SDK; the board DT sets
@@ -225,9 +288,12 @@ I2C4): no camera on Melosik, and its memory is given back. Not yet checked on th
   `/etc/udev/rules.d/60-melosik-audio.rules` names the bridge's card `bridge` from its VID:PID
   (1209:0001), whatever its number, and `/etc/asound.conf` makes it the default device of
   `aplay`, `amixer` and `speaker-test`, which the image carries (alsa-utils) for the board
-  checks. `image.py check` fails when `audio.output` names a card id no udev rule sets or whose
+  checks. The file must write `defaults.pcm.!card`: the entry is a number in `alsa.conf`, and without
+  the `!` a name is refused, which drops the whole ALSA configuration: every device then fails to
+  open, `hw:` ones included. `bin/test <worktree> update_scripts` loads it with a real alsa-lib.
+  `image.py check` fails when `audio.output` names a card id no udev rule sets or whose
   rule does not match the bridge's VID:PID (read from the firmware), when `asound.conf` is
-  missing, lacks `defaults.pcm.card` or `defaults.ctl.card`, or names another card, when one of
+  missing, lacks `defaults.pcm.!card` or `defaults.ctl.!card`, or names another card, when one of
   these tools is missing, and for a USB card, when no enabled `snps,dwc3` node is in
   `dr_mode = "host"` (no ID pin or role switch on that port: `otg` is refused) or
   `CONFIG_SND_USB_AUDIO` is off.
@@ -254,7 +320,9 @@ sectors, file) for the Luckfox flash tools. With the RAUC update stack, built on
 
 Rootfs: squashfs with zstd, mounted read-only by the kernel (`root=/dev/mmcblk0p6 ro`).
 Squashfs rather than ext4 read-only: it cannot be remounted read-write by mistake, it is about
-half the size, and RAUC writes a whole image per slot anyway. Writable state lives on `/data`:
+half the size, and RAUC writes a whole image per slot anyway. The mount points of `/etc/fstab` have
+to be in the image: `post-build.sh` creates `/data`, since git does not keep an empty folder in the
+overlay, and `image.py check` fails when one is missing. Writable state lives on `/data`:
 - `S00data` checks `/dev/mmcblk0p8` at every boot, in this order:
   1. An ext4 primary superblock: `e2fsck -p` first; when it gives up (exit 4 or more),
      `e2fsck -fy`. The device has no administrator to run that by hand, and `-y` keeps more of
@@ -340,7 +408,7 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
   freshly flashed board, or after a `mkfs.vfat` on a partition that never held an ext4). The
   flash set has no image for `data` (`partitions.txt` lists it without a file): a first flash over the
   original Luckfox image may leave an old filesystem there: one `blkid` recognizes is kept off
-  `/data` on a tmpfs, anything else is formatted. Whether the flash tool erases that partition is not checked; the
+  `/data` on a tmpfs, anything else is formatted. The flash leaves that partition as it is; the
   on-board protocol runs the recovery on it before the first boot of a new layout.
 - `/etc/localtime`, `/etc/timezone`, `/etc/dropbear` (host keys), `/root/.ssh` and the seedrng
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the
@@ -350,6 +418,10 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
 
 Init: BusyBox init and `/etc/init.d` scripts, enough for a handful of services; systemd costs
 RAM and boot time the board does not have.
+- Interface names: the scripts name `eth0` and `wlan0`, as the kernel does. eudev's
+  `80-net-name-slot.rules` would rename them after their MAC address (`enx…`, `wlx…`), so
+  `/etc/udev/rules.d` holds a file of the same name without any rule. `image.py check` fails when a
+  rule of the image renames an interface that an init script names.
 - Network: `udhcpc` on `eth0`; Wi-Fi with `wpa_supplicant` on `/data/etc/wpa_supplicant.conf`
   and `udhcpc` on `wlan0`, renewed or restarted by `wifi-dhcp` ([Network](#network)). Not iwd: it needs D-Bus and the kernel crypto API, and
   `wpa_supplicant` is what the AIC8800 driver is tested with.
@@ -361,7 +433,8 @@ RAM and boot time the board does not have.
   `melosik --config /etc/melosik/melosik.toml --ready-file /run/melosik/ready`, sends its log to
   syslog and restarts it with a back-off (1 s doubling to 32 s). It never reads the log: the
   [ready file](architecture.md#watchdog-and-app-alive) says that the app runs, whatever
-  `log.level` is. Nor does it wait for the `logger` that reads it: that one has the restart delay
+  `log.level` is. `/run/melosik/log` is the named pipe to `logger`, not a file to read: the messages
+  are in `logread`. Nor does it wait for the `logger` that reads it: that one has the restart delay
   to pass the last lines on, and is then ended, so a blocked syslog holds no restart.
 
   `S99melosik stop` waits for it to exit (10 s, then KILL and up to 3 s more
@@ -491,8 +564,9 @@ that no longer answers it never gets that far.
 
 "Confirmed since this boot" is read from the env, without a state file: U-Boot decrements the
 counter at each boot and `mark-good` writes it back to `boot-attempts`, so the booted slot is
-confirmed when its counter equals `boot-attempts`. RAUC writes the counter in hex; the shell
-compares it as decimal, which holds while `boot-attempts` stays below 10. `image.py` checks
+confirmed when its counter equals `boot-attempts`. The counter has two forms: U-Boot's `setexpr`
+leaves `0x2`, RAUC writes `3`, in hex without a prefix. `slot.sh` reads both; the second is taken
+as decimal, which holds while `boot-attempts` stays below 10. `image.py` checks
 that `boot-attempts` and `boot-attempts-primary` are equal, between 1 and 9, and equal to the
 value the boot script resets the counters to.
 

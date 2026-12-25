@@ -1,6 +1,6 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
-Visual reference: `current.html` (280 screens, openable via `file://`), `kit/kit.css` (tokens and components).
+Visual reference: `current.html` (294 screens, openable via `file://`), `kit/kit.css` (tokens and components).
 Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
@@ -45,10 +45,11 @@ next to them; section 9 is the complete table.
 | R8 S1-B | "Current playlist" is the second row of "Pick a source", below the built-in sound | The two sources picked in one touch come before the categories |
 | R8 S2-A | The current source is marked on its category row (filled dot and source name) | Visible before any browsing |
 | R8 A1-A | Alarms of an absent server: a banner with "Choose a server", alarms and add greyed | One explanation for the whole list, and one key to the fix |
-| R9 V1-B | Volume: banner at the top, replaces D6-A | It hides only the page title and, on Playback, the pill, for 2 s; transport keys and rows stay visible and touchable |
-| R9 P1-A | Repeat and shuffle: a pill in the Playback header opens a "Playback" sheet | Both states are read on the Playback screen without two more buttons |
+| R9 V1-B | Volume: banner at the top, replaces D6-A | It hides only the page title and, on Now playing, the pill, for 2 s; transport keys and rows stay visible and touchable |
+| R9 P1-A | Repeat and shuffle: a pill in the Now playing header opens a "Playback" sheet | Both states are read on the Now playing screen without two more buttons |
 | R9 P1-B keys | Repeat and shuffle keys at the head of the queue, in addition to the pill | Practical |
 | R9 R1-B | Search: field at the top of the results, last five searches, results by category | A past search is run again with one touch, without typing |
+| R10 L1-A | An opened list starts with a header (cover, name, count, duration) and a row "Play all", shuffle, add to end, scrolling with the list | Reason not given |
 
 Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C leaves 4 touches (menu, Browse, Favorites, radio).
 
@@ -56,8 +57,8 @@ Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C
 Screen names are the section names of the mockup (the French name in parentheses).
 - Clock (Horloge) (33): day, no alarm or playback, LMS unreachable, no server found (EN, French, +30%), network down (banner), 3 nights, night without alarm, French translation, +30%, snooze by day (at rest, held, network down, no server), snooze by night (at rest and after a touch, three themes), built-in sound announced.
 - Now playing (Lecture) (28): playback pill and "Playback" sheet, volume banner, waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
-- Menu (4), Queue (File d'attente) (21), Browse (Parcourir) (31), Context menu (17), Alarms (Réveils) (33, including D7-B editing, source row, swiped row, delete confirm, Pick a source with its current source and unknown category, Alarm volume of one alarm, alarms of an absent server), Ringing alarm (Réveil qui sonne) (9, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (16, including night theme choice, Default alarm volume and Language).
-- Pressed states (8): each kind of target at rest and pressed (section 3).
+- Menu (4), Queue (File d'attente) (21), Browse (Parcourir) (44, the header of an opened list among them), Context menu (17), Alarms (Réveils) (33, including D7-B editing, source row, swiped row, delete confirm, Pick a source with its current source and unknown category, Alarm volume of one alarm, alarms of an absent server), Ringing alarm (Réveil qui sonne) (9, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (16, including night theme choice, Default alarm volume and Language).
+- Pressed states (9): each kind of target at rest and pressed (section 3).
 The Alarm volume screen is reached from the alarm editor and from Settings, Language from Settings.
 - Keyboard (18): Wi-Fi password (empty, typing with key popup, masked, revealed, 63 characters), pages "123" and "#+=", numeric pad and its error, in English, French and +30%.
 - LMS server (19): list, search, connecting, failures, no server, address typed, server set at start-up.
@@ -92,13 +93,13 @@ With a sheet open, Back closes the sheet and stays on the page. While a queue tr
 ### Volume banner
 
 - 480×72 at (120, 4), opaque, the same shape, place and duration on every screen, ringing included.
-- Hidden after 2 s. It takes no touch. While shown it covers the page title and, on Playback, the pill.
+- Hidden after 2 s. It takes no touch. While shown it covers the page title and, on Now playing, the pill.
 - Gap to the digit ink below: 16 px on the day clock, 8 px while ringing (the time is not moved), 110 px at night.
 - Night themes, figure on ground: amber #b8741a on #150e04, dimmed white #8a8a8a on #111111, dark red #b81c1c on #140404; rail #4a3310, #383838, #490c0c.
 
 ### Playback pill and "Playback" sheet
 
-- Pill in the Playback header: touch area 360×88 at (180, 0), plate 72 high at y=8, rgba(0,0,0,.45). It shows the repeat and shuffle states; on a radio it reads "Live radio" (360×72 at (180, 8)) and is not a key.
+- Pill in the Now playing header: touch area 360×88 at (180, 0), plate 72 high at y=8, rgba(0,0,0,.45). It shows the repeat and shuffle states; on a radio it reads "Live radio" (360×72 at (180, 8)) and is not a key.
 - Sheet: full-screen veil rgba(0,0,0,.6); opaque --card-solid panel 720×376 at y=344, top radius 28; title 36 px bold at (24, 344), 88 high; close key at (616, 344).
 - "Repeat" label at y=440 and "Shuffle" label at y=584, 40 high; three segments per row, 216×88 at x=24+i×228, y=484 and y=628, radius 20, icon and label, 28 px semibold, gap 10.
 - Selected segment: fill #fff, text #1a1214. Others: rgba(255,255,255,.14).
@@ -116,6 +117,20 @@ With a sheet open, Back closes the sheet and stays on the page. While a queue tr
 
 - 480×480: everything scales (volume banner 320×53).
 - 800×480 and 1280×400: the banner is centred at the top, 480 wide; the pill sits in the middle of the header; the sheet is at most 720 wide and at 400 high takes almost the whole height; the queue keys stay at the head of the list; search follows the keyboard and list layouts.
+
+### Header of an opened list
+
+Measures at 720×720.
+
+- Page header 88 px, with the 88 px back key at x 16 and the title at 36 px. The header of the list starts at y 96.
+- With a cover: opaque 160×160 at x 24; text at x 208, width 488: name 36 px semibold on 44 px lines, artist 32 px, count and duration 28 px.
+- Without a cover the text starts at x 24. A folder has a 72 px icon at x 28 and its text at x 124.
+- Action row 100 px high, 10 px under the header: "Play all" takes the width less 214 px, with a 72 px white disc at x 28 and its label at x 124. Two 88×88 keys (shuffle, add to end, icon only) at x 518 and 616, 6 px under the top of the row.
+- The list starts 108 px under the top of the action row, with 100 px rows every 103 px.
+- Banner 672×88 at (24, 608).
+- Pressed: the row takes a white frame, a key a white ring.
+- 800×480: cover 200 at (24, 96), text under it from y 306 on 304 px (the name may take two lines); action row at (340, 96), 454 px wide; list from y 199, 460 px wide.
+- 1280×400: cover 200 at (24, 96), text at (248, 112) on 320 px; action row at (590, 96), 690 px wide; list from y 199, 690 px wide.
 
 ### Pressed states
 
@@ -285,6 +300,20 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 - "Clear queue" opens a full opaque confirmation screen with two keys 300×104 at y=496 (outlined "Cancel" at x=48, white "Clear" at x=372). Clearing stops the music.
 - Empty queue: "Queue is empty", "Add tracks from Browse" and a "Browse" key; the header has no "⋯".
 
+### Header of an opened list
+
+An opened list that can be read whole (album, playlist, folder of tracks) starts with a header and a row of actions. Home, the lists of artists, genres and albums, radios and apps have none.
+
+- "Play all" replaces the queue and starts playback. The shuffle key does the same with shuffle by track.
+- "Add to end" adds the list without touching what plays, and shows "Added to the end of the queue" for 2 s.
+- One action at a time: while the response is awaited, the row and both keys are greyed. A refusal shows "Couldn’t do that", no answer shows "No response", as for the menu of an item.
+- The reply of an opened level holds no name, cover, artist or duration (LMS 9.1.2). Name, artist and cover come from the row touched at the previous level, the number of tracks from the list, the duration of each track and the total from a second request.
+- The durations arrive about 0.5 s after the rest. Their place is reserved, nothing moves, and nothing replaces them if they do not arrive ("13 tracks" alone).
+- A folder with subfolders has no reliable track count or duration: its header shows the folder name and the folder icon, and the row of actions stays.
+- At 720×720 and 480×480 the header and the row scroll with the list; once the name is off screen it shows in the page header. At 800×480 and 1280×400 the header is on the left and fixed.
+- Without a GPU: the header cover is an opaque thumbnail at its final size, no blurred shadow is animated, and no translucent panel scrolls over the list.
+- With the server lost, the header and the row are greyed like the list rows.
+
 ### Pressed states
 
 - The pressed look of section 3 shows before LMS has answered. A key outside a list lights up on contact, or after 100 ms on a page that slides. A row or thumbnail of a scrolling list lights up once the press is no longer a scroll (100 ms) and goes out if a scroll starts.
@@ -343,6 +372,8 @@ Round 8 (233 screens): the layout check reports the same 63 deviations before an
 
 Round 9 (280 screens): the layout check goes from 63 deviations to 135. The 72 new ones were examined and are expected: queue rows past the bottom edge, the banner and the sheet over touch areas, an overlay over the queue keys, the 8 px gap while ringing. The ringing screen with the banner was not reviewed by eye.
 
+Round 10 (294 screens): the layout check goes from 135 deviations to 212. The 77 new ones are expected: rows scrolled past the bottom edge, the 2 s banner over the duration of a row, the non-square screens themselves, and targets under 88 px on them, scaled with the screen (keys 79 px at 800×480; at 1280×400 keys 50 px, the "Play all" row and the track rows 56 px high).
+
 Not done: contrast measured separately on the French and +30% variants (same colours as English), rendering on the Cortex-A7 target, real Slint/LVGL fonts, real LMS data, animation performance.
 
 ## 8. Open questions
@@ -382,8 +413,8 @@ which is the reference for the catalogue.
 | Menu, entry | Clock | Horloge |
 | Menu, entry | Now playing | Lecture en cours |
 | Menu, entry | Queue | File d'attente |
-| Menu, queue subtitle | {n} tracks | {n} titres |
-| Menu, queue subtitle (one track, added 2026-12-20) | 1 track | 1 titre |
+| Menu queue subtitle, header of an opened list | {n} tracks | {n} titres |
+| Menu queue subtitle, header of an opened list (one track, added 2026-12-20) | 1 track | 1 titre |
 | Menu, entry | Browse | Parcourir |
 | Menu, entry | Alarms | Réveils |
 | Menu, alarms subtitle | Tomorrow {time} | Demain {time} |
@@ -440,7 +471,7 @@ which is the reference for the catalogue.
 | Ringing, header | Alarm · {station} | Réveil · {station} |
 | Ringing, amber block | Snooze | Répéter |
 | Ringing, amber detail | {n} min · resumes at {time} | {n} min · reprend à {time} |
-| Ringing, white block | Stop | Arrêter |
+| Ringing white block, Clock snooze block and night key | Stop | Arrêter |
 | Ringing, white detail | Turns this alarm off | Éteint ce réveil |
 | Settings, title | Settings | Réglages |
 | Settings, row | Night theme | Thème de nuit |
@@ -578,7 +609,6 @@ which is the reference for the catalogue.
 | Clear confirmation, button | Clear | Vider |
 | Clock, snooze line | Rings at {time} · in {n} min | Reprend à {time} · dans {n} min |
 | Clock, snooze line at night | Rings at {time} | Reprend à {time} |
-| Clock, snooze block and night key | Stop | Arrêter |
 | Clock, snooze block detail | Press and hold | Maintenir appuyé |
 | Clock, next alarm on the built-in sound | Tomorrow · Built-in | Demain · Son intégré |
 | Pick a source, current playlist detail | Whatever is queued when it rings | La file au moment du réveil |
@@ -595,14 +625,20 @@ which is the reference for the catalogue.
 | Shuffle, segments | Off / Tracks / Albums | Non / Titres / Albums |
 | Queue key, repeat | Repeat: off / one / all | Répéter : non / un / tout |
 | Queue key, shuffle | Shuffle: off / tracks / albums | Aléatoire : non / titres / albums |
-| Playback header, radio | Live radio | En direct |
+| Now playing header, radio | Live radio | En direct |
 | Search field | Search… | Rechercher… |
 | Recent search, day | Yesterday | Hier |
-| Search, running | Searching… | left to the implementation |
+| Search, running | Searching… | Recherche… |
 | Search, results of a category | {n} result(s) | {n} résultat(s) |
 | Search, one artist | 1 result: {name} | 1 résultat : {name} |
 | Search, no result | No result | Aucun résultat |
 | Search, no result, hint | Touch the field to correct | Toucher le champ pour corriger |
+| Header of an opened list, page title of an album | Album | Album |
+| Header of an opened list, page title of a playlist | Playlist | Liste de lecture |
+| Header of an opened list, page title of a folder | Folder | Dossier |
+| Header of an opened list, action row | Play all | Tout lire |
+| Header of an opened list, banner after Add to end | Added to the end of the queue | Ajouté à la fin de la file |
+| Header of an opened list, duration after the track count | {h} h {m} | {h} h {m} |
 
 The context menu reuses "Loading…", "Server unreachable", "Retry", "Cancel" and "Couldn’t do that" (action refused) from the rows above.
 

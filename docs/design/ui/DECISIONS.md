@@ -267,18 +267,20 @@ The points of round 8 are closed.
 
 ## Round 9 feedback (copied as is)
 
+```
 ## Retour Melosik UI — round 9
 - V1 (Forme et place de la surcouche de volume) : B
 - P1 (Place du repeat et du shuffle) : A — On ajoute aussi sur la vue Queue comme B, car c'est bien pratique.
 - L1 (Lire une liste entière) : J'aime bien le A pour le design de l'item "tout lire", mais j'aime aussi le C avec les details de l'album, pochette et le nombre de titre etc... Il manque sur C le bouton "ajouter a la fin" qui est tres pratique
 - R1 (Parcours de la recherche) : B
+```
 
 ## Locked (R9)
 
 - V1-B: volume banner at the top, replaces D6-A.
 - P1-A: playback pill and "Playback" sheet, with the two queue keys taken from P1-B ("bien pratique").
 - R1-B: search with the last five searches and results by category.
-- L1 (read a whole list): a mix was asked; deferred to round 10.
+- L1 (read a whole list): a mix was asked; settled in round 10 (L1-A).
 
 ## Rejected (R9)
 
@@ -287,3 +289,18 @@ The points of round 8 are closed.
 - P1-B as the only place: not chosen; its queue keys are kept.
 - P1-C: capsule with the transport keys; two more buttons next to previous and next.
 - R1-A, R1-C: not chosen, no reason given.
+
+## Round 10 feedback (copied as is)
+
+```
+## Retour Melosik UI — round 10
+- L1 (En-tête d’une liste ouverte) : A
+```
+
+## Locked (R10)
+
+- L1-A: an opened list that can be read whole starts with a header (cover, name, track count, duration) and a row "Play all", shuffle, add to end.
+
+## Rejected (R10)
+
+- L1-B: not chosen. Reason not given.

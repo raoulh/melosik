@@ -26,6 +26,12 @@
 &i2c4 { status = "disabled"; };
 
 /*
+ * Every labelled node gets a phandle (dtc -@), and pwm-backlight then stays off at probe, left
+ * to the panel driver. Without this link no driver lights the screen.
+ */
+&panel { backlight = <&backlight>; };
+
+/*
  * USB-A port, for the RP2040 USB audio bridge. A switch chip on the board routes the single
  * USB 2.0 port to USB-C whenever USB-C is powered: the bridge is only seen while the board
  * takes its 5 V from the pins. Download mode is in the boot ROM and does not depend on this.

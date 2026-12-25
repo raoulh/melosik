@@ -1633,6 +1633,27 @@ fn a_finger_held_on_a_list_read_again_opens_only_the_item_it_pressed() {
 }
 
 #[test]
+fn a_finger_held_near_the_end_opens_no_other_row_when_the_last_one_goes() {
+    let screen = Sized::new(720, 720);
+    screen.list(30, false);
+    screen.scroll(20.0 * screen.pitch(false));
+    screen.draw();
+    let first = screen.rig.ui.get_browse_first();
+    screen.press();
+    screen.reread();
+    let page = without(29, 0, 29);
+    screen
+        .rig
+        .reply(&screen.rig.last(), Ok(LmsReply::Menu(page)));
+    screen.draw();
+    assert_eq!(screen.rig.data().total, 29);
+    assert_eq!(screen.rig.ui.get_browse_first(), first - 1);
+    let sent = screen.sent();
+    screen.release();
+    assert_eq!(screen.sent(), sent);
+}
+
+#[test]
 fn a_list_whose_reading_is_refused_stays_under_the_banner() {
     let screen = Sized::new(720, 720);
     screen.list(30, false);

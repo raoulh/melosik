@@ -589,11 +589,10 @@ not asked again in a loop: it is asked again when the user scrolls on, presses R
 network comes back. `status()` gives `Loading`, `Ready`, `Empty` or `Error` for a level with
 no rows to show.
 
-**One request at a time on the Browse lane.** The bridge keeps one answer for this lane, the
-one with the highest `seq` ([Tickets and answers](#tickets-and-answers)): two pages asked
-together would lose one of them. Giving each page its own lane would need a lane per page
-in flight and a bridge slot each, for no gain, since the io thread performs LMS commands one
-at a time anyway. So:
+**One request at a time on the Browse lane.** The model takes only the answer to its latest
+ticket ([Tickets and answers](#tickets-and-answers)): two pages asked together would lose one of
+them. Giving each page its own lane would need a lane per page in flight, for no gain, since the
+io thread performs LMS commands one at a time anyway. So:
 
 - the prefetches (root pages, level pages, the favorites count) come from `next_command()`,
   which gives one only when nothing is pending; the window calls it after each change and
@@ -606,7 +605,8 @@ at a time anyway. So:
 
 A `Run` (play, add, do) blocks the prefetches until its answer, so nothing is asked behind it.
 Opening a level during a `Run` makes that answer stale: it is dropped, and its switch to Now
-Playing is lost. `enter()` and `leave()` forget the pending request and any outcome not yet
+Playing is lost. The queue still reads it when the run changes the queue
+([Editing the queue](#editing-the-queue)). `enter()` and `leave()` forget the pending request and any outcome not yet
 taken, so an answer arriving outside Browse changes nothing.
 
 **Pages that come back short.** A page is filed under the offset of the reply, and cut to
@@ -690,7 +690,7 @@ rows scroll. Only the rows in view exist, as in Browse.
 | File | Role |
 |---|---|
 | `sheet.rs` | what the sheet shows, from the request to the last answer: pure Rust |
-| `sheet_screen.rs` | opens it from Browse and Now playing, sends its requests, shows the banner |
+| `sheet_screen.rs` | opens it from Browse, Queue and Now playing, sends its requests, shows the banner |
 | `hold.rs` | the long press, here and on the [Stop of a snooze](#snooze-on-the-clock): pure timing on an injected clock |
 
 **Long press.** `HoldTap` tells `hold.rs` when the finger lands, moves and leaves. A list or a
@@ -733,6 +733,21 @@ same place, or to Now playing when the menu was opened there.
 painted once when it opens and cleared once when it is gone. The shadow of the mockup is left out
 of the sheet, since it would be blurred on every frame, and kept under the banner, which does not
 move. The loader is the 72 px one of the other screens.
+
+**From the queue.** The three keys of a row are "Play this track", "Play Next" and "Move"
+(`QUEUE_ROW` in `sheet.rs`). "Move" is an action of the application, and so are "Play", "Play Next",
+"Remove" and "Clear queue" there: they go through `QueueScreen`, which knows where the track is now,
+not through the command of the LMS menu, which names an index that may be out of date. "Play Next"
+is a move to the place after the track that plays, with its own banner. The other entries run as in
+any menu. The sheet of the header has no LMS menu behind it.
+
+**A menu that names an index of the queue**, the one of a queue row or of Now Playing, follows the
+rule of [Editing the queue](#editing-the-queue): while the queue changes, its keys and entries that
+name an index are dimmed and take no press; those that name none, as "Save to Favorites" and the
+artist, stay live. The command of any menu that changes the queue ("Add to End" of an album, "Remove" of
+Now Playing), and what Browse plays or adds, make the queue wait as one of its own edits does. The
+index of the sheet of Now Playing comes from the player state: that sheet waits for the player state
+itself, a page of the queue is not enough.
 
 ### Queue screen
 
@@ -780,6 +795,8 @@ of that lane, the player state, the network and server updates, and its thumbnai
   from LMS reaches the screen. A failed page is asked again on Retry, on a scroll, or when
   the server connects again.
 - **Banner**: the list keeps clear of the bottom banner as Browse's does.
+- **Sheet over the page**: while a sheet slides over Queue or Browse, the page takes answers into its
+  model and draws them once the sheet is still, as for a page slide.
 - **Covers**: asked from `Thumbnails` for the rows in view only, at the row side; dropped
   with the rows that leave the window. A missing cover shows the note tile.
 - **Leaving**: at the end of the slide, the request in flight is forgotten, and the rows,
@@ -788,6 +805,61 @@ of that lane, the player state, the network and server updates, and its thumbnai
 
 Memory: as Browse, the rows of the window and their images, shared with the 8 MiB thumbnail
 cache.
+
+#### Editing the queue
+
+A row's sheet, a swiped row and a move hold **a track, not an index** (`queue/held.rs`). One is held
+at a time. LMS names a track of the queue by its index only, counted in the whole queue and in
+playing order when shuffle is on ([lms.md](lms.md)).
+
+**The rule**: no command that names a track by its index leaves while the application knows, or could
+know, that its indexes are out of date. It holds for `playlist jump`, `move` and `delete` and for the
+actions of a menu asked with a `playlist_index`, whatever the way in: a row, the revealed "Remove", the
+sheet of a row or of Now Playing, a move. The indexes are out of date from the moment a command
+that changes the queue is sent, by this page, a menu or Browse, until LMS has answered it and its new
+playlist is known, 3 s after the answer at most; and from a new playlist until its page is read.
+
+- **A new playlist** is told by its `playlist_timestamp` or its count, in a push or in a page of
+  `status`: a page of another playlist than the rows drops the rows read before it. After such a page
+  the index of the track playing is still the old one, so the sheet of Now Playing waits for the
+  player state, 3 s at most; a player state older than the page is ignored.
+- **Several commands** are performed in order: a new playlist ends the wait of the oldest one only.
+- **An answer is never lost to a later one**: the bridge keeps one per request on the lanes of the queue
+  and of Browse. For a command the page does not follow (a menu, Browse, an edit whose page was left),
+  an answer that never comes ends the wait after 25 s, more than the 10 s it may wait to be sent and
+  the 10 s LMS has to answer, and the queue is read again.
+- **The queue changes meanwhile**: the queue is read again, and the held track is looked for
+  by its id. Found once, it is followed to its new index. Not found, or found twice, whatever holds it
+  closes, nothing is sent and the banner says "The queue has changed". Nothing is sent while it is
+  looked for. Every page is read, since only that tells whether it is there twice, the nearest to its
+  last place first; over 20 pages (2000 tracks) it counts as lost.
+- **What is left**: another controller may edit in the same instant, before any answer or push of LMS
+  reaches the application. LMS takes an index, not a track, and has no way to refuse an edit made on an
+  older queue. "Play Next" goes after the playing track the application knows: if LMS has just moved
+  on, the track lands after the previous one.
+- **One edit at a time**: the row keeps the quiet mark until LMS has answered and the new queue is
+  known, on this page or not, and meanwhile the keys that would edit are dimmed. "Clear queue" stays
+  live, since it only asks the question: the OK key of its confirmation is dimmed. LMS answers an index
+  past the end with success and pushes nothing, so the queue is read again after 3 s. The list is never
+  edited by the screen: it shows what LMS says next.
+- **An edit that fails**: a command never sent (server not connected, queue of commands full, or "No
+  response" when it waited too long there) frees the rows at once. One that failed after it was sent
+  shows "Couldn’t do that" at once, but LMS may have done it all the same: the rows wait as after a
+  success.
+- **Move**: the frames and the hint replace "⋯" and the play mark. A row not loaded is a valid place,
+  its index is known. The place of the track itself leaves the mode and sends nothing. The hint keeps
+  the taps that land on it, no frame is drawn under it, and the last row scrolls clear of it. The mode ends
+  with "Cancel", Back, 60 s without a touch, a change of page, a ringing alarm or the night Clock.
+- **Swipe**: `RowSwipe`, shared with the alarms ([Deleting an alarm](#deleting-an-alarm)). The gesture
+  handler is over the list and outlives its rows: when they are rebuilt under a finger, it goes on with
+  the index of the press, now another track's. The row is then left as at a release, and the finger has
+  no effect until it lifts.
+- **Clear**: `ConfirmPage` (`confirm.slint`) over the Queue page. It closes when it is tapped; a
+  refusal shows on the Queue page.
+
+The dashes of a place are the commands of one `Path`: Slint has no dashed border. The renderer draws
+it through a buffer of its size, up to six per frame while the list scrolls in this mode; its cost is
+not yet measured on the board.
 
 ### Command path
 
@@ -845,11 +917,13 @@ Each request carries a `Ticket { lane, seq }`. A screen holds one `Tickets` per 
 `is_latest(ticket)` tells whether an answer is for the latest request of that lane. The
 answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the bridge, which
 coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not
-`is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale. Two
-lanes are exceptions, and the bridge keeps all their answers. On `Alarms` an older error still
-puts back the switch it was for, or an alarm that will not ring could stay on on the screen. On
-`ItemRun` every run is answered, so that one does not hide the failure of another, and no more
-than the command queue and the one in flight can wait there.
+`is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale. Four
+lanes are exceptions, and the bridge keeps the answer to each of their requests; no more than the
+command queue and the one in flight can wait there. On `Alarms` an older error still puts back the
+switch it was for, or an alarm that will not ring could stay on on the screen. On `ItemRun` every
+run is answered, so that one does not hide the failure of another. On `Queue` and `Browse` an older
+answer may be the one that ends the wait of a command that changes the queue
+([Editing the queue](#editing-the-queue)).
 
 The [menu of an item](lms.md#menu-of-an-item) holds its two lanes in `ItemMenuRequests`, one
 for the whole app: `ItemMenu` for the menu, `ItemRun` for the entries run from it. `close()`
@@ -860,8 +934,8 @@ type as `Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`,
 `Failed(text)`). A new screen that asks LMS gets its own lane, issues its tickets with
 `Tickets`, sends `UiCommand::Lms`, and reads only the answers that are `is_latest`.
 
-Browse keeps a single request in flight on its lane, so that the bridge never drops an
-answer it still needs: [Browse model](#browse-model).
+Browse keeps a single request in flight on its lane, so that no answer it still needs is stale:
+[Browse model](#browse-model).
 
 Now playing keeps the failure of its latest transport request (`transport_failure`) and shows
 it in the bottom error banner: "Server unreachable" with the host when no server answers,
@@ -939,7 +1013,7 @@ a server.
 Swiping a row left (SPEC D13-C) moves it aside and shows its white Delete key; the key opens
 "Delete this alarm?" with the time and the days, Cancel and Delete.
 
-The gesture is `RowSwipe` (`melosik-ui/src/swipe.rs`), pure Rust fed with distances in widths
+The gesture is `RowSwipe` (`melosik-ui/src/swipe.rs`), shared with the queue, pure Rust fed with distances in widths
 of the key, so it knows no screen size:
 
 - The first direction taken wins and is kept until the finger lifts: more vertical than

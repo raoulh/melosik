@@ -55,8 +55,16 @@ const SCREENS: &[(&str, usize)] = &[
     ("pick-favorites", 6),
     ("pick-source-favorite", 8),
     ("pick-source-favorite-network-down", 2),
-    ("queue", 7),
+    ("queue", 14),
+    ("queue-empty", 2),
     ("queue-error", 2),
+    ("queue-track-menu", 8),
+    ("queue-playing-menu", 6),
+    ("queue-only-menu", 5),
+    ("queue-move", 7),
+    ("queue-swiped", 15),
+    ("queue-menu", 2),
+    ("queue-clear", 2),
     ("settings-name-fixed", 7),
     ("name-local", 2),
     ("name-fixed", 1),
@@ -104,6 +112,10 @@ const KEYBOARDS: &[&str] = &[
     "server-entry",
     "network-password",
 ];
+
+/// A row is moved aside here: a finger that slides away, in any direction, puts it back, so the
+/// screen does not come back as it was. The rows are asked to go out on "queue".
+const SETTLING: &[&str] = &["queue-swiped"];
 
 /// Screens that slide as a whole to the left or to the right.
 const SLIDING: &[&str] = &[
@@ -207,7 +219,9 @@ fn keys(name: &str) -> Vec<Area> {
                 if !found.contains(&area) {
                     found.push(area);
                     assert!(
-                        KEYBOARDS.contains(&name) || slides_out(&ui, &mut screen, name, at),
+                        KEYBOARDS.contains(&name)
+                            || SETTLING.contains(&name)
+                            || slides_out(&ui, &mut screen, name, at),
                         "{name} {at:?}: still lit with the finger out of it"
                     );
                 }

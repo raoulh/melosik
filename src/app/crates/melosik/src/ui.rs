@@ -399,16 +399,17 @@ pub fn post_with_resync(bridge: Arc<Bridge>, alarm: TellAlarm) -> impl Fn(UiUpda
     }
 }
 
-/// One pending update of each kind, and one answer per lane. The alarms and the menu entry runs
-/// keep them all, or a later answer would hide an alarm that will not ring or a failed command.
-/// A stalled UI thread sends nothing more, so only the commands already queued can pile up.
+/// One pending update of each kind, and one answer per lane. Some lanes keep them all, or a later
+/// answer would hide an alarm that will not ring, a failed command, or the end of a command that
+/// changes the queue, which would then wait for it. A stalled UI thread sends nothing more, so
+/// only the commands already queued can pile up.
 fn same_slot(a: &UiUpdate, b: &UiUpdate) -> bool {
     match (a, b) {
         (UiUpdate::Answer(a), UiUpdate::Answer(b)) => {
             a.ticket.lane == b.ticket.lane
                 && match a.ticket.lane {
                     Lane::Alarms => false,
-                    Lane::ItemRun => a.ticket.seq == b.ticket.seq,
+                    Lane::ItemRun | Lane::Queue | Lane::Browse => a.ticket.seq == b.ticket.seq,
                     _ => true,
                 }
         }
@@ -426,7 +427,8 @@ fn merged(kept: &UiUpdate, update: UiUpdate) -> UiUpdate {
     }
 }
 
-/// A screen only reads the latest answer of its lane: an older one never replaces it.
+/// Where one answer per lane is kept, the screen only reads the latest: an older one never
+/// replaces it.
 fn older(kept: &UiUpdate, update: &UiUpdate) -> bool {
     match (kept, update) {
         (UiUpdate::Answer(kept), UiUpdate::Answer(new)) => new.ticket.seq < kept.ticket.seq,

@@ -1,18 +1,23 @@
-//! The sheet on the window: the menu of a Browse row or of the track playing, its commands and
-//! the banner that follows them.
+//! The sheet on the window: the menu of a Browse row, of a track of the queue or of the whole
+//! queue, its commands and the banner that follows them.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use melosik_core::{
-    CommandSink, LmsAnswer, LmsFailure, LmsRequest, MenuCommand, MenuOf, UiCommand, UiUpdate,
+    CommandSink, LmsAnswer, LmsFailure, LmsRequest, MenuCommand, MenuOf, NowPlaying, Ticket,
+    UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Image, ModelRc, SharedPixelBuffer, VecModel};
 
 use crate::art::{self, RgbImage};
 use crate::browse_screen::{BrowseScreen, Then};
-use crate::sheet::{Answered, Choice, Content, LIBRARY, Offer, Pressed, QUEUED, Sheet};
+use crate::queue::HeldChange;
+use crate::queue_screen::QueueScreen;
+use crate::sheet::{
+    Answered, Choice, Content, LIBRARY, Offer, Pressed, QUEUE_ROW, QUEUED, QueueAct, Sheet,
+};
 use crate::text::{Label, Lang};
 use crate::{AppWindow, Model, Page, SheetChoice, SheetData, SheetState, Theme, ToastData};
 
@@ -30,8 +35,33 @@ struct List {
     command: MenuCommand,
 }
 
+/// What is left to do for a choice, once the sheet is free.
+enum Next {
+    List(List),
+    Queue(QueueAct),
+    /// The command sent under this ticket changes the queue, which is to wait for it.
+    Edits(Ticket),
+}
+
+/// What the sheet is open on, and so what makes it stale.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Source {
+    #[default]
+    Library,
+    /// A row of the queue, whose track the queue follows.
+    Row,
+    Queue,
+    /// The track of Now Playing, by its id.
+    Playing(i64),
+}
+
 pub struct SheetScreen {
     sheet: Sheet,
+    source: Source,
+    /// The playlist LMS last told of: its stamp and its length.
+    playlist: (Option<f64>, u32),
+    /// Whether the queue takes no command that names a track by its index now.
+    busy: bool,
     lang: Lang,
     sink: Rc<dyn CommandSink>,
     clock: Rc<dyn Fn() -> Duration>,
@@ -59,6 +89,9 @@ impl SheetScreen {
         Rc::new_cyclic(|me| {
             RefCell::new(Self {
                 sheet: Sheet::new(lang),
+                source: Source::Library,
+                playlist: (None, 0),
+                busy: false,
                 lang,
                 sink,
                 clock: Rc::new(clock),
@@ -86,10 +119,28 @@ impl SheetScreen {
             cover: cover.unwrap_or_default(),
             ..SheetData::default()
         });
-        self.held = false;
+        self.source = Source::Library;
         self.plays = None;
         let request = self.sheet.open(of, offer);
         self.send(request);
+        self.rises(ui);
+    }
+
+    /// Slides in the sheet of the whole queue, which asks LMS nothing.
+    fn open_queue(&mut self, ui: &AppWindow, total: u32) {
+        ui.set_sheet(SheetData {
+            title: self.lang.queue_of(total).into(),
+            ..SheetData::default()
+        });
+        self.source = Source::Queue;
+        self.plays = None;
+        self.sheet.set_from(None);
+        self.sheet.open_queue();
+        self.rises(ui);
+    }
+
+    fn rises(&mut self, ui: &AppWindow) {
+        self.held = false;
         self.show(ui);
         self.show_banner(ui);
         ui.set_sheet_open(true);
@@ -98,13 +149,120 @@ impl SheetScreen {
     /// The one way out: the sheet slides away and the request of its menu is dropped. What it
     /// showed stays for the slide.
     pub fn close(&mut self, ui: &AppWindow) {
-        if let Some(ticket) = self.sheet.close()
+        let asked = self.sheet.close();
+        self.drop_menu(asked);
+        self.held = false;
+        ui.set_sheet_open(false);
+    }
+
+    fn drop_menu(&self, asked: Option<Ticket>) {
+        if let Some(ticket) = asked
             && self.sink.send(UiCommand::DropItemMenu(ticket)).is_err()
         {
             tracing::debug!("ui: item menu not dropped");
         }
-        self.held = false;
-        ui.set_sheet_open(false);
+    }
+
+    /// Whether the sheet is open on a row of the queue.
+    pub(crate) fn on_row(&self) -> bool {
+        self.source == Source::Row && self.sheet.is_open()
+    }
+
+    pub(crate) fn on_queue(&self) -> bool {
+        self.source == Source::Queue && self.sheet.is_open()
+    }
+
+    /// What became of the track the queue holds; `item` is where its menu is asked now. A sheet
+    /// open on a track that is lost is closed by the caller first.
+    pub(crate) fn queue_changed(
+        &mut self,
+        ui: &AppWindow,
+        change: HeldChange,
+        item: Option<(MenuOf, bool)>,
+    ) {
+        match (change, item) {
+            (HeldChange::Lost, _) => {
+                self.sheet.queue_changed((self.clock)());
+                self.show_banner(ui);
+            }
+            _ if !self.on_row() => {}
+            (HeldChange::Searching, _) | (_, None) => {
+                let asked = self.sheet.hold_back();
+                self.drop_menu(asked);
+                self.show_once_up(ui);
+            }
+            (HeldChange::Found(_) | HeldChange::Marked, Some((of, moves))) => {
+                self.reread(ui, of, Offer { moves, ..QUEUE_ROW });
+            }
+        }
+    }
+
+    /// The sheet of the whole queue says how long it is.
+    pub(crate) fn queue_counted(&self, ui: &AppWindow, total: u32) {
+        if !self.on_queue() {
+            return;
+        }
+        let title = self.lang.queue_of(total);
+        let mut data = ui.get_sheet();
+        if data.title != title {
+            data.title = title.into();
+            ui.set_sheet(data);
+        }
+    }
+
+    /// The keys that name a track by its index are dimmed while the queue changes.
+    pub(crate) fn set_busy(&mut self, ui: &AppWindow, busy: bool) {
+        if std::mem::replace(&mut self.busy, busy) != busy && self.sheet.is_open() {
+            self.show_once_up(ui);
+        }
+    }
+
+    /// The track moved after the one playing by its key "Play Next" is there.
+    pub(crate) fn plays_next(&mut self, ui: &AppWindow) {
+        self.sheet.plays_next((self.clock)());
+        self.show_banner(ui);
+    }
+
+    fn reread(&mut self, ui: &AppWindow, of: MenuOf, offer: Offer) {
+        let (asked, request) = self.sheet.reread(of, offer);
+        self.drop_menu(asked);
+        self.send(request);
+        self.show_once_up(ui);
+    }
+
+    /// The sheet of the track playing names it by its index, which another controller may have
+    /// moved. Only that track is known here: when another one plays, where it went is not.
+    fn now_playing(&mut self, ui: &AppWindow, np: &NowPlaying) {
+        let playlist = (np.playlist_timestamp, np.tracks);
+        let same = std::mem::replace(&mut self.playlist, playlist) == playlist;
+        let Source::Playing(id) = self.source else {
+            return;
+        };
+        if same || !self.sheet.is_open() {
+            return;
+        }
+        let track = np.track.as_ref().filter(|t| t.id == Some(id));
+        if let Some(of) = track.zip(np.index).and_then(|(t, index)| t.menu(index)) {
+            // The menu shown names it where it was: its keys do not wait for the new one.
+            if !self.sheet.is_of(&of) {
+                let asked = self.sheet.hold_back();
+                self.drop_menu(asked);
+            }
+            self.reread(ui, of, QUEUED);
+        } else {
+            self.close(ui);
+            self.sheet.queue_changed((self.clock)());
+            self.show_banner(ui);
+        }
+    }
+
+    /// Laying the menu out costs a long frame, and the sheet would jump.
+    fn show_once_up(&mut self, ui: &AppWindow) {
+        if ui.get_sheet_rise() < 1.0 {
+            self.held = true;
+        } else {
+            self.show(ui);
+        }
     }
 
     fn retry(&mut self, ui: &AppWindow) {
@@ -114,18 +272,20 @@ impl SheetScreen {
         }
     }
 
-    fn pressed(&mut self, ui: &AppWindow, pressed: Option<Pressed>) -> Option<List> {
+    fn pressed(&mut self, ui: &AppWindow, pressed: Option<Pressed>) -> Option<Next> {
         let pressed = pressed?;
         self.close(ui);
-        let list = match pressed {
+        let next = match pressed {
             Pressed::Run(request) => {
+                let ticket = request.ticket;
                 self.send(request);
-                None
+                self.sheet.edits(ticket).then_some(Next::Edits(ticket))
             }
-            Pressed::List { title, command } => Some(List { title, command }),
+            Pressed::List { title, command } => Some(Next::List(List { title, command })),
+            Pressed::Queue(act) => Some(Next::Queue(act)),
         };
         self.show_banner(ui);
-        list
+        next
     }
 
     fn send(&mut self, request: LmsRequest) {
@@ -140,9 +300,7 @@ impl SheetScreen {
     pub fn answer(&mut self, ui: &AppWindow, answer: &LmsAnswer, shown: Option<u64>) -> Then {
         match self.sheet.answer(answer, (self.clock)()) {
             Answered::Nothing => {}
-            // Laying the menu out costs a long frame, and the sheet would jump.
-            Answered::Sheet if ui.get_sheet_rise() < 1.0 => self.held = true,
-            Answered::Sheet => self.show(ui),
+            Answered::Sheet => self.show_once_up(ui),
             Answered::Banner => self.show_banner(ui),
             Answered::Plays { from } => self.plays = from.filter(|_| !self.sheet.is_open()),
             Answered::Changed => {
@@ -183,6 +341,9 @@ impl SheetScreen {
             self.lang = Lang::from(settings.language);
             self.sheet.set_lang(self.lang);
         }
+        if let UiUpdate::NowPlaying(np) = update {
+            self.now_playing(ui, np);
+        }
         if *update == UiUpdate::ServerChanged {
             self.close(ui);
             self.sheet.forget_server();
@@ -207,8 +368,8 @@ impl SheetScreen {
         let (state, title) = match self.sheet.content() {
             Content::Waiting => (SheetState::Waiting, Some(Label::Loading)),
             Content::Ready { keys, rows } => {
-                self.keys.set_vec(choices(keys));
-                self.rows.set_vec(choices(rows));
+                self.keys.set_vec(choices(keys, self.busy));
+                self.rows.set_vec(choices(rows, self.busy));
                 if keys.is_empty() && rows.is_empty() {
                     (SheetState::Empty, Some(Label::NothingHere))
                 } else {
@@ -261,11 +422,12 @@ impl SheetScreen {
     }
 }
 
-fn choices(choices: &[Choice]) -> Vec<SheetChoice> {
+fn choices(choices: &[Choice], busy: bool) -> Vec<SheetChoice> {
     let choice = |c: &Choice| SheetChoice {
         text: c.text.as_str().into(),
         icon: c.icon,
-        opens: c.opens(),
+        opens: c.opens,
+        dim: c.dim() || busy && c.names_an_index(),
     };
     choices.iter().map(choice).collect()
 }
@@ -274,6 +436,18 @@ fn choices(choices: &[Choice]) -> Vec<SheetChoice> {
 /// can still end in one.
 fn may_open(ui: &AppWindow) -> bool {
     !ui.get_ringing() && !ui.get_asleep() && !ui.get_sliding()
+}
+
+/// Whether the frames are taken by a page or a sheet on its way: the page under it builds, asks
+/// and shows nothing then. A sheet asked for whose first frame is still to come counts.
+pub(crate) fn moving(ui: &AppWindow) -> bool {
+    let rise = ui.get_sheet_rise();
+    let sheet = if ui.get_sheet_open() {
+        rise < 1.0
+    } else {
+        rise > 0.0
+    };
+    sheet || ui.get_sliding()
 }
 
 /// `cover` at the size of the header: the renderer has no filter to reduce it, and would do it
@@ -301,6 +475,7 @@ pub fn wire_sheet(
     ui: &AppWindow,
     screen: Rc<RefCell<SheetScreen>>,
     browse: Rc<RefCell<BrowseScreen>>,
+    queue: Rc<RefCell<QueueScreen>>,
     model: Rc<RefCell<Model>>,
 ) -> Rc<RefCell<SheetScreen>> {
     {
@@ -309,10 +484,10 @@ pub fn wire_sheet(
         ui.set_sheet_rows(ModelRc::from(screen.rows.clone()));
     }
     let (weak, handle) = (ui.as_weak(), screen.clone());
-    let with = move |act: &dyn Fn(&mut SheetScreen, &AppWindow) -> Option<List>| {
+    let with = move |act: &dyn Fn(&mut SheetScreen, &AppWindow) -> Option<Next>| {
         let ui = weak.upgrade()?;
-        let list = act(&mut screen.borrow_mut(), &ui)?;
-        Some((ui, list))
+        let next = act(&mut screen.borrow_mut(), &ui)?;
+        Some((ui, next))
     };
     let (w, rows) = (with.clone(), browse.clone());
     ui.on_browse_item_menu(move |index| {
@@ -327,7 +502,7 @@ pub fn wire_sheet(
             None
         });
     });
-    let w = with.clone();
+    let (w, tracks) = (with.clone(), queue.clone());
     ui.on_now_menu(move || {
         w(&|s, ui| {
             if !may_open(ui) {
@@ -341,24 +516,61 @@ pub fn wire_sheet(
                 cover: ui.get_now().has_cover.then(|| ui.get_clock_cover()),
             };
             s.sheet.set_from(None);
+            s.busy = tracks.borrow().takes_no_act(false);
             s.open(ui, head, of, QUEUED);
+            s.source = track.id.map(Source::Playing).unwrap_or_default();
+            None
+        });
+    });
+    let (w, tracks) = (with.clone(), queue.clone());
+    ui.on_queue_item_menu(move |index| {
+        w(&|s, ui| {
+            if !may_open(ui) {
+                return None;
+            }
+            let (head, of, moves) = tracks.borrow_mut().menu_of(ui, index)?;
+            s.busy = tracks.borrow().takes_no_act(true);
+            s.sheet.set_from(None);
+            s.open(ui, head, of, Offer { moves, ..QUEUE_ROW });
+            s.source = Source::Row;
+            None
+        });
+    });
+    let (w, tracks) = (with.clone(), queue.clone());
+    ui.on_queue_menu(move || {
+        w(&|s, ui| {
+            if may_open(ui) {
+                s.open_queue(ui, tracks.borrow_mut().whole(ui)?);
+            }
             None
         });
     });
     let (weak, down, list) = (ui.as_weak(), handle.clone(), browse.clone());
+    let lists = (browse.clone(), queue.clone());
+    let settle = move |ui: &AppWindow| {
+        lists.0.borrow_mut().settle(ui);
+        lists.1.borrow_mut().settle(ui);
+    };
+    let (at_rest, tracks) = (settle.clone(), queue.clone());
     let gone = move || {
         if let Some(ui) = weak.upgrade() {
             let shown = list.borrow().browse().shown_level();
             let then = down.borrow_mut().follow_up(&ui, shown);
             crate::follow(&ui, then, &list);
+            at_rest(&ui);
+            let plays = tracks.borrow_mut().take_plays(&ui);
+            if plays {
+                ui.invoke_choose(Page::NowPlaying);
+            }
         }
     };
-    let (w, g) = (with.clone(), gone.clone());
+    let (w, g, tracks) = (with.clone(), gone.clone(), queue.clone());
     ui.on_sheet_close(move || {
         w(&|s, ui| {
             s.close(ui);
             None
         });
+        tracks.borrow_mut().sheet_closed();
         // A sheet that closes before its first frame never went up: no slide ends.
         g();
     });
@@ -367,6 +579,7 @@ pub fn wire_sheet(
     ui.on_sheet_up(move || {
         w(&|s, ui| {
             s.up(ui);
+            settle(ui);
             None
         });
     });
@@ -378,8 +591,16 @@ pub fn wire_sheet(
         });
     });
     // Browse opens the list once the sheet is free: the page that changes closes the sheet.
-    let open = move |chosen: Option<(AppWindow, List)>| {
-        if let Some((ui, list)) = chosen {
+    let (tracks, down) = (queue.clone(), handle.clone());
+    let open = move |chosen: Option<(AppWindow, Next)>| match chosen {
+        Some((ui, Next::Queue(act))) => tracks.borrow_mut().act(&ui, act),
+        Some((ui, Next::Edits(ticket))) => {
+            let mut tracks = tracks.borrow_mut();
+            tracks.changed_elsewhere(&ui, ticket);
+            tracks.sheet_closed();
+        }
+        Some((ui, Next::List(list))) => {
+            tracks.borrow_mut().sheet_closed();
             browse
                 .borrow_mut()
                 .open_list(&ui, list.title, &list.command);
@@ -387,17 +608,22 @@ pub fn wire_sheet(
                 ui.invoke_browse();
             }
         }
+        // A command of LMS closed it; a press refused leaves it open, over its track.
+        None if !down.borrow().sheet.is_open() => tracks.borrow_mut().sheet_closed(),
+        None => {}
     };
-    let (w, o) = (with.clone(), open.clone());
+    // Asked again at the press: `busy` is what the keys drawn show.
+    let busy = move |s: &SheetScreen| queue.borrow().takes_no_act(s.on_row());
+    let (w, o, b) = (with.clone(), open.clone(), busy.clone());
     ui.on_sheet_key(move |index| {
         o(w(&|s, ui| {
-            let pressed = s.sheet.key(usize::try_from(index).ok()?);
+            let pressed = s.sheet.key(usize::try_from(index).ok()?, b(s));
             s.pressed(ui, pressed)
         }));
     });
     ui.on_sheet_row(move |index| {
         open(with(&|s, ui| {
-            let pressed = s.sheet.row(usize::try_from(index).ok()?);
+            let pressed = s.sheet.row(usize::try_from(index).ok()?, busy(s));
             s.pressed(ui, pressed)
         }));
     });

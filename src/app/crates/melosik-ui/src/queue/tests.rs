@@ -2,9 +2,12 @@
 
 use super::*;
 
+mod edits;
+mod stamps;
+
 pub(crate) fn track(n: u32) -> Track {
     Track {
-        id: None,
+        id: Some(n.into()),
         title: format!("Track {n}"),
         artist: format!("Artist {n}"),
         album: "Album".into(),
@@ -21,7 +24,19 @@ pub(crate) fn page(start: u32, total: u32, current: Option<u32>) -> QueuePage {
         offset: start,
         total,
         current,
+        timestamp: None,
         items: (start..end).map(track).collect(),
+    }
+}
+
+/// The tracks of a queue, by id.
+pub(crate) fn listed(ids: &[u32], current: u32) -> QueuePage {
+    QueuePage {
+        offset: 0,
+        total: u32::try_from(ids.len()).unwrap(),
+        current: Some(current),
+        timestamp: None,
+        items: ids.iter().copied().map(track).collect(),
     }
 }
 
@@ -78,6 +93,7 @@ fn the_recorded_status_page_gives_the_rows_and_the_current_track() {
         offset: 0,
         total: 3,
         current: Some(1),
+        timestamp: Some(1_797_405_554.302_4),
         items: (1..=3)
             .map(|n| Track {
                 id: Some(n),
@@ -360,6 +376,7 @@ fn a_page_past_the_end_is_filed_where_it_was_asked() {
             offset: 0,
             total: 120,
             current: Some(130),
+            timestamp: None,
             items: vec![],
         },
     ));

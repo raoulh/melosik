@@ -514,7 +514,8 @@ State as of 2026-12-25.
   SQ-121, in that order.
 
 ## Next launchable tasks
-- Code, in progress: SQ-115 (Stop during a snooze) and SQ-122 (a track change lagged on the board).
+- Code, in progress: SQ-115 (Stop during a snooze), SQ-122 (a track change lagged on the board) and
+  SQ-128 (on the real screen Slint draws the whole page at every frame: the larger part of that lag).
   SQ-105 (save the queue as a playlist) is launchable. Then SQ-123 (volume banner), SQ-124 (repeat
   and shuffle), SQ-125 (play a whole list) and SQ-121 (search), one after the other: they change the
   same files. SQ-49 and the SQ-5 follow-ups wait for board measurements.

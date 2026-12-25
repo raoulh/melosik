@@ -30,7 +30,7 @@ pub fn decode_sound(
     let (mut p, c) = stream_ring(len + 1);
     p.write_all(&head).map_err(text)?;
     let rest = u64::try_from(len - head.len()).unwrap_or(u64::MAX);
-    io::copy(&mut src.take(rest), &mut p).map_err(text)?;
+    io::copy(&mut src.take(rest), &mut *p).map_err(text)?;
     drop(p);
     let src = Shared::new(c);
     let mut dec = Decoder::open(format, &src)?.ok_or("sound file not recognised")?;

@@ -50,6 +50,9 @@ fn cfg() -> AlarmConfig {
 
 /// What the engine gets when a ring with the local sound is stopped here.
 const SILENCED: [PlayerCommand; 2] = [PlayerCommand::Stop, PlayerCommand::StopLocal];
+/// The same with a server that is not the usual one: LMS would answer the end of its stream
+/// with the next track.
+const SILENCED_UNTOLD: [PlayerCommand; 2] = [PlayerCommand::Discard, PlayerCommand::StopLocal];
 
 struct Rig {
     engine: Receiver<EngineCommand>,

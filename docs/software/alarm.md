@@ -406,8 +406,9 @@ With another server than the usual one:
 - the music it plays is paused when an alarm of the copy rings, as for any alarm on the built-in
   sound: that is about its music, not about an alarm. When the ring ends (Arrêter, Répéter or
   `alarm.ring_max_min`), the engine drops whatever that server plays before the built-in sound
-  stops, so that nothing of it is heard. The server is not told of it, and may believe that it
-  still plays: its music is started again from its screen or its app;
+  stops, so that nothing of it is heard. The server is not told of it (no `DSCO`, on which LMS
+  would start its next track): LMS 9.1.2 still shows the track as playing, and "Play" there does
+  nothing, the player stays silent. Choosing a track plays again;
 - a server not identified yet is told nothing at all, not even that pause: its music is silenced in
   the player only;
 - **an alarm that this other server has for this player still plays**, through it, as music does:

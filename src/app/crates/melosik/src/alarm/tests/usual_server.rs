@@ -371,7 +371,7 @@ async fn the_end_of_a_ring_drops_the_stream_of_another_server() {
             rings(&r).await;
             r.status.stream_audible.store(playing, Relaxed);
             tokio::time::sleep(TICK * 2).await;
-            assert_eq!(ended(&r, end).await, SILENCED, "{end:?} {playing}");
+            assert_eq!(ended(&r, end).await, SILENCED_UNTOLD, "{end:?} {playing}");
             lists.abort();
             r.task.abort();
         }
@@ -394,7 +394,11 @@ async fn the_stream_of_another_server_is_paused_then_dropped_with_the_link_down(
                 r.server.send_replace(Some(OTHER));
                 tokio::time::sleep(TICK * 4).await;
             }
-            assert_eq!(ended(&r, end).await, SILENCED, "{end:?} back: {back}");
+            assert_eq!(
+                ended(&r, end).await,
+                SILENCED_UNTOLD,
+                "{end:?} back: {back}"
+            );
             lists.abort();
             r.task.abort();
         }
@@ -436,7 +440,7 @@ async fn a_server_that_did_not_say_who_it_is_is_silenced_here_and_told_nothing()
         r.status.streams.fetch_add(1, Relaxed);
         r.status.stream_audible.store(true, Relaxed);
         rings(&r).await;
-        assert_eq!(ended(&r, end).await, SILENCED, "{end:?}");
+        assert_eq!(ended(&r, end).await, SILENCED_UNTOLD, "{end:?}");
         assert_eq!(r.tells(), []);
         lists.abort();
         r.task.abort();

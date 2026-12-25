@@ -610,7 +610,11 @@ fn only_a_stop_or_pause_of_a_playing_stream_counts_as_a_server_stop() {
 
 #[test]
 fn stop_and_flush_free_the_buffer_and_close_the_stream() {
-    for (cmd, closes) in [(PlayerCommand::Stop, 1), (PlayerCommand::Flush, 0)] {
+    for (cmd, closes, discarded) in [
+        (PlayerCommand::Stop, 1, false),
+        (PlayerCommand::Discard, 1, true),
+        (PlayerCommand::Flush, 0, false),
+    ] {
         let mut r = rig(EngineConfig::default(), MemoryOutput::new());
         let p = r.stream(start(raw_le(), false), &long(4), true).unwrap();
         r.until(&PlayerEvent::DecoderReady);
@@ -620,6 +624,7 @@ fn stop_and_flush_free_the_buffer_and_close_the_stream() {
         r.cmd(cmd);
         r.engine.step();
         assert!(p.is_abandoned(), "the ring must be released");
+        assert_eq!(p.discarded(), discarded);
         assert_eq!(EngineStatus::get(&r.status.output_fill), 0);
         assert_eq!(EngineStatus::get(&r.status.stream_fill), 0);
         assert_eq!(r.out.with(|o| o.closes), closes);
@@ -630,6 +635,26 @@ fn stop_and_flush_free_the_buffer_and_close_the_stream() {
         assert!(r.out.samples().is_empty());
         assert!(r.events.try_iter().all(|e| e != PlayerEvent::PlaybackEnded));
     }
+}
+
+#[test]
+fn a_discard_marks_no_stream_but_the_one_it_drops() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.cmd(PlayerCommand::Discard);
+    let first = r.stream(start(raw_le(), false), &long(4), true).unwrap();
+    let second = r.stream(start(raw_le(), false), &long(4), true).unwrap();
+    assert!(first.is_abandoned() && !first.discarded());
+    r.cmd(PlayerCommand::Discard);
+    assert!(second.is_abandoned() && second.discarded());
+
+    let eight_bits = StreamFormat::Pcm(PcmParams {
+        bits: Some(8),
+        channels: Some(1),
+        ..PcmParams::default()
+    });
+    let broken = r.stream(start(eight_bits, true), RAW, true).unwrap();
+    r.until_match(|e| matches!(e, PlayerEvent::DecodeError(_)));
+    assert!(broken.is_abandoned() && !broken.discarded());
 }
 
 #[test]

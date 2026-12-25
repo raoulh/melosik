@@ -1496,7 +1496,10 @@ impl Alarm {
                 }
                 self.tell_server(Told::Pause, None);
             }
-            AlarmAction::DropStream => self.send(PlayerCommand::Stop),
+            AlarmAction::DropStream => self.send(match self.scheduler.standing() {
+                Standing::Usual => PlayerCommand::Stop,
+                Standing::Unknown | Standing::Other => PlayerCommand::Discard,
+            }),
             // Comes before the `PauseStream` of the same ring, which is then told.
             AlarmAction::Ringing(on) => {
                 tracing::info!(on, "alarm: ringing");

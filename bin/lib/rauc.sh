@@ -6,12 +6,18 @@
 # stays with the human: docs/software/system.md, "Signing".
 SQ_RAUC_KEYS=${SQ_RAUC_KEYS:-$SCRATCH/keys/rauc-dev}
 
-# A hash of every file the build reads: the Dockerfile and the BusyBox patches, names included.
+# A hash of every file the build reads: the Dockerfile and the BusyBox patches, if any, names
+# included.
 sq_rauc_image_tag() {  # sq_rauc_image_tag <worktree>
     local sys=$1/src/system sums
     [ -f "$sys/container/rauc/Dockerfile" ] ||
         { echo "no $sys/container/rauc/Dockerfile" >&2; return 2; }
-    sums=$(cd "$sys" && LC_ALL=C && sha256sum container/rauc/Dockerfile patches/busybox/*) || return 2
+    sums=$(
+        cd "$sys" && LC_ALL=C || exit 2
+        set -- container/rauc/Dockerfile
+        for f in patches/busybox/*; do [ ! -e "$f" ] || set -- "$@" "$f"; done
+        sha256sum "$@"
+    ) || return 2
     echo "melosik-rauc:$(sha256sum <<<"$sums" | cut -c1-12)"
 }
 

@@ -98,6 +98,20 @@
 		};
 	};
 
+	backlight {
+		status = "okay";
+		compatible = "pwm-backlight";
+		pwms = <0x7b 0x00 0x186a0 0xc350>;
+		phandle = <0x91>;
+	};
+
+	panel {
+		compatible = "simple-panel";
+		status = "okay";
+		backlight = <0x91>;
+		phandle = <0x92>;
+	};
+
 	knob-keys {
 		compatible = "adc-keys";
 		io-channels = <0x7a 0x00>;

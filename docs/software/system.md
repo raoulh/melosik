@@ -316,7 +316,7 @@ The flash set fills slot A; slot B is written by the first update: [A/B update](
 `post-image.sh` writes the flash set in `flash/`: `download.bin`, `env.img`, `idblock.img`,
 `uboot.img`, `boot.img`, `rootfs.img`, and `partitions.txt` (name, first sector, size in
 sectors, file) for the Luckfox flash tools. With the RAUC update stack, built on the host:
-`boot.img` 3818 KiB, `rootfs.img` 26192 KiB (26820608 bytes), `melosik.raucb` 30063 KiB.
+`boot.img` 3823 KiB, `rootfs.img` 39320 KiB (40263680 bytes), `melosik.raucb` 43251 KiB.
 
 Rootfs: squashfs with zstd, mounted read-only by the kernel (`root=/dev/mmcblk0p6 ro`).
 Squashfs rather than ext4 read-only: it cannot be remounted read-write by mistake, it is about

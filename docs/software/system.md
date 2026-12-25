@@ -203,9 +203,11 @@ break opens the kernel's FIQ debugger instead of reaching the shell, so never se
 
 No cable and no BOOT button, and the running slot stays as a fallback. `rauc.slot=` in
 `/proc/cmdline` names the running slot; never write that one. For slot B, from the host, with
-`boot.img` and `rootfs.img` of the flash set:
+`boot.img` and `rootfs.img` of the flash set. The first line leaves only the running slot in the
+order: a power cut during the copy, or a copy that failed, must not lead to a half-written slot.
 
 ```sh
+ssh root@<board> 'fw_setenv BOOT_ORDER A && fw_printenv BOOT_ORDER'
 ssh root@<board> 'cat >/dev/mmcblk0p5' <boot.img
 ssh root@<board> 'cat >/dev/mmcblk0p7' <rootfs.img
 ssh root@<board> 'sync; echo 3 >/proc/sys/vm/drop_caches'
@@ -214,7 +216,7 @@ ssh root@<board> "head -c $(stat -c %s rootfs.img) /dev/mmcblk0p7 | sha256sum"
 sha256sum boot.img rootfs.img
 ```
 
-Only when both sums are those of the files, on the board:
+Only when both sums are those of the files, on the board, the order last:
 
 ```sh
 fw_setenv BOOT_B_LEFT 3
@@ -222,7 +224,8 @@ fw_setenv BOOT_ORDER "B A"
 reboot
 ```
 
-Slot A is p4 and p6, with `BOOT_A_LEFT` and the order `"A B"`. The images are not copied to
+To write slot A (p4 and p6) from a running slot B: the order `B` before the copy, then
+`BOOT_A_LEFT` and the order `"A B"`. The images are not copied to
 `/tmp` first: the rootfs is larger than this tmpfs. Nothing checks a signature or a version on
 this path; the normal one is [`rauc install`](#ab-update).
 
@@ -256,7 +259,8 @@ each build, and fails when a patch of the folder was not applied. The BusyBox pa
 in ash 1.38.0: once a trap has run for a caught signal, every later `read` of the shell spins at
 100 % CPU. `supervise` reads files after its TERM trap. The container of the script tests builds the
 same version with the same patch, and `image.py check` fails when the image has another version: a
-new Buildroot changes both, and drops the patch once its BusyBox has the fix.
+new Buildroot changes both. Once its BusyBox has the fix, delete the `.patch` file; the builds
+work with no patch, but the container copies the folder, so keep it in git with a `.gitkeep`.
 
 Toolchain: Buildroot builds its own glibc toolchain (Cortex-A7, NEON-VFPv4, hard-float, kernel
 headers 5.10). The app is not built by Buildroot: the Rust container cross-builds it for
@@ -433,9 +437,10 @@ RAM and boot time the board does not have.
   `melosik --config /etc/melosik/melosik.toml --ready-file /run/melosik/ready`, sends its log to
   syslog and restarts it with a back-off (1 s doubling to 32 s). It never reads the log: the
   [ready file](architecture.md#watchdog-and-app-alive) says that the app runs, whatever
-  `log.level` is. `/run/melosik/log` is the named pipe to `logger`, not a file to read: the messages
-  are in `logread`. Nor does it wait for the `logger` that reads it: that one has the restart delay
+  `log.level` is. Nor does it wait for the `logger` that reads it: that one has the restart delay
   to pass the last lines on, and is then ended, so a blocked syslog holds no restart.
+  `/run/melosik/log` is the named pipe to `logger`, not a file to read: the messages are in
+  `logread`.
 
   `S99melosik stop` waits for it to exit (10 s, then KILL and up to 3 s more
   for the process to go) before `S00data` unmounts `/data`. The app stays stopped until
@@ -501,7 +506,7 @@ notes.
 
 The SDK U-Boot has no `bootcount` and no `boot_fit` argument for the partition: it reads the
 FIT image from the partition named `boot`. Two changes make it A/B:
-- a one-line patch (`board/pico-ultra-w/uboot/0001-…`) reads the partition from the env
+- a one-line patch (`board/pico-ultra-w/uboot/0002-…`) reads the partition from the env
   variable `boot_part` when it is set; recovery mode still uses `recovery`;
 - `bootcmd` lives in the env partition (`env.txt`) instead of the U-Boot binary, so that
   RAUC's variables sit next to it. The SDK only reads and saves the variables listed in
@@ -522,6 +527,12 @@ rather than stopping, since an alarm clock that stops booting is worse than one 
 An order that names no known slot (damaged env) is set back to `A`.
 `rauc status mark-good` sets the booted slot's counter back to 3 (`boot-attempts`).
 
+The script compares a counter as text, with `0` and `0x0`. `setexpr` leaves `0x2`, and U-Boot's
+`test` reads its numbers in base 10, where `0x2` is 0: with `test -gt 0` a slot would have one try
+instead of three, and the guard below would restart the board without end. `image.py check` refuses
+a numeric comparison, and `src/system/scripts/test_bootcmd.sh` runs the script itself, with the
+U-Boot commands simulated, together with the board's `slot.sh`.
+
 Both bootargs carry `panic=5`: the SDK kernel has `CONFIG_PANIC_TIMEOUT=0`, so without it a
 kernel panic (rootfs that does not mount, init that dies) would hang the board instead of
 resetting it into the next try.
@@ -531,6 +542,21 @@ Env layout, changed from the SDK default: two copies of 16 KiB in the 32 KiB env
 that write leaves the other copy, which U-Boot reads when the first fails its CRC. Linux
 writes the first copy only (`/etc/fw_env.config`): if that write is cut, U-Boot boots on the
 second copy, which has the previous counters.
+
+An update writes the slots, not the env partition: a board already flashed keeps its `bootcmd`. To
+change it, flash over USB-C, or write that one variable from Linux. From the host, at the root of
+the repository:
+
+```sh
+python3 -I src/system/scripts/image.py bootcmd src/system/board/pico-ultra-w/env.txt >bootcmd.txt
+ssh root@<board> 'cat >/tmp/bootcmd.txt' <bootcmd.txt
+ssh root@<board> 'fw_setenv -s /tmp/bootcmd.txt && fw_printenv bootcmd'
+```
+
+The last command must print `bootcmd=` and the text of `bootcmd.txt` after its first word. The
+script takes effect at the next boot, where U-Boot copies it to the second env copy when it saves
+the counters. If the write is cut, U-Boot boots on the second copy, with the previous script. This
+procedure is not yet checked on the board.
 
 `build-image.sh` checks that every line of the U-Boot and kernel fragments reached the
 `.config`: a dropped line (unmet dependency) would change the env layout without an error.

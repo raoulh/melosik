@@ -1,7 +1,8 @@
 # Merge
 
-`main` moves only through a PR whose CI is green on its head (D-32). `main` is protected on
-GitHub: the `verify` check is required, the branch must contain the latest `main`, no direct
+`main` moves only through a PR whose CI is green on its head (D-32): the two jobs, `verify`
+and `lms-bench`. `main` is protected on GitHub: the `verify` check is required (not
+`lms-bench`: check it before merging), the branch must contain the latest `main`, no direct
 or force push, administrators included. The session merges; the local `bin/verify` is not a
 merge condition, it stays the tool to reproduce a red CI run.
 
@@ -10,8 +11,8 @@ merge condition, it stays the tool to reproduce a red CI run.
    fixed and reviewed. The approval covers the task's own diff: a merge of `main` without
    conflict keeps it, while a merge whose conflicts were resolved by hand, or a new task
    commit, needs a short re-review of that part on the new SHA.
-2. CI green on the PR head (`rtk proxy gh pr checks <n>`). The CI runs the full check on the
-   head of the PR, not on its merge with `main`.
+2. CI green on the PR head, both jobs (`rtk proxy gh pr checks <n>`). The CI runs the full
+   check on the head of the PR, not on its merge with `main`.
 3. Branch up to date with `main` (GitHub enforces it). Any new commit, a merge of `main`
    included, runs the CI again.
 

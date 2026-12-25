@@ -51,7 +51,8 @@ order are in `bin/lib/tests.sh` (contract: `bin/README.md`):
 `bin/test` runs every step and reports each one; it does not stop at the first failure.
 Its exit code is red if any step is red.
 
-`bin/verify` (complete, on the committed SHA, run by the orchestrator, then by the remote CI):
+`bin/verify` (complete, on the committed SHA, run by the orchestrator; the remote CI runs it
+without the bench, which a second job runs, see [bin/README.md](../../bin/README.md)):
 
 - the build of the three targets: host, `aarch64-unknown-linux-gnu`,
   `armv7-unknown-linux-gnueabihf`
@@ -77,7 +78,8 @@ The Buildroot image stays out of CI at first (too heavy); SQ-4 builds it in its 
 
 A real LMS and reference players in containers, for the `#[ignore]` integration tests.
 `bin/test` never starts it; `bin/test <worktree> lms_bench` does, and `bin/verify` runs that
-step as its "LMS bench" row.
+step as its "LMS bench" row. In CI, the job `lms-bench` runs `lms_bench` and `lms_long`, in
+parallel with `bin/verify --no-bench` in the job `verify`.
 
 - `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
   `flac` and `sox`, pinned by version from a dated `snapshot.debian.org`, base pinned by
@@ -277,7 +279,7 @@ back at a resume: it restarts ahead by itself, and LMS corrects it at the first 
 ([group sync](lms.md#group-sync)).
 
 `melosik_holds_its_group_offset_over_minutes` is the long run: five minutes kept in one group.
-It is outside `lms_bench`, `bin/verify` runs it after it, and it prints its offsets even when it
+It is outside `lms_bench`, `bin/verify` and the CI job `lms-bench` run it after it, and it prints its offsets even when it
 passes:
 
 ```

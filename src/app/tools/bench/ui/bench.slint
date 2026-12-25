@@ -289,7 +289,7 @@ component MenuPage inherits Backdrop {
 export component Bench inherits Window {
     // 0 page slide, 1 list, 2 grid, 3 clock, 4 slide from the playing page to the queue,
     // 5 slide back from the queue to the menu, 6 change of track, 7 rise of the waveform,
-    // 8 rise of the menu of an item.
+    // 8 rise of the menu of an item, 9 whole change of track, 10 a second of playback.
     in property <int> scene: 3;
     // Horizontal offset of the slide, or vertical offset of the list and the grid.
     in property <length> offset: 0px;
@@ -301,13 +301,15 @@ export component Bench inherits Window {
     in property <[image]> covers;
     in property <string> time: "07:30";
     in property <string> date: "Mercredi 16 décembre";
-    // Now playing, with the images and the bars of two tracks: `step` goes from 0 to 1.
+    // Now playing, with the images and the bars of two tracks: `fade` and `rise` go from 0 to 1.
     in property <NowData> now;
     in property <image> old-cover;
     in property <image> old-backdrop;
     in property <[float]> heights;
     in property <[float]> old-heights;
-    in property <float> step: 1;
+    in property <float> fade: 1;
+    in property <float> rise: 1;
+    in property <int> played: 36;
     // Moved as the app moves its sheet.
     in property <bool> sheet-open: true;
     property <float> sheet-rise: root.sheet-open ? 1 : 0;
@@ -456,7 +458,7 @@ export component Bench inherits Window {
         }
 
         // The page of the app itself, so that the bench cannot drift from it.
-        if root.scene == 6 || root.scene == 7: NowPlayingPage {
+        if root.scene == 6 || root.scene == 7 || root.scene >= 9: NowPlayingPage {
             data: root.now;
             cover: root.cover;
             backdrop: root.backdrop;
@@ -464,13 +466,13 @@ export component Bench inherits Window {
             old-cover: root.old-cover;
             old-backdrop: root.old-backdrop;
             had-cover: true;
-            fade: root.scene == 6 ? root.step : 1;
+            fade: root.fade;
             wave-shown: true;
             wave-heights: root.heights;
-            wave-played: 36;
-            wave-was-shown: root.scene == 6;
-            wave-from: root.scene == 6 ? root.old-heights : [];
-            wave-rise: root.step;
+            wave-played: root.played;
+            wave-was-shown: root.scene == 6 || root.scene == 9;
+            wave-from: root.scene == 6 || root.scene == 9 ? root.old-heights : [];
+            wave-rise: root.rise;
         }
 
         // The sheet of the app over a list of transparent rows, the page it costs the most to redraw.

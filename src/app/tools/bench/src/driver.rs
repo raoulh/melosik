@@ -8,9 +8,10 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use melosik_bench::{
-    Command, FrameStats, Options, Record, Scene, USAGE, clock_text, compute_scale, frame_stats,
-    parse_proc_cpu_ticks, parse_status_kib, parse_system_ticks, picture_rgb, ping_pong,
-    proc_cpu_percent, scene_offset, sheet_open, square_side, system_cpu_percent,
+    Command, FrameStats, Options, Pace, Record, Scene, USAGE, change_at, clock_text, compute_scale,
+    elapsed_text, frame_stats, parse_proc_cpu_ticks, parse_status_kib, parse_system_ticks,
+    picture_rgb, ping_pong, proc_cpu_percent, scene_offset, sheet_open, square_side,
+    system_cpu_percent,
 };
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
@@ -25,6 +26,7 @@ type Res<T> = Result<T, Box<dyn Error>>;
 const LIST_ROWS: u32 = 50;
 const GRID_COVERS: u32 = 30;
 const WAVE_BARS: u16 = 55;
+const TRACK_SECONDS: u32 = 245;
 /// Virtual frame period of the off-screen run, so that the motion matches a 60 Hz panel.
 const OFFSCREEN_FRAME: Duration = Duration::from_nanos(16_666_667);
 
@@ -119,16 +121,24 @@ fn image(seed: u32, side: u32) -> Image {
     ))
 }
 
+/// What the Now playing page shows of a track, ready before it is needed.
+struct Track {
+    title: &'static str,
+    cover: Image,
+    backdrop: Image,
+    heights: ModelRc<f32>,
+}
+
 /// Logical size of the square layout and its UI scale.
-#[derive(Clone, Copy)]
 struct Geometry {
     side: f32,
     scale: f32,
     content_list: f32,
     content_grid: f32,
-    fade_seconds: f32,
-    rise_seconds: f32,
+    fade: Pace,
+    rise: Pace,
     slide_seconds: f32,
+    tracks: [Track; 2],
 }
 
 /// Sizes the UI for a `width`×`height` window and loads the pictures, decoded once at their
@@ -154,38 +164,45 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
     let cell = ui.get_cell().round() as u32;
     let covers: Vec<Image> = (0..GRID_COVERS).map(|i| image(100 + i, cell)).collect();
     ui.set_covers(ModelRc::new(VecModel::from(covers)));
-    let (fade_seconds, rise_seconds) = setup_now_playing(ui, scale, side);
+    let (fade, rise, tracks) = setup_now_playing(ui, scale, side);
     Geometry {
         side: side as f32,
         scale,
         content_list: ui.get_list_height(),
         content_grid: ui.get_grid_height(),
-        fade_seconds,
-        rise_seconds,
+        fade,
+        rise,
         slide_seconds: ui.global::<UiTheme>().get_slide_time() as f32 / 1000.0,
+        tracks,
     }
 }
 
-/// Loads the app's Now playing page with two tracks. Returns the time the app gives to a fade
-/// and to a rise of the bars.
-fn setup_now_playing(ui: &Bench, scale: f32, side: u32) -> (f32, f32) {
+/// Loads the app's Now playing page with two tracks. Returns the pace the app gives to a fade
+/// and to a rise of the bars, and the tracks.
+fn setup_now_playing(ui: &Bench, scale: f32, side: u32) -> (Pace, Pace, [Track; 2]) {
     let theme = ui.global::<UiTheme>();
     theme.set_scale(scale);
     let cover = theme.get_pl_cover().round() as u32;
-    ui.set_cover(image(201, cover));
-    ui.set_old_cover(image(200, cover));
-    ui.set_old_backdrop(image(1, side));
     let heights = |step: u16| {
         let bars: Vec<f32> = (0..WAVE_BARS)
             .map(|i| f32::from(i * step % WAVE_BARS) / f32::from(WAVE_BARS))
             .collect();
         ModelRc::new(VecModel::from(bars))
     };
-    ui.set_heights(heights(17));
-    ui.set_old_heights(heights(23));
+    let track = |title, seed, step| Track {
+        title,
+        cover: image(200 + seed, cover),
+        backdrop: image(seed, side),
+        heights: heights(step),
+    };
+    let tracks = [
+        track("Écoute en cours", 0, 17),
+        track("Un autre morceau", 1, 23),
+    ];
+    show_track(ui, &tracks, 0);
     ui.set_now(NowData {
         state: NowState::Playing,
-        title: "Écoute en cours".into(),
+        title: tracks[0].title.into(),
         artist: "Artiste".into(),
         album: "Album".into(),
         elapsed: "2:41".into(),
@@ -195,24 +212,67 @@ fn setup_now_playing(ui: &Bench, scale: f32, side: u32) -> (f32, f32) {
         has_cover: true,
         ..Default::default()
     });
-    let seconds = |ms: i64| ms as f32 / 1000.0;
-    (
-        seconds(theme.get_fade_time()),
-        seconds(theme.get_wave_rise_time()),
-    )
+    let pace = |ms: i64, steps: i32| Pace {
+        seconds: ms as f32 / 1000.0,
+        steps: u16::try_from(steps).unwrap_or(1),
+    };
+    let fade = pace(theme.get_fade_time(), theme.get_fade_steps());
+    let rise = pace(theme.get_wave_rise_time(), theme.get_wave_rise_steps());
+    (fade, rise, tracks)
 }
 
-fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration) {
+/// The images and the bars of the track numbered `index`, and those of the one it follows.
+fn show_track(ui: &Bench, tracks: &[Track; 2], index: u32) {
+    let shown = index as usize % 2;
+    let (new, old) = (&tracks[shown], &tracks[1 - shown]);
+    ui.set_cover(new.cover.clone());
+    ui.set_backdrop(new.backdrop.clone());
+    ui.set_heights(new.heights.clone());
+    ui.set_old_cover(old.cover.clone());
+    ui.set_old_backdrop(old.backdrop.clone());
+    ui.set_old_heights(old.heights.clone());
+}
+
+/// `frame` counts the frames of the scene from 0, for the scenes whose frames are the steps the
+/// app draws, whatever time they take.
+fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32) {
     let content = match scene {
         Scene::List => geo.content_list,
         Scene::Grid => geo.content_grid,
         _ => 0.0,
     };
     ui.set_offset(scene_offset(scene, t.as_secs_f32(), geo.side, content));
-    // A new step at every frame, unlike the app: the frame time is that of a drawn step.
+    // A new step at every frame: the frame time is that of a drawn step.
     match scene {
-        Scene::Fade => ui.set_step(ping_pong(t.as_secs_f32(), 1.0 / geo.fade_seconds, 1.0)),
-        Scene::Bars => ui.set_step(ping_pong(t.as_secs_f32(), 1.0 / geo.rise_seconds, 1.0)),
+        Scene::Fade => {
+            let step = ping_pong(t.as_secs_f32(), 1.0 / geo.fade.seconds, 1.0);
+            ui.set_fade(step);
+            ui.set_rise(step);
+        }
+        Scene::Bars => {
+            ui.set_fade(1.0);
+            ui.set_rise(ping_pong(t.as_secs_f32(), 1.0 / geo.rise.seconds, 1.0));
+        }
+        Scene::Change => {
+            let change = change_at(frame, geo.fade, geo.rise);
+            let mut now = ui.get_now();
+            now.title = geo.tracks[change.track as usize % 2].title.into();
+            ui.set_now(now);
+            show_track(ui, &geo.tracks, change.track);
+            ui.set_fade(change.fade);
+            ui.set_rise(change.rise);
+        }
+        Scene::Tick => {
+            let elapsed = frame % TRACK_SECONDS;
+            let progress = elapsed as f32 / TRACK_SECONDS as f32;
+            let mut now = ui.get_now();
+            now.elapsed = elapsed_text(elapsed).into();
+            now.progress = progress;
+            ui.set_now(now);
+            ui.set_played((progress * f32::from(WAVE_BARS)) as i32 + 1);
+            ui.set_fade(1.0);
+            ui.set_rise(1.0);
+        }
         Scene::Sheet => ui.set_sheet_open(sheet_open(t.as_secs_f32(), geo.slide_seconds)),
         _ => {}
     }
@@ -285,7 +345,7 @@ fn run_offscreen(opts: &Options, variant: &str) -> Res<Vec<Record>> {
     let mut records = Vec::new();
     for &scene in &opts.scenes {
         ui.set_scene(scene.index());
-        apply_frame(&ui, &geo, scene, Duration::ZERO);
+        apply_frame(&ui, &geo, scene, Duration::ZERO, 0);
         slint::platform::update_timers_and_animations();
         render(&mut buffer);
         let sampler = Sampler::start();
@@ -298,7 +358,7 @@ fn run_offscreen(opts: &Options, variant: &str) -> Res<Vec<Record>> {
             } else {
                 OFFSCREEN_FRAME * i
             };
-            apply_frame(&ui, &geo, scene, t);
+            apply_frame(&ui, &geo, scene, t, i);
             slint::platform::update_timers_and_animations();
             let start = Instant::now();
             if render(&mut buffer) {
@@ -400,7 +460,8 @@ fn run_display(opts: &Options, variant: &str) -> Res<Vec<Record>> {
         }
         let scene = st.scenes[st.current];
         if now - st.scene_start < duration {
-            apply_frame(&ui, &geo, scene, now - st.scene_start);
+            let frame = st.times.len() as u32;
+            apply_frame(&ui, &geo, scene, now - st.scene_start, frame);
             if let Some(last) = st.last_tick.replace(now)
                 && scene != Scene::Clock
             {

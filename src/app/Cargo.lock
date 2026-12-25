@@ -1627,8 +1627,6 @@ dependencies = [
 [[package]]
 name = "i-slint-backend-linuxkms"
 version = "1.19.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8d422c55c4b1b564d5622edfbb99036a68b558dbfee3f48257cc11c6cd4ba105"
 dependencies = [
  "bytemuck",
  "calloop 0.14.5",
@@ -1639,6 +1637,7 @@ dependencies = [
  "i-slint-renderer-software",
  "input",
  "libudev-sys",
+ "melosik-scanout",
  "memmap2",
  "nix 0.31.4",
  "pkg-config",
@@ -2506,6 +2505,7 @@ dependencies = [
 name = "melosik"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "fontique",
  "futures-util",
  "image",
@@ -2519,6 +2519,7 @@ dependencies = [
  "melosik-lms",
  "melosik-net",
  "melosik-player",
+ "melosik-scanout",
  "melosik-testkit",
  "melosik-ui",
  "serde",
@@ -2650,6 +2651,13 @@ dependencies = [
  "symphonia-opus",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "melosik-scanout"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
 ]
 
 [[package]]

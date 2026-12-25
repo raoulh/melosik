@@ -7,7 +7,11 @@ use i_slint_core::api::PhysicalSize as PhysicalWindowSize;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::DrawOutcome;
 pub use i_slint_renderer_software::SoftwareRenderer;
-use i_slint_renderer_software::{PremultipliedRgbaColor, RepaintBufferType, TargetPixel};
+use i_slint_renderer_software::{
+    PhysicalRegion, PremultipliedRgbaColor, RepaintBufferType, TargetPixel,
+};
+use melosik_scanout::{Rect, Scanout, Screen};
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use crate::display::RenderingRotation;
@@ -17,6 +21,9 @@ pub struct SoftwareRendererAdapter {
     display: Arc<dyn crate::display::swdisplay::SoftwareBufferDisplay>,
     presenter: Arc<dyn crate::display::Presenter>,
     size: PhysicalWindowSize,
+    /// Set when the display's buffers are in write-combined memory and
+    /// `SLINT_KMS_NO_SHADOW_BUFFER` is not.
+    scanout: Option<RefCell<Scanout>>,
 }
 
 const SOFTWARE_RENDER_SUPPORTED_DRM_FOURCC_FORMATS: &[drm::buffer::DrmFourcc] = &[
@@ -163,6 +170,9 @@ impl SoftwareRendererAdapter {
         let renderer = Box::new(Self {
             renderer: SoftwareRenderer::new(),
             display: display.clone(),
+            scanout: (display.is_write_combined_memory()
+                && std::env::var_os("SLINT_KMS_NO_SHADOW_BUFFER").is_none())
+            .then(RefCell::default),
             presenter: display.as_presenter(),
             size,
         });
@@ -182,7 +192,7 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SoftwareRendererAdap
         &self,
         rotation: RenderingRotation,
     ) -> Result<DrawOutcome, PlatformError> {
-        self.display.map_back_buffer(&mut |pixels, age, format| {
+        let draw = |pixels: &mut [u8], age: u8, format| -> Result<_, PlatformError> {
             self.renderer.set_repaint_buffer_type(match age {
                 1 => RepaintBufferType::ReusedBuffer,
                 2 => RepaintBufferType::SwappedBuffers,
@@ -219,11 +229,37 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SoftwareRendererAdap
                     .into());
                 }
             };
-            render(&self.renderer, pixels, self.size);
-
-            Ok(())
+            Ok(render(&self.renderer, pixels, self.size))
+        };
+        let Some(scanout) = &self.scanout else {
+            self.display.map_back_buffer(&mut |pixels, age, format| {
+                draw(pixels, age, format).map(drop)
+            })?;
+            self.presenter.present()?;
+            return Ok(DrawOutcome::Success);
+        };
+        self.display.map_back_buffer(&mut |buffer, age, format| {
+            let screen = Screen {
+                width: self.size.width as usize,
+                height: self.size.height as usize,
+                bytes_per_pixel: if format == drm::buffer::DrmFourcc::Rgb565 { 2 } else { 4 },
+                rotated: !matches!(rotation, RenderingRotation::NoRotation),
+            };
+            let draw_kept = |pixels: &mut [u8], kept| {
+                Ok(draw(pixels, u8::from(kept), format)?
+                    .iter()
+                    .map(|(origin, size)| Rect {
+                        x: origin.x as usize,
+                        y: origin.y as usize,
+                        width: size.width as usize,
+                        height: size.height as usize,
+                    })
+                    .collect::<Vec<_>>())
+            };
+            scanout.borrow_mut().frame(screen, age, buffer, draw_kept).map(drop)
         })?;
         self.presenter.present()?;
+        scanout.borrow_mut().shown();
         Ok(DrawOutcome::Success)
     }
 
@@ -237,13 +273,13 @@ fn render_to_pixels<P: TargetPixel + bytemuck::Pod>(
     renderer: &SoftwareRenderer,
     pixels: &mut [u8],
     size: PhysicalWindowSize,
-) {
+) -> PhysicalRegion {
     // The buffer's rows may be padded to the driver's pitch; the
     // stride in pixels comes from the mapping, not from the width.
     let height = (size.height as usize).max(1);
     let stride = (pixels.len() / height / std::mem::size_of::<P>()).max(size.width as usize);
     let buffer: &mut [P] = bytemuck::cast_slice_mut(pixels);
-    renderer.render(buffer, stride);
+    renderer.render(buffer, stride)
 }
 
 #[cfg(test)]

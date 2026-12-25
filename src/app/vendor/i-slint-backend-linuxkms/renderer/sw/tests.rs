@@ -161,6 +161,7 @@ fn cursor_frames(rotation: RenderingRotation, format: drm::buffer::DrmFourcc, sw
         display: display.clone(),
         presenter: display.clone(),
         size: SIZE,
+        scanout: None,
     };
     let adapter = FullscreenWindowAdapter::new(Box::new(renderer), rotation).unwrap();
     i_slint_core::platform::set_platform(Box::new(MemoryPlatform { adapter: adapter.clone() }))

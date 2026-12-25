@@ -108,6 +108,7 @@ renderer-software = [
     "i-slint-renderer-software/std",
     "drm",
     "dep:bytemuck",
+    "dep:melosik-scanout",
     "dep:memmap2",
 ]
 renderer-vello = [
@@ -244,6 +245,11 @@ default-features = false
 
 [target.'cfg(target_os = "linux")'.dependencies.libudev-sys]
 version = "0.1.4"
+optional = true
+
+[target.'cfg(target_os = "linux")'.dependencies.melosik-scanout]
+version = "0.1.0"
+path = "../../crates/melosik-scanout"
 optional = true
 
 [target.'cfg(target_os = "linux")'.dependencies.memmap2]

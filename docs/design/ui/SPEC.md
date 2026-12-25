@@ -305,9 +305,10 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 An opened list that can be read whole (album, playlist, folder of tracks) starts with a header and a row of actions. Home, the lists of artists, genres and albums, radios and apps have none.
 
 - "Play all" replaces the queue and starts playback. The shuffle key does the same with shuffle by track.
-- "Add to end" adds the list without touching what plays, and shows "Added to the end of the queue" for 2 s.
+- "Add to end" adds the list without touching what plays, and shows "Added to end" for 2 s, the banner of the menu of an item.
 - One action at a time: while the response is awaited, the row and both keys are greyed. A refusal shows "Couldn’t do that", no answer shows "No response", as for the menu of an item.
 - The reply of an opened level holds no name, cover, artist or duration (LMS 9.1.2). Name, artist and cover come from the row touched at the previous level, the number of tracks from the list, the duration of each track and the total from a second request.
+- The total duration is rounded to the nearest minute, 1 at least: "{m} min" under an hour, "{h} h {mm}" from an hour on, minutes on two digits ("1 h 04"), in both languages.
 - The durations arrive about 0.5 s after the rest. Their place is reserved, nothing moves, and nothing replaces them if they do not arrive ("13 tracks" alone).
 - A folder with subfolders has no reliable track count or duration: its header shows the folder name and the folder icon, and the row of actions stays.
 - At 720×720 and 480×480 the header and the row scroll with the list; once the name is off screen it shows in the page header. At 800×480 and 1280×400 the header is on the left and fixed.
@@ -595,7 +596,7 @@ which is the reference for the catalogue.
 | Context menu and queue, key and row | Move | Déplacer |
 | Queue menu row and swipe key | Remove | Retirer |
 | Context menu, LMS gave no answer to an action (added 2026-12-24) | No response | Pas de réponse |
-| Context menu, banner after adding | Added to end | Ajouté à la fin de la liste |
+| Context menu and header of an opened list, banner after adding | Added to end | Ajouté à la fin de la liste |
 | Context menu, banner after Play Next | Plays next | Sera lu ensuite |
 | Context menu, banner after saving to favorites | Saved | Enregistré |
 | Queue, banner after saving the playlist | Playlist saved | Liste enregistrée |
@@ -637,8 +638,7 @@ which is the reference for the catalogue.
 | Header of an opened list, page title of a playlist | Playlist | Liste de lecture |
 | Header of an opened list, page title of a folder | Folder | Dossier |
 | Header of an opened list, action row | Play all | Tout lire |
-| Header of an opened list, banner after Add to end | Added to the end of the queue | Ajouté à la fin de la file |
-| Header of an opened list, duration after the track count | {h} h {m} | {h} h {m} |
+| Header of an opened list, duration after the track count (under an hour, then from an hour on) | {m} min / {h} h {mm} | {m} min / {h} h {mm} |
 
 The context menu reuses "Loading…", "Server unreachable", "Retry", "Cancel" and "Couldn’t do that" (action refused) from the rows above.
 

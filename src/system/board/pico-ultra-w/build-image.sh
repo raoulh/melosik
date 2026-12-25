@@ -69,7 +69,7 @@ br() { make -C "$MELOSIK_BUILDROOT" O="$MELOSIK_OUT/buildroot" BR2_EXTERNAL="$ex
 br melosik_pico_ultra_w_defconfig
 # The app is a prebuilt binary: Buildroot cannot see it change.
 br melosik-dirclean
-# Buildroot does not regenerate an existing BusyBox .config when the fragment changes.
+# Nor a change of the BusyBox fragment or of its patches in a tree already built.
 br busybox-dirclean
 br BR2_JLEVEL="$jobs" MELOSIK_BINARY="$bin" MELOSIK_KERNEL_OUT="$MELOSIK_OUT" \
     MELOSIK_WIFI_FW="$MELOSIK_OUT/wifi-src/aic8800dc_fw" MELOSIK_KEYRING="$keyring" \
@@ -82,6 +82,10 @@ while IFS= read -r line; do
     case "$line" in CONFIG_*=* | "# CONFIG_"*" is not set") ;; *) continue ;; esac
     grep -qxF -- "$line" "$bbcfg" || { echo "busybox.fragment: $line is not in $bbcfg" >&2; exit 1; }
 done <"$here/busybox.fragment"
+for p in "$ext"/patches/busybox/*.patch; do
+    grep -qxF -- "$p" "$(dirname "$bbcfg")/.applied_patches_list" ||
+        { echo "BusyBox was built without $p" >&2; exit 1; }
+done
 
 rm -rf rootfs-tree && unsquashfs -q -d rootfs-tree buildroot/images/rootfs.squashfs >/dev/null
 unsquashfs -lln buildroot/images/rootfs.squashfs >rootfs.list

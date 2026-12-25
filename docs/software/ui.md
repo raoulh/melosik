@@ -689,7 +689,7 @@ rows scroll. Only the rows in view exist, as in Browse.
 | File | Role |
 |---|---|
 | `sheet.rs` | what the sheet shows, from the request to the last answer: pure Rust |
-| `sheet_screen.rs` | opens it from Browse and Now playing, sends its requests, shows the banner |
+| `sheet_screen.rs` | opens it from Browse, Queue and Now playing, sends its requests, shows the banner |
 | `hold.rs` | the long press: pure timing on an injected clock |
 
 **Long press.** `HoldTap` tells `hold.rs` when the finger lands, moves and leaves. A list or a
@@ -732,6 +732,12 @@ same place, or to Now playing when the menu was opened there.
 painted once when it opens and cleared once when it is gone. The shadow of the mockup is left out
 of the sheet, since it would be blurred on every frame, and kept under the banner, which does not
 move. The loader is the 72 px one of the other screens.
+
+**From the queue.** The three keys of a row are "Play this track", "Play Next" and "Move"
+(`QUEUE_ROW` in `sheet.rs`). "Move" is an action of the application, and so are "Play", "Remove" and
+"Clear queue" there: they go through `QueueScreen`, which knows where the track is now, not through
+the command of the LMS menu, which names an index that may be out of date. "Play Next" and the other
+entries run as in any menu. The sheet of the header has no LMS menu behind it.
 
 ### Queue screen
 
@@ -779,6 +785,8 @@ of that lane, the player state, the network and server updates, and its thumbnai
   from LMS reaches the screen. A failed page is asked again on Retry, on a scroll, or when
   the server connects again.
 - **Banner**: the list keeps clear of the bottom banner as Browse's does.
+- **Sheet over the page**: while a sheet slides over Queue or Browse, the page takes answers into its
+  model and draws them once the sheet is still, as for a page slide.
 - **Covers**: asked from `Thumbnails` for the rows in view only, at the row side; dropped
   with the rows that leave the window. A missing cover shows the note tile.
 - **Leaving**: at the end of the slide, the request in flight is forgotten, and the rows,
@@ -787,6 +795,36 @@ of that lane, the player state, the network and server updates, and its thumbnai
 
 Memory: as Browse, the rows of the window and their images, shared with the 8 MiB thumbnail
 cache.
+
+#### Editing the queue
+
+A row's sheet, a swiped row and a move hold **a track, not an index** (`queue/held.rs`). One is held
+at a time. LMS names a track of the queue by its index only, so the index sent is the one the track
+has in the last page read, counted in the whole queue and in playing order when shuffle is on
+([lms.md](lms.md)).
+
+- **The queue changes meanwhile**: the queue is read again from its new `playlist_timestamp`, and
+  the held track is looked for by its id. Found once, it is followed to its new index. Not found, or
+  found twice, whatever holds it closes, nothing is sent and the banner says "The queue has changed".
+  Nothing is sent while it is looked for. Every page is read, since only that tells whether it is
+  there twice, the nearest to its last place first; over 20 pages (2000 tracks) it counts as lost.
+- **What is left**: two controllers may still edit in the same instant. LMS takes an index, not a
+  track, and has no way to refuse an edit made on an older queue.
+- **One edit at a time**: the row keeps the quiet mark until LMS has answered and pushed the new
+  queue, and no other edit leaves meanwhile. LMS answers an index past the end with success and
+  pushes nothing, so the queue is read again after 3 s. The list is never edited by the screen: it
+  shows what LMS says next. A refusal takes the mark off and shows "Couldn’t do that".
+- **Move**: the frames and the hint replace "⋯" and the play mark. A row not loaded is a valid place,
+  its index is known. The place of the track itself leaves the mode and sends nothing. The mode ends
+  with "Cancel", Back, 60 s without a touch, a change of page, a ringing alarm or the night Clock.
+- **Swipe**: `RowSwipe`, shared with the alarms ([Deleting an alarm](#deleting-an-alarm)). When the
+  rows are rebuilt under a finger the row never hears it lift: the swipe is ended as if it had.
+- **Clear**: the confirmation is the page of the alarms (`confirm.slint`). It closes when it is
+  tapped; a refusal shows on the Queue page.
+
+The dashes of a place are the commands of one `Path`: Slint has no dashed border. The renderer draws
+it through a buffer of its size, up to six per frame while the list scrolls in this mode; its cost is
+not yet measured on the board.
 
 ### Command path
 
@@ -929,7 +967,7 @@ tell whose it is.
 Swiping a row left (SPEC D13-C) moves it aside and shows its white Delete key; the key opens
 "Delete this alarm?" with the time and the days, Cancel and Delete.
 
-The gesture is `RowSwipe` (`melosik-ui/src/swipe.rs`), pure Rust fed with distances in widths
+The gesture is `RowSwipe` (`melosik-ui/src/swipe.rs`), shared with the queue, pure Rust fed with distances in widths
 of the key, so it knows no screen size:
 
 - The first direction taken wins and is kept until the finger lifts: more vertical than

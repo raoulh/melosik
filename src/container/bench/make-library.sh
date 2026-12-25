@@ -62,7 +62,13 @@ while [ $i -le 240 ]; do
         -T "ARTIST=$shelf" -T "ALBUM=$title" -T "TRACKNUMBER=1" "$blank"
     i=$((i + 1))
 done
-rm -f "$blank"
+# The last one is a minute of noise, about 9 MB that FLAC cannot reduce: the socket buffers do
+# not hold it, so LMS is still sending it long after a player stopped reading.
+noise=$out/shelf/noise.wav
+sox -R -n -r 44100 -c 2 -b 16 "$noise" synth 60 whitenoise vol 0.2
+flac -s -f --no-utf8-convert -o "$out/shelf/240.flac" -T "TITLE=Étude 240" \
+    -T "ARTIST=$shelf" -T "ALBUM=$title" -T "TRACKNUMBER=1" "$noise"
+rm -f "$blank" "$noise"
 
 # An MP3 long enough to seek into: LMS seeks inside an MP3 by its own frame index.
 mkdir -p "$out/seek"

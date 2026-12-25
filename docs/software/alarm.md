@@ -59,8 +59,9 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   disables itself when it starts it (see [Time and RTC](#time-and-rtc)). An alarm deleted from
   the screen leaves the copy before that list ([below](#a-deleted-alarm)). Editing alarms without
   a server is not offered (SQ-16 decides the screens); there is no merge.
-- **Another server** replaces the copy the same way, but a ring or a snooze begun before the
-  change [runs to its end](#ring-kept-when-the-server-changes).
+- The copy belongs to one server, [the usual one](#the-usual-server) (D-48). Another server found
+  by the search never replaces it; one chosen by hand does, but a ring or a snooze begun before
+  the change [runs to its end](#ring-kept-when-the-server-changes).
 - A file the app cannot read is moved aside as `alarms.toml.bad` and logged at ERROR; a file
   written by a newer app (`version` higher than known) is left untouched, never overwritten,
   and the app runs without saved alarms until the server answers.
@@ -303,8 +304,9 @@ rings. LMS does not do it alone: it ends its alarm and lets the music play
   it instead, so that a pause made for the built-in sound is not lost. A request LMS has already
   received still runs. A "play" from the screen does not drop an order: on a slow server, music
   started right after Arrêter may be stopped once.
-- An order still on its way when the player changes server is dropped, never sent to the
-  new one ([below](#ring-kept-when-the-server-changes)).
+- An order still on its way when the player changes server is never sent to the new one. It is
+  dropped after a choice by hand; with a server found by the search, a stop or a snooze is
+  [owed to the usual one](#the-usual-server).
 - A new ring drops the `stop` of the ring before it even when LMS does not play the new one
   (deleted there, for example): the server then goes on with the music of the first, and the new
   ring takes it for its own source. Arrêter on the new ring stops it.
@@ -367,33 +369,98 @@ at most, and told at the next state the server gives of its alarm:
     stream comes with the one of LMS: the local sound may wait `alarm.fallback_delay_s` for it;
   - when the link is lost while the order of Répéter is in flight, the end of that snooze may be
     told only as the end of a snooze, and a server that missed the snooze goes on playing.
-- The answer is for the server that rang: joining another one drops it.
+- The answer is for the server that rang. With another one found by the search, it is kept and
+  told once the usual server is back, under the same conditions; an order still in flight at the
+  change is kept too, and may be told twice. Choosing another server by hand drops it.
+- While the player is away, LMS may forget it, and says at its return that the alarm is idle. The
+  local ring then goes on, until Arrêter, Répéter or its own end: only a state told while the
+  player stayed connected since the start of the ring ends it. An alarm stopped from another
+  client during the cut looks the same, and rings on here too. So does one stopped there up to
+  about 2.5 s after the return: LMS itself sends stop orders to a player that comes back, and
+  believing them would cut a ring nobody stopped.
 
-### Ring kept when the server changes
+### The usual server
 
-The player joins another server when it is chosen on the screen, or by itself when the first one
-falls and discovery finds another. The alarm that rings or is snoozed is then not in the list of
-the new server. It was still asked for, so it does not end for that:
+The usual server is the one the copy comes from: the first whose list was read, then the one
+chosen by hand (Settings > LMS server, or another address in the config or on the command line).
+Going back to the automatic search does not change it. It is saved with the copy, in
+`alarms.toml`; a file from before has none, and the first server listed becomes it.
 
-- the ring goes on with the built-in sound, at the volume it had, and ends with Arrêter or after
-  `alarm.ring_max_min`. A snooze rings at its end;
-- the new server has no say in it: its list, its alarm state, a stop it commands and its player's
-  switch turned off speak of its own alarms;
-- nothing done with the ring is told to the new server, nor kept for the old one: Arrêter is
-  silent here, and the music of the new server is heard again after it;
-- an alarm of the new server that comes due rings as usual, and takes the place of that ring or
-  of that snooze.
+It is known by its **UUID**, which LMS keeps across its restarts and its changes of address, and
+gives in `serverstatus` and in the discovery reply. The app reads the first at each reading of the
+list. A server that gives none is compared by its address.
+
+| The server joined | Copy | An alarm of the copy that comes due |
+|---|---|---|
+| the usual one, at any address | follows it | rings with its stream, or with the built-in sound after `alarm.fallback_delay_s` |
+| not identified yet, at the address of the usual one | kept | same |
+| not identified yet, at another address | kept | rings at once on the built-in sound |
+| another one, found by the search | kept, in memory and in the file | rings at once on the built-in sound |
+| another one, chosen by hand | replaced by its list | as for the usual one, which it now is |
+
+With another server than the usual one:
+
+- nothing about the alarms of the copy is sent to it: no change, no deletion, no snooze, no stop,
+  no switch. The screen refuses the changes and says why ([ui.md](ui.md#alarms-screen));
+- its list, its player's switch, its default volume and its alarm state are not applied to them;
+- the music it plays is paused when an alarm of the copy rings, as for any alarm on the built-in
+  sound: that is about its music, not about an alarm. When the ring ends (Arrêter, Répéter or
+  `alarm.ring_max_min`), the engine drops whatever that server plays before the built-in sound
+  stops, so that nothing of it is heard. The server is not told of it (no `DSCO`, on which LMS
+  would start its next track): LMS 9.1.2 still shows the track as playing, and "Play" there does
+  nothing, the player stays silent. Choosing a track plays again;
+- a server not identified yet is told nothing at all, not even that pause: its music is silenced in
+  the player only;
+- **an alarm that this other server has for this player still plays**, through it, as music does:
+  without a ring screen, a local fallback nor a snooze. Turn it off there if it is not wanted.
+
+When the usual server is joined again, the copy follows it again without a restart, and the answers
+owed to it are told to it. The app does not go back to it by itself: with the automatic search it
+stays with the server it is on as long as that one answers
+([lms.md](lms.md#server-discovery)). "Choose a server" on the Alarms screen, or a restart of
+the app when only the usual server answers, brings it back.
 
 Limits:
 
-- a snooze that rings at its end pauses the music of the new server, as any alarm on the built-in
-  sound does;
-- back on the first server, the ring stays apart from it: Arrêter is not told there;
-- until the list of the new server is read, the alarms of the first one still ring, with the
-  built-in sound;
-- servers are told apart by their address: the same LMS found at a new address is another one;
-- an app restarted once the list of the new server was read does not take the ring up again: its
-  alarm is no longer in the file.
+- a server chosen by hand is taken as the usual one even when it is a new LMS at a known address,
+  but only until a server first says who it is after the choice. An LMS reinstalled later at that
+  address is another server, to be chosen again on the screen, at the same address;
+- a choice of the address already joined is not saved before that server says who it is: a restart
+  of the app before that loses it, and it is to be made again;
+- between the join and the first reading, a server at the address of the usual one is taken for
+  it. If another LMS took that address meanwhile, an answer owed may be told to it;
+- the name shown is the one of the discovery reply, asked once per address. A server that does not
+  answer it is named by its address, and its first list waits for that second;
+- a server not identified yet when the ring ends, which turns out to be the usual one, is not told
+  of the drop either: it shows its track as playing until another one is chosen;
+- with the command queue of the engine full at the end of the ring, the drop is tried again one
+  second later and may hit a stream started meanwhile. Without that, a stream whose start reached
+  the engine just before the drop goes with it, and one that comes just after plays.
+
+### Ring kept when the server changes
+
+A ring or a snooze in progress does not end because the player joins another server:
+
+- the ring goes on with the built-in sound, at the volume it had, and ends with Arrêter or after
+  `alarm.ring_max_min`. A snooze rings at its end, at its own volume;
+- the new server has no say in it: its list, its alarm state, a stop it commands and its player's
+  switch turned off speak of its own alarms;
+- after a choice by hand, nothing done with the ring is told to the new server, nor kept for the
+  old one: Arrêter is silent here. With a server found by the search, the answer is
+  [kept for the usual one](#answer-given-while-the-server-is-away);
+- after a choice by hand, an alarm of the new server that comes due rings as usual, and takes the
+  place of that ring or of that snooze;
+- what the server left was playing is dropped at the change: it is not taken for the alarm of the
+  new one, and is not heard when the built-in sound ends. The server joined, which never started
+  that stream, is told nothing of it.
+
+Limit: music started during that ring by a server chosen by hand is not dropped at the end of the
+ring. It goes on once the built-in sound stops.
+
+A ring kept after a choice by hand stays apart from its first server, even once back there. It is
+saved with that mark: a restart takes it up again, before or after the list of the new server is
+read. A power cut before that server has said who it is leaves the ring to the old one; the list
+read after the restart then keeps it the same way.
 
 ### After a restart
 
@@ -407,7 +474,7 @@ app starts:
 | a snooze whose end is to come | goes on; the RTC wake is armed for its end |
 | a snooze that ended less than `alarm.ring_max_min` ago | rings at once |
 | a ring or a snooze answered, or ended alone | nothing |
-| an alarm since deleted or turned off, or replaced by the list of another server | nothing; a one-shot alarm that LMS disabled because it rang still rings |
+| an alarm since deleted or turned off | nothing; a one-shot alarm that LMS disabled because it rang still rings |
 | a ring or a snooze more than a day ahead of the clock | set aside: the clock has lost the time |
 
 - **A clock that lost the time** (an RTC without its backup, back in 1970) tells nothing about the
@@ -531,7 +598,8 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
 
 - In CI: alarm logic with a simulated clock (time change, daylight saving, alarm missed at
   reboot, ring and snooze taken up after a restart, server list changes, each state the server
-  tells, answers told at its return, another server joined during a ring), the app's alarm task
+  tells, answers told at its return, another server joined during a ring, the usual server lost,
+  back, moved to a new address or replaced by hand), the app's alarm task
   on a paused clock with a fake engine and a fake RTC, the alarm sound mixed by the engine at its
   own volume with the playback volume at zero.
 - On the [LMS bench](tests.md#lms-bench): another client adds an alarm of a real LMS,
@@ -570,5 +638,7 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
 13. Mains and battery cut during the ring: it rings again once the board is powered.
 14. Wi-Fi cut during the ring, Arrêter, Wi-Fi back: the music does not go on, with a radio and
     with an album. Same with Répéter: silence, then a ring at the end of the snooze.
+15. Two servers, automatic search, the usual one stopped: the other is joined, the Alarms screen
+    names the absent one, and its next alarm rings on time on the built-in sound.
 
 The full protocol, with the daylight saving, power cut and memory checks, goes with the task.

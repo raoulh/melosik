@@ -418,6 +418,7 @@ impl<O: AudioOutput> Engine<O> {
     pub fn handle(&mut self, cmd: EngineCommand) {
         match cmd {
             EngineCommand::Stream(start, src) => {
+                self.status.streams.fetch_add(1, Relaxed);
                 if self.track.is_none() && self.queue.is_empty() {
                     self.drop_skip();
                 }
@@ -469,7 +470,11 @@ impl<O: AudioOutput> Engine<O> {
     }
 
     fn command(&mut self, cmd: PlayerCommand) {
-        if matches!(cmd, PlayerCommand::Stop | PlayerCommand::Pause) && self.stream_playing() {
+        if matches!(
+            cmd,
+            PlayerCommand::Stop | PlayerCommand::Discard | PlayerCommand::Pause
+        ) && self.stream_playing()
+        {
             self.status.server_stops.fetch_add(1, Relaxed);
         }
         // As in squeezelite, each timing command replaces whatever wait, pause or skip is still
@@ -496,7 +501,10 @@ impl<O: AudioOutput> Engine<O> {
                 }
             }
             PlayerCommand::Skip(d) => self.skip = d,
-            PlayerCommand::Stop => {
+            PlayerCommand::Stop | PlayerCommand::Discard => {
+                if let (PlayerCommand::Discard, Some(track)) = (&cmd, &self.track) {
+                    track.ring.discard();
+                }
                 self.reset();
                 self.out.close();
                 self.fmt = None;

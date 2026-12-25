@@ -90,7 +90,9 @@ parallel with `bin/verify --no-bench` in the job `verify`.
   at 44.1 kHz then one second at 48 kHz for the rate conversion test), adds the AAC (MP4 and
   ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/`, a shelf of 240 one-track
   albums of 0.1 s of silence with long accented titles, so that the albums level spans
-  several Browse pages ([lms.md](lms.md#page-size)) (`SONGS` tracks in all, set in
+  several Browse pages ([lms.md](lms.md#page-size)), the last one a minute of noise, about
+  9 MB: the only track the socket buffers do not hold, so LMS is still sending it when a test
+  drops it (`SONGS` tracks in all, set in
   `lms_bench.sh`), starts `lmscommunity/lyrionmusicserver` pinned by digest
   on an `--internal` network (no way out), waits until the library is scanned, then starts the
   control loop. Names and the `melosik.bench.run` label carry the worktree name and a hash of

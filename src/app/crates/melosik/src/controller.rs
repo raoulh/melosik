@@ -110,9 +110,6 @@ pub struct Commands {
     /// A request queued longer than this is answered `Expired` instead of performed: taps
     /// made while LMS was stalled would otherwise all replay once it answers again.
     expiry: Duration,
-    /// The server was changed: the screens take no command for an alarm before they are told
-    /// which ones the new server has.
-    alarms_unread: bool,
 }
 
 impl Commands {
@@ -122,7 +119,6 @@ impl Commands {
             in_flight: None,
             dropped_menu: watch::channel(0).1,
             expiry,
-            alarms_unread: false,
         }
     }
 
@@ -261,6 +257,7 @@ pub async fn follow<T, F, C, P>(
     };
     let mut server = followed.now();
     let mut no_network = false;
+    let whichever = screen.alarm.clone();
     loop {
         let Some(current) = server.clone() else {
             // A notch left in the queue would count as soon as the next server tells its
@@ -291,6 +288,12 @@ pub async fn follow<T, F, C, P>(
             ..LmsState::default()
         });
         let seen = state_tx.subscribe();
+        // A host given by name has no address to say before the player joins it.
+        let from = current.host.parse().ok();
+        screen.alarm = match from.or_else(|| followed.target.borrow().answered) {
+            Some(ip) => whichever.of(ip),
+            None => whichever.clone(),
+        };
         let alarm = screen.alarm.clone();
         let told = |a| alarm.server_alarm(a);
         let mut moved = false;
@@ -316,6 +319,7 @@ pub async fn follow<T, F, C, P>(
             waveforms.current(None, false);
         }
         if moved {
+            screen.alarm.server_alarm(None);
             screen.leave();
         }
         if !carry_on {
@@ -339,7 +343,6 @@ impl<C: Covers, P: Fn(UiUpdate)> Screen<C, P> {
             Commands::refuse(command, &self.post);
         }
         (self.post)(UiUpdate::ServerChanged);
-        self.commands.alarms_unread = true;
         (self.post)(UiUpdate::NowPlaying(NowPlaying::default()));
         self.covers.clear();
         if let Some(thumbs) = &self.thumbs {
@@ -376,7 +379,6 @@ where
     let mut retries = Backoff::new(REREAD.0, REREAD.1);
     // One request at a time keeps them in the order they were asked.
     let mut perform = pin!(Fuse::terminated());
-    let mut alarms = pin!(Fuse::terminated());
     let mut cover = pin!(Fuse::terminated());
     let mut volume = pin!(Fuse::terminated());
     let mut hold = pin!(Fuse::terminated());
@@ -420,15 +422,11 @@ where
                 if first || now.connection != last.connection {
                     post(UiUpdate::Connection(now.connection.clone()));
                     reread = connected(&now.connection) && !connected(&last.connection);
-                    if reread && commands.alarms_unread {
-                        alarms.set(alarm_ids(&rpc).fuse());
-                    }
                     if !connected(&now.connection) {
                         knob.lost();
                         volume.set(Fuse::terminated());
                         hold.set(Fuse::terminated());
                         again.set(Fuse::terminated());
-                        alarms.set(Fuse::terminated());
                         retries.success();
                     }
                 }
@@ -475,11 +473,6 @@ where
             },
             () = &mut again => {
                 reread = true;
-                None
-            }
-            ids = &mut alarms => {
-                commands.alarms_unread = false;
-                post(UiUpdate::ServerAlarms(ids));
                 None
             }
             (key, result) = &mut cover => {
@@ -580,6 +573,11 @@ where
                         if asked.elapsed() > commands.expiry {
                             tracing::debug!(ticket = ?request.ticket, "lms: command waited too long, dropped");
                             post(failed(request.ticket, LmsFailure::Expired));
+                        } else if matches!(request.ticket.lane, Lane::Alarms | Lane::AlarmDefault)
+                            && !alarm.takes_alarms()
+                        {
+                            tracing::debug!(ticket = ?request.ticket, "lms: not the server of these alarms");
+                            post(not_connected(request.ticket));
                         } else {
                             tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
                             commands.in_flight = Some(request.ticket);
@@ -720,22 +718,6 @@ async fn now_playing<T: Transport>(
     ticket: ReadTicket,
 ) -> (ReadTicket, Result<NowPlaying, RpcError>) {
     (ticket, rpc.now_playing().await)
-}
-
-/// The ids of the alarms the server has, the unreadable ones included; asked again as long as
-/// it does not answer.
-async fn alarm_ids<T: Transport>(rpc: &Client<T>) -> Vec<String> {
-    let mut retries = Backoff::new(REREAD.0, REREAD.1);
-    loop {
-        match rpc.perform(&LmsAction::Alarms).await {
-            Ok(LmsReply::Alarms(alarms, unread)) => {
-                return alarms.into_iter().map(|a| a.id).chain(unread).collect();
-            }
-            Ok(_) => {}
-            Err(e) => tracing::debug!("lms: alarms of the new server: {e}"),
-        }
-        tokio::time::sleep(retries.failure()).await;
-    }
 }
 
 async fn fetch<T: Transport>(

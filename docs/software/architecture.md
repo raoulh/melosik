@@ -128,7 +128,7 @@ pub trait Clock: Send + Sync {
 }
 
 pub enum PlayerCommand {          // io thread → audio thread
-    Pause, Unpause { at: Option<Instant> }, Stop, Flush,
+    Pause, Unpause { at: Option<Instant> }, Stop, Discard, Flush,
     Skip(Duration), Volume(Gain), SetEq(EqSettings),
     PlayLocal(LocalSound), StopLocal, …
 }

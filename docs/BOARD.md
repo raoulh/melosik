@@ -95,7 +95,7 @@ task file goes to `archive/tasks/`.
 | [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | sq-125-play-all | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | 📋 | L1-A of round 10 |
 | [SQ-126](tasks/SQ-126.md) | Square corners for the glass of the screen, assumed values listed before each print | merged (PR #92) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: measure both sides of the glass (stop above 84.2 mm), then lay it in the filed face or in the new one (`scratch/SQ-126/notes.md`) |
 | [SQ-127](tasks/SQ-127.md) | Image: the touch controller keeps its address across restarts | merged (PR #93) | SQ-4, SQ-119 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: cut the power of the board twice and touch the screen after each start (`scratch/SQ-127/notes.md`) |
-| [SQ-128](tasks/SQ-128.md) | UI: on the board, a frame draws only what changed | sq-128-display-path | - | implementer | reviewer, embedded-reviewer | 🔨 | Slint redraws the whole page in slow memory at every frame on the real screen: 56 ms for the time and the bar, against 2 in ordinary memory; patched copy of its LinuxKMS backend (D-49) |
+| [SQ-128](tasks/SQ-128.md) | UI: on the board, a frame draws only what changed | sq-128-display-path | - | implementer | reviewer, embedded-reviewer | 👀 | measured on the board: a change of track 73 to 25 ms per frame, a page slide shows more frames than before, also under load; tearing to be judged by eye |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

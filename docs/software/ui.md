@@ -286,7 +286,9 @@ tokens (`fade-time`, `fade-steps`, `wave-rise-time`, `wave-rise-steps`), read on
   middle of the fade. More steps would cost one more frame of the whole window and one more image
   of 3.3 MiB each, for a background that is blurred and dark. Without a half-way image, it is
   replaced in one frame, at the first step: a set prepared before another one was shown, at
-  another size, or while the last half-way image is still used.
+  another size, or while the last half-way image is still used. So is the background before a
+  track without a cover, for which the art thread hands over no set: the cover still fades to the
+  missing state, over the plain color of the page.
 - **Three rectangles.** Slint's partial renderer keeps three dirty rectangles and merges the
   others into the one that grows least, in the order of the elements. The order of the elements
   of Now Playing keeps the texts, the times and the bar in small separate rectangles; moving one

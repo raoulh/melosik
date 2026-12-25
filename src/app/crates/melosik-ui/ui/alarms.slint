@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    AddButton, Banner, Button, CloudIcon, DragTap, DragWatch, Header, HeaderLeft, Lines, PressLayer, Rule,
-    StatePanel, Switch, Tap, TrashIcon
+    AddButton, Banner, Button, CloudIcon, DragTap, DragWatch, Header, HeaderLeft, Lines, PressLayer,
+    RevealedKey, Rule, StatePanel, Switch, Tap
 } from "components.slint";
 
 export struct AlarmRow {
@@ -10,7 +10,7 @@ export struct AlarmRow {
     enabled: bool,
 }
 
-// The row moved aside: how much of its Delete key shows, from 0 to 1, and whether the key can
+// The row moved aside: how much of the key behind it shows, from 0 to 1, and whether the key can
 // be tapped.
 export struct RowSwipeData {
     row: int,
@@ -221,32 +221,15 @@ export component AlarmsPage inherits Rectangle {
                                 }
                             }
                         }
-                        if self.shown > 0: Rectangle {
+                        if self.shown > 0: RevealedKey {
                             x: parent.width - parent.shown;
                             width: root.key-w;
                             background: Theme.rg-stop;
-                            if root.swipe.open: Tap {
-                                press-fill: Theme.card;
-                                clicked => {
-                                    root.delete(i);
-                                }
-                            }
-                            TrashIcon {
-                                y: (parent.height - self.height - Theme.fs-body * 1.25) / 2;
-                                width: Theme.ic;
-                                height: Theme.ic;
-                                fill: Theme.rg-ink;
-                            }
-                            Text {
-                                y: (parent.height + Theme.ic - self.height) / 2;
-                                width: parent.width;
-                                height: Theme.fs-body * 1.25;
-                                text: root.data.delete;
-                                color: Theme.rg-ink;
-                                font-size: Theme.fs-body;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                            ink: Theme.rg-ink;
+                            text: root.data.delete;
+                            open: root.swipe.open;
+                            clicked => {
+                                root.delete(i);
                             }
                         }
                     }

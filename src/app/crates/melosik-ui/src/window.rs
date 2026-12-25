@@ -153,6 +153,10 @@ impl<T> Paged<T> {
         self.fresh(index / MENU_PAGE)
     }
 
+    pub fn holds_none(&self) -> bool {
+        self.pages.is_empty()
+    }
+
     pub fn loaded_pages(&self) -> Vec<u32> {
         self.pages.keys().copied().collect()
     }

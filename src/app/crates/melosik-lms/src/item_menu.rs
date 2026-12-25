@@ -84,7 +84,7 @@ pub fn item_menu_from_slimbrowse(
         };
         let action = match queued {
             Some(at) => queued_action(&entry.command, at),
-            None => known_action(&entry.command),
+            None => entry.command.known_action(),
         };
         match action {
             Some(action) if menu.known(action).is_none() => {
@@ -157,26 +157,6 @@ fn queued_action(command: &MenuCommand, at: u32) -> Option<KnownAction> {
         _ => return None,
     };
     (index.parse() == Ok(at)).then_some(action)
-}
-
-/// Tells an action by its command alone: its text is in the server's language.
-fn known_action(command: &MenuCommand) -> Option<KnownAction> {
-    let cmd: Vec<&str> = command.cmd.iter().map(String::as_str).collect();
-    let verb = match cmd[..] {
-        ["playlist", "jump", _] => return Some(KnownAction::Play),
-        ["playlist", "move", _, _] => return Some(KnownAction::PlayNext),
-        ["playlist", "delete", _] => return Some(KnownAction::Remove),
-        ["playlistcontrol"] => command.params.iter().find(|(k, _)| k == "cmd")?.1.as_str(),
-        // The favourites and the plugins: `<query> playlist play|insert|add`.
-        [_, .., "playlist", verb] => verb,
-        _ => return None,
-    };
-    match verb {
-        "load" | "play" => Some(KnownAction::Play),
-        "insert" => Some(KnownAction::PlayNext),
-        "add" => Some(KnownAction::AddToEnd),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

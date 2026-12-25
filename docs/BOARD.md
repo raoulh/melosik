@@ -74,8 +74,8 @@ task file goes to `archive/tasks/`.
 | [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | merged (PR #65) | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-97/notes.md` on the board, bench first |
 | [SQ-99](tasks/SQ-99.md) | Enclosure A: form study | sq-99-enclosure-form | SQ-10 | general-purpose (fable, asked by the human) | human | ⏸ | merged (PR #66): form and finish chosen (D-45, D-46), test pieces ready and sliced. Human: print the three files of `scratch/SQ-99/essais.md`, black and screen first, send the measures back. SQ-110 carries the form into the CAD |
 | [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | merged (PR #81) | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-103/notes.md` on the board, the hold time first |
-| [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | ready to launch; asked by the human on 2026-12-23 |
-| [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
+| [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | merged (PR #88) | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-104/notes.md` on the board, the move mode first (frame rate) |
+| [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | launchable once SQ-104 is on main; `playlist save` failed on the bench LMS (no playlist folder) |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, which now plays |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
@@ -787,8 +787,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the search accepts 0.0.0.0, broadcast and multicast addresses in an answer;
   - a host name of 63 characters hides "is not answering": elide the host, not the sentence;
 - Menu of an item, left out of SQ-103 (reviews in `scratch/SQ-103/`):
-  - for SQ-104: read the queue again from its status, not from the `parent` LMS asks for; the "Move"
-    key is an action the app makes itself, not a `KnownAction`;
   - LMS may stay busy with the request of a menu that was closed;
   - "Cancel" in the confirmation of a deletion also has the list read again;
   - two `Toast` components (`components.slint`, `sheet.slint`) and two check icons to merge into one;
@@ -802,11 +800,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - between two answers, a list read again mixes old and new pages: an item can show twice or be missing
     where they meet;
   - after a refusal, a short list keeps its old rows until the server is back;
-  - for SQ-104 (review 3): an entry that opens a list from Browse rebuilds the rows while the sheet goes
-    down, and covers or pages already asked still draw during its slides: `pump`, `show` and `show_rows`
-    (`browse_screen.rs`) should wait for the sheet to be gone;
-  - for SQ-104 (review 3): near the end of a long list whose last item was removed, a finger held during
-    the reading opens the menu of the row above: keep the total the rows were built for;
   - two neighbours with the same title and subtitle are taken for one item (`browse_screen.rs`);
   - rows LMS did not serve turn into skeletons during a reading (`window.rs`);
   - the test `a_list_that_changed_on_the_old_server_is_not_read_again` does not prove its guard; two
@@ -884,6 +877,20 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Alarms of the usual server, last nits of SQ-113 (`scratch/SQ-113/review-embedded-4-7ba2d20.md`):
   `docs/software/alarm.md` should say "at the end of the ring or at a change of server" about the stream
   dropped, and one `old` text of `docs/tasks/SQ-8.mut.json` is no longer in `melosik-player/src/engine.rs`.
+- Editing the queue, left out of SQ-104 (reviews in `scratch/SQ-104/`):
+  - two controllers that edit at the same instant can still touch the wrong track: LMS takes an index only;
+  - in a queue over 2000 tracks a held track counts as lost at the first change;
+  - a flick under about 100 ms that ends outside of its row is lost, as for the alarms;
+  - the wait after an edit is 3 s and LMS pushed 1.3 to 2.5 s after it on the bench: check the margin on
+    the human's server;
+  - an edit that fails because the network drops empties the list 3 s later, until the network is back:
+    keep the rows, dimmed, and read them again then (`queue.rs`, `overdue`);
+  - "Reconnect" touched during an edit in flight answers `NotConnected`, read as never sent, although LMS
+    may have done it: answer `Failed` for a queue or Browse edit (`controller.rs`, `abandon`);
+  - a push whose timestamp goes back (clock of the LMS host) is dropped, the index stays old until the next
+    one (`queue.rs`, `ahead`);
+  - nits: no mutant on `self.queue.ahead()` (`queue_screen.rs`), `now_playing_does_not_wait_for_ever_for_the_player_state`
+    should also look at the key after the wait, a move to the same place is silent, a partly covered dashed place;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

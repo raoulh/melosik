@@ -221,7 +221,9 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 ### Queue
 
 - A row's menu (long press or "⋯"): "Play this track", "Play Next", "Move", then "Remove" and the entries of LMS for the track.
-- "Move": the sheet closes, the track's row turns white with `--base` text, every place it can go has a dashed frame (704×88, 3 px `--fg-dim`), five rows show above a hint that stays for the whole move, and "Cancel" replaces "⋯" in the header. The list scrolls as usual; a tap on a place moves the track there.
+- A key that would change nothing is dimmed (`--al-off`) and takes no press (added 2026-12-25): "Play this track" on the track that plays, "Play Next" on the current track and on the one after it, "Move" in a queue of one track.
+- "Move": the sheet closes, the track's row turns white with `--base` text, every place it can go has a dashed frame (704×88, 3 px `--fg-dim`), five rows show above a hint that stays for the whole move, and "Cancel" replaces "⋯" in the header. The list scrolls as usual; a tap on a place moves the track there. "Cancel", Back, or 60 s without a touch leave the queue as it was.
+- The queue can change under an open sheet, a swiped row or a move (another controller, a track that ends): they follow their track. When it is no longer there, or is there twice, they close, nothing is sent, and a banner says "The queue has changed" (added 2026-12-25).
 - Swipe left on a row: it moves 168 px and shows a white "Remove" key 168×100. Removing one track asks for no confirmation.
 - Removing the current track goes to the next one.
 - "⋯" in the header: a sheet titled "Queue, {n} tracks" ("Queue, 1 track" for one) with "Save as playlist" and "Clear queue".
@@ -507,6 +509,7 @@ which is the reference for the catalogue.
 | Context menu, banner after saving to favorites | Saved | Enregistré |
 | Queue, banner after saving the playlist | Playlist saved | Liste enregistrée |
 | Queue, move hint | Tap where to put {title} | Touchez la nouvelle place |
+| Queue, banner when the track of a sheet, a swiped row or a move is lost (added 2026-12-25) | The queue has changed | La file a changé |
 | Queue menu, title | Queue, {n} tracks | File d'attente, {n} titres |
 | Queue menu, title (one track) | Queue, 1 track | File d'attente, 1 titre |
 | Queue menu, row | Save as playlist | Enregistrer comme liste de lecture |

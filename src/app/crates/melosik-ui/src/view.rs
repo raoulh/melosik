@@ -2783,6 +2783,41 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_network_takes_the_clock_banner_and_the_card_keeps_the_built_in_sound() {
+        let mut m = without_salon(Lang::En);
+        m.apply(
+            &UiUpdate::NextAlarm(Some(NextAlarm {
+                hour: 7,
+                minute: 0,
+                day: AlarmDay::Tomorrow,
+                source: "Radio Nova".into(),
+                built_in: true,
+            })),
+            S(0),
+        );
+        m.apply(&UiUpdate::Network(false), S(0));
+        let c = m.clock_view(&wall(), S(0));
+        assert!(c.banner);
+        assert_eq!(c.banner_title, "No network");
+        assert_eq!(c.alarm_label, "Tomorrow · Built-in");
+    }
+
+    #[test]
+    fn an_absent_server_is_said_before_an_alarm_left_off() {
+        let mut m = switched_off();
+        let (seq, ..) = turn_on(m.alarm_toggle(1));
+        m.apply(&alarm_answer(seq, left_off()), S(0));
+        assert!(banner(&m).is_some());
+        m.apply(
+            &UiUpdate::AlarmsOf(AlarmsOwner::Absent("Salon".into())),
+            S(0),
+        );
+        let d = m.alarms_view(S(0));
+        assert!(d.absent && !d.banner);
+        assert_eq!(d.banner_title, "Salon cannot be found");
+    }
+
+    #[test]
     fn the_alarms_of_an_absent_server_take_no_change() {
         let mut m = without_salon(Lang::En);
         assert_eq!(m.alarm_toggle(0), None);

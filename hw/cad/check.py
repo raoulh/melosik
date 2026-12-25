@@ -15,7 +15,7 @@ from build123d import export_stl
 
 from check_assembly import check_assembly
 from check_controls import check_controls
-from check_drawer import check_drawer, check_ribbon, check_usb_link, check_vendor
+from check_drawer import check_amp_supply, check_drawer, check_ribbon, check_usb_link, check_vendor
 from check_form import check_form
 from envelopes import ENVELOPES
 from fixings import DRAWER_Y, FLOOR, light_roof
@@ -73,6 +73,10 @@ CONTACTS = {
     ("drawer", "rear-cap"): "pegs in their sockets",
     ("drawer", "ups"): "board on its rails",
     ("drawer", "luckfox"): "board on its standoffs",
+    ("drawer", "amp-fuse"): "base stuck on the floor",
+    ("drawer", "amp-wires"): "wires along the left wall",
+    ("ups", "amp-wires"): "plug in the BAT connector",
+    ("amp-fuse", "amp-wires"): "wires of the holder",
     ("drawer", "jack"): "in its hole of the plate",
     ("drawer", "switch"): "in its hole of the plate",
     ("body", "snooze-pad"): "block in its opening, leaves on their bosses",
@@ -322,6 +326,7 @@ def run(parts, folder):
     check_drawer(report, parts, bought)
     check_usb_link(report, parts, bought)
     check_ribbon(report, parts, bought)
+    check_amp_supply(report, parts, bought)
     check_vendor(report, parts)
     check_controls(report, parts, bought)
     check_assembly(report, parts, bought)

@@ -294,10 +294,12 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
 ### First power-up of the bridge board
 
 With a multimeter only, no speaker connected before the last step. DC voltages against GND
-(header pin 14), on the AMP Pro header. **Not yet checked on a board**: the levels of the amp
-off are those measured on an AMP-PRO V3.2 (docs/hardware/audio.md), the others follow from the
-circuit. "High" on pins 10 and 11 is the bridge 3V3 behind a 1 kOhm / 10 kOhm divider: about
-3.0 V, at least 2.38 V; on pin 16 it is the amp's own level, about 3 V. "Low" is under 0.5 V.
+(header pin 14), on the AMP Pro header. On a hand-built board, the resistances from GP8 to GP11
+to the header are read and the amp plays (docs/hardware/bench-log.md, 2026-12-24). **The levels
+below are not yet measured on a board**: those of the amp off come from an AMP-PRO V3.2 alone
+(docs/hardware/audio.md), the others follow from the circuit. "High" on pins 10 and 11 is the
+bridge 3V3 behind a 1 kOhm / 10 kOhm divider: about 3.0 V, at least 2.38 V; on pin 16 it is the
+amp's own level, about 3 V. "Low" is under 0.5 V.
 
 | State | Pin 8 /ENABLE | Pin 10 /MUTE | Pin 11 booster | Pin 16 /ERROR |
 |---|---|---|---|---|
@@ -361,8 +363,9 @@ error: note whether it is.
    Once wired, the SCL rise time on the scope stays under 1 us (MA12070P datasheet V1.1,
    Table 8-13 p.25: SDA and SCL rise time max 1 us), not yet measured. On a breadboard, with
    the clocks running, about 1 % of the I2C reads fail and are absorbed by the firmware
-   retries (measured on an AMP-PRO V3.2, 2026-12-20); a soldered harness should give none,
-   not yet checked. Sources and figures: docs/hardware/audio.md.
+   retries (measured on an AMP-PRO V3.2, 2026-12-20); a hand-soldered board
+   gave none over 32 min of status lines, 9 min of them playing (2026-12-24), not yet checked
+   with the scan tool. Sources and figures: docs/hardware/audio.md.
 1. Flash: with a bridge firmware already running, send `echo bootsel > /dev/ttyACM0`. With
    the jumper wiring, stop the playback first: the amp stays enabled in BOOTSEL. On a blank or
    broken board, hold BOOTSEL and plug the USB. Then copy `melosik-bridge-grb.uf2`

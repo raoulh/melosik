@@ -85,6 +85,7 @@ task file goes to `archive/tasks/`.
 | [SQ-113](tasks/SQ-113.md) | Alarms: those of the usual server survive a server found by the search | sq-113-usual-server | SQ-85, SQ-112, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85; decided by the human on 2026-12-24 (D-48), screens chosen on round 8 (A1-A) |
 | [SQ-114](tasks/SQ-114.md) | Mockup round 8: Stop during a snooze, "Current playlist", alarms of an absent server | merged (PR #83) | SQ-88, SQ-98 | ui-designer | the human's choices | ✅ | round 8 chosen and in the reference mockup; the code is SQ-115 and SQ-113 |
 | [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | sq-115-snooze-stop | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85 and SQ-103 (same screens); decided by the human on 2026-12-24 (D-48, round 8) |
+| [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses, the base and the sleeve (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the checks of `docs/hardware/power.md`; the amp stays off the battery until then |
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -135,8 +136,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 ## Noted follow-ups
 
 - Enclosure model, left out of SQ-10 (reviews in `scratch/SQ-10/`):
-  - before the first power-on: wire gauge and fuse between the UPS module and the amp are not
-    chosen;
   - no air outlet at the top of the electronics compartment;
   - the fixing of the light sensor and the cover of its window are still to design;
   - `check_screws` misses a sideways shift of 1.5 mm or less and a hole that is too deep;
@@ -741,7 +740,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a full settings queue drops a choice in silence, as for every setting;
   - no test covers the night Clock arriving during the slide back from the preview;
 - Hublot form in the CAD, left out of SQ-110 (reviews in `scratch/SQ-110/`):
-  - gauge and fuse of the wires from the battery to the amp, before the first power-up;
   - length of the screen ribbon: measure the tail of the screen before buying it;
   - no price read yet for a few screws, the foam, the sealant, the ribbon, the USB cable and its tie;
   - temperature inside at full power, before the drawer is frozen;
@@ -771,8 +769,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     from its status line;
   - an Amp4 at −9.5 dBFS can reach 14 W by its datasheet: measure its level first (`audio.md`);
   - step 17 of the first power-up (Amp4) does not recall `PCM` at −16 dB for a file played from the PC;
-  - `hw/bridge-board/README.md` still says the board has never been built;
-  - results of the bench of 2026-12-24 to add to `docs/hardware/bench-log.md`.
 - `lms_bench`, `the_queue_is_moved_removed_and_cleared_by_index`: failed once in the CI on a branch
   that touches no code (2026-12-24): the short tracks end before the move on a loaded host.
 - Choices of the human in the enclosure, left out of SQ-111:
@@ -791,6 +787,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     gives a version passes the check;
   - an app restarted after the list of the new server was read does not take up the ring of the old one;
   - the page of a server that does not answer leaves "right." alone on a line in English;
+- Battery to amp, left out of SQ-116:
+  - two slots in the drawer floor for the tie of the fuse holder, if the adhesive does not hold on matt
+    PLA: to decide before `a-drawer` is printed;
+  - between 3.15 and 6.6 A the XH contact is above its 3 A rating before the fuse opens;
+  - 92 mm of the plus wire, from the UPS module to the holder, are sleeved but not behind the fuse;
+  - the large capacitors of the amp are not added up: above 10 000 µF the inrush is to be looked at again
+    before any power-up;
+  - current at 9 V computed with the efficiency read at 21 V: to measure with the INA219, once the
+    marking of its shunt R2 is read;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

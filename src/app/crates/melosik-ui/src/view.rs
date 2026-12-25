@@ -468,8 +468,14 @@ impl Model {
         self.editor.as_ref().and_then(Editor::url)
     }
 
-    /// False when nothing changed: the editor is closed or waits for the answer to OK.
-    pub fn editor_source(&mut self, url: String, name: Option<String>) -> bool {
+    /// What the editor calls its source: the name, or the URL while no name is known.
+    pub fn editor_source_name(&self) -> Option<&str> {
+        self.editor.as_ref().map(|e| self.editor_source_of(e))
+    }
+
+    /// `url` is None for the current playlist. False when nothing changed: the editor is closed
+    /// or waits for the answer to OK.
+    pub fn editor_source(&mut self, url: Option<String>, name: Option<String>) -> bool {
         match self.editor.as_mut().filter(|e| !e.saving) {
             Some(editor) => {
                 editor.source(url, name);
@@ -1051,6 +1057,16 @@ impl Model {
         }
     }
 
+    fn editor_source_of<'a>(&self, editor: &'a Editor) -> &'a str {
+        match editor.url() {
+            None => self.lang.label(Label::CurrentPlaylist),
+            Some(url) => self
+                .source_name(Some(url), editor.station())
+                .filter(|name| !name.is_empty())
+                .unwrap_or(url),
+        }
+    }
+
     fn row(&self, alarm: &LmsAlarm) -> AlarmRow {
         let minutes = alarm.spec.time.as_secs() / 60 % (24 * 60);
         AlarmRow {
@@ -1174,14 +1190,7 @@ impl Model {
             days_label: lang.label(Label::Days).into(),
             days: ModelRc::new(VecModel::from(days)),
             source: lang.label(Label::Source).into(),
-            source_sub: match editor.url() {
-                None => lang.label(Label::CurrentPlaylist),
-                Some(url) => self
-                    .source_name(Some(url), editor.station())
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or(url),
-            }
-            .into(),
+            source_sub: self.editor_source_of(editor).into(),
             volume: lang.label(Label::Volume).into(),
             volume_sub: volume.unwrap_or_default().into(),
             ..Default::default()
@@ -2727,7 +2736,7 @@ mod tests {
         ] {
             let mut m = connected(lang);
             assert!(!m.editor_can_pick(), "closed");
-            assert!(!m.editor_source("u".into(), None), "closed");
+            assert!(!m.editor_source(Some("u".into()), None), "closed");
             m.editor_open(0);
             let v = m.editor_view(S(0));
             assert_eq!(
@@ -2735,16 +2744,23 @@ mod tests {
                 (source, "France Inter")
             );
             assert!(m.editor_can_pick());
-            assert!(m.editor_source(BUILT_IN_SOUND.into(), None));
+            assert!(m.editor_source(Some(BUILT_IN_SOUND.into()), None));
             assert_eq!(m.editor_url(), Some(BUILT_IN_SOUND));
             assert_eq!(m.editor_view(S(0)).source_sub, built_in);
-            assert!(m.editor_source("http://unknown".into(), None));
+            assert!(m.editor_source(Some("http://unknown".into()), None));
             assert_eq!(m.editor_view(S(0)).source_sub, "http://unknown");
-            assert!(m.editor_source("u".into(), Some("Kind of Blue".into())));
+            assert_eq!(m.editor_source_name(), Some("http://unknown"));
+            assert!(m.editor_source(None, None));
+            assert_eq!(m.editor_url(), None);
+            assert_eq!(m.editor_view(S(0)).source_sub, current);
+            assert!(m.editor_source(Some("u".into()), Some("Kind of Blue".into())));
             assert_eq!(m.editor_view(S(0)).source_sub, "Kind of Blue");
             assert!(m.editor_ok().is_some());
             assert!(!m.editor_can_pick(), "waits for the answer");
-            assert!(!m.editor_source("v".into(), None), "waits for the answer");
+            assert!(
+                !m.editor_source(Some("v".into()), None),
+                "waits for the answer"
+            );
             assert_eq!(m.editor_url(), Some("u"));
             m.editor_close();
             m.editor_new();

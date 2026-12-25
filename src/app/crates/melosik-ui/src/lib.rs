@@ -1075,6 +1075,7 @@ mod tests {
     mod preview;
     mod server;
     mod slide;
+    mod volume;
 
     const SIZES: [(u32, u32); 5] = [
         (720, 720),

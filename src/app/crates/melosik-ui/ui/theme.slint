@@ -190,6 +190,10 @@ export global Theme {
     out property <length> hairline: 1px * scale;
     out property <length> hdr-t-x: 120px * scale;
     out property <length> hdr-t-w: 480px * scale;
+    // The title moves up for a second line.
+    out property <length> hdr-t-up-y: 6px * scale;
+    out property <length> hdr-sub-y: 48px * scale;
+    out property <length> hdr-sub-h: 36px * scale;
     // With a text button on the right: wider than an icon, so the title gives way on both sides.
     out property <length> hdr-text-w: 144px * scale;
     out property <length> hdr-t-text-x: 160px * scale;
@@ -198,11 +202,17 @@ export global Theme {
     out property <length> row-pitch: 103px * scale;
     out property <length> row-h: 100px * scale;
     out property <length> row-ic-x: 28px * scale;
-    out property <length> row-ic-y: 26px * scale;
     out property <length> row-lbl-x: 112px * scale;
     out property <length> row-lbl-w: 520px * scale;
     out property <length> row-chev-r: 20px * scale;
     out property <length> row-chev-y: 30px * scale;
+
+    // Pick a source: its seven rows fit under the header without a scroll. A marked category
+    // has the dot left of its chevron.
+    out property <length> src-pitch: 88px * scale;
+    out property <length> src-sel-r: 68px * scale;
+    out property <length> src-lbl-w: 470px * scale;
+    out property <float> src-off: 0.45;
 
     // Browse (D4-C): home rows, list rows with a cover, grid cells, skeletons.
     out property <length> br-home-pitch: 124px * scale;

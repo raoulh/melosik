@@ -15,7 +15,6 @@ use crate::{AppWindow, BrowseHome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
-    /// The built-in sound is what the alarm plays.
     Home,
     /// Nothing answers: only the built-in sound can be picked.
     NoServer,
@@ -23,9 +22,21 @@ pub enum Level {
     Favorites,
 }
 
+/// What the alarm plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plays {
+    BuiltIn,
+    CurrentPlaylist,
+    /// A favorite seen in the list since the start.
+    Favorite,
+    /// A favorite of which only the URL and the name are known.
+    Unknown,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PickScene {
     pub level: Level,
+    pub plays: Plays,
     pub lang: Lang,
     pub network_down: bool,
     /// The labels 30 % longer, in English.
@@ -36,6 +47,7 @@ impl PickScene {
     pub fn new(level: Level, lang: Lang) -> Self {
         Self {
             level,
+            plays: Plays::BuiltIn,
             lang,
             network_down: false,
             long: false,
@@ -112,6 +124,10 @@ fn long_labels(ui: &AppWindow) {
             "Built-in alarm sound",
             "Works without any network or server",
         ),
+        (
+            "Current playlist of the player",
+            "Whatever happens to be queued when it rings",
+        ),
         ("My saved favorites", ""),
         ("Internet radio stations", ""),
         ("Music playlists of the server", ""),
@@ -124,7 +140,11 @@ fn long_labels(ui: &AppWindow) {
         .zip(long)
         .map(|(h, (title, subtitle))| BrowseHome {
             title: title.into(),
-            subtitle: subtitle.into(),
+            subtitle: if h.picked && !h.picks {
+                "FIP Radio France, the long name".into()
+            } else {
+                subtitle.into()
+            },
             ..h
         })
         .collect();
@@ -136,6 +156,9 @@ fn long_labels(ui: &AppWindow) {
         data.title = "My saved favorites".into();
     }
     data.banner_title = "Music server unreachable".into();
+    if !data.current.is_empty() {
+        data.current = "Selected now: FIP Radio France".into();
+    }
     ui.set_pick_data(data);
 }
 
@@ -147,11 +170,14 @@ pub fn show(ui: &AppWindow, scene: PickScene) {
     });
     let mut screen = BrowseScreen::picker(scene.lang, sink.clone(), Some(covers));
     screen.attach(ui);
-    let current = match scene.level {
-        Level::Favorites => url(1),
-        Level::Home | Level::NoServer => BUILT_IN_SOUND.to_owned(),
+    let radio = |i: usize| Some((url(i), FAVORITES[i].to_owned()));
+    let current = match (scene.level, scene.plays) {
+        (Level::Favorites, _) => radio(1),
+        (_, Plays::BuiltIn) => Some((BUILT_IN_SOUND.to_owned(), "Built-in sound".to_owned())),
+        (_, Plays::CurrentPlaylist) => None,
+        (_, Plays::Favorite | Plays::Unknown) => radio(0),
     };
-    screen.pick_for(ui, Some(current));
+    screen.pick_for(ui, current);
     ui.set_picking(true);
     let names: &[&str] = if scene.long {
         &LONG_FAVORITES
@@ -183,10 +209,13 @@ pub fn show(ui: &AppWindow, scene: PickScene) {
     };
     screen.set_server(ui, scene.lang.unreachable_host("lms.local", 5));
     settle(&mut screen);
-    if scene.level == Level::Favorites {
-        screen.open_home(ui, 1);
+    if scene.level == Level::Favorites || scene.plays == Plays::Favorite {
+        screen.open_home(ui, 2);
         settle(&mut screen);
         screen.scrolled(ui, 0, 24);
+    }
+    if scene.level != Level::Favorites && scene.plays == Plays::Favorite {
+        screen.back(ui);
     }
     if scene.network_down {
         screen.apply(ui, &UiUpdate::Network(false));

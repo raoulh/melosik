@@ -31,6 +31,9 @@ pub trait Thumbnails {
 /// Rows past this are not shown: the viewport height stays within what Slint lays out.
 pub const MAX_ROWS: u32 = 50_000;
 
+/// Sources whose home entry is kept, so that a day of browsing does not grow the memory.
+const KNOWN_SOURCES: usize = 32;
+
 /// Where a level was left: a position, its rows are the level's own.
 #[derive(Clone, Copy)]
 struct Place {
@@ -98,8 +101,11 @@ pub enum Then {
 pub struct BrowseScreen {
     host: Host,
     browse: Browse,
-    /// What the alarm being edited plays, its row checked in the picker.
-    current: Option<String>,
+    /// The URL and the name of what the alarm being edited plays, its row checked in the
+    /// picker; None for the current playlist.
+    current: Option<(String, String)>,
+    /// The home entry a source was found under, the latest last: LMS keeps only its URL.
+    known: Vec<(String, HomeEntry)>,
     lang: Lang,
     sink: Rc<dyn CommandSink>,
     covers: Covers,
@@ -116,7 +122,8 @@ pub struct BrowseScreen {
     rows_level: i32,
     /// The row of the list `rows` starts at.
     rows_first: u32,
-    favorites: bool,
+    /// The home entry the levels were opened from.
+    opened: Option<HomeEntry>,
     /// The latest play, add or action, when it failed.
     failed: Option<(ActionKind, LmsFailure)>,
     /// Under "Server unreachable": the host and the next attempt.
@@ -133,6 +140,7 @@ impl BrowseScreen {
             host: Host::Page,
             browse: Browse::new(lang),
             current: None,
+            known: Vec::new(),
             lang,
             sink,
             covers: Covers::new(thumbs),
@@ -144,7 +152,7 @@ impl BrowseScreen {
             places: Vec::new(),
             rows_level: 0,
             rows_first: 0,
-            favorites: false,
+            opened: None,
             failed: None,
             server: String::new(),
             stale: false,
@@ -230,6 +238,7 @@ impl BrowseScreen {
         }
         if *update == UiUpdate::ServerChanged {
             self.browse.forget_server();
+            self.known.clear();
             if self.browse.picks() {
                 // The editor under it closes too.
                 ui.set_picking(false);
@@ -326,7 +335,7 @@ impl BrowseScreen {
         let depth = self.browse.depth();
         let command = self.browse.open_home(entry);
         if self.browse.depth() != depth {
-            self.favorites = entry == HomeEntry::Favorites;
+            self.opened = Some(entry);
         }
         self.run(ui, depth, command);
     }
@@ -361,7 +370,7 @@ impl BrowseScreen {
         }
         self.opening = true;
         self.failed = None;
-        self.favorites = false;
+        self.opened = None;
         self.places.clear();
         self.browse.enter_list(title, command.clone());
         self.new_level(Place::TOP);
@@ -388,8 +397,9 @@ impl BrowseScreen {
         self.show(ui);
     }
 
-    /// Opens the picker for an alarm that plays `current`.
-    pub(crate) fn pick_for(&mut self, ui: &AppWindow, current: Option<String>) {
+    /// Opens the picker for an alarm that plays `current`: its URL and its name, None for the
+    /// current playlist.
+    pub(crate) fn pick_for(&mut self, ui: &AppWindow, current: Option<(String, String)>) {
         self.current = current;
         self.set_shown(ui, true);
     }
@@ -398,13 +408,41 @@ impl BrowseScreen {
     fn home_choice(&self, index: i32) -> Option<Choice> {
         let home = self.browse.home();
         let row = usize::try_from(index).ok().and_then(|i| home.get(i))?;
-        (self.browse.picks() && row.entry == HomeEntry::BuiltIn)
-            .then(|| (BUILT_IN_SOUND.to_owned(), None))
+        match row.entry {
+            HomeEntry::BuiltIn => Some((Some(BUILT_IN_SOUND.to_owned()), None)),
+            HomeEntry::CurrentPlaylist if row.enabled => Some((None, None)),
+            _ => None,
+        }
     }
 
-    fn choice(&self, index: i32) -> Option<Choice> {
+    fn choice(&mut self, index: i32) -> Option<Choice> {
         let (url, name) = self.browse.pick(u32::try_from(index).ok()?)?;
-        Some((url, Some(name)))
+        self.remember(&url);
+        Some((Some(url), Some(name)))
+    }
+
+    fn remember(&mut self, url: &str) {
+        let Some(entry) = self.opened else {
+            return;
+        };
+        self.known.retain(|(known, _)| known != url);
+        if self.known.len() >= KNOWN_SOURCES {
+            self.known.remove(0);
+        }
+        self.known.push((url.to_owned(), entry));
+    }
+
+    /// The row of the home the alarm's source is under; None while that is not known.
+    fn mark(&self) -> Option<HomeEntry> {
+        match &self.current {
+            None => Some(HomeEntry::CurrentPlaylist),
+            Some((url, _)) if url == BUILT_IN_SOUND => Some(HomeEntry::BuiltIn),
+            Some((url, _)) => self
+                .known
+                .iter()
+                .find(|(known, _)| known == url)
+                .map(|(_, entry)| *entry),
+        }
     }
 
     /// A level read from the root menu opens without a request.
@@ -427,7 +465,7 @@ impl BrowseScreen {
         self.show(ui);
     }
 
-    fn back(&mut self, ui: &AppWindow) {
+    pub(crate) fn back(&mut self, ui: &AppWindow) {
         if self.browse.back() {
             self.failed = None;
             let place = self.places.pop().unwrap_or(Place::TOP);
@@ -515,6 +553,7 @@ impl BrowseScreen {
             return;
         }
         let b = &self.browse;
+        let favorites = self.opened == Some(HomeEntry::Favorites) && b.depth() == 1;
         // Entering asks the home again: the page slides in on its skeleton, not on what an
         // earlier visit left unread.
         let status = match b.status() {
@@ -534,7 +573,7 @@ impl BrowseScreen {
                 self.label(Label::Loading),
                 String::new(),
             ),
-            Status::Empty if self.favorites && b.depth() == 1 => (
+            Status::Empty if favorites => (
                 BrowseState::Empty,
                 self.label(Label::NoFavorites),
                 self.label(Label::AddFavorites),
@@ -551,7 +590,12 @@ impl BrowseScreen {
                 (BrowseState::Error, title, sub, self.label(Label::Retry))
             }
         };
-        let kept = b.failure().filter(|_| status == Status::Ready);
+        let home = b.depth() == 0;
+        let lost = LmsFailure::NotConnected;
+        let kept = b
+            .failure()
+            .filter(|_| status == Status::Ready)
+            .or((home && b.picks() && !b.served()).then_some(&lost));
         let (banner_title, banner_sub) = if b.network_banner() {
             // Nothing else is kept: the title alone then stays true.
             let kept = match status {
@@ -571,15 +615,23 @@ impl BrowseScreen {
         } else {
             (String::new(), String::new())
         };
+        let mark = self.mark().filter(|_| b.picks());
+        let current = match &self.current {
+            Some((_, name)) if home && b.picks() && mark.is_none() => {
+                self.lang.current_source(name)
+            }
+            _ => String::new(),
+        };
         let data = BrowseData {
             title: b.title().into(),
-            home: b.depth() == 0,
+            current: current.into(),
+            home,
             leaves: b.leaves(),
             picker: b.picks(),
             can_toggle: b.can_toggle(),
             grid: b.style() == Style::Grid,
             state,
-            favorites: self.favorites && b.depth() == 1,
+            favorites,
             state_title: state_title.into(),
             state_sub: state_sub.into(),
             state_action: state_action.into(),
@@ -593,14 +645,20 @@ impl BrowseScreen {
         let home: Vec<BrowseHome> = b
             .home()
             .into_iter()
-            .map(|row| BrowseHome {
-                title: row.title.into(),
-                subtitle: row.subtitle.into(),
-                icon: icon(row.entry),
-                enabled: row.enabled,
-                picks: b.picks() && row.entry == HomeEntry::BuiltIn,
-                picked: row.entry == HomeEntry::BuiltIn
-                    && self.current.as_deref() == Some(BUILT_IN_SOUND),
+            .map(|row| {
+                let picks = matches!(row.entry, HomeEntry::BuiltIn | HomeEntry::CurrentPlaylist);
+                let picked = mark == Some(row.entry);
+                BrowseHome {
+                    title: row.title.into(),
+                    subtitle: match &self.current {
+                        Some((_, name)) if picked && !picks => name.into(),
+                        _ => row.subtitle.into(),
+                    },
+                    icon: icon(row.entry),
+                    enabled: row.enabled,
+                    picks,
+                    picked,
+                }
             })
             .collect();
         if !self.home.iter().eq(home.iter().cloned()) {
@@ -642,6 +700,14 @@ impl BrowseScreen {
             .collect();
         self.covers.keep(&window);
         let rows: Vec<BrowseRow> = (first..end).map(|i| self.row(i)).collect();
+        // Seen in a list on the way: its category is known without a search.
+        if let Some((url, _)) = &self.current
+            && rows.iter().any(|r| r.picked)
+            && self.mark().is_none()
+        {
+            let url = url.clone();
+            self.remember(&url);
+        }
         let same = self.rows.row_count() == rows.len()
             && self.rows_level == self.level
             && !self.replaces(first, &rows);
@@ -689,13 +755,15 @@ impl BrowseScreen {
             menu: row.menu,
             waiting: self.browse.waiting() == Some(index),
             picks: row.source.is_some(),
-            picked: row.source.is_some() && row.source == self.current.as_deref(),
+            picked: row.source.is_some()
+                && row.source == self.current.as_ref().map(|(url, _)| url.as_str()),
         }
     }
 }
 
-/// The URL an alarm plays and its name; the built-in sound has its name from the catalogue.
-type Choice = (String, Option<String>);
+/// The URL an alarm plays, None for the current playlist, and its name; the sources of the home
+/// have theirs from the catalogue.
+type Choice = (Option<String>, Option<String>);
 
 fn icon(entry: HomeEntry) -> BrowseIcon {
     match entry {
@@ -705,6 +773,7 @@ fn icon(entry: HomeEntry) -> BrowseIcon {
         HomeEntry::Services => BrowseIcon::Services,
         HomeEntry::Search => BrowseIcon::Search,
         HomeEntry::BuiltIn => BrowseIcon::Alarm,
+        HomeEntry::CurrentPlaylist => BrowseIcon::Queue,
         HomeEntry::Playlists => BrowseIcon::Playlists,
         HomeEntry::Albums => BrowseIcon::Albums,
         HomeEntry::Folders => BrowseIcon::Folders,
@@ -771,7 +840,10 @@ pub fn wire_picker(
             if !model.editor_can_pick() {
                 return;
             }
-            model.editor_url().map(str::to_owned)
+            model
+                .editor_url()
+                .zip(model.editor_source_name())
+                .map(|(url, name)| (url.to_owned(), name.to_owned()))
         };
         w(&|s, ui| {
             s.pick_for(ui, current.clone());

@@ -33,6 +33,8 @@ const SCREENS: &[(&str, usize)] = &[
     ("alarm-edit", 15),
     ("alarm-edit-saving", 1),
     ("alarm-volume-own", 5),
+    ("alarm-volume-min", 4),
+    ("alarm-volume-under-min", 4),
     ("alarm-volume-default", 5),
     ("delete", 2),
     ("settings", 7),
@@ -42,9 +44,11 @@ const SCREENS: &[(&str, usize)] = &[
     ("browse-albums-list", 14),
     ("browse-albums-grid", 8),
     ("browse-error", 2),
-    ("pick-source", 7),
+    ("pick-source", 8),
     ("pick-source-no-server", 2),
     ("pick-favorites", 6),
+    ("pick-source-favorite", 8),
+    ("pick-source-favorite-network-down", 2),
     ("queue", 7),
     ("queue-error", 2),
     ("settings-name-fixed", 7),
@@ -334,8 +338,14 @@ pub(super) fn around(screen: &Partial, (x, y): (f32, f32)) -> Vec<slint::Rgb8Pix
     rows.flat_map(|row| row[x - 40..x + 40].to_vec()).collect()
 }
 
+/// The keys do not go under 10 %: a lower value is another controller's.
 fn volume_at(percent: i32) -> (AppWindow, Partial) {
-    let (ui, model, _sink) = alarms_with_sink("alarm-volume-own");
+    let scene = if percent < 10 {
+        "alarm-volume-under-min"
+    } else {
+        "alarm-volume-own"
+    };
+    let (ui, model, _sink) = alarms_with_sink(scene);
     let shown = ui.get_alarm_volume().percent as i32;
     model.borrow_mut().volume_step(percent - shown);
     show_volume(&ui, &model.borrow(), Duration::ZERO);
@@ -346,7 +356,7 @@ fn volume_at(percent: i32) -> (AppWindow, Partial) {
 
 #[test]
 fn a_press_that_reaches_the_limit_is_seen_as_long_as_any_other() {
-    for (key, near, limit) in [(MORE, 98, 100), (LESS, 2, 0)] {
+    for (key, near, limit) in [(MORE, 98, 100), (LESS, 12, 10)] {
         let dimmed = around(&volume_at(limit).1, key);
         let (ui, mut screen) = volume_at(near);
         let rest = around(&screen, key);
@@ -385,7 +395,7 @@ fn a_key_held_to_the_limit_stays_lit_until_the_finger_leaves() {
 
 #[test]
 fn a_press_on_a_key_already_at_its_limit_shows_nothing() {
-    for (key, limit) in [(MORE, 100), (LESS, 0)] {
+    for (key, limit) in [(MORE, 100), (LESS, 10), (LESS, 6)] {
         let (ui, mut screen) = volume_at(limit);
         let rest = screen.pixels.clone();
         press(&ui, key);

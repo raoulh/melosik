@@ -86,6 +86,8 @@ pub enum Label {
     BuiltInSound,
     BuiltInHint,
     CurrentPlaylist,
+    CurrentPlaylistHint,
+    ServerRequired,
     Playlists,
     Albums,
     Folders,
@@ -368,6 +370,10 @@ impl Lang {
             (Lang::Fr, BuiltInHint) => "Intégré, fonctionne sans réseau",
             (Lang::En, CurrentPlaylist) => "Current playlist",
             (Lang::Fr, CurrentPlaylist) => "Playlist en cours",
+            (Lang::En, CurrentPlaylistHint) => "Whatever is queued when it rings",
+            (Lang::Fr, CurrentPlaylistHint) => "La file au moment du réveil",
+            (Lang::En, ServerRequired) => "Server required",
+            (Lang::Fr, ServerRequired) => "Serveur nécessaire",
             (_, Playlists) => "Playlists",
             (_, Albums) => "Albums",
             (Lang::En, Folders) => "Folders",
@@ -529,6 +535,14 @@ impl Lang {
         match self {
             Lang::En => format!("{name} · Saved"),
             Lang::Fr => format!("{name} · Enregistré"),
+        }
+    }
+
+    /// The source of an alarm whose place among the categories is not known.
+    pub fn current_source(self, name: &str) -> String {
+        match self {
+            Lang::En => format!("Current: {name}"),
+            Lang::Fr => format!("Actuelle\u{a0}: {name}"),
         }
     }
 
@@ -927,7 +941,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 149] = [
+    const LABELS: [Label; 151] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -991,6 +1005,8 @@ mod tests {
         Label::BuiltInSound,
         Label::BuiltInHint,
         Label::CurrentPlaylist,
+        Label::CurrentPlaylistHint,
+        Label::ServerRequired,
         Label::Playlists,
         Label::Albums,
         Label::Folders,
@@ -1256,6 +1272,8 @@ mod tests {
         assert_eq!(Lang::Fr.tracks(12), "12 titres");
         assert_eq!(Lang::En.tracks(1), "1 track");
         assert_eq!(Lang::Fr.tracks(1), "1 titre");
+        assert_eq!(Lang::En.current_source("FIP"), "Current: FIP");
+        assert_eq!(Lang::Fr.current_source("FIP"), "Actuelle\u{a0}: FIP");
         assert_eq!(Lang::En.items(12), "12 items");
         assert_eq!(Lang::Fr.items(12), "12 éléments");
         assert_eq!(Lang::En.items(1), "1 item");
@@ -1311,6 +1329,7 @@ mod tests {
             all.push(lang.tracks(2));
             all.push(lang.items(1));
             all.push(lang.items(2));
+            all.push(lang.current_source("FIP"));
             all.push(lang.alarm_when(AlarmDay::Today, "x"));
             for sound in [
                 RingSound::Server,

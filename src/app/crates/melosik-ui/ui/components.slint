@@ -631,6 +631,7 @@ export component Rule inherits Rectangle {
 // Header of a screen: menu or back on the left, the title, an optional action on the right.
 export component Header inherits Rectangle {
     in property <string> title;
+    in property <string> sub;
     in property <HeaderLeft> left-button;
     in property <HeaderRight> right-button;
     in property <string> right-text;
@@ -659,13 +660,26 @@ export component Header inherits Rectangle {
     }
     Text {
         x: root.right-button == HeaderRight.text ? Theme.hdr-t-text-x : Theme.hdr-t-x;
-        y: 0;
+        y: root.sub == "" ? 0 : Theme.hdr-t-up-y;
         width: root.right-button == HeaderRight.text ? Theme.hdr-t-text-w : Theme.hdr-t-w;
-        height: Theme.touch;
+        height: root.sub == "" ? Theme.touch : Theme.lh-title;
         text: root.title;
         color: Theme.fg;
         font-size: Theme.fs-title;
         font-weight: 600;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.sub != "": Text {
+        x: Theme.hdr-t-x;
+        y: Theme.hdr-sub-y;
+        width: Theme.hdr-t-w;
+        height: Theme.hdr-sub-h;
+        text: root.sub;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
         overflow: elide;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -752,7 +766,7 @@ export component MenuRow inherits Tap {
     height: Theme.row-h;
     Rectangle {
         x: Theme.row-ic-x;
-        y: Theme.row-ic-y;
+        y: (root.height - self.height) / 2;
         width: Theme.ic;
         height: Theme.ic;
         @children
@@ -790,7 +804,7 @@ export component MenuRow inherits Tap {
     }
     if root.chevron && !root.locked: ChevronIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;
-        y: Theme.row-chev-y;
+        y: (root.height - self.height) / 2;
         width: Theme.ic-s;
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;

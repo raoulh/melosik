@@ -357,7 +357,7 @@ fn at_rest() -> Vec<Scene> {
     let built_in = |lang| {
         let mut m = editing(lang, connected());
         assert!(
-            m.editor_source(BUILT_IN_SOUND.into(), None),
+            m.editor_source(Some(BUILT_IN_SOUND.into()), None),
             "the editor is open"
         );
         m
@@ -1050,7 +1050,11 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
 
 /// `editing` gives the model with the editor open.
 fn pick_scenes(editing: &dyn Fn(Lang) -> Model) -> Vec<Scene> {
-    use pick::{Level, PickScene};
+    use pick::{Level, PickScene, Plays};
+    let plays = |plays, level, lang| PickScene {
+        plays,
+        ..PickScene::new(level, lang)
+    };
     let long = |level| PickScene {
         long: true,
         ..PickScene::new(level, Lang::En)
@@ -1080,6 +1084,51 @@ fn pick_scenes(editing: &dyn Fn(Lang) -> Model) -> Vec<Scene> {
                 network_down: true,
                 ..PickScene::new(Level::Favorites, Lang::En)
             },
+        ),
+        (
+            "pick-source-playlist",
+            plays(Plays::CurrentPlaylist, Level::Home, Lang::En),
+        ),
+        (
+            "pick-source-favorite",
+            plays(Plays::Favorite, Level::Home, Lang::En),
+        ),
+        (
+            "pick-source-favorite-fr",
+            plays(Plays::Favorite, Level::Home, Lang::Fr),
+        ),
+        (
+            "pick-source-favorite-30",
+            PickScene {
+                plays: Plays::Favorite,
+                ..long(Level::Home)
+            },
+        ),
+        (
+            "pick-source-favorite-network-down",
+            PickScene {
+                network_down: true,
+                ..plays(Plays::Favorite, Level::Home, Lang::En)
+            },
+        ),
+        (
+            "pick-source-unknown",
+            plays(Plays::Unknown, Level::Home, Lang::En),
+        ),
+        (
+            "pick-source-unknown-fr",
+            plays(Plays::Unknown, Level::Home, Lang::Fr),
+        ),
+        (
+            "pick-source-unknown-30",
+            PickScene {
+                plays: Plays::Unknown,
+                ..long(Level::Home)
+            },
+        ),
+        (
+            "pick-source-playlist-no-server",
+            plays(Plays::CurrentPlaylist, Level::NoServer, Lang::En),
         ),
     ]
     .into_iter()

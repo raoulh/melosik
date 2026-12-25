@@ -87,6 +87,7 @@ task file goes to `archive/tasks/`.
 | [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | sq-115-snooze-stop | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85 and SQ-103 (same screens); decided by the human on 2026-12-24 (D-48, round 8) |
 | [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses, the base and the sleeve (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the checks of `docs/hardware/power.md`; the amp stays off the battery until then |
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
+| [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | sq-122-track-change | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | 🔨 | asked by the human on 2026-12-25 after listening on the board; measured there: core at 100 % for about 1 s |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

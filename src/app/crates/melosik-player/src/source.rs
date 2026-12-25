@@ -1,9 +1,37 @@
 use std::io::{self, Read};
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rtrb::{Consumer, Producer, RingBuffer};
 
-pub type StreamProducer = Producer<u8>;
+/// Write side of a stream ring.
+pub struct StreamProducer {
+    ring: Producer<u8>,
+    discarded: Arc<AtomicBool>,
+}
+
+impl StreamProducer {
+    /// The engine dropped this stream on [`Discard`](melosik_core::PlayerCommand::Discard).
+    /// Never missed once the ring is seen abandoned.
+    pub fn discarded(&self) -> bool {
+        self.discarded.load(Ordering::Acquire)
+    }
+}
+
+impl Deref for StreamProducer {
+    type Target = Producer<u8>;
+
+    fn deref(&self) -> &Producer<u8> {
+        &self.ring
+    }
+}
+
+impl DerefMut for StreamProducer {
+    fn deref_mut(&mut self) -> &mut Producer<u8> {
+        &mut self.ring
+    }
+}
 
 /// Read side of a stream ring. `Read` never waits: an empty ring is `WouldBlock` while the
 /// producer lives, EOF once it is gone.
@@ -20,24 +48,36 @@ pub struct StreamConsumer {
 
 /// Fill level of a ring, shared with the decoder that owns the consumer.
 #[derive(Clone)]
-pub struct RingView(Arc<Mutex<Consumer<u8>>>);
+pub struct RingView {
+    ring: Arc<Mutex<Consumer<u8>>>,
+    discarded: Arc<AtomicBool>,
+}
 
 pub fn stream_ring(capacity: usize) -> (StreamProducer, StreamConsumer) {
-    let (p, c) = RingBuffer::new(capacity);
+    let (ring, c) = RingBuffer::new(capacity);
+    let discarded = Arc::new(AtomicBool::new(false));
     let consumer = StreamConsumer {
-        ring: RingView(Arc::new(Mutex::new(c))),
+        ring: RingView {
+            ring: Arc::new(Mutex::new(c)),
+            discarded: Arc::clone(&discarded),
+        },
         pull: None,
         kept: Vec::new(),
         pos: 0,
         keep: false,
         blocked: false,
     };
-    (p, consumer)
+    (StreamProducer { ring, discarded }, consumer)
 }
 
 impl RingView {
     fn lock(&self) -> std::sync::MutexGuard<'_, Consumer<u8>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.ring.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Called before the ring is dropped, whose release publishes it to the producer.
+    pub(crate) fn discard(&self) {
+        self.discarded.store(true, Ordering::Release);
     }
 
     pub fn available(&self) -> usize {

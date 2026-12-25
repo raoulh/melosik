@@ -1,0 +1,57 @@
+{
+  "task": "SQ-113",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "other-server-writes-the-copy",
+      "file": "src/app/crates/melosik-alarm/src/usual.rs",
+      "old": "self.standing == Standing::Usual || !input.is_of_the_copy()",
+      "new": "self.standing != Standing::Unknown || !input.is_of_the_copy()",
+      "why": "The list, the switch and the ring states of a server found by the search would be taken into the copy of the usual one.",
+      "expect": [
+        "nothing_a_server_found_by_the_search_says_changes_the_copy",
+        "the_list_of_a_server_found_by_the_search_does_not_replace_the_copy"
+      ]
+    },
+    {
+      "id": "unread-uuid-taken-as-usual",
+      "file": "src/app/crates/melosik-alarm/src/usual.rs",
+      "old": "Some(usual) if usual.address != address => Standing::Unknown,",
+      "new": "Some(usual) if usual.address != address => Standing::Usual,",
+      "why": "A server at another address would write the copy before it said who it is.",
+      "expect": [
+        "a_server_that_did_not_say_who_it_is_changes_nothing_and_gets_nothing"
+      ]
+    },
+    {
+      "id": "alarm-edits-sent-to-another-server",
+      "file": "src/app/crates/melosik/src/controller.rs",
+      "old": "&& !alarm.takes_alarms()",
+      "new": "&& !alarm.takes_alarms() && false",
+      "why": "An edit made for the usual server would reach the one connected now.",
+      "expect": [
+        "only_the_usual_server_is_asked_to_change_an_alarm"
+      ]
+    },
+    {
+      "id": "answer-told-to-another-server",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "if self.scheduler.standing() != Standing::Usual {",
+      "new": "if self.scheduler.standing() == Standing::Unknown {",
+      "why": "A Stop or a Snooze would be told to a server that never rang this alarm, and no longer be owed to the usual one.",
+      "expect": [
+        "an_answer_is_never_told_to_a_server_found_by_the_search"
+      ]
+    },
+    {
+      "id": "forgotten-player-ends-the-ring",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "(ServerAlarmState::Ringing, ServerAlarmState::Idle) if seen && ring => {",
+      "new": "(ServerAlarmState::Ringing, ServerAlarmState::Idle) if ring => {",
+      "why": "The first state after a return, from a server that forgot the player, would silence a ring nobody stopped.",
+      "expect": [
+        "a_ring_goes_on_when_the_server_forgot_the_player"
+      ]
+    }
+  ]
+}

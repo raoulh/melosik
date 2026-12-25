@@ -139,8 +139,8 @@ t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }
 # The bench control loop against a fake docker: offline.
 t_lms_ctl() { bash "$SQ_LIB/test_lms_bench.sh" "$1"; }
 
-# Not in SQ_TESTS: needs Docker images and runs for minutes; bin/verify runs it. The tests are
-# built first on the default network, the bench network has no way out.
+# Not in SQ_TESTS: needs Docker images and runs for minutes; bin/verify runs it, and in CI the
+# job lms-bench. The tests are built first on the default network, the bench network has no way out.
 SQ_BENCH_TESTS=(-p melosik-net -p melosik --test lms_bench --test lms_player)
 # The group offset held over minutes, left to t_lms_long.
 SQ_BENCH_LONG=melosik_holds_its_group_offset_over_minutes
@@ -258,7 +258,8 @@ t_lms_bench() {
 
 # Not in SQ_TESTS either: one sync group for about six minutes, up to sixteen on a loaded host
 # (three minutes left out, each waiting a minute more to be quiet, and those waiting minutes
-# count too); bin/verify runs it. Its offsets per minute stay in the log even when it passes.
+# count too); run by the same callers as t_lms_bench. Its offsets per minute stay in the log even
+# when it passes.
 t_lms_long() {
     local status
     # A renamed test matches nothing, and cargo passes a run of 0 tests.
@@ -285,7 +286,8 @@ t_image() {
         --config-ref "$1/src/system/melosik/enclosure-a.toml" --dts "$out/board.dts" \
         --input-codes "$out/input-event-codes.h" --kernel-config "$out/kernel/.config" \
         --busybox-fragment "$1/src/system/board/pico-ultra-w/busybox.fragment" \
-        --busybox-config "${bb:-$out/buildroot/build/busybox/.config}"
+        --busybox-config "${bb:-$out/buildroot/build/busybox/.config}" \
+        --busybox-tested "$1/src/system/container/rauc/Dockerfile"
 }
 
 # The RAUC container is built once (a few minutes cold), then the run takes seconds.
@@ -295,7 +297,7 @@ t_rauc_bundle() {
     sq_rauc "$1" none sh /work/src/system/scripts/test_bundle.sh
 }
 
-# Debian's dash in the RAUC container rather than the host's sh: closer to the board's ash.
+# In the RAUC container: dash, and the BusyBox of the image, whose ash runs them on the board.
 t_update_scripts() {
     # shellcheck source=rauc.sh
     . "$SQ_LIB/rauc.sh"

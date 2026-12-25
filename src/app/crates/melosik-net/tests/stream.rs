@@ -12,6 +12,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use common::*;
+use melosik_core::PlayerCommand;
 use melosik_net::stream::{BODY_SILENCE, CONT_TIMEOUT, HEADER_TIMEOUT};
 use melosik_net::{StreamRequest, run_stream};
 use melosik_player::{Dsco, EngineCommand, EngineStatus, StreamConsumer, StreamEvent, stream_ring};
@@ -364,6 +365,40 @@ async fn a_dropped_ring_ends_the_stream() {
         Some(StreamEvent::Closed(Dsco::LocalReset))
     );
     wait_eof(&mut sock).await;
+}
+
+/// The engine wants no more of it, and the server is not to know.
+#[tokio::test]
+async fn a_discarded_stream_ends_without_a_word() {
+    let http = Http::new().await;
+    let mut r = read_from(&http, 16);
+    let (mut sock, _) = http.accept().await;
+    sock.write_all(HEADERS).await.unwrap();
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    sock.write_all(&body(64)).await.unwrap();
+    r.received(16).await;
+    let (mut engine, _events) = engine(&r.status);
+    engine.handle(flac_stream(r.ring));
+    engine.handle(EngineCommand::Player(PlayerCommand::Discard));
+    assert_eq!(within(r.events.recv()).await, None);
+    wait_eof(&mut sock).await;
+}
+
+/// The body can end by itself before the reader sees that nobody takes it.
+#[tokio::test]
+async fn a_connection_lost_after_the_discard_is_not_told_either() {
+    let http = Http::new().await;
+    let mut r = read_from(&http, RING);
+    let (mut sock, _) = http.accept().await;
+    let (mut engine, _events) = engine(&r.status);
+    engine.handle(flac_stream(r.ring));
+    engine.handle(EngineCommand::Player(PlayerCommand::Discard));
+    sock.write_all(HEADERS).await.unwrap();
+    drop(sock);
+    while let Some(ev) = within(r.events.recv()).await {
+        assert!(!matches!(ev, StreamEvent::Closed(_)), "{ev:?}");
+    }
 }
 
 /// `strm s` through the SlimProto connection, then `cmd` from LMS once the body flows.

@@ -232,6 +232,8 @@ The banner of section 3 appears on each volume change and leaves 2 s after the l
 
 - When the app is connected to another server than the one the alarms come from: a banner with a "Choose a server" key, which opens Settings, LMS server; the alarms and the add key are greyed.
 - A touch on a greyed item shows "Cannot be edited without Salon" for 2 s.
+- Three alarms show between the banner and the add key: the rows are 100 px apart here, 124 px in the other states.
+- With an empty list, the banner and the title "No alarm" stay, without "Add one to wake up to": an alarm cannot be added there.
 - The next alarm card of the Clock announces the built-in sound.
 - With no server at all, nothing changes from the behaviour described above.
 

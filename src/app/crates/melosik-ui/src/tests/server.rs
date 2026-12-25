@@ -1,6 +1,8 @@
 //! Fingers on the LMS server page and on the Clock of a player without a server.
 
-use melosik_core::{ServerAddress, ServerCommand, ServerOutcome, ServerView, UiUpdate};
+use melosik_core::{
+    AlarmsOwner, ServerAddress, ServerCommand, ServerOutcome, ServerView, UiUpdate,
+};
 
 use super::keyboard::{CLOSE, Shown, apply, text};
 use super::*;
@@ -311,6 +313,7 @@ fn the_alarm_rows_wait_for_the_list_of_the_new_server() {
             ok
         };
         apply(&UiUpdate::ServerChanged);
+        apply(&UiUpdate::AlarmsOf(AlarmsOwner::Unread));
         apply(&connected);
         assert_eq!(ui.get_alarms().rows.row_count() == 0, empty);
         if !empty {
@@ -318,9 +321,8 @@ fn the_alarm_rows_wait_for_the_list_of_the_new_server() {
         }
         assert_eq!(super::asked(&sink), []);
         assert!(!add());
-        apply(&UiUpdate::ServerAlarms(Vec::new()));
-        assert_eq!(add(), empty, "the old rows stay before the list");
         apply(&UiUpdate::Alarms(Vec::new()));
+        apply(&UiUpdate::AlarmsOf(AlarmsOwner::Joined));
         assert_eq!(ui.get_alarms().rows.row_count(), 0);
         assert!(add());
     }

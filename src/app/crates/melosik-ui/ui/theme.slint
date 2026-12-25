@@ -273,20 +273,40 @@ export global Theme {
     out property <length> al-list-h: 476px * scale;
     out property <length> al-list-banner-h: 332px * scale;
     out property <length> al-time-x: 28px * scale;
-    out property <length> al-time-y: 20px * scale;
     out property <length> al-time-w: 200px * scale;
     out property <length> al-lbl-x: 244px * scale;
     out property <length> al-lbl-w: 320px * scale;
     // Two lines of fs-body: a third does not fit, so the second is elided.
     out property <length> al-lbl-h: 72px * scale;
     out property <length> al-sw-x: 568px * scale;
-    out property <length> al-sw-y: 16px * scale;
     out property <length> al-banner-y: 456px * scale;
     out property <length> al-btn-y: 600px * scale;
     out property <length> al-state-y: 200px * scale;
     // Without rows the banner goes under the header and the empty state below it, so that
     // its button stays in sight.
     out property <length> al-state-banner-y: 260px * scale;
+    // The usual server is absent: a banner with a key under the header, the list below it.
+    out property <float> al-locked: 0.55;
+    out property <float> al-locked-key: 0.4;
+    out property <length> gone-y: 92px * scale;
+    out property <length> gone-h: 216px * scale;
+    out property <length> gone-icon-x: 20px * scale;
+    out property <length> gone-icon-y: 14px * scale;
+    out property <length> gone-title-x: 72px * scale;
+    out property <length> gone-title-y: 8px * scale;
+    out property <length> gone-title-w: 580px * scale;
+    out property <length> gone-title-h: 40px * scale;
+    out property <length> gone-sub-y: 48px * scale;
+    out property <length> gone-sub-w: 632px * scale;
+    out property <length> gone-sub-h: 68px * scale;
+    out property <length> gone-btn-x: 16px * scale;
+    out property <length> gone-btn-y: 120px * scale;
+    out property <length> gone-btn-w: 640px * scale;
+    // Rows closer than elsewhere, or the banner would leave two of them in sight.
+    out property <length> gone-row-pitch: 100px * scale;
+    out property <length> gone-list-y: 316px * scale;
+    out property <length> gone-list-h: 300px * scale;
+    out property <length> gone-add-y: 620px * scale;
     out property <length> al-del-w: 128px * scale;
     // Where a move stops being a tap and has a direction.
     out property <length> al-swipe-min: 8px * scale;

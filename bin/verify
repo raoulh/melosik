@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# usage: bin/verify <worktree>
+# usage: bin/verify <worktree> [--no-bench]
 # Build and tests once per commit; result in scratch/verify/melosik-<sha>/summary.md,
 # UI captures in scratch/verify/melosik-<sha>/captures/.
 # A SHA already verified is not run again: its summary and exit code are returned.
+# --no-bench leaves the LMS bench to another run: a partial result, never reused.
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
 # shellcheck source=lib/rust.sh
@@ -10,6 +11,13 @@
 # shellcheck source=lib/mutants.sh
 . "$SQ_LIB/mutants.sh"
 WT=$(sq_worktree "${1:-}") || exit 2
+shift
+nobench=
+case "$*" in
+    '') ;;
+    --no-bench) nobench=1 ;;
+    *) die "usage: verify <worktree> [--no-bench]" ;;
+esac
 SHA=$(git -C "$WT" rev-parse --short=12 HEAD 2>/dev/null) || die "not a git repository: $WT"
 # Uncommitted changes would be verified under a SHA that does not contain them.
 [ -z "$(git -C "$WT" status --porcelain --untracked-files=no)" ] ||
@@ -25,12 +33,20 @@ mkdir "$OUT.lock" 2>/dev/null || die "verify already running for $SHA ($OUT.lock
 trap 'rmdir "$OUT.lock"' EXIT
 mkdir -p "$OUT"
 
+durations=()
+# took <step> <SECONDS at its start>
+took() { durations+=("| $1 | $(sq_duration $((SECONDS - $2))) |"); }
+
+start=$SECONDS
 "$SQ_BIN/build" "$WT" >"$OUT/build.txt" 2>&1
 brc=$?
+took build "$start"
 # Removed first: what is found afterwards was rendered by this run.
 rm -rf "$SCRATCH/cache/target/$(basename "$WT")/captures"
+start=$SECONDS
 "$SQ_BIN/test" "$WT" >"$OUT/test.txt" 2>&1
 trc=$?
+took tests "$start"
 caps=$(sq_keep_captures "$WT" "$OUT")
 
 # summary: lines of a step output, without their prefix.
@@ -47,12 +63,20 @@ if [ -f "$WT/src/app/Cargo.toml" ]; then
     cov=$(grep -o -E '(bridge core )?coverage [0-9.]+% of lines.*' "$OUT/test.txt" |
         paste -s -d ';' | sed 's/;/; /g')
     grep -q -E '^FAILED (rust|bridge)_test' "$OUT/test.txt" && cov="FAILED: ${cov:-not measured}"
-    # Outside the default bin/test list: Docker images and minutes of run. Never skipped.
-    "$SQ_BIN/test" "$WT" lms_bench lms_long >"$OUT/bench.txt" 2>&1
-    lrc=$?
-    [ $lrc -eq 0 ] && bench="ok" || bench="FAILED (rc=$lrc), log: $OUT/bench.txt"
-    retries=$(summary_of "$OUT/bench.txt")
-    [ -z "$retries" ] || bench="$bench; $retries"
+    if [ -n "$nobench" ]; then
+        lrc=0
+        bench="not run here (--no-bench); the CI runs it in job lms-bench"
+    else
+        # Outside the default bin/test list: Docker images and minutes of run.
+        start=$SECONDS
+        "$SQ_BIN/test" "$WT" lms_bench lms_long >"$OUT/bench.txt" 2>&1
+        lrc=$?
+        took "LMS bench" "$start"
+        [ $lrc -eq 0 ] && bench="ok" || bench="FAILED (rc=$lrc), log: $OUT/bench.txt"
+        retries=$(summary_of "$OUT/bench.txt")
+        [ -z "$retries" ] || bench="$bench; $retries"
+    fi
+    start=$SECONDS
     # The fetch is the only network step: its failure says nothing about this SHA.
     if ! sq_rust "$WT" cargo deny fetch db >"$OUT/advisories.log" 2>&1; then
         arc=3
@@ -71,6 +95,7 @@ if [ -f "$WT/src/app/Cargo.toml" ]; then
             adv="app: $adv; bridge: $badv"
         fi
     fi
+    took advisories "$start"
 else
     cov="nothing to measure: no src/app"
     adv="nothing to check: no src/app"
@@ -92,8 +117,10 @@ if [[ ! $task =~ ^(SQ|P)-[0-9]+$ ]]; then
 fi
 runners=$(sq_mutant_runners "$WT")
 if [[ $runners == *json* ]]; then
+    start=$SECONDS
     sq_mutants_json "$WT" >"$OUT/mutants.txt" 2>&1
     mrc=$?
+    took mutants "$start"
     mut="$(summary_of "$OUT/mutants.txt") (log: $OUT/mutants.txt)"
     [ $mrc -eq 0 ] || mut="FAILED: $mut"
 else
@@ -101,7 +128,9 @@ else
 fi
 if [[ $runners == *diff* ]]; then
     # Survivors here are not blocking by themselves: the review judges them (review.md).
+    start=$SECONDS
     sq_mutants_diff "$WT" >"$OUT/cargo-mutants.txt" 2>&1
+    took cargo-mutants "$start"
     cm=$(grep -E 'mutants tested|^summary:' "$OUT/cargo-mutants.txt" | sed 's/^summary: //' |
         paste -s -d ';' | sed 's/;/; /g')
     [ -n "$cm" ] || cm="failed, see log: $OUT/cargo-mutants.txt"
@@ -114,6 +143,7 @@ elif [ $trc -ne 0 ] || [ $lrc -ne 0 ] || { [ $arc -ne 0 ] && [ $arc -ne 3 ]; } |
 elif [ $arc -eq 3 ]; then rc=3
 else rc=0; fi
 case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;; esac
+[ -z "$nobench" ] || verdict="$verdict (partial: LMS bench not run)"
 
 {
     echo "# verify melosik $SHA: $verdict"
@@ -131,6 +161,12 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
     echo "| advisories | $adv |"
     echo "| mutants | $mut |"
     echo "| cargo-mutants on the diff | $cm |"
+    echo
+    echo "## Durations"
+    echo
+    echo "| Step | Duration |"
+    echo "|---|---|"
+    printf '%s\n' "${durations[@]}"
     echo
     echo "## Tests"
     echo '```'
@@ -180,6 +216,6 @@ fi
 # carries the tail of every red step, bounded.
 [ -z "${GITHUB_ACTIONS:-}" ] || emit_bounded "$OUT/summary.md" 200000
 # Not cached while advisories were unavailable: the next run retries the whole SHA.
-[ $arc -eq 3 ] || echo $rc >"$OUT/rc"
+[ $arc -eq 3 ] || [ -n "$nobench" ] || echo $rc >"$OUT/rc"
 echo "$verdict: $OUT/summary.md"
 exit $rc

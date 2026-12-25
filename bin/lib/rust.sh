@@ -61,6 +61,7 @@ sq_rust() {
         --name "melosik-$name-$$-${SRANDOM:-$RANDOM}" "${bench[@]}" \
         -v "$wt:/work$ro" -w "/work/src/$dir" -v "$SCRATCH/cache:/cache" \
         -e HOME=/cache/home -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR="/cache/target/$target" \
+        ${CARGO_INCREMENTAL:+-e "CARGO_INCREMENTAL=$CARGO_INCREMENTAL"} \
         -e CARGO_BUILD_JOBS="$SQ_JOBS" -e CARGO_TERM_COLOR=never -e MELOSIK_GIT_SHA="$(sq_sha "$wt")" \
         "$tag" "$@"
 }

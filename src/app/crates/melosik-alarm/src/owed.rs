@@ -90,6 +90,13 @@ pub(super) struct Owed {
 }
 
 impl Owed {
+    /// The answer stays owed: what was said and played since is of a server left.
+    pub(super) fn leave(&mut self) {
+        self.stated = Stated::Nothing;
+        self.playing = false;
+        self.asked = None;
+    }
+
     fn asked_since(&self, untold: &Untold) -> bool {
         self.asked.is_some_and(|t| t >= untold.at)
     }

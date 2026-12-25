@@ -16,7 +16,7 @@ task file goes to `archive/tasks/`.
 | [SQ-37](tasks/SQ-37.md) | Player: group sync, timed commands | merged (`7b65160`) | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-37/notes.md` (S1 to S10, P1 to P8), after SQ-4 and SQ-5 |
 | [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
 | [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | merged (PR #7) | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-40/notes.md` (G1 to G4, O1, C1, D1, D1b, D2, D3); G4, C1, D2 and D3 with the board kit now, the rest after SQ-4 and SQ-5; the expected results of G3 and G4 are replaced by R2 to R5 of `scratch/SQ-46/notes.md` |
-| [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | merged (PR #10) | SQ-2 | implementer | reviewer | ⏸ | human: flash the image, then the on-board protocol in `scratch/SQ-4/notes.md` (sections 1 to 8, with 3b power cuts and 3c damaged `/data`) |
+| [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | merged (PR #10) | SQ-2 | implementer | reviewer | ⏸ | flashed on 2026-12-24, runs on the board since 2026-12-25 (network, picture, touch, sound, 107 min of playback); left: power cuts (3b), damaged `/data` (3c) and boot time in `scratch/SQ-4/notes.md`, on the image of SQ-119 |
 | [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | merged (PR #11) | SQ-40 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-46/notes.md` (R0 to R11); R0, R3, R5 and R6 with the board kit, the others after SQ-4 and SQ-5 |
 | [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
@@ -82,13 +82,17 @@ task file goes to `archive/tasks/`.
 | [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure (`docs/hardware/enclosure-a.md`, To be measured on receipt); the choices are drawn (SQ-111) |
 | [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | merged (PR #82) | SQ-110 | hw-designer | hw-reviewer | ⏸ | human: buy the feet, a thin USB-C data cable and a tie (`docs/hardware/bom.md`); print the standby cap with a piece of the top; read the sizes of `docs/hardware/enclosure-a.md` (To be measured on receipt) before printing `a-drawer` |
 | [SQ-112](tasks/SQ-112.md) | An alarm survives a restart and a server cut | merged (PR #78) | SQ-88 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-112/notes.md`, first of all: does the board keep the time with mains and battery cut for 15 min? |
-| [SQ-113](tasks/SQ-113.md) | Alarms: those of the usual server survive a server found by the search | sq-113-usual-server | SQ-85, SQ-112, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85; decided by the human on 2026-12-24 (D-48), screens chosen on round 8 (A1-A) |
+| [SQ-113](tasks/SQ-113.md) | Alarms: those of the usual server survive a server found by the search | merged (PR #86) | SQ-85, SQ-112, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-113/notes.md` on the board, with two LMS; first: stop the usual one and wait for an alarm |
 | [SQ-114](tasks/SQ-114.md) | Mockup round 8: Stop during a snooze, "Current playlist", alarms of an absent server | merged (PR #83) | SQ-88, SQ-98 | ui-designer | the human's choices | ✅ | round 8 chosen and in the reference mockup; the code is SQ-115 and SQ-113 |
 | [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | sq-115-snooze-stop | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85 and SQ-103 (same screens); decided by the human on 2026-12-24 (D-48, round 8) |
 | [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses, the base and the sleeve (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the checks of `docs/hardware/power.md`; the amp stays off the battery until then |
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
-| [SQ-120](tasks/SQ-120.md) | Mockup round 9: volume, repeat and shuffle, play a whole list, search | sq-120-ui-round-9 | SQ-90, SQ-103, SQ-114 | ui-designer | the human's choices | 🔨 | asked by the human on 2026-12-25 after the first use on the board; opens D6-A again |
-| [SQ-121](tasks/SQ-121.md) | UI: search in Browse | sq-121-search | SQ-90, SQ-104, SQ-120 | implementer | reviewer, ui-reviewer | 📋 | the Search rows have been inert since the Browse screen, and no task said so |
+| [SQ-119](tasks/SQ-119.md) | Image: what the first boot on the board showed | merged (PR #90) | SQ-4, SQ-5, SQ-9, SQ-77 | implementer | reviewer, embedded-reviewer | ⏸ | human: sections 1 to 6 of `scratch/SQ-119/notes.md` (image on slot A, backlight, interfaces, ALSA, stop and reboot times, tries, boot script); slot A holds the faulty image of 2026-12-24 until then |
+| [SQ-120](tasks/SQ-120.md) | Mockup rounds 9 and 10: volume, repeat and shuffle, play a whole list, search | merged (PR #91) | SQ-90, SQ-103, SQ-114 | ui-designer | the human's choices | ✅ | rounds 9 and 10 chosen and in the reference mockup; the code is SQ-123, SQ-124, SQ-125, then SQ-121, one after the other (same files) |
+| [SQ-121](tasks/SQ-121.md) | UI: search in Browse | sq-121-search | SQ-90, SQ-104, SQ-120, SQ-125 | implementer | reviewer, ui-reviewer | 📋 | the Search rows have been inert since the Browse screen, and no task said so; R1-B |
+| [SQ-123](tasks/SQ-123.md) | UI: the volume banner between the two keys of the header | sq-123-volume-banner | SQ-115, SQ-120, SQ-122 | implementer-light | reviewer, ui-reviewer | 📋 | the card at the bottom hides the transport keys of Now playing; V1-B |
+| [SQ-124](tasks/SQ-124.md) | Repeat and shuffle, on Now playing and on the Queue | sq-124-repeat-shuffle | SQ-104, SQ-120, SQ-122, SQ-123 | implementer | reviewer, ui-reviewer | 📋 | P1-A with the two Queue keys of P1-B; a shuffle reorders the queue |
+| [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | sq-125-play-all | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | 📋 | L1-A of round 10 |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -159,7 +163,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   `--show-output` in `bin/lib/tests.sh`).
 - Bench load retries (SQ-50): a second test with a load verdict is not rerun once the first
   stays red; the 1500 s retry window is checked before each try only; the worst case, 27 + 20
-  + 27 minutes, leaves 16 minutes under the CI's 90-minute timeout; no pass under busy loops
+  + 27 minutes, does not fit in the 75 minutes of the CI job `lms-bench`; no pass under busy loops
   was redone after the late-window rule. `bin_contract`'s bench case expects rc 1 with an
   empty pattern, and its `wc -l <cargo.runs` prints an error when the file is missing.
 - cargo-mutants on the diff (`bin/verify`) runs `cargo test -p <crate>` without features, so
@@ -759,8 +763,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     whole page, without changing the image: bound the painted area before the filter; it takes one
     frame per press, so a shorter flash passes; its failure message forgets `TouchPad`;
 - Alarm across a restart and a server cut, left out of SQ-112 (reviews in `scratch/SQ-112/`):
-  - with two LMS and the automatic search, the list of the server found replaces the copy when the
-    usual one falls, so the alarms disappear without a warning: SQ-113;
   - the answer still to be told is not saved: a restart before the return of the server loses it;
   - after a cut of more than 300 s LMS starts the music again by itself, heard until our `stop`: only
     the player could refuse that stream;
@@ -780,14 +782,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the way out of the amp is checked without its spacers, screws and wires: to add when its holes are
     measured, before `a-drawer`;
 - Choice of the server, left out of SQ-85 (reviews in `scratch/SQ-85/`):
-  - a player forgotten by LMS (away for more than 300 s) during a ring comes back without an alarm, which
-    ends the local ring: SQ-113;
   - a server typed by host name and the same one found by address are two rows of the list, and going
     from one to the other empties the cover cache;
   - a server that answers over HTTP but refuses the player is kept as the choice; any HTTP service that
     gives a version passes the check;
-  - an app restarted after the list of the new server was read does not take up the ring of the old one;
   - the page of a server that does not answer leaves "right." alone on a line in English;
+  - the covers of the old server may still show when emptying the cache fails; the "address" of a
+    server is its IP for the alarms and host:port for the covers;
+  - the search accepts 0.0.0.0, broadcast and multicast addresses in an answer;
+  - a host name of 63 characters hides "is not answering": elide the host, not the sentence;
 - Menu of an item, left out of SQ-103 (reviews in `scratch/SQ-103/`):
   - for SQ-104: read the queue again from its status, not from the `parent` LMS asks for; the "Move"
     key is an action the app makes itself, not a `KnownAction`;
@@ -846,6 +849,46 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     U+3164);
   - after a join the connected network goes to the top of the list, the mockup keeps the order: to settle
     with the choice above;
+- Alarms of the usual server, left out of SQ-113 (reviews in `scratch/SQ-113/`):
+  - a transfer of the player asked by the configured server is followed without a choice on the screen;
+  - the name of a server is asked by discovery once per address and only the last one is kept: up to
+    1 s before the first list at each change of server;
+  - a stop made from another device while the player is away, or up to about 2.5 s after its return,
+    cannot be told from a player LMS forgot: the ring goes on until Stop, Snooze or its end;
+  - the device does not go back to the usual server by itself while the other one answers;
+  - the other server is not told that its music was cut at the end of a ring: seen on the bench, LMS 9.1.2
+    still shows it as playing and "Play" there does nothing until a track is chosen; "Pause" then "Play"
+    was not tried;
+  - with that banner three alarms fill the list exactly: nothing shows that a fourth one is below;
+  - the first stream of a server joined during a ring, when it comes in the same packet as the first
+    message, may not be counted: the built-in sound then goes on until Stop, Snooze or its end;
+- Board image after the first boot, left out of SQ-119 (reviews in `scratch/SQ-119/`):
+  - one ALSA line in the log every 5 s while the bridge is unplugged;
+  - `regulatory.db` is missing, so the Wi-Fi country stays the world domain;
+  - on a bare board the button and knob inputs float: phantom keys, a bench config without inputs is
+    needed at each boot;
+  - `udhcpc` broadcasts a discover about every 3 s on the interface without a network: not examined;
+  - the procedure that writes a new boot script does not have the old one saved in the form
+    `fw_setenv -s` reads (`docs/software/system.md`): add it with the results of the board;
+  - a try counter that is not a number never runs out; nothing writes one;
+  - `bin/README.md` is behind in three places: `update_scripts` (dash, then BusyBox, in the container),
+    the tag of `rauc_bundle`, the list of checks of `image`;
+  - nits of the code review, findings 3 to 10 of `review-code-1.md`.
+- Seen while the board played on 2026-12-25 (records in `scratch/SQ-4/notes.md`):
+  - one output underrun in 107 minutes, at two track changes within 1.5 s, the second one converted from
+    22.05 kHz, while a waveform started;
+  - a waveform takes 11 to 19 s of the whole core (nice 19); libinput then says that touches are read
+    25 to 128 ms late;
+  - a cover LMS answers with an HTTP 500 is asked again every minute while its row is shown;
+  - `SlimBrowse action with a non-scalar cmd ignored`, several times on a real library.
+- Voice control, an idea of the human put aside on 2026-12-25 (💤, not to be started without them): the
+  Pico Ultra W has a microphone (capture of `rv1106acodec`), NEON and an NPU never tried; playback leaves
+  about 70 % of the core and 157 MB of RAM. Within reach on the board: a wake word and a few fixed commands;
+  free speech needs a server at home or on line. To solve: a hole for the microphone in the enclosure,
+  loud music or an alarm over the voice, privacy (off by default, a visible state).
+- Alarms of the usual server, last nits of SQ-113 (`scratch/SQ-113/review-embedded-4-7ba2d20.md`):
+  `docs/software/alarm.md` should say "at the end of the ring or at a change of server" about the stream
+  dropped, and one `old` text of `docs/tasks/SQ-8.mut.json` is no longer in `melosik-player/src/engine.rs`.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

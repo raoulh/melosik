@@ -7,15 +7,22 @@ booted_slot() {
 	done
 }
 
+# In decimal. The bootcmd takes a try off with setexpr, which leaves a 0x form; RAUC writes hex
+# without prefix, the same text as decimal while boot-attempts stays below 10.
 slot_left() {
 	left=$(fw_printenv -n "BOOT_$1_LEFT" 2>/dev/null)
-	case $left in '' | *[!0-9]*) return 1 ;; esac
+	case $left in
+	0[xX]*)
+		case ${left#0?} in '' | *[!0-9a-fA-F]*) return 1 ;; esac
+		left=$((left))
+		;;
+	'' | *[!0-9]*) return 1 ;;
+	esac
 	echo "$left"
 }
 
 # The bootcmd takes one try off the slot before booting it, and only RAUC's mark-good sets it
-# back to boot-attempts: the counter equals boot-attempts once this boot is confirmed. RAUC
-# writes it in hex, the same text while boot-attempts stays below 10.
+# back to boot-attempts: the counter equals boot-attempts once this boot is confirmed.
 slot_confirmed() {
 	tries=$(sed -n 's/^boot-attempts=\([1-9]\)$/\1/p' "$ROOT/etc/rauc/system.conf")
 	[ -n "$tries" ] && [ "$(slot_left "$1")" = "$tries" ]

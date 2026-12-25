@@ -279,6 +279,8 @@ The snooze duration is the server's `alarmSnoozeSeconds`, told in each status, f
 without the server; `alarm.snooze_min` (9 min) serves until the server has told one. Both
 sides then ring again together. Répéter rings again after it; Arrêter ends the ring and a pending
 snooze until the next occurrence, without disabling the alarm. Both do nothing outside a ring.
+During a snooze, Arrêter is on the Clock
+([ui.md](ui.md#snooze-on-the-clock)).
 Répéter and Arrêter are also sent to the server (`jivealarm`, [lms.md](lms.md#alarms)) without
 waiting for its answer, so that it snoozes or stops its own alarm.
 

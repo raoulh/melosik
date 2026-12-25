@@ -691,7 +691,7 @@ rows scroll. Only the rows in view exist, as in Browse.
 |---|---|
 | `sheet.rs` | what the sheet shows, from the request to the last answer: pure Rust |
 | `sheet_screen.rs` | opens it from Browse and Now playing, sends its requests, shows the banner |
-| `hold.rs` | the long press: pure timing on an injected clock |
+| `hold.rs` | the long press, here and on the [Stop of a snooze](#snooze-on-the-clock): pure timing on an injected clock |
 
 **Long press.** `HoldTap` tells `hold.rs` when the finger lands, moves and leaves. A list or a
 page that slides delays the press by 100 ms: the 500 ms count from the landing all the same. The
@@ -1098,6 +1098,37 @@ The ring state comes from the alarm task, which runs on the io thread's runtime:
 thread is ended by the watchdog and the process restarts. A ring posted while the UI thread is
 busy opens the screen at its next take.
 
+### Snooze on the Clock
+
+After Snooze nothing rings any more, so the Clock is where the snooze is ended (SPEC, "Snooze on the
+Clock"). The alarm task posts its end, `UiUpdate::Snoozed(Some(end))`, and `None` once there is no
+snooze left: stopped here or on the server, alarm deleted, or ringing again. It is told apart from the
+next alarm, since another alarm may be due before the snooze ends. The end is posted before the ring
+screen closes, so the cards do not show in between. A snooze [set aside](alarm.md#after-a-restart)
+because the clock lost the time is not shown until the time is set.
+
+**By day**, the end and the Stop block take the place of the two cards, or of the two rows when no
+server was found. A touch by mistake must not cost the alarm, so the block is held for
+`Theme.sn-hold` (1 s), counted from the finger landing as for the [long press](#menu-of-an-item):
+
+- the white layer turns grey from the left while the finger stays, and is full when Stop is sent;
+- lifting the finger earlier, sliding it out of the block, or a page slide gives the press up, and
+  coming back into the block does not start it again;
+- the alarm ringing gives it up too, and the block sends nothing while it rings: a finger still down
+  from the snooze never stops the new ring;
+- the timer and the fill run only under a finger. The fill is an opaque surface that only grows, so
+  each frame draws its new strip.
+
+**By night**, a first touch keeps the theme and shows the Stop key for `Theme.sn-ask-time` (5 s),
+without waking the screen: it is no touch for [night mode](#night-mode). Then a touch on the key stops
+the snooze and the night stays; a touch elsewhere lights the day Clock, as a first touch does without a
+snooze. The touch that shows the key never presses it, wherever it lands. The key also leaves when the
+snooze ends and when the alarm rings.
+
+Stop sends `UiCommand::StopAlarm`, as on the ring screen: what the alarm and the server do with it is
+in [alarm.md](alarm.md#stop). The cards come back when the alarm posts the end of the snooze, not on
+the press, so a Stop refused by a full queue leaves the block to be held again.
+
 ### Settings screen
 
 Opened from the menu, its header shows back, which leads to the menu. Its pages: `SettingsPage`
@@ -1323,6 +1354,7 @@ components of `components.slint`, which alone hold a `TouchArea`:
 | `RepeatTap` | a key that repeats while held |
 | `DragTap` | a row that is also swiped; the row draws the layer from `lit` |
 | `HoldTap` | a row or a block that also has a long press: `clicked`, `held` |
+| `HoldBlock` | a block that only acts once held, filling up meanwhile: `held` |
 | `Veil` | the veil under a sheet, a tap on it closes the sheet |
 | `PressLayer` | a layer whose shape is not the key's, lit by the `lit` of a key |
 | `TouchPad` | a key of the keyboard and its text field: the drawing above shows the press, from `lit` |
@@ -1374,6 +1406,7 @@ drives the backlight. Keys: [config.md](config.md#night).
 - The first touch, or the first notch of the knob, lights the day Clock at full brightness and
   does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
   that a page is in use, once a second at most; on a desktop, moving the mouse counts.
+- During a snooze, a first touch shows the Stop key instead: [Snooze on the Clock](#snooze-on-the-clock).
 - Without a screen, or once it has failed, the first notch changes the volume.
 - An alarm that rings goes over it: [alarm.md](alarm.md#screen-during-the-night). During the
   second after its end, a touch or a notch on the night Clock does nothing.

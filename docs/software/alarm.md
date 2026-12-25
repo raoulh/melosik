@@ -541,7 +541,8 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
   An alarm on the built-in sound leaves a stopped and a playing player as they are, and keeps its
   source and its repeat (`an_alarm_with_the_built_in_sound_does_nothing_on_the_server`).
   A favorite and an album found in the menus play from the server at the alarm time, and the
-  built-in sound from the app (`an_alarm_plays_what_was_picked_for_it`).
+  built-in sound from the app; an alarm put back on the current playlist is listed without a
+  source and plays the queue (`an_alarm_plays_what_was_picked_for_it`).
   With the connections of the player and of the controller cut during the alarm, Arrêter silences
   the device and the server stops once they are back
   (`an_alarm_stopped_with_the_server_away_stops_there_at_its_return`).

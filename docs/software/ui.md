@@ -25,7 +25,7 @@ sizes.
 | Queue (File d'attente) | thumbnail, title, artist, current track marked | — |
 | Alarms (Réveils) | time, days, source, one-gesture activation | — |
 | Alarm edit (Édition d'un réveil) | ▲▼, long press to scroll fast, days as 88 px pills | D7-B |
-| Pick a source (Choisir une source) | what the alarm plays: built-in sound or an LMS entry | D14-C |
+| Pick a source (Choisir une source) | what the alarm plays: built-in sound, current playlist or an LMS entry | D14-C |
 | Alarm ringing (Réveil qui sonne) | Répéter (amber) at the top, Arrêter (white) at the bottom | D8-A |
 | Settings (Réglages) | night theme, waveform, server, player, alarm volume, language | — |
 
@@ -1010,16 +1010,27 @@ A second `BrowseScreen` over the editor, on its own lane (`Pick`): the same mode
 covers and banners as [Browse](#browse-screen), so the level and the place of the Browse page
 are not touched. It shows a list at every level, without the grid key.
 
-- **Home**: Built-in sound, then Favorites, Radios, Playlists, Albums and Folders, mapped from
-  the LMS root menu by node id. An entry the server does not offer is dimmed and inert rather
-  than hidden (LMS lists Playlists only once it has one, or a playlist folder), as are the five
-  without a server. Built-in sound can be picked in every case.
+- **Home**: seven rows of 88 px, all visible at once: Built-in sound, Current playlist, then
+  Favorites, Radios, Playlists, Albums and Folders, mapped from the LMS root menu by node id. An
+  entry the server does not offer is dimmed and inert rather than hidden (LMS lists Playlists
+  only once it has one, or a playlist folder). Without a server, connection lost included, all
+  but Built-in sound are; Current playlist then says "Server required", and a "Server
+  unreachable" or "No network" banner tells why.
+- **Built-in sound and Current playlist** are picked at once. Current playlist gives the alarm no
+  source of its own: OK sends `url:0`, and the alarm plays what is queued when it rings.
 - **A tap** on an entry that carries a URL ([lms.md](lms.md#alarms)) picks it and goes back to
   the editor; an album or a playlist is thus picked, not opened. On another one it opens the
   level, if there is one. An entry that plays without a URL, or with one over 4096 bytes, shows
   no mark and does nothing. Nothing plays and the queue does not change.
-- **Mark**: a circle at the right of what can be picked, filled on the current source, compared
-  by URL. A source that is not listed fills none.
+- **Mark in a list**: a circle at the right of what can be picked, filled on the current source,
+  compared by URL. A source that is not listed fills none.
+- **Mark on the home**: the filled circle is on Built-in sound, on Current playlist, or on the
+  category the source comes from, with its name under the category. It stays without a server.
+  LMS keeps the URL of a source, not its category, and the app neither guesses it nor asks for
+  it: it knows it when the source was picked here since the app started, or was seen as the
+  current one in a list opened from that category. It remembers 32 sources
+  (`KNOWN_SOURCES`), and forgets them when the server changes. When it does not know, no circle
+  is filled and "Current: FIP" shows under the title.
 - **The choice** is the URL and the first line of the row, cut at 256 bytes (`MAX_ALARM_NAME`).
   The Source row shows the URL when no name is known. The choice stays in the editor until OK, and
   Back from the editor drops it. OK sends the URL; the name goes to the local alarm with the
@@ -1028,14 +1039,15 @@ are not touched. It shows a list at every level, without the grid key.
   closes with its editor and always opens at its home. It does not open while an OK waits for
   its answer.
 
-Once a source is picked, the screen has no entry that sets the alarm back to the current
-playlist: Back drops the edit, and an alarm already saved keeps its source.
-
 ### Alarm volume
 
 One page for two uses (SPEC D15-C, `ui/volume.slint`, model `view/volume.rs`): the value in
 the 128 px subset "Cantarell Volume", its bar, and a − and a + key of 2 points (`VOLUME_STEP`)
-that repeat like the ▲▼ of the editor, bounded at 0 and 100.
+that repeat like the ▲▼ of the editor, bounded at 10 (`MIN_VOLUME`) and 100.
+
+An alarm nobody hears is worse than none: neither the keys nor the knob ever send less than 10 %.
+A lower value set in LMS shows and rings as it is; from there + goes to 10 % and − is dimmed and
+does nothing. "Use default" stays possible with a default under 10 %, and shows it.
 
 - **For one alarm**, over the editor: the "Use default" switch is on while the alarm's volume
   is the default. A key gives the alarm its own volume and turns the switch off; the switch

@@ -428,7 +428,7 @@ Parameters are in `hw/cad/params.py`.
 | Ø3.4 hole and countersink | `a-drawer`, one corner of the plate | the screw passes freely, its head is flush | `HOLE_ALLOWANCE`, `M3_HEAD` |
 | Speaker boss | `a-body`, around one hole of the speaker, first 20 mm above the bed | insert flush, no split | `SPK_BOSS_N`, `INSERT` |
 | Leaves of the snooze pad, 0.8 × 4 mm | `a-snooze-pad`, whole | bent 1.5 mm several hundred times: no crack, no set | `TOUCH` |
-| Pocket of the glass | `a-face`, whole | the glass goes in, flush, and holds by its tape | `GLASS_GAP`, `POCKET` |
+| Pocket of the glass | `a-face`, whole | the glass goes in, flush, and holds by its tape; a printed corner radius up to about 1.0 mm still lets it in, about 0.7 mm if each side closes by 0.1 mm (computed, not printed) | `GLASS_GAP`, `POCKET` |
 | Pocket of an `a-face` printed with rounded corners (1.3 mm) | none: correct the printed part | the glass, whose corners are square, stops on the four corners | open the four corners by about 0.5 mm with a small square file, down to the floor of the pocket; do not touch the sides |
 | Pads of the clamp | `a-screen-clamp`, whole | they press the foam only, on the free strips of the module | `PAD_H`, `CLAMP` |
 | Peg and magnet | `a-rear-cap`, one peg, and `a-drawer`, one of its sockets | goes in without forcing, magnet flush, the pull is enough | `CAP_PEG`, `MAGNET_SEAT` |
@@ -445,7 +445,7 @@ Parameters are in `hw/cad/params.py`.
 
    | Before printing | To be measured (value taken) | If it is off |
    |---|---|---|
-   | `a-face` | side of the glass (84 mm, 0.3 mm of gap all around) | the glass does not go in, or its gap shows |
+   | `a-face` | side of the glass (84 mm, 0.3 mm of gap all around) | above 84.2 mm, do not print and give the value: the pocket is 84.6 mm nominal, 84.4 mm if each side closes by 0.1 mm in print (assumed), and the glass may not go in; smaller, its gap shows |
    | | module behind the glass: size (76.4 × 78.5 mm) and offsets from the left and bottom edges of the glass (4.2 and 0.5 mm), read on photos | the module stops on the edge of its window, 0.6 mm around it: the glass is not flush |
    | | [tail](#screen-tail): distance behind the front of the glass (1 mm), left and right ends, fold | the tail is pinched below the glass |
    | `a-screen-clamp` | the same module and tail | the clamp presses the tail or does not sit around the module |

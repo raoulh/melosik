@@ -145,6 +145,12 @@ UPS_TRAY = dict(z0=-1.0, x0=124.0, rim=12.0)  # floor under the rails
 # Under the UPS module, strip without pins or parts along each pair of holes. Assumed: to be
 # measured, it bounds the width of the rails.
 UPS_FREE_W = 11.0
+# Fuse of the amp, in the bay on the right of the UPS module, along Y: x of its axis, y0 its front
+# end, tie_y its cable tie, on the rear tube: the front half pulls out through the open front of the bay.
+AMP_FUSE = dict(x=193.3, y0=26.0, tie_y=77.0)
+# Wires of the amp. bat: x of the BAT connector, read on photos of the module; plus, minus: x of each
+# along the left wall; end: rear edge of the amp, its terminal is not further back. All to be measured.
+AMP_WIRES = dict(bat=150.5, plus=117.2, minus=119.8, end=118.0, bend=3.0, strip=10.0)
 AMP_PRO_HOLES = []  # (x, y, diameter), to be measured
 WIRING_HOLES = []  # (x, y, diameter), to be measured
 VENTS_HIGH = dict(x0=131.0, pitch=7.0, count=10, w=3.0, z0=97.0, z1=106.0)  # above the Luckfox

@@ -32,7 +32,8 @@ STANDBY_GROUP = ("standby-circuit", "standby-switch", "standby-screws", "standby
 CLAMP_GROUP = ("screen-clamp", "clamp-foam", "clamp-heads")
 BRIDGE = ("bridge", "rp2040")
 USB_LINK = ("usb-joints", "usb-cable", "usb-plug")
-DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", "luckfox", "jack", "switch")
+AMP_SUPPLY = ("amp-fuse", "amp-wires")
+DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", *AMP_SUPPLY, "luckfox", "jack", "switch")
 FLEXIBLE = ("screen-ribbon",)
 
 # Blades of the drivers. No driver is chosen yet: sizes assumed, a longer blade only helps.
@@ -64,11 +65,12 @@ BENCH = (
     ("screen out of the face", SCREEN[:2], ("face",), (tuple(60 * v for v in FRONT),)),
     ("Luckfox and its joints", ("luckfox", "usb-joints"),
      tuple(name for name in DRAWER if name not in USB_LINK), ((0, 0, 40),)),
-    ("UPS", ("ups",), ("drawer",), ((0, 0, 1), (0, -140, 0))),
+    # Its plugs are out, and the wires of the amp laid aside.
+    ("UPS", ("ups",), ("drawer", "amp-fuse"), ((0, 0, 1), (0, -140, 0))),
 )
 # The bridge board has no room above it to leave the pins of the amp: the two go out as one.
-AMP_OUT = ("amp and its bridge board", ("amp", *BRIDGE), ("drawer", "ups", "luckfox", "usb-joints"),
-           ((0, 0, 0.5), (0, -140, 0)))
+AMP_OUT = ("amp and its bridge board", ("amp", *BRIDGE),
+           ("drawer", "ups", *AMP_SUPPLY, "luckfox", "usb-joints"), ((0, 0, 0.5), (0, -140, 0)))
 
 
 def along(path):

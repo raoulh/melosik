@@ -82,7 +82,9 @@ on the AYWHP board: red blinking for "no amp found" (2026-12-19,
 
 Parts of the board that plugs the RP2040-Zero onto the AMP Pro
 ([hw/bridge-board](../../hw/bridge-board/README.md): values, footprints and computations). It
-is built by hand on a prototyping board, no PCB is ordered. Prices not read: about €5 (estimated),
+is built by hand on a prototyping board and plays
+([bench log](bench-log.md#2026-12-24)), no PCB is ordered. "Fitted part not noted": the board is
+built, but the exact part soldered on it was not recorded. Prices not read: about €5 (estimated),
 inside the wiring line of the budget; the prototyping board itself is not priced.
 
 | Part | Qty | Status |
@@ -90,16 +92,45 @@ inside the wiring line of the budget; the prototyping board itself is not priced
 | 2N3904 transistor, TO-92 | 1 | in hand |
 | 2.2 kΩ resistor | 4 | in hand |
 | 4.7 kΩ resistor | 1 | in hand |
-| 100 Ω resistor | 3 | to buy |
-| 1 kΩ resistor | 2 | to buy |
-| 10 kΩ resistor | 2 | to buy |
-| 100 nF X7R capacitor, 2.5 mm pitch | 1 | to buy |
-| 10 µF 25 V X7R capacitor, 2.5 mm pitch, 4.07 mm thick at most, mounted lying (KEMET C320 class) | 1 | to buy |
-| 2×20 female header, 2.54 mm | 1 | to buy, once the pins above the amp are measured |
-| right-angle 1×2 pin header with its jumper cap | 2 | to buy |
-| male strip 2.54 mm, 23 pins cut in 9 + 5 + 9, for the RP2040-Zero | 1 | to buy |
+| 100 Ω resistor | 3 | in hand, fitted part not noted |
+| 1 kΩ resistor | 2 | in hand, about 1 kΩ read on the board |
+| 10 kΩ resistor | 2 | in hand, fitted part not noted |
+| 100 nF X7R capacitor, 2.5 mm pitch | 1 | in hand, fitted part not noted |
+| 10 µF 25 V X7R capacitor, 2.5 mm pitch, 4.07 mm thick at most, mounted lying (KEMET C320 class) | 1 | in hand, fitted part not noted: its thickness and place are to be measured |
+| 2×20 female header, 2.54 mm | 1 | in hand, fitted part not noted: its height is to be measured |
+| right-angle 1×2 pin header with its jumper cap | 2 | in hand, fitted part not noted |
+| male strip 2.54 mm, 23 pins cut in 9 + 5 + 9, for the RP2040-Zero | 1 | in hand, fitted part not noted |
 | USB cable that ends in USB-C, other end cut and [soldered under the Luckfox](enclosure-a.md#route-of-the-usb-cable-of-the-bridge) | 1 | to buy: with data wires, thin and supple, short or right-angle USB-C plug; about 100 mm are used, plus slack; price not read |
 | cable tie, 2.5 × 1.3 mm at most, holds that cable on tray 2 | 1 | to buy, price not read |
+
+## Battery to amp
+
+Reasons in [power.md](power.md#battery-to-amp), place in
+[enclosure-a.md](enclosure-a.md#wires-and-fuse-of-the-amp). Nothing here is bought. Prices read on
+2026-12-24, incl. 20 % VAT, excl. shipping.
+
+| Item | Qty | Shop, reference | Unit price | Total |
+|---|---|---|---|---|
+| JST XH 2-pin lead, AWG 22, about 30 cm, pack of 2 | 1 | UUGear (NL, ships worldwide), "JST XH2.54 2-Pin Connector Plug Wire Cable 22AWG 30cm" | €1.80 (€1.50 excl. VAT) | €1.80 |
+| In-line fuse holder 5 × 20 mm, 6.3 A | 1 | Reichelt, ESKA 121710 | €1.11 | €1.11 |
+| Fuse 5 × 20 mm, 3.15 A time-lag ceramic: one fitted, two spares | 3 | Reichelt, LITT 02153.15MXP | €0.76 | €2.28 |
+| Adhesive base for a cable tie, 13 × 13 mm | 1 | Reichelt, HT 151-02243 (MB2APT-A) | €1.06 | €1.06 |
+| Heat-shrink sleeve 3.2 → 1.6 mm, black, 200 mm, pack of 10: one piece cut to length | 1 | Reichelt, FREI SDH 3,2 SW | €0.33 | €0.33 |
+| | | | **Total** | **€6.58** |
+| Cable tie, 2.5 × 1.0 mm at most | 1 | | not read | |
+
+- The first lead of the pack plugs on BAT, its minus wire goes to the amp. The second gives the plus wire from
+  the holder to the amp; its connector is cut off.
+- The page of the lead gives neither its colours, nor its insulation, nor the maker of its contacts: to be
+  checked on receipt. Its shipping cost was not read.
+- The Waveshare module comes with one XH lead of about 15 cm with a connector at each end, gauge not published:
+  a spare, not the choice.
+- The holder comes without leads, its contacts are crimped. The wire they take is not published: try AWG 22,
+  its strands folded back if they are too thin, or crimp and solder on the bench.
+- The sleeve covers the plus wire between the module and the holder, the length that no fuse protects. Its wall is
+  0.40 mm once shrunk; it starts to shrink at 70 °C and is done at 115 °C (datasheet PX-55).
+- The speaker cable 11090 stays: 2 × 0.75 mm² does not enter an XH contact (0.33 mm² at most), it serves the
+  speaker only.
 
 ## Screws, inserts and small hardware
 
@@ -175,10 +206,11 @@ shipping.
 | Dayton DMA105-PR passive radiator | €13 |
 | UPS Module 3S (LAFVIN) and 3 18650 cells | €46 |
 | 12.6 V mains adapter | €10 |
+| Fuse, holder and wires from the battery to the amp | €7 |
 | Encoder, volume knob, switches, sensor, wiring | €20 |
 | Filament, 2 spools | €60 |
 | Inserts, screws, standoffs, magnets, feet (read prices only) | €29 |
-| **Total** | **€369** |
+| **Total** | **€376** |
 
 With the Louder Raspberry HAT instead of the Amp4: about €65 less. With the Innomaker
 AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype starts with the
@@ -210,4 +242,10 @@ AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
   [10274](https://www.audiophonics.fr/en/visserie-ecrous/inox-hex-nuts-a2-din934-m25x2mm-x10-p-10274.html)
 - Magnets: https://www.supermagnete.fr/eng/disc-magnets-neodymium/disc-magnet-6mm-2mm_S-06-02-N
 - Feet: https://www.reichelt.com/de/en/shop/product/adhesive_feet_20_6_mm_5_mm_black_6-pack-53677
+- Battery to amp:
+  [lead](https://www.uugear.com/product/jst-xh2-54-2-pin-connector-plug-wire-cable-22awg-30cm-2pcs),
+  [fuse holder](https://www.reichelt.com/fr/fr/shop/produit/porte-fusible_en_ligne_5_x_20_6_3_x_32_mm-376905),
+  [fuse](https://www.reichelt.com/fr/fr/shop/produit/fusible_5x20mm_3_15a_a_action_retardee_215-241931),
+  [adhesive base](https://www.reichelt.com/fr/fr/shop/produit/embase_adhesive_13x13_mb2apt-a_noire-341110),
+  [heat-shrink sleeve](https://www.reichelt.com/fr/fr/shop/produit/pack_de_10_gaines_thermoretractables_2_1_3_2_mm_noir-17406)
 - Matt PLA: https://www.3djake.com/bambu-lab/pla-matte

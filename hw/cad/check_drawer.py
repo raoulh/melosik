@@ -3,9 +3,11 @@
 import math
 from itertools import pairwise
 
-from check_assembly import DRAWER
-from envelopes import (VENDOR, luckfox_under, ribbon_path, screen_ribbon, ups_under, usb_joints, usb_tie,
-                       vendor_models)
+from build123d import FilletPolyline
+
+from check_assembly import DRAWER, way_out
+from envelopes import (VENDOR, amp_wire_paths, fuse_front, luckfox_under, ribbon_path, screen_ribbon,
+                       ups_under, usb_joints, usb_tie, vendor_models)
 from measure import HW, OVERLAP, overlap, spread
 from rear import REAR, lf_standoffs, ups_tray, vent_slots
 from shapes import *  # noqa: F403
@@ -57,6 +59,25 @@ def check_usb_link(report, parts, bought):
     for name in ("amp", "bridge", "rp2040", "luckfox"):
         report.gap(f"cable tie / {name}", tie, bought[name])
     report.gap("cable tie / loop of the ribbon", tie, ribbon_loop())
+
+
+def check_amp_supply(report, parts, bought):
+    fuse, drawer = bought["amp-fuse"], parts["drawer"]
+    for name in ("amp", "ups", "jack"):
+        report.gap(f"fuse holder of the amp / {name}", fuse, bought[name])
+    floor, half, b = UPS_TRAY["z0"] + d.E, d.TIE_BASE["side"] / 2, AMP_FUSE
+    # It touches the floor by design: the rest of the drawer is checked without the slab under it.
+    slab = in_block(box(b["x"] - 15, b["x"] + 15, -FAR, FAR, -FAR, floor))
+    report.gap("fuse holder of the amp / drawer, its floor apart", fuse, drawer - slab)
+    under = in_block(box(b["x"] - half, b["x"] + half, b["tie_y"] - half, b["tie_y"] + half, floor - 1, floor))
+    report.add(overlap(under, drawer) >= under.volume - OVERLAP, "plain floor under the whole base of the holder")
+    # The rear half stays tied: the front one needs room for the fuse to leave it.
+    way_out(report, "bench, fuse of the amp", {"front half of its holder": fuse_front()},
+            {"drawer": drawer, "ups": bought["ups"], "amp": bought["amp"]}, ((0, -60, 0),))
+    for name, points in amp_wire_paths().items():
+        used = FilletPolyline(*points, radius=AMP_WIRES["bend"]).length + 2 * AMP_WIRES["strip"]
+        report.add(used <= d.AMP_WIRE["length"],
+                   f"wire {name}: {used:.0f} mm with its ends, in a lead of {d.AMP_WIRE['length']:g} mm")
 
 
 def ribbon_used(out):

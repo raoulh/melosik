@@ -1,6 +1,6 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
-Visual reference: `current.html` (233 screens, openable via `file://`), `kit/kit.css` (tokens and components).
+Visual reference: `current.html` (280 screens, openable via `file://`), `kit/kit.css` (tokens and components).
 Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
@@ -16,7 +16,6 @@ next to them; section 9 is the complete table.
 | D3-B | Centered clock, two cards (alarm, playback) | Readable from afar |
 | D4-C | Browse: list or grid, toggle in the header | Both uses, a single gesture |
 | D5-A | Playback waveform (fallback D5-B simple bar) | Precomputed waveform; bar if unavailable or disabled |
-| D6-A | Volume: opaque banner at the bottom | No moving translucent panel |
 | D7-B | Alarm editing: ▲▼ hour/minute, long press = fast scroll, days as 88 px pills | No animated wheel |
 | D8-A | Ringing alarm: Snooze (amber) above, Stop (white) below | Big stacked blocks, safe gesture when half awake |
 | D9 | Three night themes on #000: amber #b8741a, dimmed white #8a8a8a, dark red #b81c1c | Chosen in settings, preview included |
@@ -46,15 +45,19 @@ next to them; section 9 is the complete table.
 | R8 S1-B | "Current playlist" is the second row of "Pick a source", below the built-in sound | The two sources picked in one touch come before the categories |
 | R8 S2-A | The current source is marked on its category row (filled dot and source name) | Visible before any browsing |
 | R8 A1-A | Alarms of an absent server: a banner with "Choose a server", alarms and add greyed | One explanation for the whole list, and one key to the fix |
+| R9 V1-B | Volume: banner at the top, replaces D6-A | It hides only the page title and, on Playback, the pill, for 2 s; transport keys and rows stay visible and touchable |
+| R9 P1-A | Repeat and shuffle: a pill in the Playback header opens a "Playback" sheet | Both states are read on the Playback screen without two more buttons |
+| R9 P1-B keys | Repeat and shuffle keys at the head of the queue, in addition to the pill | Practical |
+| R9 R1-B | Search: field at the top of the results, last five searches, results by category | A past search is run again with one touch, without typing |
 
 Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C leaves 4 touches (menu, Browse, Favorites, radio).
 
 ## 2. Screens (sections of current.html)
 Screen names are the section names of the mockup (the French name in parentheses).
-- Clock (Horloge) (29): day, no alarm or playback, LMS unreachable, no server found (EN, French, +30%), network down (banner), 3 nights, night without alarm, French translation, +30%, snooze by day (at rest, held, network down, no server), snooze by night (at rest and after a touch, three themes), built-in sound announced.
-- Now playing (Lecture) (12): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
-- Menu (3), Queue (File d'attente) (17), Browse (Parcourir) (11), Context menu (17), Alarms (Réveils) (33, including D7-B editing, source row, swiped row, delete confirm, Pick a source with its current source and unknown category, Alarm volume of one alarm, alarms of an absent server), Ringing alarm (Réveil qui sonne) (8, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (16, including night theme choice, Default alarm volume and Language).
-- Pressed states (7): each kind of target at rest and pressed (section 3).
+- Clock (Horloge) (33): day, no alarm or playback, LMS unreachable, no server found (EN, French, +30%), network down (banner), 3 nights, night without alarm, French translation, +30%, snooze by day (at rest, held, network down, no server), snooze by night (at rest and after a touch, three themes), built-in sound announced.
+- Now playing (Lecture) (28): playback pill and "Playback" sheet, volume banner, waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
+- Menu (4), Queue (File d'attente) (21), Browse (Parcourir) (31), Context menu (17), Alarms (Réveils) (33, including D7-B editing, source row, swiped row, delete confirm, Pick a source with its current source and unknown category, Alarm volume of one alarm, alarms of an absent server), Ringing alarm (Réveil qui sonne) (9, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (16, including night theme choice, Default alarm volume and Language).
+- Pressed states (8): each kind of target at rest and pressed (section 3).
 The Alarm volume screen is reached from the alarm editor and from Settings, Language from Settings.
 - Keyboard (18): Wi-Fi password (empty, typing with key popup, masked, revealed, 63 characters), pages "123" and "#+=", numeric pad and its error, in English, French and +30%.
 - LMS server (19): list, search, connecting, failures, no server, address typed, server set at start-up.
@@ -86,6 +89,34 @@ With a sheet open, Back closes the sheet and stays on the page. While a queue tr
 - Waiting and server error: top 360, height 360. Queue header menu: top 392, height 328, two rows of 100 px at y=504 and 608.
 - Banner over a list: 672×88 at (24, 608). Move hint: 672×80 at (24, 624).
 
+### Volume banner
+
+- 480×72 at (120, 4), opaque, the same shape, place and duration on every screen, ringing included.
+- Hidden after 2 s. It takes no touch. While shown it covers the page title and, on Playback, the pill.
+- Gap to the digit ink below: 16 px on the day clock, 8 px while ringing (the time is not moved), 110 px at night.
+- Night themes, figure on ground: amber #b8741a on #150e04, dimmed white #8a8a8a on #111111, dark red #b81c1c on #140404; rail #4a3310, #383838, #490c0c.
+
+### Playback pill and "Playback" sheet
+
+- Pill in the Playback header: touch area 360×88 at (180, 0), plate 72 high at y=8, rgba(0,0,0,.45). It shows the repeat and shuffle states; on a radio it reads "Live radio" (360×72 at (180, 8)) and is not a key.
+- Sheet: full-screen veil rgba(0,0,0,.6); opaque --card-solid panel 720×376 at y=344, top radius 28; title 36 px bold at (24, 344), 88 high; close key at (616, 344).
+- "Repeat" label at y=440 and "Shuffle" label at y=584, 40 high; three segments per row, 216×88 at x=24+i×228, y=484 and y=628, radius 20, icon and label, 28 px semibold, gap 10.
+- Selected segment: fill #fff, text #1a1214. Others: rgba(255,255,255,.14).
+
+### Queue mode keys
+
+- Two keys 328×88 at x=24 and x=368, y=100, radius 20, rgba(255,255,255,.16), 28 px semibold, gap 12. The rows start 103 px lower.
+
+### Search field and recent searches
+
+- Field at the top of the results; on the keyboard screen it is 576 wide at x=120, with a clear key.
+- Recent-search rows: 100 high, touch area 88, the search words and the day.
+
+### Round 9 components at other sizes
+
+- 480×480: everything scales (volume banner 320×53).
+- 800×480 and 1280×400: the banner is centred at the top, 480 wide; the pill sits in the middle of the header; the sheet is at most 720 wide and at 400 high takes almost the whole height; the queue keys stay at the head of the list; search follows the keyboard and list layouts.
+
 ### Pressed states
 
 They apply to the whole application, Back and the transport keys included.
@@ -108,6 +139,10 @@ They apply to the whole application, Back and the transport keys included.
 | Keyboard key white at rest (main key, Shift on) | #fff | `--card` layer over #fff |
 | Hold block (Stop during a snooze), 672×216, radius 28 | #fff | #e3d9dc fill advancing from the left while held |
 | Night Stop key, 672×176 | outlined, theme colour | layer of the theme colour at the strength of `--disc` |
+| Playback pill | plate rgba(0,0,0,.45) | plate rgba(255,255,255,.34) |
+| Sheet segment | rgba(255,255,255,.14), or --fg fill when selected | --fg fill, text #1a1214 |
+| Queue mode key | rgba(255,255,255,.16) | rgba(255,255,255,.34), inset 4 px --fg outline |
+| Search field | field | rgba(255,255,255,.3) fill, inset 4 px --fg outline |
 
 No pressed state is drawn for the black screens (night, ringing) beyond the white and amber keys of this
 table, nor for disabled keys: nothing else light ever flashes on them. A key that does nothing shows nothing.
@@ -137,6 +172,29 @@ waits for the server keeps its fill at half strength until the answer.
 - Night: #000, time + date + next alarm only, color of the chosen theme.
 - Settings list: seven rows of 90 px, in this order: Night theme, Waveform, Network, LMS server, Player, Alarm volume, Language. They fit 720×720 without scrolling; a smaller screen scrolls the list. The Network row shows the Wi-Fi name with its level icon, or "Wired". A server or a name set at start-up keeps its value, with a lock instead of the chevron.
 - Night theme preview: the Night theme list marks the current theme. Touching a theme shows it full screen with its name, the time, date and next alarm, three dots and "Use this theme". A swipe or the knob moves between themes. "Use this theme" applies it and returns to the list; the close key (top left, 88×88) or Back returns to the list and changes nothing.
+
+### Volume
+
+The banner of section 3 appears on each volume change and leaves 2 s after the last one. It takes no touch, so what it covers answers as before.
+
+### Playback modes
+
+- A choice in the "Playback" sheet applies at once; the sheet stays open.
+- A queue key advances one state per touch: repeat off, one, all; shuffle off, tracks, albums.
+- Rest: pill and keys show the values of the player.
+- Waiting: during a move, and while a change is not confirmed, greyed.
+- Server or network lost: last known value, greyed, on the pill and the keys.
+- Radio: "Live radio" instead of the pill, not a key.
+- Empty or loading queue: the queue keys are absent.
+- The last queue rows run past the bottom edge; the list scrolls.
+
+### Search
+
+- The field stays at the top of the results. A touch on it, or on a recent search, runs the search again or edits it.
+- The last five searches form a single list, kept in the data partition.
+- A search limited to a category leads straight to its results; otherwise results are grouped by category.
+- Back goes from the results to the search page, then to Browse.
+- "Searching…", no result and server lost each have their screen.
 
 ### Snooze on the Clock
 
@@ -258,6 +316,7 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 - No row follows the finger to move a track.
 - The fill of the hold block advances in small opaque surfaces.
 - The night Stop key appears without sliding.
+- The volume banner and the "Playback" sheet are opaque. Small areas are redrawn: about 34,560 px (480×72) when the banner appears, the 360×72 pill only when a mode changes, one 328×88 queue key, or the whole list if the order changes; only the 720×376 sheet slides, over a fixed veil. Estimates, not measured on the board.
 
 ## 6. Measured contrast (headless Chrome, pixel by pixel, worst pixel of each text's rectangle)
 Background rendered without text, WCAG ratio with the real text. Thresholds: 4.5:1 normal text, 3:1 large text (28 px and up = large).
@@ -273,6 +332,8 @@ Not measured: text on the other screens (lists, grids: backgrounds darkened the 
 
 Round 8 screens: amber night text (#b8741a) is 5.5:1, computed on pure black; dark red is 3.22:1, computed on pure black, over the large-text threshold of 3:1 and under 4.5:1, to be judged on the real screen; greyed rows measure 3.73 to 4.34:1.
 
+Round 9 screens: contrast is not verified. The automated measure gave different results on two runs of the same new screens (ratios near 1.1 for dark ink on white keys, evident capture artefacts). White on the sheet ground (--card-solid #1f1618) is 17.7:1, computed from the tokens. The night-theme banner texts reuse the night colours, to be judged on the real screen.
+
 ## 7. Checks
 Done on the 202 screens (headless DOM check and hit test): all 720×720, no text under 28 px, no target under 88 px. The deviations reported on the 167 earlier screens are unchanged: clamp of long texts, rows translated out of the screen by a swipe, content left under an overlay. The 35 screens added by round 7 report one kind only: the "Added to end" banner drawn over the list, on purpose. What lies behind a sheet is not checked. The older screens have French and +30% versions (the dark red ringing screen has French only); not every round 7 screen has both.
 Contrast of the D12 to D15 screens: AA, except the dark red theme: #b81c1c on #000 gives 3.22:1, above the large-text threshold (3:1) and below 4.5:1, on the dark red night time, the ringing screen and the theme preview (date and next alarm are 28 px). Captures looked at, icons included.
@@ -280,12 +341,15 @@ Keyboard, LMS server, Player name, Network and Night theme preview (80 screens) 
 The contrast of the round 7 screens and of the pressed states is not measured.
 Round 8 (233 screens): the layout check reports the same 63 deviations before and after integrating the 31 added screens, none new.
 
+Round 9 (280 screens): the layout check goes from 63 deviations to 135. The 72 new ones were examined and are expected: queue rows past the bottom edge, the banner and the sheet over touch areas, an overlay over the queue keys, the 8 px gap while ringing. The ringing screen with the banner was not reviewed by eye.
+
 Not done: contrast measured separately on the French and +30% variants (same colours as English), rendering on the Cortex-A7 target, real Slint/LVGL fonts, real LMS data, animation performance.
 
 ## 8. Open questions
 1. Dark red night theme: #b81c1c is to be judged in the dark on the real screen.
 2. Player name with the server unreachable: "Saved on this player only", sent to the server when it returns, is a proposal not yet validated.
 3. The entries under the three keys of a menu come in the language of the server, the rest of the sheet in the language of the player: a sheet can mix the two when they differ.
+4. No screen offers to clear the recent searches.
 
 ## 9. On-screen strings (EN / FR)
 Complete list of the labels shown by `current.html`; the catalogue of the app is built from it.
@@ -524,6 +588,21 @@ which is the reference for the catalogue.
 | Alarms, absent server, banner text | Its alarms ring with the built-in sound. | Ses réveils sonnent avec le son intégré. |
 | Alarms, absent server, key | Choose a server | Choisir un serveur |
 | Alarms, absent server, touch on a greyed item | Cannot be edited without {server} | Modification impossible sans {server} |
+| Playback sheet, title | Playback | Lecture |
+| Playback sheet, label | Repeat | Répéter |
+| Playback sheet, label | Shuffle | Aléatoire |
+| Repeat, segments | Off / One track / All | Non / Un titre / Tout |
+| Shuffle, segments | Off / Tracks / Albums | Non / Titres / Albums |
+| Queue key, repeat | Repeat: off / one / all | Répéter : non / un / tout |
+| Queue key, shuffle | Shuffle: off / tracks / albums | Aléatoire : non / titres / albums |
+| Playback header, radio | Live radio | En direct |
+| Search field | Search… | Rechercher… |
+| Recent search, day | Yesterday | Hier |
+| Search, running | Searching… | left to the implementation |
+| Search, results of a category | {n} result(s) | {n} résultat(s) |
+| Search, one artist | 1 result: {name} | 1 résultat : {name} |
+| Search, no result | No result | Aucun résultat |
+| Search, no result, hint | Touch the field to correct | Toucher le champ pour corriger |
 
 The context menu reuses "Loading…", "Server unreachable", "Retry", "Cancel" and "Couldn’t do that" (action refused) from the rows above.
 

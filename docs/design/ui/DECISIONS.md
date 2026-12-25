@@ -15,7 +15,7 @@ No direction round: the style is fixed by the brief's reference.
 ```
 ## Melosik feedback — round 2
 - D5 (Track progress): A — A and if not possible B as a fallback. We'll look at the technical side later
-- D6 (Visual volume feedback): A
+- D6 (Visual volume feedback): A (replaced by V1-B, round 9)
 - D9 (Night mode): All 3 are ok. It will be configurable.
 - D10 (Font): The preview is the same in my browser, I have the same fonts twice, replaced by my browser.
 - Q1 (Favorite in 3 touches from the clock): that's ok
@@ -31,7 +31,7 @@ No direction round: the style is fixed by the brief's reference.
 - D4 C: list (level 1) then cover art grid (level 2). Reason: user's choice (R1).
 - D5 A: progress as a waveform. Fallback B (simple bar with a cursor) if the waveform is
   technically impossible; both states are in current.html. Reason: user's choice (R2).
-- D6 A: volume feedback as an opaque banner at the bottom. Reason: user's choice (R2).
+- D6 A: volume feedback as an opaque banner at the bottom. Reason: user's choice (R2). (replaced by V1-B, round 9)
 - D9: the 3 night colors (amber, dimmed white, dark red) are delivered as themes selectable in
   the settings. Reason: "all 3 are ok, it will be configurable" (R2).
 
@@ -264,3 +264,26 @@ No reason was given.
 - A1-C: discreet list, explanation on touch.
 
 The points of round 8 are closed.
+
+## Round 9 feedback (copied as is)
+
+## Retour Melosik UI — round 9
+- V1 (Forme et place de la surcouche de volume) : B
+- P1 (Place du repeat et du shuffle) : A — On ajoute aussi sur la vue Queue comme B, car c'est bien pratique.
+- L1 (Lire une liste entière) : J'aime bien le A pour le design de l'item "tout lire", mais j'aime aussi le C avec les details de l'album, pochette et le nombre de titre etc... Il manque sur C le bouton "ajouter a la fin" qui est tres pratique
+- R1 (Parcours de la recherche) : B
+
+## Locked (R9)
+
+- V1-B: volume banner at the top, replaces D6-A.
+- P1-A: playback pill and "Playback" sheet, with the two queue keys taken from P1-B ("bien pratique").
+- R1-B: search with the last five searches and results by category.
+- L1 (read a whole list): a mix was asked; deferred to round 10.
+
+## Rejected (R9)
+
+- V1-A: volume column on the left side.
+- V1-C: volume band on the waveform.
+- P1-B as the only place: not chosen; its queue keys are kept.
+- P1-C: capsule with the transport keys; two more buttons next to previous and next.
+- R1-A, R1-C: not chosen, no reason given.

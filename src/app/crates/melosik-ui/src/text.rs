@@ -967,7 +967,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 154] = [
+    const LABELS: &[Label] = &[
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -1126,7 +1126,7 @@ mod tests {
 
     #[test]
     fn every_label_is_translated() {
-        for label in LABELS {
+        for &label in LABELS {
             let en = Lang::En.label(label);
             let fr = Lang::Fr.label(label);
             assert!(!en.is_empty() && !fr.is_empty());

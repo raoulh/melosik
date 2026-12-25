@@ -8,6 +8,7 @@ use melosik_core::{
     CoverRef, ItemEntry, ItemMenu, KnownAction, LmsAction, LmsAnswer, LmsFailure, LmsReply,
     NowPlaying, QueuePage, Track, UiCommand, UiUpdate,
 };
+use slint::Model as _;
 
 use super::browse::{Covers, Sink, command};
 use super::sheet::lengthened;
@@ -35,6 +36,10 @@ pub enum Kind {
     PlayRefused,
     /// The menu of the fourth track.
     TrackMenu,
+    /// The menu of the track being played, the first one.
+    PlayingMenu,
+    /// The menu of the only track, being played.
+    OnlyMenu,
     /// The fourth track on its way to a place not chosen yet.
     Moving,
     /// The third track swiped, its key shown.
@@ -123,11 +128,12 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
     );
     let screens = crate::wire_pages(ui, browse, queue.clone()).with_sheet(sheet);
     let empty = scene.kind == Kind::Empty;
-    let tracks = if empty {
-        Vec::new()
-    } else {
-        playlist(scene.kind == Kind::LongText)
-    };
+    let mut tracks = playlist(scene.kind == Kind::LongText);
+    match scene.kind {
+        Kind::Empty => tracks.clear(),
+        Kind::OnlyMenu => tracks.truncate(1),
+        _ => {}
+    }
     let np = NowPlaying {
         index: (!empty).then_some(0),
         tracks: tracks.len() as u32,
@@ -198,31 +204,42 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
 fn edit(ui: &AppWindow, scene: QueueScene, screens: &Screens, sink: &Sink) -> Result<(), String> {
     if !matches!(
         scene.kind,
-        Kind::TrackMenu | Kind::Menu | Kind::Moving | Kind::Swiped | Kind::Clearing
+        Kind::TrackMenu
+            | Kind::PlayingMenu
+            | Kind::OnlyMenu
+            | Kind::Menu
+            | Kind::Moving
+            | Kind::Swiped
+            | Kind::Clearing
     ) {
         return Ok(());
     }
     // The window tells a change of page at its next turn, and that closes a sheet or a row
     // already open.
     crate::render::advance_clock(Duration::ZERO);
+    let menu = match scene.kind {
+        Kind::TrackMenu | Kind::Moving => Some((3, track_menu(scene.lang))),
+        Kind::PlayingMenu | Kind::OnlyMenu => Some((0, playing_menu(scene.lang))),
+        _ => None,
+    };
+    if let Some((row, menu)) = menu {
+        open_sheet(ui, || ui.invoke_queue_item_menu(row));
+        let last = sink.sent.borrow().last().cloned();
+        if let Some(UiCommand::Lms(request)) = last {
+            let answer = LmsAnswer {
+                ticket: request.ticket,
+                result: Ok(LmsReply::ItemMenu(menu)),
+            };
+            screens.answer(ui, answer);
+        }
+    }
     match scene.kind {
-        Kind::TrackMenu | Kind::Moving => open_sheet(ui, || ui.invoke_queue_item_menu(3)),
         Kind::Menu | Kind::Clearing => open_sheet(ui, || ui.invoke_queue_menu()),
         Kind::Swiped => {
             ui.invoke_queue_swiped(2, -1.0, 0.0);
             ui.invoke_queue_swipe_released();
         }
         _ => {}
-    }
-    if matches!(scene.kind, Kind::TrackMenu | Kind::Moving) {
-        let last = sink.sent.borrow().last().cloned();
-        if let Some(UiCommand::Lms(request)) = last {
-            let answer = LmsAnswer {
-                ticket: request.ticket,
-                result: Ok(LmsReply::ItemMenu(track_menu(scene.lang))),
-            };
-            screens.answer(ui, answer);
-        }
     }
     match scene.kind {
         Kind::Moving => ui.invoke_sheet_key(2),
@@ -231,8 +248,11 @@ fn edit(ui: &AppWindow, scene: QueueScene, screens: &Screens, sink: &Sink) -> Re
     }
     crate::render::advance_clock(Duration::from_secs(1));
     let sheet = ui.get_sheet_open();
+    let dims = |expected| sheet && ui.get_sheet_keys().iter().map(|k| k.dim).eq(expected);
     let reached = match scene.kind {
         Kind::TrackMenu => sheet && ui.get_sheet().state == crate::SheetState::Ready,
+        Kind::PlayingMenu => dims([true, true, false]),
+        Kind::OnlyMenu => dims([true; 3]),
         Kind::Menu => sheet,
         Kind::Moving => !sheet && ui.get_queue_data().moving,
         Kind::Swiped => ui.get_queue_swipe().open,
@@ -255,25 +275,6 @@ fn open_sheet(ui: &AppWindow, open: impl FnOnce()) {
 
 fn track_menu(lang: Lang) -> ItemMenu {
     let run = || command("playlistcontrol", false);
-    // LMS words its entries in the language of the player.
-    let texts = match lang {
-        Lang::En => [
-            "Save to Favorites",
-            "Artist: Daft Punk",
-            "Album: Random Access Memories",
-        ],
-        Lang::Fr => [
-            "Enregistrer dans les favoris",
-            "Artiste : Daft Punk",
-            "Album : Random Access Memories",
-        ],
-    };
-    let commands = [
-        command("favorites add", false),
-        command("browselibrary items", true),
-        command("browselibrary items", true),
-    ];
-    let entries = texts.into_iter().zip(commands);
     ItemMenu {
         title: None,
         known: vec![
@@ -281,13 +282,43 @@ fn track_menu(lang: Lang) -> ItemMenu {
             (KnownAction::PlayNext, run()),
             (KnownAction::Remove, run()),
         ],
-        entries: entries
-            .map(|(text, command)| ItemEntry {
-                text: text.to_owned(),
-                command,
-            })
-            .collect(),
+        entries: entries(lang, "Daft Punk", "Random Access Memories"),
     }
+}
+
+/// LMS leaves out what would do nothing on the track being played.
+fn playing_menu(lang: Lang) -> ItemMenu {
+    ItemMenu {
+        title: None,
+        known: vec![(KnownAction::Remove, command("playlistcontrol", false))],
+        entries: entries(lang, "Afro Medusa", "Pasilda"),
+    }
+}
+
+fn entries(lang: Lang, artist: &str, album: &str) -> Vec<ItemEntry> {
+    // LMS words its entries in the language of the player.
+    let texts = match lang {
+        Lang::En => [
+            "Save to Favorites".to_owned(),
+            format!("Artist: {artist}"),
+            format!("Album: {album}"),
+        ],
+        Lang::Fr => [
+            "Enregistrer dans les favoris".to_owned(),
+            format!("Artiste : {artist}"),
+            format!("Album : {album}"),
+        ],
+    };
+    let commands = [
+        command("favorites add", false),
+        command("browselibrary items", true),
+        command("browselibrary items", true),
+    ];
+    texts
+        .into_iter()
+        .zip(commands)
+        .map(|(text, command)| ItemEntry { text, command })
+        .collect()
 }
 
 /// Touches the third track and refuses its play. Without a command there is no banner, and the
@@ -367,7 +398,7 @@ fn lengthen(ui: &AppWindow, kind: Kind) {
             confirm.ok = "Clear it all".into();
             ui.set_queue_confirm(confirm);
         }
-        Kind::Tracks | Kind::LongText | Kind::Loading => {}
+        Kind::Tracks | Kind::LongText | Kind::Loading | Kind::PlayingMenu | Kind::OnlyMenu => {}
     }
     ui.set_queue_data(data);
 }

@@ -49,6 +49,8 @@ const SCREENS: &[(&str, usize)] = &[
     ("queue-empty", 2),
     ("queue-error", 2),
     ("queue-track-menu", 8),
+    ("queue-playing-menu", 6),
+    ("queue-only-menu", 5),
     ("queue-move", 8),
     ("queue-swiped", 15),
     ("queue-menu", 2),

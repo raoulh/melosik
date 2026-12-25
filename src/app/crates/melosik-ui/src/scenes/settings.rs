@@ -26,6 +26,7 @@ pub(super) fn posted(language: Language) -> SettingsView {
             port: 9000,
         }),
         server_locked: false,
+        network_chosen: true,
         not_kept: None,
         night_theme: NightTheme::Amber,
     }

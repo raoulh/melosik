@@ -42,6 +42,8 @@ pub enum SettingChange {
     Language(Language),
     Waveform(bool),
     NightTheme(NightTheme),
+    /// A network was joined, or the choice skipped: the first start does not ask again.
+    NetworkChosen,
 }
 
 /// Where the web server of LMS answers.
@@ -74,6 +76,8 @@ pub struct SettingsView {
     pub server: Option<ServerAddress>,
     /// The server was given at start-up: the screen cannot change it.
     pub server_locked: bool,
+    /// A network was joined or skipped once: the first start asks for none.
+    pub network_chosen: bool,
     /// Why a change applies but is lost at the next restart, when it is.
     pub not_kept: Option<NotKept>,
 }

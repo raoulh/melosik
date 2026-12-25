@@ -1,18 +1,42 @@
 //! The text of the field split in lines, with the cursor always on one of those shown.
 
-use super::field::Field;
+use super::field::{Field, wiped};
 
 /// The lines of the field.
 pub const SHOWN: usize = 2;
 const MASK: &str = "•";
 
-#[derive(Clone, Debug, Default, PartialEq)]
+// What a drop wipes cannot be read back afterwards: a test only sees this count.
+#[cfg(test)]
+thread_local! {
+    pub(super) static WIPED_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[derive(Clone, Default, PartialEq)]
 pub struct Lines {
     pub shown: [String; SHOWN],
     /// How many of them are used: a single one is centred in the field.
     pub used: usize,
     pub caret_line: usize,
     pub caret_x: f32,
+}
+
+/// A password shown in clear must not reach the logs.
+impl std::fmt::Debug for Lines {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lines")
+            .field("used", &self.used)
+            .field("caret_line", &self.caret_line)
+            .field("caret_x", &self.caret_x)
+            .finish_non_exhaustive()
+    }
+}
+
+/// They may hold a password shown in clear.
+impl Drop for Lines {
+    fn drop(&mut self) {
+        self.wipe();
+    }
 }
 
 impl Lines {
@@ -26,12 +50,25 @@ impl Lines {
         for (to, line) in shown.iter_mut().zip(&lines[first..]) {
             *to = line.concat();
         }
+        let before = lines[caret.line][..caret.col].concat();
+        let caret_x = measure(&before);
+        wiped(before);
         Self {
             shown,
             used: (lines.len() - first).min(SHOWN),
             caret_line: caret.line - first,
-            caret_x: measure(&lines[caret.line][..caret.col].concat()),
+            caret_x,
         }
+    }
+
+    pub(super) fn wipe(&mut self) -> [Vec<u8>; SHOWN] {
+        let left = self
+            .shown
+            .each_mut()
+            .map(|line| wiped(std::mem::take(line)));
+        #[cfg(test)]
+        WIPED_BYTES.set(WIPED_BYTES.get() + left.iter().map(Vec::len).sum::<usize>());
+        left
     }
 }
 

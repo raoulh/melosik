@@ -70,11 +70,30 @@ const SCREENS: &[(&str, usize)] = &[
     ("server-not-answering", 3),
     ("server-fixed", 1),
     ("settings-server-fixed", 7),
+    ("clock-network-down", 3),
+    ("clock-network-down-fr", 4),
+    ("settings-network", 7),
+    ("network-list", 4),
+    ("network-list-many", 6),
+    ("network-password", 33),
+    ("network-connecting", 2),
+    ("network-wrong-password", 3),
+    ("network-connected", 4),
+    ("network-details", 2),
+    ("network-forget", 2),
+    ("network-none", 2),
+    ("network-first-start", 4),
 ];
 
 /// A letter is typed as the finger lands: it stays lit with its popup until the finger leaves,
 /// so these keys are not asked to go out under a finger that slides away.
-const KEYBOARDS: &[&str] = &["name", "name-empty", "address", "server-entry"];
+const KEYBOARDS: &[&str] = &[
+    "name",
+    "name-empty",
+    "address",
+    "server-entry",
+    "network-password",
+];
 
 /// Screens that slide as a whole to the left or to the right.
 const SLIDING: &[&str] = &[
@@ -86,6 +105,8 @@ const SLIDING: &[&str] = &[
     "now-no-server",
     "clock-no-server",
     "clock-server-search",
+    "clock-network-down",
+    "clock-network-down-fr",
     "night-preview-amber",
 ];
 
@@ -546,6 +567,10 @@ const NOT_KEYS: &[(&str, &str)] = &[
     (
         "WheelArea",
         "a number turned by dragging, it moves under the finger",
+    ),
+    (
+        "NearArea",
+        "only tells that a finger is on a list, its rows are keys",
     ),
     ("Banner", "swallows the touches meant for what it covers"),
     (

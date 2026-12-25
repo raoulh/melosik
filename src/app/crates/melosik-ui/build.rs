@@ -9,7 +9,7 @@ use swash::zeno::Format;
 // Font sizes of the SPEC tokens (px at 720×720) and the planned scales: 400 px (centered
 // square of 1280×400), 480 px (480×480 and 800×480), 720 and 1080 px. A size computed at run
 // time outside this list is drawn from the nearest embedded size.
-const BASE_SIZES: [f32; 5] = [28.0, 32.0, 36.0, 80.0, 200.0];
+const BASE_SIZES: [f32; 6] = [28.0, 32.0, 36.0, 40.0, 80.0, 200.0];
 const SIDES: [f32; 4] = [400.0, 480.0, 720.0, 1080.0];
 
 const FONT: &str = "fonts/Cantarell-VF.otf";

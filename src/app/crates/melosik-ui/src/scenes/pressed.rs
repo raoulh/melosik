@@ -76,6 +76,12 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         held(60.0, 44.0),
     ),
     ("pressed-server-row", "server-list", held(360.0, 253.0)),
+    ("pressed-network-row", "network-list", held(360.0, 356.0)),
+    (
+        "pressed-network-banner",
+        "clock-network-down-fr",
+        held(360.0, 355.0),
+    ),
     (
         "pressed-search-again",
         "clock-no-server",

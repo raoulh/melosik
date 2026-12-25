@@ -169,7 +169,7 @@ waits for the server keeps its fill at half strength until the answer.
 - English letter rows: qwert, yuiop, asdfg, hjkl., zxcv + Shift, bnm + Delete (two cells). French: azert, yuiop, qsdfg, hjklm, wxc + Shift (wide), vbn + Delete (wide).
 - Page "123": 1234567 / 890-_.: / /@!?#$% / &*+=,() then "abc", "#+=", space, Delete, primary key. Page "#+=": the signs '";<>[] / {}\|^~` then "abc", "123", space, Delete, primary key.
 - Shift applies to one letter, then releases. Delete removes the character before the cursor. A tap in the field places the cursor; the knob moves it by one character. A key popup shows the character being typed.
-- Limits: 63 characters for a Wi-Fi password, shown as "n/63"; "Connect" is greyed under 8 characters. A field at its limit takes no more characters. "Save" is greyed while the player name is empty.
+- Limits: 63 bytes for a Wi-Fi password, shown as "n/63"; "Connect" is greyed under 8. An accented letter counts for two or more (corrected 2026-12-24). A field at its limit takes no more characters. "Save" is greyed while the player name is empty.
 - A password is masked; the eye key shows it.
 - Address: IP address or host name, optional port, 9000 by default. The numeric pad has 1 to 9, ".", "0", ":", a ":9000" key, Delete, "abc" (letters, for a host name) and the primary key. A malformed address shows "Not a valid address" in the field and greys the primary key until the text changes. The primary key of the pad is 140 px wide: its label holds about 10 characters.
 - The close key (top left) and Back leave the keyboard for the screen that opened it and drop what was typed.
@@ -180,8 +180,12 @@ waits for the server keeps its fill at half strength until the answer.
 - A protected network opens the keyboard; an open one connects at once. "Connecting…" carries the network name and "Cancel", which returns to the list.
 - Wrong password: "Wrong password", with "Correct it" (keyboard, text kept) and "Cancel" (list).
 - A connected network opens its detail (signal, IP address, "Forget this network"). Forgetting asks for confirmation and says that without a cable the player goes offline.
-- First start: "Choose your network", with "Skip".
-- Back: detail and failure return to the list, the list returns to Settings.
+- First start: "Choose your network", with "Skip". It shows over the Clock when there is no cable, no known network, and none was ever chosen or skipped; a ringing alarm covers it (added 2026-12-24).
+- Back: detail and failure return to the list, the list returns to Settings, or to the Clock when its "No network" banner opened it.
+- Other ends of a join, drawn like "Wrong password" (added 2026-12-24): not found, no answer, Wi-Fi unavailable, cannot join. "Retry" tries again with the same password, "Cancel" returns to the list. A network the player cannot join is dimmed in the list, and its page says why, with "OK".
+- A network joined or forgotten but not saved says so on its own page, with "OK" (added 2026-12-24).
+- A name shown with several protections says so under it (added 2026-12-24).
+- Without a cable and without a Wi-Fi service, the page says which of the two is missing (added 2026-12-24).
 
 ### LMS server
 
@@ -452,20 +456,43 @@ which is the reference for the catalogue.
 | Network, row detail | Connected · {ip} | Connecté · {ip} |
 | Network, row detail | Connected | Connecté |
 | Network, row detail | Open network | Réseau ouvert |
+| Settings, network values (added 2026-12-24) | Wired / Not connected | Filaire / Non connecté |
+| Network, row detail, several protections (added 2026-12-24) | Connected · several protections / Open · several protections / Several protections | Connecté · plusieurs protections / Ouvert · plusieurs protections / Plusieurs protections |
+| Network, row detail, network that cannot be joined (added 2026-12-24) | Not supported | Non pris en charge |
 | Network, connecting | Connecting… | Connexion… |
 | Dialog, button | Cancel | Annuler |
 | Network, failure | Wrong password | Mot de passe refusé |
 | Network, failure text | {ssid} did not accept it. What you typed is kept. | {ssid} ne l’a pas accepté. Votre saisie est conservée. |
 | Network, button | Correct it | Corriger |
+| Network, failure text, password saved earlier (added 2026-12-24) | {ssid} did not accept the saved password. | {ssid} n’a pas accepté le mot de passe enregistré. |
+| Network, failure (added 2026-12-24) | Network not found | Réseau introuvable |
+| Network, failure text (added 2026-12-24) | {ssid} is no longer in range. | {ssid} n’est plus à portée. |
+| Network, failure (added 2026-12-24) | No answer | Pas de réponse |
+| Network, failure text (added 2026-12-24) | {ssid} is there but did not answer in time. | {ssid} est là mais n’a pas répondu à temps. |
+| Network, failure, Wi-Fi service absent (added 2026-12-24) | Wi-Fi unavailable | Wi-Fi indisponible |
+| Network, failure text, Wi-Fi service absent (added 2026-12-24) | The Wi-Fi service does not answer. Try again in a moment. | Le service Wi-Fi ne répond pas. Réessayez dans un instant. |
+| Network, failure, refused, or a network that cannot be joined (added 2026-12-24) | Cannot join this network | Connexion impossible |
+| Network, failure text, refused by the service or name or password that cannot be stored (added 2026-12-24) | The Wi-Fi service did not accept this network or its password. | Le service Wi-Fi n’accepte pas ce réseau ou son mot de passe. |
+| Network, text, network that cannot be joined (added 2026-12-24) | {ssid} uses a protection the player cannot join. | {ssid} utilise une protection que le lecteur ne gère pas. |
+| Network, button (added 2026-12-24) | Retry | Réessayer |
 | Network, done | Connected to {ssid} | Connecté à {ssid} |
-| Network, detail | Signal: good | Signal : bon |
+| Network, done but not saved, text (added 2026-12-24) | It could not be saved: it will be lost at the next start. | Il n’a pas pu être enregistré : il sera oublié au prochain démarrage. |
+| Network, detail | Signal: good / fair / weak (fair and weak added 2026-12-24) | Signal : bon / moyen / faible |
 | Network, detail | IP address: {ip} | Adresse IP : {ip} |
+| Network, detail, no address (added 2026-12-24) | No IP address yet | Pas encore d’adresse IP |
 | Network, detail button | Forget this network | Oublier ce réseau |
 | Network, confirmation | Forget {ssid}? | Oublier {ssid} ? |
 | Network, confirmation text | The password is erased. Without a cable, the player goes offline. | Le mot de passe est effacé. Sans câble, le lecteur sera hors ligne. |
 | Network, confirmation button | Forget | Oublier |
+| Network, forgotten but not saved (added 2026-12-24) | Not saved | Non enregistré |
+| Network, forgotten but not saved, text (added 2026-12-24) | {ssid} is still stored on the player, with its password if it has one. It comes back at the next start. | {ssid} est encore enregistré dans le lecteur, avec son mot de passe s’il en a un. Il reviendra au prochain démarrage. |
+| Network, forget without an answer (added 2026-12-24) | Network not forgotten | Réseau non oublié |
+| Network, forget without an answer, text (added 2026-12-24) | {ssid} may still be known: the Wi-Fi service did not answer. | {ssid} est peut-être encore connu : le service Wi-Fi n’a pas répondu. |
 | Network, empty | No network in range | Aucun réseau à portée |
 | Network, empty text | Check that the router is on and close enough. | Vérifiez que la box est allumée et assez proche. |
+| Network, first search (added 2026-12-24) | Looking for networks… | Recherche des réseaux… |
+| Network, no Wi-Fi and no cable (added 2026-12-24) | No cable plugged in | Aucun câble branché |
+| Network, no Wi-Fi and no cable, text (added 2026-12-24) | Plug in a network cable. | Branchez un câble réseau. |
 | Network, first start title | Choose your network | Choisissez votre réseau |
 | Network, first start button | Skip | Passer |
 | Context menu, key | Play | Lire |

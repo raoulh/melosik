@@ -649,8 +649,9 @@ then touches no network.
   files, and done at once on a clean stop. Alarm and identity writes are immediate.
 - **`settings.toml`** holds only what the user changed: a missing key means "never
   changed", and the config or the built-in default decides. Keys: `language` (`"en"` or
-  `"fr"`, default English), `night_theme` (`"amber"`, `"white"` or `"red"`, default amber) and
-  `waveform` (boolean, over `ui.waveform`).
+  `"fr"`, default English), `network_chosen` (true once a network was joined from the screen, or
+  the choice skipped, at the first start), `night_theme` (`"amber"`, `"white"` or `"red"`,
+  default amber) and `waveform` (boolean, over `ui.waveform`).
   - A known key with an unusable value counts as never changed, with a warning in the log.
   - An unknown key is ignored, kept, and written back as it was read. Adding a key
     therefore does not change `version`: going back to an older app loses nothing.

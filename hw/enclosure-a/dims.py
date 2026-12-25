@@ -27,9 +27,10 @@ PR = dict(x=56.0, z=60.0, flange=104.0, flange_t=3.0, cut=98.0, cone=83.0,
 CHAMBER_DISPLACEMENT_L = 0.20  # RS100-4 envelope in its STEP file, upper bound
 
 # thick and rim were measured by hand on the part: the whole screen, and the glass with its adhesive
-# tape. mod_* is the module behind the glass. To be measured: corner, the corner radius of the glass,
-# and mod_*, its size and its offsets from the left and bottom edges of the glass, read on photos.
-SCREEN = dict(x=159.5, z=62.0, glass=84.0, window=74.0, thick=3.34, rim=1.35, corner=1.0,
+# tape. The corners of the glass are square, seen on the part. mod_* is the module behind the glass.
+# To be measured: glass, its side, from the vendor drawing alone, and mod_*, the size of the module and
+# its offsets from the left and bottom edges of the glass, read on photos.
+SCREEN = dict(x=159.5, z=62.0, glass=84.0, window=74.0, thick=3.34, rim=1.35,
               mod_w=76.4, mod_h=78.5, mod_left=4.2, mod_low=0.5)
 # low: bottom edge of the adapter above the one of the glass, to be measured.
 ADAPTER = dict(w=35.0, h=21.0, t=4.0, low=8.0)

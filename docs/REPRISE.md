@@ -9,10 +9,12 @@ State as of 2026-12-25.
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
   2026-12-25, in matt white for this prototype; the drawer and the rear cap wait for measurements.
+  The first printed face did not take the glass: its corners are square, the model follows (SQ-126).
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - On the bench since 2026-12-25, the Luckfox runs the board image and plays through the bridge and the
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on PoE: a powered USB-C takes the only USB controller from the bridge.
+  It runs the image of SQ-119 since that evening, confirmed on slot A.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -269,7 +271,7 @@ State as of 2026-12-25.
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
   A/B eMMC layout with slot A filled; `boot.img` 3.7 MiB, `rootfs.img` 17.2 MiB at SQ-4. It runs on
-  the board since 2026-12-25, once repaired by hand (SQ-119): [software/system.md](software/system.md#pico-ultra-w-image).
+  the board since 2026-12-25, as built since SQ-119: [software/system.md](software/system.md#pico-ultra-w-image).
   A `/data` holding another filesystem is never formatted (SQ-56): BusyBox `blkid` runs
   before any repair, and a signature it knows (FAT, exFAT, NTFS, swap, LUKS…) puts a tmpfs
   on `/data` until the partition is reformatted by hand; unknown bytes and the head of an
@@ -367,8 +369,11 @@ State as of 2026-12-25.
   part 1 of `scratch/SQ-91/notes.md`.
 - SQ-113: the steps of `scratch/SQ-113/notes.md` with two servers (the usual one stopped, an alarm
   rings, Stop, its return).
-- SQ-119: the steps of `scratch/SQ-119/notes.md`, slot A of the board first.
+- SQ-119: a start after a power cut, the bridge unplugged (3.3) and a `rauc install`; the rest of
+  `scratch/SQ-119/notes.md` passed, except `aplay` on the default device (3.2).
 - SQ-104: the steps of `scratch/SQ-104/notes.md`, the move mode first.
+- SQ-126: measure the glass of the screen and lay it in the face (`scratch/SQ-126/notes.md`).
+- SQ-127: two starts from power off, a finger on the screen after each (`scratch/SQ-127/notes.md`).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -515,10 +520,10 @@ State as of 2026-12-25.
 
 ## Next launchable tasks
 - Code, in progress: SQ-115 (Stop during a snooze), SQ-122 (a track change lagged on the board) and
-  SQ-128 (on the real screen Slint draws the whole page at every frame: the larger part of that lag).
-  SQ-105 (save the queue as a playlist) is launchable. Then SQ-123 (volume banner), SQ-124 (repeat
-  and shuffle), SQ-125 (play a whole list) and SQ-121 (search), one after the other: they change the
-  same files. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+  SQ-128 (the display library redraws the whole page at every frame). SQ-105 (save the queue as a
+  playlist) is launchable, better after SQ-115: both change `text.rs`. Then SQ-123 (volume banner),
+  SQ-124 (repeat and shuffle), SQ-125 (play a whole list) and SQ-121 (search), one after the other:
+  they change the same files. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come

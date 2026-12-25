@@ -298,7 +298,7 @@ def plate_overview(d):
 
     half = SCREEN["glass"] / 2
     g = [fv.p(SCREEN["x"] + e * half, form.at_face(FRONT, GLASS_S + e * half)[1]) for e in (-1, 1)]
-    o.append(rect(*g[0], *g[1], "ring", 2))
+    o.append(rect(*g[0], *g[1], "ring"))
     half = SCREEN["window"] / 2
     w = [fv.p(SCREEN["x"] + e * half, form.at_face(FRONT, GLASS_S + e * half)[1]) for e in (-1, 1)]
     mx, my = (w[0][0] + w[1][0]) / 2, w[1][1]

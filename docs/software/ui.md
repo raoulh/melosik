@@ -735,10 +735,17 @@ of the sheet, since it would be blurred on every frame, and kept under the banne
 move. The loader is the 72 px one of the other screens.
 
 **From the queue.** The three keys of a row are "Play this track", "Play Next" and "Move"
-(`QUEUE_ROW` in `sheet.rs`). "Move" is an action of the application, and so are "Play", "Remove" and
-"Clear queue" there: they go through `QueueScreen`, which knows where the track is now, not through
-the command of the LMS menu, which names an index that may be out of date. "Play Next" and the other
-entries run as in any menu. The sheet of the header has no LMS menu behind it.
+(`QUEUE_ROW` in `sheet.rs`). "Move" is an action of the application, and so are "Play", "Play Next",
+"Remove" and "Clear queue" there: they go through `QueueScreen`, which knows where the track is now,
+not through the command of the LMS menu, which names an index that may be out of date. "Play Next"
+is a move to the place after the track that plays, with its own banner. The other entries run as in
+any menu. The sheet of the header has no LMS menu behind it.
+
+**A menu that names an index of the queue**, the one of a queue row or of Now Playing, follows the
+rule of [Editing the queue](#editing-the-queue): while the queue changes, its keys and entries that
+name an index are dimmed and take no press; those that name none, as "Save to Favorites" and the
+artist, stay live. The command of any menu that changes the queue ("Add to End" of an album, "Remove" of
+Now Playing) makes the Queue page wait as one of its own edits does.
 
 ### Queue screen
 
@@ -800,28 +807,42 @@ cache.
 #### Editing the queue
 
 A row's sheet, a swiped row and a move hold **a track, not an index** (`queue/held.rs`). One is held
-at a time. LMS names a track of the queue by its index only, so the index sent is the one the track
-has in the last page read, counted in the whole queue and in playing order when shuffle is on
-([lms.md](lms.md)).
+at a time. LMS names a track of the queue by its index only, counted in the whole queue and in
+playing order when shuffle is on ([lms.md](lms.md)).
 
-- **The queue changes meanwhile**: the queue is read again from its new `playlist_timestamp`, and
-  the held track is looked for by its id. Found once, it is followed to its new index. Not found, or
-  found twice, whatever holds it closes, nothing is sent and the banner says "The queue has changed".
-  Nothing is sent while it is looked for. Every page is read, since only that tells whether it is
-  there twice, the nearest to its last place first; over 20 pages (2000 tracks) it counts as lost.
-- **What is left**: two controllers may still edit in the same instant. LMS takes an index, not a
-  track, and has no way to refuse an edit made on an older queue.
-- **One edit at a time**: the row keeps the quiet mark until LMS has answered and pushed the new
-  queue, and no other edit leaves meanwhile. LMS answers an index past the end with success and
-  pushes nothing, so the queue is read again after 3 s. The list is never edited by the screen: it
-  shows what LMS says next. A refusal takes the mark off and shows "Couldn’t do that".
+**The rule**: no command that names a track by its index leaves while the application knows, or could
+know, that its indexes are out of date. It holds for `playlist jump`, `move` and `delete` and for the
+actions of a menu asked with a `playlist_index`, whatever the way in: a row, the revealed "Remove", the
+sheet of a row or of Now Playing, a move. The indexes are out of date from the moment a command
+that changes the queue is sent, by this page or by a menu, until LMS has answered it and its new
+playlist is known, 3 s after the answer at most; and from a new playlist until its page is read.
+
+- **A new playlist** is told by its `playlist_timestamp` or its count, in a push or in a page of
+  `status`: a page of another playlist than the rows drops the rows read before it.
+- **The queue changes meanwhile**: the queue is read again, and the held track is looked for
+  by its id. Found once, it is followed to its new index. Not found, or found twice, whatever holds it
+  closes, nothing is sent and the banner says "The queue has changed". Nothing is sent while it is
+  looked for. Every page is read, since only that tells whether it is there twice, the nearest to its
+  last place first; over 20 pages (2000 tracks) it counts as lost.
+- **What is left**: another controller may edit in the same instant, before any answer or push of LMS
+  reaches the application. LMS takes an index, not a track, and has no way to refuse an edit made on an
+  older queue.
+- **One edit at a time**: the row keeps the quiet mark until LMS has answered and the new queue is
+  known, on this page or not, and meanwhile the keys that would edit are dimmed, "Clear queue" and its
+  confirmation included. LMS answers an index past the end with success and pushes nothing, so the
+  queue is read again after 3 s. The list is never edited by the screen: it shows what LMS says next. A
+  refusal takes the mark off and shows "Couldn’t do that", or "No response" when the command waited
+  too long to be sent.
 - **Move**: the frames and the hint replace "⋯" and the play mark. A row not loaded is a valid place,
-  its index is known. The place of the track itself leaves the mode and sends nothing. The mode ends
+  its index is known. The place of the track itself leaves the mode and sends nothing. The hint keeps
+  the taps that land on it, no frame is drawn under it, and the last row scrolls clear of it. The mode ends
   with "Cancel", Back, 60 s without a touch, a change of page, a ringing alarm or the night Clock.
-- **Swipe**: `RowSwipe`, shared with the alarms ([Deleting an alarm](#deleting-an-alarm)). When the
-  rows are rebuilt under a finger the row never hears it lift: the swipe is ended as if it had.
-- **Clear**: the confirmation is the page of the alarms (`confirm.slint`). It closes when it is
-  tapped; a refusal shows on the Queue page.
+- **Swipe**: `RowSwipe`, shared with the alarms ([Deleting an alarm](#deleting-an-alarm)). The gesture
+  handler is over the list and outlives its rows: when they are rebuilt under a finger, it goes on with
+  the index of the press, now another track's. The row is then left as at a release, and the finger has
+  no effect until it lifts.
+- **Clear**: `ConfirmPage` (`confirm.slint`) over the Queue page. It closes when it is tapped; a
+  refusal shows on the Queue page.
 
 The dashes of a place are the commands of one `Path`: Slint has no dashed border. The renderer draws
 it through a buffer of its size, up to six per frame while the list scrolls in this mode; its cost is

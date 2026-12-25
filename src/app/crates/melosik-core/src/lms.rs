@@ -224,6 +224,8 @@ pub struct QueuePage {
     pub offset: u32,
     pub total: u32,
     pub current: Option<u32>,
+    /// That of the queue this page was read from; an empty queue has none.
+    pub timestamp: Option<f64>,
     pub items: Vec<Track>,
 }
 

@@ -195,6 +195,8 @@ pub struct Browse {
     levels: Vec<Level>,
     next_id: u64,
     run_window: Option<String>,
+    /// The command run changes the queue of the player.
+    run_edits: bool,
     /// The level and index of the latest row tapped.
     asked: Option<(u64, u32)>,
     outcome: Option<Outcome>,
@@ -221,6 +223,7 @@ impl Browse {
             levels: Vec::new(),
             next_id: 0,
             run_window: None,
+            run_edits: false,
             asked: None,
             outcome: None,
             choice: None,
@@ -541,12 +544,19 @@ impl Browse {
     fn run(&mut self, kind: ActionKind, command: &MenuCommand) -> UiCommand {
         self.outcome = None;
         self.run_window = command.next_window.clone();
+        self.run_edits = command.changes_the_queue();
         // A `go` that closes its list is read as a list too: it is run, not paged through.
         let command = MenuCommand {
             paged: false,
             ..command.clone()
         };
         self.send(Want::Run(kind), menu(&command, 0, 0))
+    }
+
+    /// The command under way, if it changes the queue of the player.
+    pub fn edits(&self) -> Option<Ticket> {
+        let (ticket, want) = self.pending?;
+        (self.run_edits && matches!(want, Want::Run(_))).then_some(ticket)
     }
 
     /// Takes the outcome of the latest `play`, `add` or `do`, once.

@@ -20,7 +20,7 @@ const LISTS: [&str; 2] = ["alarms", "alarms-six"];
 const PACES: [u64; 3] = [0, 16, 60];
 
 /// A finger along straight lines through `path`, eight moves per line.
-fn finger(ui: &AppWindow, pace: u64, path: &[(f32, f32)]) {
+pub(crate) fn finger(ui: &AppWindow, pace: u64, path: &[(f32, f32)]) {
     let turn = || render::advance_clock(Duration::from_millis(pace));
     press(ui, path[0]);
     turn();

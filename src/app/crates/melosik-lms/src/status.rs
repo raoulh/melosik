@@ -83,10 +83,7 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
         elapsed: seconds(result.get("time")).unwrap_or_default(),
         index,
         tracks: field_u32(result, "playlist_tracks").unwrap_or(0),
-        playlist_timestamp: result
-            .get("playlist_timestamp")
-            .and_then(as_f64)
-            .filter(|t| t.is_finite()),
+        playlist_timestamp: playlist_timestamp(result),
         track,
     })
 }
@@ -111,6 +108,13 @@ pub fn server_alarm_from_status(result: &Value) -> ServerAlarm {
     }
 }
 
+fn playlist_timestamp(result: &Value) -> Option<f64> {
+    result
+        .get("playlist_timestamp")
+        .and_then(as_f64)
+        .filter(|t| t.is_finite())
+}
+
 /// One queue page from `status <start> <count>`.
 pub fn queue_from_status(result: &Value) -> Result<QueuePage, ModelError> {
     if !result.is_object() {
@@ -124,6 +128,7 @@ pub fn queue_from_status(result: &Value) -> Result<QueuePage, ModelError> {
             .unwrap_or(0),
         total: field_u32(result, "playlist_tracks").unwrap_or(0),
         current: field_u32(result, "playlist_cur_index"),
+        timestamp: playlist_timestamp(result),
         items: items.iter().map(track_from).collect(),
     })
 }
@@ -249,6 +254,7 @@ mod tests {
             (q.offset, q.total, q.current, q.items.len()),
             (0, 3, Some(0), 3)
         );
+        assert_eq!(q.timestamp, Some(1797405554.3024));
     }
 
     #[test]

@@ -7,13 +7,21 @@ use melosik_core::{
 };
 
 pub use crate::browse::Status;
+use crate::queue::held::Held;
+pub use crate::queue::held::HeldChange;
 use crate::window::{FIRST_WINDOW, Paged};
+
+mod held;
 
 /// How the latest tap on a track ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Played,
     Failed(LmsFailure),
+    /// A move, a removal or the clearing failed; LMS may have done it all the same.
+    EditFailed(LmsFailure),
+    /// The track held was moved after the one playing.
+    PlaysNext,
 }
 
 /// What a player state changes on the page.
@@ -38,6 +46,47 @@ pub struct Row<'a> {
 enum Want {
     Page(u32),
     Play(u32),
+    Move {
+        from: u32,
+        to: u32,
+    },
+    PlayNext(u32),
+    Remove(u32),
+    Clear,
+    /// The command of a menu, sent on another lane.
+    Elsewhere,
+}
+
+impl Want {
+    /// Changes the indexes of the queue.
+    fn edits(self) -> bool {
+        !matches!(self, Self::Page(_) | Self::Play(_))
+    }
+
+    /// The row it acts on.
+    fn row(self) -> Option<u32> {
+        match self {
+            Self::Play(index)
+            | Self::Remove(index)
+            | Self::PlayNext(index)
+            | Self::Move { from: index, .. } => Some(index),
+            Self::Page(_) | Self::Clear | Self::Elsewhere => None,
+        }
+    }
+}
+
+/// What the queue waits for without a request of its own in flight. Each kind is bounded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wait {
+    /// The new playlist of a command LMS took, or the player state that confirms a page.
+    Playlist,
+    /// The answer to a command sent elsewhere.
+    Answer,
+}
+
+/// Whether LMS may have performed the command: a request that timed out may have been.
+fn taken(result: &Result<LmsReply, LmsFailure>) -> bool {
+    matches!(result, Ok(_) | Err(LmsFailure::Failed(_)))
 }
 
 /// How far the queue is followed.
@@ -61,11 +110,29 @@ pub struct Queue {
     rows: Paged<Track>,
     failure: Option<LmsFailure>,
     current: Option<u32>,
-    /// The playlist as the player state last gave it: its timestamp and its length.
+    /// The playlist as the player state or a page last gave it: its timestamp and its length.
     stamp: (Option<f64>, u32),
+    /// The server has given its stamp.
+    known: bool,
+    /// A page gave the stamp, and no player state has said the same yet: the index of the track
+    /// playing, known elsewhere, is still one of the older playlist.
+    ahead: bool,
     /// Changes when the rows stop being those shown: on entering and on a reload.
     generation: u64,
     outcome: Option<Outcome>,
+    /// The playlist changed since the edit in flight was sent.
+    changed: bool,
+    /// The commands LMS took and whose new playlist has not come yet, the oldest first: the rows
+    /// shown are the old ones, an index read on them would name another track.
+    settling: Vec<Want>,
+    /// The commands that change the playlist and whose answer the page does not wait for, the
+    /// oldest first, each with whether the playlist changed since: those of the menus and of
+    /// Browse, and an edit whose page was left.
+    elsewhere: Vec<(Ticket, bool)>,
+    /// How many waits have begun: each has the whole of its bound.
+    waits: u64,
+    held: Option<Held>,
+    held_change: Option<HeldChange>,
 }
 
 impl Default for Queue {
@@ -85,8 +152,16 @@ impl Queue {
             failure: None,
             current: None,
             stamp: (None, 0),
+            known: false,
+            ahead: false,
             generation: 0,
             outcome: None,
+            changed: false,
+            settling: Vec::new(),
+            elsewhere: Vec::new(),
+            waits: 0,
+            held: None,
+            held_change: None,
         }
     }
 
@@ -101,8 +176,16 @@ impl Queue {
     }
 
     /// Neither is shown: nothing more is asked. An answer still on its way is kept only if it
-    /// was asked ahead.
+    /// was asked ahead. An edit goes on: the indexes known elsewhere are out of date as well.
     pub fn leave(&mut self) {
+        if let Some((ticket, want)) = self.pending
+            && want.edits()
+        {
+            // No edit is taken while another command is under way: it is the oldest.
+            self.elsewhere.insert(0, (ticket, self.changed));
+            self.waits += 1;
+            self.pending = None;
+        }
         if self.role == Role::Shown {
             self.forget();
         }
@@ -135,10 +218,12 @@ impl Queue {
         self.role == Role::Shown
     }
 
+    /// Not the waits: they hold for the indexes known elsewhere too.
     fn forget(&mut self) {
         self.pending = None;
         self.outcome = None;
         self.failure = None;
+        self.release();
         self.rows = Paged::bounded();
     }
 
@@ -146,6 +231,10 @@ impl Queue {
     /// with the same timestamp and count. The player state has its own update.
     pub fn server_changed(&mut self) {
         self.forget();
+        self.settling.clear();
+        self.elsewhere.clear();
+        self.known = false;
+        self.ahead = false;
         self.generation += 1;
     }
 
@@ -160,11 +249,21 @@ impl Queue {
     /// Follows the player state; kept while the page is hidden, for the next opening.
     pub fn now_playing(&mut self, np: &NowPlaying) -> Change {
         let stamp = (np.playlist_timestamp, np.tracks);
+        // It left LMS before the page was read: its index is one of the older playlist.
+        if self.ahead
+            && let (Some(of), Some(read)) = (stamp.0, self.stamp.0)
+            && of < read
+        {
+            return Change::None;
+        }
+        self.ahead = false;
         let current = np.index.filter(|i| *i < np.tracks);
         let moved = current != self.current;
         self.current = current;
-        let changed = stamp != self.stamp;
-        self.stamp = stamp;
+        let changed = self.restamp(stamp);
+        if changed {
+            self.one_took_effect();
+        }
         if self.away() {
             if changed {
                 self.forget();
@@ -175,8 +274,43 @@ impl Queue {
             self.window_at_current();
         }
         if !changed {
-            return if moved { Change::Mark } else { Change::None };
+            if !moved {
+                return Change::None;
+            }
+            if self.held.as_ref().is_some_and(|held| !held.searching()) {
+                self.held_change = Some(HeldChange::Marked);
+            }
+            return Change::Mark;
         }
+        self.reload(np.tracks);
+        Change::Reload
+    }
+
+    fn restamp(&mut self, stamp: (Option<f64>, u32)) -> bool {
+        self.known = true;
+        let changed = stamp != self.stamp;
+        self.stamp = stamp;
+        changed
+    }
+
+    /// LMS pushes a new playlist per command: the oldest one still waited for.
+    fn one_took_effect(&mut self) {
+        if !self.settling.is_empty() {
+            self.settling.remove(0);
+        } else if !self.changed && matches!(self.pending, Some((_, want)) if want.edits()) {
+            self.changed = true;
+        } else if let Some((_, changed)) = self.elsewhere.iter_mut().find(|(_, c)| !c) {
+            *changed = true;
+        }
+    }
+
+    fn settle(&mut self, want: Want) {
+        self.settling.push(want);
+        self.waits += 1;
+    }
+
+    /// The rows shown are those of an older playlist: they are read again.
+    fn reload(&mut self, total: u32) {
         // A page in flight was read from the old playlist; a tap in flight still counts.
         if matches!(self.pending, Some((_, Want::Page(_)))) {
             self.pending = None;
@@ -184,11 +318,54 @@ impl Queue {
         // While loading, the first page asked again gives the total.
         if self.rows.total().is_some() {
             self.rows.clear();
-            self.rows.set_total(np.tracks);
+            self.rows.set_total(total);
         }
         self.failure = None;
         self.generation += 1;
-        Change::Reload
+        if let Some(held) = &mut self.held {
+            let change = held.queue_changed(total);
+            self.held_changed(change);
+        }
+    }
+
+    fn held_changed(&mut self, change: HeldChange) {
+        if change == HeldChange::Lost {
+            self.held = None;
+        }
+        self.held_change = Some(change);
+    }
+
+    /// What is awaited, and which wait it is: another one has its whole bound again.
+    pub fn wait(&self) -> Option<(Wait, u64)> {
+        let wait = if self.ahead || !self.settling.is_empty() {
+            Wait::Playlist
+        } else if !self.elsewhere.is_empty() {
+            Wait::Answer
+        } else {
+            return None;
+        };
+        Some((wait, self.waits))
+    }
+
+    /// What is awaited is late: an edit changed nothing, a push or an answer was lost. The rows
+    /// are read again without it. Returns whether they are.
+    pub fn overdue(&mut self) -> bool {
+        let late = match self.wait() {
+            Some((Wait::Playlist, _)) => {
+                self.ahead = false;
+                !self.settling.is_empty()
+            }
+            Some((Wait::Answer, _)) => {
+                self.elsewhere.clear();
+                true
+            }
+            None => false,
+        };
+        self.settling.clear();
+        if late {
+            self.reload(self.rows.total().unwrap_or(0));
+        }
+        late
     }
 
     /// The rows shown, `first` to `first + count`.
@@ -201,7 +378,14 @@ impl Queue {
 
     /// The next page to read, if nothing is in flight. To call after each change.
     pub fn next_command(&mut self) -> Option<UiCommand> {
-        if self.away() || !self.network_up || self.pending.is_some() || self.failure.is_some() {
+        if self.away()
+            || !self.network_up
+            || self.pending.is_some()
+            // Without any row yet, the page read ends the wait of the rows if it brings the new
+            // playlist; what names the track playing still waits for the player state.
+            || !self.settling.is_empty() && !self.rows.holds_none()
+            || self.failure.is_some()
+        {
             return None;
         }
         // The first page read is the current track's: the list opens on it.
@@ -212,7 +396,10 @@ impl Queue {
                 return None;
             }
             Some(total) if self.role == Role::Ahead && current >= total => return None,
-            Some(_) if self.role == Role::Shown => self.rows.missing()?,
+            Some(_) if self.role == Role::Shown => self
+                .rows
+                .missing()
+                .or_else(|| self.held.as_ref()?.wanted())?,
             _ => current / MENU_PAGE,
         };
         let action = LmsAction::QueuePage {
@@ -222,24 +409,146 @@ impl Queue {
         Some(self.send(Want::Page(page), action))
     }
 
-    /// Plays the track at `index`, at once, whatever is in flight.
+    /// Plays the track at `index`, at once, whatever is read; not while an edit is under way.
+    /// The track held may be out of the pages kept.
     pub fn play(&mut self, index: u32) -> Option<UiCommand> {
-        self.rows.get(index)?;
+        let known = self.rows.get(index).is_some() || self.held() == Some(index);
+        if !known || self.editing() {
+            return None;
+        }
         self.outcome = None;
         Some(self.send(Want::Play(index), LmsAction::QueuePlay(index)))
     }
 
-    /// The track asked to play that the server has not answered yet.
-    pub fn waiting(&self) -> Option<u32> {
-        match self.pending {
-            Some((_, Want::Play(index))) => Some(index),
-            _ => None,
-        }
+    /// The playlist changes: an index known here may name another track.
+    fn editing(&self) -> bool {
+        !self.settling.is_empty()
+            || !self.elsewhere.is_empty()
+            || matches!(self.pending, Some((_, want)) if want.edits())
     }
 
-    /// Takes the outcome of the latest tap, once.
-    pub fn take_outcome(&mut self) -> Option<Outcome> {
-        self.outcome.take()
+    /// The command of a menu or of Browse that changes the playlist was sent, under `ticket`.
+    pub fn changed_elsewhere(&mut self, ticket: Ticket) {
+        self.elsewhere.push((ticket, false));
+        self.waits += 1;
+    }
+
+    /// The index of the track playing may be one of an older playlist, for whoever read it in
+    /// the player state.
+    pub fn ahead(&self) -> bool {
+        self.ahead
+    }
+
+    /// Returns whether `answer` is the one of a command sent elsewhere.
+    pub fn answered_elsewhere(&mut self, answer: &LmsAnswer) -> bool {
+        let of = |(ticket, _): &(Ticket, bool)| *ticket == answer.ticket;
+        let Some(at) = self.elsewhere.iter().position(of) else {
+            return false;
+        };
+        let (_, changed) = self.elsewhere.remove(at);
+        if taken(&answer.result) && !changed {
+            self.settle(Want::Elsewhere);
+        }
+        true
+    }
+
+    /// A command of the user is under way: no edit is taken meanwhile.
+    pub fn busy(&self) -> bool {
+        self.editing() || matches!(self.pending, Some((_, Want::Play(_))))
+    }
+
+    /// The row whose command the server has not answered yet, or whose effect has not come yet.
+    pub fn waiting(&self) -> Option<u32> {
+        if let Some(want) = self.settling.first() {
+            return want.row();
+        }
+        let (_, want) = self.pending?;
+        // Its index is one of the old rows.
+        if want.edits() && self.changed {
+            return None;
+        }
+        want.row()
+    }
+
+    /// Holds the track at `index`, for a sheet, a swipe or a move: followed when the queue
+    /// changes. A track without an id cannot be found again.
+    pub fn hold(&mut self, index: u32) -> bool {
+        self.release();
+        self.held = self
+            .rows
+            .get(index)
+            .and_then(|track| Held::new(track, index));
+        self.held.is_some()
+    }
+
+    pub fn release(&mut self) {
+        self.held = None;
+        self.held_change = None;
+    }
+
+    /// The track held, kept even when its row is not.
+    pub fn held_track(&self) -> Option<&Track> {
+        self.held.as_ref().map(Held::track)
+    }
+
+    /// Where the track held is; not known while it is searched.
+    pub fn held(&self) -> Option<u32> {
+        self.held
+            .as_ref()
+            .filter(|held| !held.searching())
+            .map(|held| held.index)
+    }
+
+    pub fn take_held_change(&mut self) -> Option<HeldChange> {
+        self.held_change.take()
+    }
+
+    /// Moves the track held to the index `to`, the one it has afterwards.
+    pub fn move_held(&mut self, to: u32) -> Option<UiCommand> {
+        let from = self.held()?;
+        self.place_held(Want::Move { from, to }, from, to)
+    }
+
+    /// Moves the track held after the one playing.
+    pub fn play_held_next(&mut self) -> Option<UiCommand> {
+        let from = self.held()?;
+        let current = self.current?;
+        // Taken from above, it makes the current track go up by one.
+        let to = if from <= current {
+            current
+        } else {
+            current + 1
+        };
+        self.place_held(Want::PlayNext(from), from, to)
+    }
+
+    fn place_held(&mut self, want: Want, from: u32, to: u32) -> Option<UiCommand> {
+        if self.rows.total().is_none_or(|total| to >= total) || from == to {
+            return None;
+        }
+        self.edit(want, LmsAction::QueueMove { from, to })
+    }
+
+    /// Removes the track held.
+    pub fn remove_held(&mut self) -> Option<UiCommand> {
+        let index = self.held()?;
+        self.edit(Want::Remove(index), LmsAction::QueueRemove(index))
+    }
+
+    /// Empties the queue.
+    pub fn clear(&mut self) -> Option<UiCommand> {
+        self.rows.total().filter(|total| *total > 0)?;
+        self.edit(Want::Clear, LmsAction::QueueClear)
+    }
+
+    fn edit(&mut self, want: Want, action: LmsAction) -> Option<UiCommand> {
+        if self.busy() {
+            return None;
+        }
+        self.release();
+        self.outcome = None;
+        self.changed = false;
+        Some(self.send(want, action))
     }
 
     fn send(&mut self, want: Want, action: LmsAction) -> UiCommand {
@@ -253,6 +562,11 @@ impl Queue {
         if let Some((_, want)) = self.pending.take() {
             self.fail(want, LmsFailure::Busy);
         }
+    }
+
+    /// Takes the outcome of the latest command, once.
+    pub fn take_outcome(&mut self) -> Option<Outcome> {
+        self.outcome.take()
     }
 
     /// Asks again what failed.
@@ -291,9 +605,17 @@ impl Queue {
             return false;
         }
         self.pending = None;
+        if want.edits() && !self.changed && taken(&answer.result) {
+            self.settle(want);
+        }
         match (want, answer.result) {
             (Want::Play(_), Ok(_)) => self.outcome = Some(Outcome::Played),
             (Want::Page(index), Ok(LmsReply::Queue(page))) => self.page(index, page),
+            (want, Ok(_)) if want.edits() => {
+                if matches!(want, Want::PlayNext(_)) {
+                    self.outcome = Some(Outcome::PlaysNext);
+                }
+            }
             (want, Ok(_)) => self.fail(want, LmsFailure::Failed("not a queue page".into())),
             (want, Err(f)) => self.fail(want, f),
         }
@@ -302,17 +624,41 @@ impl Queue {
 
     fn page(&mut self, index: u32, page: QueuePage) {
         self.failure = None;
+        // The first page may come before the player state, which then says the same playlist.
+        let known = self.known;
+        // An empty playlist has no timestamp.
+        let of = page.timestamp.filter(|_| page.total > 0);
+        let stamp = if of.is_none() && page.total == self.stamp.1 {
+            self.stamp
+        } else {
+            (of, page.total)
+        };
+        if self.restamp(stamp) && known {
+            // A command still unanswered was sent after it was read.
+            self.settling.clear();
+            self.ahead = true;
+            self.waits += 1;
+            self.reload(page.total);
+        }
         // A page without tracks says offset 0, whatever was asked.
         let offset = if page.items.is_empty() {
             index * MENU_PAGE
         } else {
             page.offset
         };
-        if let Some(current) = page.current {
+        // An emptied queue names no current track: the one known is gone.
+        if let Some(current) = page.current.or(self.current) {
             self.current = Some(current).filter(|c| *c < page.total);
             if self.role == Role::Ahead {
                 self.window_at_current();
             }
+        }
+        let change = self
+            .held
+            .as_mut()
+            .and_then(|held| held.read(index, offset, &page.items));
+        if let Some(change) = change {
+            self.held_changed(change);
         }
         self.rows.file(index, offset, page.total, page.items);
     }
@@ -321,8 +667,14 @@ impl Queue {
         // The server's text stays in the log: the screen shows catalogue strings only.
         tracing::warn!(?want, %failure, "queue request failed");
         match want {
-            Want::Page(_) => self.failure = Some(failure),
+            Want::Page(_) => {
+                self.failure = Some(failure);
+                if self.held.as_ref().is_some_and(Held::searching) {
+                    self.held_changed(HeldChange::Lost);
+                }
+            }
             Want::Play(_) => self.outcome = Some(Outcome::Failed(failure)),
+            _ => self.outcome = Some(Outcome::EditFailed(failure)),
         }
     }
 
@@ -360,6 +712,10 @@ impl Queue {
             artist: &t.artist,
             cover: t.cover.as_ref(),
         })
+    }
+
+    pub fn track(&self, index: u32) -> Option<&Track> {
+        self.rows.get(index)
     }
 
     /// A row inside the total whose page was answered without it.

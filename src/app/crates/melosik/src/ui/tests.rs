@@ -231,6 +231,17 @@ fn every_run_answer_is_kept_in_the_order_posted() {
     );
 }
 
+/// The answer of a play or of an edit ends a wait of the queue, whatever was asked after it.
+#[test]
+fn every_queue_and_browse_answer_is_kept_in_the_order_posted() {
+    for lane in [Lane::Queue, Lane::Browse] {
+        let (bridge, _wakes) = counting();
+        bridge.post(answer(lane, 1));
+        bridge.post(answer(lane, 2));
+        assert_eq!(bridge.take(), [answer(lane, 1), answer(lane, 2)]);
+    }
+}
+
 #[test]
 fn a_full_queue_of_failed_runs_reaches_the_item_menu_after_a_stall() {
     let (bridge, _wakes) = counting();

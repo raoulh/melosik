@@ -1,4 +1,4 @@
-//! The swipe that shows the Delete key of an alarm row. Pure: distances come in widths of
+//! The swipe that shows the key hidden behind a list row. Pure: distances come in widths of
 //! that key, so nothing here knows the screen size.
 
 /// Past this part of the key, the row stays open when the finger lifts.
@@ -30,6 +30,24 @@ pub struct RowSwipe {
 impl RowSwipe {
     pub fn row(&self) -> Option<usize> {
         self.row
+    }
+
+    /// The row moved aside is now at another place in its list.
+    pub fn follow(&mut self, row: usize) {
+        if self.row.is_some() {
+            self.row = Some(row);
+        }
+    }
+
+    pub fn view(&self) -> crate::RowSwipeData {
+        let Some(row) = self.row else {
+            return crate::RowSwipeData::default();
+        };
+        crate::RowSwipeData {
+            row: i32::try_from(row).unwrap_or(i32::MAX),
+            shown: self.shown,
+            open: self.is_open(row),
+        }
     }
 
     pub fn shown(&self) -> f32 {

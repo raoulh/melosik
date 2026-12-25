@@ -152,6 +152,9 @@ export component StopIcon inherits Icon {
 export component DotsIcon inherits Icon {
     commands: "M2.8 12a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0zM9.8 12a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0zM16.8 12a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0z";
 }
+export component GripIcon inherits Icon {
+    commands: "M5 7h14v2H5zm0 4h14v2H5zm0 4h14v2H5z";
+}
 // Drawn as a line, not filled.
 export component CheckLineIcon inherits Icon {
     commands: "M4 12.5l5 5L20 6.5";
@@ -279,6 +282,9 @@ export component HoldTap inherits Rectangle {
     in property <bool> inert;
     in property <bool> waiting;
     out property <bool> lit: key.lit;
+    // How far the finger is from where it landed: a quick swipe comes as a tap too.
+    out property <length> drift-x: key.mouse-x - key.pressed-x;
+    out property <length> drift-y: key.mouse-y - key.pressed-y;
     property <bool> counting;
     property <duration> wait;
     property <bool> done;
@@ -399,6 +405,39 @@ export component TouchPad inherits Rectangle {
         clicked => {
             root.clicked(self.mouse-x, self.mouse-y);
         }
+    }
+}
+
+// The key a list row uncovers when it is moved aside.
+export component RevealedKey inherits Rectangle {
+    in property <string> text;
+    in property <color> ink;
+    in property <length> icon: Theme.ic;
+    // Takes no press while it still slides under the finger.
+    in property <bool> open;
+    callback clicked;
+    if root.open: Tap {
+        press-fill: Theme.card;
+        clicked => {
+            root.clicked();
+        }
+    }
+    TrashIcon {
+        y: (parent.height - self.height - Theme.fs-body * 1.25) / 2;
+        width: root.icon;
+        height: root.icon;
+        fill: root.ink;
+    }
+    Text {
+        y: (parent.height + root.icon - self.height) / 2;
+        width: parent.width;
+        height: Theme.fs-body * 1.25;
+        text: root.text;
+        color: root.ink;
+        font-size: Theme.fs-body;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }
 
@@ -540,7 +579,7 @@ export component MenuButton inherits Tap {
 }
 
 export enum HeaderLeft { none, menu, back }
-export enum HeaderRight { none, close, text, grid, list }
+export enum HeaderRight { none, close, text, grid, list, dots }
 
 // Whole pixels: 1.5 draws 1 or 2 depending on where the line lands, and below scale 1 a hairline
 // would vanish.
@@ -556,6 +595,19 @@ export component Rule inherits Rectangle {
     }
 }
 
+component HeaderText inherits Text {
+    // A short label stays centered where the SPEC puts it, a longer one grows to the left.
+    in property <length> room;
+    x: root.room - self.width;
+    width: clamp(self.preferred-width, Theme.ed-ok-w, root.room);
+    height: Theme.touch;
+    color: Theme.fg;
+    font-weight: 600;
+    overflow: elide;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
 // Header of a screen: menu or back on the left, the title, an optional action on the right.
 export component Header inherits Rectangle {
     in property <string> title;
@@ -563,6 +615,8 @@ export component Header inherits Rectangle {
     in property <HeaderRight> right-button;
     in property <string> right-text;
     in property <bool> right-dim;
+    in property <length> right-w: Theme.hdr-text-w;
+    in property <bool> right-small;
     callback left-clicked;
     callback right-clicked;
     y: 0;
@@ -599,7 +653,7 @@ export component Header inherits Rectangle {
         vertical-alignment: center;
     }
     if root.right-button == HeaderRight.close || root.right-button == HeaderRight.grid
-        || root.right-button == HeaderRight.list: Tap {
+        || root.right-button == HeaderRight.list || root.right-button == HeaderRight.dots: Tap {
         border-radius: self.height / 2;
         x: root.width - Theme.hdr-side - Theme.touch;
         y: 0;
@@ -620,30 +674,32 @@ export component Header inherits Rectangle {
             width: Theme.ic;
             height: Theme.ic;
         }
+        if root.right-button == HeaderRight.dots: DotsIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
     }
     if root.right-button == HeaderRight.text: Tap {
         inert: root.right-dim;
         border-radius: self.height / 2;
-        x: root.width - Theme.hdr-side - Theme.hdr-text-w;
+        x: root.width - Theme.hdr-side - root.right-w;
         y: 0;
-        width: Theme.hdr-text-w;
+        width: root.right-w;
         height: Theme.touch;
         clicked => {
             root.right-clicked();
         }
-        // A short label stays centered where the SPEC puts it, a longer one grows to the left.
-        Text {
-            x: parent.width - self.width;
-            width: clamp(self.preferred-width, Theme.ed-ok-w, parent.width);
-            height: parent.height;
+        if !root.right-small: HeaderText {
+            room: root.right-w;
             text: root.right-text;
-            color: Theme.fg;
             opacity: root.right-dim ? Theme.al-off : 1;
             font-size: Theme.fs-title;
-            font-weight: 600;
-            overflow: elide;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        }
+        if root.right-small: HeaderText {
+            room: root.right-w;
+            text: root.right-text;
+            opacity: root.right-dim ? Theme.al-off : 1;
+            font-size: Theme.fs-body;
         }
     }
 }

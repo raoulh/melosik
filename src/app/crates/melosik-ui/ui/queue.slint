@@ -1,5 +1,9 @@
 import { Theme } from "theme.slint";
-import { Banner, Header, HeaderLeft, PlayIcon, Rule, Shield, Skeleton, StatePanel, Tap } from "components.slint";
+import {
+    Banner, DotsIcon, DragWatch, GripIcon, Header, HeaderLeft, HeaderRight, HoldTap, PlayIcon,
+    RevealedKey, Rule, Skeleton, StatePanel, Tap,
+} from "components.slint";
+import { RowSwipeData } from "alarms.slint";
 import { Thumb } from "browse.slint";
 
 export enum QueueState { ready, loading, empty, error }
@@ -14,6 +18,10 @@ export struct QueueRow {
     available: bool,
     current: bool,
     waiting: bool,
+    // Has a menu and may be moved aside.
+    menu: bool,
+    // The track being moved.
+    held: bool,
 }
 
 export struct QueueData {
@@ -30,6 +38,13 @@ export struct QueueData {
     // The row to bring into view each time `jump` changes: the current track on opening.
     start: int,
     jump: int,
+    // The rows are the places a track may go to.
+    moving: bool,
+    hint: string,
+    cancel: string,
+    // The menu of the whole queue.
+    menu: bool,
+    remove: string,
 }
 
 // In the places of the row's cover and of its two lines, which take over without moving.
@@ -57,13 +72,45 @@ component SkeletonQueueRow inherits Rectangle {
     }
 }
 
-component QueueRowView inherits Tap {
+// Where the track being moved may go. A path, as a border cannot be dashed; a literal is read
+// once, at build time.
+component PlaceFrame inherits Path {
+    // Of the middle of the line: half of its width is kept free on each side.
+    viewbox-x: 1.5;
+    viewbox-y: 1.5;
+    viewbox-width: 701;
+    viewbox-height: 85;
+    stroke: Theme.fg-dim;
+    stroke-width: Theme.qu-place-line;
+    commands: "M20 1.5h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h8M692.7 3.7A18.5 18.5 0 0 1 700.3 11.3M702.5 20v8m0 12v8m0 12v8M700.3 76.7A18.5 18.5 0 0 1 692.7 84.3M684 86.5h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-8M11.3 84.3A18.5 18.5 0 0 1 3.7 76.7M1.5 68v-8m0 -12v-8m0 -12v-8M3.7 11.3A18.5 18.5 0 0 1 11.3 3.7";
+}
+
+component QueueRowView inherits HoldTap {
     in property <QueueRow> data;
     in property <int> index;
+    in property <bool> moving;
+    // The menu key, as `held` does.
+    callback menu;
+    property <bool> keyed: root.data.menu && !root.moving;
+    property <length> label-w: root.keyed
+        ? (root.data.current ? Theme.qu-lbl-menu-w : Theme.dots-lbl-w)
+        : root.moving || root.data.current ? Theme.qu-lbl-cur-w : Theme.br-lbl-w;
     height: Theme.row-h;
-    inert: !root.data.loaded || !root.data.available;
+    inert: !root.moving && (!root.data.loaded || !root.data.available);
+    holds: root.keyed;
+    // By what moves the row aside.
+    delayed: true;
     waiting: root.data.waiting;
-    property <length> label-w: root.data.current ? Theme.qu-lbl-cur-w : Theme.br-lbl-w;
+    held => {
+        root.menu();
+    }
+    if root.data.held: Rectangle {
+        background: Theme.fg;
+    }
+    // The fill above hides the layer of the tap.
+    if root.data.held && root.lit: Rectangle {
+        background: Theme.card;
+    }
     if !root.data.loaded: SkeletonQueueRow {
         step: root.index;
     }
@@ -82,7 +129,7 @@ component QueueRowView inherits Tap {
         width: root.label-w;
         height: Theme.lh-body;
         text: root.data.title;
-        color: root.data.available ? Theme.fg : Theme.fg-dim;
+        color: root.data.held ? Theme.base : root.data.available ? Theme.fg : Theme.fg-dim;
         font-weight: 600;
         overflow: elide;
         vertical-alignment: center;
@@ -93,16 +140,36 @@ component QueueRowView inherits Tap {
         width: root.label-w;
         height: Theme.lh-body;
         text: root.data.artist;
-        color: Theme.fg-dim;
+        color: root.data.held ? Theme.base : Theme.fg-dim;
         font-weight: 300;
         overflow: elide;
         vertical-alignment: center;
     }
-    if root.data.current: PlayIcon {
-        x: root.width - Theme.qu-play-r - Theme.ic-s;
+    if root.data.current && !root.moving: PlayIcon {
+        x: root.width - (root.keyed ? Theme.qu-play-menu-r : Theme.qu-play-r) - Theme.ic-s;
         y: Theme.row-chev-y;
         width: Theme.ic-s;
         height: Theme.ic-s;
+    }
+    if root.keyed: Tap {
+        x: root.width - Theme.dots-r - self.width;
+        y: Theme.dots-y;
+        width: Theme.touch;
+        height: Theme.touch;
+        border-radius: self.width / 2;
+        clicked => {
+            root.menu();
+        }
+        DotsIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+    if root.moving && !root.data.held: PlaceFrame {
+        x: Theme.qu-place-x;
+        y: Theme.qu-place-y;
+        width: Theme.qu-place-w;
+        height: Theme.qu-place-h;
     }
     Rule { }
 }
@@ -117,6 +184,9 @@ export component QueuePage inherits Rectangle {
     in property <bool> has-backdrop;
     // Opened over another page: Back returns to it; opened from the menu: the menu key.
     in property <bool> over;
+    // The row moved aside: how much of the key behind it shows, and whether that key takes a
+    // press.
+    in property <RowSwipeData> swipe;
     callback menu;
     callback back;
     callback retry;
@@ -124,6 +194,20 @@ export component QueuePage inherits Rectangle {
     callback play(int);
     // The rows in view, for the pages to read and the covers to prepare.
     callback scrolled(int, int);
+    // The menu of a row, and of the whole queue.
+    callback item-menu(int);
+    callback queue-menu;
+    // The row the finger landed on, and how far it went, in widths of the revealed key.
+    callback swiped(int, float, float);
+    callback released;
+    // True when that press is a tap for the row.
+    callback tapped(int, float, float) -> bool;
+    // A press anywhere else, or a scroll: the row moved aside goes back.
+    callback elsewhere;
+    callback remove(int);
+    // Gives up the move.
+    callback let-go;
+    property <length> key-w: max(Theme.qu-del-w, key-word.preferred-width + Theme.gap);
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {
@@ -132,7 +216,19 @@ export component QueuePage inherits Rectangle {
         source: root.backdrop;
         image-fit: fill;
     }
-    Shield { }
+    // Takes the taps and swipes meant for the page underneath.
+    Tap {
+        inert: true;
+        clicked => {
+            root.elsewhere();
+        }
+    }
+    key-word := Text {
+        visible: false;
+        text: root.data.remove;
+        font-size: Theme.fs-body;
+        font-weight: 600;
+    }
 
     property <length> pitch: Theme.row-pitch;
     function report() {
@@ -155,9 +251,10 @@ export component QueuePage inherits Rectangle {
     changed jump => { root.put-view(); }
     changed total => { root.clamp-view(); }
     changed pitch => { root.clamp-view(); }
-    // Room below the last row, so that it scrolls clear of the banner. It goes in the
-    // viewport, not the view: the list still runs under the banner.
-    property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap : 0;
+    // Room below the last row, so that it scrolls clear of the banner or of the hint. It goes
+    // in the viewport, not the view: the list still runs under them.
+    property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap
+        : root.data.moving ? root.height - Theme.qu-hint-y + Theme.gap : 0;
     changed reserve => { root.clamp-view(); }
 
     Header {
@@ -170,24 +267,125 @@ export component QueuePage inherits Rectangle {
                 root.menu();
             }
         }
+        right-button: root.data.moving ? HeaderRight.text
+            : root.data.menu ? HeaderRight.dots : HeaderRight.none;
+        right-text: root.data.cancel;
+        right-w: Theme.qu-cancel-w;
+        right-small: true;
+        right-clicked => {
+            if root.data.moving {
+                root.let-go();
+            } else {
+                root.queue-menu();
+            }
+        }
     }
 
-    list := Flickable {
+    Rectangle {
         y: Theme.row-top;
         height: root.height - Theme.row-top;
         visible: root.data.state == QueueState.ready;
-        viewport-height: root.data.total * root.pitch + root.reserve;
-        changed viewport-y => { root.report(); }
-        for r[i] in root.rows: Rectangle {
-            property <int> index: root.first + i;
-            y: self.index * root.pitch;
-            height: root.pitch;
-            QueueRowView {
-                y: 0;
-                data: r;
-                index: parent.index;
-                clicked => { root.play(parent.index); }
+        watch := DragWatch {
+            scroll: list.viewport-y;
+            clicked => {
+                root.elsewhere();
             }
+            list := Flickable {
+                viewport-height: root.data.total * root.pitch + root.reserve;
+                interactive: !swipes.swiping && !watch.sideways;
+                changed viewport-y => { root.report(); }
+                flicked => {
+                    root.elsewhere();
+                }
+                // Takes the vertical moves too, or a row would follow a finger that turned
+                // sideways, in a list too short to scroll.
+                // At the top: a child shorter than the viewport would be centred in it.
+                swipes := SwipeGestureHandler {
+                    x: 0;
+                    y: 0;
+                    height: root.data.total * root.pitch;
+                    enabled: !root.data.moving;
+                    handle-swipe-left: true;
+                    handle-swipe-right: root.swipe.shown > 0;
+                    handle-swipe-up: true;
+                    handle-swipe-down: true;
+                    moved => {
+                        root.swiped(floor(self.pressed-position.y / root.pitch),
+                            (self.current-position.x - self.pressed-position.x) / root.key-w,
+                            (self.current-position.y - self.pressed-position.y) / root.key-w);
+                    }
+                    swiped => {
+                        root.released();
+                    }
+                    cancelled => {
+                        root.released();
+                    }
+                    for r[i] in root.rows: Rectangle {
+                        property <int> index: root.first + i;
+                        property <length> shown: root.swipe.row == self.index
+                            ? root.swipe.shown * root.key-w : 0;
+                        y: self.index * root.pitch;
+                        height: root.pitch;
+                        view := QueueRowView {
+                            x: -parent.shown;
+                            y: 0;
+                            width: parent.width;
+                            data: r;
+                            index: parent.index;
+                            moving: root.data.moving;
+                            clicked => {
+                                if root.tapped(parent.index, self.drift-x / root.key-w,
+                                        self.drift-y / root.key-w) {
+                                    root.play(parent.index);
+                                }
+                            }
+                            menu => { root.item-menu(parent.index); }
+                        }
+                        if self.shown > 0: RevealedKey {
+                            x: parent.width - parent.shown;
+                            y: 0;
+                            width: root.key-w;
+                            height: Theme.row-h;
+                            background: Theme.fg;
+                            ink: Theme.base;
+                            icon: Theme.ic-s;
+                            text: root.data.remove;
+                            open: root.swipe.open;
+                            clicked => { root.remove(parent.index); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.data.moving && !root.data.banner: Rectangle {
+        property <length> room: self.width - 2 * Theme.gap - Theme.ic-s - Theme.qu-hint-gap;
+        property <length> text-w: min(hint.preferred-width, self.room);
+        property <length> start: (self.width - Theme.ic-s - Theme.qu-hint-gap - self.text-w) / 2;
+        x: Theme.qu-hint-x;
+        y: Theme.qu-hint-y;
+        width: Theme.qu-hint-w;
+        height: Theme.qu-hint-h;
+        border-radius: Theme.radius;
+        background: Theme.card-solid;
+        drop-shadow-color: Theme.sh-done-shadow;
+        drop-shadow-offset-y: Theme.sh-done-shadow-y;
+        drop-shadow-blur: Theme.sh-done-shadow-blur;
+        GripIcon {
+            x: parent.start;
+            width: Theme.ic-s;
+            height: Theme.ic-s;
+        }
+        hint := Text {
+            x: parent.start + Theme.ic-s + Theme.qu-hint-gap;
+            width: parent.text-w;
+            height: parent.height;
+            text: root.data.hint;
+            color: Theme.fg;
+            font-size: Theme.fs-body;
+            overflow: elide;
+            vertical-alignment: center;
         }
     }
 
@@ -228,5 +426,13 @@ export component QueuePage inherits Rectangle {
         text-h: Theme.err-text-h;
         title: root.data.banner-title;
         subtitle: root.data.banner-sub;
+    }
+    if root.data.banner && root.swipe.shown > 0: Tap {
+        inert: true;
+        y: Theme.ovl-y;
+        height: Theme.err-h;
+        clicked => {
+            root.elsewhere();
+        }
     }
 }

@@ -128,7 +128,7 @@ fn menu(scene: SheetScene) -> ItemMenu {
     }
 }
 
-fn lengthened(choices: ModelRc<SheetChoice>, texts: &[&str]) -> ModelRc<SheetChoice> {
+pub(super) fn lengthened(choices: ModelRc<SheetChoice>, texts: &[&str]) -> ModelRc<SheetChoice> {
     let long: Vec<SheetChoice> = choices
         .iter()
         .zip(texts)

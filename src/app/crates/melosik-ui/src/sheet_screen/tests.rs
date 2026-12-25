@@ -15,6 +15,9 @@ use crate::queue_screen::{QueueScreen, wire_queue};
 use crate::render::{Partial, advance_clock};
 use crate::{BrowseState, Navigator, Screens, offscreen_window, wire_navigation};
 
+mod fingers;
+mod queue;
+
 #[derive(Default)]
 struct Sink {
     sent: RefCell<Vec<LmsRequest>>,

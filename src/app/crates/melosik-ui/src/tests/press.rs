@@ -45,8 +45,14 @@ const SCREENS: &[(&str, usize)] = &[
     ("pick-source", 7),
     ("pick-source-no-server", 2),
     ("pick-favorites", 6),
-    ("queue", 7),
+    ("queue", 14),
+    ("queue-empty", 2),
     ("queue-error", 2),
+    ("queue-track-menu", 8),
+    ("queue-move", 8),
+    ("queue-swiped", 15),
+    ("queue-menu", 2),
+    ("queue-clear", 2),
     ("settings-name-fixed", 7),
     ("name-local", 2),
     ("name-fixed", 1),
@@ -75,6 +81,10 @@ const SCREENS: &[(&str, usize)] = &[
 /// A letter is typed as the finger lands: it stays lit with its popup until the finger leaves,
 /// so these keys are not asked to go out under a finger that slides away.
 const KEYBOARDS: &[&str] = &["name", "name-empty", "address", "server-entry"];
+
+/// A row is moved aside here: a finger that slides away, in any direction, puts it back, so the
+/// screen does not come back as it was. The rows are asked to go out on "queue".
+const SETTLING: &[&str] = &["queue-swiped"];
 
 /// Screens that slide as a whole to the left or to the right.
 const SLIDING: &[&str] = &[
@@ -173,7 +183,9 @@ fn keys(name: &str) -> Vec<Area> {
                 if !found.contains(&area) {
                     found.push(area);
                     assert!(
-                        KEYBOARDS.contains(&name) || slides_out(&ui, &mut screen, name, at),
+                        KEYBOARDS.contains(&name)
+                            || SETTLING.contains(&name)
+                            || slides_out(&ui, &mut screen, name, at),
                         "{name} {at:?}: still lit with the finger out of it"
                     );
                 }

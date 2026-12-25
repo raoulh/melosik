@@ -7,13 +7,19 @@ use melosik_core::{
 };
 
 pub use crate::browse::Status;
+use crate::queue::held::Held;
+pub use crate::queue::held::HeldChange;
 use crate::window::{FIRST_WINDOW, Paged};
+
+mod held;
 
 /// How the latest tap on a track ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Played,
     Failed(LmsFailure),
+    /// A move, a removal or the clearing was refused: the queue is as it was.
+    EditFailed(LmsFailure),
 }
 
 /// What a player state changes on the page.
@@ -38,6 +44,24 @@ pub struct Row<'a> {
 enum Want {
     Page(u32),
     Play(u32),
+    Move { from: u32, to: u32 },
+    Remove(u32),
+    Clear,
+}
+
+impl Want {
+    /// Changes the indexes of the queue.
+    fn edits(self) -> bool {
+        matches!(self, Self::Move { .. } | Self::Remove(_) | Self::Clear)
+    }
+
+    /// The row it acts on.
+    fn row(self) -> Option<u32> {
+        match self {
+            Self::Play(index) | Self::Remove(index) | Self::Move { from: index, .. } => Some(index),
+            Self::Page(_) | Self::Clear => None,
+        }
+    }
 }
 
 /// How far the queue is followed.
@@ -66,6 +90,13 @@ pub struct Queue {
     /// Changes when the rows stop being those shown: on entering and on a reload.
     generation: u64,
     outcome: Option<Outcome>,
+    /// The playlist changed since the edit in flight was sent.
+    changed: bool,
+    /// An edit LMS took, whose new playlist has not come yet: the rows shown are the old ones,
+    /// an index read on them would name another track.
+    settling: Option<Want>,
+    held: Option<Held>,
+    held_change: Option<HeldChange>,
 }
 
 impl Default for Queue {
@@ -87,6 +118,10 @@ impl Queue {
             stamp: (None, 0),
             generation: 0,
             outcome: None,
+            changed: false,
+            settling: None,
+            held: None,
+            held_change: None,
         }
     }
 
@@ -139,6 +174,8 @@ impl Queue {
         self.pending = None;
         self.outcome = None;
         self.failure = None;
+        self.settling = None;
+        self.release();
         self.rows = Paged::bounded();
     }
 
@@ -175,8 +212,22 @@ impl Queue {
             self.window_at_current();
         }
         if !changed {
-            return if moved { Change::Mark } else { Change::None };
+            if !moved {
+                return Change::None;
+            }
+            if self.held.as_ref().is_some_and(|held| !held.searching()) {
+                self.held_change = Some(HeldChange::Marked);
+            }
+            return Change::Mark;
         }
+        self.changed = true;
+        self.reload(np.tracks);
+        Change::Reload
+    }
+
+    /// The rows shown are those of an older playlist: they are read again.
+    fn reload(&mut self, total: u32) {
+        self.settling = None;
         // A page in flight was read from the old playlist; a tap in flight still counts.
         if matches!(self.pending, Some((_, Want::Page(_)))) {
             self.pending = None;
@@ -184,11 +235,36 @@ impl Queue {
         // While loading, the first page asked again gives the total.
         if self.rows.total().is_some() {
             self.rows.clear();
-            self.rows.set_total(np.tracks);
+            self.rows.set_total(total);
         }
         self.failure = None;
         self.generation += 1;
-        Change::Reload
+        if let Some(held) = &mut self.held {
+            let change = held.queue_changed(total);
+            self.held_changed(change);
+        }
+    }
+
+    fn held_changed(&mut self, change: HeldChange) {
+        if change == HeldChange::Lost {
+            self.held = None;
+        }
+        self.held_change = Some(change);
+    }
+
+    /// The new playlist of an edit is late, or the edit changed nothing: the rows are read again
+    /// without it.
+    pub fn overdue(&mut self) -> bool {
+        let late = self.settling.is_some();
+        if late {
+            self.reload(self.rows.total().unwrap_or(0));
+        }
+        late
+    }
+
+    /// An edit took effect, and its new playlist is awaited.
+    pub fn settling(&self) -> bool {
+        self.settling.is_some()
     }
 
     /// The rows shown, `first` to `first + count`.
@@ -201,7 +277,12 @@ impl Queue {
 
     /// The next page to read, if nothing is in flight. To call after each change.
     pub fn next_command(&mut self) -> Option<UiCommand> {
-        if self.away() || !self.network_up || self.pending.is_some() || self.failure.is_some() {
+        if self.away()
+            || !self.network_up
+            || self.pending.is_some()
+            || self.settling.is_some()
+            || self.failure.is_some()
+        {
             return None;
         }
         // The first page read is the current track's: the list opens on it.
@@ -212,7 +293,10 @@ impl Queue {
                 return None;
             }
             Some(total) if self.role == Role::Ahead && current >= total => return None,
-            Some(_) if self.role == Role::Shown => self.rows.missing()?,
+            Some(_) if self.role == Role::Shown => self
+                .rows
+                .missing()
+                .or_else(|| self.held.as_ref()?.wanted())?,
             _ => current / MENU_PAGE,
         };
         let action = LmsAction::QueuePage {
@@ -222,24 +306,96 @@ impl Queue {
         Some(self.send(Want::Page(page), action))
     }
 
-    /// Plays the track at `index`, at once, whatever is in flight.
+    /// Plays the track at `index`, at once, whatever is read; not while an edit is under way.
     pub fn play(&mut self, index: u32) -> Option<UiCommand> {
         self.rows.get(index)?;
+        if self.editing() {
+            return None;
+        }
         self.outcome = None;
         Some(self.send(Want::Play(index), LmsAction::QueuePlay(index)))
     }
 
-    /// The track asked to play that the server has not answered yet.
-    pub fn waiting(&self) -> Option<u32> {
-        match self.pending {
-            Some((_, Want::Play(index))) => Some(index),
-            _ => None,
-        }
+    fn editing(&self) -> bool {
+        self.settling.is_some() || matches!(self.pending, Some((_, want)) if want.edits())
     }
 
-    /// Takes the outcome of the latest tap, once.
-    pub fn take_outcome(&mut self) -> Option<Outcome> {
-        self.outcome.take()
+    /// A command of the user is under way: no edit is taken meanwhile.
+    pub fn busy(&self) -> bool {
+        self.editing() || matches!(self.pending, Some((_, Want::Play(_))))
+    }
+
+    /// The row whose command the server has not answered yet, or whose effect has not come yet.
+    pub fn waiting(&self) -> Option<u32> {
+        if let Some(want) = self.settling {
+            return want.row();
+        }
+        let (_, want) = self.pending?;
+        // Its index is one of the old rows.
+        if want.edits() && self.changed {
+            return None;
+        }
+        want.row()
+    }
+
+    /// Holds the track at `index`, for a sheet, a swipe or a move: followed when the queue
+    /// changes. A track without an id cannot be found again.
+    pub fn hold(&mut self, index: u32) -> bool {
+        self.release();
+        self.held = self
+            .rows
+            .get(index)
+            .and_then(|track| track.id)
+            .map(|id| Held::new(id, index));
+        self.held.is_some()
+    }
+
+    pub fn release(&mut self) {
+        self.held = None;
+        self.held_change = None;
+    }
+
+    /// Where the track held is; not known while it is searched.
+    pub fn held(&self) -> Option<u32> {
+        self.held
+            .as_ref()
+            .filter(|held| !held.searching())
+            .map(|held| held.index)
+    }
+
+    pub fn take_held_change(&mut self) -> Option<HeldChange> {
+        self.held_change.take()
+    }
+
+    /// Moves the track held to the index `to`, the one it has afterwards.
+    pub fn move_held(&mut self, to: u32) -> Option<UiCommand> {
+        let from = self.held()?;
+        if self.rows.total().is_none_or(|total| to >= total) || from == to {
+            return None;
+        }
+        self.edit(Want::Move { from, to }, LmsAction::QueueMove { from, to })
+    }
+
+    /// Removes the track held.
+    pub fn remove_held(&mut self) -> Option<UiCommand> {
+        let index = self.held()?;
+        self.edit(Want::Remove(index), LmsAction::QueueRemove(index))
+    }
+
+    /// Empties the queue.
+    pub fn clear(&mut self) -> Option<UiCommand> {
+        self.rows.total().filter(|total| *total > 0)?;
+        self.edit(Want::Clear, LmsAction::QueueClear)
+    }
+
+    fn edit(&mut self, want: Want, action: LmsAction) -> Option<UiCommand> {
+        if self.busy() {
+            return None;
+        }
+        self.release();
+        self.outcome = None;
+        self.changed = false;
+        Some(self.send(want, action))
     }
 
     fn send(&mut self, want: Want, action: LmsAction) -> UiCommand {
@@ -253,6 +409,11 @@ impl Queue {
         if let Some((_, want)) = self.pending.take() {
             self.fail(want, LmsFailure::Busy);
         }
+    }
+
+    /// Takes the outcome of the latest command, once.
+    pub fn take_outcome(&mut self) -> Option<Outcome> {
+        self.outcome.take()
     }
 
     /// Asks again what failed.
@@ -294,6 +455,11 @@ impl Queue {
         match (want, answer.result) {
             (Want::Play(_), Ok(_)) => self.outcome = Some(Outcome::Played),
             (Want::Page(index), Ok(LmsReply::Queue(page))) => self.page(index, page),
+            (want, Ok(_)) if want.edits() => {
+                if !self.changed {
+                    self.settling = Some(want);
+                }
+            }
             (want, Ok(_)) => self.fail(want, LmsFailure::Failed("not a queue page".into())),
             (want, Err(f)) => self.fail(want, f),
         }
@@ -314,6 +480,13 @@ impl Queue {
                 self.window_at_current();
             }
         }
+        let change = self
+            .held
+            .as_mut()
+            .and_then(|held| held.read(index, offset, &page.items));
+        if let Some(change) = change {
+            self.held_changed(change);
+        }
         self.rows.file(index, offset, page.total, page.items);
     }
 
@@ -321,8 +494,16 @@ impl Queue {
         // The server's text stays in the log: the screen shows catalogue strings only.
         tracing::warn!(?want, %failure, "queue request failed");
         match want {
-            Want::Page(_) => self.failure = Some(failure),
+            Want::Page(_) => {
+                self.failure = Some(failure);
+                if self.held.as_ref().is_some_and(Held::searching) {
+                    self.held_changed(HeldChange::Lost);
+                }
+            }
             Want::Play(_) => self.outcome = Some(Outcome::Failed(failure)),
+            Want::Move { .. } | Want::Remove(_) | Want::Clear => {
+                self.outcome = Some(Outcome::EditFailed(failure));
+            }
         }
     }
 
@@ -360,6 +541,10 @@ impl Queue {
             artist: &t.artist,
             cover: t.cover.as_ref(),
         })
+    }
+
+    pub fn track(&self, index: u32) -> Option<&Track> {
+        self.rows.get(index)
     }
 
     /// A row inside the total whose page was answered without it.

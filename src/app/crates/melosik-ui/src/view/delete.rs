@@ -46,14 +46,7 @@ impl Model {
     }
 
     pub fn swipe_view(&self) -> RowSwipeData {
-        let Some(row) = self.swipe.row() else {
-            return RowSwipeData::default();
-        };
-        RowSwipeData {
-            row: i32::try_from(row).unwrap_or(i32::MAX),
-            shown: self.swipe.shown(),
-            open: self.swipe.is_open(row),
-        }
+        self.swipe.view()
     }
 
     /// Asks before deleting the alarm of the open row at `index`, and closes that row.

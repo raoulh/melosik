@@ -11,6 +11,8 @@ use crate::browse_screen::{BrowseScreen, ThumbPixels, wire_browse};
 use crate::queue::tests::{page, playing};
 use crate::{Capture, Navigator, offscreen_window, render_capture, wire_navigation};
 
+mod edits;
+
 #[derive(Default)]
 struct Sink {
     sent: RefCell<Vec<UiCommand>>,
@@ -121,6 +123,8 @@ impl Rig {
         self.ui.invoke_choose(Page::Queue);
         self.ui.invoke_end_slide();
         self.settle(total, Some(current));
+        // The window tells a change of page at its next turn.
+        crate::render::advance_clock(std::time::Duration::ZERO);
     }
 
     fn data(&self) -> QueueData {

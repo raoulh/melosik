@@ -1035,6 +1035,22 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         ("queue-play-refused", QueueScene::new(Kind::PlayRefused)),
         ("queue-play-refused-fr", fr_of(Kind::PlayRefused)),
         ("queue-play-refused-long", long(Kind::PlayRefused)),
+        ("queue-track-menu", QueueScene::new(Kind::TrackMenu)),
+        ("queue-track-menu-fr", fr_of(Kind::TrackMenu)),
+        ("queue-track-menu-long", long(Kind::TrackMenu)),
+        ("queue-move", QueueScene::new(Kind::Moving)),
+        ("queue-move-fr", fr_of(Kind::Moving)),
+        ("queue-move-long", long(Kind::Moving)),
+        ("queue-move-end", to_end(QueueScene::new(Kind::Moving))),
+        ("queue-swiped", QueueScene::new(Kind::Swiped)),
+        ("queue-swiped-fr", fr_of(Kind::Swiped)),
+        ("queue-swiped-long", long(Kind::Swiped)),
+        ("queue-menu", QueueScene::new(Kind::Menu)),
+        ("queue-menu-fr", fr_of(Kind::Menu)),
+        ("queue-menu-long", long(Kind::Menu)),
+        ("queue-clear", QueueScene::new(Kind::Clearing)),
+        ("queue-clear-fr", fr_of(Kind::Clearing)),
+        ("queue-clear-long", long(Kind::Clearing)),
     ]
     .into_iter()
     .map(|(name, q)| Scene {

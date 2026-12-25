@@ -81,3 +81,52 @@ export component ConfirmDialog inherits Rectangle {
         subtitle: root.data.banner-sub;
     }
 }
+
+// The same question on a page of its own, for what cannot be undone.
+export component ConfirmPage inherits Rectangle {
+    in property <ConfirmData> data;
+    callback cancel;
+    callback ok;
+    background: Theme.card-solid;
+    Shield { }
+    Lines {
+        x: Theme.qc-x;
+        y: Theme.qc-title-y;
+        width: Theme.qc-w;
+        height: Theme.qc-title-h;
+        text: root.data.title;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        max-lines: 2;
+    }
+    Lines {
+        x: Theme.qc-x;
+        y: Theme.qc-text-y;
+        width: Theme.qc-w;
+        height: Theme.qc-text-h;
+        text: root.data.detail;
+        color: Theme.fg-dim;
+        vertical-alignment: top;
+    }
+    Button {
+        x: Theme.qc-x;
+        y: Theme.qc-btn-y;
+        width: Theme.qc-btn-w;
+        height: Theme.qc-btn-h;
+        text: root.data.cancel;
+        clicked => {
+            root.cancel();
+        }
+    }
+    Button {
+        x: root.width - Theme.qc-x - self.width;
+        y: Theme.qc-btn-y;
+        width: Theme.qc-btn-w;
+        height: Theme.qc-btn-h;
+        text: root.data.ok;
+        strong: true;
+        clicked => {
+            root.ok();
+        }
+    }
+}

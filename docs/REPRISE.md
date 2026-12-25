@@ -4,7 +4,7 @@ State as of 2026-12-25.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 233 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 294 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D, with the Hublot
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
@@ -509,12 +509,15 @@ State as of 2026-12-25.
   (SQ-98) drew the menu of an item and the management of the queue, asked the same day: SQ-102
   (merged) to SQ-105. Round 8 (SQ-114), chosen on 2026-12-24, drew Stop during a snooze, "Current
   playlist" among the sources and the alarms of an absent server: SQ-115 and SQ-113.
+  Rounds 9 and 10 (SQ-120), chosen on 2026-12-25 after the first use on the board, drew the volume
+  banner, repeat and shuffle, the header of an opened list and the search: SQ-123, SQ-124, SQ-125 and
+  SQ-121, in that order.
 
 ## Next launchable tasks
 - Code, in progress: SQ-115 (Stop during a snooze) and SQ-122 (a track change lagged on the board).
-  SQ-105 (save the queue as a playlist) is launchable. SQ-120 draws the volume banner, repeat and
-  shuffle, the search and the header of an opened list, asked by the human on 2026-12-25; SQ-121
-  (search) follows. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+  SQ-105 (save the queue as a playlist) is launchable. Then SQ-123 (volume banner), SQ-124 (repeat
+  and shuffle), SQ-125 (play a whole list) and SQ-121 (search), one after the other: they change the
+  same files. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come

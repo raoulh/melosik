@@ -1,0 +1,56 @@
+{
+  "task": "SQ-92",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "unsent-join-outlives-the-page",
+      "file": "src/app/crates/melosik-ui/src/view/network.rs",
+      "old": "        state.outbox.retain(|c| !is_join(c));",
+      "new": "        state.outbox.retain(|_| true);",
+      "why": "A join refused by a full queue is sent, with its password, after the page was left.",
+      "expect": ["a_join_not_yet_sent_leaves_with_the_page"]
+    },
+    {
+      "id": "join-sent-before-the-last-is-dismissed",
+      "file": "src/app/crates/melosik-ui/src/view/network.rs",
+      "old": "            .filter(|c| !(is_join(c) && state.dismissing(at)))",
+      "new": "            .filter(|_| at >= Duration::ZERO)",
+      "why": "The second try leaves at once: the failure of the first, still in the view, is taken for its answer.",
+      "expect": [
+        "a_wrong_password_is_corrected_on_what_was_typed",
+        "a_join_does_not_wait_for_ever_for_the_last_to_be_dismissed"
+      ]
+    },
+    {
+      "id": "list-moves-under-the-finger",
+      "file": "src/app/crates/melosik-ui/src/view/network.rs",
+      "old": "        state.held = state.view.clone().filter(|_| held);",
+      "new": "        state.held = state.view.clone().filter(|_| held && !held);",
+      "why": "The rows change between the press and the release: the tap joins another network than the one touched.",
+      "expect": [
+        "the_list_does_not_change_under_a_finger",
+        "a_list_that_changes_waits_for_the_finger_to_leave",
+        "a_cable_plugged_at_the_first_start_waits_for_the_finger"
+      ]
+    },
+    {
+      "id": "end-of-another-join-taken",
+      "file": "src/app/crates/melosik-ui/src/view/network.rs",
+      "old": "            (Some(Join { ssid, state }), Some((waited, typed))) if ssid == waited => {",
+      "new": "            (Some(Join { ssid, state }), Some((waited, typed))) if ssid == waited || at >= Duration::ZERO => {",
+      "why": "The end of a join abandoned earlier is shown as the end of the one that runs, which is then cancelled.",
+      "expect": ["the_end_of_another_join_is_not_taken_for_this_one"]
+    },
+    {
+      "id": "search-under-a-ringing-alarm",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "(root.ringing ? 1 : 2)",
+      "new": "2",
+      "why": "The page searches every 15 s while the alarm rings: each search takes the radio away from the stream that plays.",
+      "expect": [
+        "a_ringing_alarm_stops_the_search_and_not_what_a_join_tells",
+        "a_first_start_does_not_search_under_an_alarm"
+      ]
+    }
+  ]
+}

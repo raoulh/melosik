@@ -113,7 +113,7 @@ fn trying(lang: Lang, address: &str) -> (Model, u32) {
     let send = m
         .keyboard()
         .and_then(|k| k.keys(lang).iter().position(|k| k.key == Key::Send));
-    let attempt = match send.and_then(|index| m.keyboard_press(index)) {
+    let attempt = match send.and_then(|index| m.keyboard_press(index, Duration::ZERO)) {
         Some(UiCommand::Server(ServerCommand::Choose { attempt, .. })) => attempt,
         _ => 0,
     };

@@ -8,6 +8,7 @@ pub mod lines;
 
 use field::Field;
 use keys::{Key, KeyPage, KeySpot};
+use melosik_core::Password;
 
 use crate::text::Lang;
 
@@ -19,16 +20,13 @@ pub enum FieldKind {
     Address,
 }
 
-/// The shortest WPA passphrase; [`FieldKind::limit`] holds the longest.
-const PASSWORD_MIN: usize = 8;
-
 impl FieldKind {
-    /// In characters as they are seen.
+    /// In the unit of [`Field::size`].
     pub fn limit(self) -> usize {
         match self {
             // LMS sets none: about what the two lines of the field hold.
             FieldKind::Name => 63,
-            FieldKind::Password => 63,
+            FieldKind::Password => Password::MAX_BYTES,
             FieldKind::Address => address::HOST_MAX + ":65535".len(),
         }
     }
@@ -43,7 +41,7 @@ impl FieldKind {
     fn can_send(self, field: &Field) -> bool {
         match self {
             FieldKind::Name | FieldKind::Address => !field.text().trim().is_empty(),
-            FieldKind::Password => field.count() >= PASSWORD_MIN,
+            FieldKind::Password => field.size() >= Password::MIN_BYTES,
         }
     }
 }
@@ -106,7 +104,7 @@ impl Keyboard {
 
     /// "n/63", for the kinds whose limit is worth counting.
     pub fn counter(&self) -> Option<(usize, usize)> {
-        (self.kind == FieldKind::Password).then(|| (self.field.count(), self.kind.limit()))
+        (self.kind == FieldKind::Password).then(|| (self.field.size(), self.kind.limit()))
     }
 
     /// The text to send, when the key sends it.
@@ -168,6 +166,10 @@ impl Keyboard {
 
     pub fn toggle_reveal(&mut self) {
         self.revealed = !self.revealed;
+    }
+
+    pub fn hide(&mut self) {
+        self.revealed = false;
     }
 
     /// By characters: a notch of the knob is one.

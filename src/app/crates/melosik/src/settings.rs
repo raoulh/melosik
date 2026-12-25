@@ -25,6 +25,7 @@ const FILE_VERSION: i64 = 1;
 const LANGUAGE: &str = "language";
 const WAVEFORM: &str = "waveform";
 const NIGHT_THEME: &str = "night_theme";
+const NETWORK_CHOSEN: &str = "network_chosen";
 const SERVER: &str = "server";
 const SERVER_HOST: &str = "host";
 const SERVER_PORT: &str = "http_port";
@@ -95,6 +96,7 @@ impl Store {
             (LANGUAGE, language(&table).is_some()),
             (WAVEFORM, waveform(&table).is_some()),
             (NIGHT_THEME, night_theme(&table).is_some()),
+            (NETWORK_CHOSEN, network_chosen(&table).is_some()),
             (SERVER, server(&table).is_some()),
         ] {
             if let Some(value) = table.get(key).filter(|_| !known) {
@@ -133,6 +135,10 @@ impl Store {
 
     pub fn night_theme(&self) -> NightTheme {
         night_theme(&lock(&self.state).table).unwrap_or_default()
+    }
+
+    fn network_chosen(&self) -> bool {
+        network_chosen(&lock(&self.state).table).unwrap_or_default()
     }
 
     /// The server chosen on the screen; `None` searches the network.
@@ -185,6 +191,7 @@ impl Store {
             SettingChange::Language(l) => (LANGUAGE, Value::from(code(l))),
             SettingChange::Waveform(on) => (WAVEFORM, Value::from(on)),
             SettingChange::NightTheme(t) => (NIGHT_THEME, Value::from(theme_code(t))),
+            SettingChange::NetworkChosen => (NETWORK_CHOSEN, Value::from(true)),
         };
         let mut state = lock(&self.state);
         // Flash wear: the value already in place is not a change.
@@ -292,6 +299,10 @@ fn night_theme(table: &Table) -> Option<NightTheme> {
         .find(|t| theme_code(*t) == written)
 }
 
+fn network_chosen(table: &Table) -> Option<bool> {
+    table.get(NETWORK_CHOSEN)?.as_bool()
+}
+
 /// Checked like an address typed on the screen: the file can be edited by hand.
 fn server(table: &Table) -> Option<ServerAddress> {
     let written = table.get(SERVER)?.as_table()?;
@@ -352,6 +363,7 @@ impl Known {
             language: store.language(),
             waveform: store.waveform(),
             night_theme: store.night_theme(),
+            network_chosen: store.network_chosen(),
             player_locked: self.player_locked,
             player_name: self.player.borrow_and_update().clone(),
             server: target.address.or_else(|| {
@@ -572,6 +584,24 @@ mod tests {
             assert_eq!(text, format!("night_theme = \"{written}\"\nversion = 1\n"));
             assert_eq!(open(dir.path()).night_theme(), theme);
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_network_chosen_once_is_told_and_kept_across_a_restart() {
+        let dir = TempDir::new().unwrap();
+        let config = settings(dir.path(), "");
+        let mut task = start(&open(dir.path()), &config);
+        assert!(!task.posts.recv().await.unwrap().network_chosen);
+        assert!(
+            task.change(SettingChange::NetworkChosen)
+                .await
+                .network_chosen
+        );
+        task.changes = None;
+        task.task.await.unwrap();
+        assert_eq!(file(dir.path()), "network_chosen = true\nversion = 1\n");
+        let mut task = start(&open(dir.path()), &config);
+        assert!(task.posts.recv().await.unwrap().network_chosen);
     }
 
     fn address(host: &str, port: u16) -> ServerAddress {

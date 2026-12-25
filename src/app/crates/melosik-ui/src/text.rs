@@ -136,6 +136,42 @@ pub enum Label {
     EnterServer,
     EnterServerWhere,
     ServerFixedNote,
+    Network,
+    Wired,
+    WiredNetwork,
+    NotConnected,
+    Connected,
+    ConnectedSeveral,
+    OpenNetwork,
+    OpenSeveral,
+    SeveralProtections,
+    NetworkUnsupported,
+    Connecting,
+    WrongPassword,
+    CorrectIt,
+    NetworkNotFound,
+    NoAnswer,
+    WifiUnavailable,
+    WifiUnavailableNote,
+    NetworkRefused,
+    NetworkRefusedNote,
+    NetworkNotSaved,
+    SignalGood,
+    SignalFair,
+    SignalWeak,
+    NoAddressYet,
+    ForgetNetwork,
+    Forget,
+    ForgetNote,
+    ForgetNotSaved,
+    NotForgotten,
+    NoCable,
+    NoCableNote,
+    SearchingNetworks,
+    NoNetworkInRange,
+    NoNetworkInRangeNote,
+    ChooseNetwork,
+    Skip,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -380,6 +416,94 @@ impl Lang {
             (Lang::Fr, StorageUnavailable) => "Stockage indisponible",
             (Lang::En, SavedByNewer) => "Saved by a newer version",
             (Lang::Fr, SavedByNewer) => "Enregistrés par une version plus récente",
+            (Lang::En, Network) => "Network",
+            (Lang::Fr, Network) => "Réseau",
+            (Lang::En, Wired) => "Wired",
+            (Lang::Fr, Wired) => "Filaire",
+            (Lang::En, WiredNetwork) => "Wired network",
+            (Lang::Fr, WiredNetwork) => "Réseau filaire",
+            (Lang::En, NotConnected) => "Not connected",
+            (Lang::Fr, NotConnected) => "Non connecté",
+            (Lang::En, Connected) => "Connected",
+            (Lang::Fr, Connected) => "Connecté",
+            (Lang::En, ConnectedSeveral) => "Connected · several protections",
+            (Lang::Fr, ConnectedSeveral) => "Connecté · plusieurs protections",
+            (Lang::En, OpenNetwork) => "Open network",
+            (Lang::Fr, OpenNetwork) => "Réseau ouvert",
+            (Lang::En, OpenSeveral) => "Open · several protections",
+            (Lang::Fr, OpenSeveral) => "Ouvert · plusieurs protections",
+            (Lang::En, SeveralProtections) => "Several protections",
+            (Lang::Fr, SeveralProtections) => "Plusieurs protections",
+            (Lang::En, NetworkUnsupported) => "Not supported",
+            (Lang::Fr, NetworkUnsupported) => "Non pris en charge",
+            (Lang::En, Connecting) => "Connecting…",
+            (Lang::Fr, Connecting) => "Connexion…",
+            (Lang::En, WrongPassword) => "Wrong password",
+            (Lang::Fr, WrongPassword) => "Mot de passe refusé",
+            (Lang::En, CorrectIt) => "Correct it",
+            (Lang::Fr, CorrectIt) => "Corriger",
+            (Lang::En, NetworkNotFound) => "Network not found",
+            (Lang::Fr, NetworkNotFound) => "Réseau introuvable",
+            (Lang::En, NoAnswer) => "No answer",
+            (Lang::Fr, NoAnswer) => "Pas de réponse",
+            (Lang::En, WifiUnavailable) => "Wi-Fi unavailable",
+            (Lang::Fr, WifiUnavailable) => "Wi-Fi indisponible",
+            (Lang::En, WifiUnavailableNote) => {
+                "The Wi-Fi service does not answer. Try again in a moment."
+            }
+            (Lang::Fr, WifiUnavailableNote) => {
+                "Le service Wi-Fi ne répond pas. Réessayez dans un instant."
+            }
+            (Lang::En, NetworkRefused) => "Cannot join this network",
+            (Lang::Fr, NetworkRefused) => "Connexion impossible",
+            (Lang::En, NetworkRefusedNote) => {
+                "The Wi-Fi service did not accept this network or its password."
+            }
+            (Lang::Fr, NetworkRefusedNote) => {
+                "Le service Wi-Fi n’accepte pas ce réseau ou son mot de passe."
+            }
+            (Lang::En, NetworkNotSaved) => {
+                "It could not be saved: it will be lost at the next start."
+            }
+            (Lang::Fr, NetworkNotSaved) => {
+                "Il n’a pas pu être enregistré\u{a0}: il sera oublié au prochain démarrage."
+            }
+            (Lang::En, SignalGood) => "Signal: good",
+            (Lang::Fr, SignalGood) => "Signal\u{a0}: bon",
+            (Lang::En, SignalFair) => "Signal: fair",
+            (Lang::Fr, SignalFair) => "Signal\u{a0}: moyen",
+            (Lang::En, SignalWeak) => "Signal: weak",
+            (Lang::Fr, SignalWeak) => "Signal\u{a0}: faible",
+            (Lang::En, NoAddressYet) => "No IP address yet",
+            (Lang::Fr, NoAddressYet) => "Pas encore d’adresse IP",
+            (Lang::En, ForgetNetwork) => "Forget this network",
+            (Lang::Fr, ForgetNetwork) => "Oublier ce réseau",
+            (Lang::En, Forget) => "Forget",
+            (Lang::Fr, Forget) => "Oublier",
+            (Lang::En, ForgetNote) => {
+                "The password is erased. Without a cable, the player goes offline."
+            }
+            (Lang::Fr, ForgetNote) => {
+                "Le mot de passe est effacé. Sans câble, le lecteur sera hors ligne."
+            }
+            (Lang::En, ForgetNotSaved) => "Not saved",
+            (Lang::Fr, ForgetNotSaved) => "Non enregistré",
+            (Lang::En, NotForgotten) => "Network not forgotten",
+            (Lang::Fr, NotForgotten) => "Réseau non oublié",
+            (Lang::En, NoCable) => "No cable plugged in",
+            (Lang::Fr, NoCable) => "Aucun câble branché",
+            (Lang::En, NoCableNote) => "Plug in a network cable.",
+            (Lang::Fr, NoCableNote) => "Branchez un câble réseau.",
+            (Lang::En, SearchingNetworks) => "Looking for networks…",
+            (Lang::Fr, SearchingNetworks) => "Recherche des réseaux…",
+            (Lang::En, NoNetworkInRange) => "No network in range",
+            (Lang::Fr, NoNetworkInRange) => "Aucun réseau à portée",
+            (Lang::En, NoNetworkInRangeNote) => "Check that the router is on and close enough.",
+            (Lang::Fr, NoNetworkInRangeNote) => "Vérifiez que la box est allumée et assez proche.",
+            (Lang::En, ChooseNetwork) => "Choose your network",
+            (Lang::Fr, ChooseNetwork) => "Choisissez votre réseau",
+            (Lang::En, Skip) => "Skip",
+            (Lang::Fr, Skip) => "Passer",
         }
     }
 
@@ -530,6 +654,84 @@ impl Lang {
         match self {
             Lang::En => format!("Connected to {server}"),
             Lang::Fr => format!("Connecté à {server}"),
+        }
+    }
+
+    pub fn connected_at(self, address: &std::net::IpAddr) -> String {
+        match self {
+            Lang::En => format!("Connected · {address}"),
+            Lang::Fr => format!("Connecté · {address}"),
+        }
+    }
+
+    pub fn ip_address(self, address: &std::net::IpAddr) -> String {
+        match self {
+            Lang::En => format!("IP address: {address}"),
+            Lang::Fr => format!("Adresse IP\u{a0}: {address}"),
+        }
+    }
+
+    pub fn password_refused(self, network: &str) -> String {
+        match self {
+            Lang::En => format!("{network} did not accept it. What you typed is kept."),
+            Lang::Fr => format!("{network} ne l’a pas accepté. Votre saisie est conservée."),
+        }
+    }
+
+    pub fn saved_password_refused(self, network: &str) -> String {
+        match self {
+            Lang::En => format!("{network} did not accept the saved password."),
+            Lang::Fr => format!("{network} n’a pas accepté le mot de passe enregistré."),
+        }
+    }
+
+    pub fn out_of_range(self, network: &str) -> String {
+        match self {
+            Lang::En => format!("{network} is no longer in range."),
+            Lang::Fr => format!("{network} n’est plus à portée."),
+        }
+    }
+
+    pub fn no_answer(self, network: &str) -> String {
+        match self {
+            Lang::En => format!("{network} is there but did not answer in time."),
+            Lang::Fr => format!("{network} est là mais n’a pas répondu à temps."),
+        }
+    }
+
+    pub fn unsupported(self, network: &str) -> String {
+        match self {
+            Lang::En => format!("{network} uses a protection the player cannot join."),
+            Lang::Fr => format!("{network} utilise une protection que le lecteur ne gère pas."),
+        }
+    }
+
+    pub fn forget_ask(self, network: &str) -> String {
+        match self {
+            Lang::En => format!("Forget {network}?"),
+            Lang::Fr => format!("Oublier {network}\u{a0}?"),
+        }
+    }
+
+    pub fn forget_not_saved(self, network: &str) -> String {
+        match self {
+            Lang::En => format!(
+                "{network} is still stored on the player, with its password if it has one. \
+                 It comes back at the next start."
+            ),
+            Lang::Fr => format!(
+                "{network} est encore enregistré dans le lecteur, avec son mot de passe s’il en \
+                 a un. Il reviendra au prochain démarrage."
+            ),
+        }
+    }
+
+    pub fn not_forgotten(self, network: &str) -> String {
+        match self {
+            Lang::En => format!("{network} may still be known: the Wi-Fi service did not answer."),
+            Lang::Fr => format!(
+                "{network} est peut-être encore connu\u{a0}: le service Wi-Fi n’a pas répondu."
+            ),
         }
     }
 
@@ -725,7 +927,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 113] = [
+    const LABELS: [Label; 149] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -839,6 +1041,42 @@ mod tests {
         Label::EnterServer,
         Label::EnterServerWhere,
         Label::ServerFixedNote,
+        Label::Network,
+        Label::Wired,
+        Label::WiredNetwork,
+        Label::NotConnected,
+        Label::Connected,
+        Label::ConnectedSeveral,
+        Label::OpenNetwork,
+        Label::OpenSeveral,
+        Label::SeveralProtections,
+        Label::NetworkUnsupported,
+        Label::Connecting,
+        Label::WrongPassword,
+        Label::CorrectIt,
+        Label::NetworkNotFound,
+        Label::NoAnswer,
+        Label::WifiUnavailable,
+        Label::WifiUnavailableNote,
+        Label::NetworkRefused,
+        Label::NetworkRefusedNote,
+        Label::NetworkNotSaved,
+        Label::SignalGood,
+        Label::SignalFair,
+        Label::SignalWeak,
+        Label::NoAddressYet,
+        Label::ForgetNetwork,
+        Label::Forget,
+        Label::ForgetNote,
+        Label::ForgetNotSaved,
+        Label::NotForgotten,
+        Label::NoCable,
+        Label::NoCableNote,
+        Label::SearchingNetworks,
+        Label::NoNetworkInRange,
+        Label::NoNetworkInRangeNote,
+        Label::ChooseNetwork,
+        Label::Skip,
     ];
 
     #[test]
@@ -894,6 +1132,11 @@ mod tests {
         );
         assert_eq!(Lang::En.next_search(28), "Next search in 28 s");
         assert_eq!(Lang::Fr.next_search(28), "Prochaine recherche dans 28 s");
+        let wifi = std::net::IpAddr::from([192, 168, 1, 31]);
+        assert_eq!(Lang::En.ip_address(&wifi), "IP address: 192.168.1.31");
+        assert_eq!(Lang::Fr.ip_address(&wifi), "Adresse IP\u{a0}: 192.168.1.31");
+        assert_eq!(Lang::Fr.connected_at(&wifi), "Connecté · 192.168.1.31");
+        assert_eq!(Lang::Fr.forget_ask("Maison"), "Oublier Maison\u{a0}?");
         let ip = "192.168.1.20";
         assert_eq!(
             Lang::En.current_server("Living room", ip),
@@ -1047,6 +1290,17 @@ mod tests {
             all.push(lang.next_search(5));
             all.push(lang.current_server("x", "1.2.3.4"));
             all.push(lang.connected_to("x"));
+            let ip = std::net::IpAddr::from([192, 168, 1, 31]);
+            all.push(lang.connected_at(&ip));
+            all.push(lang.ip_address(&ip));
+            all.push(lang.password_refused("x"));
+            all.push(lang.saved_password_refused("x"));
+            all.push(lang.out_of_range("x"));
+            all.push(lang.no_answer("x"));
+            all.push(lang.unsupported("x"));
+            all.push(lang.forget_ask("x"));
+            all.push(lang.forget_not_saved("x"));
+            all.push(lang.not_forgotten("x"));
             let server = ServerAddress {
                 host: "1.2.3.4".into(),
                 port: 9000,

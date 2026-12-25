@@ -820,6 +820,26 @@ fn the_alarm_the_night_and_another_page_keep_no_reading_back() {
 }
 
 #[test]
+fn the_network_page_opens_with_no_sheet_over_it() {
+    // While the sheet slides out, then on a sheet that is up.
+    for up in [false, true] {
+        let rig = Rig::opened();
+        if !up {
+            rig.ui.invoke_sheet_close();
+            assert!(rig.ui.get_sheet_rise() > 0.0);
+        }
+        rig.ui.invoke_open(Page::Network);
+        advance_clock(Duration::ZERO);
+        assert_eq!(rig.ui.get_page(), Page::Network);
+        assert!(!rig.ui.get_sheet_open());
+        if !up {
+            rig.wait(Duration::from_secs(1));
+        }
+        assert_eq!(rig.ui.get_sheet_rise(), 0.0);
+    }
+}
+
+#[test]
 fn a_sheet_closed_before_its_first_frame_keeps_no_reading_back() {
     let rig = Rig::removing();
     let run = rig.last();

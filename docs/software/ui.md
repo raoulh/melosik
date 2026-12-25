@@ -433,7 +433,7 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme, its preview, Player name), each with whether the menu or a link
+Settings, Language, Night theme, its preview, Player name, Network), each with whether the menu or a link
 opened it, and whether the full-screen menu is open; the window only reads `page` (top of the
 stack), `page-over` (opened by a link) and `menu-open` back from it. `wire_navigation` connects
 the window callbacks to it on the UI thread; every step is a few vector operations, nothing waits.
@@ -483,7 +483,8 @@ time and the easing are `Theme.slide-time` and `Theme.slide-easing`, for every p
   `front`, the place of the page on the right. At the end the page left is dropped, then
   `page-shown` tells the screens, which drop, ask and build there.
 - **On the frames of a slide** Browse and Queue take answers and updates into their models, but
-  touch neither the window nor the server; the end of the slide does both. The `Model` (title,
+  touch neither the window nor the server; the end of the slide does both. The
+  [Network](#network) page does the same with its list. The `Model` (title,
   time, cover, backdrop, alarm, banners) is not held back: it takes its final state at once,
   without a fade.
 - **First opening**: a list page never shown slides in with its skeletons, not empty.
@@ -1089,6 +1090,7 @@ after each change; the file and its rules are in
 |---|---|---|
 | Night theme | the theme chosen | opens the Night theme page |
 | Playback waveform | switch, with its note | `SettingChange::Waveform` |
+| Network | name of the Wi-Fi network with its level, "Wired" with a cable, "Not connected" otherwise; no row when the config describes no network | opens the [Network](#network) page |
 | LMS server | configured or chosen host and port, else the address joined; "Server unreachable" while the server does not answer, "No server found" while there is none; a lock when the options or the config gave it | opens the [LMS server](#lms-server) page |
 | Player | name of the player, renamed by LMS included; "Kitchen · Saved" for 4 s after a rename; a lock when `-n` gave it | opens the [Player name](#player-name) page |
 | Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
@@ -1117,14 +1119,14 @@ after each change; the file and its rules are in
 ### Keyboard
 
 The keyboard of the SPEC (K1-C) is one component for every text field of the app: the player
-name, the server address, and the Wi-Fi password later. The text model is pure Rust
+name, the server address and the Wi-Fi password. The text model is pure Rust
 (`melosik-ui/src/keyboard.rs` and `keyboard/`), `keyboard_screen.rs` puts it on the window and
 `ui/keyboard.slint` draws it.
 
 | Field (`FieldKind`) | Limit | Opens on | Primary key | Greyed or refused |
 |---|---|---|---|---|
 | `Name` | 63 characters | letters | Save | greyed while the name is empty or only spaces |
-| `Password` | 63 characters, with "n/63" | letters | Connect | greyed under 8 characters |
+| `Password` | 63 bytes, with "n/63": an accented letter counts for two or more | letters | Connect | greyed under 8 bytes |
 | `Address` | 259 characters (host of 253, `:` and port) | numeric pad | Connect | greyed while empty; "Not a valid address" when pressed, until the next key |
 
 - **Key maps are data** (`keyboard/keys.rs`): QWERTY in English, AZERTY in French, pages
@@ -1150,6 +1152,8 @@ name, the server address, and the Wi-Fi password later. The text model is pure R
   (`UiCommand::TakeKnob`, as on the [Alarm volume](#alarm-volume) page). The volume gets it
   back while an alarm rings and when the page is left. The night Clock leaves it: what was
   typed and not sent is dropped.
+- **A ringing alarm closes the eye** of a password: whoever comes to stop it does not read it.
+  The text typed stays.
 - **During the slide of its page** the keys and the field take no touch: their targets are small
   and moving, and a wrong letter is worse than a tap lost. Close works on the way in, and turns
   the slide round. The popup goes as soon as a slide starts and does not come back with the
@@ -1216,6 +1220,47 @@ starts a search. How a server is chosen and what a change does:
 **Clock without a server**: the banner counts down to the next search, above "Search again" and
 "Enter a server". The two cards leave their place; the next alarm stays on one line under the
 date, when there is one. Now Playing shows the same state full screen, with "Search again".
+
+### Network
+
+The Network row of Settings and the "No network" banner of the Clock open the page
+(`view/network.rs`, `network_screen.rs`, `ui/network.slint`). It shows the last
+`UiUpdate::Networks` of the [network service](architecture.md#network-service). Without
+`[network]` in the config nothing is posted: no row in Settings, an inert banner, no first start.
+
+| State | Shown | Keys |
+|---|---|---|
+| List | the wired network while a cable is plugged, the current network, then the others by level | a row joins its network, opens the keyboard, or opens the details of the current one |
+| First search, or nothing in range | "Looking for networks…", then "No network in range" | Search again |
+| No Wi-Fi service, no cable | which of the two is missing | none |
+| Connecting | name of the network, "Connecting…" | Cancel |
+| Wrong password | what was typed is kept | Correct it, Cancel |
+| Not found, no answer, Wi-Fi unavailable, refused | why | Retry, Cancel |
+| Network that cannot be joined | why | OK |
+| Joined, or forgotten, but not saved | what happens at the next start | OK |
+| Details | signal, address | Forget this network, then a confirmation |
+
+- **What is watched**: the list while the page is shown or a first start may be needed, the state
+  under Settings, nothing on the other pages, asleep or without a screen. The service searches
+  only for the list. Nothing is asked before the service posts its first view.
+  While an alarm rings the state replaces the list: no search disturbs the stream, and a join
+  still tells its end. The list is watched again once the alarm stops.
+  The keyboard of a password keeps the list watched: a network that left it ends as not found.
+- **During a slide** what is watched does not change, whether the page comes or goes: only sleep
+  and an alarm do it, and they end the slide. The page enters with its header and "Looking for
+  networks…"; its rows are built when the slide ends.
+- **The list waits for the finger.** While a finger is on it, a new view is kept aside, and the row
+  touched is looked up in the rows shown. The rows change one by one, so the scroll stays.
+- **Passwords**: the text typed is dropped, and its memory wiped, when the page is left, when the
+  player falls asleep, and when the network is joined. `Password` prints as `Password(..)`. Slint
+  keeps its own copy of the text only while the eye key shows it, and that copy is not wiped.
+- **Commands** leave in order and stay queued while the io thread is busy; they are offered again
+  every 100 ms. Only the last `Watch` matters.
+- **First start**: once the settings and the networks are known, the page opens over the Clock at
+  rest when there is no cable, no known network and `network_chosen` is not set. Skip, or a network
+  joined, sets it. A ringing alarm, the menu or a sleeping player hold it back.
+- **"Connected to …"** shows for 4 s over the list. A join still running when the page is left goes
+  on in the service, and its end is not told.
 
 ### Night theme preview
 
@@ -1583,6 +1628,10 @@ with the square of the size):
 | Cyrillic | 51.4 | | 300 | 78.4 | | | |
 | punctuation, other | 1.6 | | | | | | |
 
+Since then the titles of the [Network](#network) page add the size 40 (22, 27, 40 and 60 px
+on the four sides), with every glyph because "Forget …?" holds the name of a network. That is
+about 6 MB more of glyphs, estimated from the pixel areas above and not measured.
+
 The new ranges are about 135 MB of the 174.6. The four clock-digit sizes (111, 133, 200,
 300) are 140 MB, 80 % of the glyphs, and they carry the whole set although the clock shows
 only digits.
@@ -1727,7 +1776,6 @@ pre-rendered glyphs (D-27).
 - Screens mocked up, not built: choosing the sound or the station (D14-C). Full theme preview:
   not mocked up.
 - Strip layout for enclosure B: mockup round to open when the time comes.
-- Settings: the LMS server row opens nothing yet.
 - Night mode: the thresholds and the levels are starting values, to be set on the board.
 - Volume step per knob notch: 2 points (`VOLUME_STEP` in `melosik-ui`), not given by the
   SPEC; to be confirmed or changed on the board with the real encoder.

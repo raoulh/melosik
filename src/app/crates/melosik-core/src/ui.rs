@@ -1,6 +1,6 @@
 use crate::{
     ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NetworkCommand, NetworkView,
-    NextAlarm, NowPlaying, QueuePage, ServerCommand, ServerView, Waveform, WaveformKey,
+    NextAlarm, NowPlaying, QueuePage, ServerCommand, ServerView, Ticket, Waveform, WaveformKey,
 };
 
 /// An alarm that rings, snoozes aside.
@@ -92,6 +92,9 @@ pub struct AmbientView {
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiCommand {
     Lms(LmsRequest),
+    /// The item menu this ticket asked is closed: its request is not waited for any more, and
+    /// gets no answer.
+    DropItemMenu(Ticket),
     /// Retry on "Server unreachable": skip the rest of the reconnect wait.
     Reconnect,
     /// Someone uses the screen: it stays lit, or lights up at night.

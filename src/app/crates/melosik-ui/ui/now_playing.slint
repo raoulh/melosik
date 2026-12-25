@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    Backdrop, Banner, Cover, Lines, MenuButton, NextIcon, PauseIcon, PlayIcon, PrevIcon, QueueIcon,
-    SeekBar, Skeleton, StatePanel, Tap,
+    Backdrop, Banner, Cover, HoldTap, Lines, MenuButton, NextIcon, PauseIcon, PlayIcon, PrevIcon, PressLayer,
+    QueueIcon, SeekBar, Skeleton, StatePanel, Tap,
 } from "components.slint";
 
 export enum NowState { playing, loading, nothing, unreachable }
@@ -16,6 +16,8 @@ export struct NowData {
     progress: float,
     playing: bool,
     has-cover: bool,
+    // The track has a menu, opened by a hold on its cover or its title.
+    menu: bool,
     volume-shown: bool,
     volume: int,
     volume-text: string,
@@ -62,6 +64,7 @@ export component NowPlayingPage inherits Rectangle {
     callback seek(float);
     callback retry;
     callback browse;
+    callback item-menu;
 
     background: Theme.base;
     clip: true;
@@ -100,6 +103,18 @@ export component NowPlayingPage inherits Rectangle {
     }
 
     if root.data.state == NowState.playing: Rectangle {
+        block := HoldTap {
+            x: Theme.pl-hold-x;
+            y: Theme.pl-hold-y;
+            width: Theme.pl-hold-w;
+            height: Theme.pl-hold-h;
+            border-radius: Theme.radius;
+            inert: true;
+            holds: root.data.menu;
+            // The page slides.
+            delayed: true;
+            held => { root.item-menu(); }
+        }
         Cover {
             x: Theme.gap;
             y: Theme.pl-cover-y;
@@ -135,6 +150,17 @@ export component NowPlayingPage inherits Rectangle {
             height: Theme.pl-album-h;
             text: root.data.album;
             color: Theme.fg-dim;
+        }
+        // Over the cover, which hides most of the plate.
+        PressLayer {
+            x: block.x;
+            y: block.y;
+            width: block.width;
+            height: block.height;
+            border-radius: Theme.radius;
+            border-width: Theme.sh-ring;
+            border-color: Theme.fg;
+            lit: block.lit;
         }
         TimeLabel {
             x: Theme.gap;

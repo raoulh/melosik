@@ -6,6 +6,7 @@ pub mod browse_screen;
 mod covers;
 mod delete;
 pub mod editor;
+pub mod hold;
 pub mod keyboard;
 mod keyboard_screen;
 pub mod nav;
@@ -15,6 +16,8 @@ pub mod render;
 pub mod scale;
 pub mod scenes;
 mod server_screen;
+pub mod sheet;
+pub mod sheet_screen;
 mod slide;
 pub mod swipe;
 pub mod text;
@@ -27,6 +30,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use browse_screen::Then;
 use covers::Arrived;
 use editor::{Field, REPEAT_TICK, Repeat};
 use melosik_core::{
@@ -222,7 +226,11 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
     let s = step.clone();
     ui.on_close_menu(move || s(&Navigator::close_menu));
     let s = step.clone();
-    ui.on_back(move || s(&Navigator::back));
+    let weak = ui.as_weak();
+    ui.on_back(move || match weak.upgrade() {
+        Some(ui) if ui.get_sheet_open() => ui.invoke_sheet_close(),
+        _ => s(&Navigator::back),
+    });
     let s = step.clone();
     ui.on_choose(move |page| s(&|n| n.choose(page)));
     let s = step.clone();
@@ -319,7 +327,12 @@ pub fn wire_commands(
         });
     });
     let send_clock = clock.clone();
+    let send_ui = ui.as_weak();
     let send = move |key: TransportKey| {
+        // LMS performs one command at a time: a menu slow to come would hold this one back.
+        if let Some(ui) = send_ui.upgrade() {
+            ui.invoke_sheet_close();
+        }
         let mut model = model.borrow_mut();
         let Some(command) = model.transport(key) else {
             return;
@@ -646,6 +659,7 @@ pub struct Screens {
     browse: Rc<RefCell<browse_screen::BrowseScreen>>,
     queue: Rc<RefCell<queue_screen::QueueScreen>>,
     picker: Option<Rc<RefCell<browse_screen::BrowseScreen>>>,
+    sheet: Option<Rc<RefCell<sheet_screen::SheetScreen>>>,
 }
 
 impl Screens {
@@ -655,26 +669,40 @@ impl Screens {
         self
     }
 
+    /// The menu of an item, over any page.
+    pub fn with_sheet(mut self, sheet: Rc<RefCell<sheet_screen::SheetScreen>>) -> Self {
+        self.sheet = Some(sheet);
+        self
+    }
+
     pub fn answer(&self, ui: &AppWindow, answer: LmsAnswer) {
-        // Each borrow ends before the page changes, which tells the screens.
-        let plays = match answer.ticket.lane {
+        let plays = |plays| if plays { Then::NowPlaying } else { Then::Stay };
+        let then = match answer.ticket.lane {
             Lane::Browse => self.browse.borrow_mut().answer(ui, answer),
-            Lane::Queue => self.queue.borrow_mut().answer(ui, answer),
+            Lane::Queue => plays(self.queue.borrow_mut().answer(ui, answer)),
             Lane::Pick => match &self.picker {
                 Some(picker) => picker.borrow_mut().answer(ui, answer),
-                None => false,
+                None => Then::Stay,
             },
-            _ => false,
+            Lane::ItemMenu | Lane::ItemRun => match &self.sheet {
+                Some(sheet) => {
+                    let shown = self.browse.borrow().browse().shown_level();
+                    sheet.borrow_mut().answer(ui, &answer, shown)
+                }
+                None => Then::Stay,
+            },
+            _ => Then::Stay,
         };
-        if plays {
-            ui.invoke_choose(Page::NowPlaying);
-        }
+        follow(ui, then, &self.browse);
     }
 
     pub fn apply(&self, ui: &AppWindow, update: &UiUpdate) {
         self.browse.borrow_mut().apply(ui, update);
         if let Some(picker) = &self.picker {
             picker.borrow_mut().apply(ui, update);
+        }
+        if let Some(sheet) = &self.sheet {
+            sheet.borrow_mut().apply(ui, update);
         }
         self.queue.borrow_mut().apply(ui, update);
     }
@@ -683,6 +711,9 @@ impl Screens {
         self.browse.borrow_mut().set_server(ui, detail.clone());
         if let Some(picker) = &self.picker {
             picker.borrow_mut().set_server(ui, detail.clone());
+        }
+        if let Some(sheet) = &self.sheet {
+            sheet.borrow_mut().set_server(ui, detail.clone());
         }
         self.queue.borrow_mut().set_server(ui, detail);
     }
@@ -693,6 +724,20 @@ impl Screens {
             picker.borrow_mut().thumbs(ui, arrived.clone());
         }
         self.queue.borrow_mut().thumbs(ui, arrived);
+    }
+}
+
+/// Goes where an answer leads. No screen may be borrowed: the page that changes tells them.
+fn follow(ui: &AppWindow, then: Then, browse: &RefCell<browse_screen::BrowseScreen>) {
+    match then {
+        Then::Stay => {}
+        Then::NowPlaying => ui.invoke_choose(Page::NowPlaying),
+        Then::Back => {
+            // Back closes a sheet first.
+            ui.invoke_sheet_close();
+            ui.invoke_back();
+        }
+        Then::Reread => browse.borrow_mut().reread(ui),
     }
 }
 
@@ -708,6 +753,7 @@ pub fn wire_pages(
         browse,
         queue,
         picker: None,
+        sheet: None,
     }
 }
 
@@ -921,6 +967,14 @@ pub fn show_scene(
     if let Some(queue) = scene.queue {
         scenes::queue::show(ui, queue).map_err(|e| format!("{}: {e}", scene.name))?;
     }
+    ui.set_sheet_open(false);
+    ui.set_toast(ToastData::default());
+    if let Some(sheet) = scene.sheet {
+        scenes::sheet::show(ui, sheet, &scene.model);
+    }
+    // Read here so that their animations start before a capture moves the clock.
+    ui.get_sheet_rise();
+    ui.get_toast_shade();
     if let Some(keyboard) = &scene.keyboard {
         keyboard.press(ui);
     }
@@ -988,6 +1042,7 @@ mod tests {
     use super::*;
 
     mod delete;
+    mod hold;
     mod keyboard;
     mod keyboard_press;
     mod keyboard_slide;

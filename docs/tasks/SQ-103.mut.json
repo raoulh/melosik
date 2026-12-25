@@ -1,0 +1,57 @@
+{
+  "task": "SQ-103",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "late-answer-leaves-the-page",
+      "file": "src/app/crates/melosik-ui/src/browse_screen.rs",
+      "old": "let may_leave = ui.get_page() == Page::Browse && !ui.get_menu_open();",
+      "new": "let may_leave = true;",
+      "why": "An answer that comes after the user left the list goes Back once more, out of the page or the menu they went to.",
+      "expect": [
+        "a_late_answer_leaves_the_page_the_user_went_to",
+        "a_late_answer_leaves_the_menu_open"
+      ]
+    },
+    {
+      "id": "menu-not-counted-as-a-window",
+      "file": "src/app/crates/melosik-ui/src/browse.rs",
+      "old": "if level.from_menu { 2 } else { 1 }",
+      "new": "if level.from_menu { 1 } else { 1 }",
+      "why": "LMS counts the menu of an item as a window: without it, grandparent closes the list the menu was opened from.",
+      "expect": [
+        "a_confirmation_closes_with_the_menu_it_came_from"
+      ]
+    },
+    {
+      "id": "play-leads-away-from-another-list",
+      "file": "src/app/crates/melosik-ui/src/sheet_screen.rs",
+      "old": "&& from == shown",
+      "new": "&& shown.is_some()",
+      "why": "A late Play opens Now playing over another list the user has opened meanwhile.",
+      "expect": [
+        "play_leads_nowhere_once_the_user_went_on"
+      ]
+    },
+    {
+      "id": "dropped-menu-takes-a-command-with-it",
+      "file": "src/app/crates/melosik/src/controller.rs",
+      "old": "ticket.lane == Lane::ItemMenu && ticket.seq <= *self.dropped_menu.borrow()",
+      "new": "ticket.seq <= *self.dropped_menu.borrow()",
+      "why": "Closing the menu of an item also drops the keys and actions asked before it, without an answer.",
+      "expect": [
+        "a_dropped_menu_holds_up_no_key_and_takes_no_other_command_with_it"
+      ]
+    },
+    {
+      "id": "a-finger-that-moves-still-holds",
+      "file": "src/app/crates/melosik-ui/src/hold.rs",
+      "old": "if dx.abs().max(dy.abs()) > DRIFT {",
+      "new": "if dx.abs().max(dy.abs()) > DRIFT * 100.0 {",
+      "why": "A finger that slides the page or scrolls the list slowly opens the menu of the item it started on.",
+      "expect": [
+        "a_finger_that_moves_gives_the_hold_up"
+      ]
+    }
+  ]
+}

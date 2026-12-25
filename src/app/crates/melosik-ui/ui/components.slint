@@ -149,6 +149,18 @@ export component LockIcon inherits Icon {
 export component StopIcon inherits Icon {
     commands: "M6 6h12v12H6z";
 }
+export component DotsIcon inherits Icon {
+    commands: "M2.8 12a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0zM9.8 12a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0zM16.8 12a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0z";
+}
+// Drawn as a line, not filled.
+export component CheckLineIcon inherits Icon {
+    commands: "M4 12.5l5 5L20 6.5";
+    fill: transparent;
+    stroke: Theme.fg;
+    stroke-width: self.width * 2.2 / 24;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
 
 // Every touch target is at least Theme.touch on each side, whatever its visible content.
 // A list, a row or a page that follows the finger delays the press by 100 ms, to know a drag from
@@ -159,6 +171,7 @@ component KeyArea inherits Rectangle {
     in property <bool> inert;
     callback down;
     callback up;
+    callback moved;
     callback clicked;
     out property <length> mouse-x <=> touch.mouse-x;
     out property <length> mouse-y <=> touch.mouse-y;
@@ -173,6 +186,9 @@ component KeyArea inherits Rectangle {
     touch := TouchArea {
         clicked => {
             root.clicked();
+        }
+        moved => {
+            root.moved();
         }
         // A list taking the finger for a scroll cancels the press.
         pointer-event(event) => {
@@ -236,6 +252,83 @@ export component Tap inherits Rectangle {
         inert: root.inert;
         clicked => {
             root.clicked();
+        }
+    }
+}
+
+// The clock of the long press, one finger at a time.
+export global Hold {
+    // The press reached its row, late or not. All three answer 0 or false when nobody counts.
+    callback pressed(/* delayed */ bool) -> duration;
+    // From where the finger landed, in widths of a key.
+    callback moved(float, float) -> bool;
+    // Zero once held long enough: a timer may ring a little early.
+    callback left() -> duration;
+}
+
+// A `Tap` that also tells a long press, while the finger is still down; lifting it then does
+// nothing more.
+export component HoldTap inherits Rectangle {
+    callback clicked;
+    callback held;
+    // False: a plain `Tap`.
+    in property <bool> holds;
+    // Under something that slides and holds the press back.
+    in property <bool> delayed;
+    in property <brush> press-fill: Theme.disc;
+    in property <bool> inert;
+    in property <bool> waiting;
+    out property <bool> lit: key.lit;
+    property <bool> counting;
+    property <duration> wait;
+    property <bool> done;
+    // Read when the finger lands: bound to it, the pressed state would animate, and redraw, at
+    // each change of the data `holds` comes from.
+    property <bool> dead;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    PressLayer {
+        lit: key.lit;
+        waiting: root.waiting;
+        background: root.press-fill;
+        border-radius: root.border-radius;
+    }
+    key := KeyArea {
+        inert: root.dead;
+        down => {
+            root.dead = root.inert && !root.holds;
+            root.done = false;
+            root.counting = false;
+            if (root.holds) {
+                root.wait = Hold.pressed(root.delayed);
+                root.counting = root.wait > 0ms;
+            }
+        }
+        moved => {
+            if (root.counting && !Hold.moved((self.mouse-x - self.pressed-x) / Theme.touch,
+                    (self.mouse-y - self.pressed-y) / Theme.touch)) {
+                root.counting = false;
+            }
+        }
+        up => {
+            root.counting = false;
+        }
+        clicked => {
+            if (!root.done && !root.inert) {
+                root.clicked();
+            }
+        }
+    }
+    Timer {
+        interval: root.wait;
+        running: root.counting;
+        triggered => {
+            root.wait = Hold.left();
+            if (root.wait <= 0ms) {
+                root.counting = false;
+                root.done = true;
+                root.held();
+            }
         }
     }
 }
@@ -360,6 +453,19 @@ export component DragWatch inherits Rectangle {
 // Keeps taps and swipes from reaching what lies beneath.
 export component Shield inherits Rectangle {
     TouchArea { }
+}
+
+// Over a page, under what is open on it: a tap beside that closes it.
+export component Veil inherits Rectangle {
+    callback clicked;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    background: Theme.sh-veil;
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
 }
 
 // Takes every touch, told as soon as the finger lands.

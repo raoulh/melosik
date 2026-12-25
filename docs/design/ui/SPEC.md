@@ -204,12 +204,12 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 
 - It applies to the rows and the grid of Browse, the rows of the queue, and the cover and title of Now playing (one block of 688×316 at (16, 96), filled with `--disc` and ringed with 4 px of `--fg` while held). It does not apply to the choice of an alarm source, where a tap picks.
 - List and queue rows carry a "⋯" key that opens it; the grid has none. A long press opens it everywhere it applies.
-- Long press: about 0.5 s. It is given up if the finger moves or the list scrolls, so a swipe left on a queue row, the scroll of a list and the page slide win over it. Lifting the finger afterwards does not run the action of a short tap.
+- Long press: 500 ms, counted from when the finger lands (chosen 2026-12-24). It is given up if the finger moves by more than 22 px (a quarter of a key) or the list scrolls, so a swipe left on a queue row, the scroll of a list and the page slide win over it. Lifting the finger afterwards does not run the action of a short tap.
 - A key or block outside a list lights up on contact (100 ms later on a page that slides, section 3); a row or thumbnail of a scrolling list follows the rule of "Pressed states" below.
-- The sheet slides up from the bottom. It closes with the close key, a tap above it, or Back.
-- The three big keys are "Play", "Play Next" and "Add to End" ("Play this track", "Play Next" and "Move" for a queue row). Their labels, like "Remove", are those of the application, in the language of the player: a key is recognised by the command its entry carries, not by its text. The other entries follow in the order LMS gives them, with the text of LMS.
+- The sheet slides up from the bottom in 250 ms, ease-out, as a page slide (chosen 2026-12-24); the veil does not fade. It closes with the close key, a tap above it, or Back.
+- The three big keys are "Play", "Play Next" and "Add to End" ("Play this track", "Play Next" and "Move" for a queue row). Their labels, like "Remove", are those of the application, in the language of the player: a key is recognised by the command its entry carries, not by its text. The track that plays has none of the three in Now playing: LMS offers "Remove" and its entries for it, and the rows then start right under the header. This menu follows what LMS offers, even where the mockup draws the three keys. The other entries follow in the order LMS gives them, with the text of LMS.
 - An entry with a chevron opens a Browse page; Back returns from it to the list the menu was opened from.
-- Waiting for LMS: the header is already there, with a 96 px loader and "Loading…", no key yet. Server unreachable: "Server unreachable" and a white "Retry" key 256×88 at (232, 592).
+- Waiting for LMS: the header is already there, with the 72 px loader of the other screens and "Loading…", no key yet. Server unreachable: "Server unreachable" and a white "Retry" key 256×88 at (232, 592). Any other failure shows the texts of a Browse list that did not load, with the same key.
 - After an action the sheet closes. A banner then shows for 2 s with a short fade: "Added to end" after "Add to End", "Plays next" after "Play Next", "Saved" after "Save to Favorites". "Play" shows none: the current row follows LMS. An action LMS refuses shows the error banner of the application, "Couldn’t do that".
 
 ### Queue
@@ -472,6 +472,7 @@ which is the reference for the catalogue.
 | Context menu, key of a queue row | Play this track | Lire ce morceau |
 | Context menu and queue, key and row | Move | Déplacer |
 | Queue menu row and swipe key | Remove | Retirer |
+| Context menu, LMS gave no answer to an action (added 2026-12-24) | No response | Pas de réponse |
 | Context menu, banner after adding | Added to end | Ajouté à la fin de la liste |
 | Context menu, banner after Play Next | Plays next | Sera lu ensuite |
 | Context menu, banner after saving to favorites | Saved | Enregistré |

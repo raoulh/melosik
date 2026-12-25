@@ -1139,3 +1139,337 @@ fn the_picker_is_a_list_and_browse_picks_nothing() {
     assert_eq!(b.pick(0), None);
     assert_eq!(b.row(0).unwrap().source, None);
 }
+
+/// An album: it opens its tracks and has a menu.
+fn album(i: u32) -> MenuItem {
+    MenuItem {
+        text: format!("Album {i}"),
+        actions: vec![
+            (ActionKind::Go, command("browselibrary items", &[], true)),
+            (ActionKind::More, command("albuminfo items", &[], true)),
+        ],
+        ..MenuItem::default()
+    }
+}
+
+/// An entry that is run and then asks for `next_window`.
+fn closing(kind: ActionKind, next_window: &str) -> MenuItem {
+    let run = MenuCommand {
+        next_window: Some(next_window.to_owned()),
+        ..command("jivefavorites delete", &[], kind == ActionKind::Go)
+    };
+    MenuItem {
+        text: next_window.to_owned(),
+        actions: vec![(kind, run)],
+        ..MenuItem::default()
+    }
+}
+
+fn listing(items: Vec<MenuItem>) -> MenuPage {
+    MenuPage {
+        title: None,
+        offset: 0,
+        total: items.len() as u32,
+        items,
+    }
+}
+
+/// Runs the entry at `index` of the level shown, and closes what it asks to close.
+fn run_and_close(b: &mut Browse, index: u32) -> usize {
+    let run = b.open(index).unwrap();
+    answer(b, &run, Ok(LmsReply::Done));
+    let Some(Outcome::Done { next_window }) = b.take_outcome() else {
+        panic!("the entry was not run");
+    };
+    b.close_after(next_window.as_deref(), true)
+}
+
+#[test]
+fn an_item_with_a_menu_offers_it_except_in_the_picker() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    menu_answer(&mut b, &cmd, listing(vec![album(0), track(1)]));
+    assert!(b.row(0).unwrap().menu);
+    assert_eq!(
+        b.menu(0),
+        Some(MenuOf::Row(command("albuminfo items", &[], true)))
+    );
+    assert!(!b.row(1).unwrap().menu);
+    assert_eq!((b.menu(1), b.menu(9)), (None, None));
+
+    let b = picking(vec![album(0)]);
+    assert!(!b.row(0).unwrap().menu);
+    assert_eq!(b.menu(0), None);
+}
+
+#[test]
+fn a_list_of_a_menu_opens_over_the_level_shown() {
+    let mut b = in_radios(5);
+    let albums = command("browselibrary items", &[("mode", "albums")], true);
+    let cmd = b.open_list("Albums by Air".into(), &albums);
+    assert_eq!(asked(&cmd), ("browselibrary".into(), 0, MENU_PAGE));
+    assert_eq!((b.depth(), b.title()), (2, "Albums by Air"));
+    assert_eq!((b.status(), b.style()), (Status::Loading, Style::Grid));
+    assert!(!b.leaves());
+    menu_answer(&mut b, &cmd, page(0, 2));
+    assert_eq!(b.total(), 2);
+    b.back();
+    assert_eq!((b.depth(), b.title(), b.total()), (1, "Radios", 5));
+}
+
+#[test]
+fn a_list_opened_from_another_page_leads_back_to_it() {
+    let mut b = Browse::new(Lang::En);
+    b.enter_list("Credits".into(), command("trackinfo items", &[], true));
+    assert!(b.leaves());
+    let cmd = b.next_command().unwrap();
+    assert_eq!(asked(&cmd), ("trackinfo".into(), 0, MENU_PAGE));
+    menu_answer(&mut b, &cmd, listing(vec![album(0)]));
+    assert_eq!(b.next_command(), None, "the home is not read");
+    let cmd = b.open(0).unwrap();
+    menu_answer(&mut b, &cmd, page(0, 1));
+    assert!(!b.leaves());
+    b.back();
+    assert!(b.leaves());
+
+    // Browse entered from the menu starts at its home again.
+    b.leave();
+    b.enter();
+    assert!(!b.leaves());
+    assert_eq!(asked(&b.next_command().unwrap()).0, "menu");
+}
+
+#[test]
+fn an_action_closes_the_list_it_is_in() {
+    for kind in [ActionKind::Do, ActionKind::Go] {
+        let mut b = in_radios(5);
+        let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
+        let entries = vec![
+            closing(kind, "parentNoRefresh"),
+            closing(kind, "grandparent"),
+            closing(kind, "parent"),
+        ];
+        menu_answer(&mut b, &cmd, listing(entries.clone()));
+        assert!(!b.row(0).unwrap().opens);
+        assert_eq!(run_and_close(&mut b, 0), 1);
+        assert_eq!(b.title(), "Radios");
+        assert_eq!(b.next_command(), None, "the rows are kept as asked");
+
+        let cmd = b.open_list("Rename?".into(), &command("jivefavorites", &[], true));
+        menu_answer(&mut b, &cmd, listing(entries.clone()));
+        assert_eq!(run_and_close(&mut b, 2), 1);
+        assert_eq!((b.title(), b.total()), ("Radios", 5));
+        let cmd = b.next_command().unwrap();
+        assert_eq!(asked(&cmd).0, "radios");
+        menu_answer(&mut b, &cmd, page(0, 5));
+
+        // The menu the list was opened from is a window of the server, not a level.
+        let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
+        menu_answer(&mut b, &cmd, listing(entries));
+        assert_eq!(run_and_close(&mut b, 1), 1);
+        // The rows and the place in the list are kept until the answer.
+        assert_eq!((b.title(), b.total()), ("Radios", 5));
+        assert_eq!(title(&b, 0).unwrap(), "Track 0");
+        let cmd = b.next_command().unwrap();
+        assert_eq!(asked(&cmd).0, "radios");
+        menu_answer(&mut b, &cmd, page(0, 4));
+        assert_eq!(b.total(), 4);
+    }
+}
+
+#[test]
+fn a_grandparent_closes_two_levels_opened_by_taps() {
+    let mut b = in_radios(5);
+    for _ in 0..2 {
+        let cmd = b.open(0);
+        let cmd = match cmd {
+            Some(cmd) => cmd,
+            None => b.next_command().unwrap(),
+        };
+        let mut rows = vec![album(0), closing(ActionKind::Do, "grandparent")];
+        rows.push(closing(ActionKind::Do, "refresh"));
+        menu_answer(&mut b, &cmd, listing(rows));
+    }
+    assert_eq!(b.depth(), 3);
+    assert_eq!(run_and_close(&mut b, 2), 0, "a refresh closes nothing");
+    assert_eq!(run_and_close(&mut b, 1), 2);
+    assert_eq!((b.depth(), b.title()), (1, "Radios"));
+
+    // At the first level there is one to close.
+    let mut b = in_radios(5);
+    b.back();
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    menu_answer(
+        &mut b,
+        &cmd,
+        listing(vec![closing(ActionKind::Do, "grandparent")]),
+    );
+    assert_eq!(run_and_close(&mut b, 0), 1);
+    assert_eq!(b.depth(), 0);
+}
+
+#[test]
+fn an_action_of_a_level_left_closes_nothing_and_the_list_shown_is_read_again() {
+    for (next_window, read_again) in [
+        ("parent", true),
+        ("grandparent", true),
+        ("parentNoRefresh", false),
+    ] {
+        let mut b = in_radios(5);
+        let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
+        let entry = closing(ActionKind::Do, next_window);
+        menu_answer(&mut b, &cmd, listing(vec![entry]));
+        let run = b.open(0).unwrap();
+        b.back();
+        answer(&mut b, &run, Ok(LmsReply::Done));
+        assert_eq!(b.close_after(Some(next_window), true), 0);
+        assert_eq!((b.depth(), b.total()), (1, 5));
+        let cmd = b.next_command();
+        assert_eq!(cmd.is_some(), read_again, "{next_window}");
+        if let Some(cmd) = cmd {
+            assert_eq!(asked(&cmd).0, "radios");
+            menu_answer(&mut b, &cmd, page(0, 4));
+            assert_eq!(b.total(), 4);
+        }
+    }
+}
+
+#[test]
+fn a_page_on_its_way_when_the_list_changes_is_asked_again() {
+    let mut b = in_radios(5);
+    b.reread();
+    let before = b.next_command().unwrap();
+    b.reread();
+    let after = b.next_command().unwrap();
+    menu_answer(&mut b, &before, page(0, 7));
+    assert_eq!(b.total(), 5, "read before the change");
+    menu_answer(&mut b, &after, page(0, 4));
+    assert_eq!(b.total(), 4);
+
+    // The home has no rows of its own to read again.
+    b.back();
+    b.reread();
+    assert_eq!(b.next_command(), None);
+}
+
+/// The page at `offset` of `total` tracks, once the first one of the list is gone.
+fn page_without_the_first(offset: u32, total: u32) -> MenuPage {
+    MenuPage {
+        offset,
+        total,
+        items: (offset..total.min(offset + MENU_PAGE))
+            .map(|i| track(i + 1))
+            .collect(),
+        ..page(0, 0)
+    }
+}
+
+/// `total` tracks with the rows 90 to 98 in view: the first two pages are wanted and read.
+fn between_two_pages(total: u32) -> Browse {
+    let mut b = in_radios(total);
+    b.set_window(90, 8);
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(100, total));
+    assert_eq!(b.next_command(), None);
+    b
+}
+
+fn title(b: &Browse, index: u32) -> Option<String> {
+    b.row(index).map(|r| r.title.to_owned())
+}
+
+#[test]
+fn a_list_read_again_keeps_each_page_until_its_answer() {
+    let mut b = between_two_pages(250);
+    b.set_window(150, 8);
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(200, 250));
+    b.set_window(90, 8);
+    assert_eq!(b.loaded_pages(), [0, 1, 2]);
+
+    b.reread();
+    assert_eq!(
+        b.loaded_pages(),
+        [0, 1],
+        "a page out of the window is freed"
+    );
+    assert_eq!(title(&b, 0).unwrap(), "Track 0");
+    let first = b.next_command().unwrap();
+    assert_eq!(asked(&first), ("radios".into(), 0, MENU_PAGE));
+    menu_answer(&mut b, &first, page_without_the_first(0, 249));
+    assert_eq!(b.total(), 249);
+    assert_eq!(title(&b, 0).unwrap(), "Track 1");
+    assert_eq!(title(&b, 100).unwrap(), "Track 100", "not answered yet");
+
+    let second = b.next_command().unwrap();
+    assert_eq!(asked(&second), ("radios".into(), 100, MENU_PAGE));
+    menu_answer(&mut b, &second, page_without_the_first(100, 249));
+    assert_eq!(title(&b, 100).unwrap(), "Track 101");
+    assert_eq!(b.next_command(), None);
+}
+
+#[test]
+fn a_list_read_again_follows_the_length_of_the_answer() {
+    // Shorter than the pages held.
+    let mut b = between_two_pages(150);
+    b.reread();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(0, 60));
+    assert_eq!((b.total(), b.loaded_pages()), (60, vec![0]));
+    assert_eq!(b.next_command(), None);
+
+    // Longer: the rows added are to be read, not unavailable.
+    let mut b = between_two_pages(150);
+    b.reread();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(0, 152));
+    assert_eq!(b.total(), 152);
+    assert_eq!(title(&b, 149).unwrap(), "Track 149");
+    assert_eq!(title(&b, 150), None);
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(100, 152));
+    assert_eq!(title(&b, 151).unwrap(), "Track 151");
+}
+
+#[test]
+fn a_reading_refused_keeps_the_rows_and_is_not_asked_in_a_loop() {
+    let mut b = between_two_pages(250);
+    b.reread();
+    let cmd = b.next_command().unwrap();
+    answer(&mut b, &cmd, Err(LmsFailure::Expired));
+    assert_eq!(b.failure(), Some(&LmsFailure::Expired));
+    assert_eq!((b.status(), b.total()), (Status::Ready, 250));
+    assert_eq!(title(&b, 0).unwrap(), "Track 0");
+    assert_eq!(title(&b, 199).unwrap(), "Track 199");
+    assert_eq!(b.next_command(), None);
+    b.set_window(150, 8);
+    let cmd = b.next_command().unwrap();
+    assert_eq!(asked(&cmd).1, 100, "asked again once the user scrolls on");
+}
+
+#[test]
+fn a_page_read_again_and_not_served_loses_its_old_rows() {
+    let mut b = between_two_pages(150);
+    b.reread();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(100, 150));
+    assert_eq!(title(&b, 0).unwrap(), "Unavailable");
+    assert_eq!(title(&b, 100).unwrap(), "Track 100");
+    assert_eq!(b.next_command(), None);
+}
+
+#[test]
+fn the_last_level_of_a_list_another_page_opened_stays_when_the_page_may_not_be_left() {
+    for (may_leave, closed) in [(true, 1), (false, 0)] {
+        let mut b = Browse::new(Lang::En);
+        b.enter_list("Remove?".into(), command("jivefavorites", &[], true));
+        let cmd = b.next_command().unwrap();
+        let entry = closing(ActionKind::Do, "grandparent");
+        menu_answer(&mut b, &cmd, listing(vec![entry]));
+        let run = b.open(0).unwrap();
+        answer(&mut b, &run, Ok(LmsReply::Done));
+        assert_eq!(b.close_after(Some("grandparent"), may_leave), closed);
+        assert_eq!(b.depth(), 1 - closed);
+        assert!(b.leaves());
+    }
+}

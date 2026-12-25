@@ -73,8 +73,8 @@ task file goes to `archive/tasks/`.
 | [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | merged (PR #64) | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-96/notes.md` on the board, frame rate first |
 | [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | merged (PR #65) | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-97/notes.md` on the board, bench first |
 | [SQ-99](tasks/SQ-99.md) | Enclosure A: form study | sq-99-enclosure-form | SQ-10 | general-purpose (fable, asked by the human) | human | ⏸ | merged (PR #66): form and finish chosen (D-45, D-46), test pieces ready and sliced. Human: print the three files of `scratch/SQ-99/essais.md`, black and screen first, send the measures back. SQ-110 carries the form into the CAD |
-| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | ready to launch; asked by the human on 2026-12-23 |
-| [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
+| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | merged (PR #81) | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-103/notes.md` on the board, the hold time first |
+| [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | ready to launch; asked by the human on 2026-12-23 |
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, which now plays |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
@@ -753,7 +753,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the test LMS has no playlist folder (`bin/lib/lms_bench.sh`): no saved playlist on the bench;
 - Press feedback, left out of SQ-95 (reviews in `scratch/SQ-95/`):
   - the round plate of the eye key of the keyboard also holds the counter: the eye is off its centre;
-  - the unit tests of `melosik-ui` take 677 s in the coverage build: find what costs the most;
   - the walk of the screens (`tests/press.rs`) no longer sees an inert key that redraws its area, or the
     whole page, without changing the image: bound the painted area before the filter; it takes one
     frame per press, so a shorter flash passes; its failure message forgets `TouchPad`;
@@ -787,6 +786,22 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     gives a version passes the check;
   - an app restarted after the list of the new server was read does not take up the ring of the old one;
   - the page of a server that does not answer leaves "right." alone on a line in English;
+- Menu of an item, left out of SQ-103 (reviews in `scratch/SQ-103/`):
+  - for SQ-104: read the queue again from its status, not from the `parent` LMS asks for; the "Move"
+    key is an action the app makes itself, not a `KnownAction`;
+  - LMS may stay busy with the request of a menu that was closed;
+  - "Cancel" in the confirmation of a deletion also has the list read again;
+  - two `Toast` components (`components.slint`, `sheet.slint`) and two check icons to merge into one;
+  - `viewport-height`, used by the list of entries, is deprecated by Slint;
+  - after an action, the list read again is the one on the screen at that moment, not always the one the
+    action was asked on;
+  - "Play" sent to Now playing does not look whether the full-screen menu is open
+    (`browse_screen.rs`, `nowPlaying` branch);
+  - at a change of server, an answer already in the queue is still taken for one event
+    (`controller.rs`), and no test covers a request in flight at that moment;
+  - between two answers, a list read again mixes old and new pages: an item can show twice or be missing
+    where they meet;
+  - after a refusal, a short list keeps its old rows until the server is back;
 - Battery to amp, left out of SQ-116:
   - two slots in the drawer floor for the tie of the fuse holder, if the adhesive does not hold on matt
     PLA: to decide before `a-drawer` is printed;
@@ -796,6 +811,12 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     before any power-up;
   - current at 9 V computed with the efficiency read at 21 V: to measure with the INA219, once the
     marking of its shunt R2 is read;
+  - **before the list of checks is followed**, with the drawer task (review 2 in `scratch/SQ-116/`): BOOT is
+    needed when the cells are first fitted and is out of reach in the drawer (`power.md` checks 4 and 9,
+    `enclosure-a.md` step 9): cells in, LEDs read and BOOT pressed before the module goes in, and the way
+    to take it out again; how the 2×4 connector is plugged with the amp in place;
+  - texts to bring in line at the same time: "All of this stays so", the USB-C cable plugged before check
+    10, "USB first, the amp next" with the single switch of the assembled radio;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -810,10 +831,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the Queue being read shows a skeleton, not the spinner of SPEC section 4;
   - no capture shows the alarm volume page in the middle of a slide;
 - Menu of an item, left out of SQ-102 (reviews in `scratch/SQ-102/`):
-  - for SQ-103: both rows of the confirmation of a deletion act through `ItemMenuRequests::run`;
-    `nextWindow` `parent` and `grandparent` are not followed by Browse; the two lanes are routed in
-    `main.rs`; on `Busy` call `ItemMenuRequests::refused`, which nothing calls yet; drop the request of a menu when it closes or when a transport
-    key is pressed (it can hold Pause up to 10 s), never a run;
   - for SQ-105: `playlist save` failed on the test LMS, which has no playlist folder;
   - Browse shows an empty list for a source that cannot be reached;
   - LMS ignores a pause while it buffers and answers success: the key looks dead;

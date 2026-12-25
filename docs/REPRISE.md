@@ -176,6 +176,8 @@ State as of 2026-12-24.
   [software/alarm.md](software/alarm.md#after-a-restart).
   Without a server the Clock says so and searches again; the server is chosen in Settings and changed
   without a restart (SQ-85): [software/lms.md](software/lms.md#server-discovery).
+  The menu of an item opens with a long press or its "⋯" key, in Browse and Now playing (SQ-103):
+  [software/ui.md](software/ui.md#menu-of-an-item).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -344,6 +346,7 @@ State as of 2026-12-24.
   and a snooze, Stop with the Wi-Fi cut).
 - SQ-85: the 38 steps of `scratch/SQ-85/notes.md` (no server, address typed, change between two real
   servers, alarm rung during the change).
+- SQ-103: the steps of `scratch/SQ-103/notes.md`, the hold time first, then the bench scene `sheet`.
 - SQ-116: the amp is not connected to the battery before the parts are bought, the sizes read
   (`scratch/SQ-116/notes.md`) and the checks of
   [hardware/power.md](hardware/power.md#checks-before-the-first-power-up-on-battery) done.
@@ -489,8 +492,8 @@ State as of 2026-12-24.
   playlist" among the sources and the alarms of an absent server: SQ-115 and SQ-113.
 
 ## Next launchable tasks
-- Code, in progress: SQ-103 (the menu of an item), SQ-92 (Network screens) and SQ-113 (alarms of the
-  usual server). SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code, in progress: SQ-92 (Network screens) and SQ-113 (alarms of the usual server). SQ-104 (the
+  queue) can be launched. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come

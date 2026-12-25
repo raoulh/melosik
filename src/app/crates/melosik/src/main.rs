@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime};
 
 use melosik::art::{self, ArtHandle, ArtThread};
-use melosik::commands::{COMMAND_QUEUE, CommandQueue, ToLms};
+use melosik::commands::{COMMAND_QUEUE, CommandQueue};
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::milestones::{self, Milestones};
@@ -33,6 +33,7 @@ use melosik_lms::CONNECT_HOLD;
 use melosik_net::{CoverCache, HyperTransport};
 use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse, wire_picker};
 use melosik_ui::queue_screen::{QueueScreen, wire_queue};
+use melosik_ui::sheet_screen::{SheetScreen, wire_sheet};
 use melosik_ui::transition::{self, Motion};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
@@ -270,6 +271,7 @@ fn run(
         );
         let (turns, turns_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
+        let (drop_menu, dropped_menu) = watch::channel(0);
         let (tell_alarm, news) = alarm::server_news();
         let link = alarm::AlarmLink {
             engine: alarm_engine,
@@ -299,7 +301,7 @@ fn run(
                 alarm: tell_alarm,
             },
             turns_rx,
-            to_lms_rx,
+            Commands::new(to_lms_rx, LMS_TIMEOUT).dropping(dropped_menu),
         ));
         let (to_settings, changes) = mpsc::channel(settings::CHANGE_QUEUE);
         let known = settings::Known::new(
@@ -345,6 +347,7 @@ fn run(
             activity.clone(),
         )
         .with_network(to_network)
+        .with_dropped_menu(drop_menu)
         .with_server(to_server);
         let post = bridge.clone();
         tasks.spawn(night::run(
@@ -540,7 +543,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
     player: Mac,
     to_screen: ToScreen<P>,
     turns: mpsc::Receiver<i32>,
-    commands: mpsc::Receiver<ToLms>,
+    commands: Commands,
 ) -> impl Future<Output = ()> + Send + 'static {
     let port = config.server.http_port;
     let ToScreen {
@@ -559,7 +562,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         ),
         post,
         turns,
-        commands: Commands::new(commands, LMS_TIMEOUT),
+        commands,
         thumbs,
         waveforms,
         alarm,
@@ -620,7 +623,16 @@ fn show(
         model.clone(),
         move || started.elapsed(),
     );
-    let screens = melosik_ui::wire_pages(window, browse, queue).with_picker(picker);
+    melosik_ui::hold::wire_hold(window, Rc::new(move || started.elapsed()));
+    let sheet = wire_sheet(
+        window,
+        SheetScreen::new(lang, commands.clone(), move || started.elapsed()),
+        browse.clone(),
+        model.clone(),
+    );
+    let screens = melosik_ui::wire_pages(window, browse, queue)
+        .with_picker(picker)
+        .with_sheet(sheet);
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     melosik_ui::wire_commands(window, model.clone(), commands, move || started.elapsed());
     if let Some(sink) = keyboard {
@@ -655,7 +667,10 @@ fn show(
         for u in updates {
             match u {
                 UiUpdate::Answer(a)
-                    if matches!(a.ticket.lane, Lane::Browse | Lane::Pick | Lane::Queue) =>
+                    if matches!(
+                        a.ticket.lane,
+                        Lane::Browse | Lane::Pick | Lane::Queue | Lane::ItemMenu | Lane::ItemRun
+                    ) =>
                 {
                     screens.answer(&ui, a);
                 }

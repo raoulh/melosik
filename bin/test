@@ -19,7 +19,9 @@ done
 
 failed=0
 for t in "${tests[@]}"; do
+    start=$SECONDS
     run_step "$t" "$(sq_log "$WT" "$t")" "t_$t" "$WT" || failed=$((failed + 1))
+    echo "       $t took $(sq_duration $((SECONDS - start)))"
 done
 echo "tests: $((${#tests[@]} - failed))/${#tests[@]} ok"
 [ $failed -eq 0 ] || exit 1

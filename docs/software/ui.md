@@ -93,7 +93,14 @@ thread:
   warning is logged, and the thread takes the next cover. If the thread cannot start, the app
   runs without covers, like a headless display.
 - **Work**: decode to RGB, shrink, then cover, card and blurred, darkened backdrop at the
-  current scale's sizes, once per track.
+  current scale's sizes, once per track; then the half-way mix of the background handed over
+  last and the new one, for the [change of track](#change-of-track).
+- **Next cover.** The cover of the next track of the queue is asked 3 s after its predecessor
+  started (`AHEAD_AFTER`) and prepared at the lowest priority. The thread keeps the set and hands
+  it over when that track starts, without another read nor preparation. It is dropped by a new
+  screen size, and by a track that shows another cover. None is asked while the current cover is
+  read, prepared or late, nor while another next one is prepared: the memory bound counts one
+  file of each.
 - **Hand-over**: the three pixel buffers go through the UI bridge, which keeps only the latest
   and shares the wake of the other updates. The UI thread only swaps the images; the old cover
   stays shown until the new one is ready, then the new one
@@ -155,8 +162,9 @@ CMYK, and 2048² in 4:2:0 or greyscale. A baseline JPEG whose first scan holds e
 decodes block by block: only its metadata can have it refused.
 
 The art and `thumbs` threads prepare one cover at a time, by turns, so that their peaks never
-add. When both wait, Now Playing's cover goes first; a thumbnail in progress is not interrupted,
-so Now Playing waits for one thumbnail preparation at most. A panic gives the turn back.
+add. When several wait, Now Playing's cover goes first, then the thumbnails, then the cover of the
+next track, which moves up when a current cover waits behind it on the art thread. A preparation
+in progress is not interrupted, so Now Playing waits for one at most. A panic gives the turn back.
 
 ### Thumbnails
 
@@ -225,9 +233,9 @@ term at its bound (not yet checked on the board):
 | Decoded thumbnail cache | 8 MiB |
 | Encoded covers in the thumbnail worker: three of 8 MiB | 24 MiB |
 | One preparation, thumbnail or art (one turn) | 31 MiB |
-| Encoded covers of the art thread: the one prepared and the one waiting, two of 8 MiB | 16 MiB |
-| Encoded cover of a newer track, being read on the io thread | 8 MiB |
-| Now Playing covers kept: old and new set during the fade, and a prepared one the UI thread has not taken yet: 3 × 4.0 MiB | 12 MiB |
+| Encoded covers of the art thread: the one prepared and the one waiting, that of the next track included, two of 8 MiB | 16 MiB |
+| Encoded cover of a newer track or of the next one, being read on the io thread, one at a time | 8 MiB |
+| Now Playing covers kept: the old cover and card (0.7), the half-way background (3.3), the new set (4.0) and one more set (4.0), not taken yet by the UI thread or ready for the next track | 12 MiB |
 | Browse images, shared with the thumbnail cache | 0 |
 | Browse rows: three screens of grid cells, their strings and the read pages | < 1 MiB |
 | **Total** | **under 100 MiB** |
@@ -239,10 +247,18 @@ being read, never adds to it. Handing it over drops the one waiting. A prepared 
 one the UI thread has not taken yet, so at most one waits there. The window drops the old set at
 the last frame of the fade; a set that comes during a fade ends it and takes its place, so the
 window never has three. Its buffers are freed with their last reference: whether the page off
-screen, drawn before the change, keeps one until it is drawn again is not checked. The Browse
-images are the thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106
-this leaves room for the player's buffers and the system, but no second cover path may be added
-beside these without taking from this sum.
+screen, drawn before the change, keeps one until it is drawn again is not checked.
+
+The half-way background takes the place of the old one, which the window drops at the first step.
+Only one exists: while the last one is still alive, the next set comes without it and its
+background changes in one frame. A set ready for the next track and one the UI thread has not
+taken do exist together, when a track is skipped before the next set is drawn, but no file of the
+art thread is waiting then: 4 MiB more, 8 less. `tests/art_memory.rs` holds the 12 MiB of a
+change at 1080 as well as the 32 of a preparation.
+
+The Browse images are the thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the
+RV1106 this leaves room for the player's buffers and the system, but no second cover path may be
+added beside these without taking from this sum.
 
 One cost stays outside this sum: the io thread checks the headers of a cover just read, and the
 decoder copies its metadata until the check ends. That is almost nothing for a usual cover, and
@@ -258,9 +274,26 @@ tokens (`fade-time`, `fade-steps`, `wave-rise-time`, `wave-rise-steps`), read on
   single-shot timer sets one progress value per step: 8 steps in 300 ms for the fade, 16 in
   400 ms for the bars. A slow board skips steps and still ends on time; fewer steps leave more
   of the core to the decoder.
-- **Cost of a step of the fade**: the page is drawn once with the old background, then the new
-  one is blended over it. It is the only full-screen blend of the app
-  ([measurements](#host-results-indicative)).
+- **Next cover ready.** The set of the next track is prepared while the current one plays, so the
+  change starts with its first event instead of after the read and the decoding, which kept the
+  only core of the board busy during the change. The current cover is read then prepared as
+  before when the next one is not known or not ready: a radio, repeat one, the last track of the
+  queue, a skip within the first seconds, a jump elsewhere in the queue.
+- **The cover fades in its square**, over the 8 steps, and only that square is redrawn.
+- **The background never blends on the UI thread.** It covers the window, so blending it at each
+  step cost a full-screen blend per step. It goes through two opaque images instead, each drawn
+  once: the half-way one, mixed by the art thread, at the first step, and the new one from the
+  middle of the fade. More steps would cost one more frame of the whole window and one more image
+  of 3.3 MiB each, for a background that is blurred and dark. Without a half-way image, it is
+  replaced in one frame, at the first step: a set prepared before another one was shown, at
+  another size, or while the last half-way image is still used.
+- **Three rectangles.** Slint's partial renderer keeps three dirty rectangles and merges the
+  others into the one that grows least, in the order of the elements. The order of the elements
+  of Now Playing keeps the texts, the times and the bar in small separate rectangles; moving one
+  may make a tick redraw half of the page. A struct property marks as changed all who read any
+  of its fields: what changes each second (`TimeData`) is apart from what changes with the track
+  (`TrackData`). `transition/tests/redraw.rs` holds the redrawn area of a tick, of a step and
+  of a change.
 - **Waiting for the cover.** The old cover, its background, title, artist and album stay until
   the new set is decoded, then all change with the first step. A track without a cover changes
   at once, fading to the "no cover" state. When a cover does not come within 2 s
@@ -1515,6 +1548,8 @@ Scenes (`--scene`, default `all`, one after the other):
 | `clock` | the time text, woken once a second; the text changes once a minute | screen at rest |
 | `fade` | the Now Playing page of the app, between two covers, backgrounds and waveforms | change of track |
 | `bars` | the same page, its bars between the plain bar and their height | waveform that comes during the track |
+| `change` | the same page: texts, cover, background and waveform of another track, then the 8 steps of the fade | the frames of a change of track, one by one |
+| `tick` | the same page, its elapsed time and its played part | each second of playback |
 | `sheet` | the sheet of an item at its full height, three keys and more rows than it shows, rises and falls over a page of rows under its veil, with the animation of the app | menu of an item |
 
 `fade` and `bars` go back and forth at the speed of the theme tokens but draw a new step at
@@ -1560,11 +1595,21 @@ Measured on 2026-12-23, all the scenes in one run:
 | 1080×1080 | pre-rendered | 0.34 | 2.09 | 1.79 | 1.15 | 8.01 | 0.43 | 41 MB |
 | 1080×1080 | run time | 0.38 | 2.41 | 1.88 | 1.14 | 8.00 | 0.44 | 42 MB |
 
-A step of the fade costs 3.3 to 4.7 times a frame of `slide` over the runs, because of the
-full-screen blend; replacing the images at once, in one frame, costs 1.8 ms at 720 and 3.5 ms at
-1080. Not yet measured on the board. If the ratio holds there, from 14.7 ms for `slide`, a step
-takes 50 to 70 ms: the fade then shows 4 to 6 steps instead of 8 and keeps the core busy for its
-300 ms.
+The change of track was measured again on 2026-12-25, before and after the next cover was prepared
+ahead, the background went through one opaque image and the page was fed by smaller structs. The two
+binaries ran in turn on a loaded host, 720×720, pre-rendered font, 320 frames, medians of 3 runs, in ms:
+
+| Scene | Before: mean / p95 / max | After: mean / p95 / max |
+|---|---|---|
+| `change` | 2.08 / 4.29 / 5.11 | 0.80 / 2.18 / 2.92 |
+| `fade` | 3.93 / 4.68 / 5.47 | 1.26 / 2.07 / 2.99 |
+| `tick` | 0.83 / 0.84 / 0.89 | 0.07 / 0.09 / 0.31 |
+| `bars` | 0.27 / 0.30 / 0.36 | 0.26 / 0.29 / 0.31 |
+
+What is left at the top of `change` and `fade` are the two frames that replace the background, the
+half-way image and the last one: each draws the whole page. Not yet measured on the board.
+Before the change, a step of the fade took 50 to 60 ms there: at the same ratio these two frames
+would take about 30 ms, the limit asked for, so only a run on the board can tell.
 
 The slides of a full list, measured later (2026-12-23) on a loaded host, medians of 5 runs of
 300 frames, pre-rendered font, so to compare within this table only:

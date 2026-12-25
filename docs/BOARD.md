@@ -66,7 +66,7 @@ task file goes to `archive/tasks/`.
 | [SQ-89](tasks/SQ-89.md) | Alarms: the "all alarms off" switch of the player no longer erases each alarm's own state | merged (PR #70) | SQ-83 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-89/notes.md` on the board |
 | [SQ-90](tasks/SQ-90.md) | UI: on-screen keyboard, player name | merged (PR #73) | SQ-83, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-90/notes.md` on the board, typing speed and missed keys first |
 | [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | merged (PR #63) | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | ⏸ | human: part 1 of `scratch/SQ-91/notes.md` on the board (13 steps, by hand with `wpa_cli`), part 2 with SQ-92 |
-| [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 🔨 | in progress since 2026-12-24 |
+| [SQ-92](tasks/SQ-92.md) | UI: Network screens | merged (PR #85) | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | ⏸ | human: the steps of `scratch/SQ-92/notes.md` on the board, after part 1 of `scratch/SQ-91/notes.md`; choose whether any known network can be forgotten (follow-ups) |
 | [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | merged (PR #74) | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the 15 steps of `scratch/SQ-93/notes.md` on the board, step 15 in the dark |
 | [SQ-94](tasks/SQ-94.md) | UI: volume banner, back key, place kept in Browse | merged (PR #62) | SQ-82, SQ-87 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 19 steps of `scratch/SQ-94/notes.md` on the board |
 | [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | merged (PR #76) | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the 12 steps of `scratch/SQ-95/notes.md` (is the 100 ms delay felt, is the pressed fill strong enough on the panel, day and night) |
@@ -796,6 +796,24 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     before any power-up;
   - current at 9 V computed with the efficiency read at 21 V: to measure with the INA219, once the
     marking of its shunt R2 is read;
+- Network screens, left out of SQ-92 (reviews in `scratch/SQ-92/`):
+  - choice of the human: only the current network can be forgotten, as in the SPEC. A saved open network
+    that takes a password later fails for ever, with no keyboard and no way to forget it; a known network
+    that became open (a look-alike access point) fails without saying why. Proposal: the details page for
+    every known row, and the password asked when the saved protection no longer matches;
+  - the end of a join can be lost or told for another in narrow cases (M3 to M5 of the code review): a
+    join number in the contract would close the first;
+  - a first start whose Wi-Fi service never answers keeps searching until the restart;
+  - 64 rows at most, best level first: the known networks should come before the cut;
+  - "The password is erased" is also said for an open network;
+  - the "LMS server" page asks on the first frame of its slide, and its row in Settings has no pressed
+    state (`inert: true`, `melosik-ui/ui/settings.slint`);
+  - the two calls that stop the search when the screen is lost (`melosik/src/main.rs`) and the wiping of
+    a typed password when it is dropped have no test that sees them disappear;
+  - some invisible characters of a network name are not replaced (U+00AD, U+180E, U+2061 to U+2064,
+    U+3164);
+  - after a join the connected network goes to the top of the list, the mockup keeps the order: to settle
+    with the choice above;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

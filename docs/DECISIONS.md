@@ -181,9 +181,10 @@ reaches it through a PR whose CI (`bin/verify`) is green on its head, and the se
 it with `gh pr merge --merge` once the review approves. A merge commit rather than a squash:
 the local `main` then follows `origin/main` by fast-forward. The closing commit of a task
 (board, `REPRISE.md`, archived task file) is the last commit of its PR; other board updates
-travel with the next PR. `main` is protected on GitHub: the `verify` check is required, the
-branch must contain the latest `main`, no direct or force push, administrators included. The
-local `bin/verify` is no longer a merge condition. A task with a board protocol is merged once
+travel with the next PR. `main` is protected on GitHub: the `verify` check is required (and
+`lms-bench` since P-12), the branch must contain the latest `main`, no direct or force push,
+administrators included. The local `bin/verify` is no longer a merge
+condition. A task with a board protocol is merged once
 everything is green on the host and stays ⏸ with its protocol; after three review cycles the
 session chooses between a short fourth round and a follow-up task, and tells the human. Still
 with the human: force push, tags, branches outside `sq-*`, other GitHub settings, the concept

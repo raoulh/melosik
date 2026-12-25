@@ -19,6 +19,7 @@ use melosik_net::{HyperTransport, Resolver, discover, discover_all};
 use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::time::timeout;
 
+use crate::alarm::TellAlarm;
 use crate::settings::Store;
 
 /// Commands waiting for the task: more than this at once is a stuck io thread.
@@ -27,7 +28,7 @@ pub const SERVER_QUEUE: usize = 8;
 /// Servers answer a broadcast at once: longer only keeps the user waiting for an empty list.
 const LIST_WAIT: Duration = Duration::from_secs(2);
 /// The name alone is not worth a longer wait.
-const NAME_WAIT: Duration = Duration::from_secs(1);
+pub(crate) const NAME_WAIT: Duration = Duration::from_secs(1);
 /// The lookup of the name and the first answer of a server that is being tried.
 const TRY_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -162,6 +163,8 @@ pub struct Links {
     pub joined: watch::Receiver<Option<Ipv4Addr>>,
     pub search_again: watch::Sender<()>,
     pub next_search: watch::Receiver<Option<NextSearch>>,
+    /// Told of each server chosen, which becomes the usual one.
+    pub alarm: TellAlarm,
     /// The server comes from the config or an option: the screen cannot change it.
     pub locked: bool,
     /// HTTP port of a server the player found by itself.
@@ -343,6 +346,7 @@ impl<N: Network> Chooser<N> {
         if !in_use {
             self.expected = Some(ip);
         }
+        let by_hand = address.is_some();
         let target = ServerTarget {
             address,
             answered: Some(ip),
@@ -352,6 +356,9 @@ impl<N: Network> Chooser<N> {
             *now = target;
             new
         });
+        if by_hand {
+            self.links.alarm.server_chosen();
+        }
         if moved {
             self.outdated = self.links.next_search.borrow().is_some();
         } else if !in_use {

@@ -93,9 +93,7 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_now(model.now_view(at));
     transition::show(ui, model, at);
     ui.set_menu(model.menu_view());
-    let mut alarms = model.alarms_view(at);
-    alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
-    ui.set_alarms(alarms);
+    show_alarms(ui, model, at);
     ui.set_settings(model.settings_view(at));
     keyboard_screen::show(ui, model, at);
     ui.set_language(model.language_view());
@@ -284,6 +282,7 @@ pub fn wire_commands(
     ui.on_page_changed(move || {
         let mut model = shared.borrow_mut();
         model.transport_dismissed();
+        model.alarm_locked_dismissed();
         model.row_close();
         model.delete_close();
         show(&model);
@@ -380,6 +379,7 @@ pub fn wire_commands(
             ui.get_alarms().rows.set_row_data(index, row);
         }
     });
+    wire_locked(ui, alarm_model.clone(), clock.clone());
     delete::wire(ui, alarm_model.clone(), sink.clone(), clock.clone());
     // A refused setting keeps the value shown, and the tap can be repeated.
     let (s, settings_model) = (sink.clone(), alarm_model.clone());
@@ -460,6 +460,41 @@ pub fn wire_commands(
 
 /// The alarm editor: opened from a row or from Add, a held ▲▼ key repeating on a timer of the
 /// UI thread, OK sent to `sink`.
+/// Why an alarm cannot be changed shows at once, and goes away without a refresh from the app.
+fn wire_locked(
+    ui: &AppWindow,
+    model: Rc<RefCell<Model>>,
+    clock: Rc<impl Fn() -> Duration + 'static>,
+) {
+    let weak = ui.as_weak();
+    let show = Rc::new(move |model: &Model| {
+        if let Some(ui) = weak.upgrade() {
+            show_alarms(&ui, model, clock());
+        }
+        clock()
+    });
+    let timer = slint::Timer::default();
+    ui.on_alarm_locked(move || {
+        let at = show(&model.borrow());
+        model.borrow_mut().alarm_locked(at);
+        show(&model.borrow());
+        let (model, show) = (model.clone(), show.clone());
+        timer.start(
+            slint::TimerMode::SingleShot,
+            view::LOCKED_HIDE_AFTER,
+            move || {
+                show(&model.borrow());
+            },
+        );
+    });
+}
+
+fn show_alarms(ui: &AppWindow, model: &Model, at: Duration) {
+    let mut alarms = model.alarms_view(at);
+    alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
+    ui.set_alarms(alarms);
+}
+
 fn wire_editor(
     ui: &AppWindow,
     model: Rc<RefCell<Model>>,
@@ -1092,7 +1127,11 @@ mod tests {
     #[test]
     fn a_scene_keeps_its_own_rows_from_one_size_to_the_next() {
         let ui = offscreen_window().unwrap();
-        for name in ["alarms-network-down-long", "alarm-edit-30"] {
+        for name in [
+            "alarms-network-down-long",
+            "alarms-absent-30",
+            "alarm-edit-30",
+        ] {
             let scene = scene_named(name);
             let shown = |w, h| {
                 show_scene(&ui, &scene, w, h).unwrap();
@@ -2185,6 +2224,107 @@ mod tests {
             assert!(sink.sent.borrow().is_empty(), "{name}");
             assert!(first_row(&ui).enabled, "{name}");
         }
+    }
+
+    /// Middle of the first row and of its switch, and of the key of the banner, when the usual
+    /// server is absent.
+    const ABSENT_ROW: (f32, f32) = (300.0, 375.0);
+    const ABSENT_SWITCH: (f32, f32) = (636.0, 375.0);
+    const CHOOSE: (f32, f32) = (360.0, 262.0);
+
+    #[test]
+    fn a_tap_on_an_alarm_of_an_absent_server_says_why_and_changes_nothing() {
+        for (x, y) in [ABSENT_ROW, ABSENT_SWITCH, ADD] {
+            let (ui, _model, sink) = alarms_with_sink("alarms-absent");
+            assert_eq!(ui.get_alarms().notice, "");
+            tap(&ui, x, y);
+            assert_eq!(ui.get_alarms().notice, "Cannot be edited without Salon");
+            assert!(!ui.get_editor().open);
+            assert!(first_row(&ui).enabled);
+            assert!(sink.sent.borrow().is_empty());
+            assert_eq!(ui.get_page(), Page::Alarms);
+        }
+    }
+
+    /// Lines of the screen that change with the alarms, when all but the first `kept` go.
+    fn lines_of_rows_after(name: &str, kept: usize) -> (usize, usize) {
+        use slint::Model as _;
+        let (ui, _model, _sink) = alarms_with_sink(name);
+        let all = render_capture(&ui, 720, 720).unwrap().pixels;
+        let data = ui.get_alarms();
+        let rows: Vec<_> = data.rows.iter().take(kept).collect();
+        ui.set_alarms(AlarmsData {
+            rows: slint::ModelRc::new(slint::VecModel::from(rows)),
+            ..data
+        });
+        let fewer = render_capture(&ui, 720, 720).unwrap().pixels;
+        let changed = |y: &usize| all[y * 720..(y + 1) * 720] != fewer[y * 720..(y + 1) * 720];
+        let first = (0..720).find(changed).unwrap();
+        (first, (0..720).rfind(changed).unwrap())
+    }
+
+    #[test]
+    fn three_alarms_fit_between_the_banner_of_the_absent_server_and_the_key() {
+        for name in ["alarms-absent", "alarms-absent-fr", "alarms-absent-30"] {
+            for row in 0..3 {
+                let (first, last) = lines_of_rows_after(name, row);
+                let top = 316 + 100 * row;
+                assert!(first >= top && first < top + 30, "{name} {row}: {first}");
+                assert!(last > 590 && last < 616, "{name} {row}: {last}");
+            }
+        }
+        // The rows are closer in that state only.
+        let (first, _) = lines_of_rows_after("alarms", 2);
+        assert!(first >= 100 + 2 * 124, "{first}");
+    }
+
+    #[test]
+    fn an_empty_list_of_an_absent_server_does_not_ask_for_an_alarm() {
+        for (name, asked) in [("alarms-absent-empty", false), ("alarms-empty", true)] {
+            let (ui, _model, _sink) = alarms_with_sink(name);
+            let shown = render_capture(&ui, 720, 720).unwrap().pixels;
+            let data = ui.get_alarms();
+            assert_eq!(data.empty_text, "Add one to wake up to");
+            ui.set_alarms(AlarmsData {
+                empty_text: "".into(),
+                ..data
+            });
+            let without = render_capture(&ui, 720, 720).unwrap().pixels;
+            assert_eq!(shown != without, asked, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_reason_goes_away_by_itself_after_two_seconds() {
+        let ui = offscreen_window().unwrap();
+        let scene = scene_named("alarms-absent");
+        show_scene(&ui, &scene, 720, 720).unwrap();
+        render_capture(&ui, 720, 720).unwrap();
+        let at = Rc::new(std::cell::Cell::new(scene.at));
+        let model = Rc::new(RefCell::new(scene.model));
+        let clock = at.clone();
+        wire_commands(&ui, model, Rc::new(Sink::default()), move || clock.get());
+        let pass = |ms: u64| {
+            at.set(at.get() + Duration::from_millis(ms));
+            render::advance_clock(Duration::from_millis(ms));
+        };
+        tap(&ui, ADD.0, ADD.1);
+        pass(1500);
+        assert_ne!(ui.get_alarms().notice, "");
+        // The next tap starts the two seconds again.
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, ABSENT_ROW.0, ABSENT_ROW.1);
+        pass(1500);
+        assert_ne!(ui.get_alarms().notice, "");
+        pass(600);
+        assert_eq!(ui.get_alarms().notice, "");
+    }
+
+    #[test]
+    fn the_key_of_the_absent_server_opens_the_server_screen() {
+        let (ui, _model, _sink) = alarms_with_sink("alarms-absent");
+        tap(&ui, CHOOSE.0, CHOOSE.1);
+        assert_eq!(ui.get_page(), Page::Server);
     }
 
     #[test]

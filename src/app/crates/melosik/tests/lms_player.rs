@@ -20,6 +20,7 @@ use melosik_core::{
 };
 use melosik_linux::file_output::{Monotonic, RealTime};
 use melosik_lms::client::Reply;
+use melosik_lms::discovery::DISCOVERY_PORT;
 use melosik_lms::{Client, RpcError};
 use melosik_net::{HyperTransport, LmsState, run_cometd};
 use melosik_player::EngineCommand;
@@ -700,6 +701,24 @@ async fn poll_until<F: Future<Output = bool>>(
         assert!(Instant::now() < deadline, "no {what} after {timeout:?}");
         tokio::time::sleep(POLL).await;
     }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_server_gives_the_same_uuid_by_discovery_and_by_its_status() {
+    let bench = bench();
+    let target = (lms_addresses(&bench)[0], DISCOVERY_PORT).into();
+    let found = melosik_net::discover(target, Duration::from_secs(5))
+        .await
+        .unwrap()
+        .expect("a discovery reply");
+    let uuid = client(&bench, Mac([2, 0, 0, 0, 1, 13]))
+        .server_uuid()
+        .await
+        .unwrap()
+        .expect("a uuid in serverstatus");
+    assert!(!uuid.is_empty());
+    assert_eq!(found.uuid, uuid);
 }
 
 /// Keeps a bench measurement next to the captures, in `<cargo target>/bench-captures/`.
@@ -3551,6 +3570,173 @@ async fn an_alarm_stopped_with_the_server_away_stops_there_at_its_return() {
     }
 }
 
+/// A copy of the usual server's alarm rings with the player on another server, music started
+/// there meanwhile and its body still coming in; then Arrêter: silence stays, although that
+/// server has more tracks to play.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn another_server_plays_nothing_more_once_the_alarm_is_stopped() {
+    use melosik::identity::Stored;
+    use melosik::{alarm, milestones::Milestones, output, player};
+    use melosik_core::{AlarmsOwner, PlayerIdentity};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    const SILENT: Duration = Duration::from_secs(30);
+    // LMS ignores the loss of a track it has wholly sent, even to the socket buffers.
+    const LONG: &str = "/music/shelf/240.flac";
+
+    let bench = bench();
+    let mac = Mac([0x02, 0x00, 0x00, 0x00, 0x29, 0x86]);
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    // Small buffers: most of the track is still on the server while it plays.
+    let text = format!(
+        "version = 1\n[server]\nhost = {:?}\nhttp_port = {}\n[audio]\noutput = \"null\"\n\
+         stream_buffer_kb = 64\noutput_buffer_kb = 256\n\
+         [paths]\ndata_dir = {data:?}\ncache_dir = {:?}\n",
+        bench.host(),
+        bench.http_port(),
+        dir.path().join("cache"),
+    );
+    let config = melosik_config::parse(&text, None, &melosik_config::Env::default()).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    // The alarm is not due during the test: the ring is one that was cut, and starts at once.
+    let saved = format!(
+        "version = 1\n[[alarms]]\nid = \"copy\"\ntime_s = {}\ndays = [0, 1, 2, 3, 4, 5, 6]\n\
+         enabled = true\nrepeat = true\n[ring]\nid = \"copy\"\ndue = {now}\nfrom = {now}\n\
+         [usual]\nuuid = \"00000000-0000-0000-0000-000000000000\"\naddress = \"192.0.2.1\"\n\
+         name = \"Usual\"\n",
+        (now + 43_200) % 86_400,
+    );
+    std::fs::write(data.join(alarm::FILE), saved).unwrap();
+
+    let out = output::build(&output::spec(&config.audio), &config.audio).unwrap();
+    let out = output::Output::ready(out);
+    let engine = player::start_engine(out, &config.audio, None, player::Fault::None).unwrap();
+    // Every stream the server starts goes by here.
+    let (commands, relayed) = std::sync::mpsc::sync_channel(64);
+    let streams = Arc::new(AtomicUsize::new(0));
+    let counted = streams.clone();
+    let to_engine = engine.commands;
+    std::thread::spawn(move || {
+        for command in relayed {
+            if matches!(command, EngineCommand::Stream(..)) {
+                counted.fetch_add(1, SeqCst);
+            }
+            if to_engine.send(command).is_err() {
+                return;
+            }
+        }
+    });
+    let status = engine.status.clone();
+    let engine = player::EngineLink {
+        commands: commands.clone(),
+        events: engine.events,
+        status: engine.status,
+    };
+    let who = PlayerIdentity {
+        mac,
+        name: NAME.into(),
+    };
+    let mut tasks = JoinSet::new();
+    let started = std::time::Instant::now();
+    let io = player::spawn_io(
+        &mut tasks,
+        &config,
+        &who,
+        Stored::default(),
+        engine,
+        on_bench(&bench),
+        Arc::new(Milestones::new(started, || None)),
+    );
+    let (_tell, news) = server_news();
+    // Chosen by its address, it would become the usual server.
+    let search = ServerTarget {
+        address: None,
+        answered: None,
+    };
+    let link = AlarmLink {
+        engine: commands,
+        status: status.clone(),
+        server: io.server.clone(),
+        target: watch::channel(search).1,
+        news,
+    };
+    let mut alarm = spawn(&mut tasks, &config, mac, None, link);
+    let c = client(&bench, mac);
+    seen(&c).await;
+    becomes(&mut alarm.ringing, "ring", EVENT_TIMEOUT, Option::is_some).await;
+    let usual = AlarmsOwner::Absent("Usual".into());
+    becomes(&mut alarm.owner, "other server", EVENT_TIMEOUT, |o| {
+        *o == usual
+    })
+    .await;
+
+    request(&c, &["playlist", "repeat", "0"]).await;
+    request(&c, &["playlist", "play", LONG]).await;
+    request(&c, &["playlist", "add", "/music/album/01.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
+    let coming = || {
+        status.stream_playing.load(SeqCst)
+            && status.bytes_received.load(SeqCst) > 0
+            && !status.stream_received.load(SeqCst)
+    };
+    let deadline = Instant::now() + EVENT_TIMEOUT;
+    while !coming() {
+        assert!(Instant::now() < deadline, "no music from the server");
+        tokio::time::sleep(POLL).await;
+    }
+    // Time for the server to take the track as started.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let np = c.now_playing().await.unwrap();
+    assert_eq!((np.index, np.tracks), (Some(0), 3), "{np:?}");
+    assert!(coming(), "the body ended too soon to be dropped");
+    assert!(alarm.ringing.borrow().is_some(), "the alarm ended");
+
+    let before = streams.load(SeqCst);
+    alarm.inputs.send(AlarmInput::Stop).await.unwrap();
+    becomes(&mut alarm.ringing, "stop", EVENT_TIMEOUT, Option::is_none).await;
+    let stopped = Instant::now();
+    while stopped.elapsed() < SILENT {
+        let more = streams.load(SeqCst) - before;
+        if more > 0 {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let heard = status.stream_audible.load(SeqCst);
+            let np = c.now_playing().await.unwrap();
+            panic!(
+                "a stream started within {:?} of the stop, heard {heard}: {np:?}",
+                stopped.elapsed()
+            );
+        }
+        tokio::time::sleep(POLL).await;
+    }
+    assert!(!status.stream_audible.load(SeqCst), "something plays");
+    let untold = c.now_playing().await.unwrap();
+
+    // The server believes that it still plays: "Play" has nothing to start.
+    let mut after = Vec::new();
+    for asked in [&["play"][..], &["playlist", "index", "1"]] {
+        request(&c, asked).await;
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        after.push((
+            streams.load(SeqCst) - before,
+            status.stream_audible.load(SeqCst),
+        ));
+    }
+    let chosen = c.now_playing().await.unwrap();
+    assert_eq!(
+        (after[0], after[1], untold.mode, untold.index),
+        ((0, false), (1, true), PlayMode::Play, Some(0)),
+        "after {SILENT:?} of silence {untold:?}, then Play and a track {after:?}, {chosen:?}"
+    );
+    request(&c, &["stop"]).await;
+}
+
 /// Another client switches all alarms off, then turns on, snoozes and stops the alarm on the
 /// server; the local alarm, fed by Cometd as in the app, follows. Takes up to 3 minutes: LMS
 /// sets alarms to the minute.
@@ -3757,6 +3943,7 @@ async fn a_player_that_found_no_server_joins_the_one_chosen_on_the_screen() {
         joined: joined.clone(),
         search_again,
         next_search,
+        alarm: server_news().0,
         locked: false,
         http_port: 9000,
     };

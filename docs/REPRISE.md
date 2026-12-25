@@ -66,8 +66,8 @@ State as of 2026-12-24.
   (SQ-46): after a group pause and resume it restarts 22 to 48 ms ahead and LMS corrects it
   at its first check, about 2 s later; why it restarts ahead waits for board measurements
   (SQ-49): [software/lms.md](software/lms.md#group-sync).
-  The CI is merged (SQ-23): one GitHub Actions job runs `bin/verify` on the head of every PR
-  and on `main`: about 27 minutes cold, 13 warm (images and caches restored). The tests that
+  The CI is merged (SQ-23): two GitHub Actions jobs run on the head of every PR and on `main`
+  (P-12), `bin/verify --no-bench` (about 65 minutes cold) and the LMS bench (24). The tests that
   failed on its 2-core runner wait on a deadline or measure again (SQ-45); a bench test that
   finds the host too loaded is run again alone, twice at most, and a sync defect stays red on
   the first try (SQ-50): [software/tests.md](software/tests.md). `bin/verify` keeps the UI
@@ -180,6 +180,9 @@ State as of 2026-12-24.
   [software/ui.md](software/ui.md#menu-of-an-item).
   The Network screens are merged (SQ-92): list, join with the keyboard, details, forget, and
   "Choose your network" at the first start: [software/ui.md](software/ui.md).
+  The alarms belong to the usual server (SQ-113): another server found by the search does not replace
+  them, they ring with the built-in sound and the screen says which server is missing:
+  [software/alarm.md](software/alarm.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -354,6 +357,8 @@ State as of 2026-12-24.
   [hardware/power.md](hardware/power.md#checks-before-the-first-power-up-on-battery) done.
 - SQ-92: the steps of `scratch/SQ-92/notes.md` (join, wrong password, forget, first start), after
   part 1 of `scratch/SQ-91/notes.md`.
+- SQ-113: the steps of `scratch/SQ-113/notes.md` with two servers (the usual one stopped, an alarm
+  rings, Stop, its return).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -496,8 +501,8 @@ State as of 2026-12-24.
   playlist" among the sources and the alarms of an absent server: SQ-115 and SQ-113.
 
 ## Next launchable tasks
-- Code, in progress: SQ-113 (alarms of the usual server) and SQ-104 (the queue). SQ-49 and the SQ-5
-  follow-ups wait for board measurements.
+- Code, in progress: SQ-104 (the queue). SQ-115 (Stop during a snooze, "Current playlist", minimum
+  volume) is launchable. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come
@@ -505,9 +510,10 @@ State as of 2026-12-24.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).
-- Remote repository `origin` on GitHub, CI merged (SQ-23): GitHub Actions runs `bin/verify` on
-  every PR and every push to `main`. `main` moves only through a PR with a green CI, merged by
-  the session with `gh pr merge --merge`, board commits included (D-32); the session pushes
+- Remote repository `origin` on GitHub, CI merged (SQ-23): GitHub Actions runs `bin/verify` and
+  the LMS bench on every PR and every push to `main`. `main` moves only through a PR with a
+  green CI, merged by the session with `gh pr merge --merge`, board
+  commits included (D-32); the session pushes
   the `sq-*` branches without asking. Force push, tags and other branches need the human.
 - `docs/concept/index.html`: generated `plan-a` blocks, page published only on request.
 - The repository uses SHA-256 object IDs: git in a container must support them, and tools

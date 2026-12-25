@@ -2,6 +2,7 @@
 //! sound must cover for a silent server, snooze, stop, catch-up after a stop and the next RTC
 //! wake. Driven by inputs stamped with the wall-clock time; reads no clock and no file.
 
+use std::net::Ipv4Addr;
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
@@ -16,9 +17,11 @@ use serde::{Deserialize, Serialize};
 mod owed;
 #[cfg(test)]
 mod tests;
+mod usual;
 
 use owed::Owed;
 pub use owed::{Answer, MAX_TRIES, RETURN_WINDOW, Untold};
+pub use usual::{KnownServer, Standing};
 
 /// Version of the alarm file this build writes and reads.
 pub const FILE_VERSION: u32 = 1;
@@ -128,6 +131,10 @@ pub struct SavedRing {
     pub due: u64,
     /// Unix seconds: when the snooze ends, or, already past, when this ring was to start.
     pub from: u64,
+    /// The volume, 0 to 100, of a ring whose alarm the copy no longer has: it is of the usual
+    /// server before this one.
+    #[serde(default)]
+    pub foreign: Option<u8>,
 }
 
 /// Contents of the alarm file.
@@ -152,6 +159,9 @@ pub struct Saved {
     /// Goes on after a restart.
     #[serde(default)]
     pub ring: Option<SavedRing>,
+    /// The server the alarms come from. In a file without it, the next one listed becomes it.
+    #[serde(default)]
+    pub usual: Option<KnownServer>,
 }
 
 fn unix(at: SystemTime) -> u64 {
@@ -177,6 +187,7 @@ impl Default for Saved {
             snooze_s: None,
             default_volume: None,
             ring: None,
+            usual: None,
         }
     }
 }
@@ -222,9 +233,16 @@ pub enum AlarmInput {
     /// The server's alarm as it tells it now. `None` when the connection starts or is lost: the
     /// next state is then only a starting point.
     ServerAlarm(Option<ServerAlarm>),
-    /// The player joins another server than the last one. Given before the [`Self::Server`] that
-    /// says it answers.
-    OtherServer,
+    /// The player joins a server at another address than the last one, or the first since the
+    /// start. Given before the [`Self::Server`] that says it answers.
+    Joined(Ipv4Addr),
+    /// Who the server joined is. Given before the alarms read with it.
+    Identified {
+        server: KnownServer,
+        /// The number of the choice on the screen that made the player join it, 0 for none
+        /// since the start. A choice counts once, for the first server that says who it is.
+        choice: u32,
+    },
     /// Whether the server answers: without it, nothing will play and the local sound starts
     /// at once.
     Server {
@@ -268,6 +286,11 @@ pub enum AlarmAction {
     /// Pauses what the server plays: the ring does not come from it, and the music must not
     /// come back when it is answered.
     PauseStream,
+    /// Drops what a server other than the usual one plays, or what the server left at a change
+    /// during a ring: the end of the ring would uncover it, and a pause does not hold a stream
+    /// still filling. The server joined is told nothing: it may not have said who it is, and
+    /// after a change it never started that stream.
+    DropStream,
     /// For the screen: an alarm is ringing (or is no longer).
     Ringing(bool),
     /// Tells the server an answer it missed.
@@ -375,7 +398,20 @@ pub struct Scheduler {
     checked: Option<SystemTime>,
     playing: bool,
     stream_since: Option<SystemTime>,
+    /// The player has a server, whichever it is.
+    link: bool,
+    /// The usual server answers.
     connected: bool,
+    usual: Option<KnownServer>,
+    /// Address of the server joined last.
+    joined: Option<Ipv4Addr>,
+    standing: Standing,
+    /// The last choice on the screen that a server answered.
+    choice: u32,
+    /// The list of the server joined last was taken since the player joined it.
+    listed: bool,
+    /// What the server joined last said, kept for when it turns out to be the usual one.
+    last_told: Option<ServerAlarm>,
     ring: Option<Ring>,
     snoozed: Option<Snoozed>,
     /// The ring or the snooze read from the file, as long as the clock is too far behind it.
@@ -404,9 +440,9 @@ impl Scheduler {
             Some(Snoozed {
                 due: from_unix(r.due)?,
                 until: from_unix(r.from)?,
-                built_in: alarm.is_some_and(LocalAlarm::is_built_in),
+                built_in: r.foreign.is_some() || alarm.is_some_and(LocalAlarm::is_built_in),
                 restored: true,
-                foreign: None,
+                foreign: r.foreign.map(|v| v.min(100)),
                 id: r.id,
             })
         });
@@ -422,7 +458,14 @@ impl Scheduler {
             checked: None,
             playing: false,
             stream_since: None,
+            link: false,
             connected: false,
+            usual: saved.usual,
+            joined: None,
+            standing: Standing::Usual,
+            choice: 0,
+            listed: false,
+            last_told: None,
             ring: None,
             snoozed: None,
             aside,
@@ -453,7 +496,9 @@ impl Scheduler {
 
     /// The next ring, for the screen; `None` when nothing is due.
     pub fn upcoming(&self, now: SystemTime) -> Option<Upcoming> {
-        self.next_due(now).map(|(at, alarm)| Upcoming {
+        let (at, alarm) = self.next_due(now)?;
+        let alarm = alarm.filter(|_| self.absent().is_none());
+        Some(Upcoming {
             at,
             zone: self.tz.clone(),
             station: alarm.and_then(|a| a.station.clone()),
@@ -528,17 +573,22 @@ impl Scheduler {
             snooze_s: self.server_snooze.map(|d| d.as_secs()),
             default_volume: self.default_volume,
             ring: self.saved_ring(),
+            usual: self.usual.clone(),
         }
     }
 
     fn saved_ring(&self) -> Option<SavedRing> {
-        let ring = self.ring.as_ref().map(|r| (&r.id, r.due, r.from));
+        let ring = self.ring.as_ref().map(|r| {
+            let foreign = r.foreign.then_some(r.volume);
+            (&r.id, r.due, r.from, foreign)
+        });
         let snoozed = self.snoozed.as_ref().or(self.aside.as_ref());
-        let snoozed = snoozed.map(|s| (&s.id, s.due, s.until));
-        ring.or(snoozed).map(|(id, due, from)| SavedRing {
+        let snoozed = snoozed.map(|s| (&s.id, s.due, s.until, s.foreign));
+        ring.or(snoozed).map(|(id, due, from, foreign)| SavedRing {
             id: id.clone(),
             due: unix(due),
             from: unix(from),
+            foreign,
         })
     }
 
@@ -567,6 +617,11 @@ impl Scheduler {
         let mut out = Vec::new();
         let ring = self.saved_ring();
         self.forget_old_answer(now);
+        let input = if self.accepts(&input) {
+            input
+        } else {
+            AlarmInput::Tick
+        };
         match input {
             AlarmInput::Tick => {}
             AlarmInput::Boot => {
@@ -598,18 +653,21 @@ impl Scheduler {
                     self.owed.next = told.next;
                 }
                 self.owed.returned = Some(now);
+                self.last_told = None;
             }
-            AlarmInput::ServerAlarm(Some(alarm)) => self.server_alarm(&alarm, now, &mut out),
-            AlarmInput::OtherServer => self.leave_server(),
+            AlarmInput::ServerAlarm(Some(alarm)) => self.server_told(alarm, now, &mut out),
+            AlarmInput::Joined(address) => self.join(address, &mut out),
+            AlarmInput::Identified { server, choice } => {
+                self.identified(server, choice, now, &mut out);
+            }
             AlarmInput::Server { connected } => {
-                let came = connected && !self.connected;
-                self.connected = connected;
-                self.seen &= connected && !came;
-                if came {
-                    self.server_came(now, &mut out);
-                }
+                self.link = connected;
+                self.meet(now, &mut out);
             }
-            AlarmInput::Synced(alarms) => self.sync(alarms, now, &mut out),
+            AlarmInput::Synced(alarms) => {
+                self.listed = true;
+                self.sync(alarms, now, &mut out);
+            }
             AlarmInput::AlarmsOn(on) => {
                 // The copy cannot tell a one-shot alarm that rang from one turned off: only the
                 // switch going off ends its snooze. One asked while off was asked on the device.
@@ -673,9 +731,9 @@ impl Scheduler {
             r.built_in = true;
             r.server_alarm = false;
         }
-        let volume = self.current_id().map(|id| self.volume_of(id));
-        let snoozed = self.snoozed.as_mut().or(self.aside.as_mut());
-        if let Some(s) = snoozed {
+        let snoozed = self.snoozed.as_ref().or(self.aside.as_ref());
+        let volume = snoozed.map(|s| self.volume_of(&s.id));
+        if let Some(s) = self.snoozed.as_mut().or(self.aside.as_mut()) {
             s.built_in = true;
             s.foreign = s.foreign.or(volume);
         }
@@ -751,8 +809,9 @@ impl Scheduler {
     /// ringing to idle may never have received a snooze taken here: it is kept. The server
     /// never rings the built-in sound, so what it says is then of another alarm.
     ///
-    /// LMS forgets a player lost for five minutes, with its snooze: neither what it says while
-    /// the player is away nor the first state after its return tells that someone ended it.
+    /// LMS forgets a player lost for five minutes, with its ring or its snooze: neither what it
+    /// says while the player is away nor the first state after its return tells that someone
+    /// ended it.
     fn server_alarm(&mut self, alarm: &ServerAlarm, now: SystemTime, out: &mut Vec<AlarmAction>) {
         if alarm.snooze.is_some() && alarm.snooze != self.server_snooze {
             self.server_snooze = alarm.snooze;
@@ -781,7 +840,7 @@ impl Scheduler {
                 tracing::info!("alarm: snoozed on the server");
                 self.snooze(now, out);
             }
-            (ServerAlarmState::Ringing, ServerAlarmState::Idle) if ring => {
+            (ServerAlarmState::Ringing, ServerAlarmState::Idle) if seen && ring => {
                 tracing::info!("alarm: stopped on the server");
                 self.end_ring(out);
             }
@@ -943,6 +1002,9 @@ impl Scheduler {
 
     fn end_ring(&mut self, out: &mut Vec<AlarmAction>) {
         if let Some(r) = self.ring.take() {
+            if self.standing != Standing::Usual {
+                out.push(AlarmAction::DropStream);
+            }
             if r.local {
                 out.push(AlarmAction::StopLocal);
             }
@@ -984,7 +1046,7 @@ impl Scheduler {
             foreign: foreign_id,
         });
         out.push(AlarmAction::Ringing(true));
-        if built_in {
+        if built_in || self.standing == Standing::Other {
             out.push(AlarmAction::PauseStream);
         }
     }
@@ -1041,7 +1103,7 @@ impl Scheduler {
         if now.duration_since(r.from).unwrap_or_default() >= self.cfg.ring_max {
             return self.end_ring(out);
         }
-        if self.playing && !r.built_in {
+        if self.playing && self.standing == Standing::Usual && !r.built_in {
             r.heard = Some(now);
             // The server's own alarm may start a little before ours: clocks differ.
             let since = r.started.checked_sub(self.cfg.fallback_delay);

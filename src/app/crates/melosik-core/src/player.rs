@@ -96,6 +96,9 @@ pub enum PlayerCommand {
         at: Option<Instant>,
     },
     Stop,
+    /// As `Stop`, but the server of the stream is not told that it ended: LMS takes it for a
+    /// failed stream and starts the next track.
+    Discard,
     Flush,
     /// Drops this much of the track: a member of a sync group that runs behind catches up.
     Skip(Duration),

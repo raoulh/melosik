@@ -51,7 +51,8 @@ order are in `bin/lib/tests.sh` (contract: `bin/README.md`):
 `bin/test` runs every step and reports each one; it does not stop at the first failure.
 Its exit code is red if any step is red.
 
-`bin/verify` (complete, on the committed SHA, run by the orchestrator, then by the remote CI):
+`bin/verify` (complete, on the committed SHA, run by the orchestrator; the remote CI runs it
+without the bench, which a second job runs, see [bin/README.md](../../bin/README.md)):
 
 - the build of the three targets: host, `aarch64-unknown-linux-gnu`,
   `armv7-unknown-linux-gnueabihf`
@@ -77,7 +78,8 @@ The Buildroot image stays out of CI at first (too heavy); SQ-4 builds it in its 
 
 A real LMS and reference players in containers, for the `#[ignore]` integration tests.
 `bin/test` never starts it; `bin/test <worktree> lms_bench` does, and `bin/verify` runs that
-step as its "LMS bench" row.
+step as its "LMS bench" row. In CI, the job `lms-bench` runs `lms_bench` and `lms_long`, in
+parallel with `bin/verify --no-bench` in the job `verify`.
 
 - `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
   `flac` and `sox`, pinned by version from a dated `snapshot.debian.org`, base pinned by
@@ -88,7 +90,9 @@ step as its "LMS bench" row.
   at 44.1 kHz then one second at 48 kHz for the rate conversion test), adds the AAC (MP4 and
   ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/`, a shelf of 240 one-track
   albums of 0.1 s of silence with long accented titles, so that the albums level spans
-  several Browse pages ([lms.md](lms.md#page-size)) (`SONGS` tracks in all, set in
+  several Browse pages ([lms.md](lms.md#page-size)), the last one a minute of noise, about
+  9 MB: the only track the socket buffers do not hold, so LMS is still sending it when a test
+  drops it (`SONGS` tracks in all, set in
   `lms_bench.sh`), starts `lmscommunity/lyrionmusicserver` pinned by digest
   on an `--internal` network (no way out), waits until the library is scanned, then starts the
   control loop. Names and the `melosik.bench.run` label carry the worktree name and a hash of
@@ -277,8 +281,8 @@ back at a resume: it restarts ahead by itself, and LMS corrects it at the first 
 ([group sync](lms.md#group-sync)).
 
 `melosik_holds_its_group_offset_over_minutes` is the long run: five minutes kept in one group.
-It is outside `lms_bench`, `bin/verify` runs it after it, and it prints its offsets even when it
-passes:
+It is not part of the `lms_bench` test: `bin/verify` and the CI job `lms-bench` run it
+after that test. It prints its offsets even when it passes:
 
 ```
 bin/test <worktree> lms_long

@@ -131,9 +131,11 @@ expect 2 'above the board' "build: armv7 glibc above the board" \
 # --target image alone, on a fake docker that only records its calls: one cargo build in the
 # image profile, the image script with the keyring, then the signed bundle; no default
 # triples. A fixture key directory keeps the real development key out of the test.
-mkdir -p "$FX/fakebin" "$FX/src/system/container/rauc" "$FX/keys"
+rm -rf "$FX/src/system/patches"
+mkdir -p "$FX/fakebin" "$FX/src/system/container/rauc" "$FX/src/system/patches" "$FX/keys"
 cp "$WT/src/system/container/Dockerfile" "$FX/src/system/container/Dockerfile"
 cp "$WT/src/system/container/rauc/Dockerfile" "$FX/src/system/container/rauc/Dockerfile"
+cp -r "$WT/src/system/patches/busybox" "$FX/src/system/patches/busybox"
 echo fixture >"$FX/keys/cert.pem"
 printf '#!/bin/sh\necho "docker $*" >>"%s"\n' "$FX/docker.log" >"$FX/fakebin/docker"
 chmod +x "$FX/fakebin/docker"
@@ -155,6 +157,23 @@ fi
 # The image output directory exists before the fake docker runs; it holds only the keyring.
 rm -f "$SCRATCH$img/keyring.pem"
 rmdir "$SCRATCH$img" 2>/dev/null
+
+# A container kept under the tag of other patches would test another BusyBox than the image's.
+rauc_tag() { (. "$SQ_LIB/rauc.sh" && sq_rauc_image_tag "$FX"); }
+patches=$FX/src/system/patches/busybox
+before=$(rauc_tag)
+printf 'fixture\n' >"$patches/0002-fixture.patch"
+added=$(rauc_tag)
+printf 'changed\n' >"$patches/0002-fixture.patch"
+changed=$(rauc_tag)
+rm "$patches/0002-fixture.patch"
+if [ -n "$before" ] && [ "$added" != "$before" ] && [ "$changed" != "$added" ] &&
+    [ "$changed" != "$before" ] && [ "$(rauc_tag)" = "$before" ]; then
+    echo "ok   test: the tag of the RAUC container follows the BusyBox patches"
+else
+    echo "FAIL test: tag of the RAUC container: '$before', '$added', '$changed'"
+    failed=1
+fi
 
 # --target cad alone, on the same fake docker: the model in its container, nothing in Rust.
 expect 3 'no hw/cad/Dockerfile' "build: no enclosure model" "$SQ_BIN/build" "$FX" --target cad

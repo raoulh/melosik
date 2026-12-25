@@ -740,16 +740,28 @@ impl Screens {
     pub fn answer(&self, ui: &AppWindow, answer: LmsAnswer) {
         let plays = |plays| if plays { Then::NowPlaying } else { Then::Stay };
         let then = match answer.ticket.lane {
-            Lane::Browse => self.browse.borrow_mut().answer(ui, answer),
-            Lane::Queue => plays(self.queue.borrow_mut().answer(ui, answer)),
+            Lane::Browse => {
+                self.queue.borrow_mut().answered_elsewhere(ui, &answer);
+                let then = self.browse.borrow_mut().answer(ui, answer);
+                self.tell_sheet(ui);
+                then
+            }
+            Lane::Queue => {
+                let then = plays(self.queue.borrow_mut().answer(ui, answer));
+                self.tell_sheet(ui);
+                then
+            }
             Lane::Pick => match &self.picker {
                 Some(picker) => picker.borrow_mut().answer(ui, answer),
                 None => Then::Stay,
             },
             Lane::ItemMenu | Lane::ItemRun => match &self.sheet {
                 Some(sheet) => {
+                    self.queue.borrow_mut().answered_elsewhere(ui, &answer);
                     let shown = self.browse.borrow().browse().shown_level();
-                    sheet.borrow_mut().answer(ui, &answer, shown)
+                    let then = sheet.borrow_mut().answer(ui, &answer, shown);
+                    self.tell_sheet(ui);
+                    then
                 }
                 None => Then::Stay,
             },
@@ -759,14 +771,52 @@ impl Screens {
     }
 
     pub fn apply(&self, ui: &AppWindow, update: &UiUpdate) {
+        let moving = sheet_screen::moving(ui);
+        // Before the pages: one that waits for a sheet closed here before its first frame would
+        // never be told that it is gone.
+        if let Some(sheet) = &self.sheet {
+            sheet.borrow_mut().apply(ui, update);
+        }
         self.browse.borrow_mut().apply(ui, update);
         if let Some(picker) = &self.picker {
             picker.borrow_mut().apply(ui, update);
         }
-        if let Some(sheet) = &self.sheet {
-            sheet.borrow_mut().apply(ui, update);
-        }
         self.queue.borrow_mut().apply(ui, update);
+        if moving && !sheet_screen::moving(ui) {
+            self.browse.borrow_mut().settle(ui);
+            self.queue.borrow_mut().settle(ui);
+        }
+        self.tell_sheet(ui);
+    }
+
+    /// The sheet open on the queue follows what the queue learns, whatever taught it.
+    fn tell_sheet(&self, ui: &AppWindow) {
+        let Some(sheet) = &self.sheet else {
+            return;
+        };
+        let (change, plays_next, item, total) = {
+            let mut queue = self.queue.borrow_mut();
+            let (change, plays_next) = (queue.take_news(), queue.take_plays_next());
+            (change, plays_next, queue.held_item(), queue.total())
+        };
+        let gone = {
+            let sheet = sheet.borrow();
+            (change == Some(queue::HeldChange::Lost) && sheet.on_row())
+                || (total == 0 && sheet.on_queue())
+        };
+        if gone {
+            ui.invoke_sheet_close();
+        }
+        let mut sheet = sheet.borrow_mut();
+        if plays_next {
+            sheet.plays_next(ui);
+        }
+        let busy = self.queue.borrow().takes_no_act(sheet.on_row());
+        sheet.set_busy(ui, busy);
+        if let Some(change) = change {
+            sheet.queue_changed(ui, change, item);
+        }
+        sheet.queue_counted(ui, total);
     }
 
     pub fn set_server(&self, ui: &AppWindow, detail: String) {
@@ -778,6 +828,8 @@ impl Screens {
             sheet.borrow_mut().set_server(ui, detail.clone());
         }
         self.queue.borrow_mut().set_server(ui, detail);
+        // The queue also learns from a scroll and from its own timer.
+        self.tell_sheet(ui);
     }
 
     pub fn thumbs(&self, ui: &AppWindow, arrived: Vec<Arrived>) {
@@ -809,6 +861,12 @@ pub fn wire_pages(
     browse: Rc<RefCell<browse_screen::BrowseScreen>>,
     queue: Rc<RefCell<queue_screen::QueueScreen>>,
 ) -> Screens {
+    let (weak, edited) = (ui.as_weak(), queue.clone());
+    browse.borrow_mut().on_edited(move |ticket| {
+        if let Some(ui) = weak.upgrade() {
+            edited.borrow_mut().changed_elsewhere(&ui, ticket);
+        }
+    });
     // Queue after Browse: under Now Playing both are left, and Queue wants its covers then.
     follow_pages(ui, vec![follower(browse.clone()), follower(queue.clone())]);
     Screens {
@@ -944,6 +1002,11 @@ pub fn show_scene(
     };
     set_screen(ui, screen, None);
     discard_page(ui);
+    // No list is shown under a sheet that moves, the one left by the scene before included.
+    ui.set_sheet_open(false);
+    if ui.get_sheet_rise() > 0.0 {
+        render::advance_clock(Duration::from_secs(1));
+    }
     let sides = cover_sizes(ui, width, height);
     let covers = scene
         .art
@@ -1035,11 +1098,11 @@ pub fn show_scene(
     if let Some(pick) = scene.pick {
         scenes::pick::show(ui, pick);
     }
-    if let Some(queue) = scene.queue {
-        scenes::queue::show(ui, queue).map_err(|e| format!("{}: {e}", scene.name))?;
-    }
-    ui.set_sheet_open(false);
     ui.set_toast(ToastData::default());
+    ui.set_queue_confirm(ConfirmData::default());
+    if let Some(queue) = scene.queue {
+        scenes::queue::show(ui, queue, &scene.model).map_err(|e| format!("{}: {e}", scene.name))?;
+    }
     if let Some(sheet) = scene.sheet {
         scenes::sheet::show(ui, sheet, &scene.model);
     }
@@ -1112,7 +1175,7 @@ mod tests {
 
     use super::*;
 
-    mod delete;
+    pub(crate) mod delete;
     mod hold;
     mod keyboard;
     mod keyboard_press;
@@ -1873,7 +1936,7 @@ mod tests {
         (72.0 + 96.0 * f32::from(day), 438.0)
     }
 
-    fn press(ui: &AppWindow, (x, y): (f32, f32)) {
+    pub(crate) fn press(ui: &AppWindow, (x, y): (f32, f32)) {
         use slint::platform::{PointerEventButton, WindowEvent};
         ui.window().dispatch_event(WindowEvent::PointerPressed {
             position: slint::LogicalPosition::new(x, y),
@@ -1881,7 +1944,7 @@ mod tests {
         });
     }
 
-    fn release(ui: &AppWindow, (x, y): (f32, f32)) {
+    pub(crate) fn release(ui: &AppWindow, (x, y): (f32, f32)) {
         use slint::platform::{PointerEventButton, WindowEvent};
         ui.window().dispatch_event(WindowEvent::PointerReleased {
             position: slint::LogicalPosition::new(x, y),

@@ -9,7 +9,7 @@ import {
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
-import { ConfirmData, ConfirmDialog } from "confirm.slint";
+import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
 import { LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
 import { NightClock, NightColors, NightData, NightPreviewData, NightPreviewPage, NightThemeData, NightThemePage, NightTint } from "night.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
@@ -242,6 +242,8 @@ export component AppWindow inherits Window {
     in property <QueueData> queue-data;
     in property <[QueueRow]> queue-rows;
     in property <int> queue-first;
+    in property <RowSwipeData> queue-swipe;
+    in property <ConfirmData> queue-confirm;
 
     // Glyphs are pre-rendered only for ASCII and the characters of the string literals of
     // the .slint files: runtime text (translations, track titles) outside this set is not
@@ -348,15 +350,18 @@ export component AppWindow inherits Window {
     changed ringing => {
         root.end-slide();
         root.sheet-close();
+        root.queue-let-go();
     }
     changed page => {
         root.sheet-close();
+        root.queue-let-go();
         root.page-changed();
     }
     // Whatever was left open, the touch that wakes the screen finds the Clock.
     changed asleep => {
         if root.asleep {
             root.sheet-close();
+            root.queue-let-go();
             // Only with an editor: it would also close the default volume page before it sends.
             if root.editor.open {
                 root.editor-back();
@@ -380,6 +385,22 @@ export component AppWindow inherits Window {
     callback queue-play(int);
     callback queue-retry;
     callback queue-scrolled(int, int);
+    callback queue-item-menu(int);
+    callback queue-menu;
+    callback queue-swiped(int, float, float);
+    callback queue-swipe-released;
+    // As `alarm-tapped`.
+    callback queue-tapped(int, float, float) -> bool;
+    callback queue-elsewhere;
+    callback queue-remove(int);
+    // The move is given up, and the question about clearing with it.
+    callback queue-let-go;
+    // A touch while a track is being moved.
+    callback queue-touched;
+    // The server never told the queue an edit was to give.
+    callback queue-overdue;
+    callback queue-clear-cancel;
+    callback queue-clear-ok;
     callback snooze;
     callback stop-alarm;
     // Keys and wheel of the window, for a desktop without the board's controls.
@@ -453,6 +474,9 @@ export component AppWindow inherits Window {
             touched => {
                 root.preview-unused-s = 0;
                 root.touched();
+                if root.queue-data.moving {
+                    root.queue-touched();
+                }
             }
             // Page slide: both pages are opaque, only whole pages move.
             SwipeGestureHandler {
@@ -567,8 +591,26 @@ export component AppWindow inherits Window {
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 over: root.over-of(Page.queue);
-                menu => { root.open-menu(); }
-                back => { root.back(); }
+                swipe: root.queue-swipe;
+                menu => {
+                    root.queue-let-go();
+                    root.open-menu();
+                }
+                back => {
+                    if root.queue-data.moving {
+                        root.queue-let-go();
+                    } else {
+                        root.back();
+                    }
+                }
+                item-menu(i) => { root.queue-item-menu(i); }
+                queue-menu => { root.queue-menu(); }
+                swiped(i, dx, dy) => { root.queue-swiped(i, dx, dy); }
+                released => { root.queue-swipe-released(); }
+                tapped(i, dx, dy) => { root.queue-tapped(i, dx, dy) }
+                elsewhere => { root.queue-elsewhere(); }
+                remove(i) => { root.queue-remove(i); }
+                let-go => { root.queue-let-go(); }
                 retry => { root.queue-retry(); }
                 browse => { root.browse(); }
                 play(i) => { root.queue-play(i); }
@@ -785,6 +827,13 @@ export component AppWindow inherits Window {
                 data: root.confirm;
                 cancel => { root.confirm-cancel(); }
                 ok => { root.confirm-ok(); }
+            }
+            if root.queue-confirm.open: ConfirmPage {
+                width: root.side;
+                height: root.side;
+                data: root.queue-confirm;
+                cancel => { root.queue-clear-cancel(); }
+                ok => { root.queue-clear-ok(); }
             }
             if root.menu-open || root.menu-left || root.menu-shade > 0: MenuScreen {
                 x: root.place(root.menu-left);

@@ -1979,7 +1979,7 @@ mod tests {
         let d = m.menu_view();
         assert_eq!(d.clock, "Horloge");
         assert_eq!(d.now, "Lecture en cours");
-        assert_eq!(d.queue, "File d'attente");
+        assert_eq!(d.queue, "File d’attente");
         assert_eq!(d.browse, "Parcourir");
         assert_eq!(d.alarms, "Réveils");
         assert_eq!(d.settings, "Réglages");

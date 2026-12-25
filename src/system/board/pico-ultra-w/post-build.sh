@@ -5,7 +5,8 @@ set -eu
 t=$1
 : "${MELOSIK_KERNEL_OUT:?run through build-image.sh}" "${MELOSIK_WIFI_FW:?}"
 : "${MELOSIK_KEYRING:?}" "${MELOSIK_VERSION:?}"
-mkdir -p "$t/lib/modules" "$t/lib/firmware/aic8800dc"
+# The mount point of the data partition: git does not keep an empty directory in the overlay.
+mkdir -p "$t/data" "$t/lib/modules" "$t/lib/firmware/aic8800dc"
 cp -a "$MELOSIK_KERNEL_OUT/kmod/lib/modules/." "$t/lib/modules/"
 find "$t/lib/modules" -maxdepth 2 \( -name build -o -name source \) -type l -exec rm -f {} +
 cp -a "$MELOSIK_WIFI_FW/." "$t/lib/firmware/aic8800dc/"

@@ -2,17 +2,22 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use melosik_core::{
-    CoverRef, LmsAction, LmsAnswer, LmsFailure, LmsReply, NowPlaying, QueuePage, Track, UiCommand,
-    UiUpdate,
+    CoverRef, ItemEntry, ItemMenu, KnownAction, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
+    NowPlaying, QueuePage, Ticket, Track, UiCommand, UiUpdate,
 };
+use slint::Model as _;
 
-use super::browse::{Covers, Sink};
+use super::browse::{Covers, Sink, command};
+use super::sheet::{lengthened, library};
 use crate::browse_screen::{BrowseScreen, wire_browse};
 use crate::queue_screen::{QueueScreen, wire_queue};
+use crate::sheet_screen::{SheetScreen, wire_sheet};
 use crate::text::Lang;
-use crate::{AppWindow, Page};
+use crate::view::Model;
+use crate::{AppWindow, Page, Screens};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -29,6 +34,24 @@ pub enum Kind {
     NetworkDown,
     /// The list loaded, then the track touched refused.
     PlayRefused,
+    /// The menu of the fourth track.
+    TrackMenu,
+    /// The same, while the queue changes.
+    TrackMenuWaiting,
+    /// The menu of the track being played, the first one.
+    PlayingMenu,
+    /// The menu of the only track, being played.
+    OnlyMenu,
+    /// The fourth track on its way to a place not chosen yet.
+    Moving,
+    /// The third track swiped, its key shown.
+    Swiped,
+    /// The menu of the whole queue.
+    Menu,
+    /// The queue about to be cleared.
+    Clearing,
+    /// The same, while the queue changes.
+    ClearingWaiting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +104,7 @@ fn playlist(long: bool) -> Vec<Track> {
                 (*title, *artist)
             };
             Track {
-                id: None,
+                id: Some(100 + i as i64),
                 title: title.into(),
                 artist: artist.into(),
                 album: String::new(),
@@ -95,18 +118,26 @@ fn playlist(long: bool) -> Vec<Track> {
 
 /// Drives a fresh Queue screen to `scene`, opened over Now Playing as from its queue key
 /// unless chosen from the menu.
-pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
+pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), String> {
     let sink = Rc::new(Sink::default());
     let covers = Rc::new(Covers { missing: None });
     let browse = wire_browse(ui, BrowseScreen::new(scene.lang, sink.clone(), None));
     let queue = wire_queue(ui, QueueScreen::new(scene.lang, sink.clone(), Some(covers)));
-    let screens = crate::wire_pages(ui, browse, queue.clone());
+    let sheet = wire_sheet(
+        ui,
+        SheetScreen::new(scene.lang, sink.clone(), || Duration::ZERO),
+        browse.clone(),
+        queue.clone(),
+        Rc::new(RefCell::new(model.clone())),
+    );
+    let screens = crate::wire_pages(ui, browse, queue.clone()).with_sheet(sheet);
     let empty = scene.kind == Kind::Empty;
-    let tracks = if empty {
-        Vec::new()
-    } else {
-        playlist(scene.kind == Kind::LongText)
-    };
+    let mut tracks = playlist(scene.kind == Kind::LongText);
+    match scene.kind {
+        Kind::Empty => tracks.clear(),
+        Kind::OnlyMenu => tracks.truncate(1),
+        _ => {}
+    }
     let np = NowPlaying {
         index: (!empty).then_some(0),
         tracks: tracks.len() as u32,
@@ -143,6 +174,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
                 offset: start,
                 total: tracks.len() as u32,
                 current: (!empty).then_some(0),
+                timestamp: None,
                 items: tracks.iter().skip(start as usize).cloned().collect(),
             })),
         };
@@ -158,6 +190,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
     if scene.kind == Kind::PlayRefused {
         refuse_play(ui, &queue, &sink)?;
     }
+    edit(ui, scene, &queue, &screens, &sink)?;
     // Before the longer strings, which the screen overwrites when it learns of the scroll.
     if scene.to_end {
         super::scroll_to_end(ui, 0.5);
@@ -169,6 +202,155 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
         ui.invoke_open(Page::Queue);
     }
     Ok(())
+}
+
+/// Goes on from the list to the menus and to what they lead to. An error when it did not get
+/// there: the capture would show the list under the name of another state.
+fn edit(
+    ui: &AppWindow,
+    scene: QueueScene,
+    queue: &RefCell<QueueScreen>,
+    screens: &Screens,
+    sink: &Sink,
+) -> Result<(), String> {
+    if !matches!(
+        scene.kind,
+        Kind::TrackMenu
+            | Kind::TrackMenuWaiting
+            | Kind::PlayingMenu
+            | Kind::OnlyMenu
+            | Kind::Menu
+            | Kind::Moving
+            | Kind::Swiped
+            | Kind::Clearing
+            | Kind::ClearingWaiting
+    ) {
+        return Ok(());
+    }
+    // The window tells a change of page at its next turn, and that closes a sheet or a row
+    // already open.
+    crate::render::advance_clock(Duration::ZERO);
+    let menu = match scene.kind {
+        Kind::TrackMenu | Kind::TrackMenuWaiting | Kind::Moving => {
+            Some((3, track_menu(scene.lang)))
+        }
+        Kind::PlayingMenu | Kind::OnlyMenu => Some((0, playing_menu(scene.lang))),
+        _ => None,
+    };
+    if let Some((row, menu)) = menu {
+        open_sheet(ui, || ui.invoke_queue_item_menu(row));
+        let last = sink.sent.borrow().last().cloned();
+        if let Some(UiCommand::Lms(request)) = last {
+            let answer = LmsAnswer {
+                ticket: request.ticket,
+                result: Ok(LmsReply::ItemMenu(menu)),
+            };
+            screens.answer(ui, answer);
+        }
+    }
+    match scene.kind {
+        Kind::Menu | Kind::Clearing | Kind::ClearingWaiting => {
+            open_sheet(ui, || ui.invoke_queue_menu())
+        }
+        Kind::Swiped => {
+            ui.invoke_queue_swiped(2, -1.0, 0.0);
+            ui.invoke_queue_swipe_released();
+        }
+        _ => {}
+    }
+    match scene.kind {
+        Kind::Moving => ui.invoke_sheet_key(2),
+        Kind::Clearing | Kind::ClearingWaiting => ui.invoke_sheet_row(0),
+        _ => {}
+    }
+    if matches!(scene.kind, Kind::TrackMenuWaiting | Kind::ClearingWaiting) {
+        let ticket = Ticket {
+            lane: Lane::Browse,
+            seq: 1,
+        };
+        queue.borrow_mut().changed_elsewhere(ui, ticket);
+        screens.tell_sheet(ui);
+    }
+    crate::render::advance_clock(Duration::from_secs(1));
+    let sheet = ui.get_sheet_open();
+    let dims = |expected| sheet && ui.get_sheet_keys().iter().map(|k| k.dim).eq(expected);
+    let reached = match scene.kind {
+        Kind::TrackMenu => sheet && ui.get_sheet().state == crate::SheetState::Ready,
+        Kind::TrackMenuWaiting | Kind::OnlyMenu => dims([true; 3]),
+        Kind::PlayingMenu => dims([true, true, false]),
+        Kind::Menu => sheet,
+        Kind::Moving => !sheet && ui.get_queue_data().moving,
+        Kind::Swiped => ui.get_queue_swipe().open,
+        Kind::Clearing | Kind::ClearingWaiting => {
+            let confirm = ui.get_queue_confirm();
+            !sheet && confirm.open && confirm.ok_dim == (scene.kind == Kind::ClearingWaiting)
+        }
+        _ => true,
+    };
+    if reached {
+        Ok(())
+    } else {
+        Err("the queue screen did not reach its state".into())
+    }
+}
+
+/// Up, as an answer waits for it.
+fn open_sheet(ui: &AppWindow, open: impl FnOnce()) {
+    open();
+    ui.get_sheet_rise();
+    crate::render::advance_clock(Duration::from_secs(1));
+}
+
+fn track_menu(lang: Lang) -> ItemMenu {
+    ItemMenu {
+        title: None,
+        known: vec![
+            (KnownAction::Play, command("playlist jump 3", false)),
+            (KnownAction::PlayNext, command("playlist move 3 1", false)),
+            (KnownAction::Remove, command("playlist delete 3", false)),
+        ],
+        entries: entries(lang, ("Daft Punk", "4"), ("Random Access Memories", "7")),
+    }
+}
+
+/// LMS leaves out what would do nothing on the track being played.
+fn playing_menu(lang: Lang) -> ItemMenu {
+    ItemMenu {
+        title: None,
+        known: vec![(KnownAction::Remove, command("playlist delete 0", false))],
+        entries: entries(lang, ("Afro Medusa", "1"), ("Pasilda", "2")),
+    }
+}
+
+/// The artist and the album with the id each has in the library.
+fn entries(
+    lang: Lang,
+    (artist, artist_id): (&str, &str),
+    (album, album_id): (&str, &str),
+) -> Vec<ItemEntry> {
+    // LMS words its entries in the language of the player.
+    let texts = match lang {
+        Lang::En => [
+            "Save to Favorites".to_owned(),
+            format!("Artist: {artist}"),
+            format!("Album: {album}"),
+        ],
+        Lang::Fr => [
+            "Enregistrer dans les favoris".to_owned(),
+            format!("Artiste : {artist}"),
+            format!("Album : {album}"),
+        ],
+    };
+    let commands = [
+        command("favorites add", false),
+        library(&[("mode", "albums"), ("artist_id", artist_id)]),
+        library(&[("mode", "tracks"), ("album_id", album_id)]),
+    ];
+    texts
+        .into_iter()
+        .zip(commands)
+        .map(|(text, command)| ItemEntry { text, command })
+        .collect()
 }
 
 /// Touches the third track and refuses its play. Without a command there is no banner, and the
@@ -216,7 +398,39 @@ fn lengthen(ui: &AppWindow, kind: Kind) {
             data.banner_sub = "Wi-Fi connection lost · the list stays on display".into();
         }
         Kind::PlayRefused => data.banner_title = "Couldn’t play that".into(),
-        Kind::Tracks | Kind::LongText | Kind::Loading => {}
+        Kind::Moving => {
+            data.title = "Move track".into();
+            data.cancel = "Cancel it".into();
+            data.hint = "Tap the new place for this track".into();
+        }
+        Kind::Swiped => data.remove = "Remove it".into(),
+        Kind::TrackMenu | Kind::TrackMenuWaiting => {
+            let keys = ["Play this track now", "Play right after", "Move it"];
+            ui.set_sheet_keys(lengthened(ui.get_sheet_keys(), &keys));
+            let rows = [
+                "Remove it from the queue",
+                "Save this track to the favorites",
+                "Artist: Daft Punk and Friends",
+                "Album: Random Access Memories (Deluxe)",
+            ];
+            ui.set_sheet_rows(lengthened(ui.get_sheet_rows(), &rows));
+        }
+        Kind::Menu => {
+            ui.set_sheet_rows(lengthened(ui.get_sheet_rows(), &["Clear the whole queue"]));
+            let mut sheet = ui.get_sheet();
+            sheet.title = "Whole queue, 6 tracks".into();
+            ui.set_sheet(sheet);
+        }
+        Kind::Clearing | Kind::ClearingWaiting => {
+            let mut confirm = ui.get_queue_confirm();
+            confirm.title = "Clear the whole play queue?".into();
+            confirm.detail =
+                "All of the 6 tracks will be removed from it and the music will stop.".into();
+            confirm.cancel = "Keep it all".into();
+            confirm.ok = "Clear it all".into();
+            ui.set_queue_confirm(confirm);
+        }
+        Kind::Tracks | Kind::LongText | Kind::Loading | Kind::PlayingMenu | Kind::OnlyMenu => {}
     }
     ui.set_queue_data(data);
 }
@@ -233,7 +447,8 @@ mod tests {
         assert!(refuse_play(&ui, &queue, &sink).is_err());
         // Entered, the queue takes the touch: the same call then goes through.
         crate::wire_navigation(&ui, crate::Navigator::default());
-        show(&ui, QueueScene::new(Kind::PlayRefused)).unwrap();
+        let model = Model::new(Lang::En, "lms");
+        show(&ui, QueueScene::new(Kind::PlayRefused), &model).unwrap();
         assert!(ui.get_queue_data().banner);
     }
 }

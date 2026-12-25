@@ -73,13 +73,6 @@ fn menu(scene: SheetScene) -> ItemMenu {
             (KnownAction::AddToEnd, run()),
         ]
     };
-    let library = |params: &[(&str, &str)]| MenuCommand {
-        params: params
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect(),
-        ..command("browselibrary items", true)
-    };
     let commands = [
         command("favorites add", false),
         library(&[("mode", "albums"), ("artist_id", "2")]),
@@ -128,7 +121,17 @@ fn menu(scene: SheetScene) -> ItemMenu {
     }
 }
 
-fn lengthened(choices: ModelRc<SheetChoice>, texts: &[&str]) -> ModelRc<SheetChoice> {
+pub(super) fn library(params: &[(&str, &str)]) -> MenuCommand {
+    MenuCommand {
+        params: params
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        ..command("browselibrary items", true)
+    }
+}
+
+pub(super) fn lengthened(choices: ModelRc<SheetChoice>, texts: &[&str]) -> ModelRc<SheetChoice> {
     let long: Vec<SheetChoice> = choices
         .iter()
         .zip(texts)
@@ -179,6 +182,7 @@ pub fn show(ui: &AppWindow, scene: SheetScene, model: &Model) {
         ui,
         SheetScreen::new(scene.lang, sink.clone(), || Duration::ZERO),
         browse.clone(),
+        queue.clone(),
         Rc::new(RefCell::new(model.clone())),
     );
     let screens = crate::wire_pages(ui, browse, queue).with_sheet(sheet.clone());

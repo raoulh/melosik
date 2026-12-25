@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# usage: bin/lib/ci.sh stamp|save-images|bench-deps <worktree>
-#        bin/lib/ci.sh prune <cache> <worktree>
+# usage: bin/lib/ci.sh save-images|bench-deps <worktree>
+#        bin/lib/ci.sh stamp|prune <cache> <worktree>
 #        bin/lib/ci.sh load-images|size [cache]
 # The steps of .github/workflows/verify.yml around scratch/cache.
 # shellcheck source=common.sh
@@ -12,13 +12,16 @@ SQ_CI_CACHE_WARN=9000000000
 # Cargo never removes the crates a lock file or a toolchain no longer names: start the build
 # folders again when one of them changes, or they pile up from one saved cache to the next.
 ci_stamp() {
-    local wt=$1 want
-    want=$(cat "$wt/src/container/Dockerfile" "$wt/src/app/Cargo.lock" "$wt/src/bridge/Cargo.lock" |
-        sha256sum) || return 1
-    [ "$(cat "$SCRATCH/cache/stamp" 2>/dev/null)" = "$want" ] && return 0
+    local cache=$1 wt=$2 f want files
+    files=("$wt/src/container/Dockerfile" "$wt/src/app/Cargo.lock" "$wt/src/bridge/Cargo.lock")
+    for f in "${files[@]}"; do
+        [ -f "$f" ] || die "missing $f: nothing dropped"
+    done
+    want=$(set -o pipefail; cat "${files[@]}" | sha256sum) || return 1
+    [ "$(cat "$cache/stamp" 2>/dev/null)" = "$want" ] && return 0
     echo "toolchain or dependencies changed: dropping the cached build and registry folders"
-    rm -rf -- "$SCRATCH/cache/target" "$SCRATCH/cache/cargo"
-    mkdir -p "$SCRATCH/cache" && echo "$want" >"$SCRATCH/cache/stamp"
+    rm -rf -- "$cache/target" "$cache/cargo" || return 1
+    mkdir -p "$cache" && echo "$want" >"$cache/stamp"
 }
 
 # A truncated tar is dropped: a cache problem must not turn the job red.
@@ -144,19 +147,37 @@ ci_size() {
     [ -d "$cache" ] || { echo "no cache folder"; return 0; }
     disk=$(du -sh -- "$cache" | cut -f1)
     command -v zstd >/dev/null || { echo "cache to save: $disk on disk, zstd not found"; return 0; }
-    bytes=$(tar -C "$(dirname "$cache")" -cf - "$(basename "$cache")" | zstd -q -T0 --long=30 -c |
-        wc -c) || return 1
+    bytes=$(set -o pipefail
+        tar -C "$(dirname "$cache")" -cf - "$(basename "$cache")" | zstd -q -T0 --long=30 -c |
+            wc -c) || return 1
     echo "cache to save: $((bytes / 1000000)) MB compressed, $disk on disk"
     [ "$bytes" -le "$SQ_CI_CACHE_WARN" ] ||
         echo "::warning::cache of $((bytes / 1000000)) MB: GitHub drops it past 10 GB"
 }
 
+# Resolved on its own line: inside the arguments of a call, a failure would not stop the script.
+worktree() {
+    wt=$(sq_worktree "$1") || exit 2
+}
+
 case ${1:-} in
-    stamp) ci_stamp "$(sq_worktree "${2:-}")" ;;
+    stamp)
+        worktree "${3:-}"
+        ci_stamp "${2:?cache folder}" "$wt"
+        ;;
     load-images) ci_load_images ;;
-    save-images) ci_save_images "$(sq_worktree "${2:-}")" ;;
-    bench-deps) ci_bench_deps "$(sq_worktree "${2:-}")" ;;
-    prune) ci_prune "${2:?cache folder}" "$(sq_worktree "${3:-}")" ;;
+    save-images)
+        worktree "${2:-}"
+        ci_save_images "$wt"
+        ;;
+    bench-deps)
+        worktree "${2:-}"
+        ci_bench_deps "$wt"
+        ;;
+    prune)
+        worktree "${3:-}"
+        ci_prune "${2:?cache folder}" "$wt"
+        ;;
     size) ci_size "${2:-$SCRATCH/cache}" ;;
     *) die "usage: ci.sh stamp|load-images|save-images|bench-deps|prune|size" ;;
 esac

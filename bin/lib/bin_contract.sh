@@ -453,19 +453,73 @@ else
 fi
 rm -rf "$CC"
 
+# The stale folders of the CI cache, on a made-up cache and worktree: never the real ones.
+ST=$SCRATCH/tmp/bin-contract-stamp-$(basename "$WT")
+SC=$ST/cache
+rm -rf "$ST" && mkdir -p "$ST/wt/src"/{container,app,bridge} "$SC"/{target,cargo}
+echo image >"$ST/wt/src/container/Dockerfile"
+echo app >"$ST/wt/src/app/Cargo.lock"
+stamp() { bash "$SQ_LIB/ci.sh" stamp "$SC" "$@"; }
+# cached <label> <number of cached folders left>
+cached() {
+    local n=0 d
+    for d in "$SC/target" "$SC/cargo"; do
+        [ -d "$d" ] && n=$((n + 1))
+    done
+    if [ "$n" -eq "$2" ]; then
+        echo "ok   $1"
+    else
+        echo "FAIL $1: $n folders left, expected $2"
+        failed=1
+    fi
+}
+expect 2 'not found' "stamp: missing worktree" stamp "$ST/none"
+cached "stamp: a missing worktree drops nothing" 2
+expect 2 'missing .*bridge/Cargo.lock' "stamp: missing lock file" stamp "$ST/wt"
+cached "stamp: a missing lock file drops nothing" 2
+[ ! -e "$SC/stamp" ] || { echo "FAIL stamp: written after a refusal"; failed=1; }
+echo bridge >"$ST/wt/src/bridge/Cargo.lock"
+expect 0 'dropping the cached' "stamp: first run" stamp "$ST/wt"
+cached "stamp: the first run drops the folders" 0
+[ -s "$SC/stamp" ] || { echo "FAIL stamp: not written"; failed=1; }
+mkdir -p "$SC"/{target,cargo}
+expect 0 '' "stamp: same files" stamp "$ST/wt"
+cached "stamp: same files drop nothing" 2
+echo changed >>"$ST/wt/src/app/Cargo.lock"
+expect 0 'dropping the cached' "stamp: changed lock file" stamp "$ST/wt"
+cached "stamp: a changed lock file drops the folders again" 0
+rm -rf "$ST"
+
 # A partial run leaves no result a full one reuses. A copy of the runner with a stub build and
 # test, in its own repository so that its scratch/ is not the real one.
 PV=$SCRATCH/tmp/bin-contract-partial-$(basename "$WT")
 rm -rf "$PV" && mkdir -p "$PV/bin"
 cp -r "$SQ_BIN/verify" "$SQ_LIB" "$PV/bin/"
 printf '#!/bin/sh\nexit 0\n' >"$PV/bin/build"
-cp "$PV/bin/build" "$PV/bin/test"
+printf '#!/bin/sh\necho "$*" >>"%s"\n' "$PV/test.log" >"$PV/bin/test"
 chmod +x "$PV/bin/build" "$PV/bin/test"
+# A workspace, so that the runner reaches the bench; docker is a stub.
+mkdir -p "$PV/src/app" "$PV/src/container" "$PV/fakebin"
+touch "$PV/src/app/Cargo.toml"
+cp "$WT/src/container/Dockerfile" "$PV/src/container/"
+cp "$PV/bin/build" "$PV/fakebin/docker"
 git -C "$PV" init -q -b main &&
     git -C "$PV" -c user.name=fixture -c user.email=fixture@invalid commit -q --allow-empty -m one
 pv() {
     env -u GITHUB_ACTIONS -u GITHUB_STEP_SUMMARY -u GITHUB_HEAD_REF -u SQ_TASK_ID \
-        "$PV/bin/verify" "$PV" "$@"
+        PATH="$PV/fakebin:$PATH" "$PV/bin/verify" "$PV" "$@"
+}
+# bench_row <label> <summary cell> <yes|no>: the summary line, and whether the bench ran.
+bench_row() {
+    local ran=no
+    grep -q 'lms_bench lms_long' "$PV/test.log" && ran=yes
+    if [ "$ran" = "$3" ] && grep -qF "| LMS bench | $2" "$PV"/scratch/verify/*/summary.md; then
+        echo "ok   $1"
+    else
+        echo "FAIL $1: bench ran: $ran"
+        grep -h 'LMS bench' "$PV"/scratch/verify/*/summary.md
+        failed=1
+    fi
 }
 expect 2 'usage: verify' "verify: unknown option" pv --bogus
 expect 0 'GREEN \(partial: LMS bench not run\)' "verify: --no-bench" pv --no-bench
@@ -473,7 +527,9 @@ if compgen -G "$PV/scratch/verify/*/rc" >/dev/null; then
     echo "FAIL verify: a partial run left a reusable result"
     failed=1
 fi
+bench_row "verify: --no-bench does not run the LMS bench" 'not run here (--no-bench)' no
 expect 0 '^GREEN: ' "verify: a full run after a partial one runs again" pv
+bench_row "verify: a full run runs the LMS bench" 'ok |' yes
 expect 0 '^already verified' "verify: a full result is reused" pv
 rm -rf "$PV"
 [ $failed -eq 0 ] || exit 1

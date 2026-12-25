@@ -57,6 +57,7 @@ jobs:
       # Only main saves a cache (below); a PR restores main's.
       - &restore
         name: Restore caches
+        timeout-minutes: 10
         id: cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
@@ -70,19 +71,22 @@ jobs:
       # bin/ tags and builds the images itself; loading them only skips the long cargo install.
       - &load-images
         name: Load cached images
+        timeout-minutes: 10
         run: bash bin/lib/ci.sh load-images
 
       # A PR never saves the cache, so the tars only take disk next to the loaded images.
       - name: Drop the image tars
+        timeout-minutes: 10
         if: github.event_name == 'pull_request'
         run: rm -f scratch/cache/images/*.tar
 
       # Cargo keeps every crate it ever built: on main, a changed lock file or toolchain
       # starts the folders again, or the saved cache only grows.
       - name: Drop stale build folders
+        timeout-minutes: 10
         if: github.event_name == 'push' && steps.cache.outcome == 'success'
         continue-on-error: true
-        run: bash bin/lib/ci.sh stamp "$GITHUB_WORKSPACE"
+        run: bash bin/lib/ci.sh stamp scratch/cache "$GITHUB_WORKSPACE"
 
       # A branch sq-<n>-… is task SQ-<n>: bin/verify reads its mutation flag. Elsewhere
       # (push on main) there is no task and the mutant rows say "not run".
@@ -111,26 +115,31 @@ jobs:
       # One entry serves both jobs, and only this one saves it: what the LMS bench needs is
       # built here. A cache problem must not turn the job red.
       - name: Build what the LMS bench needs
+        timeout-minutes: 15
         if: github.event_name == 'push' && !cancelled() && steps.cache.outcome == 'success'
         continue-on-error: true
         run: bash bin/lib/ci.sh bench-deps "$GITHUB_WORKSPACE"
 
       - name: Prune the cache
+        timeout-minutes: 10
         if: github.event_name == 'push' && !cancelled() && steps.cache.outcome == 'success'
         continue-on-error: true
         run: bash bin/lib/ci.sh prune scratch/cache "$GITHUB_WORKSPACE"
 
       - name: Save images
+        timeout-minutes: 10
         if: github.event_name == 'push' && !cancelled() && steps.cache.outcome == 'success'
         continue-on-error: true
         run: bash bin/lib/ci.sh save-images "$GITHUB_WORKSPACE"
 
       - name: Cache size
+        timeout-minutes: 10
         if: github.event_name == 'push' && !cancelled() && steps.cache.outcome == 'success'
         continue-on-error: true
         run: bash bin/lib/ci.sh size
 
       - name: Save caches
+        timeout-minutes: 10
         if: github.event_name == 'push' && !cancelled() && steps.cache.outcome == 'success'
         continue-on-error: true
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -140,7 +149,7 @@ jobs:
 
   lms-bench:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - *checkout
       - *free-disk
@@ -148,6 +157,7 @@ jobs:
       - *load-images
 
       - name: Drop the image tars
+        timeout-minutes: 10
         run: rm -f scratch/cache/images/*.tar
 
       - name: LMS bench

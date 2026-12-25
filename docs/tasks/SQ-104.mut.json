@@ -19,12 +19,12 @@
       "expect": ["a_track_held_is_followed_when_the_queue_changes"]
     },
     {
-      "id": "move-to-the-same-place-sent",
-      "file": "src/app/crates/melosik-ui/src/queue.rs",
-      "old": "|| from == to {",
-      "new": "{",
-      "why": "A move to its own place changes nothing in LMS: no new playlist would come to end the wait.",
-      "expect": ["a_move_to_its_own_place_or_past_the_end_sends_nothing"]
+      "id": "sheet-of-now-playing-keeps-a-stale-index",
+      "file": "src/app/crates/melosik-ui/src/sheet_screen.rs",
+      "old": "if !self.sheet.is_of(&of) {",
+      "new": "if false {",
+      "why": "The menu of the playing track names its index: once the queue moved, its keys would act on another track.",
+      "expect": ["the_sheet_of_now_playing_names_no_stale_index"]
     },
     {
       "id": "second-edit-while-one-is-under-way",

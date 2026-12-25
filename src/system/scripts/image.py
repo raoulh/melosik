@@ -7,9 +7,11 @@ usage: image.py env <env.txt> <outdir>
                       [--config-ref <toml>] [--dts <dts> --input-codes <h>
                       [--kernel-config <.config>]]
                       [--busybox-fragment <file> --busybox-config <.config>]
+                      [--busybox-tested <Dockerfile>]
 """
 import argparse
 import configparser
+import fnmatch
 import os
 import re
 import struct
@@ -390,6 +392,44 @@ def check_fstab(tree, parts, p):
     for mnt, fields in mounts.items():
         if fields[2] == "tmpfs" and "size=" not in fields[3]:
             p.error(f"fstab: tmpfs {mnt} has no size")
+        # The read-only root cannot get it at boot, and mount then fails.
+        if mnt.startswith("/") and not os.path.isdir(target_path(tree, mnt)):
+            p.error(f"fstab: the mount point {mnt} is not a directory of the image")
+
+
+def udev_rules(tree):
+    """Rules udevd reads, as (file, rule): a file in /etc replaces the one of the same name in
+    /lib, and a link to /dev/null leaves nothing of it."""
+    files = {}
+    for d in ("etc/udev/rules.d", "lib/udev/rules.d", "usr/lib/udev/rules.d"):
+        full = os.path.join(tree, d)
+        for name in os.listdir(full) if os.path.isdir(full) else []:
+            if name.endswith(".rules"):
+                files.setdefault(name, os.path.join(full, name))
+    for name, path in sorted(files.items()):
+        if os.path.islink(path):
+            path = target_path(tree, "/" + os.path.relpath(path, tree))
+        for rule in read_text(path).replace("\\\n", " ").splitlines():
+            if rule.strip() and not rule.lstrip().startswith("#"):
+                yield name, rule
+
+
+def check_interfaces(tree, p):
+    """The init scripts name the kernel's interfaces: a rule that renames one leaves them
+    waiting for an interface that no longer exists."""
+    used = set()
+    for d in WATCHED:
+        full = os.path.join(tree, d)
+        for name in os.listdir(full) if os.path.isdir(full) else []:
+            used |= set(re.findall(r"\b(?:eth|wlan)\d+\b", read_text(os.path.join(full, name))))
+    for name, rule in udev_rules(tree):
+        new = re.search(r'\bNAME\s*:?=\s*"([^"]*)"', rule)
+        kernel = re.search(r'\bKERNEL\s*==\s*"([^"]*)"', rule)
+        globs = kernel[1].split("|") if kernel else ["*"]
+        hit = sorted(i for i in used if new and new[1] != i
+                     and any(fnmatch.fnmatchcase(i, g) for g in globs))
+        if hit:
+            p.error(f"udev: {name} renames {', '.join(hit)}, named by the init scripts: {rule.strip()}")
 
 
 WRITE_RE = [
@@ -639,23 +679,17 @@ def udev_card_ids(tree, ids_of_bridge):
     VID:PID, "usb" when it matches another USB device, "other" otherwise."""
     rank = {"other": 0, "usb": 1, "bridge": 2}
     ids = {}
-    for d in ("etc/udev/rules.d", "lib/udev/rules.d", "usr/lib/udev/rules.d"):
-        full = os.path.join(tree, d)
-        for name in sorted(os.listdir(full)) if os.path.isdir(full) else []:
-            with open(os.path.join(full, name)) as f:
-                for rule in f:
-                    if rule.lstrip().startswith("#"):
-                        continue
-                    kind = "other"
-                    if "ATTRS{idVendor}" in rule:
-                        vid = re.search(r'ATTRS\{idVendor\}=="([0-9a-fA-F]+)"', rule)
-                        pid = re.search(r'ATTRS\{idProduct\}=="([0-9a-fA-F]+)"', rule)
-                        kind = "usb"
-                        if vid and pid and ids_of_bridge == (int(vid[1], 16), int(pid[1], 16)):
-                            kind = "bridge"
-                    for card in re.findall(r'ATTR\{id\}="([^"]+)"', rule):
-                        if rank[kind] >= rank[ids.get(card, "other")]:
-                            ids[card] = kind
+    for _, rule in udev_rules(tree):
+        kind = "other"
+        if "ATTRS{idVendor}" in rule:
+            vid = re.search(r'ATTRS\{idVendor\}=="([0-9a-fA-F]+)"', rule)
+            pid = re.search(r'ATTRS\{idProduct\}=="([0-9a-fA-F]+)"', rule)
+            kind = "usb"
+            if vid and pid and ids_of_bridge == (int(vid[1], 16), int(pid[1], 16)):
+                kind = "bridge"
+        for card in re.findall(r'ATTR\{id\}="([^"]+)"', rule):
+            if rank[kind] >= rank[ids.get(card, "other")]:
+                ids[card] = kind
     return ids
 
 
@@ -678,13 +712,19 @@ def check_audio(tree, cfg, p):
     if not os.path.isfile(path):
         p.error(f"audio: /etc/asound.conf missing, audio.output is card {card}")
         return
-    with open(path) as f:
-        found = dict(re.findall(r"^\s*defaults\.(pcm|ctl)\.card\s+(\S+)", f.read(), re.M))
+    found = {key: (bang, value) for key, bang, value in re.findall(
+        r"^\s*defaults\.(pcm|ctl)\.(!?)card\s+(\S+)", read_text(path), re.M)}
     for key in ("pcm", "ctl"):
-        if key not in found:
-            p.error(f"audio: /etc/asound.conf has no defaults.{key}.card, audio.output is card {card}")
-        elif found[key] != card:
-            p.error(f"audio: /etc/asound.conf defaults.{key}.card is {found[key]}, "
+        bang, value = found.get(key, ("", None))
+        if value is None:
+            p.error(f"audio: /etc/asound.conf has no defaults.{key}.!card, audio.output is card {card}")
+        elif not bang:
+            # alsa.conf already sets it to a number; a name is another type, refused without "!",
+            # and alsa-lib then drops its whole configuration.
+            p.error(f"audio: /etc/asound.conf sets defaults.{key}.card without the ! that replaces "
+                    f"the number of alsa.conf")
+        elif value != card:
+            p.error(f"audio: /etc/asound.conf defaults.{key}.!card is {value}, "
                     f"audio.output is card {card}")
 
 
@@ -846,7 +886,8 @@ KEY_DRIVERS = ("adc-keys", "gpio-keys", "gpio-keys-polled", "rotary-encoder")
 DRIVERS = {"adc-keys": "KEYBOARD_ADC", "gpio-keys": "KEYBOARD_GPIO",
            "gpio-keys-polled": "KEYBOARD_GPIO_POLLED",
            "rotary-encoder": "INPUT_GPIO_ROTARY_ENCODER", "ti,ina219": "SENSORS_INA2XX",
-           "rohm,bh1750": "BH1750", "snps,dw-wdt": "DW_WATCHDOG"}
+           "rohm,bh1750": "BH1750", "snps,dw-wdt": "DW_WATCHDOG",
+           "simple-panel": "DRM_PANEL_SIMPLE", "pwm-backlight": "BACKLIGHT_PWM"}
 
 
 def evdev_name(node):
@@ -878,6 +919,19 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
     compat = lambda n: strings(n.props.get("compatible"))
     if not any("snps,dw-wdt" in compat(n) for n in enabled):
         p.error("dts: no enabled snps,dw-wdt watchdog node")
+
+    # pwm-backlight stays off at probe when its node has a phandle, which dtc -@ gives to every
+    # labelled node: only the panel driver then turns it on.
+    panels = [n for n in enabled if "simple-panel" in compat(n)]
+    if not panels:
+        p.error("dts: no enabled simple-panel node")
+    for n in panels:
+        ph = cells(n.props.get("backlight"))[:1]
+        light = by_phandle.get(ph[0]) if ph else None
+        if light is None:
+            p.error(f"dts: {n.path} names no backlight, the screen stays dark")
+        elif not by_path[light.path][1] or "pwm-backlight" not in compat(light):
+            p.error(f"dts: {n.path} names {light.path}, which is not an enabled pwm-backlight node")
 
     channels = {}
     for n in enabled:
@@ -1031,15 +1085,11 @@ def check_gpio(key, inp, root, nodes, by_phandle, by_path, p):
 def udev_links(tree):
     """Links made by the image's udev rules: path -> IIO device names they follow."""
     links = {}
-    for d in ("etc/udev/rules.d", "lib/udev/rules.d", "usr/lib/udev/rules.d"):
-        full = os.path.join(tree, d)
-        for name in sorted(os.listdir(full)) if os.path.isdir(full) else []:
-            with open(os.path.join(full, name)) as f:
-                for rule in f:
-                    m = re.search(r'ATTR\{name\}=="([^"]+)"', rule)
-                    for target in re.findall(r"\bln -sfn? \S+ (/\S+?)\"", rule):
-                        if m:
-                            links.setdefault(target, []).append(m[1])
+    for _, rule in udev_rules(tree):
+        m = re.search(r'ATTR\{name\}=="([^"]+)"', rule)
+        for target in re.findall(r"\bln -sfn? \S+ (/\S+?)\"", rule):
+            if m:
+                links.setdefault(target, []).append(m[1])
     return links
 
 
@@ -1096,6 +1146,24 @@ def check_busybox(fragment, built, p):
             p.error(f"busybox: {line} is in the fragment but not in the built .config")
 
 
+def check_busybox_tested(tree, dockerfile, p):
+    """The scripts are tested under the BusyBox built by the test container: the image must
+    carry the same version."""
+    try:
+        with open(target_path(tree, "/bin/busybox"), "rb") as f:
+            built = re.search(rb"BusyBox v(\d+(?:\.\d+)+)", f.read())
+    except OSError:
+        p.error("busybox: /bin/busybox missing")
+        return
+    tested = re.search(r"^ARG BUSYBOX_VERSION=(\S+)", read_text(dockerfile), re.M)
+    if not tested:
+        p.error(f"busybox: no BUSYBOX_VERSION in {dockerfile}")
+    elif not built:
+        p.error("busybox: no version in /bin/busybox")
+    elif built[1].decode() != tested[1]:
+        p.error(f"busybox: the image has {built[1].decode()}, the scripts are tested under {tested[1]}")
+
+
 def cmd_check(args):
     p = Problems()
     try:
@@ -1111,6 +1179,7 @@ def cmd_check(args):
     if args.flash:
         check_flash(args.flash, parts, p)
     check_fstab(args.tree, parts, p)
+    check_interfaces(args.tree, p)
     check_writes(args.tree, p)
     check_app(args.tree, p)
     check_supervise(args.tree, p)
@@ -1121,6 +1190,8 @@ def cmd_check(args):
         check_listing(args.listing, p)
     if args.busybox_fragment or args.busybox_config:
         check_busybox(args.busybox_fragment, args.busybox_config, p)
+    if args.busybox_tested:
+        check_busybox_tested(args.tree, args.busybox_tested, p)
     if args.dts:
         texts = []
         for opt, path in (("--dts", args.dts), ("--input-codes", args.input_codes),
@@ -1162,6 +1233,7 @@ def main(argv=None):
     c.add_argument("--kernel-config")
     c.add_argument("--busybox-fragment")
     c.add_argument("--busybox-config", help="the .config of the built BusyBox")
+    c.add_argument("--busybox-tested", help="the Dockerfile whose BusyBox runs the script tests")
     args = ap.parse_args(argv)
     return cmd_env(args) if args.cmd == "env" else cmd_check(args)
 

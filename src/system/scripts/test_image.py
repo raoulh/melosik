@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM = os.path.dirname(HERE)
 BOARD = os.path.join(SYSTEM, "board/pico-ultra-w")
 CONFIG = os.path.join(SYSTEM, "melosik/enclosure-a.toml")
+DOCKERFILE = os.path.join(SYSTEM, "container/rauc/Dockerfile")
 APP_EQ = os.path.join(SYSTEM, "../app/crates/melosik/src/tests/enclosure-a-eq.toml")
 with open(os.path.join(HERE, "testdata/board.dts")) as _f:
     DTS = _f.read()
@@ -25,7 +26,18 @@ CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
 #define KEY_MIN_INTERESTING\tKEY_MUTE
 """
 KCONFIG = ("CONFIG_KEYBOARD_ADC=y\nCONFIG_SENSORS_INA2XX=y\nCONFIG_BH1750=y\nCONFIG_DW_WATCHDOG=y\n"
-           "CONFIG_SND_USB_AUDIO=y\nCONFIG_USB_ACM=y\n")
+           "CONFIG_SND_USB_AUDIO=y\nCONFIG_USB_ACM=y\nCONFIG_DRM_PANEL_SIMPLE=y\n"
+           "CONFIG_BACKLIGHT_PWM=y\n")
+# eudev's own file: it renames eth0 and wlan0 unless /etc overrides it.
+NAME_SLOT = """ACTION=="remove", GOTO="net_name_slot_end"
+SUBSYSTEM!="net", GOTO="net_name_slot_end"
+NAME!="", GOTO="net_name_slot_end"
+
+NAME=="", ENV{ID_NET_NAME_ONBOARD}!="", NAME="$env{ID_NET_NAME_ONBOARD}"
+NAME=="", ENV{ID_NET_NAME_MAC}!="", NAME="$env{ID_NET_NAME_MAC}"
+
+LABEL="net_name_slot_end"
+"""
 sys.path.insert(0, HERE)
 import image  # noqa: E402
 
@@ -54,10 +66,16 @@ def fake_elf(needed, machine=40):
     return header + load + dynamic + dyn + strtab
 
 
+def tested_busybox():
+    with open(DOCKERFILE) as f:
+        return next(line.split("=")[1].strip() for line in f if line.startswith("ARG BUSYBOX_VERSION="))
+
+
 def make_tree(root):
     tree = os.path.join(root, "tree")
     shutil.copytree(os.path.join(BOARD, "rootfs-overlay"), tree, symlinks=True)
-    for d in ("lib", "usr/lib", "usr/bin", "var/lib", "root", "tmp", "run", "data"):
+    for d in ("lib/udev/rules.d", "usr/lib", "usr/bin", "bin", "var/lib", "root", "tmp", "run",
+              "proc", "sys", "dev/pts", "dev/shm"):
         os.makedirs(os.path.join(tree, d), exist_ok=True)
     # The Buildroot skeleton's own links to the tmpfs mounts.
     os.symlink("../tmp", os.path.join(tree, "var/log"))
@@ -68,6 +86,9 @@ def make_tree(root):
         open(os.path.join(tree, "lib", lib), "w").close()
     for tool in image.TOOLS + image.AUDIO_TOOLS:
         open(os.path.join(tree, "usr/bin", tool), "w").close()
+    write(os.path.join(tree, "lib/udev/rules.d/80-net-name-slot.rules"), NAME_SLOT)
+    write(os.path.join(tree, "bin/busybox"),
+          b"\x7fELF\0BusyBox v" + tested_busybox().encode() + b" (2026-12-24 10:00:00 UTC)\0", "wb")
     os.makedirs(os.path.join(tree, "sbin"))
     os.symlink("../usr/bin/timeout", os.path.join(tree, "sbin/watchdog"))
     with open(os.path.join(tree, "usr/bin/melosik"), "wb") as f:
@@ -144,7 +165,7 @@ def run_check(root, tree, env_img, listing_text, flash, dts=DTS, kconfig=KCONFIG
     args = ["check", "--tree", tree, "--env", env_img, "--listing", listing, "--flash", flash,
             "--config-ref", CONFIG, "--dts", files["board.dts"], "--input-codes", files["codes.h"],
             "--kernel-config", files["kconfig"], "--busybox-fragment", files["bb.fragment"],
-            "--busybox-config", files["bb.config"]]
+            "--busybox-config", files["bb.config"], "--busybox-tested", DOCKERFILE]
     if args_edit:
         args = args_edit(args)
     out = io.StringIO()
@@ -344,6 +365,25 @@ def main():
                "busybox: # CONFIG_FEATURE_VOLUMEID_FOO is not set is in the fragment but not in the built",
                lambda tree: None,
                bbconfig=BB_CONFIG.replace("# CONFIG_FEATURE_VOLUMEID_FOO is not set", "CONFIG_FEATURE_VOLUMEID_FOO=y"))
+        broken("busybox-other-version",
+               f"busybox: the image has 1.37.0, the scripts are tested under {tested_busybox()}",
+               lambda t: write(os.path.join(t, "bin/busybox"), b"\0BusyBox v1.37.0 (Debian)\0", "wb"))
+        broken("busybox-no-version", "busybox: no version in /bin/busybox",
+               lambda t: write(os.path.join(t, "bin/busybox"), b"\x7fELF", "wb"))
+        broken("busybox-missing", "busybox: /bin/busybox missing",
+               lambda t: os.remove(os.path.join(t, "bin/busybox")))
+        broken("busybox-tested-unknown", "busybox: no BUSYBOX_VERSION in", lambda t: None,
+               args_edit=lambda a: a[:-1] + [CONFIG])
+        broken("no-data-dir", "fstab: the mount point /data is not a directory of the image",
+               lambda t: os.rmdir(os.path.join(t, "data")))
+        broken("mount-point-is-a-file", "fstab: the mount point /dev/shm is not a directory",
+               lambda t: (os.rmdir(os.path.join(t, "dev/shm")), write(os.path.join(t, "dev/shm"), "")))
+        slot_rules = "etc/udev/rules.d/80-net-name-slot.rules"
+        broken("udev-renames", "udev: 80-net-name-slot.rules renames eth0, wlan0, named by the init",
+               lambda t: os.remove(os.path.join(t, slot_rules)))
+        broken("udev-renames-wlan", "udev: 70-net.rules renames wlan0, named by the init",
+               lambda t: write(os.path.join(t, "etc/udev/rules.d/70-net.rules"),
+                               'SUBSYSTEM=="net", KERNEL=="wlan*", NAME="wifi"\n'))
         broken("root-rw", "fstab: / must be squashfs ro", sub("etc/fstab", "squashfs\tro", "squashfs\trw"))
         broken("data-p7", "fstab: /data must be ext4 rw", sub("etc/fstab", "mmcblk0p8", "mmcblk0p7"))
         broken("tmpfs-unbounded", "fstab: tmpfs /tmp has no size", sub("etc/fstab", "mode=1777,size=32m", "mode=1777"))
@@ -617,6 +657,13 @@ def main():
                   b"\0-----BEGIN RSA PRIVATE KEY-----\0-----BEGIN OPENSSH PRIVATE KEY-----\n\0", "wb")
 
         run_green("key-header-constant", key_header_constant)
+
+        def rule_masked(t):
+            path = os.path.join(t, "etc/udev/rules.d/80-net-name-slot.rules")
+            os.remove(path)
+            os.symlink("/dev/null", path)
+
+        run_green("udev-rule-masked", rule_masked)
         for case, line in [("pidfile", "start-stop-daemon -S -m -p /etc/x.pid -x /bin/true"),
                            ("install", "install -m 644 /tmp/a /etc/x"),
                            ("ln", "ln -sf /tmp/a /etc/x"),
@@ -692,6 +739,18 @@ def main():
             ("bus-disabled", "battery.hwmon_name = ina219: no enabled node",
              dts_sub('status = "okay";\n\t\tpinctrl-names', 'status = "disabled";\n\t\tpinctrl-names')),
             ("no-shunt", "has no shunt-resistor", dts_sub("\t\t\tshunt-resistor = <0x2710>;\n", "")),
+            ("no-backlight", "dts: /panel names no backlight, the screen stays dark",
+             dts_sub("\t\tbacklight = <0x91>;\n", "")),
+            ("backlight-dangling", "dts: /panel names no backlight, the screen stays dark",
+             dts_sub("backlight = <0x91>;", "backlight = <0x99>;")),
+            ("backlight-disabled", "dts: /panel names /backlight, which is not an enabled pwm",
+             dts_sub('status = "okay";\n\t\tcompatible = "pwm-backlight";',
+                     'status = "disabled";\n\t\tcompatible = "pwm-backlight";')),
+            ("backlight-other-node", "dts: /panel names /saradc@ff3c0000, which is not an enabled pwm",
+             dts_sub("backlight = <0x91>;", "backlight = <0x7a>;")),
+            ("panel-disabled", "dts: no enabled simple-panel node",
+             dts_sub('compatible = "simple-panel";\n\t\tstatus = "okay";',
+                     'compatible = "simple-panel";\n\t\tstatus = "disabled";')),
             ("no-bh1750", "udev links /run/sensors/light to bh1750, no enabled node",
              dts_sub('"rohm,bh1750"', '"rohm,bh1721"')),
             ("same-address", "share I2C address 0x41", dts_sub("reg = <0x23>;", "reg = <0x41>;")),
@@ -727,6 +786,9 @@ def main():
             broken(f"dts-{case}", expect, nothing, dts=dts)
         broken("dts-no-driver", "kernel: /i2c@ff450000/light-sensor@23 is rohm,bh1750 but CONFIG_BH1750",
                nothing, kconfig=KCONFIG.replace("CONFIG_BH1750=y", "# CONFIG_BH1750 is not set"))
+        broken("dts-no-backlight-driver",
+               "kernel: /backlight is pwm-backlight but CONFIG_BACKLIGHT_PWM is not set", nothing,
+               kconfig=KCONFIG.replace("CONFIG_BACKLIGHT_PWM=y\n", ""))
         broken("dts-no-watchdog-driver",
                "kernel: /watchdog@ff5a0000 is snps,dw-wdt but CONFIG_DW_WATCHDOG is not set", nothing,
                kconfig=KCONFIG.replace("CONFIG_DW_WATCHDOG=y\n", ""))
@@ -736,18 +798,21 @@ def main():
                sub("etc/udev/rules.d/60-melosik-audio.rules", 'ATTR{id}="bridge"', 'ATTR{id}="usb"'))
         broken("audio-card-commented", "audio: audio.output names card bridge: no udev rule sets",
                sub("etc/udev/rules.d/60-melosik-audio.rules", "ACTION==", "# ACTION=="))
-        broken("audio-asound-card", "audio: /etc/asound.conf defaults.ctl.card is 0, audio.output",
-               sub("etc/asound.conf", "defaults.ctl.card bridge", "defaults.ctl.card 0"))
+        broken("audio-asound-card", "audio: /etc/asound.conf defaults.ctl.!card is 0, audio.output",
+               sub("etc/asound.conf", "defaults.ctl.!card bridge", "defaults.ctl.!card 0"))
         broken("audio-udev-pid", "audio: audio.output names card bridge: its udev rule does not match",
                sub("etc/udev/rules.d/60-melosik-audio.rules", 'idProduct}=="0001"', 'idProduct}=="0002"'))
         broken("audio-udev-vid", "audio: audio.output names card bridge: its udev rule does not match",
                sub("etc/udev/rules.d/60-melosik-audio.rules", 'idVendor}=="1209"', 'idVendor}=="1d6b"'))
         broken("audio-no-asound", "audio: /etc/asound.conf missing",
                lambda t: os.remove(os.path.join(t, "etc/asound.conf")))
-        broken("audio-asound-no-pcm", "audio: /etc/asound.conf has no defaults.pcm.card",
-               sub("etc/asound.conf", "defaults.pcm.card bridge\n", ""))
-        broken("audio-asound-no-ctl", "audio: /etc/asound.conf has no defaults.ctl.card",
-               sub("etc/asound.conf", "defaults.ctl.card bridge\n", ""))
+        broken("audio-asound-no-pcm", "audio: /etc/asound.conf has no defaults.pcm.!card",
+               sub("etc/asound.conf", "defaults.pcm.!card bridge\n", ""))
+        broken("audio-asound-no-ctl", "audio: /etc/asound.conf has no defaults.ctl.!card",
+               sub("etc/asound.conf", "defaults.ctl.!card bridge\n", ""))
+        for key in ("pcm", "ctl"):
+            broken(f"audio-asound-{key}-plain", f"sets defaults.{key}.card without the !",
+                   sub("etc/asound.conf", f"defaults.{key}.!card", f"defaults.{key}.card"))
         broken("audio-usb-otg",
                "dts: audio.output is the USB card bridge, no enabled snps,dwc3 node in host mode",
                nothing, dts=DTS.replace('dr_mode = "host";', 'dr_mode = "otg";'))

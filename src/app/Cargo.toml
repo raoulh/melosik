@@ -64,9 +64,13 @@ unsafe_code = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 
-# Unoptimised software rendering makes the screen tests run for more than ten minutes. The
-# generic rendering code is compiled inside melosik-ui, so that crate is optimised too.
-[profile.dev.package."*"]
+# Unoptimised software rendering makes the screen tests run for more than ten minutes, and its
+# generic code is compiled inside melosik-ui. No "*" here: every dependency would then be
+# compiled again, outside the build caches.
+[profile.dev.package.i-slint-core]
+opt-level = 2
+
+[profile.dev.package.i-slint-renderer-software]
 opt-level = 2
 
 [profile.dev.package.melosik-ui]

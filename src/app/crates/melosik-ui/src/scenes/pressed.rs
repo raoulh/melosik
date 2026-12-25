@@ -1,6 +1,7 @@
 //! One screen per kind of key and row, with a finger on it.
 
 use super::Scene;
+use std::time::Duration;
 
 /// Where the finger is, in the 720 square the screens are drawn in.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -10,6 +11,8 @@ pub struct Finger {
     pub lifted: bool,
     /// After a whole tap at the same place, which only shows the key.
     pub again: bool,
+    /// How long it has been down.
+    pub since: Duration,
 }
 
 impl Finger {
@@ -26,6 +29,16 @@ const fn held(x: f32, y: f32) -> Finger {
         at: (x, y),
         lifted: false,
         again: false,
+        // Past the delay of a scrolling list.
+        since: Duration::from_millis(200),
+    }
+}
+
+/// Long enough to fill about half of a block held a second.
+const fn half_held(x: f32, y: f32) -> Finger {
+    Finger {
+        since: Duration::from_millis(650),
+        ..held(x, y)
     }
 }
 
@@ -82,11 +95,15 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         "night-amber-ringing",
         held(360.0, 587.0),
     ),
-    ("pressed-snooze-stop", "clock-snooze", held(360.0, 548.0)),
+    (
+        "pressed-snooze-stop",
+        "clock-snooze",
+        half_held(360.0, 548.0),
+    ),
     (
         "pressed-snooze-stop-network-down",
         "clock-snooze-network-down-fr",
-        held(360.0, 572.0),
+        half_held(360.0, 572.0),
     ),
     (
         "night-amber-snooze-asked",

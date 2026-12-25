@@ -2841,9 +2841,10 @@ async fn a_stop_from_the_clock_ends_the_snooze_wherever_its_server_is() {
         (Some(same), None, vec![snoozed]),
         (Some(same), Some(OTHER), vec![snoozed]),
         (None, None, vec![]),
-        (None, Some(OTHER), vec![]),
+        // This copy names no usual server: the first one joined is it, and is owed the answer.
+        (None, Some(OTHER), vec![(OTHER, Told::Stopped)]),
     ] {
-        let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+        let r = rig_told(Arc::new(|_, _| Box::pin(async { Ok(()) }))).await;
         r.server.send_replace(rang);
         r.until("ringing", |r| r.ringing.borrow().is_some()).await;
         assert_eq!(*r.snoozed.borrow(), None);

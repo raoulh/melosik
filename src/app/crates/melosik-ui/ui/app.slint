@@ -487,7 +487,11 @@ export component AppWindow inherits Window {
                         }
                         open-network => { root.open(Page.network); }
                         ringing: root.ringing;
-                        stop-snooze => { root.stop-alarm(); }
+                        stop-snooze => {
+                            if (!root.ringing) {
+                                root.stop-alarm();
+                            }
+                        }
                     }
                     NowPlayingPage {
                         visible: root.seen(Page.now-playing);
@@ -836,7 +840,11 @@ export component AppWindow inherits Window {
             data: root.night;
             dead: root.ringing;
             touched => { root.wake(); }
-            stop-snooze => { root.stop-alarm(); }
+            stop-snooze => {
+                if (!root.ringing) {
+                    root.stop-alarm();
+                }
+            }
         }
         // Above everything else: the alarm is answered before anything on the page.
         if root.ringing: RingingScreen {

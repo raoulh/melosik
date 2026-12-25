@@ -49,14 +49,23 @@ export component NightClock inherits Rectangle {
     in property <bool> dead;
     callback touched;
     callback stop-snooze;
-    property <bool> asked: root.snoozed;
+    property <bool> asked;
+    changed snoozed => {
+        root.asked = false;
+    }
+    changed dead => {
+        root.asked = false;
+    }
     background: Theme.bands;
     clip: true;
     WakeArea {
-        width: parent.width;
-        height: parent.height;
         touched => {
-            root.touched();
+            if (root.snoozed && !root.asked && !root.dead) {
+                root.asked = true;
+            } else {
+                root.asked = false;
+                root.touched();
+            }
         }
     }
     Text {
@@ -115,7 +124,11 @@ export component NightClock inherits Rectangle {
         border-color: root.tint;
         press-fill: root.tint.with-alpha(Theme.press-tint);
         clicked => {
-            root.stop-snooze();
+            // The snooze may have ended under the finger.
+            if (root.asked && root.snoozed && !root.dead) {
+                root.asked = false;
+                root.stop-snooze();
+            }
         }
         HorizontalLayout {
             width: parent.width;
@@ -137,6 +150,14 @@ export component NightClock inherits Rectangle {
                 font-weight: 600;
                 vertical-alignment: center;
             }
+        }
+    }
+    Timer {
+        interval: Theme.sn-ask-time;
+        // Not under a finger: the key would leave before it is lifted.
+        running: root.asked && !key.lit;
+        triggered => {
+            root.asked = false;
         }
     }
 }

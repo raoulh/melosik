@@ -1073,6 +1073,8 @@ fn capture_pressed(
     let settle = Duration::from_millis(500);
     render::render_after(ui, width, height, settle)?;
     render::render_after(ui, width, height, settle)?;
+    // Stopped: what a hold fills shows, and no hold ever ends.
+    hold::wire_hold(ui, Rc::new(|| Duration::ZERO));
     let (x, y) = finger.on(width, height);
     let position = slint::LogicalPosition::new(x, y);
     let button = PointerEventButton::Left;
@@ -1093,14 +1095,20 @@ fn capture_pressed(
     if finger.lifted {
         release();
     }
-    // Past the delay of a scrolling list, or past the press itself once the finger has left.
+    // A page or a list holds the press back, and what it animates starts when it is first drawn.
+    render::render_after(ui, width, height, hold::DELIVERY)?;
+    render::render_after(ui, width, height, Duration::ZERO)?;
     let by = if finger.lifted {
         settle
     } else {
-        Duration::from_millis(200)
+        finger.since.saturating_sub(hold::DELIVERY)
     };
     let captured = render::render_after(ui, width, height, by);
     ui.window().dispatch_event(WindowEvent::PointerExited);
+    // The window serves the next capture: the key a touch showed must be gone by then.
+    let asked = ui.global::<Theme>().get_sn_ask_time().unsigned_abs();
+    render::advance_clock(Duration::ZERO);
+    render::advance_clock(Duration::from_millis(asked) + settle);
     captured
 }
 

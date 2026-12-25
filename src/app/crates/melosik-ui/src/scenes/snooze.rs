@@ -32,7 +32,8 @@ fn long(name: &'static str, banner_title: &str, model: Model) -> Scene {
             banner_title: banner_title.into(),
             snoozed: true,
             snooze_line: "It rings again at 22:50 · in 1440 min".into(),
-            stop: "Stop this alarm".into(),
+            // The longest of the catalog: its size carries no other glyphs.
+            stop: "Arrêter".into(),
             stop_hold: "Press and hold this key".into(),
             ..Default::default()
         }),

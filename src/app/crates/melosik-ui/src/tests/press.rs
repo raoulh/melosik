@@ -1,6 +1,7 @@
 //! What every key and row shows while pressed.
 
 use super::*;
+use crate::hold::wire_hold;
 use render::{Area, Partial};
 use slint::platform::WindowEvent;
 use std::cell::Cell;
@@ -21,10 +22,11 @@ const SCREENS: &[(&str, usize)] = &[
     ("now-unreachable", 2),
     ("now-playing-volume", 3),
     ("clock-day", 3),
-    ("clock-snooze", 2),
-    ("clock-snooze-network-down", 3),
-    ("clock-snooze-network-down-fr", 3),
-    ("clock-snooze-no-server", 2),
+    // Without the block held to stop: it fills as time goes by, see `snooze`.
+    ("clock-snooze", 1),
+    ("clock-snooze-network-down", 2),
+    ("clock-snooze-network-down-fr", 2),
+    ("clock-snooze-no-server", 1),
     ("menu", 7),
     ("ringing", 2),
     ("night-amber", 0),
@@ -291,6 +293,7 @@ fn a_key_of_a_page_that_slides_waits_to_know_a_press_from_a_slide() {
 /// Every frame of a slide of the page from `at`, the last ones with the finger lifted.
 fn page_slide(name: &str, at: (f32, f32), dx: f32) -> Vec<Vec<slint::Rgb8Pixel>> {
     let (ui, _model, _sink) = alarms_with_sink(name);
+    wire_hold(&ui, Rc::new(|| Duration::ZERO));
     let mut screen = settled(&ui);
     let mut frames = vec![screen.pixels.clone()];
     press(&ui, at);
@@ -323,7 +326,10 @@ fn a_page_slide_that_starts_on_a_key_never_lights_it() {
 
         // A finger that rests first lights the key, until the slide starts.
         let (ui, mut screen) = shown(name);
+        wire_hold(&ui, Rc::new(|| Duration::ZERO));
         press(&ui, key);
+        screen.frame(SEEN);
+        // What a hold fills starts at the first frame of the press.
         screen.frame(SEEN);
         assert!(screen.pixels != frames[0], "{name}: not lit");
         for step in 1..=5_u8 {
@@ -637,6 +643,31 @@ fn a_touch_area_outside_the_shared_components_is_refused() {
         wrong.is_empty(),
         "use Tap, RepeatTap or DragTap, or name the component in NOT_KEYS: {wrong:?}"
     );
+}
+
+#[test]
+fn a_pressed_capture_leaves_nothing_to_the_next_one() {
+    let ui = offscreen_window().unwrap();
+    let mut wrong = Vec::new();
+    let (w, h) = SIZES[0];
+    for mut scene in scenes::all() {
+        let Some(finger) = scene.finger.take() else {
+            continue;
+        };
+        let rest = capture_scene(&ui, &scene, w, h).unwrap();
+        scene.finger = Some(finger);
+        let pressed = capture_scene(&ui, &scene, w, h).unwrap();
+        let again = capture_scene(&ui, &scene, w, h).unwrap();
+        scene.finger = None;
+        let after = capture_scene(&ui, &scene, w, h).unwrap();
+        if pressed.pixels != again.pixels {
+            wrong.push(format!("{}: pressed again", scene.name));
+        }
+        if rest.pixels != after.pixels {
+            wrong.push(format!("{}: at rest", scene.name));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }
 
 #[test]

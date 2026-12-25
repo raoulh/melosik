@@ -5,8 +5,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    CoverRef, ItemEntry, ItemMenu, KnownAction, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    NowPlaying, QueuePage, Track, UiCommand, UiUpdate,
+    CoverRef, ItemEntry, ItemMenu, KnownAction, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
+    NowPlaying, QueuePage, Ticket, Track, UiCommand, UiUpdate,
 };
 use slint::Model as _;
 
@@ -36,6 +36,8 @@ pub enum Kind {
     PlayRefused,
     /// The menu of the fourth track.
     TrackMenu,
+    /// The same, while the queue changes.
+    TrackMenuWaiting,
     /// The menu of the track being played, the first one.
     PlayingMenu,
     /// The menu of the only track, being played.
@@ -48,6 +50,8 @@ pub enum Kind {
     Menu,
     /// The queue about to be cleared.
     Clearing,
+    /// The same, while the queue changes.
+    ClearingWaiting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,7 +190,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
     if scene.kind == Kind::PlayRefused {
         refuse_play(ui, &queue, &sink)?;
     }
-    edit(ui, scene, &screens, &sink)?;
+    edit(ui, scene, &queue, &screens, &sink)?;
     // Before the longer strings, which the screen overwrites when it learns of the scroll.
     if scene.to_end {
         super::scroll_to_end(ui, 0.5);
@@ -202,16 +206,24 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
 
 /// Goes on from the list to the menus and to what they lead to. An error when it did not get
 /// there: the capture would show the list under the name of another state.
-fn edit(ui: &AppWindow, scene: QueueScene, screens: &Screens, sink: &Sink) -> Result<(), String> {
+fn edit(
+    ui: &AppWindow,
+    scene: QueueScene,
+    queue: &RefCell<QueueScreen>,
+    screens: &Screens,
+    sink: &Sink,
+) -> Result<(), String> {
     if !matches!(
         scene.kind,
         Kind::TrackMenu
+            | Kind::TrackMenuWaiting
             | Kind::PlayingMenu
             | Kind::OnlyMenu
             | Kind::Menu
             | Kind::Moving
             | Kind::Swiped
             | Kind::Clearing
+            | Kind::ClearingWaiting
     ) {
         return Ok(());
     }
@@ -219,7 +231,9 @@ fn edit(ui: &AppWindow, scene: QueueScene, screens: &Screens, sink: &Sink) -> Re
     // already open.
     crate::render::advance_clock(Duration::ZERO);
     let menu = match scene.kind {
-        Kind::TrackMenu | Kind::Moving => Some((3, track_menu(scene.lang))),
+        Kind::TrackMenu | Kind::TrackMenuWaiting | Kind::Moving => {
+            Some((3, track_menu(scene.lang)))
+        }
         Kind::PlayingMenu | Kind::OnlyMenu => Some((0, playing_menu(scene.lang))),
         _ => None,
     };
@@ -235,7 +249,9 @@ fn edit(ui: &AppWindow, scene: QueueScene, screens: &Screens, sink: &Sink) -> Re
         }
     }
     match scene.kind {
-        Kind::Menu | Kind::Clearing => open_sheet(ui, || ui.invoke_queue_menu()),
+        Kind::Menu | Kind::Clearing | Kind::ClearingWaiting => {
+            open_sheet(ui, || ui.invoke_queue_menu())
+        }
         Kind::Swiped => {
             ui.invoke_queue_swiped(2, -1.0, 0.0);
             ui.invoke_queue_swipe_released();
@@ -244,20 +260,31 @@ fn edit(ui: &AppWindow, scene: QueueScene, screens: &Screens, sink: &Sink) -> Re
     }
     match scene.kind {
         Kind::Moving => ui.invoke_sheet_key(2),
-        Kind::Clearing => ui.invoke_sheet_row(0),
+        Kind::Clearing | Kind::ClearingWaiting => ui.invoke_sheet_row(0),
         _ => {}
+    }
+    if matches!(scene.kind, Kind::TrackMenuWaiting | Kind::ClearingWaiting) {
+        let ticket = Ticket {
+            lane: Lane::Browse,
+            seq: 1,
+        };
+        queue.borrow_mut().changed_elsewhere(ui, ticket);
+        screens.tell_sheet(ui);
     }
     crate::render::advance_clock(Duration::from_secs(1));
     let sheet = ui.get_sheet_open();
     let dims = |expected| sheet && ui.get_sheet_keys().iter().map(|k| k.dim).eq(expected);
     let reached = match scene.kind {
         Kind::TrackMenu => sheet && ui.get_sheet().state == crate::SheetState::Ready,
+        Kind::TrackMenuWaiting | Kind::OnlyMenu => dims([true; 3]),
         Kind::PlayingMenu => dims([true, true, false]),
-        Kind::OnlyMenu => dims([true; 3]),
         Kind::Menu => sheet,
         Kind::Moving => !sheet && ui.get_queue_data().moving,
         Kind::Swiped => ui.get_queue_swipe().open,
-        Kind::Clearing => !sheet && ui.get_queue_confirm().open,
+        Kind::Clearing | Kind::ClearingWaiting => {
+            let confirm = ui.get_queue_confirm();
+            !sheet && confirm.open && confirm.ok_dim == (scene.kind == Kind::ClearingWaiting)
+        }
         _ => true,
     };
     if reached {
@@ -377,7 +404,7 @@ fn lengthen(ui: &AppWindow, kind: Kind) {
             data.hint = "Tap the new place for this track".into();
         }
         Kind::Swiped => data.remove = "Remove it".into(),
-        Kind::TrackMenu => {
+        Kind::TrackMenu | Kind::TrackMenuWaiting => {
             let keys = ["Play this track now", "Play right after", "Move it"];
             ui.set_sheet_keys(lengthened(ui.get_sheet_keys(), &keys));
             let rows = [
@@ -394,7 +421,7 @@ fn lengthen(ui: &AppWindow, kind: Kind) {
             sheet.title = "Whole queue, 6 tracks".into();
             ui.set_sheet(sheet);
         }
-        Kind::Clearing => {
+        Kind::Clearing | Kind::ClearingWaiting => {
             let mut confirm = ui.get_queue_confirm();
             confirm.title = "Clear the whole play queue?".into();
             confirm.detail =

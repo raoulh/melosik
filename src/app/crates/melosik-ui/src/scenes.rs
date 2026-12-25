@@ -1042,6 +1042,10 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         ("queue-track-menu", QueueScene::new(Kind::TrackMenu)),
         ("queue-track-menu-fr", fr_of(Kind::TrackMenu)),
         ("queue-track-menu-long", long(Kind::TrackMenu)),
+        (
+            "queue-track-menu-waiting",
+            QueueScene::new(Kind::TrackMenuWaiting),
+        ),
         ("queue-playing-menu", QueueScene::new(Kind::PlayingMenu)),
         ("queue-playing-menu-fr", fr_of(Kind::PlayingMenu)),
         ("queue-only-menu", QueueScene::new(Kind::OnlyMenu)),
@@ -1059,6 +1063,10 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         ("queue-clear", QueueScene::new(Kind::Clearing)),
         ("queue-clear-fr", fr_of(Kind::Clearing)),
         ("queue-clear-long", long(Kind::Clearing)),
+        (
+            "queue-clear-waiting",
+            QueueScene::new(Kind::ClearingWaiting),
+        ),
     ]
     .into_iter()
     .map(|(name, q)| Scene {

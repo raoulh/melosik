@@ -30,6 +30,15 @@
 			compatible = "rohm,bh1750";
 			reg = <0x23>;
 		};
+
+		touchscreen@14 {
+			compatible = "goodix,gt911";
+			reg = <0x14>;
+			interrupt-parent = <0x3d>;
+			interrupts = <0x03 0x02>;
+			irq-gpios = <0x3d 0x03 0x00>;
+			reset-gpios = <0x3d 0x04 0x00>;
+		};
 	};
 
 	serial@ff4e0000 {

@@ -1288,7 +1288,7 @@ async fn what_an_alarm_does_here_reaches_the_server_as_player_commands() {
     let end = r#"["jivealarm","stop:1"]"#;
     let stop = r#"["stop"]"#;
     let pause = r#"["pause","1"]"#;
-    let status = r#"["status","-","1","#;
+    let status = r#"["status","-","2","#;
     for (told, exchange) in [
         (Told::Snoozed, vec![(r#"["jivealarm","snooze:1"]"#, snooze)]),
         (Told::SnoozeStopped, vec![(end, DONE[0])]),

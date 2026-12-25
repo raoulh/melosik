@@ -3,7 +3,7 @@
 
 use std::io::Cursor;
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -12,12 +12,14 @@ use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Li
 use melosik_core::{CoverImages, CoverRef};
 use melosik_ui::art::{MAX_SOURCE_SIDE, RgbImage, derive_owned};
 use melosik_ui::{CoverPixels, CoverSides};
+use slint::{Rgb8Pixel, SharedPixelBuffer};
 use tokio::sync::watch;
 use zune_jpeg::SampleRatios;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
-use turn::{Rank, Turn};
+pub use turn::Rank;
+use turn::Turn;
 
 pub(crate) mod turn;
 
@@ -398,8 +400,8 @@ fn coefficient_cost(frame: &Frame) -> u64 {
 pub(crate) static TURN: Turn = Turn::new();
 
 /// Everything the screen shows of one cover at `sides`; None, logged, shows the missing state.
-pub fn prepare(bytes: &[u8], sides: CoverSides) -> Option<CoverPixels> {
-    let _turn = TURN.take(Rank::Cover);
+pub fn prepare(bytes: &[u8], sides: CoverSides, rank: Rank) -> Option<CoverPixels> {
+    let _turn = TURN.take(rank);
     let source = decode(bytes)
         .inspect_err(|e| tracing::warn!("cover art: {e}"))
         .ok()?;
@@ -407,7 +409,7 @@ pub fn prepare(bytes: &[u8], sides: CoverSides) -> Option<CoverPixels> {
     Some(CoverPixels::from(&set))
 }
 
-pub type Prepare = Box<dyn Fn(&[u8], CoverSides) -> Option<CoverPixels> + Send>;
+pub type Prepare = Box<dyn Fn(&[u8], CoverSides, Rank) -> Option<CoverPixels> + Send>;
 pub type Deliver = Box<dyn Fn(Option<CoverPixels>) + Send + Sync>;
 
 /// The worker's owner: dropping it stops the worker and waits for the cover in progress, so it
@@ -420,7 +422,8 @@ pub struct ArtThread {
 
 /// One worker and a single slot: a newer cover replaces a waiting one, and a result whose cover
 /// was replaced while it was prepared is dropped, so the work never queues up. A call never
-/// waits for a preparation, only for a delivery in progress.
+/// waits for a preparation, only for a delivery in progress. The cover of the next track has a
+/// place of its own, and never reaches the UI from there.
 #[derive(Clone)]
 pub struct ArtHandle {
     shared: Arc<Shared>,
@@ -438,12 +441,59 @@ struct Slot {
     /// Bumped by every change that makes a result in progress stale.
     generation: u64,
     /// The cover, the side it was fetched at, and its bytes.
-    current: Option<(CoverRef, u32, Arc<Vec<u8>>)>,
+    current: Option<Current>,
     /// `current` went to the UI, which may have given it up since.
     delivered: bool,
+    /// The background last delivered, which the next one is mixed from.
+    backdrop: Option<SharedPixelBuffer<Rgb8Pixel>>,
+    /// The last mixed background, as large as `backdrop`: the next one waits for the UI to let
+    /// it go.
+    half: Weak<SharedPixelBuffer<Rgb8Pixel>>,
     sides: Option<CoverSides>,
     pending: bool,
+    ahead: Option<Ahead>,
+    /// The worker holds the file of a next cover, still in `ahead` or given up since.
+    preparing_ahead: bool,
     closed: bool,
+}
+
+/// The cover of the next track, taken when that very cover is asked for.
+struct Ahead {
+    cover: CoverRef,
+    size: u32,
+    /// Until its preparation starts.
+    bytes: Option<Arc<Vec<u8>>>,
+    ready: Option<CoverPixels>,
+}
+
+/// A cover, the side it was asked at and its file.
+type Current = (CoverRef, u32, Arc<Vec<u8>>);
+
+enum Job {
+    Current(Current),
+    Ahead(Arc<Vec<u8>>),
+}
+
+impl Slot {
+    /// What to prepare next, the current cover first.
+    fn job(&mut self) -> Option<(CoverSides, Job)> {
+        let sides = self.sides?;
+        if std::mem::take(&mut self.pending)
+            && let Some(current) = self.current.clone()
+        {
+            return Some((sides, Job::Current(current)));
+        }
+        let ahead = self.ahead.as_mut()?;
+        let bytes = ahead.bytes.take()?;
+        self.preparing_ahead = true;
+        Some((sides, Job::Ahead(bytes)))
+    }
+}
+
+impl Ahead {
+    fn is(&self, cover: &CoverRef, size: u32) -> bool {
+        self.cover == *cover && self.size == size
+    }
 }
 
 impl ArtThread {
@@ -505,19 +555,48 @@ impl ArtHandle {
         if slot.closed || in_hand {
             return;
         }
+        // One whose preparation has not started brings nothing but a second copy of the file.
+        slot.ahead
+            .take_if(|a| a.bytes.is_some() || !a.is(&images.cover, images.size));
         slot.generation += 1;
         slot.current = Some((images.cover, images.size, Arc::new(images.bytes)));
         slot.delivered = false;
         slot.pending = true;
+        self.shared.wake.notify_one();
+        drop(slot);
+        TURN.hurry();
+    }
+
+    /// The cover of the next track, prepared once nothing else is asked, then kept for
+    /// [`ArtHandle::request`]. It replaces the one kept before. Ignored while another cover is
+    /// prepared: a third file here would break the memory bound of docs/software/ui.md.
+    pub fn ahead(&self, images: CoverImages) {
+        let mut slot = self.shared.lock();
+        let in_hand = slot
+            .ahead
+            .as_ref()
+            .is_some_and(|a| a.is(&images.cover, images.size));
+        let busy = slot.preparing_ahead || (slot.current.is_some() && !slot.delivered);
+        if slot.closed || in_hand || busy {
+            return;
+        }
+        slot.ahead = Some(Ahead {
+            cover: images.cover,
+            size: images.size,
+            bytes: Some(Arc::new(images.bytes)),
+            ready: None,
+        });
         self.shared.wake.notify_one();
     }
 
     /// The track has no cover: the missing state, at once.
     pub fn clear(&self) {
         let mut slot = self.shared.lock();
+        slot.ahead = None;
         if slot.current.take().is_some() {
             slot.generation += 1;
             slot.pending = false;
+            slot.backdrop = None;
             (self.shared.deliver)(None);
         }
     }
@@ -531,6 +610,7 @@ impl ArtHandle {
         let side = |s: Option<CoverSides>| s.map_or(FIRST_COVER_SIDE, |s| s.cover);
         let asked = side(slot.sides);
         slot.sides = Some(sides);
+        slot.ahead = None;
         // The cover in hand is prepared again at once, so it stays shown until the one fetched
         // at the new side replaces it.
         if slot.current.is_some() {
@@ -553,6 +633,7 @@ impl Drop for ArtThread {
         slot.generation += 1;
         // Handles may outlive the worker: they must not keep the encoded bytes.
         slot.current = None;
+        slot.ahead = None;
         drop(slot);
         self.shared.wake.notify_one();
         if let Some(worker) = self.worker.take() {
@@ -569,52 +650,94 @@ impl Shared {
 
 fn run(shared: &Shared, prepare: &Prepare) {
     let mut slot = shared.lock();
-    loop {
-        if slot.closed {
-            return;
-        }
-        let job = match (&slot.current, slot.sides) {
-            (Some((cover, _, bytes)), Some(sides)) if slot.pending => {
-                Some((slot.generation, cover.clone(), bytes.clone(), sides))
+    while !slot.closed {
+        slot = match slot.job() {
+            Some((sides, Job::Current(current))) => show(shared, prepare, slot, sides, current),
+            Some((sides, Job::Ahead(bytes))) => {
+                drop(slot);
+                make_ready(shared, prepare, sides, bytes)
             }
-            _ => None,
-        };
-        let Some((generation, cover, bytes, sides)) = job else {
-            slot = shared
+            None => shared
                 .wake
                 .wait(slot)
-                .unwrap_or_else(PoisonError::into_inner);
-            continue;
+                .unwrap_or_else(PoisonError::into_inner),
         };
-        slot.pending = false;
-        drop(slot);
-        // A decoder bug on a hostile file must not end the thread: later covers still show.
-        // The slot lock is not held here, so nothing is left half updated.
-        let started = Instant::now();
-        let pixels = panic::catch_unwind(AssertUnwindSafe(|| prepare(&bytes, sides)))
-            .unwrap_or_else(|_| {
-                tracing::warn!("cover art: the preparation panicked; shown as missing");
-                None
-            });
-        tracing::debug!(
-            elapsed_ms = started.elapsed().as_millis(),
-            bytes = bytes.len(),
-            shown = pixels.is_some(),
-            "cover art: prepared"
-        );
-        drop(bytes);
-        slot = shared.lock();
-        // Delivered under the lock, so a clear or a newer request cannot slip in between the
-        // check and the post and be overwritten by this stale result.
-        if slot.generation == generation {
-            slot.delivered = true;
-            let pixels = pixels.map(|p| CoverPixels {
-                of: Some(cover),
-                ..p
-            });
-            (shared.deliver)(pixels);
-        }
     }
+}
+
+/// Prepares the current cover, unless it was ahead of its track, and hands it over.
+fn show<'a>(
+    shared: &'a Shared,
+    prepare: &Prepare,
+    mut slot: MutexGuard<'a, Slot>,
+    sides: CoverSides,
+    (cover, size, bytes): Current,
+) -> MutexGuard<'a, Slot> {
+    let ready = slot
+        .ahead
+        .take_if(|a| a.is(&cover, size))
+        .and_then(|a| a.ready);
+    let (generation, before) = (slot.generation, slot.backdrop.clone());
+    let mixable = slot.half.strong_count() == 0;
+    drop(slot);
+    let pixels = guarded(bytes.len(), || {
+        ready
+            .or_else(|| prepare(&bytes, sides, Rank::Cover))
+            .map(|covers| if mixable { covers.over(before) } else { covers })
+    });
+    drop(bytes);
+    let mut slot = shared.lock();
+    // Delivered under the lock, so a clear or a newer request cannot slip in between the
+    // check and the post and be overwritten by this stale result.
+    if slot.generation == generation {
+        slot.delivered = true;
+        slot.backdrop = pixels.as_ref().map(|p| p.backdrop.clone());
+        if let Some(blend) = pixels.as_ref().and_then(|p| p.blend.as_ref()) {
+            slot.half = Arc::downgrade(&blend.half);
+        }
+        let pixels = pixels.map(|p| CoverPixels {
+            of: Some(cover),
+            ..p
+        });
+        (shared.deliver)(pixels);
+    }
+    slot
+}
+
+/// Prepares the cover of the next track. One that fails is forgotten: it is tried again, and
+/// shown as missing, when its track starts.
+fn make_ready<'a>(
+    shared: &'a Shared,
+    prepare: &Prepare,
+    sides: CoverSides,
+    bytes: Arc<Vec<u8>>,
+) -> MutexGuard<'a, Slot> {
+    let ready = guarded(bytes.len(), || prepare(&bytes, sides, Rank::Ahead));
+    drop(bytes);
+    let mut slot = shared.lock();
+    slot.preparing_ahead = false;
+    // Still there, it is this one: no other is taken in the meantime.
+    if let Some(ahead) = slot.ahead.take() {
+        slot.ahead = ready.is_some().then_some(Ahead { ready, ..ahead });
+    }
+    slot
+}
+
+/// A decoder bug on a hostile file must not end the thread: later covers still show. The slot
+/// lock is not held here, so nothing is left half updated.
+fn guarded(bytes: usize, work: impl FnOnce() -> Option<CoverPixels>) -> Option<CoverPixels> {
+    let started = Instant::now();
+    let pixels = panic::catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| {
+        tracing::warn!("cover art: the preparation panicked; shown as missing");
+        None
+    });
+    tracing::debug!(
+        elapsed_ms = started.elapsed().as_millis(),
+        bytes,
+        shown = pixels.is_some(),
+        "cover art: prepared"
+    );
+    pixels
 }
 
 #[cfg(test)]

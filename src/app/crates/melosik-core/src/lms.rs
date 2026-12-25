@@ -147,6 +147,9 @@ pub struct NowPlaying {
     /// Changes whenever the playlist does, its length kept or not.
     pub playlist_timestamp: Option<f64>,
     pub track: Option<Track>,
+    /// Cover of the track the queue has after this one, as far as LMS tells: a queue that
+    /// repeats has none on its last track.
+    pub next_cover: Option<CoverRef>,
 }
 
 /// Where the text typed by the user goes in a command.

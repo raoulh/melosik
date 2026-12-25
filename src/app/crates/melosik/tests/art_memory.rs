@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder};
-use melosik::art::prepare;
+use melosik::art::{Rank, prepare};
 use melosik_net::cover::MAX_ENCODED;
 use melosik_ui::CoverSides;
 
@@ -59,6 +59,10 @@ const MIB: usize = 1 << 20;
 /// The bound stated in docs/software/ui.md.
 const BOUND: usize = 32 * MIB;
 
+/// What a change of track keeps at 1080, as stated in docs/software/ui.md: the cover shown, the
+/// next one and the background between them.
+const CHANGE_BOUND: usize = 12 * MIB;
+
 fn gradient(channels: usize) -> Vec<u8> {
     (0..SIDE as usize * SIDE as usize * channels)
         .map(|i| (i % 251) as u8)
@@ -75,10 +79,26 @@ fn peak_of(bytes: &[u8], viewport: u32) -> (usize, bool) {
     };
     let before = LIVE.load(Relaxed);
     PEAK.store(before, Relaxed);
-    let pixels = prepare(bytes, sides);
+    let pixels = prepare(bytes, sides, Rank::Cover);
     let shown = pixels.is_some();
     drop(pixels);
     (PEAK.load(Relaxed) - before, shown)
+}
+
+/// Heap held during the fade from one cover to another.
+fn held_by_a_change(covers: [&[u8]; 2]) -> usize {
+    let sides = CoverSides {
+        cover: 450,
+        card: 180,
+        viewport: 1080,
+    };
+    let before = LIVE.load(Relaxed);
+    let [shown, next] = covers.map(|bytes| prepare(bytes, sides, Rank::Ahead).unwrap());
+    let next = next.over(Some(shown.backdrop.clone()));
+    assert!(next.blend.is_some());
+    let held = LIVE.load(Relaxed) - before;
+    drop((shown, next));
+    held
 }
 
 // A progressive JPEG keeps every component's 16-bit coefficients until its last scan, then
@@ -360,6 +380,8 @@ fn a_cover_at_the_size_limit_stays_within_its_memory_bound() {
             "{name}: {peak} bytes, shown {shown}"
         );
     }
+    let change = held_by_a_change([&jpeg, PROGRESSIVE[2].1]);
+    assert!(change < CHANGE_BOUND, "a change: {change} bytes");
     let refused = peak_of(include_bytes!("fixtures/progressive-444-2048.jpg"), 1080);
     let refused_scans = peak_of(&one_component_per_scan(2048, 3), 1080);
     let mib: Vec<_> = peaks

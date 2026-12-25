@@ -17,7 +17,8 @@ use crate::transition::Transition;
 use crate::waveform::Bars;
 use crate::{
     AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NightData,
-    NightThemeData, NightTint, NowData, NowState, PlayCard, RingingData, SettingsData,
+    NightThemeData, NightTint, NowData, NowState, PlayCard, PlayData, RingingData, SettingsData,
+    TimeData, TrackData,
 };
 
 mod delete;
@@ -791,11 +792,19 @@ impl Model {
                 .into();
             }
         }
-        let (card, label) = if !self.network_up {
+        if !self.network_up {
             data.banner = true;
             data.banner_title = lang.label(Label::NoNetwork).into();
             data.banner_sub = lang.label(Label::WifiLost).into();
             data.banner_opens = self.network_there();
+        }
+        data
+    }
+
+    /// The card of the track on the clock.
+    pub fn play_view(&self, at: Duration) -> PlayData {
+        let lang = self.lang;
+        let (card, label) = if !self.network_up {
             (PlayCard::Warn, lang.label(Label::NoNetwork).to_owned())
         } else if self.retry_secs(at).is_some() {
             (
@@ -803,7 +812,6 @@ impl Model {
                 lang.label(Label::ServerUnreachable).to_owned(),
             )
         } else if let Some(track) = self.track() {
-            data.has_cover = self.transition.has_cover;
             let track = self.transition.texts(track, at);
             let label = if track.artist.is_empty() {
                 track.title.clone()
@@ -817,9 +825,10 @@ impl Model {
                 lang.label(Label::NothingPlaying).to_owned(),
             )
         };
-        data.play = card;
-        data.play_text = label.into();
-        data
+        PlayData {
+            card,
+            text: label.into(),
+        }
     }
 
     /// The track playing, and where its menu is asked.
@@ -896,28 +905,49 @@ impl Model {
                 data.error_title = lang.label(Label::CouldntAct).into();
             }
         }
-        if state != NowState::Playing {
-            return data;
+        if state == NowState::Playing {
+            data.playing = self.now.as_ref().is_some_and(|n| n.mode == PlayMode::Play);
+            data.menu = self.now_item().is_some();
         }
+        data
+    }
+
+    /// The texts of the track, empty without one.
+    pub fn track_view(&self, at: Duration) -> TrackData {
+        let Some(track) = self.track() else {
+            return TrackData::default();
+        };
+        let total = track.duration.map(text::duration).unwrap_or_default();
+        let track = self.transition.texts(track, at);
+        TrackData {
+            title: track.title.as_str().into(),
+            artist: track.artist.as_str().into(),
+            album: track.album.as_str().into(),
+            total: total.into(),
+        }
+    }
+
+    /// How far the track is, in whole seconds: between two of them the bar and the text stay
+    /// as drawn, whatever else moves on the page.
+    pub fn time_view(&self, at: Duration) -> TimeData {
         let (Some(now), Some(track)) = (&self.now, self.track()) else {
-            return data;
+            return TimeData::default();
         };
         let elapsed = self.elapsed(now, track, at);
-        if let Some(total) = track.duration {
-            data.total = text::duration(total).into();
-            if !total.is_zero() {
-                data.progress = (elapsed.as_secs_f64() / total.as_secs_f64()) as f32;
-            }
+        let progress = match track.duration {
+            Some(total) if elapsed == total && !total.is_zero() => 1.0,
+            Some(total) if !total.is_zero() => elapsed.as_secs() as f64 / total.as_secs_f64(),
+            _ => 0.0,
+        };
+        TimeData {
+            elapsed: text::duration(elapsed).into(),
+            progress: progress as f32,
         }
-        data.elapsed = text::duration(elapsed).into();
-        let track = self.transition.texts(track, at);
-        data.title = track.title.as_str().into();
-        data.artist = track.artist.as_str().into();
-        data.album = track.album.as_str().into();
-        data.playing = now.mode == PlayMode::Play;
-        data.has_cover = self.transition.has_cover;
-        data.menu = self.now_item().is_some();
-        data
+    }
+
+    /// Whether the cover on the window is that of the track.
+    pub fn has_cover(&self) -> bool {
+        self.track().is_some() && self.transition.has_cover
     }
 
     fn elapsed(&self, now: &NowPlaying, track: &Track, at: Duration) -> Duration {
@@ -1624,8 +1654,9 @@ mod tests {
         assert_eq!(c.no_alarm, "No alarm");
         assert_eq!(c.play_key, "Playing");
         assert!(!c.has_alarm);
-        assert_eq!(c.play, PlayCard::Nothing);
-        assert_eq!(c.play_text, "Nothing playing");
+        let play = m.play_view(S(0));
+        assert_eq!(play.card, PlayCard::Nothing);
+        assert_eq!(play.text, "Nothing playing");
         assert!(!c.banner);
 
         let next = NextAlarm {
@@ -1652,26 +1683,27 @@ mod tests {
             &playing(PlayMode::Play, 30, Some(track("Massive Attack", None))),
             S(0),
         );
+        let play = m.play_view(S(0));
+        assert_eq!(play.card, PlayCard::Track);
+        assert_eq!(play.text, "Teardrop · Massive Attack");
+        assert!(m.has_cover());
         let c = m.clock_view(&wall(), S(0));
-        assert_eq!(c.play, PlayCard::Track);
-        assert_eq!(c.play_text, "Teardrop · Massive Attack");
-        assert!(c.has_cover);
         assert_eq!(c.play_key, "En lecture");
 
         m.apply(&playing(PlayMode::Play, 30, Some(track("", None))), S(0));
-        assert_eq!(m.clock_view(&wall(), S(0)).play_text, "Teardrop");
+        assert_eq!(m.play_view(S(0)).text, "Teardrop");
 
         m.apply(&retrying(5), S(0));
-        let c = m.clock_view(&wall(), S(0));
-        assert_eq!(c.play, PlayCard::Warn);
-        assert_eq!(c.play_text, "Serveur injoignable");
-        assert!(!c.has_cover);
-        assert!(!c.banner);
+        let play = m.play_view(S(0));
+        assert_eq!(play.card, PlayCard::Warn);
+        assert_eq!(play.text, "Serveur injoignable");
+        assert!(!m.clock_view(&wall(), S(0)).banner);
 
         m.apply(&UiUpdate::Network(false), S(0));
+        let play = m.play_view(S(0));
+        assert_eq!(play.card, PlayCard::Warn);
+        assert_eq!(play.text, "Pas de réseau");
         let c = m.clock_view(&wall(), S(0));
-        assert_eq!(c.play, PlayCard::Warn);
-        assert_eq!(c.play_text, "Pas de réseau");
         assert!(c.banner);
         assert_eq!(c.banner_title, "Pas de réseau");
         assert_eq!(c.banner_sub, "Wi-Fi perdu · l’heure reste affichée");
@@ -1690,43 +1722,68 @@ mod tests {
         );
         let n = m.now_view(S(10));
         assert_eq!(n.state, NowState::Playing);
-        assert_eq!(n.title, "Teardrop");
-        assert_eq!(n.artist, "Massive Attack");
-        assert_eq!(n.album, "Mezzanine");
-        assert_eq!(n.elapsed, "1:20");
-        assert_eq!(n.total, "4:05");
-        assert!((n.progress - 80.0 / 245.0).abs() < 1e-6);
+        let track_shown = m.track_view(S(10));
+        assert_eq!(track_shown.title, "Teardrop");
+        assert_eq!(track_shown.artist, "Massive Attack");
+        assert_eq!(track_shown.album, "Mezzanine");
+        assert_eq!(track_shown.total, "4:05");
+        let time = m.time_view(S(10));
+        assert_eq!(time.elapsed, "1:20");
+        assert!((time.progress - 80.0 / 245.0).abs() < 1e-6);
         assert!(n.playing);
         assert!(!n.volume_shown);
         assert!(!n.error_shown);
-        assert_eq!(m.now_view(S(15)).elapsed, "1:25");
-        assert_eq!(m.now_view(S(1000)).elapsed, "4:05");
-        assert!((m.now_view(S(1000)).progress - 1.0).abs() < 1e-6);
+        assert_eq!(m.time_view(S(15)).elapsed, "1:25");
+        assert_eq!(m.time_view(S(1000)).elapsed, "4:05");
+        assert!((m.time_view(S(1000)).progress - 1.0).abs() < 1e-6);
 
         m.apply(
             &playing(PlayMode::Pause, 30, Some(track("x", Some(S(245))))),
             S(20),
         );
-        let n = m.now_view(S(60));
-        assert_eq!(n.elapsed, "1:20");
-        assert!(!n.playing);
+        assert_eq!(m.time_view(S(60)).elapsed, "1:20");
+        assert!(!m.now_view(S(60)).playing);
+    }
+
+    /// The steps of a fade must not move the knob of the plain bar.
+    #[test]
+    fn the_time_shown_moves_by_whole_seconds_and_reaches_the_end() {
+        let mut m = Model::new(Lang::En, "lms");
+        let total = Duration::from_millis(245_600);
+        m.apply(
+            &playing(PlayMode::Play, 30, Some(track("x", Some(total)))),
+            S(10),
+        );
+        let shown = m.time_view(S(15));
+        assert_eq!(m.time_view(S(15) + Duration::from_millis(999)), shown);
+        assert_ne!(m.time_view(S(16)), shown);
+        assert_eq!(m.time_view(S(1000)).progress, 1.0);
+    }
+
+    #[test]
+    fn without_a_track_nothing_is_said_of_one() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.set_has_cover(true);
+        m.apply(&playing(PlayMode::Stop, 30, None), S(0));
+        assert_eq!(m.track_view(S(1)), TrackData::default());
+        assert_eq!(m.time_view(S(1)), TimeData::default());
+        assert!(!m.has_cover());
     }
 
     #[test]
     fn radio_without_duration_has_no_progress() {
         let mut m = Model::new(Lang::En, "lms");
         m.apply(&playing(PlayMode::Play, 30, Some(track("FIP", None))), S(0));
-        let n = m.now_view(S(5));
-        assert_eq!(n.elapsed, "1:25");
-        assert_eq!(n.total, "");
-        assert_eq!(n.progress, 0.0);
+        let time = m.time_view(S(5));
+        assert_eq!(time.elapsed, "1:25");
+        assert_eq!(time.progress, 0.0);
+        assert_eq!(m.track_view(S(5)).total, "");
         m.apply(
             &playing(PlayMode::Play, 30, Some(track("FIP", Some(S(0))))),
             S(0),
         );
-        let n = m.now_view(S(5));
-        assert_eq!(n.progress, 0.0);
-        assert_eq!(n.total, "0:00");
+        assert_eq!(m.time_view(S(5)).progress, 0.0);
+        assert_eq!(m.track_view(S(5)).total, "0:00");
     }
 
     #[test]
@@ -1799,8 +1856,8 @@ mod tests {
         );
         let n = m.now_view(S(1));
         assert_eq!(n.state, NowState::Playing);
-        assert_eq!(n.title, "Teardrop");
-        assert_eq!(n.elapsed, "1:21");
+        assert_eq!(m.track_view(S(1)).title, "Teardrop");
+        assert_eq!(m.time_view(S(1)).elapsed, "1:21");
         assert_eq!(n.error_title, "Pas de réseau");
         assert_eq!(n.state_action, "");
 

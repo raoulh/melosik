@@ -1,13 +1,15 @@
 //! Whose turn it is to prepare a picture: one at a time, so that the peaks never add up, and
-//! the cover of Now Playing before the thumbnails.
+//! the cover of Now Playing before the thumbnails, then the cover of the next track.
 
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 /// The first of them goes first when several wait.
-#[derive(Clone, Copy)]
-pub(crate) enum Rank {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rank {
     Cover,
     Thumbnail,
+    /// A cover not on the screen yet. The art thread is the only one to wait at this rank.
+    Ahead,
 }
 
 pub(crate) struct Turn {
@@ -18,7 +20,7 @@ pub(crate) struct Turn {
 struct Line {
     busy: bool,
     /// How many wait, by rank.
-    waiting: [usize; 2],
+    waiting: [usize; 3],
 }
 
 /// Gives the turn back when dropped, a panic included.
@@ -29,7 +31,7 @@ impl Turn {
         Self {
             line: Mutex::new(Line {
                 busy: false,
-                waiting: [0; 2],
+                waiting: [0; 3],
             }),
             freed: Condvar::new(),
         }
@@ -38,7 +40,7 @@ impl Turn {
     /// Waits for the preparation in progress, which is never interrupted, and for those of a
     /// better rank.
     pub(crate) fn take(&self, rank: Rank) -> Preparing<'_> {
-        let rank = rank as usize;
+        let mut rank = rank as usize;
         let mut line = self.lock();
         line.waiting[rank] += 1;
         while line.busy || line.waiting[..rank].iter().any(|waiting| *waiting > 0) {
@@ -46,10 +48,23 @@ impl Turn {
                 .freed
                 .wait(line)
                 .unwrap_or_else(PoisonError::into_inner);
+            // `hurry` moved it.
+            if line.waiting[rank] == 0 {
+                rank = Rank::Cover as usize;
+            }
         }
         line.waiting[rank] -= 1;
         line.busy = true;
         Preparing(self)
+    }
+
+    /// The cover of Now Playing waits behind the one of the next track, on the same thread:
+    /// that one no longer lets the thumbnails pass.
+    pub(crate) fn hurry(&self) {
+        let mut line = self.lock();
+        let ahead = std::mem::take(&mut line.waiting[Rank::Ahead as usize]);
+        line.waiting[Rank::Cover as usize] += ahead;
+        self.freed.notify_all();
     }
 
     fn lock(&self) -> MutexGuard<'_, Line> {
@@ -107,6 +122,36 @@ pub(crate) mod tests {
         drop(order);
         let order: Vec<_> = prepared.iter().collect();
         assert_eq!(order, ["cover", "thumbnail", "thumbnail"]);
+    }
+
+    #[test]
+    fn the_next_cover_waits_for_the_thumbnails_unless_the_current_one_waits_behind_it() {
+        for (hurried, want) in [
+            (false, ["thumbnail", "ahead"]),
+            (true, ["ahead", "thumbnail"]),
+        ] {
+            let turn = Turn::new();
+            let (order, prepared) = mpsc::channel();
+            let current = turn.take(Rank::Cover);
+            std::thread::scope(|scope| {
+                for (rank, name) in [(Rank::Ahead, "ahead"), (Rank::Thumbnail, "thumbnail")] {
+                    let (turn, order) = (&turn, order.clone());
+                    scope.spawn(move || {
+                        let _turn = turn.take(rank);
+                        order.send(name).unwrap();
+                    });
+                }
+                queued(&turn, Rank::Ahead, 1);
+                queued(&turn, Rank::Thumbnail, 1);
+                if hurried {
+                    turn.hurry();
+                }
+                drop(current);
+            });
+            drop(order);
+            assert_eq!(prepared.iter().collect::<Vec<_>>(), want);
+            assert_eq!(turn.lock().waiting, [0; 3]);
+        }
     }
 
     #[test]

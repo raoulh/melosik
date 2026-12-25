@@ -58,6 +58,7 @@ fn pixels(name: &str, gray: u8) -> CoverPixels {
         cover: plain(320, gray),
         card: plain(96, gray),
         backdrop: plain(720, gray),
+        blend: None,
         of: Some(cover(name)),
     }
 }
@@ -145,7 +146,7 @@ impl Rig {
     }
 
     fn title(&self) -> String {
-        self.ui.get_now().title.into()
+        self.ui.get_track().title.into()
     }
 
     fn next(&self, at: Duration) -> Option<Duration> {
@@ -154,14 +155,16 @@ impl Rig {
 
     /// No image of the set before is left on the window.
     fn freed(&self) -> bool {
-        [
-            self.ui.get_old_cover(),
-            self.ui.get_old_clock_cover(),
-            self.ui.get_old_backdrop(),
-        ]
-        .iter()
-        .all(|image| *image == Image::default())
+        [self.ui.get_old_cover(), self.ui.get_old_clock_cover()]
+            .iter()
+            .all(|image| *image == Image::default())
+            && self.model.transition.backdrops.is_none()
             && !self.ui.get_had_cover()
+    }
+
+    /// The cover `name` as the art thread sends it, mixed from the background shown.
+    fn mixed(&self, name: &str, gray: u8) -> CoverPixels {
+        pixels(name, gray).over(self.ui.get_backdrop().to_rgb8())
     }
 
     fn pixel(&self, x: usize, y: usize) -> u8 {
@@ -175,7 +178,7 @@ fn gray_of(image: &Image) -> Option<u8> {
 
 /// In the background, clear of everything drawn over it.
 const CORNER: (usize, usize) = (715, 715);
-const COVER: (usize, usize) = (360, 250);
+const COVER: (usize, usize) = (174, 254);
 
 #[test]
 fn the_new_cover_and_background_fade_in_over_the_old_ones() {
@@ -188,19 +191,25 @@ fn the_new_cover_and_background_fade_in_over_the_old_ones() {
     assert_eq!(rig.title(), "one", "with its cover");
     assert_eq!(gray_of(&rig.ui.get_cover()), Some(255));
     let at = at + MS(500);
-    rig.step(Some(Some(pixels("two", 55))), at);
+    let two = rig.mixed("two", 55);
+    rig.step(Some(Some(two)), at);
     // The first frame: the title changes with it.
     assert_eq!(rig.title(), "two");
     assert_eq!(rig.ui.get_fade(), 1.0 / 8.0);
     assert_eq!(gray_of(&rig.ui.get_old_cover()), Some(255));
     assert_eq!(gray_of(&rig.ui.get_old_clock_cover()), Some(255));
-    assert_eq!(gray_of(&rig.ui.get_old_backdrop()), Some(255));
     assert_eq!(gray_of(&rig.ui.get_cover()), Some(55));
-    // Each point goes the same share of the way from 255 to 55.
-    for (after, share) in [(0, 0.125), (150, 0.625), (262, 0.875), (263, 1.0)] {
+    // The way from 255 to 55: by eighths for the cover, by halves for the background.
+    for (after, share, background) in [
+        (0, 0.125, 0.5),
+        (75, 0.375, 0.5),
+        (150, 0.625, 1.0),
+        (262, 0.875, 1.0),
+        (263, 1.0, 1.0),
+    ] {
         rig.step(None, at + MS(after));
         assert_eq!(rig.ui.get_fade(), share, "{after} ms");
-        for (x, y) in [CORNER, COVER] {
+        for ((x, y), share) in [(CORNER, background), (COVER, share)] {
             let expected = 255.0 - 200.0 * share;
             let shown = f32::from(rig.pixel(x, y));
             assert!(
@@ -254,18 +263,19 @@ fn a_late_frame_skips_steps_and_a_zero_time_is_immediate() {
 fn the_clock_card_fades_with_its_title() {
     let mut rig = Rig::new();
     rig.rest_on(Page::Clock, START + MS(900));
-    let text = |rig: &Rig| rig.ui.get_clock().play_text.to_string();
+    let text = |rig: &Rig| rig.ui.get_play().text.to_string();
     let before = text(&rig);
     let at = START + MS(1000);
     rig.play(&song("two", Some("two")), at);
     rig.step(None, at);
     assert_eq!(text(&rig), before);
-    rig.step(Some(Some(pixels("two", 55))), at + MS(150));
+    let two = rig.mixed("two", 55);
+    rig.step(Some(Some(two)), at + MS(150));
     assert_ne!(text(&rig), before);
     rig.step(None, at + MS(300));
     assert_eq!(rig.ui.get_fade(), 5.0 / 8.0);
     let shown = i32::from(rig.pixel(CORNER.0, CORNER.1));
-    assert!((shown - 130).abs() <= 2, "{shown}");
+    assert!((shown - 55).abs() <= 2, "{shown}");
 }
 
 #[test]
@@ -329,6 +339,40 @@ fn a_change_during_a_fade_ends_it_and_starts_from_the_newest_set() {
     assert_eq!(gray_of(&rig.ui.get_cover()), Some(99));
 }
 
+/// A track of the same album under its own cover id, then one of another album.
+#[test]
+fn the_same_picture_keeps_the_background_the_next_one_is_mixed_from() {
+    let mut rig = Rig::new();
+    let at = START + MS(1000);
+    let shown = rig.ui.get_backdrop();
+    let same = rig.mixed("same", 255);
+    rig.play(&song("same", Some("same")), at);
+    rig.step(Some(Some(same.clone())), at);
+    assert_eq!((rig.ui.get_fade(), rig.ui.get_backdrop()), (1.0, shown));
+    let at = at + MS(1000);
+    rig.play(&song("two", Some("two")), at);
+    rig.step(Some(Some(pixels("two", 55).over(Some(same.backdrop)))), at);
+    assert_eq!(gray_of(&rig.ui.get_backdrop()), Some(155));
+}
+
+/// It is redrawn once for the change of track, not left between two tracks.
+#[test]
+fn a_change_during_a_fade_ends_the_background_too() {
+    let mut rig = Rig::new();
+    let at = START + MS(1000);
+    rig.play(&song("two", Some("two")), at);
+    let two = rig.mixed("two", 55);
+    rig.step(Some(Some(two)), at);
+    assert_eq!(gray_of(&rig.ui.get_backdrop()), Some(155));
+    rig.play(&song("three", Some("three")), at + MS(50));
+    rig.step(None, at + MS(50));
+    assert_eq!(gray_of(&rig.ui.get_backdrop()), Some(55));
+    assert!(rig.freed());
+    let three = rig.mixed("three", 85);
+    rig.step(Some(Some(three)), at + MS(100));
+    assert_eq!(gray_of(&rig.ui.get_backdrop()), Some(70));
+}
+
 #[test]
 fn a_track_without_a_cover_fades_to_the_missing_state_at_once() {
     let mut rig = Rig::new();
@@ -337,7 +381,7 @@ fn a_track_without_a_cover_fades_to_the_missing_state_at_once() {
     rig.step(None, at);
     assert_eq!((rig.title().as_str(), rig.ui.get_fade()), ("bare", 0.125));
     assert!(rig.ui.get_had_cover());
-    assert!(!rig.ui.get_now().has_cover);
+    assert!(!rig.ui.get_has_cover());
     // The art thread says it too.
     rig.step(Some(None), at + MS(50));
     assert_eq!(rig.ui.get_fade(), 0.25);
@@ -365,10 +409,10 @@ fn a_late_cover_leaves_the_missing_state_after_the_wait_then_fades_in() {
     assert_eq!(rig.next(start), Some(bound));
     rig.step(None, bound - MS(1));
     assert_eq!(rig.title(), "one");
-    assert!(rig.ui.get_now().has_cover);
+    assert!(rig.ui.get_has_cover());
     rig.step(None, bound);
     assert_eq!((rig.title().as_str(), rig.ui.get_fade()), ("two", 0.125));
-    assert!(!rig.ui.get_now().has_cover);
+    assert!(!rig.ui.get_has_cover());
     rig.step(None, bound + MS(300));
     assert!(rig.freed());
     assert_eq!(rig.next(bound + MS(300)), None, "nothing is waited for");
@@ -382,11 +426,11 @@ fn a_cover_lost_when_none_is_waited_for_gives_the_missing_state_after_the_wait()
     let mut rig = Rig::new();
     let lost = START + MS(1000);
     rig.step(Some(None), lost);
-    assert!(rig.ui.get_now().has_cover, "it may be on its way again");
+    assert!(rig.ui.get_has_cover(), "it may be on its way again");
     let at = lost + COVER_WAIT;
     assert_eq!(rig.next(lost), Some(at));
     rig.step(None, at);
-    assert!(!rig.ui.get_now().has_cover);
+    assert!(!rig.ui.get_has_cover());
     assert_eq!(rig.ui.get_fade(), 0.125);
     rig.step(None, at + MS(300));
     rig.step(Some(None), at + MS(400));
@@ -461,7 +505,6 @@ fn a_cover_at_new_sizes_replaces_the_one_shown_in_place() {
     rig.step(Some(Some(pixels("two", 55))), at);
     rig.step(Some(Some(resized("two", 56))), at + MS(150));
     assert_eq!(rig.ui.get_fade(), 5.0 / 8.0);
-    assert_eq!(gray_of(&rig.ui.get_old_backdrop()), Some(254));
     assert_eq!(rig.ui.get_backdrop().size().width, 480);
 }
 
@@ -628,7 +671,9 @@ fn the_first_frame_of_a_slide_has_no_fade() {
     let at = START + MS(1000);
     rig.play(&song("two", Some("two")), at);
     rig.model.apply(&levels("two"), at);
-    rig.step(Some(Some(pixels("two", 55))), at);
+    let two = rig.mixed("two", 55);
+    rig.step(Some(Some(two)), at);
+    assert_ne!(gray_of(&rig.ui.get_backdrop()), Some(55));
     render_capture(&rig.ui, 720, 720).unwrap();
     let Rig { ui, model } = rig;
     let model = Rc::new(RefCell::new(model));
@@ -638,7 +683,8 @@ fn the_first_frame_of_a_slide_has_no_fade() {
     advance_clock(MS(1));
     assert!(ui.get_sliding());
     assert_eq!((ui.get_fade(), ui.get_wave_rise()), (1.0, 1.0));
-    assert_eq!(ui.get_old_backdrop(), Image::default());
+    assert_eq!(ui.get_old_cover(), Image::default());
+    assert_eq!(gray_of(&ui.get_backdrop()), Some(55));
     assert_eq!(model.borrow().transition.next(at + MS(40)), None);
 }
 
@@ -799,7 +845,7 @@ fn a_track_without_a_cover_gone_in_the_same_turn_leaves_the_cover() {
         rig.play(&song("one", Some("one")), at);
         rig.step(Some(None), at);
         assert_eq!((rig.title().as_str(), rig.ui.get_fade()), ("one", 1.0));
-        assert!(rig.ui.get_now().has_cover);
+        assert!(rig.ui.get_has_cover());
         assert_eq!(gray_of(&rig.ui.get_cover()), Some(255));
     };
     let at = START + MS(1000);
@@ -817,7 +863,7 @@ fn a_track_without_a_cover_gone_in_the_same_turn_leaves_the_cover() {
     there_and_back(&mut rig, at);
     rig.step(None, at + COVER_WAIT);
     assert_eq!(rig.ui.get_fade(), 0.125);
-    assert!(!rig.ui.get_now().has_cover);
+    assert!(!rig.ui.get_has_cover());
 }
 
 #[test]

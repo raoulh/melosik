@@ -49,7 +49,8 @@ fn playlist(result: &Value) -> &[Value] {
         .unwrap_or(&[])
 }
 
-/// Player state from `status - 1` or from a `status` subscription event.
+/// Player state from `status - 2`, the current track and the one after it, or from a `status`
+/// subscription event.
 pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError> {
     if !result.is_object() {
         return Err(ModelError::NotAnObject);
@@ -67,11 +68,15 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
         .get("mixer volume")
         .and_then(as_f64)
         .map(|v| v.clamp(0.0, 100.0) as u8);
-    let track = playlist(result)
-        .iter()
-        .find(|t| index.is_some() && field_u32(t, "playlist index") == index)
+    let at = |index: Option<u32>| {
+        playlist(result)
+            .iter()
+            .find(|t| index.is_some() && field_u32(t, "playlist index") == index)
+    };
+    let track = at(index)
         .or_else(|| playlist(result).first())
         .map(track_from);
+    let next_cover = at(index.and_then(|i| i.checked_add(1))).and_then(|t| track_from(t).cover);
     Ok(NowPlaying {
         player_name: field_str(result, "player_name").unwrap_or_default(),
         player_connected: result
@@ -88,6 +93,7 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
             .and_then(as_f64)
             .filter(|t| t.is_finite()),
         track,
+        next_cover,
     })
 }
 
@@ -249,6 +255,34 @@ mod tests {
             (q.offset, q.total, q.current, q.items.len()),
             (0, 3, Some(0), 3)
         );
+    }
+
+    #[test]
+    fn the_next_cover_is_the_one_of_the_index_after_the_current_track() {
+        let track = |index: u32, id: &str| json!({"playlist index": index, "title": id, "coverart": "1", "coverid": id});
+        let next = |index: Value, tracks: &[Value]| {
+            now_playing_from_status(&json!({
+                "mode": "play",
+                "playlist_cur_index": index,
+                "playlist_loop": tracks,
+            }))
+            .unwrap()
+            .next_cover
+        };
+        let c5 = Some(CoverRef::Artwork("c5".into()));
+        let both = [track(4, "c4"), track(5, "c5")];
+        assert_eq!(next(json!("4"), &both), c5);
+        assert_eq!(next(json!(4), &[track(5, "c5"), track(4, "c4")]), c5);
+        // The last track, and a list that does not follow the current one.
+        assert_eq!(next(json!(5), &both), None);
+        assert_eq!(next(json!(4), &both[..1]), None);
+        assert_eq!(next(json!(4), &[track(4, "c4"), track(6, "c6")]), None);
+        // A radio alone, no index known, the highest index.
+        assert_eq!(next(json!(0), &[track(0, "c0")]), None);
+        assert_eq!(next(json!(null), &both), None);
+        assert_eq!(next(json!(u32::MAX), &both), None);
+        let bare = json!({"playlist index": 5, "title": "Bare"});
+        assert_eq!(next(json!(4), &[track(4, "c4"), bare]), None);
     }
 
     #[test]

@@ -19,7 +19,7 @@ use slint::{
     ComponentHandle, Image, ModelRc, PlatformError, Rgb8Pixel, SharedPixelBuffer, VecModel,
 };
 
-use crate::ui::{Bench, NowData, NowState, Row, Theme, UiTheme};
+use crate::ui::{Bench, NowData, NowState, Row, Theme, TimeData, TrackData, UiTheme};
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -121,11 +121,31 @@ fn image(seed: u32, side: u32) -> Image {
     ))
 }
 
+/// The backgrounds of a fade between two pictures, mixed ahead as the app does.
+fn backdrops(from: u32, to: u32, side: u32) -> [Image; 2] {
+    let [from, to] = [from, to].map(|seed| picture_rgb(seed, side, side));
+    [1, 2].map(|half: u16| {
+        let pixels: Vec<u8> = from
+            .iter()
+            .zip(&to)
+            .map(|(a, b)| ((u16::from(*a) * (2 - half) + u16::from(*b) * half) / 2) as u8)
+            .collect();
+        Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
+            &pixels, side, side,
+        ))
+    })
+}
+
+fn show_backdrop(ui: &Bench, track: &Track, fade: f32) {
+    ui.set_backdrop(track.backdrops[usize::from(fade > 0.5)].clone());
+}
+
 /// What the Now playing page shows of a track, ready before it is needed.
 struct Track {
     title: &'static str,
     cover: Image,
-    backdrop: Image,
+    /// The mixed one that leads to it from the other track, then its own.
+    backdrops: [Image; 2],
     heights: ModelRc<f32>,
 }
 
@@ -192,25 +212,28 @@ fn setup_now_playing(ui: &Bench, scale: f32, side: u32) -> (Pace, Pace, [Track; 
     let track = |title, seed, step| Track {
         title,
         cover: image(200 + seed, cover),
-        backdrop: image(seed, side),
+        backdrops: backdrops(1 - seed, seed, side),
         heights: heights(step),
     };
     let tracks = [
         track("Écoute en cours", 0, 17),
         track("Un autre morceau", 1, 23),
     ];
-    show_track(ui, &tracks, 0);
+    show_track(ui, &tracks, 0, 1.0);
     ui.set_now(NowData {
         state: NowState::Playing,
+        playing: true,
+        ..Default::default()
+    });
+    ui.set_now_track(TrackData {
         title: tracks[0].title.into(),
         artist: "Artiste".into(),
         album: "Album".into(),
-        elapsed: "2:41".into(),
         total: "4:05".into(),
+    });
+    ui.set_now_time(TimeData {
+        elapsed: "2:41".into(),
         progress: 0.66,
-        playing: true,
-        has_cover: true,
-        ..Default::default()
     });
     let pace = |ms: i64, steps: i32| Pace {
         seconds: ms as f32 / 1000.0,
@@ -222,14 +245,13 @@ fn setup_now_playing(ui: &Bench, scale: f32, side: u32) -> (Pace, Pace, [Track; 
 }
 
 /// The images and the bars of the track numbered `index`, and those of the one it follows.
-fn show_track(ui: &Bench, tracks: &[Track; 2], index: u32) {
+fn show_track(ui: &Bench, tracks: &[Track; 2], index: u32, fade: f32) {
     let shown = index as usize % 2;
     let (new, old) = (&tracks[shown], &tracks[1 - shown]);
     ui.set_cover(new.cover.clone());
-    ui.set_backdrop(new.backdrop.clone());
+    show_backdrop(ui, new, fade);
     ui.set_heights(new.heights.clone());
     ui.set_old_cover(old.cover.clone());
-    ui.set_old_backdrop(old.backdrop.clone());
     ui.set_old_heights(old.heights.clone());
 }
 
@@ -246,6 +268,7 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32
     match scene {
         Scene::Fade => {
             let step = ping_pong(t.as_secs_f32(), 1.0 / geo.fade.seconds, 1.0);
+            show_backdrop(ui, &geo.tracks[0], step);
             ui.set_fade(step);
             ui.set_rise(step);
         }
@@ -255,20 +278,20 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32
         }
         Scene::Change => {
             let change = change_at(frame, geo.fade, geo.rise);
-            let mut now = ui.get_now();
-            now.title = geo.tracks[change.track as usize % 2].title.into();
-            ui.set_now(now);
-            show_track(ui, &geo.tracks, change.track);
+            let mut track = ui.get_now_track();
+            track.title = geo.tracks[change.track as usize % 2].title.into();
+            ui.set_now_track(track);
+            show_track(ui, &geo.tracks, change.track, change.fade);
             ui.set_fade(change.fade);
             ui.set_rise(change.rise);
         }
         Scene::Tick => {
             let elapsed = frame % TRACK_SECONDS;
             let progress = elapsed as f32 / TRACK_SECONDS as f32;
-            let mut now = ui.get_now();
-            now.elapsed = elapsed_text(elapsed).into();
-            now.progress = progress;
-            ui.set_now(now);
+            ui.set_now_time(TimeData {
+                elapsed: elapsed_text(elapsed).into(),
+                progress,
+            });
             ui.set_played((progress * f32::from(WAVE_BARS)) as i32 + 1);
             ui.set_fade(1.0);
             ui.set_rise(1.0);

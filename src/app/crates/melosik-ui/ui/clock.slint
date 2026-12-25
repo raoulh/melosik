@@ -15,9 +15,6 @@ export struct ClockData {
     alarm-label: string,
     no-alarm: string,
     play-key: string,
-    play: PlayCard,
-    play-text: string,
-    has-cover: bool,
     banner: bool,
     banner-title: string,
     banner-sub: string,
@@ -33,6 +30,12 @@ export struct ClockData {
     enter-sub: string,
     // The next alarm, which the cards no longer show; empty when there is none.
     alarm-line: string,
+}
+
+// Apart from `ClockData`: a change of track draws again only the card of the track.
+export struct PlayData {
+    card: PlayCard,
+    text: string,
 }
 
 component Card inherits Tap {
@@ -60,11 +63,12 @@ component Card inherits Tap {
 
 export component ClockPage inherits Rectangle {
     in property <ClockData> data;
+    in property <PlayData> play;
     in property <image> cover;
+    in property <bool> has-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
     in property <image> old-cover;
-    in property <image> old-backdrop;
     in property <bool> had-cover;
     // From 0, the old cover and background alone, to 1, the new ones alone.
     in property <float> fade: 1;
@@ -84,9 +88,6 @@ export component ClockPage inherits Rectangle {
         height: parent.height;
         source: root.backdrop;
         present: root.has-backdrop;
-        old-source: root.old-backdrop;
-        was-present: root.had-cover;
-        fade: root.fade;
     }
     MenuButton {
         clicked => {
@@ -169,25 +170,25 @@ export component ClockPage inherits Rectangle {
         clicked => {
             root.open-playing();
         }
-        if root.data.play == PlayCard.track: Cover {
+        if root.play.card == PlayCard.track: Cover {
             x: Theme.card-cover-x;
             y: Theme.card-cover-top;
             width: Theme.card-cover;
             height: Theme.card-cover;
             source: root.cover;
-            present: root.data.has-cover;
+            present: root.has-cover;
             old-source: root.old-cover;
             was-present: root.had-cover;
             fade: root.fade;
         }
-        if root.data.play == PlayCard.nothing: NoteIcon {
+        if root.play.card == PlayCard.nothing: NoteIcon {
             x: Theme.card-icon-x;
             y: Theme.card-icon-top;
             width: Theme.ic-l;
             height: Theme.ic-l;
             opacity: Theme.icon-cover-none;
         }
-        if root.data.play == PlayCard.warn: WarnIcon {
+        if root.play.card == PlayCard.warn: WarnIcon {
             x: Theme.card-icon-x;
             y: Theme.card-icon-top;
             width: Theme.ic-l;
@@ -198,8 +199,8 @@ export component ClockPage inherits Rectangle {
             y: Theme.card-vt-top;
             width: parent.width - 2 * Theme.card-text-pad;
             height: Theme.card-vt-h;
-            text: root.data.play-text;
-            color: root.data.play == PlayCard.nothing ? Theme.fg-dim : Theme.fg;
+            text: root.play.text;
+            color: root.play.card == PlayCard.nothing ? Theme.fg-dim : Theme.fg;
         }
     }
     if root.data.no-server && root.data.alarm-line != "": Text {

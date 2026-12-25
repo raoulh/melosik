@@ -1,9 +1,9 @@
 import "../../../crates/melosik-ui/fonts/Cantarell-VF.otf";
-import { NowData, NowPlayingPage, NowState } from "../../../crates/melosik-ui/ui/now_playing.slint";
+import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "../../../crates/melosik-ui/ui/now_playing.slint";
 import { Sheet, SheetChoice, SheetIcon, SheetState } from "../../../crates/melosik-ui/ui/sheet.slint";
 import { Theme as UiTheme } from "../../../crates/melosik-ui/ui/theme.slint";
 
-export { NowData, NowState, UiTheme }
+export { NowData, NowState, TimeData, TrackData, UiTheme }
 
 // SPEC tokens, defined for 720×720 on 4", multiplied by the scale computed at launch.
 export global Theme {
@@ -303,8 +303,9 @@ export component Bench inherits Window {
     in property <string> date: "Mercredi 16 décembre";
     // Now playing, with the images and the bars of two tracks: `fade` and `rise` go from 0 to 1.
     in property <NowData> now;
+    in property <TrackData> now-track;
+    in property <TimeData> now-time;
     in property <image> old-cover;
-    in property <image> old-backdrop;
     in property <[float]> heights;
     in property <[float]> old-heights;
     in property <float> fade: 1;
@@ -460,11 +461,13 @@ export component Bench inherits Window {
         // The page of the app itself, so that the bench cannot drift from it.
         if root.scene == 6 || root.scene == 7 || root.scene >= 9: NowPlayingPage {
             data: root.now;
+            track: root.now-track;
+            time: root.now-time;
             cover: root.cover;
+            has-cover: true;
             backdrop: root.backdrop;
             has-backdrop: true;
             old-cover: root.old-cover;
-            old-backdrop: root.old-backdrop;
             had-cover: true;
             fade: root.fade;
             wave-shown: true;

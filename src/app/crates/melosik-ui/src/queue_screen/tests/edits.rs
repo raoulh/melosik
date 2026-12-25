@@ -322,8 +322,14 @@ fn a_refused_edit_puts_the_row_back_and_says_so() {
     let data = rig.data();
     assert!(data.banner);
     assert_eq!(data.banner_title, "Couldn\u{2019}t do that");
-    assert!(!rig.row(1).waiting);
     assert_eq!(rig.row(1).title, "Track 1");
+    // LMS may have done it: the rows wait for the playlist, no longer than after a success.
+    assert!(rig.row(1).waiting);
+    tap(&rig, 2);
+    assert!(rig.fresh().is_empty());
+    advance_clock(Duration::from_secs(4));
+    rig.settle(5, Some(0));
+    assert!(!rig.row(1).waiting);
     swipe(&rig, 2, 1.0);
     rig.ui.invoke_queue_remove(2);
     assert!(!rig.data().banner, "another try");
@@ -351,6 +357,37 @@ fn an_edit_without_a_new_playlist_does_not_hold_the_rows() {
     assert!(!rig.row(1).waiting);
     tap(&rig, 2);
     assert_eq!(rig.fresh()[0].1, LmsAction::QueuePlay(2));
+}
+
+#[test]
+fn an_answer_that_never_comes_does_not_hold_the_rows_for_ever() {
+    let rig = Rig::new();
+    rig.open(0, 5);
+    let ticket = Ticket {
+        lane: melosik_core::Lane::ItemRun,
+        seq: 1,
+    };
+    rig.screen.borrow_mut().changed_elsewhere(&rig.ui, ticket);
+    // LMS may take twenty seconds to perform a command and to answer it.
+    advance_clock(Duration::from_secs(21));
+    tap(&rig, 2);
+    assert!(rig.fresh().is_empty());
+    advance_clock(Duration::from_secs(5));
+    rig.settle(5, Some(0));
+    tap(&rig, 2);
+    assert_eq!(rig.fresh()[0].1, LmsAction::QueuePlay(2));
+}
+
+#[test]
+fn a_track_that_starts_late_does_not_take_the_question_away() {
+    let rig = Rig::new();
+    rig.open(0, 5);
+    tap(&rig, 2);
+    let play = rig.fresh()[0].0;
+    clearing(&rig);
+    rig.reply(play, Ok(LmsReply::Done));
+    assert_eq!(rig.ui.get_page(), Page::Queue);
+    assert!(rig.ui.get_queue_confirm().open);
 }
 
 #[test]
@@ -456,6 +493,9 @@ fn an_edit_that_waited_too_long_says_no_response() {
     tap(&rig, 3);
     rig.reply(rig.fresh()[0].0, Err(LmsFailure::Expired));
     assert_eq!(rig.data().banner_title, "No response");
+    assert!(!rig.row(1).waiting, "never sent");
+    tap(&rig, 2);
+    assert_eq!(rig.fresh()[0].1, LmsAction::QueuePlay(2));
 }
 
 #[test]

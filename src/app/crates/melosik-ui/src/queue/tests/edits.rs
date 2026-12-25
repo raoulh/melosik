@@ -23,6 +23,20 @@ fn refusal(ticket: Ticket) -> LmsAnswer {
     }
 }
 
+fn run(seq: u64) -> Ticket {
+    Ticket {
+        lane: melosik_core::Lane::ItemRun,
+        seq,
+    }
+}
+
+/// What LMS never got, or never will.
+const NEVER_SENT: [LmsFailure; 3] = [
+    LmsFailure::Expired,
+    LmsFailure::Busy,
+    LmsFailure::NotConnected,
+];
+
 /// LMS as it moves a track: `to` is the index the track has afterwards.
 fn moved(ids: &[u32], from: u32, to: u32) -> Vec<u32> {
     let mut ids = ids.to_vec();
@@ -104,10 +118,7 @@ fn a_track_held_out_of_the_pages_kept_can_be_played() {
 
 #[test]
 fn a_command_of_a_menu_that_changes_the_queue_holds_its_indexes() {
-    let ticket = Ticket {
-        lane: melosik_core::Lane::ItemRun,
-        seq: 1,
-    };
+    let ticket = run(1);
     let mut q = opened(0, 5);
     assert!(!q.answered_elsewhere(&done(ticket)), "sent by nobody");
 
@@ -119,15 +130,95 @@ fn a_command_of_a_menu_that_changes_the_queue_holds_its_indexes() {
     becomes(&mut q, &[0, 9, 1, 2, 3, 4], 2.0);
     assert!(!q.busy());
 
+    for failure in NEVER_SENT {
+        q.changed_elsewhere(ticket);
+        let never = LmsAnswer {
+            ticket,
+            result: Err(failure),
+        };
+        assert!(q.answered_elsewhere(&never));
+        assert!(!q.busy(), "what was not sent changes nothing");
+    }
+
     q.changed_elsewhere(ticket);
     assert!(q.answered_elsewhere(&refusal(ticket)));
-    assert!(!q.busy(), "a refusal changes nothing");
+    assert!(q.busy(), "LMS may have done it all the same");
+    becomes(&mut q, &[0, 9, 1], 2.5);
+    assert!(!q.busy());
 
     q.changed_elsewhere(ticket);
     becomes(&mut q, &[0, 9, 1, 2], 3.0);
     assert!(q.busy(), "not answered yet");
     assert!(q.answered_elsewhere(&done(ticket)));
     assert!(!q.busy(), "its effect came before its answer");
+}
+
+#[test]
+fn a_new_playlist_ends_the_wait_of_one_command_only() {
+    // Whether the first answer comes before the first playlist or after it.
+    for answered_first in [true, false] {
+        let mut q = opened(0, 5);
+        q.changed_elsewhere(run(1));
+        q.changed_elsewhere(run(2));
+        if answered_first {
+            q.answered_elsewhere(&done(run(1)));
+        }
+        becomes(&mut q, &[0, 9, 1, 2, 3, 4], 2.0);
+        if !answered_first {
+            q.answered_elsewhere(&done(run(1)));
+        }
+        q.answered_elsewhere(&done(run(2)));
+        assert!(q.busy(), "{answered_first}: the second is not in the rows");
+        let mut late = q;
+        becomes(&mut late, &[0, 8, 9, 1, 2, 3, 4], 3.0);
+        assert!(!late.busy(), "{answered_first}");
+    }
+}
+
+#[test]
+fn an_answer_that_never_comes_does_not_hold_the_queue_for_ever() {
+    let mut q = opened(0, 5);
+    q.changed_elsewhere(run(1));
+    assert!(q.overdue());
+    assert!(!q.busy());
+    let (ticket, action) = sent(q.next_command());
+    assert_eq!(action, asked(0), "LMS may have done it");
+    assert!(q.answer(reply(ticket, listed(&[0, 1, 2], 0))));
+    assert!(!q.overdue());
+}
+
+#[test]
+fn both_answers_end_the_wait_of_an_edit_left_for_now_playing() {
+    let mut q = opened(0, 5);
+    assert!(q.hold(3));
+    let (edit, _) = sent(q.remove_held());
+    q.leave();
+    q.prepare();
+    let (ticket, action) = sent(q.next_command());
+    assert_eq!(action, asked(0));
+    assert!(q.answered_elsewhere(&done(edit)));
+    let read = QueuePage {
+        timestamp: Some(2.0),
+        ..listed(&[0, 1, 2, 4], 0)
+    };
+    assert!(q.answer(reply(ticket, read)));
+    assert!(!q.busy());
+}
+
+#[test]
+fn an_edit_started_from_now_playing_is_not_forgotten_either() {
+    let mut q = opened(0, 5);
+    q.leave();
+    q.prepare();
+    let (ticket, _) = sent(q.next_command());
+    q.answer(reply(ticket, listed(&[0, 1, 2, 3, 4], 0)));
+    assert!(q.hold(3));
+    let (edit, _) = sent(q.remove_held());
+    q.leave();
+    assert!(q.busy());
+    q.enter();
+    assert!(q.answered_elsewhere(&done(edit)));
+    assert!(q.busy(), "its effect has not come yet");
 }
 
 #[test]
@@ -152,10 +243,7 @@ fn leaving_the_page_does_not_end_the_wait_of_an_edit() {
 
 #[test]
 fn another_server_ends_every_wait() {
-    let ticket = Ticket {
-        lane: melosik_core::Lane::ItemRun,
-        seq: 1,
-    };
+    let ticket = run(1);
     let mut q = opened(0, 5);
     assert!(q.hold(3));
     let (removed, _) = sent(q.remove_held());
@@ -210,10 +298,10 @@ fn no_second_command_while_an_edit_is_under_way() {
     // LMS did it, the rows shown are still the old ones.
     assert!(q.answer(done(ticket)));
     assert_eq!(q.waiting(), Some(2));
-    assert!(q.settling());
+    assert!(matches!(q.wait(), Some((Wait::Playlist, _))));
     nothing_sent(&mut q);
     becomes(&mut q, &[0, 1, 3, 4], 2.0);
-    assert!(!q.settling());
+    assert_eq!(q.wait(), None);
     assert_eq!(q.waiting(), None);
     assert!(q.play(1).is_some());
     // Neither while a track asked to play has not been answered.
@@ -230,7 +318,7 @@ fn the_new_playlist_may_come_before_the_answer() {
     assert_eq!(q.waiting(), None, "the row of that index is another one");
     assert!(q.next_command().is_none());
     assert!(q.answer(done(ticket)));
-    assert!(!q.settling());
+    assert_eq!(q.wait(), None);
     let (_, action) = sent(q.next_command());
     assert_eq!(action, asked(0));
 }
@@ -242,12 +330,32 @@ fn a_refused_edit_leaves_the_queue_as_it_was() {
     let (ticket, _) = sent(q.move_held(0));
     assert!(q.answer(refusal(ticket)));
     assert!(matches!(q.take_outcome(), Some(Outcome::EditFailed(_))));
-    assert_eq!(q.waiting(), None);
-    assert!(!q.busy());
     assert_eq!(q.track(4).unwrap().id, Some(4));
+    // A request that timed out may have been performed.
+    assert!(q.busy() && q.play(1).is_none());
+    assert_eq!(q.waiting(), Some(4));
+    assert!(q.overdue());
+    assert!(!q.busy());
+}
 
+#[test]
+fn an_edit_never_sent_frees_the_queue_at_once() {
+    for failure in NEVER_SENT {
+        let mut q = opened(0, 5);
+        q.hold(4);
+        let (ticket, _) = sent(q.move_held(0));
+        q.answer(LmsAnswer {
+            ticket,
+            result: Err(failure.clone()),
+        });
+        assert_eq!(q.take_outcome(), Some(Outcome::EditFailed(failure)));
+        assert_eq!(q.waiting(), None);
+        assert!(!q.busy() && q.play(1).is_some());
+    }
+    let mut q = opened(0, 5);
     assert!(q.clear().is_some());
     q.refused();
+    assert!(!q.busy());
     assert!(matches!(
         q.take_outcome(),
         Some(Outcome::EditFailed(LmsFailure::Busy))

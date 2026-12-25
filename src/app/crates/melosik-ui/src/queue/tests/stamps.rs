@@ -58,16 +58,24 @@ fn a_page_of_another_playlist_drops_the_ones_read_before() {
 #[test]
 fn a_page_of_another_length_is_another_playlist() {
     let mut q = opened(0, 500);
+    q.set_window(250, 8);
+    let (ticket, action) = sent(q.next_command());
+    assert_eq!(action, asked(200));
+    q.answer(reply(ticket, page(200, 500, Some(0))));
     q.set_window(350, 8);
-    let (ticket, _) = sent(q.next_command());
+    assert_eq!(q.track(200).unwrap().id, Some(200));
+    let known = q.generation();
+    let (ticket, action) = sent(q.next_command());
+    assert_eq!(action, asked(300));
     q.answer(reply(ticket, page(300, 499, Some(0))));
     assert_eq!(q.total(), 499);
-    assert!(q.track(3).is_none());
+    assert!(q.generation() != known);
+    assert!(q.track(200).is_none(), "next to the window, yet dropped");
     assert_eq!(q.track(300).unwrap().id, Some(300));
 }
 
 #[test]
-fn an_older_push_after_a_page_does_not_read_for_ever() {
+fn an_older_push_after_a_page_changes_nothing() {
     let mut q = opened(0, 500);
     q.set_window(350, 8);
     let (ticket, _) = sent(q.next_command());
@@ -77,8 +85,9 @@ fn an_older_push_after_a_page_does_not_read_for_ever() {
         [4],
         "the page just read is kept"
     );
-    assert_eq!(q.now_playing(&playing(0, 500, 2.0)), Change::Reload);
-    assert_eq!(read_all(&mut q, 500, 3.0), [3, 4]);
+    // It left before the page was read: its place is one of the old playlist.
+    assert_eq!(q.now_playing(&playing(7, 500, 2.0)), Change::None);
+    assert_eq!(q.current(), Some(0));
     assert_eq!(q.now_playing(&playing(0, 500, 3.0)), Change::None);
     assert!(q.next_command().is_none());
 }

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use melosik_core::{
     ActionKind, BUILT_IN_SOUND, CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuCommand, MenuOf,
-    UiCommand, UiUpdate,
+    Ticket, UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
@@ -102,6 +102,8 @@ pub struct BrowseScreen {
     current: Option<String>,
     lang: Lang,
     sink: Rc<dyn CommandSink>,
+    /// Told of each command sent that changes the queue of the player.
+    edited: Option<Box<dyn Fn(Ticket)>>,
     covers: Covers,
     home: Rc<VecModel<BrowseHome>>,
     rows: Rc<VecModel<BrowseRow>>,
@@ -136,6 +138,7 @@ impl BrowseScreen {
             current: None,
             lang,
             sink,
+            edited: None,
             covers: Covers::new(thumbs),
             home: Rc::new(VecModel::default()),
             rows: Rc::new(VecModel::default()),
@@ -165,6 +168,10 @@ impl BrowseScreen {
             browse: Browse::picker(lang),
             ..Self::new(lang, sink, thumbs)
         }
+    }
+
+    pub(crate) fn on_edited(&mut self, tell: impl Fn(Ticket) + 'static) {
+        self.edited = Some(Box::new(tell));
     }
 
     /// The model, for what the screen does not show.
@@ -488,6 +495,8 @@ impl BrowseScreen {
     fn send(&mut self, command: UiCommand) {
         if self.sink.send(command).is_err() {
             self.browse.refused();
+        } else if let (Some(tell), Some(ticket)) = (&self.edited, self.browse.edits()) {
+            tell(ticket);
         }
     }
 

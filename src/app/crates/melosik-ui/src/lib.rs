@@ -696,7 +696,12 @@ impl Screens {
     pub fn answer(&self, ui: &AppWindow, answer: LmsAnswer) {
         let plays = |plays| if plays { Then::NowPlaying } else { Then::Stay };
         let then = match answer.ticket.lane {
-            Lane::Browse => self.browse.borrow_mut().answer(ui, answer),
+            Lane::Browse => {
+                self.queue.borrow_mut().answered_elsewhere(ui, &answer);
+                let then = self.browse.borrow_mut().answer(ui, answer);
+                self.tell_sheet(ui);
+                then
+            }
             Lane::Queue => {
                 let then = plays(self.queue.borrow_mut().answer(ui, answer));
                 self.tell_sheet(ui);
@@ -812,6 +817,12 @@ pub fn wire_pages(
     browse: Rc<RefCell<browse_screen::BrowseScreen>>,
     queue: Rc<RefCell<queue_screen::QueueScreen>>,
 ) -> Screens {
+    let (weak, edited) = (ui.as_weak(), queue.clone());
+    browse.borrow_mut().on_edited(move |ticket| {
+        if let Some(ui) = weak.upgrade() {
+            edited.borrow_mut().changed_elsewhere(&ui, ticket);
+        }
+    });
     // Queue after Browse: under Now Playing both are left, and Queue wants its covers then.
     follow_pages(ui, vec![follower(browse.clone()), follower(queue.clone())]);
     Screens {

@@ -12,7 +12,7 @@ use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 
 use crate::browse_screen::{MAX_ROWS, Thumbnails};
 use crate::covers::{Arrived, Covers};
-use crate::queue::{Change, HeldChange, Outcome, Queue, Status};
+use crate::queue::{Change, HeldChange, Outcome, Queue, Status, Wait};
 use crate::sheet::QueueAct;
 use crate::sheet_screen::{Head, moving};
 use crate::swipe::RowSwipe;
@@ -25,6 +25,9 @@ const MOVE_LEFT_ALONE: Duration = Duration::from_secs(60);
 
 /// LMS takes an edit it cannot do for a success, and its playlist then never changes.
 const EDIT_SETTLES: Duration = Duration::from_secs(3);
+
+/// The answer of a command sent elsewhere: past what it may wait to be sent, then LMS to answer.
+const ANSWER_LOST: Duration = Duration::from_secs(25);
 
 /// What the queue holds a track for.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -64,6 +67,8 @@ pub struct QueueScreen {
     plays_next: bool,
     left_alone: slint::Timer,
     settles: slint::Timer,
+    /// The wait `settles` bounds.
+    watched: Option<(Wait, u64)>,
     /// Under "Server unreachable": the host and the next attempt.
     server: String,
     /// Whether something changed while a page slid, not shown yet.
@@ -93,6 +98,7 @@ impl QueueScreen {
             plays_next: false,
             left_alone: slint::Timer::default(),
             settles: slint::Timer::default(),
+            watched: None,
             server: String::new(),
             stale: false,
             placed: false,
@@ -130,8 +136,8 @@ impl QueueScreen {
             Some(Outcome::Played) => {
                 self.failed = None;
                 // A page on its way out does not lead anywhere any more, and a sheet opened
-                // since is not taken away.
-                if ui.get_page() == Page::Queue && !ui.get_sheet_open() {
+                // since is not taken away, nor is a question.
+                if ui.get_page() == Page::Queue && !ui.get_sheet_open() && !self.clearing {
                     if ui.get_sheet_rise() > 0.0 {
                         self.plays = true;
                     } else {
@@ -270,6 +276,7 @@ impl QueueScreen {
                 self.failed = None;
                 self.placed = false;
                 self.queue.leave();
+                self.watch(ui);
                 self.covers.leave();
                 self.show(ui);
                 return;
@@ -349,7 +356,6 @@ impl QueueScreen {
         self.failed = match outcome {
             Outcome::Played | Outcome::PlaysNext => None,
             Outcome::Failed(why) => Some((Label::CouldntPlay, why)),
-            // LMS may have done it all the same.
             Outcome::EditFailed(why @ LmsFailure::Expired) => Some((Label::NoResponse, why)),
             Outcome::EditFailed(why) => Some((Label::CouldntAct, why)),
         };
@@ -396,9 +402,11 @@ impl QueueScreen {
         std::mem::take(&mut self.plays_next)
     }
 
-    /// The command of a menu that changes the queue was sent: the rows may be out of date.
+    /// The command of a menu or of Browse that changes the queue was sent: the rows may be out
+    /// of date.
     pub(crate) fn changed_elsewhere(&mut self, ui: &AppWindow, ticket: Ticket) {
         self.queue.changed_elsewhere(ticket);
+        self.watch(ui);
         self.show(ui);
     }
 
@@ -412,23 +420,34 @@ impl QueueScreen {
         ours
     }
 
-    /// Bounds the wait for the new playlist of an edit.
-    fn watch(&self, ui: &AppWindow) {
-        if !self.queue.settling() {
-            self.settles.stop();
-        } else if !self.settles.running() {
-            let weak = ui.as_weak();
-            self.settles
-                .start(slint::TimerMode::SingleShot, EDIT_SETTLES, move || {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.invoke_queue_overdue();
-                    }
-                });
+    /// Bounds what the queue waits for.
+    fn watch(&mut self, ui: &AppWindow) {
+        let wait = self.queue.wait();
+        if wait == self.watched {
+            return;
         }
+        self.watched = wait;
+        let bound = match wait {
+            None => {
+                self.settles.stop();
+                return;
+            }
+            Some((Wait::Playlist, _)) => EDIT_SETTLES,
+            Some((Wait::Answer, _)) => ANSWER_LOST,
+        };
+        let weak = ui.as_weak();
+        self.settles
+            .start(slint::TimerMode::SingleShot, bound, move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_queue_overdue();
+                }
+            });
     }
 
     fn overdue(&mut self, ui: &AppWindow) {
-        if self.queue.overdue() {
+        let late = self.queue.overdue();
+        self.watch(ui);
+        if late {
             self.follow_held();
             self.pump(ui);
             self.show(ui);
@@ -474,9 +493,14 @@ impl QueueScreen {
     }
 
     /// Whether the keys of a sheet that name a track by its index take no press. `on_row`: the
-    /// sheet is the one of the track held.
+    /// sheet is the one of the track held, otherwise its index comes from the player state.
     pub(crate) fn takes_no_act(&self, on_row: bool) -> bool {
-        self.queue.busy() || on_row && self.queue.held().is_none()
+        let out_of_date = if on_row {
+            self.queue.held().is_none()
+        } else {
+            self.queue.ahead()
+        };
+        self.queue.busy() || out_of_date
     }
 
     /// How many tracks the menu of the whole queue is about, when it may open.

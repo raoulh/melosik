@@ -498,7 +498,6 @@ impl Sheet {
         self.banner = Some(Banner {
             title: match why {
                 LmsFailure::NotConnected => Label::ServerUnreachable,
-                // LMS may have performed it all the same.
                 LmsFailure::Expired => Label::NoResponse,
                 _ => Label::CouldntAct,
             },

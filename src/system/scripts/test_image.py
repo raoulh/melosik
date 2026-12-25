@@ -28,7 +28,7 @@ CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
 """
 KCONFIG = ("CONFIG_KEYBOARD_ADC=y\nCONFIG_SENSORS_INA2XX=y\nCONFIG_BH1750=y\nCONFIG_DW_WATCHDOG=y\n"
            "CONFIG_SND_USB_AUDIO=y\nCONFIG_USB_ACM=y\nCONFIG_DRM_PANEL_SIMPLE=y\n"
-           "CONFIG_BACKLIGHT_PWM=y\n")
+           "CONFIG_BACKLIGHT_PWM=y\nCONFIG_SND_PCM_TIMER=y\nCONFIG_TOUCHSCREEN_GOODIX=y\n")
 # eudev's own file: it renames eth0 and wlan0 unless /etc overrides it.
 NAME_SLOT = """ACTION=="remove", GOTO="net_name_slot_end"
 SUBSYSTEM!="net", GOTO="net_name_slot_end"
@@ -795,6 +795,14 @@ def main():
              "dts: /i2c@ff450000/touchscreen@14 irq-gpios is not the pin of its interrupt",
              dts_sub("\t\t\tirq-gpios = <0x3d 0x03 0x00>;\n",
                      "\t\t\tirq-gpios = <0x3e 0x03 0x00>;\n")),
+            ("touch-reset-on-irq",
+             "dts: /i2c@ff450000/touchscreen@14 reset-gpios is the pin of irq-gpios",
+             dts_sub("\t\t\treset-gpios = <0x3d 0x04 0x00>;\n",
+                     "\t\t\treset-gpios = <0x3d 0x03 0x00>;\n")),
+            ("touch-reset-malformed",
+             "dts: /i2c@ff450000/touchscreen@14 has no usable reset-gpios",
+             dts_sub("\t\t\treset-gpios = <0x3d 0x04 0x00>;\n",
+                     "\t\t\treset-gpios = <0x3d 0x04>;\n")),
             ("touch-address",
              "dts: /i2c@ff450000/touchscreen@14 reg is neither 0x14 nor 0x5d",
              dts_sub("reg = <0x14>;",
@@ -852,7 +860,15 @@ def main():
         broken("dts-no-watchdog-driver",
                "kernel: /watchdog@ff5a0000 is snps,dw-wdt but CONFIG_DW_WATCHDOG is not set", nothing,
                kconfig=KCONFIG.replace("CONFIG_DW_WATCHDOG=y\n", ""))
-        broken("audio-no-tool", "tools: speaker-test missing from the image",
+        broken("dts-no-touch-driver",
+               "kernel: /i2c@ff450000/touchscreen@14 is goodix,gt911 but CONFIG_TOUCHSCREEN_GOODIX "
+               "is not set", nothing,
+               kconfig=KCONFIG.replace("CONFIG_TOUCHSCREEN_GOODIX=y\n", ""))
+        broken("audio-no-pcm-timer",
+               "kernel: /etc/asound.conf names a default card, opened through dmix, but "
+               "CONFIG_SND_PCM_TIMER is not set", nothing,
+               kconfig=KCONFIG.replace("CONFIG_SND_PCM_TIMER=y", "# CONFIG_SND_PCM_TIMER is not set"))
+        broken("audio-no-tool","tools: speaker-test missing from the image",
                lambda t: os.remove(os.path.join(t, "usr/bin/speaker-test")))
         broken("audio-card-id", "audio: audio.output names card bridge: no udev rule sets that id",
                sub("etc/udev/rules.d/60-melosik-audio.rules", 'ATTR{id}="bridge"', 'ATTR{id}="usb"'))

@@ -1,6 +1,7 @@
 //! The menu LMS gives for one item, a row of Browse or a track of the queue:
 //! docs/software/lms.md, "Menu of an item".
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 
 use crate::{
@@ -94,6 +95,7 @@ impl Track {
 #[derive(Debug)]
 pub struct ItemMenuRequests {
     menus: Tickets,
+    awaited: Option<Ticket>,
     runs: Tickets,
     running: VecDeque<Ticket>,
 }
@@ -101,7 +103,7 @@ pub struct ItemMenuRequests {
 /// An answer still awaited.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ItemMenuAnswer<'a> {
-    Menu(Result<&'a ItemMenu, &'a LmsFailure>),
+    Menu(Result<&'a ItemMenu, Cow<'a, LmsFailure>>),
     Ran(Result<(), &'a LmsFailure>),
 }
 
@@ -109,6 +111,7 @@ impl Default for ItemMenuRequests {
     fn default() -> Self {
         Self {
             menus: Tickets::new(Lane::ItemMenu),
+            awaited: None,
             runs: Tickets::new(Lane::ItemRun),
             running: VecDeque::new(),
         }
@@ -118,14 +121,19 @@ impl Default for ItemMenuRequests {
 impl ItemMenuRequests {
     /// Opens a menu, or asks it again; the answer of the one before is no longer awaited.
     pub fn open(&mut self, of: MenuOf) -> LmsRequest {
+        let ticket = self.menus.issue();
+        self.awaited = Some(ticket);
         LmsRequest {
-            ticket: self.menus.issue(),
+            ticket,
             action: LmsAction::ItemMenu(of),
         }
     }
 
-    pub fn close(&mut self) {
-        self.menus.forget();
+    /// The request still awaited, for [`crate::UiCommand::DropItemMenu`]: LMS performs one
+    /// command at a time, and the next key would wait for this one.
+    #[must_use]
+    pub fn close(&mut self) -> Option<Ticket> {
+        self.awaited.take()
     }
 
     /// Runs a command that acts. One that opens a list goes to Browse, which pages it.
@@ -151,16 +159,25 @@ impl ItemMenuRequests {
 
     /// The command queue did not take `request`: no answer will come for it.
     pub fn refused(&mut self, request: &LmsRequest) {
+        self.awaited.take_if(|t| *t == request.ticket);
         self.running.retain(|t| *t != request.ticket);
+    }
+
+    /// The server is replaced: what it still answers to the runs says nothing of the new one.
+    pub fn forget_runs(&mut self) {
+        self.running.clear();
     }
 
     /// None: a late answer, or one that is not for the item menu. Each run is answered once.
     pub fn answer<'a>(&mut self, answer: &'a LmsAnswer) -> Option<ItemMenuAnswer<'a>> {
-        if self.menus.is_latest(answer.ticket) {
+        if self.awaited.take_if(|t| *t == answer.ticket).is_some() {
             match &answer.result {
                 Ok(LmsReply::ItemMenu(menu)) => Some(ItemMenuAnswer::Menu(Ok(menu))),
-                Ok(_) => None,
-                Err(why) => Some(ItemMenuAnswer::Menu(Err(why))),
+                // The request is over: without a failure the sheet would wait for ever.
+                Ok(_) => Some(ItemMenuAnswer::Menu(Err(Cow::Owned(LmsFailure::Failed(
+                    "the answer is not a menu".into(),
+                ))))),
+                Err(why) => Some(ItemMenuAnswer::Menu(Err(Cow::Borrowed(why)))),
             }
         } else if let Some(at) = self.running.iter().position(|t| *t == answer.ticket) {
             self.running.remove(at);
@@ -282,15 +299,22 @@ mod tests {
     fn closing_a_menu_drops_its_answer_and_its_failure() {
         let mut r = ItemMenuRequests::default();
         let asked = r.open(queued(1));
-        r.close();
+        assert_eq!(r.close(), Some(asked.ticket));
+        assert_eq!(r.close(), None, "dropped once");
         let late = reply(&asked, Ok(LmsReply::ItemMenu(menu("late"))));
         assert_eq!(r.answer(&late), None);
         assert_eq!(r.answer(&reply(&asked, Err(LmsFailure::Expired))), None);
         let again = r.open(queued(1));
         assert_eq!(
             r.answer(&reply(&again, Err(LmsFailure::NotConnected))),
-            Some(ItemMenuAnswer::Menu(Err(&LmsFailure::NotConnected)))
+            Some(ItemMenuAnswer::Menu(Err(Cow::Owned(
+                LmsFailure::NotConnected
+            ))))
         );
+        assert_eq!(r.close(), None, "answered: nothing to drop");
+        let refused = r.open(queued(1));
+        r.refused(&refused);
+        assert_eq!(r.close(), None, "never sent: nothing to drop");
     }
 
     #[test]
@@ -298,7 +322,7 @@ mod tests {
         let mut r = ItemMenuRequests::default();
         r.open(queued(1));
         let run = r.run(&command(true));
-        r.close();
+        assert!(r.close().is_some_and(|t| t.lane == Lane::ItemMenu));
         match &run.action {
             LmsAction::Menu { command, input, .. } => {
                 assert!(!command.paged);
@@ -342,6 +366,19 @@ mod tests {
     }
 
     #[test]
+    fn a_forgotten_run_is_not_answered_and_the_next_one_is() {
+        let mut r = ItemMenuRequests::default();
+        let old = r.run(&command(false));
+        r.forget_runs();
+        let new = r.run(&command(false));
+        assert_eq!(r.answer(&reply(&old, Ok(LmsReply::Done))), None);
+        assert_eq!(
+            r.answer(&reply(&new, Ok(LmsReply::Done))),
+            Some(ItemMenuAnswer::Ran(Ok(())))
+        );
+    }
+
+    #[test]
     fn a_refused_run_leaves_its_slot() {
         let mut r = ItemMenuRequests::default();
         let live: Vec<LmsRequest> = (1..MAX_RUNS).map(|_| r.run(&command(false))).collect();
@@ -356,10 +393,15 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_of_another_lane_or_kind_is_not_a_menu() {
+    fn an_answer_of_another_kind_fails_and_one_of_another_lane_is_not_heard() {
         let mut r = ItemMenuRequests::default();
         let asked = r.open(queued(1));
-        assert_eq!(r.answer(&reply(&asked, Ok(LmsReply::Done))), None);
+        let done = reply(&asked, Ok(LmsReply::Done));
+        let Some(ItemMenuAnswer::Menu(Err(why))) = r.answer(&done) else {
+            panic!("no failure");
+        };
+        assert!(matches!(*why, LmsFailure::Failed(_)), "{why:?}");
+        assert_eq!(r.close(), None, "still awaited");
         let mut browse = Tickets::new(Lane::Browse);
         let other = LmsAnswer {
             ticket: browse.issue(),

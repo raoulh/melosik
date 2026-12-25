@@ -1534,3 +1534,118 @@ fn a_row_keeps_its_mark_while_the_server_answers() {
         assert!(rig.rows().iter().all(|r| !r.waiting));
     }
 }
+
+/// `total` stations once the row `gone` was removed.
+fn without(gone: u32, start: u32, total: u32) -> MenuPage {
+    let mut level = numbered(0, total + 1);
+    level.items.remove(gone as usize);
+    level.offset = start;
+    level.total = total;
+    level
+}
+
+impl Sized {
+    fn reread(&self) {
+        self.rig.screen.borrow_mut().reread(&self.rig.ui);
+    }
+
+    /// The middle of the second row.
+    fn second_row(&self) -> (f32, f32) {
+        (LEFT, self.first_line(false) + self.pitch(false))
+    }
+
+    fn press(&self) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let (x, y) = self.second_row();
+        self.rig
+            .ui
+            .window()
+            .dispatch_event(WindowEvent::PointerPressed {
+                position: self.at(x, y),
+                button: PointerEventButton::Left,
+            });
+        // Past the list's delay, so the press has reached the row.
+        self.draw();
+    }
+
+    fn release(&self) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let (x, y) = self.second_row();
+        self.rig
+            .ui
+            .window()
+            .dispatch_event(WindowEvent::PointerReleased {
+                position: self.at(x, y),
+                button: PointerEventButton::Left,
+            });
+        self.draw();
+    }
+}
+
+#[test]
+fn a_tap_on_a_list_read_again_acts_on_the_item_shown() {
+    let screen = Sized::new(720, 720);
+    let (x, y) = screen.second_row();
+    screen.list(30, false);
+    let rows = screen.rig.rows();
+    screen.reread();
+    screen.draw();
+    assert!(screen.rig.rows() == rows, "the old rows stay");
+    assert_eq!(screen.station_at(x, y), Some(1), "the item removed");
+
+    let screen = Sized::new(720, 720);
+    screen.list(30, false);
+    screen.reread();
+    let page = without(1, 0, 29);
+    screen
+        .rig
+        .reply(&screen.rig.last(), Ok(LmsReply::Menu(page)));
+    screen.draw();
+    assert_eq!(screen.rig.data().total, 29);
+    assert_eq!(screen.rig.rows()[1].title, "Station 2");
+    assert_eq!(screen.station_at(x, y), Some(2));
+}
+
+#[test]
+fn a_finger_held_on_a_list_read_again_opens_only_the_item_it_pressed() {
+    for removed in [false, true] {
+        let screen = Sized::new(720, 720);
+        screen.list(30, false);
+        let covers = screen.rig.asked().len();
+        screen.press();
+        screen.reread();
+        let page = if removed {
+            without(1, 0, 29)
+        } else {
+            numbered(0, 30)
+        };
+        screen
+            .rig
+            .reply(&screen.rig.last(), Ok(LmsReply::Menu(page)));
+        screen.draw();
+        let sent = screen.sent();
+        if !removed {
+            assert_eq!(screen.rig.asked().len(), covers, "no cover asked again");
+        }
+        screen.release();
+        assert_eq!(screen.sent(), sent + usize::from(!removed));
+    }
+}
+
+#[test]
+fn a_list_whose_reading_is_refused_stays_under_the_banner() {
+    let screen = Sized::new(720, 720);
+    screen.list(30, false);
+    let rows = screen.rig.rows();
+    screen.reread();
+    let sent = screen.sent();
+    screen
+        .rig
+        .reply(&screen.rig.last(), Err(LmsFailure::Expired));
+    screen.draw();
+    assert!(screen.rig.rows() == rows);
+    let data = screen.rig.data();
+    assert_eq!((data.state, data.total), (BrowseState::Ready, 30));
+    assert!(data.banner);
+    assert_eq!(screen.sent(), sent, "not asked in a loop");
+}

@@ -3,7 +3,7 @@ import { ClockData, ClockPage, PlayCard } from "clock.slint";
 import { NowData, NowPlayingPage, NowState } from "now_playing.slint";
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
-import { ActivityArea, Shield, VolumeOverlay, WheelArea } from "components.slint";
+import { ActivityArea, Hold, Shield, Veil, VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
@@ -18,6 +18,7 @@ import {
     FieldData, KeyboardData, KeyboardPage, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, TextProbe,
 } from "keyboard.slint";
 import { NameData, NameStage, PlayerNamePage } from "player_name.slint";
+import { Sheet, SheetChoice, SheetData, SheetIcon, SheetState, Toast, ToastData } from "sheet.slint";
 import {
     ServerData, ServerIcon, ServerPage, ServerRow, ServerRowKind, ServerStage,
 } from "server.slint";
@@ -28,7 +29,8 @@ export {
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData,
     NightData, NightThemeData, NightPreviewData, NightTint,
-    VolumeData, ServerData, ServerIcon, ServerRow, ServerRowKind, ServerStage,
+    VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData, ServerData,
+    ServerIcon, ServerRow, ServerRowKind, ServerStage,
 }
 
 export component AppWindow inherits Window {
@@ -62,6 +64,39 @@ export component AppWindow inherits Window {
     animate menu-shade {
         duration: root.sliding || root.asleep || root.ringing ? 0ms : Theme.menu-fade-time;
     }
+    // The menu of an item, over any page.
+    in property <bool> sheet-open;
+    in property <SheetData> sheet;
+    in property <[SheetChoice]> sheet-keys;
+    in property <[SheetChoice]> sheet-rows;
+    // How much of the sheet is up.
+    out property <float> sheet-rise: root.sheet-open ? 1 : 0;
+    animate sheet-rise {
+        duration: root.sliding || root.asleep || root.ringing ? 0ms : Theme.slide-time;
+        easing: Theme.slide-easing;
+    }
+    callback sheet-up;
+    property <bool> sheet-arrived: root.sheet-open && root.sheet-rise == 1;
+    changed sheet-arrived => {
+        if root.sheet-arrived {
+            root.sheet-up();
+        }
+    }
+    callback sheet-down;
+    property <bool> sheet-gone: !root.sheet-open && root.sheet-rise == 0;
+    changed sheet-gone => {
+        if root.sheet-gone {
+            root.sheet-down();
+        }
+    }
+    callback sheet-key(int);
+    callback sheet-row(int);
+    callback sheet-close;
+    callback sheet-retry;
+    // What the last action of a sheet came to. Its text stays while it fades.
+    in property <ToastData> toast;
+    out property <float> toast-shade: root.toast.shown ? 1 : 0;
+    animate toast-shade { duration: Theme.menu-fade-time; }
     in property <ClockData> clock;
     in property <NowData> now;
     in property <bool> wave-shown;
@@ -248,11 +283,18 @@ export component AppWindow inherits Window {
             root.end-slide();
         }
     }
-    changed ringing => { root.end-slide(); }
-    changed page => { root.page-changed(); }
+    changed ringing => {
+        root.end-slide();
+        root.sheet-close();
+    }
+    changed page => {
+        root.sheet-close();
+        root.page-changed();
+    }
     // Whatever was left open, the touch that wakes the screen finds the Clock.
     changed asleep => {
         if root.asleep {
+            root.sheet-close();
             // Only with an editor: it would also close the default volume page before it sends.
             if root.editor.open {
                 root.editor-back();
@@ -267,6 +309,8 @@ export component AppWindow inherits Window {
     }
     callback browse-open-home(int);
     callback browse-open(int);
+    callback browse-item-menu(int);
+    callback now-menu;
     callback browse-back;
     callback browse-toggle;
     callback browse-retry;
@@ -351,7 +395,7 @@ export component AppWindow inherits Window {
             // Page slide: both pages are opaque, only whole pages move.
             SwipeGestureHandler {
                 handle-swipe-left: root.page == Page.clock;
-                handle-swipe-right: root.page == Page.now-playing;
+                handle-swipe-right: root.page == Page.now-playing && !root.sheet-open;
                 swiped => {
                     root.slide(self.current-position.x < self.pressed-position.x
                         ? Page.now-playing : Page.clock);
@@ -410,6 +454,7 @@ export component AppWindow inherits Window {
                         seek(f) => { root.seek(f); }
                         retry => { root.retry(); }
                         browse => { root.browse(); }
+                        item-menu => { root.now-menu(); }
                     }
                 }
             }
@@ -419,14 +464,14 @@ export component AppWindow inherits Window {
                 width: root.side;
                 height: root.side;
                 data: root.browse-data;
-                still: root.menu-open || root.ringing || root.sliding;
+                still: root.menu-open || root.ringing || root.sliding || root.sheet-open;
                 home-rows: root.browse-home;
                 rows: root.browse-rows;
                 first: root.browse-first;
                 menu => { root.open-menu(); }
                 over: root.over-of(Page.browse);
                 back => {
-                    if root.browse-data.home {
+                    if root.browse-data.home || root.browse-data.leaves {
                         root.back();
                     } else {
                         root.browse-back();
@@ -438,6 +483,10 @@ export component AppWindow inherits Window {
                 open(i) => {
                     root.browse-above = self.above;
                     root.browse-open(i);
+                }
+                item-menu(i) => {
+                    root.browse-above = self.above;
+                    root.browse-item-menu(i);
                 }
                 scrolled(first, count) => { root.browse-scrolled(first, count); }
             }
@@ -666,6 +715,33 @@ export component AppWindow inherits Window {
                 x: root.place(true);
                 width: root.side;
                 height: root.side;
+            }
+            // The veil stands still, only the opaque sheet moves.
+            if root.sheet-open || root.sheet-rise > 0: Rectangle {
+                width: root.side;
+                height: root.side;
+                Veil {
+                    clicked => { root.sheet-close(); }
+                }
+                Sheet {
+                    width: root.side;
+                    y: root.side - self.height * root.sheet-rise;
+                    room: root.side - Theme.sh-top-min;
+                    data: root.sheet;
+                    keys: root.sheet-keys;
+                    rows: root.sheet-rows;
+                    still: root.sheet-rise < 1;
+                    close => { root.sheet-close(); }
+                    retry => { root.sheet-retry(); }
+                    key-tapped(i) => { root.sheet-key(i); }
+                    row-tapped(i) => { root.sheet-row(i); }
+                }
+                if !root.sheet-open: Shield { }
+            }
+            if root.toast-shade > 0: Toast {
+                width: root.side - 2 * Theme.gap;
+                opacity: root.toast-shade;
+                data: root.toast;
             }
             // Above every page and the menu: the knob turns the volume whatever is shown.
             if root.now.volume-shown: VolumeOverlay {

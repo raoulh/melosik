@@ -436,7 +436,7 @@ def electronics_section(v):
     tray = P.UPS_TRAY["z0"] + BLOCK[1]
     o.append(box(v, UPS["y0"], tray, PLATE[0], tray + 3, "shelf"))
     o.append(box(v, UPS["y0"], UPS["z0"], UPS["y1"], UPS["z0"] + UPS["pcb"], "pcb"))
-    o.append(box(v, UPS["y0"] + 7, UPS["z0"] + UPS["pcb"], UPS["y0"] + 84.8, LEVEL["ups_top"], "shelf", 2))
+    o.append(box(v, UPS["y0"] + UPS["strip"], UPS["z0"] + UPS["pcb"], UPS["y1"] - UPS["strip"], LEVEL["ups_top"], "shelf", 2))
     o.append(box(v, UPS["y0"] + 12, UPS["z0"] + 3.1, UPS["y0"] + 79, UPS["z0"] + 21.6, "cell", 3))
     o.append(box(v, AMP["y0"], LEVEL["amp_pcb"], AMP["y1"], LEVEL["amp_pcb"] + AMP["pcb"], "pcb"))
     o.append(box(v, AMP["y0"] + 3, LEVEL["amp_pcb"] + AMP["pcb"], AMP["y1"] - 3, LEVEL["amp_top"], "pcb"))

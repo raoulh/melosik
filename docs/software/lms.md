@@ -227,7 +227,8 @@ answered as a success with nothing loaded; it is not told apart.
 
 **Late answers.** `ItemMenuRequests` holds the menu open, one at a time for the whole app.
 Opening another one or closing it makes the answer still in flight stale, and `answer` gives
-None for it. The entries run have their own lane, so that closing the menu does not hide the
+None for it. Closing it also drops the request, so that it holds back no other command:
+[Dropped menu](ui.md#dropped-menu). The entries run have their own lane, so that closing the menu does not hide the
 failure of the entry just pressed. The last 10 runs are awaited, so that a second one does not
 hide the failure of the first; a run the command queue refuses is taken back with `refused`.
 When the session ends, each run still pending is answered with a failure, which is shown; only

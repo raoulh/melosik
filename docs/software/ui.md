@@ -589,11 +589,10 @@ not asked again in a loop: it is asked again when the user scrolls on, presses R
 network comes back. `status()` gives `Loading`, `Ready`, `Empty` or `Error` for a level with
 no rows to show.
 
-**One request at a time on the Browse lane.** The bridge keeps one answer for this lane, the
-one with the highest `seq` ([Tickets and answers](#tickets-and-answers)): two pages asked
-together would lose one of them. Giving each page its own lane would need a lane per page
-in flight and a bridge slot each, for no gain, since the io thread performs LMS commands one
-at a time anyway. So:
+**One request at a time on the Browse lane.** The model takes only the answer to its latest
+ticket ([Tickets and answers](#tickets-and-answers)): two pages asked together would lose one of
+them. Giving each page its own lane would need a lane per page in flight, for no gain, since the
+io thread performs LMS commands one at a time anyway. So:
 
 - the prefetches (root pages, level pages, the favorites count) come from `next_command()`,
   which gives one only when nothing is pending; the window calls it after each change and
@@ -606,7 +605,8 @@ at a time anyway. So:
 
 A `Run` (play, add, do) blocks the prefetches until its answer, so nothing is asked behind it.
 Opening a level during a `Run` makes that answer stale: it is dropped, and its switch to Now
-Playing is lost. `enter()` and `leave()` forget the pending request and any outcome not yet
+Playing is lost. The queue still reads it when the run changes the queue
+([Editing the queue](#editing-the-queue)). `enter()` and `leave()` forget the pending request and any outcome not yet
 taken, so an answer arriving outside Browse changes nothing.
 
 **Pages that come back short.** A page is filed under the offset of the reply, and cut to
@@ -745,7 +745,9 @@ any menu. The sheet of the header has no LMS menu behind it.
 rule of [Editing the queue](#editing-the-queue): while the queue changes, its keys and entries that
 name an index are dimmed and take no press; those that name none, as "Save to Favorites" and the
 artist, stay live. The command of any menu that changes the queue ("Add to End" of an album, "Remove" of
-Now Playing) makes the Queue page wait as one of its own edits does.
+Now Playing), and what Browse plays or adds, make the queue wait as one of its own edits does. The
+index of the sheet of Now Playing comes from the player state: that sheet waits for the player state
+itself, a page of the queue is not enough.
 
 ### Queue screen
 
@@ -814,11 +816,18 @@ playing order when shuffle is on ([lms.md](lms.md)).
 know, that its indexes are out of date. It holds for `playlist jump`, `move` and `delete` and for the
 actions of a menu asked with a `playlist_index`, whatever the way in: a row, the revealed "Remove", the
 sheet of a row or of Now Playing, a move. The indexes are out of date from the moment a command
-that changes the queue is sent, by this page or by a menu, until LMS has answered it and its new
+that changes the queue is sent, by this page, a menu or Browse, until LMS has answered it and its new
 playlist is known, 3 s after the answer at most; and from a new playlist until its page is read.
 
 - **A new playlist** is told by its `playlist_timestamp` or its count, in a push or in a page of
-  `status`: a page of another playlist than the rows drops the rows read before it.
+  `status`: a page of another playlist than the rows drops the rows read before it. After such a page
+  the index of the track playing is still the old one, so the sheet of Now Playing waits for the
+  player state, 3 s at most; a player state older than the page is ignored.
+- **Several commands** are performed in order: a new playlist ends the wait of the oldest one only.
+- **An answer is never lost to a later one**: the bridge keeps one per request on the lanes of the queue
+  and of Browse. For a command the page does not follow (a menu, Browse, an edit whose page was left),
+  an answer that never comes ends the wait after 25 s, more than the 10 s it may wait to be sent and
+  the 10 s LMS has to answer, and the queue is read again.
 - **The queue changes meanwhile**: the queue is read again, and the held track is looked for
   by its id. Found once, it is followed to its new index. Not found, or found twice, whatever holds it
   closes, nothing is sent and the banner says "The queue has changed". Nothing is sent while it is
@@ -826,13 +835,17 @@ playlist is known, 3 s after the answer at most; and from a new playlist until i
   last place first; over 20 pages (2000 tracks) it counts as lost.
 - **What is left**: another controller may edit in the same instant, before any answer or push of LMS
   reaches the application. LMS takes an index, not a track, and has no way to refuse an edit made on an
-  older queue.
+  older queue. "Play Next" goes after the playing track the application knows: if LMS has just moved
+  on, the track lands after the previous one.
 - **One edit at a time**: the row keeps the quiet mark until LMS has answered and the new queue is
-  known, on this page or not, and meanwhile the keys that would edit are dimmed, "Clear queue" and its
-  confirmation included. LMS answers an index past the end with success and pushes nothing, so the
-  queue is read again after 3 s. The list is never edited by the screen: it shows what LMS says next. A
-  refusal takes the mark off and shows "Couldn’t do that", or "No response" when the command waited
-  too long to be sent.
+  known, on this page or not, and meanwhile the keys that would edit are dimmed. "Clear queue" stays
+  live, since it only asks the question: the OK key of its confirmation is dimmed. LMS answers an index
+  past the end with success and pushes nothing, so the queue is read again after 3 s. The list is never
+  edited by the screen: it shows what LMS says next.
+- **An edit that fails**: a command never sent (server not connected, queue of commands full, or "No
+  response" when it waited too long there) frees the rows at once. One that failed after it was sent
+  shows "Couldn’t do that" at once, but LMS may have done it all the same: the rows wait as after a
+  success.
 - **Move**: the frames and the hint replace "⋯" and the play mark. A row not loaded is a valid place,
   its index is known. The place of the track itself leaves the mode and sends nothing. The hint keeps
   the taps that land on it, no frame is drawn under it, and the last row scrolls clear of it. The mode ends
@@ -904,11 +917,13 @@ Each request carries a `Ticket { lane, seq }`. A screen holds one `Tickets` per 
 `is_latest(ticket)` tells whether an answer is for the latest request of that lane. The
 answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the bridge, which
 coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not
-`is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale. Two
-lanes are exceptions, and the bridge keeps all their answers. On `Alarms` an older error still
-puts back the switch it was for, or an alarm that will not ring could stay on on the screen. On
-`ItemRun` every run is answered, so that one does not hide the failure of another, and no more
-than the command queue and the one in flight can wait there.
+`is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale. Four
+lanes are exceptions, and the bridge keeps the answer to each of their requests; no more than the
+command queue and the one in flight can wait there. On `Alarms` an older error still puts back the
+switch it was for, or an alarm that will not ring could stay on on the screen. On `ItemRun` every
+run is answered, so that one does not hide the failure of another. On `Queue` and `Browse` an older
+answer may be the one that ends the wait of a command that changes the queue
+([Editing the queue](#editing-the-queue)).
 
 The [menu of an item](lms.md#menu-of-an-item) holds its two lanes in `ItemMenuRequests`, one
 for the whole app: `ItemMenu` for the menu, `ItemRun` for the entries run from it. `close()`
@@ -919,8 +934,8 @@ type as `Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`,
 `Failed(text)`). A new screen that asks LMS gets its own lane, issues its tickets with
 `Tickets`, sends `UiCommand::Lms`, and reads only the answers that are `is_latest`.
 
-Browse keeps a single request in flight on its lane, so that the bridge never drops an
-answer it still needs: [Browse model](#browse-model).
+Browse keeps a single request in flight on its lane, so that no answer it still needs is stale:
+[Browse model](#browse-model).
 
 Now playing keeps the failure of its latest transport request (`transport_failure`) and shows
 it in the bottom error banner: "Server unreachable" with the host when no server answers,

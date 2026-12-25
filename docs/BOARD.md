@@ -93,7 +93,7 @@ task file goes to `archive/tasks/`.
 | [SQ-123](tasks/SQ-123.md) | UI: the volume banner between the two keys of the header | sq-123-volume-banner | SQ-115, SQ-120, SQ-122 | implementer-light | reviewer, ui-reviewer | 📋 | the card at the bottom hides the transport keys of Now playing; V1-B |
 | [SQ-124](tasks/SQ-124.md) | Repeat and shuffle, on Now playing and on the Queue | sq-124-repeat-shuffle | SQ-104, SQ-120, SQ-122, SQ-123 | implementer | reviewer, ui-reviewer | 📋 | P1-A with the two Queue keys of P1-B; a shuffle reorders the queue |
 | [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | sq-125-play-all | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | 📋 | L1-A of round 10 |
-| [SQ-127](tasks/SQ-127.md) | Image: the touch controller keeps its address across restarts | sq-127-touch-address | SQ-4, SQ-119 | implementer-light | reviewer, embedded-reviewer | 🔨 | touch lost after a `reboot` on 2026-12-25: the GT911 took 0x5d, brought back by hand; the RP2040 bridge missing after the same restart is still to be diagnosed |
+| [SQ-127](tasks/SQ-127.md) | Image: the touch controller keeps its address across restarts | sq-127-touch-address | SQ-4, SQ-119 | implementer-light | reviewer, embedded-reviewer | 👀 | the board DTS drives both lines of the GT911; ten restarts of the board left (`scratch/SQ-127/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

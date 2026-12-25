@@ -11,7 +11,7 @@ use melosik_core::{
 use slint::Model as _;
 
 use super::browse::{Covers, Sink, command};
-use super::sheet::lengthened;
+use super::sheet::{lengthened, library};
 use crate::browse_screen::{BrowseScreen, wire_browse};
 use crate::queue_screen::{QueueScreen, wire_queue};
 use crate::sheet_screen::{SheetScreen, wire_sheet};
@@ -170,6 +170,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
                 offset: start,
                 total: tracks.len() as u32,
                 current: (!empty).then_some(0),
+                timestamp: None,
                 items: tracks.iter().skip(start as usize).cloned().collect(),
             })),
         };
@@ -274,15 +275,14 @@ fn open_sheet(ui: &AppWindow, open: impl FnOnce()) {
 }
 
 fn track_menu(lang: Lang) -> ItemMenu {
-    let run = || command("playlistcontrol", false);
     ItemMenu {
         title: None,
         known: vec![
-            (KnownAction::Play, run()),
-            (KnownAction::PlayNext, run()),
-            (KnownAction::Remove, run()),
+            (KnownAction::Play, command("playlist jump 3", false)),
+            (KnownAction::PlayNext, command("playlist move 3 1", false)),
+            (KnownAction::Remove, command("playlist delete 3", false)),
         ],
-        entries: entries(lang, "Daft Punk", "Random Access Memories"),
+        entries: entries(lang, ("Daft Punk", "4"), ("Random Access Memories", "7")),
     }
 }
 
@@ -290,12 +290,17 @@ fn track_menu(lang: Lang) -> ItemMenu {
 fn playing_menu(lang: Lang) -> ItemMenu {
     ItemMenu {
         title: None,
-        known: vec![(KnownAction::Remove, command("playlistcontrol", false))],
-        entries: entries(lang, "Afro Medusa", "Pasilda"),
+        known: vec![(KnownAction::Remove, command("playlist delete 0", false))],
+        entries: entries(lang, ("Afro Medusa", "1"), ("Pasilda", "2")),
     }
 }
 
-fn entries(lang: Lang, artist: &str, album: &str) -> Vec<ItemEntry> {
+/// The artist and the album with the id each has in the library.
+fn entries(
+    lang: Lang,
+    (artist, artist_id): (&str, &str),
+    (album, album_id): (&str, &str),
+) -> Vec<ItemEntry> {
     // LMS words its entries in the language of the player.
     let texts = match lang {
         Lang::En => [
@@ -311,8 +316,8 @@ fn entries(lang: Lang, artist: &str, album: &str) -> Vec<ItemEntry> {
     };
     let commands = [
         command("favorites add", false),
-        command("browselibrary items", true),
-        command("browselibrary items", true),
+        library(&[("mode", "albums"), ("artist_id", artist_id)]),
+        library(&[("mode", "tracks"), ("album_id", album_id)]),
     ];
     texts
         .into_iter()

@@ -73,13 +73,6 @@ fn menu(scene: SheetScene) -> ItemMenu {
             (KnownAction::AddToEnd, run()),
         ]
     };
-    let library = |params: &[(&str, &str)]| MenuCommand {
-        params: params
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect(),
-        ..command("browselibrary items", true)
-    };
     let commands = [
         command("favorites add", false),
         library(&[("mode", "albums"), ("artist_id", "2")]),
@@ -125,6 +118,16 @@ fn menu(scene: SheetScene) -> ItemMenu {
         title: None,
         known,
         entries: entries.collect::<Vec<_>>(),
+    }
+}
+
+pub(super) fn library(params: &[(&str, &str)]) -> MenuCommand {
+    MenuCommand {
+        params: params
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        ..command("browselibrary items", true)
     }
 }
 

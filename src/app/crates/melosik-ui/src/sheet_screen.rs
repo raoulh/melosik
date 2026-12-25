@@ -39,6 +39,8 @@ struct List {
 enum Next {
     List(List),
     Queue(QueueAct),
+    /// The command sent under this ticket changes the queue, which is to wait for it.
+    Edits(Ticket),
 }
 
 /// What the sheet is open on, and so what makes it stale.
@@ -58,6 +60,8 @@ pub struct SheetScreen {
     source: Source,
     /// The playlist LMS last told of: its stamp and its length.
     playlist: (Option<f64>, u32),
+    /// Whether the queue takes no command that names a track by its index now.
+    busy: bool,
     lang: Lang,
     sink: Rc<dyn CommandSink>,
     clock: Rc<dyn Fn() -> Duration>,
@@ -87,6 +91,7 @@ impl SheetScreen {
                 sheet: Sheet::new(lang),
                 source: Source::Library,
                 playlist: (None, 0),
+                busy: false,
                 lang,
                 sink,
                 clock: Rc::new(clock),
@@ -194,12 +199,28 @@ impl SheetScreen {
 
     /// The sheet of the whole queue says how long it is.
     pub(crate) fn queue_counted(&self, ui: &AppWindow, total: u32) {
+        if !self.on_queue() {
+            return;
+        }
         let title = self.lang.queue_of(total);
         let mut data = ui.get_sheet();
-        if self.on_queue() && data.title != title {
+        if data.title != title {
             data.title = title.into();
             ui.set_sheet(data);
         }
+    }
+
+    /// The keys that name a track by its index are dimmed while the queue changes.
+    pub(crate) fn set_busy(&mut self, ui: &AppWindow, busy: bool) {
+        if std::mem::replace(&mut self.busy, busy) != busy && self.sheet.is_open() {
+            self.show_once_up(ui);
+        }
+    }
+
+    /// The track moved after the one playing by its key "Play Next" is there.
+    pub(crate) fn plays_next(&mut self, ui: &AppWindow) {
+        self.sheet.plays_next((self.clock)());
+        self.show_banner(ui);
     }
 
     fn reread(&mut self, ui: &AppWindow, of: MenuOf, offer: Offer) {
@@ -222,6 +243,11 @@ impl SheetScreen {
         }
         let track = np.track.as_ref().filter(|t| t.id == Some(id));
         if let Some(of) = track.zip(np.index).and_then(|(t, index)| t.menu(index)) {
+            // The menu shown names it where it was: its keys do not wait for the new one.
+            if !self.sheet.is_of(&of) {
+                let asked = self.sheet.hold_back();
+                self.drop_menu(asked);
+            }
             self.reread(ui, of, QUEUED);
         } else {
             self.close(ui);
@@ -251,8 +277,9 @@ impl SheetScreen {
         self.close(ui);
         let next = match pressed {
             Pressed::Run(request) => {
+                let ticket = request.ticket;
                 self.send(request);
-                None
+                self.sheet.edits(ticket).then_some(Next::Edits(ticket))
             }
             Pressed::List { title, command } => Some(Next::List(List { title, command })),
             Pressed::Queue(act) => Some(Next::Queue(act)),
@@ -341,8 +368,8 @@ impl SheetScreen {
         let (state, title) = match self.sheet.content() {
             Content::Waiting => (SheetState::Waiting, Some(Label::Loading)),
             Content::Ready { keys, rows } => {
-                self.keys.set_vec(choices(keys));
-                self.rows.set_vec(choices(rows));
+                self.keys.set_vec(choices(keys, self.busy));
+                self.rows.set_vec(choices(rows, self.busy));
                 if keys.is_empty() && rows.is_empty() {
                     (SheetState::Empty, Some(Label::NothingHere))
                 } else {
@@ -395,12 +422,12 @@ impl SheetScreen {
     }
 }
 
-fn choices(choices: &[Choice]) -> Vec<SheetChoice> {
+fn choices(choices: &[Choice], busy: bool) -> Vec<SheetChoice> {
     let choice = |c: &Choice| SheetChoice {
         text: c.text.as_str().into(),
         icon: c.icon,
         opens: c.opens,
-        dim: c.dim(),
+        dim: c.dim() || busy && c.names_an_index(),
     };
     choices.iter().map(choice).collect()
 }
@@ -475,7 +502,7 @@ pub fn wire_sheet(
             None
         });
     });
-    let w = with.clone();
+    let (w, tracks) = (with.clone(), queue.clone());
     ui.on_now_menu(move || {
         w(&|s, ui| {
             if !may_open(ui) {
@@ -489,6 +516,7 @@ pub fn wire_sheet(
                 cover: ui.get_now().has_cover.then(|| ui.get_clock_cover()),
             };
             s.sheet.set_from(None);
+            s.busy = tracks.borrow().takes_no_act(false);
             s.open(ui, head, of, QUEUED);
             s.source = track.id.map(Source::Playing).unwrap_or_default();
             None
@@ -501,6 +529,7 @@ pub fn wire_sheet(
                 return None;
             }
             let (head, of, moves) = tracks.borrow_mut().menu_of(ui, index)?;
+            s.busy = tracks.borrow().takes_no_act(true);
             s.sheet.set_from(None);
             s.open(ui, head, of, Offer { moves, ..QUEUE_ROW });
             s.source = Source::Row;
@@ -565,6 +594,11 @@ pub fn wire_sheet(
     let (tracks, down) = (queue.clone(), handle.clone());
     let open = move |chosen: Option<(AppWindow, Next)>| match chosen {
         Some((ui, Next::Queue(act))) => tracks.borrow_mut().act(&ui, act),
+        Some((ui, Next::Edits(ticket))) => {
+            let mut tracks = tracks.borrow_mut();
+            tracks.changed_elsewhere(&ui, ticket);
+            tracks.sheet_closed();
+        }
         Some((ui, Next::List(list))) => {
             tracks.borrow_mut().sheet_closed();
             browse
@@ -578,8 +612,8 @@ pub fn wire_sheet(
         None if !down.borrow().sheet.is_open() => tracks.borrow_mut().sheet_closed(),
         None => {}
     };
-    // The keys that act on a row of the queue wait for it to be found and for LMS to answer.
-    let busy = move |s: &SheetScreen| s.on_row() && queue.borrow().takes_no_act();
+    // Asked again at the press: `busy` is what the keys drawn show.
+    let busy = move |s: &SheetScreen| queue.borrow().takes_no_act(s.on_row());
     let (w, o, b) = (with.clone(), open.clone(), busy.clone());
     ui.on_sheet_key(move |index| {
         o(w(&|s, ui| {

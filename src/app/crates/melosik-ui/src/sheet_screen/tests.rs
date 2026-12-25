@@ -17,6 +17,7 @@ use crate::{BrowseState, Navigator, Screens, offscreen_window, wire_navigation};
 
 mod fingers;
 mod queue;
+mod stale;
 
 #[derive(Default)]
 struct Sink {

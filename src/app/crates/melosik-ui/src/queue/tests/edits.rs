@@ -66,6 +66,106 @@ fn a_move_to_its_own_place_or_past_the_end_sends_nothing() {
 }
 
 #[test]
+fn play_next_puts_the_track_after_the_one_playing() {
+    let ids = [0, 1, 2, 3, 4];
+    for (from, to) in [(0, 2), (1, 2), (4, 3)] {
+        let mut q = opened(2, 5);
+        assert!(q.hold(from));
+        let (_, action) = sent(q.play_held_next());
+        assert_eq!(action, LmsAction::QueueMove { from, to });
+        let after = moved(&ids, from, to);
+        let playing = after.iter().position(|id| *id == 2).unwrap();
+        assert_eq!(after[playing + 1], from);
+    }
+    for already in [2, 3] {
+        let mut q = opened(2, 5);
+        assert!(q.hold(already));
+        assert!(q.play_held_next().is_none());
+        assert!(!q.busy());
+    }
+}
+
+#[test]
+fn a_track_held_out_of_the_pages_kept_can_be_played() {
+    let mut q = opened(0, 1000);
+    assert!(q.hold(3));
+    q.set_window(800, 8);
+    while let Some(cmd) = q.next_command() {
+        let (ticket, action) = sent(Some(cmd));
+        let LmsAction::QueuePage { start, .. } = action else {
+            panic!("expected a page, got {action:?}");
+        };
+        q.answer(reply(ticket, page(start, 1000, Some(0))));
+    }
+    assert!(q.track(3).is_none());
+    assert!(q.play(4).is_none(), "not held, not known");
+    assert_eq!(sent(q.play(3)).1, LmsAction::QueuePlay(3));
+}
+
+#[test]
+fn a_command_of_a_menu_that_changes_the_queue_holds_its_indexes() {
+    let ticket = Ticket {
+        lane: melosik_core::Lane::ItemRun,
+        seq: 1,
+    };
+    let mut q = opened(0, 5);
+    assert!(!q.answered_elsewhere(&done(ticket)), "sent by nobody");
+
+    q.changed_elsewhere(ticket);
+    assert!(q.busy() && q.play(3).is_none());
+    assert!(q.answered_elsewhere(&done(ticket)));
+    assert!(q.busy(), "its effect has not come yet");
+    assert_eq!(q.waiting(), None, "no row of the queue is waiting");
+    becomes(&mut q, &[0, 9, 1, 2, 3, 4], 2.0);
+    assert!(!q.busy());
+
+    q.changed_elsewhere(ticket);
+    assert!(q.answered_elsewhere(&refusal(ticket)));
+    assert!(!q.busy(), "a refusal changes nothing");
+
+    q.changed_elsewhere(ticket);
+    becomes(&mut q, &[0, 9, 1, 2], 3.0);
+    assert!(q.busy(), "not answered yet");
+    assert!(q.answered_elsewhere(&done(ticket)));
+    assert!(!q.busy(), "its effect came before its answer");
+}
+
+#[test]
+fn leaving_the_page_does_not_end_the_wait_of_an_edit() {
+    for answered in [false, true] {
+        let mut q = opened(0, 5);
+        assert!(q.hold(3));
+        let (ticket, _) = sent(q.remove_held());
+        if answered {
+            q.answer(done(ticket));
+        }
+        q.leave();
+        assert!(q.busy(), "answered: {answered}");
+        if !answered {
+            assert!(q.answered_elsewhere(&done(ticket)));
+            assert!(q.busy(), "the answer comes without the page");
+        }
+        q.now_playing(&playing(0, 4, 2.0));
+        assert!(!q.busy(), "answered: {answered}");
+    }
+}
+
+#[test]
+fn another_server_ends_every_wait() {
+    let ticket = Ticket {
+        lane: melosik_core::Lane::ItemRun,
+        seq: 1,
+    };
+    let mut q = opened(0, 5);
+    assert!(q.hold(3));
+    let (removed, _) = sent(q.remove_held());
+    q.answer(done(removed));
+    q.changed_elsewhere(ticket);
+    q.server_changed();
+    assert!(!q.busy());
+}
+
+#[test]
 fn a_place_whose_row_is_not_loaded_is_valid() {
     let mut q = opened(0, 500);
     assert!(!q.hold(420), "a track not loaded cannot be held");

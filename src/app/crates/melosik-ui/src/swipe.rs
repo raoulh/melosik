@@ -91,6 +91,15 @@ impl RowSwipe {
         self.drag = Drag::None;
     }
 
+    /// The rows are built again under the finger, which would go on with another one: the row
+    /// is left as at a release, and that finger has no effect until it lifts.
+    pub fn rebuilt(&mut self) {
+        if matches!(self.drag, Drag::Row(_)) {
+            self.released();
+            self.drag = Drag::Other;
+        }
+    }
+
     /// A press and its release on `row`, (`dx`, `dy`) apart: whether the row takes it as a
     /// tap. Inside a list that scrolls, a swipe quicker than the delay before a press reaches
     /// the row arrives this way.
@@ -210,6 +219,25 @@ mod tests {
         swipe.close();
         dragged(&mut swipe, 0, &[(-1.0, 0.0)]);
         assert_eq!(swipe, RowSwipe::default());
+    }
+
+    #[test]
+    fn rows_built_again_leave_the_finger_without_effect() {
+        for (shown, open) in [(0.9, Some(1)), (0.3, None)] {
+            let mut swipe = RowSwipe::default();
+            swipe.moved(1, -shown, 0.0);
+            swipe.rebuilt();
+            swipe.moved(1, -1.0, 0.0);
+            assert_eq!(swipe.row(), open, "{shown}");
+            swipe.released();
+            assert_eq!(swipe.row(), open, "{shown}");
+            swipe.moved(2, -1.0, 0.0);
+            assert_eq!(swipe.row(), Some(2), "the next finger is heard");
+        }
+        let mut still = open(1);
+        still.rebuilt();
+        still.moved(1, 0.9, 0.0);
+        assert_eq!(still.shown(), 1.0 - 0.9, "no finger was on the row");
     }
 
     #[test]

@@ -7,6 +7,7 @@ export struct ConfirmData {
     detail: string,
     cancel: string,
     ok: string,
+    ok-dim: bool,
     banner: bool,
     banner-title: string,
     banner-sub: string,
@@ -98,6 +99,7 @@ export component ConfirmPage inherits Rectangle {
         font-size: Theme.fs-title;
         font-weight: 600;
         max-lines: 2;
+        vertical-alignment: top;
     }
     Lines {
         x: Theme.qc-x;
@@ -125,6 +127,8 @@ export component ConfirmPage inherits Rectangle {
         height: Theme.qc-btn-h;
         text: root.data.ok;
         strong: true;
+        inert: root.data.ok-dim;
+        opacity: root.data.ok-dim ? Theme.al-off : 1;
         clicked => {
             root.ok();
         }

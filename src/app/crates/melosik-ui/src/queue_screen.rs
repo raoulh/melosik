@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuOf, NowPlaying, UiCommand, UiUpdate,
+    CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuOf, NowPlaying, Ticket, UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 
@@ -59,6 +59,9 @@ pub struct QueueScreen {
     news: Option<HeldChange>,
     /// The track played from the sheet plays: Now Playing waits for the sheet to be gone.
     plays: bool,
+    /// The track of the sheet was moved after the one playing: the sheet has the banner that
+    /// says it.
+    plays_next: bool,
     left_alone: slint::Timer,
     settles: slint::Timer,
     /// Under "Server unreachable": the host and the next attempt.
@@ -87,6 +90,7 @@ impl QueueScreen {
             clearing: false,
             news: None,
             plays: false,
+            plays_next: false,
             left_alone: slint::Timer::default(),
             settles: slint::Timer::default(),
             server: String::new(),
@@ -106,22 +110,39 @@ impl QueueScreen {
     /// Returns whether Now Playing is to be shown: the track tapped plays.
     #[must_use]
     pub fn answer(&mut self, ui: &AppWindow, answer: LmsAnswer) -> bool {
-        let current = self.queue.current();
+        if self.answered_elsewhere(ui, &answer) {
+            return false;
+        }
+        let (current, generation) = (self.queue.current(), self.queue.generation());
         if !self.queue.answer(answer) {
             return false;
+        }
+        // The page read was the one of another playlist.
+        if self.queue.generation() != generation {
+            self.covers.clear();
+            if !self.queue.shown() {
+                self.placed = false;
+            }
         }
         self.follow_held();
         self.watch(ui);
         match self.queue.take_outcome() {
             Some(Outcome::Played) => {
                 self.failed = None;
-                // A page on its way out does not lead anywhere any more.
-                if ui.get_page() == Page::Queue && ui.get_sheet_rise() > 0.0 {
-                    self.plays = true;
-                } else if ui.get_page() == Page::Queue {
-                    self.show(ui);
-                    return true;
+                // A page on its way out does not lead anywhere any more, and a sheet opened
+                // since is not taken away.
+                if ui.get_page() == Page::Queue && !ui.get_sheet_open() {
+                    if ui.get_sheet_rise() > 0.0 {
+                        self.plays = true;
+                    } else {
+                        self.show(ui);
+                        return true;
+                    }
                 }
+            }
+            Some(Outcome::PlaysNext) => {
+                self.failed = None;
+                self.plays_next = true;
             }
             // Once the queue has left, nobody waits for this track any more. It is still shown
             // while it slides away, and may be turned round.
@@ -326,8 +347,10 @@ impl QueueScreen {
 
     fn fails(&mut self, outcome: Outcome) {
         self.failed = match outcome {
-            Outcome::Played => None,
+            Outcome::Played | Outcome::PlaysNext => None,
             Outcome::Failed(why) => Some((Label::CouldntPlay, why)),
+            // LMS may have done it all the same.
+            Outcome::EditFailed(why @ LmsFailure::Expired) => Some((Label::NoResponse, why)),
             Outcome::EditFailed(why) => Some((Label::CouldntAct, why)),
         };
     }
@@ -339,8 +362,8 @@ impl QueueScreen {
         };
         if self.holder == Holder::Swipe {
             match change {
-                // The rows are built again: the finger that moved this one is not heard any more.
-                HeldChange::Searching => self.swipe.released(),
+                // Slint goes on with the finger and the index of its press, now another track's.
+                HeldChange::Searching => self.swipe.rebuilt(),
                 HeldChange::Found(to) => self.swipe.follow(to as usize),
                 HeldChange::Marked | HeldChange::Lost => {}
             }
@@ -366,6 +389,27 @@ impl QueueScreen {
     /// move too: the sheet has the banner that says it.
     pub(crate) fn take_news(&mut self) -> Option<HeldChange> {
         self.news.take()
+    }
+
+    /// Whether the banner that says that the track of the sheet plays next is to be shown.
+    pub(crate) fn take_plays_next(&mut self) -> bool {
+        std::mem::take(&mut self.plays_next)
+    }
+
+    /// The command of a menu that changes the queue was sent: the rows may be out of date.
+    pub(crate) fn changed_elsewhere(&mut self, ui: &AppWindow, ticket: Ticket) {
+        self.queue.changed_elsewhere(ticket);
+        self.show(ui);
+    }
+
+    /// Whether `answer` is the one of a command that the queue waits for without having sent it.
+    pub(crate) fn answered_elsewhere(&mut self, ui: &AppWindow, answer: &LmsAnswer) -> bool {
+        let ours = self.queue.answered_elsewhere(answer);
+        if ours {
+            self.watch(ui);
+            self.show(ui);
+        }
+        ours
     }
 
     /// Bounds the wait for the new playlist of an edit.
@@ -408,13 +452,14 @@ impl QueueScreen {
         }
         self.holder = Holder::Sheet;
         self.plays = false;
+        self.news = None;
         Some(item)
     }
 
-    /// The same for the track held, wherever it is now.
+    /// The same for the track held, wherever it is now: maybe out of the pages kept.
     pub(crate) fn held_item(&self) -> Option<(MenuOf, bool)> {
-        let (_, of, moves) = self.item(self.queue.held()?)?;
-        Some((of, moves))
+        let of = self.queue.held_track()?.menu(self.queue.held()?)?;
+        Some((of, self.queue.total() > 1))
     }
 
     fn item(&self, index: u32) -> Option<(Head, MenuOf, bool)> {
@@ -428,9 +473,10 @@ impl QueueScreen {
         Some((head, of, self.queue.total() > 1))
     }
 
-    /// Whether the keys of the sheet that act on the track held take a press.
-    pub(crate) fn takes_no_act(&self) -> bool {
-        self.queue.busy() || self.queue.held().is_none()
+    /// Whether the keys of a sheet that name a track by its index take no press. `on_row`: the
+    /// sheet is the one of the track held.
+    pub(crate) fn takes_no_act(&self, on_row: bool) -> bool {
+        self.queue.busy() || on_row && self.queue.held().is_none()
     }
 
     /// How many tracks the menu of the whole queue is about, when it may open.
@@ -457,16 +503,19 @@ impl QueueScreen {
     /// What was chosen in the sheet, on the track held for it.
     pub(crate) fn act(&mut self, ui: &AppWindow, act: QueueAct) {
         let held = self.queue.held();
-        let title = held.and_then(|i| self.queue.row(i)).map(|r| r.title);
+        let track = self.queue.held_track().filter(|_| held.is_some());
+        let title = track.map(|t| t.title.clone());
         match (act, title) {
             (QueueAct::Move, Some(title)) => {
-                self.holder = Holder::Move {
-                    title: title.to_owned(),
-                };
+                self.holder = Holder::Move { title };
                 self.touched(ui);
             }
             (QueueAct::Play, _) => {
                 let command = held.and_then(|i| self.queue.play(i));
+                self.run(ui, command);
+            }
+            (QueueAct::PlayNext, _) => {
+                let command = self.queue.play_held_next();
                 self.run(ui, command);
             }
             (QueueAct::Remove, _) => {
@@ -722,6 +771,7 @@ impl QueueScreen {
             detail: self.lang.clears(self.queue.total()).into(),
             cancel: self.label(Label::Cancel).into(),
             ok: self.label(Label::Clear).into(),
+            ok_dim: self.queue.busy(),
             ..ConfirmData::default()
         });
     }

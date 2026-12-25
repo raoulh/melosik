@@ -1322,6 +1322,7 @@ fn long_question() -> ConfirmData {
         detail: "06:45 · Mon, Tue, Wed, Thu, Fri · Radio Nova Classics".into(),
         cancel: "Keep it".into(),
         ok: "Delete now".into(),
+        ok_dim: false,
         banner: true,
         banner_title: "Couldn’t do that right now".into(),
         banner_sub: Default::default(),

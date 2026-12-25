@@ -282,7 +282,7 @@ impl Lang {
             (Lang::En, NowPlaying) => "Now playing",
             (Lang::Fr, NowPlaying) => "Lecture en cours",
             (Lang::En, Queue) => "Queue",
-            (Lang::Fr, Queue) => "File d'attente",
+            (Lang::Fr, Queue) => "File d’attente",
             (Lang::En, Alarms) => "Alarms",
             (Lang::Fr, Alarms) => "Réveils",
             (Lang::En, Settings) => "Settings",
@@ -390,7 +390,7 @@ impl Lang {
             (Lang::En, ClearQueue) => "Clear queue",
             (Lang::Fr, ClearQueue) => "Vider la file",
             (Lang::En, ClearQueueAsk) => "Clear the queue?",
-            (Lang::Fr, ClearQueueAsk) => "Vider la file d’attente ?",
+            (Lang::Fr, ClearQueueAsk) => "Vider la file d’attente\u{a0}?",
             (Lang::En, Clear) => "Clear",
             (Lang::Fr, Clear) => "Vider",
             (Lang::En, QueueChanged) => "The queue has changed",
@@ -1167,6 +1167,11 @@ mod tests {
         );
         assert_eq!(Lang::En.queue_of(1), "Queue, 1 track");
         assert_eq!(Lang::Fr.queue_of(18), "File d’attente, 18 titres");
+        assert_eq!(Lang::Fr.label(Label::Queue), "File d’attente");
+        assert_eq!(
+            Lang::Fr.label(Label::ClearQueueAsk),
+            "Vider la file d’attente\u{a0}?"
+        );
         assert_eq!(
             Lang::En.clears(18),
             "18 tracks will be removed and the music stops."

@@ -21,7 +21,9 @@ pub enum HeldChange {
 }
 
 pub(super) struct Held {
-    track: i64,
+    id: i64,
+    /// As it was read last: a track found far from the rows shown is not among those kept.
+    track: Track,
     pub(super) index: u32,
     search: Option<Search>,
 }
@@ -33,12 +35,18 @@ struct Search {
 }
 
 impl Held {
-    pub(super) fn new(track: i64, index: u32) -> Self {
-        Self {
-            track,
+    /// `None` for a track without an id: it could not be found again.
+    pub(super) fn new(track: &Track, index: u32) -> Option<Self> {
+        Some(Self {
+            id: track.id?,
+            track: track.clone(),
             index,
             search: None,
-        }
+        })
+    }
+
+    pub(super) fn track(&self) -> &Track {
+        &self.track
     }
 
     pub(super) fn searching(&self) -> bool {
@@ -68,13 +76,14 @@ impl Held {
         let search = self.search.as_mut()?;
         let asked = search.pages.iter().position(|p| *p == page)?;
         search.pages.remove(asked);
-        for (index, _) in (offset..)
+        for (index, track) in (offset..)
             .zip(items)
-            .filter(|(_, track)| track.id == Some(self.track))
+            .filter(|(_, track)| track.id == Some(self.id))
         {
             if search.found.replace(index).is_some() {
                 return Some(HeldChange::Lost);
             }
+            self.track = track.clone();
         }
         if !search.pages.is_empty() {
             return None;

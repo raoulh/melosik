@@ -22,7 +22,7 @@ impl Rig {
     }
 
     /// LMS says the queue is another one, which starts with the track playing.
-    fn says(&self, ids: &[u32], stamp: f64) {
+    pub(super) fn says(&self, ids: &[u32], stamp: f64) {
         let mut np = playing(0, ids.len() as u32, stamp);
         if ids.is_empty() {
             (np.index, np.track) = (None, None);
@@ -31,7 +31,7 @@ impl Rig {
     }
 
     /// Answers the page asked last.
-    fn reads(&self, ids: &[u32]) {
+    pub(super) fn reads(&self, ids: &[u32]) {
         let asked = self.last();
         assert!(matches!(asked.action, LmsAction::QueuePage { .. }));
         self.answer(&asked, Ok(LmsReply::Queue(listed(ids, 0))));
@@ -51,11 +51,11 @@ impl Rig {
     }
 
     /// Which of the three keys are dimmed.
-    fn dims(&self) -> Vec<bool> {
+    pub(super) fn dims(&self) -> Vec<bool> {
         self.ui.get_sheet_keys().iter().map(|k| k.dim).collect()
     }
 
-    fn swipe(&self, index: i32) -> bool {
+    pub(super) fn swipe(&self, index: i32) -> bool {
         self.ui.invoke_queue_swiped(index, -0.5, 0.0);
         self.ui.invoke_queue_swiped(index, -1.0, 0.0);
         self.ui.invoke_queue_swipe_released();
@@ -68,9 +68,9 @@ pub(super) fn track_menu() -> ItemMenu {
     ItemMenu {
         title: None,
         known: vec![
-            (KnownAction::Play, command("playlist jump", false)),
-            (KnownAction::PlayNext, command("playlistcontrol", false)),
-            (KnownAction::Remove, command("playlist delete", false)),
+            (KnownAction::Play, command("playlist jump 3", false)),
+            (KnownAction::PlayNext, command("playlist move 3 1", false)),
+            (KnownAction::Remove, command("playlist delete 3", false)),
         ],
         entries: vec![ItemEntry {
             text: "Save to Favorites".into(),
@@ -79,7 +79,7 @@ pub(super) fn track_menu() -> ItemMenu {
     }
 }
 
-fn changed() -> Option<(String, String, bool)> {
+pub(super) fn changed() -> Option<(String, String, bool)> {
     Some(("The queue has changed".into(), String::new(), true))
 }
 
@@ -179,19 +179,11 @@ fn remove_asks_nothing_more() {
 
 #[test]
 fn the_rows_move_aside_again_after_the_sheet() {
-    for leave in [
-        (|rig: &Rig| rig.down()) as fn(&Rig),
-        |rig| {
-            rig.ui.invoke_sheet_key(1);
-            assert_eq!(rig.last().ticket.lane, Lane::ItemRun);
-            rig.gone();
-        },
-        |rig| {
-            rig.ui.invoke_sheet_row(1);
-            assert_eq!(rig.last().ticket.lane, Lane::ItemRun);
-            rig.gone();
-        },
-    ] {
+    for leave in [(|rig: &Rig| rig.down()) as fn(&Rig), |rig| {
+        rig.ui.invoke_sheet_row(1);
+        assert_eq!(rig.last().ticket.lane, Lane::ItemRun);
+        rig.gone();
+    }] {
         let rig = Rig::queue(&[0, 1, 2, 3, 4]);
         rig.row_menu(3, track_menu());
         assert!(!rig.swipe(2), "the sheet is over the list");

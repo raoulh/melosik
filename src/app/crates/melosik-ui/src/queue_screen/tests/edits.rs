@@ -447,3 +447,33 @@ fn a_move_reads_a_finger_that_drifted_as_no_tap() {
     rig.ui.invoke_queue_remove(3);
     assert!(rig.fresh().is_empty());
 }
+
+#[test]
+fn an_edit_that_waited_too_long_says_no_response() {
+    let rig = Rig::new();
+    rig.open(0, 5);
+    moving(&rig, 1);
+    tap(&rig, 3);
+    rig.reply(rig.fresh()[0].0, Err(LmsFailure::Expired));
+    assert_eq!(rig.data().banner_title, "No response");
+}
+
+#[test]
+fn clear_is_dimmed_during_an_edit() {
+    let rig = Rig::new();
+    rig.open(0, 5);
+    swipe(&rig, 1, 1.0);
+    rig.ui.invoke_queue_remove(1);
+    clearing(&rig);
+    assert!(rig.ui.get_queue_confirm().ok_dim);
+    let edit = rig.fresh()[0].0;
+    rig.ui.invoke_queue_clear_ok();
+    assert!(rig.fresh().is_empty());
+    assert!(rig.ui.get_queue_confirm().open, "the question stays");
+    rig.reply(edit, Ok(LmsReply::Done));
+    assert!(rig.ui.get_queue_confirm().ok_dim);
+    becomes(&rig, &[0, 2, 3, 4], 0, 2.0);
+    assert!(!rig.ui.get_queue_confirm().ok_dim);
+    rig.ui.invoke_queue_clear_ok();
+    assert_eq!(rig.fresh()[0].1, LmsAction::QueueClear);
+}

@@ -126,6 +126,7 @@ impl Model {
             detail: Lang::alarm_line(&row.time, &row.label).into(),
             cancel: lang.label(Label::Cancel).into(),
             ok: lang.label(Label::Delete).into(),
+            ok_dim: false,
             banner: banner.is_some(),
             banner_title: banner_title.into(),
             banner_sub: banner_sub.into(),

@@ -708,8 +708,11 @@ impl Screens {
             },
             Lane::ItemMenu | Lane::ItemRun => match &self.sheet {
                 Some(sheet) => {
+                    self.queue.borrow_mut().answered_elsewhere(ui, &answer);
                     let shown = self.browse.borrow().browse().shown_level();
-                    sheet.borrow_mut().answer(ui, &answer, shown)
+                    let then = sheet.borrow_mut().answer(ui, &answer, shown);
+                    self.tell_sheet(ui);
+                    then
                 }
                 None => Then::Stay,
             },
@@ -742,9 +745,10 @@ impl Screens {
         let Some(sheet) = &self.sheet else {
             return;
         };
-        let (change, item, total) = {
+        let (change, plays_next, item, total) = {
             let mut queue = self.queue.borrow_mut();
-            (queue.take_news(), queue.held_item(), queue.total())
+            let (change, plays_next) = (queue.take_news(), queue.take_plays_next());
+            (change, plays_next, queue.held_item(), queue.total())
         };
         let gone = {
             let sheet = sheet.borrow();
@@ -755,6 +759,11 @@ impl Screens {
             ui.invoke_sheet_close();
         }
         let mut sheet = sheet.borrow_mut();
+        if plays_next {
+            sheet.plays_next(ui);
+        }
+        let busy = self.queue.borrow().takes_no_act(sheet.on_row());
+        sheet.set_busy(ui, busy);
         if let Some(change) = change {
             sheet.queue_changed(ui, change, item);
         }

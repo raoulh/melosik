@@ -241,3 +241,76 @@ fn cancel_and_back_leave_the_move_and_stay_on_the_page() {
         }
     }
 }
+
+/// The moves of a finger already down, by `dx` from `from`.
+fn drag(rig: &Rig, pace: u64, from: (f32, f32), dxs: [f32; 2]) {
+    for dx in dxs {
+        rig.ui
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(from.0 + dx, from.1),
+            });
+        rig.wait(Duration::from_millis(pace));
+    }
+}
+
+#[test]
+fn a_finger_whose_row_was_built_again_moves_no_other() {
+    for tracks in LISTS {
+        for pace in PACES {
+            let rig = on(tracks);
+            press(&rig.ui, row(2));
+            // A list that scrolls keeps a press for itself first: the row must have it.
+            let delay = if tracks == LISTS[1] { 120 } else { pace };
+            rig.wait(Duration::from_millis(delay));
+            drag(&rig, pace, row(2), [-60.0, -120.0]);
+            let held = rig.ui.get_queue_swipe();
+            assert!(held.row == 2 && held.shown > 0.0, "{tracks}, {pace} ms");
+            // Track 2 is now second, and the finger over track 3.
+            let after: Vec<u32> = (1..tracks).collect();
+            rig.says(&after, 2.0);
+            rig.reads(&after);
+            list(&rig);
+            drag(&rig, pace, row(2), [-130.0, -200.0]);
+            let end = (row(2).0 - 200.0, row(2).1);
+            release(&rig.ui, end);
+            rig.ui
+                .window()
+                .dispatch_event(slint::platform::WindowEvent::PointerExited);
+            rig.wait(Duration::from_millis(pace));
+            let open = open_row(&rig);
+            assert!(open != Some(2), "{tracks}, {pace} ms: another track");
+            list(&rig);
+            finger(&rig.ui, 16, &line(row(3), (-130.0, 0.0)));
+            assert_eq!(
+                open_row(&rig),
+                Some(3),
+                "{tracks}, {pace} ms: the next finger"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_hint_of_a_move_takes_its_taps() {
+    for tracks in LISTS {
+        let rig = moving(tracks);
+        let sent = rig.sent();
+        tap(&rig, (300.0, 664.0));
+        assert_eq!(rig.sent(), sent, "{tracks}");
+        assert!(rig.ui.get_queue_data().moving, "{tracks}");
+    }
+}
+
+#[test]
+fn the_last_place_scrolls_clear_of_the_hint() {
+    let rig = moving(20);
+    for _ in 0..8 {
+        finger(&rig.ui, 16, &line(row(4), (0.0, -400.0)));
+        rig.wait(Duration::from_secs(2));
+        list(&rig);
+    }
+    tap(&rig, (300.0, 548.0));
+    let last = LmsAction::QueueMove { from: 1, to: 19 };
+    assert_eq!(rig.last().action, last);
+}

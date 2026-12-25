@@ -20,6 +20,8 @@ pub enum Outcome {
     Failed(LmsFailure),
     /// A move, a removal or the clearing was refused: the queue is as it was.
     EditFailed(LmsFailure),
+    /// The track held was moved after the one playing.
+    PlaysNext,
 }
 
 /// What a player state changes on the page.
@@ -44,22 +46,31 @@ pub struct Row<'a> {
 enum Want {
     Page(u32),
     Play(u32),
-    Move { from: u32, to: u32 },
+    Move {
+        from: u32,
+        to: u32,
+    },
+    PlayNext(u32),
     Remove(u32),
     Clear,
+    /// The command of a menu, sent on another lane.
+    Elsewhere,
 }
 
 impl Want {
     /// Changes the indexes of the queue.
     fn edits(self) -> bool {
-        matches!(self, Self::Move { .. } | Self::Remove(_) | Self::Clear)
+        !matches!(self, Self::Page(_) | Self::Play(_))
     }
 
     /// The row it acts on.
     fn row(self) -> Option<u32> {
         match self {
-            Self::Play(index) | Self::Remove(index) | Self::Move { from: index, .. } => Some(index),
-            Self::Page(_) | Self::Clear => None,
+            Self::Play(index)
+            | Self::Remove(index)
+            | Self::PlayNext(index)
+            | Self::Move { from: index, .. } => Some(index),
+            Self::Page(_) | Self::Clear | Self::Elsewhere => None,
         }
     }
 }
@@ -85,8 +96,10 @@ pub struct Queue {
     rows: Paged<Track>,
     failure: Option<LmsFailure>,
     current: Option<u32>,
-    /// The playlist as the player state last gave it: its timestamp and its length.
+    /// The playlist as the player state or a page last gave it: its timestamp and its length.
     stamp: (Option<f64>, u32),
+    /// The server has given its stamp.
+    known: bool,
     /// Changes when the rows stop being those shown: on entering and on a reload.
     generation: u64,
     outcome: Option<Outcome>,
@@ -95,6 +108,10 @@ pub struct Queue {
     /// An edit LMS took, whose new playlist has not come yet: the rows shown are the old ones,
     /// an index read on them would name another track.
     settling: Option<Want>,
+    /// The commands that change the playlist and whose answer the page does not wait for, each
+    /// with whether the playlist changed since: those of the menus, and an edit whose page was
+    /// left.
+    elsewhere: Vec<(Ticket, bool)>,
     held: Option<Held>,
     held_change: Option<HeldChange>,
 }
@@ -116,10 +133,12 @@ impl Queue {
             failure: None,
             current: None,
             stamp: (None, 0),
+            known: false,
             generation: 0,
             outcome: None,
             changed: false,
             settling: None,
+            elsewhere: Vec::new(),
             held: None,
             held_change: None,
         }
@@ -136,10 +155,17 @@ impl Queue {
     }
 
     /// Neither is shown: nothing more is asked. An answer still on its way is kept only if it
-    /// was asked ahead.
+    /// was asked ahead. An edit goes on: the indexes known elsewhere are out of date as well.
     pub fn leave(&mut self) {
         if self.role == Role::Shown {
+            let settling = self.settling;
+            if let Some((ticket, want)) = self.pending
+                && want.edits()
+            {
+                self.elsewhere.push((ticket, self.changed));
+            }
             self.forget();
+            self.settling = settling;
         }
         self.failure = None;
         self.role = Role::Away;
@@ -183,6 +209,8 @@ impl Queue {
     /// with the same timestamp and count. The player state has its own update.
     pub fn server_changed(&mut self) {
         self.forget();
+        self.elsewhere.clear();
+        self.known = false;
         self.generation += 1;
     }
 
@@ -201,7 +229,7 @@ impl Queue {
         let moved = current != self.current;
         self.current = current;
         let changed = stamp != self.stamp;
-        self.stamp = stamp;
+        self.restamp(stamp);
         if self.away() {
             if changed {
                 self.forget();
@@ -220,9 +248,19 @@ impl Queue {
             }
             return Change::Mark;
         }
-        self.changed = true;
         self.reload(np.tracks);
         Change::Reload
+    }
+
+    fn restamp(&mut self, stamp: (Option<f64>, u32)) {
+        self.known = true;
+        if stamp != self.stamp {
+            self.stamp = stamp;
+            self.changed = true;
+            for (_, changed) in &mut self.elsewhere {
+                *changed = true;
+            }
+        }
     }
 
     /// The rows shown are those of an older playlist: they are read again.
@@ -280,7 +318,8 @@ impl Queue {
         if self.away()
             || !self.network_up
             || self.pending.is_some()
-            || self.settling.is_some()
+            // Without any row yet, the page read tells whether the new playlist is there.
+            || self.settling.is_some() && self.rows.total().is_some()
             || self.failure.is_some()
         {
             return None;
@@ -307,17 +346,39 @@ impl Queue {
     }
 
     /// Plays the track at `index`, at once, whatever is read; not while an edit is under way.
+    /// The track held may be out of the pages kept.
     pub fn play(&mut self, index: u32) -> Option<UiCommand> {
-        self.rows.get(index)?;
-        if self.editing() {
+        let known = self.rows.get(index).is_some() || self.held() == Some(index);
+        if !known || self.editing() {
             return None;
         }
         self.outcome = None;
         Some(self.send(Want::Play(index), LmsAction::QueuePlay(index)))
     }
 
+    /// The playlist changes: an index known here may name another track.
     fn editing(&self) -> bool {
-        self.settling.is_some() || matches!(self.pending, Some((_, want)) if want.edits())
+        self.settling.is_some()
+            || !self.elsewhere.is_empty()
+            || matches!(self.pending, Some((_, want)) if want.edits())
+    }
+
+    /// The command of a menu that changes the playlist was sent, under `ticket`.
+    pub fn changed_elsewhere(&mut self, ticket: Ticket) {
+        self.elsewhere.push((ticket, false));
+    }
+
+    /// Returns whether `answer` is the one of a command sent elsewhere.
+    pub fn answered_elsewhere(&mut self, answer: &LmsAnswer) -> bool {
+        let of = |(ticket, _): &(Ticket, bool)| *ticket == answer.ticket;
+        let Some(at) = self.elsewhere.iter().position(of) else {
+            return false;
+        };
+        let (_, changed) = self.elsewhere.remove(at);
+        if answer.result.is_ok() && !changed && self.settling.is_none() {
+            self.settling = Some(Want::Elsewhere);
+        }
+        true
     }
 
     /// A command of the user is under way: no edit is taken meanwhile.
@@ -345,14 +406,18 @@ impl Queue {
         self.held = self
             .rows
             .get(index)
-            .and_then(|track| track.id)
-            .map(|id| Held::new(id, index));
+            .and_then(|track| Held::new(track, index));
         self.held.is_some()
     }
 
     pub fn release(&mut self) {
         self.held = None;
         self.held_change = None;
+    }
+
+    /// The track held, kept even when its row is not.
+    pub fn held_track(&self) -> Option<&Track> {
+        self.held.as_ref().map(Held::track)
     }
 
     /// Where the track held is; not known while it is searched.
@@ -370,10 +435,27 @@ impl Queue {
     /// Moves the track held to the index `to`, the one it has afterwards.
     pub fn move_held(&mut self, to: u32) -> Option<UiCommand> {
         let from = self.held()?;
+        self.place_held(Want::Move { from, to }, from, to)
+    }
+
+    /// Moves the track held after the one playing.
+    pub fn play_held_next(&mut self) -> Option<UiCommand> {
+        let from = self.held()?;
+        let current = self.current?;
+        // Taken from above, it makes the current track go up by one.
+        let to = if from <= current {
+            current
+        } else {
+            current + 1
+        };
+        self.place_held(Want::PlayNext(from), from, to)
+    }
+
+    fn place_held(&mut self, want: Want, from: u32, to: u32) -> Option<UiCommand> {
         if self.rows.total().is_none_or(|total| to >= total) || from == to {
             return None;
         }
-        self.edit(Want::Move { from, to }, LmsAction::QueueMove { from, to })
+        self.edit(want, LmsAction::QueueMove { from, to })
     }
 
     /// Removes the track held.
@@ -456,6 +538,9 @@ impl Queue {
             (Want::Play(_), Ok(_)) => self.outcome = Some(Outcome::Played),
             (Want::Page(index), Ok(LmsReply::Queue(page))) => self.page(index, page),
             (want, Ok(_)) if want.edits() => {
+                if matches!(want, Want::PlayNext(_)) {
+                    self.outcome = Some(Outcome::PlaysNext);
+                }
                 if !self.changed {
                     self.settling = Some(want);
                 }
@@ -468,13 +553,28 @@ impl Queue {
 
     fn page(&mut self, index: u32, page: QueuePage) {
         self.failure = None;
+        // The first page may come before the player state, which then says the same playlist.
+        let known = self.known;
+        // An empty playlist has no timestamp.
+        let of = page.timestamp.filter(|_| page.total > 0);
+        let stamp = if of.is_none() && page.total == self.stamp.1 {
+            self.stamp
+        } else {
+            (of, page.total)
+        };
+        let changed = stamp != self.stamp;
+        self.restamp(stamp);
+        if known && changed {
+            self.reload(page.total);
+        }
         // A page without tracks says offset 0, whatever was asked.
         let offset = if page.items.is_empty() {
             index * MENU_PAGE
         } else {
             page.offset
         };
-        if let Some(current) = page.current {
+        // An emptied queue names no current track: the one known is gone.
+        if let Some(current) = page.current.or(self.current) {
             self.current = Some(current).filter(|c| *c < page.total);
             if self.role == Role::Ahead {
                 self.window_at_current();
@@ -501,9 +601,7 @@ impl Queue {
                 }
             }
             Want::Play(_) => self.outcome = Some(Outcome::Failed(failure)),
-            Want::Move { .. } | Want::Remove(_) | Want::Clear => {
-                self.outcome = Some(Outcome::EditFailed(failure));
-            }
+            _ => self.outcome = Some(Outcome::EditFailed(failure)),
         }
     }
 

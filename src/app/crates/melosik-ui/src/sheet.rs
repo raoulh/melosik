@@ -24,6 +24,7 @@ const MAX_RUNS: usize = 10;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QueueAct {
     Play,
+    PlayNext,
     Move,
     Remove,
     Clear,
@@ -116,7 +117,11 @@ pub const QUEUE_ROW: Offer = Offer {
             icon: SheetIcon::Play,
             done: None,
         },
-        PLAY_NEXT,
+        Look {
+            does: Does::Queue(QueueAct::PlayNext),
+            done: None,
+            ..PLAY_NEXT
+        },
         Look {
             does: Does::Queue(QueueAct::Move),
             label: Label::Move,
@@ -171,6 +176,16 @@ impl Choice {
     pub fn dim(&self) -> bool {
         self.act.is_none()
     }
+
+    /// Whether it names a track of the queue by its index, which is not to be trusted while the
+    /// queue changes. Clearing names none.
+    pub fn names_an_index(&self) -> bool {
+        match &self.act {
+            Some(Act::Queue(act)) => *act != QueueAct::Clear,
+            Some(Act::Run { command, .. } | Act::List { command, .. }) => command.names_an_index(),
+            None => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -220,6 +235,8 @@ struct Run {
     done: Option<Label>,
     plays: bool,
     changes: bool,
+    /// It changes the queue.
+    edits: bool,
     from: Option<u64>,
 }
 
@@ -353,7 +370,22 @@ impl Sheet {
         &self.content
     }
 
-    /// `busy`: the queue takes no command now.
+    /// Whether it is open on the menu of `of`.
+    pub fn is_of(&self, of: &MenuOf) -> bool {
+        self.of.as_ref() == Some(of)
+    }
+
+    /// Whether the command sent under `ticket` changes the queue.
+    pub fn edits(&self, ticket: Ticket) -> bool {
+        self.runs.iter().any(|r| r.ticket == ticket && r.edits)
+    }
+
+    /// The track of the sheet was moved after the one playing.
+    pub fn plays_next(&mut self, at: Duration) {
+        self.done(Label::PlaysNext, at);
+    }
+
+    /// `busy`: the queue takes no command that names a track by its index now.
     pub fn key(&mut self, index: usize, busy: bool) -> Option<Pressed> {
         let Content::Ready { keys, .. } = &self.content else {
             return None;
@@ -371,11 +403,10 @@ impl Sheet {
     }
 
     fn press(&mut self, choice: Choice, busy: bool) -> Option<Pressed> {
-        let act = choice.act?;
-        // Clearing is asked on another screen first.
-        if busy && matches!(act, Act::Queue(act) if act != QueueAct::Clear) {
+        if busy && choice.names_an_index() {
             return None;
         }
+        let act = choice.act?;
         // The keys can still be touched while the sheet slides out.
         if !std::mem::take(&mut self.open) {
             return None;
@@ -397,6 +428,7 @@ impl Sheet {
                         command.next_window.as_deref(),
                         Some("parent" | "grandparent")
                     ),
+                    edits: command.changes_the_queue(),
                     from: self.from,
                 });
                 Pressed::Run(request)
@@ -438,12 +470,7 @@ impl Sheet {
                 }
                 let done = run.as_ref().and_then(|r| r.done);
                 if let Some(title) = done {
-                    self.banner = Some(Banner {
-                        title,
-                        server: false,
-                        error: false,
-                        until: at + DONE_FOR,
-                    });
+                    self.done(title, at);
                 }
                 if let Some(run) = run.as_ref().filter(|r| r.plays) {
                     Answered::Plays { from: run.from }
@@ -456,6 +483,15 @@ impl Sheet {
                 }
             }
         }
+    }
+
+    fn done(&mut self, title: Label, at: Duration) {
+        self.banner = Some(Banner {
+            title,
+            server: false,
+            error: false,
+            until: at + DONE_FOR,
+        });
     }
 
     fn failed(&mut self, why: &LmsFailure, at: Duration) {
@@ -509,6 +545,7 @@ fn act(menu: &ItemMenu, look: &Look, offer: &Offer) -> Option<Act> {
             done: look.done,
         }),
         Does::Queue(QueueAct::Play) if menu.known(KnownAction::Play).is_none() => None,
+        Does::Queue(QueueAct::PlayNext) if menu.known(KnownAction::PlayNext).is_none() => None,
         Does::Queue(QueueAct::Move) if !offer.moves => None,
         Does::Queue(act) => Some(Act::Queue(act)),
     }

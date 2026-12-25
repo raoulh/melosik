@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
     Banner, DotsIcon, DragWatch, GripIcon, Header, HeaderLeft, HeaderRight, HoldTap, PlayIcon,
-    RevealedKey, Rule, Skeleton, StatePanel, Tap,
+    RevealedKey, Rule, Shield, Skeleton, StatePanel, Tap,
 } from "components.slint";
 import { RowSwipeData } from "alarms.slint";
 import { Thumb } from "browse.slint";
@@ -89,6 +89,8 @@ component QueueRowView inherits HoldTap {
     in property <QueueRow> data;
     in property <int> index;
     in property <bool> moving;
+    // The hint is over the place of the row, whose frame would show around it.
+    in property <bool> covered;
     // The menu key, as `held` does.
     callback menu;
     property <bool> keyed: root.data.menu && !root.moving;
@@ -165,7 +167,7 @@ component QueueRowView inherits HoldTap {
             height: Theme.ic;
         }
     }
-    if root.moving && !root.data.held: PlaceFrame {
+    if root.moving && !root.data.held && !root.covered: PlaceFrame {
         x: Theme.qu-place-x;
         y: Theme.qu-place-y;
         width: Theme.qu-place-w;
@@ -333,6 +335,11 @@ export component QueuePage inherits Rectangle {
                             data: r;
                             index: parent.index;
                             moving: root.data.moving;
+                            property <length> place: Theme.row-top + list.viewport-y
+                                + parent.y + Theme.qu-place-y;
+                            covered: root.data.moving && !root.data.banner
+                                && self.place + Theme.qu-place-h > Theme.qu-hint-y
+                                && self.place < Theme.qu-hint-y + Theme.qu-hint-h;
                             clicked => {
                                 if root.tapped(parent.index, self.drift-x / root.key-w,
                                         self.drift-y / root.key-w) {
@@ -372,6 +379,8 @@ export component QueuePage inherits Rectangle {
         drop-shadow-color: Theme.sh-done-shadow;
         drop-shadow-offset-y: Theme.sh-done-shadow-y;
         drop-shadow-blur: Theme.sh-done-shadow-blur;
+        // A tap on it is not one on the row it hides.
+        Shield { }
         GripIcon {
             x: parent.start;
             width: Theme.ic-s;

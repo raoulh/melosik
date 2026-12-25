@@ -263,6 +263,52 @@ fn music_of_another_server_is_paused_when_it_says_who_it_is_during_a_ring() {
     assert_eq!(identify(&mut s, server, 0, due() + 4 * SEC), []);
 }
 
+/// It is still buffered when the usual server is back, whose alarm it is not.
+#[test]
+fn music_of_another_server_is_not_taken_for_the_alarm_of_the_usual_one() {
+    let mut s = away();
+    s.on_input(Tick, due());
+    assert_eq!(sound(&s), Some(RingSound::Unreachable));
+    s.on_input(Player { playing: true }, due() + SEC);
+
+    let mut out = join(&mut s, home(), due() + 10 * SEC);
+    assert_eq!(s.standing(), Standing::Usual);
+    assert_eq!(out.iter().filter(|a| **a == DropStream).count(), 1);
+    out.extend(s.on_input(Tick, due() + MIN));
+    assert!(!out.contains(&StopLocal), "{out:?}");
+    assert_eq!(sound(&s), Some(RingSound::BuiltIn));
+
+    let out = s.on_input(Player { playing: true }, due() + 61 * SEC);
+    assert_eq!(out, [StopLocal]);
+    assert_eq!(sound(&s), Some(RingSound::Server));
+}
+
+#[test]
+fn music_left_before_the_alarm_does_not_count_as_heard_from_the_usual_server() {
+    let mut s = away();
+    s.on_input(Player { playing: true }, due() - MIN);
+    let out = join(&mut s, home(), due() - 10 * SEC);
+    assert!(!out.contains(&DropStream), "{out:?}");
+    s.on_input(Tick, due());
+    let out = s.on_input(Tick, due() + 30 * SEC);
+    assert_eq!(out, [PlayLocal { volume: 70 }]);
+}
+
+#[test]
+fn a_server_joined_again_at_its_address_keeps_its_stream() {
+    let mut s = at_home();
+    s.on_input(Tick, due());
+    s.on_input(Player { playing: true }, due() + SEC);
+    let mut out = join(&mut s, home(), due() + 10 * SEC);
+    out.extend(s.on_input(Tick, due() + 11 * SEC));
+    assert!(
+        !out.iter()
+            .any(|a| matches!(a, DropStream | StopLocal | PlayLocal { .. })),
+        "{out:?}"
+    );
+    assert_eq!(sound(&s), Some(RingSound::Server));
+}
+
 #[test]
 fn back_on_the_usual_server_the_copy_follows_it_again() {
     let mut s = away();

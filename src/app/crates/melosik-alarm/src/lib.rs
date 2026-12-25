@@ -655,7 +655,7 @@ impl Scheduler {
                 self.last_told = None;
             }
             AlarmInput::ServerAlarm(Some(alarm)) => self.server_told(alarm, now, &mut out),
-            AlarmInput::Joined(address) => self.join(address),
+            AlarmInput::Joined(address) => self.join(address, &mut out),
             AlarmInput::Identified { server, choice } => {
                 self.identified(server, choice, now, &mut out);
             }

@@ -316,7 +316,7 @@ async fn a_choice_by_hand_waits_for_its_server_to_say_who_it_is() {
     r.task.abort();
 }
 
-/// What was read is the list of the server that was there before it.
+/// The list read before came from the usual server, not from the one now at its address.
 #[tokio::test(start_paused = true)]
 async fn the_copy_is_not_read_from_a_server_that_took_the_address_of_the_usual_one() {
     let r = rig(None, None, 8).await;
@@ -401,6 +401,31 @@ async fn the_stream_of_another_server_is_paused_then_dropped_with_the_link_down(
     }
 }
 
+/// What is heard may never fall silent between the two streams.
+#[tokio::test(start_paused = true)]
+async fn only_a_new_stream_of_the_usual_server_takes_over_the_ring_at_its_return() {
+    let r = rig(None, None, 8).await;
+    let (lan, lists) = at_home(&r).await;
+    lan.set(OTHER, "two", &["b"]);
+    move_to(&r, OTHER).await;
+    rings(&r).await;
+    r.status.streams.fetch_add(1, Relaxed);
+    r.status.stream_audible.store(true, Relaxed);
+    tokio::time::sleep(TICK * 2).await;
+    r.commands();
+
+    move_to(&r, USUAL).await;
+    tokio::time::sleep(TICK * 60).await;
+    assert_eq!(owner(&r), AlarmsOwner::Joined);
+    assert_eq!(r.commands(), [PlayerCommand::Stop]);
+
+    r.status.streams.fetch_add(1, Relaxed);
+    tokio::time::sleep(TICK * 2).await;
+    assert_eq!(r.commands(), [PlayerCommand::StopLocal]);
+    lists.abort();
+    r.task.abort();
+}
+
 /// It may be the usual one, whose alarm a pause would stop.
 #[tokio::test(start_paused = true)]
 async fn a_server_that_did_not_say_who_it_is_is_silenced_here_and_told_nothing() {
@@ -408,6 +433,7 @@ async fn a_server_that_did_not_say_who_it_is_is_silenced_here_and_told_nothing()
         let r = rig(None, None, 8).await;
         let (_lan, lists) = at_home(&r).await;
         move_to(&r, OTHER).await;
+        r.status.streams.fetch_add(1, Relaxed);
         r.status.stream_audible.store(true, Relaxed);
         rings(&r).await;
         assert_eq!(ended(&r, end).await, SILENCED, "{end:?}");

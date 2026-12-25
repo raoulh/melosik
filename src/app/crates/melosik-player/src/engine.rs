@@ -418,6 +418,7 @@ impl<O: AudioOutput> Engine<O> {
     pub fn handle(&mut self, cmd: EngineCommand) {
         match cmd {
             EngineCommand::Stream(start, src) => {
+                self.status.streams.fetch_add(1, Relaxed);
                 if self.track.is_none() && self.queue.is_empty() {
                     self.drop_skip();
                 }

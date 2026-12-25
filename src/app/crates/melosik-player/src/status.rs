@@ -44,6 +44,8 @@ pub struct EngineStatus {
     /// Stops and pauses the server commanded while its stream played. A stream that ends or
     /// starves first is not counted: LMS also sends a stop after the last track.
     pub server_stops: AtomicU32,
+    /// Streams handed to the engine: tells a new one from what is left of the one before.
+    pub streams: AtomicU32,
     /// Bumped on every engine loop: the watchdog checks that it moves.
     pub beats: AtomicU64,
 }

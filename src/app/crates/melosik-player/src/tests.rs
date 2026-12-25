@@ -561,6 +561,21 @@ fn memory_stays_bounded_by_the_output_buffer() {
 }
 
 #[test]
+fn every_stream_handed_is_counted_and_nothing_else() {
+    let streams = |r: &Rig| EngineStatus::get(&r.status.streams);
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    assert_eq!(streams(&r), 0);
+    let _p = r.stream(start(raw_le(), true), &long(4), true);
+    r.until(&PlayerEvent::TrackStarted);
+    r.cmd(PlayerCommand::Pause);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.cmd(PlayerCommand::Stop);
+    assert_eq!(streams(&r), 1);
+    let _p = r.stream(start(raw_le(), true), &long(4), true);
+    assert_eq!(streams(&r), 2);
+}
+
+#[test]
 fn only_a_stop_or_pause_of_a_playing_stream_counts_as_a_server_stop() {
     let stops = |r: &Rig| EngineStatus::get(&r.status.server_stops);
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());

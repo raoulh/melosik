@@ -1202,6 +1202,9 @@ impl Alarm {
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut playing = false;
+        // Streams counted when the server changed: until the next one, what is heard is left
+        // of the server before.
+        let mut left: Option<u32> = None;
         let mut stops = status.server_stops.load(Relaxed);
         let mut server_open = true;
         // The controller may connect to a server before the player joins it.
@@ -1216,7 +1219,10 @@ impl Alarm {
                         let mut said = None;
                         if let Some(ip) = self.server.filter(|ip| self.last_server != Some(*ip)) {
                             self.leave_last_server();
-                            self.last_server = Some(ip);
+                            if self.last_server.replace(ip).is_some() {
+                                left = Some(status.streams.load(Relaxed));
+                                playing = false;
+                            }
                             said = early.take().filter(|news| news.from == Some(ip));
                             self.feed(AlarmInput::Joined(ip), clock()).await;
                         }
@@ -1242,7 +1248,8 @@ impl Alarm {
                         stops = now_stops;
                         self.feed(AlarmInput::ServerStop, now).await;
                     }
-                    let now_playing = status.stream_audible.load(Relaxed);
+                    left = left.filter(|n| *n == status.streams.load(Relaxed));
+                    let now_playing = left.is_none() && status.stream_audible.load(Relaxed);
                     if now_playing != playing {
                         playing = now_playing;
                         self.feed(AlarmInput::Player { playing }, now).await;

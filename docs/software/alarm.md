@@ -424,6 +424,8 @@ Limits:
 - a server chosen by hand is taken as the usual one even when it is a new LMS at a known address,
   but only until a server first says who it is after the choice. An LMS reinstalled later at that
   address is another server, to be chosen again on the screen, at the same address;
+- a choice of the address already joined is not saved before that server says who it is: a restart
+  of the app before that loses it, and it is to be made again;
 - between the join and the first reading, a server at the address of the usual one is taken for
   it. If another LMS took that address meanwhile, an answer owed may be told to it;
 - the name shown is the one of the discovery reply, asked once per address. A server that does not
@@ -441,7 +443,12 @@ A ring or a snooze in progress does not end because the player joins another ser
   old one: Arrêter is silent here. With a server found by the search, the answer is
   [kept for the usual one](#answer-given-while-the-server-is-away);
 - after a choice by hand, an alarm of the new server that comes due rings as usual, and takes the
-  place of that ring or of that snooze.
+  place of that ring or of that snooze;
+- what the server left was playing is dropped at the change: it is not taken for the alarm of the
+  new one, and is not heard when the built-in sound ends.
+
+Limit: music started during that ring by a server chosen by hand is not dropped at the end of the
+ring. It goes on once the built-in sound stops.
 
 A ring kept after a choice by hand stays apart from its first server, even once back there. It is
 saved with that mark: a restart takes it up again, before or after the list of the new server is

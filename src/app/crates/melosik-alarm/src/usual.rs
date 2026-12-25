@@ -95,11 +95,20 @@ impl Scheduler {
     /// The address alone is enough for the alarm of the usual server to ring with its stream:
     /// a server that does not tell who it is would otherwise never ring again. Its list is
     /// taken only once it did.
-    pub(super) fn join(&mut self, address: Ipv4Addr) {
+    pub(super) fn join(&mut self, address: Ipv4Addr, out: &mut Vec<AlarmAction>) {
         self.listed &= self.joined == Some(address);
         let moved = self.joined.replace(address).is_some_and(|a| a != address);
         if moved && self.usual.is_none() {
             self.leave_server();
+        }
+        if moved {
+            // What is still buffered came from the server left: it would pass for the alarm of
+            // this one.
+            self.playing = false;
+            self.stream_since = None;
+            if self.ring.is_some() {
+                out.push(AlarmAction::DropStream);
+            }
         }
         self.link = false;
         self.connected = false;

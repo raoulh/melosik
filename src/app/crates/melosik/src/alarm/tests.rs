@@ -2782,8 +2782,11 @@ async fn a_change_of_server_during_a_ring_gets_the_local_sound() {
         tokio::time::sleep(cfg().fallback_delay + TICK * 5).await;
         assert!(r.alarms.borrow().is_empty());
         let played = r.commands();
-        assert_eq!(played.len(), 1, "{lost}: {played:?}");
-        assert!(is_play(&played[0]) && r.ringing.borrow().is_some());
+        // What is left of the server before must not be heard once the local sound ends.
+        assert_eq!(played.len(), 2, "{lost}");
+        let (drop, play) = if lost { (1, 0) } else { (0, 1) };
+        assert_eq!(played[drop], PlayerCommand::Stop, "{lost}");
+        assert!(is_play(&played[play]) && r.ringing.borrow().is_some());
 
         r.status.stream_playing.store(true, Relaxed);
         r.inputs.send(AlarmInput::Stop).await.unwrap();

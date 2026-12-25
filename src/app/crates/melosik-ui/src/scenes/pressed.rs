@@ -8,6 +8,8 @@ pub struct Finger {
     pub at: (f32, f32),
     /// The finger has left after a tap: what is left is the mark of an unanswered action.
     pub lifted: bool,
+    /// After a whole tap at the same place, which only shows the key.
+    pub again: bool,
 }
 
 impl Finger {
@@ -23,6 +25,21 @@ const fn held(x: f32, y: f32) -> Finger {
     Finger {
         at: (x, y),
         lifted: false,
+        again: false,
+    }
+}
+
+const fn tapped(x: f32, y: f32) -> Finger {
+    Finger {
+        lifted: true,
+        ..held(x, y)
+    }
+}
+
+const fn tapped_then_held(x: f32, y: f32) -> Finger {
+    Finger {
+        again: true,
+        ..held(x, y)
     }
 }
 
@@ -65,6 +82,47 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         "night-amber-ringing",
         held(360.0, 587.0),
     ),
+    ("pressed-snooze-stop", "clock-snooze", held(360.0, 548.0)),
+    (
+        "pressed-snooze-stop-network-down",
+        "clock-snooze-network-down-fr",
+        held(360.0, 572.0),
+    ),
+    (
+        "night-amber-snooze-asked",
+        "night-amber-snooze",
+        tapped(360.0, 300.0),
+    ),
+    (
+        "night-white-snooze-asked",
+        "night-white-snooze",
+        tapped(360.0, 300.0),
+    ),
+    (
+        "night-red-snooze-asked",
+        "night-red-snooze",
+        tapped(360.0, 300.0),
+    ),
+    (
+        "night-amber-snooze-asked-fr",
+        "night-amber-snooze-fr",
+        tapped(360.0, 300.0),
+    ),
+    (
+        "night-white-snooze-asked-fr",
+        "night-white-snooze-fr",
+        tapped(360.0, 300.0),
+    ),
+    (
+        "night-red-snooze-asked-fr",
+        "night-red-snooze-fr",
+        tapped(360.0, 300.0),
+    ),
+    (
+        "pressed-night-snooze-stop",
+        "night-amber-snooze",
+        tapped_then_held(360.0, 600.0),
+    ),
     (
         "pressed-preview-key",
         "night-preview-amber",
@@ -88,14 +146,7 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         held(300.0, 535.0),
     ),
     ("pressed-dialog-key", "delete", held(507.0, 446.0)),
-    (
-        "pressed-waiting-row",
-        "queue",
-        Finger {
-            at: (360.0, 355.0),
-            lifted: true,
-        },
-    ),
+    ("pressed-waiting-row", "queue", tapped(360.0, 355.0)),
     ("pressed-keyboard-key", "name", held(648.0, 586.0)),
     ("pressed-keyboard-main", "name", held(610.0, 676.0)),
     (

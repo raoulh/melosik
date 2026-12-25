@@ -21,6 +21,10 @@ const SCREENS: &[(&str, usize)] = &[
     ("now-unreachable", 2),
     ("now-playing-volume", 3),
     ("clock-day", 3),
+    ("clock-snooze", 2),
+    ("clock-snooze-network-down", 3),
+    ("clock-snooze-network-down-fr", 3),
+    ("clock-snooze-no-server", 2),
     ("menu", 7),
     ("ringing", 2),
     ("night-amber", 0),
@@ -106,6 +110,9 @@ const SLIDING: &[&str] = &[
     "now-unreachable",
     "now-playing-volume",
     "clock-day",
+    "clock-snooze",
+    "clock-snooze-network-down",
+    "clock-snooze-no-server",
     "now-no-server",
     "clock-no-server",
     "clock-server-search",
@@ -308,6 +315,7 @@ fn a_page_slide_that_starts_on_a_key_never_lights_it() {
     for (name, key, dx) in [
         (PLAY.0, PLAY.1, 200.0),
         ("clock-day", (540.0, 540.0), -200.0),
+        ("clock-snooze", (540.0, 540.0), -200.0),
     ] {
         let frames = page_slide(name, key, dx);
         assert!(frames.first() != frames.last(), "{name}: did not slide");

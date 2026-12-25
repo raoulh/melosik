@@ -13,7 +13,7 @@ use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{
     AlarmDay, AlarmsOwner, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply, NextAlarm,
-    Ringing, UiUpdate,
+    Ringing, SnoozeEnd, UiUpdate,
 };
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
@@ -281,14 +281,17 @@ pub async fn next_alarm_card(
     }
 }
 
-/// Posts the alarm list, the player's switch for all of them, the ringing state, the snooze
-/// length and the default volume from the local alarm, so that the ring screen shows and the
-/// list is up to date without the network or the controller.
+/// Posts the alarm list, the player's switch for all of them, the ringing state, the end of the
+/// snooze, its length and the default volume from the local alarm, so that the ring screen shows
+/// and the list is up to date without the network or the controller.
 pub async fn alarm_screen(
     mut alarms: watch::Receiver<Vec<LocalAlarm>>,
     mut owner: watch::Receiver<AlarmsOwner>,
     mut alarms_on: watch::Receiver<bool>,
-    mut ringing: watch::Receiver<Option<Ringing>>,
+    (mut ringing, mut snoozed): (
+        watch::Receiver<Option<Ringing>>,
+        watch::Receiver<Option<SnoozeEnd>>,
+    ),
     mut snooze: watch::Receiver<Duration>,
     mut default_volume: watch::Receiver<Option<u8>>,
     bridge: Arc<Bridge>,
@@ -297,6 +300,7 @@ pub async fn alarm_screen(
     owner.mark_changed();
     alarms_on.mark_changed();
     ringing.mark_changed();
+    snoozed.mark_changed();
     snooze.mark_changed();
     default_volume.mark_changed();
     loop {
@@ -331,7 +335,21 @@ pub async fn alarm_screen(
                     return;
                 }
                 let ring = ringing.borrow_and_update().clone();
+                // Told before the ring screen goes: the clock under it would first show the next
+                // alarm.
+                if ring.is_none() {
+                    let end = *snoozed.borrow_and_update();
+                    bridge.post(UiUpdate::Snoozed(end));
+                }
                 bridge.post(UiUpdate::AlarmRinging(ring));
+            }
+            // After the ring, which covers the clock before the snooze it ends leaves it.
+            changed = snoozed.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let end = *snoozed.borrow_and_update();
+                bridge.post(UiUpdate::Snoozed(end));
             }
             changed = snooze.changed() => {
                 if changed.is_err() {

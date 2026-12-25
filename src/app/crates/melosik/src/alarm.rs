@@ -21,7 +21,7 @@ use melosik_alarm::{
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
     AlarmsOwner, ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayMode,
-    PlayerCommand, Ringing, ServerAlarm, ServerTarget, UiCommand,
+    PlayerCommand, Ringing, ServerAlarm, ServerTarget, SnoozeEnd, UiCommand,
 };
 use melosik_hal::{InputSource, OutputFormat, Rtc};
 use melosik_lms::client::Reply;
@@ -309,6 +309,8 @@ pub struct AlarmHandle {
     pub inputs: mpsc::Sender<AlarmInput>,
     /// The alarm ringing; `None` when none rings or one is snoozed.
     pub ringing: watch::Receiver<Option<Ringing>>,
+    /// The end of the snooze; `None` when none waits.
+    pub snoozed: watch::Receiver<Option<SnoozeEnd>>,
     /// The next ring, republished after every change; `None` when nothing is due.
     pub upcoming: watch::Receiver<Option<Upcoming>>,
     /// The local copy of the server alarms, republished after every change.
@@ -338,6 +340,7 @@ pub fn spawn(
 ) -> AlarmHandle {
     let (inputs, received) = mpsc::channel(16);
     let (ringing, rung) = watch::channel(None);
+    let (snoozed, snoozed_rx) = watch::channel(None);
     let (upcoming, next) = watch::channel(None);
     let (alarms, list) = watch::channel(Vec::new());
     let (alarms_on, on) = watch::channel(true);
@@ -406,6 +409,7 @@ pub fn spawn(
         owner: owner_tx,
         tell: Arc::new(move |ip, told| Box::pin(tell_server(ip, port(), mac, told))),
         start_timeout: START_TIMEOUT,
+        snoozed,
     };
     let beat = beats.clone();
     let news = link.news.inputs;
@@ -425,6 +429,7 @@ pub fn spawn(
     AlarmHandle {
         inputs,
         ringing: rung,
+        snoozed: snoozed_rx,
         upcoming: next,
         alarms: list,
         alarms_on: on,
@@ -1082,6 +1087,7 @@ pub struct Setup {
     pub tell: Teller,
     /// See [`START_TIMEOUT`].
     pub start_timeout: Duration,
+    pub snoozed: watch::Sender<Option<SnoozeEnd>>,
 }
 
 type RtcCell = Blocking<Box<dyn Rtc>, Option<SystemTime>>;
@@ -1097,6 +1103,7 @@ pub struct Alarm {
     sound: LocalSound,
     rtc: Option<RtcCell>,
     ringing: watch::Sender<Option<Ringing>>,
+    snoozed: watch::Sender<Option<SnoozeEnd>>,
     /// To the writer, so that the disk never holds the alarm.
     saves: watch::Sender<Option<Saved>>,
     writable: bool,
@@ -1169,6 +1176,7 @@ impl Alarm {
             sound,
             rtc,
             ringing,
+            snoozed: setup.snoozed,
             saves: setup.saves,
             writable,
             upcoming: setup.upcoming,
@@ -1441,11 +1449,7 @@ impl Alarm {
         self.order += 1;
     }
 
-    /// The ring and the ids to keep are published before the actions are run: a slow RTC must
-    /// hold neither the screen nor a command that would replace the alarm that rings. The sound
-    /// of a ring changes without any [`AlarmAction::Ringing`].
-    fn step(&mut self, input: AlarmInput, now: SystemTime) -> Vec<AlarmAction> {
-        let actions = self.scheduler.on_input(input, now);
+    fn publish_ring(&self) {
         let ringing = self.scheduler.ringing();
         self.ringing.send_if_modified(|current| {
             let changed = *current != ringing;
@@ -1454,6 +1458,27 @@ impl Alarm {
             }
             changed
         });
+    }
+
+    fn publish_snooze(&self) {
+        let snoozed = self.scheduler.snooze_end();
+        self.snoozed
+            .send_if_modified(|current| std::mem::replace(current, snoozed) != snoozed);
+    }
+
+    /// The ring and the ids to keep are published before the actions are run: a slow RTC must
+    /// hold neither the screen nor a command that would replace the alarm that rings. The sound
+    /// of a ring changes without any [`AlarmAction::Ringing`].
+    fn step(&mut self, input: AlarmInput, now: SystemTime) -> Vec<AlarmAction> {
+        let actions = self.scheduler.on_input(input, now);
+        // The ring screen covers the clock: what the snooze puts there changes under it.
+        if self.scheduler.is_ringing() {
+            self.publish_ring();
+            self.publish_snooze();
+        } else {
+            self.publish_snooze();
+            self.publish_ring();
+        }
         let kept = self.scheduler.kept_ids(now);
         self.kept.send_if_modified(|current| {
             let changed = *current != kept;

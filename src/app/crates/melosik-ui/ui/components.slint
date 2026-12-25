@@ -299,6 +299,24 @@ export component Tap inherits Rectangle {
     }
 }
 
+export component HoldBlock inherits Rectangle {
+    callback held;
+    in property <duration> length;
+    in property <bool> delayed;
+    in property <bool> dead;
+    in property <brush> held-fill;
+    Tap {
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.border-radius;
+        press-fill: root.held-fill;
+        clicked => {
+            root.held();
+        }
+    }
+    @children
+}
+
 // The clock of the long press, one finger at a time.
 export global Hold {
     // The press reached its row, late or not. All three answer 0 or false when nobody counts.

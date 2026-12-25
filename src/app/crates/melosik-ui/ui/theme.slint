@@ -474,6 +474,26 @@ export global Theme {
     out property <length> ck-search-y: 484px * scale;
     out property <length> ck-enter-y: 587px * scale;
 
+    // A pending snooze: the Clock, then the same under a banner, then the night Clock once
+    // touched.
+    out property <length> sn-line-y: 344px * scale;
+    out property <length> sn-line-h: 56px * scale;
+    out property <length> sn-block-y: 440px * scale;
+    out property <length> sn-under-line-y: 406px * scale;
+    out property <length> sn-under-line-h: 40px * scale;
+    out property <length> sn-under-block-y: 464px * scale;
+    out property <length> sn-ic-x: 40px * scale;
+    out property <color> sn-held: #e3d9dc;
+    out property <duration> sn-hold: 1s;
+    out property <length> sn-ask-time-top: 96px * scale;
+    out property <length> sn-ask-date-top: 306px * scale;
+    out property <length> sn-ask-line-y: 440px * scale;
+    out property <length> sn-key-y: 512px * scale;
+    out property <length> sn-key-h: 176px * scale;
+    out property <length> sn-key-ring: 3px * scale;
+    out property <length> sn-key-gap: 16px * scale;
+    out property <duration> sn-ask-time: 5s;
+
     // On-screen keyboard. The key and pad sizes are drawn from glyph subsets of build.rs, as
     // every character typed at `fs-kb-key` and the digits, dot and colon at `fs-kb-pad`.
     out property <length> fs-kb-key: 40px * scale;

@@ -217,7 +217,7 @@ fn unknown(lang: Lang) -> NetworkView {
     wifi(networks)
 }
 
-fn searching() -> NetworkView {
+pub(super) fn searching() -> NetworkView {
     with_wifi(wifi(Vec::new()), |wifi| {
         wifi.networks = None;
         wifi.searching = true;

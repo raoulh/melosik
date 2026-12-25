@@ -6,7 +6,7 @@ use std::time::Duration;
 use melosik_core::{
     AlarmsOwner, BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure,
     LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, Ringing,
-    SettingChange, SettingsView, Tickets, Track, UiCommand, UiUpdate,
+    SettingChange, SettingsView, SnoozeEnd, Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -103,6 +103,7 @@ pub struct Model {
     /// The night clock is shown.
     asleep: bool,
     snooze_min: u32,
+    snoozed: Option<SnoozeEnd>,
     alarms: Vec<LmsAlarm>,
     /// The player's switch over all its alarms: off, none rings and every row shows off.
     alarms_on: bool,
@@ -182,6 +183,7 @@ impl Model {
             transport_failure: None,
             ringing: None,
             snooze_min: DEFAULT_SNOOZE_MIN,
+            snoozed: None,
             asleep: false,
             alarms: Vec::new(),
             alarms_on: true,
@@ -657,6 +659,7 @@ impl Model {
             }
             UiUpdate::Ambient(ambient) => self.asleep = ambient.asleep,
             UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
+            UiUpdate::Snoozed(end) => self.snoozed = *end,
             UiUpdate::Alarms(list) => {
                 if self.alarms != *list {
                     self.swipe.close();
@@ -752,6 +755,19 @@ impl Model {
         }
     }
 
+    /// The end of the snooze and the minutes left. No minutes when they pass the length of a
+    /// snooze: the clock was put back, or the end is behind and the alarm has not said so yet.
+    fn snooze_left(&self, wall: &WallClock) -> Option<(String, Option<u32>)> {
+        const DAY: u32 = 24 * 60;
+        let end = self.snoozed?;
+        let minutes = |hour: u8, minute: u8| u32::from(hour) * 60 + u32::from(minute);
+        let left = (minutes(end.hour, end.minute) + DAY - minutes(wall.hour, wall.minute)) % DAY;
+        Some((
+            text::clock_time(end.hour, end.minute),
+            (left <= self.snooze_min + 1).then_some(left.max(1)),
+        ))
+    }
+
     pub fn clock_view(&self, wall: &WallClock, at: Duration) -> ClockData {
         let lang = self.lang;
         let mut data = ClockData {
@@ -772,6 +788,12 @@ impl Model {
             };
             data.alarm_label = lang.alarm_label(next.day, source).into();
         }
+        if let Some((time, left)) = self.snooze_left(wall) {
+            data.snoozed = true;
+            data.snooze_line = lang.snooze_line(&time, left).into();
+            data.stop = lang.label(Label::Stop).into();
+            data.stop_hold = lang.label(Label::PressAndHold).into();
+        }
         let no_server = self.no_server(at).filter(|_| self.network_up);
         if let Some(next) = no_server {
             data.no_server = true;
@@ -788,7 +810,7 @@ impl Model {
                 .into();
             data.enter = lang.label(Label::EnterServer).into();
             data.enter_sub = lang.label(Label::EnterServerWhere).into();
-            if let Some(next) = &self.next_alarm {
+            if let Some(next) = self.next_alarm.as_ref().filter(|_| !data.snoozed) {
                 let time = text::clock_time(next.hour, next.minute);
                 data.alarm_line = Lang::alarm_line(
                     lang.label(Label::NextAlarm),
@@ -1039,6 +1061,7 @@ impl Model {
 
     pub fn night_view(&self, wall: &WallClock) -> NightData {
         let next = self.next_alarm.as_ref();
+        let snooze = self.snooze_left(wall);
         NightData {
             time: text::clock_time(wall.hour, wall.minute).into(),
             date: self.lang.date(wall.weekday, wall.day, wall.month).into(),
@@ -1048,6 +1071,12 @@ impl Model {
                 .unwrap_or_default()
                 .into(),
             tint: self.settings.night_theme.into(),
+            snoozed: snooze.is_some(),
+            snooze_line: snooze
+                .map(|(time, _)| self.lang.snooze_line(&time, None))
+                .unwrap_or_default()
+                .into(),
+            stop: self.lang.label(Label::Stop).into(),
         }
     }
 
@@ -1379,6 +1408,121 @@ mod tests {
 
     fn settings(view: SettingsView) -> UiUpdate {
         UiUpdate::Settings(view)
+    }
+
+    fn snoozed(hour: u8, minute: u8) -> UiUpdate {
+        UiUpdate::Snoozed(Some(SnoozeEnd { hour, minute }))
+    }
+
+    fn next_at(hour: u8, minute: u8) -> UiUpdate {
+        UiUpdate::NextAlarm(Some(melosik_core::NextAlarm {
+            hour,
+            minute,
+            day: AlarmDay::Today,
+            source: "Radio Nova".into(),
+            built_in: false,
+        }))
+    }
+
+    fn line_at(m: &Model, minute: u8, hour: u8) -> Option<String> {
+        let wall = WallClock {
+            hour,
+            minute,
+            ..wall()
+        };
+        let clock = m.clock_view(&wall, S(0));
+        assert_eq!(clock.snoozed, m.night_view(&wall).snoozed);
+        clock.snoozed.then(|| clock.snooze_line.to_string())
+    }
+
+    #[test]
+    fn a_snooze_shows_its_end_and_the_minutes_left() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert_eq!(line_at(&m, 42, 6), None);
+        assert!(!m.night_view(&wall()).snoozed);
+        m.apply(&snoozed(6, 51), S(0));
+        for (minute, left) in [(42, 9), (43, 8), (50, 1), (51, 1)] {
+            let line = format!("Rings at 06:51 · in {left} min");
+            assert_eq!(line_at(&m, minute, 6), Some(line));
+        }
+        // Moved, by a second snooze or by the server.
+        m.apply(&snoozed(6, 54), S(0));
+        assert_eq!(
+            line_at(&m, 46, 6).as_deref(),
+            Some("Rings at 06:54 · in 8 min")
+        );
+        assert_eq!(m.night_view(&wall()).snooze_line, "Rings at 06:54");
+        m.apply(
+            &settings(SettingsView {
+                language: melosik_core::Language::French,
+                ..Default::default()
+            }),
+            S(0),
+        );
+        let clock = m.clock_view(&wall(), S(0));
+        assert_eq!(
+            (clock.stop.as_str(), clock.stop_hold.as_str()),
+            ("Arrêter", "Maintenir appuyé")
+        );
+        assert_eq!(m.night_view(&wall()).snooze_line, "Reprend à 06:54");
+        m.apply(&UiUpdate::Snoozed(None), S(0));
+        assert_eq!(line_at(&m, 46, 6), None);
+        assert_eq!(m.night_view(&wall()).snooze_line, "");
+    }
+
+    #[test]
+    fn a_snooze_over_midnight_counts_across_it() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&snoozed(0, 4), S(0));
+        assert_eq!(
+            line_at(&m, 55, 23).as_deref(),
+            Some("Rings at 00:04 · in 9 min")
+        );
+        assert_eq!(
+            line_at(&m, 3, 0).as_deref(),
+            Some("Rings at 00:04 · in 1 min")
+        );
+    }
+
+    #[test]
+    fn a_clock_set_during_a_snooze_never_shows_a_wrong_wait() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&snoozed(6, 51), S(0));
+        // Put back an hour, then past the end that the alarm has not rung for yet.
+        assert_eq!(line_at(&m, 42, 5).as_deref(), Some("Rings at 06:51"));
+        assert_eq!(line_at(&m, 52, 6).as_deref(), Some("Rings at 06:51"));
+        let mut m = Model::new(Lang::En, "lms").with_snooze_min(90);
+        m.apply(&snoozed(8, 12), S(0));
+        assert_eq!(
+            line_at(&m, 42, 6).as_deref(),
+            Some("Rings at 08:12 · in 90 min")
+        );
+    }
+
+    #[test]
+    fn a_snooze_is_told_from_the_alarm_due_before_its_end() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&next_at(6, 45), S(0));
+        m.apply(&snoozed(6, 51), S(0));
+        assert_eq!(
+            line_at(&m, 42, 6).as_deref(),
+            Some("Rings at 06:51 · in 9 min")
+        );
+        m.apply(&UiUpdate::Snoozed(None), S(0));
+        let clock = m.clock_view(&wall(), S(0));
+        assert!(!clock.snoozed);
+        assert_eq!(clock.alarm_time, "06:45");
+    }
+
+    #[test]
+    fn a_snooze_keeps_the_banner_of_a_lost_network() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&snoozed(6, 51), S(0));
+        m.apply(&UiUpdate::Network(false), S(0));
+        let clock = m.clock_view(&wall(), S(0));
+        assert!(clock.banner && clock.snoozed);
+        assert_eq!(clock.banner_title, "No network");
+        assert_eq!(clock.snooze_line, "Rings at 06:51 · in 9 min");
     }
 
     #[test]

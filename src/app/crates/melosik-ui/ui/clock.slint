@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    Backdrop, Banner, Button, Cover, GearIcon, Lines, MenuButton, MenuRow, NoteIcon, SearchIcon,
-    Tap, WarnIcon,
+    Backdrop, Banner, Button, Cover, GearIcon, HoldBlock, Lines, MenuButton, MenuRow, NoteIcon,
+    SearchIcon, StopIcon, Tap, WarnIcon,
 } from "components.slint";
 
 export enum PlayCard { track, nothing, warn }
@@ -33,6 +33,11 @@ export struct ClockData {
     enter-sub: string,
     // The next alarm, which the cards no longer show; empty when there is none.
     alarm-line: string,
+    // A snooze is pending: its end and the Stop block take the place of the cards or the rows.
+    snoozed: bool,
+    snooze-line: string,
+    stop: string,
+    stop-hold: string,
 }
 
 component Card inherits Tap {
@@ -75,6 +80,9 @@ export component ClockPage inherits Rectangle {
     callback search-server;
     callback enter-server;
     callback open-network;
+    // The alarm rings: the Stop block of the snooze must not reach it.
+    in property <bool> ringing;
+    callback stop-snooze;
 
     background: Theme.base;
     clip: true;
@@ -116,7 +124,7 @@ export component ClockPage inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if !root.data.no-server: Card {
+    if !root.data.no-server && !root.data.snoozed: Card {
         x: Theme.gap;
         key: root.data.alarm-key;
         clicked => {
@@ -163,7 +171,7 @@ export component ClockPage inherits Rectangle {
             }
         }
     }
-    if !root.data.no-server: Card {
+    if !root.data.no-server && !root.data.snoozed: Card {
         x: Theme.card-r-x;
         key: root.data.play-key;
         clicked => {
@@ -217,15 +225,15 @@ export component ClockPage inherits Rectangle {
     }
     if root.data.no-server: Banner {
         x: Theme.gap;
-        y: Theme.ck-none-y;
+        y: root.data.snoozed ? Theme.ck-banner-top : Theme.ck-none-y;
         width: root.width - 2 * Theme.gap;
-        height: Theme.ck-none-h;
-        icon-y: (Theme.ck-none-h - Theme.ic) / 2;
-        text-h: Theme.ck-none-h;
+        height: root.data.snoozed ? Theme.ck-banner-h : Theme.ck-none-h;
+        icon-y: (self.height - Theme.ic) / 2;
+        text-h: self.height;
         wrap: true;
         title: root.data.banner-title;
     }
-    if root.data.no-server: MenuRow {
+    if root.data.no-server && !root.data.snoozed: MenuRow {
         y: Theme.ck-search-y;
         label: root.data.search;
         strong: true;
@@ -236,7 +244,7 @@ export component ClockPage inherits Rectangle {
         }
         SearchIcon { }
     }
-    if root.data.no-server: MenuRow {
+    if root.data.no-server && !root.data.snoozed: MenuRow {
         y: Theme.ck-enter-y;
         label: root.data.enter;
         sub: root.data.enter-sub;
@@ -244,6 +252,65 @@ export component ClockPage inherits Rectangle {
             root.enter-server();
         }
         GearIcon { }
+    }
+    if root.data.snoozed: Text {
+        x: Theme.gap;
+        y: root.data.banner ? Theme.sn-under-line-y : Theme.sn-line-y;
+        width: Theme.ovl-w;
+        height: root.data.banner ? Theme.sn-under-line-h : Theme.sn-line-h;
+        text: root.data.snooze-line;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.data.snoozed: HoldBlock {
+        x: Theme.gap;
+        y: root.data.banner ? Theme.sn-under-block-y : Theme.sn-block-y;
+        width: Theme.ovl-w;
+        height: Theme.rg-stop-h;
+        border-radius: Theme.rg-radius;
+        background: Theme.rg-stop;
+        held-fill: Theme.sn-held;
+        length: Theme.sn-hold;
+        delayed: true;
+        dead: root.ringing;
+        held => {
+            root.stop-snooze();
+        }
+        StopIcon {
+            x: Theme.sn-ic-x;
+            y: (parent.height - self.height) / 2;
+            width: Theme.ic-l;
+            height: Theme.ic-l;
+            fill: Theme.rg-ink;
+        }
+        Text {
+            x: Theme.rg-text-x;
+            y: Theme.rg-stop-label-y;
+            width: Theme.rg-text-w;
+            height: Theme.lh-label;
+            text: root.data.stop;
+            color: Theme.rg-ink;
+            font-family: "Cantarell Label";
+            font-size: Theme.fs-label;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            x: Theme.rg-text-x;
+            y: Theme.rg-stop-detail-y;
+            width: Theme.rg-text-w;
+            height: Theme.lh-detail;
+            text: root.data.stop-hold;
+            color: Theme.rg-ink;
+            font-size: Theme.fs-body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
     if root.data.banner && !root.data.no-server: key := Tap {
         x: Theme.gap;

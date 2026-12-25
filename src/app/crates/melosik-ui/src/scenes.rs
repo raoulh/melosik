@@ -10,6 +10,7 @@ pub mod queue;
 mod server;
 mod settings;
 pub mod sheet;
+mod snooze;
 pub mod transition;
 mod volume;
 pub(crate) mod waveform;
@@ -1012,6 +1013,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(transition::all());
     scenes.extend(settings::all());
     scenes.extend(night::all());
+    scenes.extend(snooze::all(playing));
     scenes.extend(volume::all());
     scenes.extend(keyboard::all());
     scenes.extend(server::all());

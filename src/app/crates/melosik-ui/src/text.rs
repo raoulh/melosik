@@ -73,6 +73,7 @@ pub enum Label {
     Snooze,
     Stop,
     StopDetail,
+    PressAndHold,
     AddAlarm,
     AlarmsEmpty,
     Once,
@@ -348,7 +349,9 @@ impl Lang {
             (Lang::En, Stop) => "Stop",
             (Lang::Fr, Stop) => "Arrêter",
             (Lang::En, StopDetail) => "Turns this alarm off",
+            (Lang::En, PressAndHold) => "Press and hold",
             (Lang::Fr, StopDetail) => "Éteint ce réveil",
+            (Lang::Fr, PressAndHold) => "Maintenir appuyé",
             (Lang::En, AddAlarm) => "Add an alarm",
             (Lang::Fr, AddAlarm) => "Ajouter un réveil",
             (Lang::En, AlarmsEmpty) => "Add one to wake up to",
@@ -612,6 +615,18 @@ impl Lang {
         match self {
             Lang::En => format!("{minutes} min · resumes at {time}"),
             Lang::Fr => format!("{minutes} min · reprend à {time}"),
+        }
+    }
+
+    /// "Rings at {time} · in {n} min", the time alone when the minutes are not known.
+    pub fn snooze_line(self, time: &str, minutes: Option<u32>) -> String {
+        let (rings, within) = match self {
+            Lang::En => ("Rings at", "in"),
+            Lang::Fr => ("Reprend à", "dans"),
+        };
+        match minutes {
+            Some(n) => format!("{rings} {time} · {within} {n} min"),
+            None => format!("{rings} {time}"),
         }
     }
 
@@ -1017,6 +1032,7 @@ mod tests {
         Label::Snooze,
         Label::Stop,
         Label::StopDetail,
+        Label::PressAndHold,
         Label::AddAlarm,
         Label::AlarmsEmpty,
         Label::Once,
@@ -1126,8 +1142,8 @@ mod tests {
     #[test]
     fn every_label_is_translated() {
         for label in LABELS {
-            let en = Lang::En.label(label);
-            let fr = Lang::Fr.label(label);
+            let en = Lang::En.label(*label);
+            let fr = Lang::Fr.label(*label);
             assert!(!en.is_empty() && !fr.is_empty());
             // The SPEC keeps these words in French.
             if ![
@@ -1141,7 +1157,7 @@ mod tests {
                 Label::Playlists,
                 Label::Albums,
             ]
-            .contains(&label)
+            .contains(label)
             {
                 assert_ne!(en, fr, "{label:?}");
             }
@@ -1234,6 +1250,14 @@ mod tests {
             (Lang::Fr, RingSound::BuiltIn, "Réveil · Son intégré"),
         ] {
             assert_eq!(lang.ringing_header(sound, Some("Radio Nova")), text);
+        }
+        for (lang, minutes, text) in [
+            (Lang::En, Some(8), "Rings at 06:50 · in 8 min"),
+            (Lang::Fr, Some(8), "Reprend à 06:50 · dans 8 min"),
+            (Lang::En, None, "Rings at 06:50"),
+            (Lang::Fr, None, "Reprend à 06:50"),
+        ] {
+            assert_eq!(lang.snooze_line("06:50", minutes), text);
         }
         assert_eq!(Lang::En.default_volume(35), "Default · 35%");
         assert_eq!(Lang::Fr.default_volume(35), "Par défaut · 35\u{a0}%");
@@ -1367,6 +1391,7 @@ mod tests {
                 all.push(lang.ringing_header(sound, Some("x")));
             }
             all.push(lang.snooze_detail(9, "x"));
+            all.push(lang.snooze_line("x", Some(9)));
             for i in 0..12 {
                 all.push(lang.date(i, 1, i + 1));
                 all.push(lang.alarm_label(AlarmDay::Weekday(i), "x"));

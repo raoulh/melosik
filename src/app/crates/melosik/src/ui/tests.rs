@@ -6,7 +6,7 @@ use jiff::tz::TimeZone;
 use melosik_config::{Backend, Display};
 use melosik_core::{
     AlarmsOwner, ButtonId, HalEvent, ItemMenuAnswer, ItemMenuRequests, Lane, LmsAnswer, LmsFailure,
-    LmsReply, MenuCommand, RingSound, Ticket, UiUpdate,
+    LmsReply, MenuCommand, RingSound, SnoozeEnd, Ticket, UiUpdate,
 };
 use melosik_ui::{Lang, Model};
 use tokio::sync::{mpsc, watch};
@@ -595,6 +595,7 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
     };
     let (list, alarms) = watch::channel(vec![alarm.clone()]);
     let (ring, ringing) = watch::channel(None);
+    let (_pending, snoozed) = watch::channel(None);
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
     let (_volumes, default) = watch::channel(None);
     let (_switch, alarms_on) = watch::channel(true);
@@ -603,7 +604,7 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
         alarms,
         owner,
         alarms_on,
-        ringing,
+        (ringing, snoozed),
         snooze,
         default,
         bridge.clone(),
@@ -616,7 +617,8 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
         UiUpdate::SnoozeMinutes(_) => 2,
         UiUpdate::AlarmDefaultVolume(_) => 3,
         UiUpdate::AlarmsOn(_) => 4,
-        _ => 5,
+        UiUpdate::AlarmsOf(_) => 5,
+        _ => 6,
     });
     assert_eq!(
         got,
@@ -627,6 +629,7 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
             UiUpdate::AlarmDefaultVolume(None),
             UiUpdate::AlarmsOn(true),
             UiUpdate::AlarmsOf(AlarmsOwner::Joined),
+            UiUpdate::Snoozed(None),
         ]
     );
     ring.send_replace(Some(rung("a")));
@@ -659,6 +662,7 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
     let (bridge, _) = counting();
     let (_list, alarms) = watch::channel(Vec::new());
     let (ring, ringing) = watch::channel(None);
+    let (_pending, snoozed) = watch::channel(None);
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
     let (_volumes, default) = watch::channel(None);
     let (_switch, alarms_on) = watch::channel(true);
@@ -667,7 +671,7 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
         alarms,
         owner,
         alarms_on,
-        ringing,
+        (ringing, snoozed),
         snooze,
         default,
         bridge.clone(),
@@ -686,7 +690,59 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
     assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some(other))]);
     ring.send_replace(None);
     tokio::task::yield_now().await;
-    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(None)]);
+    assert_eq!(
+        bridge.take(),
+        [UiUpdate::Snoozed(None), UiUpdate::AlarmRinging(None)]
+    );
+    drop(ring);
+    task.await.unwrap();
+}
+
+/// The other way round, the clock would show its cards for the time of one paint.
+#[tokio::test(start_paused = true)]
+async fn the_screen_hears_of_the_snooze_before_the_ring_leaves_it() {
+    let (bridge, _) = counting();
+    let (_list, alarms) = watch::channel(Vec::new());
+    let (ring, ringing) = watch::channel(Some(rung("a")));
+    let (pending, snoozed) = watch::channel(None);
+    let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
+    let (_volumes, default) = watch::channel(None);
+    let (_switch, alarms_on) = watch::channel(true);
+    let (_owners, owner) = watch::channel(AlarmsOwner::Joined);
+    let task = tokio::spawn(alarm_screen(
+        alarms,
+        owner,
+        alarms_on,
+        (ringing, snoozed),
+        snooze,
+        default,
+        bridge.clone(),
+    ));
+    tokio::task::yield_now().await;
+    bridge.take();
+    let end = |minute| Some(SnoozeEnd { hour: 6, minute });
+    for _ in 0..8 {
+        pending.send_replace(end(54));
+        ring.send_replace(None);
+        tokio::task::yield_now().await;
+        assert_eq!(
+            bridge.take(),
+            [UiUpdate::Snoozed(end(54)), UiUpdate::AlarmRinging(None)]
+        );
+        pending.send_replace(end(56));
+        tokio::task::yield_now().await;
+        assert_eq!(bridge.take(), [UiUpdate::Snoozed(end(56))]);
+        ring.send_replace(Some(rung("a")));
+        pending.send_replace(None);
+        tokio::task::yield_now().await;
+        assert_eq!(
+            bridge.take(),
+            [
+                UiUpdate::AlarmRinging(Some(rung("a"))),
+                UiUpdate::Snoozed(None)
+            ]
+        );
+    }
     drop(ring);
     task.await.unwrap();
 }
@@ -698,6 +754,7 @@ async fn the_player_switch_reaches_the_screen_before_the_list_it_masks() {
     let (list, alarms) = watch::channel(Vec::new());
     let (switch, alarms_on) = watch::channel(false);
     let (_ring, ringing) = watch::channel(None);
+    let (_pending, snoozed) = watch::channel(None);
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(60));
     let (_volumes, default) = watch::channel(None);
     let (_owners, owner) = watch::channel(AlarmsOwner::Joined);
@@ -705,7 +762,7 @@ async fn the_player_switch_reaches_the_screen_before_the_list_it_masks() {
         alarms,
         owner,
         alarms_on,
-        ringing,
+        (ringing, snoozed),
         snooze,
         default,
         bridge.clone(),
@@ -740,6 +797,7 @@ async fn the_default_alarm_volume_reaches_the_screen() {
     let (bridge, _) = counting();
     let (_list, alarms) = watch::channel(Vec::new());
     let (_ring, ringing) = watch::channel(None);
+    let (_pending, snoozed) = watch::channel(None);
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(60));
     let (volumes, default) = watch::channel(None);
     let (_switch, alarms_on) = watch::channel(true);
@@ -748,7 +806,7 @@ async fn the_default_alarm_volume_reaches_the_screen() {
         alarms,
         owner,
         alarms_on,
-        ringing,
+        (ringing, snoozed),
         snooze,
         default,
         bridge.clone(),
@@ -767,6 +825,7 @@ async fn the_snooze_length_reaches_the_screen_in_minutes_rounded_up() {
     let (bridge, _) = counting();
     let (_list, alarms) = watch::channel(Vec::new());
     let (_ring, ringing) = watch::channel(None);
+    let (_pending, snoozed) = watch::channel(None);
     let (snoozes, snooze) = watch::channel(Duration::from_secs(10));
     let (_volumes, default) = watch::channel(None);
     let (_switch, alarms_on) = watch::channel(true);
@@ -775,7 +834,7 @@ async fn the_snooze_length_reaches_the_screen_in_minutes_rounded_up() {
         alarms,
         owner,
         alarms_on,
-        ringing,
+        (ringing, snoozed),
         snooze,
         default,
         bridge.clone(),

@@ -1076,11 +1076,22 @@ fn capture_pressed(
     let (x, y) = finger.on(width, height);
     let position = slint::LogicalPosition::new(x, y);
     let button = PointerEventButton::Left;
-    ui.window()
-        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    let press = || {
+        let event = WindowEvent::PointerPressed { position, button };
+        ui.window().dispatch_event(event);
+    };
+    let release = || {
+        let event = WindowEvent::PointerReleased { position, button };
+        ui.window().dispatch_event(event);
+    };
+    if finger.again {
+        press();
+        release();
+        render::render_after(ui, width, height, settle)?;
+    }
+    press();
     if finger.lifted {
-        ui.window()
-            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        release();
     }
     // Past the delay of a scrolling list, or past the press itself once the finger has left.
     let by = if finger.lifted {
@@ -1110,6 +1121,7 @@ mod tests {
     mod preview;
     mod server;
     mod slide;
+    mod snooze;
     mod volume;
 
     const SIZES: [(u32, u32); 5] = [

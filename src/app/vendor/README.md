@@ -20,8 +20,8 @@ changes alone.
 
 The published software renderer draws straight into the DRM buffers. Their memory is
 write-combined, so reading it back to blend is very slow, and with three buffers in turn it draws
-again everything the last three frames changed. Slint's Skia renderer already draws in ordinary
-memory first; the software one does not.
+the whole page again at every frame, because it only knows buffers one or two frames old. Slint's
+Skia renderer already draws in ordinary memory first; the software one does not.
 
 - `renderer/sw.rs`: on such a display, `render_and_present` draws through `melosik-scanout`,
   which holds the logic and its tests; `render_to_pixels` returns what it drew. Without
@@ -32,17 +32,20 @@ memory first; the software one does not.
 
 The files keep their upstream formatting and warnings: rustfmt and clippy skip the copy, which
 is not a member of the workspace. The line coverage and cargo-mutants skip it too, and
-`coverage-exclude.txt` and `.cargo/mutants.toml` say so. cargo-deny checks its license.
+`coverage-exclude.txt` and `.cargo/mutants.toml` say so. cargo-deny checks its license. The copy
+has no registry source, so `cargo deny check advisories` does not look at it: watch Slint's
+releases. Its dependencies are still checked.
 
 ### At the next Slint version
 
 Cargo ignores a patch whose version is not the one asked for, with a warning only: a Slint
-upgrade that forgets this folder loses our changes without an error.
+upgrade that forgets this folder builds the published crate. The test
+`crates/melosik-scanout/tests/vendor_patch.rs` then fails on `Cargo.lock`.
 
 1. Look at `renderer/sw.rs` of the new version. If it draws in ordinary memory by itself, delete
    this folder, the `[patch.crates-io]` and `exclude` lines, and `crates/melosik-scanout`.
 2. Otherwise replace the folder by the new published crate without its `Cargo.lock`, check its
    SHA-256 against crates.io, and commit it untouched.
 3. Apply our changes again from the diff of the old copy, and update this page.
-4. In `Cargo.lock`, the package must have no `source` line, and nothing new but what the Slint
-   upgrade brings.
+4. In `Cargo.lock`, the package must have no `source` line and there must be no `[[patch.unused]]`
+   (both tested), and nothing new but what the Slint upgrade brings.

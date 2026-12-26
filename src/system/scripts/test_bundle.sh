@@ -34,6 +34,18 @@ for img in boot rootfs; do
 done
 echo "ok: signed bundle accepted"
 
+# The squashfs starts the bundle and names its compressor at byte 20 (16 bits, little-endian).
+id=$(od -An -tu2 -j20 -N2 "$t/good.raucb" | tr -d ' ')
+case $id in
+    1) comp=ZLIB ;;
+    4) comp=XZ ;;
+    6) comp=ZSTD ;;
+    *) fail "unknown squashfs compressor $id" ;;
+esac
+grep -qx "CONFIG_SQUASHFS_$comp=y" "$here/../board/pico-ultra-w/melosik.config" ||
+    fail "bundle compressed with $comp, which melosik.config does not ask for"
+echo "ok: the kernel reads the $comp bundle"
+
 sh "$here/bundle.sh" "$t/flash" 0.12.0+g0123abcd "$t/b.cert" "$t/b.key" "$t/foreign.raucb" >/dev/null
 refused "bundle signed by another key" "$t/foreign.raucb" "signature verification failed"
 

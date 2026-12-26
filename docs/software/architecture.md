@@ -159,6 +159,14 @@ pub trait CommandSink: Send { fn send(&self, cmd: UiCommand) -> Result<(), Busy>
 The models (`NowPlaying`, `MenuPage`, `QueuePage`…) carry no size and no pixel: only text,
 numbers and image handles.
 
+```rust
+pub struct BatteryView { pub state: BatteryState, pub percent: Option<u8>, pub low: bool }
+pub enum BatteryState { Mains, Charging, OnBattery, Unknown, NotResponding }
+```
+
+`BatteryView` says what is true of the battery, never what to show ([Battery](#battery)). The
+UI gets one only on a device with `[battery]`, and never `None` there.
+
 **`melosik-slimproto`**
 
 ```rust
@@ -420,6 +428,8 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   flight: a lookup past its timeout is awaited again by the next attempt instead of being
   doubled. So a driver hung in a read and a hung lookup together still leave a thread for
   the save of a name set by LMS, and one for the save of the settings. No long-lived loop runs in it.
+- The battery is followed by its own io task, whose reads run in the blocking pool: a gauge
+  that hangs holds only that task ([Battery](#battery)).
 - Without a screen (`--headless`, or no `[display]`) io runs on the main thread; with one, io
   runs on a `melosik-io` thread and the main thread runs the Slint loop.
 - Audio events go through a dedicated `audio-events` thread rather than a `spawn_blocking`
@@ -628,6 +638,37 @@ then touches no network.
   listed as unsupported, for the screens to offer no join: one asked for anyway fails and is
   undone. `wpa_supplicant` picks a known network by its signal at start: the app sets no
   priority between them.
+
+## Battery
+
+`battery::start` follows the gauge of `[battery]` from an io task, one reading every
+`battery.poll_s`. Without that section nothing runs and nothing is told. The latest
+`BatteryView` is kept in a `tokio::sync::watch` channel for the rest of the app; each change
+goes to the UI as `UiUpdate::Battery`.
+
+| State | When | Percent |
+|---|---|---|
+| `Charging` | more than 50 mA into the battery | none |
+| `OnBattery` | more than 10 mA out of it | mean |
+| `Mains` | in between | none |
+| `Unknown` | the gauge gives no current | mean |
+| `NotResponding` | three failed readings in a row | none |
+
+- The percent is a straight line between `empty_mv` and `full_mv`. While charging, the charger
+  raises the voltage: on the board the same battery read 81 % on the charger and 60 % just
+  after it was unplugged. So no percent is given then.
+- The mean covers the last eight readings of the current state. A reading whose current moved by
+  more than 150 mA since the previous one is left out: an amplifier peak pulls the voltage down.
+  A change of state empties the mean.
+- `low` is only judged when there is a percent, from three readings on: it starts at or below
+  `low_percent` and ends more than 3 points above it, or when the state changes. The mean is
+  then taken without the reading most in favour of the change, so one bad reading never moves
+  `low`.
+- A failed reading drops the gauge, and the next period looks for its device again: a driver
+  bound after the start is picked up without a restart. One or two failures in a row change
+  nothing.
+- Log: a `WARN` when the gauge is lost, otherwise one `INFO` line per change of state, then one
+  each time the percent has moved by 10 points.
 
 ## Persistent data
 

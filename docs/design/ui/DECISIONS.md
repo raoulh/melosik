@@ -369,18 +369,27 @@ The human chose A on every point ([feedback-14.md](feedback-14.md)).
 - V2-A: a turn-off key at the top left of the menu, opposite the close key. A seventh "Turn off"
   row (V2-B) was rejected.
 - With V2: waking by touch moves the clock to the normal Clock, the rest slides and fades in
-  ("it brings some dynamism"). To be judged in round 16.
+  ("it brings some dynamism"). Judged in round 16 (E1-A).
 - S1-A: "Turn off when idle" is a page of choices, "5 minutes" at start; five boxes on one line
   (S1-B) rejected. When the device turns off by itself, the LMS power state is updated.
 - B2-A: the bar is the battery icon itself, one to three segments, and the percentage goes in
   steps of 10; a gauge under the word (B2-B) rejected.
 - G2-A: "Battery level" in the "Screen" group of Settings; the "Device" group (G2-B) rejected.
 
-## Proposed (R16): animation between the Off screen and the Clock
-Asked with the answers to round 14 (V2). Variant A recommended: 400 ms, the time slides and
-shrinks through three embedded in-between sizes (230, 220, 210), the cards rise while fading in;
-reverse in 250 ms. Variant B: one jump from 240 to 200 px at mid-course. Cost not measured on the
-board.
+## Round 16 feedback
+
+Copied as is in [feedback-16.md](feedback-16.md).
+
+## Locked (R16)
+
+- E1-A: animation between the Off screen and the Clock. 400 ms at wake-up, the time slides and
+  shrinks through three embedded in-between sizes (230, 220, 210), the cards rise while fading
+  in; reverse in 250 ms. Cost not measured on the board.
+
+## Rejected (R16)
+
+- E1-B (one jump from 240 to 200 px at mid-course, no extra glyph size): not chosen, no reason
+  given.
 
 ## Round 15 feedback
 
@@ -401,20 +410,32 @@ Copied as is in [feedback-15.md](feedback-15.md).
 
 - H3-B: two-line snooze text and a 324×220 Stop block in the cards column. Not chosen: the target is smaller and moves compared with the ringing screen.
 
+## Round 17 feedback
 
-## Open (round 17)
-
-- W-menu: second drawing of the wide menu in round-17.html (A six tiles, recommended; B side icons; C two live tiles).
+Copied as is in [feedback-17.md](feedback-17.md).
 
 ## Locked (R17)
+
 - W-menu: C (two live tiles: time, now playing). The human wants the 720×720 menu redrawn close
   to C (round 18).
 
 ## Rejected (R17)
+
 - W-menu A (six tiles) and B (side icons): C preferred.
 - Leaving the square menu as it is: refused by the human's remark.
 
-## Open (round 18)
-- M-menu: the square menu in round-18.html (A two tiles side by side then 2×2, recommended;
-  B full-width now playing). Menu cover: 160 units on every format, wide C included
-  (220 in round 17).
+## Round 18 feedback
+
+Copied as is in [feedback-18.md](feedback-18.md).
+
+## Locked (R18)
+
+- M-menu: A, the square menu has the layout of the wide menu C: time and now playing as two
+  tiles side by side, then Queue, Browse, Alarms and Settings in two rows of two. It replaces
+  the six rows of D2-C.
+- Menu cover: 160 units on every format, wide menu included (220 in round 17).
+
+## Rejected (R18)
+
+- M-menu B (now playing over the full width, time band, four destinations in one row): not
+  chosen, no reason given.

@@ -2024,6 +2024,94 @@ fn a_one_shot_built_in_alarm_turned_off_by_the_server_keeps_ringing() {
     assert!(s.ringing().is_some());
 }
 
+fn ends(hour: u8, minute: u8) -> Option<SnoozeEnd> {
+    Some(SnoozeEnd { hour, minute })
+}
+
+#[test]
+fn the_end_of_a_snooze_is_told_while_it_waits_only() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_at(due);
+    assert_eq!(s.snooze_end(), None, "ringing");
+    s.on_input(Snooze, due + MIN);
+    assert_eq!(s.snooze_end(), ends(7, 10));
+    run(&mut s, due + MIN, due + 9 * MIN, MIN);
+    assert_eq!(s.snooze_end(), ends(7, 10), "it does not move by itself");
+    assert_eq!(rings(&s.on_input(Tick, due + 10 * MIN)), 1);
+    assert_eq!(s.snooze_end(), None, "ringing again");
+    s.on_input(Snooze, due + 12 * MIN);
+    assert_eq!(s.snooze_end(), ends(7, 21), "snoozed once more");
+    s.on_input(Stop, due + 13 * MIN);
+    assert_eq!(s.snooze_end(), None, "stopped");
+    let later = run(&mut s, due + 13 * MIN, due + 60 * MIN, MIN);
+    assert_eq!(rings(&later), 0, "nothing rings at the end of it");
+}
+
+#[test]
+fn a_snooze_the_server_ends_or_whose_alarm_goes_is_not_told_any_more() {
+    let due = at(2026, 6, 1, 7, 0);
+    let now = due + MIN;
+    let said = |state| {
+        ServerAlarm(Some(melosik_core::ServerAlarm {
+            state: Some(state),
+            ..melosik_core::ServerAlarm::default()
+        }))
+    };
+    for input in [Deleted("a".into()), Synced(vec![]), AlarmsOn(false)] {
+        let mut s = snoozed_at(due, now);
+        assert_eq!(s.snooze_end(), ends(7, 10));
+        s.on_input(input.clone(), now + MIN);
+        assert_eq!(s.snooze_end(), None, "{input:?}");
+    }
+    let mut s = ringing_at(due);
+    s.on_input(said(ServerAlarmState::Ringing), due);
+    s.on_input(Snooze, now);
+    s.on_input(said(ServerAlarmState::Snoozed), now);
+    assert!(s.snooze_end().is_some());
+    s.on_input(said(ServerAlarmState::Idle), now + MIN);
+    assert_eq!(s.snooze_end(), None, "stopped on the server");
+}
+
+#[test]
+fn the_end_of_a_snooze_is_not_the_alarm_due_before_it() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0), alarm("b", 7, 5)], due - MIN);
+    s.on_input(Tick, due);
+    s.on_input(Snooze, due + MIN);
+    assert_eq!(s.snooze_end(), ends(7, 10));
+    assert_eq!(s.next_deadline(due + MIN), Some(due + 5 * MIN));
+}
+
+#[test]
+fn the_end_of_a_snooze_follows_the_zone_and_not_the_clock_put_right() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = snoozed_at(due, due + MIN);
+    s.on_input(Zone(TimeZone::UTC), due + 2 * MIN);
+    assert_eq!(s.snooze_end(), ends(5, 10));
+    for now in [due - 30 * MIN, due + 8 * MIN] {
+        let mut s = snoozed_at(due, due + MIN);
+        s.on_input(Tick, now);
+        assert_eq!(s.snooze_end(), ends(7, 10));
+    }
+    let midnight = at(2026, 6, 1, 23, 55);
+    let mut s = booted(vec![alarm("a", 23, 55)], midnight - MIN);
+    s.on_input(Tick, midnight);
+    s.on_input(Snooze, midnight);
+    assert_eq!(s.snooze_end(), ends(0, 4));
+}
+
+#[test]
+fn a_restored_snooze_is_told_once_the_clock_is_set() {
+    let due = at(2026, 6, 1, 7, 0);
+    let s = snoozed_at(due, due + MIN);
+    let (again, _) = restarted(&s, due + 3 * MIN);
+    assert_eq!(again.snooze_end(), ends(7, 10));
+    let (mut again, _) = restarted(&s, lost());
+    assert_eq!(again.snooze_end(), None, "no time to count from");
+    again.on_input(Tick, due + 4 * MIN);
+    assert_eq!(again.snooze_end(), ends(7, 10));
+}
+
 /// The actions but those that keep the state.
 fn audible(out: &[AlarmAction]) -> Vec<AlarmAction> {
     out.iter()

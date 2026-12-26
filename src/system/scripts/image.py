@@ -963,6 +963,10 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
         elif not by_path[light.path][1] or "pwm-backlight" not in compat(light):
             p.error(f"dts: {n.path} names {light.path}, which is not an enabled pwm-backlight node")
 
+    for n in enabled:
+        if "goodix,gt911" in compat(n):
+            check_gt911(n, p)
+
     channels = {}
     for n in enabled:
         if "adc-keys" in compat(n):
@@ -1032,6 +1036,22 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
                 opt = DRIVERS.get(c)
                 if opt and options.get(opt) not in ("y", "m"):
                     p.error(f"kernel: {n.path} is {c} but CONFIG_{opt} is not set")
+
+
+def check_gt911(node, p):
+    """The driver resets the chip into its I2C address only with both lines, and drives them by
+    logical value: an active-low one inverts the sequence."""
+    lines = {name: cells(node.props.get(f"{name}-gpios")) for name in ("irq", "reset")}
+    for name, line in lines.items():
+        if len(line) != 3:
+            p.error(f"dts: {node.path} has no {name}-gpios, the touch address is left to chance")
+        elif line[2] & 1:
+            p.error(f"dts: {node.path} {name}-gpios is active low, the driver would invert it")
+    irq = cells(node.props.get("interrupt-parent"))[:1] + cells(node.props.get("interrupts"))[:1]
+    if len(lines["irq"]) == 3 and lines["irq"][:2] != irq:
+        p.error(f"dts: {node.path} irq-gpios is not the pin of its interrupt")
+    if cells(node.props.get("reg"))[:1] not in ([0x14], [0x5d]):
+        p.error(f"dts: {node.path} reg is neither 0x14 nor 0x5d, the chip answers at no other")
 
 
 def check_ladder(node, power, p):

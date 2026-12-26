@@ -1014,8 +1014,11 @@ fn the_picker_home_shows_every_source_even_without_a_server() {
     assert_eq!(enabled(&b), alone);
     assert_eq!(b.home()[0].title, "Built-in sound");
     assert_eq!(b.home()[0].subtitle, "Built-in, works without network");
-    assert_eq!(b.home()[1].subtitle, "");
+    assert_eq!(b.home()[1].title, "Current playlist");
+    assert_eq!(b.home()[1].subtitle, "Whatever is queued when it rings");
+    assert_eq!(b.home()[2].subtitle, "");
     assert_eq!(b.open_home(HomeEntry::BuiltIn), None);
+    assert_eq!(b.open_home(HomeEntry::CurrentPlaylist), None);
     assert_eq!(b.open_home(HomeEntry::Radios), None);
     assert_eq!(b.depth(), 0);
     b.enter();
@@ -1024,14 +1027,31 @@ fn the_picker_home_shows_every_source_even_without_a_server() {
     // The test menu has neither saved playlists nor music folders.
     let has = [
         HomeEntry::BuiltIn,
+        HomeEntry::CurrentPlaylist,
         HomeEntry::Favorites,
         HomeEntry::Radios,
         HomeEntry::Albums,
     ];
-    assert_eq!(
-        enabled(&b),
-        HomeEntry::SOURCES.map(|e| (e, has.contains(&e)))
-    );
+    let served = HomeEntry::SOURCES.map(|e| (e, has.contains(&e)));
+    assert_eq!(enabled(&b), served);
+    assert_eq!(b.open_home(HomeEntry::CurrentPlaylist), None);
+    // The menu stays in memory: it does not tell that the server still answers.
+    let lost = UiUpdate::Connection(ConnectionState::Disconnected);
+    let back = UiUpdate::Connection(ConnectionState::Connected {
+        version: "9.1.2".into(),
+    });
+    for (gone, again) in [
+        (UiUpdate::Network(false), UiUpdate::Network(true)),
+        (lost, back),
+    ] {
+        assert!(b.apply(&gone));
+        assert!(!b.apply(&gone));
+        assert_eq!(enabled(&b), alone, "{gone:?}");
+        assert_eq!(b.home()[1].subtitle, "Server required");
+        assert!(b.apply(&again));
+        assert_eq!(enabled(&b), served);
+        assert_eq!(b.home()[1].subtitle, "Whatever is queued when it rings");
+    }
     assert_eq!(HomeEntry::Playlists.node(), Some("myMusicPlaylists"));
     assert_eq!(HomeEntry::Folders.node(), Some("myMusicMusicFolder"));
 }

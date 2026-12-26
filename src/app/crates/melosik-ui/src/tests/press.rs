@@ -1,6 +1,7 @@
 //! What every key and row shows while pressed.
 
 use super::*;
+use crate::hold::wire_hold;
 use render::{Area, Partial};
 use slint::platform::WindowEvent;
 use std::cell::Cell;
@@ -21,6 +22,11 @@ const SCREENS: &[(&str, usize)] = &[
     ("now-unreachable", 2),
     ("now-playing-volume", 3),
     ("clock-day", 3),
+    // Without the block held to stop: it fills as time goes by, see `snooze`.
+    ("clock-snooze", 1),
+    ("clock-snooze-network-down", 2),
+    ("clock-snooze-network-down-fr", 2),
+    ("clock-snooze-no-server", 1),
     ("menu", 7),
     ("ringing", 2),
     ("night-amber", 0),
@@ -33,6 +39,8 @@ const SCREENS: &[(&str, usize)] = &[
     ("alarm-edit", 15),
     ("alarm-edit-saving", 1),
     ("alarm-volume-own", 5),
+    ("alarm-volume-min", 4),
+    ("alarm-volume-under-min", 4),
     ("alarm-volume-default", 5),
     ("delete", 2),
     ("settings", 7),
@@ -42,9 +50,11 @@ const SCREENS: &[(&str, usize)] = &[
     ("browse-albums-list", 14),
     ("browse-albums-grid", 8),
     ("browse-error", 2),
-    ("pick-source", 7),
+    ("pick-source", 8),
     ("pick-source-no-server", 2),
     ("pick-favorites", 6),
+    ("pick-source-favorite", 8),
+    ("pick-source-favorite-network-down", 2),
     ("queue", 14),
     ("queue-empty", 2),
     ("queue-error", 2),
@@ -114,6 +124,9 @@ const SLIDING: &[&str] = &[
     "now-unreachable",
     "now-playing-volume",
     "clock-day",
+    "clock-snooze",
+    "clock-snooze-network-down",
+    "clock-snooze-no-server",
     "now-no-server",
     "clock-no-server",
     "clock-server-search",
@@ -294,6 +307,7 @@ fn a_key_of_a_page_that_slides_waits_to_know_a_press_from_a_slide() {
 /// Every frame of a slide of the page from `at`, the last ones with the finger lifted.
 fn page_slide(name: &str, at: (f32, f32), dx: f32) -> Vec<Vec<slint::Rgb8Pixel>> {
     let (ui, _model, _sink) = alarms_with_sink(name);
+    wire_hold(&ui, Rc::new(|| Duration::ZERO));
     let mut screen = settled(&ui);
     let mut frames = vec![screen.pixels.clone()];
     press(&ui, at);
@@ -318,6 +332,7 @@ fn a_page_slide_that_starts_on_a_key_never_lights_it() {
     for (name, key, dx) in [
         (PLAY.0, PLAY.1, 200.0),
         ("clock-day", (540.0, 540.0), -200.0),
+        ("clock-snooze", (540.0, 540.0), -200.0),
     ] {
         let frames = page_slide(name, key, dx);
         assert!(frames.first() != frames.last(), "{name}: did not slide");
@@ -325,7 +340,10 @@ fn a_page_slide_that_starts_on_a_key_never_lights_it() {
 
         // A finger that rests first lights the key, until the slide starts.
         let (ui, mut screen) = shown(name);
+        wire_hold(&ui, Rc::new(|| Duration::ZERO));
         press(&ui, key);
+        screen.frame(SEEN);
+        // What a hold fills starts at the first frame of the press.
         screen.frame(SEEN);
         assert!(screen.pixels != frames[0], "{name}: not lit");
         for step in 1..=5_u8 {
@@ -348,8 +366,14 @@ pub(super) fn around(screen: &Partial, (x, y): (f32, f32)) -> Vec<slint::Rgb8Pix
     rows.flat_map(|row| row[x - 40..x + 40].to_vec()).collect()
 }
 
+/// The keys do not go under 10 %: a lower value is another controller's.
 fn volume_at(percent: i32) -> (AppWindow, Partial) {
-    let (ui, model, _sink) = alarms_with_sink("alarm-volume-own");
+    let scene = if percent < 10 {
+        "alarm-volume-under-min"
+    } else {
+        "alarm-volume-own"
+    };
+    let (ui, model, _sink) = alarms_with_sink(scene);
     let shown = ui.get_alarm_volume().percent as i32;
     model.borrow_mut().volume_step(percent - shown);
     show_volume(&ui, &model.borrow(), Duration::ZERO);
@@ -360,7 +384,7 @@ fn volume_at(percent: i32) -> (AppWindow, Partial) {
 
 #[test]
 fn a_press_that_reaches_the_limit_is_seen_as_long_as_any_other() {
-    for (key, near, limit) in [(MORE, 98, 100), (LESS, 2, 0)] {
+    for (key, near, limit) in [(MORE, 98, 100), (LESS, 12, 10)] {
         let dimmed = around(&volume_at(limit).1, key);
         let (ui, mut screen) = volume_at(near);
         let rest = around(&screen, key);
@@ -399,7 +423,7 @@ fn a_key_held_to_the_limit_stays_lit_until_the_finger_leaves() {
 
 #[test]
 fn a_press_on_a_key_already_at_its_limit_shows_nothing() {
-    for (key, limit) in [(MORE, 100), (LESS, 0)] {
+    for (key, limit) in [(MORE, 100), (LESS, 10), (LESS, 6)] {
         let (ui, mut screen) = volume_at(limit);
         let rest = screen.pixels.clone();
         press(&ui, key);
@@ -633,6 +657,31 @@ fn a_touch_area_outside_the_shared_components_is_refused() {
         wrong.is_empty(),
         "use Tap, RepeatTap or DragTap, or name the component in NOT_KEYS: {wrong:?}"
     );
+}
+
+#[test]
+fn a_pressed_capture_leaves_nothing_to_the_next_one() {
+    let ui = offscreen_window().unwrap();
+    let mut wrong = Vec::new();
+    let (w, h) = SIZES[0];
+    for mut scene in scenes::all() {
+        let Some(finger) = scene.finger.take() else {
+            continue;
+        };
+        let rest = capture_scene(&ui, &scene, w, h).unwrap();
+        scene.finger = Some(finger);
+        let pressed = capture_scene(&ui, &scene, w, h).unwrap();
+        let again = capture_scene(&ui, &scene, w, h).unwrap();
+        scene.finger = None;
+        let after = capture_scene(&ui, &scene, w, h).unwrap();
+        if pressed.pixels != again.pixels {
+            wrong.push(format!("{}: pressed again", scene.name));
+        }
+        if rest.pixels != after.pixels {
+            wrong.push(format!("{}: at rest", scene.name));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }
 
 #[test]

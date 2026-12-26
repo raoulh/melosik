@@ -11,8 +11,8 @@ import front
 import snooze
 from fixings import FLOOR, light_roof
 from params import *
-from shapes import (around_speaker, box, cyl_y, cyl_z, face_box, face_cyl, face_square, in_block, panel,
-                    panel_box, panel_cyl)
+from shapes import (around_speaker, box, cyl_y, cyl_z, face_box, face_cyl, in_block, panel, panel_box,
+                    panel_cyl)
 
 BEHIND = d.FRONT + d.SCREEN["thick"]  # back of the screen module
 # Thickness reserved for the module before the part was measured. A flex that folds that far back
@@ -49,7 +49,7 @@ def radiator():
 def screen():
     """The glass, larger than the display module behind it."""
     g, m, seat = front.GLASS, front.MODULE, d.FRONT + d.SCREEN["rim"]
-    return (face_square(g["x"], g["s"], d.SCREEN["glass"], d.SCREEN["corner"], d.FRONT, seat)
+    return (face_box(g["x0"], g["x1"], g["s0"], g["s1"], d.FRONT, seat)
             + face_box(m["x0"], m["x1"], m["s0"], m["s1"], seat - 0.01, BEHIND))
 
 

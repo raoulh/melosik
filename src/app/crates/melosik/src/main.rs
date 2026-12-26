@@ -372,7 +372,7 @@ fn run(
             handle.alarms,
             handle.owner,
             handle.alarms_on,
-            handle.ringing,
+            (handle.ringing, handle.snoozed),
             handle.snooze,
             handle.default_volume,
             bridge.clone(),

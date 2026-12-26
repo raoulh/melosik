@@ -279,6 +279,29 @@ I2C4): no camera on Melosik, and its memory is given back. Not yet checked on th
   at probe, waiting for a panel driver to turn it on. Without the link the VOP scans the picture out
   behind a dark screen; `echo 0 >/sys/class/backlight/backlight/bl_power` lights it by hand.
   `image.py check` fails when the enabled `simple-panel` does not name an enabled `pwm-backlight`.
+- Touch: the GT911 takes its I2C address from its INT line when reset is released, 0x14 high,
+  0x5d low. The board DT gives the SDK's node `irq-gpios` and `reset-gpios`, so the driver redoes
+  this at each start and the address does not depend on the state a restart left the lines in.
+  Both are `GPIO_ACTIVE_HIGH`: the driver writes logical values, and the SDK's active-low reset
+  would invert the sequence. With both lines the driver also looks for `goodix_911_cfg.bin`, which
+  the image does not have: `Direct firmware load ... failed with error -2` is expected, and the
+  chip keeps its own configuration. `image.py check` fails when an enabled `goodix,gt911` node
+  lacks a line, has one active low, names another INT pin than its interrupt, or has a `reg` other
+  than 0x14 or 0x5d. On an image without the two lines, a chip stuck at 0x5d is brought back by
+  hand (GPIO 3 is INT, 4 is reset):
+
+  ```sh
+  cd /sys/class/gpio
+  echo 3 >export; echo 4 >export
+  echo low >gpio4/direction; usleep 20000
+  echo high >gpio3/direction; usleep 1000
+  echo high >gpio4/direction; usleep 8000
+  echo in >gpio4/direction
+  echo low >gpio3/direction; usleep 60000
+  echo in >gpio3/direction
+  echo 3 >unexport; echo 4 >unexport
+  echo 3-0014 >/sys/bus/i2c/drivers/Goodix-TS/bind
+  ```
 - **I2S0 is not free**: pins 64 to 71 (GPIO2_A0 to A7) are `lcd_d8` to `lcd_d15` of the RGB
   screen. Hence the USB audio bridge (D-30).
 - USB: `&usbdrd_dwc3` is `dr_mode = "peripheral"` in the SDK; the board DT sets

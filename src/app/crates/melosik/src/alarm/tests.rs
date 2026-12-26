@@ -64,6 +64,7 @@ struct Rig {
     server: watch::Sender<Option<Ipv4Addr>>,
     status: Arc<EngineStatus>,
     ringing: watch::Receiver<Option<Ringing>>,
+    snoozed: watch::Receiver<Option<SnoozeEnd>>,
     upcoming: watch::Receiver<Option<Upcoming>>,
     alarms: watch::Receiver<Vec<LocalAlarm>>,
     alarms_on: watch::Receiver<bool>,
@@ -150,6 +151,7 @@ async fn rig_full(
     let (inputs, received) = mpsc::channel(16);
     let (server, server_rx) = watch::channel(None);
     let (ringing_tx, ringing) = watch::channel(None);
+    let (snoozed_tx, snoozed) = watch::channel(None);
     let (upcoming_tx, upcoming) = watch::channel(None);
     let (alarms_tx, alarms) = watch::channel(Vec::new());
     let (alarms_on_tx, alarms_on) = watch::channel(true);
@@ -190,6 +192,7 @@ async fn rig_full(
             tell_server(ip, what)
         }),
         start_timeout: START_TIMEOUT,
+        snoozed: snoozed_tx,
     };
     let start = tokio::time::Instant::now();
     let st = status.clone();
@@ -214,6 +217,7 @@ async fn rig_full(
         server,
         status,
         ringing,
+        snoozed,
         upcoming,
         alarms,
         alarms_on,
@@ -2585,6 +2589,7 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
         upcoming: watch::channel(None).0,
         alarms: watch::channel(Vec::new()).0,
         snooze: watch::channel(cfg().snooze).0,
+        snoozed: watch::channel(None).0,
         default_volume: watch::channel(None).0,
         alarms_on: watch::channel(true).0,
         kept: watch::channel(Vec::new()).0,
@@ -2822,6 +2827,54 @@ async fn a_stop_made_without_a_server_is_told_to_the_one_that_rang_only() {
         assert_eq!(r.tells(), expected);
         r.task.abort();
     }
+}
+
+/// The Clock sends the same command as the alarm screen. Its Stop must work wherever the server
+/// of the snooze is by then, and reach no other server.
+#[tokio::test(start_paused = true)]
+async fn a_stop_from_the_clock_ends_the_snooze_wherever_its_server_is() {
+    let same = Ipv4Addr::LOCALHOST;
+    let snoozed = (same, Told::Snoozed);
+    let stopped = (same, Told::SnoozeStopped);
+    for (rang, then, expected) in [
+        (Some(same), Some(same), vec![snoozed, stopped]),
+        (Some(same), None, vec![snoozed]),
+        (Some(same), Some(OTHER), vec![snoozed]),
+        (None, None, vec![]),
+        // This copy names no usual server: the first one joined is it, and is owed the answer.
+        (None, Some(OTHER), vec![(OTHER, Told::Stopped)]),
+    ] {
+        let r = rig_told(Arc::new(|_, _| Box::pin(async { Ok(()) }))).await;
+        r.server.send_replace(rang);
+        r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+        assert_eq!(*r.snoozed.borrow(), None);
+        r.inputs.send(AlarmInput::Snooze).await.unwrap();
+        r.until("snoozed", |r| r.snoozed.borrow().is_some()).await;
+        assert_eq!(*r.ringing.borrow(), None);
+        r.server.send_replace(then);
+        tokio::time::sleep(TICK * 3).await;
+        let stop = from_command(&UiCommand::StopAlarm).unwrap();
+        r.inputs.send(stop).await.unwrap();
+        r.until("stopped", |r| r.snoozed.borrow().is_none()).await;
+        let mut rung = r.ringing.clone();
+        rung.mark_unchanged();
+        tokio::time::sleep(cfg().snooze * 3).await;
+        assert!(!rung.has_changed().unwrap(), "rung again: {then:?}");
+        assert_eq!(r.tells(), expected, "{rang:?} then {then:?}");
+        r.task.abort();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_screen_is_told_of_a_snooze_kept_across_a_restart() {
+    let end = base() + Duration::from_secs(120);
+    let r = rig(Some(&toml_of(&killed(end))), None, 8).await;
+    r.until("snoozed", |r| r.snoozed.borrow().is_some()).await;
+    assert_eq!(*r.ringing.borrow(), None);
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    r.until("not snoozed", |r| r.snoozed.borrow().is_none())
+        .await;
+    r.task.abort();
 }
 
 #[tokio::test(start_paused = true)]

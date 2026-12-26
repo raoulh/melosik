@@ -11,6 +11,8 @@ export struct VolumeData {
     editable: bool,
     value: string,
     percent: float,
+    // False at the minimum, and under it when the value was set elsewhere.
+    can-lower: bool,
     default-label: string,
     default-sub: string,
     default-on: bool,
@@ -76,8 +78,8 @@ export component VolumePage inherits OverPage {
         sign: "\u{2212}";
         ink: Theme.fg;
         background: Theme.disc;
-        inert: !root.data.editable || root.data.percent <= 0;
-        opacity: root.data.editable && (root.data.percent > 0 || self.lit) ? 1 : Theme.al-off;
+        inert: !root.data.editable || !root.data.can-lower;
+        opacity: root.data.editable && (root.data.can-lower || self.lit) ? 1 : Theme.al-off;
         pressed => {
             root.press(-1);
         }

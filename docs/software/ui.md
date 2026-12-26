@@ -25,7 +25,7 @@ sizes.
 | Queue (File d'attente) | thumbnail, title, artist, current track marked | — |
 | Alarms (Réveils) | time, days, source, one-gesture activation | — |
 | Alarm edit (Édition d'un réveil) | ▲▼, long press to scroll fast, days as 88 px pills | D7-B |
-| Pick a source (Choisir une source) | what the alarm plays: built-in sound or an LMS entry | D14-C |
+| Pick a source (Choisir une source) | what the alarm plays: built-in sound, current playlist or an LMS entry | D14-C |
 | Alarm ringing (Réveil qui sonne) | Répéter (amber) at the top, Arrêter (white) at the bottom | D8-A |
 | Settings (Réglages) | night theme, waveform, server, player, alarm volume, language | — |
 
@@ -738,7 +738,7 @@ rows scroll. Only the rows in view exist, as in Browse.
 |---|---|
 | `sheet.rs` | what the sheet shows, from the request to the last answer: pure Rust |
 | `sheet_screen.rs` | opens it from Browse, Queue and Now playing, sends its requests, shows the banner |
-| `hold.rs` | the long press: pure timing on an injected clock |
+| `hold.rs` | the long press, here and on the [Stop of a snooze](#snooze-on-the-clock): pure timing on an injected clock |
 
 **Long press.** `HoldTap` tells `hold.rs` when the finger lands, moves and leaves. A list or a
 page that slides delays the press by 100 ms: the 500 ms count from the landing all the same. The
@@ -1140,16 +1140,27 @@ A second `BrowseScreen` over the editor, on its own lane (`Pick`): the same mode
 covers and banners as [Browse](#browse-screen), so the level and the place of the Browse page
 are not touched. It shows a list at every level, without the grid key.
 
-- **Home**: Built-in sound, then Favorites, Radios, Playlists, Albums and Folders, mapped from
-  the LMS root menu by node id. An entry the server does not offer is dimmed and inert rather
-  than hidden (LMS lists Playlists only once it has one, or a playlist folder), as are the five
-  without a server. Built-in sound can be picked in every case.
+- **Home**: seven rows of 88 px, all visible at once: Built-in sound, Current playlist, then
+  Favorites, Radios, Playlists, Albums and Folders, mapped from the LMS root menu by node id. An
+  entry the server does not offer is dimmed and inert rather than hidden (LMS lists Playlists
+  only once it has one, or a playlist folder). Without a server, connection lost included, all
+  but Built-in sound are; Current playlist then says "Server required", and a "Server
+  unreachable" or "No network" banner tells why.
+- **Built-in sound and Current playlist** are picked at once. Current playlist gives the alarm no
+  source of its own: OK sends `url:0`, and the alarm plays what is queued when it rings.
 - **A tap** on an entry that carries a URL ([lms.md](lms.md#alarms)) picks it and goes back to
   the editor; an album or a playlist is thus picked, not opened. On another one it opens the
   level, if there is one. An entry that plays without a URL, or with one over 4096 bytes, shows
   no mark and does nothing. Nothing plays and the queue does not change.
-- **Mark**: a circle at the right of what can be picked, filled on the current source, compared
-  by URL. A source that is not listed fills none.
+- **Mark in a list**: a circle at the right of what can be picked, filled on the current source,
+  compared by URL. A source that is not listed fills none.
+- **Mark on the home**: the filled circle is on Built-in sound, on Current playlist, or on the
+  category the source comes from, with its name under the category. It stays without a server.
+  LMS keeps the URL of a source, not its category, and the app neither guesses it nor asks for
+  it: it knows it when the source was picked here since the app started, or was seen as the
+  current one in a list opened from that category. It remembers 32 sources
+  (`KNOWN_SOURCES`), and forgets them when the server changes. When it does not know, no circle
+  is filled and "Current: FIP" shows under the title.
 - **The choice** is the URL and the first line of the row, cut at 256 bytes (`MAX_ALARM_NAME`).
   The Source row shows the URL when no name is known. The choice stays in the editor until OK, and
   Back from the editor drops it. OK sends the URL; the name goes to the local alarm with the
@@ -1158,14 +1169,15 @@ are not touched. It shows a list at every level, without the grid key.
   closes with its editor and always opens at its home. It does not open while an OK waits for
   its answer.
 
-Once a source is picked, the screen has no entry that sets the alarm back to the current
-playlist: Back drops the edit, and an alarm already saved keeps its source.
-
 ### Alarm volume
 
 One page for two uses (SPEC D15-C, `ui/volume.slint`, model `view/volume.rs`): the value in
 the 128 px subset "Cantarell Volume", its bar, and a − and a + key of 2 points (`VOLUME_STEP`)
-that repeat like the ▲▼ of the editor, bounded at 0 and 100.
+that repeat like the ▲▼ of the editor, bounded at 10 (`MIN_VOLUME`) and 100.
+
+An alarm nobody hears is worse than none: neither the keys nor the knob ever send less than 10 %.
+A lower value set in LMS shows and rings as it is; from there + goes to 10 % and − is dimmed and
+does nothing. "Use default" stays possible with a default under 10 %, and shows it.
 
 - **For one alarm**, over the editor: the "Use default" switch is on while the alarm's volume
   is the default. A key gives the alarm its own volume and turns the switch off; the switch
@@ -1206,6 +1218,37 @@ The ring state carries the sound heard (`RingSound`), and the header follows it 
 The ring state comes from the alarm task, which runs on the io thread's runtime: a stalled io
 thread is ended by the watchdog and the process restarts. A ring posted while the UI thread is
 busy opens the screen at its next take.
+
+### Snooze on the Clock
+
+After Snooze nothing rings any more, so the Clock is where the snooze is ended (SPEC, "Snooze on the
+Clock"). The alarm task posts its end, `UiUpdate::Snoozed(Some(end))`, and `None` once there is no
+snooze left: stopped here or on the server, alarm deleted, or ringing again. It is told apart from the
+next alarm, since another alarm may be due before the snooze ends. The end is posted before the ring
+screen closes, so the cards do not show in between. A snooze [set aside](alarm.md#after-a-restart)
+because the clock lost the time is not shown until the time is set.
+
+**By day**, the end and the Stop block take the place of the two cards, or of the two rows when no
+server was found. A touch by mistake must not cost the alarm, so the block is held for
+`Theme.sn-hold` (1 s), counted from the finger landing as for the [long press](#menu-of-an-item):
+
+- the white layer turns grey from the left while the finger stays, and is full when Stop is sent;
+- lifting the finger earlier, sliding it out of the block, or a page slide gives the press up, and
+  coming back into the block does not start it again;
+- the alarm ringing gives it up too, and the block sends nothing while it rings: a finger still down
+  from the snooze never stops the new ring;
+- the timer and the fill run only under a finger. The fill is an opaque surface that only grows, so
+  each frame draws its new strip.
+
+**By night**, a first touch keeps the theme and shows the Stop key for `Theme.sn-ask-time` (5 s),
+without waking the screen: it is no touch for [night mode](#night-mode). Then a touch on the key stops
+the snooze and the night stays; a touch elsewhere lights the day Clock, as a first touch does without a
+snooze. The touch that shows the key never presses it, wherever it lands. The key also leaves when the
+snooze ends and when the alarm rings.
+
+Stop sends `UiCommand::StopAlarm`, as on the ring screen: what the alarm and the server do with it is
+in [alarm.md](alarm.md#stop). The cards come back when the alarm posts the end of the snooze, not on
+the press, so a Stop refused by a full queue leaves the block to be held again.
 
 ### Settings screen
 
@@ -1432,6 +1475,7 @@ components of `components.slint`, which alone hold a `TouchArea`:
 | `RepeatTap` | a key that repeats while held |
 | `DragTap` | a row that is also swiped; the row draws the layer from `lit` |
 | `HoldTap` | a row or a block that also has a long press: `clicked`, `held` |
+| `HoldBlock` | a block that only acts once held, filling up meanwhile: `held` |
 | `Veil` | the veil under a sheet, a tap on it closes the sheet |
 | `PressLayer` | a layer whose shape is not the key's, lit by the `lit` of a key |
 | `TouchPad` | a key of the keyboard and its text field: the drawing above shows the press, from `lit` |
@@ -1483,6 +1527,7 @@ drives the backlight. Keys: [config.md](config.md#night).
 - The first touch, or the first notch of the knob, lights the day Clock at full brightness and
   does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
   that a page is in use, once a second at most; on a desktop, moving the mouse counts.
+- During a snooze, a first touch shows the Stop key instead: [Snooze on the Clock](#snooze-on-the-clock).
 - Without a screen, or once it has failed, the first notch changes the volume.
 - An alarm that rings goes over it: [alarm.md](alarm.md#screen-during-the-night). During the
   second after its end, a touch or a notch on the night Clock does nothing.

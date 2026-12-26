@@ -17,9 +17,15 @@ fn row(i: u8) -> (f32, f32) {
     (300.0, 150.0 + 103.0 * f32::from(i))
 }
 
+/// The row `i` of its home.
+fn home_row(i: u8) -> (f32, f32) {
+    (300.0, 144.0 + 88.0 * f32::from(i))
+}
+
 const BUILT_IN: u8 = 0;
-const FAVORITES: u8 = 1;
-const ALBUMS: u8 = 4;
+const CURRENT: u8 = 1;
+const FAVORITES: u8 = 2;
+const ALBUMS: u8 = 5;
 
 fn command(cmd: &str) -> MenuCommand {
     MenuCommand {
@@ -154,6 +160,15 @@ impl Rig {
         (editor.source.into(), editor.source_sub.into())
     }
 
+    fn home(&self, i: u8) -> crate::BrowseHome {
+        self.ui.get_pick_home().row_data(usize::from(i)).unwrap()
+    }
+
+    /// The rows of the home with a filled circle.
+    fn marked(&self) -> Vec<u8> {
+        (0..7).filter(|i| self.home(*i).picked).collect()
+    }
+
     fn url(&self) -> Option<String> {
         self.model.borrow().editor_url().map(str::to_owned)
     }
@@ -173,7 +188,7 @@ impl Rig {
 fn an_album_picked_comes_back_to_the_editor_and_leaves_with_ok() {
     let rig = Rig::new("alarm-edit");
     rig.open();
-    rig.tap(row(ALBUMS));
+    rig.tap(home_row(ALBUMS));
     rig.settle();
     assert_eq!(rig.ui.get_pick_data().title, "Albums");
     rig.tap(row(0));
@@ -198,9 +213,9 @@ fn the_built_in_sound_is_picked_without_a_server() {
     assert!(rig.ui.get_pick_data().banner);
     let home: Vec<_> = rig.ui.get_pick_home().iter().collect();
     let enabled: Vec<_> = home.iter().map(|h| h.enabled).collect();
-    assert_eq!(enabled, [true, false, false, false, false, false]);
+    assert_eq!(enabled, [true, false, false, false, false, false, false]);
 
-    rig.tap(row(BUILT_IN));
+    rig.tap(home_row(BUILT_IN));
     assert!(!rig.ui.get_picking());
     assert_eq!(rig.url().as_deref(), Some(BUILT_IN_SOUND));
     assert_eq!(rig.source().1, "Built-in sound");
@@ -211,7 +226,7 @@ fn back_climbs_then_leaves_without_a_choice() {
     let rig = Rig::new("alarm-edit");
     let (before, url) = (rig.source(), rig.url());
     rig.open();
-    rig.tap(row(FAVORITES));
+    rig.tap(home_row(FAVORITES));
     rig.settle();
     rig.tap(row(1));
     rig.settle();
@@ -235,7 +250,7 @@ fn an_entry_without_an_address_is_shown_and_does_nothing() {
     let rig = Rig::new("alarm-edit");
     let url = rig.url();
     rig.open();
-    rig.tap(row(FAVORITES));
+    rig.tap(home_row(FAVORITES));
     rig.settle();
     let rows: Vec<_> = rig.ui.get_pick_rows().iter().collect();
     assert_eq!(rows[2].title, "No address");
@@ -249,19 +264,120 @@ fn an_entry_without_an_address_is_shown_and_does_nothing() {
 #[test]
 fn the_source_of_the_alarm_is_checked() {
     let rig = Rig::new("alarm-edit-built-in");
-    let home = || -> Vec<bool> { rig.ui.get_pick_home().iter().map(|h| h.picked).collect() };
     rig.open();
-    assert_eq!(home(), [true, false, false, false, false, false]);
-    rig.tap(row(ALBUMS));
+    assert_eq!(rig.marked(), [BUILT_IN]);
+    rig.tap(home_row(ALBUMS));
     rig.settle();
     rig.tap(row(0));
     rig.open();
-    assert_eq!(home(), [false; 6]);
-    rig.tap(row(ALBUMS));
+    assert_eq!(rig.marked(), [ALBUMS]);
+    assert_eq!(rig.home(ALBUMS).subtitle, "Dummy");
+    assert_eq!(rig.ui.get_pick_data().current, "");
+    rig.tap(home_row(ALBUMS));
     rig.settle();
     let rows: Vec<_> = rig.ui.get_pick_rows().iter().collect();
     let marks: Vec<_> = rows.iter().map(|r| (r.picks, r.picked)).collect();
     assert_eq!(marks, [(true, true), (false, false), (false, false)]);
+}
+
+#[test]
+fn the_current_playlist_is_picked_at_once_and_saved_without_a_source() {
+    let rig = Rig::new("alarm-edit");
+    rig.open();
+    rig.tap(home_row(CURRENT));
+    assert!(!rig.ui.get_picking());
+    assert_eq!(rig.url(), None);
+    assert_eq!(rig.source(), ("Source".into(), "Current playlist".into()));
+    rig.open();
+    assert_eq!(rig.marked(), [CURRENT]);
+    assert_eq!(rig.ui.get_pick_data().current, "");
+    rig.tap(BACK);
+    rig.only_menus();
+
+    rig.tap(OK);
+    let sent = asked(&rig.sink);
+    let Some(LmsAction::AlarmUpdate { spec, .. }) = sent.last() else {
+        panic!("{sent:?}");
+    };
+    assert_eq!((&spec.url, &spec.picked), (&None, &None));
+}
+
+#[test]
+fn the_current_playlist_cannot_be_picked_without_a_server() {
+    let rig = Rig::new("alarm-edit");
+    let url = rig.url();
+    rig.open();
+    rig.screens.apply(
+        &rig.ui,
+        &UiUpdate::Connection(melosik_core::ConnectionState::Disconnected),
+    );
+    assert!(rig.ui.get_pick_data().banner);
+    let row = rig.home(CURRENT);
+    assert!(!row.enabled);
+    assert_eq!(row.subtitle, "Server required");
+    let sent = rig.sink.sent.borrow().len();
+    rig.tap(home_row(CURRENT));
+    // The row takes no tap; the choice is refused as well if one gets there.
+    rig.ui.invoke_pick_open_home(i32::from(CURRENT));
+    assert!(rig.ui.get_picking());
+    assert_eq!((rig.url(), rig.sink.sent.borrow().len()), (url, sent));
+}
+
+#[test]
+fn a_source_of_unknown_category_is_named_under_the_title() {
+    let rig = Rig::new("alarm-edit");
+    let name = rig.source().1;
+    rig.open();
+    assert!(rig.marked().is_empty());
+    assert_eq!(rig.ui.get_pick_data().current, format!("Current: {name}"));
+    rig.only_menus();
+    // Only the home has room for it.
+    rig.tap(home_row(FAVORITES));
+    rig.settle();
+    assert_eq!(rig.ui.get_pick_data().current, "");
+}
+
+#[test]
+fn a_list_already_read_tells_the_category() {
+    let rig = Rig::new("alarm-edit");
+    let url = rig.url().unwrap();
+    let playing = |_: &LmsAction| {
+        Ok(menu(vec![MenuItem {
+            text: "France Inter".into(),
+            actions: vec![(ActionKind::Play, command("playlistcontrol"))],
+            url: Some(url.clone()),
+            ..MenuItem::default()
+        }]))
+    };
+    rig.open();
+    rig.tap(home_row(FAVORITES));
+    rig.settle_with(&playing);
+    rig.tap(BACK);
+    assert_eq!(rig.marked(), [FAVORITES]);
+    assert_eq!(rig.home(FAVORITES).subtitle, rig.source().1);
+    assert_eq!(rig.ui.get_pick_data().current, "");
+    // The list where it was first seen stays its category.
+    rig.tap(home_row(ALBUMS));
+    rig.settle_with(&playing);
+    rig.tap(BACK);
+    assert_eq!(rig.marked(), [FAVORITES]);
+    // The mark stays on a row that cannot be opened.
+    rig.screens.apply(&rig.ui, &UiUpdate::Network(false));
+    assert!(!rig.home(FAVORITES).enabled);
+    assert_eq!(rig.marked(), [FAVORITES]);
+    // Picked from another list, it is there that it was chosen.
+    rig.screens.apply(&rig.ui, &UiUpdate::Network(true));
+    rig.settle();
+    rig.tap(home_row(ALBUMS));
+    rig.settle_with(&playing);
+    rig.tap(row(0));
+    rig.open();
+    assert_eq!(rig.marked(), [ALBUMS]);
+    // The addresses of a server mean nothing on another one.
+    change_server(&rig);
+    rig.tap(ROW);
+    rig.open();
+    assert!(rig.marked().is_empty());
 }
 
 #[test]
@@ -308,7 +424,7 @@ fn choosing_a_source_leaves_browse_where_it_was() {
     assert_eq!(before.1[0], format!("Station {}", before.2));
 
     rig.open();
-    rig.tap(row(ALBUMS));
+    rig.tap(home_row(ALBUMS));
     rig.settle();
     rig.tap(row(0));
     assert_eq!(rig.source().1, "Dummy");
@@ -381,7 +497,7 @@ fn another_server_closes_the_picker_and_its_editor() {
     let rig = Rig::new("alarm-edit");
     let source = rig.source();
     rig.open();
-    rig.tap(row(ALBUMS));
+    rig.tap(home_row(ALBUMS));
     let sent = rig.sink.sent.borrow().len();
     change_server(&rig);
     assert!(!rig.ui.get_editor().open);
@@ -408,7 +524,7 @@ fn another_server_closes_the_picker_and_its_editor() {
 fn a_source_picked_on_the_server_left_is_not_saved_on_the_next_one() {
     let rig = Rig::new("alarm-edit");
     rig.open();
-    rig.tap(row(ALBUMS));
+    rig.tap(home_row(ALBUMS));
     rig.settle();
     rig.tap(row(0));
     assert_eq!(rig.url().as_deref(), Some(ALBUM_URL));

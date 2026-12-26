@@ -1,0 +1,57 @@
+{
+  "task": "SQ-115",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "hold-kept-after-release",
+      "file": "src/app/crates/melosik-ui/ui/components.slint",
+      "old": "                root.filling = false;\n            }\n        }\n        up => {\n            root.counting = false;\n",
+      "new": "                root.filling = false;\n            }\n        }\n        up => {\n",
+      "why": "Lifting the finger no longer cancels the hold: the snooze is stopped by a press shorter than a second, and the alarm never rings again.",
+      "expect": [
+        "a_block_released_early_stops_nothing_and_starts_again_from_zero"
+      ]
+    },
+    {
+      "id": "hold-stops-the-ring",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "ringing: root.ringing;\n                        stop-snooze => {\n                            if (!root.ringing) {\n                                root.stop-alarm();\n                            }\n                        }",
+      "new": "ringing: false;\n                        stop-snooze => {\n                            root.stop-alarm();\n                        }",
+      "why": "A hold begun on the snooze block goes on under the ring screen and stops the alarm that has just started again. Both guards go at once: each one alone is enough.",
+      "expect": [
+        "a_hold_begun_before_the_alarm_rings_again_never_stops_it"
+      ]
+    },
+    {
+      "id": "snooze-told-after-the-ring-ends",
+      "file": "src/app/crates/melosik/src/ui.rs",
+      "old": "if ring.is_none() {",
+      "new": "if ring.is_some() {",
+      "why": "The ring screen leaves before the clock hears of the snooze: the next alarm is shown first, then replaced.",
+      "expect": [
+        "the_screen_hears_of_the_snooze_before_the_ring_leaves_it"
+      ]
+    },
+    {
+      "id": "alarm-volume-set-under-the-minimum",
+      "file": "src/app/crates/melosik-ui/src/editor.rs",
+      "old": "moved.clamp(i32::from(MIN_VOLUME), 100) as u8",
+      "new": "moved.clamp(0, 100) as u8",
+      "why": "The minus key brings an alarm under 10 % and sends it: an alarm nobody hears.",
+      "expect": [
+        "a_step_stops_at_the_minimum_volume",
+        "nothing_under_the_minimum_volume_is_sent"
+      ]
+    },
+    {
+      "id": "stop-ignored-during-a-snooze",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "AlarmInput::Stop => self.stop(&mut out),",
+      "new": "AlarmInput::Stop if self.snoozed.is_some() => {}\n            AlarmInput::Stop => self.stop(&mut out),",
+      "why": "A stop asked from the clock leaves the snooze pending: the alarm rings again although the user stopped it.",
+      "expect": [
+        "the_end_of_a_snooze_is_told_while_it_waits_only"
+      ]
+    }
+  ]
+}

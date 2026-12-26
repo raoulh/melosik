@@ -134,8 +134,8 @@ impl Editor {
         self.station.as_deref()
     }
 
-    pub fn source(&mut self, url: String, name: Option<String>) {
-        self.base.url = Some(url);
+    pub fn source(&mut self, url: Option<String>, name: Option<String>) {
+        self.base.url = url;
         self.base.picked.clone_from(&name);
         self.station = name;
         self.picked = true;
@@ -294,9 +294,17 @@ impl Editor {
     }
 }
 
-/// `volume` moved by `delta`, kept within 0 to 100.
+/// The least the user can set, so that an alarm is heard. Another controller may set less.
+pub(crate) const MIN_VOLUME: u8 = 10;
+
+/// `volume` moved by `delta`, kept within the minimum and 100. One already under the minimum
+/// only goes up, to it.
 pub(crate) fn stepped(volume: u8, delta: i32) -> u8 {
-    i32::from(volume).saturating_add(delta).clamp(0, 100) as u8
+    if volume < MIN_VOLUME {
+        return if delta > 0 { MIN_VOLUME } else { volume };
+    }
+    let moved = i32::from(volume).saturating_add(delta);
+    moved.clamp(i32::from(MIN_VOLUME), 100) as u8
 }
 
 /// Period of the timer that repeats a held key.
@@ -454,7 +462,10 @@ mod tests {
     fn a_source_picked_leaves_with_ok_and_its_name() {
         let mut editor = Editor::existing(&alarm(), DEFAULT);
         assert_eq!(editor.url(), Some("http://radio/nova"));
-        editor.source("db:album.title=Kind".into(), Some("Kind of Blue".into()));
+        editor.source(
+            Some("db:album.title=Kind".into()),
+            Some("Kind of Blue".into()),
+        );
         assert_eq!(editor.station(), Some("Kind of Blue"));
         let mut spec = alarm().spec;
         spec.volume = None;
@@ -468,7 +479,7 @@ mod tests {
             })
         );
         // A second choice leaves nothing of the first one's name.
-        editor.source(BUILT_IN_SOUND.into(), None);
+        editor.source(Some(BUILT_IN_SOUND.into()), None);
         assert_eq!(editor.station(), None);
         let Some(LmsAction::AlarmUpdate { spec, .. }) = editor.action(DEFAULT) else {
             panic!("no update");
@@ -686,12 +697,17 @@ mod tests {
         assert_eq!(sent(&editor), (Some("db:album.title=Dummy".into()), None));
 
         // Also a source whose name is not known.
-        for name in [Some("Kind of Blue".to_owned()), None] {
+        let kind = Some("db:album.title=Kind".to_owned());
+        for (url, name) in [
+            (kind.clone(), Some("Kind of Blue".to_owned())),
+            (kind, None),
+            (None, None),
+        ] {
             let mut picked = Editor::existing(&alarm(), DEFAULT);
-            picked.source("db:album.title=Kind".into(), name.clone());
+            picked.source(url.clone(), name.clone());
             picked.refresh(&list, DEFAULT);
             assert_eq!(picked.station(), name.as_deref());
-            assert_eq!(sent(&picked), (Some("db:album.title=Kind".into()), name));
+            assert_eq!(sent(&picked), (url, name));
         }
     }
 
@@ -712,7 +728,7 @@ mod tests {
     fn the_volume_stays_within_its_range_and_needs_a_known_default() {
         let mut editor = Editor::existing(&alarm(), DEFAULT);
         assert!(editor.step_volume(i32::MIN, DEFAULT));
-        assert_eq!(editor.volume(DEFAULT), Some(0));
+        assert_eq!(editor.volume(DEFAULT), Some(MIN_VOLUME));
         assert!(!editor.step_volume(-2, DEFAULT));
         assert!(editor.step_volume(i32::MAX, DEFAULT));
         assert_eq!(editor.volume(DEFAULT), Some(100));

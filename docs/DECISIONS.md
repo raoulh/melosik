@@ -13,6 +13,11 @@ of the player in LMS: turning it on by touch does not start the music again, tur
 never cuts something that plays, and an alarm rings from there as before. This replaces the point
 of SQ-134 where a touch leaves the power as it is.
 
+Chosen on round 14 the same day: the key "Turn off" at the top left of the menu, and the delay in
+Settings, from 1 minute to "Never", 5 minutes at first. LMS is told when the player turns itself
+off, as when a person does it. Turning on is animated: the time slides to its place on the normal
+Clock while the other elements slide and fade in or out. Reason: the human wants some life there.
+
 ## D-53 — The screen shows the battery when there is one (2026-12-26): decided
 The app reads the charge of the backup battery but shows it nowhere. The human wants an indicator,
 present only when the battery module answers or when the TOML says there is one: a device without a

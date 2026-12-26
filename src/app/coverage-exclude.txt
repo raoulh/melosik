@@ -10,3 +10,6 @@ tools/capture/
 # Mixer control adapter: the ALSA test plugins have no mixer, it needs a sound card with a
 # volume control. Validated on the board; the fallback around it is covered.
 crates/melosik-linux/src/alsa/mixer\.rs$
+# Published crates with small changes: this one needs a DRM screen, validated on the board. The
+# logic of our changes is covered in melosik-scanout. Not a workspace member, so not measured today.
+src/app/vendor/

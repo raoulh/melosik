@@ -241,7 +241,8 @@ term at its bound (not yet checked on the board):
 | Now Playing covers kept: the old cover and card (0.7), the half-way background (3.3), the new set (4.0) and one more set (4.0), not taken yet by the UI thread or ready for the next track | 12 MiB |
 | Browse images, shared with the thumbnail cache | 0 |
 | Browse rows: three screens of grid cells, their strings and the read pages | < 1 MiB |
-| **Total** | **under 100 MiB** |
+| Frame kept in ordinary memory by the [display path](#display-path) | 4.5 MiB |
+| **Total** | **under 105 MiB** |
 
 Each encoded cover is at most 8 MiB, the bound of a cover read. The io thread reads a newer
 track's cover while the art thread still prepares one and holds another waiting, so the three
@@ -275,8 +276,8 @@ The logic is `melosik_ui::transition`, driven by the time it is given; the drawi
 `Backdrop` and `SeekBar` in `components.slint`. The durations and the number of steps are theme
 tokens (`fade-time`, `fade-steps`, `wave-rise-time`, `wave-rise-steps`), read once at launch.
 
-The areas named below are what Slint is asked to redraw. Through DRM on the board, the whole page
-is drawn at every frame today, whatever changed ([Board results](#board-results)).
+The areas named below are what Slint is asked to redraw. Through DRM on the board, only what
+changed is drawn, then copied to the screen ([Display path](#display-path)).
 
 - **Steps, not `animate`.** Slint's `animate` redraws at every refresh of the screen. Here a
   single-shot timer sets one progress value per step: 8 steps in 300 ms for the fade, 16 in
@@ -300,7 +301,9 @@ is drawn at every frame today, whatever changed ([Board results](#board-results)
   half-way image takes one pass over the bytes of the background shown: the UI thread does it
   once, at the first step, when the fade is seen and a background is shown. From the middle of
   the fade, the page has its plain color alone. The `uncover` scene of the bench measures that
-  pass (not yet measured on the board).
+  change. Only one of its 32 frames does the pass, so its maximum, 72.9 ms through DRM on the board
+  ([figures](#display-path-2026-12-26)), is an upper bound for that frame: other scenes reach as
+  much without the pass.
 - **Three rectangles.** Slint's partial renderer keeps three dirty rectangles and merges the
   others into the one that grows least, in the order of the elements. The order of the elements
   of Now Playing keeps the texts, the times and the bar in small separate rectangles; moving one
@@ -1649,6 +1652,37 @@ size means adding a `Subset` and its strings, and using the family in the `.slin
 `BitmapFont` is reached through Slint's `private_unstable_api`, which the exact Slint pin
 (`=1.19.1`) keeps stable: a Slint upgrade must check its fields again.
 
+## Display path
+
+On the board the screen has three DRM buffers, shown in turn at the vertical sync. Their memory is
+write-combined: writing a row is fast, reading it back to blend a pixel is very slow. Slint's
+software renderer draws straight into them, and it only knows buffers one or two frames old: with
+three buffers in turn it draws the whole page again at every frame. This is the LinuxKMS software
+renderer of Slint 1.19 (`display/swdisplay/dumbbuffer.rs`, `renderer/sw.rs`); its development
+branch did the same as 1.19.1 on 2026-12-25.
+
+The app draws in ordinary memory instead:
+
+1. The renderer draws into one frame of ordinary memory that is never swapped. It still holds the
+   last frame, so only what changed is drawn.
+2. The screen buffer receives the rectangles it misses: those of this frame and those of the
+   `age - 1` frames before, `age` being the number of frames since that buffer was drawn. Where
+   rectangles overlap, each pixel is copied once.
+3. The buffer is shown at the vertical sync, as before.
+
+The whole frame is copied when the age is unknown (0) or beyond the four frames remembered, after
+a change of size, on a rotated screen, and after a frame that could not be drawn or shown: the
+buffers and the history then no longer advance together.
+
+The logic is `melosik-scanout`, tested on the host against whole redraws. It is called from our
+copy of Slint's `linuxkms` backend ([why, and how to update it](../../src/app/vendor/README.md)).
+
+- A frame that changes the whole page, such as a page slide, is drawn and copied whole: the copy
+  adds 3.6 ms at 720×720 ([figures](#display-path-2026-12-26)).
+- Memory: one more frame, 2 MiB at 720×720 and 4.5 MiB at 1080×1080.
+- `/dev/fb0` and a desktop window keep Slint's own path.
+- `SLINT_KMS_NO_SHADOW_BUFFER`, set to any value, turns it off, to compare on the board.
+
 ## Measurements
 
 `melosik-bench` (`src/app/tools/bench/`) measures the Slint software renderer on the board
@@ -1769,7 +1803,7 @@ The sheet of an item, measured on 2026-12-24 the same way (loaded host, medians 
 On average a frame of the sheet costs 1.3 to 1.5 times a plain slide and less than one of the
 menu; its 95th percentile is 1.2 to 1.3 times the menu's (1.99 and 4.34 ms). The scene slides a
 sheet already filled: the frame that lays the menu out at the end of the opening slide is not in
-these figures. Not measured on the board yet.
+these figures. On the board: [Display path, 2026-12-26](#display-path-2026-12-26).
 
 armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 
@@ -1963,6 +1997,9 @@ pre-rendered glyphs (D-27).
 
 #### Change of track, 2026-12-25
 
+Measured before the [display path](#display-path): through DRM, every frame drew the whole page.
+Its figures are in [Display path, 2026-12-26](#display-path-2026-12-26).
+
 These scenes only draw Now Playing. They leave out the model, the timers, the network and the art
 thread of the app: read `change` as a minimum.
 
@@ -1991,21 +2028,85 @@ Page slides through DRM on the same image: `slide` 50.8 fps, `list` 50.8 fps, `g
 (19.7 ms per frame). Off-screen they cost 13.1, 14.7 and 8.5 ms per frame.
 
 `tick`, the one-second update of the time and of the bar, changes 3 % of the page at most. It
-costs about 56 ms through DRM and 2 ms off-screen. The cause is in the LinuxKMS software renderer
-of Slint 1.19 (`display/swdisplay/dumbbuffer.rs`, `renderer/sw.rs`):
-
-- It turns over three buffers. The one it draws in is then three frames old, a case it handles by
-  drawing the whole page.
-- It draws straight in the buffer of the screen, whose memory is slow to read, and blending reads
-  it.
+costs about 56 ms through DRM and 2 ms off-screen, because the renderer draws the whole page in the
+slow memory of the screen ([Display path](#display-path)).
 
 The fbdev path keeps one frame in ordinary memory, redraws only what changed and copies the whole
-frame. It shows what a partial redraw would give, without vertical sync. Slint's development
-branch does the same as 1.19.1 (checked 2026-12-25).
+frame. It shows what a partial redraw would give, without vertical sync.
 
 Through DRM, the change divides the mean cost of a frame by 2.3 for `change` and by 2.7 for
-`fade`. The limit of no frame above 30 ms is not reached there as long as each frame draws the
-whole page. Off-screen, the p95 is about 30 ms.
+`fade`. The limit of no frame above 30 ms is not reached while each frame draws the whole page.
+With the display path, `change` takes 24.7 ms on average with a 95th percentile of 43.9 ms: the
+limit is still not held for every frame. Off-screen, the p95 is about 30 ms.
+
+#### Display path, 2026-12-26
+
+Pico Ultra W, project image, 720×720 screen at 48.9 Hz, pre-rendered font. "Published" is Slint's
+own path (`SLINT_KMS_NO_SHADOW_BUFFER=1`), "Display path" the one described in
+[Display path](#display-path). The vertical sync keeps a frame from going below about 19.7 ms.
+
+Both sides include the lighter change of title on a change of track, except the "Published"
+figures of `fade`, `bars`, `slide` and `grid`, taken from the run of 2026-12-25, before it.
+
+`melosik-bench`, mean / 95th percentile / max in ms per frame, and CPU of the process. `change` is
+the change of track of the app, `uncover` the change from a title with a cover to one without
+(20 s), `tick` the update of the elapsed time each second:
+
+| Scene | Published | CPU | Display path | CPU |
+|---|---|---|---|---|
+| `change` | 73.33 / 85.05 / 122.59 | 98.6 % | 24.66 / 43.94 / 86.28 | 80.1 % |
+| `uncover` | 71.70 / 85.95 / 114.39 | 98.6 % | 23.44 / 42.78 / 72.86 | 80.6 % |
+| `fade` | 80.90 / 85.88 / 95.32 | not noted | 30.96 / 43.42 / 74.32 | 98.2 % |
+| `tick` | 55.63 / 60.27 / 85.05 | 98.6 % | 19.70 / 19.96 / 84.10 | 19.5 % |
+| `bars` | 57.87 / 62.29 / 87.63 | not noted | 19.71 / 19.72 / 78.25 | 37.5 % |
+| `sheet` | 138.77 / 151.44 / 199.35 | not noted | 31.34 / 55.12 / 81.58 | 92.9 % |
+| `slide` | 19.66 / 19.84 / 50.69 | 70.2 % | 19.88 / 21.09 / 51.28 | 98.0 % |
+| `list` | 19.68 / 19.69 / 68.80 | 87.7 % | 20.22 / 20.40 / 78.52 | 98.1 % |
+| `grid` | 19.64 / 19.89 / 50.62 | 45.0 % | 19.68 / 19.90 / 65.03 | 80.8 % |
+
+Peak RSS: 24.7 to 25.3 MiB. `sheet` is 4.4 times faster but still misses its target of 40 fps with
+a 95th percentile under 25 ms.
+
+`slide`, `list` and `grid` redraw the whole page at every frame. The copy of the page (3.6 ms) and
+the reading back in ordinary memory come on top: the CPU rises, the pace holds. With a dummy load
+of about 30 % of the core, that of a playback, they lose: `slide` goes from 25.18 to 31.83 ms per
+frame, `list` from 29.50 to 33.69 ms.
+
+The app, slides through the menu and back, with injected touches: mean gap between frames, without
+the first two gaps (the page is being built), then number of frames of the slide, press included.
+"Loaded": a loop takes about half the core, more than playback does.
+
+| Slide | Published | Display path | Published, loaded | Display path, loaded |
+|---|---|---|---|---|
+| Clock → Queue | 35.6 ms, 5.5 | 33.4 ms, 12.5 | 47.3 ms, 5 | 54.7 ms, 9.5 |
+| Queue → Browse | 22.3 ms, 7.5 | 29.4 ms, 12.5 | 32.7 ms, 5 | 49.1 ms, 9 |
+| Browse → Settings | 27.0 ms, 5.5 | 37.2 ms, 10 | 73.8 ms, 4 | 65.2 ms, 7 |
+| Settings → Browse (back) | 80.9 ms, 7.5 | 40.2 ms, 10.5 | gaps above 150 ms | 65.9 ms, 8 |
+| Alarms → Browse (back) | 73.8 ms, 8 | 36.1 ms, 11 | gaps above 150 ms | 60.1 ms, 9 |
+| Queue → Now playing | 61.2 ms, 4 | 44.1 ms, 9 | gaps above 150 ms | 75.2 ms, 7 |
+| Now playing → Clock | 64.2 ms, 4 | 43.0 ms, 9 | gaps above 150 ms | 68.9 ms, 7 |
+| List scrolled | 19.1 ms | 19.9 ms | 28.8 ms | 20.2 ms |
+
+A lower mean under "Published" (Queue → Browse, Browse → Settings) is not a smoother slide: it
+shows fewer frames, because its first gaps, left out of the mean, are much longer (130 ms at the
+start). The menu opens at 67 ms per frame on average, against more than 150 ms before.
+
+The app, swipes between the Clock and Now playing during a playback (null output), with injected
+touches. Frames per swipe, then mean and max time per frame:
+
+| Swipe | Published | Display path |
+|---|---|---|
+| During the playback | 4 to 5, 67 to 76 ms, max 82 to 96 ms | 6 to 7, 38 to 44 ms, max 45 to 51 ms |
+| 3.3 s after a change of track | not measured | 5 to 6, 41 to 48 ms, max 45 to 60 ms |
+| 20 s after a change of track | not measured | 6, 41 to 45 ms, max 46 to 56 ms |
+
+3.3 s after a change, the cover of the next track is being prepared: that hinders the swipe little.
+In pause the values are close with the display path: 6 to 7 frames, 39 to 42 ms on average, max 43
+to 56 ms. These frame counts come from another run and another script than those of the slides
+above: do not compare them.
+
+Drawing a page slide straight in the screen buffer was tried and dropped: it is worth it only for
+flat pages, without a translucent part, and the slides of the app show more frames with the copy.
 
 ## To do
 

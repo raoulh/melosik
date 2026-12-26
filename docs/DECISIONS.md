@@ -4,6 +4,14 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-49 — A patched copy of Slint's LinuxKMS backend in our tree (2026-12-25): decided
+On the board Slint draws the whole page at every frame, in slow memory: 56 ms to move the time and
+the bar, against 2 ms in ordinary memory. Version 1.19.1 is the newest and its development branch
+has the same code, so the fix lives here: the published crate in `src/app/vendor/`, with as few
+lines changed as possible and the list of them next to it (SQ-128). A platform layer of our own was
+ruled out: much more code to keep for the same result. The copy goes away with the first Slint that
+has the fix.
+
 ## D-48 — Behaviour of the alarms and of the queue on the screen (2026-12-24): decided
 Answered by the human on a list of proposals:
 - **Minimum volume of an alarm**: 10 % on the screen, for one alarm and for the default one, by the

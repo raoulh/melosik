@@ -43,7 +43,9 @@ slint = { version = "=1.19.1", default-features = false, features = [
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
 
 [dev-dependencies]
+bytemuck.workspace = true
 log.workspace = true
+melosik-scanout.workspace = true
 melosik-testkit.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

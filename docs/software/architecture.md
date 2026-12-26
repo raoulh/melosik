@@ -654,6 +654,11 @@ goes to the UI as `UiUpdate::Battery`.
 | `Unknown` | the gauge gives no current | mean |
 | `NotResponding` | three failed readings in a row | none |
 
+- A reading that gives another state than the current one is checked by a second reading 1 s
+  later. When both agree the state changes, and the first of the two opens the new mean.
+  Otherwise both are ignored, for the state and for the mean: one wrong current neither ends
+  `low` nor empties the mean. When the second reading fails, it counts as any failed reading.
+  The first reading after the start or after `NotResponding` is accepted at once.
 - The percent is a straight line between `empty_mv` and `full_mv`. While charging, the charger
   raises the voltage: on the board the same battery read 81 % on the charger and 60 % just
   after it was unplugged. So no percent is given then.
@@ -667,8 +672,8 @@ goes to the UI as `UiUpdate::Battery`.
 - A failed reading drops the gauge, and the next period looks for its device again: a driver
   bound after the start is picked up without a restart. One or two failures in a row change
   nothing.
-- Log: a `WARN` when the gauge is lost, otherwise one `INFO` line per change of state, then one
-  each time the percent has moved by 10 points.
+- Log: a `WARN` when the gauge is lost, otherwise one `INFO` line per change of state or of
+  `low`, then one each time the percent has moved by 10 points.
 
 ## Persistent data
 

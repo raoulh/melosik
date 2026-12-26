@@ -1129,26 +1129,16 @@ export component Cover inherits Rectangle {
     }
 }
 
-// The full-screen background made from the cover, over the page's own.
+// The full-screen background made from the cover, over the page's own. Always opaque: half way
+// between two tracks it gets an image already mixed.
 export component Backdrop inherits Rectangle {
     in property <image> source;
     in property <bool> present;
-    in property <image> old-source;
-    in property <bool> was-present;
-    in property <float> fade: 1;
-    if root.was-present && root.fade < 1: Image {
-        width: parent.width;
-        height: parent.height;
-        source: root.old-source;
-        image-fit: fill;
-        opacity: root.present ? 1 : 1 - root.fade;
-    }
     if root.present: Image {
         width: parent.width;
         height: parent.height;
         source: root.source;
         image-fit: fill;
-        opacity: root.fade;
     }
 }
 
@@ -1306,8 +1296,22 @@ export component StatePanel inherits VerticalLayout {
     }
 }
 
+component WaveBar inherits Rectangle {
+    in property <float> level;
+    in property <float> from;
+    in property <float> rise;
+    width: Theme.pl-wave-bar;
+    height: Theme.pl-wave-min
+        + (root.from + (root.level - root.from) * root.rise) * (Theme.pl-wave-max - Theme.pl-wave-min);
+    border-radius: self.width / 2;
+}
+
 // Track progress over its levels (D5-A). It takes the count of played bars, not the progress:
 // a property that changes every second would change every bar every second.
+//
+// A repeater over a number adds and removes its last rows and leaves the others alone: the bars
+// reached are counted from the start, the others from the end, and reaching a bar draws that
+// bar alone.
 component Waveform inherits Rectangle {
     // From 0, silence, to 1, full scale.
     in property <[float]> heights;
@@ -1315,20 +1319,28 @@ component Waveform inherits Rectangle {
     in property <bool> shown;
     in property <float> rise;
     in property <int> played;
+    property <int> count: root.shown ? root.heights.length : root.from.length;
+    property <int> reached: clamp(root.played, 0, root.count);
     Hairline {
         y: (parent.height - self.height) / 2;
         background: Theme.wave-mid;
     }
-    for level[index] in root.shown ? root.heights : root.from: Rectangle {
-        property <float> now: root.shown
-            ? root.from[index] + (level - root.from[index]) * root.rise
-            : level * (1 - root.rise);
+    for index in root.reached: WaveBar {
         x: index * Theme.pl-wave-pitch;
         y: (parent.height - self.height) / 2;
-        width: Theme.pl-wave-bar;
-        height: Theme.pl-wave-min + self.now * (Theme.pl-wave-max - Theme.pl-wave-min);
-        border-radius: self.width / 2;
-        background: index < root.played ? Theme.wave-on : Theme.wave-off;
+        level: root.shown ? root.heights[index] : 0;
+        from: root.from[index];
+        rise: root.rise;
+        background: Theme.wave-on;
+    }
+    for left in root.count - root.reached: WaveBar {
+        property <int> index: root.count - 1 - left;
+        x: self.index * Theme.pl-wave-pitch;
+        y: (parent.height - self.height) / 2;
+        level: root.shown ? root.heights[self.index] : 0;
+        from: root.from[self.index];
+        rise: root.rise;
+        background: Theme.wave-off;
     }
 }
 

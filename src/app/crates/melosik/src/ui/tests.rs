@@ -277,6 +277,7 @@ fn pixels(side: u32) -> melosik_ui::CoverPixels {
         cover: buffer(),
         card: buffer(),
         backdrop: buffer(),
+        blend: None,
         of: None,
     }
 }

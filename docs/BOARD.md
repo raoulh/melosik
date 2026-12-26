@@ -95,6 +95,7 @@ task file goes to `archive/tasks/`.
 | [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | sq-125-play-all | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | 📋 | L1-A of round 10 |
 | [SQ-126](tasks/SQ-126.md) | Square corners for the glass of the screen, assumed values listed before each print | merged (PR #92) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: measure both sides of the glass (stop above 84.2 mm), then lay it in the filed face or in the new one (`scratch/SQ-126/notes.md`) |
 | [SQ-127](tasks/SQ-127.md) | Image: the touch controller keeps its address across restarts | merged (PR #93) | SQ-4, SQ-119 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: cut the power of the board twice and touch the screen after each start (`scratch/SQ-127/notes.md`) |
+| [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -915,6 +916,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the source picker keeps its mark on the old category when the source is changed elsewhere while
     it is open (`browse_screen.rs`, `pick_for`);
   - nit: the comment on the order of the ring and the snooze in `melosik/src/ui.rs` is hard to read;
+- Change of track, left out of SQ-122 (reviews in `scratch/SQ-122/`):
+  - a next cover that fails, or that a resize drops, is not asked again before the change;
+  - the prepared cover of a track removed from the queue stays until the change (about 4 MiB);
+  - tracks added by the continuous shuffle of LMS: not checked;
+  - `architecture.md` does not name the bench among the users of `melosik-ui`;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

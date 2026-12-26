@@ -196,6 +196,8 @@ State as of 2026-12-25.
   the queue changes: [software/ui.md](software/ui.md).
   A snooze is stopped from the Clock, by day and at night, and an alarm can take the current
   playlist (SQ-115): [software/ui.md](software/ui.md).
+  A change of track prepares the next cover ahead and fades without redrawing the page at each step
+  (SQ-122): [software/ui.md](software/ui.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -377,6 +379,7 @@ State as of 2026-12-25.
 - SQ-126: measure the glass of the screen and lay it in the face (`scratch/SQ-126/notes.md`).
 - SQ-127: two starts from power off, a finger on the screen after each (`scratch/SQ-127/notes.md`).
 - SQ-115: the steps of `scratch/SQ-115/notes.md`, the hold and the night key first.
+- SQ-122: the steps of `scratch/SQ-122/notes.md`, with SQ-128 in the image: natural changes of track.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -522,11 +525,10 @@ State as of 2026-12-25.
   SQ-121, in that order.
 
 ## Next launchable tasks
-- Code, in progress: SQ-122 (a track change lagged on the board) and SQ-128 (the display library
-  redraws the whole page at every frame). SQ-105 (save the queue as a playlist) is launchable. Then
-  SQ-123 (volume banner), SQ-124 (repeat and shuffle), SQ-125 (play a whole list) and SQ-121
-  (search), one after the other: they change the same files. SQ-49 and the SQ-5 follow-ups wait for
-  board measurements.
+- Code, in progress: SQ-128 (the display library redraws the whole page at every frame), SQ-129 (the
+  default sound device of the image) and SQ-105 (save the queue as a playlist). Then SQ-123 (volume
+  banner), SQ-124 (repeat and shuffle), SQ-125 (play a whole list) and SQ-121 (search), one after the
+  other: they change the same files. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come

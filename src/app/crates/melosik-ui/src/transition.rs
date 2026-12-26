@@ -1,5 +1,6 @@
-//! The soft change of track on Now Playing and the Clock: the new cover and background fade in
-//! over the old ones, the bars of the waveform rise from the plain progress bar.
+//! The soft change of track on Now Playing and the Clock: the new cover fades in over the old
+//! one, the background goes through one half-way image, the bars of the waveform rise from the
+//! plain progress bar.
 //!
 //! Stepped by the caller's timer and not by Slint's `animate`, which redraws at every refresh
 //! of the screen: here the theme bounds the number of frames, and a late one skips steps.
@@ -11,6 +12,11 @@ use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer};
 
 use crate::waveform::Bars;
 use crate::{AppWindow, CoverPixels, Model, Page, Theme, set_cover_pixels};
+
+pub(crate) mod blend;
+
+use blend::Mixed;
+pub use blend::{Blend, half_to_page};
 
 /// How long the old cover, and the title that goes with it, stay for a cover that does not come.
 pub const COVER_WAIT: Duration = Duration::from_secs(2);
@@ -125,6 +131,8 @@ pub struct Transition {
     /// How far the bars that stay with that cover were played.
     held_played: Option<i32>,
     fade: Option<Run>,
+    /// The backgrounds of that fade; `None` when they change in one frame.
+    backdrops: Option<Mixed>,
     bars: Option<Bars>,
     bars_before: Option<Bars>,
     rise: Option<Run>,
@@ -347,6 +355,7 @@ pub fn follow(
     let playing = model.track().is_some();
     let transition = &mut model.transition;
     transition.settle(seen, at);
+    end_backdrops(ui, transition);
     if let Some(covers) = transition.due(current.as_ref(), arrived, at) {
         let same = covers.as_ref().is_some_and(|c| same_cover(ui, c));
         let had_cover = transition.has_cover;
@@ -357,8 +366,14 @@ pub fn follow(
         if transition.swap(covers.as_ref(), same, seen, at) {
             ui.set_old_cover(ui.get_cover());
             ui.set_old_clock_cover(ui.get_clock_cover());
-            ui.set_old_backdrop(ui.get_backdrop());
             ui.set_had_cover(had_cover);
+            let shown = ui.get_backdrop();
+            transition.backdrops = match &covers {
+                Some(covers) => Mixed::new(covers, &shown),
+                None => Mixed::to_page(&shown),
+            };
+        } else if !same {
+            transition.backdrops = None;
         }
         if !same {
             set_cover_pixels(ui, covers.as_ref());
@@ -371,7 +386,22 @@ pub fn follow(
 pub(crate) fn leave(ui: &AppWindow, model: &mut Model, at: Duration) {
     let seen = Seen::of(ui, model);
     model.transition.settle(seen, at);
+    end_backdrops(ui, &mut model.transition);
     show(ui, model, at);
+}
+
+/// Once the fade is over, or cut short: the final background, and the mixed one freed.
+fn end_backdrops(ui: &AppWindow, transition: &mut Transition) {
+    if transition.fade.is_none()
+        && let Some(backdrops) = transition.backdrops.take()
+    {
+        set_background(ui, backdrops.at(1.0));
+    }
+}
+
+fn set_background(ui: &AppWindow, shown: Option<Image>) {
+    ui.set_has_backdrop(shown.is_some());
+    ui.set_backdrop(shown.unwrap_or_default());
 }
 
 /// LMS gives each track of an album its own cover id: only the pixels tell it is one cover.
@@ -398,11 +428,11 @@ pub(crate) fn show(ui: &AppWindow, model: &Model, at: Duration) {
     if fade >= 1.0 {
         ui.set_old_cover(Image::default());
         ui.set_old_clock_cover(Image::default());
-        ui.set_old_backdrop(Image::default());
         ui.set_had_cover(false);
     }
-    // Apart from `NowData`, which changes every second: until the next bar is reached, these
-    // properties are set to the value they have, which changes nothing on the waveform.
+    if let Some(backdrops) = &model.transition.backdrops {
+        set_background(ui, backdrops.at(fade));
+    }
     let wave = model.wave_view(at);
     ui.set_wave_shown(wave.shown);
     ui.set_wave_heights(wave.heights);

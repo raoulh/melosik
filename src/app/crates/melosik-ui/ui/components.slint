@@ -1409,52 +1409,48 @@ export component SeekBar inherits Rectangle {
     }
 }
 
-// Volume overlay: opaque, shown over the controls while the volume changes.
-export component VolumeOverlay inherits Rectangle {
+// No TouchArea: what the banner covers answers as before.
+export component VolumeBanner inherits Rectangle {
     in property <int> volume;
     in property <string> label;
-    x: Theme.gap;
-    y: Theme.ovl-y;
-    width: Theme.ovl-w;
-    height: Theme.vol-h;
-    border-radius: Theme.radius;
-    background: Theme.card-solid;
-    drop-shadow-offset-x: Theme.shadow-x;
-    drop-shadow-offset-y: Theme.shadow-y;
-    drop-shadow-blur: Theme.shadow-blur;
-    drop-shadow-color: Theme.shadow;
+    in property <color> figure;
+    in property <color> ground;
+    in property <color> rail;
+    width: Theme.vol-w * Theme.vol-fit;
+    height: Theme.vol-h * Theme.vol-fit;
+    border-radius: Theme.vol-radius * Theme.vol-fit;
+    background: root.ground;
     VolumeIcon {
-        x: Theme.vol-icon-x;
-        y: Theme.vol-icon-y;
-        width: Theme.ic-l;
-        height: Theme.ic-l;
+        x: Theme.vol-icon-x * Theme.vol-fit;
+        y: Theme.vol-icon-y * Theme.vol-fit;
+        width: Theme.vol-icon * Theme.vol-fit;
+        height: Theme.vol-icon * Theme.vol-fit;
+        fill: root.figure;
     }
     Rectangle {
-        x: Theme.vol-track-x;
-        y: Theme.vol-track-y;
-        width: Theme.vol-track-w;
-        height: Theme.vol-track-h;
+        x: Theme.vol-track-x * Theme.vol-fit;
+        y: Theme.vol-track-y * Theme.vol-fit;
+        width: Theme.vol-track-w * Theme.vol-fit;
+        height: Theme.vol-track-h * Theme.vol-fit;
         border-radius: self.height / 2;
-        background: Theme.track-off;
+        background: root.rail;
         Rectangle {
             x: 0;
             width: parent.width * clamp(root.volume, 0, 100) / 100;
             border-radius: parent.border-radius;
-            background: Theme.fg;
+            background: root.figure;
         }
     }
     Text {
-        x: parent.width - self.width - Theme.vol-icon-x;
-        y: Theme.vol-icon-y;
-        width: Theme.vol-num-w;
-        height: Theme.ic-l;
+        x: Theme.vol-num-x * Theme.vol-fit;
+        y: Theme.vol-num-y * Theme.vol-fit;
+        width: Theme.vol-num-w * Theme.vol-fit;
+        height: Theme.vol-num-h * Theme.vol-fit;
         text: root.label;
-        color: Theme.fg;
+        color: root.figure;
         font-size: Theme.fs-title;
         font-weight: 600;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
-    // A touch on the overlay must not reach the controls it covers.
-    TouchArea { }
 }

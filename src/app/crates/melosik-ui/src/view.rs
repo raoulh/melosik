@@ -870,7 +870,7 @@ impl Model {
         let lang = self.lang;
         let mut data = NowData {
             volume: i32::from(self.volume),
-            volume_text: lang.percent(self.volume).into(),
+            volume_text: self.volume.to_string().into(),
             volume_shown: self.volume_hide_at().is_some_and(|end| at < end),
             ..Default::default()
         };
@@ -2048,7 +2048,7 @@ mod tests {
         let n = m.now_view(S(4));
         assert!(n.volume_shown);
         assert_eq!(n.volume, 35);
-        assert_eq!(n.volume_text, "35\u{a0}%");
+        assert_eq!(n.volume_text, "35");
         assert!(!m.now_view(S(5)).volume_shown);
 
         assert!(m.apply(&UiUpdate::Volume(40), S(10)));

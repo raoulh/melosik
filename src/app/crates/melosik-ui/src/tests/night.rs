@@ -226,13 +226,15 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
     };
     for secs in 1..60 {
         scene.model.apply(&playing(secs), S(secs));
-        let volume = UiUpdate::Volume((secs % 100) as u8);
-        scene.model.apply(&volume, S(secs));
         present(&ui, &scene.model, &scene.wall, S(secs));
         set_cover_pixels(&ui, Some(&plain_cover(secs)));
         assert!(!redrawn(S(1)), "second {secs}");
     }
     scene.wall.minute += 1;
+    present(&ui, &scene.model, &scene.wall, S(60));
+    assert!(redrawn(S(1)));
+    // A change of volume shows its banner over the night screen.
+    scene.model.apply(&UiUpdate::Volume(30), S(60));
     present(&ui, &scene.model, &scene.wall, S(60));
     assert!(redrawn(S(1)));
     // The same updates by day do redraw.

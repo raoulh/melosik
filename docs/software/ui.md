@@ -19,7 +19,7 @@ sizes.
 |---|---|---|
 | Clock (Horloge) | time and date centered, next alarm, now playing | D3-B |
 | Now playing (Lecture en cours) | cover art on the left, text on the right, [waveform](#waveform) or plain bar, three buttons | D1-B, D5-A, D5-B |
-| Volume | opaque banner at the bottom when the knob turns or LMS changes the volume set, on every page and above the menu | D6-A |
+| Volume | opaque banner between the two header keys when the knob turns or LMS changes the volume set, on every screen, the menu and the ring screen included | V1-B |
 | Menu | full screen, opened from the header of each view | D2-C |
 | Browse (Parcourir) | LMS menus as a list at the first level, cover art grid after that | D4-C |
 | Queue (File d'attente) | thumbnail, title, artist, current track marked | — |
@@ -456,6 +456,12 @@ The screens are fed by the controller on the io thread ([lms.md](lms.md#expected
   the volume frames of the player: LMS sends one every 50 ms to fade a pause, a resume or a
   track start, and only the audio output follows those. The first status after a connection
   shows nothing. A muted player shows 0, and a notch counts from there.
+  The banner (`VolumeBanner`) has no touch area and is the last element of the window, so a
+  tap, or a press it appears or leaves during, reaches what it covers, and nothing declared
+  after it is drawn again when it goes. It takes the night colours on the night screens and
+  their preview. On a wide screen it is 480 wide at least at scale 1, centred at the top, and
+  never wider than the screen. Its number keeps the text size of the rest of the screen: the font
+  tokens follow the scale alone. It shows the bare number, without a percent sign.
   The controller session turns the notches into a volume, from 0 to 100, in one place
   (`Knob`), and gives the same value to the banner and to LMS
   ([lms.md](lms.md#knob-volume)):
@@ -1197,8 +1203,8 @@ notches as `UiUpdate::Knob`. The ring screen gives it back to the player.
 ### Ringing screen
 
 While the local alarm rings (`UiUpdate::AlarmRinging(Some(ringing))`), the ring screen (D8-A) covers
-every page, the menu and the volume banner, and takes every touch; the page and the menu
-beneath are left as they were and show again when it closes. Snooze sends `UiCommand::Snooze`,
+every page and the menu, under the volume banner only, and takes every touch; the page and the
+menu beneath are left as they were and show again when it closes. Snooze sends `UiCommand::Snooze`,
 Stop `UiCommand::StopAlarm`: both go to the alarm's own queue, so they work with LMS down or
 the session queue full. The screen closes only when the alarm posts
 `UiUpdate::AlarmRinging(None)`, never on the tap itself: a key refused by a full queue leaves
@@ -1552,7 +1558,7 @@ drives the backlight. Keys: [config.md](config.md#night).
 | `.banner`, `.state`, `.spin`, `.skel` | `Banner`, `StateView`, `Spinner`, `Skeleton` |
 | cover art, `.cover.none` | `Cover` with a "missing" state |
 | waveform (D5-A), bar (D5-B) | `Waveform` and `SeekBar`, chosen by data availability and by the Playback waveform setting |
-| volume banner (D6-A) | opaque `VolumeBar`, shown by the knob |
+| volume banner (V1-B) | opaque `VolumeBanner`, shown by the knob and LMS |
 | SVG icon sprite | embedded SVG or PNG images, rendered at the sizes used |
 | screens of current.html | one component per screen and per layout, a page stack for navigation |
 

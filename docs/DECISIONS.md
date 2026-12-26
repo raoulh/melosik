@@ -4,6 +4,18 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-51 — A real layout for wide screens (2026-12-26): decided
+On a screen that is not nearly square, 1024×600 for example, the app shows a square in the middle.
+The human wants it to use the whole width. The mockups come first (SQ-136), then the code, one
+family of screens after the other. This ends the "only one implemented for now" of D-16; the models
+still ignore the size of the screen.
+
+## D-50 — The settings of a device come from its config (2026-12-26): decided
+Settings gets what belongs to the hardware: brightness, light sensor and what comes later. The app
+does not know the device it runs on, so whoever makes a platform says in the TOML which of these
+settings exist, and the screen shows only those. Reason: requested by the human, Melosik must stay
+independent of the hardware (D-15). The screens and the keys of the config come from SQ-133.
+
 ## D-49 — A patched copy of Slint's LinuxKMS backend in our tree (2026-12-25): decided
 On the board Slint draws the whole page at every frame, in slow memory: 56 ms to move the time and
 the bar, against 2 ms in ordinary memory. Version 1.19.1 is the newest and its development branch

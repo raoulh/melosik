@@ -534,7 +534,7 @@ State as of 2026-12-26.
   SQ-121, in that order.
 
 ## Next launchable tasks
-- Code, in progress: SQ-105 (save the queue as a playlist). Then SQ-124 (repeat and shuffle),
+- Code, in progress: SQ-105 (save the queue as a playlist) and SQ-124 (repeat and shuffle). Then
   SQ-125 (play a whole list) and SQ-121 (search), one after the other: they change the same files.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,

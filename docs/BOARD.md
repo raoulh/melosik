@@ -91,7 +91,7 @@ task file goes to `archive/tasks/`.
 | [SQ-120](tasks/SQ-120.md) | Mockup rounds 9 and 10: volume, repeat and shuffle, play a whole list, search | merged (PR #91) | SQ-90, SQ-103, SQ-114 | ui-designer | the human's choices | ✅ | rounds 9 and 10 chosen and in the reference mockup; the code is SQ-123, SQ-124, SQ-125, then SQ-121, one after the other (same files) |
 | [SQ-121](tasks/SQ-121.md) | UI: search in Browse | sq-121-search | SQ-90, SQ-104, SQ-120, SQ-125 | implementer | reviewer, ui-reviewer | 📋 | the Search rows have been inert since the Browse screen, and no task said so; R1-B |
 | [SQ-123](tasks/SQ-123.md) | UI: the volume banner between the two keys of the header | merged (PR #99) | SQ-115, SQ-120, SQ-122 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the banner on the board, `scratch/SQ-123/notes.md`, with the next image |
-| [SQ-124](tasks/SQ-124.md) | Repeat and shuffle, on Now playing and on the Queue | sq-124-repeat-shuffle | SQ-104, SQ-120, SQ-122, SQ-123 | implementer | reviewer, ui-reviewer | 📋 | P1-A with the two Queue keys of P1-B; a shuffle reorders the queue |
+| [SQ-124](tasks/SQ-124.md) | Repeat and shuffle, on Now playing and on the Queue | sq-124-repeat-shuffle | SQ-104, SQ-120, SQ-122, SQ-123 | implementer | reviewer, ui-reviewer | 🔨 | P1-A with the two Queue keys of P1-B; a shuffle reorders the queue; in progress |
 | [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | sq-125-play-all | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | 📋 | L1-A of round 10 |
 | [SQ-126](tasks/SQ-126.md) | Square corners for the glass of the screen, assumed values listed before each print | merged (PR #92) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: measure both sides of the glass (stop above 84.2 mm), then lay it in the filed face or in the new one (`scratch/SQ-126/notes.md`) |
 | [SQ-127](tasks/SQ-127.md) | Image: the touch controller keeps its address across restarts | merged (PR #93) | SQ-4, SQ-119 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: cut the power of the board twice and touch the screen after each start (`scratch/SQ-127/notes.md`) |
@@ -931,6 +931,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - no log line tells which of the two paths runs; no scene test with text or a fractional scale;
   - a frame refused by the kernel ends the Slint loop, the app goes on without a screen, as before;
   - `cargo deny check advisories` does not look at the vendored copy: follow the releases of Slint;
+- Volume banner, left out of SQ-123 (`scratch/SQ-123/review-2-6f28ba2.md`), all optional:
+  - it takes the colours of the page being opened from the start of the 250 ms slide;
+  - the redraw test never goes through volume 0, and the held press test counts Snooze and Stop together;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

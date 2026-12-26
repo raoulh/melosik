@@ -1451,25 +1451,41 @@ async fn what_starts_the_music_in_standby() {
     player_connected(&c).await;
     let (album, _) = bench_album(&c).await;
     let play = command(&album, ActionKind::Play);
+    assert_eq!(play.cmd, ["playlistcontrol"], "{play:?}");
+    let menu = |command: &MenuCommand| ItemMenuRequests::default().run(command).action;
+    let shuffle = |mode: &str| {
+        menu(&MenuCommand {
+            cmd: ["playlist", "shuffle", mode].map(String::from).to_vec(),
+            params: Vec::new(),
+            paged: false,
+            next_window: None,
+        })
+    };
+    let one = |action: LmsAction| (format!("{action:?}"), vec![action]);
     let mut seen = Vec::new();
     for woken in [false, true] {
-        for action in [
-            LmsAction::Play,
-            LmsAction::Next,
-            LmsAction::QueuePlay(2),
-            LmsAction::Previous,
-            LmsAction::Seek(Duration::from_secs(12)),
+        for (name, actions) in [
+            one(LmsAction::Play),
+            one(LmsAction::Next),
+            one(LmsAction::QueuePlay(2)),
+            one(LmsAction::Previous),
+            one(LmsAction::Seek(Duration::from_secs(12))),
+            ("cmd:load".to_owned(), vec![menu(&play)]),
+            ("shuffled".to_owned(), vec![shuffle("1"), menu(&play)]),
         ] {
+            done(&c, shuffle("0")).await;
             off_in_the_second_track(&c, &play).await;
             if woken {
                 c.power_on_silently().await.unwrap();
             }
-            done(&c, action.clone()).await;
+            for action in actions {
+                done(&c, action).await;
+            }
             tokio::time::sleep(Duration::from_secs(4)).await;
             let np = c.now_playing().await.unwrap();
             let row = (
                 woken,
-                format!("{action:?}"),
+                name,
                 np.power == Some(true),
                 np.mode == PlayMode::Play,
                 queue(&c).await.current,
@@ -1490,11 +1506,15 @@ async fn what_starts_the_music_in_standby() {
             row(false, "QueuePlay(2)", true, true, 2, false),
             row(false, "Previous", true, true, 0, false),
             row(false, "Seek(12s)", false, false, 1, true),
+            row(false, "cmd:load", true, true, 0, false),
+            row(false, "shuffled", true, true, 0, false),
             row(true, "Play", true, true, 1, true),
             row(true, "Next", true, true, 2, false),
             row(true, "QueuePlay(2)", true, true, 2, false),
             row(true, "Previous", true, false, 1, false),
             row(true, "Seek(12s)", true, false, 1, true),
+            row(true, "cmd:load", true, true, 0, false),
+            row(true, "shuffled", true, true, 0, false),
         ]
     );
 }

@@ -418,9 +418,10 @@ What a command does with the power off, on LMS 9.1.2 (`lms_bench`,
 | `playlist index +1`, `playlist index <n>` | power on, plays | the same |
 | `button jump_rew` | power on, plays the previous track; after `power 1 1` it would stay paused | the same |
 | `time <s>` | moves the position; the power stays off and nothing plays | the same |
-| actions of a menu | decided by LMS | the same |
+| `playlistcontrol cmd:load` (Play of a menu), also after `playlist shuffle 1` | power on, plays the new queue from its first track | the same |
 
 `power 1 1` is `power 1` without resuming: the command that follows says what plays.
+The other actions of a menu are sent as they are, and LMS decides.
 
 The `power` command always ends an LMS alarm, even a snoozed one (`Slim/Utils/Alarm.pm`). When it
 comes from the app, the snooze kept here goes on: [alarm.md](alarm.md#physical-controls).

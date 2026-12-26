@@ -256,6 +256,33 @@ are not kept after the queue has changed: `playlist_timestamp` in `status` is th
 The fixtures `item_menu_*.json` and `browse_favorites.json` are recorded from the bench server
 (LMS 9.1.2), the `_fr` ones with the server set to French.
 
+## Saving the queue as a playlist
+
+`playlist save <name> silent:1`, sent to the player, writes the queue in `<playlistdir>/<name>.m3u`
+(`playlistSaveCommand`, `Slim/Control/Commands.pm`, 9.1.2). `silent:1` keeps LMS from showing its own
+message on the player. LMS says little of what it did, so `QueueSave` surrounds it with questions:
+
+1. `pref playlistdir ?`: empty, there is no folder and LMS would refuse the command without a
+   reason (`NoFolder`). It is the case of a server where nobody chose one.
+2. `playlists <start> <count> tags:u`, unless a replacement was agreed to. LMS replaces a
+   playlist of the same file without a word, so the file name of each URL is compared with the one
+   it would write (`Exists`). The title is not compared: it can differ from the file name. A list that
+   cannot be read to its end saves nothing.
+3. The save. `writeError: 1` in the answer means nothing was written.
+4. `serverstatus` after a `writeError`: `rescan` tells a library scan, during which LMS saves
+   nothing (`Scanning`), from a file it could not write (`NotWritten`).
+
+- **The name LMS keeps** (`playlist_file_name`, after `cleanupFilename` of `Slim/Utils/Misc.pm`): `/`,
+  `\`, `:` and the control characters become a space, a row of them a single one, then a leading dot is
+  cut. The title of the playlist is this name too. Accents and emoji are kept. The comparison is
+  case-sensitive.
+- The order saved with shuffle on follows the server setting `saveShuffled`.
+- LMS creates the playlist in its database before it writes the file: after a `NotWritten`, the name can
+  be taken by a playlist whose file does not exist, and the next try asks to replace it.
+- Another controller can save the same name between the questions and the save: LMS has no command that
+  refuses to replace.
+- Setting `playlistdir` starts a scan of the playlists.
+
 ## Commands per screen
 
 | Screen | Commands |
@@ -264,7 +291,7 @@ The fixtures `item_menu_*.json` and `browse_favorites.json` are recorded from th
 | Now playing | `status` subscription; `pause 1`, `play`, `playlist index +1`, `button jump_rew`, `time` |
 | Volume | `mixer volume <0–100>`, the value shown ([knob](#knob-volume)); value received through the subscription |
 | Browse | `menu`, then the actions of the SlimBrowse entries |
-| Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>`; `playlist move`, `playlist delete`, `playlist clear` ([indexes](#menu-of-an-item)) |
+| Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>`; `playlist move`, `playlist delete`, `playlist clear` ([indexes](#menu-of-an-item)); `playlist save` ([above](#saving-the-queue-as-a-playlist)) |
 | Menu of an item | the `more` action of the row, or `trackinfo items` in the queue ([Menu of an item](#menu-of-an-item)) |
 | Alarms | `alarms`, `alarm add`, `alarm update id:<id>`, `alarm delete id:<id>`; player alarm preferences |
 | Player name | `name <new name>` |

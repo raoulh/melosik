@@ -202,15 +202,15 @@ async fn a_press_lost_with_the_connection_is_sent_at_the_return() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn what_starts_the_music_turns_the_power_on_first() {
+async fn only_play_turns_the_power_on_first() {
     let index = || LmsAction::QueuePlay(2);
     let wakes = [
         (LmsAction::Play, true),
-        (LmsAction::Previous, true),
-        (LmsAction::Seek(Duration::from_secs(9)), true),
         // LMS turns the power on by itself for these.
+        (LmsAction::Previous, false),
         (LmsAction::Next, false),
         (index(), false),
+        (LmsAction::Seek(Duration::from_secs(9)), false),
         (LmsAction::Pause, false),
         (LmsAction::SetVolume(20), false),
     ];

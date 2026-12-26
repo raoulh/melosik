@@ -111,10 +111,13 @@ fn the_night_finds_the_clock_whatever_was_open() {
 
 fn shows(ui: &AppWindow, model: &RefCell<Model>, ambient: AmbientView) {
     model.borrow_mut().apply(&UiUpdate::Ambient(ambient), S(1));
-    let wall = scene_named("clock-playing").wall;
-    present(ui, &model.borrow(), &wall, S(1));
+    present(ui, &model.borrow(), &scenes::all()[0].wall, S(1));
     render_capture(ui, 720, 720).unwrap();
     advance_clock(Duration::ZERO);
+    // No touch goes through while a page slides or the menu fades.
+    let slide = ui.global::<Theme>().get_slide_time().unsigned_abs();
+    render::render_after(ui, 720, 720, Duration::from_millis(slide)).unwrap();
+    render_capture(ui, 720, 720).unwrap();
 }
 
 /// By day too, and the pages are there again at the first touch.

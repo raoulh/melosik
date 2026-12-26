@@ -286,7 +286,9 @@ fn the_end_of_the_night_in_standby_leaves_the_preview_for_the_clock() {
     doze(&ui, &model, AmbientView::DayClock);
     advance_clock(Duration::ZERO);
     assert_eq!(ui.get_page(), Page::Clock);
-    assert!(sink.sent.borrow().is_empty(), "no theme is chosen");
+    assert_eq!(knob_uses(&sink).last(), Some(&false), "the volume again");
+    let chosen = |c: &UiCommand| matches!(c, UiCommand::Setting(SettingChange::NightTheme(_)));
+    assert!(!sink.sent.borrow().iter().any(chosen));
 }
 
 #[test]

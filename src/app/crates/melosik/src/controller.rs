@@ -928,13 +928,10 @@ fn keep_id(action: &mut LmsAction, kept: impl Fn(&str) -> bool) {
     }
 }
 
-/// Whether LMS leaves the power off, or does not play what was asked, when it gets this with the
-/// power off: docs/software/lms.md, "Power".
+/// With the power off, LMS would play the track again from its beginning: docs/software/lms.md,
+/// "Power".
 fn needs_power(action: &LmsAction) -> bool {
-    matches!(
-        action,
-        LmsAction::Play | LmsAction::Previous | LmsAction::Seek(_)
-    )
+    matches!(action, LmsAction::Play)
 }
 
 /// `wake`: the power goes on first.

@@ -14,7 +14,9 @@ State as of 2026-12-26.
 - On the bench since 2026-12-25, the Luckfox runs the board image and plays through the bridge and the
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on PoE: a powered USB-C takes the only USB controller from the bridge.
-  It runs the image of SQ-119 since that evening, confirmed on slot A.
+  Since 2026-12-26 it runs the image `0.1640.0` (main after SQ-124) on slot B; slot A keeps the
+  image of SQ-119 with the kernel of SQ-127, as a way back. Several starts from power off by the
+  human: the screen lights up and the touch works each time.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -208,6 +210,8 @@ State as of 2026-12-26.
   [software/lms.md](software/lms.md).
   Repeat and shuffle are set from Now Playing and from the queue (SQ-124):
   [software/ui.md](software/ui.md#playback-modes).
+  An update installs on the board (SQ-130): RAUC mounts under `/run`, the bundle is zstd; a real
+  install is still to be done: [software/system.md](software/system.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -328,7 +332,7 @@ State as of 2026-12-26.
 
 ## Waiting on the human
 - SQ-4: the image runs on the board; left in `scratch/SQ-4/notes.md`: power cuts, damaged `/data`, boot
-  time, on the image of SQ-119. The player protocols below can be run.
+  time, on the image now on the board. The player protocols below can be run.
 - SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
   was bought and what is missing in `scratch/SQ-14/commande.md`.
 - SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
@@ -383,18 +387,18 @@ State as of 2026-12-26.
   part 1 of `scratch/SQ-91/notes.md`.
 - SQ-113: the steps of `scratch/SQ-113/notes.md` with two servers (the usual one stopped, an alarm
   rings, Stop, its return).
-- SQ-119: a start after a power cut, the bridge unplugged (3.3) and a `rauc install`; the rest of
-  `scratch/SQ-119/notes.md` passed, except `aplay` on the default device (3.2).
+- SQ-119: with the bridge unplugged (3.3), and `aplay` on the default device again (3.2); the rest
+  of `scratch/SQ-119/notes.md` passed.
 - SQ-104: the steps of `scratch/SQ-104/notes.md`, the move mode first.
 - SQ-126: measure the glass of the screen and lay it in the face (`scratch/SQ-126/notes.md`).
-- SQ-127: two starts from power off, a finger on the screen after each (`scratch/SQ-127/notes.md`).
 - SQ-115: the steps of `scratch/SQ-115/notes.md`, the hold and the night key first.
 - SQ-122: the steps of `scratch/SQ-122/notes.md`, with SQ-128 in the image: natural changes of track.
-- SQ-129: the steps of `scratch/SQ-129/notes.md`, with the kernel kept in `scratch/SQ-129/flash/`.
+- SQ-129: the steps of `scratch/SQ-129/notes.md`; its kernel is in the image on the board.
 - SQ-128: the steps of `scratch/SQ-128/notes.md`, with SQ-122 in the image: tearing, sound in slides.
 - SQ-123: the steps of `scratch/SQ-123/notes.md`: the banner by day, at night and over an alarm.
 - SQ-105: the steps of `scratch/SQ-105/notes.md`: a new name, the same name again, a long one.
 - SQ-124: the steps of `scratch/SQ-124/notes.md`: pill, sheet, queue keys, "Playlist saved".
+- SQ-130: say yes to a real update of the board, then the steps of `scratch/SQ-130/notes.md`.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -540,10 +544,11 @@ State as of 2026-12-26.
   SQ-121, in that order.
 
 ## Next launchable tasks
-- System, in progress: SQ-130, an update installs on the board (mount point and compressor of the
-  bundle). It touches `src/system/` and `software/system.md` only.
-- Code, next: SQ-125 (play a whole list), then SQ-121 (search), one after the other: they
-  change the same files.
+- Code, in progress: SQ-125 (play a whole list), SQ-132 (spinners), SQ-134 (standby with LMS),
+  SQ-135 (logo and backlight at boot); then SQ-131 (menu of an item) and SQ-121 (search), one
+  after the other: they change the files of SQ-125.
+- Mockups, in progress: SQ-133 (settings of the device, date and time, about) and SQ-136 (wide
+  screens). Their files are on their branches until they are merged.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

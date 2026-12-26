@@ -289,6 +289,18 @@ loaded and the first track that plays is drawn. In the other order the list star
 track, which the shuffle then keeps in front. Ten runs of each on an album, a playlist and a folder: a
 drawn track every time in one order, the first of the list every time in the other.
 
+**How long it plays.** The rows have no duration, and `albums` has no tag for one. The tracks are read
+again by pages, `count` coming with each, and added up (`melosik-lms/src/durations.rs`):
+
+| List | Request | Duration of a track |
+|---|---|---|
+| album | `titles <start> <n> album_id:<id> tags:d` | `titles_loop[].duration`, seconds |
+| playlist | `playlists tracks <start> <n> playlist_id:<id> tags:d` | `playlisttracks_loop[].duration`, seconds |
+| folder | `mediafolder <start> <n> folder_id:<id> tags:d` | `folder_loop[].duration`, as text `m:ss`, with no hours |
+
+An entry of a folder that is not a track, or a track without a duration, leaves the sum unknown. An id LMS
+does not know answers `count: 0`, not an error.
+
 **A track tapped in a list.** The server preference `playtrackalbum` ("play other songs in album", on by
 default) decides. When it is on, the row of an album or of a playlist plays the whole list from that
 track: `playlistcontrol cmd:load … play_index:<n>`. The row of a folder carries `browselibrary playlist

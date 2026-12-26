@@ -18,13 +18,16 @@ use crate::{Blocking, READ_TIMEOUT};
 pub const WINDOW: usize = 8;
 /// A current step larger than this between two readings is a load change, not the charge.
 pub const STABLE_MA: i32 = 150;
+/// Readings left out in a row before the next one is kept anyway: loud music can step the current
+/// at every reading, and the percent would then freeze and the battery never be low.
+pub const LEFT_OUT_MAX: u32 = 2;
 /// A full battery kept on the charger still takes a small current.
 pub const CHARGING_MA: i32 = 50;
 /// Readings the mean must hold before the battery can be low.
 pub const LOW_READINGS: usize = 3;
 /// Percent above the low bound that ends it, so that it does not come and go around the bound.
 pub const LOW_MARGIN: u8 = 3;
-/// Failed readings in a row before the gauge counts as lost.
+/// Failed readings, with none accepted in between, before the gauge counts as lost.
 pub const LOST_AFTER: u32 = 3;
 /// Wait before the second reading a change of state needs: long enough for a stray current to be
 /// over, short enough for someone who has just pulled the charger out.
@@ -73,6 +76,7 @@ pub struct Tracker {
     /// The readings of the current state only.
     percents: VecDeque<u8>,
     last_ma: Option<i32>,
+    left_out: u32,
     failures: u32,
     /// Gave another state than the current one, which a second reading must confirm.
     unconfirmed: Option<BatteryReading>,
@@ -85,6 +89,7 @@ impl Tracker {
             low_percent,
             percents: VecDeque::with_capacity(WINDOW),
             last_ma: None,
+            left_out: 0,
             failures: 0,
             unconfirmed: None,
             view: None,
@@ -102,7 +107,6 @@ impl Tracker {
     }
 
     pub fn answered(&mut self, reading: &BatteryReading) {
-        self.failures = 0;
         let known = self
             .view
             .map(|v| v.state)
@@ -119,6 +123,7 @@ impl Tracker {
     }
 
     fn accept(&mut self, state: BatteryState, reading: &BatteryReading) {
+        self.failures = 0;
         self.enter(state);
         if matches!(state, BatteryState::OnBattery | BatteryState::Unknown) {
             self.keep(reading);
@@ -146,6 +151,7 @@ impl Tracker {
         }
         self.percents.clear();
         self.last_ma = None;
+        self.left_out = 0;
         self.view = Some(BatteryView {
             state,
             percent: None,
@@ -159,12 +165,15 @@ impl Tracker {
             _ => true,
         };
         self.last_ma = reading.current_ma;
-        if stable {
-            if self.percents.len() == WINDOW {
-                self.percents.pop_front();
-            }
-            self.percents.push_back(reading.percent.min(100));
+        if !stable && self.left_out < LEFT_OUT_MAX {
+            self.left_out += 1;
+            return;
         }
+        self.left_out = 0;
+        if self.percents.len() == WINDOW {
+            self.percents.pop_front();
+        }
+        self.percents.push_back(reading.percent.min(100));
     }
 
     /// Judged without the reading that speaks most for the change, so that one bad reading

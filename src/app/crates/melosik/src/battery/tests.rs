@@ -147,15 +147,41 @@ mod confirmed {
     fn a_second_reading_that_fails_is_an_ordinary_failure() {
         let mut tracker = Tracker::new(20);
         feed(&mut tracker, &[81], Some(1600));
-        for _ in 0..2 {
+        for _ in 1..LOST_AFTER {
             feed(&mut tracker, &[60], Some(-178));
             tracker.failed();
             assert!(!tracker.in_doubt());
-            tracker.failed();
-            assert_eq!(tracker.view(), Some(CHARGING), "two failures in a row");
+            assert_eq!(tracker.view(), Some(CHARGING));
         }
+        feed(&mut tracker, &[60], Some(-178));
         tracker.failed();
         assert_eq!(tracker.view(), Some(LOST));
+    }
+
+    #[test]
+    fn only_an_accepted_reading_ends_a_run_of_failures() {
+        let two_failures = || {
+            let mut tracker = Tracker::new(20);
+            feed(&mut tracker, &[81], Some(1600));
+            tracker.failed();
+            tracker.failed();
+            tracker
+        };
+        let mut tracker = two_failures();
+        feed(&mut tracker, &[60], Some(-178));
+        feed(&mut tracker, &[81], Some(1600));
+        tracker.failed();
+        assert_eq!(tracker.view(), Some(LOST), "after two that disagree");
+
+        let mut tracker = two_failures();
+        feed(&mut tracker, &[60; 2], Some(-178));
+        tracker.failed();
+        tracker.failed();
+        assert_eq!(
+            tracker.view(),
+            Some(on_battery(60)),
+            "after a confirmed one"
+        );
     }
 
     #[test]
@@ -195,6 +221,60 @@ mod mean {
         // Back to the idle load: a step again, still skipped.
         assert_eq!(feed(&mut tracker, &[70], Some(-300)), on_battery(80));
         assert_eq!(feed(&mut tracker, &[70], Some(-310)), on_battery(78));
+    }
+
+    #[test]
+    fn isolated_peaks_are_all_ignored() {
+        let mut tracker = Tracker::new(20);
+        feed(&mut tracker, &[80], Some(-300));
+        for _ in 0..WINDOW {
+            assert_eq!(feed(&mut tracker, &[0], Some(-1500)), on_battery(80));
+            assert_eq!(feed(&mut tracker, &[0], Some(-300)), on_battery(80));
+            assert_eq!(feed(&mut tracker, &[80], Some(-300)), on_battery(80));
+        }
+    }
+
+    /// The current of loud music, a step away from the previous one at every reading.
+    fn swinging(nth: usize) -> Option<i32> {
+        Some(if nth % 2 == 1 { -1500 } else { -300 })
+    }
+
+    #[test]
+    fn a_load_that_never_settles_still_moves_the_percent_and_low() {
+        let mut tracker = Tracker::new(20);
+        feed(&mut tracker, &[40; WINDOW], Some(-300));
+        let mut low_at = None;
+        for nth in 1..=90 {
+            let percent = 40 - u8::try_from(nth / 3).unwrap();
+            let seen = feed(&mut tracker, &[percent], swinging(nth));
+            let shown = seen.percent.unwrap();
+            assert!(shown.abs_diff(percent) <= 4, "{shown} for {percent}");
+            if seen.low {
+                low_at = low_at.or(Some((nth, percent)));
+            }
+        }
+        assert_eq!(low_at, Some((72, 16)));
+    }
+
+    #[test]
+    fn unplugged_under_a_load_that_never_settles_low_comes_at_the_seventh_reading() {
+        let mut tracker = Tracker::new(20);
+        let low_at = (1..=20).find(|nth| feed(&mut tracker, &[15], swinging(*nth)).low);
+        assert_eq!(low_at, Some(7));
+    }
+
+    #[test]
+    fn a_new_state_counts_the_readings_left_out_from_nothing() {
+        let mut tracker = Tracker::new(20);
+        feed(&mut tracker, &[80], Some(-300));
+        feed(&mut tracker, &[0], Some(-1500));
+        feed(&mut tracker, &[0], Some(-300));
+        feed(&mut tracker, &[81; 2], Some(1600));
+        assert_eq!(feed(&mut tracker, &[60; 2], Some(-300)), on_battery(60));
+        for current in [-1500, -300] {
+            assert_eq!(feed(&mut tracker, &[0], Some(current)), on_battery(60));
+        }
+        assert_eq!(feed(&mut tracker, &[0], Some(-1500)), on_battery(30));
     }
 
     #[test]
@@ -463,6 +543,20 @@ mod told {
         ]);
         assert_eq!(told, [view(BatteryState::Charging, None, false)]);
         assert_eq!(log.matches(" WARN ").count(), 0, "{log}");
+    }
+
+    #[test]
+    fn a_gauge_that_fails_each_time_it_is_read_again_is_lost() {
+        let doubt = [Ok(reading(60, Some(-178))), Err(io::ErrorKind::TimedOut)];
+        let charging = Ok(reading(81, Some(1600)));
+        let (told, log) = told_for(
+            [charging]
+                .into_iter()
+                .chain([doubt; 3].into_iter().flatten()),
+        );
+        let charging = view(BatteryState::Charging, None, false);
+        assert_eq!(told, [charging, LOST, on_battery(60)]);
+        assert_eq!(log.matches(" WARN ").count(), 1, "{log}");
     }
 
     #[test]

@@ -75,7 +75,7 @@ task file goes to `archive/tasks/`.
 | [SQ-99](tasks/SQ-99.md) | Enclosure A: form study | sq-99-enclosure-form | SQ-10 | general-purpose (fable, asked by the human) | human | ⏸ | merged (PR #66): form and finish chosen (D-45, D-46), test pieces ready and sliced. Human: print the three files of `scratch/SQ-99/essais.md`, black and screen first, send the measures back. SQ-110 carries the form into the CAD |
 | [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | merged (PR #81) | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-103/notes.md` on the board, the hold time first |
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | merged (PR #88) | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-104/notes.md` on the board, the move mode first (frame rate) |
-| [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | launchable; `playlist save` failed on the bench LMS (no playlist folder) |
+| [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | merged (PR #98) | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | ⏸ | human: save a queue, save it again under the same name, on the board (`scratch/SQ-105/notes.md`) |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, which now plays |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
@@ -931,6 +931,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - no log line tells which of the two paths runs; no scene test with text or a fractional scale;
   - a frame refused by the kernel ends the Slint loop, the app goes on without a screen, as before;
   - `cargo deny check advisories` does not look at the vendored copy: follow the releases of Slint;
+- Save of the queue, left out of SQ-105 (reviews in `scratch/SQ-105/`):
+  - after "Server cannot write it" the name can belong to a playlist without a file: the next try
+    asks to replace it;
+  - a bench test that fails midway can leave its playlist folder in the memory of LMS until it
+    restarts;
+  - "Replace" touched just before the screen applies a change of server still goes to the new
+    server, as any other command would (`melosik/src/controller.rs`);
+  - a long name beside an error is split on two lines, a word can be cut in its middle
+    (`keyboard_screen.rs`);
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -945,7 +954,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the Queue being read shows a skeleton, not the spinner of SPEC section 4;
   - no capture shows the alarm volume page in the middle of a slide;
 - Menu of an item, left out of SQ-102 (reviews in `scratch/SQ-102/`):
-  - for SQ-105: `playlist save` failed on the test LMS, which has no playlist folder;
   - Browse shows an empty list for a source that cannot be reached;
   - LMS ignores a pause while it buffers and answers success: the key looks dead;
   - "Don't search for title artwork" never run on a real LMS;

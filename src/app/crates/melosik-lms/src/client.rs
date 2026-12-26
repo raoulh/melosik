@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use melosik_core::{AlarmSpec, LmsAction, Mac, MenuOf, NowPlaying};
+use melosik_core::{AlarmSpec, LmsAction, Mac, MenuOf, NowPlaying, QueueSaved, playlist_file_name};
 use serde_json::{Value, json};
 
 use crate::item_menu::{item_menu_args, item_menu_from_slimbrowse, refused};
@@ -19,6 +19,9 @@ pub const JSONRPC_PATH: &str = "/jsonrpc.js";
 const ALARM_SOUND_PAGE: usize = 100;
 /// Bounds the reading when LMS keeps announcing more entries than it sends.
 const ALARM_SOUND_PAGES: usize = 10;
+const PLAYLIST_PAGE: usize = 100;
+/// Bounds the reading against a server whose count never ends it.
+const PLAYLIST_PAGES: usize = 100;
 
 /// LMS writes 36 characters; the uuid is kept in a file.
 const UUID_MAX: usize = 128;
@@ -96,6 +99,89 @@ impl<T: Transport> Client<T> {
     /// A command for the local player, e.g. `["mixer", "volume", "+5"]`.
     pub async fn player_request(&self, args: Vec<String>) -> Result<Value, RpcError> {
         self.call(Target::Player, args).await
+    }
+
+    async fn save_queue(&self, name: &str, replace: bool) -> Result<QueueSaved, RpcError> {
+        // LMS refuses the command without a folder, and says no more than that.
+        let folder = self
+            .server_request(strings(&["pref", "playlistdir", "?"]))
+            .await?;
+        if crate::json::field_str(&folder, "_p2").is_none_or(|path| path.is_empty()) {
+            return Ok(QueueSaved::NoFolder);
+        }
+        if !replace && self.has_playlist(&playlist_file_name(name)).await? {
+            return Ok(QueueSaved::Exists);
+        }
+        let save = LmsAction::QueueSave {
+            name: name.into(),
+            replace,
+        };
+        let saved = self.player_request(action_args(&save)?).await?;
+        if saved.get("writeError").and_then(crate::json::as_bool) != Some(true) {
+            return Ok(QueueSaved::Saved);
+        }
+        let status = self
+            .server_request(strings(&["serverstatus", "0", "0"]))
+            .await?;
+        let scanning = status.get("rescan").and_then(crate::json::as_bool) == Some(true);
+        Ok(if scanning {
+            QueueSaved::Scanning
+        } else {
+            QueueSaved::NotWritten
+        })
+    }
+
+    /// Whether a playlist of the server is the file `<file_name>.m3u` or has this title, case
+    /// left out: a file system may not tell two cases apart, and the title is all that is left of
+    /// a file name that is not UTF-8.
+    async fn has_playlist(&self, file_name: &str) -> Result<bool, RpcError> {
+        let title = file_name.to_lowercase();
+        let file = format!("{title}.m3u");
+        let mut start = 0usize;
+        let mut count = None;
+        for _ in 0..PLAYLIST_PAGES {
+            let r = self
+                .server_request(vec![
+                    "playlists".into(),
+                    start.to_string(),
+                    PLAYLIST_PAGE.to_string(),
+                    "tags:u".into(),
+                ])
+                .await?;
+            let rows = r
+                .get("playlists_loop")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice);
+            for row in rows {
+                let url = crate::json::field_str(row, "url")
+                    .ok_or_else(|| RpcError::Malformed("a playlist without a url".into()))?;
+                if String::from_utf8_lossy(&url_file_name(&url)).to_lowercase() == file
+                    || crate::json::field_str(row, "playlist")
+                        .is_some_and(|name| name.to_lowercase() == title)
+                {
+                    return Ok(true);
+                }
+            }
+            // LMS leaves the count out when there is no playlist at all, and past the end too.
+            if start == 0 && rows.is_empty() && r.is_object() && r.get("count").is_none() {
+                return Ok(false);
+            }
+            start += rows.len();
+            let total = crate::json::field_u32(&r, "count")
+                .ok_or_else(|| RpcError::Malformed("playlists without a count".into()))?;
+            // A list that changes between two pages can hide a playlist from both.
+            if *count.get_or_insert(total) != total {
+                return Err(RpcError::Malformed("the playlists changed".into()));
+            }
+            if start >= total as usize {
+                return Ok(false);
+            }
+            if rows.is_empty() {
+                break;
+            }
+        }
+        // LMS replaces a playlist without a word: a list not read to its end is no answer.
+        Err(RpcError::Malformed("the playlists never end".into()))
     }
 
     /// A command that concerns the server and no player, e.g. `["serverstatus", "0", "50"]`.
@@ -318,6 +404,9 @@ impl<T: Transport> Client<T> {
             }
             _ => {}
         }
+        if let LmsAction::QueueSave { name, replace } = action {
+            return self.save_queue(name, *replace).await.map(Reply::QueueSaved);
+        }
         let args = action_args(action)?;
         let result = self.player_request(args).await?;
         Ok(match action {
@@ -392,6 +481,22 @@ fn alarm_args(spec: &AlarmSpec, args: &mut Vec<String>) -> Result<(), RpcError> 
     Ok(())
 }
 
+/// The last segment of a `file:` URL, its percent escapes undone.
+fn url_file_name(url: &str) -> Vec<u8> {
+    let mut rest = url.rsplit('/').next().unwrap_or_default().as_bytes();
+    let mut name = Vec::with_capacity(rest.len());
+    while let Some((&first, tail)) = rest.split_first() {
+        let escaped = (first == b'%')
+            .then(|| tail.get(..2))
+            .flatten()
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        name.push(escaped.unwrap_or(first));
+        rest = if escaped.is_some() { &tail[2..] } else { tail };
+    }
+    name
+}
+
 /// The LMS command of an action, the first one when it takes several. Every action targets the
 /// local player.
 pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
@@ -408,6 +513,12 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
         LmsAction::QueueMove { from, to } => vec!["playlist".into(), "move".into(), n(from), n(to)],
         LmsAction::QueueRemove(i) => vec!["playlist".into(), "delete".into(), n(i)],
         LmsAction::QueueClear => strings(&["playlist", "clear"]),
+        LmsAction::QueueSave { name, .. } => vec![
+            "playlist".into(),
+            "save".into(),
+            name.clone(),
+            "silent:1".into(),
+        ],
         LmsAction::QueuePage { start, count } => {
             vec!["status".into(), n(start), n(count), STATUS_TAGS.into()]
         }
@@ -837,6 +948,167 @@ mod tests {
             .borrow_mut()
             .push_back(Ok(Some(json!([]))));
         assert!(block(malformed.alarm_sounds()).is_err());
+    }
+
+    fn saving(replies: Vec<Value>, replace: bool) -> (Result<QueueSaved, RpcError>, Vec<Value>) {
+        saving_as("AC/DC", replies, replace)
+    }
+
+    fn saving_as(
+        name: &str,
+        replies: Vec<Value>,
+        replace: bool,
+    ) -> (Result<QueueSaved, RpcError>, Vec<Value>) {
+        let client = Client::new(FakeTransport::default(), MAC);
+        let replies = replies.into_iter().map(|r| Ok(Some(r)));
+        client.transport().replies.borrow_mut().extend(replies);
+        let action = LmsAction::QueueSave {
+            name: name.into(),
+            replace,
+        };
+        let saved = block(client.perform(&action)).map(|reply| match reply {
+            Reply::QueueSaved(saved) => saved,
+            other => panic!("{other:?}"),
+        });
+        let sent = client.transport().sent.borrow();
+        let sent = sent.iter().map(|s| s.1["params"].clone()).collect();
+        (saved, sent)
+    }
+
+    fn folder() -> Value {
+        json!({"_p2": "/music/lists"})
+    }
+
+    fn save_params() -> Value {
+        json!([MAC.to_string(), ["playlist", "save", "AC/DC", "silent:1"]])
+    }
+
+    #[test]
+    fn a_queue_is_saved_under_a_new_name() {
+        let other = json!({"id": 1, "playlist": "AC", "url": "file:///music/lists/AC%20D.m3u"});
+        let list = json!({"count": 1, "playlists_loop": [other]});
+        let (saved, sent) = saving(vec![folder(), list, json!({})], false);
+        assert_eq!(saved, Ok(QueueSaved::Saved));
+        assert_eq!(
+            sent,
+            [
+                json!(["", ["pref", "playlistdir", "?"]]),
+                json!(["", ["playlists", "0", "100", "tags:u"]]),
+                save_params(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_playlist_of_the_same_file_is_not_replaced_unasked() {
+        let row =
+            |file: &str| json!({"id": 1, "playlist": "Hells", "url": format!("file:///l/{file}")});
+        let first = json!({"count": 2, "playlists_loop": [row("a.m3u")]});
+        let second = json!({"count": 2, "playlists_loop": [row("AC%20DC.m3u")]});
+        let (saved, sent) = saving(vec![folder(), first, second], false);
+        assert_eq!(saved, Ok(QueueSaved::Exists));
+        assert_eq!(sent[2], json!(["", ["playlists", "1", "100", "tags:u"]]));
+        assert_eq!(sent.len(), 3);
+
+        let (saved, sent) = saving(vec![folder(), json!({})], true);
+        assert_eq!(saved, Ok(QueueSaved::Saved));
+        assert_eq!(sent[1..], [save_params()]);
+    }
+
+    #[test]
+    fn a_playlist_of_nearly_the_same_name_is_not_replaced_unasked() {
+        let cases = [
+            ("AC/DC", "Hells", "ac%20dc.m3u"),
+            ("AC/DC", "ac dc", "hells.m3u"),
+            ("Été", "Summer", "%C3%A9t%C3%89.m3u"),
+            // A file named by another program, in Latin-1.
+            ("Été", "Été", "%C9t%E9.m3u"),
+        ];
+        let answers = cases.map(|(name, title, file)| {
+            let row = json!({"id": 1, "playlist": title, "url": format!("file:///l/{file}")});
+            let list = json!({"count": 1, "playlists_loop": [row]});
+            let (saved, sent) = saving_as(name, vec![folder(), list, json!({})], false);
+            (saved, sent.len())
+        });
+        assert_eq!(answers, [const { (Ok(QueueSaved::Exists), 2) }; 4]);
+    }
+
+    #[test]
+    fn a_playlist_list_not_read_to_its_end_saves_nothing() {
+        let row = json!({"id": 1, "url": "file:///l/a.m3u"});
+        let page = json!({"count": 100_000, "playlists_loop": [row]});
+        let first = json!({"count": 2, "playlists_loop": [row]});
+        let grown = json!({"count": 3, "playlists_loop": [row, row]});
+        let mut endless = vec![page; PLAYLIST_PAGES + 2];
+        endless.insert(0, folder());
+        for (replies, asked) in [
+            (vec![folder(), json!([])], 2),
+            (vec![folder(), json!({"count": 5})], 2),
+            (vec![folder(), json!({"count": "many"})], 2),
+            (vec![folder(), json!({"playlists_loop": [row]})], 2),
+            // LMS answers so past the end: the list got shorter while it was read.
+            (vec![folder(), first.clone(), json!({})], 3),
+            (vec![folder(), first, grown], 3),
+            (endless, PLAYLIST_PAGES + 1),
+        ] {
+            let (saved, sent) = saving(replies, false);
+            assert!(matches!(saved, Err(RpcError::Malformed(_))), "{saved:?}");
+            assert_eq!(sent.len(), asked);
+            assert!(!sent.contains(&save_params()));
+        }
+    }
+
+    #[test]
+    fn a_playlist_without_its_url_saves_nothing() {
+        let list = json!({"count": 1, "playlists_loop": [{"id": 1, "playlist": "a"}]});
+        let (saved, sent) = saving(vec![folder(), list, json!({})], false);
+        assert!(matches!(saved, Err(RpcError::Malformed(_))), "{saved:?}");
+        assert_eq!(sent.len(), 2);
+    }
+
+    #[test]
+    fn a_first_playlist_is_saved_on_a_server_that_has_none() {
+        let (saved, sent) = saving(vec![folder(), json!({}), json!({})], false);
+        assert_eq!(saved, Ok(QueueSaved::Saved));
+        assert_eq!(sent[2], save_params());
+
+        let scan = json!({"rescan": 1});
+        let failed = json!({"writeError": 1});
+        let (saved, _) = saving(vec![folder(), scan.clone(), failed, scan], false);
+        assert_eq!(saved, Ok(QueueSaved::Scanning));
+    }
+
+    #[test]
+    fn a_save_that_wrote_nothing_says_why() {
+        for none in [json!({"_p2": ""}), json!({"_p2": null}), json!({})] {
+            let (saved, sent) = saving(vec![none], false);
+            assert_eq!(saved, Ok(QueueSaved::NoFolder));
+            assert_eq!(sent.len(), 1);
+        }
+        let failed = json!({"writeError": 1});
+        for (status, why) in [
+            (json!({"rescan": "1"}), QueueSaved::Scanning),
+            (json!({"lastscan": "1"}), QueueSaved::NotWritten),
+        ] {
+            let (saved, sent) = saving(vec![folder(), failed.clone(), status], true);
+            assert_eq!(saved, Ok(why));
+            assert_eq!(sent[2], json!(["", ["serverstatus", "0", "0"]]));
+        }
+    }
+
+    #[test]
+    fn a_file_name_is_read_from_its_url() {
+        for (url, name) in [
+            ("file:///l/AC%20DC.m3u", "AC DC.m3u"),
+            ("file:///l/%C3%89t%c3%a9.m3u", "Été.m3u"),
+            ("file:///l/100%.m3u", "100%.m3u"),
+            ("file:///l/a%4", "a%4"),
+            ("file:///l/a%zzb", "a%zzb"),
+            ("plain", "plain"),
+            ("", ""),
+        ] {
+            assert_eq!(url_file_name(url), name.as_bytes(), "{url}");
+        }
     }
 
     #[test]

@@ -1,0 +1,56 @@
+{
+  "task": "SQ-105",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "save-does-not-look-for-the-playlist",
+      "file": "src/app/crates/melosik-lms/src/client.rs",
+      "old": "if !replace && self.has_playlist(",
+      "new": "if replace && self.has_playlist(",
+      "why": "A save that was not confirmed goes straight to LMS, which replaces the playlist of that name without a word.",
+      "expect": [
+        "a_playlist_of_the_same_file_is_not_replaced_unasked"
+      ]
+    },
+    {
+      "id": "list-cut-short-taken-as-read",
+      "file": "src/app/crates/melosik-lms/src/client.rs",
+      "old": "if start == 0 && rows.is_empty()",
+      "new": "if rows.is_empty()",
+      "why": "A list that got shorter while it was read counts as read to its end: a playlist that was never seen can be replaced unasked.",
+      "expect": [
+        "a_playlist_list_not_read_to_its_end_saves_nothing"
+      ]
+    },
+    {
+      "id": "file-name-run-not-squashed",
+      "file": "src/app/crates/melosik-core/src/lms.rs",
+      "old": "run = cut;",
+      "new": "run = false;",
+      "why": "Each separator of a run gives its own space where LMS gives one: the file looked for is not the one LMS writes.",
+      "expect": [
+        "a_playlist_file_is_named_the_way_lms_cleans_it"
+      ]
+    },
+    {
+      "id": "playlist-url-not-decoded",
+      "file": "src/app/crates/melosik-lms/src/client.rs",
+      "old": "url_file_name(&url)).to_lowercase() == file",
+      "new": "url_file_name(&url.replace('%', \"%25\"))).to_lowercase() == file",
+      "why": "The escapes of the URL stay in the name compared: a playlist with a space or an accent is not found and is replaced unasked.",
+      "expect": [
+        "a_playlist_of_the_same_file_is_not_replaced_unasked"
+      ]
+    },
+    {
+      "id": "question-kept-for-another-server",
+      "file": "src/app/crates/melosik-ui/src/view.rs",
+      "old": "                self.playlist_cancel();\n",
+      "new": "",
+      "why": "The question about a taken name stays open when the server changes: \"Replace\" then replaces the playlist of that name on another server, which was never asked about.",
+      "expect": [
+        "another_server_closes_the_question_and_keeps_the_text"
+      ]
+    }
+  ]
+}

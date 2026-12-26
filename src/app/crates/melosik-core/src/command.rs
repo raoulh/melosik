@@ -1,6 +1,6 @@
 //! Requests from the screens to LMS and their answers: docs/software/ui.md, "Command path".
 
-use crate::{ItemMenu, LmsAction, LmsAlarm, MenuPage, QueuePage};
+use crate::{ItemMenu, LmsAction, LmsAlarm, MenuPage, QueuePage, QueueSaved};
 
 /// Who asked: each lane has its own ticket sequence and keeps one pending answer at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -18,6 +18,8 @@ pub enum Lane {
     ItemMenu,
     /// The commands run from it: closing the menu must not hide that one failed.
     ItemRun,
+    /// Saving the queue as a playlist.
+    Playlist,
 }
 
 /// Given by the sender, increasing within its lane.
@@ -74,6 +76,7 @@ pub enum LmsReply {
     Alarms(Vec<LmsAlarm>, Vec<String>),
     AlarmId(String),
     ItemMenu(ItemMenu),
+    QueueSaved(QueueSaved),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

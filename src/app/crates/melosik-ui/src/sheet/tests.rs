@@ -458,9 +458,14 @@ fn the_sheet_of_the_whole_queue_asks_lms_nothing() {
     assert!(sheet.is_open());
     let (keys, rows) = texts(&sheet);
     assert!(keys.is_empty());
-    assert_eq!(rows, ["Vider la file"]);
+    assert_eq!(
+        rows,
+        ["Enregistrer comme liste de lecture", "Vider la file"]
+    );
     assert_eq!(sheet.retry(), None);
-    assert_eq!(sheet.row(0, true), Some(Pressed::Queue(QueueAct::Clear)));
+    assert_eq!(sheet.row(0, true), Some(Pressed::Queue(QueueAct::Save)));
+    sheet.open_queue();
+    assert_eq!(sheet.row(1, true), Some(Pressed::Queue(QueueAct::Clear)));
 }
 
 #[test]

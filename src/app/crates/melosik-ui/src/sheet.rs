@@ -27,6 +27,7 @@ pub enum QueueAct {
     PlayNext,
     Move,
     Remove,
+    Save,
     Clear,
 }
 
@@ -178,10 +179,10 @@ impl Choice {
     }
 
     /// Whether it names a track of the queue by its index, which is not to be trusted while the
-    /// queue changes. Clearing names none.
+    /// queue changes. Saving and clearing name none.
     pub fn names_an_index(&self) -> bool {
         match &self.act {
-            Some(Act::Queue(act)) => *act != QueueAct::Clear,
+            Some(Act::Queue(act)) => !matches!(act, QueueAct::Save | QueueAct::Clear),
             Some(Act::Run { command, .. } | Act::List { command, .. }) => command.names_an_index(),
             None => false,
         }
@@ -293,11 +294,18 @@ impl Sheet {
         self.of = None;
         self.content = Content::Ready {
             keys: Vec::new(),
-            rows: vec![Choice::new(
-                self.lang.label(Label::ClearQueue).to_owned(),
-                SheetIcon::Trash,
-                Some(Act::Queue(QueueAct::Clear)),
-            )],
+            rows: vec![
+                Choice::new(
+                    self.lang.label(Label::SaveAsPlaylist).to_owned(),
+                    SheetIcon::Star,
+                    Some(Act::Queue(QueueAct::Save)),
+                ),
+                Choice::new(
+                    self.lang.label(Label::ClearQueue).to_owned(),
+                    SheetIcon::Trash,
+                    Some(Act::Queue(QueueAct::Clear)),
+                ),
+            ],
         };
     }
 
@@ -383,6 +391,11 @@ impl Sheet {
     /// The track of the sheet was moved after the one playing.
     pub fn plays_next(&mut self, at: Duration) {
         self.done(Label::PlaysNext, at);
+    }
+
+    /// The server has the queue as a playlist.
+    pub fn saved(&mut self, at: Duration) {
+        self.done(Label::PlaylistSaved, at);
     }
 
     /// `busy`: the queue takes no command that names a track by its index now.

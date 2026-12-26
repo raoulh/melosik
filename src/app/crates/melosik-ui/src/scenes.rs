@@ -6,6 +6,7 @@ mod keyboard;
 mod network;
 mod night;
 pub mod pick;
+mod playlist;
 pub mod pressed;
 pub mod queue;
 mod server;
@@ -1018,6 +1019,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(snooze::all(playing));
     scenes.extend(volume::all());
     scenes.extend(keyboard::all());
+    scenes.extend(playlist::all());
     scenes.extend(server::all());
     scenes.extend(network::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
@@ -1144,6 +1146,9 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
             "queue-clear-waiting",
             QueueScene::new(Kind::ClearingWaiting),
         ),
+        ("queue-saved", QueueScene::new(Kind::Saved)),
+        ("queue-saved-fr", fr_of(Kind::Saved)),
+        ("queue-saved-long", long(Kind::Saved)),
     ]
     .into_iter()
     .map(|(name, q)| Scene {

@@ -244,6 +244,8 @@ The banner of section 3 appears on each volume change and leaves 2 s after the l
 - Page "123": 1234567 / 890-_.: / /@!?#$% / &*+=,() then "abc", "#+=", space, Delete, primary key. Page "#+=": the signs '";<>[] / {}\|^~` then "abc", "123", space, Delete, primary key.
 - Shift applies to one letter, then releases. Delete removes the character before the cursor. A tap in the field places the cursor; the knob moves it by one character. A key popup shows the character being typed.
 - Limits: 63 bytes for a Wi-Fi password, shown as "n/63"; "Connect" is greyed under 8. An accented letter counts for two or more (corrected 2026-12-24). A field at its limit takes no more characters. "Save" is greyed while the player name is empty.
+- Playlist name (added 2026-12-26): the field opens empty, with "Playlist name" as its placeholder; it is the only title of the screen. "Save" is greyed while LMS would keep no name of what is typed (empty, spaces, or only characters it cuts). While LMS is asked, the keys take nothing and the text stays. A save that failed shows its reason in the field for as long as the text stays the same.
+- A reason in the field (a failed save, a malformed address) is on the right, and the text keeps to its left, on two lines when it is long. Past two lines, the two around the cursor are shown.
 - A password is masked; the eye key shows it.
 - Address: IP address or host name, optional port, 9000 by default. The numeric pad has 1 to 9, ".", "0", ":", a ":9000" key, Delete, "abc" (letters, for a host name) and the primary key. A malformed address shows "Not a valid address" in the field and greys the primary key until the text changes. The primary key of the pad is 140 px wide: its label holds about 10 characters.
 - The close key (top left) and Back leave the keyboard for the screen that opened it and drop what was typed.
@@ -301,7 +303,9 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 - Swipe left on a row: it moves 168 px and shows a white "Remove" key 168×100. Removing one track asks for no confirmation.
 - Removing the current track goes to the next one.
 - "⋯" in the header: a sheet titled "Queue, {n} tracks" ("Queue, 1 track" for one) with "Save as playlist" and "Clear queue".
-- "Save as playlist" asks for the name with the on-screen keyboard of section 4, then shows the banner "Playlist saved". The keyboard's title is left to the implementation.
+- "Save as playlist" asks for the name with the on-screen keyboard of section 4, then shows the banner "Playlist saved" on the Queue. The keyboard has no title: the placeholder of its field says what is asked.
+- A playlist of the same name (added 2026-12-26) is replaced only after a confirmation screen like the one of "Clear queue", with "Cancel" and "Replace", over the name LMS would keep. "Cancel" and Back return to the keyboard with its text; Back from the keyboard returns to the Queue.
+- A save that did nothing (added 2026-12-26) leaves the keyboard open and says why: no folder for the playlists on the server, a library scan running, a file the server cannot write, no answer, or refused.
 - "Clear queue" opens a full opaque confirmation screen with two keys 300×104 at y=496 (outlined "Cancel" at x=48, white "Clear" at x=372). Clearing stops the music.
 - Empty queue: "Queue is empty", "Add tracks from Browse" and a "Browse" key; the header has no "⋯".
 
@@ -531,6 +535,12 @@ which is the reference for the catalogue.
 | Keyboard, primary key | Connect | Connecter |
 | Keyboard, primary key | Save | Enregistrer |
 | Keyboard, address error | Not a valid address | Adresse non valide |
+| Keyboard, placeholder of the playlist name (added 2026-12-26) | Playlist name | Nom de la liste |
+| Keyboard, playlist not saved: the server has no folder for them (added 2026-12-26) | No playlist folder | Aucun dossier de listes |
+| Keyboard, playlist not saved: library scan (added 2026-12-26) | Library scan running | Analyse en cours |
+| Keyboard, playlist not saved: file not written (added 2026-12-26) | Server cannot write it | Écriture impossible |
+| Keyboard, playlist not saved: no answer (added 2026-12-26) | Server unreachable | Serveur injoignable |
+| Keyboard, playlist not saved: refused (added 2026-12-26) | Not saved | Non enregistrée |
 | LMS server, search | Searching for servers… | Recherche des serveurs… |
 | LMS server, row and title | Enter an address | Saisir une adresse |
 | LMS server, row | Automatic search | Recherche automatique |
@@ -613,6 +623,8 @@ which is the reference for the catalogue.
 | Queue menu, title (one track) | Queue, 1 track | File d'attente, 1 titre |
 | Queue menu, row | Save as playlist | Enregistrer comme liste de lecture |
 | Queue menu, row | Clear queue | Vider la file |
+| Replace confirmation, title (added 2026-12-26) | Replace this playlist? | Remplacer cette liste ? |
+| Replace confirmation, button (added 2026-12-26) | Replace | Remplacer |
 | Clear confirmation, title | Clear the queue? | Vider la file d'attente ? |
 | Clear confirmation, text | {n} tracks will be removed and the music stops. | {n} titres seront retirés et la musique s'arrête. |
 | Clear confirmation, button | Clear | Vider |

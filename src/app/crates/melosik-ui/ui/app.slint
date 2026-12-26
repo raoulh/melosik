@@ -150,6 +150,13 @@ export component AppWindow inherits Window {
             root.back();
         }
     }
+    in property <bool> playlist-saved;
+    property <bool> playlist-done: root.page == Page.playlist-name && root.playlist-saved;
+    changed playlist-done => {
+        if (self.playlist-done) {
+            root.back();
+        }
+    }
     in property <NetworkData> network;
     property <bool> network-done: root.page == Page.network && root.network.done;
     changed network-done => {
@@ -248,6 +255,7 @@ export component AppWindow inherits Window {
     in property <int> queue-first;
     in property <RowSwipeData> queue-swipe;
     in property <ConfirmData> queue-confirm;
+    in property <ConfirmData> playlist-confirm;
 
     // Glyphs are pre-rendered only for ASCII and the characters of the string literals of
     // the .slint files: runtime text (translations, track titles) outside this set is not
@@ -405,6 +413,8 @@ export component AppWindow inherits Window {
     callback queue-overdue;
     callback queue-clear-cancel;
     callback queue-clear-ok;
+    callback playlist-replace-cancel;
+    callback playlist-replace-ok;
     callback snooze;
     callback stop-alarm;
     // Keys and wheel of the window, for a desktop without the board's controls.
@@ -844,6 +854,13 @@ export component AppWindow inherits Window {
                 data: root.queue-confirm;
                 cancel => { root.queue-clear-cancel(); }
                 ok => { root.queue-clear-ok(); }
+            }
+            if root.playlist-confirm.open: ConfirmPage {
+                width: root.side;
+                height: root.side;
+                data: root.playlist-confirm;
+                cancel => { root.playlist-replace-cancel(); }
+                ok => { root.playlist-replace-ok(); }
             }
             if root.menu-open || root.menu-left || root.menu-shade > 0: MenuScreen {
                 x: root.place(root.menu-left);

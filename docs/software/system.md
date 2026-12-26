@@ -187,7 +187,7 @@ at the same time waits up to 1 s, then is refused. `status` never waits.
 
 | File | Content |
 |---|---|
-| `/data/etc/localtime` | link to a file of `/usr/share/zoneinfo`; programs read the name of the zone from it |
+| `/data/etc/localtime` | link to a file of `/usr/share/zoneinfo`, whose path gives the name of the zone |
 | `/data/etc/timezone` | the same name, as text |
 | `/data/etc/ntp-disabled` | there when the network time is off: `S49ntp` then starts nothing |
 | `/run/ntp-synced` | the process number of the `ntpd` that has set the clock |
@@ -195,7 +195,9 @@ at the same time waits up to 1 s, then is refused. `status` never waits.
 - Zone: the two files are written under another name, flushed to the eMMC, then moved into place,
   the link first. A power cut leaves the old zone or the new one, at worst with the old name in
   `timezone`; the next `zone` call makes both agree. A program that is running may keep the old
-  zone until it reads `/etc/localtime` again.
+  zone: the app reads it once, at its start.
+- `/etc/localtime` is a link to this link: a program that follows only the first one gets the right
+  time but no name. `clock status` gives the name.
 - A zone name with a dot is refused, so no name leads out of the zone folder. The names under
   `right/` are accepted but not to be used: they count the leap seconds, and the board would show
   a time 27 s late.

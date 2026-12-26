@@ -324,3 +324,7 @@ Copied as is in [feedback-15.md](feedback-15.md).
 
 - H3-B: two-line snooze text and a 324×220 Stop block in the cards column. Not chosen: the target is smaller and moves compared with the ringing screen.
 
+
+## Open (round 17)
+
+- W-menu: second drawing of the wide menu in round-17.html (A six tiles, recommended; B side icons; C two live tiles).

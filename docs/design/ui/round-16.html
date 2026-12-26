@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Melosik UI — round 16</title>
+<link rel="stylesheet" href="kit/kit.css">
+<style>body{margin:16px;background:#222;font-family:system-ui,sans-serif}.cur{display:flex;flex-wrap:wrap;gap:24px;margin-bottom:40px}.cur h3{color:#ccc;font:600 14px system-ui;margin:0 0 6px}h2{color:#fff;font:600 22px system-ui;margin:24px 0 12px}.scr .key{position:absolute;display:flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:12px;background:#3a2d31;font-size:40px;line-height:1;white-space:nowrap}.scr .key.fn{background:#1f1618;box-shadow:inset 0 0 0 2px rgba(255,255,255,.25);font-size:32px}.scr .key.flat{background:none}.scr .key.go{background:#fff;color:#1a1214;font-weight:600;font-size:32px}.scr .key.on{background:#fff;color:#1a1214}.scr .key.off{opacity:.35}.scr .field{position:absolute;box-sizing:border-box;border-radius:12px;background:#000;padding:0 12px;display:flex;align-items:center;font-size:28px;line-height:34px;overflow:hidden;word-break:break-all}.scr .field>div{width:100%}.scr .caret{display:inline-block;width:3px;height:32px;margin:0 -1.5px;background:#fff;vertical-align:-6px}.scr .bubble{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:20px;background:#fff;color:#1a1214;font-size:80px}.scr .row .t{display:block}
+</style>
+<style>
+/* Chrome of the round page only: never styles the mockups themselves. */
+.rd-bar{position:sticky;top:0;z-index:99;display:flex;gap:8px;align-items:center;flex-wrap:wrap;
+  padding:8px 16px;background:#222;color:#eee;font:13px system-ui,sans-serif}
+.rd-bar button{font:inherit;padding:4px 10px;border:1px solid #555;background:#333;color:#eee;border-radius:4px;cursor:pointer}
+.rd-bar button[aria-pressed=true]{background:#eee;color:#222}
+.rd-point{margin:24px 16px;padding:12px;border:1px dashed #888;border-radius:6px}
+.rd-point>h2{font:600 15px system-ui,sans-serif;margin:0 0 4px}
+.rd-point>p{font:13px system-ui,sans-serif;margin:0 0 12px;opacity:.8}
+.rd-variants{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--rd-w,360px)),1fr))}
+.rd-variant{outline:1px solid #8884;overflow:auto}
+.rd-variant>header{font:600 12px system-ui,sans-serif;padding:4px 8px;background:#8882}
+.rd-form{margin:12px 0 0;font:13px system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.rd-form textarea{flex:1 1 100%;min-height:2.5em;font:inherit}
+#rd-out{position:fixed;inset:auto 16px 16px;max-height:40vh;display:none;font:12px monospace}
+</style><style>
+.screens{display:flex;flex-wrap:wrap;gap:16px}
+.screens .scr{zoom:var(--z,.5)}
+.rd-variants{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(var(--rd-w,360px),calc(720px * var(--z,.5) + 4px))),1fr))}
+.common{margin-top:16px}
+.common h3{font:600 15px system-ui;margin:0 0 8px}
+.cap{font:600 12px system-ui;margin:0 0 4px;color:#888}
+.vintro{font:13px system-ui;margin:0 0 8px}
+.rd-point>p.reco{opacity:1;border-left:4px solid #b8741a;padding-left:8px}
+.scr .row .t{display:block}
+</style>
+<style>[style*="color:#1a1214"] .ic{fill:#1a1214}[style*="color:rgba(255,255,255,.55)"] .ic,[style*="color:rgba(255,255,255,.6)"] .ic{fill:rgba(255,255,255,.55)}</style>
+<style>.screens .scr.s480{zoom:calc(var(--z,.5)*.6667)}.common{font:13px system-ui,sans-serif}.common li{margin:2px 0}figure{max-width:100%}body{color:#e8e8e8}.vhead,.vh,.variant>h3,.variant>header{color:#e8e8e8}</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-menu" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 6h18v2.4H3zM3 10.8h18v2.4H3zM3 15.6h18v2.4H3z"/></symbol><symbol id="i-queue" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 6h12v2.4H3zM3 10.8h12v2.4H3zM3 15.6h8v2.4H3zM17 11v7.5l6-3.75z"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M5.6 4L4 5.6 10.4 12 4 18.4 5.6 20 12 13.6 18.4 20 20 18.4 13.6 12 20 5.6 18.4 4 12 10.4z"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M15.5 3.5L7 12l8.5 8.5 1.8-1.8L10.6 12l6.7-6.7z"/></symbol><symbol id="i-chev" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8.5 3.5L7 5.3 13.4 12 7 18.7l1.5 1.8L17 12z"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7 4v16l13-8z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6 4h4v16H6zM14 4h4v16h-4z"/></symbol><symbol id="i-prev" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6 5h2.5v14H6zM20 5v14L9.5 12z"/></symbol><symbol id="i-next" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M15.5 5H18v14h-2.5zM4 5v14l10.5-7z"/></symbol><symbol id="i-vol" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 9v6h4l5 5V4L7 9zM15 8.5a5 5 0 010 7l-1.4-1.4a3 3 0 000-4.2zM17.8 5.7a9 9 0 010 12.6l-1.4-1.4a7 7 0 000-9.8z"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 5h-2v6l5 3 1-1.7-4-2.3z"/></symbol><symbol id="i-note" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 3v10.6A4 4 0 1014 17V7h5V3z"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 5h7l2 2.5h9V19H3z"/></symbol><symbol id="i-alarm" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 22a2.5 2.5 0 002.4-2h-4.8A2.5 2.5 0 0012 22zM18 16v-5a6 6 0 00-4.5-5.8V4.5a1.5 1.5 0 00-3 0v.7A6 6 0 006 11v5l-2 2v1h16v-1z"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10.5 2h3l.5 3 2 .9 2.5-1.8 2.1 2.1-1.8 2.5.9 2 3 .5v3l-3 .5-.9 2 1.8 2.5-2.1 2.1-2.5-1.8-2 .9-.5 3h-3l-.5-3-2-.9-2.5 1.8-2.1-2.1 1.8-2.5-.9-2-3-.5v-3l3-.5.9-2L3.9 7.2 6 5.1l2.5 1.8 2-.9zM12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7z"/></symbol><symbol id="i-grid" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2l3 6.5 7 .8-5.2 4.8 1.4 7L12 17.4 5.8 21l1.4-7L2 9.3l7-.8z"/></symbol><symbol id="i-radio" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 9h18v11H3zM6 4l12 4H3zM15 14.5a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10 3a7 7 0 105.2 11.7l4.6 4.6 1.4-1.4-4.6-4.6A7 7 0 0010 3zm0 2a5 5 0 110 10 5 5 0 010-10z"/></symbol><symbol id="i-disc" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 3a9 9 0 100 18 9 9 0 000-18zm0 7a2 2 0 110 4 2 2 0 010-4z"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7 18a4 4 0 01-.6-8A6 6 0 0118 10a4 4 0 010 8z"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M10.8 4h2.4v6.8H20v2.4h-6.8V20h-2.4v-6.8H4v-2.4h6.8z"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 3 22 20H2zM11 9v6h2V9zM11 16.5v2h2v-2z"/></symbol><symbol id="i-repeat" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></symbol><symbol id="i-repeat1" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2zM13 15V9h-1l-2 1v1h1.5v4z"/></symbol><symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M10.6 9.2L5.4 4 4 5.4l5.2 5.2zM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4zm.3 9.4l-1.4 1.4 3.1 3.2-2 2H20v-5.5l-2 2z"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm11 1l1-1 2.5 2.5L20 9l1 1-2.5 2.5L21 15l-1 1-2.5-2.5L15 16l-1-1 2.5-2.5z"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4zM3.5 4.9l1.4-1.4 2.8 2.8-1.4 1.4zM16.3 17.7l1.4-1.4 2.8 2.8-1.4 1.4zM3.5 19.1l2.8-2.8 1.4 1.4-2.8 2.8zM16.3 6.3l2.8-2.8 1.4 1.4-2.8 2.8z"/></symbol><symbol id="i-power" viewBox="0 0 24 24"><path d="M11 2h2v10h-2z"/><path d="M7.1 4.6l1.1 1.7A7 7 0 1 0 15.8 6.3l1.1-1.7A9 9 0 1 1 7.1 4.6z"/></symbol></defs><symbol id="i-trash" viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8H6zM15.5 4l-1-1h-5l-1 1H5v2h14V4z"/></symbol><symbol id="i-wifi3" viewBox="0 0 24 24"><path d="M2.5 9a13.5 13.5 0 0 1 19 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="1"/><path d="M6 12.8a8.5 8.5 0 0 1 12 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="1"/><circle cx="12" cy="18" r="2.2"/></symbol><symbol id="i-wifi2" viewBox="0 0 24 24"><path d="M2.5 9a13.5 13.5 0 0 1 19 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="0.25"/><path d="M6 12.8a8.5 8.5 0 0 1 12 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="1"/><circle cx="12" cy="18" r="2.2"/></symbol><symbol id="i-wifi1" viewBox="0 0 24 24"><path d="M2.5 9a13.5 13.5 0 0 1 19 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="0.25"/><path d="M6 12.8a8.5 8.5 0 0 1 12 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="0.25"/><circle cx="12" cy="18" r="2.2"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><rect x="5" y="11" width="14" height="10" rx="2"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-shift" viewBox="0 0 24 24"><path d="M12 4l8 8h-4v7H8v-7H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></symbol><symbol id="i-del" viewBox="0 0 24 24"><path d="M9 5h12v14H9l-7-7zM12 9l6 6M18 9l-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></symbol><symbol id="i-lan" viewBox="0 0 24 24"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></symbol><symbol id="i-loader" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10h-3a7 7 0 1 1-7-7z"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></symbol><symbol id="i-grip" viewBox="0 0 24 24"><path d="M5 7h14v2H5zm0 4h14v2H5zm0 4h14v2H5z"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 7l7 7-1.6 1.6L12 10.2l-5.4 5.4L5 14z"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 17l-7-7 1.6-1.6L12 13.8l5.4-5.4L19 10z"/></symbol><symbol id="i-addend" viewBox="0 0 24 24"><path d="M3 5h14v2.4H3zM3 9.8h14v2.4H3zM3 14.6h8v2.4H3zM16.3 14h2.4v2.8h2.8v2.4h-2.8V22h-2.4v-2.8h-2.8v-2.4h2.8z"/></symbol>
+</svg>
+<div class="rd-bar">
+  <strong>Melosik UI — round 16</strong>
+  <span>Largeur :</span>
+  <button data-w="360px">mobile</button><button data-w="768px">tablette</button>
+  <button data-w="1280px" aria-pressed="true">bureau</button>
+  <span>Taille :</span><button data-z=".5" aria-pressed="true">50 %</button><button data-z=".75">75 %</button><button data-z="1">100 %</button>
+  <span style="flex:1"></span>
+  <button id="rd-copy">Copier le retour</button>
+</div>
+<p style="font:13px system-ui;margin:12px 16px">Round 16, allumage depuis la vue éteinte. Toucher l'écran jouable pendant le mouvement le termine aussitôt. La fluidité vue ici est celle du navigateur, pas celle de la carte (non mesurée).</p>
+<style>.ctl{font:13px system-ui;margin:8px 0}.ctl button{margin:0 4px 4px 0;padding:6px 10px}.ctl button[aria-pressed=true]{background:#333;color:#fff}.strip{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 16px}.strip figure{margin:0;font:12px system-ui}.strip .scr{zoom:.25}.pa{position:absolute;white-space:nowrap;text-align:center}</style>
+<section class="rd-point" data-point="E1" data-question="Animation d'allumage (et son inverse)"><h2>E1. Comment l'heure change-t-elle de taille pendant le glissement ?</h2>
+<p class="reco">Recommandation : A. L'heure monte en rétrécissant par paliers (240, 230, 220, 210, 200), la date la suit, la ligne « Demain » s'efface, les deux cartes arrivent d'en bas en fondu, la gauche puis la droite, la touche menu en dernier. 400 ms. Extinction : même chemin à l'envers, plus court (250 ms), car personne n'attend rien d'un écran qu'on éteint.</p>
+<div class="ctl" id="cases">Cas : <button data-c="alarm" aria-pressed="true">Réveil prévu</button><button data-c="none">Sans réveil</button><button data-c="paused">Lecture en pause</button><button data-c="night">La nuit</button></div>
+<div class="ctl" id="speeds">Vitesse : <button data-s="1" aria-pressed="true">Normale</button><button data-s="4">Ralentie ×4</button></div>
+<div class="screens">
+<div class="rd-variant" data-variant="A" data-label="Paliers : 3 tailles de chiffres en plus"><h3>A. Paliers (3 tailles de chiffres à embarquer)</h3><div class="ctl"><button class="on">Rejouer l'allumage</button><button class="off">Éteindre (sens inverse)</button></div><div class="scr live" data-v="A"></div></div>
+<div class="rd-variant" data-variant="B" data-label="Un seul changement de taille"><h3>B. Un seul saut 240 → 200 à mi-course (aucune taille en plus)</h3><div class="ctl"><button class="on">Rejouer l'allumage</button><button class="off">Éteindre (sens inverse)</button></div><div class="scr live" data-v="B"></div></div>
+</div>
+<h3>Images clés, A</h3><div id="strips"></div>
+<ul style="font:13px system-ui;line-height:1.6">
+<li>Pendant le mouvement le fond est uni et les cartes opaques. Avec une lecture en pause, le fond flou arrive après, à 400 ms puis 500 ms (une image à mi-chemin, puis l'image finale) : bouger sur un fond uni ne redessine que ce qui bouge.</li>
+<li>La nuit, le premier toucher passe en couleurs de jour dès la première image, puis la même animation.</li>
+<li>Un réveil qui sonne, ou l'horloge de nuit, coupe l'animation et s'affiche d'un coup. La molette allume avec la même animation et ne change pas le volume.</li>
+<li>Si la carte ne tient pas la cadence : d'abord les cartes se posent sans glisser, en dernier recours coupe franche comme aujourd'hui.</li>
+</ul></section>
+<section class="rd-point" data-point="G" data-question="Remarques générales"><h2>Remarques générales</h2></section>
+<script>
+const clamp=x=>Math.max(0,Math.min(1,x)), ease=x=>1-Math.pow(1-clamp(x),3), mix=(a,b,p)=>a+(b-a)*p;
+const NIGHT='#b8741a';
+function ic(n,s){return '<svg style="width:'+s+'px;height:'+s+'px;fill:currentColor;vertical-align:-6px"><use href="#i-'+n+'"/></svg>'}
+// p: position of time and date, 0 = Off, 1 = Clock
+function draw(el,t,o){
+  let p,cl,cr,menu,line,bg=0;
+  if(o.rev){p=1-ease(t/250);cl=cr=1-ease(t/150);menu=1-clamp(t/100);line=clamp((t-150)/100);}
+  else{p=ease(t/(300));cl=ease((t-120)/240);cr=ease((t-160)/240);menu=clamp((t-280)/120);line=1-clamp(t/120);
+    bg=t>=500?1:t>=400?.5:0;}
+  const off=!o.rev&&t<0, night=o.c==='night'&&(off||(o.rev&&t>=250));
+  if(off){p=0;cl=cr=menu=0;line=1;bg=0;}
+  const size=o.v==='B'?(p<.5?240:200):(p<.2?240:p<.45?230:p<.7?220:p<.92?210:200);
+  const paused=o.c==='paused', fg=night?NIGHT:'#fff';
+  el.style.color=fg;el.style.background=night?'#000':'#1a1214';
+  const card=a=>'background:'+(bg?'rgba(0,0,0,.30)':'#120d0e')+';opacity:'+a+';top:'+mix(480,400,a)+'px';
+  let h='';
+  if(paused&&bg)h+='<div style="position:absolute;inset:0;opacity:'+bg+'"><div class="bg art-a"></div><div class="shade"></div></div>';
+  h+='<div class="pa" style="left:0;top:'+(mix(300,156,p)-130)+'px;width:720px;height:260px;line-height:260px;font-size:'+size+'px;font-weight:200;letter-spacing:-2px">06:42</div>';
+  h+='<div class="pa" style="left:0;top:'+mix(444,264,p)+'px;width:720px;height:48px;line-height:48px;font-size:var(--fs-title);font-weight:300">Lundi 30 novembre</div>';
+  if(o.c!=='none'&&line>0)h+='<div class="pa" style="left:0;top:652px;width:720px;height:48px;line-height:48px;font-size:var(--fs-body);opacity:'+(.85*line)+'">'+ic('alarm',32)+' Demain 06:45</div>';
+  if(cl>0)h+='<div class="abs card l" style="'+card(cl)+'"><div class="k t t-dim">Prochain réveil</div>'+(o.c==='none'?'<div class="vt t c2 t-body t-dim">Aucun réveil</div>':'<div class="big">06:45</div><div class="v t c2 t-body">Demain · Radio Nova</div>')+'</div>';
+  if(cr>0)h+='<div class="abs card r" style="'+card(cr)+'"><div class="k t t-dim">'+(paused?'En pause':'Lecture')+'</div>'+(paused?'<div class="art-a" style="position:absolute;left:92px;top:64px;width:140px;height:140px;border-radius:12px"></div><div class="pa t-body" style="left:12px;width:300px;top:220px">Nom du morceau</div>':'<div class="vt t c2 t-body t-dim">Rien en lecture</div>')+'</div>';
+  if(menu>0)h+='<div class="abs tap hdr-l" style="opacity:'+menu+'">'+ic('menu',40)+'</div>';
+  el.innerHTML=h;
+}
+let kase='alarm',speed=1;
+const lives=[...document.querySelectorAll('.live')];
+function rest(el){cancelAnimationFrame(el.raf);el.run=false;el.lit=false;draw(el,-1,{c:kase,v:el.dataset.v});}
+function play(el,rev){
+  cancelAnimationFrame(el.raf);el.run=true;el.rev=rev;el.lit=!rev;
+  const o={c:kase,v:el.dataset.v,rev:rev},dur=rev?250:500;let t0;
+  const step=now=>{t0=t0??now;const t=Math.min(dur,(now-t0)/speed);draw(el,t,o);if(t<dur)el.raf=requestAnimationFrame(step);else el.run=false;};
+  draw(el,0,o);el.raf=requestAnimationFrame(step);
+}
+function finish(el){cancelAnimationFrame(el.raf);el.run=false;draw(el,el.rev?250:500,{c:kase,v:el.dataset.v,rev:el.rev});}
+lives.forEach(el=>{
+  const box=el.parentNode;
+  box.querySelector('.on').onclick=()=>{rest(el);setTimeout(()=>play(el,false),300*speed);};
+  box.querySelector('.off').onclick=()=>play(el,true);
+  el.onclick=()=>el.run?finish(el):(el.lit?play(el,true):play(el,false));
+});
+function choose(group,btn){group.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===btn));}
+document.querySelectorAll('#cases button').forEach(b=>b.onclick=()=>{choose(b.parentNode,b);kase=b.dataset.c;lives.forEach(rest);});
+document.querySelectorAll('#speeds button').forEach(b=>b.onclick=()=>{choose(b.parentNode,b);speed=+b.dataset.s;});
+lives.forEach(rest);
+const rows=[['Allumage, réveil prévu','alarm',[-1,60,120,200,300,400],false],
+ ['Extinction (250 ms)','alarm',[0,50,100,150,200,250],true],
+ ['Sans prochain réveil','none',[-1,200,500],false],
+ ['Lecture en pause : le fond vient après','paused',[-1,200,300,400,500],false],
+ ['La nuit : couleurs de jour dès la première image','night',[-1,0,200,400],false]];
+for(const [name,c,ts,rev] of rows){
+  const s=document.getElementById('strips');s.insertAdjacentHTML('beforeend','<div style="font:13px system-ui">'+name+'</div><div class="strip"></div>');
+  for(const t of ts){const f=document.createElement('figure');f.innerHTML='<div class="scr"></div><figcaption>'+(t<0?'éteint':t+' ms')+'</figcaption>';s.lastChild.appendChild(f);draw(f.firstChild,t,{c:c,v:'A',rev:rev});}
+}
+</script>
+<textarea id="rd-out" readonly></textarea>
+<script>
+(() => {
+  const KEY = "rd:" + location.pathname;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} };
+
+  for (const pt of document.querySelectorAll(".rd-point")) {
+    const id = pt.dataset.point, s = saved[id] || (saved[id] = {});
+    const form = document.createElement("div");
+    form.className = "rd-form";
+    const vars = [...pt.querySelectorAll(".rd-variant")];
+    for (const v of vars) v.insertAdjacentHTML("afterbegin",
+      `<header>${v.dataset.variant} — ${v.dataset.label || ""}</header>`);
+    const opts = vars.map(v => v.dataset.variant).concat(vars.length ? ["aucune"] : []);
+    for (const o of opts) {
+      const l = document.createElement("label");
+      l.innerHTML = `<input type="radio" name="rd-${id}" value="${o}"> ${o}`;
+      const r = l.firstChild;
+      r.checked = s.choice === o;
+      r.onchange = () => { s.choice = o; save(); };
+      form.append(l);
+    }
+    const t = document.createElement("textarea");
+    t.placeholder = vars.length ? "Ce qui plaît, ce qui ne va pas, mélange (ex. « A mais avec l'icône de B »)" : "";
+    t.value = s.note || "";
+    t.oninput = () => { s.note = t.value; save(); };
+    form.append(t);
+    pt.append(form);
+  }
+
+  for (const b of document.querySelectorAll(".rd-bar [data-w]")) b.onclick = () => {
+    document.documentElement.style.setProperty("--rd-w", b.dataset.w);
+    for (const o of document.querySelectorAll(".rd-bar [data-w]")) o.setAttribute("aria-pressed", o === b);
+  };
+
+  document.getElementById("rd-copy").onclick = async () => {
+    const lines = [`## Retour ${document.title}`];
+    for (const pt of document.querySelectorAll(".rd-point")) {
+      const s = saved[pt.dataset.point] || {};
+      const body = [s.choice, s.note && s.note.trim().replace(/\s*\n\s*/g, " / ")].filter(Boolean).join(" — ");
+      if (body) lines.push(`- ${pt.dataset.point} (${pt.dataset.question}) : ${body}`);
+    }
+    const txt = lines.join("\n"), out = document.getElementById("rd-out");
+    out.value = txt;
+    out.style.display = "block";
+    out.select();
+    try { await navigator.clipboard.writeText(txt); } catch (e) { document.execCommand("copy"); }
+  };
+})();
+</script>
+<script>
+for (const b of document.querySelectorAll(".rd-bar [data-z]")) b.onclick = () => {
+  document.documentElement.style.setProperty("--z", b.dataset.z);
+  for (const o of document.querySelectorAll(".rd-bar [data-z]")) o.setAttribute("aria-pressed", o === b);
+};
+</script>
+</body>
+</html>

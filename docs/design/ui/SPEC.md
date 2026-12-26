@@ -1,6 +1,6 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
-Visual reference: `current.html` (294 screens, openable via `file://`), `kit/kit.css` (tokens and components).
+Visual reference: `current.html` (356 screens, openable via `file://`), `kit/kit.css` (tokens and components).
 Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
@@ -50,6 +50,17 @@ next to them; section 9 is the complete table.
 | R9 P1-B keys | Repeat and shuffle keys at the head of the queue, in addition to the pill | Practical |
 | R9 R1-B | Search: field at the top of the results, last five searches, results by category | A past search is run again with one touch, without typing |
 | R10 L1-A | An opened list starts with a header (cover, name, count, duration) and a row "Play all", shuffle, add to end, scrolling with the list | Reason not given |
+| R11 G1-A | Settings is one scrolling list, grouped under titles | Every setting is one touch away; reason not given |
+| R11 E1-A | Brightness: two sliders, day and night, on one page | Reason not given |
+| R11 N1-A | The Night page holds everything on one screen: what happens now, the choices, the hours | Reason not given |
+| R11 V1 own design (D-54) | Turned off: a bigger clock, the next alarm small at the bottom, no menu key; a touch turns the player on; after a time without playback it turns off again | Design given by the human; V1-A and V1-B refused |
+| R11 D1-A | Time zone picked by region then city, without a keyboard | Reason not given |
+| R11 A1-B | About is one screen without scrolling; network details and licences one touch away | Reason not given |
+| R13 B1 mixed (D-53) | On battery: icon and word on the Clock, the icon alone in the corner of every other page | Design given by the human |
+| R13 Q1 | Battery level as a bar or a percentage, chosen with a setting | The human wants both |
+| R13 Q2-B | The indicator shows on battery only | Reason not given |
+| R13 Q3-A | Low starts at 20 % | Reason not given |
+| R13 Q4-C | The light goes down only when the battery is low | Reason not given |
 
 Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C leaves 4 touches (menu, Browse, Favorites, radio).
 
@@ -57,7 +68,11 @@ Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C
 Screen names are the section names of the mockup (the French name in parentheses).
 - Clock (Horloge) (33): day, no alarm or playback, LMS unreachable, no server found (EN, French, +30%), network down (banner), 3 nights, night without alarm, French translation, +30%, snooze by day (at rest, held, network down, no server), snooze by night (at rest and after a touch, three themes), built-in sound announced.
 - Now playing (Lecture) (28): playback pill and "Playback" sheet, volume banner, waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
-- Menu (4), Queue (File d'attente) (21), Browse (Parcourir) (44, the header of an opened list among them), Context menu (17), Alarms (Réveils) (33, including D7-B editing, source row, swiped row, delete confirm, Pick a source with its current source and unknown category, Alarm volume of one alarm, alarms of an absent server), Ringing alarm (Réveil qui sonne) (9, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (16, including night theme choice, Default alarm volume and Language).
+- Menu (4), Queue (File d'attente) (21), Browse (Parcourir) (44, the header of an opened list among them), Context menu (17), Alarms (Réveils) (33, including D7-B editing, source row, swiped row, delete confirm, Pick a source with its current source and unknown category, Alarm volume of one alarm, alarms of an absent server), Ringing alarm (Réveil qui sonne) (9, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (20, including night theme choice, Default alarm volume and Language).
+- Brightness (Luminosité) (7), Night (Nuit) (10), Turn off when idle (Éteindre au repos) (2), Battery level (Niveau de batterie) (2): the pages opened from Settings.
+- Date and time (Date et heure) (12), About (À propos) (7): the pages and their sub-pages.
+- Turned off (Éteint) (8): the off view by day and by night, with and without a next alarm.
+- Battery (Batterie) (10): the indicator on the Clock and on the other pages, low, not responding, at night and when turned off.
 - Pressed states (9): each kind of target at rest and pressed (section 3).
 The Alarm volume screen is reached from the alarm editor and from Settings, Language from Settings.
 - Keyboard (18): Wi-Fi password (empty, typing with key popup, masked, revealed, 63 characters), pages "123" and "#+=", numeric pad and its error, in English, French and +30%.
@@ -71,7 +86,8 @@ With a sheet open, Back closes the sheet and stays on the page. While a queue tr
 
 ## 3. Kit and tokens (`kit/kit.css`)
 - Targets: `--touch` 88 px; rows `.row.m` 100 px, `.row.l` 120 px.
-- Text: body 28 px, artist 32 px, title 36 px, clock 200 px. Cantarell.
+- Text: body 28 px, artist 32 px, title 36 px, clock 200 px, Off screen clock 240 px (digits
+  and ":" only), plus 230, 220 and 210 px for the wake-up animation (section 5). Cantarell.
 - Spacing `--gap` 24 px; radius 20 px.
 - Background: blurred cover art, `--shade` .6, `--vignette` .55, `--base` #1a1214. Cards `--card` rgba(0,0,0,.30) or `--card-solid` #1f1618.
 - Text `--fg` #fff, `--fg-dim` white .92, `--line` white .18, `--disc` white .16.
@@ -175,7 +191,7 @@ way goes out when the movement starts, and a press that slides out of its key go
 waits for the server keeps its fill at half strength until the answer.
 
 ## 4. States and behaviors
-- Loading: `.skel` skeletons + `.spin`, never an empty screen. Empty: icon, title, action ("Add an alarm"). Server error: full-screen `.state` with "Retry"; on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.
+- Loading: `.skel` skeletons + `.spin`, never an empty screen. An opened list that is loading is the exception: it shows the skeleton rows without a spinner. Empty: icon, title, action ("Add an alarm"). Server error: full-screen `.state` with "Retry"; on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.
 - Long texts: title 2 lines then ellipsis; never permanent automatic scrolling. Missing cover art: `.cover.none` square with a note.
 - Long press ▲▼: fast scroll. The "Long press: fast scroll" hint is removed from the editing screen because the Volume row takes its place.
 - No server found: banner "No server found · searching again in {n} s", rows "Search again" (searches at once) and "Enter a server" (opens the address entry of Settings).
@@ -189,8 +205,194 @@ waits for the server keeps its fill at half strength until the answer.
 - Delete: swiping a row left reveals a white "Delete" key (`i-trash`), 120 px high and at least 128 px wide, wider if the word needs it ("Supprimer", longer languages); the row moves by the width of the key. It opens "Delete this alarm?" with Cancel and Delete. Nothing is deleted without that confirmation.
 - Browse in selection mode (from "Pick a source"): the same lists, tapping an entry picks it as the alarm source and goes back to the editor.
 - Night: #000, time + date + next alarm only, color of the chosen theme.
-- Settings list: seven rows of 90 px, in this order: Night theme, Waveform, Network, LMS server, Player, Alarm volume, Language. They fit 720×720 without scrolling; a smaller screen scrolls the list. The Network row shows the Wi-Fi name with its level icon, or "Wired". A server or a name set at start-up keeps its value, with a lock instead of the chevron.
+- Settings list: see "Settings" below. A server or a name set at start-up keeps its value, with a lock instead of the chevron. The Network row shows the Wi-Fi name with its level icon, or "Wired".
 - Night theme preview: the Night theme list marks the current theme. Touching a theme shows it full screen with its name, the time, date and next alarm, three dots and "Use this theme". A swipe or the knob moves between themes. "Use this theme" applies it and returns to the list; the close key (top left, 88×88) or Back returns to the list and changes nothing.
+
+### Settings
+
+One scrolling list under four titles, one touch per setting. Sizes below are at 720×720; a non-square screen uses the wide layout, specified apart.
+
+- Section title: 28 px weight 600, dim, left edge 28, in a block 56 high. Rows 90 high. The list starts at y=88 under the header (viewport 632 high), with a 4 px scroll thumb (white at 40 %) at x=710.
+- The scroll position is kept when returning from a sub-page.
+
+| Group | Row | Value shown | Present when |
+|---|---|---|---|
+| Screen | Brightness | "Day 80% · night 15%" | the device has a backlight |
+| Screen | Night | "22:00 to 07:00 · Amber" | always |
+| Screen | Turn off when idle | "5 minutes", or "Never" | always |
+| Screen | Battery level | "Bar" or "Percentage" | the device has a battery module |
+| Sound and alarm | Alarm volume | "35%" | always |
+| Sound and alarm | Playback waveform | switch, sub "Plain bar when off" | always |
+| Network and server | Network | Wi-Fi name and level icon, or "Wired" | always |
+| Network and server | LMS server | server name | always |
+| Network and server | Player | player name | always |
+| Device | Date and time | "Europe/Paris · 24 h" | always |
+| Device | Language | language name | always |
+| Device | About | "Version, credits" | always |
+
+A setting the device does not have is absent: no greyed row, no gap, no message. The four titles remain without backlight and battery.
+
+### Brightness
+
+- With a light sensor, first a row "Follow room light", sub "Uses the light sensor", with a switch, 112 high at y=100. The sliders then start at y=252. Without a sensor, no such row.
+- Two sliders, 176 apart: "Day" and "Night", or "In a bright room" and "In a dark room" while following the room light. Label 32 px bold at left 32, "NN %" right-aligned at 32 px. The touch area is 656×88 from 52 below the label; track 12 high (radius 6), knob 40.
+- Minimum 5 % for both; Night is limited to 20 % (proposed, see open questions).
+- While Night is dragged, the screen takes that level and y=640 reads "Screen shows the night level". The day level returns on release.
+- Knob devices only: the slider the knob moves has an 8 px ring (white at 30 %), and y=640 reads "The knob moves the circled slider." (28 px, dim, centred).
+
+### Turn off when idle
+
+- A list of choices, rows 100 high from y=96: "1 minute", "5 minutes", "15 minutes", "30 minutes", "1 hour", "Never". The current one is marked; the row in Settings shows it, "Never" included.
+- Default "5 minutes". The same delay applies on mains and on battery.
+- The countdown starts when nothing plays and restarts at each touch or knob turn. It never stops playing audio.
+- When the device turns off by itself, the LMS power state of the player is updated as for a turn
+  off by hand. With the server unreachable, the screen still turns off and LMS receives the state
+  when it is back (proposed, see open questions).
+
+### Off
+
+The player is off in the LMS sense (player power). The screen shows the Off clock, not a black screen.
+
+- At 720×720: time at top 170, box 260 high, 240 px weight 200, letter spacing -2; date at top 444, title size, weight 300; next alarm line at top 652, 48 high, body size, opacity .85, alarm icon 32 and "Tomorrow 06:45". No next alarm, no line. In 12-hour form, "AM"/"PM" is 48 px after the time.
+- The 240 px size is new: the embedded font needs only the digits and ":" at that size.
+- No button, no menu key, no other information except the battery (below).
+- Day and night follow the same rule as the Clock: by day white on the dark plain background, at night the theme colour on #000.
+- The whole screen wakes the player. The first touch turns it on and goes to the normal Clock
+  through the wake-up animation (section 5); at night it shows the day Clock. It activates nothing
+  else and does not restart the music.
+- A knob turn does the same (the turn that wakes changes no volume).
+- The player turns off by itself after the delay of "Turn off when idle", or from the menu: a power key at the top left of the menu header, opposite the close key, accessible name "Turn off". The six menu rows are unchanged.
+- The alarm rings from the Off screen.
+- Other sizes: the same centred column, scaled (160 px time at 480×480, 200 px at 1024×600).
+
+### Battery
+
+Shown only when the battery module answers, or the device configuration says there is one. No remaining time is ever shown. 9.0 V reads as 0 %, 12.6 V as 100 %.
+
+- On mains or charging, nothing on any screen.
+- On battery: on the Clock, a pill at top 340, 48 high, with icon and "On battery"; every other page shows the icon alone, 64×32, right 24, in the 88 px header band.
+- Low (20 % or less): "Battery low", and only then the light goes down. The light-sensor
+  thresholds do not change.
+- Low light (proposed): the day light is capped at 50 %; a level the person set lower is kept.
+  The night light does not change (20 % at most). Measured on the board without the amplifier
+  (2026-12-26): 2.0 W at 100 %, 1.45 W at 50 %, 1.34 W at 20 %, 1.30 W screen off. Below 50 %
+  almost nothing more is saved and the screen is harder to read.
+- Level: "Bar" is a battery icon filled with one to three segments (one is low); "Percentage" adds " · 60 %" to the pill, approximate, in steps of 10. Never a level while charging.
+- Low banner, 80 high: top 316 on the Clock, where it takes the place of the pill, 624 on other pages. "Battery low" and "Plug in, or the 06:45 alarm may not ring", or without alarm "Plug in the device". As with "No network": it stays on the Clock while not plugged in; on other pages a touch closes it and it returns on the Clock.
+- Night: the indication only on battery or low, in the theme colour, no banner, no extra light. It sits between the date and the next alarm, at top 440 (48 high).
+- Off screen: the "On battery" line at top 520 (48 high, icon 28), the low banner at top 516.
+- A configured module that does not answer: "Battery not responding" on the day Clock, icon with "?".
+
+"Battery level" page: rows at y=104 "Bar", sub "Three segments", and y=200 "Percentage", sub "Approximate, in steps of 10"; the current one is marked.
+
+### Night
+
+Header title "Night". A status card at y 94: what holds now (32 px 600, centred), a second line
+at y 142 (28 px dim), then a divider at y 190.
+
+| Status | Second line |
+|---|---|
+| Day now | Night starts at 22:00 |
+| Night now | Until 07:00 |
+| Night now | The room is dark |
+| Day now | The room is lit |
+| Night at any hour | Shows after 1 minute without a touch |
+| Night is off | The screen keeps the day theme |
+
+From y 192, one radio row per mode, 96 px high (radio at left 28, label at left 100):
+
+- "Between set hours" (default without a light sensor, 22:00 to 07:00), with the two times as
+  buttons of 130 x 88 at x 414 and 562, a dash between them;
+- "When the room is dark" (only with a light sensor, and then the default; dark for 30 s);
+- "Always";
+- "Never".
+
+Then the "Night theme" row (96 px, value "Amber", moon icon). A tip of 28 px dim, centred at
+y 650 (y 678 when the rows fill the page, hidden with "Never" if there is no room): "Night shows
+after 1 minute without a touch." The delay is fixed (proposed). Without an adjustable backlight
+the page is the same: night changes the colours, not the brightness.
+
+A touch on a time opens a sheet: black scrim at 55 %, sheet from y 220 (500 px high, top
+corners 32 px), title "Night starts at" (32 px 600, y 244), hours and minutes columns (x 160 and
+400, 160 wide) with "+" at y 308, the value (72 px 600) at y 408 and "−" at y 516, ":" between
+them, and a "Done" button 256 px wide at x 232, y 624.
+
+Value of the Settings row: "22:00 to 07:00 · Amber".
+
+### Date and time
+
+All pages of this section: back icon and title in the header; list rows 96 high from y 100,
+chevron at right 20, no icons.
+
+**Date and time page**, header "Date and time". Rows, top to bottom:
+
+| Row | Second line | Control |
+|---|---|---|
+| Time zone | zone, "Europe / Paris" | chevron |
+| Time from network | "Set automatically", "Waiting for the network" or "Off" | switch, on by default |
+| Set date and time (only when the switch is off) | "Monday, November 30 · 06:42" | chevron |
+| Time format | none | label 300 wide; two keys 130 × 88, "24 h" at x 424 and "12 h" at x 562, the current one on |
+| Date format | today in the chosen format | chevron |
+
+The language is left off this page on purpose: it has its own row in the Device group.
+
+**Time zone**, header "Time zone": the list of regions (Africa, America, Asia, Atlantic,
+Australia, Europe), then the cities of the region under its name as header. No keyboard.
+Default zone: UTC. Label at left 32, 420 wide. Region rows: chevron at right 28. City rows:
+local time 28 dim at right 88, check icon on the current city. City names stay in English
+(proposed). Scroll thumb 8 × 120, radius 4, white 60 %, at right 6, y 104.
+
+**Date format**, header "Date format": rows 96 with a radio 44 at left 28 and the label at
+left 100, 590 wide: "Monday, November 30", "Monday 30 November", "30/11/2026", "2026-11-30".
+At y 520, x 32, 656 wide, 28 dim centred: "The Clock uses this format, day and night."
+
+**Set date and time**, header "Set date and time". No "Done" key: each step applies.
+
+| Group | "+" y | value y | "−" y | value type | columns (x, width) |
+|---|---|---|---|---|---|
+| time | 120 | 222 | 320 | 72, weight 600 | hours 180, 160; ":" 320, 80; minutes 380, 160 |
+| date | 424 | 522 | 588 | 40, weight 600 | day 64, 160; month 240, 240; year 496, 160 |
+
+**Formats.** 24 h by default. In 12 h the Clock shows "6:42" followed by a smaller "AM"
+(48), and the next alarm is written "6:45 AM", day and night. The date is written in the
+language of the application. No first day of week setting (proposed).
+
+Value of the Settings row: "Europe/Paris · 24 h".
+
+### About
+
+Read only: which device this is, where to find the project, and the IP address. Only what
+exists is shown: no "System" line without a system version, no address without a network.
+
+**About**, header "About", no scrolling:
+
+| Element | Position and style |
+|---|---|
+| "Melosik" | x 32, y 112, 390 wide, 56, weight 700 |
+| "Application 0.1.0" | y 196 |
+| "System 0.1.0" | y 238; only with a system version, and the lines below then move down 42 |
+| "Linux 6.1 · armv7" (kernel and architecture) | y 238 (280 with the system line), 28 dim |
+| "by raoulh" | 42 below the previous line, dim |
+| QR code | (444, 112), side 244 |
+| "github.com/raoulh/melosik" | y 388, 32 |
+| row "Network", second line the IP address | y 456, 96 high |
+| row "Licences", second line "GPL-3.0-or-later · libraries and fonts" | y 552, 96 high |
+
+Rows: label at left 32, 580 wide, chevron at right 20. The QR code holds
+`https://github.com/raoulh/melosik`, error correction M, 4-module quiet zone, black on
+white in both themes, crisp edges.
+
+**Network**, header "Network": key and value pairs from y 112, one every 104; key 28 dim,
+value 32, 36 below the key: "Wi-Fi", "IP address", "MAC address", "Music server" (host and
+port), "Player name". Without network: "Network" / "Not connected" at y 112, "MAC address"
+at y 216, "Player name" at y 320.
+
+**Licences**, header "Licences": rows from y 96, one every 96, the name with its licence:
+Melosik GPL-3.0-or-later, Slint GPL-3.0-only, Symphonia MPL-2.0, Opus BSD-3-Clause, ALSA
+library LGPL-2.1, Cantarell font SIL OFL 1.1. Scroll thumb 6 × 200 at right 6, y 104.
+
+**Licence text**, header the name of the component: the text at 30, one line every 46 from
+y 108, scroll thumb. Licence texts are in English, never translated.
 
 ### Volume
 
@@ -326,7 +528,7 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
 - A folder with subfolders has no reliable track count or duration: its header shows the folder name and the folder icon, and the row of actions stays.
 - At 720×720 and 480×480 the header and the row scroll with the list; once the name is off screen it shows in the page header. At 800×480 and 1280×400 the header is on the left and fixed; as long as the app shows a centred square on these screens, it scrolls there too.
 - Without a GPU: the header cover is an opaque thumbnail at its final size, no blurred shadow is animated, and no translucent panel scrolls over the list.
-- With the server lost, the header and the row are greyed like the list rows.
+- With the server lost, only the header and its keys are greyed. The rows below stay readable, not greyed.
 
 ### Pressed states
 
@@ -334,6 +536,31 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
 - A very short tap stays visible for at least 120 ms; a fade lasts at most 150 ms.
 
 ## 5. Rendering rules without a GPU
+- From the Off screen to the Clock (wake-up, proposed in round 16): 400 ms, plus 100 ms for the
+  background when paused. Nothing is scaled or rotated. Figures at 720×720, times from the touch,
+  "ease" = ease-out cubic.
+  - At night the first frame switches to the day colours and the plain day background.
+  - Time: its centre slides from y 300 to 156, ease over 0 to 300 ms. Its size steps down with the
+    progress p of that slide: 240 px below .2, 230 below .45, 220 below .7, 210 below .92, then
+    200. The embedded font needs the digits and ":" at these sizes, weight 200.
+  - Date: top 444 to 264, with the time, same curve.
+  - Cards: left from 120 to 360 ms, right from 160 to 400 ms, ease; top 480 to 400 while the
+    opacity goes from 0 to 1. Opaque #120d0e over the plain background while there is no cover
+    background, their usual veil once it is shown.
+  - Menu key: fades in from 280 to 400 ms. Next alarm line of the Off screen: fades out from 0
+    to 120 ms. With no alarm there is no line and nothing else changes.
+  - Cover background (paused only): never during the movement. A half-way image at 400 ms, the
+    full one at 500 ms, as on a cover change; while playing, Now Playing rules are unchanged.
+- From the Clock to the Off screen (by hand or by itself): the same in reverse, 250 ms. The cover
+  background is cut to plain in the first frame; cards leave in 150 ms, the menu key in 100 ms;
+  the time and date take 250 ms, sizes stepping back up; the alarm line fades in from 150 to
+  250 ms. At night the night colours apply at the end.
+- Sizes of the time: 240, 230, 220, 210, 200 px at 720×720; 160, 153, 147, 140, 133 px at
+  480×480 (positions and travel × 2/3); 200, 192, 183, 175, 167 px at 1024×600 (times × 5/6, end
+  positions are those of the Clock of the wide layout). Durations do not change.
+- A touch during either animation ends it at once, on its end screen, and does nothing else. A
+  knob turn on the Off screen starts the wake-up without changing the volume. A ringing alarm or
+  the night Clock cuts it and shows at once, as for a page slide.
 - Background blur precomputed once per track (static image), never recomputed during animation.
 - No moving translucent panel; only opaque surfaces slide.
 - No animated zoom or rotation of the cover art.
@@ -392,11 +619,21 @@ Round 10 (294 screens): the layout check goes from 135 deviations to 212. The 77
 
 Not done: contrast measured separately on the French and +30% variants (same colours as English), rendering on the Cortex-A7 target, real Slint/LVGL fonts, real LMS data, animation performance.
 
+The wake-up animation (section 5) is not measured on the board. About 16 frames at 25 ms are
+expected; the cards cost the most. If frames are too long: first show the cards in place, without
+their slide; then one change of time size at mid-course (240 to 200 px, no extra size); last, the
+clean cut.
+
 ## 8. Open questions
 1. Dark red night theme: #b81c1c is to be judged in the dark on the real screen.
 2. Player name with the server unreachable: "Saved on this player only", sent to the server when it returns, is a proposal not yet validated.
 3. The entries under the three keys of a menu come in the language of the server, the rest of the sheet in the language of the player: a sheet can mix the two when they differ.
 4. No screen offers to clear the recent searches.
+5. Brightness: a minimum of 5 % and a night level limited to 20 % (proposed).
+6. About: the exact author name to show ("raoulh" or another).
+7. Low battery: the day light capped at 50 % (proposed).
+8. Turn off with the server unreachable: the screen turns off at once and LMS receives the power
+   state when it is back (proposed).
 
 ## 9. On-screen strings (EN / FR)
 Complete list of the labels shown by `current.html`; the catalogue of the app is built from it.
@@ -665,6 +902,100 @@ which is the reference for the catalogue.
 | Header of an opened list, page title of a folder | Folder | Dossier |
 | Header of an opened list, action row | Play all | Tout lire |
 | Header of an opened list, duration after the track count (under an hour, then from an hour on) | {m} min / {h} h {mm} | {m} min / {h} h {mm} |
+
+Settings, Off and battery:
+
+| Screen / role | English | French |
+|---|---|---|
+| Settings group | Screen | Écran |
+| Settings group | Sound and alarm | Son et réveil |
+| Settings group | Network and server | Réseau et serveur |
+| Settings group | Device | Appareil |
+| Brightness, row and title | Brightness | Luminosité |
+| Brightness row value | Day 80% · night 15% | Jour 80 % · nuit 15 % |
+| Room light switch | Follow room light | Selon la pièce |
+| Its sub line | Uses the light sensor | Capteur de lumière |
+| Sliders | Day / Night | Jour / Nuit |
+| Sliders, following the room | In a bright room / In a dark room | Pièce claire / Pièce sombre |
+| Knob hint | The knob moves the circled slider. | Le bouton règle la barre entourée. |
+| Turn off when idle, row and title | Turn off when idle | Éteindre au repos |
+| Its choices | 1 minute / 5 minutes / 15 minutes / 30 minutes / 1 hour / Never | 1 minute / 5 minutes / 15 minutes / 30 minutes / 1 heure / Jamais |
+| Menu power key (accessible name) | Turn off | Éteindre |
+| Off, next alarm | Tomorrow 06:45 | Demain 06:45 |
+| Battery level, row and title | Battery level | Niveau de batterie |
+| Its choices | Bar / Percentage | Barre / Pourcentage |
+| Their sub lines | Three segments / Approximate, in steps of 10 | Trois segments / Environ, par pas de 10 |
+| Battery states | On mains / Charging / On battery / Battery low | Sur secteur / En charge / Sur batterie / Batterie faible |
+| Module silent | Battery not responding | Batterie sans réponse |
+| Low banner, with alarm | Plug in, or the 06:45 alarm may not ring | Branchez : le réveil de 06:45 est menacé |
+| Low banner, without alarm | Plug in the device | Branchez l'appareil |
+
+Night:
+
+| Element | English | French |
+|---|---|---|
+| Header | Night | Nuit |
+| Mode | Between set hours | Aux heures choisies |
+| Mode | When the room is dark | Quand la pièce est sombre |
+| Mode | Always | Toujours |
+| Mode | Never | Jamais |
+| Row | Night theme | Thème de nuit |
+| Theme | Amber | Ambre |
+| Status | Day now | C'est le jour |
+| Status, second line | Night starts at 22:00 | La nuit commence à 22:00 |
+| Tip | Night shows after 1 minute without a touch. | Le thème de nuit vient après 1 minute sans toucher. |
+
+Night, the other strings:
+
+| Screen / role | English | French |
+|---|---|---|
+| Night, hours | Until 07:00 | Jusqu’à 07:00 |
+| Night, state | Night now | C’est la nuit |
+| Night, sensor | The room is dark | La pièce est sombre |
+| Night, sensor | The room is lit | La pièce est éclairée |
+| Night, choice | Night at any hour | La nuit à toute heure |
+| Night, note | Shows after 1 minute without a touch | Vient après 1 minute sans toucher |
+| Night, off | Night is off | La nuit est désactivée |
+| Night, off | The screen keeps the day theme | L’écran garde le thème de jour |
+| Night, sheet title | Night starts at | La nuit commence à |
+| Night, sheet key | Done | Terminé |
+| Settings, value | 22:00 to 07:00 · Amber | 22:00 à 07:00 · Ambre |
+
+Date and time:
+
+| Screen / role | English | French |
+|---|---|---|
+| Page title and Settings row | Date and time | Date et heure |
+| Row and page title | Time zone | Fuseau horaire |
+| Row | Time from network | Heure du réseau |
+| Row, on | Set automatically | Réglée toute seule |
+| Row, no network | Waiting for the network | En attente du réseau |
+| Row, off | Off | Désactivée |
+| Row and page title | Set date and time | Régler la date et l’heure |
+| Row | Time format | Format de l’heure |
+| Row and page title | Date format | Format de la date |
+| Date sample | Monday, November 30 | Lundi 30 novembre |
+| Date format, note | The Clock uses this format, day and night. | L’horloge utilise ce format, de jour comme de nuit. |
+| Regions | Africa, America, Asia | Afrique, Amérique, Asie |
+| Regions | Atlantic, Australia, Europe | Atlantique, Australie, Europe |
+
+About:
+
+| Screen / role | English | French |
+|---|---|---|
+| Page title | About | À propos |
+| Line | System 0.1.0 | Système 0.1.0 |
+| Line | by raoulh | par raoulh |
+| Row and page title | Network | Réseau |
+| Row and page title | Licences | Licences |
+| Row, second line | GPL-3.0-or-later · libraries and fonts | GPL-3.0-or-later · bibliothèques et polices |
+| Network, key | IP address | Adresse IP |
+| Network, key | MAC address | Adresse MAC |
+| Network, key | Music server | Serveur de musique |
+| Network, key | Player name | Nom du lecteur |
+| Network, no network | Not connected | Non connecté |
+| Licences, row | ALSA library | Bibliothèque ALSA |
+| Licences, row | Cantarell font | Police Cantarell |
 
 The context menu reuses "Loading…", "Server unreachable", "Retry", "Cancel" and "Couldn’t do that" (action refused) from the rows above.
 

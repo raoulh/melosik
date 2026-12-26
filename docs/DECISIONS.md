@@ -4,6 +4,11 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-52 — Standby shows the Clock of the hour (2026-12-26): decided
+When LMS powers the player off, or when the standby button does, the screen shows the Clock: the day
+one by day, the night one at night. The hours of the night are set in Settings. Reason: choice of
+the human, in place of the night Clock at any hour. The screens for the hours come from SQ-133.
+
 ## D-49 — A patched copy of Slint's LinuxKMS backend in our tree (2026-12-25): decided
 On the board Slint draws the whole page at every frame, in slow memory: 56 ms to move the time and
 the bar, against 2 ms in ordinary memory. Version 1.19.1 is the newest and its development branch

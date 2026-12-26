@@ -623,10 +623,10 @@ def main():
                lambda t: os.remove(os.path.join(t, wd)))
         broken("watchdog-other-device", "watchdog: no init script runs watchdog on /dev/watchdog0",
                sub(wd, "/dev/watchdog0", "/dev/watchdog"))
-        broken("watchdog-after-data", "watchdog: /etc/init.d/S01watchdog runs after /etc/init.d/S00data",
+        broken("watchdog-after-data", "watchdog: /etc/init.d/S01watchdog runs after /etc/init.d/S00backlight",
                lambda t: os.rename(os.path.join(t, wd), os.path.join(t, "etc/init.d/S01watchdog")))
-        # "S00watchdog" reads as first but sorts after "S00data" in byte order.
-        broken("watchdog-same-number", "watchdog: /etc/init.d/S00watchdog runs after /etc/init.d/S00data",
+        # "S00watchdog" reads as first but sorts after "S00backlight" in byte order.
+        broken("watchdog-same-number", "watchdog: /etc/init.d/S00watchdog runs after /etc/init.d/S00backlight",
                lambda t: os.rename(os.path.join(t, wd), os.path.join(t, "etc/init.d/S00watchdog")))
         broken("watchdog-no-applet", "watchdog: /sbin/watchdog missing from the image",
                lambda t: os.remove(os.path.join(t, "sbin/watchdog")))
@@ -651,6 +651,17 @@ def main():
                sub(wd, "-K -q -s KILL", "-K -q -s TERM"))
         broken("watchdog-no-oom-adj", "must set oom_score_adj to -1000",
                sub(wd, "-1000 >", "-500 >"))
+        bl = "etc/init.d/S00backlight"
+        broken("backlight-no-script", "backlight: no init script raises the backlight",
+               lambda t: os.remove(os.path.join(t, bl)))
+        broken("backlight-not-executable", "backlight: /etc/init.d/S00backlight is not executable",
+               lambda t: os.chmod(os.path.join(t, bl), 0o644))
+        broken("backlight-after-data",
+               "backlight: /etc/init.d/S01backlight runs after /etc/init.d/S00data",
+               lambda t: os.rename(os.path.join(t, bl), os.path.join(t, "etc/init.d/S01backlight")))
+        broken("backlight-before-watchdog",
+               "watchdog: /etc/init.d/S00-watchdog runs after /etc/init.d/S00-backlight",
+               lambda t: os.rename(os.path.join(t, bl), os.path.join(t, "etc/init.d/S00-backlight")))
         if image.seconds("22999ms") != 22 or image.seconds("999ms") != 0:
             print("FAILED: seconds() does not truncate milliseconds like BusyBox")
             failures += 1
@@ -828,6 +839,10 @@ def main():
                      'status = "disabled";\n\t\tcompatible = "pwm-backlight";')),
             ("backlight-other-node", "dts: /panel names /saradc@ff3c0000, which is not an enabled pwm",
              dts_sub("backlight = <0x91>;", "backlight = <0x7a>;")),
+            ("backlight-lit", "dts: /backlight starts lit: default-brightness-level is not 0",
+             dts_sub("default-brightness-level = <0x00>;", "default-brightness-level = <0xff>;")),
+            ("backlight-no-level", "dts: /backlight starts lit: default-brightness-level is not 0",
+             dts_sub("\t\tdefault-brightness-level = <0x00>;\n", "")),
             ("panel-disabled", "dts: no enabled simple-panel node",
              dts_sub('compatible = "simple-panel";\n\t\tstatus = "okay";',
                      'compatible = "simple-panel";\n\t\tstatus = "disabled";')),

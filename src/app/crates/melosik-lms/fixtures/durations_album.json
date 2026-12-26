@@ -1,0 +1,1 @@
+{"id": 1, "method": "slim.request", "params": ["02:00:00:00:00:77", ["titles", "0", "100", "album_id:1", "tags:d"]], "result": {"count": 4, "titles_loop": [{"id": 4, "title": "Clicks", "duration": 30}, {"id": 2, "title": "Grüße aus Köln", "duration": 30}, {"id": 1, "title": "Première lueur", "duration": 30}, {"id": 3, "title": "日の出", "duration": 30}]}}

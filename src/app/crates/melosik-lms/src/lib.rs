@@ -8,6 +8,7 @@ pub mod client;
 pub mod cometd;
 pub mod cover;
 pub mod discovery;
+pub mod durations;
 pub mod item_menu;
 pub mod json;
 pub mod slimbrowse;

@@ -742,7 +742,8 @@ fn reader(lane: Lane) -> Reader {
         | Lane::ItemMenu
         | Lane::ItemRun
         | Lane::Repeat
-        | Lane::Shuffle => Reader::Screens,
+        | Lane::Shuffle
+        | Lane::Durations => Reader::Screens,
         Lane::Transport | Lane::Alarms | Lane::AlarmDefault | Lane::PlayerName => Reader::Model,
         // The page of the name is in the model, the banner in the sheets.
         Lane::Playlist => Reader::Both,
@@ -802,6 +803,10 @@ impl Screens {
             Lane::Browse => {
                 self.queue.borrow_mut().answered_elsewhere(ui, &answer);
                 let then = self.browse.borrow_mut().answer(ui, answer);
+                let said = self.browse.borrow_mut().take_said();
+                if let (Some(sheet), Some(said)) = (&self.sheet, said) {
+                    sheet.borrow_mut().say(ui, &said);
+                }
                 self.tell_sheet(ui);
                 then
             }
@@ -809,6 +814,10 @@ impl Screens {
                 let then = plays(self.queue.borrow_mut().answer(ui, answer));
                 self.tell_sheet(ui);
                 then
+            }
+            Lane::Durations => {
+                self.browse.borrow_mut().durations(ui, answer);
+                Then::Stay
             }
             Lane::Pick => match &self.picker {
                 Some(picker) => picker.borrow_mut().answer(ui, answer),
@@ -946,9 +955,13 @@ pub fn wire_pages(
     queue: Rc<RefCell<queue_screen::QueueScreen>>,
 ) -> Screens {
     let (weak, edited) = (ui.as_weak(), queue.clone());
-    browse.borrow_mut().on_edited(move |ticket| {
+    browse.borrow_mut().on_edited(move |edit| {
         if let Some(ui) = weak.upgrade() {
-            edited.borrow_mut().changed_elsewhere(&ui, ticket);
+            let mut queue = edited.borrow_mut();
+            match edit {
+                browse::Edit::Change(ticket) => queue.changed_elsewhere(&ui, ticket),
+                browse::Edit::ShuffledLoad(ticket) => queue.loaded_shuffled(&ui, ticket),
+            }
         }
     });
     // Queue after Browse: under Now Playing both are left, and Queue wants its covers then.
@@ -1197,6 +1210,9 @@ pub fn show_scene(
     if let Some(sheet) = scene.sheet {
         scenes::sheet::show(ui, sheet, &scene.model);
     }
+    if let Some(opened) = scene.opened {
+        scenes::opened::show(ui, opened, &scene.model);
+    }
     if let Some(modes) = scene.modes {
         scenes::modes::show(ui, modes, &scene.model).map_err(|e| format!("{}: {e}", scene.name))?;
     }
@@ -1325,6 +1341,7 @@ mod tests {
             (Lane::ItemRun, Reader::Screens),
             (Lane::Repeat, Reader::Screens),
             (Lane::Shuffle, Reader::Screens),
+            (Lane::Durations, Reader::Screens),
             (Lane::Playlist, Reader::Both),
         ];
         for (lane, expected) in readers {

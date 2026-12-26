@@ -92,12 +92,14 @@ task file goes to `archive/tasks/`.
 | [SQ-121](tasks/SQ-121.md) | UI: search in Browse | sq-121-search | SQ-90, SQ-104, SQ-120, SQ-125 | implementer | reviewer, ui-reviewer | 📋 | the Search rows have been inert since the Browse screen, and no task said so; R1-B |
 | [SQ-123](tasks/SQ-123.md) | UI: the volume banner between the two keys of the header | merged (PR #99) | SQ-115, SQ-120, SQ-122 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the banner on the board, `scratch/SQ-123/notes.md`, with the next image |
 | [SQ-124](tasks/SQ-124.md) | Repeat and shuffle, on Now playing and on the Queue | merged (PR #100) | SQ-104, SQ-120, SQ-122, SQ-123 | implementer | reviewer, ui-reviewer | ⏸ | human: repeat, shuffle and "Playlist saved" on the board (`scratch/SQ-124/notes.md`) |
-| [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | sq-125-play-all | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | 📋 | L1-A of round 10 |
+| [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | merged (PR #102) | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | ⏸ | human: play all, shuffle and add to end on the board (`scratch/SQ-125/notes.md`) |
 | [SQ-126](tasks/SQ-126.md) | Square corners for the glass of the screen, assumed values listed before each print | merged (PR #92) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: measure both sides of the glass (stop above 84.2 mm), then lay it in the filed face or in the new one (`scratch/SQ-126/notes.md`) |
 | [SQ-129](tasks/SQ-129.md) | Image: the default sound device opens | merged (PR #97) | SQ-119, SQ-127 | implementer-light | reviewer | ⏸ | human: the trial of `scratch/SQ-129/notes.md` with the amp and the bridge plugged in; its kernel is in the image on the board since 2026-12-26 |
 | [SQ-130](tasks/SQ-130.md) | System: an update installs on the board | merged (PR #101) | SQ-9 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: agree to a real update of the board, both slots one after the other (`scratch/SQ-130/notes.md`), with an image of the main of that day |
 | [SQ-128](tasks/SQ-128.md) | UI: on the board, a frame draws only what changed | merged (PR #96) | - | implementer | reviewer, embedded-reviewer | ⏸ | human: tearing by eye and sound during slides, once an image carries SQ-122 and SQ-128 |
 | [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
+| [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: look at the animation of the off view (`docs/design/ui/round-16.html`), author name of About |
+| [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | sq-138-clock-command | — | implementer | reviewer, embedded-reviewer | 🔨 | `test_update.sh` also changed by SQ-135 |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -969,6 +971,29 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     and the value of `mountprefix` is not looked at in a good image (near l.574);
   - `software/system.md` (near l.528) cites notes that are not in the repository;
   - `test_bundle.sh` reads the superblock with `od` in the byte order of the host: x86 and ARM only;
+- Play a whole list, left out of SQ-125 (reviews in `scratch/SQ-125/`; the other findings are in
+  the task files of SQ-131 and SQ-133):
+  - LMS answers one request at a time: a touch right after a large folder opens may wait behind a
+    page of lengths, to time on the board;
+  - `browse.rs`: the bound of ten pages has no name, and a page of lengths that fails is only
+    logged at debug level;
+  - an artist has no header on "All songs", and the shuffle refused by Random Play is covered by
+    unit tests only.
+- When the audio output cannot be opened (bridge unplugged), the player answers `STMn` to every
+  track: LMS takes each one for a file it cannot decode and runs through the whole queue. Refuse to
+  play once, and say it on the screen.
+- Boot screen, left out of SQ-135 (reviews in `scratch/SQ-135/`):
+  - `busybox.fragment`: `FEATURE_FANCY_SLEEP` and `FLOAT_DURATION` are on by default only; without
+    them the light jumps to 50 % at once, and the host tests stay green;
+  - `melosik.config`: name `CONFIG_LOGO` and `CONFIG_LOGO_LINUX_CLUT224`, and stop the build when
+    the SDK no longer has the logo file: a warm build folder could keep an old one;
+  - `S00backlight`: one failed read of the level ends the rise there; the size of the level file has
+    no bound; no test for `trap '' HUP`, CRLF or spaces;
+  - a level written by the app during the rise can be lost, and an app that reads the level at
+    that moment may believe it is already right (read it once more 1 to 2 s after the start): not
+    reached while the app starts 2 s after the end of the rise, margin to measure on the board;
+  - `bin/README.md`: `image_check` and `update_scripts` do not name the backlight checks (needs a
+    proposal).
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

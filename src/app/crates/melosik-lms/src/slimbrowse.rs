@@ -219,6 +219,7 @@ pub fn menu_args(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use melosik_core::OpenedKind;
     use serde_json::json;
 
     #[test]
@@ -249,10 +250,90 @@ mod tests {
             "browse_tracks_artist" => include_str!("../fixtures/browse_tracks_artist.json"),
             "browse_tracks_search" => include_str!("../fixtures/browse_tracks_search.json"),
             "favorites_track" => include_str!("../fixtures/favorites_track.json"),
+            "browse_favorites" => include_str!("../fixtures/browse_favorites.json"),
+            "browse_folders" => include_str!("../fixtures/browse_folders.json"),
+            "browse_folder_tracks" => include_str!("../fixtures/browse_folder_tracks.json"),
+            "browse_folder_mixed" => include_str!("../fixtures/browse_folder_mixed.json"),
+            "browse_playlists" => include_str!("../fixtures/browse_playlists.json"),
+            "browse_playlist_tracks" => include_str!("../fixtures/browse_playlist_tracks.json"),
             _ => include_str!("../fixtures/radios.json"),
         };
         let v: Value = serde_json::from_str(text).unwrap();
         v["result"].clone()
+    }
+
+    fn items(name: &str) -> Vec<MenuItem> {
+        menu_from_slimbrowse(&fixture(name), 0).unwrap().items
+    }
+
+    #[test]
+    fn a_row_that_plays_as_a_whole_heads_the_list_it_opens() {
+        let album = items("browse_albums")[0].opened().unwrap();
+        assert_eq!(album.kind, OpenedKind::Album);
+        assert_eq!(album.name, "Bench Album");
+        assert_eq!(album.artist.as_deref(), Some("Melosik Bench"));
+        assert_eq!(album.play.cmd, ["playlistcontrol"]);
+        assert!(album.play.params.contains(&("cmd".into(), "load".into())));
+        assert!(album.play.params.contains(&("album_id".into(), "1".into())));
+        assert!(
+            album
+                .add
+                .unwrap()
+                .params
+                .contains(&("cmd".into(), "add".into()))
+        );
+
+        let playlist = items("browse_playlists")[0].opened().unwrap();
+        assert_eq!(playlist.kind, OpenedKind::Playlist);
+        assert_eq!(
+            (playlist.name.as_str(), playlist.artist),
+            ("Morning mix", None)
+        );
+        let id = ("playlist_id".to_owned(), "256".to_owned());
+        assert!(playlist.play.params.contains(&id));
+
+        // The folders of the music folder, and one inside another.
+        for (name, count) in [("browse_folders", 6), ("browse_folder_mixed", 1)] {
+            let opened: Vec<_> = items(name).iter().filter_map(MenuItem::opened).collect();
+            assert_eq!(opened.len(), count, "{name}");
+            for folder in opened {
+                assert_eq!(folder.kind, OpenedKind::Folder);
+                assert_eq!((folder.artist, folder.cover), (None, None));
+                assert!(folder.play.params.iter().any(|(key, _)| key == "folder_id"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_that_opens_anything_else_heads_nothing() {
+        for name in [
+            "menu_home",
+            "radios",
+            "browse_favorites",
+            "favorites_track",
+            "browse_tracks",
+            "browse_tracks_artist",
+            "browse_tracks_search",
+            "browse_folder_tracks",
+            "browse_playlist_tracks",
+        ] {
+            for item in items(name) {
+                assert_eq!(item.opened(), None, "{name}: {}", item.text);
+            }
+        }
+        let row = |mode: &str, id: &str| {
+            let page = json!({"count": 1, "item_loop": [{"text": "All Songs", "actions": {
+                "go": {"cmd": ["browselibrary", "items"], "params": {"mode": mode, id: "4"}},
+                "play": {"cmd": ["playlistcontrol"], "params": {"cmd": "load", id: "4"}},
+            }}]});
+            let page = menu_from_slimbrowse(&page, 0).unwrap();
+            page.items[0].opened().map(|o| o.kind)
+        };
+        assert_eq!(row("tracks", "album_id"), Some(OpenedKind::Album));
+        // "All Songs" of an artist, an artist, a genre.
+        assert_eq!(row("tracks", "artist_id"), None);
+        assert_eq!(row("albums", "artist_id"), None);
+        assert_eq!(row("artists", "genre_id"), None);
     }
 
     fn action(item: &MenuItem, kind: ActionKind) -> &MenuCommand {

@@ -409,6 +409,11 @@ impl Sheet {
         self.done(Label::PlaylistSaved, at);
     }
 
+    /// A whole list was added to the queue from its own page.
+    pub fn added(&mut self, at: Duration) {
+        self.done(Label::AddedToEnd, at);
+    }
+
     /// `busy`: the queue takes no command that names a track by its index now.
     pub fn key(&mut self, index: usize, busy: bool) -> Option<Pressed> {
         let Content::Ready { keys, .. } = &self.content else {

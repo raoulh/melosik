@@ -1,0 +1,46 @@
+{
+  "task": "SQ-125",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "pages-ignore-header",
+      "file": "src/app/crates/melosik-ui/ui/browse.slint",
+      "old": "floor(max(0, root.above - root.lead) / root.pitch) * root.per-line,",
+      "new": "floor(max(0, root.above) / root.pitch) * root.per-line,",
+      "why": "the first row reported counts the header as rows: pages are asked for rows not in view",
+      "expect": ["the_pages_asked_are_those_of_the_rows_in_view"]
+    },
+    {
+      "id": "rows-drawn-under-header",
+      "file": "src/app/crates/melosik-ui/ui/browse.slint",
+      "old": "y: root.head + root.lead + floor(self.index / root.per-line) * root.pitch;",
+      "new": "y: root.head + floor(self.index / root.per-line) * root.pitch;",
+      "why": "rows placed without the header: a tap opens another row than the one expected there",
+      "expect": ["a_tap_opens_the_row_drawn_under_it"]
+    },
+    {
+      "id": "late-durations-accepted",
+      "file": "src/app/crates/melosik-ui/src/browse.rs",
+      "old": "self.timing.filter(|(sent, _)| *sent == answer.ticket)",
+      "new": "self.timing",
+      "why": "an answer asked for a list left lands on the list opened after it",
+      "expect": ["durations_refused_or_late_show_nothing"]
+    },
+    {
+      "id": "add-runs-play",
+      "file": "src/app/crates/melosik-ui/src/browse.rs",
+      "old": "Whole::Add => opened.add.as_ref(),",
+      "new": "Whole::Add => Some(&opened.play),",
+      "why": "the Add key replaces the queue instead of adding to its end",
+      "expect": ["the_header_runs_the_commands_of_the_row"]
+    },
+    {
+      "id": "load-before-shuffle",
+      "file": "src/app/crates/melosik-lms/src/client.rs",
+      "old": "self.player_request(shuffle).await?;\n        refused(&self.player_request(load).await?)?;",
+      "new": "refused(&self.player_request(load).await?)?;\n        self.player_request(shuffle).await?;",
+      "why": "a list loaded before the order is set always starts with its first track",
+      "expect": ["a_list_is_shuffled_before_it_is_loaded"]
+    }
+  ]
+}

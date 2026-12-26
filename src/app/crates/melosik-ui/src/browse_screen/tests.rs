@@ -12,6 +12,8 @@ use crate::queue::tests::{page as queue_page, playing};
 use crate::queue_screen::{QueueScreen, wire_queue};
 use crate::{Navigator, offscreen_window, wire_navigation};
 
+mod opened;
+
 #[derive(Default)]
 struct Sink {
     sent: RefCell<Vec<UiCommand>>,
@@ -31,17 +33,22 @@ impl CommandSink for Sink {
 #[derive(Default)]
 struct Thumbs {
     asked: RefCell<Vec<(Vec<CoverRef>, u32)>>,
+    /// The latest covers asked, each at its side.
+    last: RefCell<Vec<(CoverRef, u32)>>,
     ready: RefCell<Vec<CoverRef>>,
 }
 
 impl Thumbnails for Thumbs {
-    fn want(&self, covers: Vec<CoverRef>, side: u32) -> Vec<(CoverRef, Option<ThumbPixels>)> {
+    fn want(&self, covers: Vec<(CoverRef, u32)>) -> Vec<Arrived> {
         let ready = self.ready.borrow();
         let out = covers
             .iter()
-            .filter(|c| ready.contains(c))
-            .map(|c| (c.clone(), Some(ThumbPixels::new(side, side))))
+            .filter(|(c, _)| ready.contains(c))
+            .map(|(c, side)| (c.clone(), *side, Some(ThumbPixels::new(*side, *side))))
             .collect();
+        *self.last.borrow_mut() = covers.clone();
+        let side = covers.last().map_or(0, |(_, side)| *side);
+        let covers = covers.into_iter().map(|(cover, _)| cover).collect();
         self.asked.borrow_mut().push((covers, side));
         out
     }

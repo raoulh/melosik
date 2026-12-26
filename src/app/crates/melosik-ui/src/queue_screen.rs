@@ -411,6 +411,13 @@ impl QueueScreen {
         self.show(ui);
     }
 
+    /// The same for a list that Browse has loaded shuffled.
+    pub(crate) fn loaded_shuffled(&mut self, ui: &AppWindow, ticket: Ticket) {
+        self.queue.loaded_shuffled(ticket);
+        self.watch(ui);
+        self.show(ui);
+    }
+
     /// Whether the order of the tracks may be changed: not while a row is given another place,
     /// nor before the queue knows what the last edit made of it.
     pub(crate) fn can_shuffle(&self) -> bool {

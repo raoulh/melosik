@@ -102,6 +102,10 @@ pub enum Label {
     BuiltInHint,
     CurrentPlaylist,
     CurrentPlaylistHint,
+    Album,
+    Playlist,
+    Folder,
+    PlayAll,
     ServerRequired,
     Playlists,
     Albums,
@@ -396,6 +400,14 @@ impl Lang {
             (Lang::Fr, BuiltInSound) => "Son intégré",
             (Lang::En, BuiltInHint) => "Built-in, works without network",
             (Lang::Fr, BuiltInHint) => "Intégré, fonctionne sans réseau",
+            (Lang::En, Album) => "Album",
+            (Lang::Fr, Album) => "Album",
+            (Lang::En, Playlist) => "Playlist",
+            (Lang::Fr, Playlist) => "Liste de lecture",
+            (Lang::En, Folder) => "Folder",
+            (Lang::Fr, Folder) => "Dossier",
+            (Lang::En, PlayAll) => "Play all",
+            (Lang::Fr, PlayAll) => "Tout lire",
             (Lang::En, CurrentPlaylist) => "Current playlist",
             (Lang::Fr, CurrentPlaylist) => "Playlist en cours",
             (Lang::En, CurrentPlaylistHint) => "Whatever is queued when it rings",
@@ -642,7 +654,14 @@ impl Lang {
         }
     }
 
-    /// "Queue, {n} tracks", over the menu of the queue.
+    /// The tracks of a list, and how long they play once that is known.
+    pub fn tracks_playing(self, n: u32, length: Option<Duration>) -> String {
+        match length {
+            Some(length) => format!("{} · {}", self.tracks(n), rounded(length)),
+            None => self.tracks(n),
+        }
+    }
+
     /// The key of the repeat mode on the queue.
     pub fn repeat_is(self, mode: melosik_core::Repeat) -> &'static str {
         use melosik_core::Repeat;
@@ -679,6 +698,7 @@ impl Lang {
         }
     }
 
+    /// "Queue, {n} tracks", over the menu of the queue.
     pub fn queue_of(self, n: u32) -> String {
         match self {
             Lang::En => format!("Queue, {}", self.tracks(n)),
@@ -1104,9 +1124,38 @@ pub fn duration(d: Duration) -> String {
     }
 }
 
+/// To the nearest minute, "48 min" or "1 h 04", in both languages.
+fn rounded(d: Duration) -> String {
+    let minutes = (d.as_secs().saturating_add(30) / 60).max(1);
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m} min"),
+        (h, m) => format!("{h} h {m:02}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_says_how_long_it_plays_to_the_minute() {
+        for (secs, expected) in [
+            (0, "1 min"),
+            (89, "1 min"),
+            (90, "2 min"),
+            (3569, "59 min"),
+            (3570, "1 h 00"),
+            (3840, "1 h 04"),
+            (4440, "1 h 14"),
+            (100 * 3600, "100 h 00"),
+        ] {
+            assert_eq!(rounded(Duration::from_secs(secs)), expected, "{secs}");
+        }
+        let hour = Some(Duration::from_secs(4440));
+        assert_eq!(Lang::En.tracks_playing(13, hour), "13 tracks · 1 h 14");
+        assert_eq!(Lang::Fr.tracks_playing(13, hour), "13 titres · 1 h 14");
+        assert_eq!(Lang::En.tracks_playing(1, None), "1 track");
+    }
 
     const LABELS: &[Label] = &[
         Label::NextAlarm,
@@ -1186,6 +1235,10 @@ mod tests {
         Label::PickSource,
         Label::BuiltInSound,
         Label::BuiltInHint,
+        Label::Album,
+        Label::Playlist,
+        Label::Folder,
+        Label::PlayAll,
         Label::CurrentPlaylist,
         Label::CurrentPlaylistHint,
         Label::ServerRequired,
@@ -1297,6 +1350,7 @@ mod tests {
             // The SPEC keeps these words in French.
             if ![
                 Label::Menu,
+                Label::Album,
                 Label::Radios,
                 Label::Services,
                 Label::Volume,

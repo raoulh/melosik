@@ -1,9 +1,19 @@
 //! The power of the player: what LMS tells, what the standby button asks.
 
+use std::sync::Mutex;
+
+use futures_util::stream;
+use jiff::civil::date;
+use jiff::tz::TimeZone;
 use melosik_core::alarm::SnoozeEnd;
-use melosik_core::ui::{RingSound, Ringing};
+use melosik_core::ui::{AmbientView, RingSound, Ringing};
+use melosik_core::{ButtonId, HalEvent};
+use melosik_hal::{EventStream, InputSource};
+use melosik_testkit::fake::FakeBacklight;
+use tokio::task::JoinSet;
 
 use super::*;
+use crate::night::Activity;
 use crate::power::{POWER_HOLD, PowerPress, Standby};
 
 struct Bed {
@@ -57,7 +67,8 @@ impl Bed {
     }
 
     async fn snoozes(&self, on: bool) {
-        self.snoozed.send_replace(on.then_some(SnoozeEnd { hour: 7, minute: 9 }));
+        self.snoozed
+            .send_replace(on.then_some(SnoozeEnd { hour: 7, minute: 9 }));
         settle().await;
     }
 
@@ -91,13 +102,29 @@ impl Bed {
 
 /// Joined to an LMS whose player is on or off.
 async fn joined(on: bool, then: impl AsyncFnOnce(&Bed)) {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
     let (press, presses) = mpsc::channel(4);
     let (shown, standby) = watch::channel(false);
+    let wire = |rings, snoozes| {
+        let power = Standby::new(presses, shown).with_alarm(rings, snoozes);
+        (power, press)
+    };
+    joined_by(on, standby, wire, then).await;
+}
+
+type Wire = (Standby, mpsc::Sender<PowerPress>);
+
+async fn joined_by(
+    on: bool,
+    standby: watch::Receiver<bool>,
+    wire: impl FnOnce(watch::Receiver<Option<Ringing>>, watch::Receiver<Option<SnoozeEnd>>) -> Wire,
+    then: impl AsyncFnOnce(&Bed),
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
     let (ringing, rings) = watch::channel(None);
     let (snoozed, snoozes) = watch::channel(None);
-    screen.standby = Standby::new(presses, shown).with_alarm(rings, snoozes);
+    let press;
+    (screen.standby, press) = wire(rings, snoozes);
     let (tell, news) = crate::alarm::server_news();
     screen.alarm = tell;
     let (state, rx) = watch::channel(LmsState::default());
@@ -413,7 +440,10 @@ async fn the_power_lms_turns_on_by_itself_is_read_at_once() {
 async fn the_alarm_hears_of_a_power_command_again_at_its_answer() {
     let asked = |b: &Bed| {
         let heard = b.heard();
-        heard.iter().filter(|i| **i == AlarmInput::PowerAsked).count()
+        heard
+            .iter()
+            .filter(|i| **i == AlarmInput::PowerAsked)
+            .count()
     };
     for (on, play) in [(true, false), (false, true)] {
         joined(on, async |b| {
@@ -496,4 +526,105 @@ async fn the_button_works_with_no_server_to_join() {
         () = follower => panic!("follow ended"),
         () = driver => {}
     }
+}
+
+/// Buttons pressed by the test.
+struct Pressed(mpsc::Receiver<HalEvent>);
+
+impl InputSource for Pressed {
+    fn events(self: Box<Self>) -> EventStream {
+        Box::pin(stream::unfold(self.0, |mut presses| async {
+            let event = presses.recv().await?;
+            Some((Ok(event), presses))
+        }))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_button_lms_the_screen_and_the_backlight_are_wired_together() {
+    let data = tempfile::tempdir().unwrap();
+    let mut config = crate::tests::config("version = 1\n[backlight]\npath = \"/b\"\n");
+    config.paths.data_dir = data.path().into();
+    let light = FakeBacklight::new(100).at(40);
+    let (button, pressed) = mpsc::channel(4);
+    let (alarm, mut to_alarm) = mpsc::channel(4);
+    let (_lux, lux) = watch::channel(None);
+    let views = Arc::new(Mutex::new(Vec::new()));
+    let seen = views.clone();
+    let mut tasks = JoinSet::new();
+    let noon = date(2026, 6, 1).at(12, 0, 0, 0);
+    let noon = noon.to_zoned(TimeZone::UTC).unwrap();
+    let wire = |ringing, snoozed| {
+        let parts = crate::standby::Parts {
+            inputs: vec![Box::new(Pressed(pressed))],
+            backlight: Some(Box::new(light.clone())),
+            lux,
+            ringing,
+            snoozed,
+            alarm,
+            activity: Arc::new(Activity::default()),
+        };
+        let post = move |update| {
+            if let UiUpdate::Ambient(view) = update {
+                seen.lock().unwrap().push(view);
+            }
+        };
+        crate::standby::spawn(
+            &mut tasks,
+            &config,
+            parts,
+            move || noon.clone(),
+            post,
+            |_| (),
+        )
+    };
+    let shown = || views.lock().unwrap().last().copied();
+    let press = async || {
+        let id = ButtonId::Standby;
+        button
+            .send(HalEvent::Button { id, pressed: true })
+            .await
+            .unwrap();
+        settle().await;
+        button
+            .send(HalEvent::Button { id, pressed: false })
+            .await
+            .unwrap();
+        settle().await;
+    };
+    // The view follows at the next tick of the night at the latest.
+    let tick = || tokio::time::sleep(Duration::from_secs(2));
+    let (_, unused) = watch::channel(false);
+    joined_by(true, unused, wire, async |b| {
+        tick().await;
+        assert_eq!(shown(), Some(AmbientView::Awake));
+
+        b.holds(false);
+        press().await;
+        assert_eq!(b.powers(), ["0"]);
+        tick().await;
+        assert_eq!(shown(), Some(AmbientView::DayClock));
+
+        tokio::time::sleep(POWER_HOLD).await;
+        b.told(Some(true)).await;
+        tick().await;
+        assert_eq!(shown(), Some(AmbientView::Awake));
+        b.told(Some(false)).await;
+        tick().await;
+        assert_eq!(shown(), Some(AmbientView::DayClock));
+        assert_eq!(b.powers(), ["0"], "LMS asked, nothing to tell it");
+
+        b.rings(true).await;
+        press().await;
+        assert_eq!(to_alarm.try_recv(), Ok(AlarmInput::Stop));
+        assert_eq!(
+            b.powers(),
+            ["0"],
+            "the press stops the alarm and nothing else"
+        );
+    })
+    .await;
+    assert_eq!(light.levels().last(), Some(&100));
+    let kept = std::fs::read_to_string(data.path().join("backlight")).unwrap();
+    assert_eq!(kept, "100\n");
 }

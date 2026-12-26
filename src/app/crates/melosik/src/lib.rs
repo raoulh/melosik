@@ -26,6 +26,7 @@ pub mod ready;
 pub mod reopen;
 pub mod server;
 pub mod settings;
+pub mod standby;
 pub mod thumbs;
 pub mod ui;
 pub mod watchdog;

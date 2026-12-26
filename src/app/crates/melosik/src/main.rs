@@ -14,7 +14,7 @@ use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::milestones::{self, Milestones};
 use melosik::network;
-use melosik::night::{self, Activity};
+use melosik::night::Activity;
 use melosik::output;
 use melosik::player::{self, Fault};
 use melosik::power::Standby;
@@ -25,7 +25,7 @@ use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
-use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
+use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys, standby};
 use melosik_config::{Config, Display, Env};
 use melosik_core::{CommandSink, Language, Mac, ServerTarget, SettingChange, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
@@ -273,8 +273,6 @@ fn run(
         );
         let (turns, turns_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
-        let (power, presses) = mpsc::channel(POWER_QUEUE);
-        let (in_standby, standby) = watch::channel(false);
         let (drop_menu, dropped_menu) = watch::channel(0);
         let (tell_alarm, news) = alarm::server_news();
         let tell_choice = tell_alarm.clone();
@@ -286,6 +284,23 @@ fn run(
             news,
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        let post = bridge.clone();
+        let (standby, power) = standby::spawn(
+            &mut tasks,
+            &config,
+            standby::Parts {
+                inputs: std::mem::take(&mut hw.inputs),
+                backlight: hw.backlight.take(),
+                lux: lux_rx,
+                ringing: handle.ringing.clone(),
+                snoozed: handle.snoozed.clone(),
+                alarm: handle.inputs.clone(),
+                activity: activity.clone(),
+            },
+            jiff::Zoned::now,
+            move |u| post.post(u),
+            ui::knob_to(turns, activity.clone(), knob_taken.clone(), bridge.clone()),
+        );
         let waveforms = screen
             .is_some()
             .then(|| {
@@ -304,8 +319,7 @@ fn run(
                 waveforms: waveforms.as_ref().map(WaveformThread::handle),
                 post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
                 alarm: tell_alarm,
-                standby: Standby::new(presses, in_standby)
-                    .with_alarm(handle.ringing.clone(), handle.snoozed.clone()),
+                standby,
             },
             turns_rx,
             Commands::new(to_lms_rx, LMS_TIMEOUT).dropping(dropped_menu),
@@ -357,39 +371,12 @@ fn run(
         .with_network(to_network.clone())
         .with_dropped_menu(drop_menu)
         .with_server(to_server)
-        .with_power(power.clone());
-        let post = bridge.clone();
-        let night_rules = night::rules(&config);
-        post.post(night::first(&night_rules, &jiff::Zoned::now()));
-        let (level, levels) = watch::channel(None);
-        let data_dir = config.paths.data_dir.clone();
-        tasks.spawn(async move { night::keep_level(&data_dir, levels).await });
-        tasks.spawn(night::run(
-            night_rules,
-            night::Senses {
-                lux: lux_rx,
-                ringing: handle.ringing.clone(),
-                standby: standby.clone(),
-                activity: activity.clone(),
-            },
-            hw.backlight.take(),
-            jiff::Zoned::now,
-            move |u| post.post(u),
-            move |percent| {
-                level.send_replace(Some(percent));
-            },
-        ));
+        .with_power(power);
         tasks.spawn(ui::next_alarm_card(
             handle.upcoming,
             bridge.clone(),
             SystemTime::now,
         ));
-        let button = alarm::StandbyButton {
-            ringing: handle.ringing.clone(),
-            power,
-            standby,
-            activity: activity.clone(),
-        };
         tasks.spawn(ui::alarm_screen(
             handle.alarms,
             handle.owner,
@@ -398,12 +385,6 @@ fn run(
             handle.snooze,
             handle.default_volume,
             bridge.clone(),
-        ));
-        tasks.spawn(alarm::buttons(
-            std::mem::take(&mut hw.inputs),
-            handle.inputs,
-            button,
-            ui::knob_to(turns, activity.clone(), knob_taken.clone(), bridge.clone()),
         ));
         (beats, handle.beats, commands, to_network, waveforms)
     };
@@ -546,7 +527,6 @@ fn open(display: &Display, backend: Option<&str>) -> Result<AppWindow, slint::Pl
 
 /// Knob turns waiting for the LMS controller; more is a stuck io thread, and turns are dropped.
 const KNOB_QUEUE: usize = 16;
-const POWER_QUEUE: usize = 4;
 
 /// A command or a cover past this counts as failed; Cometd's hold gets this much on top.
 const LMS_TIMEOUT: Duration = Duration::from_secs(10);

@@ -304,3 +304,23 @@ The points of round 8 are closed.
 ## Rejected (R10)
 
 - L1-B: not chosen. Reason not given.
+
+## Round 15 feedback
+
+Copied as is in [feedback-15.md](feedback-15.md).
+
+## Locked (R15)
+
+- H1-A: wide day clock.
+- H2-A: wide ringing alarm.
+- H3-A: while a snooze is pending, the time is centred and the Stop block stays at the bottom over the full width, where Stop was during the ringing.
+- L1-A, L2-A: wide Now Playing and volume overlay.
+- F1-A: wide queue.
+- P1-A, P2-A, P3-A: wide list, grid and opened album.
+- W-menu-A: the layout is kept, the drawing is to be revised: "not great with only 6 items, bigger icons may be needed to give the content volume" (round 17).
+- W-sheet-A, W-keys-A, W-alarms-A, W-alarm-A, W-source-A, W-settings-A, W-bright-A: wide bottom sheet, name and search keyboard pages, alarm list, alarm editor, source list, Settings list (G1-A grouped) and a Settings sub-page.
+
+## Rejected (R15)
+
+- H3-B: two-line snooze text and a 324×220 Stop block in the cards column. Not chosen: the target is smaller and moves compared with the ringing screen.
+

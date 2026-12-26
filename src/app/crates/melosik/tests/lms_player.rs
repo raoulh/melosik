@@ -4094,6 +4094,15 @@ async fn scanned(c: &Client<HyperTransport>) {
     .await;
 }
 
+async fn delete_playlists(c: &Client<HyperTransport>, name: &str) {
+    for (id, _) in playlists(c, name).await {
+        let args = ["playlists", "delete", &format!("playlist_id:{id}")];
+        c.server_request(args.map(String::from).to_vec())
+            .await
+            .unwrap();
+    }
+}
+
 /// A new name, a taken one, names LMS changes, a scan, and folders missing or not writable.
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
@@ -4150,10 +4159,21 @@ async fn the_queue_is_saved_as_a_playlist_of_the_server() {
         let kept = playlists(&c, file).await;
         assert!(matches!(kept[..], [(_, 1)]), "{name}, replaced: {kept:?}");
     }
+    assert_eq!(save(&c, "melosik BENCH", false).await, Exists);
 
-    c.server_request(vec!["rescan".into()]).await.unwrap();
-    assert_eq!(save(&c, "Melosik scan", false).await, Scanning);
-    scanned(&c).await;
+    // The scan of a library this small can end before the save.
+    let mut tries = 3;
+    loop {
+        c.server_request(vec!["rescan".into()]).await.unwrap();
+        let saved = save(&c, "Melosik scan", false).await;
+        scanned(&c).await;
+        tries -= 1;
+        if saved != Saved || tries == 0 {
+            assert_eq!(saved, Scanning);
+            break;
+        }
+        delete_playlists(&c, "Melosik scan").await;
+    }
     assert_eq!(playlists(&c, "Melosik scan").await, []);
 
     playlist_folder(&c, "/srv").await;
@@ -4162,12 +4182,7 @@ async fn the_queue_is_saved_as_a_playlist_of_the_server() {
     // Deleted with their folder set, or their files would stay.
     playlist_folder(&c, "/tmp").await;
     for file in names.map(|(_, file)| file).iter().chain(&["Melosik lost"]) {
-        for (id, _) in playlists(&c, file).await {
-            let args = ["playlists", "delete", &format!("playlist_id:{id}")];
-            c.server_request(args.map(String::from).to_vec())
-                .await
-                .unwrap();
-        }
+        delete_playlists(&c, file).await;
     }
     playlist_folder(&c, &first).await;
 }

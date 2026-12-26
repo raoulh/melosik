@@ -1039,6 +1039,10 @@ impl Model {
         };
         let mut data = SettingsData {
             title: lang.label(Label::Settings).into(),
+            screen_group: lang.label(Label::ScreenGroup).into(),
+            sound_group: lang.label(Label::SoundGroup).into(),
+            network_group: lang.label(Label::NetworkGroup).into(),
+            device_group: lang.label(Label::DeviceGroup).into(),
             night: lang.label(Label::NightTheme).into(),
             night_sub: lang.label(theme_label(self.settings.night_theme)).into(),
             waveform: lang.label(Label::PlaybackWaveform).into(),

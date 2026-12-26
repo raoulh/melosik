@@ -292,9 +292,8 @@ drawn track every time in one order, the first of the list every time in the oth
 **A track tapped in a list.** The server preference `playtrackalbum` ("play other songs in album", on by
 default) decides. When it is on, the row of an album or of a playlist plays the whole list from that
 track: `playlistcontrol cmd:load … play_index:<n>`. The row of a folder carries `browselibrary playlist
-play … item_id:<position> touchToPlay:<position>`, and LMS finds the other tracks of the folder only when
-the command names a window, `play 0 100 …`. The app sends the command of a row without one, so a track
-tapped in a folder plays alone.
+play … item_id:<position> touchToPlay:<position>`, which loads that track alone: a track tapped in a
+folder plays alone, even with the preference on.
 
 ## Saving the queue as a playlist
 

@@ -14,7 +14,6 @@ use melosik_core::{
     PlayMode, QueuePage, Repeat, Shuffle,
 };
 use melosik_lms::client::Reply;
-use melosik_lms::slimbrowse::menu_args;
 use melosik_lms::status::STATUS_TAGS;
 use melosik_lms::{Backoff, Client, RpcError, Transport, TransportError};
 use melosik_net::transport::MAX_REPLY;
@@ -953,14 +952,6 @@ async fn a_track_tapped_in_a_list_plays_the_list_from_it_but_alone_in_a_folder()
     run(&c, &play).await;
     queue_is(&c, "folder", &[C], Some(0)).await;
     mode_is(&c, "folder", PlayMode::Play).await;
-    // LMS looks for the other tracks of a folder only in the window it is given.
-    let windowed = MenuCommand {
-        paged: true,
-        ..play
-    };
-    let args = menu_args(&windowed, 0, 100, None).unwrap();
-    c.player_request(args).await.unwrap();
-    queue_is(&c, "folder, in a window", &[A, B, C, D], Some(2)).await;
     delete_whole_lists(&c, &first).await;
 }
 

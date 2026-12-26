@@ -98,6 +98,8 @@ task file goes to `archive/tasks/`.
 | [SQ-130](tasks/SQ-130.md) | System: an update installs on the board | merged (PR #101) | SQ-9 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: agree to a real update of the board, both slots one after the other (`scratch/SQ-130/notes.md`), with an image of the main of that day |
 | [SQ-128](tasks/SQ-128.md) | UI: on the board, a frame draws only what changed | merged (PR #96) | - | implementer | reviewer, embedded-reviewer | ⏸ | human: tearing by eye and sound during slides, once an image carries SQ-122 and SQ-128 |
 | [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
+| [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: look at the animation of the off view (`docs/design/ui/round-16.html`), author name of About |
+| [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
 | [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: author name of About, scan of its QR code (point A1 of `docs/design/ui/round-11.html`) |
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | sq-136-ui-round-12 | SQ-120 | ui-designer | the human's choices | 🔨 | every round answered (12, 15, 17, 18); the SPEC is being written |
 
@@ -981,6 +983,18 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - When the audio output cannot be opened (bridge unplugged), the player answers `STMn` to every
   track: LMS takes each one for a file it cannot decode and runs through the whole queue. Refuse to
   play once, and say it on the screen.
+- Boot screen, left out of SQ-135 (reviews in `scratch/SQ-135/`):
+  - `busybox.fragment`: `FEATURE_FANCY_SLEEP` and `FLOAT_DURATION` are on by default only; without
+    them the light jumps to 50 % at once, and the host tests stay green;
+  - `melosik.config`: name `CONFIG_LOGO` and `CONFIG_LOGO_LINUX_CLUT224`, and stop the build when
+    the SDK no longer has the logo file: a warm build folder could keep an old one;
+  - `S00backlight`: one failed read of the level ends the rise there; the size of the level file has
+    no bound; no test for `trap '' HUP`, CRLF or spaces;
+  - a level written by the app during the rise can be lost, and an app that reads the level at
+    that moment may believe it is already right (read it once more 1 to 2 s after the start): not
+    reached while the app starts 2 s after the end of the rise, margin to measure on the board;
+  - `bin/README.md`: `image_check` and `update_scripts` do not name the backlight checks (needs a
+    proposal).
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

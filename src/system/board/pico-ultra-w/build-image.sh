@@ -21,12 +21,21 @@ export CCACHE_DIR=${BR_CACHE_DIR:-$MELOSIK_OUT/ccache}
 rsync -a --delete "$sdk/source/kernel/" kernel-src/
 cp "$here/$dts.dts" kernel-src/arch/arm/boot/dts/
 cp "$here/melosik.config" kernel-src/arch/arm/configs/
+cp "$here/logo_linux_clut224.ppm" kernel-src/drivers/video/logo/
 kmake() { make -C kernel-src O="$MELOSIK_OUT/kernel" ARCH=arm CROSS_COMPILE="$cross" "$@"; }
 kmake luckfox_rv1106_linux_defconfig rv1106-bt.config melosik.config
 grep '^CONFIG_' "$here/melosik.config" | while read -r opt; do
     grep -qxF "$opt" kernel/.config || { echo "kernel .config lacks $opt" >&2; exit 1; }
 done
 kmake -j"$jobs" "$dts.img" BOOT_ITS="$MELOSIK_OUT/kernel-src/boot.its"
+# The logo compiled in must be ours: the SDK's own file has the same name. Only the comment that
+# names the source file may differ.
+logo_diff=$(kernel/drivers/video/logo/pnmtologo -t clut224 -n logo_linux_clut224 \
+    "$here/logo_linux_clut224.ppm" | diff -I 'automatically generated from' - \
+    kernel/drivers/video/logo/logo_linux_clut224.c) ||
+    { echo "the kernel does not hold logo_linux_clut224.ppm: $(echo "$logo_diff" | head -3)" >&2; exit 1; }
+[ kernel/drivers/video/logo/logo_linux_clut224.o -nt kernel/drivers/video/logo/logo_linux_clut224.c ] ||
+    { echo "the kernel was not built with its logo" >&2; exit 1; }
 # For the host check of the device tree against the board config.
 kernel/scripts/dtc/dtc -q -I dtb -O dts "kernel/arch/arm/boot/dts/$dts.dtb" >board.dts
 cp kernel-src/include/uapi/linux/input-event-codes.h .

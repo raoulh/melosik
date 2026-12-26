@@ -540,8 +540,8 @@ State as of 2026-12-26.
   SQ-121, in that order.
 
 ## Next launchable tasks
-- Code, next: SQ-125 (play a whole list), then SQ-121 (search), one after the other: they
-  change the same files.
+- Code, in progress: SQ-125 (play a whole list). Then SQ-121 (search): they change the same
+  files.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

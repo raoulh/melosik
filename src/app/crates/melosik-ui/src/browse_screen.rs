@@ -7,25 +7,27 @@ use std::time::Duration;
 
 use melosik_core::{
     ActionKind, BUILT_IN_SOUND, CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuCommand, MenuOf,
-    Ticket, UiCommand, UiUpdate,
+    Opened, OpenedKind, UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
-use crate::browse::{Browse, HomeEntry, Outcome, Status, Style};
+use crate::browse::{Browse, Edit, HomeEntry, Outcome, Said, Status, Style, Top, Whole};
 use crate::covers::{Arrived, Covers};
 use crate::sheet_screen::{Head, moving};
 use crate::text::{Label, Lang};
 use crate::view::Model;
 use crate::window::{FIRST_WINDOW, rows_around};
-use crate::{AppWindow, BrowseData, BrowseHome, BrowseIcon, BrowseRow, BrowseState, Page, Theme};
+use crate::{
+    AppWindow, BrowseData, BrowseHome, BrowseIcon, BrowseRow, BrowseState, ListHead, Page, Theme,
+};
 
 pub type ThumbPixels = SharedPixelBuffer<Rgb8Pixel>;
 
 /// Covers of a list, prepared off the UI thread.
 pub trait Thumbnails {
-    /// The covers in view, replacing those wanted before; returns those already prepared,
-    /// `None` for one that cannot be.
-    fn want(&self, covers: Vec<CoverRef>, side: u32) -> Vec<(CoverRef, Option<ThumbPixels>)>;
+    /// The covers in view, each with its side and the first ones needed first, replacing
+    /// those wanted before; returns those already prepared, `None` for one that cannot be.
+    fn want(&self, covers: Vec<(CoverRef, u32)>) -> Vec<Arrived>;
 }
 
 /// Rows past this are not shown: the viewport height stays within what Slint lays out.
@@ -109,7 +111,7 @@ pub struct BrowseScreen {
     lang: Lang,
     sink: Rc<dyn CommandSink>,
     /// Told of each command sent that changes the queue of the player.
-    edited: Option<Box<dyn Fn(Ticket)>>,
+    edited: Option<Box<dyn Fn(Edit)>>,
     covers: Covers,
     home: Rc<VecModel<BrowseHome>>,
     rows: Rc<VecModel<BrowseRow>>,
@@ -129,6 +131,8 @@ pub struct BrowseScreen {
     opened: Option<HomeEntry>,
     /// The latest play, add or action, when it failed.
     failed: Option<(ActionKind, LmsFailure)>,
+    /// How the latest command for a whole list ended, not told yet.
+    said: Option<Said>,
     /// Under "Server unreachable": the host and the next attempt.
     server: String,
     /// Whether something changed while a page slid, not shown yet.
@@ -159,6 +163,7 @@ impl BrowseScreen {
             rows_total: 0,
             opened: None,
             failed: None,
+            said: None,
             server: String::new(),
             stale: false,
             opening: false,
@@ -178,7 +183,7 @@ impl BrowseScreen {
         }
     }
 
-    pub(crate) fn on_edited(&mut self, tell: impl Fn(Ticket) + 'static) {
+    pub(crate) fn on_edited(&mut self, tell: impl Fn(Edit) + 'static) {
         self.edited = Some(Box::new(tell));
     }
 
@@ -220,11 +225,39 @@ impl BrowseScreen {
                 }
             }
             Some(Outcome::Failed { action, failure }) => self.failed = Some((action, failure)),
+            Some(Outcome::Said(said)) => self.said = Some(said),
             None => {}
         }
         self.pump(ui);
         self.show(ui);
         Then::Stay
+    }
+
+    /// How long a list plays; an answer for a list left changes nothing.
+    pub(crate) fn durations(&mut self, ui: &AppWindow, answer: LmsAnswer) {
+        if self.browse.durations(answer) {
+            self.pump(ui);
+            self.show(ui);
+        }
+    }
+
+    /// What the banner has to say of the latest command for a whole list, once.
+    pub(crate) fn take_said(&mut self) -> Option<Said> {
+        self.said.take()
+    }
+
+    /// A key of the header of the list shown.
+    pub(crate) fn whole(&mut self, ui: &AppWindow, what: Whole) {
+        let Some(command) = self.browse.whole(what) else {
+            return;
+        };
+        self.failed = None;
+        self.send(command);
+        if let Some(Outcome::Said(said)) = self.browse.take_outcome() {
+            self.said = Some(said);
+        }
+        self.pump(ui);
+        self.show(ui);
     }
 
     /// An action run from an item's menu changed the list under it.
@@ -533,8 +566,8 @@ impl BrowseScreen {
     fn send(&mut self, command: UiCommand) {
         if self.sink.send(command).is_err() {
             self.browse.refused();
-        } else if let (Some(tell), Some(ticket)) = (&self.edited, self.browse.edits()) {
-            tell(ticket);
+        } else if let (Some(tell), Some(edit)) = (&self.edited, self.browse.edits()) {
+            tell(edit);
         }
     }
 
@@ -546,9 +579,15 @@ impl BrowseScreen {
         }
         while let Some(command) = self.browse.next_command() {
             if self.sink.send(command).is_ok() {
-                return;
+                break;
             }
             self.browse.refused();
+        }
+        // After the pages: the queue of commands may have room for one more only.
+        if let Some(command) = self.browse.next_durations()
+            && self.sink.send(command).is_err()
+        {
+            self.browse.durations_refused();
         }
     }
 
@@ -715,7 +754,9 @@ impl BrowseScreen {
         let covers: Vec<CoverRef> = in_view
             .filter_map(|i| b.row(i).and_then(|r| r.cover.cloned()))
             .collect();
-        self.covers.want(covers, side);
+        let head = self.top().and_then(|t| t.opened.cover.clone());
+        let head = head.map(|c| (c, px(theme.get_oh_cover())));
+        self.covers.want_under(head, covers, side);
         let window: Vec<CoverRef> = (first..end)
             .filter_map(|i| self.browse.row(i).and_then(|r| r.cover.cloned()))
             .collect();
@@ -748,6 +789,57 @@ impl BrowseScreen {
             self.rows_level = self.level;
         }
         self.host.set_first(ui, first as i32);
+        self.show_head(ui);
+    }
+
+    /// What stands over the rows of an opened list. The picker has none: a source is picked
+    /// there, not played.
+    fn top(&self) -> Option<Top<'_>> {
+        self.browse.top().filter(|_| self.host == Host::Page)
+    }
+
+    fn show_head(&self, ui: &AppWindow) {
+        if self.host == Host::Picker {
+            return;
+        }
+        let head = self.top().map(|top| {
+            let Opened {
+                kind,
+                name,
+                artist,
+                cover,
+                ..
+            } = top.opened;
+            let image = self.covers.head();
+            ListHead {
+                shown: true,
+                kind: self
+                    .label(match kind {
+                        OpenedKind::Album => Label::Album,
+                        OpenedKind::Playlist => Label::Playlist,
+                        OpenedKind::Folder => Label::Folder,
+                    })
+                    .into(),
+                name: name.into(),
+                artist: artist.as_deref().unwrap_or_default().into(),
+                covered: cover.is_some(),
+                has_cover: image.is_some(),
+                cover: image.cloned().unwrap_or_default(),
+                folder: *kind == OpenedKind::Folder,
+                counted: top.counted,
+                count: top
+                    .tracks
+                    .map(|n| self.lang.tracks_playing(n, top.length))
+                    .unwrap_or_default()
+                    .into(),
+                play: self.label(Label::PlayAll).into(),
+                available: self.browse.served() && !self.browse.network_banner(),
+                can_play: self.browse.takes(Whole::Play),
+                can_shuffle: self.browse.takes(Whole::Shuffle),
+                can_add: self.browse.takes(Whole::Add),
+            }
+        });
+        ui.set_browse_head(head.unwrap_or_default());
     }
 
     /// Whether `rows`, from the row `first`, put another item in a row already shown.

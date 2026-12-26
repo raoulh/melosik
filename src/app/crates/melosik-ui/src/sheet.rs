@@ -301,6 +301,17 @@ impl Sheet {
         };
     }
 
+    /// The playback modes: no menu of LMS, and nothing to list.
+    pub fn open_modes(&mut self) {
+        self.open = true;
+        self.banner = None;
+        self.of = None;
+        self.content = Content::Ready {
+            keys: Vec::new(),
+            rows: Vec::new(),
+        };
+    }
+
     /// The queue changed: until its track is found again, nothing can be asked on it. Returns
     /// the request of the menu when it is still awaited, to be dropped.
     #[must_use]
@@ -494,7 +505,7 @@ impl Sheet {
         });
     }
 
-    fn failed(&mut self, why: &LmsFailure, at: Duration) {
+    pub(crate) fn failed(&mut self, why: &LmsFailure, at: Duration) {
         self.banner = Some(Banner {
             title: match why {
                 LmsFailure::NotConnected => Label::ServerUnreachable,

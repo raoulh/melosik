@@ -32,6 +32,7 @@ use melosik_linux::system::{self, RealtimeCpu};
 use melosik_lms::CONNECT_HOLD;
 use melosik_net::{CoverCache, HyperTransport};
 use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse, wire_picker};
+use melosik_ui::modes_screen::{ModesScreen, wire_modes};
 use melosik_ui::queue_screen::{QueueScreen, wire_queue};
 use melosik_ui::sheet_screen::{SheetScreen, wire_sheet};
 use melosik_ui::transition::{self, Motion};
@@ -636,9 +637,16 @@ fn show(
         queue.clone(),
         model.clone(),
     );
+    let modes = wire_modes(
+        window,
+        ModesScreen::new(lang, commands.clone()),
+        queue.clone(),
+        sheet.clone(),
+    );
     let screens = melosik_ui::wire_pages(window, browse, queue)
         .with_picker(picker)
-        .with_sheet(sheet);
+        .with_sheet(sheet)
+        .with_modes(modes);
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     melosik_ui::wire_commands(window, model.clone(), commands, move || started.elapsed());
     if let Some(sink) = keyboard {
@@ -675,7 +683,13 @@ fn show(
                 UiUpdate::Answer(a)
                     if matches!(
                         a.ticket.lane,
-                        Lane::Browse | Lane::Pick | Lane::Queue | Lane::ItemMenu | Lane::ItemRun
+                        Lane::Browse
+                            | Lane::Pick
+                            | Lane::Queue
+                            | Lane::ItemMenu
+                            | Lane::ItemRun
+                            | Lane::Repeat
+                            | Lane::Shuffle
                     ) =>
                 {
                     screens.answer(&ui, a);

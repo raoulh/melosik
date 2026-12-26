@@ -9,6 +9,8 @@ pub mod editor;
 pub mod hold;
 pub mod keyboard;
 mod keyboard_screen;
+pub mod modes;
+pub mod modes_screen;
 pub mod nav;
 mod network_screen;
 pub mod queue;
@@ -723,6 +725,7 @@ pub struct Screens {
     queue: Rc<RefCell<queue_screen::QueueScreen>>,
     picker: Option<Rc<RefCell<browse_screen::BrowseScreen>>>,
     sheet: Option<Rc<RefCell<sheet_screen::SheetScreen>>>,
+    modes: Option<Rc<RefCell<modes_screen::ModesScreen>>>,
 }
 
 impl Screens {
@@ -735,6 +738,13 @@ impl Screens {
     /// The menu of an item, over any page.
     pub fn with_sheet(mut self, sheet: Rc<RefCell<sheet_screen::SheetScreen>>) -> Self {
         self.sheet = Some(sheet);
+        self
+    }
+
+    /// Repeat and shuffle, on Now Playing and on the queue: after `with_sheet`, whose banner
+    /// they share.
+    pub fn with_modes(mut self, modes: Rc<RefCell<modes_screen::ModesScreen>>) -> Self {
+        self.modes = Some(modes);
         self
     }
 
@@ -766,6 +776,14 @@ impl Screens {
                 }
                 None => Then::Stay,
             },
+            Lane::Repeat | Lane::Shuffle => {
+                self.queue.borrow_mut().answered_elsewhere(ui, &answer);
+                if let Some(modes) = &self.modes {
+                    modes.borrow_mut().answer(&answer);
+                }
+                self.tell_sheet(ui);
+                Then::Stay
+            }
             _ => Then::Stay,
         };
         follow(ui, then, &self.browse);
@@ -787,10 +805,14 @@ impl Screens {
             self.browse.borrow_mut().settle(ui);
             self.queue.borrow_mut().settle(ui);
         }
+        if let Some(modes) = &self.modes {
+            modes.borrow_mut().apply(ui, update);
+        }
         self.tell_sheet(ui);
     }
 
-    /// The sheet open on the queue follows what the queue learns, whatever taught it.
+    /// The sheet open on the queue and the playback modes follow what the queue learns,
+    /// whatever taught it.
     fn tell_sheet(&self, ui: &AppWindow) {
         let Some(sheet) = &self.sheet else {
             return;
@@ -808,16 +830,20 @@ impl Screens {
         if gone {
             ui.invoke_sheet_close();
         }
-        let mut sheet = sheet.borrow_mut();
+        let mut open = sheet.borrow_mut();
         if plays_next {
-            sheet.plays_next(ui);
+            open.plays_next(ui);
         }
-        let busy = self.queue.borrow().takes_no_act(sheet.on_row());
-        sheet.set_busy(ui, busy);
+        let busy = self.queue.borrow().takes_no_act(open.on_row());
+        open.set_busy(ui, busy);
         if let Some(change) = change {
-            sheet.queue_changed(ui, change, item);
+            open.queue_changed(ui, change, item);
         }
-        sheet.queue_counted(ui, total);
+        open.queue_counted(ui, total);
+        drop(open);
+        if let Some(modes) = &self.modes {
+            modes_screen::tell(ui, modes, &self.queue, sheet);
+        }
     }
 
     pub fn set_server(&self, ui: &AppWindow, detail: String) {
@@ -875,6 +901,7 @@ pub fn wire_pages(
         queue,
         picker: None,
         sheet: None,
+        modes: None,
     }
 }
 

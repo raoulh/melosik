@@ -3,7 +3,7 @@
 
 use melosik_core::{
     ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest,
-    MENU_PAGE, NowPlaying, QueuePage, Ticket, Tickets, Track, UiCommand, UiUpdate,
+    MENU_PAGE, NowPlaying, QueuePage, Shuffle, Ticket, Tickets, Track, UiCommand, UiUpdate,
 };
 
 pub use crate::browse::Status;
@@ -55,6 +55,8 @@ enum Want {
     Clear,
     /// The command of a menu, sent on another lane.
     Elsewhere,
+    /// The order asked, sent on another lane.
+    Shuffle(Shuffle),
 }
 
 impl Want {
@@ -70,7 +72,7 @@ impl Want {
             | Self::Remove(index)
             | Self::PlayNext(index)
             | Self::Move { from: index, .. } => Some(index),
-            Self::Page(_) | Self::Clear | Self::Elsewhere => None,
+            Self::Page(_) | Self::Clear | Self::Elsewhere | Self::Shuffle(_) => None,
         }
     }
 }
@@ -82,6 +84,14 @@ pub enum Wait {
     Playlist,
     /// The answer to a command sent elsewhere.
     Answer,
+}
+
+/// A command that changes the playlist and whose answer the page does not wait for.
+struct Sent {
+    ticket: Ticket,
+    want: Want,
+    /// The playlist changed since.
+    changed: bool,
 }
 
 /// Whether LMS may have performed the command: a request that timed out may have been.
@@ -125,10 +135,9 @@ pub struct Queue {
     /// The commands LMS took and whose new playlist has not come yet, the oldest first: the rows
     /// shown are the old ones, an index read on them would name another track.
     settling: Vec<Want>,
-    /// The commands that change the playlist and whose answer the page does not wait for, the
-    /// oldest first, each with whether the playlist changed since: those of the menus and of
-    /// Browse, and an edit whose page was left.
-    elsewhere: Vec<(Ticket, bool)>,
+    /// The oldest first: the commands of the menus and of Browse, a shuffle, and an edit whose
+    /// page was left.
+    elsewhere: Vec<Sent>,
     /// How many waits have begun: each has the whole of its bound.
     waits: u64,
     held: Option<Held>,
@@ -182,7 +191,12 @@ impl Queue {
             && want.edits()
         {
             // No edit is taken while another command is under way: it is the oldest.
-            self.elsewhere.insert(0, (ticket, self.changed));
+            let sent = Sent {
+                ticket,
+                want: Want::Elsewhere,
+                changed: self.changed,
+            };
+            self.elsewhere.insert(0, sent);
             self.waits += 1;
             self.pending = None;
         }
@@ -262,7 +276,7 @@ impl Queue {
         self.current = current;
         let changed = self.restamp(stamp);
         if changed {
-            self.one_took_effect();
+            self.one_took_effect(np.shuffle);
         }
         if self.away() {
             if changed {
@@ -293,14 +307,24 @@ impl Queue {
         changed
     }
 
-    /// LMS pushes a new playlist per command: the oldest one still waited for.
-    fn one_took_effect(&mut self) {
-        if !self.settling.is_empty() {
-            self.settling.remove(0);
+    /// LMS pushes a new playlist per command: the oldest one still waited for. A shuffle moves
+    /// every row, so it is not taken for the edit of another controller: its push comes after
+    /// its answer and says the order asked.
+    fn one_took_effect(&mut self, shuffle: Option<Shuffle>) {
+        let settled = |want: &Want| match want {
+            Want::Shuffle(asked) => shuffle == Some(*asked),
+            _ => true,
+        };
+        if let Some(at) = self.settling.iter().position(settled) {
+            self.settling.remove(at);
         } else if !self.changed && matches!(self.pending, Some((_, want)) if want.edits()) {
             self.changed = true;
-        } else if let Some((_, changed)) = self.elsewhere.iter_mut().find(|(_, c)| !c) {
-            *changed = true;
+        } else if let Some(sent) = self
+            .elsewhere
+            .iter_mut()
+            .find(|sent| !sent.changed && !matches!(sent.want, Want::Shuffle(_)))
+        {
+            sent.changed = true;
         }
     }
 
@@ -429,8 +453,36 @@ impl Queue {
 
     /// The command of a menu or of Browse that changes the playlist was sent, under `ticket`.
     pub fn changed_elsewhere(&mut self, ticket: Ticket) {
-        self.elsewhere.push((ticket, false));
+        self.sent(ticket, Want::Elsewhere);
+    }
+
+    fn sent(&mut self, ticket: Ticket, want: Want) {
+        self.elsewhere.push(Sent {
+            ticket,
+            want,
+            changed: false,
+        });
         self.waits += 1;
+    }
+
+    /// The order may be changed: like an edit, not while a command is under way, nor before the
+    /// player state has caught up with the rows.
+    pub fn can_shuffle(&self) -> bool {
+        !self.busy() && !self.ahead
+    }
+
+    /// The order `asked` was sent, under `ticket`: an edit of every index. The track held stays
+    /// held: it is searched in the new order.
+    pub fn shuffled(&mut self, ticket: Ticket, asked: Shuffle) {
+        self.sent(ticket, Want::Shuffle(asked));
+    }
+
+    /// A shuffle is under way: the player state has not said the new order yet.
+    pub fn shuffling(&self) -> bool {
+        let shuffles = |want: &Want| matches!(want, Want::Shuffle(_));
+        self.ahead
+            || self.settling.iter().any(shuffles)
+            || self.elsewhere.iter().any(|sent| shuffles(&sent.want))
     }
 
     /// The index of the track playing may be one of an older playlist, for whoever read it in
@@ -441,13 +493,13 @@ impl Queue {
 
     /// Returns whether `answer` is the one of a command sent elsewhere.
     pub fn answered_elsewhere(&mut self, answer: &LmsAnswer) -> bool {
-        let of = |(ticket, _): &(Ticket, bool)| *ticket == answer.ticket;
+        let of = |sent: &Sent| sent.ticket == answer.ticket;
         let Some(at) = self.elsewhere.iter().position(of) else {
             return false;
         };
-        let (_, changed) = self.elsewhere.remove(at);
-        if taken(&answer.result) && !changed {
-            self.settle(Want::Elsewhere);
+        let sent = self.elsewhere.remove(at);
+        if taken(&answer.result) && !sent.changed {
+            self.settle(sent.want);
         }
         true
     }

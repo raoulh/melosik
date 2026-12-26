@@ -3,6 +3,7 @@
 use super::*;
 
 mod edits;
+mod shuffle;
 mod stamps;
 
 pub(crate) fn track(n: u32) -> Track {

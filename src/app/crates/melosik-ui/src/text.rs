@@ -183,6 +183,14 @@ pub enum Label {
     NoNetworkInRangeNote,
     ChooseNetwork,
     Skip,
+    Playback,
+    Repeat,
+    Shuffle,
+    Off,
+    OneTrack,
+    All,
+    Tracks,
+    LiveRadio,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -537,6 +545,22 @@ impl Lang {
             (Lang::Fr, ChooseNetwork) => "Choisissez votre réseau",
             (Lang::En, Skip) => "Skip",
             (Lang::Fr, Skip) => "Passer",
+            (Lang::En, Playback) => "Playback",
+            (Lang::Fr, Playback) => "Lecture",
+            (Lang::En, Repeat) => "Repeat",
+            (Lang::Fr, Repeat) => "Répéter",
+            (Lang::En, Shuffle) => "Shuffle",
+            (Lang::Fr, Shuffle) => "Aléatoire",
+            (Lang::En, Off) => "Off",
+            (Lang::Fr, Off) => "Non",
+            (Lang::En, OneTrack) => "One track",
+            (Lang::Fr, OneTrack) => "Un titre",
+            (Lang::En, All) => "All",
+            (Lang::Fr, All) => "Tout",
+            (Lang::En, Tracks) => "Tracks",
+            (Lang::Fr, Tracks) => "Titres",
+            (Lang::En, LiveRadio) => "Live radio",
+            (Lang::Fr, LiveRadio) => "En direct",
         }
     }
 
@@ -592,6 +616,40 @@ impl Lang {
     }
 
     /// "Queue, {n} tracks", over the menu of the queue.
+    /// The key of the repeat mode on the queue.
+    pub fn repeat_is(self, mode: melosik_core::Repeat) -> &'static str {
+        use melosik_core::Repeat;
+        match (self, mode) {
+            (Lang::En, Repeat::Off) => "Repeat: off",
+            (Lang::En, Repeat::One) => "Repeat: one",
+            (Lang::En, Repeat::All) => "Repeat: all",
+            (Lang::Fr, Repeat::Off) => "Répéter : non",
+            (Lang::Fr, Repeat::One) => "Répéter : un",
+            (Lang::Fr, Repeat::All) => "Répéter : tout",
+        }
+    }
+
+    /// The key of the shuffle mode on the queue.
+    pub fn shuffle_is(self, mode: melosik_core::Shuffle) -> &'static str {
+        use melosik_core::Shuffle;
+        match (self, mode) {
+            (Lang::En, Shuffle::Off) => "Shuffle: off",
+            (Lang::En, Shuffle::Tracks) => "Shuffle: tracks",
+            (Lang::En, Shuffle::Albums) => "Shuffle: albums",
+            (Lang::Fr, Shuffle::Off) => "Aléatoire : non",
+            (Lang::Fr, Shuffle::Tracks) => "Aléatoire : titres",
+            (Lang::Fr, Shuffle::Albums) => "Aléatoire : albums",
+        }
+    }
+
+    /// The place, from 1, of the track playing in the queue.
+    pub fn place_in_queue(self, place: u32, tracks: u32) -> String {
+        match self {
+            Lang::En => format!("{place} of {tracks}"),
+            Lang::Fr => format!("{place} sur {tracks}"),
+        }
+    }
+
     pub fn queue_of(self, n: u32) -> String {
         match self {
             Lang::En => format!("Queue, {}", self.tracks(n)),
@@ -1182,6 +1240,14 @@ mod tests {
         Label::NoNetworkInRangeNote,
         Label::ChooseNetwork,
         Label::Skip,
+        Label::Playback,
+        Label::Repeat,
+        Label::Shuffle,
+        Label::Off,
+        Label::OneTrack,
+        Label::All,
+        Label::Tracks,
+        Label::LiveRadio,
     ];
 
     #[test]

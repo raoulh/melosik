@@ -1,10 +1,11 @@
 import { Theme } from "theme.slint";
 import {
     Banner, DotsIcon, DragWatch, GripIcon, Header, HeaderLeft, HeaderRight, HoldTap, PlayIcon,
-    RevealedKey, Rule, Shield, Skeleton, StatePanel, Tap,
+    RepeatIcon, RepeatOneIcon, RevealedKey, Rule, Shield, ShuffleIcon, Skeleton, StatePanel, Tap,
 } from "components.slint";
 import { RowSwipeData } from "alarms.slint";
 import { Thumb } from "browse.slint";
+import { ModeData, QueueModeKey } from "modes.slint";
 
 export enum QueueState { ready, loading, empty, error }
 
@@ -209,6 +210,14 @@ export component QueuePage inherits Rectangle {
     callback remove(int);
     // Gives up the move.
     callback let-go;
+    in property <ModeData> repeat-mode;
+    in property <ModeData> shuffle-mode;
+    in property <bool> order-held;
+    callback next-repeat;
+    callback next-shuffle;
+    property <bool> modes: root.data.state == QueueState.ready
+        && root.repeat-mode.shown && root.shuffle-mode.shown;
+    property <length> list-y: root.modes ? Theme.mo-list-y : Theme.row-top;
     property <length> key-w: max(Theme.qu-del-w, key-word.preferred-width + Theme.gap);
     background: Theme.base;
     clip: true;
@@ -258,6 +267,7 @@ export component QueuePage inherits Rectangle {
     property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap
         : root.data.moving ? root.height - Theme.qu-hint-y + Theme.gap : 0;
     changed reserve => { root.clamp-view(); }
+    changed list-y => { root.clamp-view(); }
 
     Header {
         title: root.data.title;
@@ -283,9 +293,43 @@ export component QueuePage inherits Rectangle {
         }
     }
 
+    if root.modes: QueueModeKey {
+        x: Theme.gap;
+        data: root.repeat-mode;
+        held: root.data.moving;
+        clicked => {
+            root.elsewhere();
+            root.next-repeat();
+        }
+        if root.repeat-mode.value == 1: RepeatOneIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+            fill: parent.ink;
+        }
+        if root.repeat-mode.value != 1: RepeatIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+            fill: parent.ink;
+        }
+    }
+    if root.modes: QueueModeKey {
+        x: Theme.mo-key-x2;
+        data: root.shuffle-mode;
+        held: root.data.moving || root.order-held;
+        clicked => {
+            root.elsewhere();
+            root.next-shuffle();
+        }
+        ShuffleIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+            fill: parent.ink;
+        }
+    }
+
     Rectangle {
-        y: Theme.row-top;
-        height: root.height - Theme.row-top;
+        y: root.list-y;
+        height: root.height - root.list-y;
         visible: root.data.state == QueueState.ready;
         watch := DragWatch {
             scroll: list.viewport-y;
@@ -335,7 +379,7 @@ export component QueuePage inherits Rectangle {
                             data: r;
                             index: parent.index;
                             moving: root.data.moving;
-                            property <length> place: Theme.row-top + list.viewport-y
+                            property <length> place: root.list-y + list.viewport-y
                                 + parent.y + Theme.qu-place-y;
                             covered: root.data.moving && !root.data.banner
                                 && self.place + Theme.qu-place-h > Theme.qu-hint-y

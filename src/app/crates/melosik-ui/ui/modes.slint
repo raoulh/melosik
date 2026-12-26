@@ -1,0 +1,319 @@
+import { Theme } from "theme.slint";
+import {
+    CloseIcon, DiscIcon, RepeatIcon, RepeatOneIcon, Shield, ShuffleIcon, Tap,
+} from "components.slint";
+
+// The value of a mode, and the data of each mode apart: a change draws its own control only.
+// `value` is the number LMS gives it: 0 off, then 1 one track or 2 all, 1 tracks or 2 albums.
+export struct ModeData {
+    // The player told a value.
+    shown: bool,
+    value: int,
+    // Awaited, or out of reach: the last value known, and no key.
+    dim: bool,
+    // Of its key on the queue.
+    text: string,
+}
+
+export struct PillData {
+    shown: bool,
+    // A live stream has no mode: the pill says so, and is no key.
+    live: bool,
+    text: string,
+}
+
+export struct ModesLabels {
+    repeat: string,
+    shuffle: string,
+    off: string,
+    one-track: string,
+    all: string,
+    tracks: string,
+    albums: string,
+}
+
+component PillSlot inherits Rectangle {
+    in property <bool> on;
+    out property <color> ink: root.on ? Theme.base : Theme.wave-mid;
+    y: Theme.mo-slot-y;
+    height: Theme.mo-slot-h;
+    border-radius: self.height / 2;
+    background: root.on ? Theme.fg : transparent;
+}
+
+export component ModesPill inherits Tap {
+    in property <PillData> data;
+    in property <ModeData> repeat;
+    in property <ModeData> shuffle;
+    property <bool> dim: root.repeat.dim || root.shuffle.dim;
+    width: Theme.mo-pill-w;
+    height: Theme.touch;
+    inert: root.data.live || root.dim;
+    press-fill: transparent;
+    Rectangle {
+        y: Theme.mo-plate-y;
+        height: Theme.mo-plate-h;
+        border-radius: self.height / 2;
+        background: Theme.mo-plate.mix(Theme.mo-held, 1 - root.glow);
+    }
+    if root.data.live: Text {
+        text: root.data.text;
+        color: Theme.fg;
+        font-size: Theme.fs-body;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if !root.data.live: Rectangle {
+        opacity: root.dim ? Theme.al-locked-key : 1;
+        shuffle-slot := PillSlot {
+            x: Theme.mo-slot-x;
+            width: Theme.mo-slot-w;
+            on: root.shuffle.value != 0;
+            property <bool> two: root.shuffle.value == 2;
+            property <length> side: self.two ? Theme.mo-ic-pair : Theme.ic;
+            property <length> run: self.two ? 2 * self.side + Theme.mo-ic-gap : self.side;
+            ShuffleIcon {
+                x: (parent.width - parent.run) / 2;
+                width: parent.side;
+                height: parent.side;
+                fill: parent.ink;
+            }
+            if shuffle-slot.two: DiscIcon {
+                x: (shuffle-slot.width + shuffle-slot.run) / 2 - self.width;
+                width: shuffle-slot.side;
+                height: shuffle-slot.side;
+                fill: shuffle-slot.ink;
+            }
+        }
+        Text {
+            x: Theme.mo-count-x;
+            y: Theme.mo-slot-y;
+            width: Theme.mo-count-w;
+            height: Theme.mo-slot-h;
+            text: root.data.text;
+            color: Theme.fg;
+            font-size: Theme.fs-body;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        repeat-slot := PillSlot {
+            x: Theme.mo-slot-r-x;
+            width: Theme.mo-slot-r-w;
+            on: root.repeat.value != 0;
+            if root.repeat.value == 1: RepeatOneIcon {
+                width: Theme.ic;
+                height: Theme.ic;
+                fill: repeat-slot.ink;
+            }
+            if root.repeat.value != 1: RepeatIcon {
+                width: Theme.ic;
+                height: Theme.ic;
+                fill: repeat-slot.ink;
+            }
+        }
+    }
+}
+
+// One key of a row: its icon and its word side by side, the word on two lines when it is long.
+component ModeKey inherits Tap {
+    in property <string> text;
+    in property <color> ink;
+    in property <length> gap;
+    in property <bool> icon: true;
+    in property <bool> two-lines;
+    border-radius: Theme.radius;
+    HorizontalLayout {
+        alignment: center;
+        spacing: root.icon ? root.gap : 0;
+        padding-left: Theme.mo-key-pad;
+        padding-right: Theme.mo-key-pad;
+        Rectangle {
+            width: root.icon ? Theme.ic : 0;
+            @children
+        }
+        Text {
+            text: root.text;
+            color: root.ink;
+            font-size: Theme.fs-body;
+            font-weight: 600;
+            wrap: root.two-lines ? word-wrap : no-wrap;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Segment inherits ModeKey {
+    in property <bool> chosen;
+    in property <bool> dim;
+    width: Theme.mo-seg-w;
+    height: Theme.touch;
+    gap: Theme.mo-seg-gap;
+    two-lines: true;
+    inert: root.dim;
+    opacity: root.dim ? Theme.al-locked-key : 1;
+    background: root.chosen ? Theme.fg : Theme.skeleton;
+    press-fill: Theme.fg;
+    ink: root.chosen ? Theme.base : Theme.base.mix(Theme.fg, root.glow);
+}
+
+component RowLabel inherits Text {
+    x: Theme.gap;
+    height: Theme.mo-label-h;
+    color: Theme.fg;
+    font-size: Theme.fs-body;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+// The sheet of the modes: a choice applies at once and the sheet stays, on what LMS says.
+export component ModesSheet inherits Rectangle {
+    in property <string> title;
+    in property <ModeData> repeat;
+    in property <ModeData> shuffle;
+    in property <bool> order-held;
+    in property <ModesLabels> labels;
+    callback close;
+    callback set-repeat(int);
+    callback set-shuffle(int);
+    height: Theme.mo-sheet-h;
+    background: Theme.card-solid;
+    border-top-left-radius: Theme.sh-radius;
+    border-top-right-radius: Theme.sh-radius;
+    Shield { }
+
+    Text {
+        x: Theme.gap;
+        y: 0;
+        width: Theme.mo-title-w;
+        height: Theme.touch;
+        text: root.title;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Tap {
+        x: root.width - Theme.sh-close-r - self.width;
+        y: 0;
+        width: Theme.touch;
+        height: Theme.touch;
+        border-radius: self.height / 2;
+        clicked => { root.close(); }
+        CloseIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+
+    RowLabel {
+        width: root.width - 2 * Theme.gap;
+        y: Theme.mo-repeat-y;
+        text: root.labels.repeat;
+    }
+    Segment {
+        x: Theme.gap;
+        y: Theme.mo-repeat-y + Theme.mo-seg-y;
+        text: root.labels.off;
+        icon: false;
+        chosen: root.repeat.value == 0;
+        dim: root.repeat.dim;
+        clicked => { root.set-repeat(0); }
+    }
+    Segment {
+        x: Theme.gap + Theme.mo-seg-pitch;
+        y: Theme.mo-repeat-y + Theme.mo-seg-y;
+        text: root.labels.one-track;
+        chosen: root.repeat.value == 1;
+        dim: root.repeat.dim;
+        clicked => { root.set-repeat(1); }
+        RepeatOneIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+            fill: parent.ink;
+        }
+    }
+    Segment {
+        x: Theme.gap + 2 * Theme.mo-seg-pitch;
+        y: Theme.mo-repeat-y + Theme.mo-seg-y;
+        text: root.labels.all;
+        chosen: root.repeat.value == 2;
+        dim: root.repeat.dim;
+        clicked => { root.set-repeat(2); }
+        RepeatIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+            fill: parent.ink;
+        }
+    }
+
+    RowLabel {
+        width: root.width - 2 * Theme.gap;
+        y: Theme.mo-shuffle-y;
+        text: root.labels.shuffle;
+    }
+    Segment {
+        x: Theme.gap;
+        y: Theme.mo-shuffle-y + Theme.mo-seg-y;
+        text: root.labels.off;
+        icon: false;
+        chosen: root.shuffle.value == 0;
+        dim: root.shuffle.dim || root.order-held;
+        clicked => { root.set-shuffle(0); }
+    }
+    Segment {
+        x: Theme.gap + Theme.mo-seg-pitch;
+        y: Theme.mo-shuffle-y + Theme.mo-seg-y;
+        text: root.labels.tracks;
+        chosen: root.shuffle.value == 1;
+        dim: root.shuffle.dim || root.order-held;
+        clicked => { root.set-shuffle(1); }
+        ShuffleIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+            fill: parent.ink;
+        }
+    }
+    Segment {
+        x: Theme.gap + 2 * Theme.mo-seg-pitch;
+        y: Theme.mo-shuffle-y + Theme.mo-seg-y;
+        text: root.labels.albums;
+        chosen: root.shuffle.value == 2;
+        dim: root.shuffle.dim || root.order-held;
+        clicked => { root.set-shuffle(2); }
+        DiscIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+            fill: parent.ink;
+        }
+    }
+}
+
+// A mode on the queue: each touch goes one value further.
+export component QueueModeKey inherits ModeKey {
+    in property <ModeData> data;
+    // What the queue is busy with leaves it no key.
+    in property <bool> held;
+    property <bool> on: root.data.value != 0;
+    property <bool> dim: root.data.dim || root.held;
+    y: Theme.row-top;
+    width: Theme.mo-key-w;
+    height: Theme.touch;
+    text: root.data.text;
+    gap: Theme.mo-key-gap;
+    inert: root.dim;
+    opacity: root.dim ? Theme.al-locked-key : 1;
+    background: root.on ? Theme.fg : Theme.disc;
+    // On white, the lighter layer of the other keys would not show.
+    press-fill: root.on ? Theme.card : Theme.mo-held;
+    ink: root.on ? Theme.base : Theme.fg;
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: Theme.sh-ring;
+        border-color: Theme.fg;
+        opacity: root.on ? 0 : root.glow;
+    }
+}

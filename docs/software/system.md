@@ -96,7 +96,7 @@ Nodes to write or enable, per board:
 | U-Boot and its environment | try counter for RAUC |
 | boot A, boot B | kernel and DTB |
 | rootfs A, rootfs B | read-only system (squashfs or ext4 mounted read-only), with the app and the board config |
-| data | settings, local alarms, player identity, Wi-Fi, cover art cache, bounded logs |
+| data | settings, local alarms, player identity, Wi-Fi, time zone, network time switch, cover art cache, bounded logs |
 
 Nothing writes to the rootfs at run time. `/tmp` and `/run` are tmpfs, with bounded sizes:
 RAM is 256 MB on the RV1106. Sizes and offsets on the Pico Ultra W:
@@ -127,7 +127,7 @@ RAM is 256 MB on the RV1106. Sizes and offsets on the Pico Ultra W:
 ## Network
 
 Ethernet and 2.4 GHz Wi-Fi. Wi-Fi setup from the UI, stored on /data. Time from NTP when the
-network is there, RTC otherwise. SSH access only in development images.
+network is there, RTC otherwise ([Time](#time)). SSH access only in development images.
 
 - The app joins and forgets networks through the control socket of `wpa_supplicant`,
   `/run/wpa_supplicant/wlan0`, set as `network.wpa_socket` in the board config
@@ -167,6 +167,45 @@ network is there, RTC otherwise. SSH access only in development images.
 - After a boot, or when several known networks are in range, `wpa_supplicant` picks one by its
   signal, not the last one joined. Forgetting the unwanted one is the only choice today.
 - Cable and Wi-Fi can be up together; nothing chooses between them.
+
+## Time
+
+One command of the image, run as root, reads and changes the time settings of the board:
+`/usr/libexec/melosik/clock <verb> [value]`.
+
+| Call | Effect |
+|---|---|
+| `status` | prints `zone=<name>`, `network_time=on` or `off`, `synced=yes` or `no`, one per line |
+| `zone <name>` | sets the time zone, `Europe/Paris` for example, kept across restarts |
+| `network on`, `network off` | starts or stops the network time, now and at the next starts |
+| `set <seconds>` | sets the clock to this Unix time (UTC, 2020 to 2099), then the RTC; refused while the network time is on |
+
+The exit code is 0 when the call is done. Otherwise it is not 0, one line on stderr says why, and
+nothing has changed. If only the RTC fails, `set` says so on stderr and still returns 0: the clock
+is right until the next power cut. A call ends within 5 s, with or without a network; a second call
+at the same time waits up to 1 s, then is refused. `status` never waits.
+
+| File | Content |
+|---|---|
+| `/data/etc/localtime` | link to a file of `/usr/share/zoneinfo`; programs read the name of the zone from it |
+| `/data/etc/timezone` | the same name, as text |
+| `/data/etc/ntp-disabled` | there when the network time is off: `S49ntp` then starts nothing |
+| `/run/ntp-synced` | the process number of the `ntpd` that has set the clock |
+
+- Zone: the two files are written under another name, flushed to the eMMC, then moved into place,
+  the link first. A power cut leaves the old zone or the new one, at worst with the old name in
+  `timezone`; the next `zone` call makes both agree. A program that is running may keep the old
+  zone until it reads `/etc/localtime` again.
+- A zone name with a dot is refused, so no name leads out of the zone folder. The names under
+  `right/` are accepted but not to be used: they count the leap seconds, and the board would show
+  a time 27 s late.
+- An update may drop or rename a zone: at boot, `S00data` replaces a link that leads nowhere with
+  `Etc/UTC` and logs it.
+- `synced` is `yes` once `ntpd` has set the clock since the service started, and `no` again when it
+  loses its servers. `ntpd` runs the `ntp-rtc` hook without waiting for it, so the process number
+  tells a late hook of a stopped `ntpd` from a current one.
+- During a name lookup, `ntpd` only acts on a stop signal when the lookup ends, about 10 s without a
+  network: `S49ntp stop` kills it after 1.6 s.
 
 ## Flash and console
 
@@ -442,7 +481,7 @@ overlay, and `image.py check` fails when one is missing. Writable state lives on
   on-board protocol runs the recovery on it before the first boot of a new layout.
 - `/etc/localtime`, `/etc/timezone`, `/etc/dropbear` (host keys), `/root/.ssh` and the seedrng
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the
-  image;
+  image ([Time](#time));
 - `/tmp` (32 MiB), `/run` (8 MiB) and `/dev/shm` (8 MiB) are tmpfs; `/var/log` goes to the
   BusyBox syslog ring buffer (`logread`), never to flash.
 
@@ -455,7 +494,7 @@ RAM and boot time the board does not have.
 - Network: `udhcpc` on `eth0`; Wi-Fi with `wpa_supplicant` on `/data/etc/wpa_supplicant.conf`
   and `udhcpc` on `wlan0`, renewed or restarted by `wifi-dhcp` ([Network](#network)). Not iwd: it needs D-Bus and the kernel crypto API, and
   `wpa_supplicant` is what the AIC8800 driver is tested with.
-- Time: BusyBox `ntpd` on `pool.ntp.org`. Hostname `melosik`.
+- Time: BusyBox `ntpd` on `pool.ntp.org`, on or off by command ([Time](#time)). Hostname `melosik`.
 - SSH (development image): dropbear; `touch /data/etc/ssh-disabled` turns it off at the next
   boot.
 - App: init runs `/usr/libexec/melosik/supervise` once the init scripts are done (`respawn` line

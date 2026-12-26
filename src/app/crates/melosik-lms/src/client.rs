@@ -155,6 +155,10 @@ impl<T: Transport> Client<T> {
             if found {
                 return Ok(true);
             }
+            // LMS leaves the count out when there is no playlist at all, and past the end too.
+            if start == 0 && rows.is_empty() && r.is_object() && r.get("count").is_none() {
+                return Ok(false);
+            }
             start += rows.len();
             let total = crate::json::field_u32(&r, "count")
                 .ok_or_else(|| RpcError::Malformed("playlists without a count".into()))?;
@@ -996,12 +1000,16 @@ mod tests {
     fn a_playlist_list_not_read_to_its_end_saves_nothing() {
         let row = json!({"id": 1, "url": "file:///l/a.m3u"});
         let page = json!({"count": 100_000, "playlists_loop": [row]});
+        let first = json!({"count": 2, "playlists_loop": [row]});
         let mut endless = vec![page; PLAYLIST_PAGES + 2];
         endless.insert(0, folder());
         for (replies, asked) in [
-            (vec![folder(), json!({})], 2),
             (vec![folder(), json!([])], 2),
             (vec![folder(), json!({"count": 5})], 2),
+            (vec![folder(), json!({"count": "many"})], 2),
+            (vec![folder(), json!({"playlists_loop": [row]})], 2),
+            // LMS answers so past the end: the list got shorter while it was read.
+            (vec![folder(), first, json!({})], 3),
             (endless, PLAYLIST_PAGES + 1),
         ] {
             let (saved, sent) = saving(replies, false);
@@ -1009,6 +1017,18 @@ mod tests {
             assert_eq!(sent.len(), asked);
             assert!(!sent.contains(&save_params()));
         }
+    }
+
+    #[test]
+    fn a_first_playlist_is_saved_on_a_server_that_has_none() {
+        let (saved, sent) = saving(vec![folder(), json!({}), json!({})], false);
+        assert_eq!(saved, Ok(QueueSaved::Saved));
+        assert_eq!(sent[2], save_params());
+
+        let scan = json!({"rescan": 1});
+        let failed = json!({"writeError": 1});
+        let (saved, _) = saving(vec![folder(), scan.clone(), failed, scan], false);
+        assert_eq!(saved, Ok(QueueSaved::Scanning));
     }
 
     #[test]

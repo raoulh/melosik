@@ -267,7 +267,8 @@ message on the player. LMS says little of what it did, so `QueueSave` surrounds 
 2. `playlists <start> <count> tags:u`, unless a replacement was agreed to. LMS replaces a
    playlist of the same file without a word, so the file name of each URL is compared with the one
    it would write (`Exists`). The title is not compared: it can differ from the file name. A list that
-   cannot be read to its end saves nothing.
+   cannot be read to its end saves nothing. A server without any playlist answers without a `count`;
+   so does a range past the end, which then means the list got shorter while it was read.
 3. The save. `writeError: 1` in the answer means nothing was written.
 4. `serverstatus` after a `writeError`: `rescan` tells a library scan, during which LMS saves
    nothing (`Scanning`), from a file it could not write (`NotWritten`).

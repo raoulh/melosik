@@ -87,15 +87,15 @@ task file goes to `archive/tasks/`.
 | [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | merged (PR #95) | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-115/notes.md` on the board, the hold and the night key first |
 | [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses, the base and the sleeve (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the checks of `docs/hardware/power.md`; the amp stays off the battery until then |
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
-| [SQ-119](tasks/SQ-119.md) | Image: what the first boot on the board showed | merged (PR #90) | SQ-4, SQ-5, SQ-9, SQ-77 | implementer | reviewer, embedded-reviewer | ⏸ | human: a start after a power cut, and a `rauc install` of a bundle; the image is on slot A since 2026-12-25, confirmed by itself, boot script replaced, 8 restarts in a row good; sections 1, 2, 4, 5 and 6 of `scratch/SQ-119/notes.md` passed, 3.3 (bridge unplugged) not run, 3.2 fails (follow-ups below) |
+| [SQ-119](tasks/SQ-119.md) | Image: what the first boot on the board showed | merged (PR #90) | SQ-4, SQ-5, SQ-9, SQ-77 | implementer | reviewer, embedded-reviewer | ⏸ | human: with the bridge unplugged (3.3), and `aplay` on the default device (3.2) with the kernel of SQ-129, now on the board; the rest of `scratch/SQ-119/notes.md` passed, the cold starts included (2026-12-26); the `rauc install` is with SQ-130 |
 | [SQ-120](tasks/SQ-120.md) | Mockup rounds 9 and 10: volume, repeat and shuffle, play a whole list, search | merged (PR #91) | SQ-90, SQ-103, SQ-114 | ui-designer | the human's choices | ✅ | rounds 9 and 10 chosen and in the reference mockup; the code is SQ-123, SQ-124, SQ-125, then SQ-121, one after the other (same files) |
 | [SQ-121](tasks/SQ-121.md) | UI: search in Browse | sq-121-search | SQ-90, SQ-104, SQ-120, SQ-125 | implementer | reviewer, ui-reviewer | 📋 | the Search rows have been inert since the Browse screen, and no task said so; R1-B |
 | [SQ-123](tasks/SQ-123.md) | UI: the volume banner between the two keys of the header | merged (PR #99) | SQ-115, SQ-120, SQ-122 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the banner on the board, `scratch/SQ-123/notes.md`, with the next image |
 | [SQ-124](tasks/SQ-124.md) | Repeat and shuffle, on Now playing and on the Queue | merged (PR #100) | SQ-104, SQ-120, SQ-122, SQ-123 | implementer | reviewer, ui-reviewer | ⏸ | human: repeat, shuffle and "Playlist saved" on the board (`scratch/SQ-124/notes.md`) |
 | [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | sq-125-play-all | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | 📋 | L1-A of round 10 |
 | [SQ-126](tasks/SQ-126.md) | Square corners for the glass of the screen, assumed values listed before each print | merged (PR #92) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: measure both sides of the glass (stop above 84.2 mm), then lay it in the filed face or in the new one (`scratch/SQ-126/notes.md`) |
-| [SQ-127](tasks/SQ-127.md) | Image: the touch controller keeps its address across restarts | merged (PR #93) | SQ-4, SQ-119 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: cut the power of the board twice and touch the screen after each start (`scratch/SQ-127/notes.md`) |
-| [SQ-129](tasks/SQ-129.md) | Image: the default sound device opens | merged (PR #97) | SQ-119, SQ-127 | implementer-light | reviewer | ⏸ | human: plug the amp then the bridge again, for the trial of the kernel of SQ-129 on the board |
+| [SQ-129](tasks/SQ-129.md) | Image: the default sound device opens | merged (PR #97) | SQ-119, SQ-127 | implementer-light | reviewer | ⏸ | human: the trial of `scratch/SQ-129/notes.md` with the amp and the bridge plugged in; its kernel is in the image on the board since 2026-12-26 |
+| [SQ-130](tasks/SQ-130.md) | System: an update installs on the board | merged (PR #101) | SQ-9 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: agree to a real update of the board, both slots one after the other (`scratch/SQ-130/notes.md`), with an image of the main of that day |
 | [SQ-128](tasks/SQ-128.md) | UI: on the board, a frame draws only what changed | merged (PR #96) | - | implementer | reviewer, embedded-reviewer | ⏸ | human: tearing by eye and sound during slides, once an image carries SQ-122 and SQ-128 |
 | [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
 
@@ -960,6 +960,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     UI thread (`melosik/src/ui.rs`);
   - the comparison without case misses the Greek final sigma; the bench leaves "Melosik scan"
     behind after a third save (`melosik/tests/lms_player.rs`).
+- An update installs on the board, left out of SQ-130 (reviews in `scratch/SQ-130/`):
+  - `image.py check --kernel-config` without `--dts`, or without either, skips the check of the
+    kernel options without a word (`image.py`, near l.1281); `bin/test <worktree> image` passes
+    both;
+  - 2 of the 7 kernel options have a test, none has the `=m` case (`test_image.py`, near l.918),
+    and the value of `mountprefix` is not looked at in a good image (near l.574);
+  - `software/system.md` (near l.528) cites notes that are not in the repository;
+  - `test_bundle.sh` reads the superblock with `od` in the byte order of the host: x86 and ARM only;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

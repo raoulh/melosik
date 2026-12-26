@@ -210,6 +210,9 @@ fn slides_out(ui: &AppWindow, screen: &mut Partial, name: &str, at: (f32, f32)) 
 /// taken away and when the finger slides out of it.
 fn keys(name: &str) -> Vec<Area> {
     let (ui, mut screen) = shown(name);
+    // Pressing all over takes longer than a wait for LMS may last.
+    ui.on_queue_overdue(|| {});
+    ui.on_modes_overdue(|| {});
     let rest = screen.pixels.clone();
     let mut found = Vec::new();
     for y in (STEP / 2..SIDE as usize).step_by(STEP) {

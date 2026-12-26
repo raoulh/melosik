@@ -100,7 +100,7 @@ task file goes to `archive/tasks/`.
 | [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
 | [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: look at the animation of the off view (`docs/design/ui/round-16.html`), author name of About |
 | [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
-| [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | sq-138-clock-command | — | implementer | reviewer, embedded-reviewer | 🔨 | `test_update.sh` also changed by SQ-135 |
+| [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -994,6 +994,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     reached while the app starts 2 s after the end of the rise, margin to measure on the board;
   - `bin/README.md`: `image_check` and `update_scripts` do not name the backlight checks (needs a
     proposal).
+- Command that sets the clock, left out of SQ-138 (reviews in `scratch/SQ-138/`):
+  - how long the RTC keeps the time without 5 V is not measured: with the network time off and no
+    cell, the alarm may shift;
+  - `bin/README.md` does not name `test_clock.sh` among the tests of `update_scripts`.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

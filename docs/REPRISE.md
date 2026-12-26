@@ -216,6 +216,8 @@ State as of 2026-12-26.
   [software/ui.md](software/ui.md), "Header of an opened list".
   The boot shows Melosik's logo and the light rises from dark to its last level (SQ-135):
   [software/system.md](software/system.md).
+  The image has a command that reads and sets the zone, the network time and the clock (SQ-138):
+  [software/system.md](software/system.md#time).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -405,6 +407,8 @@ State as of 2026-12-26.
 - SQ-130: say yes to a real update of the board, then the steps of `scratch/SQ-130/notes.md`.
 - SQ-125: the steps of `scratch/SQ-125/notes.md`: header of a list, play all, shuffle, add to end.
 - SQ-135: the steps of `scratch/SQ-135/notes.md`: logo, dark start, rise of the light, way back.
+- SQ-138: the steps of `scratch/SQ-138/notes.md`: zone, network time off, time set by hand, restart,
+  then the RTC without power.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -555,7 +559,7 @@ State as of 2026-12-26.
   SQ-121 (search), one after the other: they change the same files.
 - Code of the rounds 11 to 14, one task each, to write from the SPEC: the settings a device declares
   and the grouped list, brightness and night, date and time, About, the battery on screen, the off
-  view. SQ-137 (state of the battery) and SQ-138 (command that sets the clock) are in progress.
+  view. SQ-137 (state of the battery) is in progress.
 - Mockups, in progress: SQ-136 (wide screens); its files are on its branch until it is merged.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,

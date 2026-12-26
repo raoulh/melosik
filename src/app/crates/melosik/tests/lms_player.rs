@@ -21,14 +21,14 @@ use melosik_core::{
 use melosik_linux::file_output::{Monotonic, RealTime};
 use melosik_lms::client::Reply;
 use melosik_lms::discovery::DISCOVERY_PORT;
-use melosik_lms::{Client, RpcError};
+use melosik_lms::{Client, RpcError, Transport};
 use melosik_net::{HyperTransport, LmsState, run_cometd};
 use melosik_player::EngineCommand;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
 use melosik_testkit::stamps::{self, Block, Stamped, StampedOffset, Window, stamped_offset};
 use melosik_testkit::{FakeRadio, LmsBench, Program, ReferencePlayer};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -4064,6 +4064,17 @@ async fn playlists(c: &Client<HyperTransport>, title: &str) -> Vec<(String, u64)
 async fn playlist_folder(c: &Client<HyperTransport>, path: &str) {
     let args = ["pref", "playlistdir", path].map(String::from).to_vec();
     c.server_request(args).await.unwrap();
+    // LMS 9.1.2 keeps saving in the folder it knew: only a write of this other preference, even
+    // with its own value, makes it forget that one.
+    let forget = json!({
+        "id": 1,
+        "method": "slim.request",
+        "params": ["", ["pref", "ignoreInAudioScan", []]],
+    });
+    c.transport()
+        .post("/jsonrpc.js", forget.to_string().into_bytes())
+        .await
+        .unwrap();
     scanned(c).await;
 }
 

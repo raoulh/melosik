@@ -283,6 +283,10 @@ message on the player. LMS says little of what it did, so `QueueSave` surrounds 
 - Another controller can save the same name between the questions and the save: LMS has no command that
   refuses to replace.
 - Setting `playlistdir` starts a scan of the playlists.
+- LMS 9.1.2 keeps the folder it knew until it restarts, or until `mediadirs` or `ignoreInAudioScan` is
+  written (`getPlaylistDir`, `Slim/Utils/Misc.pm`, checked on a server). After a first folder is
+  chosen, `pref playlistdir ?` gives it but the save is refused, by a connection closed without an
+  answer: the screen says "Not saved". After a change of folder, the save goes in the old one.
 
 ## Commands per screen
 

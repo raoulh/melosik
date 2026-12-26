@@ -26,6 +26,9 @@ pub const LOW_READINGS: usize = 3;
 pub const LOW_MARGIN: u8 = 3;
 /// Failed readings in a row before the gauge counts as lost.
 pub const LOST_AFTER: u32 = 3;
+/// Wait before the second reading a change of state needs: long enough for a stray current to be
+/// over, short enough for someone who has just pulled the charger out.
+pub const CONFIRM_AFTER: Duration = Duration::from_secs(1);
 /// Percent between two lines of the log.
 const LOG_STEP: u8 = 10;
 
@@ -71,6 +74,8 @@ pub struct Tracker {
     percents: VecDeque<u8>,
     last_ma: Option<i32>,
     failures: u32,
+    /// Gave another state than the current one, which a second reading must confirm.
+    unconfirmed: Option<BatteryReading>,
     view: Option<BatteryView>,
 }
 
@@ -81,6 +86,7 @@ impl Tracker {
             percents: VecDeque::with_capacity(WINDOW),
             last_ma: None,
             failures: 0,
+            unconfirmed: None,
             view: None,
         }
     }
@@ -90,9 +96,29 @@ impl Tracker {
         self.view
     }
 
+    /// The last reading gave another state: read again soon, nothing changes before that.
+    pub fn in_doubt(&self) -> bool {
+        self.unconfirmed.is_some()
+    }
+
     pub fn answered(&mut self, reading: &BatteryReading) {
         self.failures = 0;
-        let state = state(reading);
+        let known = self
+            .view
+            .map(|v| v.state)
+            .filter(|s| *s != BatteryState::NotResponding);
+        let state = state_of(reading);
+        match self.unconfirmed.take() {
+            Some(first) if state_of(&first) == state => self.accept(state, &first),
+            Some(_) => {}
+            None if known.is_some_and(|known| known != state) => {
+                self.unconfirmed = Some(*reading);
+            }
+            None => self.accept(state, reading),
+        }
+    }
+
+    fn accept(&mut self, state: BatteryState, reading: &BatteryReading) {
         self.enter(state);
         if matches!(state, BatteryState::OnBattery | BatteryState::Unknown) {
             self.keep(reading);
@@ -106,6 +132,7 @@ impl Tracker {
     }
 
     pub fn failed(&mut self) {
+        self.unconfirmed = None;
         self.failures = self.failures.saturating_add(1);
         if self.failures >= LOST_AFTER {
             self.enter(BatteryState::NotResponding);
@@ -169,7 +196,7 @@ impl Tracker {
     }
 }
 
-fn state(reading: &BatteryReading) -> BatteryState {
+fn state_of(reading: &BatteryReading) -> BatteryState {
     match (reading.current_ma, reading.source) {
         (None, _) | (_, PowerSource::Unknown) => BatteryState::Unknown,
         (Some(ma), _) if ma > CHARGING_MA => BatteryState::Charging,
@@ -204,16 +231,22 @@ async fn follow(
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         ticks.tick().await;
-        let failure = match gauge.read().await {
-            Ok(reading) => {
-                tracing::debug!(?reading, "battery");
-                tracker.answered(&reading);
-                None
+        let failure = loop {
+            let failure = match gauge.read().await {
+                Ok(reading) => {
+                    tracing::debug!(?reading, "battery");
+                    tracker.answered(&reading);
+                    None
+                }
+                Err(e) => {
+                    tracker.failed();
+                    Some(e)
+                }
+            };
+            if !tracker.in_doubt() {
+                break failure;
             }
-            Err(e) => {
-                tracker.failed();
-                Some(e)
-            }
+            tokio::time::sleep(CONFIRM_AFTER).await;
         };
         let view = tracker.view();
         let changed = latest.send_if_modified(|latest| {
@@ -238,7 +271,7 @@ async fn follow(
 }
 
 fn worth_a_line(logged: Option<BatteryView>, view: BatteryView) -> bool {
-    let Some(last) = logged.filter(|last| last.state == view.state) else {
+    let Some(last) = logged.filter(|last| last.state == view.state && last.low == view.low) else {
         return true;
     };
     match (last.percent, view.percent) {

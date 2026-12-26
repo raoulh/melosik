@@ -93,7 +93,7 @@ mod state {
         let mut tracker = Tracker::new(20);
         feed(&mut tracker, &[80; WINDOW], Some(-178));
         feed(&mut tracker, &[81; WINDOW], Some(1600));
-        assert_eq!(feed(&mut tracker, &[60], Some(-178)), on_battery(60));
+        assert_eq!(feed(&mut tracker, &[60, 60], Some(-178)), on_battery(60));
         assert_eq!(feed(&mut tracker, &[58], Some(-178)), on_battery(59));
     }
 
@@ -103,6 +103,83 @@ mod state {
             feed(&mut Tracker::new(20), &[150], Some(-178)),
             on_battery(100)
         );
+    }
+}
+
+mod confirmed {
+    use super::*;
+
+    const CHARGING: BatteryView = BatteryView {
+        state: BatteryState::Charging,
+        percent: None,
+        low: false,
+    };
+
+    #[test]
+    fn a_stray_current_changes_nothing() {
+        for second in [Some(-178), Some(0), None] {
+            let mut tracker = Tracker::new(20);
+            feed(&mut tracker, &[15; 2], Some(-178));
+            let before = feed(&mut tracker, &[15], Some(-178));
+            assert!(before.low);
+
+            assert_eq!(feed(&mut tracker, &[90], Some(1600)), before);
+            assert!(tracker.in_doubt());
+            assert_eq!(feed(&mut tracker, &[90], second), before, "{second:?}");
+            assert!(!tracker.in_doubt());
+            // One more reading at 15 %: either 90 kept in the mean would show here.
+            assert_eq!(feed(&mut tracker, &[15], Some(-178)), before);
+        }
+    }
+
+    #[test]
+    fn two_readings_that_agree_change_the_state_and_the_first_gives_the_percent() {
+        let mut tracker = Tracker::new(20);
+        feed(&mut tracker, &[81], Some(1600));
+        assert_eq!(feed(&mut tracker, &[60], Some(-178)), CHARGING);
+        assert_eq!(feed(&mut tracker, &[50], Some(-900)), on_battery(60));
+        assert!(!tracker.in_doubt());
+        // The pair counts for one reading.
+        assert_eq!(feed(&mut tracker, &[58], Some(-178)), on_battery(59));
+    }
+
+    #[test]
+    fn a_second_reading_that_fails_is_an_ordinary_failure() {
+        let mut tracker = Tracker::new(20);
+        feed(&mut tracker, &[81], Some(1600));
+        for _ in 0..2 {
+            feed(&mut tracker, &[60], Some(-178));
+            tracker.failed();
+            assert!(!tracker.in_doubt());
+            tracker.failed();
+            assert_eq!(tracker.view(), Some(CHARGING), "two failures in a row");
+        }
+        tracker.failed();
+        assert_eq!(tracker.view(), Some(LOST));
+    }
+
+    #[test]
+    fn after_a_failure_the_doubt_starts_again() {
+        let mut tracker = Tracker::new(20);
+        feed(&mut tracker, &[81], Some(1600));
+        feed(&mut tracker, &[60], Some(-178));
+        tracker.failed();
+        assert_eq!(feed(&mut tracker, &[59], Some(-178)), CHARGING);
+        assert_eq!(feed(&mut tracker, &[58], Some(-178)), on_battery(59));
+    }
+
+    #[test]
+    fn the_first_reading_is_enough_at_the_start_and_after_a_lost_gauge() {
+        let mut tracker = Tracker::new(20);
+        for _ in 0..2 {
+            assert_eq!(feed(&mut tracker, &[60], Some(-178)), on_battery(60));
+            assert!(!tracker.in_doubt());
+            for _ in 0..LOST_AFTER {
+                tracker.failed();
+            }
+            assert_eq!(tracker.view(), Some(LOST));
+        }
+        assert_eq!(feed(&mut tracker, &[81], Some(1600)), CHARGING);
     }
 }
 
@@ -209,10 +286,10 @@ mod low {
         let (mut tracker, was) = low(&[15; WINDOW], Some(-178));
         assert!(was);
         assert_eq!(
-            feed(&mut tracker, &[40], Some(1600)),
+            feed(&mut tracker, &[40; 2], Some(1600)),
             view(BatteryState::Charging, None, false)
         );
-        assert_eq!(feed(&mut tracker, &[15; 2], Some(-178)), on_battery(15));
+        assert_eq!(feed(&mut tracker, &[15; 3], Some(-178)), on_battery(15));
         assert!(feed(&mut tracker, &[15], Some(-178)).low);
     }
 }
@@ -329,10 +406,12 @@ mod told {
                 (80, 1600),
                 (81, 1610),
                 (60, -178),
+                (60, -178),
                 (60, -180),
                 (10, -1500),
                 (60, -178),
                 (51, -178),
+                (90, 0),
                 (90, 0),
             ]
             .map(|(percent, ma)| Ok(reading(percent, Some(ma)))),
@@ -347,6 +426,55 @@ mod told {
             ]
         );
         assert_eq!(log.matches(" INFO ").count(), 3, "{log}");
+    }
+
+    #[test]
+    fn a_stray_current_tells_nothing() {
+        let kept = Ok(reading(15, Some(-178)));
+        let stray = Ok(reading(90, Some(1600)));
+        let (told, log) = told_for([kept, kept, kept, stray, kept, stray, kept]);
+        let low = view(BatteryState::OnBattery, Some(15), true);
+        assert_eq!(told, [on_battery(15), low]);
+        assert_eq!(log.matches(" INFO ").count(), 2, "{log}");
+    }
+
+    #[test]
+    fn a_change_of_state_is_told_a_second_after_the_reading_that_shows_it() {
+        let gauge = FakeGauge::new(
+            [(81, 1600), (60, -178), (58, -178)]
+                .map(|(percent, ma)| Ok(reading(percent, Some(ma)))),
+        );
+        paused(async {
+            let f = Followed::new(Some(battery(gauge)));
+            sleep(PERIOD + CONFIRM_AFTER / 2).await;
+            assert_eq!(f.take(), [view(BatteryState::Charging, None, false)]);
+            sleep(CONFIRM_AFTER).await;
+            assert_eq!(f.take(), [on_battery(60)]);
+        });
+    }
+
+    #[test]
+    fn a_second_reading_that_fails_waits_for_the_next_period() {
+        let (told, log) = told_for([
+            Ok(reading(81, Some(1600))),
+            Ok(reading(60, Some(-178))),
+            Err(io::ErrorKind::TimedOut),
+            Ok(reading(81, Some(1600))),
+        ]);
+        assert_eq!(told, [view(BatteryState::Charging, None, false)]);
+        assert_eq!(log.matches(" WARN ").count(), 0, "{log}");
+    }
+
+    #[test]
+    fn low_alone_writes_a_line() {
+        let falling = [20; 3].into_iter().chain([24; 2 * WINDOW]);
+        let (_, log) = told_for(falling.map(|p| Ok(reading(p, Some(-178)))));
+        let lows: Vec<_> = log
+            .lines()
+            .filter_map(|line| line.split_once("low=").map(|(_, rest)| rest))
+            .map(|rest| rest.starts_with("true"))
+            .collect();
+        assert_eq!(lows, [false, true, false], "{log}");
     }
 
     #[test]

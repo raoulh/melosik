@@ -1614,6 +1614,10 @@ drives the backlight. Keys: [config.md](config.md#night).
 - The app starts from the level it reads on the backlight, and leaves it alone as long as neither
   the sensor nor the time has decided. A level that cannot be read is logged once, and the first
   level is then written in one go.
+- For 5 s after the first level read or written, the level is read again every second and put back
+  if it changed. The program that lights the screen before the app stops at a level that is not
+  its own, but it may look just before the app writes and write just after. Later, a level changed
+  by another program stays, as long as the app has nothing to write.
 - The level reached is kept in the file `backlight` of `data_dir`, for the boot script that lights
   the screen before the app runs: one line, a percent from 0 to 100. It is written when the fade of
   a change between day and night ends, never for a touch, an alarm or a change of the light within

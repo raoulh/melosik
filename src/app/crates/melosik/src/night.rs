@@ -17,6 +17,10 @@ use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
 use crate::{Blocking, READ_TIMEOUT};
 
+/// The program that lights the screen before the app starts stops when it sees a level that is
+/// not its own. It may look just before the app writes and write just after: until this has
+/// passed, the level is read again at each tick.
+const HANDOVER: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_secs(1);
 const FADE_PERIOD: Duration = Duration::from_millis(100);
 /// A refused dim level is not worth more: the screen stays readable, only too bright.
@@ -156,7 +160,9 @@ pub async fn run(
                 Err(_) => standby_open = false,
             },
             () = activity.seen.notified() => night.touch(start.elapsed()),
-            _ = ticks.tick() => {}
+            _ = ticks.tick() => if let Some(dimmer) = &mut dimmer {
+                dimmer.hold().await;
+            },
             () = sleep_until(due.unwrap_or(start)), if due.is_some() => {}
         }
         night.update(start.elapsed(), minute_of_day(&now()));
@@ -223,6 +229,10 @@ struct Dimmer {
     max: u32,
     /// Neither read nor written yet.
     fresh: bool,
+    /// The raw level behind `level`, the last one read or written here.
+    raw: Option<u32>,
+    /// End of [`HANDOVER`], from the first level read or written.
+    shared: Option<Instant>,
     /// `None` when unknown: unreadable at start, or after a failure, since a write that came
     /// back too late may still have landed.
     level: Option<u8>,
@@ -237,6 +247,8 @@ impl Dimmer {
             light: Blocking::new(light, READ_TIMEOUT, |b| b.level()),
             max,
             fresh: true,
+            raw: None,
+            shared: None,
             level: None,
             refused: None,
             next: Instant::now(),
@@ -250,7 +262,10 @@ impl Dimmer {
     async fn toward(&mut self, glow: Glow) {
         if std::mem::take(&mut self.fresh) && !glow.at_once {
             match self.light.read().await {
-                Ok(raw) => self.level = Some(percent_of(self.max, raw)),
+                Ok(raw) => {
+                    self.level = Some(percent_of(self.max, raw));
+                    self.owns(raw);
+                }
                 Err(e) => tracing::warn!("backlight: level at start unknown: {e}"),
             }
         }
@@ -262,13 +277,37 @@ impl Dimmer {
         if paced && Instant::now() < self.next {
             return;
         }
+        self.write(level, glow.at_once).await;
+    }
+
+    /// Puts back a level changed by another program during [`HANDOVER`].
+    async fn hold(&mut self) {
+        let shared = self.shared.is_some_and(|end| Instant::now() < end);
+        let (Some(level), Some(raw), true) = (self.level, self.raw, shared) else {
+            return;
+        };
+        if let Ok(found) = self.light.read().await
+            && found != raw
+        {
+            tracing::info!(found, "backlight: changed by another program");
+            self.write(level, false).await;
+        }
+    }
+
+    fn owns(&mut self, raw: u32) {
+        self.raw = Some(raw);
+        self.shared.get_or_insert_with(|| Instant::now() + HANDOVER);
+    }
+
+    async fn write(&mut self, level: u8, at_once: bool) {
         let raw = raw_level(self.max, level);
         match self.light.run(move |b| b.set(raw).map(|()| raw)).await {
-            Ok(_) => {
+            Ok(raw) => {
                 if self.refused.take().is_some() {
                     tracing::info!("backlight: writable again");
                 }
                 self.level = Some(level);
+                self.owns(raw);
                 self.next = Instant::now() + FADE_PERIOD;
             }
             Err(e) => {
@@ -276,7 +315,7 @@ impl Dimmer {
                     tracing::warn!("backlight: {e}");
                 }
                 self.level = None;
-                let retry = if glow.at_once { RETRY_AT_ONCE } else { RETRY };
+                let retry = if at_once { RETRY_AT_ONCE } else { RETRY };
                 self.next = Instant::now() + retry;
             }
         }

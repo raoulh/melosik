@@ -335,6 +335,39 @@ async fn a_start_at_the_right_level_writes_nothing() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_level_changed_by_another_program_at_start_is_put_back() {
+    // Found right by day, and faded to by night.
+    for (start, from, wanted) in [(255, at(12, 1, 12, 0), 255), (255, at(12, 1, 23, 0), 13)] {
+        let backlight = FakeBacklight::new(255).at(start);
+        let mut other = backlight.clone();
+        let _bed = Bed::with(BY_TIME, from, Some(Box::new(backlight.clone())));
+        sleep(MS(2100)).await;
+        for level in [100, 101] {
+            other.set(level).unwrap();
+            sleep(S(1)).await;
+            assert_eq!(backlight.levels().last(), Some(&wanted), "{level}");
+        }
+        let writes = backlight.levels().len();
+        sleep(S(2)).await;
+        assert_eq!(backlight.levels().len(), writes, "nothing to correct");
+        other.set(100).unwrap();
+        sleep(S(60)).await;
+        assert_eq!(backlight.levels().last(), Some(&100), "read no more");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_level_changed_while_the_screen_fades_ends_right() {
+    let backlight = FakeBacklight::new(255).at(0);
+    let mut other = backlight.clone();
+    let _bed = Bed::with(BY_TIME, at(12, 1, 12, 0), Some(Box::new(backlight.clone())));
+    sleep(MS(1950)).await;
+    other.set(20).unwrap();
+    sleep(S(2)).await;
+    assert_eq!(backlight.levels().last(), Some(&255));
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_first_reading_does_not_wait_for_the_hold_time() {
     let light = FakeBacklight::new(100).at(50);
     let bed = Bed::new(at(12, 1, 12, 0), Some(Box::new(light.clone())));

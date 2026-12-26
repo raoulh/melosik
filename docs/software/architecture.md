@@ -652,19 +652,22 @@ goes to the UI as `UiUpdate::Battery`.
 | `OnBattery` | more than 10 mA out of it | mean |
 | `Mains` | in between | none |
 | `Unknown` | the gauge gives no current | mean |
-| `NotResponding` | three failed readings in a row | none |
+| `NotResponding` | three failed readings, none accepted in between | none |
 
 - A reading that gives another state than the current one is checked by a second reading 1 s
   later. When both agree the state changes, and the first of the two opens the new mean.
   Otherwise both are ignored, for the state and for the mean: one wrong current neither ends
   `low` nor empties the mean. When the second reading fails, it counts as any failed reading.
+  A reading not confirmed does not end a run of failures.
   The first reading after the start or after `NotResponding` is accepted at once.
 - The percent is a straight line between `empty_mv` and `full_mv`. While charging, the charger
   raises the voltage: on the board the same battery read 81 % on the charger and 60 % just
   after it was unplugged. So no percent is given then.
 - The mean covers the last eight readings of the current state. A reading whose current moved by
   more than 150 mA since the previous one is left out: an amplifier peak pulls the voltage down.
-  A change of state empties the mean.
+  After two left out in a row the next one is kept whatever its current: loud music can step the
+  current at every reading, and the percent and `low` must still follow the battery. A change of
+  state empties the mean and starts that count again.
 - `low` is only judged when there is a percent, from three readings on: it starts at or below
   `low_percent` and ends more than 3 points above it, or when the state changes. The mean is
   then taken without the reading most in favour of the change, so one bad reading never moves

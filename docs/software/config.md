@@ -51,7 +51,7 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
 - A device that is configured but missing at start (no file, no GPIO line, no ALSA device)
   logs a `WARN` naming the key and the path, disables that feature, and the app goes on. The
   audio output is retried every 5 s. The battery gauge is looked for again every
-  `battery.poll_s`, with one `WARN` after three failed readings in a row.
+  `battery.poll_s`, with one `WARN` after three failed readings.
 - Paths are absolute. `~` and variables are not expanded, except the XDG defaults computed by
   the app.
 

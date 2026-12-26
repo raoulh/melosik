@@ -917,7 +917,8 @@ DRIVERS = {"adc-keys": "KEYBOARD_ADC", "gpio-keys": "KEYBOARD_GPIO",
            "gpio-keys-polled": "KEYBOARD_GPIO_POLLED",
            "rotary-encoder": "INPUT_GPIO_ROTARY_ENCODER", "ti,ina219": "SENSORS_INA2XX",
            "rohm,bh1750": "BH1750", "snps,dw-wdt": "DW_WATCHDOG",
-           "simple-panel": "DRM_PANEL_SIMPLE", "pwm-backlight": "BACKLIGHT_PWM"}
+           "simple-panel": "DRM_PANEL_SIMPLE", "pwm-backlight": "BACKLIGHT_PWM",
+           "goodix,gt911": "TOUCHSCREEN_GOODIX"}
 
 
 def evdev_name(node):
@@ -1031,6 +1032,12 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
             p.error("kernel: the bridge's diagnostics port has no driver, CONFIG_USB_ACM is not set")
 
     if kconfig_text is not None:
+        # A default card is opened through dmix, which takes its clock from the PCM timer.
+        asound = read_text(os.path.join(tree, "etc/asound.conf"))
+        if (re.search(r"^\s*defaults\.pcm\.!?card\s", asound, re.M)
+                and options.get("SND_PCM_TIMER") != "y"):
+            p.error("kernel: /etc/asound.conf names a default card, opened through dmix, but "
+                    "CONFIG_SND_PCM_TIMER is not set")
         for n in enabled:
             for c in compat(n):
                 opt = DRIVERS.get(c)
@@ -1043,13 +1050,17 @@ def check_gt911(node, p):
     logical value: an active-low one inverts the sequence."""
     lines = {name: cells(node.props.get(f"{name}-gpios")) for name in ("irq", "reset")}
     for name, line in lines.items():
-        if len(line) != 3:
+        if f"{name}-gpios" not in node.props:
             p.error(f"dts: {node.path} has no {name}-gpios, the touch address is left to chance")
+        elif len(line) != 3:
+            p.error(f"dts: {node.path} has no usable {name}-gpios")
         elif line[2] & 1:
             p.error(f"dts: {node.path} {name}-gpios is active low, the driver would invert it")
     irq = cells(node.props.get("interrupt-parent"))[:1] + cells(node.props.get("interrupts"))[:1]
     if len(lines["irq"]) == 3 and lines["irq"][:2] != irq:
         p.error(f"dts: {node.path} irq-gpios is not the pin of its interrupt")
+    if len(lines["irq"]) == len(lines["reset"]) == 3 and lines["irq"][:2] == lines["reset"][:2]:
+        p.error(f"dts: {node.path} reset-gpios is the pin of irq-gpios")
     if cells(node.props.get("reg"))[:1] not in ([0x14], [0x5d]):
         p.error(f"dts: {node.path} reg is neither 0x14 nor 0x5d, the chip answers at no other")
 

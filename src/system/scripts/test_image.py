@@ -868,7 +868,7 @@ def main():
                "kernel: /etc/asound.conf names a default card, opened through dmix, but "
                "CONFIG_SND_PCM_TIMER is not set", nothing,
                kconfig=KCONFIG.replace("CONFIG_SND_PCM_TIMER=y", "# CONFIG_SND_PCM_TIMER is not set"))
-        broken("audio-no-tool","tools: speaker-test missing from the image",
+        broken("audio-no-tool", "tools: speaker-test missing from the image",
                lambda t: os.remove(os.path.join(t, "usr/bin/speaker-test")))
         broken("audio-card-id", "audio: audio.output names card bridge: no udev rule sets that id",
                sub("etc/udev/rules.d/60-melosik-audio.rules", 'ATTR{id}="bridge"', 'ATTR{id}="usb"'))

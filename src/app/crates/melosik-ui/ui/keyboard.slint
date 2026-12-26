@@ -46,8 +46,14 @@ export component TextProbe inherits Rectangle {
     height: 0;
     visible: false;
     public function measure(text: string) -> length {
-        probe.text = text;
-        return probe.preferred-width;
+        // The preferred width leaves out the spaces at the end.
+        probe.text = text + "|";
+        return probe.preferred-width - end.preferred-width;
+    }
+    end := Text {
+        text: "|";
+        font-size: Theme.fs-body;
+        font-weight: 300;
     }
     probe := Text {
         font-size: Theme.fs-body;

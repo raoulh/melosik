@@ -97,7 +97,7 @@ fn named(name: &'static str, lang: Lang, player: &str) -> Scene {
 fn field(name: &'static str, lang: Lang, keyboard: Keyboard) -> Scene {
     let placeholder = match keyboard.kind() {
         FieldKind::Password => lang.password_for(NETWORK),
-        FieldKind::Name | FieldKind::Address => String::new(),
+        FieldKind::Name | FieldKind::Address | FieldKind::Playlist => String::new(),
     };
     let updates = [connected(), UiUpdate::Settings(posted(lang))];
     Scene {

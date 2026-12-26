@@ -13,7 +13,8 @@ impl Model {
     /// The keyboard shown, if any. A page that asks for a text adds its own here.
     pub fn keyboard(&self) -> Option<&Keyboard> {
         let server = self.name.typing().or_else(|| self.server.typing());
-        server.or_else(|| self.network.typing())
+        let network = server.or_else(|| self.network.typing());
+        network.or_else(|| self.playlist.typing())
     }
 
     /// The page the keyboard shown belongs to, and moves with.
@@ -22,6 +23,8 @@ impl Model {
             Page::Server
         } else if self.network.typing().is_some() {
             Page::Network
+        } else if self.playlist.typing().is_some() {
+            Page::PlaylistName
         } else {
             Page::PlayerName
         }
@@ -29,7 +32,8 @@ impl Model {
 
     pub fn keyboard_mut(&mut self) -> Option<&mut Keyboard> {
         let server = self.name.typing_mut().or_else(|| self.server.typing_mut());
-        server.or_else(|| self.network.typing_mut())
+        let network = server.or_else(|| self.network.typing_mut());
+        network.or_else(|| self.playlist.typing_mut())
     }
 
     /// What the empty field says.
@@ -39,15 +43,16 @@ impl Model {
         }
         let label = match self.keyboard_page() {
             Page::Server => Label::EnterAddress,
+            Page::PlaylistName => Label::PlaylistName,
             _ => Label::PlayerNameHint,
         };
         self.lang.label(label).to_owned()
     }
 
-    /// Whether the knob moves the cursor. The ring screen and the night clock cover the
-    /// keyboard.
+    /// Whether the knob moves the cursor. The ring screen, the night clock and
+    /// a confirmation cover the keyboard.
     pub fn keyboard_knob(&self) -> bool {
-        self.keyboard().is_some() && !self.ringing() && !self.asleep
+        self.keyboard().is_some() && !self.ringing() && !self.asleep && !self.playlist.asking()
     }
 
     /// The key at `index` of the page shown: the request it sends, for the primary key. The
@@ -59,6 +64,7 @@ impl Model {
         let text = keyboard.press(key)?;
         match self.keyboard_page() {
             Page::Server => self.server_send(text),
+            Page::PlaylistName => self.playlist_send(text),
             Page::Network => {
                 self.network_send(text, at);
                 None
@@ -71,5 +77,6 @@ impl Model {
     pub fn keyboard_refused(&mut self) {
         self.name_refused();
         self.server_refused();
+        self.playlist_refused();
     }
 }

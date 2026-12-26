@@ -1,6 +1,6 @@
 //! The sheets of the queue: that of a row, and that of the whole queue.
 
-use melosik_core::{ConnectionState, LmsAction};
+use melosik_core::{ConnectionState, LmsAction, QueueSaved, Tickets};
 
 use super::*;
 use crate::QueueState;
@@ -278,12 +278,18 @@ fn the_menu_of_the_queue_clears_it() {
     assert_eq!(data.state, SheetState::Ready);
     assert!(!data.of_item);
     assert!(rig.keys().is_empty());
-    assert_eq!(rig.rows(), [("Clear queue".into(), false)]);
+    assert_eq!(
+        rig.rows(),
+        [
+            ("Save as playlist".into(), false),
+            ("Clear queue".into(), false)
+        ]
+    );
     assert_eq!(rig.sent(), sent, "LMS is asked nothing");
     rig.says(&[0, 1, 2], 2.0);
     rig.reads(&[0, 1, 2]);
     assert_eq!(rig.ui.get_sheet().title, "Queue, 3 tracks");
-    rig.ui.invoke_sheet_row(0);
+    rig.ui.invoke_sheet_row(1);
     rig.gone();
     let asked = rig.ui.get_queue_confirm();
     assert!(asked.open);
@@ -293,6 +299,42 @@ fn the_menu_of_the_queue_clears_it() {
     );
     rig.ui.invoke_queue_clear_ok();
     assert_eq!(rig.last().action, LmsAction::QueueClear);
+}
+
+#[test]
+fn the_menu_of_the_queue_asks_for_the_name_of_the_playlist() {
+    let rig = Rig::queue(&[0, 1, 2]);
+    let sent = rig.sent();
+    rig.ui.invoke_queue_menu();
+    rig.up();
+    rig.ui.invoke_sheet_row(0);
+    rig.gone();
+    assert_eq!(rig.ui.get_page(), Page::PlaylistName);
+    assert!(!rig.ui.get_queue_confirm().open, "nothing is cleared");
+    assert_eq!(rig.sent(), sent, "LMS is asked nothing before the name");
+}
+
+#[test]
+fn only_a_saved_playlist_has_its_banner() {
+    let rig = Rig::queue(&[0, 1, 2]);
+    let results = [
+        Ok(LmsReply::QueueSaved(QueueSaved::Exists)),
+        Ok(LmsReply::QueueSaved(QueueSaved::NoFolder)),
+        Err(LmsFailure::NotConnected),
+    ];
+    let mut lane = Tickets::new(Lane::Playlist);
+    let mut answer = |result| {
+        let ticket = lane.issue();
+        rig.screens.answer(&rig.ui, LmsAnswer { ticket, result });
+        rig.toast()
+    };
+    for result in results {
+        assert_eq!(answer(result), None);
+    }
+    assert_eq!(
+        answer(Ok(LmsReply::QueueSaved(QueueSaved::Saved))),
+        Some(("Playlist saved".into(), String::new(), false))
+    );
 }
 
 #[test]

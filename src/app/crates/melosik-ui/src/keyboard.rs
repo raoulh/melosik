@@ -8,9 +8,9 @@ pub mod lines;
 
 use field::Field;
 use keys::{Key, KeyPage, KeySpot};
-use melosik_core::Password;
+use melosik_core::{Password, playlist_file_name};
 
-use crate::text::Lang;
+use crate::text::{Label, Lang};
 
 /// What the text is for: its limit, the page it opens on and when it can be sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +18,7 @@ pub enum FieldKind {
     Name,
     Password,
     Address,
+    Playlist,
 }
 
 impl FieldKind {
@@ -25,7 +26,7 @@ impl FieldKind {
     pub fn limit(self) -> usize {
         match self {
             // LMS sets none: about what the two lines of the field hold.
-            FieldKind::Name => 63,
+            FieldKind::Name | FieldKind::Playlist => 63,
             FieldKind::Password => Password::MAX_BYTES,
             FieldKind::Address => address::HOST_MAX + ":65535".len(),
         }
@@ -33,7 +34,7 @@ impl FieldKind {
 
     pub fn start_page(self) -> KeyPage {
         match self {
-            FieldKind::Name | FieldKind::Password => KeyPage::Letters,
+            FieldKind::Name | FieldKind::Password | FieldKind::Playlist => KeyPage::Letters,
             FieldKind::Address => KeyPage::Pad,
         }
     }
@@ -42,6 +43,7 @@ impl FieldKind {
         match self {
             FieldKind::Name | FieldKind::Address => !field.text().trim().is_empty(),
             FieldKind::Password => field.size() >= Password::MIN_BYTES,
+            FieldKind::Playlist => !playlist_file_name(field.text().trim()).trim().is_empty(),
         }
     }
 }
@@ -55,6 +57,8 @@ pub struct Keyboard {
     revealed: bool,
     /// The address was refused as it stands: cleared by the next change of the text.
     refused: bool,
+    held: bool,
+    note: Option<Label>,
 }
 
 impl Keyboard {
@@ -66,6 +70,8 @@ impl Keyboard {
             shift: false,
             revealed: false,
             refused: false,
+            held: false,
+            note: None,
         }
     }
 
@@ -99,7 +105,7 @@ impl Keyboard {
 
     /// Whether the primary key acts.
     pub fn can_send(&self) -> bool {
-        !self.refused && self.kind.can_send(&self.field)
+        !self.refused && !self.held && self.kind.can_send(&self.field)
     }
 
     /// "n/63", for the kinds whose limit is worth counting.
@@ -109,6 +115,9 @@ impl Keyboard {
 
     /// The text to send, when the key sends it.
     pub fn press(&mut self, key: Key) -> Option<String> {
+        if self.held {
+            return None;
+        }
         match key {
             Key::Char(c) => {
                 let c = if self.shift {
@@ -146,6 +155,7 @@ impl Keyboard {
     fn edit(&mut self, change: impl FnOnce(&mut Field, usize) -> bool) {
         if change(&mut self.field, self.kind.limit()) {
             self.refused = false;
+            self.note = None;
         }
     }
 
@@ -153,15 +163,30 @@ impl Keyboard {
         if !self.can_send() {
             return None;
         }
+        self.note = None;
         let text = self.field.text();
         match self.kind {
             FieldKind::Password => Some(text.to_owned()),
-            FieldKind::Name => Some(text.trim().to_owned()),
+            FieldKind::Name | FieldKind::Playlist => Some(text.trim().to_owned()),
             FieldKind::Address => {
                 self.refused = address::parse(text).is_err();
                 (!self.refused).then(|| text.trim().to_owned())
             }
         }
+    }
+
+    /// Takes no key while what was sent has no answer.
+    pub fn hold(&mut self, on: bool) {
+        self.held = on;
+    }
+
+    /// Why what was sent did not go through. Unlike a refused text, the same can be sent again.
+    pub fn explain(&mut self, why: Label) {
+        self.note = Some(why);
+    }
+
+    pub fn note(&self) -> Option<Label> {
+        self.note
     }
 
     pub fn toggle_reveal(&mut self) {

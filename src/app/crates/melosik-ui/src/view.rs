@@ -23,6 +23,7 @@ use crate::{
 mod delete;
 mod network;
 mod player_name;
+mod playlist;
 mod preview;
 mod server;
 mod transition;
@@ -30,6 +31,7 @@ mod typing;
 mod volume;
 use network::NetworkState;
 use player_name::NameState;
+use playlist::PlaylistState;
 use server::ServerState;
 pub use volume::VOLUME_STEP;
 use volume::VolumeState;
@@ -127,6 +129,7 @@ pub struct Model {
     locked_at: Option<Duration>,
     alarm_volume: VolumeState,
     name: NameState,
+    playlist: PlaylistState,
     server: ServerState,
     network: NetworkState,
     /// The theme on the preview page, while it is open.
@@ -200,6 +203,7 @@ impl Model {
             locked_at: None,
             alarm_volume: VolumeState::new(),
             name: NameState::new(),
+            playlist: PlaylistState::new(),
             server: ServerState::default(),
             network: NetworkState::default(),
             preview: None,
@@ -575,6 +579,8 @@ impl Model {
             self.refresh_editor();
         } else if answer.ticket.lane == Lane::PlayerName {
             self.name.answer(answer, at);
+        } else if answer.ticket.lane == Lane::Playlist {
+            self.playlist.answer(answer);
         } else if self.alarm_lane.is_latest(answer.ticket) {
             self.switch_pending = false;
             if answer.result.is_err() {
@@ -690,7 +696,7 @@ impl Model {
                 // An alarm answer can move a switch or the default volume back.
                 return matches!(
                     answer.ticket.lane,
-                    Lane::Alarms | Lane::AlarmDefault | Lane::PlayerName
+                    Lane::Alarms | Lane::AlarmDefault | Lane::PlayerName | Lane::Playlist
                 ) || self.transport_failure != banner;
             }
             UiUpdate::AlarmDefaultVolume(volume) => {

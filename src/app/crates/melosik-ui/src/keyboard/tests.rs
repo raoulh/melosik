@@ -151,6 +151,47 @@ fn a_name_is_sent_once_it_is_not_blank() {
     assert_eq!(keyboard.counter(), None);
 }
 
+/// LMS drops a leading dot and turns what a file name cannot hold into spaces.
+#[test]
+fn a_playlist_is_sent_once_lms_would_keep_a_name() {
+    let mut keyboard = Keyboard::new(FieldKind::Playlist, "");
+    for nothing in ["", "  ", "/", ".", " . "] {
+        let mut keyboard = keyboard.clone();
+        typed(&mut keyboard, nothing);
+        assert_eq!(keyboard.press(Key::Send), None, "{nothing:?}");
+    }
+    typed(&mut keyboard, " a/b ");
+    assert_eq!(keyboard.press(Key::Send).as_deref(), Some("a/b"));
+    assert_eq!(keyboard.counter(), None);
+}
+
+#[test]
+fn a_held_keyboard_takes_no_key() {
+    let mut keyboard = Keyboard::new(FieldKind::Playlist, "");
+    typed(&mut keyboard, "ab");
+    keyboard.hold(true);
+    assert!(!keyboard.can_send());
+    assert_eq!(keyboard.press(Key::Send), None);
+    typed(&mut keyboard, "c");
+    assert_eq!(text(&keyboard), "ab");
+    keyboard.hold(false);
+    assert_eq!(keyboard.press(Key::Send).as_deref(), Some("ab"));
+}
+
+#[test]
+fn a_reason_stays_until_the_text_changes_or_is_sent_again() {
+    let mut keyboard = Keyboard::new(FieldKind::Playlist, "");
+    typed(&mut keyboard, "ab");
+    keyboard.explain(Label::NotSaved);
+    assert_eq!(keyboard.note(), Some(Label::NotSaved));
+    assert!(keyboard.can_send(), "the same text can be sent again");
+    assert!(keyboard.press(Key::Send).is_some());
+    assert_eq!(keyboard.note(), None);
+    keyboard.explain(Label::NotSaved);
+    typed(&mut keyboard, "c");
+    assert_eq!(keyboard.note(), None);
+}
+
 #[test]
 fn a_password_is_sent_from_eight_characters_as_typed() {
     let mut keyboard = Keyboard::new(FieldKind::Password, "");

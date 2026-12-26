@@ -1632,6 +1632,8 @@ any other controller put it on and off.
 - When the power goes off, that Clock replaces the page in use at once, without waiting for
   `idle_s`; an alarm being edited is dropped as when the night Clock shows. When the night starts
   or ends in standby, the Clock follows.
+- One page stays: the [night theme preview](#night-theme-preview), at night. The night Clock covers
+  it, and the first touch lights the preview, not the day Clock.
 - By day, a touch acts at once and the pages can be opened. At night, the first touch or notch
   lights the day Clock and does nothing else. After `idle_s` without a touch the Clock of standby
   shows again, from any page, by day too.

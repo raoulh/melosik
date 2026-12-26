@@ -957,7 +957,7 @@ async fn a_notch_of_the_knob_reaches_the_banner_of_the_screen() {
             model.apply(update, Duration::ZERO);
         }
         assert_eq!(j.sent(), ["52"]);
-        assert!(model.now_view(Duration::ZERO).volume_shown);
+        assert!(model.volume_shown(Duration::ZERO));
     })
     .await;
 }

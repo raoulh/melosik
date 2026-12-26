@@ -93,6 +93,7 @@ With a sheet open, Back closes the sheet and stays on the page. While a queue tr
 ### Volume banner
 
 - 480×72 at (120, 4), opaque, the same shape, place and duration on every screen, ringing included.
+- At volume 0 the icon is the muted speaker.
 - Hidden after 2 s. It takes no touch. While shown it covers the page title and, on Now playing, the pill.
 - Gap to the digit ink below: 16 px on the day clock, 8 px while ringing (the time is not moved), 110 px at night.
 - Night themes, figure on ground: amber #b8741a on #150e04, dimmed white #8a8a8a on #111111, dark red #b81c1c on #140404; rail #4a3310, #383838, #490c0c.
@@ -115,8 +116,8 @@ With a sheet open, Back closes the sheet and stays on the page. While a queue tr
 
 ### Round 9 components at other sizes
 
-- 480×480: everything scales (volume banner 320×53).
-- 800×480 and 1280×400: the banner is centred at the top, 480 wide; the pill sits in the middle of the header; the sheet is at most 720 wide and at 400 high takes almost the whole height; the queue keys stay at the head of the list; search follows the keyboard and list layouts.
+- 480×480: everything scales (volume banner 320×48).
+- 800×480 and 1280×400: as long as the app shows a centred square on these screens, the volume banner follows the scale of that square (320×48 and 267×40), between its two header keys; "480 wide" applies to a future layout using the full width. The pill sits in the middle of the header; the sheet is at most 720 wide and at 400 high takes almost the whole height; the queue keys stay at the head of the list; search follows the keyboard and list layouts.
 
 ### Header of an opened list
 

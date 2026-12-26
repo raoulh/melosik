@@ -37,6 +37,24 @@ export global NightColors {
         }
         return Theme.ng-amber;
     }
+    pure public function ground(tint: NightTint) -> color {
+        if tint == NightTint.white {
+            return Theme.ng-white-ground;
+        }
+        if tint == NightTint.red {
+            return Theme.ng-red-ground;
+        }
+        return Theme.ng-amber-ground;
+    }
+    pure public function rail(tint: NightTint) -> color {
+        if tint == NightTint.white {
+            return Theme.ng-white-rail;
+        }
+        if tint == NightTint.red {
+            return Theme.ng-red-rail;
+        }
+        return Theme.ng-amber-rail;
+    }
 }
 
 export component NightClock inherits Rectangle {

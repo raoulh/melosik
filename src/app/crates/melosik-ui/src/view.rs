@@ -38,7 +38,7 @@ use volume::VolumeState;
 /// The snooze length when the config gives none, as in the alarm config.
 pub const DEFAULT_SNOOZE_MIN: u32 = 9;
 
-/// The volume overlay stays this long after the last change.
+/// The volume banner stays this long after the last change.
 pub const VOLUME_HIDE_AFTER: Duration = Duration::from_secs(2);
 
 /// The banner of a failed transport key covers the keys: it gives them back after this long.
@@ -729,9 +729,13 @@ impl Model {
         self.lang.label(label)
     }
 
-    /// When the volume overlay must be hidden, for the caller's single-shot timer.
+    /// When the volume banner must be hidden, for the caller's single-shot timer.
     pub fn volume_hide_at(&self) -> Option<Duration> {
         self.volume_at.map(|t| t + VOLUME_HIDE_AFTER)
+    }
+
+    pub fn volume_shown(&self, at: Duration) -> bool {
+        self.volume_hide_at().is_some_and(|end| at < end)
     }
 
     pub(crate) fn track(&self) -> Option<&Track> {
@@ -870,8 +874,7 @@ impl Model {
         let lang = self.lang;
         let mut data = NowData {
             volume: i32::from(self.volume),
-            volume_text: lang.percent(self.volume).into(),
-            volume_shown: self.volume_hide_at().is_some_and(|end| at < end),
+            volume_text: self.volume.to_string().into(),
             ..Default::default()
         };
         let retry = self.retry_secs(at);
@@ -1884,7 +1887,7 @@ mod tests {
         assert_eq!(time.elapsed, "1:20");
         assert!((time.progress - 80.0 / 245.0).abs() < 1e-6);
         assert!(n.playing);
-        assert!(!n.volume_shown);
+        assert!(!m.volume_shown(S(10)));
         assert!(!n.error_shown);
         assert_eq!(m.time_view(S(15)).elapsed, "1:25");
         assert_eq!(m.time_view(S(1000)).elapsed, "4:05");
@@ -2036,7 +2039,7 @@ mod tests {
     }
 
     #[test]
-    fn volume_overlay_shows_on_a_change_then_hides() {
+    fn volume_banner_shows_on_a_change_then_hides() {
         let mut m = Model::new(Lang::Fr, "lms");
         m.apply(&playing(PlayMode::Play, 30, Some(track("a", None))), S(0));
         assert_eq!(m.volume_hide_at(), None);
@@ -2046,21 +2049,24 @@ mod tests {
         m.apply(&UiUpdate::Volume(35), S(3));
         assert_eq!(m.volume_hide_at(), Some(S(5)));
         let n = m.now_view(S(4));
-        assert!(n.volume_shown);
+        assert!(m.volume_shown(S(4)));
         assert_eq!(n.volume, 35);
-        assert_eq!(n.volume_text, "35\u{a0}%");
-        assert!(!m.now_view(S(5)).volume_shown);
+        assert_eq!(n.volume_text, "35");
+        assert!(!m.volume_shown(S(5)));
 
         assert!(m.apply(&UiUpdate::Volume(40), S(10)));
         let n = m.now_view(S(11));
-        assert!(n.volume_shown);
+        assert!(m.volume_shown(S(11)));
         assert_eq!(n.volume, 40);
 
         m.apply(&UiUpdate::Network(false), S(10));
         let n = m.now_view(S(11));
         assert_eq!(n.state, NowState::Playing);
         assert!(n.error_shown);
-        assert!(n.volume_shown, "the knob gives feedback under the banner");
+        assert!(
+            m.volume_shown(S(11)),
+            "the knob gives feedback under the banner"
+        );
     }
 
     #[test]
@@ -2069,7 +2075,7 @@ mod tests {
         m.apply(&UiUpdate::Volume(20), S(1));
         let n = m.now_view(S(2));
         assert_eq!(n.state, NowState::Loading);
-        assert!(n.volume_shown);
+        assert!(m.volume_shown(S(2)));
         assert_eq!(n.volume, 20);
     }
 

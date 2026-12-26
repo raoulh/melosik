@@ -119,6 +119,7 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
 
 /// What the pages say of the track.
 fn show_now(ui: &AppWindow, model: &Model, at: Duration) {
+    ui.set_volume_shown(model.volume_shown(at));
     ui.set_now(model.now_view(at));
     ui.set_track(model.track_view(at));
     ui.set_time(model.time_view(at));
@@ -148,7 +149,7 @@ fn show_volume(ui: &AppWindow, model: &Model, at: Duration) {
     ui.set_alarm_volume(shown);
 }
 
-/// When something shown now changes by itself: the volume overlay or the banner of a failed
+/// When something shown now changes by itself: the volume banner or the banner of a failed
 /// transport key goes away, a change of track moves on. None when nothing does, so that the
 /// caller keeps no timer running.
 fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
@@ -1194,6 +1195,7 @@ mod tests {
 
     use super::*;
 
+    mod banner;
     pub(crate) mod delete;
     mod hold;
     mod keyboard;
@@ -1335,10 +1337,10 @@ mod tests {
     }
 
     #[test]
-    fn banner_and_volume_overlay_swallow_touches() {
+    fn an_error_banner_swallows_touches_and_the_volume_banner_does_not() {
         assert_eq!(taps_through("now-playing"), 2);
         assert_eq!(taps_through("now-network-down"), 0);
-        assert_eq!(taps_through("now-playing-volume"), 0);
+        assert_eq!(taps_through("now-playing-volume"), 2);
     }
 
     fn capture_of(ui: &AppWindow, name: &str) -> Vec<slint::Rgb8Pixel> {
@@ -2696,7 +2698,7 @@ mod tests {
         assert!(!refresh(S(16)));
         assert_eq!(next(S(16)), None);
 
-        // The earliest of the two overlays.
+        // The earliest of the two banners.
         now.set(S(20));
         ui.invoke_next();
         model.borrow_mut().apply(&UiUpdate::Volume(40), S(21));
@@ -2749,24 +2751,6 @@ mod tests {
         model.borrow_mut().transport_dismissed();
         arm_hide(&timer, &model.borrow(), end, || {});
         assert!(!timer.running(), "nothing left to hide");
-    }
-
-    /// The knob turns the volume while a list is shown: a tap on the banner is not a tap on
-    /// the row under it.
-    #[test]
-    fn the_volume_banner_keeps_a_tap_off_the_alarm_row_under_it() {
-        // In the banner, over the fourth row.
-        const UNDER: (f32, f32) = (ROW.0, 570.0);
-        for shown in [false, true] {
-            let (ui, _model, sink) = alarms_with_sink("alarms-six");
-            let mut now = ui.get_now();
-            now.volume_shown = shown;
-            ui.set_now(now);
-            render_capture(&ui, 720, 720).unwrap();
-            tap(&ui, UNDER.0, UNDER.1);
-            assert_eq!(ui.get_editor().open, !shown);
-            assert!(sink.sent.borrow().is_empty());
-        }
     }
 
     /// Left, top, width and height of the waveform, at scale 1.
@@ -3028,9 +3012,9 @@ mod tests {
     }
 
     /// The ring screen is opaque: whatever lies beneath, it draws the same pixels, and the
-    /// page and the menu are left as they were.
+    /// page and the menu are left as they were. Only the volume banner shows above it.
     #[test]
-    fn the_ring_screen_covers_every_page_the_menu_and_the_volume() {
+    fn the_ring_screen_covers_every_page_and_the_menu() {
         let ui = offscreen_window().unwrap();
         let mut rung = Vec::new();
         for name in [
@@ -3051,7 +3035,10 @@ mod tests {
             let after = render_capture(&ui, 720, 720).unwrap().pixels;
             assert_eq!(below, after, "{name} after the ring");
         }
-        assert!(rung.windows(2).all(|w| w[0] == w[1]));
+        // The rows under the banner, which `menu-volume` shows.
+        let under = 76 * 720;
+        assert!(rung.windows(2).all(|w| w[0][under..] == w[1][under..]));
+        assert_ne!(rung[3][..under], rung[2][..under]);
     }
 
     #[test]

@@ -4,6 +4,11 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-53 — The screen shows the battery when there is one (2026-12-26): decided
+The app reads the charge of the backup battery but shows it nowhere. The human wants an indicator,
+present only when the battery module answers or when the TOML says there is one: a device without a
+battery shows nothing about it (D-50). The mockup comes first (round 13, SQ-133), then the code.
+
 ## D-51 — A real layout for wide screens (2026-12-26): decided
 On a screen that is not nearly square, 1024×600 for example, the app shows a square in the middle.
 The human wants it to use the whole width. The mockups come first (SQ-136), then the code, one

@@ -342,10 +342,9 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32
             ui.set_fade(1.0);
             ui.set_rise(1.0);
         }
-        // The app's pace: most frames find nothing to draw, and are not counted.
         Scene::Spinner => {
             let spin = ui.global::<Spin>();
-            spin.set_step((t.as_millis() / 90) as i32 % spin.get_steps());
+            spin.set_step((frame % spin.get_steps() as u32) as i32);
         }
         Scene::Sheet => ui.set_sheet_open(sheet_open(t.as_secs_f32(), geo.slide_seconds)),
         _ => {}

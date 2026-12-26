@@ -1789,7 +1789,10 @@ Scenes (`--scene`, default `all`, one after the other):
 | `tick` | the same page, its elapsed time and its played part | each second of playback |
 | `uncover` | the same page, from a track to one without a cover, then back; the background is mixed by the code of the app | a track without a cover |
 | `sheet` | the sheet of an item at its full height, three keys and more rows than it shows, rises and falls over a page of rows under its veil, with the animation of the app | menu of an item |
-| `spinner` | the spinner alone on a plain ground, a step every 90 ms as in the app | a list, a cover or a network on its way; only the CPU counts |
+| `spinner` | the spinner alone on a plain ground, a new step at every frame | a list, a cover or a network on its way; only the CPU counts |
+
+The app draws about 11 steps of `spinner` a second: its cost on the board is its frame time
+times 11, not the CPU figure of the run.
 
 `fade` and `bars` go back and forth at the speed of the theme tokens but draw a new step at
 every frame, where the app draws only 8 and 16: their fps is what the board can do, not what the

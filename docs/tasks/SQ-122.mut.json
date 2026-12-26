@@ -1,0 +1,56 @@
+{
+  "task": "SQ-122",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "ready-set-of-another-cover",
+      "file": "src/app/crates/melosik/src/art.rs",
+      "old": "self.cover == *cover && self.size == size",
+      "new": "self.cover == *cover || self.size == size",
+      "why": "A set prepared ahead is taken for any cover asked at the same size: the picture of one track is shown with the title of another.",
+      "expect": [
+        "a_next_cover_that_is_not_the_one_asked_is_dropped"
+      ]
+    },
+    {
+      "id": "next-cover-taken-while-current-in-hand",
+      "file": "src/app/crates/melosik/src/art.rs",
+      "old": "let busy = slot.preparing_ahead || (slot.current.is_some() && !slot.delivered);",
+      "new": "let busy = slot.preparing_ahead;",
+      "why": "The file of the next cover is kept while the current one is still prepared: one more file than the memory bound allows.",
+      "expect": [
+        "a_next_cover_is_refused_while_another_one_is_prepared"
+      ]
+    },
+    {
+      "id": "next-cover-is-the-current-one",
+      "file": "src/app/crates/melosik-lms/src/status.rs",
+      "old": "i.checked_add(1)",
+      "new": "i.checked_add(0)",
+      "why": "The cover prepared ahead is the one already shown: the next one is read and decoded during the change again.",
+      "expect": [
+        "the_next_cover_is_the_one_of_the_index_after_the_current_track"
+      ]
+    },
+    {
+      "id": "background-mixed-from-another",
+      "file": "src/app/crates/melosik-ui/src/transition/blend.rs",
+      "old": "(at(blend.from.as_ref()) == at(shown.to_rgb8().as_ref())).then(|",
+      "new": "(at(blend.from.as_ref()) == at(shown.to_rgb8().as_ref()) || shown.to_rgb8().is_some()).then(|",
+      "why": "A half-way image mixed from a background that is no longer the one shown is used: a picture of an older track flashes during the fade.",
+      "expect": [
+        "a_background_mixed_from_another_than_the_one_shown_is_not_used"
+      ]
+    },
+    {
+      "id": "next-cover-read-beside-the-current-one",
+      "file": "src/app/crates/melosik/src/controller.rs",
+      "old": "(key, result) = &mut ahead, if cover.is_terminated() => {",
+      "new": "(key, result) = &mut ahead, if true => {",
+      "why": "The next cover is read while the current one still is: it delays the cover on screen and holds two files being read.",
+      "expect": [
+        "the_next_cover_is_not_read_while_the_current_one_is"
+      ]
+    }
+  ]
+}

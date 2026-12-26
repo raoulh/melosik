@@ -513,7 +513,7 @@ pub fn wire_sheet(
             let head = Head {
                 title: track.title.clone(),
                 subtitle: track.artist.clone(),
-                cover: ui.get_now().has_cover.then(|| ui.get_clock_cover()),
+                cover: ui.get_has_cover().then(|| ui.get_clock_cover()),
             };
             s.sheet.set_from(None);
             s.busy = tracks.borrow().takes_no_act(false);

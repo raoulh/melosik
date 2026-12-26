@@ -424,6 +424,6 @@ fn a_network_down_or_a_connection_ends_no_server() {
     post(&mut m, &found());
     let clock = m.clock_view(&wall, NOW);
     assert!(!clock.no_server);
-    assert_ne!(clock.play, PlayCard::Warn);
+    assert_ne!(m.play_view(NOW).card, PlayCard::Warn);
     assert!(!m.server_missing());
 }

@@ -74,6 +74,9 @@ pub enum LmsAction {
         /// Only the controller knows when the command leaves its queue: false from a screen.
         keep: bool,
     },
+    SetRepeat(Repeat),
+    /// Puts the queue in another order: every index changes with it.
+    SetShuffle(Shuffle),
 }
 
 impl LmsAction {
@@ -111,6 +114,42 @@ pub enum PlayMode {
     Stop,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Repeat {
+    Off,
+    One,
+    All,
+}
+
+impl Repeat {
+    /// The one a key that goes through them all sets after this one.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Off => Self::One,
+            Self::One => Self::All,
+            Self::All => Self::Off,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shuffle {
+    Off,
+    Tracks,
+    Albums,
+}
+
+impl Shuffle {
+    /// The one a key that goes through them all sets after this one.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Off => Self::Tracks,
+            Self::Tracks => Self::Albums,
+            Self::Albums => Self::Off,
+        }
+    }
+}
+
 /// Where the cover art of a track or a menu entry comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum CoverRef {
@@ -135,6 +174,14 @@ pub struct Track {
     pub cover: Option<CoverRef>,
 }
 
+impl Track {
+    /// A stream without an end, which nothing repeats or shuffles. A remote track with a duration
+    /// ends like a file; a file whose duration LMS does not know is still a file.
+    pub fn is_live(&self) -> bool {
+        self.id.is_some_and(|id| id < 0) && self.duration.is_none_or(|d| d.is_zero())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct NowPlaying {
     pub player_name: String,
@@ -150,6 +197,9 @@ pub struct NowPlaying {
     /// Cover of the track the queue has after this one, as far as LMS tells: a queue that
     /// repeats has none on its last track.
     pub next_cover: Option<CoverRef>,
+    /// None when LMS gives none, or one not known here.
+    pub repeat: Option<Repeat>,
+    pub shuffle: Option<Shuffle>,
 }
 
 /// Where the text typed by the user goes in a command.
@@ -310,9 +360,43 @@ mod tests {
             LmsAction::QueueClear,
             LmsAction::QueueRemove(0),
             LmsAction::Alarms,
+            LmsAction::SetRepeat(Repeat::All),
+            LmsAction::SetShuffle(Shuffle::Tracks),
             menu(true),
         ] {
             assert!(!action.may_play(), "{action:?}");
         }
+    }
+    #[test]
+    fn a_mode_goes_through_every_value_and_back() {
+        let mut repeats = vec![Repeat::Off];
+        let mut shuffles = vec![Shuffle::Off];
+        for _ in 0..3 {
+            repeats.push(repeats[repeats.len() - 1].next());
+            shuffles.push(shuffles[shuffles.len() - 1].next());
+        }
+        assert_eq!(
+            repeats,
+            [Repeat::Off, Repeat::One, Repeat::All, Repeat::Off]
+        );
+        assert_eq!(
+            shuffles,
+            [Shuffle::Off, Shuffle::Tracks, Shuffle::Albums, Shuffle::Off]
+        );
+    }
+
+    #[test]
+    fn only_a_remote_track_without_an_end_is_live() {
+        let track = |id, seconds: Option<u64>| Track {
+            id,
+            duration: seconds.map(Duration::from_secs),
+            ..Default::default()
+        };
+        assert!(track(Some(-3), None).is_live());
+        assert!(track(Some(-3), Some(0)).is_live());
+        assert!(!track(Some(-3), Some(20)).is_live());
+        assert!(!track(Some(3), None).is_live());
+        assert!(!track(Some(3), Some(0)).is_live());
+        assert!(!track(None, None).is_live());
     }
 }

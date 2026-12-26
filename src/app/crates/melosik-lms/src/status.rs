@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use melosik_core::{
-    AlarmSpec, CoverRef, LmsAlarm, NowPlaying, PlayMode, QueuePage, SNOOZE_RANGE, ServerAlarm,
-    ServerAlarmState, Track,
+    AlarmSpec, CoverRef, LmsAlarm, NowPlaying, PlayMode, QueuePage, Repeat, SNOOZE_RANGE,
+    ServerAlarm, ServerAlarmState, Shuffle, Track,
 };
 use serde_json::Value;
 
@@ -91,6 +91,18 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
         playlist_timestamp: playlist_timestamp(result),
         track,
         next_cover,
+        repeat: match field_u32(result, "playlist repeat") {
+            Some(0) => Some(Repeat::Off),
+            Some(1) => Some(Repeat::One),
+            Some(2) => Some(Repeat::All),
+            _ => None,
+        },
+        shuffle: match field_u32(result, "playlist shuffle") {
+            Some(0) => Some(Shuffle::Off),
+            Some(1) => Some(Shuffle::Tracks),
+            Some(2) => Some(Shuffle::Albums),
+            _ => None,
+        },
     })
 }
 
@@ -261,6 +273,79 @@ mod tests {
             (0, 3, Some(0), 3)
         );
         assert_eq!(q.timestamp, Some(1797405554.3024));
+    }
+
+    #[test]
+    fn a_playback_mode_the_status_does_not_tell_is_unknown() {
+        let modes = |repeat: Value, shuffle: Value| {
+            let np = now_playing_from_status(&json!({
+                "mode": "stop", "playlist repeat": repeat, "playlist shuffle": shuffle,
+            }))
+            .unwrap();
+            (np.repeat, np.shuffle)
+        };
+        assert_eq!(
+            modes(json!(1), json!("2")),
+            (Some(Repeat::One), Some(Shuffle::Albums))
+        );
+        for unknown in [json!(3), json!(-1), json!("x"), Value::Null] {
+            assert_eq!(modes(unknown.clone(), unknown), (None, None));
+        }
+        let np = now_playing_from_status(&json!({ "mode": "stop" })).unwrap();
+        assert_eq!((np.repeat, np.shuffle), (None, None));
+    }
+
+    #[test]
+    fn each_playback_mode_is_read_from_the_status_lms_gives_for_it() {
+        let modes = |text: &str| {
+            let np = now_playing_from_status(&fixture(text)).unwrap();
+            (np.repeat, np.shuffle)
+        };
+        let repeats = [
+            (
+                Repeat::Off,
+                include_str!("../fixtures/status_repeat_off.json"),
+            ),
+            (
+                Repeat::One,
+                include_str!("../fixtures/status_repeat_one.json"),
+            ),
+            (
+                Repeat::All,
+                include_str!("../fixtures/status_repeat_all.json"),
+            ),
+        ];
+        for (repeat, text) in repeats {
+            assert_eq!(modes(text), (Some(repeat), Some(Shuffle::Off)));
+        }
+        let shuffles = [
+            (
+                Shuffle::Off,
+                include_str!("../fixtures/status_shuffle_off.json"),
+            ),
+            (
+                Shuffle::Tracks,
+                include_str!("../fixtures/status_shuffle_tracks.json"),
+            ),
+            (
+                Shuffle::Albums,
+                include_str!("../fixtures/status_shuffle_albums.json"),
+            ),
+        ];
+        for (shuffle, text) in shuffles {
+            assert_eq!(modes(text), (Some(Repeat::Off), Some(shuffle)));
+        }
+    }
+
+    #[test]
+    fn a_radio_is_live_a_remote_track_and_a_file_are_not() {
+        let live = |text: &str| {
+            let np = now_playing_from_status(&fixture(text)).unwrap();
+            np.track.unwrap().is_live()
+        };
+        assert!(live(include_str!("../fixtures/status_radio.json")));
+        assert!(!live(include_str!("../fixtures/status_remote_track.json")));
+        assert!(!live(include_str!("../fixtures/status_file.json")));
     }
 
     #[test]

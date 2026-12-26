@@ -1,13 +1,13 @@
 //! Repeat and shuffle on the window: the keys of the queue, the pill and its sheet, and what a
 //! shuffle in flight holds.
 
-use melosik_core::{ConnectionState, Lane, LmsAction, Repeat, Shuffle};
+use melosik_core::{ConnectionState, Lane, LmsAction, QueueSaved, Repeat, Shuffle, Tickets};
 
 use super::queue::track_menu;
 use super::stale::no_row_acts;
 use super::*;
 use crate::queue::tests::playing;
-use crate::{ModeData, QueueState};
+use crate::{ModeData, QueueState, render_capture};
 
 const ALL: [u32; 5] = [0, 1, 2, 3, 4];
 const MIXED: [u32; 5] = [0, 3, 1, 4, 2];
@@ -275,6 +275,28 @@ fn a_refusal_is_told_over_the_playback_sheet() {
     let (title, _, error) = rig.toast().unwrap();
     assert_eq!((title.as_str(), error), ("Couldn’t do that", true));
     assert!(rig.ui.get_toast().above, "over the values it gives back");
+}
+
+#[test]
+fn a_saved_playlist_is_told_clear_of_the_playback_sheet() {
+    let rig = Rig::playback(Repeat::Off, Shuffle::Tracks);
+    let shot = || {
+        advance_clock(Duration::from_secs(1));
+        render_capture(&rig.ui, 720, 720).unwrap().pixels
+    };
+    let sheet = 720 * (720 - 376);
+    let before = shot();
+    let ticket = Tickets::new(Lane::Playlist).issue();
+    let result = Ok(LmsReply::QueueSaved(QueueSaved::Saved));
+    rig.screens.answer(&rig.ui, LmsAnswer { ticket, result });
+    let after = shot();
+    assert_eq!(
+        rig.toast(),
+        Some(("Playlist saved".into(), String::new(), false))
+    );
+    assert!(rig.ui.get_sheet_open() && rig.ui.get_sheet().modes);
+    assert!(before[..sheet] != after[..sheet], "the banner shows");
+    assert!(before[sheet..] == after[sheet..], "it covers no segment");
 }
 
 #[test]

@@ -930,7 +930,8 @@ Repeat and shuffle, on the pill of Now Playing, in its "Playback" sheet and on t
   (3 s after the answer) gives the control back with the value of LMS and says "Couldn’t do that": LMS
   may accept a shuffle and keep it off ([lms.md](lms.md#repeat-and-shuffle)). The banner is that of Queue
   on that page; elsewhere it is that of the sheets, above the "Playback" sheet when it is open, whose
-  keys it would cover at its usual place.
+  keys it would cover at its usual place. "Playlist saved" stands there too when it comes with that
+  sheet open.
 - **Shuffle is an edit of the queue.** `playlist shuffle` gives every track another index, even when it
   sets the value LMS already had. It is refused while another edit is under way, a track is being moved or
   the pages of a new playlist are being read; its key and its segments are then greyed too. From the
@@ -967,7 +968,9 @@ Repeat and shuffle, on the pill of Now Playing, in its "Playback" sheet and on t
   read and a full command queue say "Not saved".
 - The page can be left while LMS is asked. The save goes on: its success still shows the banner, a
   failure or a name already taken is dropped, and nothing is replaced.
-- The answers have their lane, `Playlist`. Only the latest counts.
+- The answers have their lane, `Playlist`. Only the latest counts. They go to the model, which holds
+  the page, and to the sheets, which hold the banner: `reader` in `melosik-ui/src/lib.rs` says who
+  reads each lane, and a lane it does not name does not compile.
 
 ### Command path
 

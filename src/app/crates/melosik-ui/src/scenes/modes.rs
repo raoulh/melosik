@@ -5,7 +5,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    CommandSink, ConnectionState, LmsAnswer, LmsFailure, Repeat, Shuffle, UiCommand, UiUpdate,
+    CommandSink, ConnectionState, Lane, LmsAnswer, LmsFailure, LmsReply, QueueSaved, Repeat,
+    Shuffle, Ticket, UiCommand, UiUpdate,
 };
 
 use super::browse::Sink;
@@ -25,6 +26,8 @@ pub enum Step {
     Waiting,
     /// The server refused the repeat mode.
     Refused,
+    /// The queue was saved as a playlist, its page left since.
+    Saved,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,11 +126,19 @@ pub fn show(ui: &AppWindow, scene: ModesScene, model: &Model) -> Result<(), Stri
                 screens.answer(ui, LmsAnswer { ticket, result });
             }
         }
+        Step::Saved => {
+            let ticket = Ticket {
+                lane: Lane::Playlist,
+                seq: 1,
+            };
+            let result = Ok(LmsReply::QueueSaved(QueueSaved::Saved));
+            screens.answer(ui, LmsAnswer { ticket, result });
+        }
     }
     let waits = ui.get_repeat_mode().dim && ui.get_shuffle_mode().dim;
     let reached = ui.get_sheet_open() == scene.sheet
         && waits == (scene.step == Step::Waiting)
-        && ui.get_toast().shown == (scene.step == Step::Refused);
+        && ui.get_toast().shown == matches!(scene.step, Step::Refused | Step::Saved);
     if scene.long_labels {
         lengthen(ui);
     }
@@ -219,6 +230,8 @@ pub(super) fn all() -> Vec<Scene> {
         sheet("playback-sheet-waiting-fr", tracks(Fr), Step::Waiting),
         sheet("playback-sheet-refused", tracks(En), Step::Refused),
         sheet("playback-sheet-refused-fr", tracks(Fr), Step::Refused),
+        sheet("playback-sheet-saved", tracks(En), Step::Saved),
+        sheet("playback-sheet-saved-fr", tracks(Fr), Step::Saved),
         with("playback-sheet-long", tracks(En), Step::Rest, true, true),
     ]
 }

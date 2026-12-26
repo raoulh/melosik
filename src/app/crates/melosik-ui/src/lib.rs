@@ -725,6 +725,30 @@ fn follower<S: PageScreen + 'static>(screen: Rc<RefCell<S>>) -> (Page, Tell) {
     (S::PAGE, Box::new(tell))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reader {
+    Screens,
+    Model,
+    Both,
+}
+
+/// Who reads the answers of a lane. No catch-all: a new lane left out would lose its answers
+/// without a word.
+fn reader(lane: Lane) -> Reader {
+    match lane {
+        Lane::Browse
+        | Lane::Pick
+        | Lane::Queue
+        | Lane::ItemMenu
+        | Lane::ItemRun
+        | Lane::Repeat
+        | Lane::Shuffle => Reader::Screens,
+        Lane::Transport | Lane::Alarms | Lane::AlarmDefault | Lane::PlayerName => Reader::Model,
+        // The page of the name is in the model, the banner in the sheets.
+        Lane::Playlist => Reader::Both,
+    }
+}
+
 /// The screens fed by answers of their own lane.
 pub struct Screens {
     browse: Rc<RefCell<browse_screen::BrowseScreen>>,
@@ -752,6 +776,24 @@ impl Screens {
     pub fn with_modes(mut self, modes: Rc<RefCell<modes_screen::ModesScreen>>) -> Self {
         self.modes = Some(modes);
         self
+    }
+
+    /// Hands an update to the screens and to the model, an answer only to those who read it.
+    pub fn update(&self, ui: &AppWindow, model: &mut Model, update: UiUpdate, at: Duration) {
+        let UiUpdate::Answer(answer) = &update else {
+            self.apply(ui, &update);
+            model.apply(&update, at);
+            return;
+        };
+        let reader = reader(answer.ticket.lane);
+        if reader != Reader::Screens {
+            model.apply(&update, at);
+        }
+        if let UiUpdate::Answer(answer) = update
+            && reader != Reader::Model
+        {
+            self.answer(ui, answer);
+        }
     }
 
     pub fn answer(&self, ui: &AppWindow, answer: LmsAnswer) {
@@ -799,7 +841,7 @@ impl Screens {
                 }
                 Then::Stay
             }
-            _ => Then::Stay,
+            Lane::Transport | Lane::Alarms | Lane::AlarmDefault | Lane::PlayerName => Then::Stay,
         };
         follow(ui, then, &self.browse);
     }
@@ -1268,6 +1310,27 @@ mod tests {
         (1280, 400),
         (800, 480),
     ];
+
+    #[test]
+    fn an_answer_goes_to_those_who_read_its_lane() {
+        let readers = [
+            (Lane::Transport, Reader::Model),
+            (Lane::Browse, Reader::Screens),
+            (Lane::Queue, Reader::Screens),
+            (Lane::Alarms, Reader::Model),
+            (Lane::AlarmDefault, Reader::Model),
+            (Lane::Pick, Reader::Screens),
+            (Lane::PlayerName, Reader::Model),
+            (Lane::ItemMenu, Reader::Screens),
+            (Lane::ItemRun, Reader::Screens),
+            (Lane::Repeat, Reader::Screens),
+            (Lane::Shuffle, Reader::Screens),
+            (Lane::Playlist, Reader::Both),
+        ];
+        for (lane, expected) in readers {
+            assert_eq!(reader(lane), expected, "{lane:?}");
+        }
+    }
 
     fn luma(p: slint::Rgb8Pixel) -> u32 {
         u32::from(p.r) + u32::from(p.g) + u32::from(p.b)

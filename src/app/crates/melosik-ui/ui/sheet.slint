@@ -279,8 +279,8 @@ export component Sheet inherits Rectangle {
 export component Toast inherits Rectangle {
     in property <ToastData> data;
     x: Theme.gap;
-    property <length> error-y: root.data.above ? Theme.mo-refused-y : Theme.ovl-y;
-    y: root.data.error ? root.error-y : Theme.sh-done-y;
+    property <length> usual-y: root.data.error ? Theme.ovl-y : Theme.sh-done-y;
+    y: root.data.above ? Theme.mo-banner-y : root.usual-y;
     height: root.data.error ? Theme.err-h : Theme.sh-done-h;
     if root.data.error: Banner {
         icon-y: Theme.err-icon-y;

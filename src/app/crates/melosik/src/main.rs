@@ -26,7 +26,7 @@ use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env};
-use melosik_core::{CommandSink, Lane, Language, Mac, ServerTarget, SettingChange, UiUpdate};
+use melosik_core::{CommandSink, Language, Mac, ServerTarget, SettingChange, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system::{self, RealtimeCpu};
 use melosik_lms::CONNECT_HOLD;
@@ -679,26 +679,7 @@ fn show(
         let fit = &mut *fit.borrow_mut();
         let (updates, cover) = bridge.take_with_cover();
         for u in updates {
-            match u {
-                UiUpdate::Answer(a)
-                    if matches!(
-                        a.ticket.lane,
-                        Lane::Browse
-                            | Lane::Pick
-                            | Lane::Queue
-                            | Lane::ItemMenu
-                            | Lane::ItemRun
-                            | Lane::Repeat
-                            | Lane::Shuffle
-                    ) =>
-                {
-                    screens.answer(&ui, a);
-                }
-                u => {
-                    screens.apply(&ui, &u);
-                    model.apply(&u, at);
-                }
-            }
+            screens.update(&ui, model, u, at);
         }
         let unreachable = model.unreachable_detail(at);
         screens.set_server(&ui, unreachable);

@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::*;
-use melosik_core::MenuInput;
+use melosik_core::{MenuInput, OpenedKind};
 
 fn command(cmd: &str, params: &[(&str, &str)], paged: bool) -> MenuCommand {
     MenuCommand {
@@ -1492,4 +1492,71 @@ fn the_last_level_of_a_list_another_page_opened_stays_when_the_page_may_not_be_l
         assert_eq!(b.depth(), 1 - closed);
         assert!(b.leaves());
     }
+}
+
+/// The row of an album, as LMS gives it in a list of albums.
+fn album_row(id: &str) -> MenuItem {
+    let list = |cmd: &str| {
+        let params = [("cmd", cmd), ("album_id", id)];
+        command("playlistcontrol", &params, false)
+    };
+    let go = [("mode", "tracks"), ("album_id", id)];
+    MenuItem {
+        text: format!("Album {id}\nArtist {id}"),
+        icon: Some(CoverRef::Artwork(id.to_owned())),
+        actions: vec![
+            (ActionKind::Go, command("browselibrary items", &go, true)),
+            (ActionKind::Play, list("load")),
+            (ActionKind::Add, list("add")),
+        ],
+        ..MenuItem::default()
+    }
+}
+
+#[test]
+fn a_list_keeps_what_its_row_said_of_it() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    assert_eq!(b.opened(), None);
+    menu_answer(&mut b, &cmd, listing(vec![album_row("1"), album_row("2")]));
+    assert_eq!(b.opened(), None);
+    let cmd = b.open(1).unwrap();
+    let kept = b.opened().unwrap().clone();
+    assert_eq!(kept.kind, OpenedKind::Album);
+    assert_eq!(
+        (kept.name.as_str(), kept.artist.as_deref()),
+        ("Album 2", Some("Artist 2"))
+    );
+    assert_eq!(kept.cover, Some(CoverRef::Artwork("2".into())));
+    assert!(kept.play.params.contains(&("album_id".into(), "2".into())));
+    menu_answer(&mut b, &cmd, page(0, 4));
+    assert_eq!(b.opened(), Some(&kept));
+    b.back();
+    assert_eq!(b.opened(), None);
+}
+
+#[test]
+fn a_list_no_row_opened_has_no_header() {
+    let mut b = at_home(3);
+    let list = command(
+        "browselibrary items",
+        &[("mode", "tracks"), ("album_id", "1")],
+        true,
+    );
+    b.open_list("Album 1".into(), &list);
+    assert_eq!(b.opened(), None);
+    b.enter_list("Album 1".into(), list);
+    assert_eq!(b.opened(), None);
+    b.enter();
+    b.open_home(HomeEntry::Library);
+    assert_eq!((b.depth(), b.opened()), (1, None));
+}
+
+#[test]
+fn a_list_where_a_sound_is_picked_has_no_header() {
+    let mut b = picking(vec![album_row("1")]);
+    let cmd = b.open(0).unwrap();
+    assert_eq!((b.depth(), b.opened()), (2, None));
+    menu_answer(&mut b, &cmd, page(0, 4));
+    assert_eq!(b.opened(), None);
 }

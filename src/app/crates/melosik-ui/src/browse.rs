@@ -4,7 +4,7 @@
 use melosik_core::{
     ActionKind, ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
     LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuOf, MenuPage,
-    Ticket, Tickets, UiCommand, UiUpdate,
+    Opened, Ticket, Tickets, UiCommand, UiUpdate,
 };
 
 use crate::text::{Label, Lang};
@@ -162,6 +162,8 @@ struct Level {
     failure: Option<LmsFailure>,
     /// Opened by an entry of an item's menu, which the server counts as a window of its own.
     from_menu: bool,
+    /// The album, playlist or folder the level shows, whose header it starts with.
+    opened: Option<Opened>,
 }
 
 /// The root menu is read up to this many pages; the home needs a handful of its entries.
@@ -327,6 +329,11 @@ impl Browse {
             .map_or(self.lang.label(home), |l| &l.title)
     }
 
+    /// The list shown, when it is one that plays as a whole.
+    pub fn opened(&self) -> Option<&Opened> {
+        self.levels.last()?.opened.as_ref()
+    }
+
     pub fn served(&self) -> bool {
         self.served
     }
@@ -447,6 +454,11 @@ impl Browse {
                 return Some(self.run(ActionKind::Go, go));
             }
             let level = self.push_list(title, go.clone());
+            // Where an alarm source is picked, nothing plays the list.
+            let opened = item.opened().filter(|_| !self.picks);
+            if let Some(pushed) = self.levels.last_mut() {
+                pushed.opened = opened;
+            }
             return Some(self.first_page(level, go));
         }
         if item.is_node
@@ -524,6 +536,7 @@ impl Browse {
             rows,
             failure: None,
             from_menu: false,
+            opened: None,
         });
         self.next_id
     }

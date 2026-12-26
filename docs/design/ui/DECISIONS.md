@@ -362,12 +362,16 @@ The points of round 8 are closed.
 - Q3-B (10 %), Q3-C (30 %): not chosen.
 - Q4-A (no change on battery), Q4-B (dimmed as soon as on battery): not chosen.
 
-## Proposed (R14, the human has not answered yet)
+## Locked (R14)
 
-The recommended option of each point, used by SPEC.md until the human answers.
+The human chose A on every point ([feedback-14.md](feedback-14.md)).
 
-- Turn-off key in the menu: top left, opposite the close key (rather than a seventh row).
-- Turn off when idle: chosen from a list; "5 minutes" at the start.
-- Bar shape: the battery icon itself, one to three segments (rather than a separate gauge).
-- Percentage: in steps of 10, since it is deduced from the voltage.
-- "Battery level" row: in the "Screen" group of Settings (rather than at the top of "Device").
+- V2-A: a turn-off key at the top left of the menu, opposite the close key. A seventh "Turn off"
+  row (V2-B) was rejected.
+- With V2: waking by touch moves the clock to the normal Clock, the rest slides and fades in
+  ("it brings some dynamism"). To be judged in round 16.
+- S1-A: "Turn off when idle" is a page of choices, "5 minutes" at start; five boxes on one line
+  (S1-B) rejected. When the device turns off by itself, the LMS power state is updated.
+- B2-A: the bar is the battery icon itself, one to three segments, and the percentage goes in
+  steps of 10; a gauge under the word (B2-B) rejected.
+- G2-A: "Battery level" in the "Screen" group of Settings; the "Device" group (G2-B) rejected.

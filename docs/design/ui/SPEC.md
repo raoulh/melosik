@@ -243,8 +243,11 @@ A setting the device does not have is absent: no greyed row, no gap, no message.
 ### Turn off when idle
 
 - A list of choices, rows 100 high from y=96: "1 minute", "5 minutes", "15 minutes", "30 minutes", "1 hour", "Never". The current one is marked; the row in Settings shows it, "Never" included.
-- Default "5 minutes" (proposed, see open questions). The same delay applies on mains and on battery.
+- Default "5 minutes". The same delay applies on mains and on battery.
 - The countdown starts when nothing plays and restarts at each touch or knob turn. It never stops playing audio.
+- When the device turns off by itself, the LMS power state of the player is updated as for a turn
+  off by hand. With the server unreachable, the screen still turns off and LMS receives the state
+  when it is back (proposed, see open questions).
 
 ### Off
 
@@ -256,7 +259,7 @@ The player is off in the LMS sense (player power). The screen shows the Off cloc
 - Day and night follow the same rule as the Clock: by day white on the dark plain background, at night the theme colour on #000.
 - The whole screen wakes the player. The first touch turns it on and shows the normal Clock; it activates nothing else and does not restart the music.
 - A knob turn does the same (the turn that wakes changes no volume).
-- The player turns off by itself after the delay of "Turn off when idle", or from the menu: a power key at the top left of the menu header, opposite the close key, accessible name "Turn off" (proposed, see open questions). The six menu rows are unchanged.
+- The player turns off by itself after the delay of "Turn off when idle", or from the menu: a power key at the top left of the menu header, opposite the close key, accessible name "Turn off". The six menu rows are unchanged.
 - The alarm rings from the Off screen.
 - Other sizes: the same centred column, scaled (160 px time at 480×480, 200 px at 1024×600).
 
@@ -595,13 +598,11 @@ Not done: contrast measured separately on the French and +30% variants (same col
 2. Player name with the server unreachable: "Saved on this player only", sent to the server when it returns, is a proposal not yet validated.
 3. The entries under the three keys of a menu come in the language of the server, the rest of the sheet in the language of the player: a sheet can mix the two when they differ.
 4. No screen offers to clear the recent searches.
-5. Turn off from the menu: a power key at the top left (proposed) rather than a seventh row.
-6. Turn off when idle: a list of choices with "5 minutes" at start (proposed).
-7. Battery bar: a battery icon with one to three segments (proposed), and a percentage in steps of 10 (proposed).
-8. The "Battery level" row sits in the "Screen" group (proposed).
-9. Brightness: a minimum of 5 % and a night level limited to 20 % (proposed).
-10. About: the exact author name to show ("raoulh" or another).
-11. Low battery: the day light capped at 50 % (proposed).
+5. Brightness: a minimum of 5 % and a night level limited to 20 % (proposed).
+6. About: the exact author name to show ("raoulh" or another).
+7. Low battery: the day light capped at 50 % (proposed).
+8. Turn off with the server unreachable: the screen turns off at once and LMS receives the power
+   state when it is back (proposed).
 
 ## 9. On-screen strings (EN / FR)
 Complete list of the labels shown by `current.html`; the catalogue of the app is built from it.

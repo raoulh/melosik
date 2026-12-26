@@ -337,8 +337,9 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
   (title, time, cover, backdrop, alarm, banners) takes its final state at once, without a fade.
 - Waveform: fallback D5-B (solid bar) if data is missing or the setting is off.
 - Change of track, on Now playing and on the Clock card: the new cover fades in over the old one
-  in 300 ms, at the same place and size; the background goes to the new one through one image half
-  way between them, or at once when that image is not ready. The old ones stay, with their title,
+  in 300 ms, at the same place and size; the background goes to the new one, or to the plain page
+  when there is no cover, through one image half way between them, or at once when that image is
+  not ready. The old ones stay, with their title,
   artist and album, until the new ones are ready, 2 s at most; the texts change with the first
   frame of the fade. The same cover on the next track does not fade. After the 2 s, the "no cover"
   state fades in, and a later cover fades in over it; on quick skips, the texts follow after 2 s

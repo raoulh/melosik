@@ -73,6 +73,17 @@ fn levels(title: &str) -> UiUpdate {
     }
 }
 
+fn night() -> UiUpdate {
+    UiUpdate::Ambient(AmbientView { asleep: true })
+}
+
+fn alarm() -> UiUpdate {
+    UiUpdate::AlarmRinging(Some(Ringing {
+        id: "1".into(),
+        sound: RingSound::BuiltIn,
+    }))
+}
+
 struct Rig {
     ui: AppWindow,
     model: Model,
@@ -175,6 +186,21 @@ impl Rig {
 fn gray_of(image: &Image) -> Option<u8> {
     image.to_rgb8().map(|pixels| pixels.as_slice()[0].r)
 }
+
+/// The background the page shows, `None` for its plain color.
+fn background(ui: &AppWindow) -> Option<(u8, u8, u8)> {
+    let shown = ui.get_backdrop().to_rgb8().map(|pixels| {
+        let first = pixels.as_slice()[0];
+        (first.r, first.g, first.b)
+    });
+    assert_eq!(shown.is_some(), ui.get_has_backdrop());
+    shown
+}
+
+/// Half way between a white background and the color of the page.
+const WHITE_TO_PAGE: (u8, u8, u8) = (141, 137, 138);
+/// Half way between the color of the page and a background of gray 55.
+const PAGE_TO_55: (u8, u8, u8) = (41, 37, 38);
 
 /// In the background, clear of everything drawn over it.
 const CORNER: (usize, usize) = (715, 715);
@@ -382,9 +408,16 @@ fn a_track_without_a_cover_fades_to_the_missing_state_at_once() {
     assert_eq!((rig.title().as_str(), rig.ui.get_fade()), ("bare", 0.125));
     assert!(rig.ui.get_had_cover());
     assert!(!rig.ui.get_has_cover());
+    assert_eq!(background(&rig.ui), Some(WHITE_TO_PAGE));
+    assert_eq!(rig.pixel(CORNER.0, CORNER.1), WHITE_TO_PAGE.0);
     // The art thread says it too.
     rig.step(Some(None), at + MS(50));
     assert_eq!(rig.ui.get_fade(), 0.25);
+    assert_eq!(background(&rig.ui), Some(WHITE_TO_PAGE));
+    rig.step(None, at + MS(160));
+    assert!(rig.ui.get_fade() < 1.0);
+    assert_eq!(background(&rig.ui), None);
+    assert_eq!(rig.pixel(CORNER.0, CORNER.1), 0x1a);
     rig.step(None, at + MS(300));
     assert!(rig.freed());
     assert_eq!(rig.ui.get_cover(), Image::default());
@@ -393,9 +426,71 @@ fn a_track_without_a_cover_fades_to_the_missing_state_at_once() {
     rig.play(&song("two", Some("two")), at);
     rig.step(None, at);
     assert_eq!(rig.title(), "bare");
-    rig.step(Some(Some(pixels("two", 55))), at + MS(10));
+    let two = rig.mixed("two", 55);
+    rig.step(Some(Some(two)), at + MS(10));
     assert_eq!((rig.title().as_str(), rig.ui.get_fade()), ("two", 0.125));
     assert!(!rig.ui.get_had_cover());
+    assert_eq!(background(&rig.ui), Some(PAGE_TO_55));
+}
+
+#[test]
+fn a_fade_to_no_cover_cut_short_ends_on_the_color_of_the_page() {
+    type Cut = fn(&mut Rig);
+    let cuts: [(&str, Cut); 4] = [
+        ("a page", |rig| rig.ui.invoke_open(Page::Queue)),
+        ("the menu", |rig| rig.ui.invoke_open_menu()),
+        ("the night", |rig| {
+            rig.model.apply(&night(), START);
+        }),
+        ("the alarm", |rig| {
+            rig.model.apply(&alarm(), START);
+        }),
+    ];
+    let at = START + MS(1000);
+    for (name, cut) in cuts {
+        let mut rig = Rig::new();
+        rig.play(&song("bare", None), at);
+        rig.step(None, at);
+        assert_eq!(background(&rig.ui), Some(WHITE_TO_PAGE), "{name}");
+        cut(&mut rig);
+        rig.step(None, at + MS(40));
+        assert_eq!(rig.ui.get_fade(), 1.0, "{name}");
+        assert_eq!(background(&rig.ui), None, "{name}");
+        assert!(rig.freed(), "{name}");
+    }
+}
+
+#[test]
+fn a_cover_during_the_fade_to_none_comes_from_the_color_of_the_page() {
+    let mut rig = Rig::new();
+    let at = START + MS(1000);
+    rig.play(&song("bare", None), at);
+    rig.step(None, at);
+    // The art thread has no background any more, and the window still shows one.
+    rig.play(&song("two", Some("two")), at + MS(40));
+    rig.step(Some(Some(pixels("two", 55).over(None))), at + MS(40));
+    assert_eq!((rig.title().as_str(), rig.ui.get_fade()), ("two", 0.125));
+    assert_eq!(background(&rig.ui), Some(PAGE_TO_55));
+    rig.step(None, at + MS(400));
+    assert_eq!(background(&rig.ui), Some((55, 55, 55)));
+    assert!(rig.freed());
+}
+
+#[test]
+fn a_cover_mixed_from_the_one_before_none_is_not_faded_from_it() {
+    let mut rig = Rig::new();
+    let late = rig.mixed("two", 55);
+    let at = START + MS(1000);
+    rig.play(&song("two", Some("two")), at);
+    rig.step(None, at);
+    let bound = at + COVER_WAIT;
+    rig.step(None, bound);
+    assert_eq!(background(&rig.ui), Some(WHITE_TO_PAGE));
+    rig.step(Some(Some(late)), bound + MS(40));
+    assert_eq!(background(&rig.ui), Some((55, 55, 55)));
+    rig.step(None, bound + MS(400));
+    assert_eq!(background(&rig.ui), Some((55, 55, 55)));
+    assert!(rig.freed());
 }
 
 #[test]
@@ -413,7 +508,9 @@ fn a_late_cover_leaves_the_missing_state_after_the_wait_then_fades_in() {
     rig.step(None, bound);
     assert_eq!((rig.title().as_str(), rig.ui.get_fade()), ("two", 0.125));
     assert!(!rig.ui.get_has_cover());
+    assert_eq!(background(&rig.ui), Some(WHITE_TO_PAGE));
     rig.step(None, bound + MS(300));
+    assert_eq!(background(&rig.ui), None);
     assert!(rig.freed());
     assert_eq!(rig.next(bound + MS(300)), None, "nothing is waited for");
     rig.step(Some(Some(pixels("two", 55))), bound + MS(900));
@@ -531,15 +628,10 @@ fn a_change_that_is_not_seen_is_immediate() {
         }),
         ("the menu", |rig| rig.ui.invoke_open_menu()),
         ("the night", |rig| {
-            let asleep = UiUpdate::Ambient(AmbientView { asleep: true });
-            rig.model.apply(&asleep, START);
+            rig.model.apply(&night(), START);
         }),
         ("the alarm", |rig| {
-            let ring = Ringing {
-                id: "1".into(),
-                sound: RingSound::BuiltIn,
-            };
-            rig.model.apply(&UiUpdate::AlarmRinging(Some(ring)), START);
+            rig.model.apply(&alarm(), START);
         }),
     ];
     for (name, hide) in hides {
@@ -549,22 +641,27 @@ fn a_change_that_is_not_seen_is_immediate() {
         hide(&mut rig);
         rig.play(&song("two", Some("two")), at);
         rig.model.apply(&levels("two"), at);
-        rig.step(Some(Some(pixels("two", 55))), at);
+        let two = rig.mixed("two", 55);
+        rig.step(Some(Some(two)), at);
         assert_eq!((rig.ui.get_fade(), rig.ui.get_wave_rise()), (1.0, 1.0));
         assert!(rig.freed(), "{name}");
         assert_eq!(gray_of(&rig.ui.get_cover()), Some(55), "{name}");
+        assert_eq!(background(&rig.ui), Some((55, 55, 55)), "{name}");
         assert!(rig.ui.get_wave_shown(), "{name}");
         assert_eq!(rig.next(at), None, "{name}: no timer");
         // Hidden during the change.
         let mut rig = Rig::new();
         rig.play(&song("two", Some("two")), at);
         rig.model.apply(&levels("two"), at);
-        rig.step(Some(Some(pixels("two", 55))), at);
+        let two = rig.mixed("two", 55);
+        rig.step(Some(Some(two)), at);
         assert!(rig.ui.get_fade() < 1.0 && rig.ui.get_wave_rise() < 1.0);
+        assert_eq!(background(&rig.ui), Some((155, 155, 155)), "{name}");
         hide(&mut rig);
         rig.step(None, at + MS(40));
         assert_eq!((rig.ui.get_fade(), rig.ui.get_wave_rise()), (1.0, 1.0));
         assert!(rig.freed(), "{name}");
+        assert_eq!(background(&rig.ui), Some((55, 55, 55)), "{name}");
         assert_eq!(rig.next(at + MS(40)), None, "{name}: no timer");
     }
 }

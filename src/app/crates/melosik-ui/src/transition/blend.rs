@@ -53,14 +53,31 @@ impl CoverPixels {
 }
 
 /// Half of each, rounded up.
+fn half(a: Rgb8Pixel, b: Rgb8Pixel) -> Rgb8Pixel {
+    let half = |a: u8, b: u8| ((u16::from(a) + u16::from(b) + 1) >> 1) as u8;
+    Rgb8Pixel::new(half(a.r, b.r), half(a.g, b.g), half(a.b, b.b))
+}
+
 fn mix(from: Option<&Buffer>, to: &Buffer) -> Buffer {
-    let from = from.map(SharedPixelBuffer::as_slice);
-    let half = |a: u8, b: u8| (u16::from(a) + u16::from(b)).div_ceil(2) as u8;
+    let Some(from) = from else {
+        return half_to_page(to);
+    };
     let mut mixed = Buffer::new(to.width(), to.height());
-    let pixels = mixed.make_mut_slice().iter_mut().zip(to.as_slice());
-    for (i, (pixel, to)) in pixels.enumerate() {
-        let from = from.map_or(PAGE, |from| from[i]);
-        *pixel = Rgb8Pixel::new(half(from.r, to.r), half(from.g, to.g), half(from.b, to.b));
+    let sources = from.as_slice().iter().zip(to.as_slice());
+    for (pixel, (from, to)) in mixed.make_mut_slice().iter_mut().zip(sources) {
+        *pixel = half(*from, *to);
+    }
+    mixed
+}
+
+/// Half way between `background` and the page without one, in either direction. The UI thread
+/// runs it: the loop has neither a table nor a branch, so that it stays easy to vectorize.
+#[must_use]
+pub fn half_to_page(background: &Buffer) -> Buffer {
+    let mut mixed = Buffer::new(background.width(), background.height());
+    let pixels = mixed.make_mut_slice().iter_mut();
+    for (pixel, shown) in pixels.zip(background.as_slice()) {
+        *pixel = half(*shown, PAGE);
     }
     mixed
 }
@@ -70,23 +87,31 @@ fn half_way(fade: f32) -> bool {
     fade <= 0.5
 }
 
-/// The background at `fade` on the way from `from` to `to`.
-pub(crate) fn between(from: Option<&Buffer>, to: &Buffer, fade: f32) -> Image {
-    Image::from_rgb8(if half_way(fade) {
-        mix(from, to)
-    } else {
-        to.clone()
-    })
+/// The background at `fade` on the way from `from` to `to`, `None` for the plain page.
+pub(crate) fn between(from: Option<&Buffer>, to: Option<&Buffer>, fade: f32) -> Option<Image> {
+    let shown = match (from, to) {
+        (from, Some(to)) if half_way(fade) => mix(from, to),
+        (Some(from), None) if half_way(fade) => half_to_page(from),
+        _ => to?.clone(),
+    };
+    Some(Image::from_rgb8(shown))
 }
 
 /// The backgrounds of the fade in progress.
 #[derive(Clone, Debug)]
 pub(super) struct Mixed {
     half: Arc<Buffer>,
-    last: Buffer,
+    /// `None` for the plain page.
+    last: Option<Buffer>,
 }
 
 impl Mixed {
+    /// Towards a page without a background, mixed here from the one `shown`: `None` without one.
+    pub(super) fn to_page(shown: &Image) -> Option<Self> {
+        let half = Arc::new(half_to_page(&shown.to_rgb8()?));
+        Some(Self { half, last: None })
+    }
+
     /// `None` unless `covers` were mixed from the very background `shown` on the window: from
     /// another one, the first step would be a jump.
     pub(super) fn new(covers: &CoverPixels, shown: &Image) -> Option<Self> {
@@ -94,17 +119,18 @@ impl Mixed {
         let at = |buffer: Option<&Buffer>| buffer.map(|b| b.as_bytes().as_ptr());
         (at(blend.from.as_ref()) == at(shown.to_rgb8().as_ref())).then(|| Self {
             half: blend.half.clone(),
-            last: covers.backdrop.clone(),
+            last: Some(covers.backdrop.clone()),
         })
     }
 
-    pub(super) fn at(&self, fade: f32) -> Image {
+    /// `None` for the plain page.
+    pub(super) fn at(&self, fade: f32) -> Option<Image> {
         let shown = if half_way(fade) {
-            &*self.half
+            Some(&*self.half)
         } else {
-            &self.last
+            self.last.as_ref()
         };
-        Image::from_rgb8(shown.clone())
+        shown.cloned().map(Image::from_rgb8)
     }
 }
 
@@ -143,7 +169,7 @@ mod tests {
         let before = plain(4, 200);
         let shown = Image::from_rgb8(before.clone());
         let mixed = Mixed::new(&covers(50).over(Some(before)), &shown).unwrap();
-        let steps = (1..=8).map(|step| first(&mixed.at(step as f32 / 8.0)).r);
+        let steps = (1..=8).map(|step| first(&mixed.at(step as f32 / 8.0).unwrap()).r);
         assert_eq!(
             steps.collect::<Vec<_>>(),
             [125, 125, 125, 125, 50, 50, 50, 50]
@@ -159,7 +185,27 @@ mod tests {
             (PAGE.r, PAGE.g, PAGE.b)
         );
         let mixed = Mixed::new(&covers(0x80).over(None), &Image::default()).unwrap();
-        assert_eq!(first(&mixed.at(0.1)), Rgb8Pixel::new(0x4d, 0x49, 0x4a));
+        assert_eq!(
+            first(&mixed.at(0.1).unwrap()),
+            Rgb8Pixel::new(0x4d, 0x49, 0x4a)
+        );
+    }
+
+    #[test]
+    fn towards_no_background_it_goes_through_the_same_half_then_the_page() {
+        let mixed = Mixed::to_page(&Image::from_rgb8(plain(4, 0x80))).unwrap();
+        for fade in [0.125, 0.5] {
+            let half = mixed.at(fade).unwrap().to_rgb8().unwrap();
+            assert_eq!((half.width(), half.height()), (4, 4));
+            assert!(
+                half.as_slice()
+                    .iter()
+                    .all(|p| *p == Rgb8Pixel::new(0x4d, 0x49, 0x4a))
+            );
+        }
+        assert!(mixed.at(0.625).is_none());
+        assert!(mixed.at(1.0).is_none());
+        assert!(Mixed::to_page(&Image::default()).is_none());
     }
 
     #[test]

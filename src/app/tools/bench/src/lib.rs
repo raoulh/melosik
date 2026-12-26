@@ -6,8 +6,8 @@ use std::time::Duration;
 
 pub const USAGE: &str = "\
 usage: melosik-bench [options]
-  --scene NAME         slide, list, grid, clock, queue, menu, fade, bars, sheet, change, tick
-                       or all (default: all)
+  --scene NAME         slide, list, grid, clock, queue, menu, fade, bars, sheet, change, tick,
+                       uncover or all (default: all)
   --backend NAME       offscreen (bench platform, no display), linuxkms, winit…
                        (default: Slint's choice)
   --size WxH           window size, offscreen and winit (default: 720x720)
@@ -38,10 +38,11 @@ pub enum Scene {
     Sheet,
     Change,
     Tick,
+    Uncover,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 11] = [
+    pub const ALL: [Scene; 12] = [
         Scene::Slide,
         Scene::List,
         Scene::Grid,
@@ -53,6 +54,7 @@ impl Scene {
         Scene::Sheet,
         Scene::Change,
         Scene::Tick,
+        Scene::Uncover,
     ];
 
     pub fn name(self) -> &'static str {
@@ -68,6 +70,7 @@ impl Scene {
             Scene::Sheet => "sheet",
             Scene::Change => "change",
             Scene::Tick => "tick",
+            Scene::Uncover => "uncover",
         }
     }
 
@@ -85,6 +88,7 @@ impl Scene {
             Scene::Sheet => 8,
             Scene::Change => 9,
             Scene::Tick => 10,
+            Scene::Uncover => 11,
         }
     }
 
@@ -285,9 +289,13 @@ pub fn scene_offset(scene: Scene, t: f32, side: f32, content: f32) -> f32 {
     match scene {
         Scene::Slide | Scene::Queue | Scene::Menu => ping_pong(t, side / 0.3, side),
         Scene::List | Scene::Grid => ping_pong(t, 1.5 * side, content - side),
-        Scene::Clock | Scene::Fade | Scene::Bars | Scene::Sheet | Scene::Change | Scene::Tick => {
-            0.0
-        }
+        Scene::Clock
+        | Scene::Fade
+        | Scene::Bars
+        | Scene::Sheet
+        | Scene::Change
+        | Scene::Tick
+        | Scene::Uncover => 0.0,
     }
 }
 
@@ -330,7 +338,7 @@ pub fn change_at(frame: u32, fade: Pace, rise: Pace) -> Change {
     }
 }
 
-/// Elapsed time of a track of `total` seconds, `m:ss`.
+/// Elapsed time of `seconds`, `m:ss`.
 pub fn elapsed_text(seconds: u32) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
@@ -664,11 +672,11 @@ mod tests {
             names,
             [
                 "slide", "list", "grid", "clock", "queue", "menu", "fade", "bars", "sheet",
-                "change", "tick"
+                "change", "tick", "uncover"
             ]
         );
         let indices: Vec<_> = Scene::ALL.iter().map(|s| s.index()).collect();
-        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     }
 
     #[test]

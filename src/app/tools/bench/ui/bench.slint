@@ -289,7 +289,8 @@ component MenuPage inherits Backdrop {
 export component Bench inherits Window {
     // 0 page slide, 1 list, 2 grid, 3 clock, 4 slide from the playing page to the queue,
     // 5 slide back from the queue to the menu, 6 change of track, 7 rise of the waveform,
-    // 8 rise of the menu of an item, 9 whole change of track, 10 a second of playback.
+    // 8 rise of the menu of an item, 9 whole change of track, 10 a second of playback,
+    // 11 change to a track without a cover, then back.
     in property <int> scene: 3;
     // Horizontal offset of the slide, or vertical offset of the list and the grid.
     in property <length> offset: 0px;
@@ -306,6 +307,9 @@ export component Bench inherits Window {
     in property <TrackData> now-track;
     in property <TimeData> now-time;
     in property <image> old-cover;
+    in property <bool> has-cover: true;
+    in property <bool> had-cover: true;
+    in property <bool> has-backdrop: true;
     in property <[float]> heights;
     in property <[float]> old-heights;
     in property <float> fade: 1;
@@ -464,17 +468,17 @@ export component Bench inherits Window {
             track: root.now-track;
             time: root.now-time;
             cover: root.cover;
-            has-cover: true;
+            has-cover: root.has-cover;
             backdrop: root.backdrop;
-            has-backdrop: true;
+            has-backdrop: root.has-backdrop;
             old-cover: root.old-cover;
-            had-cover: true;
+            had-cover: root.had-cover;
             fade: root.fade;
             wave-shown: true;
             wave-heights: root.heights;
             wave-played: root.played;
-            wave-was-shown: root.scene == 6 || root.scene == 9;
-            wave-from: root.scene == 6 || root.scene == 9 ? root.old-heights : [];
+            wave-was-shown: root.scene == 6 || root.scene == 9 || root.scene == 11;
+            wave-from: root.scene == 6 || root.scene == 9 || root.scene == 11 ? root.old-heights : [];
             wave-rise: root.rise;
         }
 

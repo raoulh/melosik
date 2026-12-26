@@ -46,6 +46,12 @@ fn surface(areas: &[Area]) -> i32 {
         .sum()
 }
 
+fn touch(areas: &[Area], zone: Zone) -> bool {
+    areas.iter().any(|&(x, y, width, height)| {
+        x < zone.2 && x + width > zone.0 && y < zone.3 && y + height > zone.1
+    })
+}
+
 fn covers_page(areas: &[Area]) -> bool {
     surface(areas) == PAGE.2 * PAGE.3
 }
@@ -69,6 +75,7 @@ fn a_second_draws_the_elapsed_time_and_the_bar_reached() {
         let before = rig.ui.get_wave_played();
         let areas = damage(|| rig.step(None, START + MS(1000 * second)));
         within(&areas, &[ELAPSED, WAVE]);
+        assert!(touch(&areas, ELAPSED), "second {second}");
         let bars: Vec<Area> = areas.iter().copied().filter(|a| a.0 >= WAVE.0).collect();
         if rig.ui.get_wave_played() == before {
             idle += 1;
@@ -88,7 +95,7 @@ fn a_second_of_the_plain_bar_draws_nothing_else() {
     let mut rig = Rig::new();
     for second in 2..6 {
         let areas = damage(|| rig.step(None, START + MS(1000 * second)));
-        assert!(!areas.is_empty(), "second {second}");
+        assert!(touch(&areas, ELAPSED), "second {second}");
         within(&areas, &[ELAPSED, PLAIN_BAR]);
     }
 }
@@ -134,6 +141,7 @@ fn a_title_under_the_same_cover_draws_the_texts_and_the_times() {
         rig.step(None, at);
     });
     assert_eq!(rig.title(), "two");
+    assert!(touch(&areas, TEXTS));
     within(&areas, &[TEXTS, TIMES]);
 }
 
@@ -162,6 +170,8 @@ fn fade_frames(rig: &mut Rig, set: Option<CoverPixels>, start: Duration, cover: 
         if covers_page(&areas) {
             whole += 1;
         } else {
+            // The last frame only frees the old images.
+            assert!(touch(&areas, cover) || rig.ui.get_fade() >= 1.0);
             within(&areas, &[cover]);
         }
         match rig.next(at) {
@@ -190,5 +200,19 @@ fn a_step_of_the_fade_draws_the_cover_and_two_the_background() {
         let whole = fade_frames(&mut rig, Some(two), at + MS(100), zone);
         assert_eq!(rig.ui.get_fade(), 1.0);
         assert_eq!(whole, if mixed { 2 } else { 1 }, "{page:?}");
+    }
+}
+
+#[test]
+fn a_fade_to_no_cover_draws_the_background_twice() {
+    for (page, zone) in [(Page::NowPlaying, PLAYING_COVER), (Page::Clock, CARD_COVER)] {
+        let mut rig = Rig::new();
+        if page != Page::NowPlaying {
+            rig.rest_on(page, START + MS(1000));
+        }
+        let at = START + MS(2000);
+        rig.play(&song("bare", None), at);
+        assert_eq!(fade_frames(&mut rig, None, at, zone), 2, "{page:?}");
+        assert!(rig.ui.get_fade() >= 1.0 && !rig.ui.get_has_backdrop());
     }
 }

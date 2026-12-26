@@ -97,10 +97,12 @@ thread:
   last and the new one, for the [change of track](#change-of-track).
 - **Next cover.** The cover of the next track of the queue is asked 3 s after its predecessor
   started (`AHEAD_AFTER`) and prepared at the lowest priority. The thread keeps the set and hands
-  it over when that track starts, without another read nor preparation. It is dropped by a new
-  screen size, and by a track that shows another cover. None is asked while the current cover is
-  read, prepared or late, nor while another next one is prepared: the memory bound counts one
-  file of each.
+  it over when that track starts, without another preparation; the io thread still reads its file
+  then, from the cache or from the network. It is dropped by a new screen size, and by a track
+  that shows another cover; one still waiting for its turn is then not prepared at all. A next
+  cover that fails, or whose set a resize dropped, is not asked again before the change of track.
+  None is asked while the current cover is read, prepared or late, nor while another next one is
+  prepared: the memory bound counts one file of each.
 - **Hand-over**: the three pixel buffers go through the UI bridge, which keeps only the latest
   and shares the wake of the other updates. The UI thread only swaps the images; the old cover
   stays shown until the new one is ready, then the new one
@@ -164,7 +166,8 @@ decodes block by block: only its metadata can have it refused.
 The art and `thumbs` threads prepare one cover at a time, by turns, so that their peaks never
 add. When several wait, Now Playing's cover goes first, then the thumbnails, then the cover of the
 next track, which moves up when a current cover waits behind it on the art thread. A preparation
-in progress is not interrupted, so Now Playing waits for one at most. A panic gives the turn back.
+in progress is not interrupted, so Now Playing waits for one at most: a cover no longer wanted
+when its turn comes gives it back at once. A panic gives the turn back.
 
 ### Thumbnails
 
@@ -250,6 +253,8 @@ window never has three. Its buffers are freed with their last reference: whether
 screen, drawn before the change, keeps one until it is drawn again is not checked.
 
 The half-way background takes the place of the old one, which the window drops at the first step.
+Towards a track without a cover there is no new set, so that fade holds less: the half-way image is
+mixed from the background shown, and freed when the fade ends or is cut short.
 Only one exists: while the last one is still alive, the next set comes without it and its
 background changes in one frame. A set ready for the next track and one the UI thread has not
 taken do exist together, when a track is skipped before the next set is drawn, but no file of the
@@ -283,15 +288,19 @@ is drawn at every frame today, whatever changed ([Board results](#board-results)
   before when the next one is not known or not ready: a radio, repeat one, the last track of the
   queue, a skip within the first seconds, a jump elsewhere in the queue.
 - **The cover fades in its square**, over the 8 steps, and only that square is redrawn.
-- **The background never blends on the UI thread.** It covers the window, so blending it at each
-  step cost a full-screen blend per step. It goes through two opaque images instead, each drawn
-  once: the half-way one, mixed by the art thread, at the first step, and the new one from the
-  middle of the fade. More steps would cost one more frame of the whole window and one more image
+- **The background is never blended at each step.** It covers the window, so that cost a
+  full-screen blend per step. It goes through two opaque images instead, each drawn once: the
+  half-way one, mixed by the art thread, at the first step, and the new one from the middle of
+  the fade. More steps would cost one more frame of the whole window and one more image
   of 3.3 MiB each, for a background that is blurred and dark. Without a half-way image, it is
   replaced in one frame, at the first step: a set prepared before another one was shown, at
-  another size, or while the last half-way image is still used. So is the background before a
-  track without a cover, for which the art thread hands over no set: the cover still fades to the
-  missing state, over the plain color of the page.
+  another size, or while the last half-way image is still used, and a cover that comes after the
+  2 s wait, mixed from the background that the page has left since.
+- **Towards "no cover"**, the art thread hands over no set. The page has one plain color, so the
+  half-way image takes one pass over the bytes of the background shown: the UI thread does it
+  once, at the first step, when the fade is seen and a background is shown. From the middle of
+  the fade, the page has its plain color alone. The `uncover` scene of the bench measures that
+  pass (not yet measured on the board).
 - **Three rectangles.** Slint's partial renderer keeps three dirty rectangles and merges the
   others into the one that grows least, in the order of the elements. The order of the elements
   of Now Playing keeps the texts, the times and the bar in small separate rectangles; moving one
@@ -1629,6 +1638,7 @@ Scenes (`--scene`, default `all`, one after the other):
 | `bars` | the same page, its bars between the plain bar and their height | waveform that comes during the track |
 | `change` | the same page: texts, cover, background and waveform of another track, then the 8 steps of the fade | the frames of a change of track, one by one |
 | `tick` | the same page, its elapsed time and its played part | each second of playback |
+| `uncover` | the same page, from a track to one without a cover, then back; the background is mixed by the code of the app | a track without a cover |
 | `sheet` | the sheet of an item at its full height, three keys and more rows than it shows, rises and falls over a page of rows under its veil, with the animation of the app | menu of an item |
 
 `fade` and `bars` go back and forth at the speed of the theme tokens but draw a new step at
@@ -1637,6 +1647,9 @@ app asks for. `sheet` must hold 40 fps on the board, with a 95th percentile unde
 while a FLAC plays, and is compared with `menu` in the same run. If it does not, the veil is painted
 in a frame of its own, before or after the slide; if that is not enough, the sheet shows without a
 slide.
+
+In `uncover`, one frame in 32 mixes a background on the UI thread: read its maximum, not its mean.
+Off-screen, the time of that frame counts the mixing.
 
 Per scene, the bench reports on the console, and appends to the CSV (`--csv`):
 
@@ -1904,6 +1917,9 @@ saturates the core under load (system CPU 100 %). Decisions: RV1106 kept (D-26),
 pre-rendered glyphs (D-27).
 
 #### Change of track, 2026-12-25
+
+These scenes only draw Now Playing. They leave out the model, the timers, the network and the art
+thread of the app: read `change` as a minimum.
 
 Pico Ultra W, board image of the project (Buildroot, glibc), app stopped, no audio load,
 720×720, pre-rendered font, 320 frames. The same bench scenes were built on the code before and

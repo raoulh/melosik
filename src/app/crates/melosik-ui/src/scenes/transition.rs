@@ -26,10 +26,11 @@ impl Midway {
                     })
                     .map(|set| CoverPixels::from(&set));
                 ui.set_had_cover(before.is_some());
-                if let Some(after) = ui.get_backdrop().to_rgb8() {
-                    let from = before.as_ref().map(|set| &set.backdrop);
-                    ui.set_backdrop(blend::between(from, &after, step));
-                }
+                let from = before.as_ref().map(|set| &set.backdrop);
+                let to = ui.get_backdrop().to_rgb8();
+                let backdrop = blend::between(from, to.as_ref(), step);
+                ui.set_has_backdrop(backdrop.is_some());
+                ui.set_backdrop(backdrop.unwrap_or_default());
                 if let Some(set) = before {
                     ui.set_old_cover(Image::from_rgb8(set.cover));
                     ui.set_old_clock_cover(Image::from_rgb8(set.card));
@@ -140,6 +141,14 @@ pub(super) fn all() -> Vec<Scene> {
             song(),
             Some(Art::Warm),
             Midway::Fade(0.5, None),
+        ),
+        of(
+            "clock-fade-to-no-cover",
+            clock,
+            en,
+            song(),
+            None,
+            from(Art::Warm),
         ),
         of(
             "now-rise",

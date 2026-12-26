@@ -8,11 +8,12 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use melosik_bench::{
-    Command, FrameStats, Options, Pace, Record, Scene, USAGE, change_at, clock_text, compute_scale,
-    elapsed_text, frame_stats, parse_proc_cpu_ticks, parse_status_kib, parse_system_ticks,
-    picture_rgb, ping_pong, proc_cpu_percent, scene_offset, sheet_open, square_side,
-    system_cpu_percent,
+    Change, Command, FrameStats, Options, Pace, Record, Scene, USAGE, change_at, clock_text,
+    compute_scale, elapsed_text, frame_stats, parse_proc_cpu_ticks, parse_status_kib,
+    parse_system_ticks, picture_rgb, ping_pong, proc_cpu_percent, scene_offset, sheet_open,
+    square_side, system_cpu_percent,
 };
+use melosik_ui::transition::half_to_page;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
 use slint::{
@@ -159,6 +160,8 @@ struct Geometry {
     rise: Pace,
     slide_seconds: f32,
     tracks: [Track; 2],
+    /// Half way between the page without a background and that of the first track.
+    half_page: Image,
 }
 
 /// Sizes the UI for a `width`×`height` window and loads the pictures, decoded once at their
@@ -193,8 +196,17 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
         fade,
         rise,
         slide_seconds: ui.global::<UiTheme>().get_slide_time() as f32 / 1000.0,
+        half_page: half_page(&tracks[0].backdrops[1]),
         tracks,
     }
+}
+
+/// Mixed by the app itself, so that its pass over the background is the one measured.
+fn half_page(background: &Image) -> Image {
+    background
+        .to_rgb8()
+        .map(|background| Image::from_rgb8(half_to_page(&background)))
+        .unwrap_or_default()
 }
 
 /// Loads the app's Now playing page with two tracks. Returns the pace the app gives to a fade
@@ -255,6 +267,37 @@ fn show_track(ui: &Bench, tracks: &[Track; 2], index: u32, fade: f32) {
     ui.set_old_heights(old.heights.clone());
 }
 
+/// The first track alternates with one that has no cover. As in the app, the way to the page
+/// without a background is mixed in its first frame, and the way back is mixed ahead.
+fn show_uncover(ui: &Bench, geo: &Geometry, change: Change) {
+    let bare = change.track.is_multiple_of(2);
+    let track = &geo.tracks[0];
+    if ui.get_has_cover() == bare {
+        ui.set_has_cover(!bare);
+        ui.set_had_cover(bare);
+        ui.set_cover(track.cover.clone());
+        ui.set_old_cover(track.cover.clone());
+        ui.set_backdrop(if bare {
+            half_page(&track.backdrops[1])
+        } else {
+            geo.half_page.clone()
+        });
+        ui.set_has_backdrop(true);
+    }
+    if change.fade > 0.5 {
+        ui.set_has_backdrop(!bare);
+        ui.set_backdrop(if bare {
+            Image::default()
+        } else {
+            track.backdrops[1].clone()
+        });
+    }
+    ui.set_heights(track.heights.clone());
+    ui.set_old_heights(geo.tracks[1].heights.clone());
+    ui.set_fade(change.fade);
+    ui.set_rise(change.rise);
+}
+
 /// `frame` counts the frames of the scene from 0, for the scenes whose frames are the steps the
 /// app draws, whatever time they take.
 fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32) {
@@ -284,6 +327,9 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32
             show_track(ui, &geo.tracks, change.track, change.fade);
             ui.set_fade(change.fade);
             ui.set_rise(change.rise);
+        }
+        Scene::Uncover => {
+            show_uncover(ui, geo, change_at(frame, geo.fade, geo.rise));
         }
         Scene::Tick => {
             let elapsed = frame % TRACK_SECONDS;
@@ -381,9 +427,15 @@ fn run_offscreen(opts: &Options, variant: &str) -> Res<Vec<Record>> {
             } else {
                 OFFSCREEN_FRAME * i
             };
+            let applied = Instant::now();
             apply_frame(&ui, &geo, scene, t, i);
             slint::platform::update_timers_and_animations();
-            let start = Instant::now();
+            // Mixing the background is part of the frame there.
+            let start = if scene == Scene::Uncover {
+                applied
+            } else {
+                Instant::now()
+            };
             if render(&mut buffer) {
                 times.push(start.elapsed());
             }
@@ -416,6 +468,8 @@ struct DisplayRun {
     started: bool,
     scene_start: Instant,
     last_tick: Option<Instant>,
+    /// Number of the next frame of the scene. One more than the times: the first has none.
+    frame: u32,
     times: Vec<Duration>,
     sampler: Sampler,
     records: Vec<Record>,
@@ -450,6 +504,7 @@ fn run_display(opts: &Options, variant: &str) -> Res<Vec<Record>> {
         started: false,
         scene_start: Instant::now(),
         last_tick: None,
+        frame: 0,
         times: Vec::new(),
         sampler: Sampler::start(),
         records: Vec::new(),
@@ -483,8 +538,8 @@ fn run_display(opts: &Options, variant: &str) -> Res<Vec<Record>> {
         }
         let scene = st.scenes[st.current];
         if now - st.scene_start < duration {
-            let frame = st.times.len() as u32;
-            apply_frame(&ui, &geo, scene, now - st.scene_start, frame);
+            apply_frame(&ui, &geo, scene, now - st.scene_start, st.frame);
+            st.frame += 1;
             if let Some(last) = st.last_tick.replace(now)
                 && scene != Scene::Clock
             {
@@ -506,6 +561,7 @@ fn run_display(opts: &Options, variant: &str) -> Res<Vec<Record>> {
         timer.set_interval(interval(next));
         st.times.clear();
         st.last_tick = None;
+        st.frame = 0;
         st.scene_start = Instant::now();
         st.sampler = Sampler::start();
     });

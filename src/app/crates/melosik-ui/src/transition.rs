@@ -1,6 +1,6 @@
 //! The soft change of track on Now Playing and the Clock: the new cover fades in over the old
-//! one, the background goes through one half-way image mixed ahead, the bars of the waveform rise
-//! from the plain progress bar.
+//! one, the background goes through one half-way image, the bars of the waveform rise from the
+//! plain progress bar.
 //!
 //! Stepped by the caller's timer and not by Slint's `animate`, which redraws at every refresh
 //! of the screen: here the theme bounds the number of frames, and a late one skips steps.
@@ -15,8 +15,8 @@ use crate::{AppWindow, CoverPixels, Model, Page, Theme, set_cover_pixels};
 
 pub(crate) mod blend;
 
-pub use blend::Blend;
 use blend::Mixed;
+pub use blend::{Blend, half_to_page};
 
 /// How long the old cover, and the title that goes with it, stay for a cover that does not come.
 pub const COVER_WAIT: Duration = Duration::from_secs(2);
@@ -131,7 +131,7 @@ pub struct Transition {
     /// How far the bars that stay with that cover were played.
     held_played: Option<i32>,
     fade: Option<Run>,
-    /// The backgrounds of that fade, when they could be mixed ahead.
+    /// The backgrounds of that fade; `None` when they change in one frame.
     backdrops: Option<Mixed>,
     bars: Option<Bars>,
     bars_before: Option<Bars>,
@@ -367,9 +367,11 @@ pub fn follow(
             ui.set_old_cover(ui.get_cover());
             ui.set_old_clock_cover(ui.get_clock_cover());
             ui.set_had_cover(had_cover);
-            transition.backdrops = covers
-                .as_ref()
-                .and_then(|c| Mixed::new(c, &ui.get_backdrop()));
+            let shown = ui.get_backdrop();
+            transition.backdrops = match &covers {
+                Some(covers) => Mixed::new(covers, &shown),
+                None => Mixed::to_page(&shown),
+            };
         } else if !same {
             transition.backdrops = None;
         }
@@ -393,8 +395,13 @@ fn end_backdrops(ui: &AppWindow, transition: &mut Transition) {
     if transition.fade.is_none()
         && let Some(backdrops) = transition.backdrops.take()
     {
-        ui.set_backdrop(backdrops.at(1.0));
+        set_background(ui, backdrops.at(1.0));
     }
+}
+
+fn set_background(ui: &AppWindow, shown: Option<Image>) {
+    ui.set_has_backdrop(shown.is_some());
+    ui.set_backdrop(shown.unwrap_or_default());
 }
 
 /// LMS gives each track of an album its own cover id: only the pixels tell it is one cover.
@@ -424,7 +431,7 @@ pub(crate) fn show(ui: &AppWindow, model: &Model, at: Duration) {
         ui.set_had_cover(false);
     }
     if let Some(backdrops) = &model.transition.backdrops {
-        ui.set_backdrop(backdrops.at(fade));
+        set_background(ui, backdrops.at(fade));
     }
     let wave = model.wave_view(at);
     ui.set_wave_shown(wave.shown);

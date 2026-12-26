@@ -1,23 +1,132 @@
-//! The battery charge as shown: the gauge percent follows the voltage, which sags under the
-//! amplifier's peaks, so readings taken while the current moves are left out.
+//! The state of the battery, as told to the screen and to the rest of the app. The gauge only
+//! gives a voltage and a current: the voltage sags under the amplifier's peaks and says nothing
+//! of the charge while the charger raises it.
 
 use std::collections::VecDeque;
+use std::io;
+use std::time::Duration;
 
-use melosik_core::BatteryReading;
+use melosik_core::{BatteryReading, BatteryState, BatteryView, PowerSource, UiUpdate};
+use melosik_hal::Gauge;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+use tokio::time::MissedTickBehavior;
 
-/// Readings averaged; with a 30 s poll, about four minutes.
+use crate::{Blocking, READ_TIMEOUT};
+
+/// Readings averaged: 80 s at the default period.
 pub const WINDOW: usize = 8;
 /// A current step larger than this between two readings is a load change, not the charge.
 pub const STABLE_MA: i32 = 150;
+/// A full battery kept on the charger still takes a small current.
+pub const CHARGING_MA: i32 = 50;
+/// Readings the mean must hold before the battery can be low.
+pub const LOW_READINGS: usize = 3;
+/// Percent above the low bound that ends it, so that it does not come and go around the bound.
+pub const LOW_MARGIN: u8 = 3;
+/// Failed readings in a row before the gauge counts as lost.
+pub const LOST_AFTER: u32 = 3;
+/// Percent between two lines of the log.
+const LOG_STEP: u8 = 10;
 
-#[derive(Default)]
-pub struct Smoothed {
-    percents: VecDeque<u8>,
-    last_ma: Option<i32>,
+/// The gauge the config describes, and what [`start`] needs to follow it.
+pub struct Battery {
+    pub gauge: Box<dyn Gauge>,
+    /// The config key that points at the gauge, quoted when it does not answer.
+    pub setting: String,
+    /// Must not be zero; the config sets its floor.
+    pub period: Duration,
+    pub low_percent: u8,
 }
 
-impl Smoothed {
-    pub fn push(&mut self, reading: &BatteryReading) -> Option<u8> {
+/// A gauge opened at its first reading and again after each failure: its driver may come late,
+/// or come back under another number.
+pub struct Reopened<G, F> {
+    open: F,
+    gauge: Option<G>,
+}
+
+impl<G: Gauge, F: FnMut() -> io::Result<G> + Send> Reopened<G, F> {
+    pub fn new(open: F) -> Self {
+        Self { open, gauge: None }
+    }
+}
+
+impl<G: Gauge, F: FnMut() -> io::Result<G> + Send> Gauge for Reopened<G, F> {
+    fn read(&mut self) -> io::Result<BatteryReading> {
+        let mut gauge = match self.gauge.take() {
+            Some(gauge) => gauge,
+            None => (self.open)()?,
+        };
+        let reading = gauge.read()?;
+        self.gauge = Some(gauge);
+        Ok(reading)
+    }
+}
+
+/// Turns the readings, good or failed, into what is true of the battery.
+pub struct Tracker {
+    low_percent: u8,
+    /// The readings of the current state only.
+    percents: VecDeque<u8>,
+    last_ma: Option<i32>,
+    failures: u32,
+    view: Option<BatteryView>,
+}
+
+impl Tracker {
+    pub fn new(low_percent: u8) -> Self {
+        Self {
+            low_percent,
+            percents: VecDeque::with_capacity(WINDOW),
+            last_ma: None,
+            failures: 0,
+            view: None,
+        }
+    }
+
+    /// `None` until the gauge has answered once or counts as lost.
+    pub fn view(&self) -> Option<BatteryView> {
+        self.view
+    }
+
+    pub fn answered(&mut self, reading: &BatteryReading) {
+        self.failures = 0;
+        let state = state(reading);
+        self.enter(state);
+        if matches!(state, BatteryState::OnBattery | BatteryState::Unknown) {
+            self.keep(reading);
+        }
+        let was_low = self.view.is_some_and(|v| v.low);
+        self.view = Some(BatteryView {
+            state,
+            percent: self.mean_without(None),
+            low: self.low(was_low),
+        });
+    }
+
+    pub fn failed(&mut self) {
+        self.failures = self.failures.saturating_add(1);
+        if self.failures >= LOST_AFTER {
+            self.enter(BatteryState::NotResponding);
+        }
+    }
+
+    /// A new state starts from nothing: the voltage of the previous one is not comparable.
+    fn enter(&mut self, state: BatteryState) {
+        if self.view.is_some_and(|v| v.state == state) {
+            return;
+        }
+        self.percents.clear();
+        self.last_ma = None;
+        self.view = Some(BatteryView {
+            state,
+            percent: None,
+            low: false,
+        });
+    }
+
+    fn keep(&mut self, reading: &BatteryReading) {
         let stable = match (self.last_ma, reading.current_ma) {
             (Some(before), Some(now)) => before.abs_diff(now) <= STABLE_MA.unsigned_abs(),
             _ => true,
@@ -29,13 +138,112 @@ impl Smoothed {
             }
             self.percents.push_back(reading.percent.min(100));
         }
-        self.percent()
     }
 
-    pub fn percent(&self) -> Option<u8> {
-        let n = u32::try_from(self.percents.len()).ok().filter(|n| *n > 0)?;
+    /// Judged without the reading that speaks most for the change, so that one bad reading
+    /// never makes it, even without a current to leave it out by.
+    fn low(&self, was_low: bool) -> bool {
+        if self.percents.len() < LOW_READINGS {
+            return false;
+        }
+        if was_low {
+            let highest = self.percents.iter().max().copied();
+            self.mean_without(highest)
+                .is_some_and(|p| p <= self.low_percent.saturating_add(LOW_MARGIN))
+        } else {
+            let lowest = self.percents.iter().min().copied();
+            self.mean_without(lowest)
+                .is_some_and(|p| p <= self.low_percent)
+        }
+    }
+
+    /// Rounded to the nearest percent.
+    fn mean_without(&self, left_out: Option<u8>) -> Option<u8> {
         let sum: u32 = self.percents.iter().map(|p| u32::from(*p)).sum();
+        let sum = sum - left_out.map_or(0, u32::from);
+        let n = u32::try_from(self.percents.len()).ok()? - u32::from(left_out.is_some());
+        if n == 0 {
+            return None;
+        }
         u8::try_from((sum + n / 2) / n).ok()
+    }
+}
+
+fn state(reading: &BatteryReading) -> BatteryState {
+    match (reading.current_ma, reading.source) {
+        (None, _) | (_, PowerSource::Unknown) => BatteryState::Unknown,
+        (Some(ma), _) if ma > CHARGING_MA => BatteryState::Charging,
+        (_, PowerSource::Battery) => BatteryState::OnBattery,
+        (_, PowerSource::Mains) => BatteryState::Mains,
+    }
+}
+
+/// Follows the gauge from an io task. The latest state is in the returned channel, `None` until
+/// something is known; `tell` gets each change. Without a battery nothing runs.
+pub fn start(
+    tasks: &mut JoinSet<()>,
+    battery: Option<Battery>,
+    tell: impl Fn(UiUpdate) + Send + 'static,
+) -> watch::Receiver<Option<BatteryView>> {
+    let (latest, told) = watch::channel(None);
+    if let Some(battery) = battery {
+        tasks.spawn(follow(battery, latest, tell));
+    }
+    told
+}
+
+async fn follow(
+    battery: Battery,
+    latest: watch::Sender<Option<BatteryView>>,
+    tell: impl Fn(UiUpdate),
+) {
+    let mut gauge = Blocking::new(battery.gauge, READ_TIMEOUT, |g| g.read());
+    let mut tracker = Tracker::new(battery.low_percent);
+    let mut logged = None;
+    let mut ticks = tokio::time::interval(battery.period);
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        ticks.tick().await;
+        let failure = match gauge.read().await {
+            Ok(reading) => {
+                tracing::debug!(?reading, "battery");
+                tracker.answered(&reading);
+                None
+            }
+            Err(e) => {
+                tracker.failed();
+                Some(e)
+            }
+        };
+        let view = tracker.view();
+        let changed = latest.send_if_modified(|latest| {
+            let changed = *latest != view;
+            *latest = view;
+            changed
+        });
+        let Some(view) = view.filter(|_| changed) else {
+            continue;
+        };
+        if worth_a_line(logged, view) {
+            logged = Some(view);
+            match failure {
+                Some(e) => tracing::warn!("battery: {} does not answer: {e}", battery.setting),
+                None => tracing::info!(
+                    state = ?view.state, percent = view.percent, low = view.low, "battery"
+                ),
+            }
+        }
+        tell(UiUpdate::Battery(Some(view)));
+    }
+}
+
+fn worth_a_line(logged: Option<BatteryView>, view: BatteryView) -> bool {
+    let Some(last) = logged.filter(|last| last.state == view.state) else {
+        return true;
+    };
+    match (last.percent, view.percent) {
+        (Some(before), Some(now)) => before.abs_diff(now) >= LOG_STEP,
+        _ => false,
     }
 }
 

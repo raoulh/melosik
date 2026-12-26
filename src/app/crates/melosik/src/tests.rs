@@ -249,7 +249,6 @@ code = "KEY_ENTER"
         for setting in [
             format!(r#"backlight.path = "{tmp}/sys/class/backlight/backlight""#),
             format!(r#"light_sensor.path = "{tmp}/sys/bus/iio/devices/iio:device0""#),
-            r#"battery.hwmon_name = "ina219""#.into(),
             format!(r#"rtc.device = "{tmp}/dev/rtc0""#),
             format!(r#"inputs.snooze.chip = "{tmp}/dev/gpiochip1", inputs.snooze.line = 0"#),
             r#"inputs.standby.line_name = "STANDBY""#.into(),
@@ -258,18 +257,19 @@ code = "KEY_ENTER"
         ] {
             assert!(log.contains(&setting), "{setting} missing from:\n{log}");
         }
-        assert_eq!(log.matches(" WARN ").count(), 8, "{log}");
+        assert_eq!(log.matches(" WARN ").count(), 7, "{log}");
         assert_eq!(log.matches("; retrying").count(), 4, "{log}");
         assert_eq!(hw.inputs.len(), 4, "a device missing at boot is retried");
         assert!(hw.keyboard.is_none());
         assert!(hw.backlight.is_none() && hw.light.is_none());
-        assert!(hw.gauge.is_none() && hw.rtc.is_none());
+        assert!(hw.rtc.is_none());
+        assert!(hw.gauge.is_some(), "a gauge is looked for at each reading");
         let functions: Vec<_> = hw
             .disabled
             .iter()
             .map(|line| line.split(':').next().unwrap())
             .collect();
-        assert_eq!(functions, ["backlight", "light_sensor", "battery", "rtc"]);
+        assert_eq!(functions, ["backlight", "light_sensor", "rtc"]);
         let served = tokio::time::timeout(
             Duration::from_millis(50),
             serve(hw, unread(), JoinSet::new()),
@@ -490,13 +490,14 @@ device = "/dev/rtc0"
             (light.read_lux().unwrap(), *period),
             (12.5, Duration::from_millis(100))
         );
-        let (gauge, period) = hw.gauge.as_mut().unwrap();
-        let reading = gauge.read().unwrap();
+        let battery = hw.gauge.as_mut().unwrap();
+        let reading = battery.gauge.read().unwrap();
         assert_eq!(reading.voltage_mv, 11000);
         // The board reports discharge as positive: -200 raw is 200 mA into the battery.
         assert_eq!(reading.current_ma, Some(200));
         assert_eq!(reading.source, melosik_core::PowerSource::Mains);
-        assert_eq!(*period, Duration::from_secs(1));
+        assert_eq!(battery.period, Duration::from_secs(1));
+        assert_eq!(battery.low_percent, 20);
         assert!(hw.rtc.is_some());
         let served = tokio::time::timeout(
             Duration::from_millis(50),
@@ -524,7 +525,7 @@ mod running {
              current_sign = \"{sign}\"\nempty_mv = 9000\nfull_mv = 12600\npoll_s = 1\n"
         );
         let (mut hw, _) = logged(|| hardware::open(&config(&text), &roots(d)));
-        hw.gauge.as_mut().unwrap().0.read().unwrap()
+        hw.gauge.as_mut().unwrap().gauge.read().unwrap()
     }
 
     #[test]
@@ -717,38 +718,6 @@ mod running {
         assert!(first.contains("panic"), "{first}");
         let then = sensor.read().await.unwrap_err().to_string();
         assert!(then.contains("lost"), "{then}");
-    }
-
-    #[test]
-    fn served_battery_percent_ignores_a_dip_under_an_amp_peak() {
-        use melosik_core::{BatteryReading, PowerSource};
-        use melosik_testkit::fake::FakeGauge;
-        let reading = |percent, current_ma| {
-            Ok(BatteryReading {
-                voltage_mv: 11000,
-                current_ma: Some(current_ma),
-                source: PowerSource::Battery,
-                percent,
-            })
-        };
-        let gauge = FakeGauge::new([reading(80, -300), reading(10, -2500), reading(80, -300)]);
-        let hw = Hardware {
-            gauge: Some((Box::new(gauge), Duration::from_millis(10))),
-            ..Hardware::default()
-        };
-        let rt = io_runtime(2).unwrap();
-        let (served, log) = logged(|| {
-            rt.block_on(async {
-                tokio::time::timeout(
-                    Duration::from_millis(300),
-                    serve(hw, unread(), JoinSet::new()),
-                )
-                .await
-            })
-        });
-        assert!(served.is_err(), "serve runs until the app stops");
-        assert_eq!(log.matches("battery percent=").count(), 1, "{log}");
-        assert!(log.contains("battery percent=80"), "{log}");
     }
 
     #[test]

@@ -1,58 +1,548 @@
-use melosik_core::{BatteryReading, PowerSource};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, mpsc};
+
+use melosik_testkit::fake::FakeGauge;
+use tokio::time::{advance, sleep};
 
 use super::*;
+use crate::tests::{config, logged};
+use crate::{Roots, hardware};
 
+/// As the gauge tells it: on battery when the current leaves it, unknown without a current.
 fn reading(percent: u8, current_ma: Option<i32>) -> BatteryReading {
     BatteryReading {
         voltage_mv: 11_000,
         current_ma,
-        source: PowerSource::Battery,
+        source: match current_ma {
+            None => PowerSource::Unknown,
+            Some(ma) if ma < -10 => PowerSource::Battery,
+            Some(_) => PowerSource::Mains,
+        },
         percent,
     }
 }
 
-#[test]
-fn nothing_before_the_first_reading() {
-    assert_eq!(Smoothed::default().percent(), None);
+fn view(state: BatteryState, percent: Option<u8>, low: bool) -> BatteryView {
+    BatteryView {
+        state,
+        percent,
+        low,
+    }
+}
+
+fn on_battery(percent: u8) -> BatteryView {
+    view(BatteryState::OnBattery, Some(percent), false)
+}
+
+const LOST: BatteryView = BatteryView {
+    state: BatteryState::NotResponding,
+    percent: None,
+    low: false,
+};
+
+/// Feeds readings at an even load and returns the view after the last.
+fn feed(tracker: &mut Tracker, percents: &[u8], current_ma: Option<i32>) -> BatteryView {
+    for percent in percents {
+        tracker.answered(&reading(*percent, current_ma));
+    }
+    tracker.view().unwrap()
+}
+
+mod state {
+    use super::*;
+
+    #[test]
+    fn nothing_is_known_before_the_first_reading() {
+        assert_eq!(Tracker::new(20).view(), None);
+    }
+
+    #[test]
+    fn the_current_decides_and_only_a_battery_in_use_has_a_percent() {
+        let cases = [
+            (Some(1600), BatteryState::Charging, None),
+            (Some(51), BatteryState::Charging, None),
+            (Some(50), BatteryState::Mains, None),
+            (Some(0), BatteryState::Mains, None),
+            (Some(-10), BatteryState::Mains, None),
+            (Some(-11), BatteryState::OnBattery, Some(42)),
+            (Some(-178), BatteryState::OnBattery, Some(42)),
+            (None, BatteryState::Unknown, Some(42)),
+        ];
+        for (current, state, percent) in cases {
+            let seen = feed(&mut Tracker::new(20), &[42], current);
+            assert_eq!(seen, view(state, percent, false), "{current:?}");
+        }
+    }
+
+    #[test]
+    fn a_gauge_that_cannot_tell_the_source_is_unknown_whatever_its_current() {
+        let mut tracker = Tracker::new(20);
+        tracker.answered(&BatteryReading {
+            source: PowerSource::Unknown,
+            ..reading(42, Some(1600))
+        });
+        assert_eq!(
+            tracker.view(),
+            Some(view(BatteryState::Unknown, Some(42), false))
+        );
+    }
+
+    #[test]
+    fn unplugging_the_charger_starts_a_new_mean() {
+        let mut tracker = Tracker::new(20);
+        feed(&mut tracker, &[80; WINDOW], Some(-178));
+        feed(&mut tracker, &[81; WINDOW], Some(1600));
+        assert_eq!(feed(&mut tracker, &[60], Some(-178)), on_battery(60));
+        assert_eq!(feed(&mut tracker, &[58], Some(-178)), on_battery(59));
+    }
+
+    #[test]
+    fn a_percent_above_a_full_battery_is_bounded() {
+        assert_eq!(
+            feed(&mut Tracker::new(20), &[150], Some(-178)),
+            on_battery(100)
+        );
+    }
+}
+
+mod mean {
+    use super::*;
+
+    #[test]
+    fn a_short_dip_under_an_amp_peak_is_ignored() {
+        let mut tracker = Tracker::new(20);
+        feed(&mut tracker, &[80; 4], Some(-300));
+        // The peak: the current jumps and the voltage, hence the percent, sags.
+        assert_eq!(feed(&mut tracker, &[55], Some(-1500)), on_battery(80));
+        // Back to the idle load: a step again, still skipped.
+        assert_eq!(feed(&mut tracker, &[70], Some(-300)), on_battery(80));
+        assert_eq!(feed(&mut tracker, &[70], Some(-310)), on_battery(78));
+    }
+
+    #[test]
+    fn a_steady_load_is_averaged_over_the_window() {
+        let mut tracker = Tracker::new(20);
+        assert_eq!(feed(&mut tracker, &[80, 71], Some(-1500)), on_battery(76));
+        assert_eq!(
+            feed(&mut tracker, &[60; WINDOW - 1], Some(-1450)),
+            on_battery(61)
+        );
+        assert_eq!(feed(&mut tracker, &[60], Some(-1450)), on_battery(60));
+    }
+
+    #[test]
+    fn a_step_of_exactly_the_bound_counts_as_stable() {
+        let mut tracker = Tracker::new(20);
+        feed(&mut tracker, &[80], Some(-100));
+        let then = -100 - STABLE_MA;
+        assert_eq!(feed(&mut tracker, &[40], Some(then)), on_battery(60));
+        let too_far = then - STABLE_MA - 1;
+        assert_eq!(feed(&mut tracker, &[0], Some(too_far)), on_battery(60));
+    }
+}
+
+mod low {
+    use super::*;
+
+    fn low(percents: &[u8], current_ma: Option<i32>) -> (Tracker, bool) {
+        let mut tracker = Tracker::new(20);
+        let low = feed(&mut tracker, percents, current_ma).low;
+        (tracker, low)
+    }
+
+    #[test]
+    fn it_takes_three_readings_at_the_bound() {
+        for current in [Some(-178), None] {
+            assert!(!low(&[20, 20], current).1);
+            assert!(low(&[20, 20, 20], current).1);
+            assert!(!low(&[21, 21, 21], current).1);
+        }
+        assert!(!low(&[20; WINDOW], Some(0)).1, "on mains");
+        assert!(!low(&[20; WINDOW], Some(1600)).1, "charging");
+    }
+
+    #[test]
+    fn the_bound_is_the_configured_one() {
+        let mut tracker = Tracker::new(35);
+        assert!(!feed(&mut tracker, &[36; 3], Some(-178)).low);
+        assert!(feed(&mut tracker, &[35; WINDOW], Some(-178)).low);
+    }
+
+    #[test]
+    fn one_bad_reading_never_starts_it() {
+        for current in [Some(-178), None] {
+            for at in 0..3 {
+                let mut percents = [21; 3];
+                percents[at] = 0;
+                assert!(!low(&percents, current).1, "{percents:?} {current:?}");
+            }
+        }
+        // Without a current step to leave it out by, the dip enters the mean.
+        let (mut tracker, _) = low(&[25; 4], None);
+        assert!(!feed(&mut tracker, &[0], None).low);
+        // Under a peak of the amplifier it does not even move the percent.
+        let (mut tracker, _) = low(&[22; 4], Some(-178));
+        tracker.answered(&reading(0, Some(-1500)));
+        assert_eq!(tracker.view(), Some(on_battery(22)));
+    }
+
+    #[test]
+    fn it_ends_above_the_margin_only() {
+        let (mut tracker, _) = low(&[20; 3], Some(-178));
+        assert!(feed(&mut tracker, &[22; WINDOW], Some(-178)).low);
+        assert!(feed(&mut tracker, &[23; WINDOW], Some(-178)).low);
+        let ended = feed(&mut tracker, &[24; WINDOW], Some(-178));
+        assert_eq!(ended, on_battery(24));
+        assert!(!feed(&mut tracker, &[22; WINDOW], Some(-178)).low);
+    }
+
+    #[test]
+    fn one_bad_reading_never_ends_it() {
+        let (mut tracker, _) = low(&[20; 3], None);
+        let seen = feed(&mut tracker, &[100], None);
+        assert_eq!(seen, view(BatteryState::Unknown, Some(40), true));
+    }
+
+    #[test]
+    fn plugging_the_charger_ends_it_and_the_next_discharge_judges_again() {
+        let (mut tracker, was) = low(&[15; WINDOW], Some(-178));
+        assert!(was);
+        assert_eq!(
+            feed(&mut tracker, &[40], Some(1600)),
+            view(BatteryState::Charging, None, false)
+        );
+        assert_eq!(feed(&mut tracker, &[15; 2], Some(-178)), on_battery(15));
+        assert!(feed(&mut tracker, &[15], Some(-178)).low);
+    }
 }
 
 #[test]
-fn a_short_dip_under_an_amp_peak_is_ignored() {
-    let mut s = Smoothed::default();
+fn a_gauge_is_lost_after_three_failures_in_a_row() {
+    let mut tracker = Tracker::new(20);
+    tracker.failed();
+    tracker.failed();
+    assert_eq!(tracker.view(), None);
+    tracker.failed();
+    assert_eq!(tracker.view(), Some(LOST));
+
+    assert!(feed(&mut tracker, &[15; 3], Some(-178)).low);
+    let before = tracker.view();
+    for _ in 0..2 {
+        tracker.failed();
+        tracker.failed();
+        assert_eq!(tracker.view(), before, "two failures change nothing");
+        tracker.answered(&reading(15, Some(-178)));
+    }
     for _ in 0..4 {
-        assert_eq!(s.push(&reading(80, Some(-300))), Some(80));
+        tracker.failed();
     }
-    // The peak: the current jumps and the voltage, hence the percent, sags.
-    assert_eq!(s.push(&reading(55, Some(-1500))), Some(80));
-    // Back to the idle load: a step again, still skipped.
-    assert_eq!(s.push(&reading(79, Some(-300))), Some(80));
-    assert_eq!(s.push(&reading(79, Some(-310))), Some(80));
+    assert_eq!(tracker.view(), Some(LOST));
+    assert_eq!(feed(&mut tracker, &[50], Some(-178)), on_battery(50));
 }
 
-#[test]
-fn a_steady_load_is_averaged_over_the_window() {
-    let mut s = Smoothed::default();
-    s.push(&reading(80, Some(-1500)));
-    s.push(&reading(70, Some(-1450)));
-    assert_eq!(s.percent(), Some(75));
-    for _ in 0..WINDOW {
-        s.push(&reading(60, Some(-1450)));
+/// The clock of the tests below is paused: readings fall on multiples of the period, and the
+/// tests act half a period away from them.
+const PERIOD: Duration = Duration::from_secs(10);
+
+struct Followed {
+    told: Arc<Mutex<Vec<BatteryView>>>,
+    latest: watch::Receiver<Option<BatteryView>>,
+    tasks: JoinSet<()>,
+}
+
+impl Followed {
+    fn new(battery: Option<Battery>) -> Self {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let to = told.clone();
+        let mut tasks = JoinSet::new();
+        let latest = start(&mut tasks, battery, move |update| match update {
+            UiUpdate::Battery(Some(view)) => to.lock().unwrap().push(view),
+            other => panic!("told {other:?}"),
+        });
+        Self {
+            told,
+            latest,
+            tasks,
+        }
     }
-    assert_eq!(s.percent(), Some(60));
+
+    /// What was told since the last call; the channel must hold the last of it.
+    fn take(&self) -> Vec<BatteryView> {
+        let told = std::mem::take(&mut *self.told.lock().unwrap());
+        if let Some(last) = told.last() {
+            assert_eq!(*self.latest.borrow(), Some(*last));
+        }
+        told
+    }
+}
+
+fn battery(gauge: impl Gauge + 'static) -> Battery {
+    Battery {
+        gauge: Box::new(gauge),
+        setting: r#"battery.hwmon_name = "ina219""#.into(),
+        period: PERIOD,
+        low_percent: 20,
+    }
+}
+
+fn paused<T>(run: impl Future<Output = T>) -> (T, String) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    logged(|| rt.block_on(run))
+}
+
+/// Everything told for these readings, the last good one being repeated afterwards.
+fn told_for(
+    readings: impl IntoIterator<Item = Result<BatteryReading, io::ErrorKind>>,
+) -> (Vec<BatteryView>, String) {
+    let gauge = FakeGauge::new(readings);
+    paused(async {
+        let f = Followed::new(Some(battery(gauge)));
+        sleep(PERIOD * 30).await;
+        f.take()
+    })
+}
+
+mod told {
+    use super::*;
+
+    #[test]
+    fn without_a_battery_nothing_runs_and_nothing_is_told() {
+        let (_, log) = paused(async {
+            let f = Followed::new(None);
+            sleep(PERIOD * 5).await;
+            assert!(f.tasks.is_empty());
+            assert_eq!(f.take(), []);
+            assert_eq!(*f.latest.borrow(), None);
+        });
+        assert_eq!(log, "");
+    }
+
+    #[test]
+    fn each_change_is_told_once() {
+        let (told, log) = told_for(
+            [
+                (80, 1600),
+                (81, 1610),
+                (60, -178),
+                (60, -180),
+                (10, -1500),
+                (60, -178),
+                (51, -178),
+                (90, 0),
+            ]
+            .map(|(percent, ma)| Ok(reading(percent, Some(ma)))),
+        );
+        assert_eq!(
+            told,
+            [
+                view(BatteryState::Charging, None, false),
+                on_battery(60),
+                on_battery(57),
+                view(BatteryState::Mains, None, false),
+            ]
+        );
+        assert_eq!(log.matches(" INFO ").count(), 3, "{log}");
+    }
+
+    #[test]
+    fn nobody_reading_the_channel_does_not_stop_the_updates() {
+        let gauge = FakeGauge::new([60, 40].map(|p| Ok(reading(p, None))));
+        paused(async {
+            let Followed {
+                told,
+                latest,
+                tasks: _tasks,
+            } = Followed::new(Some(battery(gauge)));
+            drop(latest);
+            sleep(PERIOD * 3 / 2).await;
+            assert_eq!(told.lock().unwrap().len(), 2);
+        });
+    }
+
+    #[test]
+    fn the_log_follows_the_percent_by_steps_of_ten() {
+        let falling = [80; WINDOW].into_iter().chain([60; WINDOW]);
+        let (told, log) = told_for(falling.map(|p| Ok(reading(p, Some(-178)))));
+        assert_eq!(told.len(), 1 + WINDOW, "{told:?}");
+        assert_eq!(log.matches("percent=").count(), 3, "{log}");
+        for percent in ["percent=80", "percent=70", "percent=60"] {
+            assert!(log.contains(percent), "{log}");
+        }
+    }
+
+    #[test]
+    fn two_failures_then_an_answer_tell_nothing() {
+        let good = Ok(reading(60, Some(-178)));
+        let failed = Err(io::ErrorKind::TimedOut);
+        let (told, log) = told_for([
+            failed, failed, good, failed, failed, good, failed, failed, good,
+        ]);
+        assert_eq!(told, [on_battery(60)]);
+        assert_eq!(log.matches(" WARN ").count(), 0, "{log}");
+    }
+}
+
+/// The folders the kernel shows while the driver of the gauge is bound.
+struct Sysfs(tempfile::TempDir);
+
+impl Sysfs {
+    fn new() -> Self {
+        Self(tempfile::tempdir().unwrap())
+    }
+
+    fn root(&self) -> PathBuf {
+        self.0.path().join("hwmon")
+    }
+
+    fn bind(&self, number: u32, mv: u32, ma: i32) {
+        let gauge = self.root().join(format!("hwmon{number}"));
+        fs::create_dir_all(&gauge).unwrap();
+        let set = |file: &str, value: String| fs::write(gauge.join(file), value).unwrap();
+        set("in1_input", format!("{mv}\n"));
+        set("curr1_input", format!("{ma}\n"));
+        set("name", "ina219\n".into());
+    }
+
+    fn unbind(&self, number: u32) {
+        fs::remove_dir_all(self.root().join(format!("hwmon{number}"))).unwrap();
+    }
+
+    fn follow(&self, current: &str) -> Followed {
+        let text = format!(
+            "version = 1\n[battery]\nhwmon_name = \"ina219\"\n{current}\n\
+             empty_mv = 9000\nfull_mv = 12600\n"
+        );
+        let roots = Roots {
+            hwmon: self.root(),
+            rtc: "/none/rtc".into(),
+        };
+        let mut hw = hardware::open(&config(&text), &roots);
+        assert!(!hw.disabled.iter().any(|d| d.starts_with("battery")));
+        Followed::new(hw.gauge.take())
+    }
+}
+
+const CURRENT: &str = "current = \"curr1_input\"";
+
+mod on_sysfs {
+    use super::*;
+
+    #[test]
+    fn the_charger_unplugged_then_plugged_with_the_values_of_the_board() {
+        let (told, _) = paused(async {
+            let sysfs = Sysfs::new();
+            sysfs.bind(0, 11_708, 1600);
+            let f = sysfs.follow(CURRENT);
+            sleep(PERIOD / 2).await;
+            let mut told = f.take();
+            for (mv, ma) in [
+                (11_728, 1600),
+                (11_164, -178),
+                (11_176, -178),
+                (11_708, 1600),
+            ] {
+                sysfs.bind(0, mv, ma);
+                sleep(PERIOD * 3).await;
+                told.extend(f.take());
+            }
+            told
+        });
+        let charging = view(BatteryState::Charging, None, false);
+        assert_eq!(told, [charging, on_battery(60), charging]);
+    }
+
+    #[test]
+    fn without_a_current_the_percent_and_low_still_come() {
+        let (told, _) = paused(async {
+            let sysfs = Sysfs::new();
+            sysfs.bind(0, 9_720, -178);
+            let f = sysfs.follow("");
+            sleep(PERIOD * 5).await;
+            f.take()
+        });
+        let unknown = |low| view(BatteryState::Unknown, Some(20), low);
+        assert_eq!(told, [unknown(false), unknown(true)]);
+    }
+
+    #[test]
+    fn a_gauge_absent_at_the_start_is_taken_up_when_it_appears() {
+        let (_, log) = paused(async {
+            let sysfs = Sysfs::new();
+            let f = sysfs.follow(CURRENT);
+            sleep(PERIOD * 3 / 2).await;
+            assert_eq!(f.take(), [], "two failures say nothing yet");
+            sleep(PERIOD * 20).await;
+            assert_eq!(f.take(), [LOST]);
+            sysfs.bind(0, 11_164, -178);
+            sleep(PERIOD).await;
+            assert_eq!(f.take(), [on_battery(60)]);
+        });
+        assert_eq!(log.matches(" WARN ").count(), 1, "{log}");
+        assert!(log.contains(r#"battery.hwmon_name = "ina219""#), "{log}");
+        assert_eq!(log.matches("state=OnBattery").count(), 1, "{log}");
+    }
+
+    #[test]
+    fn a_gauge_removed_is_taken_up_again_under_another_number() {
+        let (_, log) = paused(async {
+            let sysfs = Sysfs::new();
+            sysfs.bind(0, 11_164, -178);
+            let f = sysfs.follow(CURRENT);
+            sleep(PERIOD / 2).await;
+            assert_eq!(f.take(), [on_battery(60)]);
+            sysfs.unbind(0);
+            sleep(PERIOD * 2).await;
+            assert_eq!(f.take(), []);
+            sleep(PERIOD * 10).await;
+            assert_eq!(f.take(), [LOST]);
+            sysfs.bind(4, 11_708, 1600);
+            sleep(PERIOD).await;
+            assert_eq!(f.take(), [view(BatteryState::Charging, None, false)]);
+        });
+        assert_eq!(log.matches(" WARN ").count(), 1, "{log}");
+        assert_eq!(log.matches("state=Charging").count(), 1, "{log}");
+    }
+}
+
+/// Hangs in its driver until released, then answers.
+struct Hung(mpsc::Receiver<()>);
+
+impl Gauge for Hung {
+    fn read(&mut self) -> io::Result<BatteryReading> {
+        let _ = self.0.recv();
+        Ok(reading(60, Some(-178)))
+    }
 }
 
 #[test]
-fn a_step_of_exactly_the_bound_counts_as_stable() {
-    let mut s = Smoothed::default();
-    s.push(&reading(80, Some(0)));
-    assert_eq!(s.push(&reading(40, Some(STABLE_MA))), Some(60));
-    assert_eq!(s.push(&reading(0, Some(2 * STABLE_MA + 1))), Some(60));
-}
-
-#[test]
-fn without_a_current_every_reading_counts() {
-    let mut s = Smoothed::default();
-    s.push(&reading(90, None));
-    s.push(&reading(91, Some(-2000)));
-    assert_eq!(s.push(&reading(150, None)), Some(94));
+fn a_reading_that_blocks_counts_as_failed_and_holds_nothing_else() {
+    let (release, hung) = mpsc::channel();
+    let (_, log) = paused(async {
+        let mut f = Followed::new(Some(battery(Hung(hung))));
+        let beats = Arc::new(Mutex::new(0));
+        let count = beats.clone();
+        f.tasks.spawn(async move {
+            loop {
+                sleep(Duration::from_secs(1)).await;
+                *count.lock().unwrap() += 1;
+            }
+        });
+        // A paused clock does not advance by itself while a blocking call is out.
+        for _ in 0..60 {
+            advance(Duration::from_secs(1)).await;
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(f.take(), [LOST]);
+        let beats = *beats.lock().unwrap();
+        assert!(beats >= 50, "{beats} beats of another task in 60 s");
+        drop(release);
+        sleep(PERIOD * 3).await;
+        assert_eq!(f.take(), [on_battery(60)]);
+    });
+    assert_eq!(log.matches(" WARN ").count(), 1, "{log}");
 }

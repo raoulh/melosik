@@ -24,7 +24,7 @@ use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
-use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
+use melosik::{Hardware, Launch, Roots, Start, alarm, battery, identity, keys};
 use melosik_config::{Config, Display, Env};
 use melosik_core::{CommandSink, Language, Mac, ServerTarget, SettingChange, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
@@ -364,6 +364,8 @@ fn run(
             jiff::Zoned::now,
             move |u| post.post(u),
         ));
+        let post = bridge.clone();
+        battery::start(&mut tasks, hw.gauge.take(), move |u| post.post(u));
         tasks.spawn(ui::next_alarm_card(
             handle.upcoming,
             bridge.clone(),

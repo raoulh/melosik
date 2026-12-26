@@ -12,6 +12,7 @@ use melosik_core::{
 use slint::{ComponentHandle, Image, ModelRc, SharedPixelBuffer, VecModel};
 
 use crate::art::{self, RgbImage};
+use crate::browse::{Said, Whole};
 use crate::browse_screen::{BrowseScreen, Then};
 use crate::queue::HeldChange;
 use crate::queue_screen::QueueScreen;
@@ -19,7 +20,9 @@ use crate::sheet::{
     Answered, Choice, Content, LIBRARY, Offer, Pressed, QUEUE_ROW, QUEUED, QueueAct, Sheet,
 };
 use crate::text::{Label, Lang};
-use crate::{AppWindow, Model, Page, SheetChoice, SheetData, SheetState, Theme, ToastData};
+use crate::{
+    AppWindow, ListAct, Model, Page, SheetChoice, SheetData, SheetState, Theme, ToastData,
+};
 
 /// What the sheet shows of the item before LMS answers.
 #[derive(Clone, Debug, Default)]
@@ -226,6 +229,15 @@ impl SheetScreen {
 
     pub(crate) fn saved(&mut self, ui: &AppWindow) {
         self.sheet.saved((self.clock)());
+        self.show_banner(ui);
+    }
+
+    /// How a command for a whole list ended.
+    pub(crate) fn say(&mut self, ui: &AppWindow, said: &Said) {
+        match said {
+            Said::Added => self.sheet.added((self.clock)()),
+            Said::Failed(why) => self.sheet.failed(why, (self.clock)()),
+        }
         self.show_banner(ui);
     }
 
@@ -526,6 +538,23 @@ pub fn wire_sheet(
             let (head, of) = rows.menu_of(index)?;
             s.sheet.set_from(rows.browse().shown_level());
             s.open(ui, head, of, LIBRARY);
+            None
+        });
+    });
+    let (w, list) = (with.clone(), browse.clone());
+    ui.on_browse_whole(move |act| {
+        w(&|s, ui| {
+            let what = match act {
+                ListAct::Play => Whole::Play,
+                ListAct::Shuffle => Whole::Shuffle,
+                ListAct::Add => Whole::Add,
+            };
+            let mut list = list.borrow_mut();
+            list.whole(ui, what);
+            // One that could not be sent gets no answer.
+            if let Some(said) = list.take_said() {
+                s.say(ui, &said);
+            }
             None
         });
     });

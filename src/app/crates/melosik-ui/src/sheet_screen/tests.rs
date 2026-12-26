@@ -20,6 +20,7 @@ mod fingers;
 mod modes;
 mod queue;
 mod stale;
+mod whole;
 
 #[derive(Default)]
 struct Sink {

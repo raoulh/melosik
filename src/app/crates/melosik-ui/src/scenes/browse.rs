@@ -11,6 +11,7 @@ use slint::{Model as _, ModelRc, VecModel};
 
 use super::Art;
 use crate::browse_screen::{BrowseScreen, ThumbPixels, Thumbnails, wire_browse};
+use crate::covers::Arrived;
 use crate::queue_screen::{QueueScreen, wire_queue};
 use crate::text::Lang;
 use crate::{AppWindow, BrowseHome, Page};
@@ -74,17 +75,17 @@ pub(super) struct Covers {
 }
 
 impl Thumbnails for Covers {
-    fn want(&self, covers: Vec<CoverRef>, side: u32) -> Vec<(CoverRef, Option<ThumbPixels>)> {
+    fn want(&self, covers: Vec<(CoverRef, u32)>) -> Vec<Arrived> {
         let art = [Art::Warm, Art::Light, Art::Dark];
         covers
             .into_iter()
-            .filter(|c| Some(c) != self.missing.as_ref())
+            .filter(|(c, _)| Some(c) != self.missing.as_ref())
             .enumerate()
-            .map(|(i, c)| {
+            .map(|(i, (c, side))| {
                 let image = art[i % art.len()].render(side);
                 let pixels =
                     ThumbPixels::clone_from_slice(&image.pixels, image.width, image.height);
-                (c, Some(pixels))
+                (c, side, Some(pixels))
             })
             .collect()
     }

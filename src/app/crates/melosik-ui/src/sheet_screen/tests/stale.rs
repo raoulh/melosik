@@ -62,7 +62,7 @@ impl Rig {
     }
 
     /// Answers the page asked last: Now Playing may have asked it before its menu.
-    fn reads_ahead(&self, ids: &[u32]) {
+    pub(super) fn reads_ahead(&self, ids: &[u32]) {
         let asked = {
             let sent = self.sink.sent.borrow();
             let pages = |r: &&LmsRequest| matches!(r.action, LmsAction::QueuePage { .. });

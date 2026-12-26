@@ -1,13 +1,13 @@
 import { Theme } from "theme.slint";
 import {
     AlarmIcon, Banner, ChevronIcon, CloudIcon, DiscIcon, DotsIcon, FolderIcon, Header, HeaderLeft,
-    HeaderRight, HoldTap, MenuRow, NoteIcon, PressLayer, RadioIcon, RadioMark, Rule, SearchIcon, Shield,
+    HeaderRight, HoldTap, MenuRow, NoteIcon, PressLayer, QueueIcon, RadioIcon, RadioMark, Rule, SearchIcon, Shield,
     Skeleton, StarIcon, StatePanel, Tap,
 } from "components.slint";
 
 export enum BrowseState { ready, loading, empty, error }
 export enum BrowseIcon {
-    library, radios, favorites, services, search, alarm, playlists, albums, folders,
+    library, radios, favorites, services, search, alarm, playlists, albums, folders, queue,
 }
 
 export struct BrowseHome {
@@ -15,7 +15,7 @@ export struct BrowseHome {
     subtitle: string,
     icon: BrowseIcon,
     enabled: bool,
-    // A tap picks it for an alarm; `picked` is the one the alarm has.
+    // A tap picks it for an alarm; `picked` is the one the alarm has, or the category it is in.
     picks: bool,
     picked: bool,
 }
@@ -42,8 +42,10 @@ export struct BrowseData {
     home: bool,
     // Not the home, but back leaves the page from here.
     leaves: bool,
-    // "Pick a source": its home has rows of one line.
+    // "Pick a source".
     picker: bool,
+    // Under the title: the source of the alarm, when no row can be marked.
+    current: string,
     can-toggle: bool,
     grid: bool,
     state: BrowseState,
@@ -146,15 +148,19 @@ component SourceRow inherits MenuRow {
     in property <BrowseHome> data;
     label: root.data.title;
     sub: root.data.subtitle;
-    chevron: !root.data.picks;
+    height: Theme.src-pitch;
+    label-w: root.data.picked && !root.data.picks ? Theme.src-lbl-w : Theme.row-lbl-w;
+    strong: true;
+    chevron: !root.data.picks && root.data.enabled;
     inert: !root.data.enabled;
-    opacity: root.data.enabled ? 1 : Theme.chev-opacity;
+    opacity: root.data.enabled ? 1 : Theme.src-off;
     if root.data.icon == BrowseIcon.alarm: AlarmIcon { }
     if root.data.icon == BrowseIcon.favorites: StarIcon { }
     if root.data.icon == BrowseIcon.radios: RadioIcon { }
     if root.data.icon == BrowseIcon.playlists: NoteIcon { }
     if root.data.icon == BrowseIcon.albums: DiscIcon { }
     if root.data.icon == BrowseIcon.folders: FolderIcon { }
+    if root.data.icon == BrowseIcon.queue: QueueIcon { }
 }
 
 // Skeleton lines shrink row after row, as in the mockup; `step` is the row's place.
@@ -343,7 +349,7 @@ export component BrowsePage inherits Rectangle {
     clip: true;
     Shield { }
 
-    property <length> home-pitch: root.data.picker ? Theme.row-pitch : Theme.br-home-pitch;
+    property <length> home-pitch: root.data.picker ? Theme.src-pitch : Theme.br-home-pitch;
     property <length> pitch: root.data.grid ? Theme.br-cell-pitch-y : Theme.row-pitch;
     property <int> per-line: root.data.grid ? 3 : 1;
     // The list clips what it holds: room above the first line for the plate of a pressed cell.
@@ -384,6 +390,7 @@ export component BrowsePage inherits Rectangle {
 
     Header {
         title: root.data.title;
+        sub: root.data.current;
         left-button: root.data.home && !root.over ? HeaderLeft.menu : HeaderLeft.back;
         right-button: !root.data.can-toggle ? HeaderRight.none
             : root.data.grid ? HeaderRight.list : HeaderRight.grid;
@@ -419,9 +426,9 @@ export component BrowsePage inherits Rectangle {
                 data: h;
                 clicked => { root.open-home(i); }
             }
-            if h.picks: RadioMark {
-                x: root.width - Theme.sel-r - self.width;
-                y: (Theme.row-h - self.height) / 2;
+            if h.picked || (h.picks && h.enabled): RadioMark {
+                x: root.width - (h.picks ? Theme.sel-r : Theme.src-sel-r) - self.width;
+                y: (Theme.src-pitch - self.height) / 2;
                 on: h.picked;
             }
         }

@@ -302,10 +302,89 @@ export component Tap inherits Rectangle {
     }
 }
 
+// A block that acts once held for `length`, and not before: a brush of the hand does nothing. It
+// fills up from the left meanwhile.
+export component HoldBlock inherits Rectangle {
+    callback held;
+    in property <duration> length;
+    // Under something that slides and holds the press back.
+    in property <bool> delayed;
+    // Gives up the press in progress, and takes no other.
+    in property <bool> dead;
+    in property <brush> held-fill;
+    property <bool> counting;
+    property <duration> wait;
+    property <duration> fill-time;
+    // Left by the finger, the press does not fill again when it comes back.
+    property <bool> filling;
+    changed dead => {
+        root.counting = false;
+        root.filling = false;
+    }
+    key := KeyArea {
+        inert: root.dead;
+        down => {
+            root.wait = root.dead ? 0ms : Hold.start(root.delayed, root.length);
+            root.fill-time = root.wait;
+            root.counting = root.wait > 0ms;
+            root.filling = root.counting;
+        }
+        moved => {
+            if (!self.lit) {
+                root.counting = false;
+                root.filling = false;
+            }
+        }
+        up => {
+            root.counting = false;
+        }
+    }
+    // The renderer clips to a rectangle only: the rounded corners are those of the layer inside.
+    Rectangle {
+        x: 0;
+        width: 0;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: root.width;
+            border-radius: root.border-radius;
+            background: root.held-fill;
+        }
+        states [
+            filling when root.filling && key.lit: {
+                width: root.width;
+                in {
+                    animate width { duration: root.fill-time; }
+                }
+                out {
+                    animate width { duration: Theme.press-fade-time; }
+                }
+            }
+        ]
+    }
+    Timer {
+        interval: root.wait;
+        running: root.counting;
+        triggered => {
+            root.wait = Hold.left();
+            // `dead` read here too: its change is only told after the timers of the same turn.
+            if (root.dead) {
+                root.counting = false;
+            } else if (root.wait <= 0ms) {
+                root.counting = false;
+                root.held();
+            }
+        }
+    }
+    @children
+}
+
 // The clock of the long press, one finger at a time.
 export global Hold {
-    // The press reached its row, late or not. All three answer 0 or false when nobody counts.
+    // The press reached its row, late or not. All of them answer 0 or false when nobody counts.
     callback pressed(/* delayed */ bool) -> duration;
+    // The same, for something held for its own time.
+    callback start(/* delayed */ bool, /* length */ duration) -> duration;
     // From where the finger landed, in widths of a key.
     callback moved(float, float) -> bool;
     // Zero once held long enough: a timer may ring a little early.
@@ -683,6 +762,7 @@ component HeaderText inherits Text {
 // Header of a screen: menu or back on the left, the title, an optional action on the right.
 export component Header inherits Rectangle {
     in property <string> title;
+    in property <string> sub;
     in property <HeaderLeft> left-button;
     in property <HeaderRight> right-button;
     in property <string> right-text;
@@ -713,13 +793,26 @@ export component Header inherits Rectangle {
     }
     Text {
         x: root.right-button == HeaderRight.text ? Theme.hdr-t-text-x : Theme.hdr-t-x;
-        y: 0;
+        y: root.sub == "" ? 0 : Theme.hdr-t-up-y;
         width: root.right-button == HeaderRight.text ? Theme.hdr-t-text-w : Theme.hdr-t-w;
-        height: Theme.touch;
+        height: root.sub == "" ? Theme.touch : Theme.lh-title;
         text: root.title;
         color: Theme.fg;
         font-size: Theme.fs-title;
         font-weight: 600;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.sub != "": Text {
+        x: Theme.hdr-t-x;
+        y: Theme.hdr-sub-y;
+        width: Theme.hdr-t-w;
+        height: Theme.hdr-sub-h;
+        text: root.sub;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
         overflow: elide;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -808,7 +901,7 @@ export component MenuRow inherits Tap {
     height: Theme.row-h;
     Rectangle {
         x: Theme.row-ic-x;
-        y: Theme.row-ic-y;
+        y: (root.height - self.height) / 2;
         width: Theme.ic;
         height: Theme.ic;
         @children
@@ -846,7 +939,7 @@ export component MenuRow inherits Tap {
     }
     if root.chevron && !root.locked: ChevronIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;
-        y: Theme.row-chev-y;
+        y: (root.height - self.height) / 2;
         width: Theme.ic-s;
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;

@@ -1,5 +1,7 @@
 import { Theme } from "theme.slint";
-import { CloseIcon, AlarmIcon, Lines, RadioMark, Rule, Tap, WakeArea } from "components.slint";
+import {
+    AlarmIcon, CloseIcon, Lines, MoonIcon, RadioMark, Rule, StopIcon, Tap, WakeArea,
+} from "components.slint";
 import { OverPage } from "settings.slint";
 
 export enum NightTint { amber, white, red }
@@ -10,6 +12,9 @@ export struct NightData {
     has-alarm: bool,
     alarm-time: string,
     tint: NightTint,
+    snoozed: bool,
+    snooze-line: string,
+    stop: string,
 }
 
 export struct NightThemeData {
@@ -34,14 +39,37 @@ export global NightColors {
     }
 }
 
-export component NightClock inherits WakeArea {
+export component NightClock inherits Rectangle {
     in property <NightData> data;
     in property <color> tint: NightColors.of(root.data.tint);
     in property <length> alarm-top: Theme.ng-alarm-top;
+    // A snooze is pending: a first touch shows the Stop key for a while and does nothing else.
+    in property <bool> snoozed: root.data.snoozed;
+    // The alarm rings: the Stop key of the snooze must not reach it.
+    in property <bool> dead;
+    callback touched;
+    callback stop-snooze;
+    property <bool> asked;
+    changed snoozed => {
+        root.asked = false;
+    }
+    changed dead => {
+        root.asked = false;
+    }
     background: Theme.bands;
     clip: true;
+    WakeArea {
+        touched => {
+            if (root.snoozed && !root.asked && !root.dead) {
+                root.asked = true;
+            } else {
+                root.asked = false;
+                root.touched();
+            }
+        }
+    }
     Text {
-        y: Theme.ng-time-top;
+        y: root.asked ? Theme.sn-ask-time-top : Theme.ng-time-top;
         width: parent.width;
         height: Theme.ck-time-h;
         text: root.data.time;
@@ -53,7 +81,7 @@ export component NightClock inherits WakeArea {
         vertical-alignment: center;
     }
     Text {
-        y: Theme.ng-date-top;
+        y: root.asked ? Theme.sn-ask-date-top : Theme.ng-date-top;
         width: parent.width;
         height: Theme.ck-date-h;
         text: root.data.date;
@@ -63,22 +91,73 @@ export component NightClock inherits WakeArea {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if root.data.has-alarm: HorizontalLayout {
-        y: root.alarm-top;
+    if root.snoozed || root.data.has-alarm: HorizontalLayout {
+        y: root.asked ? Theme.sn-ask-line-y : root.alarm-top;
         width: parent.width;
         height: Theme.ng-icon;
         alignment: center;
         spacing: Theme.ng-icon-gap;
-        AlarmIcon {
+        if root.snoozed: MoonIcon {
+            width: Theme.ng-icon;
+            fill: root.tint;
+        }
+        if !root.snoozed: AlarmIcon {
             width: Theme.ng-icon;
             fill: root.tint;
         }
         Text {
-            text: root.data.alarm-time;
+            text: root.snoozed ? root.data.snooze-line : root.data.alarm-time;
             color: root.tint;
             font-size: Theme.fs-body;
             font-weight: 300;
             vertical-alignment: center;
+        }
+    }
+    key := Tap {
+        visible: root.asked;
+        x: Theme.gap;
+        y: Theme.sn-key-y;
+        width: Theme.ovl-w;
+        height: Theme.sn-key-h;
+        border-radius: Theme.radius;
+        border-width: Theme.sn-key-ring;
+        border-color: root.tint;
+        press-fill: root.tint.with-alpha(Theme.press-tint);
+        clicked => {
+            // The snooze may have ended under the finger.
+            if (root.asked && root.snoozed && !root.dead) {
+                root.asked = false;
+                root.stop-snooze();
+            }
+        }
+        HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
+            alignment: center;
+            spacing: Theme.sn-key-gap;
+            VerticalLayout {
+                alignment: center;
+                StopIcon {
+                    width: Theme.ic;
+                    height: Theme.ic;
+                    fill: root.tint;
+                }
+            }
+            Text {
+                text: root.data.stop;
+                color: root.tint;
+                font-size: Theme.fs-title;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+    }
+    Timer {
+        interval: Theme.sn-ask-time;
+        // Not under a finger: the key would leave before it is lifted.
+        running: root.asked && !key.lit;
+        triggered => {
+            root.asked = false;
         }
     }
 }
@@ -212,6 +291,7 @@ export component NightPreviewPage inherits Rectangle {
                 data: root.night;
                 tint: root.tint;
                 alarm-top: Theme.np-alarm-top;
+                snoozed: false;
             }
             Tap {
                 x: Theme.hdr-side;

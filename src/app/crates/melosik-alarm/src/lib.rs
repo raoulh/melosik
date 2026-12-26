@@ -10,7 +10,7 @@ use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use melosik_core::{
     AlarmSpec, BUILT_IN_SOUND, LmsAlarm, MAX_ALARM_URL, RingSound, Ringing, SNOOZE_RANGE,
-    ServerAlarm, ServerAlarmState,
+    ServerAlarm, ServerAlarmState, SnoozeEnd,
 };
 use serde::{Deserialize, Serialize};
 
@@ -611,6 +611,17 @@ impl Scheduler {
 
     pub fn is_snoozed(&self) -> bool {
         self.snoozed.is_some()
+    }
+
+    /// When the snooze ends, for the screen. One that waits for the clock to be set is not told:
+    /// its end means nothing next to the time shown.
+    pub fn snooze_end(&self) -> Option<SnoozeEnd> {
+        let until = self.snoozed.as_ref()?.until;
+        let at = Timestamp::try_from(until).ok()?.to_zoned(self.tz.clone());
+        Some(SnoozeEnd {
+            hour: at.hour().unsigned_abs(),
+            minute: at.minute().unsigned_abs(),
+        })
     }
 
     pub fn on_input(&mut self, input: AlarmInput, now: SystemTime) -> Vec<AlarmAction> {

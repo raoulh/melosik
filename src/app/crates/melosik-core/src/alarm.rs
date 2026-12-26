@@ -46,3 +46,10 @@ pub struct NextAlarm {
     /// It rings with the sound of the device, whose name is the screen's to give.
     pub built_in: bool,
 }
+
+/// When a snooze ends, in the time zone the next alarm is shown in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SnoozeEnd {
+    pub hour: u8,
+    pub minute: u8,
+}

@@ -3399,15 +3399,59 @@ async fn rings_its_source(bench: &LmsBench, mac: Mac, url: &str, heard: Option<(
     }
 }
 
+/// An alarm set on `url`, then put back on the current playlist, is listed by LMS without a
+/// source and plays what is queued.
+async fn rings_the_queue(bench: &LmsBench, mac: Mac, url: &str) {
+    let c = client(bench, mac);
+    delete_alarms(&c).await;
+    request(&c, &["playlist", "play", "/music/album/03.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/04.flac"]).await;
+    request(&c, &["stop"]).await;
+    let queued = until(&c, "the queue", EVENT_TIMEOUT, |np| {
+        np.mode == PlayMode::Stop && np.tracks == 2
+    })
+    .await;
+
+    let mut spec = AlarmSpec {
+        time: Duration::from_secs(next_minute()),
+        days: (0..7).collect(),
+        enabled: true,
+        repeat: true,
+        volume: Some(40),
+        url: Some(url.into()),
+        shuffle: None,
+        picked: None,
+    };
+    let add = LmsAction::AlarmAdd(spec.clone());
+    let Ok(Reply::AlarmId(id)) = c.perform(&add).await else {
+        panic!("the alarm is not added");
+    };
+    assert_eq!(alarms(&c).await[0].spec.url.as_deref(), Some(url));
+    spec.url = None;
+    let update = LmsAction::AlarmUpdate {
+        id: id.clone(),
+        spec,
+    };
+    c.perform(&update).await.unwrap();
+    let kept = alarms(&c).await;
+    assert_eq!(kept.len(), 1);
+    assert_eq!((&kept[0].id, &kept[0].spec.url), (&id, &None));
+
+    let np = until(&c, "the alarm", Duration::from_secs(90), playing).await;
+    assert_eq!((np.tracks, title(&np)), (2, title(&queued)));
+    request(&c, &["stop"]).await;
+    delete_alarms(&c).await;
+}
+
 /// A favorite and an album, taken from the menus as the source picker does, play from the
-/// server; the built-in sound plays from the app. Takes up to 2 minutes: LMS sets alarms to the
-/// minute.
+/// server; the built-in sound plays from the app; an alarm put back on the current playlist
+/// plays the queue. Takes up to 2 minutes: LMS sets alarms to the minute.
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn an_alarm_plays_what_was_picked_for_it() {
     const FAVORITE: &str = "Bench favorite";
     let bench = bench();
-    let players = [80, 81, 82]
+    let players = [80, 81, 82, 84]
         .map(|n| ReferencePlayer::start(&bench, reference_mac(n), PLAYER_TIMEOUT).unwrap());
     let macs = players.each_ref().map(ReferencePlayer::mac);
     for mac in macs {
@@ -3431,6 +3475,7 @@ async fn an_alarm_plays_what_was_picked_for_it() {
         rings_its_source(&bench, macs[0], &favorite, Some((1, "Grüße aus Köln"))),
         rings_its_source(&bench, macs[1], &album, Some((4, "Première lueur"))),
         rings_its_source(&bench, macs[2], BUILT_IN_SOUND, None),
+        rings_the_queue(&bench, macs[3], &favorite),
     );
 
     let list = ["favorites", "items", "0", "50"].map(String::from).to_vec();

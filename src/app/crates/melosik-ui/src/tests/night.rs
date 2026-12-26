@@ -226,8 +226,6 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
     };
     for secs in 1..60 {
         scene.model.apply(&playing(secs), S(secs));
-        let volume = UiUpdate::Volume((secs % 100) as u8);
-        scene.model.apply(&volume, S(secs));
         present(&ui, &scene.model, &scene.wall, S(secs));
         set_cover_pixels(&ui, Some(&plain_cover(secs)));
         assert!(!redrawn(S(1)), "second {secs}");
@@ -235,10 +233,19 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
     scene.wall.minute += 1;
     present(&ui, &scene.model, &scene.wall, S(60));
     assert!(redrawn(S(1)));
+    // A change of volume shows its banner over the night screen.
+    scene.model.apply(&UiUpdate::Volume(30), S(60));
+    present(&ui, &scene.model, &scene.wall, S(60));
+    assert!(redrawn(S(1)));
+    present(&ui, &scene.model, &scene.wall, S(63));
+    assert!(!ui.get_volume_shown());
+    assert!(redrawn(S(1)), "the banner goes");
+    present(&ui, &scene.model, &scene.wall, S(64));
+    assert!(!redrawn(S(1)));
     // The same updates by day do redraw.
     let awake = UiUpdate::Ambient(AmbientView { asleep: false });
-    scene.model.apply(&awake, S(61));
-    present(&ui, &scene.model, &scene.wall, S(61));
+    scene.model.apply(&awake, S(65));
+    present(&ui, &scene.model, &scene.wall, S(65));
     assert!(redrawn(S(1)));
     scene.model.apply(&playing(70), S(70));
     scene.model.apply(&UiUpdate::Volume(70), S(70));

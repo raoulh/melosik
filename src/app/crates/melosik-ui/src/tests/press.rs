@@ -20,7 +20,7 @@ const SCREENS: &[(&str, usize)] = &[
     ("now-playing", 6),
     ("now-nothing", 3),
     ("now-unreachable", 2),
-    ("now-playing-volume", 3),
+    ("now-playing-volume", 6),
     ("clock-day", 3),
     // Without the block held to stop: it fills as time goes by, see `snooze`.
     ("clock-snooze", 1),
@@ -621,10 +621,6 @@ const NOT_KEYS: &[(&str, &str)] = &[
     (
         "SeekBar",
         "a position, not a key: the bar moves once the server has moved the track",
-    ),
-    (
-        "VolumeOverlay",
-        "swallows the touches meant for what it covers",
     ),
 ];
 

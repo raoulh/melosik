@@ -1,5 +1,6 @@
 //! Simulated states of the screens, for the screenshots and the UI tests.
 
+mod banner;
 pub mod browse;
 mod keyboard;
 mod network;
@@ -307,6 +308,7 @@ fn long_track() -> Track {
 
 pub fn all() -> Vec<Scene> {
     let mut scenes = at_rest();
+    scenes.extend(banner::all(at_rest()));
     scenes.extend(pressed::all());
     scenes
 }

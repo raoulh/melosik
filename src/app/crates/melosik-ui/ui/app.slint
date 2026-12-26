@@ -4,7 +4,7 @@ import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_play
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import {
-    ActivityArea, Hold, NetworkIcon, Shield, Veil, VolumeOverlay, WheelArea,
+    ActivityArea, Hold, NetworkIcon, Shield, Veil, VolumeBanner, WheelArea,
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
@@ -210,6 +210,10 @@ export component AppWindow inherits Window {
     property <int> preview-hold-s: 300;
     property <int> preview-unused-s;
     property <bool> preview-up: root.page == Page.night-preview && !root.asleep;
+    // Apart from `now`: any change to that struct would ask for a frame, even at night.
+    in property <bool> volume-shown;
+    property <bool> night-colors: root.asleep || (root.preview-up && !root.ringing);
+    property <NightTint> shown-tint: root.preview-up ? root.night-preview.theme : root.night.tint;
     property <int> preview-turns: root.night-preview.turns;
     changed preview-up => { root.preview-unused-s = 0; }
     changed preview-turns => { root.preview-unused-s = 0; }
@@ -902,11 +906,6 @@ export component AppWindow inherits Window {
                 opacity: root.toast-shade;
                 data: root.toast;
             }
-            // Above every page and the menu: the knob turns the volume whatever is shown.
-            if root.now.volume-shown: VolumeOverlay {
-                volume: root.now.volume;
-                label: root.now.volume-text;
-            }
         }
         if root.asleep: NightClock {
             data: root.night;
@@ -928,5 +927,16 @@ export component AppWindow inherits Window {
             snooze => { root.snooze(); }
             stop => { root.stop-alarm(); }
         }
+    }
+
+    // Last: Slint also repaints the later siblings of an element under `if` that goes away.
+    if root.volume-shown: VolumeBanner {
+        x: (root.width - self.width) / 2;
+        y: (root.height - root.side) / 2 + Theme.vol-y;
+        volume: root.now.volume;
+        label: root.now.volume-text;
+        figure: root.night-colors ? NightColors.of(root.shown-tint) : Theme.fg;
+        ground: root.night-colors ? NightColors.ground(root.shown-tint) : Theme.card-solid;
+        rail: root.night-colors ? NightColors.rail(root.shown-tint) : Theme.track-off;
     }
 }

@@ -36,7 +36,7 @@ fn saved(sink: &Sink) -> UiUpdate {
 }
 
 /// Settings, its Player row just tapped: the keyboard on its way in.
-fn entering() -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+pub(super) fn entering() -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
     let (ui, model, sink) = alarms_with_sink("settings");
     let (x, y) = settings_row(PLAYER_ROW);
     tap(&ui, x, y);

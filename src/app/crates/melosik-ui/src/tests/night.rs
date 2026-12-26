@@ -123,6 +123,7 @@ fn shows(ui: &AppWindow, model: &RefCell<Model>, ambient: AmbientView) {
 /// By day too, and the pages are there again at the first touch.
 #[test]
 fn standby_by_day_finds_the_clock_whatever_was_open() {
+    const SLIDING: &str = "the keyboard on its way in";
     for name in [
         "settings",
         "menu",
@@ -130,14 +131,29 @@ fn standby_by_day_finds_the_clock_whatever_was_open() {
         "queue",
         "now-playing",
         "delete",
+        "name",
+        "album-menu",
+        SLIDING,
     ] {
-        let (ui, model, sink) = alarms_with_sink(name);
+        let (ui, model, sink) = match name {
+            SLIDING => keyboard_slide::entering(),
+            _ => alarms_with_sink(name),
+        };
+        let sheet = ui.as_weak();
+        ui.on_sheet_close(move || sheet.unwrap().set_sheet_open(false));
+        assert_eq!(ui.get_sheet_open(), name == "album-menu");
         shows(&ui, &model, AmbientView::DayClock);
         assert!(!ui.get_asleep(), "{name}: the day Clock is not covered");
         assert_eq!(ui.get_page(), Page::Clock, "{name}");
         assert!(!ui.get_menu_open() && !ui.get_editor().open, "{name}");
         assert!(!ui.get_confirm().open, "{name}");
-        assert!(sink.sent.borrow().is_empty(), "{name}: nothing is saved");
+        assert!(!ui.get_sheet_open() && !ui.get_sliding(), "{name}");
+        assert_eq!(ui.get_keyboard(), KeyboardData::default(), "{name}");
+        let mut sent = sink.sent.borrow().clone();
+        sent.retain(|c| !matches!(c, UiCommand::TakeKnob(_)));
+        assert!(sent.is_empty(), "{name}: nothing is saved, not {sent:?}");
+        let knob = knob_uses(&sink);
+        assert_ne!(knob.last(), Some(&true), "{name}: the volume has its knob");
 
         tap(&ui, 60.0, 44.0);
         assert!(ui.get_menu_open(), "{name}: a touch acts at once");

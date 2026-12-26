@@ -7,7 +7,9 @@ import {
     ActivityArea, Hold, NetworkIcon, Shield, Veil, VolumeBanner, WheelArea,
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
-import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
+import {
+    BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState, ListAct,
+} from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
 import { LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
@@ -35,7 +37,7 @@ export {
     NightData, NightThemeData, NightPreviewData, NightTint,
     VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
-    NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData,
+    NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct,
 }
 
 export component AppWindow inherits Window {
@@ -404,6 +406,8 @@ export component AppWindow inherits Window {
     callback browse-open(int);
     callback browse-item-menu(int);
     callback now-menu;
+    // What the header of an opened list does with the whole of it.
+    callback browse-whole(ListAct);
     callback browse-back;
     callback browse-toggle;
     callback browse-retry;

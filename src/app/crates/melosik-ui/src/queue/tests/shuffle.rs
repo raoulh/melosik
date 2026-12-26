@@ -226,3 +226,46 @@ fn a_move_after_a_shuffle_counts_from_the_new_rows() {
     becomes(&mut q, &[0, 1, 3, 4, 2], 3.0);
     assert!(q.can_shuffle());
 }
+
+/// The shuffle pushes the old list in another order, the load pushes the new one: only a list
+/// pushed after the answer is known to be the last.
+#[test]
+fn a_whole_list_shuffled_holds_the_queue_past_its_own_first_push() {
+    let mut q = opened(0, 5);
+    q.loaded_shuffled(run(1));
+    takes_no_edit(&mut q);
+    assert!(!q.shuffling(), "the segments are not those of a mode asked");
+    q.now_playing(&shuffled_state(Shuffle::Tracks, 5, 2.0));
+    takes_no_edit(&mut q);
+    assert!(q.answered_elsewhere(&done(run(1))));
+    takes_no_edit(&mut q);
+    q.now_playing(&shuffled_state(Shuffle::Tracks, 9, 3.0));
+    assert!(!q.busy());
+    assert!(q.can_shuffle());
+}
+
+/// Every push came before the answer: nothing else will end the wait.
+#[test]
+fn a_whole_list_shuffled_does_not_hold_the_queue_for_ever() {
+    let mut q = opened(0, 5);
+    q.loaded_shuffled(run(1));
+    q.now_playing(&shuffled_state(Shuffle::Tracks, 9, 3.0));
+    q.answered_elsewhere(&done(run(1)));
+    takes_no_edit(&mut q);
+    assert_eq!(q.wait().map(|(wait, _)| wait), Some(Wait::Playlist));
+    assert!(q.overdue());
+    assert!(!q.busy());
+}
+
+#[test]
+fn a_whole_list_that_was_never_sent_holds_nothing() {
+    for failure in NEVER_SENT {
+        let mut q = opened(0, 5);
+        q.loaded_shuffled(run(1));
+        assert!(q.answered_elsewhere(&LmsAnswer {
+            ticket: run(1),
+            result: Err(failure),
+        }));
+        assert!(!q.busy());
+    }
+}

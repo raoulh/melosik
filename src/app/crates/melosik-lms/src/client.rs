@@ -4,11 +4,13 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use melosik_core::{
-    AlarmSpec, LmsAction, Mac, MenuOf, NowPlaying, QueueSaved, Repeat, Shuffle, playlist_file_name,
+    AlarmSpec, LmsAction, Mac, MenuCommand, MenuOf, NowPlaying, QueueSaved, Repeat, Shuffle,
+    playlist_file_name,
 };
 use serde_json::{Value, json};
 
 use crate::item_menu::{item_menu_args, item_menu_from_slimbrowse, refused};
+use crate::json::field_u32;
 use crate::slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};
 use crate::status::{
     ALARM_PAGE, STATUS_TAGS, alarm_sounds_from_result, alarms_from_result, now_playing_from_status,
@@ -101,6 +103,27 @@ impl<T: Transport> Client<T> {
     /// A command for the local player, e.g. `["mixer", "volume", "+5"]`.
     pub async fn player_request(&self, args: Vec<String>) -> Result<Value, RpcError> {
         self.call(Target::Player, args).await
+    }
+
+    /// The order is set first: LMS keeps the track playing in front of the queue it shuffles, so
+    /// a list loaded before would always start with its first track.
+    async fn play_shuffled(&self, command: &MenuCommand) -> Result<Reply, RpcError> {
+        let load = menu_args(command, 0, 0, None).ok_or(RpcError::MissingInput)?;
+        let shuffle = action_args(&LmsAction::SetShuffle(Shuffle::Tracks))?;
+        self.player_request(shuffle).await?;
+        refused(&self.player_request(load).await?)?;
+        // Random Play refuses the order and answers success all the same.
+        let order = self
+            .player_request(strings(&["playlist", "shuffle", "?"]))
+            .await;
+        Ok(match order {
+            Ok(order) if field_u32(&order, "_shuffle") != Some(1) => Reply::InOrder,
+            Ok(_) => Reply::Done,
+            Err(error) => {
+                tracing::warn!(%error, "order of the list played not read");
+                Reply::Done
+            }
+        })
     }
 
     async fn save_queue(&self, name: &str, replace: bool) -> Result<QueueSaved, RpcError> {
@@ -409,6 +432,9 @@ impl<T: Transport> Client<T> {
         if let LmsAction::QueueSave { name, replace } = action {
             return self.save_queue(name, *replace).await.map(Reply::QueueSaved);
         }
+        if let LmsAction::PlayShuffled(command) = action {
+            return self.play_shuffled(command).await;
+        }
         let args = action_args(action)?;
         let result = self.player_request(args).await?;
         Ok(match action {
@@ -576,6 +602,7 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
             };
             strings(&["playlist", "shuffle", mode])
         }
+        LmsAction::PlayShuffled(_) => return action_args(&LmsAction::SetShuffle(Shuffle::Tracks)),
     })
 }
 
@@ -604,7 +631,7 @@ mod tests {
     use std::task::{Context, Poll, Waker};
     use std::time::Duration;
 
-    use melosik_core::{ItemMenuRequests, KnownAction, MenuCommand, MenuOf, PlayMode};
+    use melosik_core::{ItemMenuRequests, KnownAction, MenuOf, PlayMode};
 
     use super::*;
 
@@ -968,6 +995,86 @@ mod tests {
             .borrow_mut()
             .push_back(Ok(Some(json!([]))));
         assert!(block(malformed.alarm_sounds()).is_err());
+    }
+
+    fn shuffled(
+        replies: Vec<Result<Option<Value>, TransportError>>,
+    ) -> (Result<Reply, RpcError>, Vec<Value>) {
+        let client = Client::new(FakeTransport::default(), MAC);
+        client.transport().replies.borrow_mut().extend(replies);
+        let command = MenuCommand {
+            cmd: vec!["playlistcontrol".into()],
+            params: vec![
+                ("cmd".into(), "load".into()),
+                ("album_id".into(), "7".into()),
+            ],
+            paged: false,
+            next_window: Some("nowPlaying".into()),
+        };
+        let played = block(client.perform(&LmsAction::PlayShuffled(command)));
+        let sent = client.transport().sent.borrow();
+        let sent = sent.iter().map(|s| s.1["params"][1].clone()).collect();
+        (played, sent)
+    }
+
+    fn load_shuffled() -> Vec<Value> {
+        vec![
+            json!(["playlist", "shuffle", "1"]),
+            json!(["playlistcontrol", "cmd:load", "album_id:7"]),
+            json!(["playlist", "shuffle", "?"]),
+        ]
+    }
+
+    #[test]
+    fn a_list_is_shuffled_before_it_is_loaded() {
+        for order in [json!({"_shuffle": 1}), json!({"_shuffle": "1"})] {
+            let (played, sent) = shuffled(vec![
+                Ok(Some(json!({}))),
+                Ok(Some(json!({"count": 12}))),
+                Ok(Some(order)),
+            ]);
+            assert_eq!(played.unwrap(), Reply::Done);
+            assert_eq!(sent, load_shuffled());
+        }
+    }
+
+    #[test]
+    fn a_list_the_server_did_not_shuffle_plays_in_order() {
+        for order in [json!({"_shuffle": 0}), json!({"_shuffle": 2}), json!({})] {
+            let (played, sent) = shuffled(vec![
+                Ok(Some(json!({}))),
+                Ok(Some(json!({"count": 12}))),
+                Ok(Some(order)),
+            ]);
+            assert_eq!(played.unwrap(), Reply::InOrder);
+            assert_eq!(sent, load_shuffled());
+        }
+    }
+
+    #[test]
+    fn a_list_is_not_loaded_when_its_order_is_not_set() {
+        let (played, sent) = shuffled(vec![Err(TransportError::Timeout)]);
+        assert!(played.is_err());
+        assert_eq!(sent, load_shuffled()[..1]);
+    }
+
+    #[test]
+    fn a_list_the_server_refuses_to_load_is_a_failure() {
+        let refusal = json!({"networkerror": "no"});
+        let (played, sent) = shuffled(vec![Ok(Some(json!({}))), Ok(Some(refusal))]);
+        assert!(played.is_err());
+        assert_eq!(sent, load_shuffled()[..2]);
+    }
+
+    #[test]
+    fn a_list_that_plays_is_played_whether_or_not_its_order_is_read() {
+        let (played, sent) = shuffled(vec![
+            Ok(Some(json!({}))),
+            Ok(Some(json!({"count": 12}))),
+            Err(TransportError::Timeout),
+        ]);
+        assert_eq!(played.unwrap(), Reply::Done);
+        assert_eq!(sent, load_shuffled());
     }
 
     fn saving(replies: Vec<Value>, replace: bool) -> (Result<QueueSaved, RpcError>, Vec<Value>) {

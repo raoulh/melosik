@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use melosik_core::{
     ActionKind, BUILT_IN_SOUND, CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuCommand, MenuOf,
-    Ticket, UiCommand, UiUpdate,
+    UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
-use crate::browse::{Browse, HomeEntry, Outcome, Status, Style};
+use crate::browse::{Browse, Edit, HomeEntry, Outcome, Said, Status, Style, Whole};
 use crate::covers::{Arrived, Covers};
 use crate::sheet_screen::{Head, moving};
 use crate::text::{Label, Lang};
@@ -109,7 +109,7 @@ pub struct BrowseScreen {
     lang: Lang,
     sink: Rc<dyn CommandSink>,
     /// Told of each command sent that changes the queue of the player.
-    edited: Option<Box<dyn Fn(Ticket)>>,
+    edited: Option<Box<dyn Fn(Edit)>>,
     covers: Covers,
     home: Rc<VecModel<BrowseHome>>,
     rows: Rc<VecModel<BrowseRow>>,
@@ -129,6 +129,8 @@ pub struct BrowseScreen {
     opened: Option<HomeEntry>,
     /// The latest play, add or action, when it failed.
     failed: Option<(ActionKind, LmsFailure)>,
+    /// How the latest command for a whole list ended, not told yet.
+    said: Option<Said>,
     /// Under "Server unreachable": the host and the next attempt.
     server: String,
     /// Whether something changed while a page slid, not shown yet.
@@ -159,6 +161,7 @@ impl BrowseScreen {
             rows_total: 0,
             opened: None,
             failed: None,
+            said: None,
             server: String::new(),
             stale: false,
             opening: false,
@@ -178,7 +181,7 @@ impl BrowseScreen {
         }
     }
 
-    pub(crate) fn on_edited(&mut self, tell: impl Fn(Ticket) + 'static) {
+    pub(crate) fn on_edited(&mut self, tell: impl Fn(Edit) + 'static) {
         self.edited = Some(Box::new(tell));
     }
 
@@ -220,11 +223,31 @@ impl BrowseScreen {
                 }
             }
             Some(Outcome::Failed { action, failure }) => self.failed = Some((action, failure)),
+            Some(Outcome::Said(said)) => self.said = Some(said),
             None => {}
         }
         self.pump(ui);
         self.show(ui);
         Then::Stay
+    }
+
+    /// What the banner has to say of the latest command for a whole list, once.
+    pub(crate) fn take_said(&mut self) -> Option<Said> {
+        self.said.take()
+    }
+
+    /// A key of the header of the list shown.
+    pub(crate) fn whole(&mut self, ui: &AppWindow, what: Whole) {
+        let Some(command) = self.browse.whole(what) else {
+            return;
+        };
+        self.failed = None;
+        self.send(command);
+        if let Some(Outcome::Said(said)) = self.browse.take_outcome() {
+            self.said = Some(said);
+        }
+        self.pump(ui);
+        self.show(ui);
     }
 
     /// An action run from an item's menu changed the list under it.
@@ -533,8 +556,8 @@ impl BrowseScreen {
     fn send(&mut self, command: UiCommand) {
         if self.sink.send(command).is_err() {
             self.browse.refused();
-        } else if let (Some(tell), Some(ticket)) = (&self.edited, self.browse.edits()) {
-            tell(ticket);
+        } else if let (Some(tell), Some(edit)) = (&self.edited, self.browse.edits()) {
+            tell(edit);
         }
     }
 

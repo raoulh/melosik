@@ -83,13 +83,20 @@ pub enum LmsAction {
     SetRepeat(Repeat),
     /// Puts the queue in another order: every index changes with it.
     SetShuffle(Shuffle),
+    /// Shuffles by tracks, then runs the command, which replaces the queue by a whole list.
+    PlayShuffled(MenuCommand),
 }
 
 impl LmsAction {
     /// Whether what plays afterwards may be what was asked here.
     pub fn may_play(&self) -> bool {
         match self {
-            Self::Play | Self::Next | Self::Previous | Self::Seek(_) | Self::QueuePlay(_) => true,
+            Self::Play
+            | Self::Next
+            | Self::Previous
+            | Self::Seek(_)
+            | Self::QueuePlay(_)
+            | Self::PlayShuffled(_) => true,
             // Opening a list or reading its next page asks for no music.
             Self::Menu { command, .. } => !command.paged,
             _ => false,
@@ -393,13 +400,14 @@ mod tests {
 
     #[test]
     fn only_the_actions_that_start_music_may_play() {
+        let command = |paged| MenuCommand {
+            cmd: vec!["playlist".into(), "play".into()],
+            params: Vec::new(),
+            paged,
+            next_window: None,
+        };
         let menu = |paged| LmsAction::Menu {
-            command: MenuCommand {
-                cmd: vec!["playlist".into(), "play".into()],
-                params: Vec::new(),
-                paged,
-                next_window: None,
-            },
+            command: command(paged),
             input: None,
             start: 0,
             count: 1,
@@ -410,6 +418,7 @@ mod tests {
             LmsAction::Previous,
             LmsAction::Seek(Duration::ZERO),
             LmsAction::QueuePlay(0),
+            LmsAction::PlayShuffled(command(false)),
             menu(false),
         ] {
             assert!(action.may_play(), "{action:?}");

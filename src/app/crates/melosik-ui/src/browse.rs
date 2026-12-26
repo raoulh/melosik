@@ -127,6 +127,30 @@ pub enum Outcome {
         action: ActionKind,
         failure: LmsFailure,
     },
+    /// A command for the whole list shown, which leaves its page as it is.
+    Said(Said),
+}
+
+/// What the banner says of a command for a whole list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Said {
+    Added,
+    Failed(LmsFailure),
+}
+
+/// What the header of an opened list does with the whole of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whole {
+    Play,
+    Shuffle,
+    Add,
+}
+
+/// A command sent here that changes the queue of the player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edit {
+    Change(Ticket),
+    ShuffledLoad(Ticket),
 }
 
 /// One entry of a level; `None` from `Browse::row` is a row not loaded yet.
@@ -180,6 +204,7 @@ enum Fetch {
 enum Want {
     Fetch(Fetch),
     Run(ActionKind),
+    Whole(Whole),
 }
 
 /// Lives on the UI thread: it parses nothing and copies one page per answer.
@@ -588,10 +613,55 @@ impl Browse {
         self.send(Want::Run(kind), menu(&command, 0, 0))
     }
 
+    /// Plays, shuffles or adds the list shown, with the commands of the row it was opened from.
+    /// Like a tap, it goes before a page on its way, which is asked again after it.
+    pub fn whole(&mut self, what: Whole) -> Option<UiCommand> {
+        let command = self.whole_command(what)?.clone();
+        self.asked = None;
+        self.outcome = None;
+        // Any other hint would close or reload the list the header stays on.
+        self.run_window = command
+            .next_window
+            .clone()
+            .filter(|window| what != Whole::Add && window == "nowPlaying");
+        let command = MenuCommand {
+            paged: false,
+            ..command
+        };
+        let action = match what {
+            Whole::Shuffle => LmsAction::PlayShuffled(command),
+            Whole::Play | Whole::Add => menu(&command, 0, 0),
+        };
+        Some(self.send(Want::Whole(what), action))
+    }
+
+    /// Whether the header takes a press: one command at a time, on a list with something in it,
+    /// and with a server to perform it.
+    pub fn takes(&self, what: Whole) -> bool {
+        self.whole_command(what).is_some()
+    }
+
+    fn whole_command(&self, what: Whole) -> Option<&MenuCommand> {
+        let busy = matches!(self.pending, Some((_, Want::Run(_) | Want::Whole(_))));
+        let level = self.levels.last()?;
+        let opened = level.opened.as_ref()?;
+        if busy || !self.served || !self.network_up || level.rows.total() == Some(0) {
+            return None;
+        }
+        match what {
+            Whole::Play | Whole::Shuffle => Some(&opened.play),
+            Whole::Add => opened.add.as_ref(),
+        }
+    }
+
     /// The command under way, if it changes the queue of the player.
-    pub fn edits(&self) -> Option<Ticket> {
-        let (ticket, want) = self.pending?;
-        (self.run_edits && matches!(want, Want::Run(_))).then_some(ticket)
+    pub fn edits(&self) -> Option<Edit> {
+        match self.pending? {
+            (ticket, Want::Run(_)) => self.run_edits.then_some(Edit::Change(ticket)),
+            (ticket, Want::Whole(Whole::Shuffle)) => Some(Edit::ShuffledLoad(ticket)),
+            (ticket, Want::Whole(_)) => Some(Edit::Change(ticket)),
+            (_, Want::Fetch(_)) => None,
+        }
     }
 
     /// Takes the outcome of the latest `play`, `add` or `do`, once.
@@ -753,11 +823,16 @@ impl Browse {
                     self.root_failure.is_some() || self.levels.iter().any(|l| l.failure.is_some());
                 self.retry();
                 let back = !std::mem::replace(&mut self.served, true);
-                failed || (self.picks && back)
+                failed || (back && self.shows_served())
             }
-            UiUpdate::Connection(_) => std::mem::take(&mut self.served) && self.picks,
+            UiUpdate::Connection(_) => std::mem::take(&mut self.served) && self.shows_served(),
             _ => false,
         }
+    }
+
+    /// Whether something on the screen is greyed without the server.
+    fn shows_served(&self) -> bool {
+        self.picks || self.opened().is_some()
     }
 
     /// Takes the answer by value: the page moves into its level without a copy on the UI
@@ -774,6 +849,22 @@ impl Browse {
             Want::Fetch(fetch) => fetch,
             Want::Run(_) => {
                 match answer.result {
+                    Ok(_) => {
+                        self.outcome = Some(Outcome::Done {
+                            next_window: self.run_window.take(),
+                        });
+                    }
+                    Err(f) => self.fail(want, f),
+                }
+                return true;
+            }
+            Want::Whole(what) => {
+                match answer.result {
+                    // It plays, but not as asked.
+                    Ok(LmsReply::InOrder) => {
+                        self.fail(want, LmsFailure::Failed("the list was not shuffled".into()));
+                    }
+                    Ok(_) if what == Whole::Add => self.outcome = Some(Outcome::Said(Said::Added)),
                     Ok(_) => {
                         self.outcome = Some(Outcome::Done {
                             next_window: self.run_window.take(),
@@ -817,6 +908,7 @@ impl Browse {
             }
             Want::Fetch(Fetch::Count) => {}
             Want::Run(action) => self.outcome = Some(Outcome::Failed { action, failure }),
+            Want::Whole(_) => self.outcome = Some(Outcome::Said(Said::Failed(failure))),
         }
     }
 

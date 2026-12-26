@@ -80,6 +80,8 @@ pub enum LmsReply {
     AlarmId(String),
     ItemMenu(ItemMenu),
     QueueSaved(QueueSaved),
+    /// [`LmsAction::PlayShuffled`] plays the list, but the server kept its order.
+    InOrder,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

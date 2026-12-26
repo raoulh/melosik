@@ -802,6 +802,10 @@ impl Screens {
             Lane::Browse => {
                 self.queue.borrow_mut().answered_elsewhere(ui, &answer);
                 let then = self.browse.borrow_mut().answer(ui, answer);
+                let said = self.browse.borrow_mut().take_said();
+                if let (Some(sheet), Some(said)) = (&self.sheet, said) {
+                    sheet.borrow_mut().say(ui, &said);
+                }
                 self.tell_sheet(ui);
                 then
             }
@@ -946,9 +950,13 @@ pub fn wire_pages(
     queue: Rc<RefCell<queue_screen::QueueScreen>>,
 ) -> Screens {
     let (weak, edited) = (ui.as_weak(), queue.clone());
-    browse.borrow_mut().on_edited(move |ticket| {
+    browse.borrow_mut().on_edited(move |edit| {
         if let Some(ui) = weak.upgrade() {
-            edited.borrow_mut().changed_elsewhere(&ui, ticket);
+            let mut queue = edited.borrow_mut();
+            match edit {
+                browse::Edit::Change(ticket) => queue.changed_elsewhere(&ui, ticket),
+                browse::Edit::ShuffledLoad(ticket) => queue.loaded_shuffled(&ui, ticket),
+            }
         }
     });
     // Queue after Browse: under Now Playing both are left, and Queue wants its covers then.

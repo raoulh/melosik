@@ -141,6 +141,19 @@ fn cancel_comes_back_to_the_text() {
     assert!(m.playlist_saved());
 }
 
+#[test]
+fn another_server_closes_the_question_and_keeps_the_text() {
+    let mut m = opened();
+    let ticket = save(&mut m, "loft");
+    said(&mut m, ticket, QueueSaved::Exists);
+    m.apply(&UiUpdate::ServerChanged, NOW);
+    assert!(m.playlist_replace().is_none());
+    assert!(!m.playlist_confirm().open);
+    assert_eq!((text(&m), note(&m)), ("loft", None));
+    let (_, replace) = asked(press_save(&mut m), "loft");
+    assert!(!replace);
+}
+
 /// Adds `more` to what is typed, then saves.
 fn save_again(m: &mut Model, more: &str) -> Ticket {
     type_in(m, more);

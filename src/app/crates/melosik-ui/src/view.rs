@@ -711,6 +711,8 @@ impl Model {
                 self.waveform = None;
                 self.transport_failure = None;
                 self.alarms_forget_server();
+                // The name was taken on the server left, not on the next one.
+                self.playlist_cancel();
             }
             UiUpdate::AlarmsOf(owner) => self.alarms_owned(owner),
             // The knob belongs to one page at a time.

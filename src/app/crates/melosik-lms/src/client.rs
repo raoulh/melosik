@@ -156,12 +156,17 @@ impl<T: Transport> Client<T> {
                 return Ok(true);
             }
             start += rows.len();
-            let total = crate::json::field_u32(&r, "count").unwrap_or(0);
-            if rows.is_empty() || start >= total as usize {
+            let total = crate::json::field_u32(&r, "count")
+                .ok_or_else(|| RpcError::Malformed("playlists without a count".into()))?;
+            if start >= total as usize {
+                return Ok(false);
+            }
+            if rows.is_empty() {
                 break;
             }
         }
-        Ok(false)
+        // LMS replaces a playlist without a word: a list not read to its end is no answer.
+        Err(RpcError::Malformed("the playlists never end".into()))
     }
 
     /// A command that concerns the server and no player, e.g. `["serverstatus", "0", "50"]`.
@@ -461,8 +466,6 @@ fn alarm_args(spec: &AlarmSpec, args: &mut Vec<String>) -> Result<(), RpcError> 
     Ok(())
 }
 
-/// The LMS command of an action, the first one when it takes several. Every action targets the
-/// local player.
 /// The last segment of a `file:` URL, its percent escapes undone.
 fn url_file_name(url: &str) -> Vec<u8> {
     let mut rest = url.rsplit('/').next().unwrap_or_default().as_bytes();
@@ -479,6 +482,8 @@ fn url_file_name(url: &str) -> Vec<u8> {
     name
 }
 
+/// The LMS command of an action, the first one when it takes several. Every action targets the
+/// local player.
 pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
     let n = |v: &u32| v.to_string();
     Ok(match action {
@@ -928,6 +933,114 @@ mod tests {
             .borrow_mut()
             .push_back(Ok(Some(json!([]))));
         assert!(block(malformed.alarm_sounds()).is_err());
+    }
+
+    fn saving(replies: Vec<Value>, replace: bool) -> (Result<QueueSaved, RpcError>, Vec<Value>) {
+        let client = Client::new(FakeTransport::default(), MAC);
+        let replies = replies.into_iter().map(|r| Ok(Some(r)));
+        client.transport().replies.borrow_mut().extend(replies);
+        let action = LmsAction::QueueSave {
+            name: "AC/DC".into(),
+            replace,
+        };
+        let saved = block(client.perform(&action)).map(|reply| match reply {
+            Reply::QueueSaved(saved) => saved,
+            other => panic!("{other:?}"),
+        });
+        let sent = client.transport().sent.borrow();
+        let sent = sent.iter().map(|s| s.1["params"].clone()).collect();
+        (saved, sent)
+    }
+
+    fn folder() -> Value {
+        json!({"_p2": "/music/lists"})
+    }
+
+    fn save_params() -> Value {
+        json!([MAC.to_string(), ["playlist", "save", "AC/DC", "silent:1"]])
+    }
+
+    #[test]
+    fn a_queue_is_saved_under_a_new_name() {
+        let other = json!({"id": 1, "playlist": "AC DC", "url": "file:///music/lists/ac%20dc.m3u"});
+        let list = json!({"count": 1, "playlists_loop": [other]});
+        let (saved, sent) = saving(vec![folder(), list, json!({})], false);
+        assert_eq!(saved, Ok(QueueSaved::Saved));
+        assert_eq!(
+            sent,
+            [
+                json!(["", ["pref", "playlistdir", "?"]]),
+                json!(["", ["playlists", "0", "100", "tags:u"]]),
+                save_params(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_playlist_of_the_same_file_is_not_replaced_unasked() {
+        let row = |file: &str| json!({"id": 1, "playlist": "Hells", "url": format!("file:///l/{file}")});
+        let first = json!({"count": 2, "playlists_loop": [row("a.m3u")]});
+        let second = json!({"count": 2, "playlists_loop": [row("AC%20DC.m3u")]});
+        let (saved, sent) = saving(vec![folder(), first, second], false);
+        assert_eq!(saved, Ok(QueueSaved::Exists));
+        assert_eq!(sent[2], json!(["", ["playlists", "1", "100", "tags:u"]]));
+        assert_eq!(sent.len(), 3);
+
+        let (saved, sent) = saving(vec![folder(), json!({})], true);
+        assert_eq!(saved, Ok(QueueSaved::Saved));
+        assert_eq!(sent[1..], [save_params()]);
+    }
+
+    #[test]
+    fn a_playlist_list_not_read_to_its_end_saves_nothing() {
+        let row = json!({"id": 1, "url": "file:///l/a.m3u"});
+        let page = json!({"count": 100_000, "playlists_loop": [row]});
+        let mut endless = vec![page; PLAYLIST_PAGES + 2];
+        endless.insert(0, folder());
+        for (replies, asked) in [
+            (vec![folder(), json!({})], 2),
+            (vec![folder(), json!([])], 2),
+            (vec![folder(), json!({"count": 5})], 2),
+            (endless, PLAYLIST_PAGES + 1),
+        ] {
+            let (saved, sent) = saving(replies, false);
+            assert!(matches!(saved, Err(RpcError::Malformed(_))), "{saved:?}");
+            assert_eq!(sent.len(), asked);
+            assert!(!sent.contains(&save_params()));
+        }
+    }
+
+    #[test]
+    fn a_save_that_wrote_nothing_says_why() {
+        for none in [json!({"_p2": ""}), json!({"_p2": null}), json!({})] {
+            let (saved, sent) = saving(vec![none], false);
+            assert_eq!(saved, Ok(QueueSaved::NoFolder));
+            assert_eq!(sent.len(), 1);
+        }
+        let failed = json!({"writeError": 1});
+        for (status, why) in [
+            (json!({"rescan": "1"}), QueueSaved::Scanning),
+            (json!({"lastscan": "1"}), QueueSaved::NotWritten),
+        ] {
+            let (saved, sent) = saving(vec![folder(), failed.clone(), status], true);
+            assert_eq!(saved, Ok(why));
+            assert_eq!(sent[2], json!(["", ["serverstatus", "0", "0"]]));
+        }
+    }
+
+    #[test]
+    fn a_file_name_is_read_from_its_url() {
+        for (url, name) in [
+            ("file:///l/AC%20DC.m3u", "AC DC.m3u"),
+            ("file:///l/%C3%89t%c3%a9.m3u", "Été.m3u"),
+            ("file:///l/100%.m3u", "100%.m3u"),
+            ("file:///l/a%4", "a%4"),
+            ("file:///l/a%zzb", "a%zzb"),
+            ("plain", "plain"),
+            ("", ""),
+        ] {
+            assert_eq!(url_file_name(url), name.as_bytes(), "{url}");
+        }
     }
 
     #[test]

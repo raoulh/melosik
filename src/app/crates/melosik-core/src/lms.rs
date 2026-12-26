@@ -113,7 +113,7 @@ pub fn playlist_file_name(name: &str) -> String {
     let mut kept = String::with_capacity(name.len());
     let mut run = false;
     for c in name.chars() {
-        let cut = matches!(c, ':' | '/' | '\\') || c.is_ascii_control();
+        let cut = matches!(c, ':' | '/' | '\\' | '\0'..='\u{1f}');
         if !cut {
             kept.push(c);
         } else if !run {
@@ -316,6 +316,27 @@ pub struct LmsAlarm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_playlist_file_is_named_the_way_lms_cleans_it() {
+        for (name, file) in [
+            ("Dimanche", "Dimanche"),
+            ("AC/DC", "AC DC"),
+            ("a:/\\b", "a b"),
+            ("a / b", "a   b"),
+            ("a\tb\u{1f}c", "a b c"),
+            ("a\u{7f}b", "a\u{7f}b"),
+            (".hidden", "hidden"),
+            ("..two", ".two"),
+            ("/.x", " .x"),
+            ("Été \u{1f3b5}", "Été \u{1f3b5}"),
+            ("/", " "),
+            (".", ""),
+            ("", ""),
+        ] {
+            assert_eq!(playlist_file_name(name), file, "{name:?}");
+        }
+    }
 
     #[test]
     fn only_the_actions_that_start_music_may_play() {

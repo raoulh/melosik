@@ -4,10 +4,25 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-54 — The off view, and the player that turns itself off (2026-12-26): decided
+Off, the Clock grows, the next alarm goes small at the very bottom and the menu key disappears. A
+touch turns the player on and shows the normal Clock. When nothing plays for a while, the player
+turns itself off again; Settings says after how long. The look, day or night, stays that of the
+hour (D-52). Reason: the human's own design, in place of the variants of round 11. Off is the power
+of the player in LMS: turning it on by touch does not start the music again, turning itself off
+never cuts something that plays, and an alarm rings from there as before. This replaces the point
+of SQ-134 where a touch leaves the power as it is.
+
 ## D-53 — The screen shows the battery when there is one (2026-12-26): decided
 The app reads the charge of the backup battery but shows it nowhere. The human wants an indicator,
 present only when the battery module answers or when the TOML says there is one: a device without a
 battery shows nothing about it (D-50). The mockup comes first (round 13, SQ-133), then the code.
+
+Chosen on the mockups: on battery only, an icon and a word on the Clock, the icon alone in the
+corner of every other page; a percentage or a bar, as Settings says; low from 20 %, and the light
+goes down only then. Measured on the board the same day: the charge deduced from the voltage loses
+about 20 points as the charger leaves, so no level shows while charging and the smoothing starts
+again when the source changes.
 
 ## D-51 — A real layout for wide screens (2026-12-26): decided
 On a screen that is not nearly square, 1024×600 for example, the app shows a square in the middle.

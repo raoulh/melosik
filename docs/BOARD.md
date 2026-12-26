@@ -98,7 +98,7 @@ task file goes to `archive/tasks/`.
 | [SQ-129](tasks/SQ-129.md) | Image: the default sound device opens | merged (PR #97) | SQ-119, SQ-127 | implementer-light | reviewer | ⏸ | human: plug the amp then the bridge again, for the trial of the kernel of SQ-129 on the board |
 | [SQ-128](tasks/SQ-128.md) | UI: on the board, a frame draws only what changed | merged (PR #96) | - | implementer | reviewer, embedded-reviewer | ⏸ | human: tearing by eye and sound during slides, once an image carries SQ-122 and SQ-128 |
 | [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
-| [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | sq-133-ui-round-11 | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | 🔨 | the code tasks follow the choices |
+| [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | sq-133-ui-round-11 | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | 🔨 | rounds 11 and 13 answered; round 14 (off view, battery as chosen), then the SPEC; the code tasks follow |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

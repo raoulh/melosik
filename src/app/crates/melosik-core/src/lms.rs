@@ -21,6 +21,12 @@ pub enum LmsAction {
     QueueRemove(u32),
     /// Stops and empties the queue.
     QueueClear,
+    /// Saves the queue as a playlist under `name`. Without `replace`, a playlist that already
+    /// has that file name is reported and left as it is.
+    QueueSave {
+        name: String,
+        replace: bool,
+    },
     QueuePage {
         start: u32,
         count: u32,
@@ -85,6 +91,39 @@ impl LmsAction {
             Self::Menu { command, .. } => !command.paged,
             _ => false,
         }
+    }
+}
+
+/// How the server took [`LmsAction::QueueSave`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueueSaved {
+    Saved,
+    /// Nothing was written: saving again replaces that playlist.
+    Exists,
+    /// The server has no playlist folder.
+    NoFolder,
+    /// The server is scanning its library and writes no playlist meanwhile.
+    Scanning,
+    NotWritten,
+}
+
+/// The name LMS gives the file of a playlist saved as `name`: it makes one space of each run
+/// of separators and control characters, then drops one leading dot.
+pub fn playlist_file_name(name: &str) -> String {
+    let mut kept = String::with_capacity(name.len());
+    let mut run = false;
+    for c in name.chars() {
+        let cut = matches!(c, ':' | '/' | '\\') || c.is_ascii_control();
+        if !cut {
+            kept.push(c);
+        } else if !run {
+            kept.push(' ');
+        }
+        run = cut;
+    }
+    match kept.strip_prefix('.') {
+        Some(rest) => rest.to_owned(),
+        None => kept,
     }
 }
 

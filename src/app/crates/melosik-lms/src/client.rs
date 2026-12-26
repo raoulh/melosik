@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use melosik_core::{AlarmSpec, LmsAction, Mac, MenuOf, NowPlaying};
+use melosik_core::{AlarmSpec, LmsAction, Mac, MenuOf, NowPlaying, QueueSaved, playlist_file_name};
 use serde_json::{Value, json};
 
 use crate::item_menu::{item_menu_args, item_menu_from_slimbrowse, refused};
@@ -19,6 +19,9 @@ pub const JSONRPC_PATH: &str = "/jsonrpc.js";
 const ALARM_SOUND_PAGE: usize = 100;
 /// Bounds the reading when LMS keeps announcing more entries than it sends.
 const ALARM_SOUND_PAGES: usize = 10;
+const PLAYLIST_PAGE: usize = 100;
+/// Bounds the reading against a server whose count never ends it.
+const PLAYLIST_PAGES: usize = 100;
 
 /// LMS writes 36 characters; the uuid is kept in a file.
 const UUID_MAX: usize = 128;
@@ -96,6 +99,69 @@ impl<T: Transport> Client<T> {
     /// A command for the local player, e.g. `["mixer", "volume", "+5"]`.
     pub async fn player_request(&self, args: Vec<String>) -> Result<Value, RpcError> {
         self.call(Target::Player, args).await
+    }
+
+    async fn save_queue(&self, name: &str, replace: bool) -> Result<QueueSaved, RpcError> {
+        // LMS refuses the command without a folder, and says no more than that.
+        let folder = self
+            .server_request(strings(&["pref", "playlistdir", "?"]))
+            .await?;
+        if crate::json::field_str(&folder, "_p2").is_none_or(|path| path.is_empty()) {
+            return Ok(QueueSaved::NoFolder);
+        }
+        if !replace && self.has_playlist(&playlist_file_name(name)).await? {
+            return Ok(QueueSaved::Exists);
+        }
+        let save = LmsAction::QueueSave {
+            name: name.into(),
+            replace,
+        };
+        let saved = self.player_request(action_args(&save)?).await?;
+        if saved.get("writeError").and_then(crate::json::as_bool) != Some(true) {
+            return Ok(QueueSaved::Saved);
+        }
+        let status = self
+            .server_request(strings(&["serverstatus", "0", "0"]))
+            .await?;
+        let scanning = status.get("rescan").and_then(crate::json::as_bool) == Some(true);
+        Ok(if scanning {
+            QueueSaved::Scanning
+        } else {
+            QueueSaved::NotWritten
+        })
+    }
+
+    /// Whether a playlist of the server is the file `<file_name>.m3u`, in this case.
+    async fn has_playlist(&self, file_name: &str) -> Result<bool, RpcError> {
+        let wanted = format!("{file_name}.m3u");
+        let mut start = 0usize;
+        for _ in 0..PLAYLIST_PAGES {
+            let r = self
+                .server_request(vec![
+                    "playlists".into(),
+                    start.to_string(),
+                    PLAYLIST_PAGE.to_string(),
+                    "tags:u".into(),
+                ])
+                .await?;
+            let rows = r
+                .get("playlists_loop")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice);
+            let found = rows
+                .iter()
+                .filter_map(|row| crate::json::field_str(row, "url"))
+                .any(|url| url_file_name(&url) == wanted.as_bytes());
+            if found {
+                return Ok(true);
+            }
+            start += rows.len();
+            let total = crate::json::field_u32(&r, "count").unwrap_or(0);
+            if rows.is_empty() || start >= total as usize {
+                break;
+            }
+        }
+        Ok(false)
     }
 
     /// A command that concerns the server and no player, e.g. `["serverstatus", "0", "50"]`.
@@ -318,6 +384,9 @@ impl<T: Transport> Client<T> {
             }
             _ => {}
         }
+        if let LmsAction::QueueSave { name, replace } = action {
+            return self.save_queue(name, *replace).await.map(Reply::QueueSaved);
+        }
         let args = action_args(action)?;
         let result = self.player_request(args).await?;
         Ok(match action {
@@ -394,6 +463,22 @@ fn alarm_args(spec: &AlarmSpec, args: &mut Vec<String>) -> Result<(), RpcError> 
 
 /// The LMS command of an action, the first one when it takes several. Every action targets the
 /// local player.
+/// The last segment of a `file:` URL, its percent escapes undone.
+fn url_file_name(url: &str) -> Vec<u8> {
+    let mut rest = url.rsplit('/').next().unwrap_or_default().as_bytes();
+    let mut name = Vec::with_capacity(rest.len());
+    while let Some((&first, tail)) = rest.split_first() {
+        let escaped = (first == b'%')
+            .then(|| tail.get(..2))
+            .flatten()
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        name.push(escaped.unwrap_or(first));
+        rest = if escaped.is_some() { &tail[2..] } else { tail };
+    }
+    name
+}
+
 pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
     let n = |v: &u32| v.to_string();
     Ok(match action {
@@ -408,6 +493,12 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
         LmsAction::QueueMove { from, to } => vec!["playlist".into(), "move".into(), n(from), n(to)],
         LmsAction::QueueRemove(i) => vec!["playlist".into(), "delete".into(), n(i)],
         LmsAction::QueueClear => strings(&["playlist", "clear"]),
+        LmsAction::QueueSave { name, .. } => vec![
+            "playlist".into(),
+            "save".into(),
+            name.clone(),
+            "silent:1".into(),
+        ],
         LmsAction::QueuePage { start, count } => {
             vec!["status".into(), n(start), n(count), STATUS_TAGS.into()]
         }

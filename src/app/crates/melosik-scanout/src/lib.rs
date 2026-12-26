@@ -134,6 +134,8 @@ impl Scanout {
 fn copy(screen: Screen, rects: &mut [Rect], pixels: &[u8], buffer: &mut [u8]) -> usize {
     let row_bytes = screen.row_bytes();
     let pitch = buffer.len() / screen.height.max(1);
+    // A shorter row would spill onto the next one without a panic.
+    debug_assert!(screen.height == 0 || pitch >= row_bytes);
     rects.sort_unstable_by_key(|rect| rect.x);
     let mut edges: Vec<usize> = rects
         .iter()

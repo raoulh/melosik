@@ -157,6 +157,25 @@ fn every_shown_buffer_equals_a_whole_redraw() {
 }
 
 #[test]
+fn an_age_that_changes_still_gives_a_whole_redraw() {
+    let screen = screen(4);
+    let mut random = Random(0xA6E);
+    // A single buffer, replaced before each frame by what was shown `age` frames earlier.
+    let mut display = Display::new(screen, 1, 12);
+    let mut past = VecDeque::new();
+    // Ages from within what is remembered to beyond it.
+    let ages = [2, 4, 1, MAX_AGE + 1, 3, MAX_AGE + 2, 1, 2];
+    for (frame, &age) in ages.iter().cycle().take(20 * ages.len()).enumerate() {
+        if let Some(shown) = past.get(age - 1) {
+            display.back_to_front[0] = (Vec::clone(shown), age as u8);
+        }
+        let rects = [(random.rect(screen), random.below(256) as u8)];
+        display.show(&rects, &format!("age {age}, frame {frame}"));
+        past.push_front(display.back_to_front[0].0.clone());
+    }
+}
+
+#[test]
 fn an_old_buffer_gets_a_whole_copy() {
     let mut display = Display::new(screen(4), MAX_AGE, 0);
     display.settle();

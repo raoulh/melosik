@@ -5,6 +5,8 @@ Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default 
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
 next to them; section 9 is the complete table.
+Landscape screens use the wide layout, specified in [SPEC-wide.md](SPEC-wide.md); the
+1280×400 strip is not covered by it.
 
 ## 1. Locked decisions
 | Point | Choice | Reason |
@@ -257,7 +259,7 @@ States:
 
 ### Settings
 
-One scrolling list under four titles, one touch per setting. Sizes below are at 720×720; a non-square screen uses the wide layout, specified apart.
+One scrolling list under four titles, one touch per setting. Sizes below are at 720×720; a landscape screen uses the wide layout ([SPEC-wide.md](SPEC-wide.md)).
 
 - Section title: 28 px weight 600, dim, left edge 28, in a block 56 high. Rows 90 high. The list starts at y=88 under the header (viewport 632 high), with a 4 px scroll thumb (white at 40 %) at x=710.
 - The scroll position is kept when returning from a sub-page.
@@ -606,7 +608,7 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
   250 ms. At night the night colours apply at the end.
 - Sizes of the time: 240, 230, 220, 210, 200 px at 720×720; 160, 153, 147, 140, 133 px at
   480×480 (positions and travel × 2/3); 200, 192, 183, 175, 167 px at 1024×600 (times × 5/6, end
-  positions are those of the Clock of the wide layout). Durations do not change.
+  positions are those of the Clock of the [wide layout](SPEC-wide.md)). Durations do not change.
 - A touch during either animation ends it at once, on its end screen, and does nothing else. A
   knob turn on the Off screen starts the wake-up without changing the volume. A ringing alarm or
   the night Clock cuts it and shows at once, as for a page slide.

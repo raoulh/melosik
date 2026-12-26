@@ -180,7 +180,9 @@ A ten-column keyboard replaces the square's rows of five. Back button at (16,0).
 - Search page: field (120,6) (W−240)×80, leaving room for the right button; recent searches in
   rows (W−48)×88 at (24,94) and (24,182), with the day at the right.
 
-Keys are 104 high at y=262, 374, 486, 598. Pitch p=(W−8)/10, gap 4.
+Pitch p=(W−8)/10, gap 4 between the keys of a row. The rows of the name page are 104 high at
+y=262, 374, 486, 598. Those of the search page sit below the recent searches: 100 high at
+y=282, 388, 494, 600.
 
 | Row | Keys |
 |---|---|
@@ -292,3 +294,49 @@ On mains nothing is shown. On battery:
 | Off view | "On battery" line, 48 high, at y=520 | y=516, centred on W |
 
 Levels, thresholds and strings: SPEC.md, "Battery".
+
+## Drawings
+
+The wide pages are drawn in the round files, not in `current.html`. Open a file and go to the
+point. Where this spec and a drawing differ, this spec applies.
+
+| Page | File | Point |
+|---|---|---|
+| Clock, day | round-15.html | H1 |
+| Alarm ringing | round-15.html | H2 |
+| Snooze pending | round-15.html | H3, variant A |
+| Now playing | round-15.html | L1 |
+| Volume banner | round-15.html | L2 |
+| Queue | round-15.html | F1 |
+| Browse, list | round-15.html | P1 |
+| Browse, grid | round-15.html | P2 |
+| Album open | round-15.html | P3 |
+| Item menu sheet | round-15.html | W-sheet |
+| Keyboard | round-15.html | W-keys |
+| Alarms list | round-15.html | W-alarms |
+| Alarm editor | round-15.html | W-alarm |
+| Pick a source | round-15.html | W-source |
+| Settings, two columns | round-15.html | W-settings |
+| Brightness | round-15.html | W-bright |
+| Full-screen menu | round-17.html | W-menu, variant C (sizes: section 3) |
+
+Not drawn: the night colours of the Clock, the Off view and the battery display, which follow
+the Clock, and the Settings sub-pages other than Brightness.
+
+## Order of the code
+
+A page not yet adapted stays in the centred square, as today. Each task also does the battery
+display of its pages (section 4).
+
+| Task | Pages | Size | Depends on |
+|---|---|---|---|
+| a | Choice of the wide layout; Clock day and night, Off view; Alarm ringing, Snooze pending | large | - |
+| b | Now playing, volume banner | medium | a |
+| c | Queue, Browse list, Alarms list, Pick a source | medium | a |
+| d | Settings in two columns and sub-pages | large | a |
+| e | Alarm editor | medium | c |
+| f | Browse grid, Album open | medium | c |
+| g | Full-screen menu | medium | a |
+| h | Item menu sheet | small | c |
+| i | Keyboard (name and search) | medium | c, d |
+| j | 1280×400 strip, later: not specified here, it needs its own design first | large | a to i |

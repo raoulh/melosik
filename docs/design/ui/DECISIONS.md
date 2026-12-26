@@ -304,3 +304,70 @@ The points of round 8 are closed.
 ## Rejected (R10)
 
 - L1-B: not chosen. Reason not given.
+
+## Round 11 feedback (copied as is)
+
+```
+## Retour Melosik UI — round 11
+- G1 (Organisation de Réglages) : A
+- E1 (Écran et lumière) : A
+- N1 (Comment présenter quand le thème de nuit s’affiche ?) : A
+- V1 (Comment éteindre et rallumer depuis l’écran, et montrer que c’est éteint ?) : aucune — La clock s'agrandie, le next alarm devient plus petit tout en bas. le bouton menu disparait. un tap sur l'ecran allume sur la vue clock normale. Apres timeout sans lecture on revient sur la vue eteinte. Un reglage dans settings permettra de choisir la durée avant que ca passe en off si pas en lecture.
+- D1 (Comment régler la date, l’heure et le fuseau horaire ?) : A
+- A1 (Que montre l’écran « À propos » ?) : B
+```
+
+## Locked (R11)
+
+- G1-A: Settings is one scrolling list, grouped under titles; every setting is one touch away. Reason not given.
+- E1-A: brightness is set with two sliders, day and night, on one page. Reason not given.
+- N1-A: the Night page holds everything on one screen: what happens now, the choices, the hours. Reason not given.
+- V1, the human's own design: turning off makes the clock bigger, the next alarm smaller at the very bottom, and removes the menu key. A touch turns the player on and shows the normal Clock. After a time without playback the player returns to the off view; that time is set in Settings.
+- D1-A: the time zone is picked by region then city, without a keyboard. Reason not given.
+- A1-B: About is one screen without scrolling; the rest of the network details and the licences are one touch away. Reason not given.
+
+## Rejected (R11)
+
+- G1-B (five groups, each with its page), G1-C (common settings first, the rest grouped): not chosen. Reason not given.
+- E1-B (a list, then one screen per level), E1-C (minus and plus keys): not chosen. Reason not given.
+- N1-B (24-hour timeline), N1-C (a sentence): not chosen. Reason not given.
+- V1-A, V1-B: both refused ("aucune"), replaced by the human's design.
+- D1-B (search with the keyboard): not chosen. Reason not given.
+- A1-A (one scrolling page): not chosen. Reason not given.
+
+## Round 13 feedback (copied as is)
+
+```
+## Retour Melosik UI — round 13
+- B1 (Place et forme de l'indicateur de batterie) : B pour la vue Horloge, mais sur les autres vues si on est pas en mode secteur on affiche l'Icône seule dans le coin sur toutes les autres pages
+- Q1 (Pourcentage ou niveaux ?) : configurable % ou barre, avec une option dans settings
+- Q2 (Toujours visible ou seulement sur batterie ?) : B
+- Q3 (À partir de quand « faible » ?) : A
+- Q4 (Et la luminosité sur batterie ?) : C
+```
+
+## Locked (R13)
+
+- B1, mixed: on the Clock, icon and word (variant B); on every other page, when the device is not on mains, the icon alone in the corner.
+- Q1: percentage or bar, chosen with a setting.
+- Q2-B: the indicator shows on battery only.
+- Q3-A: low starts at 20 %.
+- Q4-C: the light goes down only when the battery is low.
+
+## Rejected (R13)
+
+- B1-A (the icon alone in the corner of every page, the Clock included): not chosen for the Clock.
+- Q1, one form only: the human wants both, as a setting.
+- Q2-A (always shown), Q2-C (shown on battery and while charging): not chosen.
+- Q3-B (10 %), Q3-C (30 %): not chosen.
+- Q4-A (no change on battery), Q4-B (dimmed as soon as on battery): not chosen.
+
+## Proposed (R14, the human has not answered yet)
+
+The recommended option of each point, used by SPEC.md until the human answers.
+
+- Turn-off key in the menu: top left, opposite the close key (rather than a seventh row).
+- Turn off when idle: chosen from a list; "5 minutes" at the start.
+- Bar shape: the battery icon itself, one to three segments (rather than a separate gauge).
+- Percentage: in steps of 10, since it is deduced from the voltage.
+- "Battery level" row: in the "Screen" group of Settings (rather than at the top of "Device").

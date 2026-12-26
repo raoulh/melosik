@@ -1,0 +1,73 @@
+{
+  "task": "SQ-137",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "battery-state-not-confirmed",
+      "file": "src/app/crates/melosik/src/battery.rs",
+      "old": "None if known.is_some_and(|known| known != state) => {",
+      "new": "None if false && known.is_some_and(|known| known != state) => {",
+      "why": "A single stray current changes the state, drops the mean and clears low, without a second reading that agrees.",
+      "expect": [
+        "a_stray_current_changes_nothing",
+        "two_readings_that_agree_change_the_state_and_the_first_gives_the_percent",
+        "a_second_reading_that_fails_is_an_ordinary_failure",
+        "after_a_failure_the_doubt_starts_again",
+        "a_stray_current_tells_nothing",
+        "a_change_of_state_is_told_a_second_after_the_reading_that_shows_it",
+        "a_second_reading_that_fails_waits_for_the_next_period"
+      ]
+    },
+    {
+      "id": "battery-percent-while-charging",
+      "file": "src/app/crates/melosik/src/battery.rs",
+      "old": "if matches!(state, BatteryState::OnBattery | BatteryState::Unknown) {",
+      "new": "if true {",
+      "why": "A percent is computed and low is judged while charging or on mains, where the voltage does not tell the level.",
+      "expect": [
+        "the_current_decides_and_only_a_battery_in_use_has_a_percent",
+        "it_takes_three_readings_at_the_bound",
+        "plugging_the_charger_ends_it_and_the_next_discharge_judges_again",
+        "each_change_is_told_once",
+        "the_charger_unplugged_then_plugged_with_the_values_of_the_board"
+      ]
+    },
+    {
+      "id": "battery-low-from-one-bad-reading",
+      "file": "src/app/crates/melosik/src/battery.rs",
+      "old": "let lowest = self.percents.iter().min().copied();",
+      "new": "let lowest = self.percents.iter().min().copied().filter(|_| false);",
+      "why": "The lowest reading weighs in the mean that starts low: one bad reading is enough to raise the alert.",
+      "expect": [
+        "one_bad_reading_never_starts_it"
+      ]
+    },
+    {
+      "id": "battery-lost-after-one-failure",
+      "file": "src/app/crates/melosik/src/battery.rs",
+      "old": "if self.failures >= LOST_AFTER {",
+      "new": "if self.failures >= 1 {",
+      "why": "One failed reading is enough to show NotResponding and to lose the percent.",
+      "expect": [
+        "a_gauge_is_lost_after_three_failures_in_a_row",
+        "a_second_reading_that_fails_is_an_ordinary_failure",
+        "two_failures_then_an_answer_tell_nothing",
+        "a_gauge_absent_at_the_start_is_taken_up_when_it_appears",
+        "a_gauge_removed_is_taken_up_again_under_another_number"
+      ]
+    },
+    {
+      "id": "battery-mean-kept-across-states",
+      "file": "src/app/crates/melosik/src/battery.rs",
+      "old": "self.percents.clear();",
+      "new": "if false {\n            self.percents.clear();\n        }",
+      "why": "The readings of the previous state stay in the mean: a percent is shown while charging, and the one after unplugging mixes two discharges.",
+      "expect": [
+        "unplugging_the_charger_starts_a_new_mean",
+        "plugging_the_charger_ends_it_and_the_next_discharge_judges_again",
+        "a_gauge_is_lost_after_three_failures_in_a_row",
+        "each_change_is_told_once"
+      ]
+    }
+  ]
+}

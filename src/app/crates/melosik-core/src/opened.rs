@@ -1,4 +1,6 @@
-use crate::{ActionKind, CoverRef, MenuCommand, MenuItem};
+use std::time::Duration;
+
+use crate::{ActionKind, CoverRef, LmsAction, MenuCommand, MenuItem};
 
 /// A list that can be read whole: every row of it is a track, or a folder of tracks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -20,6 +22,34 @@ pub struct Opened {
     /// shown, whatever its own rows become.
     pub play: MenuCommand,
     pub add: Option<MenuCommand>,
+}
+
+/// One page of the answer to [`LmsAction::Durations`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Durations {
+    /// The rows of the whole list.
+    pub total: u32,
+    /// The rows of this page.
+    pub read: u32,
+    /// None when one of them is no track, or LMS does not know how long it plays.
+    pub sum: Option<Duration>,
+}
+
+impl Opened {
+    /// LMS gives no duration with the rows of a list: they are asked with what names it in the
+    /// command that plays it.
+    pub fn durations(&self, start: u32, count: u32) -> LmsAction {
+        let of = self.play.params.iter();
+        LmsAction::Durations {
+            kind: self.kind,
+            of: of
+                .filter(|(key, _)| !matches!(key.as_str(), "menu" | "cmd"))
+                .cloned()
+                .collect(),
+            start,
+            count,
+        }
+    }
 }
 
 fn param<'a>(command: &'a MenuCommand, key: &str) -> Option<&'a str> {

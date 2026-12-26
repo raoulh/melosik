@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, AlarmSpec, BUILT_IN_SOUND, ConnectionState, ItemMenu, ItemMenuRequests,
+    ActionKind, AlarmSpec, BUILT_IN_SOUND, ConnectionState, Durations, ItemMenu, ItemMenuRequests,
     KnownAction, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuCommand, MenuItem, MenuOf, MenuPage,
     PlayMode, QueuePage, Repeat, Shuffle,
 };
@@ -660,6 +660,8 @@ async fn playlist_folder(c: &Client<HyperTransport>, path: &str) {
 }
 
 const SAVED: &str = "Melosik whole list";
+/// How long each of the four tracks plays.
+const TRACK: Duration = Duration::from_secs(30);
 
 /// The rows of an album, a playlist and a folder that hold the same tracks: A, B, C, D. The
 /// playlist is written in a folder of the container that any user can write.
@@ -967,6 +969,16 @@ async fn a_whole_list_is_played_added_and_shuffled() {
 
     for (what, list) in &lists {
         let list = list.opened().unwrap_or_else(|| panic!("{what}: {list:?}"));
+        // Over two pages, the second one short.
+        for (start, read) in [(0, 3), (3, 1)] {
+            let timed = Durations {
+                total: 4,
+                read,
+                sum: Some(TRACK * read),
+            };
+            let answer = c.perform(&list.durations(start, 3)).await.unwrap();
+            assert_eq!(answer, Reply::Durations(timed), "{what}");
+        }
         request(&c, &["playlist", "clear"]).await;
         run(&c, &list.play).await;
         queue_is(&c, what, &[A, B, C, D], Some(0)).await;

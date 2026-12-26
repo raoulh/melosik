@@ -1081,6 +1081,8 @@ fn opened_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
                 ..en(Of::LongAlbum, State::Rest)
             },
         ),
+        ("opened-counted", en(Of::Album, State::Counted)),
+        ("opened-counted-fr", fr(Of::Album, State::Counted)),
         ("opened-scrolled", en(Of::Album, State::Scrolled)),
         ("opened-scrolled-fr", fr(Of::Album, State::Scrolled)),
         ("opened-long-scrolled", en(Of::LongAlbum, State::Scrolled)),

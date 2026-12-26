@@ -233,6 +233,14 @@ impl BrowseScreen {
         Then::Stay
     }
 
+    /// How long a list plays; an answer for a list left changes nothing.
+    pub(crate) fn durations(&mut self, ui: &AppWindow, answer: LmsAnswer) {
+        if self.browse.durations(answer) {
+            self.pump(ui);
+            self.show(ui);
+        }
+    }
+
     /// What the banner has to say of the latest command for a whole list, once.
     pub(crate) fn take_said(&mut self) -> Option<Said> {
         self.said.take()
@@ -571,9 +579,15 @@ impl BrowseScreen {
         }
         while let Some(command) = self.browse.next_command() {
             if self.sink.send(command).is_ok() {
-                return;
+                break;
             }
             self.browse.refused();
+        }
+        // After the pages: the queue of commands may have room for one more only.
+        if let Some(command) = self.browse.next_durations()
+            && self.sink.send(command).is_err()
+        {
+            self.browse.durations_refused();
         }
     }
 
@@ -815,7 +829,7 @@ impl BrowseScreen {
                 counted: top.counted,
                 count: top
                     .tracks
-                    .map(|n| self.lang.tracks(n))
+                    .map(|n| self.lang.tracks_playing(n, top.length))
                     .unwrap_or_default()
                     .into(),
                 play: self.label(Label::PlayAll).into(),

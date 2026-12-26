@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, CoverRef, LmsAnswer, LmsFailure, LmsReply, MenuCommand, MenuItem, MenuPage,
-    UiCommand, UiUpdate,
+    ActionKind, CoverRef, Durations, LmsAction, LmsAnswer, LmsFailure, LmsReply, MenuCommand,
+    MenuItem, MenuPage, UiCommand, UiUpdate,
 };
 
 use super::browse::{Covers, Sink, command, settle};
@@ -40,6 +40,8 @@ pub enum State {
     Scrolled,
     /// Neither the tracks nor the cover are there yet.
     Loading,
+    /// How long it plays is not known yet.
+    Counted,
     /// "Play all" is sent, not answered.
     Waiting,
     NetworkDown,
@@ -159,6 +161,33 @@ fn page(items: Vec<MenuItem>) -> MenuPage {
     }
 }
 
+/// Answers how long the list plays, if it was asked.
+fn time(screens: &crate::Screens, ui: &AppWindow, sink: &Sink, of: Of) {
+    let minutes = match of {
+        Of::Playlist => 48,
+        Of::Folder => 74,
+        _ => 64,
+    };
+    let sent = sink.sent.borrow();
+    let ticket = sent.iter().find_map(|cmd| match cmd {
+        UiCommand::Lms(request) => {
+            matches!(request.action, LmsAction::Durations { .. }).then_some(request.ticket)
+        }
+        _ => None,
+    });
+    drop(sent);
+    let Some(ticket) = ticket else {
+        return;
+    };
+    let known = Durations {
+        total: TRACKS.len() as u32,
+        read: TRACKS.len() as u32,
+        sum: Some(Duration::from_secs(60 * minutes)),
+    };
+    let result = Ok(LmsReply::Durations(known));
+    screens.answer(ui, LmsAnswer { ticket, result });
+}
+
 /// Opens the list on a window already showing the Browse page.
 pub fn show(ui: &AppWindow, scene: OpenedScene, model: &Model) {
     let sink = Rc::new(Sink::default());
@@ -193,6 +222,9 @@ pub fn show(ui: &AppWindow, scene: OpenedScene, model: &Model) {
         State::Empty => Some(Ok(page(vec![]))),
         _ => Some(Ok(tracks(scene.of))),
     });
+    if scene.state != State::Counted {
+        time(&screens, ui, &sink, scene.of);
+    }
     if ui.get_browse_data().grid != scene.grid {
         ui.invoke_browse_toggle();
     }
@@ -205,7 +237,7 @@ pub fn show(ui: &AppWindow, scene: OpenedScene, model: &Model) {
         }
     };
     match scene.state {
-        State::Rest | State::Loading | State::Empty => {}
+        State::Rest | State::Counted | State::Loading | State::Empty => {}
         State::Scrolled => super::scroll_to_end(ui, 0.8),
         State::Waiting => ui.invoke_browse_whole(ListAct::Play),
         State::NetworkDown => browse.borrow_mut().apply(ui, &UiUpdate::Network(false)),

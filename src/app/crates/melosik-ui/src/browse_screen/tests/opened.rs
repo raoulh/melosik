@@ -1,6 +1,6 @@
 //! What stands over the rows of an opened album, playlist or folder.
 
-use melosik_core::{ConnectionState, Language, OpenedKind, SettingsView};
+use melosik_core::{ConnectionState, Durations, Lane, Language, OpenedKind, SettingsView};
 
 use super::*;
 use crate::{ListAct, ListHead};
@@ -462,5 +462,103 @@ fn a_short_list_scrolls_its_header_away_only_as_far_as_it_must() {
         let still = screen.above_banner();
         screen.scroll(300.0);
         assert!(screen.above_banner() == still, "{width}x{height}");
+    }
+}
+
+/// The requests for durations sent so far.
+fn timings(rig: &Rig) -> Vec<UiCommand> {
+    let sent = rig.sink.sent.borrow();
+    let timing = |cmd: &&UiCommand| ticket(cmd).lane == Lane::Durations;
+    sent.iter().filter(timing).cloned().collect()
+}
+
+fn minutes(total: u32, read: u32) -> Result<LmsReply, LmsFailure> {
+    Ok(LmsReply::Durations(Durations {
+        total,
+        read,
+        sum: Some(Duration::from_secs(60) * read),
+    }))
+}
+
+#[test]
+fn how_long_a_list_plays_comes_after_its_rows() {
+    let rig = Rig::new();
+    let asked = rig.opening(row(OpenedKind::Album, false));
+    assert_eq!(timings(&rig), []);
+    rig.reply(&asked, Ok(LmsReply::Menu(tracks(0, 164))));
+    assert_eq!(head(&rig).count, "164 tracks");
+    for read in [100, 64] {
+        assert_eq!(head(&rig).count, "164 tracks");
+        let last = timings(&rig).pop().unwrap();
+        rig.reply(&last, minutes(164, read));
+    }
+    assert_eq!(timings(&rig).len(), 2);
+    assert_eq!(head(&rig).count, "164 tracks · 2 h 44");
+    let settings = SettingsView {
+        language: Language::French,
+        ..Default::default()
+    };
+    rig.screens.apply(&rig.ui, &UiUpdate::Settings(settings));
+    assert_eq!(head(&rig).count, "164 titres · 2 h 44");
+}
+
+#[test]
+fn durations_refused_or_late_show_nothing() {
+    let rig = Rig::new();
+    rig.opened(row(OpenedKind::Album, false), tracks(0, 13));
+    let refused = Err(LmsFailure::Failed("no".into()));
+    rig.reply(&timings(&rig)[0], refused);
+    assert_eq!(head(&rig).count, "13 tracks");
+    assert_eq!(rig.data().banner_title, "");
+    assert_eq!(timings(&rig).len(), 1);
+
+    let rig = Rig::new();
+    rig.opened(row(OpenedKind::Album, false), tracks(0, 13));
+    let late = timings(&rig).pop().unwrap();
+    rig.ui.invoke_browse_back();
+    rig.ui.invoke_browse_open(0);
+    rig.reply(&rig.last(), Ok(LmsReply::Menu(tracks(0, 13))));
+    rig.reply(&late, minutes(13, 13));
+    assert_eq!(head(&rig).count, "13 tracks");
+    rig.reply(&timings(&rig)[1], minutes(13, 13));
+    assert_eq!(head(&rig).count, "13 tracks · 13 min");
+}
+
+#[test]
+fn a_full_queue_shows_the_list_without_how_long_it_plays() {
+    let rig = Rig::new();
+    let asked = rig.opening(row(OpenedKind::Album, false));
+    rig.sink.full.set(true);
+    rig.reply(&asked, Ok(LmsReply::Menu(tracks(0, 13))));
+    assert_eq!(rig.data().state, BrowseState::Ready);
+    assert_eq!(head(&rig).count, "13 tracks");
+    assert_eq!(rig.data().banner_title, "");
+    assert_eq!(timings(&rig), []);
+}
+
+#[test]
+fn nothing_moves_when_it_says_how_long_it_plays() {
+    // The line of the number of tracks, beside a cover.
+    const COUNT: std::ops::Range<f32> = 200.0..240.0;
+    for (width, height) in SIZES {
+        let at = format!("{width}x{height}");
+        let screen = Sized::new(width, height);
+        screen.album(30, false);
+        let before = screen.draw();
+        let last = timings(&screen.rig).pop().unwrap();
+        screen.rig.reply(&last, minutes(30, 30));
+        let after = screen.draw();
+        let (from, to) = (screen.at(0.0, COUNT.start).y, screen.at(0.0, COUNT.end).y);
+        let mut changed = 0;
+        for y in 0..height {
+            for x in 0..width {
+                if before.pixel(x, y) != after.pixel(x, y) {
+                    changed += 1;
+                    let y = y as f32;
+                    assert!(y >= from.floor() && y <= to.ceil(), "{at}, {x} {y}");
+                }
+            }
+        }
+        assert!(changed > 0, "{at}");
     }
 }

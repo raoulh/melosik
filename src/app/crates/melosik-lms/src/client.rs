@@ -9,6 +9,7 @@ use melosik_core::{
 };
 use serde_json::{Value, json};
 
+use crate::durations::{durations_args, durations_from_result};
 use crate::item_menu::{item_menu_args, item_menu_from_slimbrowse, refused};
 use crate::json::field_u32;
 use crate::slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};
@@ -456,6 +457,9 @@ impl<T: Transport> Client<T> {
                 Reply::ItemMenu(item_menu_from_slimbrowse(&result, queued)?)
             }
             LmsAction::QueuePage { .. } => Reply::Queue(queue_from_status(&result)?),
+            LmsAction::Durations { kind, .. } => {
+                Reply::Durations(durations_from_result(*kind, &result)?)
+            }
             LmsAction::Alarms => {
                 let (alarms, unread) = alarms_from_result(&result)?;
                 Reply::Alarms(alarms, unread)
@@ -603,6 +607,12 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
             strings(&["playlist", "shuffle", mode])
         }
         LmsAction::PlayShuffled(_) => return action_args(&LmsAction::SetShuffle(Shuffle::Tracks)),
+        LmsAction::Durations {
+            kind,
+            of,
+            start,
+            count,
+        } => durations_args(*kind, of, *start, *count),
     })
 }
 
@@ -631,7 +641,7 @@ mod tests {
     use std::task::{Context, Poll, Waker};
     use std::time::Duration;
 
-    use melosik_core::{ItemMenuRequests, KnownAction, MenuOf, PlayMode};
+    use melosik_core::{Durations, ItemMenuRequests, KnownAction, MenuOf, OpenedKind, PlayMode};
 
     use super::*;
 
@@ -738,6 +748,12 @@ mod tests {
             LmsAction::Rename("Chambre d'été".into()),
             LmsAction::SetRepeat(Repeat::One),
             LmsAction::SetShuffle(Shuffle::Albums),
+            LmsAction::Durations {
+                kind: OpenedKind::Folder,
+                of: vec![("folder_id".into(), "4".into())],
+                start: 100,
+                count: 100,
+            },
         ]
     }
 
@@ -751,7 +767,7 @@ mod tests {
                 LmsAction::AlarmUpdate { .. } | LmsAction::AlarmTurnOn { .. } => {
                     Some(json!({"id": "e1"}))
                 }
-                LmsAction::Alarms => Some(json!({"count": 0})),
+                LmsAction::Alarms | LmsAction::Durations { .. } => Some(json!({"count": 0})),
                 _ => None,
             };
             client.transport().replies.borrow_mut().push_back(Ok(reply));
@@ -1015,6 +1031,37 @@ mod tests {
         let sent = client.transport().sent.borrow();
         let sent = sent.iter().map(|s| s.1["params"][1].clone()).collect();
         (played, sent)
+    }
+
+    #[test]
+    fn the_durations_of_a_list_are_read_or_refused() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        let page = json!({"count": 130, "titles_loop": [{"duration": 60}, {"duration": 30}]});
+        let replies = [Ok(Some(page)), Ok(Some(json!({"titles_loop": []})))];
+        client.transport().replies.borrow_mut().extend(replies);
+        let action = LmsAction::Durations {
+            kind: OpenedKind::Album,
+            of: vec![("album_id".into(), "7".into())],
+            start: 100,
+            count: 100,
+        };
+        assert_eq!(
+            block(client.perform(&action)).unwrap(),
+            Reply::Durations(Durations {
+                total: 130,
+                read: 2,
+                sum: Some(Duration::from_secs(90)),
+            })
+        );
+        assert!(matches!(
+            block(client.perform(&action)),
+            Err(RpcError::Model(_))
+        ));
+        let sent = client.transport().sent.borrow();
+        assert_eq!(
+            sent[0].1["params"][1],
+            json!(["titles", "100", "100", "album_id:7", "tags:d"])
+        );
     }
 
     fn load_shuffled() -> Vec<Value> {

@@ -1719,3 +1719,217 @@ fn nothing_is_sent_for_a_whole_list_without_the_server() {
     assert!(b.apply(&connected));
     assert!(b.takes(Whole::Play));
 }
+
+fn only_tracks(offset: u32, total: u32) -> MenuPage {
+    let mut level = page(offset, total);
+    level.items.iter_mut().for_each(|t| t.track = true);
+    level
+}
+
+/// Answers a request for durations: `read` tracks of a minute each.
+fn minutes(b: &mut Browse, cmd: &UiCommand, total: u32, read: u32) -> bool {
+    let sum = Some(Duration::from_secs(60) * read);
+    let page = melosik_core::Durations { total, read, sum };
+    b.durations(LmsAnswer {
+        ticket: ticket(cmd),
+        result: Ok(LmsReply::Durations(page)),
+    })
+}
+
+fn length(b: &Browse) -> Option<u64> {
+    let length = b.top().unwrap().length;
+    length.map(|d| d.as_secs() / 60)
+}
+
+fn starts_at(cmd: &UiCommand) -> u32 {
+    match action_of(cmd) {
+        LmsAction::Durations { start, count, .. } => {
+            assert_eq!(*count, MENU_PAGE);
+            *start
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_durations_of_a_list_are_added_up_over_its_pages() {
+    let mut b = in_album(230);
+    for (start, read) in [(0, 100), (100, 100), (200, 30)] {
+        assert_eq!(length(&b), None);
+        let cmd = b.next_durations().unwrap();
+        assert_eq!(ticket(&cmd).lane, Lane::Durations);
+        assert_eq!(starts_at(&cmd), start);
+        assert_eq!(b.next_durations(), None, "one at a time");
+        assert!(minutes(&mut b, &cmd, 230, read));
+        assert!(!minutes(&mut b, &cmd, 230, read), "answered twice");
+    }
+    assert_eq!(length(&b), Some(230));
+    assert_eq!(b.next_durations(), None);
+}
+
+#[test]
+fn a_list_too_long_or_empty_or_not_read_asks_no_durations() {
+    assert_eq!(in_album(0).next_durations(), None);
+    assert!(in_album(1000).next_durations().is_some());
+    let mut b = in_album(1001);
+    assert_eq!(b.next_durations(), None);
+    assert_eq!(b.top().unwrap().tracks, Some(1001));
+
+    let mut b = at_home(3);
+    assert_eq!(b.next_durations(), None);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    menu_answer(&mut b, &cmd, listing(vec![album_row("1")]));
+    assert_eq!(b.next_durations(), None, "no header");
+    let cmd = b.open(0).unwrap();
+    assert_eq!(b.next_durations(), None, "its rows come first");
+    menu_answer(&mut b, &cmd, page(0, 4));
+    assert!(b.next_durations().is_some());
+}
+
+#[test]
+fn what_lms_does_not_know_leaves_the_number_of_tracks_alone() {
+    let known = melosik_core::Durations {
+        total: 4,
+        read: 4,
+        sum: Some(Duration::from_secs(60)),
+    };
+    for result in [
+        Err(LmsFailure::Failed("no".into())),
+        Err(LmsFailure::Expired),
+        Ok(LmsReply::Done),
+        Ok(LmsReply::Durations(melosik_core::Durations {
+            sum: None,
+            ..known
+        })),
+        Ok(LmsReply::Durations(melosik_core::Durations {
+            total: 5,
+            ..known
+        })),
+        Ok(LmsReply::Durations(melosik_core::Durations {
+            read: 0,
+            ..known
+        })),
+    ] {
+        let mut b = in_album(4);
+        let cmd = b.next_durations().unwrap();
+        let answer = LmsAnswer {
+            ticket: ticket(&cmd),
+            result: result.clone(),
+        };
+        assert!(!b.durations(answer), "{result:?}");
+        assert_eq!((b.top().unwrap().tracks, length(&b)), (Some(4), None));
+        assert_eq!(b.next_durations(), None, "not in a loop, {result:?}");
+        assert_eq!(b.status(), Status::Ready);
+        // The server is back: what failed is asked again.
+        b.apply(&UiUpdate::Network(false));
+        assert_eq!(b.next_durations(), None);
+        b.apply(&UiUpdate::Network(true));
+        assert!(b.next_durations().is_some(), "{result:?}");
+    }
+    let mut b = in_album(4);
+    b.next_durations().unwrap();
+    b.durations_refused();
+    assert_eq!((length(&b), b.next_durations()), (None, None));
+}
+
+#[test]
+fn late_durations_never_land_on_another_list() {
+    let mut b = in_album(230);
+    let first = b.next_durations().unwrap();
+    assert!(minutes(&mut b, &first, 230, 100));
+    let late = b.next_durations().unwrap();
+    b.back();
+    assert!(!minutes(&mut b, &late, 230, 100));
+    // The same list opened again starts over.
+    let cmd = b.open(0).unwrap();
+    menu_answer(&mut b, &cmd, page(0, 230));
+    assert!(!minutes(&mut b, &late, 230, 100));
+    let cmd = b.next_durations().unwrap();
+    assert_eq!(starts_at(&cmd), 0);
+    assert_eq!(length(&b), None);
+    b.leave();
+    assert!(!minutes(&mut b, &cmd, 230, 100));
+    assert_eq!(b.next_durations(), None);
+}
+
+#[test]
+fn a_list_covered_by_another_ends_its_sum_once_shown_again() {
+    let mut b = in_album(130);
+    let first = b.next_durations().unwrap();
+    assert!(minutes(&mut b, &first, 130, 100));
+    let late = b.next_durations().unwrap();
+    b.open_list("Over it".into(), &command("radios", &[], true));
+    assert!(!minutes(&mut b, &late, 130, 30));
+    b.back();
+    let cmd = b.next_durations().unwrap();
+    assert_eq!(starts_at(&cmd), 100);
+    assert!(minutes(&mut b, &cmd, 130, 30));
+    assert_eq!(length(&b), Some(130));
+}
+
+#[test]
+fn a_list_that_changed_is_timed_again() {
+    let mut b = in_album(4);
+    let cmd = b.next_durations().unwrap();
+    minutes(&mut b, &cmd, 4, 4);
+    for (total, expected) in [(4, Some(4)), (3, None)] {
+        b.reread();
+        let cmd = b.next_command().unwrap();
+        menu_answer(&mut b, &cmd, page(0, total));
+        assert_eq!(length(&b), expected, "{total}");
+    }
+    // The answer on its way counts the tracks of before.
+    let late = b.next_durations().unwrap();
+    b.reread();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(0, 2));
+    assert!(!minutes(&mut b, &late, 3, 3));
+    let cmd = b.next_durations().unwrap();
+    assert!(minutes(&mut b, &cmd, 2, 2));
+    assert_eq!(length(&b), Some(2));
+}
+
+#[test]
+fn a_long_folder_counts_its_tracks_once_their_durations_say_it_holds_no_other() {
+    let folder = |level: MenuPage| {
+        let mut b = at_home(3);
+        let cmd = b.open_home(HomeEntry::Radios).unwrap();
+        let mut row = album_row("1");
+        row.actions[0].1 = command("browselibrary items", &[("mode", "bmf")], true);
+        for (_, whole) in &mut row.actions[1..] {
+            whole.params.push(("folder_id".into(), "9".into()));
+        }
+        menu_answer(&mut b, &cmd, listing(vec![row]));
+        let cmd = b.open(0).unwrap();
+        menu_answer(&mut b, &cmd, level);
+        assert_eq!(b.opened().unwrap().kind, OpenedKind::Folder);
+        b
+    };
+    assert_eq!(folder(page(0, 4)).next_durations(), None, "it holds others");
+    let mut b = folder(only_tracks(0, 130));
+    let cmd = b.next_durations().unwrap();
+    minutes(&mut b, &cmd, 130, 100);
+    assert_eq!(b.top().unwrap().tracks, None);
+    let cmd = b.next_durations().unwrap();
+    minutes(&mut b, &cmd, 130, 30);
+    assert_eq!(
+        (b.top().unwrap().tracks, length(&b)),
+        (Some(130), Some(130))
+    );
+}
+
+#[test]
+fn durations_hold_up_no_page_and_no_key() {
+    let mut b = in_album(300);
+    b.next_durations().unwrap();
+    b.set_window(150, 5);
+    let page = b.next_command().unwrap();
+    assert_eq!(ticket(&page).lane, Lane::Browse);
+    assert!(b.takes(Whole::Play));
+    assert!(b.whole(Whole::Play).is_some());
+
+    let mut b = picking(vec![album_row("1")]);
+    let cmd = b.open(0).unwrap();
+    menu_answer(&mut b, &cmd, only_tracks(0, 4));
+    assert_eq!(b.next_durations(), None);
+}

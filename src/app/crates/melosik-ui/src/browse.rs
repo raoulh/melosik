@@ -1,6 +1,8 @@
 //! The Browse screen's model: the home entries, the levels opened from them and their pages.
 //! The rules are in docs/software/ui.md, "Browse".
 
+use std::time::Duration;
+
 use melosik_core::{
     ActionKind, ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
     LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuOf, MenuPage,
@@ -190,6 +192,26 @@ struct Level {
     opened: Option<Opened>,
     /// What the first page of a folder said: only tracks in it, or folders too.
     only_tracks: bool,
+    length: Length,
+}
+
+/// How long an opened list plays, added up page after page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Length {
+    Read {
+        rows: u32,
+        sum: Duration,
+    },
+    Known(Duration),
+    /// Not all of it can be read: a part would be taken for the whole.
+    Unknown,
+}
+
+impl Length {
+    const UNREAD: Self = Self::Read {
+        rows: 0,
+        sum: Duration::ZERO,
+    };
 }
 
 /// What stands over the rows of the list shown.
@@ -198,7 +220,12 @@ pub struct Top<'a> {
     /// The number of tracks has its place, known yet or not.
     pub counted: bool,
     pub tracks: Option<u32>,
+    /// How long they play in all, once every one of them is counted.
+    pub length: Option<Duration>,
 }
+
+/// A longer list shows its number of tracks alone.
+const LENGTH_PAGES: u32 = 10;
 
 /// The root menu is read up to this many pages; the home needs a handful of its entries.
 const ROOT_PAGES: u32 = 10;
@@ -226,6 +253,10 @@ pub struct Browse {
     tickets: Tickets,
     /// The latest request on the lane, the only answer read; see docs/software/ui.md.
     pending: Option<(Ticket, Want)>,
+    /// Durations have a lane of their own: neither a page nor a tap waits for them.
+    timings: Tickets,
+    /// The latest request for durations, and the level it is for.
+    timing: Option<(Ticket, u64)>,
     active: bool,
     network_up: bool,
     /// Whether the server answers: no source of its own can be picked without it.
@@ -257,6 +288,8 @@ impl Browse {
             picks: false,
             tickets: Tickets::new(Lane::Browse),
             pending: None,
+            timings: Tickets::new(Lane::Durations),
+            timing: None,
             active: false,
             network_up: true,
             served: true,
@@ -344,6 +377,7 @@ impl Browse {
     /// Without `pending`, the answer of a request sent before is not the latest any more.
     fn forget_requests(&mut self) {
         self.pending = None;
+        self.timing = None;
         self.outcome = None;
         self.run_window = None;
     }
@@ -377,18 +411,23 @@ impl Browse {
             return None;
         }
         let total = level.rows.total();
+        let length = match level.length {
+            Length::Known(length) => Some(length),
+            Length::Read { .. } | Length::Unknown => None,
+        };
         let (counted, tracks) = match opened.kind {
             OpenedKind::Album | OpenedKind::Playlist => (true, total),
-            // Past its first page, a folder may still hold others.
+            // Past its first page, a folder may still hold others until their durations say no.
             OpenedKind::Folder => (
                 level.only_tracks,
-                total.filter(|n| level.only_tracks && *n <= MENU_PAGE),
+                total.filter(|n| level.only_tracks && (*n <= MENU_PAGE || length.is_some())),
             ),
         };
         Some(Top {
             opened,
             counted,
             tracks,
+            length,
         })
     }
 
@@ -596,6 +635,7 @@ impl Browse {
             from_menu: false,
             opened: None,
             only_tracks: false,
+            length: Length::UNREAD,
         });
         self.next_id
     }
@@ -819,6 +859,74 @@ impl Browse {
         None
     }
 
+    /// The next page of durations of the list shown, whose rows come first.
+    pub fn next_durations(&mut self) -> Option<UiCommand> {
+        if !self.active || !self.network_up || self.picks {
+            return None;
+        }
+        let level = self.levels.last()?;
+        // One on its way for a list left is not worth a wait: its answer is dropped.
+        if self.timing.is_some_and(|(_, id)| id == level.id) {
+            return None;
+        }
+        let Length::Read { rows, .. } = level.length else {
+            return None;
+        };
+        let total = level.rows.total()?;
+        let opened = level.opened.as_ref()?;
+        if total == 0
+            || total > LENGTH_PAGES * MENU_PAGE
+            || (opened.kind == OpenedKind::Folder && !level.only_tracks)
+        {
+            return None;
+        }
+        let action = opened.durations(rows, MENU_PAGE);
+        let ticket = self.timings.issue();
+        self.timing = Some((ticket, level.id));
+        Some(UiCommand::Lms(LmsRequest { ticket, action }))
+    }
+
+    /// The command queue was full: the list does without.
+    pub fn durations_refused(&mut self) {
+        self.timing = None;
+        if let Some(level) = self.levels.last_mut() {
+            level.length = Length::Unknown;
+        }
+    }
+
+    /// Takes one page of durations. Returns whether it changes the screen or leaves another
+    /// page to ask.
+    pub fn durations(&mut self, answer: LmsAnswer) -> bool {
+        let Some((_, id)) = self.timing.filter(|(sent, _)| *sent == answer.ticket) else {
+            return false;
+        };
+        self.timing = None;
+        let Some(level) = self.levels.last_mut().filter(|l| l.id == id) else {
+            return false;
+        };
+        let Length::Read { rows, sum } = level.length else {
+            return false;
+        };
+        level.length = match answer.result {
+            Ok(LmsReply::Durations(page))
+                if Some(page.total) == level.rows.total() && page.read > 0 =>
+            {
+                let rows = rows.saturating_add(page.read);
+                match page.sum.map(|more| sum.saturating_add(more)) {
+                    Some(sum) if rows < page.total => Length::Read { rows, sum },
+                    Some(sum) => Length::Known(sum),
+                    None => Length::Unknown,
+                }
+            }
+            Ok(_) => Length::Unknown,
+            Err(failure) => {
+                tracing::debug!(%failure, "no durations for the list shown");
+                Length::Unknown
+            }
+        };
+        level.length != Length::Unknown
+    }
+
     fn send(&mut self, want: Want, action: LmsAction) -> UiCommand {
         let ticket = self.tickets.issue();
         self.pending = Some((ticket, want));
@@ -837,6 +945,9 @@ impl Browse {
         self.root_failure = None;
         for level in &mut self.levels {
             level.failure = None;
+            if level.length == Length::Unknown {
+                level.length = Length::UNREAD;
+            }
         }
         self.count_due |= self.favorites.is_none();
     }
@@ -974,6 +1085,7 @@ impl Browse {
             return false;
         };
         level.failure = None;
+        let before = level.rows.total();
         // An entry the parser could not read is in the page, so the next ones keep theirs.
         if let Some(at) = level.rows.file(index, page.offset, page.total, page.items) {
             level.covers |= level
@@ -984,6 +1096,11 @@ impl Browse {
                 let first = level.rows.page(at).unwrap_or_default();
                 level.only_tracks = !first.is_empty() && first.iter().all(|i| i.track);
             }
+        }
+        // Read again, the list has other tracks: what is known of them is not theirs.
+        if before != level.rows.total() {
+            level.length = Length::UNREAD;
+            self.timing = self.timing.filter(|(_, at)| *at != id);
         }
         level.id == self.levels.last().map_or(0, |l| l.id)
     }

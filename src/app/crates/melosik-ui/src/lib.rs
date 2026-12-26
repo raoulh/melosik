@@ -742,7 +742,8 @@ fn reader(lane: Lane) -> Reader {
         | Lane::ItemMenu
         | Lane::ItemRun
         | Lane::Repeat
-        | Lane::Shuffle => Reader::Screens,
+        | Lane::Shuffle
+        | Lane::Durations => Reader::Screens,
         Lane::Transport | Lane::Alarms | Lane::AlarmDefault | Lane::PlayerName => Reader::Model,
         // The page of the name is in the model, the banner in the sheets.
         Lane::Playlist => Reader::Both,
@@ -813,6 +814,10 @@ impl Screens {
                 let then = plays(self.queue.borrow_mut().answer(ui, answer));
                 self.tell_sheet(ui);
                 then
+            }
+            Lane::Durations => {
+                self.browse.borrow_mut().durations(ui, answer);
+                Then::Stay
             }
             Lane::Pick => match &self.picker {
                 Some(picker) => picker.borrow_mut().answer(ui, answer),
@@ -1336,6 +1341,7 @@ mod tests {
             (Lane::ItemRun, Reader::Screens),
             (Lane::Repeat, Reader::Screens),
             (Lane::Shuffle, Reader::Screens),
+            (Lane::Durations, Reader::Screens),
             (Lane::Playlist, Reader::Both),
         ];
         for (lane, expected) in readers {

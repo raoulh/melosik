@@ -1562,8 +1562,8 @@ size means adding a `Subset` and its strings, and using the family in the `.slin
 
 On the board the screen has three DRM buffers, shown in turn at the vertical sync. Their memory is
 write-combined: writing a row is fast, reading it back to blend a pixel is very slow. Slint's
-software renderer draws straight into them, and because each buffer is three frames old it
-draws again what the last three frames changed.
+software renderer draws straight into them, and it only knows buffers one or two frames old: with
+three buffers in turn it draws the whole page again at every frame.
 
 The app draws in ordinary memory instead:
 

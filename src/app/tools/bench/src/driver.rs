@@ -20,7 +20,7 @@ use slint::{
     ComponentHandle, Image, ModelRc, PlatformError, Rgb8Pixel, SharedPixelBuffer, VecModel,
 };
 
-use crate::ui::{Bench, NowData, NowState, Row, Theme, TimeData, TrackData, UiTheme};
+use crate::ui::{Bench, NowData, NowState, Row, Spin, Theme, TimeData, TrackData, UiTheme};
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -341,6 +341,11 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32
             ui.set_played((progress * f32::from(WAVE_BARS)) as i32 + 1);
             ui.set_fade(1.0);
             ui.set_rise(1.0);
+        }
+        // The app's pace: most frames find nothing to draw, and are not counted.
+        Scene::Spinner => {
+            let spin = ui.global::<Spin>();
+            spin.set_step((t.as_millis() / 90) as i32 % spin.get_steps());
         }
         Scene::Sheet => ui.set_sheet_open(sheet_open(t.as_secs_f32(), geo.slide_seconds)),
         _ => {}

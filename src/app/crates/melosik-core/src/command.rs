@@ -1,6 +1,6 @@
 //! Requests from the screens to LMS and their answers: docs/software/ui.md, "Command path".
 
-use crate::{ItemMenu, LmsAction, LmsAlarm, MenuPage, QueuePage, QueueSaved};
+use crate::{Durations, ItemMenu, LmsAction, LmsAlarm, MenuPage, QueuePage, QueueSaved};
 
 /// Who asked: each lane has its own ticket sequence and keeps one pending answer at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -23,6 +23,8 @@ pub enum Lane {
     Shuffle,
     /// Saving the queue as a playlist.
     Playlist,
+    /// How long the list shown plays. Nobody asked for it, so no other lane waits for it.
+    Durations,
 }
 
 /// Given by the sender, increasing within its lane.
@@ -80,6 +82,9 @@ pub enum LmsReply {
     AlarmId(String),
     ItemMenu(ItemMenu),
     QueueSaved(QueueSaved),
+    /// [`LmsAction::PlayShuffled`] plays the list, but the server kept its order.
+    InOrder,
+    Durations(Durations),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

@@ -7,7 +7,7 @@ use std::time::Duration;
 use melosik_alarm::{Accepted, AlarmInput, LocalAlarm};
 use melosik_core::{
     AlarmSpec, HalEvent, ItemEntry, ItemMenuRequests, Lane, MENU_PAGE, MenuCommand, MenuItem,
-    MenuOf, MenuPage, Track, WaveformKey,
+    MenuOf, MenuPage, OpenedKind, Track, WaveformKey,
 };
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, WaveformCache};
@@ -180,6 +180,7 @@ impl Transport for Lms {
                     }],
                 }),
                 "playlist" => json!({"networkerror": "Re\u{301}seau coupe\u{301}"}),
+                "titles" => json!({"count": 1, "titles_loop": [{"duration": 60}]}),
                 _ => json!({}),
             };
             Ok(serde_json::to_vec(&json!({"id": body["id"], "result": result})).unwrap())
@@ -2362,6 +2363,75 @@ async fn a_dropped_menu_holds_up_no_key_and_takes_no_other_command_with_it() {
             assert_eq!(answers(&posted), [(1, Ok(LmsReply::Done))]);
             drop(state_tx);
             task.await.unwrap();
+        })
+        .await;
+}
+
+fn durations(seq: u64) -> ToLms {
+    let request = LmsRequest {
+        ticket: Ticket {
+            lane: Lane::Durations,
+            seq,
+        },
+        action: LmsAction::Durations {
+            kind: OpenedKind::Album,
+            of: vec![("album_id".into(), seq.to_string())],
+            start: 0,
+            count: 100,
+        },
+    };
+    ToLms::Perform(request, tokio::time::Instant::now())
+}
+
+fn answered(posted: &Posted) -> Vec<(Lane, u64, bool)> {
+    let posted = posted.borrow();
+    let answers = posted.iter().filter_map(|update| match update {
+        UiUpdate::Answer(a) => Some((a.ticket.lane, a.ticket.seq, a.result.is_ok())),
+        _ => None,
+    });
+    answers.collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_durations_of_a_list_hold_up_no_key_and_give_way_to_the_next_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+                screen.commands.abandon(&screen.post)
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            lms.hold("titles");
+            commands.send(durations(1)).await.unwrap();
+            commands.send(ask(1, LmsAction::Pause)).await.unwrap();
+            settle().await;
+            assert_eq!(lms.commands("titles").len(), 1);
+            assert_eq!(answered(&posted), [(Lane::Transport, 1, true)]);
+
+            commands.send(durations(2)).await.unwrap();
+            settle().await;
+            assert_eq!(answered(&posted)[1..], [(Lane::Durations, 1, false)]);
+            lms.release();
+            settle().await;
+            assert_eq!(answered(&posted)[2..], [(Lane::Durations, 2, true)]);
+
+            // One that LMS refuses is answered, one the session leaves behind too.
+            lms.refuse(Some("titles"));
+            commands.send(durations(3)).await.unwrap();
+            settle().await;
+            assert_eq!(answered(&posted)[3..], [(Lane::Durations, 3, false)]);
+            lms.hold("titles");
+            commands.send(durations(4)).await.unwrap();
+            settle().await;
+            drop(state_tx);
+            assert_eq!(task.await.unwrap(), None);
+            assert_eq!(answered(&posted)[4..], [(Lane::Durations, 4, false)]);
         })
         .await;
 }

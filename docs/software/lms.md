@@ -302,6 +302,7 @@ message on the player. LMS says little of what it did, so `QueueSave` surrounds 
 |---|---|
 | Clock | player `status` (mode, current title); `alarms` for the next alarm |
 | Now playing | `status` subscription, which asks for the current track and the next one, for its cover; `pause 1`, `play`, `playlist index +1`, `button jump_rew`, `time`; `playlist repeat <n>`, `playlist shuffle <n>` ([modes](#repeat-and-shuffle)) |
+| Standby button | `power 0`, `power 1` ([power](#power)) |
 | Volume | `mixer volume <0–100>`, the value shown ([knob](#knob-volume)); value received through the subscription |
 | Browse | `menu`, then the actions of the SlimBrowse entries |
 | Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>`; `playlist move`, `playlist delete`, `playlist clear` ([indexes](#menu-of-an-item)); `playlist repeat <n>`, `playlist shuffle <n>` ([modes](#repeat-and-shuffle)); `playlist save` ([above](#saving-the-queue-as-a-playlist)) |
@@ -380,6 +381,43 @@ of late steps could jump by up to 100 points.
 Limits: a request already received by LMS, or by its kernel, may still be applied late. It is
 one value the banner showed, never a sum. A volume set by another controller less than about
 1.3 s before the first notch is not known yet: that notch counts from the value before.
+
+### Power
+
+Every `status` holds `power`, 0 or 1. The app shows [standby](ui.md#standby) while it is 0, and the
+standby button sends `power 0` or `power 1`, never the toggle LMS also has: a command repeated or
+late would invert the power.
+
+- LMS has the last word, with one exception: a press it has not answered, or has just taken. A
+  status read before the press would otherwise light the screen again for a second. LMS pushes its
+  status about 1.3 s after the command, and none when it already had that power: 2.5 s after the
+  answer, the status is read once more and believed.
+- A command that fails is not sent again on the same connection: the status is read, and says
+  whether LMS did it.
+- While LMS is away the button works and its last press is kept. It is sent when LMS comes back;
+  without a press, the power LMS then tells wins.
+- A `status` without `power` changes nothing.
+- When LMS puts the power on, it plays again only what the power off had paused (`powerOnResume`,
+  `Slim/Player/Player.pm`, 9.1.2).
+
+What a command does with the power off, on LMS 9.1.2 (`lms_bench`,
+`what_starts_the_music_in_standby`):
+
+| Command | Alone | Sent by the app |
+|---|---|---|
+| `play` | power on, but the track starts again from its beginning | `power 1 1`, then `play`: the track goes on from where it was |
+| `playlist index +1`, `playlist index <n>` | power on, plays | the same |
+| `button jump_rew` | power on, plays the previous track; after `power 1 1` it would stay paused | the same |
+| `time <s>` | moves the position; the power stays off and nothing plays | the same |
+| actions of a menu | decided by LMS | the same |
+
+`power 1 1` is `power 1` without resuming: the command that follows says what plays.
+
+The `power` command always ends an LMS alarm, even a snoozed one (`Slim/Utils/Alarm.pm`). When it
+comes from the app, the snooze kept here goes on: [alarm.md](alarm.md#physical-controls).
+
+The power off and on of the outputs (`aude`, sent by LMS with it) asks nothing of the player: LMS
+pauses or stops the stream first, and the output is then silent.
 
 ## Alarms
 

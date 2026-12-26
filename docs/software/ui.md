@@ -984,7 +984,8 @@ the key gets `Busy` back at once, and the UI thread never waits.
 | `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
 | `Setting` | the settings task (`melosik/src/settings.rs`), queue of `CHANGE_QUEUE` (8) |
 | `Touched` | [night mode](#night-mode), without a queue: a burst is one touch |
-| `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
+| `Standby` | the controller session, on its own queue: [Standby](#standby) |
+| `Backlight` | dropped with a debug log, no consumer yet |
 
 The routing is done in the sink rather than on the io thread, so that one queue per consumer
 is enough: a backlog of LMS commands (a server slow to answer) never holds Snooze or Stop.
@@ -1620,6 +1621,25 @@ drives the backlight. Keys: [config.md](config.md#night).
 - One write at a time, off the UI and io threads. A write refused, or blocked for more than 2 s,
   is logged once and tried again: every 500 ms after a touch or for an alarm, every 5 s otherwise.
 - Without `[backlight]` in the config, only the colors change.
+
+### Standby
+
+Standby is the power of the player in LMS ([lms.md](lms.md#power)): the button of the enclosure and
+any other controller put it on and off.
+
+- It shows the Clock of the hour: the day Clock by day, the night Clock at night. Day and night are
+  those of `Night`, and so is the backlight: standby adds no level of its own.
+- When the power goes off, that Clock replaces the page in use at once, without waiting for
+  `idle_s`; an alarm being edited is dropped as when the night Clock shows. When the night starts
+  or ends in standby, the Clock follows.
+- By day, a touch acts at once and the pages can be opened. At night, the first touch or notch
+  lights the day Clock and does nothing else. After `idle_s` without a touch the Clock of standby
+  shows again, from any page, by day too.
+- Nothing touched on the screen puts the power on by itself, except what starts the music.
+- When the power comes back, the Clock and the level are those of the moment. A press of the button
+  that puts it on counts as a touch; a press that puts it off does not. At night, after `idle_s`,
+  a player put on by another controller leaves the night Clock.
+- An alarm rings over it as with the power on, and standby comes back after it.
 
 ## Planned SPEC to Slint mapping
 

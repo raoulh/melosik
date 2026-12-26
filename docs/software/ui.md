@@ -2097,12 +2097,12 @@ touches. Frames per swipe, then mean and max time per frame:
 | Swipe | Published | Display path |
 |---|---|---|
 | During the playback | 4 to 5, 67 to 76 ms, max 82 to 96 ms | 6 to 7, 38 to 44 ms, max 45 to 51 ms |
-| 3.3 s after a change of track | | 5 to 7, 33 to 48 ms, max 44 to 70 ms |
+| 3.3 s after a change of track | | 5 to 6, 41 to 48 ms, max 45 to 60 ms |
 | 20 s after a change of track | | 6, 41 to 45 ms, max 46 to 56 ms |
 
 3.3 s after a change, the cover of the next track is being prepared: that does not hinder the
-swipe. In pause the values are close, with a maximum of up to 56 ms, except for the last swipe of
-each of the two series with the display path: 5 frames of about 66 ms on average.
+swipe. In pause the values are close with the display path: 6 to 7 frames, 39 to 42 ms on average,
+max 43 to 56 ms.
 
 Drawing a page slide straight in the screen buffer was tried and dropped: it is worth it only for
 flat pages, without a translucent part, and the slides of the app show more frames with the copy.

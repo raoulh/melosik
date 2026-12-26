@@ -199,7 +199,7 @@ The banner of section 3 appears on each volume change and leaves 2 s after the l
 ### Playback modes
 
 - A choice in the "Playback" sheet applies at once; the sheet stays open.
-- Refused or unanswered: the old value, no longer greyed, and the "Couldn’t do that" banner. With the sheet open the banner stands above it, top at y=192, clear of the segments.
+- Refused or unanswered: the old value, no longer greyed, and the "Couldn’t do that" banner. With the sheet open the banner stands above it, top at y=192, clear of the segments; "Playlist saved", when it comes while the sheet is open, stands at the same place.
 - A queue key advances one state per touch: repeat off, one, all; shuffle off, tracks, albums.
 - Rest: pill and keys show the values of the player.
 - Waiting: during a move, and while a change is not confirmed, greyed.

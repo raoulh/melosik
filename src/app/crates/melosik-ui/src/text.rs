@@ -662,7 +662,6 @@ impl Lang {
         }
     }
 
-    /// "Queue, {n} tracks", over the menu of the queue.
     /// The key of the repeat mode on the queue.
     pub fn repeat_is(self, mode: melosik_core::Repeat) -> &'static str {
         use melosik_core::Repeat;
@@ -699,6 +698,7 @@ impl Lang {
         }
     }
 
+    /// "Queue, {n} tracks", over the menu of the queue.
     pub fn queue_of(self, n: u32) -> String {
         match self {
             Lang::En => format!("Queue, {}", self.tracks(n)),

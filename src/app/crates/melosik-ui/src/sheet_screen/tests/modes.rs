@@ -96,6 +96,7 @@ fn a_track_in_hand_or_being_moved_takes_no_shuffle() {
     let rig = Rig::modes(Repeat::Off, Shuffle::Off);
     rig.row_menu(1, track_menu());
     rig.ui.invoke_sheet_key(2);
+    rig.gone();
     assert!(rig.ui.get_queue_data().moving);
     let sent = rig.sent();
     rig.ui.invoke_next_shuffle();
@@ -220,6 +221,7 @@ fn a_change_lms_took_but_never_showed_is_given_up() {
     rig.answer(&rig.last(), Ok(LmsReply::Done));
     rig.wait(Duration::from_secs(3));
     assert_eq!(rig.shuffle(), (0, false));
+    assert_eq!(rig.banner(), lost());
 }
 
 #[test]
@@ -272,6 +274,18 @@ fn a_refusal_is_told_over_the_playback_sheet() {
     assert!(rig.ui.get_sheet_open());
     let (title, _, error) = rig.toast().unwrap();
     assert_eq!((title.as_str(), error), ("Couldn’t do that", true));
+    assert!(rig.ui.get_toast().above, "over the values it gives back");
+}
+
+#[test]
+fn a_refusal_with_no_playback_sheet_is_told_at_its_usual_place() {
+    let rig = Rig::playback(Repeat::Off, Shuffle::Tracks);
+    rig.ui.invoke_set_shuffle(2);
+    let asked = rig.last();
+    rig.ui.invoke_sheet_close();
+    rig.answer(&asked, Err(LmsFailure::Failed("no".into())));
+    let toast = rig.ui.get_toast();
+    assert!(toast.shown && !toast.above);
 }
 
 #[test]

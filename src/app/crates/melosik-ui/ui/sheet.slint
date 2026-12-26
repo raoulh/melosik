@@ -38,6 +38,8 @@ export struct ToastData {
     error: bool,
     title: string,
     subtitle: string,
+    // Clear of the sheet of the modes, which stays open under it.
+    above: bool,
 }
 
 component Glyph inherits Rectangle {
@@ -277,7 +279,8 @@ export component Sheet inherits Rectangle {
 export component Toast inherits Rectangle {
     in property <ToastData> data;
     x: Theme.gap;
-    y: root.data.error ? Theme.ovl-y : Theme.sh-done-y;
+    property <length> error-y: root.data.above ? Theme.mo-refused-y : Theme.ovl-y;
+    y: root.data.error ? root.error-y : Theme.sh-done-y;
     height: root.data.error ? Theme.err-h : Theme.sh-done-h;
     if root.data.error: Banner {
         icon-y: Theme.err-icon-y;

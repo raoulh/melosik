@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use melosik_core::{NowPlaying, PlayMode, UiUpdate, Waveform, WaveformKey};
+use melosik_core::{NowPlaying, PlayMode, Repeat, Shuffle, UiUpdate, Waveform, WaveformKey};
 
 use super::{Art, Scene, model, scene, track};
 use crate::Page;
@@ -48,7 +48,10 @@ pub(super) fn all() -> Vec<Scene> {
             volume: Some(35),
             elapsed: Duration::from_secs(elapsed),
             tracks: 12,
+            index: Some(2),
             track: Some(song),
+            repeat: Some(Repeat::Off),
+            shuffle: Some(Shuffle::Off),
             ..Default::default()
         });
         let model = model(lang, &[playing, levels()], true);

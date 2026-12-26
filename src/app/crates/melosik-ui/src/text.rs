@@ -645,6 +645,8 @@ impl Lang {
     /// The place, from 1, of the track playing in the queue.
     pub fn place_in_queue(self, place: u32, tracks: u32) -> String {
         match self {
+            // The words leave no room for two numbers of four digits.
+            _ if tracks >= 1000 => format!("{place}/{tracks}"),
             Lang::En => format!("{place} of {tracks}"),
             Lang::Fr => format!("{place} sur {tracks}"),
         }
@@ -1279,6 +1281,15 @@ mod tests {
             "Wi-Fi perdu · l’heure reste affichée"
         );
         assert_eq!(Lang::En.label(Label::Loading), "Loading…");
+    }
+
+    #[test]
+    fn the_place_in_a_long_queue_is_told_without_words() {
+        assert_eq!(Lang::En.place_in_queue(3, 12), "3 of 12");
+        assert_eq!(Lang::Fr.place_in_queue(999, 999), "999 sur 999");
+        for lang in [Lang::En, Lang::Fr] {
+            assert_eq!(lang.place_in_queue(7, 1000), "7/1000");
+        }
     }
 
     #[test]

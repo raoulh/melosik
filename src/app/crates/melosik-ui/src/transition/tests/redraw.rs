@@ -1,6 +1,9 @@
 //! What each frame draws again, on a screen that keeps its previous frame.
 
+use melosik_core::{Repeat, Shuffle};
+
 use super::*;
+use crate::modes_screen::ModesScreen;
 use crate::render::{Partial, damage};
 
 /// Left, top, right, bottom.
@@ -214,5 +217,91 @@ fn a_fade_to_no_cover_draws_the_background_twice() {
         rig.play(&song("bare", None), at);
         assert_eq!(fade_frames(&mut rig, None, at, zone), 2, "{page:?}");
         assert!(rig.ui.get_fade() >= 1.0 && !rig.ui.get_has_backdrop());
+    }
+}
+
+/// The playback pill, between the two keys of the header.
+const PILL: Zone = Zone(180, 0, 540, 88);
+const REPEAT_KEY: Zone = Zone(24, 100, 352, 188);
+const SHUFFLE_KEY: Zone = Zone(368, 100, 696, 188);
+
+/// `one` at `elapsed` seconds, told to the player state and to the modes as the window does.
+fn tell_modes(rig: &mut Rig, modes: &mut ModesScreen, set: (Repeat, Shuffle), elapsed: u64) {
+    let at = START + MS(1000 * elapsed);
+    let now = NowPlaying {
+        mode: PlayMode::Play,
+        volume: Some(35),
+        tracks: 12,
+        index: Some(2),
+        track: Some(song("one", Some("one"))),
+        elapsed: Duration::from_secs(elapsed),
+        repeat: Some(set.0),
+        shuffle: Some(set.1),
+        ..Default::default()
+    };
+    let update = UiUpdate::NowPlaying(now);
+    modes.apply(&rig.ui, &update);
+    rig.model.apply(&update, at);
+    rig.step(None, at);
+}
+
+fn with_modes() -> (Rig, ModesScreen) {
+    let mut rig = Rig::new();
+    let mut modes = ModesScreen::new(Lang::En, Rc::new(Unsent));
+    let connected = ConnectionState::Connected {
+        version: "9.1.2".into(),
+    };
+    modes.apply(&rig.ui, &UiUpdate::Connection(connected));
+    tell_modes(&mut rig, &mut modes, (Repeat::Off, Shuffle::Off), 1);
+    assert!(rig.ui.get_pill().shown);
+    (rig, modes)
+}
+
+/// LMS pushes its whole status while it plays: the pill told again as it was is not drawn.
+#[test]
+fn a_status_with_the_same_modes_draws_the_times_alone() {
+    let (mut rig, mut modes) = with_modes();
+    for second in 2..6 {
+        let areas = damage(|| {
+            tell_modes(&mut rig, &mut modes, (Repeat::Off, Shuffle::Off), second);
+        });
+        assert!(touch(&areas, ELAPSED), "second {second}");
+        within(&areas, &[ELAPSED, PLAIN_BAR]);
+    }
+}
+
+#[test]
+fn a_mode_that_changes_draws_the_pill_alone() {
+    let (mut rig, mut modes) = with_modes();
+    let steps = [
+        (Repeat::One, Shuffle::Off),
+        (Repeat::One, Shuffle::Tracks),
+        (Repeat::All, Shuffle::Albums),
+    ];
+    for set in steps {
+        let areas = damage(|| tell_modes(&mut rig, &mut modes, set, 1));
+        assert!(touch(&areas, PILL), "{set:?}");
+        within(&areas, &[PILL]);
+    }
+}
+
+#[test]
+fn a_mode_that_changes_draws_its_own_key_of_the_queue_alone() {
+    let (mut rig, mut modes) = with_modes();
+    rig.ui.set_queue_data(crate::QueueData {
+        state: crate::QueueState::Ready,
+        ..Default::default()
+    });
+    rig.rest_on(Page::Queue, START + MS(1000));
+    let steps = [
+        ((Repeat::One, Shuffle::Off), REPEAT_KEY),
+        ((Repeat::One, Shuffle::Tracks), SHUFFLE_KEY),
+        ((Repeat::One, Shuffle::Albums), SHUFFLE_KEY),
+        ((Repeat::All, Shuffle::Albums), REPEAT_KEY),
+    ];
+    for (set, key) in steps {
+        let areas = damage(|| tell_modes(&mut rig, &mut modes, set, 1));
+        assert!(touch(&areas, key), "{set:?}");
+        within(&areas, &[key]);
     }
 }

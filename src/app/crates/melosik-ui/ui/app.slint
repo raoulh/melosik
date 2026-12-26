@@ -417,6 +417,8 @@ export component AppWindow inherits Window {
     callback queue-touched;
     // The server never told the queue an edit was to give.
     callback queue-overdue;
+    // The queue has given up a wait: what depended on it may follow.
+    callback queue-gave-up;
     callback queue-clear-cancel;
     callback queue-clear-ok;
     callback snooze;

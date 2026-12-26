@@ -3,6 +3,7 @@
 mod banner;
 pub mod browse;
 mod keyboard;
+pub mod modes;
 mod network;
 mod night;
 pub mod pick;
@@ -20,7 +21,8 @@ use std::time::Duration;
 
 use melosik_core::{
     AlarmDay, AlarmSpec, AlarmsOwner, BUILT_IN_SOUND, ConnectionState, LmsAlarm, LmsAnswer,
-    LmsFailure, NextAlarm, NowPlaying, PlayMode, RingSound, Ringing, Track, UiCommand, UiUpdate,
+    LmsFailure, NextAlarm, NowPlaying, PlayMode, Repeat, RingSound, Ringing, Shuffle, Track,
+    UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -129,6 +131,8 @@ pub struct Scene {
     /// A frame of a change of track, over the final state of the model.
     pub midway: Option<transition::Midway>,
     pub finger: Option<pressed::Finger>,
+    /// The playback modes over Now Playing, beyond what the model tells of them.
+    pub modes: Option<modes::ModesScene>,
 }
 
 /// A wheel turn longer than any list here, in the middle of the window, `down` of its height
@@ -179,15 +183,21 @@ fn track(title: &str, artist: &str, album: &str) -> Track {
 }
 
 fn now(track: Option<Track>, volume: u8) -> UiUpdate {
-    UiUpdate::NowPlaying(NowPlaying {
+    UiUpdate::NowPlaying(now_playing(track, volume))
+}
+
+fn now_playing(track: Option<Track>, volume: u8) -> NowPlaying {
+    NowPlaying {
         mode: PlayMode::Play,
         volume: Some(volume),
         elapsed: Duration::from_secs(80),
         tracks: if track.is_some() { 12 } else { 0 },
         index: track.as_ref().map(|_| 2),
         track,
+        repeat: Some(Repeat::Off),
+        shuffle: Some(Shuffle::Off),
         ..Default::default()
-    })
+    }
 }
 
 fn alarm() -> UiUpdate {
@@ -294,6 +304,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         clock_text: None,
         midway: None,
         finger: None,
+        modes: None,
     }
 }
 
@@ -1025,6 +1036,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes.extend(queue_slides(playing));
     scenes.extend(sheet_scenes(playing));
+    scenes.extend(modes::all());
     scenes
 }
 
@@ -1079,9 +1091,27 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         from_menu: true,
         ..QueueScene::new(Kind::Tracks)
     };
+    let modes = |scene, modes| QueueScene { modes, ..scene };
+    let all = (Repeat::All, Shuffle::Tracks);
+    let albums = (Repeat::One, Shuffle::Albums);
     [
         ("queue", QueueScene::new(Kind::Tracks)),
         ("queue-fr", fr_of(Kind::Tracks)),
+        ("queue-modes", modes(QueueScene::new(Kind::Tracks), all)),
+        ("queue-modes-fr", modes(fr_of(Kind::Tracks), all)),
+        (
+            "queue-modes-albums",
+            modes(QueueScene::new(Kind::Tracks), albums),
+        ),
+        ("queue-modes-albums-fr", modes(fr_of(Kind::Tracks), albums)),
+        (
+            "queue-modes-waiting",
+            modes(QueueScene::new(Kind::ModesWaiting), all),
+        ),
+        (
+            "queue-modes-waiting-fr",
+            modes(fr_of(Kind::ModesWaiting), all),
+        ),
         ("queue-long", long(Kind::Tracks)),
         ("queue-long-text", QueueScene::new(Kind::LongText)),
         ("queue-long-text-fr", fr_of(Kind::LongText)),

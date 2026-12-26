@@ -122,7 +122,15 @@ component ModeKey inherits Tap {
     in property <length> gap;
     in property <bool> icon: true;
     in property <bool> two-lines;
+    // How far its outline shows. Here: a child of a key that inherits this one goes in the icon.
+    in property <float> ring;
     border-radius: Theme.radius;
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: Theme.sh-ring;
+        border-color: Theme.fg;
+        opacity: root.ring;
+    }
     HorizontalLayout {
         alignment: center;
         spacing: root.icon ? root.gap : 0;
@@ -310,10 +318,5 @@ export component QueueModeKey inherits ModeKey {
     // On white, the lighter layer of the other keys would not show.
     press-fill: root.on ? Theme.card : Theme.mo-held;
     ink: root.on ? Theme.base : Theme.fg;
-    Rectangle {
-        border-radius: root.border-radius;
-        border-width: Theme.sh-ring;
-        border-color: Theme.fg;
-        opacity: root.on ? 0 : root.glow;
-    }
+    ring: root.on ? 0 : root.glow;
 }

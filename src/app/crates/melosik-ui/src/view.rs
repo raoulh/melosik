@@ -870,6 +870,11 @@ impl Model {
         Some((track, of))
     }
 
+    /// What the simulated scenes tell the playback modes, which the app feeds apart.
+    pub(crate) fn player_facts(&self) -> (&ConnectionState, bool, Option<&NowPlaying>) {
+        (&self.connection, self.network_up, self.now.as_ref())
+    }
+
     pub fn now_view(&self, at: Duration) -> NowData {
         let lang = self.lang;
         let mut data = NowData {

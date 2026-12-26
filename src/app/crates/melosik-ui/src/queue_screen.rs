@@ -985,7 +985,13 @@ pub fn wire_queue(ui: &AppWindow, mut screen: QueueScreen) -> Rc<RefCell<QueueSc
     let w = with.clone();
     ui.on_queue_touched(move || w(&|s, ui| s.touched(ui)));
     let w = with.clone();
-    ui.on_queue_overdue(move || w(&|s, ui| s.overdue(ui)));
+    let weak = ui.as_weak();
+    ui.on_queue_overdue(move || {
+        w(&|s, ui| s.overdue(ui));
+        if let Some(ui) = weak.upgrade() {
+            ui.invoke_queue_gave_up();
+        }
+    });
     let w = with.clone();
     ui.on_queue_clear_cancel(move || w(&|s, ui| s.let_go(ui)));
     let w = with.clone();

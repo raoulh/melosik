@@ -428,6 +428,7 @@ impl SheetScreen {
             error: banner.error,
             title: self.lang.label(banner.title).into(),
             subtitle: detail.into(),
+            above: matches!(self.source, Source::Modes) && ui.get_sheet_open(),
         });
         // Rounded up: a timer that fires early would find the banner still there.
         let left = self.sheet.banner_left(at).unwrap_or_default();

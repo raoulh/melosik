@@ -1041,6 +1041,7 @@ pub fn show_scene(
         .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
     set_cover(ui, covers.as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
+    scenes::modes::rest(ui, &scene.model);
     if let Some(midway) = scene.midway {
         midway.show(ui, sides);
     }
@@ -1127,12 +1128,19 @@ pub fn show_scene(
         scenes::pick::show(ui, pick);
     }
     ui.set_toast(ToastData::default());
+    // The banner of the scene before would still be fading.
+    if ui.get_toast_shade() > 0.0 {
+        render::advance_clock(Duration::from_secs(1));
+    }
     ui.set_queue_confirm(ConfirmData::default());
     if let Some(queue) = scene.queue {
         scenes::queue::show(ui, queue, &scene.model).map_err(|e| format!("{}: {e}", scene.name))?;
     }
     if let Some(sheet) = scene.sheet {
         scenes::sheet::show(ui, sheet, &scene.model);
+    }
+    if let Some(modes) = scene.modes {
+        scenes::modes::show(ui, modes, &scene.model).map_err(|e| format!("{}: {e}", scene.name))?;
     }
     // Read here so that their animations start before a capture moves the clock.
     ui.get_sheet_rise();
@@ -1382,6 +1390,16 @@ mod tests {
         let alone = capture_of(&ui, "queue-play-refused");
         capture_of(&ui, "queue-network-down-end");
         assert!(capture_of(&ui, "queue-play-refused") == alone);
+    }
+
+    #[test]
+    fn a_scene_keeps_its_pill_when_the_wait_of_the_one_before_ends() {
+        let ui = offscreen_window().unwrap();
+        capture_of(&ui, "now-modes-waiting");
+        capture_of(&ui, "now-modes-far");
+        crate::render::advance_clock(Duration::from_secs(60));
+        assert_eq!(ui.get_pill().text, "1234/1500");
+        assert!(!ui.get_repeat_mode().dim && !ui.get_shuffle_mode().dim);
     }
 
     #[test]
@@ -2991,13 +3009,14 @@ mod tests {
         let ui = offscreen_window().unwrap();
         // The rows in view: the Add button below the alarms has lines of its own.
         let scenes = [
-            ("menu", 6),
-            ("queue", 6),
-            ("browse", 3),
-            ("browse-albums-list", 6),
-            ("alarms", 3),
+            ("menu", 0, 6),
+            // The two keys side by side above the rows are one line, as high as they are.
+            ("queue", 1, 5),
+            ("browse", 0, 3),
+            ("browse-albums-list", 0, 6),
+            ("alarms", 0, 3),
         ];
-        for (name, rows) in scenes {
+        for (name, above, rows) in scenes {
             let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
             for (w, h) in SIZES {
                 show_scene(&ui, &scene, w, h).unwrap();
@@ -3005,7 +3024,7 @@ mod tests {
                 // One design pixel in whole physical pixels, never none.
                 let expected = (w.min(h) as f32 / 720.0).round().max(1.0) as u32;
                 assert_eq!(
-                    drawn.get(..rows),
+                    drawn.get(above..above + rows),
                     Some(&vec![expected; rows][..]),
                     "{name} {w}x{h}: {drawn:?}"
                 );

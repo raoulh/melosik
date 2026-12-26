@@ -198,7 +198,8 @@ pub fn wire_modes(
     screen.borrow_mut().show(ui);
     let (weak, opened) = (ui.as_weak(), sheet.clone());
     ui.on_now_modes(move || {
-        if let Some(ui) = weak.upgrade().filter(may_open) {
+        let free = |ui: &AppWindow| may_open(ui) && !ui.get_sheet_open();
+        if let Some(ui) = weak.upgrade().filter(free) {
             opened.borrow_mut().open_modes(&ui);
         }
     });
@@ -241,6 +242,8 @@ pub fn wire_modes(
             }
         });
     });
-    ui.on_modes_overdue(move || with(&|s, _, _| s.modes.overdue()));
+    let w = with.clone();
+    ui.on_modes_overdue(move || w(&|s, _, _| s.modes.overdue()));
+    ui.on_queue_gave_up(move || with(&|_, _, _| {}));
     handle
 }

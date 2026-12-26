@@ -2715,6 +2715,223 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
     );
 }
 
+/// The queue and the playback modes as the screen runs them, each command sent as it comes.
+struct ShownQueue {
+    queue: melosik_ui::queue::Queue,
+    modes: melosik_ui::modes::Modes,
+    sink: melosik::commands::CommandQueue,
+}
+
+impl ShownQueue {
+    fn send(&self, command: melosik_core::UiCommand) {
+        use melosik_core::CommandSink;
+        self.sink.send(command).expect("room in the queue");
+    }
+
+    fn told(&mut self, update: &melosik_core::UiUpdate) {
+        use melosik_core::UiUpdate;
+        match update {
+            UiUpdate::NowPlaying(np) => {
+                self.queue.now_playing(np);
+            }
+            UiUpdate::Answer(a) => {
+                if !self.queue.answered_elsewhere(a) {
+                    self.queue.answer(a.clone());
+                }
+                self.modes.answer(a);
+            }
+            other => {
+                self.queue.apply(other);
+            }
+        }
+        self.modes.apply(update);
+        self.modes.queue_waits(self.queue.shuffling());
+        self.read_on();
+    }
+
+    fn read_on(&mut self) {
+        if let Some(command) = self.queue.next_command() {
+            self.send(command);
+        }
+    }
+
+    fn shuffle(&mut self, value: melosik_core::Shuffle) {
+        assert!(self.queue.can_shuffle(), "an edit is under way");
+        let request = self.modes.ask_shuffle(value).expect("a request");
+        self.queue.shuffled(request.ticket, value);
+        self.send(melosik_core::UiCommand::Lms(request));
+    }
+
+    /// The titles shown, once nothing is awaited any more.
+    fn titles(&self) -> Option<Vec<String>> {
+        if self.queue.busy() || self.queue.ahead() {
+            return None;
+        }
+        (0..self.queue.total())
+            .map(|i| self.queue.track(i).map(|t| t.title.clone()))
+            .collect()
+    }
+}
+
+async fn queue_titles(c: &Client<HyperTransport>) -> Vec<String> {
+    let page = LmsAction::QueuePage {
+        start: 0,
+        count: MENU_PAGE,
+    };
+    match c.perform(&page).await {
+        Ok(Reply::Queue(page)) => page.items.into_iter().map(|t| t.title).collect(),
+        other => panic!("not a queue page: {other:?}"),
+    }
+}
+
+/// Waits until the screen shows the queue of LMS, and returns its titles.
+async fn shows_the_queue(
+    c: &Client<HyperTransport>,
+    screen: &std::cell::RefCell<ShownQueue>,
+    what: &str,
+    tracks: usize,
+) -> Vec<String> {
+    let deadline = Instant::now() + EVENT_TIMEOUT;
+    loop {
+        let of_lms = queue_titles(c).await;
+        let shown = screen.borrow().titles();
+        if of_lms.len() == tracks && shown.as_ref() == Some(&of_lms) {
+            return of_lms;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what}: {shown:?} shown, {of_lms:?} in LMS"
+        );
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// A command names a row by its index, which a new order gives to another track: whoever asks
+/// for that order, "Remove" takes away the track shown on the row.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_row_removed_after_a_shuffle_is_the_track_shown_on_it() {
+    use melosik::commands::{COMMAND_QUEUE, CommandQueue};
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik_core::{Shuffle, UiUpdate};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // LMS keeps the current track first: the last row is one of the others.
+    const ROW: u32 = 2;
+    // Two tracks beside the current one keep their order one time in two.
+    const TRIES: usize = 20;
+
+    let bench = bench();
+    let player = ReferencePlayer::start(&bench, reference_mac(74), PLAYER_TIMEOUT).unwrap();
+    let mac = player.mac();
+    let c = client(&bench, mac);
+    seen(&c).await;
+    request(&c, &["playlist", "shuffle", "0"]).await;
+    request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
+    for track in ["02", "03", "04"] {
+        request(
+            &c,
+            &["playlist", "add", &format!("/music/album/{track}.flac")],
+        )
+        .await;
+    }
+    until(&c, "playback", EVENT_TIMEOUT, playing).await;
+    request(&c, &["pause", "1"]).await;
+
+    let cache = tempfile::tempdir().unwrap();
+    let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
+    let (to_lms, commands) = tokio::sync::mpsc::channel(COMMAND_QUEUE);
+    let (to_alarm, _alarm) = tokio::sync::mpsc::channel(1);
+    let (to_settings, _settings) = tokio::sync::mpsc::channel(1);
+    let (knob, activity) = Default::default();
+    let (names, _) = tokio::sync::watch::channel(String::new());
+    let shown = Rc::new(RefCell::new(ShownQueue {
+        queue: melosik_ui::queue::Queue::new(),
+        modes: melosik_ui::modes::Modes::default(),
+        sink: CommandQueue::new(to_lms, to_alarm, to_settings, names, knob, activity),
+    }));
+    shown.borrow_mut().queue.enter();
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
+        post: {
+            let shown = shown.clone();
+            move |u: UiUpdate| shown.borrow_mut().told(&u)
+        },
+        turns,
+        commands: Commands::new(commands, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: None,
+        alarm: melosik::alarm::server_news().0,
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let (_joined_tx, joined) = tokio::sync::watch::channel(None);
+    let controller = follow(on_bench(&bench), joined, 0, connect, mac, screen);
+
+    let remove_the_row = async |tracks: usize, before: Vec<String>| {
+        let of_row = before[ROW as usize].clone();
+        let command = {
+            let mut shown = shown.borrow_mut();
+            assert!(shown.queue.hold(ROW), "{of_row} has no id");
+            shown.queue.remove_held().expect("a request")
+        };
+        shown.borrow().send(command);
+        let left = shows_the_queue(&c, &shown, "the row removed", tracks - 1).await;
+        let kept: Vec<_> = before.into_iter().filter(|t| *t != of_row).collect();
+        assert_eq!(left, kept, "{of_row} was on the row");
+    };
+    let script = async {
+        let mut rows = shows_the_queue(&c, &shown, "the album", 4).await;
+        let mut moved = false;
+        for _ in 0..TRIES {
+            let was = rows[ROW as usize].clone();
+            shown.borrow_mut().shuffle(Shuffle::Tracks);
+            {
+                let mut shown = shown.borrow_mut();
+                assert!(shown.queue.hold(ROW));
+                assert_eq!(shown.queue.remove_held(), None, "an index of the old order");
+                shown.queue.release();
+            }
+            rows = shows_the_queue(&c, &shown, "the new order", 4).await;
+            moved = rows[ROW as usize] != was;
+            if moved {
+                break;
+            }
+            shown.borrow_mut().shuffle(Shuffle::Off);
+            rows = shows_the_queue(&c, &shown, "the first order", 4).await;
+        }
+        assert!(moved, "{TRIES} shuffles left the row as it was");
+        assert_eq!(shown.borrow().modes.shuffle(), Some(Shuffle::Tracks));
+        assert_eq!(shown.borrow_mut().modes.take_failure(), None);
+        remove_the_row(4, rows).await;
+
+        let mut rows = shows_the_queue(&c, &shown, "three tracks", 3).await;
+        let mut moved = false;
+        for _ in 0..TRIES {
+            let was = rows[ROW as usize].clone();
+            request(&c, &["playlist", "shuffle", "1"]).await;
+            rows = shows_the_queue(&c, &shown, "the order of another controller", 3).await;
+            moved = rows[ROW as usize] != was;
+            if moved {
+                break;
+            }
+        }
+        assert!(moved, "{TRIES} shuffles left the row as it was");
+        remove_the_row(3, rows).await;
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
+}
+
 async fn named(c: &Client<HyperTransport>, want: &str) {
     let deadline = Instant::now() + EVENT_TIMEOUT;
     loop {

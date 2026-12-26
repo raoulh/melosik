@@ -6,6 +6,7 @@ mod keyboard;
 pub mod modes;
 mod network;
 mod night;
+pub mod opened;
 pub mod pick;
 mod playlist;
 pub mod pressed;
@@ -113,6 +114,8 @@ pub struct Scene {
     pub queue: Option<queue::QueueScene>,
     /// The menu of an item over the page, reached by opening it.
     pub sheet: Option<sheet::SheetScene>,
+    /// An album, a playlist or a folder opened from its row.
+    pub opened: Option<opened::OpenedScene>,
     /// Replaces the Alarms screen strings of the model, to check longer labels.
     pub alarms_text: Option<AlarmsData>,
     pub confirm_text: Option<ConfirmData>,
@@ -290,6 +293,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         pick: None,
         queue: None,
         sheet: None,
+        opened: None,
         alarms_text: None,
         editor_text: None,
         confirm_text: None,
@@ -1037,9 +1041,67 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(pick_scenes(&|lang| editing(lang, connected())));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes.extend(queue_slides(playing));
+    scenes.extend(opened_scenes(playing));
     scenes.extend(sheet_scenes(playing));
     scenes.extend(modes::all());
     scenes
+}
+
+/// Lists that can be played whole, under their header.
+fn opened_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
+    use opened::{Of, OpenedScene, State};
+    let en = |of, state| OpenedScene::new(of, state);
+    let fr = |of, state| OpenedScene {
+        lang: Lang::Fr,
+        ..OpenedScene::new(of, state)
+    };
+    let grid = |s: OpenedScene| OpenedScene { grid: true, ..s };
+    [
+        ("opened-album", en(Of::Album, State::Rest)),
+        ("opened-album-fr", fr(Of::Album, State::Rest)),
+        ("opened-bare-album", en(Of::BareAlbum, State::Rest)),
+        ("opened-bare-album-fr", fr(Of::BareAlbum, State::Rest)),
+        ("opened-playlist", en(Of::Playlist, State::Rest)),
+        ("opened-playlist-fr", fr(Of::Playlist, State::Rest)),
+        ("opened-playlist-grid", grid(en(Of::Playlist, State::Rest))),
+        (
+            "opened-playlist-grid-fr",
+            grid(fr(Of::Playlist, State::Rest)),
+        ),
+        ("opened-folder", en(Of::Folder, State::Rest)),
+        ("opened-folder-fr", fr(Of::Folder, State::Rest)),
+        ("opened-folders", en(Of::Folders, State::Rest)),
+        ("opened-folders-fr", fr(Of::Folders, State::Rest)),
+        ("opened-long", en(Of::LongAlbum, State::Rest)),
+        ("opened-long-fr", fr(Of::LongAlbum, State::Rest)),
+        (
+            "opened-long-30",
+            OpenedScene {
+                long_labels: true,
+                ..en(Of::LongAlbum, State::Rest)
+            },
+        ),
+        ("opened-scrolled", en(Of::Album, State::Scrolled)),
+        ("opened-scrolled-fr", fr(Of::Album, State::Scrolled)),
+        ("opened-long-scrolled", en(Of::LongAlbum, State::Scrolled)),
+        ("opened-loading", en(Of::Album, State::Loading)),
+        ("opened-loading-fr", fr(Of::Album, State::Loading)),
+        ("opened-waiting", en(Of::Album, State::Waiting)),
+        ("opened-waiting-fr", fr(Of::Album, State::Waiting)),
+        ("opened-network-down", en(Of::Album, State::NetworkDown)),
+        ("opened-network-down-fr", fr(Of::Album, State::NetworkDown)),
+        ("opened-added", en(Of::Album, State::Added)),
+        ("opened-added-fr", fr(Of::Album, State::Added)),
+        ("opened-refused", en(Of::Playlist, State::Refused)),
+        ("opened-refused-fr", fr(Of::Playlist, State::Refused)),
+        ("opened-empty", en(Of::Playlist, State::Empty)),
+        ("opened-empty-fr", fr(Of::Playlist, State::Empty)),
+    ]
+    .map(|(name, s)| Scene {
+        opened: Some(s),
+        ..scene(name, Page::Browse, playing(s.lang), Some(Art::Warm))
+    })
+    .into()
 }
 
 /// The Queue on its way in over Now Playing.

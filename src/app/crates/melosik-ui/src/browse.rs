@@ -4,7 +4,7 @@
 use melosik_core::{
     ActionKind, ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
     LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuOf, MenuPage,
-    Opened, Ticket, Tickets, UiCommand, UiUpdate,
+    Opened, OpenedKind, Ticket, Tickets, UiCommand, UiUpdate,
 };
 
 use crate::text::{Label, Lang};
@@ -188,6 +188,16 @@ struct Level {
     from_menu: bool,
     /// The album, playlist or folder the level shows, whose header it starts with.
     opened: Option<Opened>,
+    /// What the first page of a folder said: only tracks in it, or folders too.
+    only_tracks: bool,
+}
+
+/// What stands over the rows of the list shown.
+pub struct Top<'a> {
+    pub opened: &'a Opened,
+    /// The number of tracks has its place, known yet or not.
+    pub counted: bool,
+    pub tracks: Option<u32>,
 }
 
 /// The root menu is read up to this many pages; the home needs a handful of its entries.
@@ -357,6 +367,29 @@ impl Browse {
     /// The list shown, when it is one that plays as a whole.
     pub fn opened(&self) -> Option<&Opened> {
         self.levels.last()?.opened.as_ref()
+    }
+
+    /// What stands over the rows of the list shown: nothing when it could not be read.
+    pub fn top(&self) -> Option<Top<'_>> {
+        let level = self.levels.last()?;
+        let opened = level.opened.as_ref()?;
+        if matches!(self.status(), Status::Error(_)) {
+            return None;
+        }
+        let total = level.rows.total();
+        let (counted, tracks) = match opened.kind {
+            OpenedKind::Album | OpenedKind::Playlist => (true, total),
+            // Past its first page, a folder may still hold others.
+            OpenedKind::Folder => (
+                level.only_tracks,
+                total.filter(|n| level.only_tracks && *n <= MENU_PAGE),
+            ),
+        };
+        Some(Top {
+            opened,
+            counted,
+            tracks,
+        })
     }
 
     pub fn served(&self) -> bool {
@@ -562,6 +595,7 @@ impl Browse {
             failure: None,
             from_menu: false,
             opened: None,
+            only_tracks: false,
         });
         self.next_id
     }
@@ -946,6 +980,10 @@ impl Browse {
                 .rows
                 .page(at)
                 .is_some_and(|items| items.iter().any(|i| i.icon.is_some()));
+            if at == 0 {
+                let first = level.rows.page(at).unwrap_or_default();
+                level.only_tracks = !first.is_empty() && first.iter().all(|i| i.track);
+            }
         }
         level.id == self.levels.last().map_or(0, |l| l.id)
     }

@@ -594,15 +594,24 @@ fn the_wanted_keys_must_fit_the_cache() {
 }
 
 #[test]
-fn the_screen_asks_its_covers_at_one_side() {
+fn the_screen_asks_each_cover_at_its_side_the_first_one_first() {
     use melosik_ui::browse_screen::Thumbnails;
     let rig = rig(CACHE_BYTES);
+    let cover = |id: &str| CoverRef::Artwork(id.into());
+    let head = ThumbKey {
+        side: 160,
+        ..key("a")
+    };
     rig.thumbs.shared.lock().keep(key("a"), None);
-    let covers = vec![CoverRef::Artwork("a".into()), CoverRef::Artwork("b".into())];
-    let hits = Thumbnails::want(&rig.thumbs, covers, 72);
-    let hits: Vec<_> = hits.into_iter().map(|(c, t)| (c, t.is_some())).collect();
-    assert_eq!(hits, [(CoverRef::Artwork("a".into()), false)]);
-    assert_eq!(rig.thumbs.shared.lock().wanted, [key("a"), key("b")]);
+    rig.thumbs.shared.lock().keep(head.clone(), None);
+    let covers = vec![(cover("a"), 160), (cover("a"), 72), (cover("b"), 72)];
+    let hits = Thumbnails::want(&rig.thumbs, covers);
+    let hits: Vec<_> = hits
+        .into_iter()
+        .map(|(c, side, t)| (c, side, t.is_some()))
+        .collect();
+    assert_eq!(hits, [(cover("a"), 160, false), (cover("a"), 72, false)]);
+    assert_eq!(rig.thumbs.shared.lock().wanted, [head, key("a"), key("b")]);
 }
 
 #[tokio::test(start_paused = true)]

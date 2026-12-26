@@ -1205,6 +1205,9 @@ pub fn show_scene(
     if let Some(sheet) = scene.sheet {
         scenes::sheet::show(ui, sheet, &scene.model);
     }
+    if let Some(opened) = scene.opened {
+        scenes::opened::show(ui, opened, &scene.model);
+    }
     if let Some(modes) = scene.modes {
         scenes::modes::show(ui, modes, &scene.model).map_err(|e| format!("{}: {e}", scene.name))?;
     }

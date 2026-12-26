@@ -35,7 +35,9 @@ struct Thumbs {
 }
 
 impl Thumbnails for Thumbs {
-    fn want(&self, covers: Vec<CoverRef>, side: u32) -> Vec<(CoverRef, Option<ThumbPixels>)> {
+    fn want(&self, covers: Vec<(CoverRef, u32)>) -> Vec<Arrived> {
+        let side = covers.last().map_or(0, |(_, side)| *side);
+        let covers = covers.into_iter().map(|(cover, _)| cover).collect();
         self.asked.borrow_mut().push((covers, side));
         Vec::new()
     }

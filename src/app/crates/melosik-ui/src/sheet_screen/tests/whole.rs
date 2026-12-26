@@ -3,7 +3,9 @@
 use super::queue::changed;
 use super::stale::no_row_acts;
 use super::*;
-use crate::ListAct;
+use crate::hold::wire_hold;
+use crate::tests::delete::finger;
+use crate::{ListAct, render_capture};
 
 const ACTS: [ListAct; 3] = [ListAct::Play, ListAct::Shuffle, ListAct::Add];
 
@@ -69,6 +71,65 @@ impl Rig {
             self.ui.invoke_browse_whole(act);
         }
         assert_eq!(self.sent(), sent);
+    }
+}
+
+/// The middle of the keys of an album without a cover, at scale 1.
+const KEYS: [(ListAct, (f32, f32)); 3] = [
+    (ListAct::Play, (300.0, 280.0)),
+    (ListAct::Shuffle, (562.0, 280.0)),
+    (ListAct::Add, (660.0, 280.0)),
+];
+
+/// As the binary runs it: from the finger to the page or to the banner.
+#[test]
+fn a_key_touched_acts_once_and_its_answer_reaches_the_screen() {
+    for (act, key) in KEYS {
+        for (result, title, page) in [
+            (
+                Ok(LmsReply::Done),
+                (act == ListAct::Add).then_some("Added to end"),
+                if act == ListAct::Add {
+                    Page::Browse
+                } else {
+                    Page::NowPlaying
+                },
+            ),
+            (
+                Err(LmsFailure::Failed("no".into())),
+                Some("Couldn’t do that"),
+                Page::Browse,
+            ),
+            (Err(LmsFailure::Expired), Some("No response"), Page::Browse),
+        ] {
+            let rig = Rig::over_a_queue();
+            let clock = rig.now.clone();
+            wire_hold(&rig.ui, Rc::new(move || clock.get()));
+            let touch = || {
+                render_capture(&rig.ui, 720, 720).unwrap();
+                finger(&rig.ui, 16, &[key]);
+            };
+            let sent = rig.sent();
+            touch();
+            assert_eq!(rig.sent(), sent + 1, "{act:?}");
+            let asked = rig.last();
+            touch();
+            assert_eq!(rig.sent(), sent + 1, "{act:?} twice");
+            assert_eq!(rig.toast(), None);
+
+            let answer = UiUpdate::Answer(LmsAnswer {
+                ticket: asked.ticket,
+                result,
+            });
+            let mut model = rig.model.borrow_mut();
+            rig.screens
+                .update(&rig.ui, &mut model, answer, rig.now.get());
+            drop(model);
+            rig.ui.invoke_end_slide();
+            let said = rig.toast().map(|t| t.0);
+            assert_eq!(said.as_deref(), title, "{act:?}");
+            assert_eq!(rig.ui.get_page(), page, "{act:?}");
+        }
     }
 }
 

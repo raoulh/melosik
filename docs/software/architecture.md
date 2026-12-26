@@ -110,7 +110,7 @@ which reads `cargo metadata`; the graph above is its data table):
 - tokio appears only in `melosik-net`, `melosik-linux` (async sources) and the binary; a logic
   crate may have it as a dev-dependency. Logic crates expose `futures-core` streams or plain
   functions, not tokio types.
-- Slint appears only in `melosik-ui`, the binary and the capture tool.
+- Slint appears only in `melosik-ui`, the binary and the tools (bench and capture).
 - Nothing names a device path, a GPIO number, a sound card or a SoC. Those values come from
   `melosik-config` and are passed to the adapters by the binary (D-15).
 

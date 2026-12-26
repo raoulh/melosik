@@ -155,7 +155,8 @@ impl Modes {
     pub fn refused(&mut self, lane: Lane) {
         match lane {
             Lane::Repeat => self.repeat.asked = None,
-            _ => self.shuffle.asked = None,
+            Lane::Shuffle => self.shuffle.asked = None,
+            _ => return,
         }
         self.fail(LmsFailure::Busy);
     }

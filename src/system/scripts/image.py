@@ -261,6 +261,10 @@ def check_rauc(tree, env, parts, p):
     data = get("system", "data-directory") or ""
     if not data.startswith("/data/"):
         p.error("rauc: data-directory must be under /data")
+    mount = get("system", "mountprefix") or ""
+    # Not /data: a mount point left there would outlive a reboot.
+    if not os.path.normpath(mount).startswith("/run/"):
+        p.error(f"rauc: mountprefix {mount!r} must be under /run, the rootfs is read-only")
     tries = get("system", "boot-attempts")
     if attempts(env.get("bootcmd", "")) != {tries}:
         p.error(f"rauc: boot-attempts {tries} differs from the bootcmd reset value")
@@ -300,6 +304,18 @@ def check_rauc(tree, env, parts, p):
             p.error(f"rauc: {slot} bootname must be {bootname}")
         if not bootname and get(sec, "parent") != f"rootfs.{slot[-1]}":
             p.error(f"rauc: {slot} parent must be rootfs.{slot[-1]}")
+
+
+def check_rauc_kernel(tree, kconfig_text, p):
+    """Mounting a verity bundle, streamed or not, and reading its squashfs."""
+    if not os.path.isfile(os.path.join(tree, "etc/rauc/system.conf")):
+        return
+    options = dict(re.findall(r"^CONFIG_(\w+)=(\S+)", kconfig_text, re.M))
+    # Built in: nothing in the image loads a module before rauc runs.
+    for name in ("MD", "BLK_DEV_DM", "DM_VERITY", "BLK_DEV_LOOP", "BLK_DEV_NBD", "CRYPTO_SHA256",
+                 "SQUASHFS_ZSTD"):
+        if options.get(name) != "y":
+            p.error(f"kernel: RAUC needs CONFIG_{name}=y")
 
 
 def check_fw_env(tree, parts, p):
@@ -775,6 +791,23 @@ def seconds(text):
     return int(m[1]) // (1000 if m[2] else 1) if m else None
 
 
+def check_backlight(tree, p):
+    """The device tree starts the screen dark: only this script lights it before the app, and it
+    must not wait behind S00data, which may spend minutes on /data."""
+    d = os.path.join(tree, "etc/init.d")
+    names = sorted(n for n in os.listdir(d) if n.startswith("S") and len(n) >= 3) \
+        if os.path.isdir(d) else []
+    lights = [n for n in names if re.search(r"^LIGHT=\S*/sys/class/backlight/",
+                                            read_text(os.path.join(d, n)), re.M)]
+    if not lights:
+        p.error("backlight: no init script raises the backlight, the screen starts dark")
+        return
+    if not os.access(os.path.join(d, lights[0]), os.X_OK):
+        p.error(f"backlight: /etc/init.d/{lights[0]} is not executable")
+    if "S00data" in names and names.index(lights[0]) > names.index("S00data"):
+        p.error(f"backlight: /etc/init.d/{lights[0]} runs after /etc/init.d/S00data")
+
+
 def check_watchdog(tree, p):
     """The watchdog must be fed from the first init script on: S00data may spend minutes on
     /data, and a hang there is the one only a hardware reset gets out of."""
@@ -963,6 +996,8 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
             p.error(f"dts: {n.path} names no backlight, the screen stays dark")
         elif not by_path[light.path][1] or "pwm-backlight" not in compat(light):
             p.error(f"dts: {n.path} names {light.path}, which is not an enabled pwm-backlight node")
+        elif cells(light.props.get("default-brightness-level")) != [0]:
+            p.error(f"dts: {light.path} starts lit: default-brightness-level is not 0")
 
     for n in enabled:
         if "goodix,gt911" in compat(n):
@@ -1246,6 +1281,7 @@ def cmd_check(args):
     check_supervise(args.tree, p)
     check_tools(args.tree, p)
     check_watchdog(args.tree, p)
+    check_backlight(args.tree, p)
     check_config(args.tree, args.config_ref, p)
     if args.listing:
         check_listing(args.listing, p)
@@ -1266,6 +1302,8 @@ def cmd_check(args):
                     p.error(f"dts: {opt} is missing, it is needed with --dts")
                 elif path is not None:
                     p.error(f"dts: {opt} {path} is not readable (rebuild with bin/build --target image)")
+        if texts[2] is not None:
+            check_rauc_kernel(args.tree, texts[2], p)
         if texts[0] is not None and texts[1] is not None:
             check_dts(*texts, args.tree, p)
     for w in p.warnings:

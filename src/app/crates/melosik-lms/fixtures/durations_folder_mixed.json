@@ -1,0 +1,1 @@
+{"id": 1, "method": "slim.request", "params": ["02:00:00:00:00:77", ["mediafolder", "0", "100", "folder_id:263", "tags:d"]], "result": {"count": 2, "folder_loop": [{"id": 265, "duration": "", "type": "folder", "filename": "disc1"}, {"filename": "intro.flac", "type": "track", "duration": "0:30", "id": 264}]}}

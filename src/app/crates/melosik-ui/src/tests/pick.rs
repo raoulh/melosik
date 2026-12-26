@@ -245,6 +245,43 @@ fn back_climbs_then_leaves_without_a_choice() {
     assert!(rig.ui.get_pick_data().home);
 }
 
+/// Read whole on the Browse page, it would have one there.
+#[test]
+fn a_list_opened_in_the_picker_has_no_header() {
+    let rig = Rig::new("alarm-edit");
+    rig.open();
+    rig.tap(home_row(ALBUMS));
+    let of_folder = |cmd: &str, key: &str, value: &str| MenuCommand {
+        params: vec![(key.into(), value.into()), ("folder_id".into(), "7".into())],
+        paged: true,
+        ..command(cmd)
+    };
+    let folder = MenuItem {
+        text: "Live".into(),
+        actions: vec![
+            (
+                ActionKind::Go,
+                of_folder("browselibrary items", "mode", "bmf"),
+            ),
+            (
+                ActionKind::Play,
+                of_folder("playlistcontrol", "cmd", "load"),
+            ),
+        ],
+        ..MenuItem::default()
+    };
+    assert!(folder.opened().is_some());
+    rig.settle_with(&|_| Ok(menu(vec![folder.clone()])));
+    rig.tap(row(0));
+    rig.settle();
+    assert_eq!(rig.ui.get_pick_data().title, "Live");
+    assert!(!rig.ui.get_browse_head().shown);
+    // Its rows start where those of any list do.
+    rig.tap(row(0));
+    assert_eq!(rig.source(), ("Source".into(), "Dummy".into()));
+    rig.only_menus();
+}
+
 #[test]
 fn an_entry_without_an_address_is_shown_and_does_nothing() {
     let rig = Rig::new("alarm-edit");

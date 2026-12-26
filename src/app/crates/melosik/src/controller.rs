@@ -116,6 +116,8 @@ pub struct Screen<C, P> {
 pub struct Commands {
     rx: mpsc::Receiver<ToLms>,
     in_flight: Option<Ticket>,
+    /// The durations being read: beside the other requests, which never wait for them.
+    durations: Option<Ticket>,
     /// The last item menu closed before its answer. LMS can take seconds to give a menu, and
     /// the key pressed next must not wait for it.
     dropped_menu: watch::Receiver<u64>,
@@ -129,6 +131,7 @@ impl Commands {
         Self {
             rx,
             in_flight: None,
+            durations: None,
             dropped_menu: watch::channel(0).1,
             expiry,
         }
@@ -156,6 +159,9 @@ impl Commands {
 
     /// Answers the command in flight, which LMS may have performed, and returns its ticket.
     fn abandon(&mut self, post: &impl Fn(UiUpdate)) -> Option<Ticket> {
+        if let Some(ticket) = self.durations.take() {
+            post(not_connected(ticket));
+        }
         let ticket = self.in_flight.take()?;
         post(not_connected(ticket));
         Some(ticket)
@@ -393,6 +399,7 @@ where
     let mut retries = Backoff::new(REREAD.0, REREAD.1);
     // One request at a time keeps them in the order they were asked.
     let mut perform = pin!(Fuse::terminated());
+    let mut durations = pin!(Fuse::terminated());
     let mut cover = pin!(Fuse::terminated());
     let mut ahead = pin!(Fuse::terminated());
     let mut volume = pin!(Fuse::terminated());
@@ -633,6 +640,14 @@ where
                 post(UiUpdate::Answer(LmsAnswer { ticket, result }));
                 None
             }
+            (ticket, _, result) = &mut durations => {
+                commands.durations = None;
+                if let Err(e) = &result {
+                    tracing::debug!(?ticket, "lms: durations: {e}");
+                }
+                post(UiUpdate::Answer(LmsAnswer { ticket, result }));
+                None
+            }
             Ok(()) = commands.dropped_menu.changed() => {
                 if commands.in_flight.is_some_and(|t| commands.is_dropped(t)) {
                     tracing::debug!("lms: item menu closed, its request is dropped");
@@ -662,6 +677,12 @@ where
                         {
                             tracing::debug!(ticket = ?request.ticket, "lms: not the server of these alarms");
                             post(not_connected(request.ticket));
+                        } else if request.ticket.lane == Lane::Durations {
+                            // Another list is shown: how long the one before plays is nothing to it.
+                            if let Some(left) = commands.durations.replace(request.ticket) {
+                                post(failed(left, LmsFailure::Expired));
+                            }
+                            durations.set(run(&rpc, request).fuse());
                         } else {
                             tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
                             commands.in_flight = Some(request.ticket);

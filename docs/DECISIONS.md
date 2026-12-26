@@ -4,10 +4,47 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-54 — The off view, and the player that turns itself off (2026-12-26): decided
+Off, the Clock grows, the next alarm goes small at the very bottom and the menu key disappears. A
+touch turns the player on and shows the normal Clock. When nothing plays for a while, the player
+turns itself off again; Settings says after how long. The look, day or night, stays that of the
+hour (D-52). Reason: the human's own design, in place of the variants of round 11. Off is the power
+of the player in LMS: turning it on by touch does not start the music again, turning itself off
+never cuts something that plays, and an alarm rings from there as before. This replaces the point
+of SQ-134 where a touch leaves the power as it is.
+
+Chosen on round 14 the same day: the key "Turn off" at the top left of the menu, and the delay in
+Settings, from 1 minute to "Never", 5 minutes at first. LMS is told when the player turns itself
+off, as when a person does it. Turning on is animated: the time slides to its place on the normal
+Clock while the other elements slide and fade in or out. Reason: the human wants some life there.
+
+## D-53 — The screen shows the battery when there is one (2026-12-26): decided
+The app reads the charge of the backup battery but shows it nowhere. The human wants an indicator,
+present only when the battery module answers or when the TOML says there is one: a device without a
+battery shows nothing about it (D-50). The mockup comes first (round 13, SQ-133), then the code.
+
+Chosen on the mockups: on battery only, an icon and a word on the Clock, the icon alone in the
+corner of every other page; a percentage or a bar, as Settings says; low from 20 %, and the light
+goes down only then. Measured on the board the same day: the charge deduced from the voltage loses
+about 20 points as the charger leaves, so no level shows while charging and the smoothing starts
+again when the source changes.
+
 ## D-52 — Standby shows the Clock of the hour (2026-12-26): decided
 When LMS powers the player off, or when the standby button does, the screen shows the Clock: the day
 one by day, the night one at night. The hours of the night are set in Settings. Reason: choice of
 the human, in place of the night Clock at any hour. The screens for the hours come from SQ-133.
+
+## D-51 — A real layout for wide screens (2026-12-26): decided
+On a screen that is not nearly square, 1024×600 for example, the app shows a square in the middle.
+The human wants it to use the whole width. The mockups come first (SQ-136), then the code, one
+family of screens after the other. This ends the "only one implemented for now" of D-16; the models
+still ignore the size of the screen.
+
+## D-50 — The settings of a device come from its config (2026-12-26): decided
+Settings gets what belongs to the hardware: brightness, light sensor and what comes later. The app
+does not know the device it runs on, so whoever makes a platform says in the TOML which of these
+settings exist, and the screen shows only those. Reason: requested by the human, Melosik must stay
+independent of the hardware (D-15). The screens and the keys of the config come from SQ-133.
 
 ## D-49 — A patched copy of Slint's LinuxKMS backend in our tree (2026-12-25): decided
 On the board Slint draws the whole page at every frame, in slow memory: 56 ms to move the time and

@@ -7,7 +7,9 @@ import {
     ActivityArea, Hold, NetworkIcon, Shield, Veil, VolumeBanner, WheelArea,
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
-import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
+import {
+    BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState, ListAct, ListHead,
+} from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
 import { LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
@@ -35,7 +37,7 @@ export {
     NightData, NightThemeData, NightPreviewData, NightTint,
     VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
-    NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData,
+    NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
 }
 
 export component AppWindow inherits Window {
@@ -245,6 +247,7 @@ export component AppWindow inherits Window {
     in property <bool> ringing;
     in property <RingingData> ring;
     in property <BrowseData> browse-data;
+    in property <ListHead> browse-head;
     in property <[BrowseHome]> browse-home;
     in property <[BrowseRow]> browse-rows;
     in property <int> browse-first;
@@ -409,6 +412,8 @@ export component AppWindow inherits Window {
     callback browse-open(int);
     callback browse-item-menu(int);
     callback now-menu;
+    // What the header of an opened list does with the whole of it.
+    callback browse-whole(ListAct);
     callback browse-back;
     callback browse-toggle;
     callback browse-retry;
@@ -600,6 +605,7 @@ export component AppWindow inherits Window {
                 height: root.side;
                 data: root.browse-data;
                 still: root.menu-open || root.ringing || root.sliding || root.sheet-open;
+                list-head: root.browse-head;
                 home-rows: root.browse-home;
                 rows: root.browse-rows;
                 first: root.browse-first;
@@ -623,6 +629,7 @@ export component AppWindow inherits Window {
                     root.browse-above = self.above;
                     root.browse-item-menu(i);
                 }
+                whole(act) => { root.browse-whole(act); }
                 scrolled(first, count) => { root.browse-scrolled(first, count); }
             }
             if root.holds(Page.queue): QueuePage {

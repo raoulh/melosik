@@ -138,6 +138,8 @@ fn a_refusal_ends_the_wait_and_keeps_the_old_value() {
 fn a_full_command_queue_lets_the_mode_be_asked_again() {
     let mut m = known();
     assert!(m.ask_repeat(Repeat::One).is_some());
+    m.refused(Lane::Queue);
+    assert!(m.repeat_waits());
     m.refused(Lane::Repeat);
     assert_eq!(m.take_failure(), Some(LmsFailure::Busy));
     assert!(m.ask_repeat(Repeat::One).is_some());

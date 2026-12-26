@@ -1,5 +1,5 @@
 //! Covers of a list screen: the set in view asked off the UI thread, the images of the rows
-//! in its window.
+//! in its window and of the header over them.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -19,6 +19,9 @@ pub(crate) struct Covers {
     shown: bool,
     wanted: (Vec<CoverRef>, u32),
     images: HashMap<CoverRef, Image>,
+    /// The cover of the header, larger than the one of a row.
+    head: Option<(CoverRef, u32)>,
+    head_image: Option<Image>,
 }
 
 impl Covers {
@@ -28,6 +31,8 @@ impl Covers {
             shown: false,
             wanted: (Vec::new(), 0),
             images: HashMap::new(),
+            head: None,
+            head_image: None,
         }
     }
 
@@ -42,15 +47,27 @@ impl Covers {
 
     pub fn leave(&mut self) {
         self.shown = false;
-        self.images.clear();
-        self.ask(Vec::new(), 0);
+        self.clear();
+        self.ask();
     }
 
     pub fn want(&mut self, covers: Vec<CoverRef>, side: u32) {
-        if !self.shown || (self.wanted.0 == covers && self.wanted.1 == side) {
+        self.want_under(None, covers, side);
+    }
+
+    /// The covers of the rows, at `side`, and the one of the header over them, at its own.
+    pub fn want_under(&mut self, head: Option<(CoverRef, u32)>, covers: Vec<CoverRef>, side: u32) {
+        let wanted = (covers, side);
+        if !self.shown || (self.wanted == wanted && self.head == head) {
             return;
         }
-        self.ask(covers, side);
+        let cover = |head: &Option<(CoverRef, u32)>| head.as_ref().map(|(c, _)| c.clone());
+        if cover(&self.head) != cover(&head) {
+            self.head_image = None;
+        }
+        self.head = head;
+        self.wanted = wanted;
+        self.ask();
     }
 
     /// Drops the images of the rows that left the window.
@@ -60,6 +77,8 @@ impl Covers {
 
     pub fn clear(&mut self) {
         self.images.clear();
+        self.head = None;
+        self.head_image = None;
         // The next rows may show the same covers: they are asked again for their images.
         self.wanted = (Vec::new(), 0);
     }
@@ -68,29 +87,46 @@ impl Covers {
         self.images.get(cover)
     }
 
+    pub fn head(&self) -> Option<&Image> {
+        self.head_image.as_ref()
+    }
+
     /// Takes the covers prepared since the last call, but those no longer wanted; returns
     /// whether one is to be drawn.
     pub fn arrived(&mut self, arrived: Vec<Arrived>) -> bool {
-        let (covers, side) = &self.wanted;
         let mut changed = false;
         for (cover, at, pixels) in arrived {
-            if let (true, Some(pixels)) = (at == *side && covers.contains(&cover), pixels) {
-                self.images.insert(cover, Image::from_rgb8(pixels));
-                changed = true;
+            let Some(pixels) = pixels else {
+                continue;
+            };
+            let heads = self
+                .head
+                .as_ref()
+                .is_some_and(|h| h.0 == cover && h.1 == at);
+            let in_rows = at == self.wanted.1 && self.wanted.0.contains(&cover);
+            if !heads && !in_rows {
+                continue;
             }
+            let image = Image::from_rgb8(pixels);
+            if heads {
+                self.head_image = Some(image.clone());
+            }
+            if in_rows {
+                self.images.insert(cover, image);
+            }
+            changed = true;
         }
         changed
     }
 
-    fn ask(&mut self, covers: Vec<CoverRef>, side: u32) {
-        self.wanted = (covers.clone(), side);
+    fn ask(&mut self) {
         let Some(thumbs) = &self.thumbs else {
             return;
         };
-        for (cover, pixels) in thumbs.want(covers, side) {
-            if let Some(pixels) = pixels {
-                self.images.insert(cover, Image::from_rgb8(pixels));
-            }
-        }
+        let (covers, side) = &self.wanted;
+        let rows = covers.iter().map(|c| (c.clone(), *side));
+        // The header first: it is the largest thing missing on the page.
+        let ready = thumbs.want(self.head.iter().cloned().chain(rows).collect());
+        self.arrived(ready);
     }
 }

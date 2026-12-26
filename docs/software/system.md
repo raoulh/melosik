@@ -124,6 +124,53 @@ RAM is 256 MB on the RV1106. Sizes and offsets on the Pico Ultra W:
   connect afterwards. Measure before optimizing.
 - A supervisor restarts the app if it stops (option A of the alarm, [alarm.md](alarm.md)).
 
+### What the screen shows
+
+From power to the app on the Pico Ultra W: a dark screen, then Melosik's logo that fades in, then
+the Clock. Times of a cold boot recorded on 2026-12-26 on the serial console, with the image
+before this sequence; the lines marked "expected" come from the code and are not yet checked on the
+board. The kernel times count from its first line.
+
+| Time | What happens | Screen |
+|---|---|---|
+| power | boot ROM, U-Boot: no picture | dark if the backlight pin rests low, not yet checked |
+| power + about 2.7 s | first line of the kernel (its time 0) | same |
+| 1.20 s | the display is bound; the backlight is unblanked at level 0 | dark |
+| 1.25 s | the console draws the logo on the framebuffer | dark, the logo is behind it |
+| 1.37 s | `/sbin/init` starts; `S00backlight` waits for `/data` | dark |
+| 1.85 s | `/data` is mounted, the backlight starts to rise | the logo fades in (expected) |
+| about 2.9 s | the backlight is at its level | logo (expected) |
+| about 5 s | init has run its scripts, the app starts and draws the Clock | Clock; the time of its first picture is not in the log |
+
+- **Dark start.** The board DT sets `default-brightness-level = <0>`. In the SDK's `pwm-backlight`
+  driver, level 0 is a duty cycle of 0 with the PWM disabled; turning the panel on only unblanks the
+  backlight at the level it finds, so 0 stays dark until something writes `brightness`. The logo was
+  seen moving at power-up with the former start at 255. The reason is not known; the hypothesis is
+  that the RGB panel rolls while it locks on the sync signals, with the light already on. A dark
+  start hides that; if the logo still moves once lit, the hypothesis is wrong.
+- **Fade in.** `/etc/init.d/S00backlight` raises the backlight to the percentage in
+  `/data/melosik/backlight` (one line, an integer from 0 to 100, written by the app), in 20 steps
+  over about 1 s. File absent, empty or damaged: 50 %. Below 5: 5 %. It never lowers the light, and
+  stops as soon as it reads a level it did not write: the app has taken over. The path of the
+  backlight is the variable `LIGHT` of the script; another board changes this line.
+- **`/data` slow or lost.** The script sorts before `S00data`, which may repair for minutes, and
+  runs in the background: neither the boot nor the light waits for the other. It waits for a mount on
+  `/data`, partition, read-only or tmpfs, for 2 s at most, then lights at 50 % without the file: full light
+  about 3 s after the start of init, 4.5 s after the start of the kernel. The outcome is in
+  `dmesg | grep S00backlight`. The confirmation of the slot does not look at any of this. When init
+  itself does not run, the screen stays dark: the kernel panics and the board restarts, on the other
+  slot once the tries are used up.
+- **Logo.** The framebuffer console of the kernel draws `logo_linux_clut224.ppm`, centred on black, and
+  the logo stays until the app's first picture. The file is a copy of ours over the SDK's one, in the
+  copy of the kernel sources: 360×55, half the width of the screen, 224 colours at most. It is drawn from
+  `logo/svg/transparent/melosik-horizontal-blanc-ambre.svg` by `src/system/scripts/boot_logo.sh`, which
+  needs Inkscape and ImageMagick, and is committed since the build container has neither.
+  `build-image.sh` fails when the logo compiled in the kernel is not this file.
+- **Text over the logo.** None is expected: the kernel log and init go to the serial console
+  (`console=ttyFIQ0` alone), and no login runs on `tty1`. Text written by hand to `/dev/tty1` would go
+  below the logo. The cursor of the console is hidden by `vt.global_cursor_default=0`. Do not add
+  `quiet` to the kernel arguments: the kernel then draws no logo.
+
 ## Network
 
 Ethernet and 2.4 GHz Wi-Fi. Wi-Fi setup from the UI, stored on /data. Time from NTP when the
@@ -251,7 +298,9 @@ Patches: `board/pico-ultra-w/uboot/*.patch` are applied in order to a copy of th
 a patch that no longer applies fails the build. `0001` makes U-Boot ignore its download key,
 which shares SARADC_IN0 with the knob click
 ([controls.md](../hardware/controls.md#buttons-adc-keys-on-the-saradc)). `0002` makes it
-load the FIT from the partition named by `boot_part`, set by the A/B boot script.
+load the FIT from the partition named by `boot_part`, set by the A/B boot script. The kernel has no
+patch: the build copies the board DT, its config fragment and the [boot logo](#what-the-screen-shows)
+into its sources.
 
 `src/system/patches/<package>/*.patch` are applied by Buildroot (`BR2_GLOBAL_PATCH_DIR`).
 Buildroot patches a package only when it extracts it, so `build-image.sh` extracts BusyBox again at
@@ -278,7 +327,9 @@ I2C4): no camera on Melosik, and its memory is given back. Not yet checked on th
   with symbols (`dtc -@`), so every labelled node has a phandle, and `pwm-backlight` then stays off
   at probe, waiting for a panel driver to turn it on. Without the link the VOP scans the picture out
   behind a dark screen; `echo 0 >/sys/class/backlight/backlight/bl_power` lights it by hand.
-  `image.py check` fails when the enabled `simple-panel` does not name an enabled `pwm-backlight`.
+  `image.py check` fails when the enabled `simple-panel` does not name an enabled `pwm-backlight`,
+  when that one does not start at 0, or when no init script lights it before `S00data`
+  ([What the screen shows](#what-the-screen-shows)).
 - Touch: the GT911 takes its I2C address from its INT line when reset is released, 0x14 high,
   0x5d low. The board DT gives the SDK's node `irq-gpios` and `reset-gpios`, so the driver redoes
   this at each start and the address does not depend on the state a restart left the lines in.
@@ -518,8 +569,17 @@ Boot time and image size: not measured yet; the build prints the size of `boot.i
 ## A/B update
 
 RAUC 1.15 from Buildroot, without its D-Bus service: `rauc install` and `rauc status` run
-directly as root. Built and checked on the host only; the on-board protocol is in the task
-notes.
+directly as root. Its mount points are under `/run/rauc` (`mountprefix`): the default,
+`/mnt/rauc`, cannot be created on the read-only rootfs.
+
+Checked on the board on 2026-12-26: a local bundle, installed with `rauc --mount=/run/rauc
+install`, wrote `boot_b` and `rootfs_b`, both read back equal to the images, and U-Boot then
+started slot B with the env that `fw_setenv` and RAUC had written. A bundle read from a URL had
+its signature checked and both images read in full through NBD (`rauc info` and `rauc mount`,
+not an install). The on-board protocol of the rest is in the task notes.
+
+A board running an image up to `0.1640.0` has no `mountprefix`: its next update needs
+`rauc --mount=/run/rauc install <bundle>`, and its update service cannot install one.
 
 ### Slots and boot selection
 
@@ -732,7 +792,9 @@ space on `/data`, the signature is checked before any byte is written to a slot,
 HTTP client runs as `nobody` (`[streaming] sandbox-user`) with certificates checked against
 `/etc/ssl/certs/ca-certificates.crt`. Bundles are `verity` only (`bundle-formats=-plain`):
 every block read during the install is checked against the signed hash tree. The kernel
-gets device mapper, verity, loop and NBD for that.
+gets device mapper, verity, loop and NBD for that. The bundle's squashfs is compressed with
+zstd: the kernel does not read zlib, the default of `mksquashfs`. `image.py check` asks the
+image's kernel for all of these.
 
 `S95update` starts `/usr/libexec/melosik/update` under `nice -n 19`. Five minutes after the
 boot and then every `interval` seconds, it reads `url` from `/etc/melosik/update.conf`, then
@@ -821,6 +883,5 @@ first one and has no migration.
 - The confirm guard can reboot the board during an alarm, when the app of a new slot does
   not confirm. The app catches up a missed alarm at its next start
   ([alarm.md](alarm.md)), not yet checked across a reboot.
-- Not yet checked on the board: the patch, the env layout, `fw_setenv` on the first copy,
-  streaming through NBD, RAUC's handling of a FIT boot partition as a raw slot, `panic=5`,
-  the confirm guard, and RAUC's `min-bundle-version` refusal.
+- Not yet checked on the board: an install by streaming, RAUC's `min-bundle-version` refusal,
+  and `panic=5` and the confirm guard after a bad slot.

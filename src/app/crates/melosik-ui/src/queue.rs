@@ -55,6 +55,8 @@ enum Want {
     Clear,
     /// The command of a menu, sent on another lane.
     Elsewhere,
+    /// A whole list loaded once the order is shuffled, sent on another lane.
+    ShuffledLoad,
     /// The order asked, sent on another lane.
     Shuffle(Shuffle),
 }
@@ -72,7 +74,11 @@ impl Want {
             | Self::Remove(index)
             | Self::PlayNext(index)
             | Self::Move { from: index, .. } => Some(index),
-            Self::Page(_) | Self::Clear | Self::Elsewhere | Self::Shuffle(_) => None,
+            Self::Page(_)
+            | Self::Clear
+            | Self::Elsewhere
+            | Self::ShuffledLoad
+            | Self::Shuffle(_) => None,
         }
     }
 }
@@ -309,7 +315,8 @@ impl Queue {
 
     /// LMS pushes a new playlist per command: the oldest one still waited for. A shuffle moves
     /// every row, so it is not taken for the edit of another controller: its push comes after
-    /// its answer and says the order asked.
+    /// its answer and says the order asked. A shuffled load changes the playlist twice: the
+    /// push of its first half does not end the wait for the list.
     fn one_took_effect(&mut self, shuffle: Option<Shuffle>) {
         let settled = |want: &Want| match want {
             Want::Shuffle(asked) => shuffle == Some(*asked),
@@ -319,11 +326,9 @@ impl Queue {
             self.settling.remove(at);
         } else if !self.changed && matches!(self.pending, Some((_, want)) if want.edits()) {
             self.changed = true;
-        } else if let Some(sent) = self
-            .elsewhere
-            .iter_mut()
-            .find(|sent| !sent.changed && !matches!(sent.want, Want::Shuffle(_)))
-        {
+        } else if let Some(sent) = self.elsewhere.iter_mut().find(|sent| {
+            !sent.changed && !matches!(sent.want, Want::Shuffle(_) | Want::ShuffledLoad)
+        }) {
             sent.changed = true;
         }
     }
@@ -454,6 +459,11 @@ impl Queue {
     /// The command of a menu or of Browse that changes the playlist was sent, under `ticket`.
     pub fn changed_elsewhere(&mut self, ticket: Ticket) {
         self.sent(ticket, Want::Elsewhere);
+    }
+
+    /// The command that shuffles, then loads a whole list, was sent under `ticket`.
+    pub fn loaded_shuffled(&mut self, ticket: Ticket) {
+        self.sent(ticket, Want::ShuffledLoad);
     }
 
     fn sent(&mut self, ticket: Ticket, want: Want) {

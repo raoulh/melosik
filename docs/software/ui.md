@@ -462,9 +462,9 @@ The screens are fed by the controller on the io thread ([lms.md](lms.md#expected
   The banner (`VolumeBanner`) has no touch area and is the last element of the window, so a
   tap, or a press it appears or leaves during, reaches what it covers, and nothing declared
   after it is drawn again when it goes. It takes the night colours on the night screens and
-  their preview. On a wide screen it is 480 wide at least at scale 1, centred at the top, and
-  never wider than the screen. Its number keeps the text size of the rest of the screen: the font
-  tokens follow the scale alone. It shows the bare number, without a percent sign.
+  their preview, but not while an alarm rings over the preview by day. On a wide screen it
+  follows the scale of the centred square, between its two header keys. It shows the bare
+  number, without a percent sign, and the muted speaker at 0.
   The controller session turns the notches into a volume, from 0 to 100, in one place
   (`Knob`), and gives the same value to the banner and to LMS
   ([lms.md](lms.md#knob-volume)):
@@ -999,7 +999,7 @@ it in the bottom error banner: "Server unreachable" with the host when no server
 key or a success clears it, and so does leaving the page; the server connecting again clears
 "Server unreachable". The banner covers the keys, so it also goes away by itself 4 s after the
 failure (`TRANSPORT_HIDE_AFTER`), and a new failure starts the delay over. `next_hide` gives the
-binary the one instant its hide timer waits for, the end of the volume overlay or of this
+binary the one instant its hide timer waits for, the end of the volume banner or of this
 banner; it is None, and the timer stopped, when neither is shown. Under the menu, the ring
 screen or another page, this banner arms nothing.
 
@@ -1541,7 +1541,8 @@ drives the backlight. Keys: [config.md](config.md#night).
 - An alarm that rings goes over it: [alarm.md](alarm.md#screen-during-the-night). During the
   second after its end, a touch or a notch on the night Clock does nothing.
 - Its data (`NightData`) holds no playback state and the pages are hidden underneath: it is
-  drawn once a minute, whatever plays.
+  drawn once a minute, whatever plays, but for the volume banner, for 2 s after a volume
+  change.
 
 **Backlight**
 - 100 % by day, after a touch and while an alarm rings, always at once. On the night Clock, from

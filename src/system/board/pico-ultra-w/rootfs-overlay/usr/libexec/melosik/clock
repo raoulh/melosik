@@ -24,6 +24,9 @@ lock() {
 	done
 }
 
+# Only /data: an update that fills the other slot would hold a global sync for seconds.
+flush() { sync -f "$ETC" 2>/dev/null; }
+
 # ntpd would inherit the lock and hold it all its life.
 service() { "$ROOT/etc/init.d/S49ntp" "$1" >/dev/null 2>&1 9>&-; }
 
@@ -35,11 +38,12 @@ status() {
 	esac
 	network=on
 	[ ! -e "$OFF" ] || network=off
-	# The mark counts only for the ntpd that runs: its hook may end after it.
+	# The mark counts only for the ntpd that runs: its hook may end after it, and the number of one
+	# that died may be another program's.
 	synced=no
-	mark=$(cat "$ROOT/run/ntp-synced" 2>/dev/null)
-	if [ $network = on ] && [ -n "$mark" ] && kill -0 "$mark" 2>/dev/null &&
-		[ "$mark" = "$(cat "$ROOT/run/ntpd.pid" 2>/dev/null)" ]; then
+	pid=$(cat "$ROOT/run/ntpd.pid" 2>/dev/null)
+	if [ $network = on ] && [ "$(cat "$ROOT/run/ntp-synced" 2>/dev/null)" = "$pid" ] &&
+		[ "$(cat "$ROOT/proc/$pid/comm" 2>/dev/null)" = ntpd ]; then
 		synced=yes
 	fi
 	printf '%s\n' "zone=${link#"$ZONES"/}" "network_time=$network" "synced=$synced"
@@ -56,14 +60,22 @@ zone() {
 	lock
 	rm -f "$ETC/localtime.new" "$ETC/timezone.new"
 	# On the flash before the moves: a power cut would leave an empty file under the final name.
-	if ! { ln -s "$ZONES/$1" "$ETC/localtime.new" && echo "$1" >"$ETC/timezone.new" && sync; } 2>/dev/null; then
+	if ! { ln -s "$ZONES/$1" "$ETC/localtime.new" && echo "$1" >"$ETC/timezone.new" && flush; } 2>/dev/null; then
 		rm -f "$ETC/localtime.new" "$ETC/timezone.new"
 		die "cannot write in $ETC"
 	fi
+	old=$(readlink "$ETC/localtime")
 	# The link first: it is the one the programs follow.
-	mv -fT "$ETC/localtime.new" "$ETC/localtime" 2>/dev/null &&
-		mv -fT "$ETC/timezone.new" "$ETC/timezone" 2>/dev/null || die "cannot write in $ETC"
-	sync
+	if mv -fT "$ETC/localtime.new" "$ETC/localtime"; then
+		if mv -fT "$ETC/timezone.new" "$ETC/timezone"; then
+			flush
+			return 0
+		fi
+		ln -s "$old" "$ETC/localtime.new" && mv -fT "$ETC/localtime.new" "$ETC/localtime"
+	fi 2>/dev/null
+	rm -f "$ETC/localtime.new" "$ETC/timezone.new"
+	flush
+	die "cannot write in $ETC"
 }
 
 network() {
@@ -73,18 +85,18 @@ network() {
 	case $1 in
 		on)
 			rm -f "$OFF" 2>/dev/null || die "cannot write in $ETC"
-			sync
+			flush
 			service start && return
-			[ $before = on ] || touch "$OFF"
-			sync
+			[ $before = on ] || { service stop; touch "$OFF"; }
+			flush
 			die "network time does not start"
 			;;
 		off)
 			touch "$OFF" 2>/dev/null || die "cannot write in $ETC"
-			sync
+			flush
 			service stop && return
 			[ $before = off ] || rm -f "$OFF"
-			sync
+			flush
 			die "network time does not stop"
 			;;
 	esac

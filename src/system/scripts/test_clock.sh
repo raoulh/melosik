@@ -44,6 +44,7 @@ for z in Europe/Paris Etc/UTC Etc/GMT+1 Etc/GMT-14 America/Argentina/Buenos_Aire
 	printf 'TZif2\000\000%s' "$z" >"$zones/$z"
 done
 ln -s ../posix/Rome "$zones/Europe/Rome"
+ln -s /proc "$t/proc"
 printf '# zones\nFR\t+4852+00220\tEurope/Paris\n' >"$zones/zone.tab"
 printf 'TZ' >"$zones/short"
 printf 'TZif2' >"$zones/a.b"
@@ -51,9 +52,6 @@ printf 'TZif2' >"$zones/a.b"
 # ntpd's child is the hook, whose $PPID says which ntpd runs it.
 stub ntpd <<END
 #!/bin/sh
-[ ! -e "$t/stuck" ] || trap '' TERM
-[ ! -e "$t/late" ] || /bin/sleep 0.5
-echo \$\$ >"$t/run/ntpd.pid"
 while [ -d "$t" ]; do
 	if [ -e "$t/event" ]; then
 		$shell "$overlay/usr/libexec/melosik/ntp-rtc" "\$(cat "$t/event")"
@@ -62,17 +60,28 @@ while [ -d "$t" ]; do
 	/bin/sleep 0.05
 done
 END
-# Same answers as BusyBox: -K fails when nothing matches, -S when ntpd already runs.
+# Same answers as BusyBox: -K fails when nothing matches, -S when ntpd already runs. The pid file is
+# there when -S returns, but the process may not be named ntpd yet: $T/late holds it back.
 stub bin/start-stop-daemon <<'END'
 #!/bin/sh
 args=$*
 p=$(cat "$T/run/ntpd.pid" 2>/dev/null)
-alive() { [ -n "$p" ] && [ -d "/proc/$p" ] && ! grep -q '^State:.Z' "/proc/$p/status" 2>/dev/null; }
+alive() {
+	[ -n "$p" ] && [ "$(cat "/proc/$p/comm" 2>/dev/null)" = ntpd ] &&
+		! grep -q '^State:.Z' "/proc/$p/status" 2>/dev/null
+}
 case $args in
 	"-S -q -b -m -p $T/run/ntpd.pid -x /usr/sbin/ntpd -- -n -S /usr/libexec/melosik/ntp-rtc -p pool.ntp.org")
 		alive && exit 1
 		echo start >>"$T/events"
-		[ -e "$T/absent" ] || "$T/ntpd" >/dev/null 2>&1 </dev/null &
+		(
+			[ ! -e "$T/absent" ] || exit 1
+			[ ! -e "$T/stuck" ] || trap '' TERM
+			while [ -e "$T/late" ]; do /bin/sleep 0.05; done
+			exec "$T/ntpd"
+		) >/dev/null 2>&1 </dev/null &
+		echo $! >"$T/run/ntpd.pid"
+		echo $! >"$T/launched"
 		;;
 	"-K -q -p $T/run/ntpd.pid -x /usr/sbin/ntpd -t") alive ;;
 	"-K -q -p $T/run/ntpd.pid -x /usr/sbin/ntpd")
@@ -106,18 +115,29 @@ echo "hwclock $*" >>"$T/events"
 /bin/sleep 20
 : >"$T/lingered"
 END
+# $T/late may hold the number of the pause that ends with ntpd up.
 stub bin/sleep <<'END'
 #!/bin/sh
 echo pause >>"$T/pauses"
+if [ "$(cat "$T/late" 2>/dev/null)" = "$(grep -c . "$T/pauses")" ]; then
+	/bin/rm "$T/late"
+	comm=/proc/$(cat "$T/launched")/comm
+	while [ -e "$comm" ] && [ "$(cat "$comm")" != ntpd ]; do /bin/sleep 0.05; done
+fi
 exec /bin/sleep "$@"
 END
 # The tools that touch the files. A power cut is the end of the caller before the call number
-# $T/cut.
+# $T/cut. The call written in $T/refuse fails.
 for s in ln mv rm sync; do
 	stub bin/$s <<'END'
 #!/bin/sh
 tool=${0##*/}
 echo "$tool" >>"$T/calls"
+[ "$tool" != sync ] || echo "$*" >>"$T/syncs"
+if [ "$tool $*" = "$(cat "$T/refuse" 2>/dev/null)" ]; then
+	echo "$tool: I/O error" >&2
+	exit 1
+fi
 if [ -e "$T/cut" ] && [ "$(grep -c . "$T/calls")" = "$(cat "$T/cut")" ]; then
 	: >"$T/was-cut"
 	kill -9 "$PPID"
@@ -157,6 +177,7 @@ passes() {
 	ok "$name"
 }
 events() { [ "$(tr '\n' ' ' <"$t/events")" = "${*:+$* }" ] || fail "events are not '$*'"; }
+calls() { [ "$(tr '\n' ' ' <"$t/calls")" = "$* " ] || fail "calls are not '$*'"; }
 # Everything a call can change, but the lock.
 state() {
 	ls "$etc"
@@ -232,7 +253,7 @@ status_is "a new board" Etc/UTC on no
 
 passes "a zone" zone Europe/Paris
 zone_is Europe/Paris
-[ "$(tr '\n' ' ' <"$t/calls")" = "rm ln sync mv mv sync " ] || fail "files not on the flash before the moves"
+calls rm ln sync mv mv sync
 status_is "the zone" Europe/Paris on no
 for z in Etc/GMT+1 Etc/GMT-14 America/Argentina/Buenos_Aires Europe/Rome Europe/Paris Europe/Paris; do
 	passes "zone $z" zone "$z"
@@ -272,6 +293,15 @@ refused "a zone, /data read-only" "cannot write" zone Etc/UTC
 refused "network off, /data read-only" "cannot write" network off
 chmod 755 "$etc"
 
+for f in localtime timezone; do
+	echo "mv -fT $etc/$f.new $etc/$f" >"$t/refuse"
+	clock zone Etc/GMT+1
+	rm "$t/refuse"
+	[ $rc != 0 ] && [ "$(cat "$t/err")" = "clock: cannot write in $etc" ] || fail "$f cannot be moved: accepted"
+	zone_is Europe/Paris
+	ok "refused: $f cannot be moved"
+done
+
 # A power cut before each call that touches the files, from either side.
 cuts=0
 halves=0
@@ -289,12 +319,13 @@ while :; do
 	z=${z#"$zones/"}
 	[ "$z" = "$(cat "$etc/timezone")" ] || halves=$((halves + 1))
 	status_is "after cut $cuts" "$z" on no
-	if [ $((cuts % 2)) = 0 ]; then
-		booted "after cut $cuts"
-		leads_to_a_zone || fail "cut $cuts then boot: no zone"
-	fi
+	cp -a "$etc" "$t/etc-cut"
 	passes "the next call after cut $cuts" zone Etc/GMT+1
 	zone_is Etc/GMT+1
+	rm -r "$etc"
+	mv "$t/etc-cut" "$etc"
+	booted "after cut $cuts"
+	zone_is "$z"
 done
 [ $cuts = 6 ] && [ $halves = 1 ] || fail "$cuts cuts, $halves between the two files"
 [ $rc = 0 ] || fail "the call without a cut fails"
@@ -317,6 +348,14 @@ zone_is Etc/UTC
 : >"$etc/timezone"
 booted "an empty timezone"
 zone_is Etc/UTC
+ln -sfn "$zones/Europe/Paris" "$etc/localtime"
+for name in missing '' Etc/UTC; do
+	printf '%s' "$name" >"$etc/timezone"
+	[ "$name" != missing ] || rm "$etc/timezone"
+	booted "a link to Paris, timezone '$name'"
+	zone_is Europe/Paris
+	[ ! -s "$t/log" ] || fail "a good zone is logged"
+done
 cuts=0
 while :; do
 	ln -sfn "$zones/Europe/Gone" "$etc/localtime"
@@ -330,7 +369,7 @@ while :; do
 	booted "after cut $cuts of the repair"
 	zone_is Etc/UTC
 done
-[ $cuts = 6 ] || fail "$cuts cuts of the repair"
+[ $cuts = 5 ] || fail "$cuts cuts of the repair"
 
 passes "the zone for what follows" zone Europe/Paris
 ntp start
@@ -362,15 +401,28 @@ first=$(ntpd_pid)
 kill -9 "$first"
 await '[ ! -d /proc/$first ]'
 status_is "ntpd has died" Europe/Paris on no
+/bin/sleep 60 &
+other=$!
+echo $other >"$t/run/ntpd.pid"
+echo $other >"$t/run/ntp-synced"
+status_is "another program has the number of ntpd" Europe/Paris on no
 ntp start
 events start
+[ ! -e "$t/run/ntp-synced" ] || fail "a start keeps the mark of the ntpd before"
 status_is "ntpd starts again" Europe/Paris on no
-echo "$first" >"$t/run/ntp-synced"
+echo $other >"$t/run/ntp-synced"
 status_is "a late hook of the ntpd before" Europe/Paris on no
+kill $other
+wait $other || true
 ntp_event step
+status_is "ntpd has set the clock again" Europe/Paris on yes
+: >"$etc/ntp-disabled"
+status_is "network time off with ntpd still there" Europe/Paris off no
+rm "$etc/ntp-disabled"
 
 passes "network off" network off
 events stop
+calls sync rm
 [ -e "$etc/ntp-disabled" ] || fail "no flag"
 status_is "network off" Europe/Paris off no
 passes "network off twice" network off
@@ -399,6 +451,7 @@ refused "a date" "bad time" set "2027-01-15 08:00:00"
 refused "a time with a line end" "bad time" set "1800000000
 "
 refused "a leading zero" "bad time" set 01800000000
+refused "a leading zero, ten digits" "bad time" set 0180000000
 events
 : >"$t/date-fails"
 refused "a clock that cannot be set" "cannot set the clock" set 1800000000
@@ -416,13 +469,31 @@ for s in fails hangs; do
 	ok "an RTC that $s"
 done
 
+# What the start launched is gone, and would not come up as ntpd.
+nothing_launched() {
+	rm -f "$t/late"
+	await '[ ! -d "/proc/$(cat "$t/launched")" ]'
+}
 : >"$t/absent"
 refused "an ntpd that does not appear" "does not start" network on
 events start
+[ "$(grep -c pause "$t/pauses")" = 5 ] || fail "not 5 pauses for the start"
+calls rm sync rm rm rm sync
 rm "$t/absent"
 : >"$t/late"
+refused "an ntpd that would appear too late" "does not start" network on
+nothing_launched
+status_is "after an ntpd too late" Europe/Paris off no
+rm "$etc/ntp-disabled"
+: >"$t/late"
+refused "the same with network time on" "does not start" network on
+nothing_launched
+status_is "after the same with network time on" Europe/Paris on no
+passes "network off, nothing to stop" network off
+echo 2 >"$t/late"
 passes "an ntpd slow to appear" network on
-rm "$t/late"
+calls rm sync rm
+[ ! -e "$t/late" ] || fail "this ntpd was not slow"
 status_is "network on" Europe/Paris on no
 flock -n "$t/run/clock.lock" true || fail "ntpd holds the lock"
 passes "network off at once" network off
@@ -438,7 +509,11 @@ ntp_event step
 refused "an ntpd that does not die" "does not stop" network off
 # With the 5 pauses of the lock, 3.4 s.
 [ "$(grep -c pause "$t/pauses")" = 12 ] || fail "not 12 pauses"
+calls sync rm sync
 status_is "an ntpd that does not die" Europe/Paris on yes
+: >"$etc/ntp-disabled"
+refused "an ntpd that does not die, network time off" "does not stop" network off
+rm "$etc/ntp-disabled"
 rm "$t/undead" "$t/stuck"
 passes "and the next call stops it" network off
 status_is "and the next call stops it" Europe/Paris off no
@@ -479,3 +554,4 @@ while [ $n -lt 10 ]; do
 	zone_is "$z"
 done
 ok "two calls at once do not mix"
+[ "$(sort -u "$t/syncs")" = "-f $etc" ] || fail "a sync of more than /data"

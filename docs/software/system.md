@@ -194,20 +194,25 @@ at the same time waits up to 1 s, then is refused. `status` never waits.
 
 - Zone: the two files are written under another name, flushed to the eMMC, then moved into place,
   the link first. A power cut leaves the old zone or the new one, at worst with the old name in
-  `timezone`; the next `zone` call makes both agree. A program that is running may keep the old
-  zone: the app reads it once, at its start.
+  `timezone`; the next boot makes both agree. If the second move fails, the old link is put back. A
+  program that is running may keep the old zone: the app reads it once, at its start.
+- Only `/data` is flushed (`sync -f`): during an update, a flush of everything could take longer
+  than the call may last.
 - `/etc/localtime` is a link to this link: a program that follows only the first one gets the right
   time but no name. `clock status` gives the name.
 - A zone name with a dot is refused, so no name leads out of the zone folder. The names under
   `right/` are accepted but not to be used: they count the leap seconds, and the board would show
   a time 27 s late.
 - An update may drop or rename a zone: at boot, `S00data` replaces a link that leads nowhere with
-  `Etc/UTC` and logs it.
+  `Etc/UTC` and logs it. It also writes the name of the link into a `timezone` that is missing, empty
+  or different: the programs follow the link.
 - `synced` is `yes` once `ntpd` has set the clock since the service started, and `no` again when it
   loses its servers. `ntpd` runs the `ntp-rtc` hook without waiting for it, so the process number
-  tells a late hook of a stopped `ntpd` from a current one.
+  tells a late hook of a stopped `ntpd` from a current one. This number must also be that of a
+  process named `ntpd`: once `ntpd` has died, another program may get it.
 - During a name lookup, `ntpd` only acts on a stop signal when the lookup ends, about 10 s without a
-  network: `S49ntp stop` kills it after 1.6 s.
+  network: `S49ntp stop` kills it after 1.6 s. `S49ntp start` waits up to 1 s for `ntpd` to be there;
+  after that it kills what it launched and fails, so that no `ntpd` runs after a refused call.
 
 ## Flash and console
 

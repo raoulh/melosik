@@ -125,7 +125,7 @@ wifi_config() {
 }
 
 ETC=${MELOSIK_ROOT:-}/data/etc
-UTC=${MELOSIK_ROOT:-}/usr/share/zoneinfo/Etc/UTC
+ZONES=${MELOSIK_ROOT:-}/usr/share/zoneinfo
 
 # The zone of the link may be missing from this image: an update can drop or rename one.
 zone_config() {
@@ -133,12 +133,16 @@ zone_config() {
 	rm -f "$ETC/localtime.new" "$ETC/timezone.new"
 	if [ ! -f "$ETC/localtime" ]; then
 		[ ! -L "$ETC/localtime" ] || log "unknown zone $(readlink "$ETC/localtime"), back to UTC"
-		# The name goes first: after a power cut here, the next boot still writes the new one.
-		rm -f "$ETC/timezone"
-		ln -s "$UTC" "$ETC/localtime.new" && mv -fT "$ETC/localtime.new" "$ETC/localtime"
+		ln -s "$ZONES/Etc/UTC" "$ETC/localtime.new" && mv -fT "$ETC/localtime.new" "$ETC/localtime"
 	fi
-	[ -s "$ETC/timezone" ] && return
-	echo "Etc/UTC" >"$ETC/timezone.new" && sync && mv -fT "$ETC/timezone.new" "$ETC/timezone"
+	# A power cut may have come between the link and the name: the programs follow the link.
+	zone=$(readlink "$ETC/localtime")
+	case $zone in
+		"$ZONES"/*) zone=${zone#"$ZONES"/} ;;
+		*) [ ! -s "$ETC/timezone" ] || return 0; zone=Etc/UTC ;;
+	esac
+	[ "$(cat "$ETC/timezone" 2>/dev/null)" != "$zone" ] || return 0
+	echo "$zone" >"$ETC/timezone.new" && sync -f "$ETC" && mv -fT "$ETC/timezone.new" "$ETC/timezone"
 }
 
 populate() {

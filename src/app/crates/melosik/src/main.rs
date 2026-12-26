@@ -304,7 +304,8 @@ fn run(
                 waveforms: waveforms.as_ref().map(WaveformThread::handle),
                 post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
                 alarm: tell_alarm,
-                standby: Standby::new(presses, in_standby),
+                standby: Standby::new(presses, in_standby)
+                    .with_alarm(handle.ringing.clone(), handle.snoozed.clone()),
             },
             turns_rx,
             Commands::new(to_lms_rx, LMS_TIMEOUT).dropping(dropped_menu),

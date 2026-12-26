@@ -1,5 +1,8 @@
 //! The power of the player: what LMS tells, what the standby button asks.
 
+use melosik_core::alarm::SnoozeEnd;
+use melosik_core::ui::{RingSound, Ringing};
+
 use super::*;
 use crate::power::{POWER_HOLD, PowerPress, Standby};
 
@@ -10,6 +13,9 @@ struct Bed {
     commands: mpsc::Sender<ToLms>,
     standby: watch::Receiver<bool>,
     state: watch::Sender<LmsState>,
+    ringing: watch::Sender<Option<Ringing>>,
+    snoozed: watch::Sender<Option<SnoozeEnd>>,
+    news: RefCell<crate::alarm::ServerNews>,
 }
 
 impl Bed {
@@ -42,6 +48,25 @@ impl Bed {
         settle().await;
     }
 
+    async fn rings(&self, on: bool) {
+        self.ringing.send_replace(on.then(|| Ringing {
+            id: "a".into(),
+            sound: RingSound::Server,
+        }));
+        settle().await;
+    }
+
+    async fn snoozes(&self, on: bool) {
+        self.snoozed.send_replace(on.then_some(SnoozeEnd { hour: 7, minute: 9 }));
+        settle().await;
+    }
+
+    /// What the local alarm was told since the last call.
+    fn heard(&self) -> Vec<AlarmInput> {
+        let inputs = &mut self.news.borrow_mut().inputs;
+        std::iter::from_fn(|| inputs.try_recv().ok().map(|n| n.input)).collect()
+    }
+
     fn in_standby(&self) -> bool {
         *self.standby.borrow()
     }
@@ -70,7 +95,11 @@ async fn joined(on: bool, then: impl AsyncFnOnce(&Bed)) {
     let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
     let (press, presses) = mpsc::channel(4);
     let (shown, standby) = watch::channel(false);
-    screen.standby = Standby::new(presses, shown);
+    let (ringing, rings) = watch::channel(None);
+    let (snoozed, snoozes) = watch::channel(None);
+    screen.standby = Standby::new(presses, shown).with_alarm(rings, snoozes);
+    let (tell, news) = crate::alarm::server_news();
+    screen.alarm = tell;
     let (state, rx) = watch::channel(LmsState::default());
     let bed = Bed {
         lms: Lms::at(50),
@@ -79,6 +108,9 @@ async fn joined(on: bool, then: impl AsyncFnOnce(&Bed)) {
         commands,
         standby,
         state,
+        ringing,
+        snoozed,
+        news: RefCell::new(news),
     };
     bed.holds(on);
     let rpc = Client::new(bed.lms.clone(), MAC);
@@ -199,6 +231,205 @@ async fn a_press_lost_with_the_connection_is_sent_at_the_return() {
         assert!(b.in_standby());
     })
     .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_power_on_kept_for_lms_resumes_no_music() {
+    joined(false, async |b| {
+        b.gone().await;
+        b.press(PowerPress::Toggle).await;
+        assert!(!b.in_standby());
+        b.heard();
+        b.back().await;
+        assert_eq!(b.powers(), ["1 1"]);
+        let heard = b.heard();
+        assert!(!heard.contains(&AlarmInput::Asked), "{heard:?}");
+        b.press(PowerPress::On(true)).await;
+        assert_eq!(b.powers(), ["1 1", "1"], "pressed with LMS there");
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_power_off_kept_for_lms_leaves_after_the_alarm() {
+    joined(true, async |b| {
+        b.gone().await;
+        b.press(PowerPress::Toggle).await;
+        b.rings(true).await;
+        b.back().await;
+        assert!(b.powers().is_empty(), "it would stop the ring");
+        assert!(b.in_standby());
+        b.snoozes(true).await;
+        b.rings(false).await;
+        assert!(b.powers().is_empty(), "it would cancel the snooze");
+        b.snoozes(false).await;
+        assert_eq!(b.powers(), ["0"]);
+        assert!(b.in_standby());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_power_off_pressed_with_lms_there_does_not_wait_for_the_alarm() {
+    joined(true, async |b| {
+        b.snoozes(true).await;
+        b.press(PowerPress::Toggle).await;
+        assert_eq!(b.powers(), ["0"]);
+    })
+    .await;
+}
+
+/// An entry of a menu that plays.
+fn play_a_list() -> LmsAction {
+    LmsAction::Menu {
+        command: MenuCommand {
+            cmd: vec!["playlistcontrol".into()],
+            params: vec![("cmd".into(), "load".into())],
+            paged: false,
+            next_window: None,
+        },
+        input: None,
+        start: 0,
+        count: 0,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_power_off_over_a_music_command_is_said_again_after_it() {
+    for (action, verb) in [
+        (LmsAction::Play, "play"),
+        (LmsAction::Next, "playlist"),
+        (LmsAction::QueuePlay(2), "playlist"),
+        (play_a_list(), "playlistcontrol"),
+    ] {
+        for refused in [None, Some(verb)] {
+            joined(true, async |b| {
+                b.lms.hold(verb);
+                b.lms.refuse(refused);
+                b.ask(action.clone()).await;
+                b.press(PowerPress::Toggle).await;
+                assert_eq!(b.powers(), ["0"], "{action:?}: at once");
+                b.told(Some(true)).await;
+                b.lms.release();
+                settle().await;
+                assert_eq!(b.powers(), ["0", "0"], "{action:?}");
+                b.told(Some(true)).await;
+                assert!(b.in_standby(), "{action:?}: a status from before");
+            })
+            .await;
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_power_off_over_another_command_is_said_once() {
+    joined(true, async |b| {
+        b.lms.hold("pause");
+        b.ask(LmsAction::Pause).await;
+        b.press(PowerPress::Toggle).await;
+        b.lms.release();
+        settle().await;
+        assert_eq!(b.powers(), ["0"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_power_off_over_a_music_command_cut_with_the_connection_is_kept() {
+    joined(true, async |b| {
+        b.lms.hold("play");
+        b.ask(LmsAction::Play).await;
+        b.press(PowerPress::Toggle).await;
+        b.gone().await;
+        b.lms.release();
+        settle().await;
+        assert_eq!(b.powers(), ["0"]);
+        b.back().await;
+        assert_eq!(b.powers(), ["0", "0"]);
+        assert!(b.in_standby());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_press_just_after_play_in_standby_turns_the_power_off() {
+    joined(false, async |b| {
+        b.lms.hold("play");
+        b.ask(LmsAction::Play).await;
+        assert!(!b.in_standby(), "on as soon as LMS took it");
+        b.told(Some(false)).await;
+        assert!(!b.in_standby(), "a status from before");
+        b.press(PowerPress::Toggle).await;
+        assert!(b.in_standby());
+        assert_eq!(b.powers(), ["1 1", "0"]);
+        b.lms.release();
+        settle().await;
+        assert_eq!(b.powers(), ["1 1", "0", "0"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_power_off_pressed_while_the_power_goes_on_for_play_wins() {
+    joined(false, async |b| {
+        b.lms.hold("power");
+        b.ask(LmsAction::Play).await;
+        assert!(b.in_standby());
+        b.press(PowerPress::On(false)).await;
+        b.lms.release();
+        settle().await;
+        assert_eq!(b.powers(), ["1 1", "0", "0"]);
+        assert!(b.in_standby());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_power_lms_turns_on_by_itself_is_read_at_once() {
+    let actions = [
+        LmsAction::Next,
+        LmsAction::Previous,
+        LmsAction::QueuePlay(2),
+        play_a_list(),
+    ];
+    for action in actions {
+        for on in [false, true] {
+            joined(on, async |b| {
+                let reads = b.lms.commands("status").len();
+                b.holds(true);
+                b.ask(action.clone()).await;
+                let read = b.lms.commands("status").len() - reads;
+                assert_eq!(read, usize::from(!on), "{action:?}");
+                assert!(!b.in_standby(), "{action:?}");
+                b.press(PowerPress::Toggle).await;
+                assert_eq!(b.powers(), ["0"], "{action:?}");
+            })
+            .await;
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_alarm_hears_of_a_power_command_again_at_its_answer() {
+    let asked = |b: &Bed| {
+        let heard = b.heard();
+        heard.iter().filter(|i| **i == AlarmInput::PowerAsked).count()
+    };
+    for (on, play) in [(true, false), (false, true)] {
+        joined(on, async |b| {
+            b.lms.hold("power");
+            if play {
+                b.ask(LmsAction::Play).await;
+            } else {
+                b.press(PowerPress::Toggle).await;
+            }
+            assert_eq!(asked(b), 1);
+            b.lms.release();
+            settle().await;
+            assert_eq!(asked(b), 1);
+        })
+        .await;
+    }
 }
 
 #[tokio::test(start_paused = true)]

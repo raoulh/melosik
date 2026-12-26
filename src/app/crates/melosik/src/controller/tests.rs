@@ -1588,7 +1588,7 @@ async fn an_item_menu_and_a_refusal_come_back_composed() {
     let rpc = Client::new(Lms::open(), MAC);
     let mut requests = ItemMenuRequests::default();
     let open = requests.open(MenuOf::Queued { track: 7, index: 0 });
-    let (_, _, result) = run(&rpc, open, false).await;
+    let (_, _, result) = run(&rpc, open, Ok(())).await;
     let Ok(LmsReply::ItemMenu(menu)) = result else {
         panic!("{result:?}");
     };
@@ -1598,7 +1598,7 @@ async fn an_item_menu_and_a_refusal_come_back_composed() {
         cmd: vec!["playlist".into(), "delete".into(), "0".into()],
         ..MenuCommand::default()
     });
-    let (_, _, result) = run(&rpc, delete, false).await;
+    let (_, _, result) = run(&rpc, delete, Ok(())).await;
     let Err(LmsFailure::Failed(why)) = result else {
         panic!("{result:?}");
     };

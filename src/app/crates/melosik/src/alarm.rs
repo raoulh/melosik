@@ -274,7 +274,8 @@ impl TellAlarm {
         self.tell(AlarmInput::Asked);
     }
 
-    /// A power command is about to be sent: the server ends its own snooze on any of them.
+    /// A power command is about to be sent, or just has its answer: the server ends its own
+    /// snooze on any of them.
     pub fn power_asked(&self) {
         self.tell(AlarmInput::PowerAsked);
     }

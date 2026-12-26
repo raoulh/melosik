@@ -95,6 +95,8 @@ task file goes to `archive/tasks/`.
 | [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | sq-125-play-all | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | 📋 | L1-A of round 10 |
 | [SQ-126](tasks/SQ-126.md) | Square corners for the glass of the screen, assumed values listed before each print | merged (PR #92) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: measure both sides of the glass (stop above 84.2 mm), then lay it in the filed face or in the new one (`scratch/SQ-126/notes.md`) |
 | [SQ-127](tasks/SQ-127.md) | Image: the touch controller keeps its address across restarts | merged (PR #93) | SQ-4, SQ-119 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: cut the power of the board twice and touch the screen after each start (`scratch/SQ-127/notes.md`) |
+| [SQ-129](tasks/SQ-129.md) | Image: the default sound device opens | merged (PR #97) | SQ-119, SQ-127 | implementer-light | reviewer | ⏸ | human: plug the amp then the bridge again, for the trial of the kernel of SQ-129 on the board |
+| [SQ-128](tasks/SQ-128.md) | UI: on the board, a frame draws only what changed | merged (PR #96) | - | implementer | reviewer, embedded-reviewer | ⏸ | human: tearing by eye and sound during slides, once an image carries SQ-122 and SQ-128 |
 | [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -899,14 +901,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - nits: no mutant on `self.queue.ahead()` (`queue_screen.rs`), `now_playing_does_not_wait_for_ever_for_the_player_state`
     should also look at the key after the wait, a move to the same place is silent, a partly covered dashed place;
 - Seen on the board on 2026-12-25 with the image of SQ-119:
-  - `aplay` without a device answers "unable to open timer": the kernel has no `CONFIG_SND_PCM_TIMER`,
-    which the `dmix` of the default ALSA device needs. The app names the card and is not concerned. Enable
-    it, or make the default a `plug` on the card, and have the check of the image tell;
   - the RP2040 bridge left the USB bus twice, at 21:13 and at 21:54, the second time without a restart;
     a power cycle of the port from Linux did not bring it back, plugging it again did. Contact or
     firmware: not known.
-- `image.py check` does not ask the kernel for the GT911 driver: `DRIVERS` has no `goodix,gt911`,
-  an image without `CONFIG_TOUCHSCREEN_GOODIX` would pass (SQ-127, review).
 - Stop during a snooze, left out of SQ-115 (reviews in `scratch/SQ-115/`):
   - at night a quick double tap on the lower half shows the key then stops: the alarm does not ring
     again. As the SPEC says; to judge on the board, ignoring the key for its first 300 to 500 ms
@@ -920,7 +917,20 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a next cover that fails, or that a resize drops, is not asked again before the change;
   - the prepared cover of a track removed from the queue stays until the change (about 4 MiB);
   - tracks added by the continuous shuffle of LMS: not checked;
-  - `architecture.md` does not name the bench among the users of `melosik-ui`;
+  - `hurry` is called outside the lock (`art.rs`) and may stay armed for nothing: the next cover then
+    passes once before the thumbnails; a resize and `Drop` do not call it, the cover is only later;
+  - `a_cover_asked_behind_a_next_one…` (`art/tests.rs`) shares the global `TURN` with the tests that run
+    beside it: a false red after 10 s is possible, read in the code, never seen;
+- LMS bench, seen once on 2026-12-26 and green at the next run: in
+  `queue_indexes_follow_a_shuffled_order_and_survive_removals`, removing the current track in pause left
+  LMS in `pause` for 30 s instead of `stop`, its queue being right. Cause not known: read the log before
+  running it again (`scratch/SQ-122/ci/`).
+- Display path, left out of SQ-128 (reviews in `scratch/SQ-128/`):
+  - the opening of an item sheet (p95 55 ms) and of the menu (40 ms per frame on the bench, about
+    67 in the app and under load) stay slow;
+  - no log line tells which of the two paths runs; no scene test with text or a fractional scale;
+  - a frame refused by the kernel ends the Slint loop, the app goes on without a screen, as before;
+  - `cargo deny check advisories` does not look at the vendored copy: follow the releases of Slint;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

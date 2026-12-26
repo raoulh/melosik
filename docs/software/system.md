@@ -315,15 +315,18 @@ I2C4): no camera on Melosik, and its memory is given back. Not yet checked on th
   `/etc/udev/rules.d/60-melosik-audio.rules` names the bridge's card `bridge` from its VID:PID
   (1209:0001), whatever its number, and `/etc/asound.conf` makes it the default device of
   `aplay`, `amixer` and `speaker-test`, which the image carries (alsa-utils) for the board
-  checks. The file must write `defaults.pcm.!card`: the entry is a number in `alsa.conf`, and without
-  the `!` a name is refused, which drops the whole ALSA configuration: every device then fails to
-  open, `hw:` ones included. `bin/test <worktree> update_scripts` loads it with a real alsa-lib.
+  checks. alsa-lib opens that device through `dmix`, which takes its clock from the PCM timer: the
+  kernel needs `CONFIG_SND_PCM_TIMER=y`, or it fails with "unable to open timer". The file must
+  write `defaults.pcm.!card`: the entry is a number in `alsa.conf`, and without the `!` a name is
+  refused, which drops the whole ALSA configuration: every device then fails to open, `hw:` ones
+  included. `bin/test <worktree> update_scripts` loads it with a real alsa-lib.
   `image.py check` fails when `audio.output` names a card id no udev rule sets or whose
   rule does not match the bridge's VID:PID (read from the firmware), when `asound.conf` is
   missing, lacks `defaults.pcm.!card` or `defaults.ctl.!card`, or names another card, when one of
   these tools is missing, and for a USB card, when no enabled `snps,dwc3` node is in
   `dr_mode = "host"` (no ID pin or role switch on that port: `otg` is refused) or
-  `CONFIG_SND_USB_AUDIO` is off.
+  `CONFIG_SND_USB_AUDIO` is off; and when `asound.conf` names a default card while
+  `CONFIG_SND_PCM_TIMER` is off.
 - The bridge's diagnostics serial port ([bridge README](../../src/bridge/README.md#diagnostics))
   is `/dev/ttyACM0` on the board (`CONFIG_USB_ACM=y`); the check fails when `audio.output` is the
   bridge and the option is off.
@@ -343,7 +346,7 @@ The flash set fills slot A; slot B is written by the first update: [A/B update](
 `post-image.sh` writes the flash set in `flash/`: `download.bin`, `env.img`, `idblock.img`,
 `uboot.img`, `boot.img`, `rootfs.img`, and `partitions.txt` (name, first sector, size in
 sectors, file) for the Luckfox flash tools. With the RAUC update stack, built on the host:
-`boot.img` 3823 KiB, `rootfs.img` 39320 KiB (40263680 bytes), `melosik.raucb` 43251 KiB.
+`boot.img` 3829 KiB, `rootfs.img` 39452 KiB (40398848 bytes), `melosik.raucb` 43395 KiB.
 
 Rootfs: squashfs with zstd, mounted read-only by the kernel (`root=/dev/mmcblk0p6 ro`).
 Squashfs rather than ext4 read-only: it cannot be remounted read-write by mistake, it is about

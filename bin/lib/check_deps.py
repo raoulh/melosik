@@ -14,6 +14,7 @@ ALLOWED = {
     "melosik-alarm": CORE,
     "melosik-ui": CORE,
     "melosik-config": CORE,
+    "melosik-scanout": set(),
     "melosik-player": CORE | {"melosik-slimproto", "melosik-hal"},
     "melosik-linux": CORE | {"melosik-hal"},
     "melosik-net": CORE | {"melosik-slimproto", "melosik-lms", "melosik-player"},

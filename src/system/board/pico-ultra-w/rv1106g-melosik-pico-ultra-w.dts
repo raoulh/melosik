@@ -25,9 +25,11 @@
 &rkisp_vir0 { status = "disabled"; };
 &i2c4 { status = "disabled"; };
 
-/* The GT911 takes its I2C address from INT when reset is released, 0x14 high and 0x5d low, so
+/*
+ * The GT911 takes its I2C address from INT when reset is released, 0x14 high and 0x5d low, so
  * the driver needs both lines to redo this at each start. It writes logical values: with an
- * active-low reset the sequence is inverted and the chip lands on 0x5d. */
+ * active-low reset the sequence is inverted and the chip lands on 0x5d.
+ */
 &GT911 {
 	irq-gpios = <&gpio0 RK_PA3 GPIO_ACTIVE_HIGH>;
 	reset-gpios = <&gpio0 RK_PA4 GPIO_ACTIVE_HIGH>;

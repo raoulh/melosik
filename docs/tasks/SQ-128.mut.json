@@ -1,0 +1,62 @@
+{
+  "task": "SQ-128",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "copy-one-frame-short",
+      "file": "src/app/crates/melosik-scanout/src/lib.rs",
+      "old": "history.iter().rev().take(age)",
+      "new": "history.iter().rev().take(age - 1)",
+      "why": "The buffer misses the changes of the oldest frame it has not seen: a stale rectangle is shown.",
+      "expect": [
+        "every_shown_buffer_equals_a_whole_redraw",
+        "a_small_change_copies_its_rectangles_once",
+        "shown_buffers_equal_whole_redraws_and_only_the_items_are_drawn"
+      ]
+    },
+    {
+      "id": "age-beyond-history-trusted",
+      "file": "src/app/crates/melosik-scanout/src/lib.rs",
+      "old": "if age == 0 || age > history.len() {",
+      "new": "if age == 0 {",
+      "why": "A buffer older than the frames remembered gets a partial copy and keeps what changed before them.",
+      "expect": [
+        "every_shown_buffer_equals_a_whole_redraw",
+        "an_old_buffer_gets_a_whole_copy"
+      ]
+    },
+    {
+      "id": "unknown-age-trusted",
+      "file": "src/app/crates/melosik-scanout/src/lib.rs",
+      "old": "if age == 0 || age > history.len() {",
+      "new": "if age > history.len() {",
+      "why": "A buffer never drawn, or of unknown content, receives nothing and is shown as it is.",
+      "expect": [
+        "every_shown_buffer_equals_a_whole_redraw",
+        "whole_copies_until_each_buffer_has_been_drawn",
+        "shown_buffers_equal_whole_redraws_and_only_the_items_are_drawn"
+      ]
+    },
+    {
+      "id": "history-kept-after-frame-not-shown",
+      "file": "src/app/crates/melosik-scanout/src/lib.rs",
+      "old": "if !shown {",
+      "new": "if !shown && history.is_empty() {",
+      "why": "After a frame the kernel refused, history and buffer ages no longer match, and the copies pick the wrong frames.",
+      "expect": [
+        "a_frame_that_was_not_shown_is_followed_by_whole_copies"
+      ]
+    },
+    {
+      "id": "restart-not-remembered-as-whole",
+      "file": "src/app/crates/melosik-scanout/src/lib.rs",
+      "old": "if !kept || screen.rotated {",
+      "new": "if screen.rotated {",
+      "why": "After a restart only the first buffer gets the whole frame, the others keep what they held before.",
+      "expect": [
+        "a_frame_that_was_not_shown_is_followed_by_whole_copies",
+        "a_new_size_starts_again"
+      ]
+    }
+  ]
+}

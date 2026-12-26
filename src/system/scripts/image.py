@@ -791,6 +791,23 @@ def seconds(text):
     return int(m[1]) // (1000 if m[2] else 1) if m else None
 
 
+def check_backlight(tree, p):
+    """The device tree starts the screen dark: only this script lights it before the app, and it
+    must not wait behind S00data, which may spend minutes on /data."""
+    d = os.path.join(tree, "etc/init.d")
+    names = sorted(n for n in os.listdir(d) if n.startswith("S") and len(n) >= 3) \
+        if os.path.isdir(d) else []
+    lights = [n for n in names if re.search(r"^LIGHT=\S*/sys/class/backlight/",
+                                            read_text(os.path.join(d, n)), re.M)]
+    if not lights:
+        p.error("backlight: no init script raises the backlight, the screen starts dark")
+        return
+    if not os.access(os.path.join(d, lights[0]), os.X_OK):
+        p.error(f"backlight: /etc/init.d/{lights[0]} is not executable")
+    if "S00data" in names and names.index(lights[0]) > names.index("S00data"):
+        p.error(f"backlight: /etc/init.d/{lights[0]} runs after /etc/init.d/S00data")
+
+
 def check_watchdog(tree, p):
     """The watchdog must be fed from the first init script on: S00data may spend minutes on
     /data, and a hang there is the one only a hardware reset gets out of."""
@@ -979,6 +996,8 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
             p.error(f"dts: {n.path} names no backlight, the screen stays dark")
         elif not by_path[light.path][1] or "pwm-backlight" not in compat(light):
             p.error(f"dts: {n.path} names {light.path}, which is not an enabled pwm-backlight node")
+        elif cells(light.props.get("default-brightness-level")) != [0]:
+            p.error(f"dts: {light.path} starts lit: default-brightness-level is not 0")
 
     for n in enabled:
         if "goodix,gt911" in compat(n):
@@ -1262,6 +1281,7 @@ def cmd_check(args):
     check_supervise(args.tree, p)
     check_tools(args.tree, p)
     check_watchdog(args.tree, p)
+    check_backlight(args.tree, p)
     check_config(args.tree, args.config_ref, p)
     if args.listing:
         check_listing(args.listing, p)

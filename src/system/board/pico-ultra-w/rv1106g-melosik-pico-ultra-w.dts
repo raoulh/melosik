@@ -7,7 +7,7 @@
 
 	/* root= comes from U-Boot's sys_bootargs (env.txt), so the A/B slot is chosen there. */
 	chosen {
-		bootargs = "earlycon=uart8250,mmio32,0xff4c0000 console=ttyFIQ0 rootwait snd_soc_core.prealloc_buffer_size_kbytes=16 coherent_pool=0";
+		bootargs = "earlycon=uart8250,mmio32,0xff4c0000 console=ttyFIQ0 rootwait snd_soc_core.prealloc_buffer_size_kbytes=16 coherent_pool=0 vt.global_cursor_default=0";
 	};
 };
 
@@ -40,6 +40,12 @@
  * to the panel driver. Without this link no driver lights the screen.
  */
 &panel { backlight = <&backlight>; };
+
+/*
+ * The panel driver unblanks the backlight at the level it finds: from 0 the screen stays dark
+ * while the panel locks on its signal, and S00backlight raises the light.
+ */
+&backlight { default-brightness-level = <0>; };
 
 /*
  * USB-A port, for the RP2040 USB audio bridge. A switch chip on the board routes the single

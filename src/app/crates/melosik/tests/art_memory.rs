@@ -79,7 +79,7 @@ fn peak_of(bytes: &[u8], viewport: u32) -> (usize, bool) {
     };
     let before = LIVE.load(Relaxed);
     PEAK.store(before, Relaxed);
-    let pixels = prepare(bytes, sides, Rank::Cover);
+    let pixels = prepare(bytes, sides, Rank::Cover, &|| true);
     let shown = pixels.is_some();
     drop(pixels);
     (PEAK.load(Relaxed) - before, shown)
@@ -93,7 +93,7 @@ fn held_by_a_change(covers: [&[u8]; 2]) -> usize {
         viewport: 1080,
     };
     let before = LIVE.load(Relaxed);
-    let [shown, next] = covers.map(|bytes| prepare(bytes, sides, Rank::Ahead).unwrap());
+    let [shown, next] = covers.map(|bytes| prepare(bytes, sides, Rank::Ahead, &|| true).unwrap());
     let next = next.over(Some(shown.backdrop.clone()));
     assert!(next.blend.is_some());
     let held = LIVE.load(Relaxed) - before;

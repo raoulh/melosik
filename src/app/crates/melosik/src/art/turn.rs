@@ -19,18 +19,21 @@ pub(crate) struct Turn {
 
 struct Line {
     busy: bool,
+    /// `hurry` came before the next cover waited.
+    hurried: bool,
     /// How many wait, by rank.
     waiting: [usize; 3],
 }
 
 /// Gives the turn back when dropped, a panic included.
-pub(crate) struct Preparing<'a>(&'a Turn);
+pub(crate) struct Preparing<'a>(&'a Turn, Rank);
 
 impl Turn {
     pub(crate) const fn new() -> Self {
         Self {
             line: Mutex::new(Line {
                 busy: false,
+                hurried: false,
                 waiting: [0; 3],
             }),
             freed: Condvar::new(),
@@ -39,9 +42,12 @@ impl Turn {
 
     /// Waits for the preparation in progress, which is never interrupted, and for those of a
     /// better rank.
-    pub(crate) fn take(&self, rank: Rank) -> Preparing<'_> {
-        let mut rank = rank as usize;
+    pub(crate) fn take(&self, asked: Rank) -> Preparing<'_> {
+        let mut rank = asked as usize;
         let mut line = self.lock();
+        if asked == Rank::Ahead && line.hurried {
+            rank = Rank::Cover as usize;
+        }
         line.waiting[rank] += 1;
         while line.busy || line.waiting[..rank].iter().any(|waiting| *waiting > 0) {
             line = self
@@ -55,16 +61,22 @@ impl Turn {
         }
         line.waiting[rank] -= 1;
         line.busy = true;
-        Preparing(self)
+        Preparing(self, asked)
     }
 
     /// The cover of Now Playing waits behind the one of the next track, on the same thread:
-    /// that one no longer lets the thumbnails pass.
+    /// that one no longer lets the thumbnails pass, even when it has yet to ask for its turn.
     pub(crate) fn hurry(&self) {
         let mut line = self.lock();
+        line.hurried = true;
         let ahead = std::mem::take(&mut line.waiting[Rank::Ahead as usize]);
         line.waiting[Rank::Cover as usize] += ahead;
         self.freed.notify_all();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn taken(&self) -> bool {
+        self.lock().busy
     }
 
     fn lock(&self) -> MutexGuard<'_, Line> {
@@ -74,7 +86,11 @@ impl Turn {
 
 impl Drop for Preparing<'_> {
     fn drop(&mut self) {
-        self.0.lock().busy = false;
+        let mut line = self.0.lock();
+        line.busy = false;
+        // `hurry` was for the art thread, which waits at the two other ranks.
+        line.hurried &= self.1 == Rank::Thumbnail;
+        drop(line);
         // All of them: the one a single wake would reach may have to let another pass.
         self.0.freed.notify_all();
     }
@@ -151,6 +167,52 @@ pub(crate) mod tests {
             drop(order);
             assert_eq!(prepared.iter().collect::<Vec<_>>(), want);
             assert_eq!(turn.lock().waiting, [0; 3]);
+        }
+    }
+
+    /// The art thread asks for its turn a moment after it chose the next cover: the current one
+    /// may be asked in between.
+    #[test]
+    fn a_hurry_before_the_next_cover_waits_is_not_lost_and_counts_once() {
+        let turn = Turn::new();
+        let mut current = turn.take(Rank::Thumbnail);
+        turn.hurry();
+        for want in [["ahead", "thumbnail"], ["thumbnail", "ahead"]] {
+            let (order, prepared) = mpsc::channel();
+            std::thread::scope(|scope| {
+                let wait = |rank: Rank, name: &'static str| {
+                    let (turn, order) = (&turn, order.clone());
+                    scope.spawn(move || {
+                        let _turn = turn.take(rank);
+                        order.send(name).unwrap();
+                    });
+                };
+                wait(Rank::Thumbnail, "thumbnail");
+                queued(&turn, Rank::Thumbnail, 1);
+                wait(Rank::Ahead, "ahead");
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while turn.lock().waiting.iter().sum::<usize>() < 2 {
+                    assert!(Instant::now() < deadline, "nobody waits for the turn");
+                    std::thread::yield_now();
+                }
+                drop(current);
+            });
+            drop(order);
+            assert_eq!(prepared.iter().collect::<Vec<_>>(), want);
+            current = turn.take(Rank::Thumbnail);
+        }
+    }
+
+    /// Asked while the next cover is prepared, or answered without a preparation: it says
+    /// nothing of the one prepared after that.
+    #[test]
+    fn a_hurry_is_forgotten_with_the_preparation_it_was_for() {
+        for rank in [Rank::Cover, Rank::Ahead] {
+            let turn = Turn::new();
+            let current = turn.take(rank);
+            turn.hurry();
+            drop(current);
+            assert!(!turn.lock().hurried, "{rank:?}");
         }
     }
 

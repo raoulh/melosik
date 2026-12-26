@@ -677,7 +677,7 @@ fn a_thumbnail_and_a_cover_wait_for_the_same_turn() {
             thumbnail.send(()).unwrap();
         });
         scope.spawn(move || {
-            let _ = art::prepare(b"not an image", sides, Rank::Cover);
+            let _ = art::prepare(b"not an image", sides, Rank::Cover, &|| true);
             done.send(()).unwrap();
         });
         queued(&art::TURN, Rank::Thumbnail, 1);

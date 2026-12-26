@@ -400,8 +400,18 @@ fn coefficient_cost(frame: &Frame) -> u64 {
 pub(crate) static TURN: Turn = Turn::new();
 
 /// Everything the screen shows of one cover at `sides`; None, logged, shows the missing state.
-pub fn prepare(bytes: &[u8], sides: CoverSides, rank: Rank) -> Option<CoverPixels> {
+/// `wanted` is asked once the turn is there, which may come long after the call: None too when
+/// the cover was given up meanwhile.
+pub fn prepare(
+    bytes: &[u8],
+    sides: CoverSides,
+    rank: Rank,
+    wanted: &dyn Fn() -> bool,
+) -> Option<CoverPixels> {
     let _turn = TURN.take(rank);
+    if !wanted() {
+        return None;
+    }
     let source = decode(bytes)
         .inspect_err(|e| tracing::warn!("cover art: {e}"))
         .ok()?;
@@ -409,7 +419,8 @@ pub fn prepare(bytes: &[u8], sides: CoverSides, rank: Rank) -> Option<CoverPixel
     Some(CoverPixels::from(&set))
 }
 
-pub type Prepare = Box<dyn Fn(&[u8], CoverSides, Rank) -> Option<CoverPixels> + Send>;
+pub type Prepare =
+    Box<dyn Fn(&[u8], CoverSides, Rank, &dyn Fn() -> bool) -> Option<CoverPixels> + Send>;
 pub type Deliver = Box<dyn Fn(Option<CoverPixels>) + Send + Sync>;
 
 /// The worker's owner: dropping it stops the worker and waits for the cover in progress, so it
@@ -562,9 +573,12 @@ impl ArtHandle {
         slot.current = Some((images.cover, images.size, Arc::new(images.bytes)));
         slot.delivered = false;
         slot.pending = true;
+        let behind = slot.preparing_ahead;
         self.shared.wake.notify_one();
         drop(slot);
-        TURN.hurry();
+        if behind {
+            TURN.hurry();
+        }
     }
 
     /// The cover of the next track, prepared once nothing else is asked, then kept for
@@ -682,7 +696,7 @@ fn show<'a>(
     drop(slot);
     let pixels = guarded(bytes.len(), || {
         ready
-            .or_else(|| prepare(&bytes, sides, Rank::Cover))
+            .or_else(|| prepare(&bytes, sides, Rank::Cover, &|| true))
             .map(|covers| if mixable { covers.over(before) } else { covers })
     });
     drop(bytes);
@@ -712,7 +726,9 @@ fn make_ready<'a>(
     sides: CoverSides,
     bytes: Arc<Vec<u8>>,
 ) -> MutexGuard<'a, Slot> {
-    let ready = guarded(bytes.len(), || prepare(&bytes, sides, Rank::Ahead));
+    // Given up, or the worker stops.
+    let wanted = || shared.lock().ahead.is_some();
+    let ready = guarded(bytes.len(), || prepare(&bytes, sides, Rank::Ahead, &wanted));
     drop(bytes);
     let mut slot = shared.lock();
     slot.preparing_ahead = false;

@@ -2550,6 +2550,7 @@ name = "melosik-bench"
 version = "0.1.0"
 dependencies = [
  "fontique",
+ "melosik-ui",
  "png",
  "slint",
  "slint-build",

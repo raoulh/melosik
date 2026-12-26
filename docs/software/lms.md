@@ -261,7 +261,7 @@ The fixtures `item_menu_*.json` and `browse_favorites.json` are recorded from th
 | Screen | Commands |
 |---|---|
 | Clock | player `status` (mode, current title); `alarms` for the next alarm |
-| Now playing | `status` subscription; `pause 1`, `play`, `playlist index +1`, `button jump_rew`, `time` |
+| Now playing | `status` subscription, which asks for the current track and the next one, for its cover; `pause 1`, `play`, `playlist index +1`, `button jump_rew`, `time` |
 | Volume | `mixer volume <0–100>`, the value shown ([knob](#knob-volume)); value received through the subscription |
 | Browse | `menu`, then the actions of the SlimBrowse entries |
 | Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>`; `playlist move`, `playlist delete`, `playlist clear` ([indexes](#menu-of-an-item)) |

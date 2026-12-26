@@ -302,10 +302,89 @@ export component Tap inherits Rectangle {
     }
 }
 
+// A block that acts once held for `length`, and not before: a brush of the hand does nothing. It
+// fills up from the left meanwhile.
+export component HoldBlock inherits Rectangle {
+    callback held;
+    in property <duration> length;
+    // Under something that slides and holds the press back.
+    in property <bool> delayed;
+    // Gives up the press in progress, and takes no other.
+    in property <bool> dead;
+    in property <brush> held-fill;
+    property <bool> counting;
+    property <duration> wait;
+    property <duration> fill-time;
+    // Left by the finger, the press does not fill again when it comes back.
+    property <bool> filling;
+    changed dead => {
+        root.counting = false;
+        root.filling = false;
+    }
+    key := KeyArea {
+        inert: root.dead;
+        down => {
+            root.wait = root.dead ? 0ms : Hold.start(root.delayed, root.length);
+            root.fill-time = root.wait;
+            root.counting = root.wait > 0ms;
+            root.filling = root.counting;
+        }
+        moved => {
+            if (!self.lit) {
+                root.counting = false;
+                root.filling = false;
+            }
+        }
+        up => {
+            root.counting = false;
+        }
+    }
+    // The renderer clips to a rectangle only: the rounded corners are those of the layer inside.
+    Rectangle {
+        x: 0;
+        width: 0;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: root.width;
+            border-radius: root.border-radius;
+            background: root.held-fill;
+        }
+        states [
+            filling when root.filling && key.lit: {
+                width: root.width;
+                in {
+                    animate width { duration: root.fill-time; }
+                }
+                out {
+                    animate width { duration: Theme.press-fade-time; }
+                }
+            }
+        ]
+    }
+    Timer {
+        interval: root.wait;
+        running: root.counting;
+        triggered => {
+            root.wait = Hold.left();
+            // `dead` read here too: its change is only told after the timers of the same turn.
+            if (root.dead) {
+                root.counting = false;
+            } else if (root.wait <= 0ms) {
+                root.counting = false;
+                root.held();
+            }
+        }
+    }
+    @children
+}
+
 // The clock of the long press, one finger at a time.
 export global Hold {
-    // The press reached its row, late or not. All three answer 0 or false when nobody counts.
+    // The press reached its row, late or not. All of them answer 0 or false when nobody counts.
     callback pressed(/* delayed */ bool) -> duration;
+    // The same, for something held for its own time.
+    callback start(/* delayed */ bool, /* length */ duration) -> duration;
     // From where the finger landed, in widths of a key.
     callback moved(float, float) -> bool;
     // Zero once held long enough: a timer may ring a little early.
@@ -683,6 +762,7 @@ component HeaderText inherits Text {
 // Header of a screen: menu or back on the left, the title, an optional action on the right.
 export component Header inherits Rectangle {
     in property <string> title;
+    in property <string> sub;
     in property <HeaderLeft> left-button;
     in property <HeaderRight> right-button;
     in property <string> right-text;
@@ -713,13 +793,26 @@ export component Header inherits Rectangle {
     }
     Text {
         x: root.right-button == HeaderRight.text ? Theme.hdr-t-text-x : Theme.hdr-t-x;
-        y: 0;
+        y: root.sub == "" ? 0 : Theme.hdr-t-up-y;
         width: root.right-button == HeaderRight.text ? Theme.hdr-t-text-w : Theme.hdr-t-w;
-        height: Theme.touch;
+        height: root.sub == "" ? Theme.touch : Theme.lh-title;
         text: root.title;
         color: Theme.fg;
         font-size: Theme.fs-title;
         font-weight: 600;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.sub != "": Text {
+        x: Theme.hdr-t-x;
+        y: Theme.hdr-sub-y;
+        width: Theme.hdr-t-w;
+        height: Theme.hdr-sub-h;
+        text: root.sub;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
         overflow: elide;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -808,7 +901,7 @@ export component MenuRow inherits Tap {
     height: Theme.row-h;
     Rectangle {
         x: Theme.row-ic-x;
-        y: Theme.row-ic-y;
+        y: (root.height - self.height) / 2;
         width: Theme.ic;
         height: Theme.ic;
         @children
@@ -846,7 +939,7 @@ export component MenuRow inherits Tap {
     }
     if root.chevron && !root.locked: ChevronIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;
-        y: Theme.row-chev-y;
+        y: (root.height - self.height) / 2;
         width: Theme.ic-s;
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;
@@ -1036,26 +1129,16 @@ export component Cover inherits Rectangle {
     }
 }
 
-// The full-screen background made from the cover, over the page's own.
+// The full-screen background made from the cover, over the page's own. Always opaque: half way
+// between two tracks it gets an image already mixed.
 export component Backdrop inherits Rectangle {
     in property <image> source;
     in property <bool> present;
-    in property <image> old-source;
-    in property <bool> was-present;
-    in property <float> fade: 1;
-    if root.was-present && root.fade < 1: Image {
-        width: parent.width;
-        height: parent.height;
-        source: root.old-source;
-        image-fit: fill;
-        opacity: root.present ? 1 : 1 - root.fade;
-    }
     if root.present: Image {
         width: parent.width;
         height: parent.height;
         source: root.source;
         image-fit: fill;
-        opacity: root.fade;
     }
 }
 
@@ -1213,8 +1296,22 @@ export component StatePanel inherits VerticalLayout {
     }
 }
 
+component WaveBar inherits Rectangle {
+    in property <float> level;
+    in property <float> from;
+    in property <float> rise;
+    width: Theme.pl-wave-bar;
+    height: Theme.pl-wave-min
+        + (root.from + (root.level - root.from) * root.rise) * (Theme.pl-wave-max - Theme.pl-wave-min);
+    border-radius: self.width / 2;
+}
+
 // Track progress over its levels (D5-A). It takes the count of played bars, not the progress:
 // a property that changes every second would change every bar every second.
+//
+// A repeater over a number adds and removes its last rows and leaves the others alone: the bars
+// reached are counted from the start, the others from the end, and reaching a bar draws that
+// bar alone.
 component Waveform inherits Rectangle {
     // From 0, silence, to 1, full scale.
     in property <[float]> heights;
@@ -1222,20 +1319,28 @@ component Waveform inherits Rectangle {
     in property <bool> shown;
     in property <float> rise;
     in property <int> played;
+    property <int> count: root.shown ? root.heights.length : root.from.length;
+    property <int> reached: clamp(root.played, 0, root.count);
     Hairline {
         y: (parent.height - self.height) / 2;
         background: Theme.wave-mid;
     }
-    for level[index] in root.shown ? root.heights : root.from: Rectangle {
-        property <float> now: root.shown
-            ? root.from[index] + (level - root.from[index]) * root.rise
-            : level * (1 - root.rise);
+    for index in root.reached: WaveBar {
         x: index * Theme.pl-wave-pitch;
         y: (parent.height - self.height) / 2;
-        width: Theme.pl-wave-bar;
-        height: Theme.pl-wave-min + self.now * (Theme.pl-wave-max - Theme.pl-wave-min);
-        border-radius: self.width / 2;
-        background: index < root.played ? Theme.wave-on : Theme.wave-off;
+        level: root.shown ? root.heights[index] : 0;
+        from: root.from[index];
+        rise: root.rise;
+        background: Theme.wave-on;
+    }
+    for left in root.count - root.reached: WaveBar {
+        property <int> index: root.count - 1 - left;
+        x: self.index * Theme.pl-wave-pitch;
+        y: (parent.height - self.height) / 2;
+        level: root.shown ? root.heights[self.index] : 0;
+        from: root.from[self.index];
+        rise: root.rise;
+        background: Theme.wave-off;
     }
 }
 

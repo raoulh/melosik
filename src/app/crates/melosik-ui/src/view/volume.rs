@@ -6,7 +6,7 @@ use melosik_core::{Lane, LmsAction, LmsAnswer, LmsRequest, Tickets, UiCommand};
 
 use super::Model;
 use crate::VolumeData;
-use crate::editor::stepped;
+use crate::editor::{MIN_VOLUME, stepped};
 use crate::text::Label;
 
 /// Volume points per press of a key and per knob notch.
@@ -232,6 +232,7 @@ impl Model {
         if let Some(v) = self.page_volume() {
             data.value = lang.percent(v).into();
             data.percent = f32::from(v);
+            data.can_lower = v > MIN_VOLUME;
         }
         data
     }

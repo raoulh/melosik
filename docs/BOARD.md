@@ -75,7 +75,7 @@ task file goes to `archive/tasks/`.
 | [SQ-99](tasks/SQ-99.md) | Enclosure A: form study | sq-99-enclosure-form | SQ-10 | general-purpose (fable, asked by the human) | human | ⏸ | merged (PR #66): form and finish chosen (D-45, D-46), test pieces ready and sliced. Human: print the three files of `scratch/SQ-99/essais.md`, black and screen first, send the measures back. SQ-110 carries the form into the CAD |
 | [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | merged (PR #81) | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-103/notes.md` on the board, the hold time first |
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | merged (PR #88) | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-104/notes.md` on the board, the move mode first (frame rate) |
-| [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | launchable once SQ-104 is on main; `playlist save` failed on the bench LMS (no playlist folder) |
+| [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | launchable; `playlist save` failed on the bench LMS (no playlist folder) |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, which now plays |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
@@ -84,7 +84,7 @@ task file goes to `archive/tasks/`.
 | [SQ-112](tasks/SQ-112.md) | An alarm survives a restart and a server cut | merged (PR #78) | SQ-88 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-112/notes.md`, first of all: does the board keep the time with mains and battery cut for 15 min? |
 | [SQ-113](tasks/SQ-113.md) | Alarms: those of the usual server survive a server found by the search | merged (PR #86) | SQ-85, SQ-112, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-113/notes.md` on the board, with two LMS; first: stop the usual one and wait for an alarm |
 | [SQ-114](tasks/SQ-114.md) | Mockup round 8: Stop during a snooze, "Current playlist", alarms of an absent server | merged (PR #83) | SQ-88, SQ-98 | ui-designer | the human's choices | ✅ | round 8 chosen and in the reference mockup; the code is SQ-115 and SQ-113 |
-| [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | sq-115-snooze-stop | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85 and SQ-103 (same screens); decided by the human on 2026-12-24 (D-48, round 8) |
+| [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | merged (PR #95) | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-115/notes.md` on the board, the hold and the night key first |
 | [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses, the base and the sleeve (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the checks of `docs/hardware/power.md`; the amp stays off the battery until then |
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
 | [SQ-119](tasks/SQ-119.md) | Image: what the first boot on the board showed | merged (PR #90) | SQ-4, SQ-5, SQ-9, SQ-77 | implementer | reviewer, embedded-reviewer | ⏸ | human: a start after a power cut, and a `rauc install` of a bundle; the image is on slot A since 2026-12-25, confirmed by itself, boot script replaced, 8 restarts in a row good; sections 1, 2, 4, 5 and 6 of `scratch/SQ-119/notes.md` passed, 3.3 (bridge unplugged) not run, 3.2 fails (follow-ups below) |
@@ -96,6 +96,7 @@ task file goes to `archive/tasks/`.
 | [SQ-126](tasks/SQ-126.md) | Square corners for the glass of the screen, assumed values listed before each print | merged (PR #92) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: measure both sides of the glass (stop above 84.2 mm), then lay it in the filed face or in the new one (`scratch/SQ-126/notes.md`) |
 | [SQ-127](tasks/SQ-127.md) | Image: the touch controller keeps its address across restarts | merged (PR #93) | SQ-4, SQ-119 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: cut the power of the board twice and touch the screen after each start (`scratch/SQ-127/notes.md`) |
 | [SQ-129](tasks/SQ-129.md) | Image: the default sound device opens | sq-129-default-sound | SQ-119, SQ-127 | implementer-light | reviewer | 🔨 | `aplay` without a device fails on the board: the kernel has no PCM timer; the check of the image then asks for it and for the touch driver |
+| [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -685,7 +686,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a default volume refused by LMS shows nothing on screen;
   - an answer lost while an alarm is added leaves a duplicate;
   - a one-shot alarm copied after its time might ring on the next checked day: not checked;
-  - minimum of 10 % on the screen, decided (D-48): in SQ-115;
   - after a failure the banner hides the Volume row until the time or the days change;
   - the two-line banner is tight at the bottom edge (shared component);
   - the hour and minute keys are hard to see without a cover behind them;
@@ -903,6 +903,28 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the RP2040 bridge left the USB bus twice, at 21:13 and at 21:54, the second time without a restart;
     a power cycle of the port from Linux did not bring it back, plugging it again did. Contact or
     firmware: not known.
+- Stop during a snooze, left out of SQ-115 (reviews in `scratch/SQ-115/`):
+  - at night a quick double tap on the lower half shows the key then stops: the alarm does not ring
+    again. As the SPEC says; to judge on the board, ignoring the key for its first 300 to 500 ms
+    would do (`night.slint`);
+  - a Stop refused because the alarm queue is full empties the block without a word: hold it again;
+  - two fingers on the screen: no test, how Slint delivers the second one is not known;
+  - the source picker keeps its mark on the old category when the source is changed elsewhere while
+    it is open (`browse_screen.rs`, `pick_for`);
+  - nit: the comment on the order of the ring and the snooze in `melosik/src/ui.rs` is hard to read;
+- Change of track, left out of SQ-122 (reviews in `scratch/SQ-122/`):
+  - a next cover that fails, or that a resize drops, is not asked again before the change;
+  - the prepared cover of a track removed from the queue stays until the change (about 4 MiB);
+  - tracks added by the continuous shuffle of LMS: not checked;
+  - `architecture.md` does not name the bench among the users of `melosik-ui`;
+  - `hurry` is called outside the lock (`art.rs`) and may stay armed for nothing: the next cover then
+    passes once before the thumbnails; a resize and `Drop` do not call it, the cover is only later;
+  - `a_cover_asked_behind_a_next_one…` (`art/tests.rs`) shares the global `TURN` with the tests that run
+    beside it: a false red after 10 s is possible, read in the code, never seen;
+- LMS bench, seen once on 2026-12-26 and green at the next run: in
+  `queue_indexes_follow_a_shuffled_order_and_survive_removals`, removing the current track in pause left
+  LMS in `pause` for 30 s instead of `stop`, its queue being right. Cause not known: read the log before
+  running it again (`scratch/SQ-122/ci/`).
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

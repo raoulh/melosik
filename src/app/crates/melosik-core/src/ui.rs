@@ -1,6 +1,7 @@
 use crate::{
     ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NetworkCommand, NetworkView,
-    NextAlarm, NowPlaying, QueuePage, ServerCommand, ServerView, Ticket, Waveform, WaveformKey,
+    NextAlarm, NowPlaying, QueuePage, ServerCommand, ServerView, SnoozeEnd, Ticket, Waveform,
+    WaveformKey,
 };
 
 /// An alarm that rings, snoozes aside.
@@ -148,6 +149,9 @@ pub enum UiUpdate {
     AlarmRinging(Option<Ringing>),
     /// How long a snooze lasts, in minutes rounded up.
     SnoozeMinutes(u32),
+    /// The snooze that waits to ring again; `None` when none does. The next alarm does not tell
+    /// it: another one may be due before its end.
+    Snoozed(Option<SnoozeEnd>),
     NextAlarm(Option<NextAlarm>),
     /// The network link is up; down, the clock keeps running and shows a banner.
     Network(bool),

@@ -20,6 +20,8 @@ pub enum HomeEntry {
     Search,
     /// The sound of the app itself: the server knows nothing of it.
     BuiltIn,
+    /// What the player has in its queue: an alarm without a source of its own.
+    CurrentPlaylist,
     Playlists,
     Albums,
     Folders,
@@ -35,8 +37,9 @@ impl HomeEntry {
     ];
 
     /// What an alarm can play, in the order shown.
-    pub const SOURCES: [HomeEntry; 6] = [
+    pub const SOURCES: [HomeEntry; 7] = [
         HomeEntry::BuiltIn,
+        HomeEntry::CurrentPlaylist,
         HomeEntry::Favorites,
         HomeEntry::Radios,
         HomeEntry::Playlists,
@@ -55,7 +58,7 @@ impl HomeEntry {
             HomeEntry::Playlists => "myMusicPlaylists",
             HomeEntry::Albums => "myMusicAlbums",
             HomeEntry::Folders => "myMusicMusicFolder",
-            HomeEntry::BuiltIn => return None,
+            HomeEntry::BuiltIn | HomeEntry::CurrentPlaylist => return None,
         })
     }
 
@@ -67,6 +70,7 @@ impl HomeEntry {
             HomeEntry::Services => Label::Services,
             HomeEntry::Search => Label::Search,
             HomeEntry::BuiltIn => Label::BuiltInSound,
+            HomeEntry::CurrentPlaylist => Label::CurrentPlaylist,
             HomeEntry::Playlists => Label::Playlists,
             HomeEntry::Albums => Label::Albums,
             HomeEntry::Folders => Label::Folders,
@@ -82,6 +86,7 @@ impl HomeEntry {
             HomeEntry::Services => Some(Label::ServicesHint),
             HomeEntry::Search => Some(Label::SearchHint),
             HomeEntry::BuiltIn => Some(Label::BuiltInHint),
+            HomeEntry::CurrentPlaylist => Some(Label::CurrentPlaylistHint),
             HomeEntry::Playlists | HomeEntry::Albums | HomeEntry::Folders => None,
         }
     }
@@ -93,7 +98,7 @@ pub struct HomeRow {
     pub title: &'static str,
     pub subtitle: String,
     /// Search is shown but does nothing until it has its input screen; a source of the
-    /// server, until its menu has it.
+    /// server, while the server is out of reach or its menu does not have it.
     pub enabled: bool,
 }
 
@@ -186,6 +191,8 @@ pub struct Browse {
     pending: Option<(Ticket, Want)>,
     active: bool,
     network_up: bool,
+    /// Whether the server answers: no source of its own can be picked without it.
+    served: bool,
     root: Vec<MenuItem>,
     /// Offset of the next root page to ask; None once the root menu is whole.
     root_next: Option<u32>,
@@ -215,6 +222,7 @@ impl Browse {
             pending: None,
             active: false,
             network_up: true,
+            served: true,
             root: Vec::new(),
             root_next: Some(0),
             root_failure: None,
@@ -319,20 +327,34 @@ impl Browse {
             .map_or(self.lang.label(home), |l| &l.title)
     }
 
+    pub fn served(&self) -> bool {
+        self.served
+    }
+
     pub fn home(&self) -> Vec<HomeRow> {
         if self.picks {
             // All shown whatever the server has: the built-in sound can be chosen without it,
             // and the rows do not move under the finger when its menu comes.
+            let reachable = self.network_up && self.served && self.root_failure.is_none();
             return HomeEntry::SOURCES
                 .into_iter()
                 .map(|entry| HomeRow {
                     entry,
                     title: self.lang.label(entry.title()),
                     subtitle: match entry {
-                        HomeEntry::BuiltIn => self.lang.label(Label::BuiltInHint).to_owned(),
-                        _ => String::new(),
+                        HomeEntry::BuiltIn => self.lang.label(Label::BuiltInHint),
+                        HomeEntry::CurrentPlaylist if reachable => {
+                            self.lang.label(Label::CurrentPlaylistHint)
+                        }
+                        HomeEntry::CurrentPlaylist => self.lang.label(Label::ServerRequired),
+                        _ => "",
+                    }
+                    .to_owned(),
+                    enabled: match entry {
+                        HomeEntry::BuiltIn => true,
+                        HomeEntry::CurrentPlaylist => reachable && !self.root.is_empty(),
+                        _ => reachable && self.home_item(entry).is_some(),
                     },
-                    enabled: entry == HomeEntry::BuiltIn || self.home_item(entry).is_some(),
                 })
                 .collect();
         }
@@ -717,8 +739,10 @@ impl Browse {
                 let failed =
                     self.root_failure.is_some() || self.levels.iter().any(|l| l.failure.is_some());
                 self.retry();
-                failed
+                let back = !std::mem::replace(&mut self.served, true);
+                failed || (self.picks && back)
             }
+            UiUpdate::Connection(_) => std::mem::take(&mut self.served) && self.picks,
             _ => false,
         }
     }

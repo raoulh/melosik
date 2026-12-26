@@ -4,6 +4,7 @@ use slint::{Image, Model as _, ModelRc, VecModel};
 
 use super::{Art, Scene, connected, long_track, model, now, scene, track, waveform};
 use crate::text::Lang;
+use crate::transition::blend;
 use crate::{AppWindow, CoverPixels, CoverSides, Page, art};
 
 /// A frame between two tracks, set over the final state of the model.
@@ -25,10 +26,14 @@ impl Midway {
                     })
                     .map(|set| CoverPixels::from(&set));
                 ui.set_had_cover(before.is_some());
+                let from = before.as_ref().map(|set| &set.backdrop);
+                let to = ui.get_backdrop().to_rgb8();
+                let backdrop = blend::between(from, to.as_ref(), step);
+                ui.set_has_backdrop(backdrop.is_some());
+                ui.set_backdrop(backdrop.unwrap_or_default());
                 if let Some(set) = before {
                     ui.set_old_cover(Image::from_rgb8(set.cover));
                     ui.set_old_clock_cover(Image::from_rgb8(set.card));
-                    ui.set_old_backdrop(Image::from_rgb8(set.backdrop));
                 }
                 ui.set_fade(step);
                 let mut bars: Vec<f32> = ui.get_wave_heights().iter().collect();
@@ -136,6 +141,14 @@ pub(super) fn all() -> Vec<Scene> {
             song(),
             Some(Art::Warm),
             Midway::Fade(0.5, None),
+        ),
+        of(
+            "clock-fade-to-no-cover",
+            clock,
+            en,
+            song(),
+            None,
+            from(Art::Warm),
         ),
         of(
             "now-rise",

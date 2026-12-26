@@ -34,6 +34,8 @@ pub trait Covers {
     /// Marked changed when [`Covers::side`] changes; None for a screen that never resizes.
     fn resizes(&self) -> Option<watch::Receiver<()>>;
     fn show(&self, images: CoverImages);
+    /// The cover of the next track, kept ready for [`Covers::show`].
+    fn ahead(&self, images: CoverImages);
     fn clear(&self);
 }
 
@@ -46,6 +48,9 @@ impl Covers for ArtHandle {
     }
     fn show(&self, images: CoverImages) {
         self.request(images);
+    }
+    fn ahead(&self, images: CoverImages) {
+        ArtHandle::ahead(self, images);
     }
     fn clear(&self) {
         ArtHandle::clear(self);
@@ -62,6 +67,11 @@ impl<C: Covers> Covers for Option<C> {
     fn show(&self, images: CoverImages) {
         if let Some(c) = self {
             c.show(images);
+        }
+    }
+    fn ahead(&self, images: CoverImages) {
+        if let Some(c) = self {
+            c.ahead(images);
         }
     }
     fn clear(&self) {
@@ -380,6 +390,7 @@ where
     // One request at a time keeps them in the order they were asked.
     let mut perform = pin!(Fuse::terminated());
     let mut cover = pin!(Fuse::terminated());
+    let mut ahead = pin!(Fuse::terminated());
     let mut volume = pin!(Fuse::terminated());
     let mut hold = pin!(Fuse::terminated());
     let mut serving = pin!(
@@ -407,6 +418,8 @@ where
     // after a resize keeps it there, rescaled by the art thread.
     let mut asked: Option<u32> = None;
     let mut on_screen = false;
+    // The cover of the next track, None when it is the one shown.
+    let mut next: Option<CoverRef> = None;
     let mut resizes = covers.resizes();
     let mut knob = Knob::default();
     loop {
@@ -491,6 +504,18 @@ where
                 }
                 None
             }
+            // One file read at a time, the current cover first: each may hold 8 MiB.
+            (key, result) = &mut ahead, if cover.is_terminated() => {
+                match result {
+                    Ok(images) => {
+                        tracing::debug!(cover = ?key, "cover: next one fetched");
+                        covers.ahead(images);
+                    }
+                    // Asked again when its track starts.
+                    Err(e) => tracing::debug!(cover = ?key, "cover: next one: {e}"),
+                }
+                None
+            }
             () = resized(&mut resizes) => {
                 if let (Some(Some(key)), Some(side)) = (&shown, covers.side())
                     && asked != Some(side)
@@ -498,6 +523,9 @@ where
                     tracing::debug!(cover = ?key, side, "cover: asked again at the new side");
                     asked = Some(side);
                     cover.set(fetch(cache, rpc.transport(), key.clone(), side).fuse());
+                }
+                if let (Some(key), Some(side)) = (&next, covers.side()) {
+                    ahead.set(fetch_ahead(cache, rpc.transport(), key.clone(), side).fuse());
                 }
                 None
             }
@@ -613,6 +641,7 @@ where
         retries.success();
         let level = np.volume;
         let want = np.track.as_ref().and_then(|t| t.cover.clone());
+        let after = np.next_cover.clone().filter(|c| want.as_ref() != Some(c));
         composed(&mut np);
         let source = np.track.as_ref().and_then(Source::of);
         let playing = np.mode != PlayMode::Stop;
@@ -638,6 +667,15 @@ where
         }
         if let Some(waveforms) = waveforms {
             waveforms.current(source, playing);
+        }
+        if next != after || shown.as_ref() != Some(&want) {
+            ahead.set(match (&after, covers.side()) {
+                (Some(key), Some(side)) => {
+                    fetch_ahead(cache, rpc.transport(), key.clone(), side).fuse()
+                }
+                _ => Fuse::terminated(),
+            });
+            next = after;
         }
         if shown.as_ref() == Some(&want) {
             continue;
@@ -733,6 +771,20 @@ async fn fetch<T: Transport>(
         bytes,
     });
     (cover, images)
+}
+
+/// How long a track has been current before the cover of the next one is asked: past the fade
+/// to it, and past the next press of someone who skips tracks.
+const AHEAD_AFTER: Duration = Duration::from_secs(3);
+
+async fn fetch_ahead<T: Transport>(
+    cache: &CoverCache,
+    transport: &T,
+    cover: CoverRef,
+    size: u32,
+) -> (CoverRef, Result<CoverImages, CoverError>) {
+    tokio::time::sleep(AHEAD_AFTER).await;
+    fetch(cache, transport, cover, size).await
 }
 
 /// What a command that LMS accepted, even in part, leaves to do here.

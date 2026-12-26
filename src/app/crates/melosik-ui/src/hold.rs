@@ -9,7 +9,7 @@ use slint::ComponentHandle as _;
 
 use crate::{AppWindow, Hold};
 
-/// From the finger landing.
+/// A row held for its menu, from the finger landing.
 pub const HOLD: Duration = Duration::from_millis(500);
 /// A list or a page that follows the finger gives the press to its keys this much later:
 /// docs/software/ui.md, "Press feedback".
@@ -21,34 +21,39 @@ const DRIFT: f32 = 0.25;
 /// One finger, so one press at a time.
 #[derive(Debug, Default)]
 pub struct LongPress {
-    landed: Option<Duration>,
+    /// When it will have been held long enough.
+    end: Option<Duration>,
 }
 
 impl LongPress {
     /// The press reached its row at `at`; `delayed` when something that slides held it back.
     /// Returns what is left to hold.
     pub fn pressed(&mut self, at: Duration, delayed: bool) -> Duration {
+        self.start(at, delayed, HOLD)
+    }
+
+    /// `pressed`, for something held for `length`.
+    pub fn start(&mut self, at: Duration, delayed: bool, length: Duration) -> Duration {
         let landed = if delayed {
             at.saturating_sub(DELIVERY)
         } else {
             at
         };
-        self.landed = Some(landed);
+        self.end = Some(landed + length);
         self.left(at)
     }
 
     /// Where the finger is, from where it landed. False once the press is given up.
     pub fn moved(&mut self, dx: f32, dy: f32) -> bool {
         if dx.abs().max(dy.abs()) > DRIFT {
-            self.landed = None;
+            self.end = None;
         }
-        self.landed.is_some()
+        self.end.is_some()
     }
 
     /// What is left to hold; zero once it is long enough.
     pub fn left(&self, at: Duration) -> Duration {
-        self.landed
-            .map_or(HOLD, |landed| (landed + HOLD).saturating_sub(at))
+        self.end.map_or(HOLD, |end| end.saturating_sub(at))
     }
 }
 
@@ -58,6 +63,11 @@ pub fn wire_hold(ui: &AppWindow, clock: Rc<impl Fn() -> Duration + 'static>) {
     let hold = ui.global::<Hold>();
     let (p, now) = (press.clone(), clock.clone());
     hold.on_pressed(move |delayed| millis(p.borrow_mut().pressed(now(), delayed)));
+    let (p, now) = (press.clone(), clock.clone());
+    hold.on_start(move |delayed, length| {
+        let length = Duration::from_millis(length.max(0).unsigned_abs());
+        millis(p.borrow_mut().start(now(), delayed, length))
+    });
     let p = press.clone();
     hold.on_moved(move |dx, dy| p.borrow_mut().moved(dx, dy));
     hold.on_left(move || millis(press.borrow().left(clock())));
@@ -86,6 +96,16 @@ mod tests {
         assert_eq!(press.pressed(ms(5000), true), ms(400));
         assert_eq!(press.left(ms(5400)), Duration::ZERO);
         assert_eq!(press.pressed(ms(40), true), ms(460), "a clock just started");
+    }
+
+    #[test]
+    fn a_block_is_held_for_its_own_length() {
+        let mut press = LongPress::default();
+        assert_eq!(press.start(ms(1000), false, ms(1000)), ms(1000));
+        assert_eq!(press.left(ms(1999)), ms(1));
+        assert_eq!(press.left(ms(2000)), Duration::ZERO);
+        assert_eq!(press.start(ms(5000), true, ms(1000)), ms(900));
+        assert_eq!(press.pressed(ms(6000), false), HOLD, "a row, after a block");
     }
 
     #[test]

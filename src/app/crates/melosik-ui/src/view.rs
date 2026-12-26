@@ -6,7 +6,7 @@ use std::time::Duration;
 use melosik_core::{
     AlarmsOwner, BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure,
     LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, Ringing,
-    SettingChange, SettingsView, Tickets, Track, UiCommand, UiUpdate,
+    SettingChange, SettingsView, SnoozeEnd, Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -17,7 +17,8 @@ use crate::transition::Transition;
 use crate::waveform::Bars;
 use crate::{
     AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NightData,
-    NightThemeData, NightTint, NowData, NowState, PlayCard, RingingData, SettingsData,
+    NightThemeData, NightTint, NowData, NowState, PlayCard, PlayData, RingingData, SettingsData,
+    TimeData, TrackData,
 };
 
 mod delete;
@@ -103,6 +104,7 @@ pub struct Model {
     /// The night clock is shown.
     asleep: bool,
     snooze_min: u32,
+    snoozed: Option<SnoozeEnd>,
     alarms: Vec<LmsAlarm>,
     /// The player's switch over all its alarms: off, none rings and every row shows off.
     alarms_on: bool,
@@ -182,6 +184,7 @@ impl Model {
             transport_failure: None,
             ringing: None,
             snooze_min: DEFAULT_SNOOZE_MIN,
+            snoozed: None,
             asleep: false,
             alarms: Vec::new(),
             alarms_on: true,
@@ -491,8 +494,14 @@ impl Model {
         self.editor.as_ref().and_then(Editor::url)
     }
 
-    /// False when nothing changed: the editor is closed or waits for the answer to OK.
-    pub fn editor_source(&mut self, url: String, name: Option<String>) -> bool {
+    /// What the editor calls its source: the name, or the URL while no name is known.
+    pub fn editor_source_name(&self) -> Option<&str> {
+        self.editor.as_ref().map(|e| self.editor_source_of(e))
+    }
+
+    /// `url` is None for the current playlist. False when nothing changed: the editor is closed
+    /// or waits for the answer to OK.
+    pub fn editor_source(&mut self, url: Option<String>, name: Option<String>) -> bool {
         match self.editor.as_mut().filter(|e| !e.saving) {
             Some(editor) => {
                 editor.source(url, name);
@@ -651,6 +660,7 @@ impl Model {
             }
             UiUpdate::Ambient(ambient) => self.asleep = ambient.asleep,
             UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
+            UiUpdate::Snoozed(end) => self.snoozed = *end,
             UiUpdate::Alarms(list) => {
                 if self.alarms != *list {
                     self.swipe.close();
@@ -746,6 +756,19 @@ impl Model {
         }
     }
 
+    /// The end of the snooze and the minutes left. No minutes when they pass the length of a
+    /// snooze: the clock was put back, or the end is behind and the alarm has not said so yet.
+    fn snooze_left(&self, wall: &WallClock) -> Option<(String, Option<u32>)> {
+        const DAY: u32 = 24 * 60;
+        let end = self.snoozed?;
+        let minutes = |hour: u8, minute: u8| u32::from(hour) * 60 + u32::from(minute);
+        let left = (minutes(end.hour, end.minute) + DAY - minutes(wall.hour, wall.minute)) % DAY;
+        Some((
+            text::clock_time(end.hour, end.minute),
+            (left <= self.snooze_min + 1).then_some(left.max(1)),
+        ))
+    }
+
     pub fn clock_view(&self, wall: &WallClock, at: Duration) -> ClockData {
         let lang = self.lang;
         let mut data = ClockData {
@@ -766,6 +789,12 @@ impl Model {
             };
             data.alarm_label = lang.alarm_label(next.day, source).into();
         }
+        if let Some((time, left)) = self.snooze_left(wall) {
+            data.snoozed = true;
+            data.snooze_line = lang.snooze_line(&time, left).into();
+            data.stop = lang.label(Label::Stop).into();
+            data.stop_hold = lang.label(Label::PressAndHold).into();
+        }
         let no_server = self.no_server(at).filter(|_| self.network_up);
         if let Some(next) = no_server {
             data.no_server = true;
@@ -782,7 +811,7 @@ impl Model {
                 .into();
             data.enter = lang.label(Label::EnterServer).into();
             data.enter_sub = lang.label(Label::EnterServerWhere).into();
-            if let Some(next) = &self.next_alarm {
+            if let Some(next) = self.next_alarm.as_ref().filter(|_| !data.snoozed) {
                 let time = text::clock_time(next.hour, next.minute);
                 data.alarm_line = Lang::alarm_line(
                     lang.label(Label::NextAlarm),
@@ -791,11 +820,19 @@ impl Model {
                 .into();
             }
         }
-        let (card, label) = if !self.network_up {
+        if !self.network_up {
             data.banner = true;
             data.banner_title = lang.label(Label::NoNetwork).into();
             data.banner_sub = lang.label(Label::WifiLost).into();
             data.banner_opens = self.network_there();
+        }
+        data
+    }
+
+    /// The card of the track on the clock.
+    pub fn play_view(&self, at: Duration) -> PlayData {
+        let lang = self.lang;
+        let (card, label) = if !self.network_up {
             (PlayCard::Warn, lang.label(Label::NoNetwork).to_owned())
         } else if self.retry_secs(at).is_some() {
             (
@@ -803,7 +840,6 @@ impl Model {
                 lang.label(Label::ServerUnreachable).to_owned(),
             )
         } else if let Some(track) = self.track() {
-            data.has_cover = self.transition.has_cover;
             let track = self.transition.texts(track, at);
             let label = if track.artist.is_empty() {
                 track.title.clone()
@@ -817,9 +853,10 @@ impl Model {
                 lang.label(Label::NothingPlaying).to_owned(),
             )
         };
-        data.play = card;
-        data.play_text = label.into();
-        data
+        PlayData {
+            card,
+            text: label.into(),
+        }
     }
 
     /// The track playing, and where its menu is asked.
@@ -896,28 +933,49 @@ impl Model {
                 data.error_title = lang.label(Label::CouldntAct).into();
             }
         }
-        if state != NowState::Playing {
-            return data;
+        if state == NowState::Playing {
+            data.playing = self.now.as_ref().is_some_and(|n| n.mode == PlayMode::Play);
+            data.menu = self.now_item().is_some();
         }
+        data
+    }
+
+    /// The texts of the track, empty without one.
+    pub fn track_view(&self, at: Duration) -> TrackData {
+        let Some(track) = self.track() else {
+            return TrackData::default();
+        };
+        let total = track.duration.map(text::duration).unwrap_or_default();
+        let track = self.transition.texts(track, at);
+        TrackData {
+            title: track.title.as_str().into(),
+            artist: track.artist.as_str().into(),
+            album: track.album.as_str().into(),
+            total: total.into(),
+        }
+    }
+
+    /// How far the track is, in whole seconds: between two of them the bar and the text stay
+    /// as drawn, whatever else moves on the page.
+    pub fn time_view(&self, at: Duration) -> TimeData {
         let (Some(now), Some(track)) = (&self.now, self.track()) else {
-            return data;
+            return TimeData::default();
         };
         let elapsed = self.elapsed(now, track, at);
-        if let Some(total) = track.duration {
-            data.total = text::duration(total).into();
-            if !total.is_zero() {
-                data.progress = (elapsed.as_secs_f64() / total.as_secs_f64()) as f32;
-            }
+        let progress = match track.duration {
+            Some(total) if elapsed == total && !total.is_zero() => 1.0,
+            Some(total) if !total.is_zero() => elapsed.as_secs() as f64 / total.as_secs_f64(),
+            _ => 0.0,
+        };
+        TimeData {
+            elapsed: text::duration(elapsed).into(),
+            progress: progress as f32,
         }
-        data.elapsed = text::duration(elapsed).into();
-        let track = self.transition.texts(track, at);
-        data.title = track.title.as_str().into();
-        data.artist = track.artist.as_str().into();
-        data.album = track.album.as_str().into();
-        data.playing = now.mode == PlayMode::Play;
-        data.has_cover = self.transition.has_cover;
-        data.menu = self.now_item().is_some();
-        data
+    }
+
+    /// Whether the cover on the window is that of the track.
+    pub fn has_cover(&self) -> bool {
+        self.track().is_some() && self.transition.has_cover
     }
 
     fn elapsed(&self, now: &NowPlaying, track: &Track, at: Duration) -> Duration {
@@ -1033,6 +1091,7 @@ impl Model {
 
     pub fn night_view(&self, wall: &WallClock) -> NightData {
         let next = self.next_alarm.as_ref();
+        let snooze = self.snooze_left(wall);
         NightData {
             time: text::clock_time(wall.hour, wall.minute).into(),
             date: self.lang.date(wall.weekday, wall.day, wall.month).into(),
@@ -1042,6 +1101,12 @@ impl Model {
                 .unwrap_or_default()
                 .into(),
             tint: self.settings.night_theme.into(),
+            snoozed: snooze.is_some(),
+            snooze_line: snooze
+                .map(|(time, _)| self.lang.snooze_line(&time, None))
+                .unwrap_or_default()
+                .into(),
+            stop: self.lang.label(Label::Stop).into(),
         }
     }
 
@@ -1069,6 +1134,16 @@ impl Model {
             Some(self.lang.label(Label::BuiltInSound))
         } else {
             station
+        }
+    }
+
+    fn editor_source_of<'a>(&self, editor: &'a Editor) -> &'a str {
+        match editor.url() {
+            None => self.lang.label(Label::CurrentPlaylist),
+            Some(url) => self
+                .source_name(Some(url), editor.station())
+                .filter(|name| !name.is_empty())
+                .unwrap_or(url),
         }
     }
 
@@ -1204,14 +1279,7 @@ impl Model {
             days_label: lang.label(Label::Days).into(),
             days: ModelRc::new(VecModel::from(days)),
             source: lang.label(Label::Source).into(),
-            source_sub: match editor.url() {
-                None => lang.label(Label::CurrentPlaylist),
-                Some(url) => self
-                    .source_name(Some(url), editor.station())
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or(url),
-            }
-            .into(),
+            source_sub: self.editor_source_of(editor).into(),
             volume: lang.label(Label::Volume).into(),
             volume_sub: volume.unwrap_or_default().into(),
             ..Default::default()
@@ -1370,6 +1438,121 @@ mod tests {
 
     fn settings(view: SettingsView) -> UiUpdate {
         UiUpdate::Settings(view)
+    }
+
+    fn snoozed(hour: u8, minute: u8) -> UiUpdate {
+        UiUpdate::Snoozed(Some(SnoozeEnd { hour, minute }))
+    }
+
+    fn next_at(hour: u8, minute: u8) -> UiUpdate {
+        UiUpdate::NextAlarm(Some(melosik_core::NextAlarm {
+            hour,
+            minute,
+            day: AlarmDay::Today,
+            source: "Radio Nova".into(),
+            built_in: false,
+        }))
+    }
+
+    fn line_at(m: &Model, minute: u8, hour: u8) -> Option<String> {
+        let wall = WallClock {
+            hour,
+            minute,
+            ..wall()
+        };
+        let clock = m.clock_view(&wall, S(0));
+        assert_eq!(clock.snoozed, m.night_view(&wall).snoozed);
+        clock.snoozed.then(|| clock.snooze_line.to_string())
+    }
+
+    #[test]
+    fn a_snooze_shows_its_end_and_the_minutes_left() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert_eq!(line_at(&m, 42, 6), None);
+        assert!(!m.night_view(&wall()).snoozed);
+        m.apply(&snoozed(6, 51), S(0));
+        for (minute, left) in [(42, 9), (43, 8), (50, 1), (51, 1)] {
+            let line = format!("Rings at 06:51 · in {left} min");
+            assert_eq!(line_at(&m, minute, 6), Some(line));
+        }
+        // Moved, by a second snooze or by the server.
+        m.apply(&snoozed(6, 54), S(0));
+        assert_eq!(
+            line_at(&m, 46, 6).as_deref(),
+            Some("Rings at 06:54 · in 8 min")
+        );
+        assert_eq!(m.night_view(&wall()).snooze_line, "Rings at 06:54");
+        m.apply(
+            &settings(SettingsView {
+                language: melosik_core::Language::French,
+                ..Default::default()
+            }),
+            S(0),
+        );
+        let clock = m.clock_view(&wall(), S(0));
+        assert_eq!(
+            (clock.stop.as_str(), clock.stop_hold.as_str()),
+            ("Arrêter", "Maintenir appuyé")
+        );
+        assert_eq!(m.night_view(&wall()).snooze_line, "Reprend à 06:54");
+        m.apply(&UiUpdate::Snoozed(None), S(0));
+        assert_eq!(line_at(&m, 46, 6), None);
+        assert_eq!(m.night_view(&wall()).snooze_line, "");
+    }
+
+    #[test]
+    fn a_snooze_over_midnight_counts_across_it() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&snoozed(0, 4), S(0));
+        assert_eq!(
+            line_at(&m, 55, 23).as_deref(),
+            Some("Rings at 00:04 · in 9 min")
+        );
+        assert_eq!(
+            line_at(&m, 3, 0).as_deref(),
+            Some("Rings at 00:04 · in 1 min")
+        );
+    }
+
+    #[test]
+    fn a_clock_set_during_a_snooze_never_shows_a_wrong_wait() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&snoozed(6, 51), S(0));
+        // Put back an hour, then past the end that the alarm has not rung for yet.
+        assert_eq!(line_at(&m, 42, 5).as_deref(), Some("Rings at 06:51"));
+        assert_eq!(line_at(&m, 52, 6).as_deref(), Some("Rings at 06:51"));
+        let mut m = Model::new(Lang::En, "lms").with_snooze_min(90);
+        m.apply(&snoozed(8, 12), S(0));
+        assert_eq!(
+            line_at(&m, 42, 6).as_deref(),
+            Some("Rings at 08:12 · in 90 min")
+        );
+    }
+
+    #[test]
+    fn a_snooze_is_told_from_the_alarm_due_before_its_end() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&next_at(6, 45), S(0));
+        m.apply(&snoozed(6, 51), S(0));
+        assert_eq!(
+            line_at(&m, 42, 6).as_deref(),
+            Some("Rings at 06:51 · in 9 min")
+        );
+        m.apply(&UiUpdate::Snoozed(None), S(0));
+        let clock = m.clock_view(&wall(), S(0));
+        assert!(!clock.snoozed);
+        assert_eq!(clock.alarm_time, "06:45");
+    }
+
+    #[test]
+    fn a_snooze_keeps_the_banner_of_a_lost_network() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&snoozed(6, 51), S(0));
+        m.apply(&UiUpdate::Network(false), S(0));
+        let clock = m.clock_view(&wall(), S(0));
+        assert!(clock.banner && clock.snoozed);
+        assert_eq!(clock.banner_title, "No network");
+        assert_eq!(clock.snooze_line, "Rings at 06:51 · in 9 min");
     }
 
     #[test]
@@ -1624,8 +1807,9 @@ mod tests {
         assert_eq!(c.no_alarm, "No alarm");
         assert_eq!(c.play_key, "Playing");
         assert!(!c.has_alarm);
-        assert_eq!(c.play, PlayCard::Nothing);
-        assert_eq!(c.play_text, "Nothing playing");
+        let play = m.play_view(S(0));
+        assert_eq!(play.card, PlayCard::Nothing);
+        assert_eq!(play.text, "Nothing playing");
         assert!(!c.banner);
 
         let next = NextAlarm {
@@ -1652,26 +1836,27 @@ mod tests {
             &playing(PlayMode::Play, 30, Some(track("Massive Attack", None))),
             S(0),
         );
+        let play = m.play_view(S(0));
+        assert_eq!(play.card, PlayCard::Track);
+        assert_eq!(play.text, "Teardrop · Massive Attack");
+        assert!(m.has_cover());
         let c = m.clock_view(&wall(), S(0));
-        assert_eq!(c.play, PlayCard::Track);
-        assert_eq!(c.play_text, "Teardrop · Massive Attack");
-        assert!(c.has_cover);
         assert_eq!(c.play_key, "En lecture");
 
         m.apply(&playing(PlayMode::Play, 30, Some(track("", None))), S(0));
-        assert_eq!(m.clock_view(&wall(), S(0)).play_text, "Teardrop");
+        assert_eq!(m.play_view(S(0)).text, "Teardrop");
 
         m.apply(&retrying(5), S(0));
-        let c = m.clock_view(&wall(), S(0));
-        assert_eq!(c.play, PlayCard::Warn);
-        assert_eq!(c.play_text, "Serveur injoignable");
-        assert!(!c.has_cover);
-        assert!(!c.banner);
+        let play = m.play_view(S(0));
+        assert_eq!(play.card, PlayCard::Warn);
+        assert_eq!(play.text, "Serveur injoignable");
+        assert!(!m.clock_view(&wall(), S(0)).banner);
 
         m.apply(&UiUpdate::Network(false), S(0));
+        let play = m.play_view(S(0));
+        assert_eq!(play.card, PlayCard::Warn);
+        assert_eq!(play.text, "Pas de réseau");
         let c = m.clock_view(&wall(), S(0));
-        assert_eq!(c.play, PlayCard::Warn);
-        assert_eq!(c.play_text, "Pas de réseau");
         assert!(c.banner);
         assert_eq!(c.banner_title, "Pas de réseau");
         assert_eq!(c.banner_sub, "Wi-Fi perdu · l’heure reste affichée");
@@ -1690,43 +1875,68 @@ mod tests {
         );
         let n = m.now_view(S(10));
         assert_eq!(n.state, NowState::Playing);
-        assert_eq!(n.title, "Teardrop");
-        assert_eq!(n.artist, "Massive Attack");
-        assert_eq!(n.album, "Mezzanine");
-        assert_eq!(n.elapsed, "1:20");
-        assert_eq!(n.total, "4:05");
-        assert!((n.progress - 80.0 / 245.0).abs() < 1e-6);
+        let track_shown = m.track_view(S(10));
+        assert_eq!(track_shown.title, "Teardrop");
+        assert_eq!(track_shown.artist, "Massive Attack");
+        assert_eq!(track_shown.album, "Mezzanine");
+        assert_eq!(track_shown.total, "4:05");
+        let time = m.time_view(S(10));
+        assert_eq!(time.elapsed, "1:20");
+        assert!((time.progress - 80.0 / 245.0).abs() < 1e-6);
         assert!(n.playing);
         assert!(!n.volume_shown);
         assert!(!n.error_shown);
-        assert_eq!(m.now_view(S(15)).elapsed, "1:25");
-        assert_eq!(m.now_view(S(1000)).elapsed, "4:05");
-        assert!((m.now_view(S(1000)).progress - 1.0).abs() < 1e-6);
+        assert_eq!(m.time_view(S(15)).elapsed, "1:25");
+        assert_eq!(m.time_view(S(1000)).elapsed, "4:05");
+        assert!((m.time_view(S(1000)).progress - 1.0).abs() < 1e-6);
 
         m.apply(
             &playing(PlayMode::Pause, 30, Some(track("x", Some(S(245))))),
             S(20),
         );
-        let n = m.now_view(S(60));
-        assert_eq!(n.elapsed, "1:20");
-        assert!(!n.playing);
+        assert_eq!(m.time_view(S(60)).elapsed, "1:20");
+        assert!(!m.now_view(S(60)).playing);
+    }
+
+    /// The steps of a fade must not move the knob of the plain bar.
+    #[test]
+    fn the_time_shown_moves_by_whole_seconds_and_reaches_the_end() {
+        let mut m = Model::new(Lang::En, "lms");
+        let total = Duration::from_millis(245_600);
+        m.apply(
+            &playing(PlayMode::Play, 30, Some(track("x", Some(total)))),
+            S(10),
+        );
+        let shown = m.time_view(S(15));
+        assert_eq!(m.time_view(S(15) + Duration::from_millis(999)), shown);
+        assert_ne!(m.time_view(S(16)), shown);
+        assert_eq!(m.time_view(S(1000)).progress, 1.0);
+    }
+
+    #[test]
+    fn without_a_track_nothing_is_said_of_one() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.set_has_cover(true);
+        m.apply(&playing(PlayMode::Stop, 30, None), S(0));
+        assert_eq!(m.track_view(S(1)), TrackData::default());
+        assert_eq!(m.time_view(S(1)), TimeData::default());
+        assert!(!m.has_cover());
     }
 
     #[test]
     fn radio_without_duration_has_no_progress() {
         let mut m = Model::new(Lang::En, "lms");
         m.apply(&playing(PlayMode::Play, 30, Some(track("FIP", None))), S(0));
-        let n = m.now_view(S(5));
-        assert_eq!(n.elapsed, "1:25");
-        assert_eq!(n.total, "");
-        assert_eq!(n.progress, 0.0);
+        let time = m.time_view(S(5));
+        assert_eq!(time.elapsed, "1:25");
+        assert_eq!(time.progress, 0.0);
+        assert_eq!(m.track_view(S(5)).total, "");
         m.apply(
             &playing(PlayMode::Play, 30, Some(track("FIP", Some(S(0))))),
             S(0),
         );
-        let n = m.now_view(S(5));
-        assert_eq!(n.progress, 0.0);
-        assert_eq!(n.total, "0:00");
+        assert_eq!(m.time_view(S(5)).progress, 0.0);
+        assert_eq!(m.track_view(S(5)).total, "0:00");
     }
 
     #[test]
@@ -1799,8 +2009,8 @@ mod tests {
         );
         let n = m.now_view(S(1));
         assert_eq!(n.state, NowState::Playing);
-        assert_eq!(n.title, "Teardrop");
-        assert_eq!(n.elapsed, "1:21");
+        assert_eq!(m.track_view(S(1)).title, "Teardrop");
+        assert_eq!(m.time_view(S(1)).elapsed, "1:21");
         assert_eq!(n.error_title, "Pas de réseau");
         assert_eq!(n.state_action, "");
 
@@ -2916,7 +3126,7 @@ mod tests {
         ] {
             let mut m = connected(lang);
             assert!(!m.editor_can_pick(), "closed");
-            assert!(!m.editor_source("u".into(), None), "closed");
+            assert!(!m.editor_source(Some("u".into()), None), "closed");
             m.editor_open(0);
             let v = m.editor_view(S(0));
             assert_eq!(
@@ -2924,16 +3134,23 @@ mod tests {
                 (source, "France Inter")
             );
             assert!(m.editor_can_pick());
-            assert!(m.editor_source(BUILT_IN_SOUND.into(), None));
+            assert!(m.editor_source(Some(BUILT_IN_SOUND.into()), None));
             assert_eq!(m.editor_url(), Some(BUILT_IN_SOUND));
             assert_eq!(m.editor_view(S(0)).source_sub, built_in);
-            assert!(m.editor_source("http://unknown".into(), None));
+            assert!(m.editor_source(Some("http://unknown".into()), None));
             assert_eq!(m.editor_view(S(0)).source_sub, "http://unknown");
-            assert!(m.editor_source("u".into(), Some("Kind of Blue".into())));
+            assert_eq!(m.editor_source_name(), Some("http://unknown"));
+            assert!(m.editor_source(None, None));
+            assert_eq!(m.editor_url(), None);
+            assert_eq!(m.editor_view(S(0)).source_sub, current);
+            assert!(m.editor_source(Some("u".into()), Some("Kind of Blue".into())));
             assert_eq!(m.editor_view(S(0)).source_sub, "Kind of Blue");
             assert!(m.editor_ok().is_some());
             assert!(!m.editor_can_pick(), "waits for the answer");
-            assert!(!m.editor_source("v".into(), None), "waits for the answer");
+            assert!(
+                !m.editor_source(Some("v".into()), None),
+                "waits for the answer"
+            );
             assert_eq!(m.editor_url(), Some("u"));
             m.editor_close();
             m.editor_new();

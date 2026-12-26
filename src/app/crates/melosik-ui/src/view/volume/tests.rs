@@ -92,7 +92,7 @@ fn leaving_without_a_new_value_sends_nothing() {
 /// Kept, the value at the limit would undo a change made on the server meanwhile.
 #[test]
 fn a_step_past_a_limit_keeps_nothing() {
-    for (limit, delta) in [(0, -2), (100, 2)] {
+    for (limit, delta) in [(0, -2), (10, -2), (100, 2)] {
         let mut m = model(Lang::En);
         m.apply(&UiUpdate::AlarmDefaultVolume(Some(limit)), T);
         m.volume_open_default();
@@ -216,7 +216,7 @@ fn the_page_of_an_alarm_moves_the_editor_and_not_the_default() {
     assert!(m.volume_step(-15));
     assert!(m.volume_view(T).default_on, "at the default's value");
     assert!(m.volume_step(-100));
-    assert_eq!(m.volume_view(T).percent, 0.0);
+    assert_eq!(m.volume_view(T).percent, 10.0);
     assert!(!m.volume_step(-2), "already at the bottom");
     assert!(m.volume_use_default());
     assert!(!m.volume_use_default(), "already on");
@@ -298,4 +298,171 @@ fn a_knob_turn_moves_the_open_page_only() {
     assert_eq!(m.volume_view(T).value, "34%");
     assert!(m.apply(&UiUpdate::Knob(i32::MAX), T));
     assert_eq!(m.volume_view(T).value, "100%");
+}
+
+/// Where a press, then more of them and turns of the knob lead from a volume.
+struct Floor {
+    from: u8,
+    less: u8,
+    more: u8,
+    lowest: u8,
+}
+
+const FLOORS: [Floor; 5] = [
+    Floor {
+        from: 12,
+        less: 10,
+        more: 14,
+        lowest: 10,
+    },
+    Floor {
+        from: 11,
+        less: 10,
+        more: 13,
+        lowest: 10,
+    },
+    Floor {
+        from: 10,
+        less: 10,
+        more: 12,
+        lowest: 10,
+    },
+    Floor {
+        from: 6,
+        less: 6,
+        more: 10,
+        lowest: 6,
+    },
+    Floor {
+        from: 0,
+        less: 0,
+        more: 10,
+        lowest: 0,
+    },
+];
+
+/// The ways to turn the volume down as far as it goes.
+fn turn_down(m: &mut Model, by_knob: bool) {
+    for _ in 0..30 {
+        if by_knob {
+            m.apply(&UiUpdate::Knob(-4), T);
+        } else {
+            m.volume_step(-VOLUME_STEP);
+        }
+    }
+}
+
+/// What OK sends as the volume of the alarm.
+fn alarm_volume_sent(m: &mut Model) -> Option<u8> {
+    match m.editor_ok() {
+        Some(UiCommand::Lms(LmsRequest {
+            action: LmsAction::AlarmUpdate { spec, .. },
+            ..
+        })) => spec.volume,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn at_volume(volume: u8) -> Model {
+    let mut m = model(Lang::En);
+    let mut list = alarm_list("Radio Nova", "Morning playlist");
+    list[0].spec.volume = Some(volume);
+    m.apply(&UiUpdate::Alarms(list), T);
+    m.editor_open(0);
+    assert!(m.volume_open_alarm());
+    m
+}
+
+fn at_default(volume: u8) -> Model {
+    let mut m = model(Lang::En);
+    m.apply(&UiUpdate::AlarmDefaultVolume(Some(volume)), T);
+    m.volume_open_default();
+    m
+}
+
+fn default_sent(m: &mut Model) -> Option<u8> {
+    match m.volume_leave()? {
+        UiCommand::Lms(LmsRequest {
+            action: LmsAction::AlarmDefaultVolume(volume),
+            ..
+        }) => Some(volume),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A page on a volume, and what leaving it sends.
+type Paged = (fn(u8) -> Model, fn(&mut Model) -> Option<u8>);
+const PAGES: [Paged; 2] = [(at_volume, alarm_volume_sent), (at_default, default_sent)];
+
+/// None when a page that shows `volume` has nothing to send.
+fn moved_from(from: u8, volume: u8) -> Option<u8> {
+    (from != volume).then_some(volume)
+}
+
+#[test]
+fn a_step_stops_at_the_minimum_volume() {
+    for (open, sent) in PAGES {
+        for f in FLOORS {
+            for (delta, to) in [(-VOLUME_STEP, f.less), (VOLUME_STEP, f.more)] {
+                let mut m = open(f.from);
+                assert_eq!(m.volume_view(T).percent, f32::from(f.from));
+                assert_eq!(m.volume_step(delta), to != f.from, "{} {delta}", f.from);
+                assert_eq!(m.volume_view(T).percent, f32::from(to), "{}", f.from);
+                assert_eq!(sent(&mut m), moved_from(f.from, to), "{}", f.from);
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_under_the_minimum_volume_is_sent() {
+    for (open, sent) in PAGES {
+        for f in FLOORS {
+            for by_knob in [false, true] {
+                let mut m = open(f.from);
+                turn_down(&mut m, by_knob);
+                assert_eq!(m.volume_view(T).percent, f32::from(f.lowest), "{}", f.from);
+                assert_eq!(sent(&mut m), moved_from(f.from, f.lowest), "{}", f.from);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_minus_key_is_off_at_the_minimum_and_under_it() {
+    for (open, _) in PAGES {
+        for (volume, on) in [(0, false), (6, false), (10, false), (11, true), (100, true)] {
+            assert_eq!(open(volume).volume_view(T).can_lower, on, "{volume}");
+        }
+    }
+}
+
+/// Several notches read at once count as one move up to the minimum.
+#[test]
+fn a_fast_turn_from_under_the_minimum_stops_at_it() {
+    for (open, sent) in PAGES {
+        let mut m = open(6);
+        assert!(m.apply(&UiUpdate::Knob(5), T));
+        assert_eq!(m.volume_view(T).value, "10%");
+        assert_eq!(sent(&mut m), Some(10));
+    }
+}
+
+#[test]
+fn use_default_takes_a_default_under_the_minimum() {
+    let mut m = at_volume(55);
+    m.apply(&UiUpdate::AlarmDefaultVolume(Some(6)), T);
+    assert!(m.volume_use_default());
+    assert_eq!(m.volume_view(T).value, "6%");
+    assert!(!m.volume_step(-VOLUME_STEP));
+    assert!(m.volume_view(T).default_on);
+    let sent = m.editor_ok();
+    let Some(UiCommand::Lms(LmsRequest {
+        action: LmsAction::AlarmReplace { spec, .. },
+        ..
+    })) = sent
+    else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(spec.volume, None);
 }

@@ -11,7 +11,7 @@ use crate::text::Lang;
 use crate::{NightPreviewData, NightThemeData, NightTint, Page};
 
 /// Asleep over a playing track, which the night clock does not show.
-fn night(theme: NightTheme, language: Language, alarm: bool) -> [UiUpdate; 5] {
+pub(super) fn night(theme: NightTheme, language: Language, alarm: bool) -> [UiUpdate; 5] {
     let next = alarm.then(|| NextAlarm {
         hour: 6,
         minute: 45,

@@ -90,7 +90,7 @@ pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (L
 
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
-    ui.set_now(model.now_view(at));
+    show_now(ui, model, at);
     transition::show(ui, model, at);
     ui.set_menu(model.menu_view());
     show_alarms(ui, model, at);
@@ -115,6 +115,15 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
         ui.set_ring(model.ringing_view(wall));
     }
     ui.set_ringing(ringing);
+}
+
+/// What the pages say of the track.
+fn show_now(ui: &AppWindow, model: &Model, at: Duration) {
+    ui.set_now(model.now_view(at));
+    ui.set_track(model.track_view(at));
+    ui.set_time(model.time_view(at));
+    ui.set_play(model.play_view(at));
+    ui.set_has_cover(model.has_cover());
 }
 
 /// A closed preview keeps what it showed, for its slide to end.
@@ -273,7 +282,7 @@ pub fn wire_commands(
     let (now_clock, now_ui) = (clock.clone(), ui.as_weak());
     let show_now = Rc::new(move |model: &Model| {
         if let Some(ui) = now_ui.upgrade() {
-            ui.set_now(model.now_view(now_clock()));
+            show_now(&ui, model, now_clock());
         }
     });
     let (shared, show) = (model.clone(), show_now.clone());
@@ -918,6 +927,8 @@ pub struct CoverPixels {
     pub cover: SharedPixelBuffer<Rgb8Pixel>,
     pub card: SharedPixelBuffer<Rgb8Pixel>,
     pub backdrop: SharedPixelBuffer<Rgb8Pixel>,
+    /// See [`CoverPixels::over`]; without it, the backdrop changes in one frame.
+    pub blend: Option<transition::Blend>,
     /// Which cover it is; `None` stands for the one of the current track.
     pub of: Option<CoverRef>,
 }
@@ -931,6 +942,7 @@ impl From<&CoverSet> for CoverPixels {
             cover: buffer(&set.cover),
             card: buffer(&set.card),
             backdrop: buffer(&set.backdrop),
+            blend: None,
             of: None,
         }
     }
@@ -1136,23 +1148,42 @@ fn capture_pressed(
     let settle = Duration::from_millis(500);
     render::render_after(ui, width, height, settle)?;
     render::render_after(ui, width, height, settle)?;
+    // Stopped: what a hold fills shows, and no hold ever ends.
+    hold::wire_hold(ui, Rc::new(|| Duration::ZERO));
     let (x, y) = finger.on(width, height);
     let position = slint::LogicalPosition::new(x, y);
     let button = PointerEventButton::Left;
-    ui.window()
-        .dispatch_event(WindowEvent::PointerPressed { position, button });
-    if finger.lifted {
-        ui.window()
-            .dispatch_event(WindowEvent::PointerReleased { position, button });
+    let press = || {
+        let event = WindowEvent::PointerPressed { position, button };
+        ui.window().dispatch_event(event);
+    };
+    let release = || {
+        let event = WindowEvent::PointerReleased { position, button };
+        ui.window().dispatch_event(event);
+    };
+    if finger.again {
+        press();
+        release();
+        render::render_after(ui, width, height, settle)?;
     }
-    // Past the delay of a scrolling list, or past the press itself once the finger has left.
+    press();
+    if finger.lifted {
+        release();
+    }
+    // A page or a list holds the press back, and what it animates starts when it is first drawn.
+    render::render_after(ui, width, height, hold::DELIVERY)?;
+    render::render_after(ui, width, height, Duration::ZERO)?;
     let by = if finger.lifted {
         settle
     } else {
-        Duration::from_millis(200)
+        finger.since.saturating_sub(hold::DELIVERY)
     };
     let captured = render::render_after(ui, width, height, by);
     ui.window().dispatch_event(WindowEvent::PointerExited);
+    // The window serves the next capture: the key a touch showed must be gone by then.
+    let asked = ui.global::<Theme>().get_sn_ask_time().unsigned_abs();
+    render::advance_clock(Duration::ZERO);
+    render::advance_clock(Duration::from_millis(asked) + settle);
     captured
 }
 
@@ -1173,6 +1204,8 @@ mod tests {
     mod preview;
     mod server;
     mod slide;
+    mod snooze;
+    mod volume;
 
     const SIZES: [(u32, u32); 5] = [
         (720, 720),
@@ -1436,9 +1469,9 @@ mod tests {
     fn a_bold_title_outside_the_subsets_lights_pixels() {
         let ui = offscreen_window().unwrap();
         let titled = capture_of(&ui, "now-playing-cyrillic");
-        let mut now = ui.get_now();
-        now.title = "".into();
-        ui.set_now(now);
+        let mut track = ui.get_track();
+        track.title = "".into();
+        ui.set_track(track);
         let untitled = render_capture(&ui, 720, 720).unwrap().pixels;
         assert_ne!(titled, untitled);
     }
@@ -2912,7 +2945,7 @@ mod tests {
         let show = |s: u64| {
             let at = scene.at + Duration::from_secs(s);
             present(&ui, &scene.model, &scene.wall, at);
-            ui.get_now().elapsed.to_string()
+            ui.get_time().elapsed.to_string()
         };
         // A bar of this track lasts 4.4 s; the scene is 80 s in, the 19th bar 80.03 s.
         show(1);

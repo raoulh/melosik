@@ -53,7 +53,7 @@ fn missing(next: NextSearch) -> ServerView {
 }
 
 /// Twenty-eight seconds before the next search, as the mockup has it.
-fn counting() -> ServerView {
+pub(super) fn counting() -> ServerView {
     missing(NextSearch::At(Instant::now() + Duration::from_secs(28)))
 }
 
@@ -70,7 +70,7 @@ fn followed(lang: Lang) -> Model {
 }
 
 /// A player that never had a server.
-fn alone(lang: Lang, view: ServerView) -> Model {
+pub(super) fn alone(lang: Lang, view: ServerView) -> Model {
     let settings = SettingsView {
         server: None,
         ..posted(lang)

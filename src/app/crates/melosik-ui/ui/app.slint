@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
-import { ClockData, ClockPage, PlayCard } from "clock.slint";
-import { NowData, NowPlayingPage, NowState } from "now_playing.slint";
+import { ClockData, ClockPage, PlayCard, PlayData } from "clock.slint";
+import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_playing.slint";
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import {
@@ -34,7 +34,7 @@ export {
     NightData, NightThemeData, NightPreviewData, NightTint,
     VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
-    NetworkStage,
+    NetworkStage, PlayData, TimeData, TrackData,
 }
 
 export component AppWindow inherits Window {
@@ -103,6 +103,9 @@ export component AppWindow inherits Window {
     animate toast-shade { duration: Theme.menu-fade-time; }
     in property <ClockData> clock;
     in property <NowData> now;
+    in property <TrackData> track;
+    in property <TimeData> time;
+    in property <PlayData> play;
     in property <bool> wave-shown;
     in property <[float]> wave-heights;
     in property <int> wave-played;
@@ -111,11 +114,11 @@ export component AppWindow inherits Window {
     in property <float> wave-rise: 1;
     in property <image> cover;
     in property <image> clock-cover;
+    in property <bool> has-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
     in property <image> old-cover;
     in property <image> old-clock-cover;
-    in property <image> old-backdrop;
     in property <bool> had-cover;
     in property <float> fade: 1;
     in property <MenuData> menu;
@@ -490,11 +493,12 @@ export component AppWindow inherits Window {
                         width: root.side;
                         height: root.side;
                         data: root.clock;
+                        play: root.play;
                         cover: root.clock-cover;
+                        has-cover: root.has-cover;
                         backdrop: root.backdrop;
                         has-backdrop: root.has-backdrop;
                         old-cover: root.old-clock-cover;
-                        old-backdrop: root.old-backdrop;
                         had-cover: root.had-cover;
                         fade: root.fade;
                         menu => { root.open-menu(); }
@@ -510,6 +514,12 @@ export component AppWindow inherits Window {
                             root.open(Page.server);
                         }
                         open-network => { root.open(Page.network); }
+                        ringing: root.ringing;
+                        stop-snooze => {
+                            if (!root.ringing) {
+                                root.stop-alarm();
+                            }
+                        }
                     }
                     NowPlayingPage {
                         visible: root.seen(Page.now-playing);
@@ -517,11 +527,13 @@ export component AppWindow inherits Window {
                         width: root.side;
                         height: root.side;
                         data: root.now;
+                        track: root.track;
+                        time: root.time;
                         cover: root.cover;
+                        has-cover: root.has-cover;
                         backdrop: root.backdrop;
                         has-backdrop: root.has-backdrop;
                         old-cover: root.old-cover;
-                        old-backdrop: root.old-backdrop;
                         had-cover: root.had-cover;
                         fade: root.fade;
                         wave-shown: root.wave-shown;
@@ -881,7 +893,13 @@ export component AppWindow inherits Window {
         }
         if root.asleep: NightClock {
             data: root.night;
+            dead: root.ringing;
             touched => { root.wake(); }
+            stop-snooze => {
+                if (!root.ringing) {
+                    root.stop-alarm();
+                }
+            }
         }
         // Above everything else: the alarm is answered before anything on the page.
         if root.ringing: RingingScreen {

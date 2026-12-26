@@ -224,6 +224,11 @@ impl SheetScreen {
         self.show_banner(ui);
     }
 
+    pub(crate) fn saved(&mut self, ui: &AppWindow) {
+        self.sheet.saved((self.clock)());
+        self.show_banner(ui);
+    }
+
     fn reread(&mut self, ui: &AppWindow, of: MenuOf, offer: Offer) {
         let (asked, request) = self.sheet.reread(of, offer);
         self.drop_menu(asked);
@@ -615,7 +620,12 @@ pub fn wire_sheet(
     // Browse opens the list once the sheet is free: the page that changes closes the sheet.
     let (tracks, down) = (queue.clone(), handle.clone());
     let open = move |chosen: Option<(AppWindow, Next)>| match chosen {
-        Some((ui, Next::Queue(act))) => tracks.borrow_mut().act(&ui, act),
+        Some((ui, Next::Queue(act))) => {
+            tracks.borrow_mut().act(&ui, act);
+            if act == QueueAct::Save {
+                ui.invoke_open(Page::PlaylistName);
+            }
+        }
         Some((ui, Next::Edits(ticket))) => {
             let mut tracks = tracks.borrow_mut();
             tracks.changed_elsewhere(&ui, ticket);

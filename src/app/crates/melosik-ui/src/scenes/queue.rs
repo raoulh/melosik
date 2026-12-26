@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use melosik_core::{
     CoverRef, ItemEntry, ItemMenu, KnownAction, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    NowPlaying, QueuePage, Repeat, Shuffle, Ticket, Track, UiCommand, UiUpdate,
+    NowPlaying, QueuePage, QueueSaved, Repeat, Shuffle, Ticket, Track, UiCommand, UiUpdate,
 };
 use slint::Model as _;
 
@@ -54,6 +54,8 @@ pub enum Kind {
     ClearingWaiting,
     /// Both playback modes touched, no answer yet.
     ModesWaiting,
+    /// Just saved as a playlist.
+    Saved,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,6 +246,7 @@ fn edit(
             | Kind::Clearing
             | Kind::ClearingWaiting
             | Kind::ModesWaiting
+            | Kind::Saved
     ) {
         return Ok(());
     }
@@ -284,7 +287,15 @@ fn edit(
     }
     match scene.kind {
         Kind::Moving => ui.invoke_sheet_key(2),
-        Kind::Clearing | Kind::ClearingWaiting => ui.invoke_sheet_row(0),
+        Kind::Clearing | Kind::ClearingWaiting => ui.invoke_sheet_row(1),
+        Kind::Saved => {
+            let ticket = Ticket {
+                lane: Lane::Playlist,
+                seq: 1,
+            };
+            let result = Ok(LmsReply::QueueSaved(QueueSaved::Saved));
+            screens.answer(ui, LmsAnswer { ticket, result });
+        }
         _ => {}
     }
     if matches!(scene.kind, Kind::TrackMenuWaiting | Kind::ClearingWaiting) {
@@ -305,6 +316,7 @@ fn edit(
         Kind::Menu => sheet,
         Kind::Moving => !sheet && ui.get_queue_data().moving,
         Kind::Swiped => ui.get_queue_swipe().open,
+        Kind::Saved => ui.get_toast().shown,
         Kind::Clearing | Kind::ClearingWaiting => {
             let confirm = ui.get_queue_confirm();
             !sheet && confirm.open && confirm.ok_dim == (scene.kind == Kind::ClearingWaiting)
@@ -429,6 +441,11 @@ fn lengthen(ui: &AppWindow, kind: Kind) {
             data.hint = "Tap the new place for this track".into();
         }
         Kind::Swiped => data.remove = "Remove it".into(),
+        Kind::Saved => {
+            let mut toast = ui.get_toast();
+            toast.title = "The playlist was saved".into();
+            ui.set_toast(toast);
+        }
         Kind::TrackMenu | Kind::TrackMenuWaiting => {
             let keys = ["Play this track now", "Play right after", "Move it"];
             ui.set_sheet_keys(lengthened(ui.get_sheet_keys(), &keys));
@@ -441,7 +458,8 @@ fn lengthen(ui: &AppWindow, kind: Kind) {
             ui.set_sheet_rows(lengthened(ui.get_sheet_rows(), &rows));
         }
         Kind::Menu => {
-            ui.set_sheet_rows(lengthened(ui.get_sheet_rows(), &["Clear the whole queue"]));
+            let rows = ["Save it all as a playlist", "Clear the whole queue"];
+            ui.set_sheet_rows(lengthened(ui.get_sheet_rows(), &rows));
             let mut sheet = ui.get_sheet();
             sheet.title = "Whole queue, 6 tracks".into();
             ui.set_sheet(sheet);

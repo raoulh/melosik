@@ -573,7 +573,7 @@ impl QueueScreen {
                 self.run(ui, command);
             }
             (QueueAct::Clear, _) => self.clearing = self.queue.total() > 0,
-            (QueueAct::Move, None) => {}
+            (QueueAct::Move, None) | (QueueAct::Save, _) => {}
         }
         self.sheet_closed();
         self.show(ui);

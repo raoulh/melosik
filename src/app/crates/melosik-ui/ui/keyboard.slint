@@ -46,8 +46,14 @@ export component TextProbe inherits Rectangle {
     height: 0;
     visible: false;
     public function measure(text: string) -> length {
-        probe.text = text;
-        return probe.preferred-width;
+        // The preferred width leaves out the spaces at the end.
+        probe.text = text + "|";
+        return probe.preferred-width - end.preferred-width;
+    }
+    end := Text {
+        text: "|";
+        font-size: Theme.fs-body;
+        font-weight: 300;
     }
     probe := Text {
         font-size: Theme.fs-body;
@@ -267,7 +273,7 @@ export component KeyboardPage inherits Rectangle {
             height: Theme.kb-caret-h;
             background: Theme.fg;
         }
-        // Over the end of a long address, on the field's own colour.
+        // The lines of text are split to end before it.
         if root.field.error != "": Rectangle {
             x: parent.width - self.width;
             width: error.preferred-width + 2 * Theme.kb-field-pad;

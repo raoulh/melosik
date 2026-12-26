@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::keyboard::keys::{Key, KeyPage, KeySpot, Spot};
 use crate::keyboard::{FieldKind, Keyboard};
@@ -14,8 +14,8 @@ use crate::server_screen::ServerSink;
 use crate::text::{Label, Lang};
 use crate::view::Model;
 use crate::{
-    AppWindow, FieldData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, KeyboardData, NameData,
-    NetworkData, Page, ServerData, Theme, kept_rows,
+    AppWindow, ConfirmData, FieldData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, KeyboardData,
+    NameData, NetworkData, Page, ServerData, Theme, kept_rows,
 };
 
 thread_local! {
@@ -88,7 +88,7 @@ fn key_view(spot: &KeySpot, keyboard: &Keyboard, lang: Lang) -> KeyData {
         ),
         Key::Send => (
             lang.label(match keyboard.kind() {
-                FieldKind::Name => Label::Save,
+                FieldKind::Name | FieldKind::Playlist => Label::Save,
                 FieldKind::Password | FieldKind::Address => Label::Connect,
             })
             .to_owned(),
@@ -126,6 +126,24 @@ fn key_view(spot: &KeySpot, keyboard: &Keyboard, lang: Lang) -> KeyData {
     data
 }
 
+fn reason(keyboard: &Keyboard, lang: Lang) -> SharedString {
+    keyboard
+        .refused()
+        .then_some(Label::BadAddress)
+        .or(keyboard.note())
+        .map(|label| lang.label(label).into())
+        .unwrap_or_default()
+}
+
+/// The room for a line of text, which `reason` takes the end of.
+fn line_room(ui: &AppWindow, reason: &str) -> f32 {
+    let room = ui.get_keyboard_line_w();
+    if reason.is_empty() {
+        return room;
+    }
+    room - width_of(ui, reason) - ui.global::<Theme>().get_kb_field_pad()
+}
+
 pub(crate) fn show_keyboard(
     ui: &AppWindow,
     keyboard: Option<&Keyboard>,
@@ -148,7 +166,8 @@ pub(crate) fn show_keyboard(
         placeholder: placeholder.into(),
         eye: keyboard.kind() == FieldKind::Password,
     });
-    let lines = keyboard.lines(ui.get_keyboard_line_w(), &|text| width_of(ui, text));
+    let error = reason(keyboard, lang);
+    let lines = keyboard.lines(line_room(ui, &error), &|text| width_of(ui, text));
     let [first, second] = &lines.shown;
     ui.set_keyboard_field(FieldData {
         first: first.as_str().into(),
@@ -161,11 +180,7 @@ pub(crate) fn show_keyboard(
             .map(|(n, limit)| format!("{n}/{limit}"))
             .unwrap_or_default()
             .into(),
-        error: if keyboard.refused() {
-            lang.label(Label::BadAddress).into()
-        } else {
-            slint::SharedString::default()
-        },
+        error,
     });
     let keys: Vec<KeyData> = keyboard
         .keys(lang)
@@ -178,7 +193,10 @@ pub(crate) fn show_keyboard(
 
 /// Whether the model drops what `page` shows as soon as it is left.
 pub(crate) fn dropped(page: Page) -> bool {
-    matches!(page, Page::PlayerName | Page::Server | Page::Network)
+    matches!(
+        page,
+        Page::PlayerName | Page::Server | Page::Network | Page::PlaylistName
+    )
 }
 
 /// The keyboard and the pages that open it, which the model drops as soon as they are left:
@@ -191,10 +209,14 @@ pub(crate) fn show(ui: &AppWindow, model: &Model, at: Duration) {
             done: false,
             ..ui.get_player_name()
         });
+        ui.set_playlist_saved(false);
+        ui.set_playlist_confirm(model.playlist_confirm());
         ui.set_network(network_screen::left(ui.get_network(), model));
         return;
     }
     ui.set_player_name(model.name_view());
+    ui.set_playlist_saved(model.playlist_saved());
+    ui.set_playlist_confirm(model.playlist_confirm());
     let mut server = model.server_view(at);
     server.rows = kept_rows(ui.get_server().rows, server.rows);
     ui.set_server(server);
@@ -215,6 +237,8 @@ pub(crate) fn show(ui: &AppWindow, model: &Model, at: Duration) {
 pub(crate) fn clear(ui: &AppWindow) {
     forget_widths();
     ui.set_player_name(NameData::default());
+    ui.set_playlist_saved(false);
+    ui.set_playlist_confirm(ConfirmData::default());
     ui.set_server(ServerData::default());
     let network = ui.get_network();
     ui.set_network(NetworkData {
@@ -234,6 +258,25 @@ pub(crate) fn wire(
     network: NetworkSink,
     clock: Rc<dyn Fn() -> Duration>,
 ) {
+    let (weak, shared, now) = (ui.as_weak(), model.clone(), clock.clone());
+    ui.on_playlist_replace_cancel(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut model = shared.borrow_mut();
+        model.playlist_cancel();
+        show(&ui, &model, now());
+    });
+    let (weak, shared, now) = (ui.as_weak(), model.clone(), clock.clone());
+    let replace = sink.clone();
+    ui.on_playlist_replace_ok(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut model = shared.borrow_mut();
+        if let Some(command) = model.playlist_replace()
+            && !replace.send(command)
+        {
+            model.playlist_refused();
+        }
+        show(&ui, &model, now());
+    });
     let (weak, shared, now) = (ui.as_weak(), model.clone(), clock.clone());
     ui.on_keyboard_typed(move |index| {
         let Some(ui) = weak.upgrade() else { return };
@@ -263,11 +306,11 @@ pub(crate) fn wire(
     ui.on_keyboard_place(move |line, x| {
         let Some(ui) = weak.upgrade() else { return };
         let mut model = shared.borrow_mut();
+        let lang = model.lang();
         if let Some(keyboard) = model.keyboard_mut() {
             let line = usize::try_from(line).unwrap_or(0);
-            keyboard.touch((line, x), ui.get_keyboard_line_w(), &|text| {
-                width_of(&ui, text)
-            });
+            let room = line_room(&ui, &reason(keyboard, lang));
+            keyboard.touch((line, x), room, &|text| width_of(&ui, text));
         }
         show(&ui, &model, clock());
     });

@@ -21,6 +21,12 @@ pub enum LmsAction {
     QueueRemove(u32),
     /// Stops and empties the queue.
     QueueClear,
+    /// Saves the queue as a playlist under `name`. Without `replace`, a playlist that already
+    /// has that file name is reported and left as it is.
+    QueueSave {
+        name: String,
+        replace: bool,
+    },
     QueuePage {
         start: u32,
         count: u32,
@@ -88,6 +94,39 @@ impl LmsAction {
             Self::Menu { command, .. } => !command.paged,
             _ => false,
         }
+    }
+}
+
+/// How the server took [`LmsAction::QueueSave`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueueSaved {
+    Saved,
+    /// Nothing was written: saving again replaces that playlist.
+    Exists,
+    /// The server has no playlist folder.
+    NoFolder,
+    /// The server is scanning its library and writes no playlist meanwhile.
+    Scanning,
+    NotWritten,
+}
+
+/// The name LMS gives the file of a playlist saved as `name`: it makes one space of each run
+/// of separators and control characters, then drops one leading dot.
+pub fn playlist_file_name(name: &str) -> String {
+    let mut kept = String::with_capacity(name.len());
+    let mut run = false;
+    for c in name.chars() {
+        let cut = matches!(c, ':' | '/' | '\\' | '\0'..='\u{1f}');
+        if !cut {
+            kept.push(c);
+        } else if !run {
+            kept.push(' ');
+        }
+        run = cut;
+    }
+    match kept.strip_prefix('.') {
+        Some(rest) => rest.to_owned(),
+        None => kept,
     }
 }
 
@@ -330,6 +369,27 @@ pub struct LmsAlarm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_playlist_file_is_named_the_way_lms_cleans_it() {
+        for (name, file) in [
+            ("Dimanche", "Dimanche"),
+            ("AC/DC", "AC DC"),
+            ("a:/\\b", "a b"),
+            ("a / b", "a   b"),
+            ("a\tb\u{1f}c", "a b c"),
+            ("a\u{7f}b", "a\u{7f}b"),
+            (".hidden", "hidden"),
+            ("..two", ".two"),
+            ("/.x", " .x"),
+            ("Été \u{1f3b5}", "Été \u{1f3b5}"),
+            ("/", " "),
+            (".", ""),
+            ("", ""),
+        ] {
+            assert_eq!(playlist_file_name(name), file, "{name:?}");
+        }
+    }
 
     #[test]
     fn only_the_actions_that_start_music_may_play() {

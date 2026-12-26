@@ -37,8 +37,8 @@ use browse_screen::Then;
 use covers::Arrived;
 use editor::{Field, REPEAT_TICK, Repeat};
 use melosik_core::{
-    CommandSink, CoverRef, Lane, Language, LmsAnswer, NightTheme, ServerCommand, SettingChange,
-    UiCommand, UiUpdate,
+    CommandSink, CoverRef, Lane, Language, LmsAnswer, LmsReply, NightTheme, QueueSaved,
+    ServerCommand, SettingChange, UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
@@ -241,6 +241,7 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
     let weak = ui.as_weak();
     ui.on_back(move || match weak.upgrade() {
         Some(ui) if ui.get_sheet_open() => ui.invoke_sheet_close(),
+        Some(ui) if ui.get_playlist_confirm().open => ui.invoke_playlist_replace_cancel(),
         _ => s(&Navigator::back),
     });
     let s = step.clone();
@@ -317,6 +318,11 @@ pub fn wire_commands(
             model.name_open();
         } else {
             model.name_leave();
+        }
+        if ui.get_page() == Page::PlaylistName {
+            model.playlist_open();
+        } else {
+            model.playlist_leave();
         }
         let asked = if ui.get_page() == Page::Server {
             model.server_open()
@@ -784,6 +790,15 @@ impl Screens {
                 self.tell_sheet(ui);
                 Then::Stay
             }
+            Lane::Playlist => {
+                // Said even once the page was left: the playlist is there.
+                if let Some(sheet) = &self.sheet
+                    && matches!(answer.result, Ok(LmsReply::QueueSaved(QueueSaved::Saved)))
+                {
+                    sheet.borrow_mut().saved(ui);
+                }
+                Then::Stay
+            }
             _ => Then::Stay,
         };
         follow(ui, then, &self.browse);
@@ -1133,6 +1148,7 @@ pub fn show_scene(
         render::advance_clock(Duration::from_secs(1));
     }
     ui.set_queue_confirm(ConfirmData::default());
+    ui.set_playlist_confirm(scene.model.playlist_confirm());
     if let Some(queue) = scene.queue {
         scenes::queue::show(ui, queue, &scene.model).map_err(|e| format!("{}: {e}", scene.name))?;
     }
@@ -1238,6 +1254,7 @@ mod tests {
     mod keyboard_slide;
     mod network;
     mod pick;
+    mod playlist;
     mod preview;
     mod server;
     mod slide;

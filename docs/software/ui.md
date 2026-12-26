@@ -947,6 +947,28 @@ Repeat and shuffle, on the pill of Now Playing, in its "Playback" sheet and on t
 - **Drawing**: the pill and each key have their own property, set only when a value changes: a second that
   passes draws none of them.
 
+### Saving the queue
+
+"Save as playlist" of the queue menu opens a page of its own over the Queue
+(`Page::PlaylistName`, `view/playlist.rs`): the [keyboard](#keyboard), and the confirmation of
+"Clear queue" over it when the name is taken.
+
+| Step | Shown |
+|---|---|
+| typing | the keyboard, "Save" greyed while LMS would keep no name |
+| waiting for LMS | the same, its keys without effect: the text sent is the one shown |
+| the name is taken | "Replace this playlist?" over the name LMS would keep |
+| saved | back to the Queue, with "Playlist saved" for 2 s |
+| nothing saved | the keyboard and its text, with the reason in the field |
+
+- LMS is asked once "Save" is pressed, never while typing. The questions put to it are in
+  [lms.md](lms.md#saving-the-queue-as-a-playlist).
+- `NotConnected` and `Expired` say "Server unreachable". A refusal, a list of playlists that cannot be
+  read and a full command queue say "Not saved".
+- The page can be left while LMS is asked. The save goes on: its success still shows the banner, a
+  failure or a name already taken is dropped, and nothing is replaced.
+- The answers have their lane, `Playlist`. Only the latest counts.
+
 ### Command path
 
 A key on a screen becomes a `UiCommand`, handed to a `CommandSink` on the UI thread. The
@@ -999,7 +1021,7 @@ of the track length LMS reported; nothing is sent without a length.
 #### Tickets and answers
 
 Each request carries a `Ticket { lane, seq }`. A screen holds one `Tickets` per lane
-(`Transport`, `Browse`, `Queue`, `Alarms`, `ItemMenu`, `ItemRun`, `Repeat`, `Shuffle`); `issue()` gives the next `seq`, increasing, and
+(`Transport`, `Browse`, `Queue`, `Playlist`, `Alarms`, `ItemMenu`, `ItemRun`, `Repeat`, `Shuffle`); `issue()` gives the next `seq`, increasing, and
 `is_latest(ticket)` tells whether an answer is for the latest request of that lane. The
 answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the bridge, which
 coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not
@@ -1015,10 +1037,10 @@ The [menu of an item](lms.md#menu-of-an-item) holds its two lanes in `ItemMenuRe
 for the whole app: `ItemMenu` for the menu, `ItemRun` for the entries run from it. `close()`
 makes the answer still awaited stale, and gives its ticket for the drop below.
 
-`result` is `Ok(LmsReply)` (`Done`, `Menu`, `Queue`, `Alarms`, `AlarmId`, `ItemMenu`, the same
-type as `Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`, `Expired`,
-`Failed(text)`). A new screen that asks LMS gets its own lane, issues its tickets with
-`Tickets`, sends `UiCommand::Lms`, and reads only the answers that are `is_latest`.
+`result` is `Ok(LmsReply)` (`Done`, `Menu`, `Queue`, `Alarms`, `AlarmId`, `ItemMenu`,
+`QueueSaved`, the same type as `Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`,
+`Busy`, `Expired`, `Failed(text)`). A new screen that asks LMS gets its own lane, issues its
+tickets with `Tickets`, sends `UiCommand::Lms`, and reads only the answers that are `is_latest`.
 
 Browse keeps a single request in flight on its lane, so that no answer it still needs is stale:
 [Browse model](#browse-model).
@@ -1339,6 +1361,7 @@ name, the server address and the Wi-Fi password. The text model is pure Rust
 |---|---|---|---|---|
 | `Name` | 63 characters | letters | Save | greyed while the name is empty or only spaces |
 | `Password` | 63 bytes, with "n/63": an accented letter counts for two or more | letters | Connect | greyed under 8 bytes |
+| `Playlist` | 63 characters | letters | Save | greyed while LMS would keep no name; the reason of a failed save, for as long as the text does not change |
 | `Address` | 259 characters (host of 253, `:` and port) | numeric pad | Connect | greyed while empty; "Not a valid address" when pressed, until the next key |
 
 - **Key maps are data** (`keyboard/keys.rs`): QWERTY in English, AZERTY in French, pages

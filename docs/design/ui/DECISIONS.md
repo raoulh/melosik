@@ -328,3 +328,16 @@ Copied as is in [feedback-15.md](feedback-15.md).
 ## Open (round 17)
 
 - W-menu: second drawing of the wide menu in round-17.html (A six tiles, recommended; B side icons; C two live tiles).
+
+## Locked (R17)
+- W-menu: C (two live tiles: time, now playing). The human wants the 720×720 menu redrawn close
+  to C (round 18).
+
+## Rejected (R17)
+- W-menu A (six tiles) and B (side icons): C preferred.
+- Leaving the square menu as it is: refused by the human's remark.
+
+## Open (round 18)
+- M-menu: the square menu in round-18.html (A two tiles side by side then 2×2, recommended;
+  B full-width now playing). Menu cover: 160 units on every format, wide C included
+  (220 in round 17).

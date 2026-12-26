@@ -301,12 +301,17 @@ async fn the_next_track_follows_the_end_of_the_first() {
     seen(&c).await;
     request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
     request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
-    until(&c, "playback", EVENT_TIMEOUT, playing).await;
+    let first = until(&c, "playback and the next cover", EVENT_TIMEOUT, |np| {
+        playing(np) && np.next_cover.is_some()
+    })
+    .await;
     request(&c, &["time", "26"]).await;
     let np = until(&c, "the second track", TRACK_TIMEOUT, |np| {
         np.index == Some(1) && playing(np)
     })
     .await;
+    assert_eq!(np.track.as_ref().unwrap().cover, first.next_cover);
+    assert_eq!(np.next_cover, None, "the last track");
     assert_eq!(title(&np), "Grüße aus Köln");
     assert!(grows(&player).await, "the second track writes nothing");
 }
@@ -2491,6 +2496,7 @@ impl melosik::controller::Covers for Shown {
     fn show(&self, images: melosik_core::CoverImages) {
         self.0.borrow_mut().push(images);
     }
+    fn ahead(&self, _images: melosik_core::CoverImages) {}
     fn clear(&self) {}
 }
 

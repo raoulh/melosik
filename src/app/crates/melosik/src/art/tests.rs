@@ -7,8 +7,9 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use melosik_core::{CoverImages, CoverRef};
 use melosik_ui::{CoverPixels, CoverSides};
-use slint::SharedPixelBuffer;
+use slint::{Rgb8Pixel, SharedPixelBuffer};
 
+use super::turn::tests::queued;
 use super::*;
 
 const SIDES: CoverSides = CoverSides {
@@ -74,7 +75,7 @@ fn a_side_over_the_limit_is_refused_from_the_header_alone() {
             height: 2049
         })
     ));
-    assert!(prepare(&png_header(4096), SIDES).is_none());
+    assert!(prepare(&png_header(4096), SIDES, Rank::Cover, &|| true).is_none());
 }
 
 #[test]
@@ -145,7 +146,7 @@ fn a_png_whose_text_or_exif_is_over_the_decoder_budget_is_refused() {
 
 #[test]
 fn a_cover_is_prepared_at_the_sides_asked() {
-    let pixels = prepare(&jpeg(600, 500), SIDES).unwrap();
+    let pixels = prepare(&jpeg(600, 500), SIDES, Rank::Cover, &|| true).unwrap();
     assert_eq!(pixels.cover.size(), (450, 450).into());
     assert_eq!(pixels.card.size(), (180, 180).into());
     assert_eq!(pixels.backdrop.size(), (720, 720).into());
@@ -162,7 +163,11 @@ fn truncated_or_foreign_bytes_show_the_missing_state() {
         b"<html>not found</html>",
         b"",
     ] {
-        assert!(prepare(bytes, SIDES).is_none(), "{} bytes", bytes.len());
+        assert!(
+            prepare(bytes, SIDES, Rank::Cover, &|| true).is_none(),
+            "{} bytes",
+            bytes.len()
+        );
     }
     assert!(matches!(
         decode(&jpeg[..jpeg.len() - 1]),
@@ -600,6 +605,7 @@ fn pixels(side: u32) -> CoverPixels {
         cover: buffer(),
         card: buffer(),
         backdrop: buffer(),
+        blend: None,
         of: None,
     }
 }
@@ -636,7 +642,7 @@ fn fixture() -> Fixture {
     let (gate, gate_rx) = channel::<()>();
     let (delivered_tx, delivered) = channel();
     let thread = ArtThread::spawn(
-        Box::new(move |bytes, sides| {
+        Box::new(move |bytes, sides, _, _| {
             let key = String::from_utf8_lossy(bytes).into_owned();
             started_tx.send((key, sides, thread_name())).unwrap();
             gate_rx.recv().unwrap();
@@ -788,11 +794,78 @@ fn clearing_shows_the_missing_state_at_once_and_drops_a_cover_in_progress() {
     assert!(delivered.is_empty());
 }
 
+/// An art thread whose backgrounds are of one gray, the first byte of the file, and as wide as
+/// the file is long; `!` has no cover. What it hands over is received.
+fn grays() -> (ArtThread, Receiver<Option<CoverPixels>>) {
+    let (delivered_tx, delivered) = channel();
+    let thread = ArtThread::spawn(
+        Box::new(|bytes, _, _, _| {
+            let gray = *bytes.first().filter(|gray| **gray != b'!')?;
+            let mut covers = pixels(bytes.len() as u32);
+            covers
+                .backdrop
+                .make_mut_slice()
+                .fill(Rgb8Pixel::new(gray, gray, gray));
+            Some(covers)
+        }),
+        Box::new(move |cover| delivered_tx.send(cover).unwrap()),
+    )
+    .unwrap();
+    thread.handle().resize(SIDES);
+    (thread, delivered)
+}
+
+fn at(covers: &CoverPixels) -> *const u8 {
+    covers.backdrop.as_bytes().as_ptr()
+}
+
+/// The background `covers` was mixed from.
+fn from(covers: &CoverPixels) -> Option<*const u8> {
+    let blend = covers.blend.as_ref().unwrap();
+    blend.from.as_ref().map(|b| b.as_bytes().as_ptr())
+}
+
+/// The window fades from what it shows: the background handed over last, or none after a cover
+/// that could not be shown.
+#[test]
+fn a_background_is_mixed_from_the_one_handed_over_before_it() {
+    let (thread, delivered) = grays();
+    let art = thread.handle();
+    let show = |key: &str| {
+        art.request(images(key));
+        delivered.recv_timeout(WAIT).unwrap()
+    };
+
+    let mut first = show("a").unwrap();
+    assert_eq!(from(&first), None);
+    first.blend = None;
+    let mut second = show("d").unwrap();
+    assert_eq!(from(&second), Some(at(&first)));
+    let half = second.blend.as_ref().unwrap().half.as_slice()[0];
+    assert_eq!(half.r, b'c');
+    second.blend = None;
+    // Another cover with the same picture, as the tracks of an album have.
+    art.request(CoverImages {
+        cover: CoverRef::Artwork("same picture".into()),
+        ..images("d")
+    });
+    let same = delivered.recv_timeout(WAIT).unwrap().unwrap();
+    assert!(same.blend.is_none());
+    assert_eq!(at(&same), at(&second));
+    // The window was resized: nothing to mix pixel by pixel.
+    assert!(show("aa").unwrap().blend.is_none());
+    assert!(show("!").is_none());
+    assert_eq!(from(&show("a").unwrap()), None);
+    art.clear();
+    assert!(delivered.recv_timeout(WAIT).unwrap().is_none());
+    assert_eq!(from(&show("d").unwrap()), None);
+}
+
 #[test]
 fn a_preparation_that_panics_shows_the_missing_state_and_the_thread_goes_on() {
     let (delivered_tx, delivered) = channel();
     let thread = ArtThread::spawn(
-        Box::new(|bytes, _| {
+        Box::new(|bytes, _, _, _| {
             assert_ne!(bytes, b"boom", "decoder bug");
             Some(pixels(bytes.len() as u32))
         }),
@@ -824,11 +897,325 @@ fn a_handle_works_from_another_thread_and_does_nothing_once_the_worker_is_gone()
     assert_eq!(started, ["abc"]);
     assert!(art.shared.lock().current.is_none());
     art.request(images("de"));
+    art.ahead(images("de"));
+    assert!(art.shared.lock().ahead.is_none());
     art.resize(CoverSides {
         viewport: 1080,
         ..SIDES
     });
     assert!(art.shared.lock().current.is_none());
+}
+
+/// Mixing during a fade would keep two mixed backgrounds, each as large as the window.
+#[test]
+fn a_background_is_not_mixed_while_the_window_keeps_the_last_mixed_one() {
+    let (thread, delivered) = grays();
+    let art = thread.handle();
+    let show = |key: &str| {
+        art.request(images(key));
+        delivered.recv_timeout(WAIT).unwrap().unwrap()
+    };
+    let first = show("a");
+    let second = show("b");
+    assert!(first.blend.is_some() && second.blend.is_none());
+    drop(first);
+    assert_eq!(from(&show("c")), Some(at(&second)));
+}
+
+/// Returns once the next cover is prepared, or given up.
+fn settled(art: &ArtHandle) {
+    let deadline = std::time::Instant::now() + WAIT;
+    let busy = || {
+        let slot = art.shared.lock();
+        slot.preparing_ahead || slot.ahead.as_ref().is_some_and(|a| a.ready.is_none())
+    };
+    while busy() {
+        assert!(std::time::Instant::now() < deadline, "never prepared");
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn the_next_cover_is_prepared_after_the_current_one_and_shown_without_a_preparation() {
+    let f = fixture();
+    f.art.resize(SIDES);
+    f.art.request(images("a"));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "a");
+    f.open(1);
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(1));
+    f.art.ahead(images("bb"));
+    // Asked again: still prepared once.
+    f.art.ahead(images("bb"));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "bb");
+    f.art.ahead(images("bb"));
+    f.open(1);
+    settled(&f.art);
+    f.art.ahead(images("bb"));
+    assert!(f.delivered.try_recv().is_err());
+    f.art.request(images("bb"));
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(2));
+    assert!(f.art.shared.lock().ahead.is_none());
+    let (started, delivered) = f.finish();
+    assert!(started.is_empty(), "{started:?}");
+    assert!(delivered.is_empty());
+}
+
+#[test]
+fn a_next_cover_whose_track_starts_while_it_is_prepared_is_prepared_once() {
+    let f = fixture();
+    f.art.resize(SIDES);
+    f.art.ahead(images("bb"));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "bb");
+    f.art.request(images("bb"));
+    f.open(1);
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(2));
+    let (started, delivered) = f.finish();
+    assert!(started.is_empty(), "{started:?}");
+    assert!(delivered.is_empty());
+}
+
+/// Each file may hold 8 MiB: the one shown and one more at most.
+#[test]
+fn a_next_cover_is_refused_while_another_one_is_prepared() {
+    let f = fixture();
+    let kept = || f.art.shared.lock().ahead.as_ref().map(|a| a.cover.clone());
+    // Before the first layout nothing starts: the file asked for as the current one is enough.
+    f.art.ahead(images("bb"));
+    assert_eq!(kept(), Some(CoverRef::Artwork("bb".into())));
+    f.art.request(images("bb"));
+    assert_eq!(kept(), None);
+    f.art.ahead(images("ccc"));
+    assert_eq!(kept(), None);
+    f.art.resize(SIDES);
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "bb");
+    f.art.ahead(images("ccc"));
+    assert_eq!(kept(), None);
+    f.open(1);
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(2));
+    f.art.ahead(images("ccc"));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "ccc");
+    f.art.ahead(images("dddd"));
+    assert_eq!(kept(), Some(CoverRef::Artwork("ccc".into())));
+    f.open(1);
+    settled(&f.art);
+    f.art.ahead(images("dddd"));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "dddd");
+    f.open(1);
+    settled(&f.art);
+    let (started, delivered) = f.finish();
+    assert!(started.is_empty(), "{started:?}");
+    assert!(delivered.is_empty());
+}
+
+#[test]
+fn a_next_cover_that_is_not_the_one_asked_is_dropped() {
+    let f = fixture();
+    f.art.resize(SIDES);
+    f.art.ahead(images("bb"));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "bb");
+    f.open(1);
+    settled(&f.art);
+    for (asked, width) in [("ccc", 3), ("bb", 2)] {
+        f.art.request(images(asked));
+        assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, asked);
+        f.open(1);
+        assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(width));
+    }
+    // Still being prepared when another one is asked.
+    f.art.ahead(images("dddd"));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "dddd");
+    f.art.request(images("a"));
+    f.open(1);
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "a");
+    f.open(1);
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(1));
+    assert!(f.art.shared.lock().ahead.is_none());
+    let (started, delivered) = f.finish();
+    assert!(started.is_empty(), "{started:?}");
+    assert!(delivered.is_empty());
+}
+
+#[test]
+fn a_new_size_or_no_cover_at_all_drops_the_next_cover() {
+    let larger = CoverSides {
+        viewport: 1080,
+        ..SIDES
+    };
+    for ready in [true, false] {
+        for forget in [
+            &(|art: &ArtHandle| art.resize(larger)) as &dyn Fn(&ArtHandle),
+            &|art: &ArtHandle| {
+                art.clear();
+            },
+        ] {
+            let f = fixture();
+            f.art.resize(SIDES);
+            f.art.ahead(images("bb"));
+            assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "bb");
+            if ready {
+                f.open(1);
+                settled(&f.art);
+            }
+            forget(&f.art);
+            assert!(f.art.shared.lock().ahead.is_none());
+            f.art.request(images("bb"));
+            f.open(8);
+            assert_eq!(f.started.recv_timeout(WAIT).unwrap().0, "bb");
+            assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(2));
+            let (_, delivered) = f.finish();
+            assert!(delivered.is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_next_cover_asked_again_at_a_new_size_is_not_the_one_prepared_at_the_old_one() {
+    let larger = CoverSides {
+        viewport: 1080,
+        ..SIDES
+    };
+    let f = fixture();
+    f.art.resize(SIDES);
+    f.art.ahead(images("bb"));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().1, SIDES);
+    f.art.resize(larger);
+    f.open(1);
+    settled(&f.art);
+    assert!(f.art.shared.lock().ahead.is_none());
+    f.art.ahead(images("bb"));
+    assert_eq!(f.started.recv_timeout(WAIT).unwrap().1, larger);
+    f.open(1);
+    settled(&f.art);
+    f.art.request(images("bb"));
+    assert_eq!(f.delivered.recv_timeout(WAIT).unwrap().1, Some(2));
+    let (started, delivered) = f.finish();
+    assert!(started.is_empty(), "{started:?}");
+    assert!(delivered.is_empty());
+}
+
+/// The turn may come long after the track of the next cover was skipped: its preparation would
+/// only delay the cover shown.
+#[test]
+fn a_next_cover_given_up_while_it_waits_for_its_turn_is_not_prepared() {
+    for given_up in [true, false] {
+        let turn = Arc::new(Turn::new());
+        let (started_tx, started) = channel();
+        let (delivered_tx, delivered) = channel();
+        let thread = ArtThread::spawn(
+            Box::new({
+                let turn = turn.clone();
+                move |bytes, _, rank, wanted| {
+                    let _turn = turn.take(rank);
+                    wanted().then(|| {
+                        started_tx.send(rank).unwrap();
+                        pixels(bytes.len() as u32)
+                    })
+                }
+            }),
+            Box::new(move |cover| delivered_tx.send(cover.map(|c| c.cover.width())).unwrap()),
+        )
+        .unwrap();
+        let art = thread.handle();
+        art.resize(SIDES);
+        let thumbnail = turn.take(Rank::Thumbnail);
+        art.ahead(images("bb"));
+        queued(&turn, Rank::Ahead, 1);
+        art.request(images(if given_up { "ccc" } else { "bb" }));
+        drop(thumbnail);
+        let width = if given_up { 3 } else { 2 };
+        assert_eq!(delivered.recv_timeout(WAIT).unwrap(), Some(width));
+        let want = if given_up { Rank::Cover } else { Rank::Ahead };
+        assert_eq!(started.try_iter().collect::<Vec<_>>(), [want]);
+    }
+}
+
+#[test]
+fn a_next_cover_that_waits_for_its_turn_is_not_prepared_once_the_worker_stops() {
+    let turn = Arc::new(Turn::new());
+    let (started_tx, started) = channel();
+    let thread = ArtThread::spawn(
+        Box::new({
+            let turn = turn.clone();
+            move |_, _, rank, wanted| {
+                let _turn = turn.take(rank);
+                started_tx.send(wanted()).unwrap();
+                None
+            }
+        }),
+        Box::new(|_| {}),
+    )
+    .unwrap();
+    let art = thread.handle();
+    art.resize(SIDES);
+    let thumbnail = turn.take(Rank::Thumbnail);
+    art.ahead(images("bb"));
+    queued(&turn, Rank::Ahead, 1);
+    let stopping = std::thread::spawn(move || drop(thread));
+    while !art.shared.lock().closed {
+        std::thread::yield_now();
+    }
+    drop(thumbnail);
+    stopping.join().unwrap();
+    assert_eq!(started.try_iter().collect::<Vec<_>>(), [false]);
+}
+
+#[test]
+fn a_cover_asked_behind_a_next_one_takes_it_along_before_the_thumbnails() {
+    let (delivered_tx, delivered) = channel();
+    let thread = ArtThread::spawn(
+        Box::new(prepare),
+        Box::new(move |cover| delivered_tx.send(cover.is_some()).unwrap()),
+    )
+    .unwrap();
+    let art = thread.handle();
+    art.resize(SIDES);
+    let thumbnail = TURN.take(Rank::Thumbnail);
+    art.ahead(images("bb"));
+    queued(&TURN, Rank::Ahead, 1);
+    art.request(images("ccc"));
+    queued(&TURN, Rank::Cover, 1);
+    drop(thumbnail);
+    assert!(!delivered.recv_timeout(WAIT).unwrap());
+}
+
+#[test]
+fn a_cover_no_longer_wanted_when_its_turn_comes_is_not_decoded() {
+    let file = jpeg(40, 40);
+    let asked = std::cell::Cell::new(false);
+    let given_up = || {
+        asked.set(TURN.taken());
+        false
+    };
+    assert!(prepare(&file, SIDES, Rank::Ahead, &given_up).is_none());
+    assert!(asked.get());
+    assert!(prepare(&file, SIDES, Rank::Ahead, &|| true).is_some());
+}
+
+/// A failure, a panic included, shows nothing: the cover is tried again as the current one.
+#[test]
+fn a_next_cover_that_fails_is_prepared_again_when_its_track_starts() {
+    let (started_tx, started) = channel();
+    let (delivered_tx, delivered) = channel();
+    let thread = ArtThread::spawn(
+        Box::new(move |bytes, _, rank, _| {
+            started_tx.send(rank).unwrap();
+            assert!(bytes != b"boom" || rank == Rank::Cover, "decoder bug");
+            (rank == Rank::Cover).then(|| pixels(bytes.len() as u32))
+        }),
+        Box::new(move |cover| delivered_tx.send(cover.map(|c| c.cover.width())).unwrap()),
+    )
+    .unwrap();
+    let art = thread.handle();
+    art.resize(SIDES);
+    for (key, width) in [("bad", 3), ("boom", 4)] {
+        art.ahead(images(key));
+        assert_eq!(started.recv_timeout(WAIT).unwrap(), Rank::Ahead);
+        settled(&art);
+        assert!(art.shared.lock().ahead.is_none());
+        art.request(images(key));
+        assert_eq!(started.recv_timeout(WAIT).unwrap(), Rank::Cover);
+        assert_eq!(delivered.recv_timeout(WAIT).unwrap(), Some(width));
+    }
 }
 
 #[test]

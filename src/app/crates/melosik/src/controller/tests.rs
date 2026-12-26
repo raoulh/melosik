@@ -34,6 +34,8 @@ struct Lms {
     gets: Rc<RefCell<Vec<String>>>,
     gate: Rc<Semaphore>,
     no_covers: Rc<Cell<bool>>,
+    /// The covers wait for their answer.
+    slow_covers: Rc<watch::Sender<bool>>,
     /// Refuses the alarm commands.
     no_alarms: Rc<Cell<bool>>,
     /// The one command that gets an error.
@@ -55,6 +57,7 @@ impl Default for Lms {
             gets: Rc::default(),
             gate: Rc::new(Semaphore::new(0)),
             no_covers: Rc::default(),
+            slow_covers: Rc::new(watch::channel(false).0),
             no_alarms: Rc::default(),
             refused: Rc::default(),
             held: Rc::new(watch::channel(None).0),
@@ -194,7 +197,11 @@ impl Transport for Lms {
         } else {
             Ok(path.as_bytes().to_vec())
         };
-        std::future::ready(reply)
+        let mut slow = self.slow_covers.subscribe();
+        async move {
+            slow.wait_for(|slow| !slow).await.unwrap();
+            reply
+        }
     }
 }
 
@@ -252,6 +259,10 @@ impl Covers for Shown {
     }
     fn show(&self, images: CoverImages) {
         let what = format!("show {:?} {}", images.cover, images.size);
+        self.0.borrow_mut().push(what);
+    }
+    fn ahead(&self, images: CoverImages) {
+        let what = format!("ahead {:?} {}", images.cover, images.size);
         self.0.borrow_mut().push(what);
     }
     fn clear(&self) {
@@ -1240,11 +1251,21 @@ fn no_screen_fetches_no_cover() {
     assert_eq!(none.side(), None);
     assert!(none.resizes().is_none());
     none.clear();
+    let images = CoverImages {
+        cover: CoverRef::Artwork("c1".into()),
+        size: 300,
+        bytes: Vec::new(),
+    };
+    none.ahead(images.clone());
     let some = Some(Shown::default());
     assert_eq!(some.side(), Some(300));
     assert!(some.resizes().is_some());
     some.clear();
-    assert_eq!(*some.as_ref().unwrap().0.borrow(), ["clear"]);
+    some.ahead(images);
+    assert_eq!(
+        *some.as_ref().unwrap().0.borrow(),
+        ["clear", "ahead Artwork(\"c1\") 300"]
+    );
 }
 
 /// A session that shows `c1` at side 300, then runs `then` before it ends.
@@ -1301,6 +1322,154 @@ async fn a_cover_not_found_at_the_new_side_keeps_the_one_shown() {
     .await;
     assert_eq!(*shown.0.borrow(), ["show Artwork(\"c1\") 300"]);
     assert_eq!(lms.gets.borrow().len(), 2);
+}
+
+/// A session whose player state `then` drives.
+async fn followed(lms: &Lms, shown: &Shown, then: impl AsyncFnOnce(&watch::Sender<LmsState>)) {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut screen, _posted, _turns) = screen(dir.path(), shown.clone());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            then(&state_tx).await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+}
+
+fn before(cover: &str, next: Option<&str>) -> LmsState {
+    connected(Some(NowPlaying {
+        next_cover: next.map(|c| CoverRef::Artwork(c.into())),
+        ..playing(cover, Some(cover))
+    }))
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_next_cover_is_ready_before_its_track_and_read_from_the_server_once() {
+    let (lms, shown) = (Lms::default(), Shown::default());
+    followed(&lms, &shown, async |state| {
+        state.send_replace(before("c1", Some("c2")));
+        tokio::time::sleep(AHEAD_AFTER - Duration::from_millis(1)).await;
+        assert_eq!(*shown.0.borrow(), ["show Artwork(\"c1\") 300"]);
+        settle().await;
+        assert_eq!(shown.0.borrow()[1..], ["ahead Artwork(\"c2\") 300"]);
+        state.send_replace(before("c2", None));
+        settle().await;
+        tokio::time::sleep(2 * AHEAD_AFTER).await;
+    })
+    .await;
+    assert_eq!(shown.0.borrow()[2..], ["show Artwork(\"c2\") 300"]);
+    assert_eq!(lms.gets.borrow().len(), 2);
+}
+
+/// Two files of 8 MiB at once would pass the memory bound.
+#[tokio::test(start_paused = true)]
+async fn the_next_cover_is_not_read_while_the_current_one_is() {
+    let (lms, shown) = (Lms::default(), Shown::default());
+    followed(&lms, &shown, async |state| {
+        lms.slow_covers.send_replace(true);
+        state.send_replace(before("c1", Some("c2")));
+        tokio::time::sleep(4 * AHEAD_AFTER).await;
+        assert_eq!(lms.gets.borrow().len(), 1);
+        lms.slow_covers.send_replace(false);
+        tokio::time::sleep(2 * AHEAD_AFTER).await;
+    })
+    .await;
+    assert_eq!(
+        *shown.0.borrow(),
+        ["show Artwork(\"c1\") 300", "ahead Artwork(\"c2\") 300"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_edited_queue_changes_the_next_cover() {
+    let (lms, shown) = (Lms::default(), Shown::default());
+    followed(&lms, &shown, async |state| {
+        state.send_replace(before("c1", Some("c2")));
+        tokio::time::sleep(AHEAD_AFTER / 2).await;
+        state.send_replace(before("c1", Some("c3")));
+        tokio::time::sleep(2 * AHEAD_AFTER).await;
+        state.send_replace(before("c1", Some("c4")));
+        tokio::time::sleep(2 * AHEAD_AFTER).await;
+        state.send_replace(before("c1", None));
+        tokio::time::sleep(2 * AHEAD_AFTER).await;
+    })
+    .await;
+    assert_eq!(
+        *shown.0.borrow(),
+        [
+            "show Artwork(\"c1\") 300",
+            "ahead Artwork(\"c3\") 300",
+            "ahead Artwork(\"c4\") 300",
+        ]
+    );
+    assert_eq!(lms.gets.borrow().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn tracks_skipped_quickly_ask_no_next_cover_but_the_last_one() {
+    let (lms, shown) = (Lms::default(), Shown::default());
+    followed(&lms, &shown, async |state| {
+        for i in 0..10 {
+            state.send_replace(before(&format!("c{i}"), Some(&format!("c{}", i + 1))));
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        tokio::time::sleep(2 * AHEAD_AFTER).await;
+    })
+    .await;
+    let mut want: Vec<_> = (0..10)
+        .map(|i| format!("show Artwork(\"c{i}\") 300"))
+        .collect();
+    want.push("ahead Artwork(\"c10\") 300".into());
+    assert_eq!(*shown.0.borrow(), want);
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_next_cover_is_asked_for_the_same_picture_nor_after_a_failure() {
+    let (lms, shown) = (Lms::default(), Shown::default());
+    followed(&lms, &shown, async |state| {
+        state.send_replace(before("c1", Some("c1")));
+        tokio::time::sleep(2 * AHEAD_AFTER).await;
+        assert_eq!(lms.gets.borrow().len(), 1);
+        lms.no_covers.set(true);
+        state.send_replace(before("c1", Some("c2")));
+        tokio::time::sleep(4 * AHEAD_AFTER).await;
+        assert_eq!(lms.gets.borrow().len(), 2);
+        lms.no_covers.set(false);
+        state.send_replace(before("c2", None));
+        settle().await;
+    })
+    .await;
+    assert_eq!(
+        *shown.0.borrow(),
+        ["show Artwork(\"c1\") 300", "show Artwork(\"c2\") 300"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_resize_asks_the_next_cover_again_at_the_new_side() {
+    let (lms, shown) = (Lms::default(), Shown::default());
+    followed(&lms, &shown, async |state| {
+        state.send_replace(before("c1", Some("c2")));
+        tokio::time::sleep(2 * AHEAD_AFTER).await;
+        shown.resize(450);
+        tokio::time::sleep(2 * AHEAD_AFTER).await;
+    })
+    .await;
+    assert_eq!(
+        *shown.0.borrow(),
+        [
+            "show Artwork(\"c1\") 300",
+            "ahead Artwork(\"c2\") 300",
+            "show Artwork(\"c1\") 450",
+            "ahead Artwork(\"c2\") 450",
+        ]
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -1520,7 +1689,7 @@ async fn commands_reach_lms_one_at_a_time_in_the_order_asked() {
             vec!["pause", "1"],
             vec!["playlist", "index", "+1"],
             vec!["time", "61.500"],
-            vec!["status", "-", "1", "tags:aAlKcdju"],
+            vec!["status", "-", "2", "tags:aAlKcdju"],
         ]
     );
     let done = |seq| (seq, Ok(LmsReply::Done));

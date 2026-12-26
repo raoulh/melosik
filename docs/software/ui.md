@@ -93,7 +93,16 @@ thread:
   warning is logged, and the thread takes the next cover. If the thread cannot start, the app
   runs without covers, like a headless display.
 - **Work**: decode to RGB, shrink, then cover, card and blurred, darkened backdrop at the
-  current scale's sizes, once per track.
+  current scale's sizes, once per track; then the half-way mix of the background handed over
+  last and the new one, for the [change of track](#change-of-track).
+- **Next cover.** The cover of the next track of the queue is asked 3 s after its predecessor
+  started (`AHEAD_AFTER`) and prepared at the lowest priority. The thread keeps the set and hands
+  it over when that track starts, without another preparation; the io thread still reads its file
+  then, from the cache or from the network. It is dropped by a new screen size, and by a track
+  that shows another cover; one still waiting for its turn is then not prepared at all. A next
+  cover that fails, or whose set a resize dropped, is not asked again before the change of track.
+  None is asked while the current cover is read, prepared or late, nor while another next one is
+  prepared: the memory bound counts one file of each.
 - **Hand-over**: the three pixel buffers go through the UI bridge, which keeps only the latest
   and shares the wake of the other updates. The UI thread only swaps the images; the old cover
   stays shown until the new one is ready, then the new one
@@ -155,8 +164,10 @@ CMYK, and 2048² in 4:2:0 or greyscale. A baseline JPEG whose first scan holds e
 decodes block by block: only its metadata can have it refused.
 
 The art and `thumbs` threads prepare one cover at a time, by turns, so that their peaks never
-add. When both wait, Now Playing's cover goes first; a thumbnail in progress is not interrupted,
-so Now Playing waits for one thumbnail preparation at most. A panic gives the turn back.
+add. When several wait, Now Playing's cover goes first, then the thumbnails, then the cover of the
+next track, which moves up when a current cover waits behind it on the art thread. A preparation
+in progress is not interrupted, so Now Playing waits for one at most: a cover no longer wanted
+when its turn comes gives it back at once. A panic gives the turn back.
 
 ### Thumbnails
 
@@ -225,9 +236,9 @@ term at its bound (not yet checked on the board):
 | Decoded thumbnail cache | 8 MiB |
 | Encoded covers in the thumbnail worker: three of 8 MiB | 24 MiB |
 | One preparation, thumbnail or art (one turn) | 31 MiB |
-| Encoded covers of the art thread: the one prepared and the one waiting, two of 8 MiB | 16 MiB |
-| Encoded cover of a newer track, being read on the io thread | 8 MiB |
-| Now Playing covers kept: old and new set during the fade, and a prepared one the UI thread has not taken yet: 3 × 4.0 MiB | 12 MiB |
+| Encoded covers of the art thread: the one prepared and the one waiting, that of the next track included, two of 8 MiB | 16 MiB |
+| Encoded cover of a newer track or of the next one, being read on the io thread, one at a time | 8 MiB |
+| Now Playing covers kept: the old cover and card (0.7), the half-way background (3.3), the new set (4.0) and one more set (4.0), not taken yet by the UI thread or ready for the next track | 12 MiB |
 | Browse images, shared with the thumbnail cache | 0 |
 | Browse rows: three screens of grid cells, their strings and the read pages | < 1 MiB |
 | **Total** | **under 100 MiB** |
@@ -239,10 +250,20 @@ being read, never adds to it. Handing it over drops the one waiting. A prepared 
 one the UI thread has not taken yet, so at most one waits there. The window drops the old set at
 the last frame of the fade; a set that comes during a fade ends it and takes its place, so the
 window never has three. Its buffers are freed with their last reference: whether the page off
-screen, drawn before the change, keeps one until it is drawn again is not checked. The Browse
-images are the thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106
-this leaves room for the player's buffers and the system, but no second cover path may be added
-beside these without taking from this sum.
+screen, drawn before the change, keeps one until it is drawn again is not checked.
+
+The half-way background takes the place of the old one, which the window drops at the first step.
+Towards a track without a cover there is no new set, so that fade holds less: the half-way image is
+mixed from the background shown, and freed when the fade ends or is cut short.
+Only one exists: while the last one is still alive, the next set comes without it and its
+background changes in one frame. A set ready for the next track and one the UI thread has not
+taken do exist together, when a track is skipped before the next set is drawn, but no file of the
+art thread is waiting then: 4 MiB more, 8 less. `tests/art_memory.rs` holds the 12 MiB of a
+change at 1080 as well as the 32 of a preparation.
+
+The Browse images are the thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the
+RV1106 this leaves room for the player's buffers and the system, but no second cover path may be
+added beside these without taking from this sum.
 
 One cost stays outside this sum: the io thread checks the headers of a cover just read, and the
 decoder copies its metadata until the check ends. That is almost nothing for a usual cover, and
@@ -254,13 +275,39 @@ The logic is `melosik_ui::transition`, driven by the time it is given; the drawi
 `Backdrop` and `SeekBar` in `components.slint`. The durations and the number of steps are theme
 tokens (`fade-time`, `fade-steps`, `wave-rise-time`, `wave-rise-steps`), read once at launch.
 
+The areas named below are what Slint is asked to redraw. Through DRM on the board, the whole page
+is drawn at every frame today, whatever changed ([Board results](#board-results)).
+
 - **Steps, not `animate`.** Slint's `animate` redraws at every refresh of the screen. Here a
   single-shot timer sets one progress value per step: 8 steps in 300 ms for the fade, 16 in
   400 ms for the bars. A slow board skips steps and still ends on time; fewer steps leave more
   of the core to the decoder.
-- **Cost of a step of the fade**: the page is drawn once with the old background, then the new
-  one is blended over it. It is the only full-screen blend of the app
-  ([measurements](#host-results-indicative)).
+- **Next cover ready.** The set of the next track is prepared while the current one plays, so the
+  change starts with its first event instead of after the read and the decoding, which kept the
+  only core of the board busy during the change. The current cover is read then prepared as
+  before when the next one is not known or not ready: a radio, repeat one, the last track of the
+  queue, a skip within the first seconds, a jump elsewhere in the queue.
+- **The cover fades in its square**, over the 8 steps, and only that square is redrawn.
+- **The background is never blended at each step.** It covers the window, so that cost a
+  full-screen blend per step. It goes through two opaque images instead, each drawn once: the
+  half-way one, mixed by the art thread, at the first step, and the new one from the middle of
+  the fade. More steps would cost one more frame of the whole window and one more image
+  of 3.3 MiB each, for a background that is blurred and dark. Without a half-way image, it is
+  replaced in one frame, at the first step: a set prepared before another one was shown, at
+  another size, or while the last half-way image is still used, and a cover that comes after the
+  2 s wait, mixed from the background that the page has left since.
+- **Towards "no cover"**, the art thread hands over no set. The page has one plain color, so the
+  half-way image takes one pass over the bytes of the background shown: the UI thread does it
+  once, at the first step, when the fade is seen and a background is shown. From the middle of
+  the fade, the page has its plain color alone. The `uncover` scene of the bench measures that
+  pass (not yet measured on the board).
+- **Three rectangles.** Slint's partial renderer keeps three dirty rectangles and merges the
+  others into the one that grows least, in the order of the elements. The order of the elements
+  of Now Playing keeps the texts, the times and the bar in small separate rectangles; moving one
+  may make a tick redraw half of the page. A struct property marks as changed all who read any
+  of its fields: what changes each second (`TimeData`) is apart from what changes with the track
+  (`TrackData`). `transition/tests/redraw.rs` holds the redrawn area of a tick, of a step and
+  of a change.
 - **Waiting for the cover.** The old cover, its background, title, artist and album stay until
   the new set is decoded, then all change with the first step. A track without a cover changes
   at once, fading to the "no cover" state. When a cover does not come within 2 s
@@ -1657,6 +1704,9 @@ Scenes (`--scene`, default `all`, one after the other):
 | `clock` | the time text, woken once a second; the text changes once a minute | screen at rest |
 | `fade` | the Now Playing page of the app, between two covers, backgrounds and waveforms | change of track |
 | `bars` | the same page, its bars between the plain bar and their height | waveform that comes during the track |
+| `change` | the same page: texts, cover, background and waveform of another track, then the 8 steps of the fade | the frames of a change of track, one by one |
+| `tick` | the same page, its elapsed time and its played part | each second of playback |
+| `uncover` | the same page, from a track to one without a cover, then back; the background is mixed by the code of the app | a track without a cover |
 | `sheet` | the sheet of an item at its full height, three keys and more rows than it shows, rises and falls over a page of rows under its veil, with the animation of the app | menu of an item |
 
 `fade` and `bars` go back and forth at the speed of the theme tokens but draw a new step at
@@ -1665,6 +1715,9 @@ app asks for. `sheet` must hold 40 fps on the board, with a 95th percentile unde
 while a FLAC plays, and is compared with `menu` in the same run. If it does not, the veil is painted
 in a frame of its own, before or after the slide; if that is not enough, the sheet shows without a
 slide.
+
+In `uncover`, one frame in 32 mixes a background on the UI thread: read its maximum, not its mean.
+Off-screen, the time of that frame counts the mixing.
 
 Per scene, the bench reports on the console, and appends to the CSV (`--csv`):
 
@@ -1702,11 +1755,20 @@ Measured on 2026-12-23, all the scenes in one run:
 | 1080×1080 | pre-rendered | 0.34 | 2.09 | 1.79 | 1.15 | 8.01 | 0.43 | 41 MB |
 | 1080×1080 | run time | 0.38 | 2.41 | 1.88 | 1.14 | 8.00 | 0.44 | 42 MB |
 
-A step of the fade costs 3.3 to 4.7 times a frame of `slide` over the runs, because of the
-full-screen blend; replacing the images at once, in one frame, costs 1.8 ms at 720 and 3.5 ms at
-1080. Not yet measured on the board. If the ratio holds there, from 14.7 ms for `slide`, a step
-takes 50 to 70 ms: the fade then shows 4 to 6 steps instead of 8 and keeps the core busy for its
-300 ms.
+The change of track was measured again on 2026-12-25, before and after the next cover was prepared
+ahead, the background went through one opaque image and the page was fed by smaller structs. The two
+binaries ran in turn on a loaded host, 720×720, pre-rendered font, 320 frames, medians of 3 runs, in ms:
+
+| Scene | Before: mean / p95 / max | After: mean / p95 / max |
+|---|---|---|
+| `change` | 2.08 / 4.29 / 5.11 | 0.80 / 2.18 / 2.92 |
+| `fade` | 3.93 / 4.68 / 5.47 | 1.26 / 2.07 / 2.99 |
+| `tick` | 0.83 / 0.84 / 0.89 | 0.07 / 0.09 / 0.31 |
+| `bars` | 0.27 / 0.30 / 0.36 | 0.26 / 0.29 / 0.31 |
+
+The two frames that replace the background, the half-way image and the last one, are still the
+longest of `change` and `fade`. The board figures are in [Board results](#board-results); the
+ratio between mean, p95 and max seen on the host does not hold there.
 
 The slides of a full list, measured later (2026-12-23) on a loaded host, medians of 5 runs of
 300 frames, pre-rendered font, so to compare within this table only:
@@ -1921,6 +1983,52 @@ Off-screen, a frame costs 14.7 ms on `slide`, 15.6 to 15.9 ms on `list` and 9.7 
 On screen: no tearing; small hitches while scrolling, idle and under load alike. `list`
 saturates the core under load (system CPU 100 %). Decisions: RV1106 kept (D-26),
 pre-rendered glyphs (D-27).
+
+#### Change of track, 2026-12-25
+
+These scenes only draw Now Playing. They leave out the model, the timers, the network and the art
+thread of the app: read `change` as a minimum.
+
+Pico Ultra W, board image of the project (Buildroot, glibc), app stopped, no audio load,
+720×720, pre-rendered font, 320 frames. The same bench scenes were built on the code before and
+after the next cover was prepared ahead, the background went through one opaque image and the page
+was fed by smaller structs. "linuxfb" is `SLINT_BACKEND_LINUXFB=1`. Mean / p95 / max in ms:
+
+| Scene | Before, DRM | After, DRM |
+|---|---|---|
+| `change` | 171.91 / 230.28 / 266.76 | 73.23 / 84.91 / 126.36 |
+| `fade` | 216.42 / 230.36 / 232.63 | 80.90 / 85.88 / 95.32 |
+| `tick` | 55.98 / 60.77 / 90.62 | 55.83 / 59.88 / 88.65 |
+| `bars` | 58.11 / 62.09 / 86.35 | 57.87 / 62.29 / 87.63 |
+
+| Scene | Before, off-screen | After, off-screen | After, linuxfb |
+|---|---|---|---|
+| `change` | 35.66 / 71.86 / 80.50 | 12.89 / 30.30 / 36.01 | 19.57 / 42.01 / 78.04 |
+| `fade` | 69.16 / 75.72 / 142.59 | 19.75 / 29.80 / 35.50 | 30.62 / 41.65 / 67.46 |
+| `tick` | 13.04 / 13.23 / 23.09 | 2.15 / 2.40 / 7.91 | 5.24 / 5.61 / 36.25 |
+| `bars` | 5.25 / 5.67 / 6.57 | 5.17 / 5.48 / 10.10 | not run |
+
+Peak RSS: 17.7 to 20.2 MiB before, 24.1 to 24.8 MiB after, about 26 MiB with linuxfb.
+
+Page slides through DRM on the same image: `slide` 50.8 fps, `list` 50.8 fps, `grid` 50.9 fps
+(19.7 ms per frame). Off-screen they cost 13.1, 14.7 and 8.5 ms per frame.
+
+`tick`, the one-second update of the time and of the bar, changes 3 % of the page at most. It
+costs about 56 ms through DRM and 2 ms off-screen. The cause is in the LinuxKMS software renderer
+of Slint 1.19 (`display/swdisplay/dumbbuffer.rs`, `renderer/sw.rs`):
+
+- It turns over three buffers. The one it draws in is then three frames old, a case it handles by
+  drawing the whole page.
+- It draws straight in the buffer of the screen, whose memory is slow to read, and blending reads
+  it.
+
+The fbdev path keeps one frame in ordinary memory, redraws only what changed and copies the whole
+frame. It shows what a partial redraw would give, without vertical sync. Slint's development
+branch does the same as 1.19.1 (checked 2026-12-25).
+
+Through DRM, the change divides the mean cost of a frame by 2.3 for `change` and by 2.7 for
+`fade`. The limit of no frame above 30 ms is not reached there as long as each frame draws the
+whole page. Off-screen, the p95 is about 30 ms.
 
 ## To do
 

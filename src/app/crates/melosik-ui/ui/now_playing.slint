@@ -8,14 +8,7 @@ export enum NowState { playing, loading, nothing, unreachable }
 
 export struct NowData {
     state: NowState,
-    title: string,
-    artist: string,
-    album: string,
-    elapsed: string,
-    total: string,
-    progress: float,
     playing: bool,
-    has-cover: bool,
     // The track has a menu, opened by a hold on its cover or its title.
     menu: bool,
     volume-shown: bool,
@@ -27,6 +20,20 @@ export struct NowData {
     state-title: string,
     state-sub: string,
     state-action: string,
+}
+
+// A field set to the same value still draws again all that reads its struct: what changes each
+// second and what changes with the track are apart from the rest of the page.
+export struct TrackData {
+    title: string,
+    artist: string,
+    album: string,
+    total: string,
+}
+
+export struct TimeData {
+    elapsed: string,
+    progress: float,
 }
 
 component TimeLabel inherits Text {
@@ -41,15 +48,16 @@ component TimeLabel inherits Text {
 
 export component NowPlayingPage inherits Rectangle {
     in property <NowData> data;
+    in property <TrackData> track;
+    in property <TimeData> time;
     in property <image> cover;
+    in property <bool> has-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
     in property <image> old-cover;
-    in property <image> old-backdrop;
     in property <bool> had-cover;
     // From 0, the old cover and background alone, to 1, the new ones alone.
     in property <float> fade: 1;
-    // Apart from `data`, which changes every second and would change every bar with it.
     in property <bool> wave-shown;
     in property <[float]> wave-heights;
     in property <int> wave-played;
@@ -75,9 +83,6 @@ export component NowPlayingPage inherits Rectangle {
         height: parent.height;
         source: root.backdrop;
         present: root.has-backdrop;
-        old-source: root.old-backdrop;
-        was-present: root.had-cover;
-        fade: root.fade;
     }
     if root.data.state != NowState.playing: Rectangle {
         background: Theme.art-none;
@@ -115,13 +120,42 @@ export component NowPlayingPage inherits Rectangle {
             delayed: true;
             held => { root.item-menu(); }
         }
+        // Before the texts: Slint redraws three rectangles at most and merges the next ones in
+        // the order of the tree. The texts then merge with the length of the track, below them;
+        // after them, the elapsed time would take the cover with it.
+        TimeLabel {
+            x: Theme.gap;
+            text: root.time.elapsed;
+            horizontal-alignment: left;
+        }
+        TimeLabel {
+            x: Theme.pl-time-r-x;
+            text: root.track.total;
+            horizontal-alignment: right;
+        }
+        SeekBar {
+            x: Theme.pl-bar-x;
+            y: Theme.pl-bar-y;
+            width: Theme.pl-bar-w;
+            height: Theme.touch;
+            progress: root.time.progress;
+            wave-shown: root.wave-shown;
+            heights: root.wave-heights;
+            played: root.wave-played;
+            wave-was-shown: root.wave-was-shown;
+            from: root.wave-from;
+            rise: root.wave-rise;
+            seek(f) => {
+                root.seek(f);
+            }
+        }
         Cover {
             x: Theme.gap;
             y: Theme.pl-cover-y;
             width: Theme.pl-cover;
             height: Theme.pl-cover;
             source: root.cover;
-            present: root.data.has-cover;
+            present: root.has-cover;
             old-source: root.old-cover;
             was-present: root.had-cover;
             fade: root.fade;
@@ -131,7 +165,7 @@ export component NowPlayingPage inherits Rectangle {
             y: Theme.pl-cover-y;
             width: Theme.pl-text-w;
             height: Theme.pl-title-h;
-            text: root.data.title;
+            text: root.track.title;
             font-size: Theme.fs-title;
             font-weight: 600;
         }
@@ -140,7 +174,7 @@ export component NowPlayingPage inherits Rectangle {
             y: Theme.pl-artist-y;
             width: Theme.pl-text-w;
             height: Theme.pl-artist-h;
-            text: root.data.artist;
+            text: root.track.artist;
             font-size: Theme.fs-artist;
         }
         Lines {
@@ -148,7 +182,7 @@ export component NowPlayingPage inherits Rectangle {
             y: Theme.pl-album-y;
             width: Theme.pl-text-w;
             height: Theme.pl-album-h;
-            text: root.data.album;
+            text: root.track.album;
             color: Theme.fg-dim;
         }
         // Over the cover, which hides most of the plate.
@@ -161,32 +195,6 @@ export component NowPlayingPage inherits Rectangle {
             border-width: Theme.sh-ring;
             border-color: Theme.fg;
             lit: block.lit;
-        }
-        TimeLabel {
-            x: Theme.gap;
-            text: root.data.elapsed;
-            horizontal-alignment: left;
-        }
-        TimeLabel {
-            x: Theme.pl-time-r-x;
-            text: root.data.total;
-            horizontal-alignment: right;
-        }
-        SeekBar {
-            x: Theme.pl-bar-x;
-            y: Theme.pl-bar-y;
-            width: Theme.pl-bar-w;
-            height: Theme.touch;
-            progress: root.data.progress;
-            wave-shown: root.wave-shown;
-            heights: root.wave-heights;
-            played: root.wave-played;
-            wave-was-shown: root.wave-was-shown;
-            from: root.wave-from;
-            rise: root.wave-rise;
-            seek(f) => {
-                root.seek(f);
-            }
         }
         prev-key := Tap {
             x: Theme.pl-prev-x;

@@ -109,7 +109,7 @@ impl CometdSession {
             {
                 "channel": "/slim/subscribe", "clientId": cid, "id": 2,
                 "data": {
-                    "request": [mac, ["status", "-", "1", STATUS_TAGS, "subscribe:0", "alarmData:1"]],
+                    "request": [mac, ["status", "-", "2", STATUS_TAGS, "subscribe:0", "alarmData:1"]],
                     "response": format!("/{cid}/slim/playerstatus/{mac}"),
                 },
             },

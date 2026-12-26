@@ -28,7 +28,9 @@ CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
 """
 KCONFIG = ("CONFIG_KEYBOARD_ADC=y\nCONFIG_SENSORS_INA2XX=y\nCONFIG_BH1750=y\nCONFIG_DW_WATCHDOG=y\n"
            "CONFIG_SND_USB_AUDIO=y\nCONFIG_USB_ACM=y\nCONFIG_DRM_PANEL_SIMPLE=y\n"
-           "CONFIG_BACKLIGHT_PWM=y\nCONFIG_SND_PCM_TIMER=y\nCONFIG_TOUCHSCREEN_GOODIX=y\n")
+           "CONFIG_BACKLIGHT_PWM=y\nCONFIG_SND_PCM_TIMER=y\nCONFIG_TOUCHSCREEN_GOODIX=y\n"
+           "CONFIG_MD=y\nCONFIG_BLK_DEV_DM=y\nCONFIG_DM_VERITY=y\nCONFIG_BLK_DEV_LOOP=y\n"
+           "CONFIG_BLK_DEV_NBD=y\nCONFIG_CRYPTO_SHA256=y\nCONFIG_SQUASHFS_ZSTD=y\n")
 # eudev's own file: it renames eth0 and wlan0 unless /etc overrides it.
 NAME_SLOT = """ACTION=="remove", GOTO="net_name_slot_end"
 SUBSYSTEM!="net", GOTO="net_name_slot_end"
@@ -569,6 +571,10 @@ def main():
         broken("rauc-bootloader", "rauc: bootloader must be uboot", sub(conf, "=uboot", "=barebox"))
         broken("rauc-data-dir", "data-directory must be under /data",
                sub(conf, "=/data/rauc", "=/var/lib/rauc"))
+        for name, new in (("rauc-no-mount", ""),
+                          ("rauc-mount-rootfs", "mountprefix=/mnt/rauc"),
+                          ("rauc-mount-data", "mountprefix=/data/rauc/mnt")):
+            broken(name, "must be under /run, the rootfs", sub(conf, "mountprefix=/run/rauc", new))
         broken("rauc-no-keyring", "rauc: keyring /etc/rauc/keyring.pem missing",
                lambda t: os.remove(os.path.join(t, "etc/rauc/keyring.pem")))
         broken("rauc-no-verify", "rauc: [streaming] tls-no-verify weakens verification",
@@ -924,6 +930,9 @@ def main():
         broken("audio-no-bridge-port-driver",
                "kernel: the bridge's diagnostics port has no driver, CONFIG_USB_ACM is not set",
                nothing, kconfig=KCONFIG.replace("CONFIG_USB_ACM=y\n", ""))
+        for name in ("BLK_DEV_NBD", "SQUASHFS_ZSTD"):
+            broken(f"rauc-kernel-{name}", f"kernel: RAUC needs CONFIG_{name}=y", nothing,
+                   kconfig=KCONFIG.replace(f"CONFIG_{name}=y\n", ""))
         broken("dts-no-udev-rule", "light_sensor.path = /run/sensors/light: no udev rule creates it",
                lambda t: os.remove(os.path.join(t, "etc/udev/rules.d/60-melosik-sensors.rules")))
         broken("dts-unknown-code", "inputs.snooze: unknown code KEY_SNOOZE",

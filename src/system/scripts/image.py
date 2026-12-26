@@ -261,6 +261,10 @@ def check_rauc(tree, env, parts, p):
     data = get("system", "data-directory") or ""
     if not data.startswith("/data/"):
         p.error("rauc: data-directory must be under /data")
+    mount = get("system", "mountprefix") or ""
+    # Not /data: a mount point left there would outlive a reboot.
+    if not os.path.normpath(mount).startswith("/run/"):
+        p.error(f"rauc: mountprefix {mount!r} must be under /run, the rootfs is read-only")
     tries = get("system", "boot-attempts")
     if attempts(env.get("bootcmd", "")) != {tries}:
         p.error(f"rauc: boot-attempts {tries} differs from the bootcmd reset value")
@@ -300,6 +304,18 @@ def check_rauc(tree, env, parts, p):
             p.error(f"rauc: {slot} bootname must be {bootname}")
         if not bootname and get(sec, "parent") != f"rootfs.{slot[-1]}":
             p.error(f"rauc: {slot} parent must be rootfs.{slot[-1]}")
+
+
+def check_rauc_kernel(tree, kconfig_text, p):
+    """Mounting a verity bundle, streamed or not, and reading its squashfs."""
+    if not os.path.isfile(os.path.join(tree, "etc/rauc/system.conf")):
+        return
+    options = dict(re.findall(r"^CONFIG_(\w+)=(\S+)", kconfig_text, re.M))
+    # Built in: nothing in the image loads a module before rauc runs.
+    for name in ("MD", "BLK_DEV_DM", "DM_VERITY", "BLK_DEV_LOOP", "BLK_DEV_NBD", "CRYPTO_SHA256",
+                 "SQUASHFS_ZSTD"):
+        if options.get(name) != "y":
+            p.error(f"kernel: RAUC needs CONFIG_{name}=y")
 
 
 def check_fw_env(tree, parts, p):
@@ -1286,6 +1302,8 @@ def cmd_check(args):
                     p.error(f"dts: {opt} is missing, it is needed with --dts")
                 elif path is not None:
                     p.error(f"dts: {opt} {path} is not readable (rebuild with bin/build --target image)")
+        if texts[2] is not None:
+            check_rauc_kernel(args.tree, texts[2], p)
         if texts[0] is not None and texts[1] is not None:
             check_dts(*texts, args.tree, p)
     for w in p.warnings:

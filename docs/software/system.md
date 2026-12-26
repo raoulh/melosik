@@ -569,8 +569,17 @@ Boot time and image size: not measured yet; the build prints the size of `boot.i
 ## A/B update
 
 RAUC 1.15 from Buildroot, without its D-Bus service: `rauc install` and `rauc status` run
-directly as root. Built and checked on the host only; the on-board protocol is in the task
-notes.
+directly as root. Its mount points are under `/run/rauc` (`mountprefix`): the default,
+`/mnt/rauc`, cannot be created on the read-only rootfs.
+
+Checked on the board on 2026-12-26: a local bundle, installed with `rauc --mount=/run/rauc
+install`, wrote `boot_b` and `rootfs_b`, both read back equal to the images, and U-Boot then
+started slot B with the env that `fw_setenv` and RAUC had written. A bundle read from a URL had
+its signature checked and both images read in full through NBD (`rauc info` and `rauc mount`,
+not an install). The on-board protocol of the rest is in the task notes.
+
+A board running an image up to `0.1640.0` has no `mountprefix`: its next update needs
+`rauc --mount=/run/rauc install <bundle>`, and its update service cannot install one.
 
 ### Slots and boot selection
 
@@ -783,7 +792,9 @@ space on `/data`, the signature is checked before any byte is written to a slot,
 HTTP client runs as `nobody` (`[streaming] sandbox-user`) with certificates checked against
 `/etc/ssl/certs/ca-certificates.crt`. Bundles are `verity` only (`bundle-formats=-plain`):
 every block read during the install is checked against the signed hash tree. The kernel
-gets device mapper, verity, loop and NBD for that.
+gets device mapper, verity, loop and NBD for that. The bundle's squashfs is compressed with
+zstd: the kernel does not read zlib, the default of `mksquashfs`. `image.py check` asks the
+image's kernel for all of these.
 
 `S95update` starts `/usr/libexec/melosik/update` under `nice -n 19`. Five minutes after the
 boot and then every `interval` seconds, it reads `url` from `/etc/melosik/update.conf`, then
@@ -872,6 +883,5 @@ first one and has no migration.
 - The confirm guard can reboot the board during an alarm, when the app of a new slot does
   not confirm. The app catches up a missed alarm at its next start
   ([alarm.md](alarm.md)), not yet checked across a reboot.
-- Not yet checked on the board: the patch, the env layout, `fw_setenv` on the first copy,
-  streaming through NBD, RAUC's handling of a FIT boot partition as a raw slot, `panic=5`,
-  the confirm guard, and RAUC's `min-bundle-version` refusal.
+- Not yet checked on the board: an install by streaming, RAUC's `min-bundle-version` refusal,
+  and `panic=5` and the confirm guard after a bad slot.

@@ -27,6 +27,8 @@ filename=boot.img
 filename=rootfs.img
 MANIFEST
 rm -f "$out"
-rauc bundle --cert="$cert" --key="$key" --keyring="$cert" "$work/content" "$out"
+# The board kernel does not read mksquashfs's default, zlib.
+rauc bundle --mksquashfs-args="-comp zstd" \
+    --cert="$cert" --key="$key" --keyring="$cert" "$work/content" "$out"
 rauc info --keyring="$cert" "$out" >/dev/null
 echo "summary: bundle $out $(du -k --apparent-size "$out" | cut -f1) KiB, version $version"

@@ -187,3 +187,43 @@ fn the_spaces_of_a_long_name_count_in_the_width_of_its_lines() {
         "{first:?} is {drawn} wide"
     );
 }
+
+#[test]
+fn a_long_name_stays_readable_beside_the_reason() {
+    let shown = opened();
+    let (ui, model, _) = &shown;
+    // Two lines beside the reason, a single one across the whole field.
+    let widest = ui.invoke_text_width("mm".into());
+    for c in ('a'..='z').cycle() {
+        if caret(ui) + widest > ui.get_keyboard_line_w() {
+            break;
+        }
+        type_in(ui, model, &c.to_string());
+    }
+    let name = text(model);
+    assert_eq!(ui.get_keyboard_field().lines, 1);
+    hit(ui, model, Key::Send);
+    answer(&shown, ended(QueueSaved::NoFolder));
+
+    let field = ui.get_keyboard_field();
+    let pad = 12.0;
+    let reason = pad + ui.invoke_text_width(field.error.clone()) + pad;
+    let room = pad + ui.get_keyboard_line_w() + pad - reason;
+    for line in [&field.first, &field.second] {
+        let end = pad + ui.invoke_text_width(line.clone());
+        assert!(end <= room, "{line:?} ends at {end} of {room}");
+    }
+    assert_eq!(format!("{}{}", field.first, field.second), name);
+    assert_eq!((field.lines, field.caret_line), (2, 1));
+
+    // The start of the second line.
+    tap(ui, 105.0, 63.0);
+    let field = ui.get_keyboard_field();
+    assert_eq!((field.caret_line, field.caret_x), (1, 0.0));
+    let before = field.first.chars().count();
+    assert_eq!(model.borrow().keyboard().unwrap().field().cursor(), before);
+
+    type_in(ui, model, "z");
+    let field = ui.get_keyboard_field();
+    assert_eq!((field.lines, field.error.as_str()), (1, ""));
+}

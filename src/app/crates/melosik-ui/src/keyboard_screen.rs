@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::keyboard::keys::{Key, KeyPage, KeySpot, Spot};
 use crate::keyboard::{FieldKind, Keyboard};
@@ -126,6 +126,24 @@ fn key_view(spot: &KeySpot, keyboard: &Keyboard, lang: Lang) -> KeyData {
     data
 }
 
+fn reason(keyboard: &Keyboard, lang: Lang) -> SharedString {
+    keyboard
+        .refused()
+        .then_some(Label::BadAddress)
+        .or(keyboard.note())
+        .map(|label| lang.label(label).into())
+        .unwrap_or_default()
+}
+
+/// The room for a line of text, which `reason` takes the end of.
+fn line_room(ui: &AppWindow, reason: &str) -> f32 {
+    let room = ui.get_keyboard_line_w();
+    if reason.is_empty() {
+        return room;
+    }
+    room - width_of(ui, reason) - ui.global::<Theme>().get_kb_field_pad()
+}
+
 pub(crate) fn show_keyboard(
     ui: &AppWindow,
     keyboard: Option<&Keyboard>,
@@ -148,7 +166,8 @@ pub(crate) fn show_keyboard(
         placeholder: placeholder.into(),
         eye: keyboard.kind() == FieldKind::Password,
     });
-    let lines = keyboard.lines(ui.get_keyboard_line_w(), &|text| width_of(ui, text));
+    let error = reason(keyboard, lang);
+    let lines = keyboard.lines(line_room(ui, &error), &|text| width_of(ui, text));
     let [first, second] = &lines.shown;
     ui.set_keyboard_field(FieldData {
         first: first.as_str().into(),
@@ -161,12 +180,7 @@ pub(crate) fn show_keyboard(
             .map(|(n, limit)| format!("{n}/{limit}"))
             .unwrap_or_default()
             .into(),
-        error: keyboard
-            .refused()
-            .then_some(Label::BadAddress)
-            .or(keyboard.note())
-            .map(|label| lang.label(label).into())
-            .unwrap_or_default(),
+        error,
     });
     let keys: Vec<KeyData> = keyboard
         .keys(lang)
@@ -292,11 +306,11 @@ pub(crate) fn wire(
     ui.on_keyboard_place(move |line, x| {
         let Some(ui) = weak.upgrade() else { return };
         let mut model = shared.borrow_mut();
+        let lang = model.lang();
         if let Some(keyboard) = model.keyboard_mut() {
             let line = usize::try_from(line).unwrap_or(0);
-            keyboard.touch((line, x), ui.get_keyboard_line_w(), &|text| {
-                width_of(&ui, text)
-            });
+            let room = line_room(&ui, &reason(keyboard, lang));
+            keyboard.touch((line, x), room, &|text| width_of(&ui, text));
         }
         show(&ui, &model, clock());
     });

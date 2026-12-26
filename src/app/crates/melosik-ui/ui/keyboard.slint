@@ -273,7 +273,7 @@ export component KeyboardPage inherits Rectangle {
             height: Theme.kb-caret-h;
             background: Theme.fg;
         }
-        // Over the end of a long address, on the field's own colour.
+        // The lines of text are split to end before it.
         if root.field.error != "": Rectangle {
             x: parent.width - self.width;
             width: error.preferred-width + 2 * Theme.kb-field-pad;

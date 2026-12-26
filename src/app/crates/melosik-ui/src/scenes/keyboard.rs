@@ -156,8 +156,8 @@ fn address(text: &str) -> Keyboard {
     Keyboard::new(FieldKind::Address, text)
 }
 
-fn refused_address() -> Keyboard {
-    let mut keyboard = address("192.168.1.300");
+fn refused_address(text: &str) -> Keyboard {
+    let mut keyboard = address(text);
     keyboard.press(Key::Send);
     keyboard
 }
@@ -251,9 +251,17 @@ pub(super) fn all() -> Vec<Scene> {
         field("password-63-masked", En, password(LONGEST)),
         field("address", En, address("192.168.1.3")),
         field("address-fr", Fr, address("192.168.1.3")),
-        field("address-invalid", En, refused_address()),
-        field("address-invalid-fr", Fr, refused_address()),
-        long(field("address-invalid-30", En, refused_address()), ""),
+        field("address-invalid", En, refused_address("192.168.1.300")),
+        field("address-invalid-fr", Fr, refused_address("192.168.1.300")),
+        long(
+            field("address-invalid-30", En, refused_address("192.168.1.300")),
+            "",
+        ),
+        field(
+            "address-invalid-long-fr",
+            Fr,
+            refused_address("lyrion.salon.maison.example.net:90000"),
+        ),
         field(
             "address-host",
             En,

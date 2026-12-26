@@ -353,8 +353,13 @@ fn run(
         .with_dropped_menu(drop_menu)
         .with_server(to_server);
         let post = bridge.clone();
+        let night_rules = night::rules(&config);
+        post.post(night::first(&night_rules, &jiff::Zoned::now()));
+        let (level, levels) = watch::channel(None);
+        let data_dir = config.paths.data_dir.clone();
+        tasks.spawn(async move { night::keep_level(&data_dir, levels).await });
         tasks.spawn(night::run(
-            night::rules(&config),
+            night_rules,
             night::Senses {
                 lux: lux_rx,
                 ringing: handle.ringing.clone(),
@@ -363,6 +368,9 @@ fn run(
             hw.backlight.take(),
             jiff::Zoned::now,
             move |u| post.post(u),
+            move |percent| {
+                level.send_replace(Some(percent));
+            },
         ));
         tasks.spawn(ui::next_alarm_card(
             handle.upcoming,
@@ -714,6 +722,8 @@ fn show(
     beat.start(slint::TimerMode::Repeated, watchdog::PERIOD, move || {
         beats.fetch_add(1, Relaxed);
     });
+    // Before the first frame, which must already be the night Clock at night.
+    refresh();
     // Fires on the first turn of the event loop, assumed to follow the first frame; not yet
     // checked on the board. A start-up figure, not a vsync timestamp.
     let shown = milestones.clone();

@@ -14,6 +14,8 @@ pub struct NightRules {
     pub hold: Duration,
     /// Without a reading for that long, the time decides.
     pub silence: Duration,
+    /// How long a sensor has to give its first reading after the start; zero without a sensor.
+    pub first_wait: Duration,
     /// Local minutes since midnight. Equal, they are an empty window.
     pub from: u16,
     pub to: u16,
@@ -25,45 +27,59 @@ pub struct NightRules {
 /// The day, a touch at night, a ringing alarm.
 pub const FULL_PERCENT: u8 = 100;
 
+/// The backlight wanted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Glow {
+    pub percent: u8,
+    /// Someone is waiting for the screen, or must wake up: no fade.
+    pub at_once: bool,
+}
+
 /// The finger that stopped the alarm lifts, and its button bounces, after the alarm ended.
 const RING_SETTLE: Duration = Duration::from_secs(1);
 
 /// The noise of the reading must not move the backlight all night.
 const LEVEL_NOISE: u8 = 2;
 
-const FADE_STEP: u8 = 4;
+const FADE_DOWN: u8 = 4;
+const FADE_UP: u8 = 5;
 
 #[derive(Clone, Debug)]
 pub struct Night {
     rules: NightRules,
-    night: bool,
+    /// `None` at start, before a reading or the time has decided.
+    night: Option<bool>,
     reading: Option<(Duration, f32)>,
     /// Since when the readings have contradicted `night`.
     opposed: Option<Duration>,
-    touched: Duration,
+    touched: Option<Duration>,
     ringing: bool,
     rang: Option<Duration>,
+    /// Touched less than the idle time ago.
+    awake: bool,
     asleep: bool,
     dimmed: u8,
 }
 
 impl Night {
-    /// Day, as if just touched: the screen of a device that starts is looked at.
+    /// Nobody has touched it: a device that restarts at night must not light the room.
     pub fn new(rules: NightRules) -> Self {
         Self {
             rules,
-            night: false,
+            night: None,
             reading: None,
             opposed: None,
-            touched: Duration::ZERO,
+            touched: None,
             ringing: false,
             rang: None,
+            awake: false,
             asleep: false,
             dimmed: rules.min_percent,
         }
     }
 
-    /// Only a reading ends the hold time: a single dark one, however old, proves nothing.
+    /// The first reading decides at once, there is no change to hold back. After it, only a
+    /// reading ends the hold time: a single dark one, however old, proves nothing.
     pub fn light(&mut self, at: Duration, lux: f32) {
         // A driver in trouble may give a NaN, which would stand for "in between" for ever.
         if !lux.is_finite() {
@@ -74,12 +90,16 @@ impl Night {
             self.opposed = None;
         }
         self.reading = Some((at, lux));
-        let opposed = (lux <= self.rules.dark_lux && !self.night)
-            || (lux >= self.rules.light_lux && self.night);
+        let (dark, light) = (lux <= self.rules.dark_lux, lux >= self.rules.light_lux);
+        let Some(night) = self.night else {
+            self.night = (dark || light).then_some(dark);
+            return;
+        };
+        let opposed = if night { light } else { dark };
         if !opposed {
             self.opposed = None;
         } else if at.saturating_sub(*self.opposed.get_or_insert(at)) >= self.rules.hold {
-            self.night = !self.night;
+            self.night = Some(!night);
             self.opposed = None;
         }
     }
@@ -89,7 +109,7 @@ impl Night {
             .rang
             .is_some_and(|end| at.saturating_sub(end) < RING_SETTLE);
         if !self.ringing && !settling {
-            self.touched = at;
+            self.touched = Some(at);
         }
     }
 
@@ -103,10 +123,18 @@ impl Night {
     /// To call after every event and at least every second: `minute` is the local time, in
     /// minutes since midnight.
     pub fn update(&mut self, at: Duration, minute: u16) {
-        if self.silent(at) {
-            self.night = self.in_window(minute);
+        let by_time = self.in_window(minute);
+        let undecided = self.night.is_none();
+        let waiting = undecided && self.reading.is_none() && at < self.rules.first_wait;
+        // A first reading between the two thresholds leaves the choice to the time.
+        if (undecided || self.silent(at)) && !waiting {
+            self.night = Some(by_time);
         }
-        self.asleep = self.night && at.saturating_sub(self.touched) >= self.rules.idle;
+        self.awake = self
+            .touched
+            .is_some_and(|last| at.saturating_sub(last) < self.rules.idle);
+        // Undecided, the screen already has something to show: what the time says.
+        self.asleep = self.night.unwrap_or(by_time) && !self.awake;
         let wanted = self.wanted(at);
         let edge = [self.rules.min_percent, self.rules.max_percent].contains(&wanted);
         if edge || wanted.abs_diff(self.dimmed) >= LEVEL_NOISE {
@@ -124,13 +152,23 @@ impl Night {
         self.asleep && !self.ringing
     }
 
-    /// The backlight wanted, in percent.
-    pub fn percent(&self) -> u8 {
-        if self.asleep && !self.ringing {
+    /// `None` at start, before anything has decided between day and night.
+    pub fn night(&self) -> Option<bool> {
+        self.night
+    }
+
+    /// `None` leaves the backlight as it is: nothing has decided yet.
+    pub fn glow(&self) -> Option<Glow> {
+        let at_once = self.ringing || self.awake;
+        if self.night.is_none() && !at_once {
+            return None;
+        }
+        let percent = if self.asleep && !self.ringing {
             self.dimmed
         } else {
             FULL_PERCENT
-        }
+        };
+        Some(Glow { percent, at_once })
     }
 
     fn silent(&self, at: Duration) -> bool {
@@ -159,13 +197,13 @@ impl Night {
     }
 }
 
-/// The next level on the way to `wanted`. Lighting up fully is never a fade: someone is
-/// waiting for the screen, or must wake up.
-pub fn fade(now: u8, wanted: u8) -> u8 {
-    if wanted >= FULL_PERCENT {
-        wanted
+/// The next level on the way to `glow`.
+pub fn fade(now: u8, glow: Glow) -> u8 {
+    if glow.at_once {
+        glow.percent
     } else {
-        wanted.clamp(now.saturating_sub(FADE_STEP), now.saturating_add(FADE_STEP))
+        glow.percent
+            .clamp(now.saturating_sub(FADE_DOWN), now.saturating_add(FADE_UP))
     }
 }
 
@@ -178,6 +216,7 @@ mod tests {
         light_lux: 6.0,
         hold: Duration::from_secs(30),
         silence: Duration::from_secs(60),
+        first_wait: Duration::from_secs(3),
         from: 22 * 60,
         to: 7 * 60,
         idle: Duration::from_secs(60),
@@ -192,7 +231,7 @@ mod tests {
         night: Night,
         now: u64,
         minute: u16,
-        changes: Vec<(u64, bool)>,
+        changes: Vec<(u64, Option<bool>)>,
     }
 
     impl Sim {
@@ -241,28 +280,106 @@ mod tests {
             self.update();
         }
 
+        fn percent(&self) -> u8 {
+            self.night.glow().unwrap().percent
+        }
+
         fn asleep() -> Self {
             let mut sim = Sim::new(NOON);
-            sim.lux(100, 0.0);
+            sim.lux(1, 0.0);
             assert!(sim.night.asleep());
             sim
         }
+    }
+
+    fn full(at_once: bool) -> Option<Glow> {
+        Some(Glow {
+            percent: FULL_PERCENT,
+            at_once,
+        })
+    }
+
+    fn dim(percent: u8) -> Option<Glow> {
+        Some(Glow {
+            percent,
+            at_once: false,
+        })
+    }
+
+    #[test]
+    fn the_first_reading_decides_at_once() {
+        for (lux, minute, night) in [
+            (0.0, NOON, true),
+            (RULES.dark_lux, NOON, true),
+            (4.0, NOON, false),
+            (4.0, MIDNIGHT, true),
+            (RULES.light_lux, MIDNIGHT, false),
+            (80.0, MIDNIGHT, false),
+        ] {
+            let mut sim = Sim::new(minute);
+            sim.lux(1, lux);
+            assert_eq!(sim.changes, [(1, Some(night))], "{lux} lux at {minute}");
+            assert_eq!(sim.night.asleep(), night);
+            assert_eq!(sim.night.glow().unwrap().percent < FULL_PERCENT, night);
+        }
+    }
+
+    #[test]
+    fn a_first_reading_is_waited_for_a_moment_and_the_backlight_is_left_alone() {
+        for (minute, night) in [(NOON, false), (MIDNIGHT, true)] {
+            let mut sim = Sim::new(minute);
+            sim.run(2, |_| None);
+            assert_eq!((sim.night.night(), sim.night.glow()), (None, None));
+            assert_eq!(
+                sim.night.asleep(),
+                night,
+                "the Clock of that time meanwhile"
+            );
+            sim.run(1, |_| None);
+            assert_eq!(sim.changes, [(3, Some(night))]);
+            assert!(sim.night.glow().is_some());
+        }
+    }
+
+    #[test]
+    fn a_first_reading_after_the_time_decided_is_a_change_like_another() {
+        let mut sim = Sim::new(MIDNIGHT);
+        sim.run(10, |_| None);
+        sim.lux(31, 80.0);
+        assert_eq!(sim.changes, [(3, Some(true)), (41, Some(false))]);
+    }
+
+    #[test]
+    fn a_touch_or_a_ring_lights_the_screen_before_anything_has_decided() {
+        let mut sim = Sim::new(MIDNIGHT);
+        sim.touch();
+        assert_eq!(sim.night.glow(), full(true));
+        assert!(!sim.night.asleep());
+        let mut sim = Sim::new(MIDNIGHT);
+        sim.ring(true);
+        assert_eq!(sim.night.glow(), full(true));
+        sim.ring(false);
+        assert_eq!(sim.night.glow(), None);
     }
 
     #[test]
     fn lights_on_then_off_are_one_change_each() {
         let mut sim = Sim::new(NOON);
         sim.lux(100, 80.0);
-        assert_eq!(sim.changes, [], "a lit room by day");
+        assert_eq!(sim.changes, [(1, Some(false))], "a lit room by day");
         sim.lux(100, 0.5);
         sim.lux(100, 12.0);
         sim.lux(100, 0.5);
-        assert_eq!(sim.changes, [(131, true), (231, false), (331, true)]);
+        assert_eq!(
+            sim.changes[1..],
+            [(131, Some(true)), (231, Some(false)), (331, Some(true))]
+        );
     }
 
     #[test]
     fn a_reading_around_a_threshold_does_not_blink() {
         let mut sim = Sim::new(NOON);
+        sim.lux(1, 80.0);
         let near = |t: f32| {
             move |i: u64| {
                 Some(if i.is_multiple_of(2) {
@@ -273,49 +390,54 @@ mod tests {
             }
         };
         sim.run(600, near(RULES.dark_lux));
-        assert_eq!(sim.changes, [], "never dark for the hold time");
+        assert_eq!(sim.changes.len(), 1, "never dark for the hold time");
         sim.lux(31, 0.0);
-        assert_eq!(sim.changes.len(), 1);
+        assert_eq!(sim.changes.len(), 2);
         sim.run(600, near(RULES.dark_lux));
         sim.run(600, near(RULES.light_lux));
-        assert_eq!(sim.changes.len(), 1, "never light for the hold time");
+        assert_eq!(sim.changes.len(), 2, "never light for the hold time");
     }
 
     #[test]
     fn the_thresholds_themselves_count() {
         let mut sim = Sim::new(NOON);
+        sim.lux(1, 80.0);
         sim.lux(31, RULES.dark_lux);
-        assert!(sim.night.night);
+        assert_eq!(sim.night.night(), Some(true));
         sim.lux(31, RULES.light_lux);
-        assert!(!sim.night.night);
+        assert_eq!(sim.night.night(), Some(false));
     }
 
     #[test]
     fn a_hand_over_the_sensor_changes_nothing() {
         let mut sim = Sim::new(NOON);
         for _ in 0..5 {
-            sim.lux(29, 0.0);
             sim.lux(1, 40.0);
+            sim.lux(29, 0.0);
         }
-        assert_eq!(sim.changes, []);
+        assert_eq!(sim.changes, [(1, Some(false))]);
     }
 
     #[test]
     fn one_reading_does_not_hold_by_itself() {
         let mut sim = Sim::new(NOON);
+        sim.lux(1, 40.0);
         sim.lux(1, 0.0);
         sim.run(40, |_| None);
-        assert_eq!(sim.changes, []);
+        assert_eq!(sim.changes.len(), 1);
         sim.lux(1, 0.0);
-        assert_eq!(sim.changes, [(42, true)]);
+        assert_eq!(sim.changes[1..], [(43, Some(true))]);
     }
 
     #[test]
-    fn without_a_sensor_the_window_goes_across_midnight() {
+    fn without_a_sensor_the_window_decides_at_once_and_goes_across_midnight() {
         let night = |minute: u16| {
-            let mut n = Night::new(RULES);
+            let mut n = Night::new(NightRules {
+                first_wait: Duration::ZERO,
+                ..RULES
+            });
             n.update(Duration::ZERO, minute);
-            n.night
+            n.night().unwrap()
         };
         assert!(!night(21 * 60 + 59));
         assert!(night(22 * 60));
@@ -328,8 +450,8 @@ mod tests {
     fn a_window_inside_a_day_and_an_empty_one() {
         let night = |from: u16, to: u16, minute: u16| {
             let mut n = Night::new(NightRules { from, to, ..RULES });
-            n.update(Duration::ZERO, minute);
-            n.night
+            n.update(RULES.first_wait, minute);
+            n.night().unwrap()
         };
         assert_eq!(
             [59, 60, 419, 420].map(|m| night(60, 420, m)),
@@ -343,26 +465,27 @@ mod tests {
     fn a_silent_sensor_falls_back_to_the_time_and_comes_back() {
         let mut sim = Sim::new(MIDNIGHT);
         sim.lux(100, 50.0);
-        assert!(!sim.night.night, "lit at midnight");
+        assert_eq!(sim.night.night(), Some(false), "lit at midnight");
         sim.run(59, |_| None);
-        assert!(!sim.night.night, "a few readings missed");
+        assert_eq!(sim.night.night(), Some(false), "a few readings missed");
         sim.run(1, |_| None);
-        assert!(sim.night.night, "the time says night");
+        assert_eq!(sim.night.night(), Some(true), "the time says night");
         sim.lux(30, 50.0);
-        assert!(sim.night.night, "back, but held");
+        assert_eq!(sim.night.night(), Some(true), "back, but held");
         sim.lux(1, 50.0);
-        assert!(!sim.night.night, "the light decides again");
+        assert_eq!(sim.night.night(), Some(false), "the light decides again");
     }
 
     #[test]
     fn what_opposed_before_a_silence_does_not_count_after_it() {
         let mut sim = Sim::new(NOON);
+        sim.lux(1, 40.0);
         sim.lux(20, 0.0);
         sim.run(60, |_| None);
         sim.lux(1, 0.0);
-        assert!(!sim.night.night);
+        assert_eq!(sim.night.night(), Some(false));
         sim.lux(30, 0.0);
-        assert!(sim.night.night);
+        assert_eq!(sim.night.night(), Some(true));
     }
 
     #[test]
@@ -370,25 +493,23 @@ mod tests {
         let mut sim = Sim::new(MIDNIGHT);
         sim.lux(100, 50.0);
         sim.lux(60, f32::NAN);
-        assert!(sim.night.night, "the time decides");
+        assert_eq!(sim.night.night(), Some(true), "the time decides");
     }
 
     #[test]
-    fn the_screen_sleeps_after_the_delay_and_a_touch_wakes_it() {
+    fn the_screen_starts_asleep_and_a_touch_wakes_it_for_the_delay() {
         let mut sim = Sim::new(MIDNIGHT);
-        sim.run(59, |_| None);
-        assert!(!sim.night.asleep());
-        assert_eq!(sim.night.percent(), FULL_PERCENT);
-        sim.run(1, |_| None);
+        sim.run(3, |_| None);
         assert!(sim.night.asleep() && sim.night.wakes_on_touch());
-        assert_eq!(sim.night.percent(), 5);
+        assert_eq!(sim.night.glow(), dim(5));
         sim.touch();
         assert!(!sim.night.asleep() && !sim.night.wakes_on_touch());
-        assert_eq!(sim.night.percent(), FULL_PERCENT);
+        assert_eq!(sim.night.glow(), full(true));
         sim.run(59, |_| None);
         assert!(!sim.night.asleep());
         sim.run(1, |_| None);
         assert!(sim.night.asleep());
+        assert_eq!(sim.night.glow(), dim(5));
     }
 
     #[test]
@@ -396,21 +517,21 @@ mod tests {
         let mut sim = Sim::new(NOON);
         sim.run(10_000, |_| None);
         assert!(!sim.night.asleep());
-        assert_eq!(sim.night.percent(), FULL_PERCENT);
+        assert_eq!(sim.night.glow(), full(false), "nobody asked for it");
     }
 
     #[test]
     fn an_alarm_lights_the_screen_and_the_night_comes_back() {
         let mut sim = Sim::asleep();
         sim.ring(true);
-        assert_eq!(sim.night.percent(), FULL_PERCENT);
+        assert_eq!(sim.night.glow(), full(true));
         assert!(!sim.night.wakes_on_touch(), "Snooze must work at once");
         sim.lux(5, 0.0);
         sim.touch();
         sim.ring(false);
         sim.touch();
         assert!(sim.night.asleep(), "the finger that stopped it lifts");
-        assert_eq!(sim.night.percent(), 5);
+        assert_eq!(sim.night.glow(), dim(5));
         sim.lux(1, 0.0);
         sim.touch();
         assert!(!sim.night.asleep(), "a touch of its own");
@@ -419,41 +540,44 @@ mod tests {
     #[test]
     fn an_alarm_lights_a_screen_by_day_too() {
         let mut sim = Sim::new(NOON);
+        sim.run(3, |_| None);
         sim.ring(true);
-        assert_eq!(sim.night.percent(), FULL_PERCENT);
+        assert_eq!(sim.night.glow(), full(true));
         sim.ring(false);
-        assert_eq!(sim.night.percent(), FULL_PERCENT);
+        assert_eq!(sim.night.glow(), full(false));
         assert!(!sim.night.asleep());
     }
 
     #[test]
     fn the_night_level_follows_the_light_between_its_bounds() {
         let mut sim = Sim::asleep();
-        assert_eq!(sim.night.percent(), 5);
+        assert_eq!(sim.percent(), 5);
         sim.lux(1, 2.0);
-        assert_eq!(sim.night.percent(), 10);
+        assert_eq!(sim.percent(), 10);
         sim.lux(1, 2.4);
-        assert_eq!(sim.night.percent(), 10, "one point is noise");
+        assert_eq!(sim.percent(), 10, "one point is noise");
         sim.lux(1, 2.8);
-        assert_eq!(sim.night.percent(), 12);
+        assert_eq!(sim.percent(), 12);
         sim.lux(1, 900.0);
-        assert_eq!(sim.night.percent(), 20, "the cap, during the hold time");
+        assert_eq!(sim.percent(), 20, "the cap, during the hold time");
         sim.lux(1, 5.6);
-        assert_eq!(sim.night.percent(), 20, "one point is noise");
+        assert_eq!(sim.percent(), 20, "one point is noise");
         sim.lux(1, 0.4);
-        assert_eq!(sim.night.percent(), 6);
+        assert_eq!(sim.percent(), 6);
         sim.lux(1, 0.0);
-        assert_eq!(sim.night.percent(), 5, "the lowest level is always reached");
+        assert_eq!(sim.percent(), 5, "the lowest level is always reached");
     }
 
     #[test]
-    fn a_fade_goes_by_small_steps_but_full_is_at_once() {
-        assert_eq!(fade(100, 5), 96);
-        assert_eq!(fade(7, 5), 5);
-        assert_eq!(fade(5, 20), 9);
-        assert_eq!(fade(18, 20), 20);
-        assert_eq!(fade(2, 0), 0);
-        assert_eq!(fade(5, 100), 100);
-        assert_eq!(fade(20, 20), 20);
+    fn a_fade_goes_by_small_steps_unless_someone_waits() {
+        let to = |now, percent, at_once| fade(now, Glow { percent, at_once });
+        assert_eq!(to(100, 5, false), 96);
+        assert_eq!(to(7, 5, false), 5);
+        assert_eq!(to(5, 20, false), 10);
+        assert_eq!(to(18, 20, false), 20);
+        assert_eq!(to(2, 0, false), 0);
+        assert_eq!(to(5, 100, false), 10);
+        assert_eq!(to(5, 100, true), 100);
+        assert_eq!(to(20, 20, false), 20);
     }
 }

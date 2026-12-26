@@ -65,6 +65,11 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     write_atomic(path, text.as_bytes(), &mut |_| Ok(()))
 }
 
+/// For a file that something else than the app reads: `text` as is.
+pub fn save_text(path: &Path, text: &str) -> io::Result<()> {
+    write_atomic(path, text.as_bytes(), &mut |_| Ok(()))
+}
+
 /// The points where a power cut is simulated by the tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Step {

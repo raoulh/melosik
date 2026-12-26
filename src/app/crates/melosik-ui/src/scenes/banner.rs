@@ -42,11 +42,7 @@ mod tests {
         let scenes = all(super::super::all());
         assert_eq!(scenes.len(), SHOWN.len());
         for scene in scenes {
-            assert!(
-                scene.model.now_view(scene.at).volume_shown,
-                "{}",
-                scene.name
-            );
+            assert!(scene.model.volume_shown(scene.at), "{}", scene.name);
         }
     }
 }

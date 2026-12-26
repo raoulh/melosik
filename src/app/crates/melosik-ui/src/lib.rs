@@ -85,8 +85,6 @@ pub use view::{Model, TransportKey, VOLUME_STEP, WallClock};
 pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (Layout, f32) {
     let scale = scale_for(screen, forced);
     ui.global::<Theme>().set_scale(scale);
-    ui.global::<Theme>()
-        .set_vol_fit(scale::banner_fit(screen, scale));
     (layout_for(screen.width_px, screen.height_px), scale)
 }
 
@@ -121,9 +119,8 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
 
 /// What the pages say of the track.
 fn show_now(ui: &AppWindow, model: &Model, at: Duration) {
-    let now = model.now_view(at);
-    ui.set_volume_shown(now.volume_shown);
-    ui.set_now(now);
+    ui.set_volume_shown(model.volume_shown(at));
+    ui.set_now(model.now_view(at));
     ui.set_track(model.track_view(at));
     ui.set_time(model.time_view(at));
     ui.set_play(model.play_view(at));
@@ -152,7 +149,7 @@ fn show_volume(ui: &AppWindow, model: &Model, at: Duration) {
     ui.set_alarm_volume(shown);
 }
 
-/// When something shown now changes by itself: the volume overlay or the banner of a failed
+/// When something shown now changes by itself: the volume banner or the banner of a failed
 /// transport key goes away, a change of track moves on. None when nothing does, so that the
 /// caller keeps no timer running.
 fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
@@ -2701,7 +2698,7 @@ mod tests {
         assert!(!refresh(S(16)));
         assert_eq!(next(S(16)), None);
 
-        // The earliest of the two overlays.
+        // The earliest of the two banners.
         now.set(S(20));
         ui.invoke_next();
         model.borrow_mut().apply(&UiUpdate::Volume(40), S(21));

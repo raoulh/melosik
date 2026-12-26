@@ -1,10 +1,13 @@
 //! The volume banner takes no touch and draws nothing outside itself.
 
 use super::*;
-use crate::render::damage;
+use crate::render::{advance_clock, damage};
+use melosik_core::{RingSound, Ringing, UiUpdate};
+use slint::platform::WindowEvent;
 use std::cell::Cell;
 use std::rc::Rc;
 
+const S: fn(u64) -> Duration = Duration::from_secs;
 /// Left, top, right and bottom of the banner at scale 1.
 const BANNER: (i32, i32, i32, i32) = (120, 4, 600, 76);
 const MENU_KEY: (f32, f32) = (60.0, 44.0);
@@ -79,14 +82,102 @@ fn a_tap_answers_as_if_the_volume_banner_were_not_there() {
 
 #[test]
 fn a_press_held_while_the_volume_banner_comes_or_goes_still_taps() {
-    for (first, then) in [(false, true), (true, false)] {
-        let (ui, calls) = counted("alarm-edit");
-        banner(&ui, first);
-        press(&ui, COVERED);
-        banner(&ui, then);
-        release(&ui, COVERED);
-        assert_eq!(calls.get(), 1, "shown {first} then {then}");
+    let keys = [
+        ("alarm-edit", COVERED),
+        ("ringing", (360.0, 360.0)),
+        ("ringing", (360.0, 587.0)),
+    ];
+    for (name, at) in keys {
+        for (first, then) in [(false, true), (true, false)] {
+            let (ui, calls) = counted(name);
+            banner(&ui, first);
+            press(&ui, at);
+            banner(&ui, then);
+            release(&ui, at);
+            assert_eq!(calls.get(), 1, "{name} {at:?}: shown {first} then {then}");
+        }
     }
+}
+
+#[test]
+fn a_page_drag_started_under_the_volume_banner_slides_the_page() {
+    let (ui, _calls) = counted("clock-day");
+    banner(&ui, true);
+    press(&ui, (550.0, 40.0));
+    for step in 1..=8_u8 {
+        let position = slint::LogicalPosition::new(550.0 - 50.0 * f32::from(step), 40.0);
+        ui.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        advance_clock(Duration::from_millis(16));
+    }
+    release(&ui, (150.0, 40.0));
+    assert_eq!(ui.get_page(), Page::NowPlaying);
+}
+
+#[test]
+fn over_an_alarm_the_volume_banner_takes_the_colours_of_the_ring_screen() {
+    let cases = [
+        ("night-preview-red", [0x1f, 0x16, 0x18]),
+        ("night-red", [0x14, 0x04, 0x04]),
+    ];
+    for (name, ground) in cases {
+        let (ui, model, _sink) = alarms_with_sink(name);
+        let wall = scene_named(name).wall;
+        let ringing = Ringing {
+            id: "1".into(),
+            sound: RingSound::Server,
+        };
+        let update = UiUpdate::AlarmRinging(Some(ringing));
+        model.borrow_mut().apply(&update, S(1));
+        model.borrow_mut().apply(&UiUpdate::Volume(42), S(1));
+        present(&ui, &model.borrow(), &wall, S(1));
+        assert!(ui.get_ringing() && ui.get_volume_shown(), "{name}");
+        let pixels = render_capture(&ui, 720, 720).unwrap().pixels;
+        let p = pixels[12 * 720 + 300];
+        assert_eq!([p.r, p.g, p.b], ground, "{name}");
+    }
+}
+
+#[test]
+fn the_volume_banner_stays_between_the_header_keys_of_the_square_at_every_size() {
+    for (width, height) in SIZES {
+        let ui = offscreen_window().unwrap();
+        show_scene(&ui, &scene_named("now-playing"), width, height).unwrap();
+        render_capture(&ui, width, height).unwrap();
+        let areas = damage(|| ui.set_volume_shown(true));
+        assert!(!areas.is_empty(), "{width}x{height}");
+        let side = width.min(height) as f32;
+        let scale = side / 720.0;
+        let left = (width as f32 - side) / 2.0;
+        let top = (height as f32 - side) / 2.0;
+        for (x, y, w, h) in areas {
+            assert!(
+                x as f32 >= left + BANNER.0 as f32 * scale - 1.0
+                    && y as f32 >= top + BANNER.1 as f32 * scale - 1.0
+                    && (x + w) as f32 <= left + BANNER.2 as f32 * scale + 1.0
+                    && (y + h) as f32 <= top + BANNER.3 as f32 * scale + 1.0,
+                "{width}x{height}: {x},{y} {w}x{h}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_muted_volume_has_its_own_icon() {
+    let ui = offscreen_window().unwrap();
+    show_scene(&ui, &scene_named("now-playing"), 720, 720).unwrap();
+    let icon = |volume| {
+        let mut now = ui.get_now();
+        now.volume = volume;
+        ui.set_now(now);
+        banner(&ui, true);
+        let pixels = render_capture(&ui, 720, 720).unwrap().pixels;
+        (20..60)
+            .flat_map(|y| (144..184).map(move |x| y * 720 + x))
+            .map(|i| (pixels[i].r, pixels[i].g, pixels[i].b))
+            .collect::<Vec<_>>()
+    };
+    assert!(icon(0) != icon(1));
 }
 
 #[test]
@@ -139,9 +230,8 @@ fn only_the_volume_banner_is_drawn_again_when_it_comes_moves_and_goes() {
                 if let Some(volume) = volume {
                     scene.model.apply(&UiUpdate::Volume(volume), at);
                 }
-                let now = scene.model.now_view(at);
-                ui.set_volume_shown(now.volume_shown);
-                ui.set_now(now);
+                ui.set_volume_shown(scene.model.volume_shown(at));
+                ui.set_now(scene.model.now_view(at));
             });
             assert!(!areas.is_empty(), "{name} {step}");
             for (x, y, width, height) in areas {

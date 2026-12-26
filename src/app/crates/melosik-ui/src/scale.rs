@@ -45,18 +45,6 @@ pub fn scale_for(screen: ScreenInfo, forced: Option<f32>) -> f32 {
     scale.clamp(MIN_SCALE, MAX_SCALE)
 }
 
-/// Factor of the volume banner over the screen scale. A wide screen keeps it 480 px wide or
-/// more, though its square is smaller than the reference, as long as the screen holds it.
-pub fn banner_fit(screen: ScreenInfo, scale: f32) -> f32 {
-    let wide = screen.width_px > screen.height_px
-        && layout_for(screen.width_px, screen.height_px) != Layout::Square;
-    if wide {
-        scale.max(1.0).min(screen.width_px as f32 / 480.0) / scale
-    } else {
-        1.0
-    }
-}
-
 /// The strip layout is not specified yet: a strip screen gets the centered square.
 pub fn layout_for(width_px: u32, height_px: u32) -> Layout {
     if height_px == 0 {
@@ -136,23 +124,5 @@ mod tests {
         assert!(close(scale_for(screen(720, 720, Some(0.0)), None), 1.0));
         assert!(close(scale_for(screen(200, 200, None), None), 0.5));
         assert!(close(scale_for(screen(4000, 4000, None), None), 3.0));
-    }
-
-    #[test]
-    fn the_banner_scales_with_a_square_screen_and_keeps_its_width_on_a_wide_one() {
-        let cases = [
-            ((720, 720), 1.0),
-            ((480, 480), 480.0 / 720.0),
-            ((1080, 1080), 1.5),
-            ((1280, 400), 1.0),
-            ((800, 480), 1.0),
-            ((320, 240), 320.0 / 480.0),
-        ];
-        for ((w, h), want) in cases {
-            let screen = screen(w, h, None);
-            let scale = scale_for(screen, None);
-            let got = banner_fit(screen, scale) * scale;
-            assert!(close(got, want), "{w}x{h}: {got}");
-        }
     }
 }

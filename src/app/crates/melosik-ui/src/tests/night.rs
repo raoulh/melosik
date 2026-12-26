@@ -237,10 +237,15 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
     scene.model.apply(&UiUpdate::Volume(30), S(60));
     present(&ui, &scene.model, &scene.wall, S(60));
     assert!(redrawn(S(1)));
+    present(&ui, &scene.model, &scene.wall, S(63));
+    assert!(!ui.get_volume_shown());
+    assert!(redrawn(S(1)), "the banner goes");
+    present(&ui, &scene.model, &scene.wall, S(64));
+    assert!(!redrawn(S(1)));
     // The same updates by day do redraw.
     let awake = UiUpdate::Ambient(AmbientView { asleep: false });
-    scene.model.apply(&awake, S(61));
-    present(&ui, &scene.model, &scene.wall, S(61));
+    scene.model.apply(&awake, S(65));
+    present(&ui, &scene.model, &scene.wall, S(65));
     assert!(redrawn(S(1)));
     scene.model.apply(&playing(70), S(70));
     scene.model.apply(&UiUpdate::Volume(70), S(70));

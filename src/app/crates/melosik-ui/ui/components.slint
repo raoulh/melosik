@@ -39,6 +39,10 @@ export component VolumeIcon inherits Icon {
     commands: "M3 9v6h4l5 5V4L7 9zM15 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM17.8 5.7a9 9 0 0 1 0 12.6l-1.4-1.4a7 7 0 0 0 0-9.8z";
 }
 
+export component MuteIcon inherits Icon {
+    commands: "M3 9v6h4l5 5V4L7 9zm11 1l1-1 2.5 2.5L20 9l1 1-2.5 2.5L21 15l-1 1-2.5-2.5L15 16l-1-1 2.5-2.5z";
+}
+
 export component MoonIcon inherits Icon {
     commands: "M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6z";
 }
@@ -1416,22 +1420,29 @@ export component VolumeBanner inherits Rectangle {
     in property <color> figure;
     in property <color> ground;
     in property <color> rail;
-    width: Theme.vol-w * Theme.vol-fit;
-    height: Theme.vol-h * Theme.vol-fit;
-    border-radius: Theme.vol-radius * Theme.vol-fit;
+    width: Theme.vol-w;
+    height: Theme.vol-h;
+    border-radius: Theme.vol-radius;
     background: root.ground;
-    VolumeIcon {
-        x: Theme.vol-icon-x * Theme.vol-fit;
-        y: Theme.vol-icon-y * Theme.vol-fit;
-        width: Theme.vol-icon * Theme.vol-fit;
-        height: Theme.vol-icon * Theme.vol-fit;
+    if root.volume <= 0: MuteIcon {
+        x: Theme.vol-icon-x;
+        y: Theme.vol-icon-y;
+        width: Theme.vol-icon;
+        height: Theme.vol-icon;
+        fill: root.figure;
+    }
+    if root.volume > 0: VolumeIcon {
+        x: Theme.vol-icon-x;
+        y: Theme.vol-icon-y;
+        width: Theme.vol-icon;
+        height: Theme.vol-icon;
         fill: root.figure;
     }
     Rectangle {
-        x: Theme.vol-track-x * Theme.vol-fit;
-        y: Theme.vol-track-y * Theme.vol-fit;
-        width: Theme.vol-track-w * Theme.vol-fit;
-        height: Theme.vol-track-h * Theme.vol-fit;
+        x: Theme.vol-track-x;
+        y: Theme.vol-track-y;
+        width: Theme.vol-track-w;
+        height: Theme.vol-track-h;
         border-radius: self.height / 2;
         background: root.rail;
         Rectangle {
@@ -1442,10 +1453,10 @@ export component VolumeBanner inherits Rectangle {
         }
     }
     Text {
-        x: Theme.vol-num-x * Theme.vol-fit;
-        y: Theme.vol-num-y * Theme.vol-fit;
-        width: Theme.vol-num-w * Theme.vol-fit;
-        height: Theme.vol-num-h * Theme.vol-fit;
+        x: Theme.vol-num-x;
+        y: Theme.vol-num-y;
+        width: Theme.vol-num-w;
+        height: Theme.vol-num-h;
         text: root.label;
         color: root.figure;
         font-size: Theme.fs-title;

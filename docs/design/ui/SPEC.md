@@ -1,6 +1,6 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
-Visual reference: `current.html` (294 screens, openable via `file://`), `kit/kit.css` (tokens and components).
+Visual reference: `current.html` (356 screens, openable via `file://`), `kit/kit.css` (tokens and components).
 Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
@@ -57,7 +57,11 @@ Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C
 Screen names are the section names of the mockup (the French name in parentheses).
 - Clock (Horloge) (33): day, no alarm or playback, LMS unreachable, no server found (EN, French, +30%), network down (banner), 3 nights, night without alarm, French translation, +30%, snooze by day (at rest, held, network down, no server), snooze by night (at rest and after a touch, three themes), built-in sound announced.
 - Now playing (Lecture) (28): playback pill and "Playback" sheet, volume banner, waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
-- Menu (4), Queue (File d'attente) (21), Browse (Parcourir) (44, the header of an opened list among them), Context menu (17), Alarms (Réveils) (33, including D7-B editing, source row, swiped row, delete confirm, Pick a source with its current source and unknown category, Alarm volume of one alarm, alarms of an absent server), Ringing alarm (Réveil qui sonne) (9, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (16, including night theme choice, Default alarm volume and Language).
+- Menu (4), Queue (File d'attente) (21), Browse (Parcourir) (44, the header of an opened list among them), Context menu (17), Alarms (Réveils) (33, including D7-B editing, source row, swiped row, delete confirm, Pick a source with its current source and unknown category, Alarm volume of one alarm, alarms of an absent server), Ringing alarm (Réveil qui sonne) (9, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (20, including night theme choice, Default alarm volume and Language).
+- Brightness (Luminosité) (7), Night (Nuit) (10), Turn off when idle (Éteindre au repos) (2), Battery level (Niveau de batterie) (2): the pages opened from Settings.
+- Date and time (Date et heure) (12), About (À propos) (7): the pages and their sub-pages.
+- Turned off (Éteint) (8): the off view by day and by night, with and without a next alarm.
+- Battery (Batterie) (10): the indicator on the Clock and on the other pages, low, not responding, at night and when turned off.
 - Pressed states (9): each kind of target at rest and pressed (section 3).
 The Alarm volume screen is reached from the alarm editor and from Settings, Language from Settings.
 - Keyboard (18): Wi-Fi password (empty, typing with key popup, masked, revealed, 63 characters), pages "123" and "#+=", numeric pad and its error, in English, French and +30%.
@@ -250,7 +254,7 @@ Shown only when the battery module answers, or the device configuration says the
 - On battery: on the Clock, a pill at top 340, 48 high, with icon and "On battery"; every other page shows the icon alone, 64×32, right 24, in the 88 px header band.
 - Low (20 % or less): "Battery low", and only then the backlight is lowered. The light-sensor thresholds do not change.
 - Level: "Bar" is a battery icon filled with one to three segments (one is low); "Percentage" adds " · 60 %" to the pill, approximate, in steps of 10. Never a level while charging.
-- Low banner, 80 high: top 316 on the Clock, 624 on other pages. "Battery low" and "Plug in, or the 06:45 alarm may not ring", or without alarm "Plug in the device". As with "No network": it stays on the Clock while not plugged in; on other pages a touch closes it and it returns on the Clock.
+- Low banner, 80 high: top 316 on the Clock, where it takes the place of the pill, 624 on other pages. "Battery low" and "Plug in, or the 06:45 alarm may not ring", or without alarm "Plug in the device". As with "No network": it stays on the Clock while not plugged in; on other pages a touch closes it and it returns on the Clock.
 - Night: the indication only on battery or low, in the theme colour, no banner, no extra light. It sits between the date and the next alarm, at top 440 (48 high).
 - Off screen: the "On battery" line at top 520 (48 high, icon 28), the low banner at top 516.
 - A configured module that does not answer: "Battery not responding" on the day Clock, icon with "?".

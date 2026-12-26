@@ -87,7 +87,7 @@ With a sheet open, Back closes the sheet and stays on the page. While a queue tr
 ## 3. Kit and tokens (`kit/kit.css`)
 - Targets: `--touch` 88 px; rows `.row.m` 100 px, `.row.l` 120 px.
 - Text: body 28 px, artist 32 px, title 36 px, clock 200 px, Off screen clock 240 px (digits
-  and ":" only). Cantarell.
+  and ":" only), plus 230, 220 and 210 px for the wake-up animation (section 5). Cantarell.
 - Spacing `--gap` 24 px; radius 20 px.
 - Background: blurred cover art, `--shade` .6, `--vignette` .55, `--base` #1a1214. Cards `--card` rgba(0,0,0,.30) or `--card-solid` #1f1618.
 - Text `--fg` #fff, `--fg-dim` white .92, `--line` white .18, `--disc` white .16.
@@ -257,7 +257,9 @@ The player is off in the LMS sense (player power). The screen shows the Off cloc
 - The 240 px size is new: the embedded font needs only the digits and ":" at that size.
 - No button, no menu key, no other information except the battery (below).
 - Day and night follow the same rule as the Clock: by day white on the dark plain background, at night the theme colour on #000.
-- The whole screen wakes the player. The first touch turns it on and shows the normal Clock; it activates nothing else and does not restart the music.
+- The whole screen wakes the player. The first touch turns it on and goes to the normal Clock
+  through the wake-up animation (section 5); at night it shows the day Clock. It activates nothing
+  else and does not restart the music.
 - A knob turn does the same (the turn that wakes changes no volume).
 - The player turns off by itself after the delay of "Turn off when idle", or from the menu: a power key at the top left of the menu header, opposite the close key, accessible name "Turn off". The six menu rows are unchanged.
 - The alarm rings from the Off screen.
@@ -534,7 +536,31 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
 - A very short tap stays visible for at least 120 ms; a fade lasts at most 150 ms.
 
 ## 5. Rendering rules without a GPU
-- To and from the Off screen: a clean cut in one image, no zoom and no fade.
+- From the Off screen to the Clock (wake-up, proposed in round 16): 400 ms, plus 100 ms for the
+  background when paused. Nothing is scaled or rotated. Figures at 720×720, times from the touch,
+  "ease" = ease-out cubic.
+  - At night the first frame switches to the day colours and the plain day background.
+  - Time: its centre slides from y 300 to 156, ease over 0 to 300 ms. Its size steps down with the
+    progress p of that slide: 240 px below .2, 230 below .45, 220 below .7, 210 below .92, then
+    200. The embedded font needs the digits and ":" at these sizes, weight 200.
+  - Date: top 444 to 264, with the time, same curve.
+  - Cards: left from 120 to 360 ms, right from 160 to 400 ms, ease; top 480 to 400 while the
+    opacity goes from 0 to 1. Opaque #120d0e over the plain background while there is no cover
+    background, their usual veil once it is shown.
+  - Menu key: fades in from 280 to 400 ms. Next alarm line of the Off screen: fades out from 0
+    to 120 ms. With no alarm there is no line and nothing else changes.
+  - Cover background (paused only): never during the movement. A half-way image at 400 ms, the
+    full one at 500 ms, as on a cover change; while playing, Now Playing rules are unchanged.
+- From the Clock to the Off screen (by hand or by itself): the same in reverse, 250 ms. The cover
+  background is cut to plain in the first frame; cards leave in 150 ms, the menu key in 100 ms;
+  the time and date take 250 ms, sizes stepping back up; the alarm line fades in from 150 to
+  250 ms. At night the night colours apply at the end.
+- Sizes of the time: 240, 230, 220, 210, 200 px at 720×720; 160, 153, 147, 140, 133 px at
+  480×480 (positions and travel × 2/3); 200, 192, 183, 175, 167 px at 1024×600 (times × 5/6, end
+  positions are those of the Clock of the wide layout). Durations do not change.
+- A touch during either animation ends it at once, on its end screen, and does nothing else. A
+  knob turn on the Off screen starts the wake-up without changing the volume. A ringing alarm or
+  the night Clock cuts it and shows at once, as for a page slide.
 - Background blur precomputed once per track (static image), never recomputed during animation.
 - No moving translucent panel; only opaque surfaces slide.
 - No animated zoom or rotation of the cover art.
@@ -592,6 +618,11 @@ Round 9 (280 screens): the layout check goes from 63 deviations to 135. The 72 n
 Round 10 (294 screens): the layout check goes from 135 deviations to 212. The 77 new ones are expected: rows scrolled past the bottom edge, the 2 s banner over the duration of a row, the non-square screens themselves, and targets under 88 px on them, scaled with the screen (keys 79 px at 800×480; at 1280×400 keys 50 px, the "Play all" row and the track rows 56 px high).
 
 Not done: contrast measured separately on the French and +30% variants (same colours as English), rendering on the Cortex-A7 target, real Slint/LVGL fonts, real LMS data, animation performance.
+
+The wake-up animation (section 5) is not measured on the board. About 16 frames at 25 ms are
+expected; the cards cost the most. If frames are too long: first show the cards in place, without
+their slide; then one change of time size at mid-course (240 to 200 px, no extra size); last, the
+clean cut.
 
 ## 8. Open questions
 1. Dark red night theme: #b81c1c is to be judged in the dark on the real screen.

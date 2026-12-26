@@ -375,3 +375,10 @@ The human chose A on every point ([feedback-14.md](feedback-14.md)).
 - B2-A: the bar is the battery icon itself, one to three segments, and the percentage goes in
   steps of 10; a gauge under the word (B2-B) rejected.
 - G2-A: "Battery level" in the "Screen" group of Settings; the "Device" group (G2-B) rejected.
+
+## Proposed (R16): animation between the Off screen and the Clock
+Asked with the answers to round 14 (V2). Variant A recommended: 400 ms, the time slides and
+shrinks through three embedded in-between sizes (230, 220, 210), the cards rise while fading in;
+reverse in 250 ms. Variant B: one jump from 240 to 200 px at mid-course. Cost not measured on the
+board.
+

@@ -146,6 +146,7 @@ Measures at 720×720.
 - The list starts 108 px under the top of the action row, with 100 px rows every 103 px.
 - Banner 672×88 at (24, 608).
 - Pressed: the row takes a white frame, a key a white ring.
+- 800×480 and 1280×400: as long as the app shows a centred square on these screens, the header follows the scale of that square and scrolls with the list; the two layouts below apply to a future layout using the full width.
 - 800×480: cover 200 at (24, 96), text under it from y 306 on 304 px (the name may take two lines); action row at (340, 96), 454 px wide; list from y 199, 460 px wide.
 - 1280×400: cover 200 at (24, 96), text at (248, 112) on 320 px; action row at (590, 96), 690 px wide; list from y 199, 690 px wide.
 
@@ -174,6 +175,8 @@ They apply to the whole application, Back and the transport keys included.
 | Playback pill | plate rgba(0,0,0,.45) | plate rgba(255,255,255,.34) |
 | Sheet segment | rgba(255,255,255,.14), or --fg fill when selected | --fg fill, text #1a1214 |
 | Queue mode key | rgba(255,255,255,.16) | rgba(255,255,255,.34), inset 4 px --fg outline |
+| "Play all" row | no fill | `--disc` fill, inset 4 px --fg outline |
+| Shuffle and "Add to end" keys of an opened list | rgba(255,255,255,.16) | rgba(255,255,255,.34), inset 4 px --fg outline |
 | Search field | field | rgba(255,255,255,.3) fill, inset 4 px --fg outline |
 
 No pressed state is drawn for the black screens (night, ringing) beyond the white and amber keys of this
@@ -393,7 +396,7 @@ The banner of section 3 appears on each volume change and leaves 2 s after the l
 ### Playback modes
 
 - A choice in the "Playback" sheet applies at once; the sheet stays open.
-- Refused or unanswered: the old value, no longer greyed, and the "Couldn’t do that" banner. With the sheet open the banner stands above it, top at y=192, clear of the segments.
+- Refused or unanswered: the old value, no longer greyed, and the "Couldn’t do that" banner. With the sheet open the banner stands above it, top at y=192, clear of the segments; "Playlist saved", when it comes while the sheet is open, stands at the same place.
 - A queue key advances one state per touch: repeat off, one, all; shuffle off, tracks, albums.
 - Rest: pill and keys show the values of the player.
 - Waiting: during a move, and while a change is not confirmed, greyed.
@@ -518,7 +521,7 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
 - The total duration is rounded to the nearest minute, 1 at least: "{m} min" under an hour, "{h} h {mm}" from an hour on, minutes on two digits ("1 h 04"), in both languages.
 - The durations arrive about 0.5 s after the rest. Their place is reserved, nothing moves, and nothing replaces them if they do not arrive ("13 tracks" alone).
 - A folder with subfolders has no reliable track count or duration: its header shows the folder name and the folder icon, and the row of actions stays.
-- At 720×720 and 480×480 the header and the row scroll with the list; once the name is off screen it shows in the page header. At 800×480 and 1280×400 the header is on the left and fixed.
+- At 720×720 and 480×480 the header and the row scroll with the list; once the name is off screen it shows in the page header. At 800×480 and 1280×400 the header is on the left and fixed; as long as the app shows a centred square on these screens, it scrolls there too.
 - Without a GPU: the header cover is an opaque thumbnail at its final size, no blurred shadow is animated, and no translucent panel scrolls over the list.
 - With the server lost, only the header and its keys are greyed. The rows below stay readable, not greyed.
 

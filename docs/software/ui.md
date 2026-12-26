@@ -675,6 +675,22 @@ after a short page and change the scroll length. The entries of a node follow th
 order, not the weight that Jive sorts by on the client. The root menu is read up to 10 pages
 (1000 entries), with a log warning past that.
 
+**A list played whole.** A level opened from the row of an album, a playlist or a folder keeps what
+that row said of it: name, artist, cover, and its `play` and `add` commands (`MenuItem::opened`,
+[lms.md](lms.md#playing-a-whole-list)). No other level has a header, nor any in the source picker of
+the alarms. `top()` is the header to show, `whole(what)` sends one of its three actions. They are
+`Run`s of the Browse lane: they replace a page being read, which is asked again after, and a row tapped
+while one is under way makes its answer stale. They change the queue, so the queue holds its own edits
+back as for a `play` ([Editing the queue](#editing-the-queue)).
+
+**How long it plays.** `next_durations()` asks for it once the first rows are there, on a lane of its
+own, one page of `MENU_PAGE` at a time and 10 pages at most: a longer list shows its number of tracks
+alone. So does a list with a track LMS has no duration for, a page LMS refuses, or a count that is not
+the one of the rows: a part would be taken for the whole. An answer counts for the level it was asked
+for and only while it is the one shown. What failed is asked again when the server is back, and all of
+it when the list read again has another number of tracks. A folder shows a number of tracks only when
+every row is one; past its first page, only once the durations have found nothing else in it.
+
 A refused request (`Busy` from a full queue) is reported with `refused()` and handled as a
 failure of what it asked. A failure is logged with the server's text; the screen never shows
 that text, only catalogue strings.
@@ -704,8 +720,20 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   shows its last rows. The home keeps its place too. Opened again, Browse starts at the top of
   the home. The height is that of the window size at the time: a desktop window resized in
   between comes back on another row.
-- **Covers**: asked from `Thumbnails` for the rows in view only, at the side the layout draws
-  them (row or grid cell); an image is kept for the rows of the window and dropped with them.
+- **Header of an opened list**: it is above the rows in the same `Flickable`, and scrolls with them at
+  every size. Its height is `lead` in `browse.slint`. One place turns a scroll position into
+  a row, `report()`, which takes that height off first; the pages asked, the rows built and the letters
+  follow from it. A tap needs no conversion: a row knows its index. The place kept for Back is a height
+  scrolled, header included. Once the name is under the header of the page, it takes the place of
+  "Album", "Playlist" or "Folder" there. The header shows from the first frame, with the skeletons; the
+  place of the cover, of the number of tracks and of the duration is reserved, so nothing moves when
+  they come. It goes with the rows when the list cannot be read.
+- **Actions of an opened list**: greyed while one is under way, while the queue can take no edit, on an
+  empty list and with the server or the network lost. "Play all" and the shuffle open Now Playing when
+  LMS has answered, if Browse is still the page shown; "Add to end" stays there with its banner. All
+  banners are those of the sheets.
+- **Covers**: asked from `Thumbnails` for the header and for the rows in view only, at the side the
+  layout draws them (header, row or grid cell); an image is kept for the rows of the window and dropped with them.
   A row not read yet, or a cover not arrived, shows a skeleton; a missing cover the note.
 - **Titles**: two lines then an ellipsis, in rows and under grid covers.
 - **Banner**: the bottom banner covers the end of the list instead of shrinking it. While it is
@@ -1001,7 +1029,10 @@ would all be replayed once it answers again, a Next skipping several tracks.
 
 In the session ([lms.md](lms.md#expected-behavior)):
 
-- LMS commands run through `Client::perform`, one at a time, in the order they were sent.
+- LMS commands run through `Client::perform`, one at a time, in the order they were sent. The
+  durations of a list are the exception: they leave in their turn, then are awaited beside the commands
+  that follow, so a key pressed meanwhile is sent at once. A new request for durations gives up the one
+  under way.
   The Cometd stream, the volume of the knob and the cover fetches are other arms of the same
   `select!`: a slow command delays none of them.
 - While the connection is not `Connected`, a command is answered `NotConnected` at once, so
@@ -1024,7 +1055,8 @@ of the track length LMS reported; nothing is sent without a length.
 #### Tickets and answers
 
 Each request carries a `Ticket { lane, seq }`. A screen holds one `Tickets` per lane
-(`Transport`, `Browse`, `Queue`, `Playlist`, `Alarms`, `ItemMenu`, `ItemRun`, `Repeat`, `Shuffle`); `issue()` gives the next `seq`, increasing, and
+(`Transport`, `Browse`, `Queue`, `Playlist`, `Alarms`, `ItemMenu`, `ItemRun`, `Repeat`, `Shuffle`,
+`Durations`); `issue()` gives the next `seq`, increasing, and
 `is_latest(ticket)` tells whether an answer is for the latest request of that lane. The
 answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the bridge, which
 coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not

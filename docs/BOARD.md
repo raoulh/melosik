@@ -98,6 +98,7 @@ task file goes to `archive/tasks/`.
 | [SQ-130](tasks/SQ-130.md) | System: an update installs on the board | merged (PR #101) | SQ-9 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: agree to a real update of the board, both slots one after the other (`scratch/SQ-130/notes.md`), with an image of the main of that day |
 | [SQ-128](tasks/SQ-128.md) | UI: on the board, a frame draws only what changed | merged (PR #96) | - | implementer | reviewer, embedded-reviewer | ⏸ | human: tearing by eye and sound during slides, once an image carries SQ-122 and SQ-128 |
 | [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
+| [SQ-137](tasks/SQ-137.md) | The app knows the state of its battery, and tells its UI | sq-137-battery-state | — | implementer | reviewer, embedded-reviewer | 🔨 | the indicator and the lower light come in later tasks |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

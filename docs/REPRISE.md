@@ -535,7 +535,8 @@ State as of 2026-12-26.
 
 ## Next launchable tasks
 - Code, in progress: SQ-105 (save the queue as a playlist). Then SQ-124 (repeat and shuffle),
-  SQ-125 (play a whole list) and SQ-121 (search), one after the other: they change the same files. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+  SQ-125 (play a whole list) and SQ-121 (search), one after the other: they change the same files.
+  SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come

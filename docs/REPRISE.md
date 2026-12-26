@@ -540,6 +540,8 @@ State as of 2026-12-26.
   SQ-121, in that order.
 
 ## Next launchable tasks
+- System, in progress: SQ-130, an update installs on the board (mount point and compressor of the
+  bundle). It touches `src/system/` and `software/system.md` only.
 - Code, next: SQ-125 (play a whole list), then SQ-121 (search), one after the other: they
   change the same files.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.

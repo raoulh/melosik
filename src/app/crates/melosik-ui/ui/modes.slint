@@ -160,7 +160,8 @@ component Segment inherits ModeKey {
     height: Theme.touch;
     gap: Theme.mo-seg-gap;
     two-lines: true;
-    inert: root.dim;
+    // Its pressed look over itself would only thicken its corners.
+    inert: root.dim || root.chosen;
     opacity: root.dim ? Theme.al-locked-key : 1;
     background: root.chosen ? Theme.fg : Theme.skeleton;
     press-fill: Theme.fg;

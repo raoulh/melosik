@@ -724,8 +724,15 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   "Couldn’t load this list", "Couldn’t play" or "Couldn’t do that", or "Server unreachable"
   when no server answers. The screen has no add key, so it has no add string. The
   "No network" banner covers the list as on the other pages, and says that the list stays.
-- **Spinner**: it redraws at every frame, so it exists only while it can be seen: not on
-  another page, nor under the menu or the ring screen.
+- **Spinner**: a static ring and an arc of a quarter turn that goes round by 12 steps, one
+  every 90 ms, about a turn a second. The arc is a `Path` whose two ends are computed from the
+  step: the software renderer ignores `transform-rotation` and `transform-scale`, so nothing
+  turns by a transform, and a test refuses one in any `.slint` file. A `Timer` of the window
+  advances the step, not `animation-tick()`, which asks for a frame at the rate of the screen:
+  between two steps nothing is drawn and the event loop sleeps, and a step repaints the square
+  of the spinner alone. The timer stops when no spinner is seen: another page, a page sliding,
+  the menu, a sheet, a confirmation page, the keyboard over its field, the ring screen, the
+  screen asleep. A spinner still in sight there stands still.
 - **Leaving**: at the end of the slide to another page, `Browse::leave` drops the pending
   request and the last failure, so the server coming back asks nothing for a hidden page; the
   rows, the images and the wanted covers are released; nothing is prefetched outside Browse.
@@ -1782,6 +1789,7 @@ Scenes (`--scene`, default `all`, one after the other):
 | `tick` | the same page, its elapsed time and its played part | each second of playback |
 | `uncover` | the same page, from a track to one without a cover, then back; the background is mixed by the code of the app | a track without a cover |
 | `sheet` | the sheet of an item at its full height, three keys and more rows than it shows, rises and falls over a page of rows under its veil, with the animation of the app | menu of an item |
+| `spinner` | the spinner alone on a plain ground, a step every 90 ms as in the app | a list, a cover or a network on its way; only the CPU counts |
 
 `fade` and `bars` go back and forth at the speed of the theme tokens but draw a new step at
 every frame, where the app draws only 8 and 16: their fps is what the board can do, not what the

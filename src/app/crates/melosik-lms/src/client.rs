@@ -978,7 +978,8 @@ mod tests {
 
     #[test]
     fn a_playlist_of_the_same_file_is_not_replaced_unasked() {
-        let row = |file: &str| json!({"id": 1, "playlist": "Hells", "url": format!("file:///l/{file}")});
+        let row =
+            |file: &str| json!({"id": 1, "playlist": "Hells", "url": format!("file:///l/{file}")});
         let first = json!({"count": 2, "playlists_loop": [row("a.m3u")]});
         let second = json!({"count": 2, "playlists_loop": [row("AC%20DC.m3u")]});
         let (saved, sent) = saving(vec![folder(), first, second], false);

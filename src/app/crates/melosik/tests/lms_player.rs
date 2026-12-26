@@ -4033,3 +4033,124 @@ async fn a_player_that_found_no_server_joins_the_one_chosen_on_the_screen() {
         () = script => {}
     }
 }
+
+/// The playlists of the server titled `title`, by id, with how many tracks each has.
+async fn playlists(c: &Client<HyperTransport>, title: &str) -> Vec<(String, u64)> {
+    let args = ["playlists", "0", "50"].map(String::from).to_vec();
+    let r = c.server_request(args).await.unwrap();
+    let mut found = Vec::new();
+    for p in r["playlists_loop"].as_array().into_iter().flatten() {
+        if p["playlist"] != title {
+            continue;
+        }
+        let id = p["id"].to_string().replace('"', "");
+        let args = [
+            "playlists",
+            "tracks",
+            "0",
+            "50",
+            &format!("playlist_id:{id}"),
+        ]
+        .map(String::from)
+        .to_vec();
+        let tracks = c.server_request(args).await.unwrap();
+        found.push((id, tracks["count"].as_u64().unwrap()));
+    }
+    found
+}
+
+/// Sets the playlist folder of the server, which starts a scan of it, and waits for its end:
+/// LMS saves nothing while it scans.
+async fn playlist_folder(c: &Client<HyperTransport>, path: &str) {
+    let args = ["pref", "playlistdir", path].map(String::from).to_vec();
+    c.server_request(args).await.unwrap();
+    scanned(c).await;
+}
+
+async fn scanned(c: &Client<HyperTransport>) {
+    poll_until("end of the scan", RESTART_TIMEOUT, || async {
+        let args = ["serverstatus", "0", "0"].map(String::from).to_vec();
+        c.server_request(args)
+            .await
+            .is_ok_and(|r| r["rescan"].is_null())
+    })
+    .await;
+}
+
+/// A new name, a taken one, names LMS changes, a scan, and folders missing or not writable.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_queue_is_saved_as_a_playlist_of_the_server() {
+    use melosik_core::QueueSaved::{self, Exists, NoFolder, NotWritten, Saved, Scanning};
+
+    async fn save(c: &Client<HyperTransport>, name: &str, replace: bool) -> QueueSaved {
+        let action = LmsAction::QueueSave {
+            name: name.into(),
+            replace,
+        };
+        match c.perform(&action).await {
+            Ok(Reply::QueueSaved(saved)) => saved,
+            other => panic!("{name:?}: {other:?}"),
+        }
+    }
+
+    let bench = bench();
+    let player = Player::start(&bench, 76);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    let args = ["pref", "playlistdir", "?"].map(String::from).to_vec();
+    let r = c.server_request(args).await.unwrap();
+    let first = r["_p2"].as_str().unwrap().to_owned();
+    let _restore = Undo::new(&bench, player.mac, &["pref", "playlistdir", &first]);
+
+    request(&c, &["playlist", "clear"]).await;
+    request(&c, &["playlist", "add", "/music/album/01.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
+
+    playlist_folder(&c, "").await;
+    assert_eq!(save(&c, "Melosik bench", false).await, NoFolder);
+
+    // A folder any user can write in the server's container, then one only root can.
+    playlist_folder(&c, "/tmp").await;
+    // LMS titles a playlist by the name it keeps for the file.
+    let names = [
+        ("Melosik bench", "Melosik bench"),
+        ("Melosik AC/DC: live", "Melosik AC DC  live"),
+        ("Melosik été 🎵", "Melosik été 🎵"),
+    ];
+    for (name, file) in names {
+        assert_eq!(save(&c, name, false).await, Saved, "{name}");
+        let kept = playlists(&c, file).await;
+        assert!(matches!(kept[..], [(_, 2)]), "{name}: {kept:?}");
+    }
+
+    request(&c, &["playlist", "delete", "1"]).await;
+    for (name, file) in names {
+        assert_eq!(save(&c, name, false).await, Exists, "{name}");
+        let kept = playlists(&c, file).await;
+        assert!(matches!(kept[..], [(_, 2)]), "{name}, unasked: {kept:?}");
+        assert_eq!(save(&c, name, true).await, Saved, "{name}");
+        let kept = playlists(&c, file).await;
+        assert!(matches!(kept[..], [(_, 1)]), "{name}, replaced: {kept:?}");
+    }
+
+    c.server_request(vec!["rescan".into()]).await.unwrap();
+    assert_eq!(save(&c, "Melosik scan", false).await, Scanning);
+    scanned(&c).await;
+    assert_eq!(playlists(&c, "Melosik scan").await, []);
+
+    playlist_folder(&c, "/srv").await;
+    assert_eq!(save(&c, "Melosik lost", false).await, NotWritten);
+
+    // Deleted with their folder set, or their files would stay.
+    playlist_folder(&c, "/tmp").await;
+    for file in names.map(|(_, file)| file).iter().chain(&["Melosik lost"]) {
+        for (id, _) in playlists(&c, file).await {
+            let args = ["playlists", "delete", &format!("playlist_id:{id}")];
+            c.server_request(args.map(String::from).to_vec())
+                .await
+                .unwrap();
+        }
+    }
+    playlist_folder(&c, &first).await;
+}

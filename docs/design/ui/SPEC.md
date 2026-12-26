@@ -1,6 +1,6 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
-Visual reference: `current.html` (356 screens, openable via `file://`), `kit/kit.css` (tokens and components).
+Visual reference: `current.html` (363 screens, openable via `file://`), `kit/kit.css` (tokens and components).
 Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
@@ -307,7 +307,9 @@ The player is off in the LMS sense (player power). The screen shows the Off cloc
   through the wake-up animation (section 5); at night it shows the day Clock. It activates nothing
   else and does not restart the music.
 - A knob turn does the same (the turn that wakes changes no volume).
-- The player turns off by itself after the delay of "Turn off when idle", or from the menu: a power key at the top left of the menu header, opposite the close key, accessible name "Turn off". The menu tiles below are not affected.
+- The player turns off by itself after the delay of "Turn off when idle", or from the menu: a power
+  key at the top left of the menu header, opposite the close key, accessible name "Turn off". The
+  menu tiles below are not affected.
 - The alarm rings from the Off screen.
 - Other sizes: the same centred column, scaled (160 px time at 480×480, 200 px at 1024×600).
 

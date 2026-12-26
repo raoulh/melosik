@@ -214,6 +214,8 @@ State as of 2026-12-26.
   install is still to be done: [software/system.md](software/system.md).
   An opened album, playlist or folder can be played whole, shuffled or added to the queue (SQ-125):
   [software/ui.md](software/ui.md), "Header of an opened list".
+  The boot shows Melosik's logo and the light rises from dark to its last level (SQ-135):
+  [software/system.md](software/system.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -402,6 +404,7 @@ State as of 2026-12-26.
 - SQ-124: the steps of `scratch/SQ-124/notes.md`: pill, sheet, queue keys, "Playlist saved".
 - SQ-130: say yes to a real update of the board, then the steps of `scratch/SQ-130/notes.md`.
 - SQ-125: the steps of `scratch/SQ-125/notes.md`: header of a list, play all, shuffle, add to end.
+- SQ-135: the steps of `scratch/SQ-135/notes.md`: logo, dark start, rise of the light, way back.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -548,9 +551,8 @@ State as of 2026-12-26.
   the grouped settings, brightness, night, date and time, About, the battery and the off view.
 
 ## Next launchable tasks
-- Code, in progress: SQ-132 (spinners), SQ-134 (standby with LMS), SQ-135 (logo and backlight at
-  boot); then SQ-131 (menu of an item) and SQ-121 (search), one after the other: they change the
-  same files.
+- Code, in progress: SQ-132 (spinners), SQ-134 (standby with LMS); then SQ-131 (menu of an item) and
+  SQ-121 (search), one after the other: they change the same files.
 - Code of the rounds 11 to 14, one task each, to write from the SPEC: the settings a device declares
   and the grouped list, brightness and night, date and time, About, the battery on screen, the off
   view. SQ-137 (state of the battery) and SQ-138 (command that sets the clock) are in progress.

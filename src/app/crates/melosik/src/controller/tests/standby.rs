@@ -493,6 +493,20 @@ async fn only_play_turns_the_power_on_first() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_durations_of_a_list_leave_the_standby_alone() {
+    joined(false, async |b| {
+        b.heard();
+        b.commands.send(durations(1)).await.unwrap();
+        settle().await;
+        assert_eq!(answered(&b.posted), [(Lane::Durations, 1, true)]);
+        assert!(b.powers().is_empty());
+        assert!(b.in_standby());
+        assert_eq!(b.heard(), [], "no music asked");
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_power_refused_to_the_music_is_its_failure() {
     joined(false, async |b| {
         b.lms.refuse(Some("power"));

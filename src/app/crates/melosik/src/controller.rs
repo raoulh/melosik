@@ -682,7 +682,7 @@ where
                             if let Some(left) = commands.durations.replace(request.ticket) {
                                 post(failed(left, LmsFailure::Expired));
                             }
-                            durations.set(run(&rpc, request).fuse());
+                            durations.set(run(&rpc, request, Ok(())).fuse());
                         } else {
                             tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
                             commands.in_flight = Some(request.ticket);

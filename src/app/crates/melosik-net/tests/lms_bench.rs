@@ -1379,9 +1379,11 @@ async fn off_in_the_second_track(c: &Client<HyperTransport>, play: &MenuCommand)
     queue_is(c, "play", &[A, B, C, D], Some(0)).await;
     done(c, LmsAction::QueuePlay(1)).await;
     playing_from(c, Duration::from_millis(1)).await;
-    done(c, LmsAction::Seek(Duration::from_secs(15))).await;
+    // Far from the end: squeezelite has decoded this 30 s track about 10 s before it ends, and
+    // LMS then drops a paused track it has been asked to seek in for the next one.
+    done(c, LmsAction::Seek(Duration::from_secs(8))).await;
     // Past the seek: LMS stops what still buffers instead of pausing it.
-    playing_from(c, Duration::from_secs(17)).await;
+    playing_from(c, Duration::from_secs(10)).await;
     c.power(false).await.unwrap();
     tokio::time::sleep(Duration::from_secs(1)).await;
     let np = c.now_playing().await.unwrap();
@@ -1456,7 +1458,7 @@ async fn what_starts_the_music_in_standby() {
             LmsAction::Next,
             LmsAction::QueuePlay(2),
             LmsAction::Previous,
-            LmsAction::Seek(Duration::from_secs(20)),
+            LmsAction::Seek(Duration::from_secs(12)),
         ] {
             off_in_the_second_track(&c, &play).await;
             if woken {
@@ -1471,7 +1473,7 @@ async fn what_starts_the_music_in_standby() {
                 np.power == Some(true),
                 np.mode == PlayMode::Play,
                 queue(&c).await.current,
-                np.elapsed >= Duration::from_secs(15),
+                np.elapsed >= Duration::from_secs(8),
             );
             eprintln!("{row:?} {:?}", np.elapsed);
             seen.push(row);
@@ -1487,12 +1489,12 @@ async fn what_starts_the_music_in_standby() {
             row(false, "Next", true, true, 2, false),
             row(false, "QueuePlay(2)", true, true, 2, false),
             row(false, "Previous", true, true, 0, false),
-            row(false, "Seek(20s)", false, false, 1, true),
+            row(false, "Seek(12s)", false, false, 1, true),
             row(true, "Play", true, true, 1, true),
             row(true, "Next", true, true, 2, false),
             row(true, "QueuePlay(2)", true, true, 2, false),
             row(true, "Previous", true, false, 1, false),
-            row(true, "Seek(20s)", true, false, 1, true),
+            row(true, "Seek(12s)", true, false, 1, true),
         ]
     );
 }

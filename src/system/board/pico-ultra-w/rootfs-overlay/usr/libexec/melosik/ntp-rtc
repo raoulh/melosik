@@ -3,6 +3,15 @@
 # but only once ntpd has cleared its unsync flag: writing it on a step or stratum change, the
 # first sync included, lets the local alarm keep the right time across a power cut that comes
 # sooner.
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+# Tells `clock status` that the time comes from the network. It holds the number of ntpd, which
+# may have been stopped meanwhile: it does not wait for this script.
+SYNCED=$ROOT/run/ntp-synced
 case "$1" in
-	step | stratum) exec /sbin/hwclock -w -u ;;
+	step | stratum)
+		echo "$PPID" >"$SYNCED"
+		exec "$ROOT/sbin/hwclock" -w -u
+		;;
+	unsync) rm -f "$SYNCED" ;;
 esac

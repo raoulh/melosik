@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::*;
-use melosik_core::MenuInput;
+use melosik_core::{MenuInput, OpenedKind};
 
 fn command(cmd: &str, params: &[(&str, &str)], paged: bool) -> MenuCommand {
     MenuCommand {
@@ -1492,4 +1492,444 @@ fn the_last_level_of_a_list_another_page_opened_stays_when_the_page_may_not_be_l
         assert_eq!(b.depth(), 1 - closed);
         assert!(b.leaves());
     }
+}
+
+/// The row of an album, as LMS gives it in a list of albums.
+fn album_row(id: &str) -> MenuItem {
+    let list = |cmd: &str| {
+        let params = [("cmd", cmd), ("album_id", id)];
+        command("playlistcontrol", &params, false)
+    };
+    let go = [("mode", "tracks"), ("album_id", id)];
+    MenuItem {
+        text: format!("Album {id}\nArtist {id}"),
+        icon: Some(CoverRef::Artwork(id.to_owned())),
+        actions: vec![
+            (ActionKind::Go, command("browselibrary items", &go, true)),
+            (ActionKind::Play, list("load")),
+            (ActionKind::Add, list("add")),
+        ],
+        ..MenuItem::default()
+    }
+}
+
+#[test]
+fn a_list_keeps_what_its_row_said_of_it() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    assert_eq!(b.opened(), None);
+    menu_answer(&mut b, &cmd, listing(vec![album_row("1"), album_row("2")]));
+    assert_eq!(b.opened(), None);
+    let cmd = b.open(1).unwrap();
+    let kept = b.opened().unwrap().clone();
+    assert_eq!(kept.kind, OpenedKind::Album);
+    assert_eq!(
+        (kept.name.as_str(), kept.artist.as_deref()),
+        ("Album 2", Some("Artist 2"))
+    );
+    assert_eq!(kept.cover, Some(CoverRef::Artwork("2".into())));
+    assert!(kept.play.params.contains(&("album_id".into(), "2".into())));
+    menu_answer(&mut b, &cmd, page(0, 4));
+    assert_eq!(b.opened(), Some(&kept));
+    b.back();
+    assert_eq!(b.opened(), None);
+}
+
+#[test]
+fn a_list_no_row_opened_has_no_header() {
+    let mut b = at_home(3);
+    let list = command(
+        "browselibrary items",
+        &[("mode", "tracks"), ("album_id", "1")],
+        true,
+    );
+    b.open_list("Album 1".into(), &list);
+    assert_eq!(b.opened(), None);
+    b.enter_list("Album 1".into(), list);
+    assert_eq!(b.opened(), None);
+    b.enter();
+    b.open_home(HomeEntry::Library);
+    assert_eq!((b.depth(), b.opened()), (1, None));
+}
+
+#[test]
+fn a_list_where_a_sound_is_picked_has_no_header() {
+    let mut b = picking(vec![album_row("1")]);
+    let cmd = b.open(0).unwrap();
+    assert_eq!((b.depth(), b.opened()), (2, None));
+    menu_answer(&mut b, &cmd, page(0, 4));
+    assert_eq!(b.opened(), None);
+}
+
+/// The page of an album, its tracks read: 150 of them fill more than one page.
+fn in_album(tracks: u32) -> Browse {
+    album_holding(page(0, tracks))
+}
+
+fn album_holding(tracks: MenuPage) -> Browse {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    let mut row = album_row("1");
+    row.actions[1].1.next_window = Some("nowPlaying".into());
+    row.actions[2].1.next_window = Some("parent".into());
+    menu_answer(&mut b, &cmd, listing(vec![row]));
+    let cmd = b.open(0).unwrap();
+    menu_answer(&mut b, &cmd, tracks);
+    b
+}
+
+const WHOLE: [Whole; 3] = [Whole::Play, Whole::Shuffle, Whole::Add];
+
+fn takes_none(b: &mut Browse) {
+    for what in WHOLE {
+        assert!(!b.takes(what), "{what:?}");
+        assert_eq!(b.whole(what), None, "{what:?}");
+    }
+}
+
+#[test]
+fn the_header_runs_the_commands_of_the_row() {
+    for (what, runs) in [
+        (Whole::Play, "load"),
+        (Whole::Shuffle, "load"),
+        (Whole::Add, "add"),
+    ] {
+        let mut b = in_album(4);
+        assert!(b.takes(what));
+        let cmd = b.whole(what).unwrap();
+        assert_eq!(ticket(&cmd).lane, Lane::Browse);
+        let command = match (what, action_of(&cmd)) {
+            (Whole::Shuffle, LmsAction::PlayShuffled(command)) => command,
+            (Whole::Play | Whole::Add, LmsAction::Menu { command, .. }) => command,
+            (_, other) => panic!("{what:?}: {other:?}"),
+        };
+        let of = |key: &str, value: &str| (key.to_owned(), value.to_owned());
+        assert_eq!(command.params, [of("cmd", runs), of("album_id", "1")]);
+        assert!(!command.paged);
+        let edit = match what {
+            Whole::Shuffle => Edit::ShuffledLoad(ticket(&cmd)),
+            _ => Edit::Change(ticket(&cmd)),
+        };
+        assert_eq!(b.edits(), Some(edit));
+        assert_eq!(b.waiting(), None, "no row was tapped");
+    }
+}
+
+#[test]
+fn what_the_server_says_of_a_whole_list_is_told_once() {
+    let done = || Outcome::Done {
+        next_window: Some("nowPlaying".into()),
+    };
+    let refused = || LmsFailure::Failed("no".into());
+    let failed = |why| Outcome::Said(Said::Failed(why));
+    for (what, result, outcome) in [
+        (Whole::Play, Ok(LmsReply::Done), done()),
+        (Whole::Shuffle, Ok(LmsReply::Done), done()),
+        // The row says "parent", which would leave the album.
+        (Whole::Add, Ok(LmsReply::Done), Outcome::Said(Said::Added)),
+        (
+            Whole::Shuffle,
+            Ok(LmsReply::InOrder),
+            failed(LmsFailure::Failed("the list was not shuffled".into())),
+        ),
+        (Whole::Play, Err(refused()), failed(refused())),
+        (
+            Whole::Add,
+            Err(LmsFailure::Expired),
+            failed(LmsFailure::Expired),
+        ),
+    ] {
+        let mut b = in_album(4);
+        let cmd = b.whole(what).unwrap();
+        takes_none(&mut b);
+        assert!(answer(&mut b, &cmd, result));
+        assert_eq!(b.take_outcome(), Some(outcome), "{what:?}");
+        assert_eq!(b.take_outcome(), None);
+        assert_eq!(b.edits(), None);
+        assert_eq!(b.depth(), 2);
+        assert!(WHOLE.iter().all(|&what| b.takes(what)));
+    }
+}
+
+#[test]
+fn a_list_plays_whole_before_its_tracks_are_known_but_not_once_known_empty() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    menu_answer(&mut b, &cmd, listing(vec![album_row("1")]));
+    let cmd = b.open(0).unwrap();
+    assert!(b.takes(Whole::Play));
+    menu_answer(&mut b, &cmd, page(0, 0));
+    assert!(b.opened().is_some());
+    takes_none(&mut b);
+}
+
+#[test]
+fn a_page_on_its_way_is_asked_again_after_the_whole_list() {
+    let mut b = in_album(300);
+    b.set_window(150, 5);
+    let late = b.next_command().unwrap();
+    let cmd = b.whole(Whole::Add).unwrap();
+    assert_eq!(b.next_command(), None);
+    assert!(!menu_answer(&mut b, &late, page(100, 300)));
+    answer(&mut b, &cmd, Ok(LmsReply::Done));
+    let again = b.next_command().unwrap();
+    assert_eq!(action_of(&again), action_of(&late));
+}
+
+#[test]
+fn a_tapped_track_holds_the_header_and_a_list_without_one_takes_nothing() {
+    let mut tracks = page(0, 4);
+    tracks.items.iter_mut().for_each(|t| t.track = true);
+    let mut b = album_holding(tracks);
+    let cmd = b.open(2).unwrap();
+    takes_none(&mut b);
+    answer(&mut b, &cmd, Ok(LmsReply::Done));
+    assert!(b.takes(Whole::Play));
+    b.back();
+    takes_none(&mut b);
+    b.back();
+    takes_none(&mut b);
+}
+
+#[test]
+fn a_row_without_an_add_leaves_that_key_out() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    let mut row = album_row("1");
+    row.actions.pop();
+    menu_answer(&mut b, &cmd, listing(vec![row]));
+    b.open(0).unwrap();
+    assert!(b.takes(Whole::Play) && b.takes(Whole::Shuffle));
+    assert!(!b.takes(Whole::Add));
+    assert_eq!(b.whole(Whole::Add), None);
+}
+
+#[test]
+fn nothing_is_sent_for_a_whole_list_without_the_server() {
+    let mut b = in_album(4);
+    assert!(b.apply(&UiUpdate::Network(false)));
+    takes_none(&mut b);
+    assert!(b.apply(&UiUpdate::Network(true)));
+    assert!(b.takes(Whole::Play));
+    assert!(b.apply(&UiUpdate::Connection(ConnectionState::Disconnected)));
+    takes_none(&mut b);
+    let connected = UiUpdate::Connection(ConnectionState::Connected {
+        version: "9".into(),
+    });
+    assert!(b.apply(&connected));
+    assert!(b.takes(Whole::Play));
+}
+
+fn only_tracks(offset: u32, total: u32) -> MenuPage {
+    let mut level = page(offset, total);
+    level.items.iter_mut().for_each(|t| t.track = true);
+    level
+}
+
+/// Answers a request for durations: `read` tracks of a minute each.
+fn minutes(b: &mut Browse, cmd: &UiCommand, total: u32, read: u32) -> bool {
+    let sum = Some(Duration::from_secs(60) * read);
+    let page = melosik_core::Durations { total, read, sum };
+    b.durations(LmsAnswer {
+        ticket: ticket(cmd),
+        result: Ok(LmsReply::Durations(page)),
+    })
+}
+
+fn length(b: &Browse) -> Option<u64> {
+    let length = b.top().unwrap().length;
+    length.map(|d| d.as_secs() / 60)
+}
+
+fn starts_at(cmd: &UiCommand) -> u32 {
+    match action_of(cmd) {
+        LmsAction::Durations { start, count, .. } => {
+            assert_eq!(*count, MENU_PAGE);
+            *start
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_durations_of_a_list_are_added_up_over_its_pages() {
+    let mut b = in_album(230);
+    for (start, read) in [(0, 100), (100, 100), (200, 30)] {
+        assert_eq!(length(&b), None);
+        let cmd = b.next_durations().unwrap();
+        assert_eq!(ticket(&cmd).lane, Lane::Durations);
+        assert_eq!(starts_at(&cmd), start);
+        assert_eq!(b.next_durations(), None, "one at a time");
+        assert!(minutes(&mut b, &cmd, 230, read));
+        assert!(!minutes(&mut b, &cmd, 230, read), "answered twice");
+    }
+    assert_eq!(length(&b), Some(230));
+    assert_eq!(b.next_durations(), None);
+}
+
+#[test]
+fn a_list_too_long_or_empty_or_not_read_asks_no_durations() {
+    assert_eq!(in_album(0).next_durations(), None);
+    assert!(in_album(1000).next_durations().is_some());
+    let mut b = in_album(1001);
+    assert_eq!(b.next_durations(), None);
+    assert_eq!(b.top().unwrap().tracks, Some(1001));
+
+    let mut b = at_home(3);
+    assert_eq!(b.next_durations(), None);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    menu_answer(&mut b, &cmd, listing(vec![album_row("1")]));
+    assert_eq!(b.next_durations(), None, "no header");
+    let cmd = b.open(0).unwrap();
+    assert_eq!(b.next_durations(), None, "its rows come first");
+    menu_answer(&mut b, &cmd, page(0, 4));
+    assert!(b.next_durations().is_some());
+}
+
+#[test]
+fn what_lms_does_not_know_leaves_the_number_of_tracks_alone() {
+    let known = melosik_core::Durations {
+        total: 4,
+        read: 4,
+        sum: Some(Duration::from_secs(60)),
+    };
+    for result in [
+        Err(LmsFailure::Failed("no".into())),
+        Err(LmsFailure::Expired),
+        Ok(LmsReply::Done),
+        Ok(LmsReply::Durations(melosik_core::Durations {
+            sum: None,
+            ..known
+        })),
+        Ok(LmsReply::Durations(melosik_core::Durations {
+            total: 5,
+            ..known
+        })),
+        Ok(LmsReply::Durations(melosik_core::Durations {
+            read: 0,
+            ..known
+        })),
+    ] {
+        let mut b = in_album(4);
+        let cmd = b.next_durations().unwrap();
+        let answer = LmsAnswer {
+            ticket: ticket(&cmd),
+            result: result.clone(),
+        };
+        assert!(!b.durations(answer), "{result:?}");
+        assert_eq!((b.top().unwrap().tracks, length(&b)), (Some(4), None));
+        assert_eq!(b.next_durations(), None, "not in a loop, {result:?}");
+        assert_eq!(b.status(), Status::Ready);
+        // The server is back: what failed is asked again.
+        b.apply(&UiUpdate::Network(false));
+        assert_eq!(b.next_durations(), None);
+        b.apply(&UiUpdate::Network(true));
+        assert!(b.next_durations().is_some(), "{result:?}");
+    }
+    let mut b = in_album(4);
+    b.next_durations().unwrap();
+    b.durations_refused();
+    assert_eq!((length(&b), b.next_durations()), (None, None));
+}
+
+#[test]
+fn late_durations_never_land_on_another_list() {
+    let mut b = in_album(230);
+    let first = b.next_durations().unwrap();
+    assert!(minutes(&mut b, &first, 230, 100));
+    let late = b.next_durations().unwrap();
+    b.back();
+    assert!(!minutes(&mut b, &late, 230, 100));
+    // The same list opened again starts over.
+    let cmd = b.open(0).unwrap();
+    menu_answer(&mut b, &cmd, page(0, 230));
+    assert!(!minutes(&mut b, &late, 230, 100));
+    let cmd = b.next_durations().unwrap();
+    assert_eq!(starts_at(&cmd), 0);
+    assert_eq!(length(&b), None);
+    b.leave();
+    assert!(!minutes(&mut b, &cmd, 230, 100));
+    assert_eq!(b.next_durations(), None);
+}
+
+#[test]
+fn a_list_covered_by_another_ends_its_sum_once_shown_again() {
+    let mut b = in_album(130);
+    let first = b.next_durations().unwrap();
+    assert!(minutes(&mut b, &first, 130, 100));
+    let late = b.next_durations().unwrap();
+    b.open_list("Over it".into(), &command("radios", &[], true));
+    assert!(!minutes(&mut b, &late, 130, 30));
+    b.back();
+    let cmd = b.next_durations().unwrap();
+    assert_eq!(starts_at(&cmd), 100);
+    assert!(minutes(&mut b, &cmd, 130, 30));
+    assert_eq!(length(&b), Some(130));
+}
+
+#[test]
+fn a_list_that_changed_is_timed_again() {
+    let mut b = in_album(4);
+    let cmd = b.next_durations().unwrap();
+    minutes(&mut b, &cmd, 4, 4);
+    for (total, expected) in [(4, Some(4)), (3, None)] {
+        b.reread();
+        let cmd = b.next_command().unwrap();
+        menu_answer(&mut b, &cmd, page(0, total));
+        assert_eq!(length(&b), expected, "{total}");
+    }
+    // The answer on its way counts the tracks of before.
+    let late = b.next_durations().unwrap();
+    b.reread();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(0, 2));
+    assert!(!minutes(&mut b, &late, 3, 3));
+    let cmd = b.next_durations().unwrap();
+    assert!(minutes(&mut b, &cmd, 2, 2));
+    assert_eq!(length(&b), Some(2));
+}
+
+#[test]
+fn a_long_folder_counts_its_tracks_once_their_durations_say_it_holds_no_other() {
+    let folder = |level: MenuPage| {
+        let mut b = at_home(3);
+        let cmd = b.open_home(HomeEntry::Radios).unwrap();
+        let mut row = album_row("1");
+        row.actions[0].1 = command("browselibrary items", &[("mode", "bmf")], true);
+        for (_, whole) in &mut row.actions[1..] {
+            whole.params.push(("folder_id".into(), "9".into()));
+        }
+        menu_answer(&mut b, &cmd, listing(vec![row]));
+        let cmd = b.open(0).unwrap();
+        menu_answer(&mut b, &cmd, level);
+        assert_eq!(b.opened().unwrap().kind, OpenedKind::Folder);
+        b
+    };
+    assert_eq!(folder(page(0, 4)).next_durations(), None, "it holds others");
+    let mut b = folder(only_tracks(0, 130));
+    let cmd = b.next_durations().unwrap();
+    minutes(&mut b, &cmd, 130, 100);
+    assert_eq!(b.top().unwrap().tracks, None);
+    let cmd = b.next_durations().unwrap();
+    minutes(&mut b, &cmd, 130, 30);
+    assert_eq!(
+        (b.top().unwrap().tracks, length(&b)),
+        (Some(130), Some(130))
+    );
+}
+
+#[test]
+fn durations_hold_up_no_page_and_no_key() {
+    let mut b = in_album(300);
+    b.next_durations().unwrap();
+    b.set_window(150, 5);
+    let page = b.next_command().unwrap();
+    assert_eq!(ticket(&page).lane, Lane::Browse);
+    assert!(b.takes(Whole::Play));
+    assert!(b.whole(Whole::Play).is_some());
+
+    let mut b = picking(vec![album_row("1")]);
+    let cmd = b.open(0).unwrap();
+    menu_answer(&mut b, &cmd, only_tracks(0, 4));
+    assert_eq!(b.next_durations(), None);
 }

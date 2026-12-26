@@ -92,7 +92,7 @@ task file goes to `archive/tasks/`.
 | [SQ-121](tasks/SQ-121.md) | UI: search in Browse | sq-121-search | SQ-90, SQ-104, SQ-120, SQ-125 | implementer | reviewer, ui-reviewer | 📋 | the Search rows have been inert since the Browse screen, and no task said so; R1-B |
 | [SQ-123](tasks/SQ-123.md) | UI: the volume banner between the two keys of the header | merged (PR #99) | SQ-115, SQ-120, SQ-122 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the banner on the board, `scratch/SQ-123/notes.md`, with the next image |
 | [SQ-124](tasks/SQ-124.md) | Repeat and shuffle, on Now playing and on the Queue | merged (PR #100) | SQ-104, SQ-120, SQ-122, SQ-123 | implementer | reviewer, ui-reviewer | ⏸ | human: repeat, shuffle and "Playlist saved" on the board (`scratch/SQ-124/notes.md`) |
-| [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | sq-125-play-all | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | 📋 | L1-A of round 10 |
+| [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | merged (PR #102) | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | ⏸ | human: play all, shuffle and add to end on the board (`scratch/SQ-125/notes.md`) |
 | [SQ-126](tasks/SQ-126.md) | Square corners for the glass of the screen, assumed values listed before each print | merged (PR #92) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: measure both sides of the glass (stop above 84.2 mm), then lay it in the filed face or in the new one (`scratch/SQ-126/notes.md`) |
 | [SQ-129](tasks/SQ-129.md) | Image: the default sound device opens | merged (PR #97) | SQ-119, SQ-127 | implementer-light | reviewer | ⏸ | human: the trial of `scratch/SQ-129/notes.md` with the amp and the bridge plugged in; its kernel is in the image on the board since 2026-12-26 |
 | [SQ-130](tasks/SQ-130.md) | System: an update installs on the board | merged (PR #101) | SQ-9 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: agree to a real update of the board, both slots one after the other (`scratch/SQ-130/notes.md`), with an image of the main of that day |
@@ -968,6 +968,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     and the value of `mountprefix` is not looked at in a good image (near l.574);
   - `software/system.md` (near l.528) cites notes that are not in the repository;
   - `test_bundle.sh` reads the superblock with `od` in the byte order of the host: x86 and ARM only;
+- Play a whole list, left out of SQ-125 (reviews in `scratch/SQ-125/`; the other findings are in
+  the task files of SQ-131 and SQ-133):
+  - LMS answers one request at a time: a touch right after a large folder opens may wait behind a
+    page of lengths, to time on the board;
+  - `browse.rs`: the bound of ten pages has no name, and a page of lengths that fails is only
+    logged at debug level;
+  - an artist has no header on "All songs", and the shuffle refused by Random Play is covered by
+    unit tests only.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

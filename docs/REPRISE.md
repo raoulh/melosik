@@ -212,6 +212,8 @@ State as of 2026-12-26.
   [software/ui.md](software/ui.md#playback-modes).
   An update installs on the board (SQ-130): RAUC mounts under `/run`, the bundle is zstd; a real
   install is still to be done: [software/system.md](software/system.md).
+  An opened album, playlist or folder can be played whole, shuffled or added to the queue (SQ-125):
+  [software/ui.md](software/ui.md), "Header of an opened list".
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -399,6 +401,7 @@ State as of 2026-12-26.
 - SQ-105: the steps of `scratch/SQ-105/notes.md`: a new name, the same name again, a long one.
 - SQ-124: the steps of `scratch/SQ-124/notes.md`: pill, sheet, queue keys, "Playlist saved".
 - SQ-130: say yes to a real update of the board, then the steps of `scratch/SQ-130/notes.md`.
+- SQ-125: the steps of `scratch/SQ-125/notes.md`: header of a list, play all, shuffle, add to end.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -544,9 +547,9 @@ State as of 2026-12-26.
   SQ-121, in that order.
 
 ## Next launchable tasks
-- Code, in progress: SQ-125 (play a whole list), SQ-132 (spinners), SQ-134 (standby with LMS),
-  SQ-135 (logo and backlight at boot); then SQ-131 (menu of an item) and SQ-121 (search), one
-  after the other: they change the files of SQ-125.
+- Code, in progress: SQ-132 (spinners), SQ-134 (standby with LMS), SQ-135 (logo and backlight at
+  boot); then SQ-131 (menu of an item) and SQ-121 (search), one after the other: they change the
+  same files.
 - Mockups, in progress: SQ-133 (settings of the device, date and time, about) and SQ-136 (wide
   screens). Their files are on their branches until they are merged.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.

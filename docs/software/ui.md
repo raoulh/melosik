@@ -301,8 +301,9 @@ changed is drawn, then copied to the screen ([Display path](#display-path)).
   half-way image takes one pass over the bytes of the background shown: the UI thread does it
   once, at the first step, when the fade is seen and a background is shown. From the middle of
   the fade, the page has its plain color alone. The `uncover` scene of the bench measures that
-  change. Only one of its 32 frames does the pass, so its maximum is the figure to read: 72.9 ms
-  through DRM on the board ([figures](#display-path-2026-12-26)).
+  change. Only one of its 32 frames does the pass, so its maximum, 72.9 ms through DRM on the board
+  ([figures](#display-path-2026-12-26)), is an upper bound for that frame: other scenes reach as
+  much without the pass.
 - **Three rectangles.** Slint's partial renderer keeps three dirty rectangles and merges the
   others into the one that grows least, in the order of the elements. The order of the elements
   of Now Playing keeps the texts, the times and the bar in small separate rectangles; moving one
@@ -1679,8 +1680,7 @@ copy of Slint's `linuxkms` backend ([why, and how to update it](../../src/app/ve
 - A frame that changes the whole page, such as a page slide, is drawn and copied whole: the copy
   adds 3.6 ms at 720×720 ([figures](#display-path-2026-12-26)).
 - Memory: one more frame, 2 MiB at 720×720 and 4.5 MiB at 1080×1080.
-- `/dev/fb0`, a desktop window and a DRM driver whose buffers are not write-combined keep
-  Slint's own path.
+- `/dev/fb0` and a desktop window keep Slint's own path.
 - `SLINT_KMS_NO_SHADOW_BUFFER`, set to any value, turns it off, to compare on the board.
 
 ## Measurements
@@ -2050,7 +2050,7 @@ figures of `fade`, `bars`, `slide` and `grid`, taken from the run of 2026-12-25,
 
 `melosik-bench`, mean / 95th percentile / max in ms per frame, and CPU of the process. `change` is
 the change of track of the app, `uncover` the change from a title with a cover to one without
-(20 s), `tick` its update of the elapsed time each second:
+(20 s), `tick` the update of the elapsed time each second:
 
 | Scene | Published | CPU | Display path | CPU |
 |---|---|---|---|---|
@@ -2097,12 +2097,13 @@ touches. Frames per swipe, then mean and max time per frame:
 | Swipe | Published | Display path |
 |---|---|---|
 | During the playback | 4 to 5, 67 to 76 ms, max 82 to 96 ms | 6 to 7, 38 to 44 ms, max 45 to 51 ms |
-| 3.3 s after a change of track | | 5 to 6, 41 to 48 ms, max 45 to 60 ms |
-| 20 s after a change of track | | 6, 41 to 45 ms, max 46 to 56 ms |
+| 3.3 s after a change of track | not measured | 5 to 6, 41 to 48 ms, max 45 to 60 ms |
+| 20 s after a change of track | not measured | 6, 41 to 45 ms, max 46 to 56 ms |
 
-3.3 s after a change, the cover of the next track is being prepared: that does not hinder the
-swipe. In pause the values are close with the display path: 6 to 7 frames, 39 to 42 ms on average,
-max 43 to 56 ms.
+3.3 s after a change, the cover of the next track is being prepared: that hinders the swipe little.
+In pause the values are close with the display path: 6 to 7 frames, 39 to 42 ms on average, max 43
+to 56 ms. These frame counts come from another run and another script than those of the slides
+above: do not compare them.
 
 Drawing a page slide straight in the screen buffer was tried and dropped: it is worth it only for
 flat pages, without a translucent part, and the slides of the app show more frames with the copy.

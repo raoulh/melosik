@@ -35,6 +35,8 @@ pub const FUTURE_SLACK: Duration = Duration::from_secs(86_400);
 pub const SAME_ALARM: Duration = Duration::from_secs(30);
 /// An alarm due within this keeps its id: the server could still be replacing it when it rings.
 pub const ABOUT_TO_RING: Duration = Duration::from_secs(60);
+/// The server says that a power command ended its snooze within this, the next poll included.
+pub const POWER_ECHO: Duration = Duration::from_secs(10);
 /// Longest `url` kept with an alarm, in bytes.
 pub const MAX_URL: usize = MAX_ALARM_URL;
 
@@ -270,6 +272,9 @@ pub enum AlarmInput {
     /// The screen asked the server for something that may play: what plays from now on is not
     /// left over from an alarm.
     Asked,
+    /// This device is sending a power command to the server, which ends its own snooze on any of
+    /// them: that one was not ended by anybody.
+    PowerAsked,
     /// The last `SetRtcWake` or `ClearRtcWake` failed: nothing is armed.
     RtcFailed,
     /// The system time zone changed.
@@ -418,6 +423,8 @@ pub struct Scheduler {
     aside: Option<Snoozed>,
     told: Option<Told>,
     owed: Owed,
+    /// When this device last sent a power command, until an end of snooze is put down to it.
+    power_asked: Option<SystemTime>,
     server_snooze: Option<Duration>,
     default_volume: Option<u8>,
     /// What the RTC was last asked to do: `Some(None)` cleared, `None` unknown.
@@ -471,6 +478,7 @@ impl Scheduler {
             aside,
             told: None,
             owed: Owed::default(),
+            power_asked: None,
             server_snooze: saved
                 .snooze_s
                 .map(Duration::from_secs)
@@ -708,6 +716,7 @@ impl Scheduler {
             AlarmInput::Stop => self.stop(&mut out),
             AlarmInput::Untold(untold) => self.untold(untold, now, &mut out),
             AlarmInput::Asked => self.owed.asked = Some(now),
+            AlarmInput::PowerAsked => self.power_asked = Some(now),
             AlarmInput::RtcFailed => {
                 self.armed = None;
                 self.rtc_retry = Some(now + RTC_RETRY);
@@ -856,8 +865,13 @@ impl Scheduler {
                 self.end_ring(out);
             }
             (ServerAlarmState::Snoozed, ServerAlarmState::Idle) if seen && (ring || snoozed) => {
-                tracing::info!("alarm: ended on the server");
-                self.stop(out);
+                let power = self.power_asked.take();
+                if power.is_some_and(|t| now.duration_since(t).is_ok_and(|d| d < POWER_ECHO)) {
+                    tracing::info!("alarm: snooze ended on the server by the power, kept here");
+                } else {
+                    tracing::info!("alarm: ended on the server");
+                    self.stop(out);
+                }
             }
             _ => {}
         }

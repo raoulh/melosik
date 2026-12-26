@@ -104,8 +104,9 @@ async fn full_after_a_hung_write(light: impl FnOnce(&Bed)) {
 struct Bed {
     lux: Option<watch::Sender<Option<f32>>>,
     ringing: watch::Sender<Option<Ringing>>,
+    standby: watch::Sender<bool>,
     activity: Arc<Activity>,
-    posts: Arc<Mutex<Vec<(u64, bool)>>>,
+    posts: Arc<Mutex<Vec<(u64, AmbientView)>>>,
     kept: Arc<Mutex<Vec<u8>>>,
     task: JoinHandle<()>,
     start: Instant,
@@ -119,6 +120,7 @@ impl Bed {
     fn with(toml: &str, from: Zoned, backlight: Option<Box<dyn Backlight>>) -> Self {
         let (lux, lux_rx) = watch::channel(None);
         let (ringing, ringing_rx) = watch::channel(None);
+        let (standby, standby_rx) = watch::channel(false);
         let activity = Arc::new(Activity::default());
         let posts = Arc::new(Mutex::new(Vec::new()));
         let start = Instant::now();
@@ -130,6 +132,7 @@ impl Bed {
             Senses {
                 lux: lux_rx,
                 ringing: ringing_rx,
+                standby: standby_rx,
                 activity: activity.clone(),
             },
             backlight,
@@ -139,13 +142,14 @@ impl Bed {
                     panic!("{update:?}");
                 };
                 let at = start.elapsed().as_secs();
-                seen.lock().unwrap().push((at, view.asleep));
+                seen.lock().unwrap().push((at, view));
             },
             move |percent| keep.lock().unwrap().push(percent),
         ));
         Self {
             lux: Some(lux),
             ringing,
+            standby,
             activity,
             posts,
             kept,
@@ -154,8 +158,17 @@ impl Bed {
         }
     }
 
-    fn posts(&self) -> Vec<(u64, bool)> {
+    fn views(&self) -> Vec<(u64, AmbientView)> {
         self.posts.lock().unwrap().clone()
+    }
+
+    /// Whether the night Clock is on, for the tests without standby.
+    fn posts(&self) -> Vec<(u64, bool)> {
+        let night = |view| view == AmbientView::NightClock;
+        self.views()
+            .into_iter()
+            .map(|p| (p.0, night(p.1)))
+            .collect()
     }
 
     /// Without the first second, where the first tick and a first reading come in any order.
@@ -370,7 +383,7 @@ fn the_first_frame_follows_the_time() {
         let UiUpdate::Ambient(view) = first(&rules, &at(12, 1, hour, 0)) else {
             panic!("not the ambient");
         };
-        assert_eq!(view.asleep, asleep, "{hour}:00");
+        assert_eq!(view == AmbientView::NightClock, asleep, "{hour}:00");
     }
 }
 
@@ -535,4 +548,99 @@ async fn a_touch_during_a_hung_write_lights_the_screen_when_the_driver_is_back()
         bed.activity.touched();
     })
     .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn standby_shows_the_day_clock_by_day_without_a_level_of_its_own() {
+    use AmbientView::{Awake, DayClock};
+    let light = FakeBacklight::new(100).at(100);
+    let bed = Bed::with(BY_TIME, at(12, 1, 12, 0), Some(Box::new(light.clone())));
+    sleep(S(10)).await;
+    bed.standby.send_replace(true);
+    sleep(S(10)).await;
+    assert!(!bed.activity.touched(), "a touch by day acts at once");
+    sleep(S(70)).await;
+    bed.standby.send_replace(false);
+    sleep(S(5)).await;
+    assert_eq!(
+        bed.views(),
+        [
+            (0, Awake),
+            (10, DayClock),
+            (20, Awake),
+            (80, DayClock),
+            (90, Awake)
+        ]
+    );
+    assert_eq!(light.level().unwrap(), 100);
+    assert_eq!(light.levels(), [0; 0], "standby adds no level of its own");
+}
+
+#[tokio::test(start_paused = true)]
+async fn standby_follows_the_start_and_the_end_of_the_night() {
+    use AmbientView::{Awake, DayClock, NightClock};
+    let light = FakeBacklight::new(100).at(100);
+    let bed = Bed::with(BY_TIME, at(12, 1, 21, 59), Some(Box::new(light.clone())));
+    sleep(S(10)).await;
+    bed.standby.send_replace(true);
+    sleep(S(110)).await;
+    assert_eq!(bed.views(), [(0, Awake), (10, DayClock), (60, NightClock)]);
+    assert_eq!(light.level().unwrap(), 5);
+    sleep(S(9 * 3600)).await;
+    assert_eq!(bed.views()[3..], [(9 * 3600 + 60, DayClock)]);
+    assert_eq!(light.level().unwrap(), 100);
+    assert_eq!(
+        bed.kept(),
+        [100, 5, 100],
+        "at the start, then at the changes only"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn at_night_the_first_touch_in_standby_only_lights_the_day_clock() {
+    use AmbientView::{Awake, NightClock};
+    let light = FakeBacklight::new(100).at(5);
+    let bed = Bed::with(BY_TIME, at(12, 1, 23, 0), Some(Box::new(light.clone())));
+    bed.standby.send_replace(true);
+    sleep(S(10)).await;
+    assert_eq!(bed.views(), [(0, NightClock)]);
+    assert!(bed.activity.touched(), "spent on lighting the screen");
+    sleep(S(1)).await;
+    assert_eq!(light.level().unwrap(), 100);
+    assert!(!bed.activity.touched());
+    sleep(S(70)).await;
+    assert_eq!(bed.views()[1..], [(10, Awake), (71, NightClock)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_lights_the_screen_in_standby_and_standby_comes_back() {
+    let light = FakeBacklight::new(100).at(5);
+    let bed = Bed::with(BY_TIME, at(12, 1, 23, 0), Some(Box::new(light.clone())));
+    bed.standby.send_replace(true);
+    sleep(S(10)).await;
+    bed.ring(true);
+    sleep(S(1)).await;
+    assert_eq!(light.level().unwrap(), 100);
+    bed.ring(false);
+    sleep(S(10)).await;
+    assert_eq!(light.level().unwrap(), 5);
+    assert_eq!(bed.views(), [(0, AmbientView::NightClock)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_controller_gone_leaves_standby_as_it_was() {
+    let bed = Bed::with(BY_TIME, at(12, 1, 12, 0), None);
+    bed.standby.send_replace(true);
+    sleep(S(5)).await;
+    let Bed {
+        standby,
+        posts,
+        task,
+        ..
+    } = bed;
+    drop(standby);
+    sleep(S(5)).await;
+    let last = *posts.lock().unwrap().last().unwrap();
+    assert_eq!(last, (0, AmbientView::DayClock));
+    assert!(!task.is_finished());
 }

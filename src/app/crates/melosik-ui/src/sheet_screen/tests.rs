@@ -817,7 +817,13 @@ fn the_alarm_the_night_and_another_page_keep_no_reading_back() {
     // The night and another page leave Browse, which reads nothing once left.
     for (act, reads) in [
         ((|ui| ui.set_ringing(true)) as fn(&AppWindow), true),
-        (|ui| ui.set_asleep(true), false),
+        (
+            |ui| {
+                ui.set_asleep(true);
+                ui.set_at_rest(true);
+            },
+            false,
+        ),
         (|ui| ui.invoke_choose(Page::Clock), false),
     ] {
         // While the sheet closes, then on a sheet that is up.
@@ -1205,7 +1211,10 @@ fn a_press_that_ends_while_a_page_slides_opens_no_menu() {
 fn the_alarm_the_night_and_another_page_drop_the_menu_asked() {
     for act in [
         (|ui| ui.set_ringing(true)) as fn(&AppWindow),
-        |ui| ui.set_asleep(true),
+        |ui| {
+            ui.set_asleep(true);
+            ui.set_at_rest(true);
+        },
         |ui| ui.set_page(Page::Clock),
     ] {
         let rig = Rig::new();

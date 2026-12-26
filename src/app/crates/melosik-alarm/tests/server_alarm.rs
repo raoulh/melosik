@@ -4,12 +4,13 @@ use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use melosik_alarm::{
-    AlarmAction, AlarmConfig, AlarmInput, LocalAlarm, MAX_URL, SAME_ALARM, Saved, Scheduler,
+    AlarmAction, AlarmConfig, AlarmInput, LocalAlarm, MAX_URL, POWER_ECHO, SAME_ALARM, Saved,
+    Scheduler,
 };
 use melosik_core::{SNOOZE_RANGE, ServerAlarm, ServerAlarmState};
 
 use AlarmAction::{Persist, PlayLocal, Ringing, SetRtcWake, StopLocal};
-use AlarmInput::{Boot, Player, Server, ServerStop, Snooze, Stop, Synced, Tick};
+use AlarmInput::{Boot, Player, PowerAsked, Server, ServerStop, Snooze, Stop, Synced, Tick};
 use ServerAlarmState::{Idle, Snoozed};
 
 const SEC: Duration = Duration::from_secs(1);
@@ -170,6 +171,40 @@ fn a_stop_on_the_server_ends_a_pending_snooze() {
     tell(&mut s, Idle, at(7, 1, 0));
     assert!(!s.is_snoozed());
     assert_eq!(next_ring(&mut s, at(7, 1, 0), 60 * MIN), None);
+}
+
+/// Snoozed on both sides at 7:00:10, for the time of the config.
+fn snoozed_both() -> Scheduler {
+    let mut s = ringing_both();
+    s.on_input(Snooze, at(7, 0, 10));
+    tell(&mut s, Snoozed, at(7, 0, 11));
+    s.on_input(Player { playing: false }, at(7, 0, 12));
+    s
+}
+
+#[test]
+fn a_snooze_outlives_the_end_our_own_power_command_gives_it_on_the_server() {
+    let mut s = snoozed_both();
+    s.on_input(PowerAsked, at(7, 1, 0));
+    tell(&mut s, Idle, at(7, 1, 2));
+    assert!(s.is_snoozed());
+    let again = at(7, 0, 10) + OURS;
+    assert_eq!(next_ring(&mut s, at(7, 1, 2), 10 * MIN), Some(again));
+}
+
+#[test]
+fn one_power_command_keeps_one_snooze_and_only_for_a_moment() {
+    let mut s = snoozed_both();
+    s.on_input(PowerAsked, at(7, 1, 0));
+    tell(&mut s, Idle, at(7, 1, 0) + POWER_ECHO);
+    assert!(!s.is_snoozed(), "too old");
+
+    let mut s = snoozed_both();
+    s.on_input(PowerAsked, at(7, 1, 0));
+    tell(&mut s, Idle, at(7, 1, 1));
+    tell(&mut s, Snoozed, at(7, 1, 2));
+    tell(&mut s, Idle, at(7, 1, 3));
+    assert!(!s.is_snoozed(), "already used");
 }
 
 #[test]

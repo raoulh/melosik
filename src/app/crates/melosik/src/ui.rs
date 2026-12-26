@@ -12,8 +12,8 @@ use jiff::Timestamp;
 use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{
-    AlarmDay, AlarmsOwner, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply, NextAlarm,
-    Ringing, SnoozeEnd, UiUpdate,
+    AlarmDay, AlarmsOwner, ButtonId, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply,
+    NextAlarm, Ringing, SnoozeEnd, UiUpdate,
 };
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
@@ -201,7 +201,8 @@ impl Bridge {
 }
 
 /// The knob turns of an input event, to the LMS controller. While `taken`, they go to the
-/// screen only. The turn that lights the screen at night does nothing else.
+/// screen only. The turn that lights the screen at night does nothing else. The standby button
+/// is no touch here: see [`crate::alarm::StandbyButton`].
 pub fn knob_to(
     turns: mpsc::Sender<i32>,
     activity: Arc<Activity>,
@@ -209,10 +210,11 @@ pub fn knob_to(
     bridge: Arc<Bridge>,
 ) -> impl FnMut(&HalEvent) + Send {
     move |event| {
-        let used = matches!(
-            event,
-            HalEvent::Knob { .. } | HalEvent::Button { pressed: true, .. }
-        );
+        let used = match event {
+            HalEvent::Knob { .. } => true,
+            HalEvent::Button { id, pressed } => *pressed && *id != ButtonId::Standby,
+            _ => false,
+        };
         let wakes = used && activity.touched();
         if let HalEvent::Knob { delta } = event
             && !wakes

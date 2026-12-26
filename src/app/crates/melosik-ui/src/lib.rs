@@ -103,6 +103,7 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     show_preview(ui, model);
     ui.set_night(model.night_view(wall));
     ui.set_asleep(model.asleep());
+    ui.set_at_rest(model.at_rest());
     let mut editor = model.editor_view(at);
     editor.days = kept_rows(ui.get_editor().days, editor.days);
     if !editor.open {
@@ -1286,6 +1287,8 @@ mod tests {
     mod night;
     mod press;
 
+    use melosik_core::AmbientView;
+
     use super::*;
 
     mod banner;
@@ -1852,9 +1855,8 @@ mod tests {
         assert_eq!((id.as_str(), spec.volume), ("1", Some(45)));
     }
 
-    fn doze(ui: &AppWindow, model: &RefCell<Model>, asleep: bool) {
-        use melosik_core::{AmbientView, UiUpdate};
-        let update = UiUpdate::Ambient(AmbientView { asleep });
+    fn doze(ui: &AppWindow, model: &RefCell<Model>, ambient: AmbientView) {
+        let update = melosik_core::UiUpdate::Ambient(ambient);
         model.borrow_mut().apply(&update, Duration::ZERO);
         present(ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
         render_capture(ui, 720, 720).unwrap();
@@ -1868,7 +1870,7 @@ mod tests {
         tap(&ui, x, y);
         render_capture(&ui, 720, 720).unwrap();
         tap(&ui, MORE.0, MORE.1);
-        doze(&ui, &model, true);
+        doze(&ui, &model, AmbientView::NightClock);
         assert_eq!(ui.get_page(), Page::Clock);
         let sent = asked(&sink);
         assert!(
@@ -1884,14 +1886,14 @@ mod tests {
         tap(&ui, VOLUME_ROW.0, VOLUME_ROW.1);
         render_capture(&ui, 720, 720).unwrap();
         tap(&ui, MORE.0, MORE.1);
-        doze(&ui, &model, true);
+        doze(&ui, &model, AmbientView::NightClock);
         assert_eq!(ui.get_page(), Page::Clock);
         assert!(!ui.get_editor().open);
         assert!(!ui.get_alarm_volume().for_alarm);
         assert!(asked(&sink).is_empty());
         assert_eq!(knob_uses(&sink), [true, false]);
 
-        doze(&ui, &model, false);
+        doze(&ui, &model, AmbientView::Awake);
         ui.invoke_choose(Page::Alarms);
         render_capture(&ui, 720, 720).unwrap();
         tap(&ui, ROW.0, ROW.1);

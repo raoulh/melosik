@@ -24,6 +24,7 @@ use crate::alarm::TellAlarm;
 use crate::art::ArtHandle;
 use crate::commands::ToLms;
 use crate::knob::{KNOB_HOLD, Knob};
+use crate::power::{POWER_HOLD, Standby};
 use crate::thumbs::Thumbs;
 use crate::waveforms::{Source, Waveforms};
 
@@ -108,6 +109,7 @@ pub struct Screen<C, P> {
     /// None without a screen.
     pub waveforms: Option<Waveforms>,
     pub alarm: TellAlarm,
+    pub standby: Standby,
 }
 
 /// The screens' requests, and the one being performed: whoever drops the session answers it.
@@ -281,6 +283,7 @@ pub async fn follow<T, F, C, P>(
                 }
                 Some(_) = screen.turns.recv() => tracing::debug!("lms: no server, knob notch dropped"),
                 Some(command) = screen.commands.rx.recv() => Commands::refuse(command, &screen.post),
+                press = screen.standby.pressed() => screen.standby.press(press),
             }
             continue;
         };
@@ -382,6 +385,7 @@ where
         thumbs,
         alarm,
         waveforms,
+        standby,
     } = screen;
     let waveforms = waveforms.as_ref();
     let mut read = pin!(Fuse::terminated());
@@ -393,6 +397,9 @@ where
     let mut ahead = pin!(Fuse::terminated());
     let mut volume = pin!(Fuse::terminated());
     let mut hold = pin!(Fuse::terminated());
+    let mut powering = pin!(Fuse::terminated());
+    let mut power_hold = pin!(Fuse::terminated());
+    standby.power.lost();
     let mut serving = pin!(
         join(
             async {
@@ -439,6 +446,9 @@ where
                         knob.lost();
                         volume.set(Fuse::terminated());
                         hold.set(Fuse::terminated());
+                        standby.power.lost();
+                        powering.set(Fuse::terminated());
+                        power_hold.set(Fuse::terminated());
                         again.set(Fuse::terminated());
                         retries.success();
                     }
@@ -565,6 +575,29 @@ where
                 reread = true;
                 None
             }
+            press = standby.pressed() => {
+                standby.press(press);
+                None
+            }
+            result = &mut powering => {
+                match result {
+                    Ok(_) => {
+                        standby.power.answered(true);
+                        power_hold.set(tokio::time::sleep(POWER_HOLD).fuse());
+                    }
+                    Err(e) => {
+                        tracing::warn!("lms: power: {e}");
+                        standby.power.answered(false);
+                        reread = true;
+                    }
+                }
+                None
+            }
+            () = &mut power_hold => {
+                // LMS pushes no status for a power it already had.
+                reread = standby.power.rest();
+                None
+            }
             (ticket, after, result) = &mut perform => {
                 commands.in_flight = None;
                 if let Err(e) = &result {
@@ -592,7 +625,9 @@ where
                 None
             }
             // Not connected, the queue is drained and answered at once rather than kept.
-            Some(command) = commands.rx.recv(), if perform.is_terminated() || !connected(&last.connection) => {
+            Some(command) = commands.rx.recv(), if (perform.is_terminated() && powering.is_terminated())
+                || !connected(&last.connection) =>
+            {
                 match command {
                     ToLms::Perform(request, _) if commands.is_dropped(request.ticket) => {
                         tracing::debug!("lms: item menu closed before its request was sent");
@@ -613,7 +648,12 @@ where
                             if request.action.may_play() {
                                 alarm.asked();
                             }
-                            perform.set(run(&rpc, request).fuse());
+                            let wake = !standby.power.is_on() && needs_power(&request.action);
+                            if wake {
+                                standby.power.rest();
+                                alarm.power_asked();
+                            }
+                            perform.set(run(&rpc, request, wake).fuse());
                         }
                     }
                     ToLms::Reconnect if matches!(last.connection, ConnectionState::Retrying { .. }) => {
@@ -634,12 +674,25 @@ where
         {
             volume.set(set_volume(&rpc, level).fuse());
         }
+        if connected(&last.connection)
+            && powering.is_terminated()
+            && let Some(on) = standby.power.to_send()
+        {
+            tracing::debug!(on, "lms: power");
+            alarm.power_asked();
+            if on {
+                alarm.asked();
+            }
+            power_hold.set(Fuse::terminated());
+            powering.set(rpc.power(on).fuse());
+        }
         let Some(mut np) = fresh else { continue };
         // Whatever a read in flight brings back is older than this.
         latest.cancel();
         again.set(Fuse::terminated());
         retries.success();
         let level = np.volume;
+        let power = np.power;
         let want = np.track.as_ref().and_then(|t| t.cover.clone());
         let after = np.next_cover.clone().filter(|c| want.as_ref() != Some(c));
         composed(&mut np);
@@ -647,6 +700,10 @@ where
         let playing = np.mode != PlayMode::Stop;
         post(UiUpdate::NowPlaying(np));
         if connected(&last.connection) {
+            if let Some(on) = power {
+                standby.power.told(on);
+                standby.show();
+            }
             if let Some(level) = level {
                 if answered {
                     knob.confirmed();
@@ -871,11 +928,30 @@ fn keep_id(action: &mut LmsAction, kept: impl Fn(&str) -> bool) {
     }
 }
 
+/// Whether LMS leaves the power off, or does not play what was asked, when it gets this with the
+/// power off: docs/software/lms.md, "Power".
+fn needs_power(action: &LmsAction) -> bool {
+    matches!(
+        action,
+        LmsAction::Play | LmsAction::Previous | LmsAction::Seek(_)
+    )
+}
+
+/// `wake`: the power goes on first.
 async fn run<T: Transport>(
     rpc: &Client<T>,
     request: LmsRequest,
+    wake: bool,
 ) -> (Ticket, After, Result<LmsReply, LmsFailure>) {
-    let mut result = rpc.perform(&request.action).await;
+    let woken = if wake {
+        rpc.power_on_silently().await
+    } else {
+        Ok(())
+    };
+    let mut result = match woken {
+        Ok(()) => rpc.perform(&request.action).await,
+        Err(e) => Err(e),
+    };
     if let Ok(LmsReply::Menu(page)) = &mut result {
         composed_menu(page);
     }

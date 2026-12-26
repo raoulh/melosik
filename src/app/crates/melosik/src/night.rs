@@ -89,15 +89,23 @@ pub fn first(rules: &NightRules, now: &Zoned) -> UiUpdate {
 }
 
 fn ambient(night: &Night) -> UiUpdate {
-    UiUpdate::Ambient(AmbientView {
-        asleep: night.asleep(),
-    })
+    UiUpdate::Ambient(view(night))
+}
+
+fn view(night: &Night) -> AmbientView {
+    match (night.asleep(), night.at_rest()) {
+        (true, _) => AmbientView::NightClock,
+        (false, true) => AmbientView::DayClock,
+        (false, false) => AmbientView::Awake,
+    }
 }
 
 /// What the night follows. A sender that is gone leaves its last value.
 pub struct Senses {
     pub lux: watch::Receiver<Option<f32>>,
     pub ringing: watch::Receiver<Option<Ringing>>,
+    /// True in standby.
+    pub standby: watch::Receiver<bool>,
     pub activity: Arc<Activity>,
 }
 
@@ -113,6 +121,7 @@ pub async fn run(
     let Senses {
         mut lux,
         mut ringing,
+        mut standby,
         activity,
     } = senses;
     let start = Instant::now();
@@ -120,8 +129,9 @@ pub async fn run(
     let mut dimmer = backlight.map(Dimmer::new);
     let mut ticks = interval(TICK);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let (mut lux_open, mut ringing_open) = (true, true);
-    let mut asleep = None;
+    let (mut lux_open, mut ringing_open, mut standby_open) = (true, true, true);
+    night.standby(*standby.borrow_and_update());
+    let mut shown = None;
     let mut kept = None;
     loop {
         let due = dimmer.as_ref().and_then(|d| d.due(night.glow()?));
@@ -141,15 +151,20 @@ pub async fn run(
                 }
                 Err(_) => lux_open = false,
             },
+            changed = standby.changed(), if standby_open => match changed {
+                Ok(()) => night.standby(*standby.borrow_and_update()),
+                Err(_) => standby_open = false,
+            },
             () = activity.seen.notified() => night.touch(start.elapsed()),
             _ = ticks.tick() => {}
             () = sleep_until(due.unwrap_or(start)), if due.is_some() => {}
         }
         night.update(start.elapsed(), minute_of_day(&now()));
         activity.wakes.store(night.wakes_on_touch(), Relaxed);
-        if asleep != Some(night.asleep()) {
-            asleep = Some(night.asleep());
-            tracing::info!(asleep = night.asleep(), "night");
+        let view = view(&night);
+        if shown != Some(view) {
+            shown = Some(view);
+            tracing::info!(?view, "night");
             post(ambient(&night));
         }
         if let (Some(dimmer), Some(glow)) = (&mut dimmer, night.glow()) {

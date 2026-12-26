@@ -58,6 +58,7 @@ pub struct Night {
     /// Touched less than the idle time ago.
     awake: bool,
     asleep: bool,
+    standby: bool,
     dimmed: u8,
 }
 
@@ -74,6 +75,7 @@ impl Night {
             rang: None,
             awake: false,
             asleep: false,
+            standby: false,
             dimmed: rules.min_percent,
         }
     }
@@ -120,6 +122,14 @@ impl Night {
         self.ringing = ringing;
     }
 
+    /// The touches made before the power went off do not hold the Clock back.
+    pub fn standby(&mut self, on: bool) {
+        if on && !self.standby {
+            self.touched = None;
+        }
+        self.standby = on;
+    }
+
     /// To call after every event and at least every second: `minute` is the local time, in
     /// minutes since midnight.
     pub fn update(&mut self, at: Duration, minute: u16) {
@@ -145,6 +155,11 @@ impl Night {
     /// The night Clock is on, under the alarm screen if an alarm rings.
     pub fn asleep(&self) -> bool {
         self.asleep
+    }
+
+    /// Nothing but a Clock is shown: the night one when asleep, the day one in standby by day.
+    pub fn at_rest(&self) -> bool {
+        self.asleep || (self.standby && !self.awake)
     }
 
     /// The next touch or turn of the knob is spent on lighting the screen.
@@ -579,5 +594,94 @@ mod tests {
         assert_eq!(to(5, 100, false), 10);
         assert_eq!(to(5, 100, true), 100);
         assert_eq!(to(20, 20, false), 20);
+    }
+
+    #[test]
+    fn standby_by_day_is_the_day_clock_at_the_level_of_the_day() {
+        let mut sim = Sim::new(NOON);
+        sim.lux(5, 900.0);
+        assert!(!sim.night.at_rest());
+        sim.night.standby(true);
+        sim.update();
+        assert!(sim.night.at_rest() && !sim.night.asleep());
+        assert_eq!(sim.night.glow(), full(false));
+        assert!(!sim.night.wakes_on_touch(), "a touch acts at once");
+        sim.night.standby(false);
+        sim.update();
+        assert!(!sim.night.at_rest());
+    }
+
+    #[test]
+    fn standby_at_night_does_not_wait_for_the_idle_time() {
+        let mut sim = Sim::asleep();
+        sim.touch();
+        assert!(!sim.night.at_rest());
+        sim.night.standby(true);
+        sim.update();
+        assert!(sim.night.at_rest() && sim.night.asleep());
+        assert_eq!(sim.night.glow(), dim(5));
+        assert!(sim.night.wakes_on_touch());
+    }
+
+    #[test]
+    fn a_touch_leaves_the_clock_of_standby_for_the_idle_time() {
+        for (minute, lux) in [(NOON, 900.0), (MIDNIGHT, 0.0)] {
+            let mut sim = Sim::new(minute);
+            sim.lux(1, lux);
+            sim.night.standby(true);
+            sim.lux(5, lux);
+            sim.touch();
+            assert!(!sim.night.at_rest() && !sim.night.asleep());
+            sim.night.standby(true);
+            sim.lux(59, lux);
+            assert!(!sim.night.at_rest(), "said again, it changes nothing");
+            sim.lux(1, lux);
+            assert!(sim.night.at_rest());
+            assert_eq!(sim.night.asleep(), minute == MIDNIGHT);
+        }
+    }
+
+    #[test]
+    fn the_clock_of_standby_follows_the_night() {
+        let mut sim = Sim::new(21 * 60 + 59);
+        sim.night.standby(true);
+        sim.run(5, |_| None);
+        assert!(sim.night.at_rest() && !sim.night.asleep());
+        sim.minute = 22 * 60;
+        sim.run(1, |_| None);
+        assert!(sim.night.at_rest() && sim.night.asleep());
+        sim.minute = 7 * 60;
+        sim.run(1, |_| None);
+        assert!(sim.night.at_rest() && !sim.night.asleep());
+    }
+
+    #[test]
+    fn a_ring_in_standby_lights_the_screen_and_standby_comes_back() {
+        for (minute, after) in [(NOON, full(false)), (MIDNIGHT, dim(5))] {
+            let mut sim = Sim::new(minute);
+            sim.run(4, |_| None);
+            sim.night.standby(true);
+            sim.update();
+            sim.ring(true);
+            assert_eq!(sim.night.glow(), full(true));
+            assert!(!sim.night.wakes_on_touch());
+            sim.touch();
+            sim.ring(false);
+            assert!(sim.night.at_rest());
+            assert_eq!(sim.night.glow(), after);
+        }
+    }
+
+    #[test]
+    fn leaving_standby_keeps_the_touch_that_asked_for_it() {
+        let mut sim = Sim::asleep();
+        sim.night.standby(true);
+        sim.lux(5, 0.0);
+        sim.touch();
+        sim.night.standby(false);
+        sim.lux(30, 0.0);
+        assert!(!sim.night.at_rest());
+        sim.lux(30, 0.0);
+        assert!(sim.night.asleep());
     }
 }

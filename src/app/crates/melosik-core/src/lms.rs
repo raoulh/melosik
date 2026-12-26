@@ -225,6 +225,8 @@ impl Track {
 pub struct NowPlaying {
     pub player_name: String,
     pub player_connected: bool,
+    /// None when LMS does not tell.
+    pub power: Option<bool>,
     pub mode: PlayMode,
     pub volume: Option<u8>,
     pub elapsed: Duration,

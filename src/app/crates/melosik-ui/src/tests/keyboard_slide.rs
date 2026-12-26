@@ -19,7 +19,7 @@ fn ring(on: bool) -> UiUpdate {
 }
 
 fn asleep() -> UiUpdate {
-    UiUpdate::Ambient(AmbientView { asleep: true })
+    UiUpdate::Ambient(AmbientView::NightClock)
 }
 
 /// The answer of LMS to the name last asked.

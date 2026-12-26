@@ -302,8 +302,8 @@ fn the_knob_is_given_back_while_an_alarm_rings_over_the_keyboard() {
 fn the_night_clock_closes_the_keyboard_and_gives_the_knob_back() {
     let (ui, model, sink) = opened();
     type_in(&ui, &model, "x");
-    for asleep in [true, false] {
-        let night = UiUpdate::Ambient(AmbientView { asleep });
+    for ambient in [AmbientView::NightClock, AmbientView::Awake] {
+        let night = UiUpdate::Ambient(ambient);
         apply(&ui, &model, &night, Duration::ZERO);
         assert_eq!(knob_uses(&sink), [true, false]);
         assert_eq!(ui.get_page(), Page::Clock);

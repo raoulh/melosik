@@ -257,6 +257,45 @@ are not kept after the queue has changed: `playlist_timestamp` in `status` is th
 The fixtures `item_menu_*.json` and `browse_favorites.json` are recorded from the bench server
 (LMS 9.1.2), the `_fr` ones with the server set to French.
 
+## Playing a whole list
+
+Checked on the bench LMS 9.1.2 and in `Slim/Control/Commands.pm` (`playlistcontrolCommand`,
+`playlistShuffleCommand`, `playlistXtracksCommand`) and `Slim/Menu/BrowseLibrary.pm`.
+
+**What a level is made of.** The answer to an opened list holds its rows and their `count`, and nothing
+about the list itself. The row that opened it does: its text (`Album\nArtist` for an album), its cover,
+and its `play` and `add` actions, which take the whole list. `MenuItem::opened`
+(`melosik-core/src/opened.rs`) reads that row and tells the lists that can be played whole:
+
+| List | `go` of its row | `play` and `add` of its row |
+|---|---|---|
+| album | `browselibrary items mode:tracks album_id:<id>` | `playlistcontrol cmd:load\|add album_id:<id>` |
+| playlist | `… mode:playlistTracks playlist_id:<id>` | `… playlist_id:<id>` |
+| folder | `… mode:bmf item_id:<position>` | `… folder_id:<id>` |
+
+Any other row gives nothing: artists, genres, radios, favorites, apps, a search, and "All Songs" of an
+artist, which opens tracks but names no album.
+
+- **`cmd:load`** replaces the queue and plays. It leaves the shuffle mode as it is: with shuffle on,
+  LMS shuffles the list it loads, and the first track is drawn. A folder is taken with its subfolders.
+- **A saved playlist starts where it was left**: with shuffle off, LMS resumes a playlist loaded whole at
+  the track it had reached (`#CURTRACK` in the file). `play_index:0` would prevent it, but with shuffle
+  on it would always play the first track of the list; the command of the row is sent as it is, as "Play
+  now" of its menu does.
+- **`cmd:add`** adds at the end of the queue and leaves playback alone.
+
+**Shuffled.** `playlist shuffle 1`, then the `play` of the row. In this order the list is shuffled as it is
+loaded and the first track that plays is drawn. In the other order the list starts with its own first
+track, which the shuffle then keeps in front. Ten runs of each on an album, a playlist and a folder: a
+drawn track every time in one order, the first of the list every time in the other.
+
+**A track tapped in a list.** The server preference `playtrackalbum` ("play other songs in album", on by
+default) decides. When it is on, the row of an album or of a playlist plays the whole list from that
+track: `playlistcontrol cmd:load … play_index:<n>`. The row of a folder carries `browselibrary playlist
+play … item_id:<position> touchToPlay:<position>`, and LMS finds the other tracks of the folder only when
+the command names a window, `play 0 100 …`. The app sends the command of a row without one, so a track
+tapped in a folder plays alone.
+
 ## Saving the queue as a playlist
 
 `playlist save <name> silent:1`, sent to the player, writes the queue in `<playlistdir>/<name>.m3u`

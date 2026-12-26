@@ -14,6 +14,7 @@ use melosik_core::{
     PlayMode, QueuePage, Repeat, Shuffle,
 };
 use melosik_lms::client::Reply;
+use melosik_lms::slimbrowse::menu_args;
 use melosik_lms::status::STATUS_TAGS;
 use melosik_lms::{Backoff, Client, RpcError, Transport, TransportError};
 use melosik_net::transport::MAX_REPLY;
@@ -611,21 +612,85 @@ async fn row(c: &Client<HyperTransport>, list: &MenuCommand, text: &str) -> Menu
     }
 }
 
-/// The bench album as Browse shows it, and the list of its tracks.
-async fn bench_album(c: &Client<HyperTransport>) -> (MenuItem, MenuCommand) {
+/// The list that the entry `id` of the root menu opens.
+async fn root_list(c: &Client<HyperTransport>, id: &str) -> MenuCommand {
     let action = LmsAction::RootMenu {
         start: 0,
         count: MENU_PAGE,
     };
     let root = menu_page(c, action).await;
-    let albums = root
-        .items
-        .iter()
-        .find(|i| i.id.as_deref() == Some("myMusicAlbums"))
-        .unwrap_or_else(|| panic!("no albums entry in {root:?}"));
-    let album = row(c, &command(albums, ActionKind::Go), "Été à Zürich").await;
+    let entry = root.items.iter().find(|i| i.id.as_deref() == Some(id));
+    let entry = entry.unwrap_or_else(|| panic!("no {id} in {root:?}"));
+    command(entry, ActionKind::Go)
+}
+
+/// The bench album as Browse shows it, and the list of its tracks.
+async fn bench_album(c: &Client<HyperTransport>) -> (MenuItem, MenuCommand) {
+    let albums = root_list(c, "myMusicAlbums").await;
+    let album = row(c, &albums, "Été à Zürich").await;
     let tracks = command(&album, ActionKind::Go);
     (album, tracks)
+}
+
+/// Sets the playlist folder of the server and waits for the scan this starts: LMS saves
+/// nothing while it scans.
+async fn playlist_folder(c: &Client<HyperTransport>, path: &str) {
+    let args = ["pref", "playlistdir", path].map(String::from).to_vec();
+    c.server_request(args).await.unwrap();
+    // LMS 9.1.2 keeps saving in the folder it knew: only a write of this other preference, even
+    // with its own value, makes it forget that one.
+    let forget = serde_json::json!({
+        "id": 1,
+        "method": "slim.request",
+        "params": ["", ["pref", "ignoreInAudioScan", []]],
+    });
+    c.transport()
+        .post("/jsonrpc.js", forget.to_string().into_bytes())
+        .await
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + RESTART_TIMEOUT;
+    loop {
+        let args = ["serverstatus", "0", "0"].map(String::from).to_vec();
+        let answer = c.server_request(args).await;
+        if answer.is_ok_and(|r| r["rescan"].is_null()) {
+            return;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "still scanning");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+const SAVED: &str = "Melosik whole list";
+
+/// The rows of an album, a playlist and a folder that hold the same tracks: A, B, C, D. The
+/// playlist is written in a folder of the container that any user can write.
+async fn whole_lists(c: &Client<HyperTransport>) -> [(&'static str, MenuItem); 3] {
+    let (album, _) = bench_album(c).await;
+    run(c, &command(&album, ActionKind::Play)).await;
+    queue_is(c, "before the save", &[A, B, C, D], Some(0)).await;
+    playlist_folder(c, "/tmp").await;
+    let save = LmsAction::QueueSave {
+        name: SAVED.into(),
+        replace: true,
+    };
+    let saved = c.perform(&save).await.unwrap();
+    assert_eq!(saved, Reply::QueueSaved(melosik_core::QueueSaved::Saved));
+    let playlist = row(c, &root_list(c, "myMusicPlaylists").await, SAVED).await;
+    let folder = row(c, &root_list(c, "myMusicMusicFolder").await, "album").await;
+    [("album", album), ("playlist", playlist), ("folder", folder)]
+}
+
+async fn delete_whole_lists(c: &Client<HyperTransport>, first_folder: &str) {
+    let args = ["playlists", "0", "50"].map(String::from).to_vec();
+    let answer = c.server_request(args).await.unwrap();
+    for p in answer["playlists_loop"].as_array().into_iter().flatten() {
+        if p["playlist"] == SAVED {
+            let id = format!("playlist_id:{}", p["id"].to_string().replace('"', ""));
+            let args = ["playlists", "delete", &id].map(String::from).to_vec();
+            c.server_request(args).await.unwrap();
+        }
+    }
+    playlist_folder(c, first_folder).await;
 }
 
 async fn item_menu(c: &Client<HyperTransport>, of: Option<MenuOf>) -> ItemMenu {
@@ -854,6 +919,85 @@ async fn queue_indexes_follow_a_shuffled_order_and_survive_removals() {
     done(&c, LmsAction::QueueRemove(0)).await;
     queue_is(&c, "remove the only track", &[], None).await;
     mode_is(&c, "remove the only track", PlayMode::Stop).await;
+}
+
+/// The playlist folder the server had, to be given back.
+async fn playlist_folder_set(c: &Client<HyperTransport>) -> String {
+    let args = ["pref", "playlistdir", "?"].map(String::from).to_vec();
+    let folder = c.server_request(args).await.unwrap();
+    folder["_p2"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_track_tapped_in_a_list_plays_the_list_from_it_but_alone_in_a_folder() {
+    let bench = bench();
+    let player = player(&bench, 44);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let first = playlist_folder_set(&c).await;
+    let [album, playlist, folder] = whole_lists(&c).await;
+
+    for (what, list) in [album, playlist] {
+        let track = row(&c, &command(&list, ActionKind::Go), C).await;
+        request(&c, &["playlist", "clear"]).await;
+        run(&c, &command(&track, ActionKind::Play)).await;
+        queue_is(&c, what, &[A, B, C, D], Some(2)).await;
+        mode_is(&c, what, PlayMode::Play).await;
+    }
+
+    // The rows of a folder show the names of the files.
+    let track = row(&c, &command(&folder.1, ActionKind::Go), "03").await;
+    let play = command(&track, ActionKind::Play);
+    request(&c, &["playlist", "clear"]).await;
+    run(&c, &play).await;
+    queue_is(&c, "folder", &[C], Some(0)).await;
+    mode_is(&c, "folder", PlayMode::Play).await;
+    // LMS looks for the other tracks of a folder only in the window it is given.
+    let windowed = MenuCommand {
+        paged: true,
+        ..play
+    };
+    let args = menu_args(&windowed, 0, 100, None).unwrap();
+    c.player_request(args).await.unwrap();
+    queue_is(&c, "folder, in a window", &[A, B, C, D], Some(2)).await;
+    delete_whole_lists(&c, &first).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_whole_list_is_played_added_and_shuffled() {
+    let bench = bench();
+    let player = player(&bench, 45);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let first = playlist_folder_set(&c).await;
+    let lists = whole_lists(&c).await;
+
+    for (what, list) in &lists {
+        let list = list.opened().unwrap_or_else(|| panic!("{what}: {list:?}"));
+        request(&c, &["playlist", "clear"]).await;
+        run(&c, &list.play).await;
+        queue_is(&c, what, &[A, B, C, D], Some(0)).await;
+        mode_is(&c, what, PlayMode::Play).await;
+        pause(&c).await;
+        run(&c, list.add.as_ref().unwrap()).await;
+        queue_is(&c, what, &[A, B, C, D, A, B, C, D], Some(0)).await;
+        mode_is(&c, what, PlayMode::Pause).await;
+
+        // Twelve draws that all give the first track of the list: one chance in 4^12.
+        let mut firsts = Vec::new();
+        for _ in 0..12 {
+            request(&c, &["playlist", "shuffle", "0"]).await;
+            done(&c, LmsAction::PlayShuffled(list.play.clone())).await;
+            let page = queue(&c).await;
+            assert_eq!((page.items.len(), page.current), (4, Some(0)), "{what}");
+            firsts.push(page.items[0].title.clone());
+        }
+        assert!(firsts.iter().any(|t| t != A), "{what}: {firsts:?}");
+        request(&c, &["playlist", "shuffle", "0"]).await;
+    }
+    delete_whole_lists(&c, &first).await;
 }
 
 // The index rules of docs/software/lms.md, "Menu of an item".

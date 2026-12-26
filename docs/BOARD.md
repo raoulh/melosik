@@ -100,7 +100,7 @@ task file goes to `archive/tasks/`.
 | [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
 | [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: look at the animation of the off view (`docs/design/ui/round-16.html`), author name of About |
 | [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
-| [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | sq-134-standby | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | 🔨 | shares the file `backlight` with SQ-135 |
+| [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -994,6 +994,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     reached while the app starts 2 s after the end of the rise, margin to measure on the board;
   - `bin/README.md`: `image_check` and `update_scripts` do not name the backlight checks (needs a
     proposal).
+- Standby, left out of SQ-134 (reviews in `scratch/SQ-134/`):
+  - `UiCommand::Standby` has no screen that sends it yet: the menu key of D-54 will;
+  - a power off from another controller ends a snooze: ask the human whether they accept it;
+  - an alarm that starts while a slow command is under way can be stopped by the second `power 0`;
+  - in standby the output and the amp stay powered: idle hiss and current to judge on the board;
+  - when the first read of the light fails, the level is written in one go: a jump, not a fade;
+  - a seek in standby in the last seconds of a track can move LMS to the next one.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -1014,8 +1021,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a command with a value that is not text or a number is dropped without a log; the arguments are
     cloned for each entry; `has_menu()` clones for a list;
 - Night mode, left out of SQ-84 (reviews in `scratch/SQ-84/`):
-  - an app restarted at night shows the day Clock at 100 % for `idle_s`: start asleep when the
-    first reading, or the window, says night;
   - `backlight.min_percent` above 20 without `night.max_percent` refuses the start (the message
     names both keys): take the larger of the two as the default;
   - `Zoned::now` runs on the io thread at every event; the alarm reads its zone off it;

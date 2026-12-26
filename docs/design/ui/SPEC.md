@@ -50,6 +50,17 @@ next to them; section 9 is the complete table.
 | R9 P1-B keys | Repeat and shuffle keys at the head of the queue, in addition to the pill | Practical |
 | R9 R1-B | Search: field at the top of the results, last five searches, results by category | A past search is run again with one touch, without typing |
 | R10 L1-A | An opened list starts with a header (cover, name, count, duration) and a row "Play all", shuffle, add to end, scrolling with the list | Reason not given |
+| R11 G1-A | Settings is one scrolling list, grouped under titles | Every setting is one touch away; reason not given |
+| R11 E1-A | Brightness: two sliders, day and night, on one page | Reason not given |
+| R11 N1-A | The Night page holds everything on one screen: what happens now, the choices, the hours | Reason not given |
+| R11 V1 own design (D-54) | Turned off: a bigger clock, the next alarm small at the bottom, no menu key; a touch turns the player on; after a time without playback it turns off again | Design given by the human; V1-A and V1-B refused |
+| R11 D1-A | Time zone picked by region then city, without a keyboard | Reason not given |
+| R11 A1-B | About is one screen without scrolling; network details and licences one touch away | Reason not given |
+| R13 B1 mixed (D-53) | On battery: icon and word on the Clock, the icon alone in the corner of every other page | Design given by the human |
+| R13 Q1 | Battery level as a bar or a percentage, chosen with a setting | The human wants both |
+| R13 Q2-B | The indicator shows on battery only | Reason not given |
+| R13 Q3-A | Low starts at 20 % | Reason not given |
+| R13 Q4-C | The light goes down only when the battery is low | Reason not given |
 
 Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C leaves 4 touches (menu, Browse, Favorites, radio).
 
@@ -252,7 +263,12 @@ Shown only when the battery module answers, or the device configuration says the
 
 - On mains or charging, nothing on any screen.
 - On battery: on the Clock, a pill at top 340, 48 high, with icon and "On battery"; every other page shows the icon alone, 64×32, right 24, in the 88 px header band.
-- Low (20 % or less): "Battery low", and only then the backlight is lowered. The light-sensor thresholds do not change.
+- Low (20 % or less): "Battery low", and only then the light goes down. The light-sensor
+  thresholds do not change.
+- Low light (proposed): the day light is capped at 50 %; a level the person set lower is kept.
+  The night light does not change (20 % at most). Measured on the board without the amplifier
+  (2026-12-26): 2.0 W at 100 %, 1.45 W at 50 %, 1.34 W at 20 %, 1.30 W screen off. Below 50 %
+  almost nothing more is saved and the screen is harder to read.
 - Level: "Bar" is a battery icon filled with one to three segments (one is low); "Percentage" adds " · 60 %" to the pill, approximate, in steps of 10. Never a level while charging.
 - Low banner, 80 high: top 316 on the Clock, where it takes the place of the pill, 624 on other pages. "Battery low" and "Plug in, or the 06:45 alarm may not ring", or without alarm "Plug in the device". As with "No network": it stays on the Clock while not plugged in; on other pages a touch closes it and it returns on the Clock.
 - Night: the indication only on battery or low, in the theme colour, no banner, no extra light. It sits between the date and the next alarm, at top 440 (48 high).
@@ -310,7 +326,7 @@ chevron at right 20, no icons.
 | Time format | none | label 300 wide; two keys 130 × 88, "24 h" at x 424 and "12 h" at x 562, the current one on |
 | Date format | today in the chosen format | chevron |
 
-The language is not on this page: it has its own Settings row.
+The language is left off this page on purpose: it has its own row in the Device group.
 
 **Time zone**, header "Time zone": the list of regions (Africa, America, Asia, Atlantic,
 Australia, Europe), then the cities of the region under its name as header. No keyboard.
@@ -582,6 +598,7 @@ Not done: contrast measured separately on the French and +30% variants (same col
 8. The "Battery level" row sits in the "Screen" group (proposed).
 9. Brightness: a minimum of 5 % and a night level limited to 20 % (proposed).
 10. About: the exact author name to show ("raoulh" or another).
+11. Low battery: the day light capped at 50 % (proposed).
 
 ## 9. On-screen strings (EN / FR)
 Complete list of the labels shown by `current.html`; the catalogue of the app is built from it.

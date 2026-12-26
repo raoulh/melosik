@@ -9,6 +9,8 @@ pub mod editor;
 pub mod hold;
 pub mod keyboard;
 mod keyboard_screen;
+pub mod modes;
+pub mod modes_screen;
 pub mod nav;
 mod network_screen;
 pub mod queue;
@@ -723,12 +725,37 @@ fn follower<S: PageScreen + 'static>(screen: Rc<RefCell<S>>) -> (Page, Tell) {
     (S::PAGE, Box::new(tell))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reader {
+    Screens,
+    Model,
+    Both,
+}
+
+/// Who reads the answers of a lane. No catch-all: a new lane left out would lose its answers
+/// without a word.
+fn reader(lane: Lane) -> Reader {
+    match lane {
+        Lane::Browse
+        | Lane::Pick
+        | Lane::Queue
+        | Lane::ItemMenu
+        | Lane::ItemRun
+        | Lane::Repeat
+        | Lane::Shuffle => Reader::Screens,
+        Lane::Transport | Lane::Alarms | Lane::AlarmDefault | Lane::PlayerName => Reader::Model,
+        // The page of the name is in the model, the banner in the sheets.
+        Lane::Playlist => Reader::Both,
+    }
+}
+
 /// The screens fed by answers of their own lane.
 pub struct Screens {
     browse: Rc<RefCell<browse_screen::BrowseScreen>>,
     queue: Rc<RefCell<queue_screen::QueueScreen>>,
     picker: Option<Rc<RefCell<browse_screen::BrowseScreen>>>,
     sheet: Option<Rc<RefCell<sheet_screen::SheetScreen>>>,
+    modes: Option<Rc<RefCell<modes_screen::ModesScreen>>>,
 }
 
 impl Screens {
@@ -742,6 +769,31 @@ impl Screens {
     pub fn with_sheet(mut self, sheet: Rc<RefCell<sheet_screen::SheetScreen>>) -> Self {
         self.sheet = Some(sheet);
         self
+    }
+
+    /// Repeat and shuffle, on Now Playing and on the queue: after `with_sheet`, whose banner
+    /// they share.
+    pub fn with_modes(mut self, modes: Rc<RefCell<modes_screen::ModesScreen>>) -> Self {
+        self.modes = Some(modes);
+        self
+    }
+
+    /// Hands an update to the screens and to the model, an answer only to those who read it.
+    pub fn update(&self, ui: &AppWindow, model: &mut Model, update: UiUpdate, at: Duration) {
+        let UiUpdate::Answer(answer) = &update else {
+            self.apply(ui, &update);
+            model.apply(&update, at);
+            return;
+        };
+        let reader = reader(answer.ticket.lane);
+        if reader != Reader::Screens {
+            model.apply(&update, at);
+        }
+        if let UiUpdate::Answer(answer) = update
+            && reader != Reader::Model
+        {
+            self.answer(ui, answer);
+        }
     }
 
     pub fn answer(&self, ui: &AppWindow, answer: LmsAnswer) {
@@ -772,6 +824,14 @@ impl Screens {
                 }
                 None => Then::Stay,
             },
+            Lane::Repeat | Lane::Shuffle => {
+                self.queue.borrow_mut().answered_elsewhere(ui, &answer);
+                if let Some(modes) = &self.modes {
+                    modes.borrow_mut().answer(&answer);
+                }
+                self.tell_sheet(ui);
+                Then::Stay
+            }
             Lane::Playlist => {
                 // Said even once the page was left: the playlist is there.
                 if let Some(sheet) = &self.sheet
@@ -781,7 +841,7 @@ impl Screens {
                 }
                 Then::Stay
             }
-            _ => Then::Stay,
+            Lane::Transport | Lane::Alarms | Lane::AlarmDefault | Lane::PlayerName => Then::Stay,
         };
         follow(ui, then, &self.browse);
     }
@@ -802,10 +862,14 @@ impl Screens {
             self.browse.borrow_mut().settle(ui);
             self.queue.borrow_mut().settle(ui);
         }
+        if let Some(modes) = &self.modes {
+            modes.borrow_mut().apply(ui, update);
+        }
         self.tell_sheet(ui);
     }
 
-    /// The sheet open on the queue follows what the queue learns, whatever taught it.
+    /// The sheet open on the queue and the playback modes follow what the queue learns,
+    /// whatever taught it.
     fn tell_sheet(&self, ui: &AppWindow) {
         let Some(sheet) = &self.sheet else {
             return;
@@ -823,16 +887,20 @@ impl Screens {
         if gone {
             ui.invoke_sheet_close();
         }
-        let mut sheet = sheet.borrow_mut();
+        let mut open = sheet.borrow_mut();
         if plays_next {
-            sheet.plays_next(ui);
+            open.plays_next(ui);
         }
-        let busy = self.queue.borrow().takes_no_act(sheet.on_row());
-        sheet.set_busy(ui, busy);
+        let busy = self.queue.borrow().takes_no_act(open.on_row());
+        open.set_busy(ui, busy);
         if let Some(change) = change {
-            sheet.queue_changed(ui, change, item);
+            open.queue_changed(ui, change, item);
         }
-        sheet.queue_counted(ui, total);
+        open.queue_counted(ui, total);
+        drop(open);
+        if let Some(modes) = &self.modes {
+            modes_screen::tell(ui, modes, &self.queue, sheet);
+        }
     }
 
     pub fn set_server(&self, ui: &AppWindow, detail: String) {
@@ -890,6 +958,7 @@ pub fn wire_pages(
         queue,
         picker: None,
         sheet: None,
+        modes: None,
     }
 }
 
@@ -1029,6 +1098,7 @@ pub fn show_scene(
         .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
     set_cover(ui, covers.as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
+    scenes::modes::rest(ui, &scene.model);
     if let Some(midway) = scene.midway {
         midway.show(ui, sides);
     }
@@ -1115,6 +1185,10 @@ pub fn show_scene(
         scenes::pick::show(ui, pick);
     }
     ui.set_toast(ToastData::default());
+    // The banner of the scene before would still be fading.
+    if ui.get_toast_shade() > 0.0 {
+        render::advance_clock(Duration::from_secs(1));
+    }
     ui.set_queue_confirm(ConfirmData::default());
     ui.set_playlist_confirm(scene.model.playlist_confirm());
     if let Some(queue) = scene.queue {
@@ -1122,6 +1196,9 @@ pub fn show_scene(
     }
     if let Some(sheet) = scene.sheet {
         scenes::sheet::show(ui, sheet, &scene.model);
+    }
+    if let Some(modes) = scene.modes {
+        scenes::modes::show(ui, modes, &scene.model).map_err(|e| format!("{}: {e}", scene.name))?;
     }
     // Read here so that their animations start before a capture moves the clock.
     ui.get_sheet_rise();
@@ -1233,6 +1310,27 @@ mod tests {
         (1280, 400),
         (800, 480),
     ];
+
+    #[test]
+    fn an_answer_goes_to_those_who_read_its_lane() {
+        let readers = [
+            (Lane::Transport, Reader::Model),
+            (Lane::Browse, Reader::Screens),
+            (Lane::Queue, Reader::Screens),
+            (Lane::Alarms, Reader::Model),
+            (Lane::AlarmDefault, Reader::Model),
+            (Lane::Pick, Reader::Screens),
+            (Lane::PlayerName, Reader::Model),
+            (Lane::ItemMenu, Reader::Screens),
+            (Lane::ItemRun, Reader::Screens),
+            (Lane::Repeat, Reader::Screens),
+            (Lane::Shuffle, Reader::Screens),
+            (Lane::Playlist, Reader::Both),
+        ];
+        for (lane, expected) in readers {
+            assert_eq!(reader(lane), expected, "{lane:?}");
+        }
+    }
 
     fn luma(p: slint::Rgb8Pixel) -> u32 {
         u32::from(p.r) + u32::from(p.g) + u32::from(p.b)
@@ -1372,6 +1470,16 @@ mod tests {
         let alone = capture_of(&ui, "queue-play-refused");
         capture_of(&ui, "queue-network-down-end");
         assert!(capture_of(&ui, "queue-play-refused") == alone);
+    }
+
+    #[test]
+    fn a_scene_keeps_its_pill_when_the_wait_of_the_one_before_ends() {
+        let ui = offscreen_window().unwrap();
+        capture_of(&ui, "now-modes-waiting");
+        capture_of(&ui, "now-modes-far");
+        crate::render::advance_clock(Duration::from_secs(60));
+        assert_eq!(ui.get_pill().text, "1234/1500");
+        assert!(!ui.get_repeat_mode().dim && !ui.get_shuffle_mode().dim);
     }
 
     #[test]
@@ -2981,13 +3089,14 @@ mod tests {
         let ui = offscreen_window().unwrap();
         // The rows in view: the Add button below the alarms has lines of its own.
         let scenes = [
-            ("menu", 6),
-            ("queue", 6),
-            ("browse", 3),
-            ("browse-albums-list", 6),
-            ("alarms", 3),
+            ("menu", 0, 6),
+            // The two keys side by side above the rows are one line, as high as they are.
+            ("queue", 1, 5),
+            ("browse", 0, 3),
+            ("browse-albums-list", 0, 6),
+            ("alarms", 0, 3),
         ];
-        for (name, rows) in scenes {
+        for (name, above, rows) in scenes {
             let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
             for (w, h) in SIZES {
                 show_scene(&ui, &scene, w, h).unwrap();
@@ -2995,7 +3104,7 @@ mod tests {
                 // One design pixel in whole physical pixels, never none.
                 let expected = (w.min(h) as f32 / 720.0).round().max(1.0) as u32;
                 assert_eq!(
-                    drawn.get(..rows),
+                    drawn.get(above..above + rows),
                     Some(&vec![expected; rows][..]),
                     "{name} {w}x{h}: {drawn:?}"
                 );

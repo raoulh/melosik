@@ -25,6 +25,7 @@ import {
     ServerData, ServerIcon, ServerPage, ServerRow, ServerRowKind, ServerStage,
 } from "server.slint";
 import { NetworkData, NetworkPage, NetworkRow, NetworkStage } from "network.slint";
+import { ModeData, ModesLabels, ModesSheet, PillData } from "modes.slint";
 
 export {
     FieldData, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
@@ -34,7 +35,7 @@ export {
     NightData, NightThemeData, NightPreviewData, NightTint,
     VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
-    NetworkStage, PlayData, TimeData, TrackData,
+    NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData,
 }
 
 export component AppWindow inherits Window {
@@ -106,6 +107,19 @@ export component AppWindow inherits Window {
     in property <TrackData> track;
     in property <TimeData> time;
     in property <PlayData> play;
+    // The playback modes, over several pages. Apart, so that one change draws one control.
+    in property <PillData> pill;
+    in property <ModeData> repeat-mode;
+    in property <ModeData> shuffle-mode;
+    in property <ModesLabels> modes-labels;
+    // The order of the queue may not be changed now.
+    in property <bool> order-held;
+    callback now-modes;
+    callback set-repeat(int);
+    callback set-shuffle(int);
+    callback next-repeat;
+    callback next-shuffle;
+    callback modes-overdue;
     in property <bool> wave-shown;
     in property <[float]> wave-heights;
     in property <int> wave-played;
@@ -411,6 +425,8 @@ export component AppWindow inherits Window {
     callback queue-touched;
     // The server never told the queue an edit was to give.
     callback queue-overdue;
+    // The queue has given up a wait: what depended on it may follow.
+    callback queue-gave-up;
     callback queue-clear-cancel;
     callback queue-clear-ok;
     callback playlist-replace-cancel;
@@ -565,6 +581,10 @@ export component AppWindow inherits Window {
                         retry => { root.retry(); }
                         browse => { root.browse(); }
                         item-menu => { root.now-menu(); }
+                        pill: root.pill;
+                        repeat-mode: root.repeat-mode;
+                        shuffle-mode: root.shuffle-mode;
+                        playback-modes => { root.now-modes(); }
                     }
                 }
             }
@@ -635,6 +655,11 @@ export component AppWindow inherits Window {
                 browse => { root.browse(); }
                 play(i) => { root.queue-play(i); }
                 scrolled(first, count) => { root.queue-scrolled(first, count); }
+                repeat-mode: root.repeat-mode;
+                shuffle-mode: root.shuffle-mode;
+                order-held: root.order-held;
+                next-repeat => { root.next-repeat(); }
+                next-shuffle => { root.next-shuffle(); }
             }
             if root.holds(Page.alarms): AlarmsPage {
                 visible: root.seen(Page.alarms);
@@ -884,9 +909,22 @@ export component AppWindow inherits Window {
                 width: root.side;
                 height: root.side;
                 Veil {
+                    background: root.sheet.modes ? Theme.mo-veil : Theme.sh-veil;
                     clicked => { root.sheet-close(); }
                 }
-                Sheet {
+                if root.sheet.modes: ModesSheet {
+                    width: root.side;
+                    y: root.side - self.height * root.sheet-rise;
+                    title: root.sheet.title;
+                    repeat: root.repeat-mode;
+                    shuffle: root.shuffle-mode;
+                    order-held: root.order-held;
+                    labels: root.modes-labels;
+                    close => { root.sheet-close(); }
+                    set-repeat(value) => { root.set-repeat(value); }
+                    set-shuffle(value) => { root.set-shuffle(value); }
+                }
+                if !root.sheet.modes: Sheet {
                     width: root.side;
                     y: root.side - self.height * root.sheet-rise;
                     room: root.side - Theme.sh-top-min;

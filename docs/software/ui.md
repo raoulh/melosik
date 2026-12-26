@@ -18,11 +18,11 @@ sizes.
 | Screen | Contents | Decision |
 |---|---|---|
 | Clock (Horloge) | time and date centered, next alarm, now playing | D3-B |
-| Now playing (Lecture en cours) | cover art on the left, text on the right, [waveform](#waveform) or plain bar, three buttons | D1-B, D5-A, D5-B |
+| Now playing (Lecture en cours) | cover art on the left, text on the right, [waveform](#waveform) or plain bar, three buttons; the [playback modes](#playback-modes) in the header | D1-B, D5-A, D5-B |
 | Volume | opaque banner between the two header keys when the knob turns or LMS changes the volume set, on every screen, the menu and the ring screen included | V1-B |
 | Menu | full screen, opened from the header of each view | D2-C |
 | Browse (Parcourir) | LMS menus as a list at the first level, cover art grid after that | D4-C |
-| Queue (File d'attente) | thumbnail, title, artist, current track marked | — |
+| Queue (File d'attente) | thumbnail, title, artist, current track marked; two [playback mode](#playback-modes) keys above the list | — |
 | Alarms (Réveils) | time, days, source, one-gesture activation | — |
 | Alarm edit (Édition d'un réveil) | ▲▼, long press to scroll fast, days as 88 px pills | D7-B |
 | Pick a source (Choisir une source) | what the alarm plays: built-in sound, current playlist or an LMS entry | D14-C |
@@ -871,7 +871,8 @@ playing order when shuffle is on ([lms.md](lms.md)).
 **The rule**: no command that names a track by its index leaves while the application knows, or could
 know, that its indexes are out of date. It holds for `playlist jump`, `move` and `delete` and for the
 actions of a menu asked with a `playlist_index`, whatever the way in: a row, the revealed "Remove", the
-sheet of a row or of Now Playing, a move. The indexes are out of date from the moment a command
+sheet of a row or of Now Playing, a move. Setting the shuffle mode names no index but changes them all:
+it is an edit as the others ([Playback modes](#playback-modes)). The indexes are out of date from the moment a command
 that changes the queue is sent, by this page, a menu or Browse, until LMS has answered it and its new
 playlist is known, 3 s after the answer at most; and from a new playlist until its page is read.
 
@@ -917,6 +918,36 @@ The dashes of a place are the commands of one `Path`: Slint has no dashed border
 it through a buffer of its size, up to six per frame while the list scrolls in this mode; its cost is
 not yet measured on the board.
 
+#### Playback modes
+
+Repeat and shuffle, on the pill of Now Playing, in its "Playback" sheet and on the two keys of Queue.
+`Modes` (`melosik-ui/src/modes.rs`) holds their logic, `modes_screen.rs` wires it to the window.
+
+- **The value shown is that of LMS**, read from the player state, never the one asked for. A mode absent
+  from the state, or with a value outside 0 to 2, is unknown: the pill and the keys are not shown.
+- **A change under way**: from the touch until LMS shows the value asked, the mode is greyed and takes
+  no other touch. A refusal, an answer that never comes (25 s) or a state that never shows the new value
+  (3 s after the answer) gives the control back with the value of LMS and says "Couldn’t do that": LMS
+  may accept a shuffle and keep it off ([lms.md](lms.md#repeat-and-shuffle)). The banner is that of Queue
+  on that page; elsewhere it is that of the sheets, above the "Playback" sheet when it is open, whose
+  keys it would cover at its usual place. "Playlist saved" stands there too when it comes with that
+  sheet open.
+- **Shuffle is an edit of the queue.** `playlist shuffle` gives every track another index, even when it
+  sets the value LMS already had. It is refused while another edit is under way, a track is being moved or
+  the pages of a new playlist are being read; its key and its segments are then greyed too. From the
+  moment it is sent until the new order is read, every command that names an index waits, and the held
+  track is looked for by its id. `playlist repeat` changes no index and is held by nothing but a move,
+  which takes over the whole Queue page.
+- **Another controller that shuffles** changes the `playlist_timestamp`: this is the new playlist of the
+  rule above, with nothing particular to a shuffle.
+- **Server or network lost**: the last known values, greyed.
+- **Place in the queue**: "3 of 12"; from 1000 tracks on `1234/1500`, the words no longer fit the pill.
+- **Radio**: "Live radio" in place of the pill, which is then not a key. `Track::is_live` tells one: a
+  remote track without a duration, as LMS itself does. A stream that announces a duration counts as a
+  track, and a remote track whose duration LMS has not found yet reads as a radio for that moment.
+- **Drawing**: the pill and each key have their own property, set only when a value changes: a second that
+  passes draws none of them.
+
 ### Saving the queue
 
 "Save as playlist" of the queue menu opens a page of its own over the Queue
@@ -937,7 +968,9 @@ not yet measured on the board.
   read and a full command queue say "Not saved".
 - The page can be left while LMS is asked. The save goes on: its success still shows the banner, a
   failure or a name already taken is dropped, and nothing is replaced.
-- The answers have their lane, `Playlist`. Only the latest counts.
+- The answers have their lane, `Playlist`. Only the latest counts. They go to the model, which holds
+  the page, and to the sheets, which hold the banner: `reader` in `melosik-ui/src/lib.rs` says who
+  reads each lane, and a lane it does not name does not compile.
 
 ### Command path
 
@@ -991,7 +1024,7 @@ of the track length LMS reported; nothing is sent without a length.
 #### Tickets and answers
 
 Each request carries a `Ticket { lane, seq }`. A screen holds one `Tickets` per lane
-(`Transport`, `Browse`, `Queue`, `Playlist`, `Alarms`, `ItemMenu`, `ItemRun`); `issue()` gives the next `seq`, increasing, and
+(`Transport`, `Browse`, `Queue`, `Playlist`, `Alarms`, `ItemMenu`, `ItemRun`, `Repeat`, `Shuffle`); `issue()` gives the next `seq`, increasing, and
 `is_latest(ticket)` tells whether an answer is for the latest request of that lane. The
 answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the bridge, which
 coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not

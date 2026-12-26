@@ -11,11 +11,13 @@ use slint::Model as _;
 
 use super::*;
 use crate::browse_screen::wire_browse;
+use crate::modes_screen::{ModesScreen, wire_modes};
 use crate::queue_screen::{QueueScreen, wire_queue};
 use crate::render::{Partial, advance_clock};
 use crate::{BrowseState, Navigator, Screens, offscreen_window, wire_navigation};
 
 mod fingers;
+mod modes;
 mod queue;
 mod stale;
 
@@ -134,7 +136,11 @@ impl Rig {
             queue.clone(),
             model.clone(),
         );
-        let screens = crate::wire_pages(&ui, browse, queue).with_sheet(sheet.clone());
+        let modes = ModesScreen::new(Lang::En, sink.clone());
+        let modes = wire_modes(&ui, modes, queue.clone(), sheet.clone());
+        let screens = crate::wire_pages(&ui, browse, queue)
+            .with_sheet(sheet.clone())
+            .with_modes(modes);
         Self {
             ui,
             sink,

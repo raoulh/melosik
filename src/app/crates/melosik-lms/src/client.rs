@@ -3,7 +3,9 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use melosik_core::{AlarmSpec, LmsAction, Mac, MenuOf, NowPlaying, QueueSaved, playlist_file_name};
+use melosik_core::{
+    AlarmSpec, LmsAction, Mac, MenuOf, NowPlaying, QueueSaved, Repeat, Shuffle, playlist_file_name,
+};
 use serde_json::{Value, json};
 
 use crate::item_menu::{item_menu_args, item_menu_from_slimbrowse, refused};
@@ -558,6 +560,22 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
         LmsAction::AlarmReplace { spec, .. } => {
             return action_args(&LmsAction::AlarmAdd(spec.clone()));
         }
+        LmsAction::SetRepeat(mode) => {
+            let mode = match mode {
+                Repeat::Off => "0",
+                Repeat::One => "1",
+                Repeat::All => "2",
+            };
+            strings(&["playlist", "repeat", mode])
+        }
+        LmsAction::SetShuffle(mode) => {
+            let mode = match mode {
+                Shuffle::Off => "0",
+                Shuffle::Tracks => "1",
+                Shuffle::Albums => "2",
+            };
+            strings(&["playlist", "shuffle", mode])
+        }
     })
 }
 
@@ -691,6 +709,8 @@ mod tests {
                 index: 0,
             }),
             LmsAction::Rename("Chambre d'été".into()),
+            LmsAction::SetRepeat(Repeat::One),
+            LmsAction::SetShuffle(Shuffle::Albums),
         ]
     }
 
@@ -1108,6 +1128,25 @@ mod tests {
             ("", ""),
         ] {
             assert_eq!(url_file_name(url), name.as_bytes(), "{url}");
+        }
+    }
+
+    #[test]
+    fn each_playback_mode_has_the_number_lms_gives_it() {
+        let sent = |action| action_args(&action).unwrap()[1..].join(" ");
+        for (repeat, line) in [
+            (Repeat::Off, "repeat 0"),
+            (Repeat::One, "repeat 1"),
+            (Repeat::All, "repeat 2"),
+        ] {
+            assert_eq!(sent(LmsAction::SetRepeat(repeat)), line);
+        }
+        for (shuffle, line) in [
+            (Shuffle::Off, "shuffle 0"),
+            (Shuffle::Tracks, "shuffle 1"),
+            (Shuffle::Albums, "shuffle 2"),
+        ] {
+            assert_eq!(sent(LmsAction::SetShuffle(shuffle)), line);
         }
     }
 

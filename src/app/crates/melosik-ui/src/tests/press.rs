@@ -17,10 +17,10 @@ pub(super) const GONE: Duration = Duration::from_millis(500);
 
 /// Every screen, with the number of keys and rows that answer a press on it.
 const SCREENS: &[(&str, usize)] = &[
-    ("now-playing", 6),
+    ("now-playing", 7),
     ("now-nothing", 3),
     ("now-unreachable", 2),
-    ("now-playing-volume", 6),
+    ("now-playing-volume", 7),
     ("clock-day", 3),
     // Without the block held to stop: it fills as time goes by, see `snooze`.
     ("clock-snooze", 1),
@@ -61,7 +61,7 @@ const SCREENS: &[(&str, usize)] = &[
     ("queue-track-menu", 8),
     ("queue-playing-menu", 6),
     ("queue-only-menu", 5),
-    ("queue-move", 7),
+    ("queue-move", 6),
     ("queue-swiped", 15),
     ("queue-menu", 3),
     ("queue-clear", 2),
@@ -105,6 +105,14 @@ const SCREENS: &[(&str, usize)] = &[
     ("network-forget", 2),
     ("network-none", 2),
     ("network-first-start", 4),
+    ("now-modes-tracks", 7),
+    ("now-modes-waiting", 6),
+    ("now-radio", 6),
+    // The two values already set answer nothing.
+    ("playback-sheet", 5),
+    ("playback-sheet-off", 5),
+    ("playback-sheet-waiting", 1),
+    ("playback-sheet-refused", 5),
 ];
 
 /// A letter is typed as the finger lands: it stays lit with its popup until the finger leaves,
@@ -140,6 +148,9 @@ const SLIDING: &[&str] = &[
     "clock-network-down",
     "clock-network-down-fr",
     "night-preview-amber",
+    "now-modes-tracks",
+    "now-modes-waiting",
+    "now-radio",
 ];
 
 pub(super) fn shown(name: &str) -> (AppWindow, Partial) {
@@ -206,6 +217,9 @@ fn slides_out(ui: &AppWindow, screen: &mut Partial, name: &str, at: (f32, f32)) 
 /// taken away and when the finger slides out of it.
 fn keys(name: &str) -> Vec<Area> {
     let (ui, mut screen) = shown(name);
+    // Pressing all over takes longer than a wait for LMS may last.
+    ui.on_queue_overdue(|| {});
+    ui.on_modes_overdue(|| {});
     let rest = screen.pixels.clone();
     let mut found = Vec::new();
     for y in (STEP / 2..SIDE as usize).step_by(STEP) {

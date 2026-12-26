@@ -172,6 +172,10 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         held(648.0, 496.0),
     ),
     ("pressed-keyboard-eye", "password-masked", held(660.0, 44.0)),
+    ("pressed-pill", "now-playing", held(360.0, 44.0)),
+    ("pressed-mode", "playback-sheet", held(360.0, 528.0)),
+    ("pressed-queue-mode", "queue", held(188.0, 144.0)),
+    ("pressed-queue-mode-on", "queue-modes", held(188.0, 144.0)),
 ];
 
 pub(super) fn all() -> Vec<Scene> {

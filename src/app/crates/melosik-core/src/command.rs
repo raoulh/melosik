@@ -18,6 +18,9 @@ pub enum Lane {
     ItemMenu,
     /// The commands run from it: closing the menu must not hide that one failed.
     ItemRun,
+    /// The two playback modes: one can be waited for while the other is changed.
+    Repeat,
+    Shuffle,
     /// Saving the queue as a playlist.
     Playlist,
 }

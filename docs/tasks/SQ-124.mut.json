@@ -1,0 +1,46 @@
+{
+  "task": "SQ-124",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "shuffle-ends-on-any-value",
+      "file": "src/app/crates/melosik-ui/src/queue.rs",
+      "old": "Want::Shuffle(asked) => shuffle == Some(*asked),",
+      "new": "Want::Shuffle(asked) => shuffle.is_some() || shuffle == Some(*asked),",
+      "why": "A list that does not carry the asked order would let a command that names an index leave before the shuffled list is read.",
+      "expect": ["an_edit_made_elsewhere_does_not_end_the_wait"]
+    },
+    {
+      "id": "push-before-the-answer-marks-the-shuffle",
+      "file": "src/app/crates/melosik-ui/src/queue.rs",
+      "old": ".find(|sent| !sent.changed && !matches!(sent.want, Want::Shuffle(_)))",
+      "new": ".find(|sent| !sent.changed)",
+      "why": "A change made by another controller before the answer would be taken for the effect of the shuffle, and the queue would take edits on the old order.",
+      "expect": ["the_same_order_asked_by_another_controller_first_does_not_end_the_wait"]
+    },
+    {
+      "id": "sheet-sends-an-index-while-busy",
+      "file": "src/app/crates/melosik-ui/src/sheet.rs",
+      "old": "if busy && choice.names_an_index() {",
+      "new": "if false && busy && choice.names_an_index() {",
+      "why": "The menu of a track opened before the shuffle would send its old index.",
+      "expect": ["a_shuffle_from_now_playing_holds_the_menu_of_its_track"]
+    },
+    {
+      "id": "asked-value-shown-at-once",
+      "file": "src/app/crates/melosik-ui/src/modes.rs",
+      "old": "        self.asked = Some(Asked {",
+      "new": "        self.value = Some(value);\n        self.asked = Some(Asked {",
+      "why": "The value shown would be the one asked for, not the one LMS gives.",
+      "expect": ["the_value_shown_is_the_one_lms_gives"]
+    },
+    {
+      "id": "radio-never-live",
+      "file": "src/app/crates/melosik-ui/src/modes.rs",
+      "old": "np.track.as_ref().is_some_and(|t| t.is_live())",
+      "new": "np.track.as_ref().is_some_and(|t| t.is_live() && t.id.is_none())",
+      "why": "A radio would show the modes as a key instead of the \"Live radio\" pill, which is not one.",
+      "expect": ["a_radio_is_live_and_a_track_is_not"]
+    }
+  ]
+}

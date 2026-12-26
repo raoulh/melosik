@@ -100,7 +100,7 @@ With a sheet open, Back closes the sheet and stays on the page. While a queue tr
 
 ### Playback pill and "Playback" sheet
 
-- Pill in the Now playing header: touch area 360×88 at (180, 0), plate 72 high at y=8, rgba(0,0,0,.45). It shows the repeat and shuffle states; on a radio it reads "Live radio" (360×72 at (180, 8)) and is not a key.
+- Pill in the Now playing header: touch area 360×88 at (180, 0), plate 72 high at y=8, rgba(0,0,0,.45). It shows the repeat and shuffle states; between them, the place of the track in the queue. On a radio it reads "Live radio" (360×72 at (180, 8)) and is not a key.
 - Sheet: full-screen veil rgba(0,0,0,.6); opaque --card-solid panel 720×376 at y=344, top radius 28; title 36 px bold at (24, 344), 88 high; close key at (616, 344).
 - "Repeat" label at y=440 and "Shuffle" label at y=584, 40 high; three segments per row, 216×88 at x=24+i×228, y=484 and y=628, radius 20, icon and label, 28 px semibold, gap 10.
 - Selected segment: fill #fff, text #1a1214. Others: rgba(255,255,255,.14).
@@ -196,6 +196,7 @@ The banner of section 3 appears on each volume change and leaves 2 s after the l
 ### Playback modes
 
 - A choice in the "Playback" sheet applies at once; the sheet stays open.
+- Refused or unanswered: the old value, no longer greyed, and the "Couldn’t do that" banner. With the sheet open the banner stands above it, top at y=192, clear of the segments.
 - A queue key advances one state per touch: repeat off, one, all; shuffle off, tracks, albums.
 - Rest: pill and keys show the values of the player.
 - Waiting: during a move, and while a change is not confirmed, greyed.
@@ -647,6 +648,8 @@ which is the reference for the catalogue.
 | Queue key, repeat | Repeat: off / one / all | Répéter : non / un / tout |
 | Queue key, shuffle | Shuffle: off / tracks / albums | Aléatoire : non / titres / albums |
 | Now playing header, radio | Live radio | En direct |
+| Now playing header, place in the queue | {n} of {total} | {n} sur {total} |
+| Now playing header, place in a queue of 1000 tracks or more (no room for the word) | {n}/{total} | {n}/{total} |
 | Search field | Search… | Rechercher… |
 | Recent search, day | Yesterday | Hier |
 | Search, running | Searching… | Recherche… |

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use melosik_core::{
     CoverRef, ItemEntry, ItemMenu, KnownAction, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    NowPlaying, QueuePage, QueueSaved, Ticket, Track, UiCommand, UiUpdate,
+    NowPlaying, QueuePage, QueueSaved, Repeat, Shuffle, Ticket, Track, UiCommand, UiUpdate,
 };
 use slint::Model as _;
 
@@ -52,6 +52,8 @@ pub enum Kind {
     Clearing,
     /// The same, while the queue changes.
     ClearingWaiting,
+    /// Both playback modes touched, no answer yet.
+    ModesWaiting,
     /// Just saved as a playlist.
     Saved,
 }
@@ -68,6 +70,7 @@ pub struct QueueScene {
     pub to_end: bool,
     /// Still sliding in over Now Playing, on what was read before the key was touched.
     pub sliding: bool,
+    pub modes: (Repeat, Shuffle),
 }
 
 impl QueueScene {
@@ -79,6 +82,7 @@ impl QueueScene {
             from_menu: false,
             to_end: false,
             sliding: false,
+            modes: (Repeat::Off, Shuffle::Off),
         }
     }
 }
@@ -132,7 +136,6 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
         queue.clone(),
         Rc::new(RefCell::new(model.clone())),
     );
-    let screens = crate::wire_pages(ui, browse, queue.clone()).with_sheet(sheet);
     let empty = scene.kind == Kind::Empty;
     let mut tracks = playlist(scene.kind == Kind::LongText);
     match scene.kind {
@@ -144,9 +147,23 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
         index: (!empty).then_some(0),
         tracks: tracks.len() as u32,
         playlist_timestamp: Some(1.0),
+        repeat: Some(scene.modes.0),
+        shuffle: Some(scene.modes.1),
         ..NowPlaying::default()
     };
-    queue.borrow_mut().apply(ui, &UiUpdate::NowPlaying(np));
+    let np = UiUpdate::NowPlaying(np);
+    queue.borrow_mut().apply(ui, &np);
+    let modes = super::modes::wire(
+        ui,
+        scene.lang,
+        sink.clone(),
+        queue.clone(),
+        sheet.clone(),
+        &[super::connected(), np],
+    );
+    let screens = crate::wire_pages(ui, browse, queue.clone())
+        .with_sheet(sheet)
+        .with_modes(modes.clone());
     queue
         .borrow_mut()
         .set_server(ui, scene.lang.unreachable_host("lms.local", 5));
@@ -187,7 +204,9 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
         screens.answer(ui, answer);
     }
     if scene.kind == Kind::NetworkDown {
-        queue.borrow_mut().apply(ui, &UiUpdate::Network(false));
+        let down = UiUpdate::Network(false);
+        queue.borrow_mut().apply(ui, &down);
+        modes.borrow_mut().apply(ui, &down);
     }
     if scene.kind == Kind::PlayRefused {
         refuse_play(ui, &queue, &sink)?;
@@ -226,6 +245,7 @@ fn edit(
             | Kind::Swiped
             | Kind::Clearing
             | Kind::ClearingWaiting
+            | Kind::ModesWaiting
             | Kind::Saved
     ) {
         return Ok(());
@@ -258,6 +278,10 @@ fn edit(
         Kind::Swiped => {
             ui.invoke_queue_swiped(2, -1.0, 0.0);
             ui.invoke_queue_swipe_released();
+        }
+        Kind::ModesWaiting => {
+            ui.invoke_next_repeat();
+            ui.invoke_next_shuffle();
         }
         _ => {}
     }
@@ -297,6 +321,7 @@ fn edit(
             let confirm = ui.get_queue_confirm();
             !sheet && confirm.open && confirm.ok_dim == (scene.kind == Kind::ClearingWaiting)
         }
+        Kind::ModesWaiting => ui.get_repeat_mode().dim && ui.get_shuffle_mode().dim,
         _ => true,
     };
     if reached {
@@ -448,7 +473,18 @@ fn lengthen(ui: &AppWindow, kind: Kind) {
             confirm.ok = "Clear it all".into();
             ui.set_queue_confirm(confirm);
         }
-        Kind::Tracks | Kind::LongText | Kind::Loading | Kind::PlayingMenu | Kind::OnlyMenu => {}
+        Kind::Tracks => {
+            let (mut repeat, mut shuffle) = (ui.get_repeat_mode(), ui.get_shuffle_mode());
+            repeat.text = "Repeat: one track".into();
+            shuffle.text = "Shuffling: albums".into();
+            ui.set_repeat_mode(repeat);
+            ui.set_shuffle_mode(shuffle);
+        }
+        Kind::LongText
+        | Kind::Loading
+        | Kind::PlayingMenu
+        | Kind::OnlyMenu
+        | Kind::ModesWaiting => {}
     }
     ui.set_queue_data(data);
 }

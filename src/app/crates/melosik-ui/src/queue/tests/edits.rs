@@ -1,7 +1,7 @@
 use super::*;
 
 /// The queue shown changed to `ids`, and is read again.
-fn becomes(q: &mut Queue, ids: &[u32], stamp: f64) {
+pub(super) fn becomes(q: &mut Queue, ids: &[u32], stamp: f64) {
     let total = u32::try_from(ids.len()).unwrap();
     assert_eq!(q.now_playing(&playing(0, total, stamp)), Change::Reload);
     let (ticket, action) = sent(q.next_command());
@@ -9,21 +9,21 @@ fn becomes(q: &mut Queue, ids: &[u32], stamp: f64) {
     assert!(q.answer(reply(ticket, listed(ids, 0))));
 }
 
-fn done(ticket: Ticket) -> LmsAnswer {
+pub(super) fn done(ticket: Ticket) -> LmsAnswer {
     LmsAnswer {
         ticket,
         result: Ok(LmsReply::Done),
     }
 }
 
-fn refusal(ticket: Ticket) -> LmsAnswer {
+pub(super) fn refusal(ticket: Ticket) -> LmsAnswer {
     LmsAnswer {
         ticket,
         result: Err(LmsFailure::Failed("no".into())),
     }
 }
 
-fn run(seq: u64) -> Ticket {
+pub(super) fn run(seq: u64) -> Ticket {
     Ticket {
         lane: melosik_core::Lane::ItemRun,
         seq,
@@ -31,7 +31,7 @@ fn run(seq: u64) -> Ticket {
 }
 
 /// What LMS never got, or never will.
-const NEVER_SENT: [LmsFailure; 3] = [
+pub(super) const NEVER_SENT: [LmsFailure; 3] = [
     LmsFailure::Expired,
     LmsFailure::Busy,
     LmsFailure::NotConnected,

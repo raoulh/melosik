@@ -26,12 +26,13 @@ use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env};
-use melosik_core::{CommandSink, Lane, Language, Mac, ServerTarget, SettingChange, UiUpdate};
+use melosik_core::{CommandSink, Language, Mac, ServerTarget, SettingChange, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system::{self, RealtimeCpu};
 use melosik_lms::CONNECT_HOLD;
 use melosik_net::{CoverCache, HyperTransport};
 use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse, wire_picker};
+use melosik_ui::modes_screen::{ModesScreen, wire_modes};
 use melosik_ui::queue_screen::{QueueScreen, wire_queue};
 use melosik_ui::sheet_screen::{SheetScreen, wire_sheet};
 use melosik_ui::transition::{self, Motion};
@@ -636,9 +637,16 @@ fn show(
         queue.clone(),
         model.clone(),
     );
+    let modes = wire_modes(
+        window,
+        ModesScreen::new(lang, commands.clone()),
+        queue.clone(),
+        sheet.clone(),
+    );
     let screens = melosik_ui::wire_pages(window, browse, queue)
         .with_picker(picker)
-        .with_sheet(sheet);
+        .with_sheet(sheet)
+        .with_modes(modes);
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     melosik_ui::wire_commands(window, model.clone(), commands, move || started.elapsed());
     if let Some(sink) = keyboard {
@@ -671,20 +679,7 @@ fn show(
         let fit = &mut *fit.borrow_mut();
         let (updates, cover) = bridge.take_with_cover();
         for u in updates {
-            match u {
-                UiUpdate::Answer(a)
-                    if matches!(
-                        a.ticket.lane,
-                        Lane::Browse | Lane::Pick | Lane::Queue | Lane::ItemMenu | Lane::ItemRun
-                    ) =>
-                {
-                    screens.answer(&ui, a);
-                }
-                u => {
-                    screens.apply(&ui, &u);
-                    model.apply(&u, at);
-                }
-            }
+            screens.update(&ui, model, u, at);
         }
         let unreachable = model.unreachable_detail(at);
         screens.set_server(&ui, unreachable);

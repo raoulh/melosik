@@ -51,6 +51,7 @@ enum Source {
     /// A row of the queue, whose track the queue follows.
     Row,
     Queue,
+    Modes,
     /// The track of Now Playing, by its id.
     Playing(i64),
 }
@@ -395,6 +396,26 @@ impl SheetScreen {
         ui.set_sheet(data);
     }
 
+    /// The sheet of the playback modes, which draws them itself.
+    pub(crate) fn open_modes(&mut self, ui: &AppWindow) {
+        ui.set_sheet(SheetData {
+            title: self.lang.label(Label::Playback).into(),
+            modes: true,
+            ..SheetData::default()
+        });
+        self.source = Source::Modes;
+        self.plays = None;
+        self.sheet.set_from(None);
+        self.sheet.open_modes();
+        self.rises(ui);
+    }
+
+    /// A playback mode was not set.
+    pub(crate) fn cannot(&mut self, ui: &AppWindow, why: &LmsFailure) {
+        self.sheet.failed(why, (self.clock)());
+        self.show_banner(ui);
+    }
+
     /// Shows the banner of the last action, and arms the timer that takes it away. Its text
     /// stays while it fades.
     fn show_banner(&self, ui: &AppWindow) {
@@ -412,6 +433,7 @@ impl SheetScreen {
             error: banner.error,
             title: self.lang.label(banner.title).into(),
             subtitle: detail.into(),
+            above: matches!(self.source, Source::Modes) && ui.get_sheet_open(),
         });
         // Rounded up: a timer that fires early would find the banner still there.
         let left = self.sheet.banner_left(at).unwrap_or_default();
@@ -439,7 +461,7 @@ fn choices(choices: &[Choice], busy: bool) -> Vec<SheetChoice> {
 
 /// Whether a menu may open. A press begun before the alarm, the night clock or a change of page
 /// can still end in one.
-fn may_open(ui: &AppWindow) -> bool {
+pub(crate) fn may_open(ui: &AppWindow) -> bool {
     !ui.get_ringing() && !ui.get_asleep() && !ui.get_sliding()
 }
 

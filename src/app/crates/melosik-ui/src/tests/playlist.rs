@@ -5,7 +5,10 @@ use melosik_core::{LmsAction, LmsAnswer, LmsFailure, LmsReply, QueueSaved, UiUpd
 use super::keyboard::{CLOSE, Shown, apply, caret, hit, letter_key, text, type_in};
 use super::slide::{assert_side_by_side, later, rest, slide_time};
 use super::*;
+use crate::browse_screen::{BrowseScreen, wire_browse};
 use crate::keyboard::keys::Key;
+use crate::queue_screen::{QueueScreen, wire_queue};
+use crate::sheet_screen::{SheetScreen, wire_sheet};
 
 /// The keys of the confirmation, at scale 1.
 const CANCEL: (f32, f32) = (198.0, 548.0);
@@ -38,13 +41,35 @@ fn save(name: &str, replace: bool) -> LmsAction {
 }
 
 fn answer((ui, model, sink): &Shown, result: Result<LmsReply, LmsFailure>) {
+    apply(ui, model, &answered(sink, result), Duration::ZERO);
+}
+
+/// The answer to the last request.
+fn answered(sink: &Sink, result: Result<LmsReply, LmsFailure>) -> UiUpdate {
     let ticket = sink.sent.borrow().iter().rev().find_map(|c| match c {
         UiCommand::Lms(request) => Some(request.ticket),
         _ => None,
     });
     let ticket = ticket.expect("a request");
-    let update = UiUpdate::Answer(LmsAnswer { ticket, result });
-    apply(ui, model, &update, Duration::ZERO);
+    UiUpdate::Answer(LmsAnswer { ticket, result })
+}
+
+/// The other screens of the window of `shown`.
+fn screens((ui, model, sink): &Shown) -> Screens {
+    let browse = wire_browse(ui, BrowseScreen::new(Lang::En, sink.clone(), None));
+    let queue = wire_queue(ui, QueueScreen::new(Lang::En, sink.clone(), None));
+    let sheet = SheetScreen::new(Lang::En, sink.clone(), || Duration::ZERO);
+    let sheet = wire_sheet(ui, sheet, browse.clone(), queue.clone(), model.clone());
+    wire_pages(ui, browse, queue).with_sheet(sheet)
+}
+
+/// An answer as the application's tick hands it, to the screens and to the model.
+fn tick((ui, model, sink): &Shown, screens: &Screens, how: QueueSaved) {
+    let update = answered(sink, ended(how));
+    screens.update(ui, &mut model.borrow_mut(), update, Duration::ZERO);
+    let wall = &scenes::all()[0].wall;
+    present(ui, &model.borrow(), wall, Duration::ZERO);
+    render_capture(ui, 720, 720).unwrap();
 }
 
 fn ended(how: QueueSaved) -> Result<LmsReply, LmsFailure> {
@@ -86,6 +111,35 @@ fn a_taken_name_is_replaced_from_its_confirmation() {
     assert!(!ui.get_playlist_confirm().open);
     answer(&shown, ended(QueueSaved::Saved));
     assert_eq!(ui.get_page(), Page::Settings);
+}
+
+#[test]
+fn a_saved_playlist_closes_its_page_and_has_its_banner() {
+    let shown = sent();
+    let ui = &shown.0;
+    let screens = screens(&shown);
+    tick(&shown, &screens, QueueSaved::Exists);
+    assert!(ui.get_playlist_confirm().open);
+    assert!(!ui.get_toast().shown);
+
+    tap(ui, REPLACE.0, REPLACE.1);
+    tick(&shown, &screens, QueueSaved::Saved);
+    assert_eq!(ui.get_page(), Page::Settings);
+    assert!(!ui.get_playlist_confirm().open);
+    let toast = ui.get_toast();
+    assert!(toast.shown && !toast.error);
+    assert_eq!(toast.title, "Playlist saved");
+}
+
+#[test]
+fn a_playlist_saved_once_its_page_was_left_has_its_banner() {
+    let shown = sent();
+    let screens = screens(&shown);
+    shown.0.invoke_back();
+    render_capture(&shown.0, 720, 720).unwrap();
+    tick(&shown, &screens, QueueSaved::Saved);
+    assert_eq!(shown.0.get_page(), Page::Settings);
+    assert!(shown.0.get_toast().shown);
 }
 
 #[test]

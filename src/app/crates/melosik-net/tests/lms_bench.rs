@@ -11,13 +11,14 @@ use std::time::Duration;
 use melosik_core::{
     ActionKind, AlarmSpec, BUILT_IN_SOUND, ConnectionState, ItemMenu, ItemMenuRequests,
     KnownAction, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuCommand, MenuItem, MenuOf, MenuPage,
-    PlayMode, QueuePage,
+    PlayMode, QueuePage, Repeat, Shuffle,
 };
 use melosik_lms::client::Reply;
+use melosik_lms::status::STATUS_TAGS;
 use melosik_lms::{Backoff, Client, RpcError, Transport, TransportError};
 use melosik_net::transport::MAX_REPLY;
 use melosik_net::{HyperTransport, LmsState, run_cometd};
-use melosik_testkit::{LmsBench, ReferencePlayer};
+use melosik_testkit::{FakeRadio, LmsBench, Program, ReferencePlayer};
 use tokio::sync::watch;
 use tokio::task::LocalSet;
 
@@ -1164,4 +1165,201 @@ async fn an_alarm_with_the_built_in_sound_does_nothing_on_the_server() {
             .await
             .unwrap();
     }
+}
+
+/// Keeps an answer of LMS in `bench-captures/`, next to the build of this test: the unit tests'
+/// fixtures come from there.
+fn record(name: &str, answer: &serde_json::Value) {
+    let Some(target) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.ancestors().nth(3).map(std::path::PathBuf::from))
+    else {
+        return;
+    };
+    let dir = target.join("bench-captures");
+    let _ = std::fs::create_dir_all(&dir);
+    let text = serde_json::json!({ "result": answer }).to_string();
+    let _ = std::fs::write(dir.join(name), text + "\n");
+}
+
+async fn status(c: &Client<HyperTransport>) -> serde_json::Value {
+    let args = ["status", "-", "2", STATUS_TAGS].map(String::from).to_vec();
+    c.player_request(args).await.unwrap()
+}
+
+async fn request(c: &Client<HyperTransport>, args: &[&str]) {
+    let args = args.iter().map(|a| (*a).to_owned()).collect();
+    c.player_request(args).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_playback_modes_are_set_and_read_back() {
+    let bench = bench();
+    let player = player(&bench, 40);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let (album, _) = bench_album(&c).await;
+    run(&c, &command(&album, ActionKind::Play)).await;
+    queue_is(&c, "play", &[A, B, C, D], Some(0)).await;
+    pause(&c).await;
+    let before = c.now_playing().await.unwrap();
+    for repeat in [Repeat::One, Repeat::All, Repeat::Off] {
+        done(&c, LmsAction::SetRepeat(repeat)).await;
+        let np = c.now_playing().await.unwrap();
+        assert_eq!(np.repeat, Some(repeat));
+        assert_eq!(np.shuffle, Some(Shuffle::Off));
+        assert_eq!(np.playlist_timestamp, before.playlist_timestamp, "repeat");
+        record(&format!("status_repeat_{repeat:?}.json"), &status(&c).await);
+    }
+    // The same value twice: LMS shuffles again, and stamps the playlist again.
+    let mut stamp = before.playlist_timestamp;
+    for shuffle in [
+        Shuffle::Tracks,
+        Shuffle::Tracks,
+        Shuffle::Albums,
+        Shuffle::Off,
+        Shuffle::Off,
+    ] {
+        // LMS stamps in whole seconds here.
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        done(&c, LmsAction::SetShuffle(shuffle)).await;
+        let np = c.now_playing().await.unwrap();
+        assert_eq!(np.shuffle, Some(shuffle));
+        assert_eq!(np.repeat, Some(Repeat::Off));
+        assert!(np.playlist_timestamp > stamp, "{shuffle:?}: {np:?}");
+        stamp = np.playlist_timestamp;
+        record(
+            &format!("status_shuffle_{shuffle:?}.json"),
+            &status(&c).await,
+        );
+    }
+    queue_is(&c, "shuffle off", &[A, B, C, D], Some(0)).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_radio_is_told_from_a_track() {
+    let bench = bench();
+    let player = player(&bench, 41);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+
+    let radio = FakeRadio::serve(Program::silence(16000)).unwrap();
+    // Docker's embedded DNS resolves a container by its id, which is its hostname.
+    let me = std::fs::read_to_string("/etc/hostname").unwrap();
+    let url = format!("http://{}:{}/stream", me.trim(), radio.port());
+    request(&c, &["playlist", "play", &url]).await;
+    mode_is(&c, "radio", PlayMode::Play).await;
+    let live = c.now_playing().await.unwrap().track.unwrap();
+    record("status_radio.json", &status(&c).await);
+    assert!(live.is_live(), "{live:?}");
+
+    let (album, _) = bench_album(&c).await;
+    run(&c, &command(&album, ActionKind::Play)).await;
+    queue_is(&c, "play", &[A, B, C, D], Some(0)).await;
+    let file = c.now_playing().await.unwrap().track.unwrap();
+    record("status_file.json", &status(&c).await);
+    assert!(!file.is_live(), "{file:?}");
+
+    // LMS gives its own files over HTTP: a remote track with a length.
+    let id = file.id.unwrap();
+    let url = format!(
+        "http://{}:{}/music/{id}/download.flac",
+        bench.host(),
+        bench.http_port()
+    );
+    request(&c, &["playlist", "play", &url]).await;
+    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+    let remote = loop {
+        let np = c.now_playing().await.unwrap();
+        let track = np.track.filter(|t| t.id.is_some_and(|id| id < 0));
+        if let Some(track) = track.filter(|t| t.duration.is_some_and(|d| !d.is_zero())) {
+            break track;
+        }
+        let shown = status(&c).await;
+        assert!(tokio::time::Instant::now() < deadline, "{shown}");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    record("status_remote_track.json", &status(&c).await);
+    assert!(!remote.is_live(), "{remote:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_sync_group_shares_its_playback_modes() {
+    let bench = bench();
+    let (first, second) = (player(&bench, 42), player(&bench, 43));
+    let (c1, c2) = (client(&bench, first.mac()), client(&bench, second.mac()));
+    player_connected(&c1).await;
+    player_connected(&c2).await;
+    let (album, _) = bench_album(&c1).await;
+    run(&c1, &command(&album, ActionKind::Play)).await;
+    queue_is(&c1, "play", &[A, B, C, D], Some(0)).await;
+    request(&c1, &["sync", &second.mac().to_string()]).await;
+    queue_is(&c2, "in the group", &[A, B, C, D], Some(0)).await;
+    pause(&c1).await;
+
+    LocalSet::new()
+        .run_until(async {
+            let mut rx1 = cometd(&bench, first.mac());
+            let mut rx2 = cometd(&bench, second.mac());
+            wait_for(&mut rx1, "a first status", |s| {
+                s.now_playing.as_ref().is_some_and(|np| np.tracks == 4)
+            })
+            .await;
+            wait_for(&mut rx2, "a first status", |s| {
+                s.now_playing.as_ref().is_some_and(|np| np.tracks == 4)
+            })
+            .await;
+            let mut seen = Vec::new();
+            // One mode at a time: a status told for one would carry the other.
+            for (from, sender) in [("first", &c1), ("second", &c2)] {
+                for (action, repeat, shuffle) in [
+                    (LmsAction::SetRepeat(Repeat::All), Repeat::All, Shuffle::Off),
+                    (
+                        LmsAction::SetShuffle(Shuffle::Tracks),
+                        Repeat::All,
+                        Shuffle::Tracks,
+                    ),
+                    (
+                        LmsAction::SetShuffle(Shuffle::Off),
+                        Repeat::All,
+                        Shuffle::Off,
+                    ),
+                    (LmsAction::SetRepeat(Repeat::Off), Repeat::Off, Shuffle::Off),
+                ] {
+                    let what = format!("{action:?}");
+                    done(sender, action).await;
+                    let asked = tokio::time::Instant::now();
+                    for c in [&c1, &c2] {
+                        let np = c.now_playing().await.unwrap();
+                        assert_eq!((np.repeat, np.shuffle), (Some(repeat), Some(shuffle)));
+                    }
+                    for (who, rx) in [("first", &mut rx1), ("second", &mut rx2)] {
+                        let left = Duration::from_secs(8).saturating_sub(asked.elapsed());
+                        let told = tokio::time::timeout(
+                            left,
+                            rx.wait_for(|s| {
+                                s.now_playing.as_ref().is_some_and(|np| {
+                                    (np.repeat, np.shuffle) == (Some(repeat), Some(shuffle))
+                                })
+                            }),
+                        )
+                        .await
+                        .is_ok_and(|r| r.is_ok());
+                        seen.push(serde_json::json!({
+                            "from": from, "to": who, "set": what, "told": told,
+                            "after_ms": asked.elapsed().as_millis() as u64,
+                        }));
+                    }
+                }
+            }
+            record("sync_group_pushes.json", &serde_json::json!(seen));
+            for push in &seen {
+                assert_eq!(push["told"], true, "{push}");
+            }
+        })
+        .await;
+    request(&c1, &["sync", "-"]).await;
 }

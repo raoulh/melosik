@@ -10,7 +10,7 @@ const ALL: [u32; 5] = [0, 1, 2, 3, 4];
 
 impl Rig {
     /// The player plays track `id`, at `index` of a queue of `tracks`.
-    fn plays(&self, id: i64, index: u32, tracks: u32, stamp: f64) {
+    pub(super) fn plays(&self, id: i64, index: u32, tracks: u32, stamp: f64) {
         let track = Track {
             id: Some(id),
             ..Track::default()
@@ -30,7 +30,7 @@ impl Rig {
     }
 
     /// LMS gives the menu asked last, of track `track` at `index`.
-    fn gives_menu(&self, track: i64, index: u32) {
+    pub(super) fn gives_menu(&self, track: i64, index: u32) {
         let asked = self.last_menu();
         let of = MenuOf::Queued { track, index };
         assert_eq!(asked.action, LmsAction::ItemMenu(of));
@@ -38,7 +38,7 @@ impl Rig {
     }
 
     /// The sheet of Now Playing, up with its menu: track 0, second of three.
-    fn now_menu() -> Self {
+    pub(super) fn now_menu() -> Self {
         let rig = Self::new();
         rig.plays(0, 1, 3, 1.0);
         rig.playing(Some(0));
@@ -49,12 +49,12 @@ impl Rig {
         rig
     }
 
-    fn row_dims(&self) -> Vec<bool> {
+    pub(super) fn row_dims(&self) -> Vec<bool> {
         self.ui.get_sheet_rows().iter().map(|r| r.dim).collect()
     }
 
     /// Whether a tap on the third row of the list plays it.
-    fn third_plays(&self) -> bool {
+    pub(super) fn third_plays(&self) -> bool {
         let sent = self.sent();
         self.ui.invoke_queue_play(2);
         let last = self.last();
@@ -344,7 +344,7 @@ fn run_from_browse(cmd: &str) -> (Rig, LmsRequest) {
 }
 
 /// Neither a tap, nor a swipe, nor the menu of a row sends anything.
-fn no_row_acts(rig: &Rig) {
+pub(super) fn no_row_acts(rig: &Rig) {
     assert!(!rig.third_plays());
     let sent = rig.sent();
     rig.swipe(2);

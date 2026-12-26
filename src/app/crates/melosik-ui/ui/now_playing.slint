@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { ModeData, ModesPill, PillData } from "modes.slint";
 import {
     Backdrop, Banner, Cover, HoldTap, Lines, MenuButton, NextIcon, PauseIcon, PlayIcon, PrevIcon, PressLayer,
     QueueIcon, SeekBar, Skeleton, StatePanel, Tap,
@@ -71,7 +72,11 @@ export component NowPlayingPage inherits Rectangle {
     callback seek(float);
     callback retry;
     callback browse;
+    in property <PillData> pill;
+    in property <ModeData> repeat-mode;
+    in property <ModeData> shuffle-mode;
     callback item-menu;
+    callback playback-modes;
 
     background: Theme.base;
     clip: true;
@@ -103,6 +108,16 @@ export component NowPlayingPage inherits Rectangle {
         QueueIcon {
             width: Theme.ic;
             height: Theme.ic;
+        }
+    }
+    if root.data.state == NowState.playing && root.pill.shown: ModesPill {
+        x: Theme.mo-pill-x;
+        y: 0;
+        data: root.pill;
+        repeat: root.repeat-mode;
+        shuffle: root.shuffle-mode;
+        clicked => {
+            root.playback-modes();
         }
     }
 

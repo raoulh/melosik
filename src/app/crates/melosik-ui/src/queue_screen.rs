@@ -6,7 +6,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuOf, NowPlaying, Ticket, UiCommand, UiUpdate,
+    CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuOf, NowPlaying, Shuffle, Ticket, UiCommand,
+    UiUpdate,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 
@@ -24,10 +25,10 @@ use crate::{AppWindow, ConfirmData, Page, QueueData, QueueRow, QueueState, Theme
 const MOVE_LEFT_ALONE: Duration = Duration::from_secs(60);
 
 /// LMS takes an edit it cannot do for a success, and its playlist then never changes.
-const EDIT_SETTLES: Duration = Duration::from_secs(3);
+pub(crate) const EDIT_SETTLES: Duration = Duration::from_secs(3);
 
 /// The answer of a command sent elsewhere: past what it may wait to be sent, then LMS to answer.
-const ANSWER_LOST: Duration = Duration::from_secs(25);
+pub(crate) const ANSWER_LOST: Duration = Duration::from_secs(25);
 
 /// What the queue holds a track for.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -410,6 +411,30 @@ impl QueueScreen {
         self.show(ui);
     }
 
+    /// Whether the order of the tracks may be changed: not while a row is given another place,
+    /// nor before the queue knows what the last edit made of it.
+    pub(crate) fn can_shuffle(&self) -> bool {
+        !matches!(self.holder, Holder::Move { .. }) && self.queue.can_shuffle()
+    }
+
+    /// The command of the playback modes that gives the queue another order was sent.
+    pub(crate) fn shuffled(&mut self, ui: &AppWindow, ticket: Ticket, asked: Shuffle) {
+        self.failed = None;
+        self.queue.shuffled(ticket, asked);
+        self.watch(ui);
+        self.show(ui);
+    }
+
+    pub(crate) fn shuffling(&self) -> bool {
+        self.queue.shuffling()
+    }
+
+    /// A playback mode asked from this page was not set.
+    pub(crate) fn cannot(&mut self, ui: &AppWindow, why: LmsFailure) {
+        self.failed = Some((Label::CouldntAct, why));
+        self.show(ui);
+    }
+
     /// Whether `answer` is the one of a command that the queue waits for without having sent it.
     pub(crate) fn answered_elsewhere(&mut self, ui: &AppWindow, answer: &LmsAnswer) -> bool {
         let ours = self.queue.answered_elsewhere(answer);
@@ -422,6 +447,7 @@ impl QueueScreen {
 
     /// Bounds what the queue waits for.
     fn watch(&mut self, ui: &AppWindow) {
+        ui.set_order_held(!self.can_shuffle());
         let wait = self.queue.wait();
         if wait == self.watched {
             return;
@@ -714,6 +740,7 @@ impl QueueScreen {
     /// Nothing changes on a page that slides or under a sheet that moves; `page_shown` and
     /// `settle` show it all.
     fn show(&mut self, ui: &AppWindow) {
+        ui.set_order_held(!self.can_shuffle());
         self.stale = moving(ui);
         if self.stale {
             return;
@@ -958,7 +985,13 @@ pub fn wire_queue(ui: &AppWindow, mut screen: QueueScreen) -> Rc<RefCell<QueueSc
     let w = with.clone();
     ui.on_queue_touched(move || w(&|s, ui| s.touched(ui)));
     let w = with.clone();
-    ui.on_queue_overdue(move || w(&|s, ui| s.overdue(ui)));
+    let weak = ui.as_weak();
+    ui.on_queue_overdue(move || {
+        w(&|s, ui| s.overdue(ui));
+        if let Some(ui) = weak.upgrade() {
+            ui.invoke_queue_gave_up();
+        }
+    });
     let w = with.clone();
     ui.on_queue_clear_cancel(move || w(&|s, ui| s.let_go(ui)));
     let w = with.clone();

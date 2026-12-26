@@ -266,17 +266,24 @@ message on the player. LMS says little of what it did, so `QueueSave` surrounds 
    reason (`NoFolder`). It is the case of a server where nobody chose one.
 2. `playlists <start> <count> tags:u`, unless a replacement was agreed to. LMS replaces a
    playlist of the same file without a word, so the file name of each URL is compared with the one
-   it would write (`Exists`). The title is not compared: it can differ from the file name. A list that
-   cannot be read to its end saves nothing. A server without any playlist answers without a `count`;
-   so does a range past the end, which then means the list got shorter while it was read.
+   it would write, and so is each title: a file named by another program can have a name that is not
+   UTF-8. Either match is `Exists`, case left out (Unicode, `to_lowercase`): two names that only
+   differ by it are the same playlist for the listener. "Replace" saves the name as typed. A list
+   that cannot be read to its end saves nothing, nor does one whose `count` changes from a page to
+   the next, or a row without its `url`, which LMS always gives. A server without any playlist
+   answers without a `count`; so does a range past the end, which then means the list got shorter
+   while it was read.
 3. The save. `writeError: 1` in the answer means nothing was written.
 4. `serverstatus` after a `writeError`: `rescan` tells a library scan, during which LMS saves
    nothing (`Scanning`), from a file it could not write (`NotWritten`).
 
 - **The name LMS keeps** (`playlist_file_name`, after `cleanupFilename` of `Slim/Utils/Misc.pm`): `/`,
   `\`, `:` and the control characters become a space, a row of them a single one, then a leading dot is
-  cut. The title of the playlist is this name too. Accents and emoji are kept. The comparison is
-  case-sensitive.
+  cut. The title of the playlist is this name too. Accents, emoji and case are kept.
+- A name equal to the "Untitled" of the server's language is announced as saved, but LMS writes no
+  file for it (`scheduleWriteOfPlaylist`) and sets no `writeError`.
+- An `.m3u` file put in the folder and not scanned yet is in no answer of `playlists`: it is
+  overwritten without a question.
 - The order saved with shuffle on follows the server setting `saveShuffled`.
 - LMS creates the playlist in its database before it writes the file: after a `NotWritten`, the name can
   be taken by a playlist whose file does not exist, and the next try asks to replace it.

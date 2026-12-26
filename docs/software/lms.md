@@ -245,6 +245,7 @@ the answer of a ticket no longer awaited is ignored.
 | the same, the only track | the queue is empty, playback stops |
 | the same, after the current track | nothing else changes |
 | `playlist clear` (`QueueClear`) | playback stops, the queue is empty |
+| `playlist shuffle <n>` (`SetShuffle`) | the queue is in another order, playback goes on ([modes](#repeat-and-shuffle)) |
 
 With shuffle on, `status` lists the queue in playing order and every index, those of
 `playlist jump` and `delete` and of `trackinfo` included, counts in that order.
@@ -261,10 +262,10 @@ The fixtures `item_menu_*.json` and `browse_favorites.json` are recorded from th
 | Screen | Commands |
 |---|---|
 | Clock | player `status` (mode, current title); `alarms` for the next alarm |
-| Now playing | `status` subscription, which asks for the current track and the next one, for its cover; `pause 1`, `play`, `playlist index +1`, `button jump_rew`, `time` |
+| Now playing | `status` subscription, which asks for the current track and the next one, for its cover; `pause 1`, `play`, `playlist index +1`, `button jump_rew`, `time`; `playlist repeat <n>`, `playlist shuffle <n>` ([modes](#repeat-and-shuffle)) |
 | Volume | `mixer volume <0–100>`, the value shown ([knob](#knob-volume)); value received through the subscription |
 | Browse | `menu`, then the actions of the SlimBrowse entries |
-| Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>`; `playlist move`, `playlist delete`, `playlist clear` ([indexes](#menu-of-an-item)) |
+| Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>`; `playlist move`, `playlist delete`, `playlist clear` ([indexes](#menu-of-an-item)); `playlist repeat <n>`, `playlist shuffle <n>` ([modes](#repeat-and-shuffle)) |
 | Menu of an item | the `more` action of the row, or `trackinfo items` in the queue ([Menu of an item](#menu-of-an-item)) |
 | Alarms | `alarms`, `alarm add`, `alarm update id:<id>`, `alarm delete id:<id>`; player alarm preferences |
 | Player name | `name <new name>` |
@@ -427,6 +428,35 @@ one value the banner showed, never a sum. A volume set by another controller les
   alone included, sends `url:0`: the source is lost in LMS too. The screen does not
   offer such a source (`MAX_ALARM_URL`, `melosik-core`).
   The fixture `alarm_playlists.json` is recorded from the bench server (LMS 9.1.2).
+
+## Repeat and shuffle
+
+Read off LMS 9.1.2 (`Slim/Control/Commands.pm`, `Slim/Control/Queries.pm`, `Slim/Player/Playlist.pm`)
+and measured on the bench.
+
+| Mode | `status` | Set by | Values |
+|---|---|---|---|
+| repeat | `playlist repeat` | `playlist repeat <n>` | 0 off, 1 the track, 2 the queue |
+| shuffle | `playlist shuffle` | `playlist shuffle <n>` | 0 off, 1 by track, 2 by album |
+
+Both are numbers, in every `status` of a known player, stopped or with an empty queue included. Only the
+answer for a player that is gone lacks them.
+
+- **The number is always sent**: without one, LMS moves to its next value, which is not the one the
+  screen showed if another controller was faster.
+- **`playlist shuffle` changes the queue**: every index may change (by track, the current one comes first;
+  off gives the first order back), and `playlist_timestamp` moves even when the value or the order stays
+  the same. `playlist repeat` changes neither.
+- **A shuffle accepted and not applied**: while Random Play runs, or a plugin inhibits it, `status` keeps
+  saying 0 although the command succeeds and the timestamp moves.
+- **LMS may shuffle by itself**: at the end of a queue repeated and shuffled, if its preference
+  `reshuffleOnRepeat` is set. The new timestamp tells it.
+- **Sync group**: the modes are those of the group. A mode set from one member is read back on every
+  member, and LMS pushes it to each of them, about 500 ms after the command on the bench.
+
+**Radio or track.** `duration` is 0 or absent for a stream without an end. A remote track, whose id is
+negative, has one as soon as LMS knows it. The rule is `Track::is_live` (`melosik-core/src/lms.rs`), the
+one LMS uses for an Internet radio. Fixtures: `status_*.json`.
 
 ## Radios: ICY metadata and dropped streams
 

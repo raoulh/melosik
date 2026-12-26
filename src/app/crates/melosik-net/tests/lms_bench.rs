@@ -1356,6 +1356,9 @@ async fn a_sync_group_shares_its_playback_modes() {
                 }
             }
             record("sync_group_pushes.json", &serde_json::json!(seen));
+            for push in &seen {
+                assert_eq!(push["told"], true, "{push}");
+            }
         })
         .await;
     request(&c1, &["sync", "-"]).await;

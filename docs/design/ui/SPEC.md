@@ -233,7 +233,8 @@ large keys in 2×2. Positions are for 720×720.
   40, two lines then ellipsis; artist in `.ts`. No "Now playing" label: it is the accessible
   name. The tile always leads to Now playing.
 - Destination tiles: a row, left aligned, gap 12, padding 0 12 0 16: 80 px icon, then a column
-  with the name (34px, line 40) and the subtitle (`.ts`, line 32), clipped with an ellipsis.
+  with the name (34px, line 40) and the subtitle (`.ts`, line 32). Each takes two lines at most
+  and is cut with "…" beyond; on a bottom key (Alarms, Settings) both on two lines fill the 144.
   Subtitles: "{n} tracks" or "1 track" for the Queue, the next alarm for Alarms, as before.
 - Rendering: the veil and the tiles are static; the menu fades in, without zoom; a press is an
   opaque background (section 3). It is redrawn only when the minute, the track or a subtitle
@@ -252,7 +253,7 @@ States:
 | Very long title | two lines then ellipsis; the tile does not grow |
 | No enabled alarm | "No alarm" as the Alarms subtitle |
 | On battery | the icon left of the close key; the title stays centred between the keys |
-| French, longer labels | names and subtitles stay on one line each and are clipped |
+| French, longer labels | names and subtitles wrap to two lines at most each, then ellipsis |
 
 ### Settings
 

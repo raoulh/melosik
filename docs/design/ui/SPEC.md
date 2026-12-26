@@ -293,24 +293,78 @@ Value of the Settings row: "22:00 to 07:00 · Amber".
 
 ### Date and time
 
-Header title "Date and time". Measures and strings: `round-11.html`, variant A of the point.
+All pages of this section: back icon and title in the header; list rows 96 high from y 100,
+chevron at right 20, no icons.
 
-- "Time zone" opens the list of regions, then the cities of a region, each with its local time.
-  No keyboard. Default zone: UTC.
-- The clock follows the network by default. Switched off, a row appears to set the time by hand.
-- 24 h or 12 h, one touch. In 12 h, "AM" / "PM" is small after the time, and the next alarm is
-  written the same way.
-- Four date formats. No first day of week setting (proposed). The date is written in the
-  language of the application.
+**Date and time page**, header "Date and time". Rows, top to bottom:
+
+| Row | Second line | Control |
+|---|---|---|
+| Time zone | zone, "Europe / Paris" | chevron |
+| Time from network | "Set automatically", "Waiting for the network" or "Off" | switch, on by default |
+| Set date and time (only when the switch is off) | "Monday, November 30 · 06:42" | chevron |
+| Time format | none | label 300 wide; two keys 130 × 88, "24 h" at x 424 and "12 h" at x 562, the current one on |
+| Date format | today in the chosen format | chevron |
+
+The language is not on this page: it has its own Settings row.
+
+**Time zone**, header "Time zone": the list of regions (Africa, America, Asia, Atlantic,
+Australia, Europe), then the cities of the region under its name as header. No keyboard.
+Default zone: UTC. Label at left 32, 420 wide. Region rows: chevron at right 28. City rows:
+local time 28 dim at right 88, check icon on the current city. City names stay in English
+(proposed). Scroll thumb 8 × 120, radius 4, white 60 %, at right 6, y 104.
+
+**Date format**, header "Date format": rows 96 with a radio 44 at left 28 and the label at
+left 100, 590 wide: "Monday, November 30", "Monday 30 November", "30/11/2026", "2026-11-30".
+At y 520, x 32, 656 wide, 28 dim centred: "The Clock uses this format, day and night."
+
+**Set date and time**, header "Set date and time". No "Done" key: each step applies.
+
+| Group | "+" y | value y | "−" y | value type | columns (x, width) |
+|---|---|---|---|---|---|
+| time | 120 | 222 | 320 | 72, weight 600 | hours 180, 160; ":" 320, 80; minutes 380, 160 |
+| date | 424 | 522 | 588 | 40, weight 600 | day 64, 160; month 240, 240; year 496, 160 |
+
+**Formats.** 24 h by default. In 12 h the Clock shows "6:42" followed by a smaller "AM"
+(48), and the next alarm is written "6:45 AM", day and night. The date is written in the
+language of the application. No first day of week setting (proposed).
 
 Value of the Settings row: "Europe/Paris · 24 h".
 
 ### About
 
-One screen, read only, no scrolling: which device this is, where to find the project, a QR code,
-and the IP address. The rest of the network details and the licences are one touch away: a list
-of licences, then one page per licence. Only what exists is shown: no "System" line on a desktop,
-no address without a network. Measures and strings: `round-11.html`, variant B of the point.
+Read only: which device this is, where to find the project, and the IP address. Only what
+exists is shown: no "System" line without a system version, no address without a network.
+
+**About**, header "About", no scrolling:
+
+| Element | Position and style |
+|---|---|
+| "Melosik" | x 32, y 112, 390 wide, 56, weight 700 |
+| "Application 0.1.0" | y 196 |
+| "System 0.1.0" | y 238; only with a system version, and the lines below then move down 42 |
+| "Linux 6.1 · armv7" (kernel and architecture) | y 238 (280 with the system line), 28 dim |
+| "by raoulh" | 42 below the previous line, dim |
+| QR code | (444, 112), side 244 |
+| "github.com/raoulh/melosik" | y 388, 32 |
+| row "Network", second line the IP address | y 456, 96 high |
+| row "Licences", second line "GPL-3.0-or-later · libraries and fonts" | y 552, 96 high |
+
+Rows: label at left 32, 580 wide, chevron at right 20. The QR code holds
+`https://github.com/raoulh/melosik`, error correction M, 4-module quiet zone, black on
+white in both themes, crisp edges.
+
+**Network**, header "Network": key and value pairs from y 112, one every 104; key 28 dim,
+value 32, 36 below the key: "Wi-Fi", "IP address", "MAC address", "Music server" (host and
+port), "Player name". Without network: "Network" / "Not connected" at y 112, "MAC address"
+at y 216, "Player name" at y 320.
+
+**Licences**, header "Licences": rows from y 96, one every 96, the name with its licence:
+Melosik GPL-3.0-or-later, Slint GPL-3.0-only, Symphonia MPL-2.0, Opus BSD-3-Clause, ALSA
+library LGPL-2.1, Cantarell font SIL OFL 1.1. Scroll thumb 6 × 200 at right 6, y 104.
+
+**Licence text**, header the name of the component: the text at 30, one line every 46 from
+y 108, scroll thumb. Licence texts are in English, never translated.
 
 ### Volume
 
@@ -835,8 +889,57 @@ Night:
 | Status, second line | Night starts at 22:00 | La nuit commence à 22:00 |
 | Tip | Night shows after 1 minute without a touch. | Le thème de nuit vient après 1 minute sans toucher. |
 
-The other French strings of this page, and those of Date and time and About, are on the
-"French translation" screens of `round-11.html`.
+Night, the other strings:
+
+| Screen / role | English | French |
+|---|---|---|
+| Night, hours | Until 07:00 | Jusqu’à 07:00 |
+| Night, state | Night now | C’est la nuit |
+| Night, sensor | The room is dark | La pièce est sombre |
+| Night, sensor | The room is lit | La pièce est éclairée |
+| Night, choice | Night at any hour | La nuit à toute heure |
+| Night, note | Shows after 1 minute without a touch | Vient après 1 minute sans toucher |
+| Night, off | Night is off | La nuit est désactivée |
+| Night, off | The screen keeps the day theme | L’écran garde le thème de jour |
+| Night, sheet title | Night starts at | La nuit commence à |
+| Night, sheet key | Done | Terminé |
+| Settings, value | 22:00 to 07:00 · Amber | 22:00 à 07:00 · Ambre |
+
+Date and time:
+
+| Screen / role | English | French |
+|---|---|---|
+| Page title and Settings row | Date and time | Date et heure |
+| Row and page title | Time zone | Fuseau horaire |
+| Row | Time from network | Heure du réseau |
+| Row, on | Set automatically | Réglée toute seule |
+| Row, no network | Waiting for the network | En attente du réseau |
+| Row, off | Off | Désactivée |
+| Row and page title | Set date and time | Régler la date et l’heure |
+| Row | Time format | Format de l’heure |
+| Row and page title | Date format | Format de la date |
+| Date sample | Monday, November 30 | Lundi 30 novembre |
+| Date format, note | The Clock uses this format, day and night. | L’horloge utilise ce format, de jour comme de nuit. |
+| Regions | Africa, America, Asia | Afrique, Amérique, Asie |
+| Regions | Atlantic, Australia, Europe | Atlantique, Australie, Europe |
+
+About:
+
+| Screen / role | English | French |
+|---|---|---|
+| Page title | About | À propos |
+| Line | System 0.1.0 | Système 0.1.0 |
+| Line | by raoulh | par raoulh |
+| Row and page title | Network | Réseau |
+| Row and page title | Licences | Licences |
+| Row, second line | GPL-3.0-or-later · libraries and fonts | GPL-3.0-or-later · bibliothèques et polices |
+| Network, key | IP address | Adresse IP |
+| Network, key | MAC address | Adresse MAC |
+| Network, key | Music server | Serveur de musique |
+| Network, key | Player name | Nom du lecteur |
+| Network, no network | Not connected | Non connecté |
+| Licences, row | ALSA library | Bibliothèque ALSA |
+| Licences, row | Cantarell font | Police Cantarell |
 
 The context menu reuses "Loading…", "Server unreachable", "Retry", "Cancel" and "Couldn’t do that" (action refused) from the rows above.
 

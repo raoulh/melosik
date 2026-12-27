@@ -8,9 +8,9 @@ confirmed by a test or by the human. Interface choices are in
 The time can now be set by hand, one step at a time. Moved past an alarm, the clock rings it by
 catch-up; moved back, the alarm was taken as already rung and stayed silent at its real time, while
 the screen and the RTC still announced it. From now on a clock set by hand to before the last ring
-forgets that ring, and a clock that goes back otherwise by more than the catch-up window (10
-minutes) no longer counts it. A smaller correction, that of the network time, does not ring an
-answered alarm again. The first network time after its switch on the screen counts as set by
+forgets that ring. Set back otherwise, it no longer counts the last ring once that ring is more than
+the catch-up window (10 minutes) ahead. A smaller correction, that of the network time, does not
+ring an answered alarm again. The first network time after its switch on the screen counts as set by
 hand. Reason: between a ring too many and a morning without an alarm, the first is
 the lesser harm. Decided by the session during the review of SQ-139; the human may change it.
 

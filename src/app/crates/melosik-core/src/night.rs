@@ -237,7 +237,8 @@ impl Night {
             return;
         }
         let share = self.rules.share(lux);
-        if self.reading.is_none() {
+        // Later, the screen already has a level, which someone may be looking at.
+        if self.reading.is_none() && at < self.rules.first_wait {
             self.room.share = Some(share);
         } else {
             // The time decided until now, what opposed the light before is over.
@@ -283,7 +284,18 @@ impl Night {
     /// Shows a level under the finger that chooses it; `None` ends it.
     pub fn preview(&mut self, at: Duration, percent: Option<u8>) {
         let least = self.rules.min_percent.min(PAGE_MIN_PERCENT);
-        self.preview = percent.map(|p| (at, p.clamp(least, FULL_PERCENT)));
+        match percent {
+            Some(p) => self.preview = Some((at, p.clamp(least, FULL_PERCENT))),
+            None => self.end_preview(),
+        }
+    }
+
+    /// The finger is off the slider: the page takes its level back at once, even if the room
+    /// moved it meanwhile.
+    fn end_preview(&mut self) {
+        if self.preview.take().is_some() {
+            self.gliding = false;
+        }
     }
 
     /// Whether this touch asks for the player to come on.
@@ -338,11 +350,18 @@ impl Night {
             NightMode::Hours => Some((by_time, NightSource::Hours)),
             NightMode::Always => Some((true, NightSource::Mode)),
             NightMode::Never => Some((false, NightSource::Mode)),
-            // A first reading between the two thresholds leaves the choice to the time.
-            NightMode::Room => ((self.night.is_none() || silent) && !self.waiting)
-                .then_some((by_time, NightSource::Hours)),
+            // Readings between the two thresholds leave the choice to the time, until one of
+            // them decides.
+            NightMode::Room => {
+                let undecided = self.night.is_none() || self.said_by == NightSource::Hours;
+                ((undecided || silent) && !self.waiting).then_some((by_time, NightSource::Hours))
+            }
         };
         if let Some((night, said_by)) = said {
+            // What opposed the night may agree with the day.
+            if self.night != Some(night) {
+                self.opposed = None;
+            }
             (self.night, self.said_by) = (Some(night), said_by);
         }
         if silent && self.room.share.is_some() {
@@ -364,7 +383,7 @@ impl Night {
             .preview
             .is_some_and(|(last, _)| at.saturating_sub(last) >= PREVIEW_LASTS);
         if old || self.ringing || self.asleep || self.off() {
-            self.preview = None;
+            self.end_preview();
         }
     }
 
@@ -603,6 +622,17 @@ mod tests {
         })
     }
 
+    /// Readings on both sides of a threshold in turn.
+    fn near(threshold: f32) -> impl Fn(u64) -> Option<f32> {
+        move |i| {
+            Some(if i.is_multiple_of(2) {
+                threshold - 0.3
+            } else {
+                threshold + 0.3
+            })
+        }
+    }
+
     #[test]
     fn the_first_reading_decides_at_once() {
         for (lux, minute, night) in [
@@ -677,15 +707,6 @@ mod tests {
     fn a_reading_around_a_threshold_does_not_blink() {
         let mut sim = Sim::new(NOON);
         sim.lux(1, 80.0);
-        let near = |t: f32| {
-            move |i: u64| {
-                Some(if i.is_multiple_of(2) {
-                    t - 0.3
-                } else {
-                    t + 0.3
-                })
-            }
-        };
         sim.run(600, near(RULES.dark_lux));
         assert_eq!(sim.changes.len(), 1, "never dark for the hold time");
         sim.lux(31, 0.0);
@@ -923,6 +944,73 @@ mod tests {
                 said_by: NightSource::Room
             })
         );
+    }
+
+    #[test]
+    fn the_hours_go_on_deciding_while_the_light_says_nothing() {
+        let by_hours = |night| {
+            Some(NightNow {
+                night,
+                said_by: NightSource::Hours,
+            })
+        };
+        let started = Sim::new(MIDNIGHT);
+        let mut back = Sim::new(MIDNIGHT);
+        back.lux(1, 50.0);
+        back.run(60, |_| None);
+        for mut sim in [started, back] {
+            sim.lux(10, 4.0);
+            assert_eq!(sim.night.night(), by_hours(true));
+            sim.minute = 7 * 60;
+            sim.lux(1, 4.0);
+            assert_eq!(sim.night.night(), by_hours(false));
+            sim.minute = EVENING;
+            sim.lux(1, 4.0);
+            assert_eq!(sim.night.night(), by_hours(true));
+            sim.lux(1, 0.0);
+            sim.minute = 7 * 60;
+            sim.lux(100, 4.0);
+            assert_eq!(
+                sim.night.night(),
+                Some(NightNow {
+                    night: true,
+                    said_by: NightSource::Room
+                }),
+                "a reading decided, the hours no longer count"
+            );
+        }
+    }
+
+    #[test]
+    fn a_reading_around_a_threshold_does_not_blink_when_the_hours_change() {
+        const MORNING: u16 = 7 * 60;
+        for (before, after, threshold, changes) in [
+            (EVENING - 1, EVENING, RULES.dark_lux, 2),
+            (EVENING - 1, EVENING, RULES.light_lux, 1),
+            (MORNING - 1, MORNING, RULES.dark_lux, 1),
+            (MORNING - 1, MORNING, RULES.light_lux, 2),
+        ] {
+            let mut sim = Sim::new(before);
+            sim.run(3, |_| None);
+            for minute in [before, after, before, after] {
+                sim.minute = minute;
+                sim.run(600, near(threshold));
+            }
+            assert_eq!(sim.changes.len(), changes, "{after}, {threshold} lux");
+        }
+    }
+
+    #[test]
+    fn what_opposed_the_hours_before_they_changed_does_not_count_after() {
+        let mut sim = Sim::new(EVENING - 1);
+        sim.run(3, |_| None);
+        sim.lux(1, 0.0);
+        sim.minute = EVENING;
+        sim.run(40, |_| None);
+        sim.lux(30, 80.0);
+        assert_eq!(sim.changes, [(3, Some(false)), (5, Some(true))]);
+        sim.lux(1, 80.0);
+        assert_eq!(sim.changes[2..], [(75, Some(false))]);
     }
 
     #[test]
@@ -1166,6 +1254,18 @@ mod tests {
     }
 
     #[test]
+    fn a_first_reading_after_the_wait_moves_the_page_like_another() {
+        let mut sim = Sim::with(FOLLOW, NOON);
+        sim.run(5, |_| None);
+        sim.touch();
+        assert_eq!(sim.percent(), 80);
+        sim.lux(3, 20.0);
+        assert_eq!(sim.percent(), 80, "held");
+        sim.lux(1, 20.0);
+        assert_eq!(sim.night.glow(), dim(45), "then it fades");
+    }
+
+    #[test]
     fn readings_that_go_both_ways_move_nothing() {
         let mut sim = Sim::with(FOLLOW, NOON);
         sim.lux(1, 20.0);
@@ -1404,6 +1504,41 @@ mod tests {
                 at_once: true
             })
         );
+    }
+
+    #[test]
+    fn the_end_of_a_preview_is_at_once_even_when_the_room_moved() {
+        let page = || {
+            let mut sim = Sim::with(FOLLOW, NOON);
+            sim.lux(1, 200.0);
+            sim.touch();
+            sim
+        };
+        let back = Some(Glow {
+            percent: 45,
+            at_once: true,
+        });
+        let mut sim = page();
+        sim.lux(4, 20.0);
+        sim.preview(Some(30));
+        sim.preview(None);
+        assert_eq!(sim.night.glow(), back, "moved before");
+
+        let mut sim = page();
+        sim.preview(Some(30));
+        sim.lux(4, 20.0);
+        sim.preview(None);
+        assert_eq!(sim.night.glow(), back, "moved during");
+
+        let mut sim = page();
+        sim.preview(Some(30));
+        sim.lux(10, 20.0);
+        assert_eq!(sim.night.glow(), back, "ended by itself");
+
+        let mut sim = page();
+        sim.lux(4, 20.0);
+        sim.preview(None);
+        assert_eq!(sim.night.glow(), dim(45), "no preview to end");
     }
 
     #[test]

@@ -1681,6 +1681,9 @@ when the mode becomes "always". A change to "room" takes the last reading at onc
   a hand over the sensor, or a lamp close to a threshold, does not make the screen blink.
 - When the sensor has not answered for `hold_s` (three reads at least), the local time decides,
   between the two hours. The sensor takes over again when it answers.
+- While the hours decide, a reading between the two thresholds changes nothing: the night
+  still begins and ends at its hours. The first reading that agrees with them takes over at once,
+  one that contradicts them after `hold_s`; from then on the hours no longer count.
 - Something laid on the sensor reads as the dark: the night Clock then shows by day, until a
   touch.
 - When the hours decide and the time is not set yet, the night Clock may show in daylight until
@@ -1720,14 +1723,16 @@ when the mode becomes "always". A change to "room" takes the last reading at onc
   the day one stops at the day one.
 - The level moves once the readings have gone the same way for 3 s: a hand over the sensor or a
   lamp just switched on does not make the page blink. A change under 2 % of the way between the two
-  levels is ignored.
+  levels is ignored. Only a first reading in the 3 s after the start sets the level directly; a later
+  one is held, then fades, like any other.
 - Without following, without a sensor, or while it is silent: the two levels as they are.
 - A touch, the knob, an alarm and a level chosen act at once. Any other change goes by steps every
   100 ms: 4 points down, 5 points up, so 0 to 100 % takes 2 s.
 - **Preview**: `UiCommand::PreviewLight(Some(percent))` shows a level while its slider is dragged,
   and nothing is kept. In a burst only the last one counts. It ends with `PreviewLight(None)`, when
   an alarm rings, when the night Clock or standby shows, and by itself 10 s after the last one
-  received: the screen never keeps the level of a page that is gone.
+  received: the screen never keeps the level of a page that is gone. The page takes its level back at
+  once, even if the light of the room changed meanwhile.
 - The app starts from the level it reads on the backlight, and leaves it alone as long as neither
   the sensor nor the time has decided. A level that cannot be read is logged once, and the first
   level is then written in one go.

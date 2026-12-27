@@ -77,13 +77,15 @@ pub(crate) const LICENCES: [Licence; 8] = [
 
 /// Width of the text and size of its font, in the SPEC's pixels at 720.
 const WIDTH: i64 = 656;
-const PIXEL_SIZE: i16 = 30;
+const PIXEL_SIZE: i64 = 30;
+
+/// How many sizes of the font are embedded.
+const SIZES: usize = 4;
 
 /// A source line shorter than this ends where its author meant it to: the next word had room.
 const SHORT_LINE: usize = 60;
 
-/// Cuts a text into the lines of the page, once for every screen: the glyphs of the smaller and
-/// larger sizes are never wider, in proportion, than the ones measured here.
+/// Cuts a text into the lines of the page, the same ones on every screen.
 pub(crate) fn lines(text: &str) -> Vec<SharedString> {
     let measure = Measure::new(&crate::fonts::LICENCE);
     let mut lines = Vec::new();
@@ -164,74 +166,103 @@ fn is_rule(line: &str) -> bool {
         && chars.all(|c| Some(c) == first)
 }
 
+/// A width in whole pixels at each embedded size of the font.
+type Widths = [i64; SIZES];
+
+fn added(a: Widths, b: Widths) -> Widths {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+
+/// The renderer rounds the advance of each glyph to a whole pixel: a line is not twice as wide at
+/// twice the size, and it has to hold at every one.
 struct Measure {
-    /// Advances in 1/64 px, in the order of the characters.
-    glyphs: Vec<(char, i64)>,
+    room: Widths,
+    /// In the order of the characters.
+    glyphs: Vec<(char, Widths)>,
 }
 
 impl Measure {
     fn new(font: &BitmapFont) -> Self {
         let sizes = font.glyphs.as_slice();
-        let glyphs = sizes
-            .iter()
-            .find(|g| g.pixel_size == PIXEL_SIZE)
-            .map(|g| g.glyph_data.as_slice())
-            .unwrap_or_default();
-        let advances = glyphs.iter().map(|g| i64::from(g.x_advance));
-        let chars = font.character_map.as_slice().iter().copied();
+        let pixels = |size: usize| sizes.get(size).map_or(0, |s| i64::from(s.pixel_size));
+        let advance = |size: usize, at: usize| {
+            let glyph = sizes
+                .get(size)
+                .and_then(|s| s.glyph_data.as_slice().get(at));
+            glyph.map_or(0, |g| (i64::from(g.x_advance) + 32) / 64)
+        };
+        let chars = font.character_map.as_slice().iter().enumerate();
         Self {
-            glyphs: chars.zip(advances).collect(),
+            room: std::array::from_fn(|size| WIDTH * pixels(size) / PIXEL_SIZE),
+            glyphs: chars
+                .map(|(at, c)| (*c, std::array::from_fn(|size| advance(size, at))))
+                .collect(),
         }
     }
 
-    fn char(&self, c: char) -> i64 {
+    fn char(&self, c: char) -> Widths {
         match self.glyphs.binary_search_by_key(&c, |g| g.0) {
-            Ok(at) => self.glyphs.get(at).map_or(0, |g| g.1),
-            Err(_) => 0,
+            Ok(at) => self.glyphs.get(at).map_or([0; SIZES], |g| g.1),
+            Err(_) => [0; SIZES],
         }
     }
 
-    fn text(&self, text: &str) -> i64 {
-        text.chars().map(|c| self.char(c)).sum()
+    fn text(&self, text: &str) -> Widths {
+        text.chars()
+            .fold([0; SIZES], |used, c| added(used, self.char(c)))
+    }
+
+    fn holds(&self, used: Widths) -> bool {
+        used.iter().zip(&self.room).all(|(used, room)| used <= room)
     }
 
     fn wrap(&self, sentence: &str, lines: &mut Vec<SharedString>) {
-        const ROOM: i64 = WIDTH * 64;
         let space = self.char(' ');
         let mut row = String::new();
-        let mut used = 0;
+        let mut used = [0; SIZES];
         for word in sentence.split(' ') {
-            let width = self.text(word);
-            if !row.is_empty() && used + space + width <= ROOM {
+            let longer = added(added(used, space), self.text(word));
+            if !row.is_empty() && self.holds(longer) {
                 row.push(' ');
                 row.push_str(word);
-                used += space + width;
+                used = longer;
                 continue;
             }
             if !row.is_empty() {
                 lines.push(row.as_str().into());
                 row.clear();
             }
-            used = 0;
+            used = [0; SIZES];
             for c in word.chars() {
                 let width = self.char(c);
-                if used + width > ROOM {
+                if !self.holds(added(used, width)) {
+                    // An address is easier to copy when its parts stay whole.
+                    let rest = row.split_off(row.rfind('/').map_or(row.len(), |at| at + 1));
                     lines.push(row.as_str().into());
-                    row.clear();
-                    used = 0;
+                    used = self.text(&rest);
+                    row = rest;
                     if is_rule(word) {
                         // One line of the page is as good a rule as two.
                         break;
                     }
                 }
                 row.push(c);
-                used += width;
+                used = added(used, width);
             }
         }
         if !row.is_empty() {
             lines.push(row.into());
         }
     }
+}
+
+/// Width of a line in pixels on a screen where the font has `pixel_size`.
+#[cfg(test)]
+pub(crate) fn drawn_width(line: &str, pixel_size: i16) -> i64 {
+    let font = &crate::fonts::LICENCE;
+    let mut sizes = font.glyphs.as_slice().iter();
+    let size = sizes.position(|s| s.pixel_size == pixel_size).unwrap();
+    Measure::new(font).text(line)[size]
 }
 
 #[cfg(test)]
@@ -253,9 +284,10 @@ mod tests {
     fn every_text_is_shown_to_its_last_word() {
         for licence in &LICENCES {
             let name = licence.name(Lang::En);
-            let lines = shown(licence.text);
+            // The only words cut are addresses, after one of their slashes.
+            let text = shown(licence.text).join("\n").replace("/\n", "/");
             assert!(words(licence.text).len() > 200, "{name}: not a licence");
-            assert_eq!(words(&lines.join("\n")), words(licence.text), "{name}");
+            assert_eq!(words(&text), words(licence.text), "{name}");
         }
     }
 
@@ -268,40 +300,21 @@ mod tests {
             }
         }
         let measure = Measure::new(&crate::fonts::LICENCE);
-        assert!(measure.char('m') > measure.char('i'));
+        assert!(measure.char('m')[0] > measure.char('i')[0]);
     }
 
     #[test]
-    fn no_line_is_wider_than_the_page_at_any_embedded_size() {
-        let font = &crate::fonts::LICENCE;
-        for sizes in font.glyphs.as_slice() {
-            let measure = Measure {
-                glyphs: font
-                    .character_map
-                    .as_slice()
-                    .iter()
-                    .copied()
-                    .zip(
-                        sizes
-                            .glyph_data
-                            .as_slice()
-                            .iter()
-                            .map(|g| i64::from(g.x_advance)),
-                    )
-                    .collect(),
-            };
-            for licence in &LICENCES {
-                for line in shown(licence.text) {
-                    // side / 720 = the exact size / 30, and the sizes are truncated.
-                    let side = match sizes.pixel_size {
-                        16 => 400,
-                        20 => 480,
-                        30 => 720,
-                        45 => 1080,
-                        other => panic!("{other}"),
-                    };
-                    assert!(measure.text(&line) * 720 <= WIDTH * 64 * side, "{line}");
-                }
+    fn every_embedded_size_is_measured() {
+        let sizes = crate::fonts::LICENCE.glyphs.as_slice().iter();
+        assert_eq!(
+            sizes.map(|s| s.pixel_size).collect::<Vec<_>>(),
+            [16, 20, 30, 45]
+        );
+        let measure = Measure::new(&crate::fonts::LICENCE);
+        assert_eq!(measure.room, [349, 437, 656, 984]);
+        for licence in &LICENCES {
+            for line in shown(licence.text) {
+                assert!(measure.holds(measure.text(&line)), "{line}");
             }
         }
     }
@@ -343,7 +356,7 @@ mod tests {
     fn a_word_wider_than_the_page_is_cut_and_not_lost() {
         let word = "https://example.org/".to_owned() + &"path".repeat(30);
         let lines = shown(&format!("At {word}"));
-        assert_eq!(lines[0], "At");
+        assert_eq!(lines[..2], ["At", "https://example.org/"]);
         assert!(lines.len() > 3);
         assert_eq!(lines[1..].concat(), word);
     }

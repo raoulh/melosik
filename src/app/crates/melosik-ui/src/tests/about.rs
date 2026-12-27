@@ -5,7 +5,7 @@ use melosik_core::{NetworkCommand, NetworkView, UiUpdate, Watch, Wired};
 use super::keyboard::Shown;
 use super::slide::{refresh, rest};
 use super::*;
-use crate::licences::{LICENCES, lines};
+use crate::licences::{LICENCES, drawn_width, lines};
 
 /// The two rows of About, at scale 1.
 const NETWORK: (f32, f32) = (300.0, 504.0);
@@ -148,9 +148,13 @@ fn the_network_page_follows_the_network_while_it_is_open() {
         let sent = sink.sent.take().into_iter();
         sent.filter_map(network).collect::<Vec<_>>()
     };
+    let enter = |page| {
+        ui.invoke_open(page);
+        ui.invoke_end_slide();
+        rest(&ui);
+    };
     touch(&ui, NETWORK);
     assert_eq!(ui.get_page(), Page::NetworkInfo);
-    assert_eq!(asked(&sink), [NetworkCommand::Watch(Watch::State)]);
     assert_eq!(pairs(&ui).len(), 5);
     let before = rest(&ui);
 
@@ -182,6 +186,8 @@ fn the_network_page_follows_the_network_while_it_is_open() {
     ui.invoke_end_slide();
     rest(&ui);
     assert_eq!(asked(&sink), [NetworkCommand::Watch(Watch::Nothing)]);
+    enter(Page::NetworkInfo);
+    assert_eq!(asked(&sink), [NetworkCommand::Watch(Watch::State)]);
 }
 
 /// The list of licences, scrolled as little as shows `row` whole, and the middle of this row.
@@ -278,6 +284,40 @@ fn the_last_line_of_a_text_shows_at_every_size() {
         };
         assert!(rows(720.0 - 12.0 - PITCH, 708.0), "{width}x{height}");
         assert!(!rows(709.0, 719.0), "{width}x{height}");
+    }
+}
+
+#[test]
+fn the_fullest_lines_of_a_text_are_drawn_to_their_last_letter_at_every_size() {
+    let ui = offscreen_window().unwrap();
+    let scene = scene_named("licence-text");
+    for (width, height) in SIZES {
+        show_scene(&ui, &scene, width, height).unwrap();
+        ui.set_has_backdrop(false);
+        let side = width.min(height);
+        let scale = side as f32 / 720.0;
+        let px = |v: f32| (v * scale) as u32;
+        let font = px(30.0);
+        let (left, top) = ((width - side) / 2, (height - side) / 2);
+        let mut fullest: Vec<(i64, usize)> = (ui.get_licence().lines.iter().enumerate())
+            .map(|(at, line)| (drawn_width(&line, font as i16), at))
+            .collect();
+        fullest.sort_unstable();
+        for (drawn, at) in fullest.into_iter().rev().take(5) {
+            ui.set_licence_scroll(-PITCH * at as f32 * scale);
+            let shot = render_capture(&ui, width, height).unwrap();
+            let end = (left..left + px(704.0)).rev().find(|x| {
+                let mut line = top + px(112.0)..top + px(150.0);
+                line.any(|y| shot.pixel(*x, y) != shot.pixel(left + px(8.0), y))
+            });
+            let place = left + px(32.0) + drawn as u32;
+            let end = end.unwrap();
+            assert!(
+                (place - font / 4..=place).contains(&end),
+                "{width}x{height} line {at}: ends at {end} and not {place}"
+            );
+            assert!(end <= left + px(688.0), "{width}x{height} line {at}");
+        }
     }
 }
 

@@ -1571,6 +1571,8 @@ which leads to the network in use and to the licences.
   the binary is linked with included. A new one is a row of `LICENCES` (`melosik-ui/src/licences.rs`).
 - **A licence text** is cut into lines when its page opens, once, with the widths of the embedded
   glyphs: paragraphs are filled again to the width of the page, headings and lists keep their lines.
+  The renderer rounds each glyph to whole pixels, so a line is cut to hold in the page at every embedded
+  size, and is never drawn with an ellipsis.
   The page has an element only for the lines in sight; scrolling changes their text and their place.
   A rule of dashes or stars wider than the page is shortened to it.
 

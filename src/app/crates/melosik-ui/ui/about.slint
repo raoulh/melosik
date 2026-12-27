@@ -202,6 +202,8 @@ export component LicencePage inherits OverPage {
             property <int> index: root.first + slot;
             y: Theme.about-text-top + self.index * Theme.about-text-pitch;
             height: Theme.about-text-pitch;
+            // The lines are cut to hold in the page; an ellipsis would hide words of the licence.
+            width: self.preferred-width;
             text: self.index < root.data.lines.length ? root.data.lines[self.index] : "";
             font-family: "Cantarell Licence";
             font-size: Theme.fs-licence;

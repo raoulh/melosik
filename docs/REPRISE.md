@@ -10,7 +10,8 @@ State as of 2026-12-27.
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
   2026-12-25, in matt white for this prototype, and every other part since 2026-12-27, the
-  drawer included, redrawn on the measured boards (SQ-118); it is to be assembled.
+  drawer included, redrawn on the measured boards (SQ-118); it is to be assembled. The rear cap is
+  to be printed again: its edge now prints flat without supports (SQ-156).
   The first printed face did not take the glass: its corners are square, the model follows (SQ-126).
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - On the bench since 2026-12-25, the Luckfox runs the board image and plays through the bridge and the
@@ -437,6 +438,8 @@ State as of 2026-12-27.
 - SQ-143: the steps of `scratch/SQ-143/notes.md`: touch while off, turn-off after the delay, alarm.
 - SQ-118: the drawer: dry fit, then the assembly of `scratch/SQ-118/montage-tiroir.md`; cells in and
   BOOT pressed before the UPS module goes in.
+- SQ-156: print the new rear cap flat, without supports
+  (`scratch/SQ-111/print-1/4-capot-arriere-v2.3mf`).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains

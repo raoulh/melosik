@@ -108,8 +108,8 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-156](tasks/SQ-156.md) | Rear cap: a rounded edge that prints flat, without supports | the edge printed flat is ruined, the cap printed on its side is bent | — | hw-designer | hw-reviewer | 🔨 | — |
-| [SQ-118](tasks/SQ-118.md) | The drawer, from the measurements of its parts | merged (PR #115) | SQ-116 | hw-designer | hw-reviewer | ⏸ | human: buy the M2.5 screws, dry fit then assembly (`scratch/SQ-118/montage-tiroir.md`); depth of the passive radiator, top edge of the rear cap |
+| [SQ-156](tasks/SQ-156.md) | Rear cap: a rounded edge that prints flat, without supports | merged (PR #121) | — | hw-designer | hw-reviewer | ⏸ | human: judge `scratch/SQ-156/capot-avant-apres.png`, print `scratch/SQ-111/print-1/4-capot-arriere-v2.3mf` flat without supports, look at the edge and at the joint |
+| [SQ-118](tasks/SQ-118.md) | The drawer, from the measurements of its parts | merged (PR #115) | SQ-116 | hw-designer | hw-reviewer | ⏸ | human: buy the M2.5 screws, dry fit then assembly (`scratch/SQ-118/montage-tiroir.md`); depth of the passive radiator |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -824,9 +824,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     cheap mutants to add: `follow_up` without the wait for the sheet, `replaces` always false;
 - Battery to amp, left out of SQ-116:
   - between 3.15 and 6.6 A the XH contact is above its 3 A rating before the fuse opens;
-  - 92 mm of the plus wire, from the UPS module to the holder, are sleeved but not behind the fuse;
-  - the large capacitors of the amp are not added up: above 10 000 µF the inrush is to be looked at again
-    before any power-up;
+  - 86 mm of the plus wire, from the UPS module to the holder, are sleeved but not behind the fuse;
+  - the UPS module may cut when it charges the 880 µF of the amp: to see at the first voltage;
   - current at 9 V computed with the efficiency read at 21 V: to measure with the INA219;
 - Network screens, left out of SQ-92 (reviews in `scratch/SQ-92/`):
   - choice of the human: only the current network can be forgotten, as in the SPEC. A saved open network
@@ -1053,11 +1052,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - to measure: screw heads of the Luckfox, barrel jack of the amp (not drawn), jack behind its
     ribs, lying capacitor and rear joints of the bridge board;
   - whether BOOT is needed again after the UPS module cuts by itself: not tested;
-  - a drawer for the Amp4: another part, to draw if the Amp4 is chosen;
-  - the top edge of the printed rear cap stands 0.5 to 1 mm off the body: cause not known; magnets
-    facing the upper screws of the drawer, or O-rings in the two peg sockets, are possible
-    remedies;
-  - the print orientation of the rear cap is not stated clearly in `enclosure-a.md`.
+  - a drawer for the Amp4: another part, to draw if the Amp4 is chosen.
 - Licence notices, left out of SQ-153, before the first published image:
   - the kernel, U-Boot, the Wi-Fi driver and its firmware are built outside Buildroot: `make legal-info`
     does not list them, and it was never run for the rest of the image;
@@ -1068,6 +1063,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     compares the script with itself.
 - `src/app/deny.toml` ignores RUSTSEC-2026-0724 (`zbus`, desktop only): remove the entry when Slint
   takes `zbus` 6.9 or later. Look at each Slint release.
+- Rear cap, left out of SQ-156:
+  - `bin/README.md` still says of `hw_cad` that overhangs "are reported, not blocking": false for the
+    cap;
+  - `docs_links` does not check the anchors: two dead ones were found by hand.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

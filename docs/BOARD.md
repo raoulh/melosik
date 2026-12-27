@@ -1052,6 +1052,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Off view, left out of SQ-144 (`scratch/SQ-144/pr.md`):
   - readability at a distance and at night, redraw of the large digits: to judge on the board;
   - AM/PM on it comes with SQ-150, the battery with SQ-148, the wide layout with SQ-152.
+- `src/app/deny.toml` ignores RUSTSEC-2026-0724 (`zbus`, desktop only): remove the entry when Slint
+  takes `zbus` 6.9 or later. Look at each Slint release.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

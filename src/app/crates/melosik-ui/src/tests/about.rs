@@ -311,7 +311,12 @@ const PAGES: [(&str, Page, bool); 4] = [
 
 #[test]
 fn standby_and_the_night_find_the_clock_from_each_page() {
-    for ambient in [AmbientView::DayClock, AmbientView::NightClock] {
+    for ambient in [
+        AmbientView::DayClock,
+        AmbientView::NightClock,
+        AmbientView::OffDay,
+        AmbientView::OffNight,
+    ] {
         for (name, page, follows) in PAGES {
             let (ui, model, sink) = alarms_with_sink(name);
             assert_eq!(ui.get_page(), page, "{name}");

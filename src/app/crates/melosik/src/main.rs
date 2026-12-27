@@ -297,6 +297,11 @@ fn run(
                 snoozed: handle.snoozed.clone(),
                 alarm: handle.inputs.clone(),
                 activity: activity.clone(),
+                idle_delay: user.turn_off_when_idle(),
+                streams: Box::new({
+                    let status = status.clone();
+                    move || status.stream_playing.load(Relaxed)
+                }),
             },
             jiff::Zoned::now,
             move |u| post.post(u),

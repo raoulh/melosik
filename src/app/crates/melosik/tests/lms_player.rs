@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use jiff::tz::TimeZone;
 use melosik::alarm::{AlarmHandle, AlarmLink, TellAlarm, server_news, spawn};
 use melosik::power::Standby;
 use melosik_alarm::AlarmInput;
@@ -3543,6 +3544,7 @@ impl OwnAlarm {
             server: connected,
             target: watch::channel(ServerTarget::default()).1,
             news,
+            zone: watch::channel(TimeZone::system()).1,
         };
         let handle = spawn(&mut tasks, &config, mac, None, link);
         // After the start, as in the app: the alarm reads the server's address on a change only,
@@ -3984,6 +3986,7 @@ async fn another_server_plays_nothing_more_once_the_alarm_is_stopped() {
         server: io.server.clone(),
         target: watch::channel(search).1,
         news,
+        zone: watch::channel(TimeZone::system()).1,
     };
     let mut alarm = spawn(&mut tasks, &config, mac, None, link);
     let c = client(&bench, mac);

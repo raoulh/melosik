@@ -8,6 +8,7 @@ compile_error!("melosik relies on catching panics: build it with panic = \"unwin
 pub mod alarm;
 pub mod art;
 pub mod battery;
+pub mod clock;
 pub mod commands;
 pub mod controller;
 pub mod hardware;
@@ -32,6 +33,7 @@ pub mod thumbs;
 pub mod ui;
 pub mod watchdog;
 pub mod waveforms;
+pub mod zone;
 
 use std::fmt::Debug;
 use std::io;

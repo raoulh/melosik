@@ -1,7 +1,7 @@
 use crate::{
-    ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NetworkCommand, NetworkView,
-    NextAlarm, NowPlaying, QueuePage, ServerCommand, ServerView, SnoozeEnd, Ticket, Waveform,
-    WaveformKey,
+    ClockCommand, ClockSettings, ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage,
+    NetworkCommand, NetworkView, NextAlarm, NowPlaying, QueuePage, ServerCommand, ServerView,
+    SnoozeEnd, Ticket, Waveform, WaveformKey,
 };
 
 /// An alarm that rings, snoozes aside.
@@ -112,6 +112,8 @@ pub enum UiCommand {
     Touched,
     Setting(SettingChange),
     Network(NetworkCommand),
+    /// Dropped by a device without time settings.
+    Clock(ClockCommand),
     Server(ServerCommand),
     /// The screen shown takes the knob: its turns come back as [`UiUpdate::Knob`] instead of
     /// changing the volume that plays.
@@ -163,6 +165,8 @@ pub enum UiUpdate {
     Network(bool),
     /// The wired and Wi-Fi networks, whole after each change.
     Networks(NetworkView),
+    /// The time settings of the device; `None` when it has none to change.
+    Clock(Option<ClockSettings>),
     Server(ServerView),
     /// The player moves to another server: what the last one gave is not valid any more. State
     /// with an update of its own is posted apart.

@@ -32,6 +32,7 @@ use melosik_player::{EngineCommand, EngineStatus, beeps, convert_sound, decode_s
 use serde::Deserialize;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
+use tokio::time::Instant;
 
 use crate::night::Activity;
 use crate::power::PowerPress;
@@ -48,8 +49,6 @@ pub const SYNC_PERIOD: Duration = Duration::from_secs(60);
 /// Least time between two reads asked by events: a volume or a track change sends some too.
 pub const SYNC_GAP: Duration = Duration::from_secs(2);
 const SYNC_TIMEOUT: Duration = Duration::from_secs(10);
-/// A change of the system time zone is taken within this, without a restart.
-pub const ZONE_PERIOD: Duration = Duration::from_secs(60);
 /// Longest wait for the alarm file, then for the sound, at start: a stuck disk must not keep
 /// the alarm from ringing.
 pub const START_TIMEOUT: Duration = Duration::from_secs(5);
@@ -123,6 +122,8 @@ pub struct AlarmLink {
     pub server: watch::Receiver<Option<Ipv4Addr>>,
     pub target: watch::Receiver<ServerTarget>,
     pub news: ServerNews,
+    /// The zone of the process, see [`crate::zone`].
+    pub zone: watch::Receiver<TimeZone>,
 }
 
 /// What the LMS controller learns of the server's alarms, on the alarm's side.
@@ -331,8 +332,6 @@ pub struct AlarmHandle {
     pub default_volume: watch::Receiver<Option<u8>>,
     /// Whose they are, republished after them.
     pub owner: watch::Receiver<AlarmsOwner>,
-    /// No system time zone: alarms ring at the time of the last zone known, UTC at the start.
-    pub zone_missing: watch::Receiver<bool>,
     /// Advanced at each tick, for the watchdog.
     pub beats: Arc<AtomicU64>,
 }
@@ -380,12 +379,17 @@ pub fn spawn(
         list.clone(),
         link.news.tell,
     ));
-    let tz = system_zone();
-    if tz.is_none() {
-        tracing::error!("alarm: no system time zone; alarms use UTC");
-    }
-    let (missing, zone_missing) = watch::channel(tz.is_none());
-    tasks.spawn(zones(system_zone, tz.clone(), inputs.clone(), missing));
+    let mut zone = link.zone;
+    let tz = zone.borrow_and_update().clone();
+    let to_alarm = inputs.clone();
+    tasks.spawn(async move {
+        while zone.changed().await.is_ok() {
+            let tz = zone.borrow_and_update().clone();
+            if to_alarm.send(AlarmInput::Zone(tz)).await.is_err() {
+                return;
+            }
+        }
+    });
     let path = config.paths.data_dir.join(FILE);
     let (saves, wanted) = watch::channel(None);
     tasks.spawn(writer(
@@ -405,7 +409,7 @@ pub fn spawn(
         cfg,
         rtc,
         wake: config.rtc.as_ref().is_some_and(|r| r.wake),
-        tz: tz.unwrap_or(TimeZone::UTC),
+        tz,
         saves,
         upcoming,
         alarms,
@@ -444,7 +448,6 @@ pub fn spawn(
         snooze: snooze_rx,
         default_volume: default_rx,
         owner,
-        zone_missing,
         beats,
     }
 }
@@ -457,46 +460,6 @@ pub fn alarm_config(alarm: &melosik_config::Alarm) -> AlarmConfig {
         snooze: min(alarm.snooze_min),
         ring_max: min(alarm.ring_max_min),
         volume: alarm.volume,
-    }
-}
-
-// jiff caches the system zone for a few minutes: a change reaches the alarm within about five.
-fn system_zone() -> Option<TimeZone> {
-    TimeZone::try_system().ok()
-}
-
-/// Reads the time zone every [`ZONE_PERIOD`] with `read` and hands a new one to the alarm.
-/// Without one the alarm keeps the last zone it had, and `missing` says so; both changes are
-/// logged once.
-pub async fn zones<F>(
-    read: F,
-    mut last: Option<TimeZone>,
-    inputs: mpsc::Sender<AlarmInput>,
-    missing: watch::Sender<bool>,
-) where
-    F: Fn() -> Option<TimeZone> + Clone + Send + 'static,
-{
-    while !inputs.is_closed() {
-        tokio::time::sleep(ZONE_PERIOD).await;
-        let read = tokio::task::spawn_blocking(read.clone());
-        // A read that hangs or fails tells nothing about the zone.
-        let Ok(Ok(zone)) = tokio::time::timeout(READ_TIMEOUT, read).await else {
-            continue;
-        };
-        if zone == last {
-            continue;
-        }
-        missing.send_replace(zone.is_none());
-        match &zone {
-            None => tracing::error!("alarm: system time zone gone; alarms keep the last one"),
-            Some(tz) => {
-                tracing::info!(zone = tz.iana_name(), "alarm: time zone changed");
-                if inputs.send(AlarmInput::Zone(tz.clone())).await.is_err() {
-                    return;
-                }
-            }
-        }
-        last = zone;
     }
 }
 
@@ -1130,6 +1093,7 @@ type RtcCell = Blocking<Box<dyn Rtc>, Option<SystemTime>>;
 
 pub struct Alarm {
     scheduler: Scheduler,
+    started: Instant,
     engine: SyncSender<EngineCommand>,
     /// The last commands the engine queue refused, sent again at the next tick. Only the latest
     /// start or stop matters, but the stream and the local sound have one each: neither may
@@ -1206,6 +1170,7 @@ impl Alarm {
         let (untold_tx, untold) = mpsc::unbounded_channel();
         Self {
             scheduler: Scheduler::new(saved, setup.cfg, setup.tz),
+            started: Instant::now(),
             engine,
             unsent_stream: None,
             unsent_local: None,
@@ -1321,6 +1286,7 @@ impl Alarm {
     }
 
     async fn feed(&mut self, input: AlarmInput, now: SystemTime) {
+        self.scheduler.set_uptime(self.started.elapsed());
         let rang = self.scheduler.is_ringing();
         let snoozed = self.scheduler.is_snoozed();
         let edited = matches!(

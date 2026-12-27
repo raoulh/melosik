@@ -1,0 +1,131 @@
+#!/bin/sh
+# Time zone, network time and clock of the board, run as root:
+#   clock status | zone <name> | network on|off | set <seconds since 1970, UTC>
+# A refused call changes nothing and says why on stderr: docs/software/system.md, "Time".
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+ETC=$ROOT/data/etc
+OFF=$ETC/ntp-disabled
+ZONES=$ROOT/usr/share/zoneinfo
+
+die() {
+	echo "clock: $*" >&2
+	exit 1
+}
+
+# The caller waits for 5 s at most, this wait included. BusyBox's flock has no timeout.
+lock() {
+	exec 9>"$ROOT/run/clock.lock"
+	i=0
+	while ! flock -n 9; do
+		[ $i -lt 5 ] || die "another call is running"
+		sleep 0.2
+		i=$((i + 1))
+	done
+}
+
+# Only /data: an update that fills the other slot would hold a global sync for seconds.
+flush() { sync -f "$ETC" 2>/dev/null; }
+
+# ntpd would inherit the lock and hold it all its life.
+service() { "$ROOT/etc/init.d/S49ntp" "$1" >/dev/null 2>&1 9>&-; }
+
+status() {
+	link=$(readlink "$ETC/localtime")
+	case $link in
+		"$ZONES"/*) [ -f "$link" ] || die "unknown zone ${link#"$ZONES"/}" ;;
+		*) die "$ETC/localtime is not a link to a zone" ;;
+	esac
+	network=on
+	[ ! -e "$OFF" ] || network=off
+	# The mark counts only for the ntpd that runs: its hook may end after it, and the number of one
+	# that died may be another program's.
+	synced=no
+	pid=$(cat "$ROOT/run/ntpd.pid" 2>/dev/null)
+	if [ $network = on ] && [ "$(cat "$ROOT/run/ntp-synced" 2>/dev/null)" = "$pid" ] &&
+		[ "$(cat "$ROOT/proc/$pid/comm" 2>/dev/null)" = ntpd ]; then
+		synced=yes
+	fi
+	printf '%s\n' "zone=${link#"$ZONES"/}" "network_time=$network" "synced=$synced"
+}
+
+zone() {
+	# Without a dot in the set, no name leads out of the folder.
+	case $1 in
+		"" | /* | */ | *//* | *[!A-Za-z0-9/_+-]*) die "bad zone name" ;;
+	esac
+	if [ ! -f "$ZONES/$1" ] || [ "$(head -c 4 "$ZONES/$1")" != TZif ]; then
+		die "unknown zone $1"
+	fi
+	lock
+	rm -f "$ETC/localtime.new" "$ETC/timezone.new"
+	# On the flash before the moves: a power cut would leave an empty file under the final name.
+	if ! { ln -s "$ZONES/$1" "$ETC/localtime.new" && echo "$1" >"$ETC/timezone.new" && flush; } 2>/dev/null; then
+		rm -f "$ETC/localtime.new" "$ETC/timezone.new"
+		die "cannot write in $ETC"
+	fi
+	old=$(readlink "$ETC/localtime")
+	# The link first: it is the one the programs follow.
+	if mv -fT "$ETC/localtime.new" "$ETC/localtime"; then
+		if mv -fT "$ETC/timezone.new" "$ETC/timezone"; then
+			flush
+			return 0
+		fi
+		ln -s "$old" "$ETC/localtime.new" && mv -fT "$ETC/localtime.new" "$ETC/localtime"
+	fi 2>/dev/null
+	rm -f "$ETC/localtime.new" "$ETC/timezone.new"
+	flush
+	die "cannot write in $ETC"
+}
+
+network() {
+	lock
+	before=on
+	[ ! -e "$OFF" ] || before=off
+	case $1 in
+		on)
+			rm -f "$OFF" 2>/dev/null || die "cannot write in $ETC"
+			flush
+			service start && return
+			[ $before = on ] || { service stop; touch "$OFF"; }
+			flush
+			die "network time does not start"
+			;;
+		off)
+			touch "$OFF" 2>/dev/null || die "cannot write in $ETC"
+			flush
+			service stop && return
+			[ $before = off ] || rm -f "$OFF"
+			flush
+			die "network time does not stop"
+			;;
+	esac
+}
+
+set_clock() {
+	# The length first: a longer number overflows in the comparison.
+	case $1 in
+		"" | *[!0-9]* | 0* | ???????????*) die "bad time" ;;
+	esac
+	# 2020-01-01 to 2099-12-31.
+	if [ "$1" -lt 1577836800 ] || [ "$1" -gt 4102444799 ]; then
+		die "time outside 2020 to 2099"
+	fi
+	lock
+	[ -e "$OFF" ] || die "network time is on"
+	date -u -s "@$1" >/dev/null 2>&1 || die "cannot set the clock"
+	# BusyBox's timeout leaves a watcher behind for up to 1 s: it must not keep the lock.
+	timeout 2 "$ROOT/sbin/hwclock" -w -u >/dev/null 2>&1 9>&- ||
+		echo "clock: set, but not the RTC" >&2
+}
+
+case "$1:$#" in
+	status:1) status ;;
+	zone:2) zone "$2" ;;
+	network:2)
+		case $2 in on | off) ;; *) die "network time is on or off" ;; esac
+		network "$2"
+		;;
+	set:2) set_clock "$2" ;;
+	*) die "usage: clock status | zone <name> | network on|off | set <seconds>" ;;
+esac

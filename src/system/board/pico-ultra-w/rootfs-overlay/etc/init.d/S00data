@@ -124,11 +124,31 @@ wifi_config() {
 	mv "$WPA.new" "$WPA"
 }
 
+ETC=${MELOSIK_ROOT:-}/data/etc
+ZONES=${MELOSIK_ROOT:-}/usr/share/zoneinfo
+
+# The zone of the link may be missing from this image: an update can drop or rename one.
+zone_config() {
+	# Left by a power cut while the zone was changed.
+	rm -f "$ETC/localtime.new" "$ETC/timezone.new"
+	if [ ! -f "$ETC/localtime" ]; then
+		[ ! -L "$ETC/localtime" ] || log "unknown zone $(readlink "$ETC/localtime"), back to UTC"
+		ln -s "$ZONES/Etc/UTC" "$ETC/localtime.new" && mv -fT "$ETC/localtime.new" "$ETC/localtime"
+	fi
+	# A power cut may have come between the link and the name: the programs follow the link.
+	zone=$(readlink "$ETC/localtime")
+	case $zone in
+		"$ZONES"/*) zone=${zone#"$ZONES"/} ;;
+		*) [ ! -s "$ETC/timezone" ] || return 0; zone=Etc/UTC ;;
+	esac
+	[ "$(cat "$ETC/timezone" 2>/dev/null)" != "$zone" ] || return 0
+	echo "$zone" >"$ETC/timezone.new" && sync -f "$ETC" && mv -fT "$ETC/timezone.new" "$ETC/timezone"
+}
+
 populate() {
 	mkdir -p /data/etc/dropbear /data/etc/ssh-root /data/melosik /data/var/lib/seedrng
 	chmod 700 /data/etc/ssh-root /data/var/lib/seedrng
-	[ -e /data/etc/localtime ] || ln -s /usr/share/zoneinfo/Etc/UTC /data/etc/localtime
-	[ -e /data/etc/timezone ] || echo "Etc/UTC" >/data/etc/timezone
+	zone_config
 	wifi_config
 }
 

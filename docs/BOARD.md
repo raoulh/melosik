@@ -104,6 +104,7 @@ task file goes to `archive/tasks/`.
 | [SQ-132](tasks/SQ-132.md) | UI: the spinners turn | sq-132-spinner | SQ-128 | implementer-light | reviewer, ui-reviewer | 🔨 | the software renderer ignores rotations |
 | [SQ-131](tasks/SQ-131.md) | The menu of an item opens at once, a slow LMS no longer empties the lists | sq-131-item-menu | SQ-125, SQ-132 | implementer | reviewer, ui-reviewer | 📋 | before SQ-121, same files; never `trackinfo` on the human's server |
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
+| [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -997,6 +998,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     reached while the app starts 2 s after the end of the rise, margin to measure on the board;
   - `bin/README.md`: `image_check` and `update_scripts` do not name the backlight checks (needs a
     proposal).
+- Command that sets the clock, left out of SQ-138 (reviews in `scratch/SQ-138/`):
+  - how long the RTC keeps the time without 5 V is not measured: with the network time off and no
+    cell, the alarm may shift;
+  - `bin/README.md` does not name `test_clock.sh` among the tests of `update_scripts`.
+  - `clock`: when `localtime` is missing or is not a link, a refused zone leaves the new link; the
+    result of `flush` is ignored by `network`; a cut while `network on` fails leaves the network
+    time on at the next start;
+  - no test sees `S00data` call `zone_config` from `populate`: the test calls it directly.
 - Grouped settings, left out of SQ-140 (reviews in `scratch/SQ-140/`):
   - a group whose rows were all absent would still show its title: no config leads to that today;
   - Settings reached by "back" from a page opened by a banner shows the last scroll, not the top.

@@ -19,9 +19,11 @@ order: the AYWHP RP2040-Zero, measured 2026-12-19; the Pico has no WS2812, so bo
 behave the same there) and `melosik-bridge-rgb.uf2` (for a board whose LED is wired RGB).
 The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C scan tool below.
 
-On a board that runs the image, copy a file to it and give it to `melosik-bridge flash`. A
-firmware flashed by hand lasts one session: the next start of the board writes the one of its image
-back.
+On a board that runs the image, copy a `melosik-bridge-*.uf2` to it and give it to
+`melosik-bridge flash`. Such a firmware lasts one session: the next start of the board writes the
+one of its image back. Never the scan tool there: it answers neither to `bootsel` nor to the next
+start, only the BOOT button brings the bridge back, and it is out of reach in a closed enclosure.
+Hence the refusal of a file without the mark of the bridge, unless `--force`.
 
 ## Device
 

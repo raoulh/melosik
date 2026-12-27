@@ -673,17 +673,24 @@ only starts a flash whose first 256 bytes carry the right checksum, so the order
 After a cut the next start finds the bootloader and finishes the work. One window is left: a cut
 in the very first moment of the erase of step 1 may leave a page that still passes its checksum.
 During the whole update the RP2040 drives no pin, and the resistors of the
-[bridge board](../../hw/bridge-board/README.md) keep the amp muted and disabled.
+[bridge board](../../hw/bridge-board/README.md) keep the amp muted and disabled. The jumper wiring
+ties the enable line to GND instead: there the amp stays enabled in the bootloader and may click.
 
 **What it touches.** Only `1209:0001` with the manufacturer and product names of the bridge, or the
 bootloader `2e8a:0003`. A bootloader does not say which board it is on: with more than one
 device, bridge or bootloader, nothing is written.
 
-**Bounded tries.** Each try is recorded in `/data`, synced, before the bridge is touched; without
-a writable `/data`, nothing is written. After three tries for one version, power cuts included, the
-bridge stays as it is, the log says so and the app starts. The count goes back to zero once
-the bridge runs the version of the image, and another version has its own three tries. The way
-out by hand is `melosik-bridge flash <file>`, which does not count.
+**Bounded tries.** Each try is recorded in `/data`, synced, before the bridge is touched. One start
+makes up to three for one version, power cuts included, 1.5 s apart. Once they are used up, or when
+`/data` cannot be written:
+- a bridge that runs keeps its firmware: it still plays;
+- a bridge in its bootloader gets one try at each start, not counted. In that state the radio and
+  the local alarm are mute, and its BOOT button is out of reach in the enclosure, so it is never
+  given up.
+
+Then the app starts and the log says why. The count goes back to zero once the bridge runs the
+version of the image, and another version has its own three tries. The way out by hand is
+`melosik-bridge flash <file>`, which does not count.
 
 **Bounded time.** What the app waits for, at most:
 
@@ -691,10 +698,10 @@ out by hand is `melosik-bridge flash <file>`, which does not count.
 |---|---|
 | bridge already at the version of the image | one read of sysfs |
 | no bridge on the bus | 3 s |
-| update | 60 s, all tries of one start together |
+| update | 60 s for the writes, all tries of one start together, then 10 s for the bridge to come back |
 | tool stuck in a USB transfer | 80 s: `S98bridge` ends it at 75 s, kills it 5 s later |
 
-A new try starts only with 20 s left. The 5 minutes of
+A new try starts only with 20 s left of the 60. The 5 minutes of
 [Confirmation and fallback](#confirmation-and-fallback) stay out of reach: `image.py check` refuses
 a limit of `S98bridge` above a third of them. The time of a real update is not yet measured on the
 board.
@@ -715,6 +722,9 @@ melosik-bridge flash <file.uf2> [--force]    # any file; --force also takes one 
 ```
 
 Stop the app first (`/etc/init.d/S99melosik stop`): it holds the sound card, which goes away.
+`update` and `flash` hold a lock, `/run/melosik-bridge.lock`: a second run says that another one is
+under way and writes nothing. `--force` with a file that is not a bridge firmware may leave the
+bridge out of reach of everything but its BOOT button.
 The exit code is 0 when the bridge runs what was asked, 1 when it does not, 2 for a wrong command
 line.
 

@@ -1356,18 +1356,32 @@ and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `Night
 after each change; the file and its rules are in
 [architecture.md](architecture.md#persistent-data).
 
-| Row | Value shown | Tap |
-|---|---|---|
-| Night theme | the theme chosen | opens the Night theme page |
-| Playback waveform | switch, with its note | `SettingChange::Waveform` |
-| Network | name of the Wi-Fi network with its level, "Wired" with a cable, "Not connected" otherwise; no row when the config describes no network | opens the [Network](#network) page |
-| LMS server | configured or chosen host and port, else the address joined; "Server unreachable" while the server does not answer, "No server found" while there is none; a lock when the options or the config gave it | opens the [LMS server](#lms-server) page |
-| Player | name of the player, renamed by LMS included; "Kitchen · Saved" for 4 s after a rename; a lock when `-n` gave it | opens the [Player name](#player-name) page |
-| Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
-| Language | the language in its own words | opens the Language page |
+| Title | Row | Value shown | Tap |
+|---|---|---|---|
+| Screen | Night theme | the theme chosen | opens the Night theme page |
+| Sound and alarm | Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
+| | Playback waveform | switch, with its note | `SettingChange::Waveform` |
+| Network and server | Network | name of the Wi-Fi network with its level, "Wired" with a cable, "Not connected" otherwise; no row when the config describes no network | opens the [Network](#network) page |
+| | LMS server | configured or chosen host and port, else the address joined; "Server unreachable" while the server does not answer, "No server found" while there is none; a lock when the options or the config gave it | opens the [LMS server](#lms-server) page |
+| | Player | name of the player, renamed by LMS included; "Kitchen · Saved" for 4 s after a rename; a lock when `-n` gave it | opens the [Player name](#player-name) page |
+| Device | Language | the language in its own words | opens the Language page |
 
-- A row without a screen is drawn like an inert menu entry, and a value the app does not have
-  is left out rather than replaced by a sample.
+- **One list under four titles** (`SettingsGroup`). A row is placed by the layout, never by a
+  number: adding one is a `MenuRow` in its group.
+- **A setting the device does not have is absent**: no greyed row, no gap, no message. The page
+  does not know the device, it shows a row when the model gives it: the model leaves the name of
+  the network empty when the config describes none, and the rows below move up. A value the app
+  does not have yet is left out, its row stays.
+- **Scroll**: the page starts at the top when it is opened from the menu and comes back where it was
+  from one of its pages. The page is gone while another one shows, so the position is kept in the
+  window (`settings-scroll`). When the list shortens, the position is brought back so that its last
+  row stays at the bottom of the view.
+- **Scroll mark** (`ScrollMark`): a thin line at the right edge, as long as the part of the list
+  that shows. It takes no touch, stays inside the view when the list is pulled past an end, and
+  is absent when everything fits.
+- **Tests** ask for a row by its name: `settings_row` (`melosik-ui/src/tests/settings.rs`) gives its
+  place on the screen and scrolls the list when it has to. A new row is added to the table `GROUPS`
+  of that file; a test checks it against the page.
 - **No optimistic state**: a tap sends the change, and the switch or the radio follows the
   view that comes back. When the queue is full (io stuck) the tap is lost with a log line and
   the row keeps showing the real value.
@@ -1381,8 +1395,8 @@ after each change; the file and its rules are in
   color. A row opens the [preview](#night-theme-preview) of its theme and changes nothing by
   itself. The choice is kept in `settings.toml`, used the next time the night Clock shows.
 - **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
-  says so at the bottom of the Settings page, and the list scrolls above it, its last visible
-  row cut so that the scroll shows. Its subtitle gives the reason: storage unavailable (the
+  says so at the bottom of the Settings page. The list ends above it, with a shorter scroll mark,
+  and its last row can still be reached. Its subtitle gives the reason: storage unavailable (the
   marker `paths.data_unavailable` exists at start-up, or the last write failed) or saved by a
   newer version of the app.
 

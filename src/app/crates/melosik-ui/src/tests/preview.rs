@@ -20,7 +20,7 @@ fn rest(ui: &AppWindow) {
 /// The preview of the theme of `row`, opened by a tap in the list.
 fn opened(row: u8) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
     let (ui, model, sink) = alarms_with_sink("night-theme");
-    let (x, y) = settings_row(row);
+    let (x, y) = choice_row(row);
     tap(&ui, x, y);
     rest(&ui);
     assert_eq!(ui.get_page(), Page::NightPreview);
@@ -184,7 +184,7 @@ fn a_theme_changed_elsewhere_leaves_the_preview_alone() {
 #[test]
 fn the_slide_to_a_preview_ends_when_the_night_comes() {
     let (ui, model, _sink) = alarms_with_sink("night-theme");
-    let (x, y) = settings_row(2);
+    let (x, y) = choice_row(2);
     tap(&ui, x, y);
     let slide = ui.global::<Theme>().get_slide_time().unsigned_abs();
     advance_clock(Duration::from_millis(slide) / 5);

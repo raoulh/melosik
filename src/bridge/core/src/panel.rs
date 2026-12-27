@@ -6,8 +6,9 @@ use crate::hid::{self, KEY_PUSH, KEY_SNOOZE, KEY_STANDBY, Report};
 /// leaves room for turns well above it.
 pub const SAMPLE_US: u64 = 1000;
 
-/// A button level counts once it has held this long. The Bourns datasheet gives no bounce for
-/// the push switch; not yet checked on the board.
+/// A button changes state once this many more samples contradict it than confirm it: a worn
+/// contact that opens now and then during a press only delays it. The Bourns datasheet gives no
+/// bounce for the push switch; not yet checked on the board.
 pub const DEBOUNCE_SAMPLES: u8 = 20;
 
 /// Dial steps sent for one detent of the encoder.
@@ -34,14 +35,14 @@ enum Key {
 #[derive(Clone, Copy, Debug)]
 struct Button {
     key: Key,
-    held: u8,
+    against: u8,
 }
 
 impl Button {
     const fn new() -> Self {
         Self {
             key: Key::Ignored,
-            held: 0,
+            against: 0,
         }
     }
 
@@ -50,14 +51,14 @@ impl Button {
             (Key::Up, true) => Key::Down,
             (Key::Ignored | Key::Down, false) => Key::Up,
             _ => {
-                self.held = 0;
+                self.against = self.against.saturating_sub(1);
                 return;
             }
         };
-        self.held += 1;
-        if self.held == DEBOUNCE_SAMPLES {
+        self.against += 1;
+        if self.against == DEBOUNCE_SAMPLES {
             self.key = next;
-            self.held = 0;
+            self.against = 0;
         }
     }
 
@@ -308,10 +309,77 @@ mod tests {
     fn a_level_counts_after_the_debounce_time() {
         let mut panel = ready();
         let short = u32::from(DEBOUNCE_SAMPLES) - 1;
-        assert_eq!(hold(&mut panel, SNOOZE, short), [] as [Report; 0]);
-        assert_eq!(hold(&mut panel, OPEN, 1), [] as [Report; 0]);
+        for (contacts, report) in [(SNOOZE, [KEY_SNOOZE, 0]), (OPEN, [0, 0])] {
+            assert_eq!(hold(&mut panel, contacts, short), [] as [Report; 0]);
+            assert_eq!(hold(&mut panel, contacts, 1), [report]);
+        }
+    }
+
+    #[test]
+    fn a_short_press_leaves_nothing_to_the_next_one() {
+        let mut panel = ready();
+        let short = u32::from(DEBOUNCE_SAMPLES) - 1;
+        for _ in 0..3 {
+            assert_eq!(hold(&mut panel, SNOOZE, short), [] as [Report; 0]);
+            assert_eq!(hold(&mut panel, OPEN, short), [] as [Report; 0]);
+        }
+        // Open far longer than the count went up: it stops at zero.
+        assert_eq!(hold(&mut panel, OPEN, 500), [] as [Report; 0]);
         assert_eq!(hold(&mut panel, SNOOZE, short), [] as [Report; 0]);
         assert_eq!(hold(&mut panel, SNOOZE, 1), [[KEY_SNOOZE, 0]]);
+    }
+
+    #[test]
+    fn an_opening_takes_back_one_sample() {
+        let mut panel = ready();
+        let short = u32::from(DEBOUNCE_SAMPLES) - 1;
+        assert_eq!(hold(&mut panel, SNOOZE, short), [] as [Report; 0]);
+        assert_eq!(hold(&mut panel, OPEN, 1), [] as [Report; 0]);
+        assert_eq!(hold(&mut panel, SNOOZE, 1), [] as [Report; 0]);
+        assert_eq!(hold(&mut panel, SNOOZE, 1), [[KEY_SNOOZE, 0]]);
+    }
+
+    /// `rare` once every ten samples, `usual` the rest of the time.
+    fn flicker(panel: &mut Panel, usual: Contacts, rare: Contacts, samples: u32) -> Vec<Report> {
+        (1..=samples)
+            .flat_map(|n| hold(panel, if n % 10 == 0 { rare } else { usual }, 1))
+            .collect()
+    }
+
+    #[test]
+    fn a_contact_that_opens_during_the_press_gives_one_press() {
+        let mut panel = ready();
+        // 9 closed and 1 open leave 8, twice, then 4 closed.
+        assert_eq!(flicker(&mut panel, SNOOZE, OPEN, 23), [] as [Report; 0]);
+        let mut panel = ready();
+        assert_eq!(flicker(&mut panel, SNOOZE, OPEN, 24), [[KEY_SNOOZE, 0]]);
+        assert_eq!(flicker(&mut panel, SNOOZE, OPEN, 10_000), [] as [Report; 0]);
+        assert_eq!(hold(&mut panel, OPEN, 100), [[0, 0]]);
+    }
+
+    #[test]
+    fn a_repeated_glitch_gives_no_press() {
+        let mut panel = ready();
+        assert_eq!(flicker(&mut panel, OPEN, SNOOZE, 10_000), [] as [Report; 0]);
+    }
+
+    #[test]
+    fn a_release_that_bounces_is_one_release() {
+        let mut panel = ready();
+        assert_eq!(hold(&mut panel, SNOOZE, 100), [[KEY_SNOOZE, 0]]);
+        assert_eq!(flicker(&mut panel, OPEN, SNOOZE, 23), [] as [Report; 0]);
+        assert_eq!(hold(&mut panel, OPEN, 1), [[0, 0]]);
+        assert_eq!(flicker(&mut panel, OPEN, SNOOZE, 10_000), [] as [Report; 0]);
+    }
+
+    #[test]
+    fn a_key_held_at_start_is_not_released_by_a_glitch() {
+        let mut panel = Panel::new();
+        assert_eq!(hold(&mut panel, SNOOZE, 100), [[0, 0]]);
+        assert_eq!(flicker(&mut panel, SNOOZE, OPEN, 10_000), [] as [Report; 0]);
+        // Released by a contact that bounces, then pressed.
+        assert_eq!(flicker(&mut panel, OPEN, SNOOZE, 24), [] as [Report; 0]);
+        assert_eq!(hold(&mut panel, SNOOZE, 20), [[KEY_SNOOZE, 0]]);
     }
 
     #[test]

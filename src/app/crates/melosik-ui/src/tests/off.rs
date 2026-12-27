@@ -179,6 +179,20 @@ fn what_was_open_is_closed_when_the_view_leaves() {
     }
 }
 
+// The screen is already at rest here: turning off is the only change the page can follow.
+#[test]
+fn a_player_turned_off_under_the_night_clock_wakes_on_the_clock() {
+    let (ui, model, _sink) = alarms_with_sink("night-preview-amber");
+    shows(&ui, &model, AmbientView::NightClock);
+    assert_eq!(ui.get_page(), Page::NightPreview, "kept under the night");
+    shows(&ui, &model, AmbientView::OffNight);
+    shows(&ui, &model, AmbientView::Awake);
+    assert_eq!(ui.get_page(), Page::Clock);
+    ui.invoke_back();
+    ui.invoke_end_slide();
+    assert_eq!(ui.get_page(), Page::Clock, "nothing left below");
+}
+
 #[test]
 fn an_alarm_rings_over_the_view_then_gives_it_back() {
     let wall = scene_named("off-day").wall;

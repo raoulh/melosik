@@ -1,6 +1,7 @@
 //! One screen per kind of key and row, with a finger on it.
 
 use super::Scene;
+use super::settings::{Setting, middle};
 use std::time::Duration;
 
 /// Where the finger is, in the 720 square the screens are drawn in.
@@ -85,13 +86,6 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-text-key", "alarms-six", held(360.0, 645.0)),
     ("pressed-step-key", "alarm-edit", held(201.0, 130.0)),
     ("pressed-day-key", "alarm-edit", held(76.0, 437.0)),
-    ("pressed-settings-row", "settings", held(360.0, 560.0)),
-    (
-        "pressed-settings-row-end",
-        "settings-network-end",
-        held(360.0, 675.0),
-    ),
-    ("pressed-switch-row", "settings", held(633.0, 425.0)),
     ("pressed-volume-key", "alarm-volume-own", held(504.0, 385.0)),
     ("pressed-snooze", "ringing", held(360.0, 360.0)),
     ("pressed-stop", "ringing", held(360.0, 587.0)),
@@ -185,10 +179,33 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-list-key", "opened-album", held(562.0, 316.0)),
 ];
 
+/// Their places follow the rows of the page.
+fn settings_rows() -> [(&'static str, &'static str, Finger); 3] {
+    [
+        (
+            "pressed-settings-row",
+            "settings",
+            held(360.0, middle(Setting::Server, false, false)),
+        ),
+        (
+            "pressed-settings-row-end",
+            "settings-network-end",
+            held(360.0, middle(Setting::About, true, true)),
+        ),
+        (
+            "pressed-switch-row",
+            "settings",
+            held(633.0, middle(Setting::Waveform, false, false)),
+        ),
+    ]
+}
+
 pub(super) fn all() -> Vec<Scene> {
     PRESSED
         .iter()
-        .map(|&(name, of, finger)| {
+        .copied()
+        .chain(settings_rows())
+        .map(|(name, of, finger)| {
             let mut scene = super::at_rest()
                 .into_iter()
                 .find(|s| s.name == of)

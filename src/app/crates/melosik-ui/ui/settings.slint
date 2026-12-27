@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import {
     Banner,
     CloudIcon,
+    DiscIcon,
     GearIcon,
     Header,
     HeaderLeft,
@@ -46,6 +47,8 @@ export struct SettingsData {
     volume-sub: string,
     language: string,
     language-sub: string,
+    about: string,
+    about-sub: string,
     banner: bool,
     banner-title: string,
     banner-sub: string,
@@ -115,6 +118,7 @@ export component SettingsPage inherits OverPage {
     in-out property <length> scroll;
     callback open-night;
     callback open-language;
+    callback open-about;
     callback open-volume;
     callback open-player;
     callback open-server;
@@ -240,6 +244,16 @@ export component SettingsPage inherits OverPage {
                         root.open-language();
                     }
                     GearIcon { }
+                }
+                MenuRow {
+                    height: Theme.set-row-h;
+                    label: root.data.about;
+                    strong: true;
+                    sub: root.data.about-sub;
+                    clicked => {
+                        root.open-about();
+                    }
+                    DiscIcon { }
                 }
             }
         }

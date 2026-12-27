@@ -246,8 +246,12 @@ rings at its end.
   the local sound takes over after the usual silence, unless the music asked with the power plays.
   The snooze goes on too, and rings with the local sound if the server no longer has its own. The
   end of the server's alarm is expected for 12 s from the command, then from its answer or its
-  timeout (10 s), and one command explains one end only. A `power` sent by another controller cannot
-  be told from a stop: it ends the ring or the snooze.
+  timeout (10 s). One command explains one end, or two when the first comes before its answer: the
+  answer starts the 12 s again. A `power` sent by another controller cannot be told from a stop: it
+  ends the ring or the snooze.
+- The power off the player asks for by itself ([ui.md](ui.md#turn-off-when-idle)) opens these 12 s
+  too: when the alarm starts just after it, a stop made on another controller meanwhile is taken for
+  its effect, and the ring goes on here.
 - No press on the power leaves while the alarm rings here, and a power off pressed while LMS is away
   also waits for the end of the snooze: [lms.md](lms.md#power). One sent
   before the ring may still be run by LMS during it: the ring goes on, as above.
@@ -295,6 +299,10 @@ During a snooze, Arrêter is on the Clock
 ([ui.md](ui.md#snooze-on-the-clock)).
 Répéter and Arrêter are also sent to the server (`jivealarm`, [lms.md](lms.md#alarms)) without
 waiting for its answer, so that it snoozes or stops its own alarm.
+
+During a snooze no touch sends the power, in standby too, and Arrêter acts at the first touch by day
+([ui.md](ui.md#standby)). A player [that nobody uses](ui.md#turn-off-when-idle) does not turn itself
+off while the alarm rings or is snoozed; the count starts from zero when it is over.
 
 The alarm rings in standby as with the power on: the local copy and the RTC wake know nothing of
 it. LMS puts the power on for its own alarm, and back off about 1 s after its end.

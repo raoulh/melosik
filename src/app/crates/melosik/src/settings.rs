@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use melosik_config::{Config, store};
 use melosik_core::{
-    Language, NightTheme, NotKept, ServerAddress, ServerTarget, SettingChange, SettingsView,
-    UiUpdate,
+    IdleDelay, Language, NightTheme, NotKept, ServerAddress, ServerTarget, SettingChange,
+    SettingsView, UiUpdate,
 };
 use melosik_ui::keyboard::address;
 use tokio::sync::{mpsc, watch};
@@ -25,6 +25,8 @@ const FILE_VERSION: i64 = 1;
 const LANGUAGE: &str = "language";
 const WAVEFORM: &str = "waveform";
 const NIGHT_THEME: &str = "night_theme";
+const TURN_OFF_WHEN_IDLE: &str = "turn_off_when_idle";
+const NEVER: &str = "never";
 const NETWORK_CHOSEN: &str = "network_chosen";
 const SERVER: &str = "server";
 const SERVER_HOST: &str = "host";
@@ -59,6 +61,7 @@ pub struct Store {
     writing: Mutex<()>,
     /// Told of each change of the waveform setting, before anything is written.
     waveform_switch: OnceLock<Box<dyn Fn(bool) + Send + Sync>>,
+    idle_delay: watch::Sender<IdleDelay>,
     /// Told each time a write is about to wait for `writing`.
     #[cfg(test)]
     entered: OnceLock<mpsc::UnboundedSender<()>>,
@@ -96,6 +99,7 @@ impl Store {
             (LANGUAGE, language(&table).is_some()),
             (WAVEFORM, waveform(&table).is_some()),
             (NIGHT_THEME, night_theme(&table).is_some()),
+            (TURN_OFF_WHEN_IDLE, turn_off_when_idle(&table).is_some()),
             (NETWORK_CHOSEN, network_chosen(&table).is_some()),
             (SERVER, server(&table).is_some()),
         ] {
@@ -108,6 +112,7 @@ impl Store {
         if lost {
             tracing::warn!("settings: the data folder is not kept, changes are lost at restart");
         }
+        let idle_delay = turn_off_when_idle(&table).unwrap_or_default();
         Arc::new(Self {
             path,
             default_waveform: config.ui.waveform,
@@ -120,6 +125,7 @@ impl Store {
             }),
             writing: Mutex::new(()),
             waveform_switch: OnceLock::new(),
+            idle_delay: watch::Sender::new(idle_delay),
             #[cfg(test)]
             entered: OnceLock::new(),
         })
@@ -135,6 +141,11 @@ impl Store {
 
     pub fn night_theme(&self) -> NightTheme {
         night_theme(&lock(&self.state).table).unwrap_or_default()
+    }
+
+    /// The delay in use, then each change of it.
+    pub fn turn_off_when_idle(&self) -> watch::Receiver<IdleDelay> {
+        self.idle_delay.subscribe()
     }
 
     fn network_chosen(&self) -> bool {
@@ -191,6 +202,7 @@ impl Store {
             SettingChange::Language(l) => (LANGUAGE, Value::from(code(l))),
             SettingChange::Waveform(on) => (WAVEFORM, Value::from(on)),
             SettingChange::NightTheme(t) => (NIGHT_THEME, Value::from(theme_code(t))),
+            SettingChange::TurnOffWhenIdle(d) => (TURN_OFF_WHEN_IDLE, idle_code(d)),
             SettingChange::NetworkChosen => (NETWORK_CHOSEN, Value::from(true)),
         };
         let mut state = lock(&self.state);
@@ -199,8 +211,16 @@ impl Store {
             state.unsaved = !self.read_only;
         }
         drop(state);
-        if let (SettingChange::Waveform(on), Some(switch)) = (change, self.waveform_switch.get()) {
-            switch(on);
+        match change {
+            SettingChange::Waveform(on) => {
+                if let Some(switch) = self.waveform_switch.get() {
+                    switch(on);
+                }
+            }
+            SettingChange::TurnOffWhenIdle(delay) => {
+                self.idle_delay.send_replace(delay);
+            }
+            _ => {}
         }
     }
 
@@ -299,6 +319,20 @@ fn night_theme(table: &Table) -> Option<NightTheme> {
         .find(|t| theme_code(*t) == written)
 }
 
+/// In minutes.
+fn idle_code(delay: IdleDelay) -> Value {
+    delay
+        .minutes()
+        .map_or(Value::from(NEVER), |m| Value::from(i64::from(m)))
+}
+
+fn turn_off_when_idle(table: &Table) -> Option<IdleDelay> {
+    let written = table.get(TURN_OFF_WHEN_IDLE)?;
+    IdleDelay::ALL
+        .into_iter()
+        .find(|d| idle_code(*d) == *written)
+}
+
 fn network_chosen(table: &Table) -> Option<bool> {
     table.get(NETWORK_CHOSEN)?.as_bool()
 }
@@ -363,6 +397,7 @@ impl Known {
             language: store.language(),
             waveform: store.waveform(),
             night_theme: store.night_theme(),
+            turn_off_when_idle: *store.idle_delay.borrow(),
             network_chosen: store.network_chosen(),
             player_locked: self.player_locked,
             player_name: self.player.borrow_and_update().clone(),
@@ -584,6 +619,56 @@ mod tests {
             assert_eq!(text, format!("night_theme = \"{written}\"\nversion = 1\n"));
             assert_eq!(open(dir.path()).night_theme(), theme);
         }
+    }
+
+    #[test]
+    fn each_idle_delay_is_read_back_and_five_minutes_is_the_first() {
+        let dir = TempDir::new().unwrap();
+        let read = || *open(dir.path()).turn_off_when_idle().borrow();
+        assert_eq!(read(), IdleDelay::FiveMinutes, "no file");
+        for delay in IdleDelay::ALL {
+            let store = open(dir.path());
+            let followed = store.turn_off_when_idle();
+            store.apply(SettingChange::TurnOffWhenIdle(delay));
+            assert_eq!(*followed.borrow(), delay, "at once");
+            store.flush();
+            let written = delay
+                .minutes()
+                .map_or("\"never\"".into(), |m| m.to_string());
+            let text = format!("turn_off_when_idle = {written}\nversion = 1\n");
+            assert_eq!(file(dir.path()), text);
+            assert_eq!(read(), delay);
+        }
+    }
+
+    #[test]
+    fn an_unknown_idle_delay_is_five_minutes_and_told_once() {
+        let dir = TempDir::new().unwrap();
+        for written in ["7", "0", "-5", "\"5\"", "\"Never\"", "false"] {
+            let text = format!("turn_off_when_idle = {written}\nversion = 1\n");
+            fs::write(dir.path().join(FILE), text).unwrap();
+            let (delay, log) = logged(|| {
+                let store = open(dir.path());
+                let known = store.turn_off_when_idle();
+                store.apply(SettingChange::Waveform(false));
+                *known.borrow()
+            });
+            assert_eq!(delay, IdleDelay::FiveMinutes, "{written}");
+            let told = log.matches("turn_off_when_idle").count();
+            assert_eq!(told, 1, "{written}: {log}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_view_carries_the_idle_delay() {
+        let dir = TempDir::new().unwrap();
+        let mut task = start(&open(dir.path()), &settings(dir.path(), ""));
+        let first = task.posts.recv().await.unwrap();
+        assert_eq!(first.turn_off_when_idle, IdleDelay::FiveMinutes);
+        let changed = task
+            .change(SettingChange::TurnOffWhenIdle(IdleDelay::Never))
+            .await;
+        assert_eq!(changed.turn_off_when_idle, IdleDelay::Never);
     }
 
     #[tokio::test(start_paused = true)]

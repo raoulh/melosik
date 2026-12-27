@@ -435,12 +435,14 @@ white in both themes, crisp edges.
 
 **Network**, header "Network": key and value pairs from y 112, one every 104; key 28 dim,
 value 32, 36 below the key: "Wi-Fi", "IP address", "MAC address", "Music server" (host and
-port), "Player name". Without network: "Network" / "Not connected" at y 112, "MAC address"
+port; a host too long is cut and the port stays), "Player name". Without network: "Network" / "Not connected" at y 112, "MAC address"
 at y 216, "Player name" at y 320.
 
 **Licences**, header "Licences": rows from y 96, one every 96, the name with its licence:
-Melosik GPL-3.0-or-later, Slint GPL-3.0-only, Symphonia MPL-2.0, Opus BSD-3-Clause, ALSA
-library LGPL-2.1, Cantarell font SIL OFL 1.1. Scroll thumb 6 × 200 at right 6, y 104.
+Melosik GPL-3.0-or-later, Slint GPL-3.0-only, Symphonia MPL-2.0, ALSA library LGPL-2.1,
+Cantarell font SIL OFL 1.1, GNU C library LGPL-2.1, libudev LGPL-2.1. Scroll thumb 6 wide at right 6 from
+y 104, its length proportional to the part of the list that shows, as in the other lists (200 is
+the example for six rows).
 
 **Licence text**, header the name of the component: the text at 30, one line every 46 from
 y 108, scroll thumb. Licence texts are in English, never translated.

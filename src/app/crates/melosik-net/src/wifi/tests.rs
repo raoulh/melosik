@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use melosik_core::{
-    CurrentWifi, ForgetError, ForgetFailed, JoinError, JoinState, Level, NetworkCommand,
+    CurrentWifi, ForgetError, ForgetFailed, Host, JoinError, JoinState, Level, Mac, NetworkCommand,
     NetworkView, Password, Security, Ssid, Watch, Wired,
 };
 use tokio::select;
@@ -13,7 +13,7 @@ use tracing::field::{Field, Visit};
 use tracing::span;
 
 use super::fake::Fake;
-use super::{Client, Event, run};
+use super::{COMMAND_QUEUE, Client, Event, follow_host, run};
 
 const HOME: &str = "Home";
 const CABIN: &str = "Cabin";
@@ -106,6 +106,7 @@ async fn a_search_shows_each_network_once_with_its_level() {
             ssid: ssid(HOME),
             level: Some(Level::Fair),
             address: "192.168.1.20".parse().ok(),
+            mac: "02:00:00:00:00:02".parse().ok(),
         })
     );
     // A stronger known network in range is no reason to leave the one in use.
@@ -1667,6 +1668,7 @@ async fn the_screens_get_a_state_only_when_it_changes() {
     assert_eq!(wifi.join.map(|j| j.state), Some(JOINED));
     let connected = Wired::Connected {
         address: "10.0.0.5".parse().ok(),
+        mac: None,
     };
     cable.lock().unwrap().0 = connected;
     sleep(Duration::from_secs(3)).await;
@@ -1702,4 +1704,45 @@ async fn a_desktop_without_wifi_answers_no_command() {
     drop(commands);
     service.await.unwrap();
     assert_eq!(*views.lock().unwrap(), [NetworkView::default()]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_computer_is_read_again_only_while_a_screen_watches() {
+    let host = |last: u8| Host {
+        address: [192, 0, 2, last].into(),
+        mac: Some(Mac([2, 0, 0, 0, 0, last])),
+    };
+    let now = Arc::new(Mutex::new((None, 0)));
+    let views: Arc<Mutex<Vec<NetworkView>>> = Arc::default();
+    let (commands, queue) = mpsc::channel(COMMAND_QUEUE);
+    let (reads, posted) = (now.clone(), views.clone());
+    let read = move || {
+        let mut now = reads.lock().unwrap();
+        now.1 += 1;
+        now.0
+    };
+    let service = tokio::spawn(follow_host(read, queue, move |view| {
+        posted.lock().unwrap().push(view)
+    }));
+    let hosts = || -> Vec<_> { views.lock().unwrap().iter().map(|v| v.host).collect() };
+    sleep(Duration::from_secs(60)).await;
+    assert_eq!((hosts(), now.lock().unwrap().1), (vec![None], 1));
+
+    now.lock().unwrap().0 = Some(host(20));
+    let watch = |watch| commands.send(NetworkCommand::Watch(watch));
+    watch(Watch::State).await.unwrap();
+    commands.send(NetworkCommand::Search).await.unwrap();
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(hosts(), [None, Some(host(20))], "at once");
+    now.lock().unwrap().0 = Some(host(21));
+    sleep(Duration::from_secs(3)).await;
+    assert_eq!(hosts(), [None, Some(host(20)), Some(host(21))]);
+
+    watch(Watch::Nothing).await.unwrap();
+    now.lock().unwrap().0 = None;
+    let count = now.lock().unwrap().1;
+    sleep(Duration::from_secs(60)).await;
+    assert_eq!((hosts().len(), now.lock().unwrap().1), (3, count));
+    drop(commands);
+    service.await.unwrap();
 }

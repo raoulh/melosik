@@ -32,6 +32,7 @@ fn current(name: &str) -> Option<CurrentWifi> {
         ssid: ssid(name),
         level: Some(Level::Good),
         address: Some([192, 168, 1, 40].into()),
+        mac: None,
     })
 }
 
@@ -43,6 +44,7 @@ fn wifi(networks: Vec<WifiNetwork>) -> NetworkView {
             networks: Some(networks),
             ..Default::default()
         }),
+        host: None,
     }
 }
 
@@ -72,7 +74,7 @@ fn with_wifi(mut view: NetworkView, change: impl Fn(&mut Wifi)) -> NetworkView {
 
 fn plugged(mut view: NetworkView) -> NetworkView {
     let address = Some([10, 0, 0, 7].into());
-    view.wired = Some(Wired::Connected { address });
+    view.wired = Some(Wired::Connected { address, mac: None });
     view
 }
 
@@ -185,7 +187,10 @@ fn the_wired_row_is_there_only_while_a_cable_is_plugged() {
     assert_eq!(shown(&m).stage, NetworkStage::List);
 
     let mut view = home();
-    view.wired = Some(Wired::Connected { address: None });
+    view.wired = Some(Wired::Connected {
+        address: None,
+        mac: None,
+    });
     post(&mut m, &view);
     assert_eq!(shown(&m).rows.row_data(0).unwrap().sub, "Connected");
     for wired in [Wired::NoCable, Wired::Absent] {
@@ -889,7 +894,7 @@ fn the_settings_row_follows_the_network() {
     assert_eq!(summary(&away), row("Unavailable", NetworkIcon::WifiWeak));
     let cable = NetworkView {
         wired: Some(Wired::NoCable),
-        wifi: None,
+        ..Default::default()
     };
     assert_eq!(summary(&cable), row("Not connected", NetworkIcon::Lan));
 

@@ -4,17 +4,19 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
 use std::{fs, io};
 
 use jiff::Zoned;
 use melosik_config::{Config, store};
+use melosik_core::alarm::SnoozeEnd;
 use melosik_core::{AmbientView, Glow, Night, NightRules, Ringing, UiUpdate, fade};
 use melosik_hal::Backlight;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
+use crate::power::PowerPress;
 use crate::{Blocking, READ_TIMEOUT};
 
 /// The program that lights the screen before the app starts stops when it sees a level that is
@@ -40,20 +42,51 @@ const LEVEL_FILE: &str = "backlight";
 #[derive(Debug, Default)]
 pub struct Activity {
     pub(crate) seen: Notify,
+    /// The same for the idle count.
+    pub(crate) used: Notify,
+    pub(crate) uses: AtomicU32,
+    /// The uses the idle count knew of when it asked for the power off.
+    pub(crate) idle_at: AtomicU32,
     pub(crate) wakes: AtomicBool,
+    by_button: AtomicBool,
     screenless: AtomicBool,
 }
 
 impl Activity {
     /// True when this touch only lights the screen and must do nothing else.
     pub fn touched(&self) -> bool {
+        self.count_use();
         self.seen.notify_one();
-        self.wakes.load(Relaxed) && !self.screenless.load(Relaxed)
+        self.wakes.load(Relaxed) && !self.screenless()
+    }
+
+    /// The standby button. It asks for the power itself: at most it lights the screen.
+    pub fn button(&self, lights: bool) {
+        self.count_use();
+        if lights {
+            self.by_button.store(true, Relaxed);
+            self.seen.notify_one();
+        }
     }
 
     /// With nothing to light, the first notch of the knob at night is a turn like the others.
     pub fn no_screen(&self) {
         self.screenless.store(true, Relaxed);
+        self.count_use();
+    }
+
+    fn count_use(&self) {
+        self.uses.fetch_add(1, Relaxed);
+        self.used.notify_one();
+    }
+
+    /// The power off of the idle count is out of date: someone came while it waited its turn.
+    pub(crate) fn used_since_idle(&self) -> bool {
+        self.uses.load(Relaxed) != self.idle_at.load(Relaxed)
+    }
+
+    pub fn screenless(&self) -> bool {
+        self.screenless.load(Relaxed)
     }
 }
 
@@ -97,9 +130,11 @@ fn ambient(night: &Night) -> UiUpdate {
 }
 
 fn view(night: &Night) -> AmbientView {
-    match (night.asleep(), night.at_rest()) {
-        (true, _) => AmbientView::NightClock,
-        (false, true) => AmbientView::DayClock,
+    match (night.off(), night.asleep()) {
+        (true, true) => AmbientView::OffNight,
+        (true, false) => AmbientView::OffDay,
+        (false, true) => AmbientView::NightClock,
+        (false, false) if night.at_rest() => AmbientView::DayClock,
         (false, false) => AmbientView::Awake,
     }
 }
@@ -110,7 +145,10 @@ pub struct Senses {
     pub ringing: watch::Receiver<Option<Ringing>>,
     /// True in standby.
     pub standby: watch::Receiver<bool>,
+    pub snoozed: watch::Receiver<Option<SnoozeEnd>>,
     pub activity: Arc<Activity>,
+    /// For the touch that turns the player on.
+    pub power: mpsc::Sender<PowerPress>,
 }
 
 /// `keep` gets the backlight reached after each change between day and night.
@@ -126,26 +164,39 @@ pub async fn run(
         mut lux,
         mut ringing,
         mut standby,
+        mut snoozed,
         activity,
+        power,
     } = senses;
     let start = Instant::now();
     let mut night = Night::new(rules);
     let mut dimmer = backlight.map(Dimmer::new);
     let mut ticks = interval(TICK);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let (mut lux_open, mut ringing_open, mut standby_open) = (true, true, true);
+    let (mut lux_open, mut ringing_open) = (true, true);
+    let (mut standby_open, mut snoozed_open) = (true, true);
     night.standby(*standby.borrow_and_update());
+    night.snooze(start.elapsed(), snoozed.borrow_and_update().is_some());
     let mut shown = None;
     let mut kept = None;
     loop {
         let due = dimmer.as_ref().and_then(|d| d.due(night.glow()?));
+        // A touch comes after them: it means something else once the alarm rings or is snoozed.
         tokio::select! {
+            biased;
             changed = ringing.changed(), if ringing_open => match changed {
                 Ok(()) => {
                     let on = ringing.borrow_and_update().is_some();
                     night.ring(start.elapsed(), on);
                 }
                 Err(_) => ringing_open = false,
+            },
+            changed = snoozed.changed(), if snoozed_open => match changed {
+                Ok(()) => {
+                    let on = snoozed.borrow_and_update().is_some();
+                    night.snooze(start.elapsed(), on);
+                }
+                Err(_) => snoozed_open = false,
             },
             changed = lux.changed(), if lux_open => match changed {
                 Ok(()) => {
@@ -159,7 +210,13 @@ pub async fn run(
                 Ok(()) => night.standby(*standby.borrow_and_update()),
                 Err(_) => standby_open = false,
             },
-            () = activity.seen.notified() => night.touch(start.elapsed()),
+            () = activity.seen.notified() => {
+                let button = activity.by_button.swap(false, Relaxed);
+                let asks = night.touch(start.elapsed()) && !button && !activity.screenless();
+                if asks && power.try_send(PowerPress::Wake).is_err() {
+                    tracing::warn!("power: busy, touch dropped");
+                }
+            }
             _ = ticks.tick() => if let Some(dimmer) = &mut dimmer {
                 dimmer.hold().await;
             },

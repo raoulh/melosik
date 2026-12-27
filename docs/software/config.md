@@ -217,6 +217,7 @@ never chosen.
 | `follow_room` | bool: the level goes from the night one to the day one with the light of the room | true with a light sensor |
 | `night_mode` | `"hours"`, `"room"`, `"always"`, `"never"` | `"room"` with a light sensor, otherwise `"hours"` |
 | `night_from`, `night_to` | string `HH:MM` | `from` and `to` of `[night]` |
+| `battery_level` | `"bar"`, `"percent"`: how the charge shows on battery | `"bar"` |
 
 - A level out of its bounds is brought back to the nearest one, never refused.
 - A value that cannot be read counts as never chosen, and the log says so once.
@@ -224,17 +225,18 @@ never chosen.
 
 #### What the screen offers
 
-`in_settings = false` is for a platform whose backlight or sensor is there but must not be set by
-the user. The setting is not shown, a value saved before is ignored, and the config alone decides.
+`in_settings = false` is for a platform whose backlight, sensor or battery is there but must not be
+set by the user. The setting is not shown, a value saved before is ignored, and the config alone decides.
 
 | Hidden | Not offered, and ignored in `settings.toml` |
 |---|---|
 | `backlight.in_settings = false` | `day_percent`, `night_percent`, `follow_room` |
 | `light_sensor.in_settings = false` | `follow_room`, and `"room"` in `night_mode` |
+| `battery.in_settings = false` | `battery_level`: the charge shows as a bar |
 
 A hidden sensor is still used: the screen follows the room and the night shows when the room is
-dark, until the user chooses the hours, always or never. Without `[backlight]` or `[light_sensor]`
-nothing is offered for them either.
+dark, until the user chooses the hours, always or never. The indicator of a hidden battery still
+shows. Without `[backlight]`, `[light_sensor]` or `[battery]` nothing is offered for them either.
 
 ### `[battery]` (absent: no battery indicator)
 
@@ -248,6 +250,8 @@ nothing is offered for them either.
 | `full_mv` | int | required | pack voltage read as 100 % |
 | `poll_s` | int | 10 | read interval, at least 1 |
 | `low_percent` | int | 20 | 1 to 50; the battery is low at or below this charge, until it is more than 3 points above it. Only judged on battery, or in the unknown state |
+| `low_light_percent` | int | 50 | 5 to 100; the most the pages and the day Clock are lit at while the battery is low. A lower level chosen by the user stays; the night Clock and a ringing alarm do not change |
+| `in_settings` | bool | true | offers the choice between a bar and a percentage in the settings; false hides that row, not the indicator: [what the screen offers](#what-the-screen-offers) |
 
 What the app makes of the readings: [architecture.md](architecture.md#battery).
 

@@ -9,7 +9,7 @@
       "new": "matches!(self.ambient, AmbientView::OffDay)\n    }",
       "why": "A player turned off at night shows the Clock of a player that is on.",
       "expect": [
-        "the_off_view_follows_the_state"
+        "the_night_comes_and_goes_with_the_night_task"
       ]
     },
     {
@@ -47,9 +47,9 @@
       "file": "src/app/crates/melosik-ui/ui/app.slint",
       "old": "changed off => { root.show-clock(); }",
       "new": "changed off => { }",
-      "why": "The player turned on again shows the menu or the page left open instead of the Clock.",
+      "why": "A player turned off under the night Clock wakes on the preview of the night theme instead of the Clock.",
       "expect": [
-        "what_was_open_is_closed_when_the_view_leaves"
+        "a_player_turned_off_under_the_night_clock_wakes_on_the_clock"
       ]
     }
   ]

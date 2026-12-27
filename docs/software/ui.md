@@ -1142,9 +1142,13 @@ What still works while LMS is frozen: the sheet, opening and closing it, moving 
 is already on screen, the sound already buffered and the local alarm. In the app nothing waits
 behind "More…": pause, play and skip leave by the command queue, volume and power by their own
 requests, the status by its own. LMS answers none of them before it is free: a command fails after
-10 s ("Couldn’t do that"), and LMS may still perform it later, which has not been checked on a real
-server. Lists come back by themselves within the limits above; while the app reconnects they are
-refused `NotConnected`, and asked again once it is connected.
+10 s, and LMS may still perform it later, which has not been checked on a real server. A player key
+then shows "Couldn’t do that", an action of a sheet or a queue edit "No response". Lists come back
+by themselves within the limits above; while the app reconnects they are refused `NotConnected`,
+and asked again once it is connected.
+
+Closing the sheet, or the 90 s limit, frees only the app: LMS goes on with a `trackinfo` already
+sent. Opening the sheet again and touching "More…" therefore adds one more wait each time.
 
 ### Alarms screen
 

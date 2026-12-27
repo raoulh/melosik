@@ -999,7 +999,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Standby, left out of SQ-134 (reviews in `scratch/SQ-134/`):
   - `UiCommand::Standby` has no screen that sends it yet: the menu key of D-54 will;
   - a power off from another controller ends a snooze: ask the human whether they accept it;
-  - an alarm that starts while a slow command is under way can be stopped by the second `power 0`;
   - in standby the output and the amp stay powered: idle hiss and current to judge on the board;
   - when the first read of the light fails, the level is written in one go: a jump, not a fade;
   - a seek in standby in the last seconds of a track can move LMS to the next one.

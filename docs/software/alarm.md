@@ -242,13 +242,15 @@ rings at its end.
   for example), the two cannot be told apart, and the server's alarm is taken for ours. Two
   alarms 30 s apart or less are taken for one: an answer to one also stops the other here.
 - The `power` command ends the server's alarm, even snoozed. Sent by Melosik (standby button, or
-  Play in standby) while the alarm is snoozed here, it is not an answer: the
-  snooze goes on, and rings with the local sound if the server no longer has its own. The end of the
-  server's alarm is expected for 10 s from the answer to the command, or from its timeout. A
-  `power` sent by another controller cannot be told from a stop: it ends the snooze.
+  Play in standby) while the alarm rings or is snoozed here, it is not an answer. The ring goes on:
+  the local sound takes over after the usual silence, unless the music asked with the power plays.
+  The snooze goes on too, and rings with the local sound if the server no longer has its own. The
+  end of the server's alarm is expected for 12 s from the command, then from its answer or its
+  timeout (10 s), and one command explains one end only. A `power` sent by another controller cannot
+  be told from a stop: it ends the ring or the snooze.
 - No press on the power leaves while the alarm rings here, and a power off pressed while LMS is away
-  also waits for the end of the snooze: [lms.md](lms.md#power). A `power` sent before the ring that
-  the server runs during it still ends the ring, like a stop.
+  also waits for the end of the snooze: [lms.md](lms.md#power). One sent
+  before the ring may still be run by LMS during it: the ring goes on, as above.
 - Répéter or Arrêter on Melosik comes back as such a change. It finds the ring already ended,
   and it neither restarts nor ends the snooze. A snooze shorter than 10 s is refused, so that
   this echo, about 1 s late, cannot fall on the second ring.

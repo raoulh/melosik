@@ -26,6 +26,7 @@ use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys, standby};
+use melosik_alarm::POWER_ECHO;
 use melosik_config::{Config, Display, Env};
 use melosik_core::{CommandSink, Language, Mac, ServerTarget, SettingChange, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
@@ -530,6 +531,9 @@ const KNOB_QUEUE: usize = 16;
 
 /// A command or a cover past this counts as failed; Cometd's hold gets this much on top.
 const LMS_TIMEOUT: Duration = Duration::from_secs(10);
+// Otherwise the end of an alarm by a power command still waiting for its answer would count as
+// someone's stop.
+const _: () = assert!(POWER_ECHO.as_secs() > LMS_TIMEOUT.as_secs());
 
 /// Covers live in their own folder: every file in it counts in the bound and is evicted
 /// oldest first, except a `.part` being written, which its writer renames or removes.

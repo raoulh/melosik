@@ -35,8 +35,9 @@ pub const FUTURE_SLACK: Duration = Duration::from_secs(86_400);
 pub const SAME_ALARM: Duration = Duration::from_secs(30);
 /// An alarm due within this keeps its id: the server could still be replacing it when it rings.
 pub const ABOUT_TO_RING: Duration = Duration::from_secs(60);
-/// The server says that a power command ended its snooze within this, the next poll included.
-pub const POWER_ECHO: Duration = Duration::from_secs(10);
+/// The server says that a power command ended its alarm within this, the next poll included.
+/// Longer than a command may go unanswered: it counts again from its answer.
+pub const POWER_ECHO: Duration = Duration::from_secs(12);
 /// Longest `url` kept with an alarm, in bytes.
 pub const MAX_URL: usize = MAX_ALARM_URL;
 
@@ -272,8 +273,8 @@ pub enum AlarmInput {
     /// The screen asked the server for something that may play: what plays from now on is not
     /// left over from an alarm.
     Asked,
-    /// This device is sending a power command to the server, which ends its own snooze on any of
-    /// them: that one was not ended by anybody.
+    /// This device is sending a power command to the server, which ends its own alarm on any of
+    /// them, even snoozed: that one was not ended by anybody.
     PowerAsked,
     /// The last `SetRtcWake` or `ClearRtcWake` failed: nothing is armed.
     RtcFailed,
@@ -423,7 +424,8 @@ pub struct Scheduler {
     aside: Option<Snoozed>,
     told: Option<Told>,
     owed: Owed,
-    /// When this device last sent a power command, until an end of snooze is put down to it.
+    /// When this device last sent a power command, until an end of the server's alarm is put
+    /// down to it.
     power_asked: Option<SystemTime>,
     server_snooze: Option<Duration>,
     default_volume: Option<u8>,
@@ -861,12 +863,21 @@ impl Scheduler {
                 self.snooze(now, out);
             }
             (ServerAlarmState::Ringing, ServerAlarmState::Idle) if seen && ring => {
-                tracing::info!("alarm: stopped on the server");
-                self.end_ring(out);
+                if self.is_ended_by_our_power(now) {
+                    tracing::info!("alarm: ring ended on the server by the power, kept here");
+                    // The same command stops the stream, maybe only after this state: that stop
+                    // is no answer either.
+                    self.stream_since = None;
+                    if let Some(r) = self.ring.as_mut() {
+                        r.server_alarm = false;
+                    }
+                } else {
+                    tracing::info!("alarm: stopped on the server");
+                    self.end_ring(out);
+                }
             }
             (ServerAlarmState::Snoozed, ServerAlarmState::Idle) if seen && (ring || snoozed) => {
-                let power = self.power_asked.take();
-                if power.is_some_and(|t| now.duration_since(t).is_ok_and(|d| d < POWER_ECHO)) {
+                if self.is_ended_by_our_power(now) {
                     tracing::info!("alarm: snooze ended on the server by the power, kept here");
                 } else {
                     tracing::info!("alarm: ended on the server");
@@ -875,6 +886,12 @@ impl Scheduler {
             }
             _ => {}
         }
+    }
+
+    /// A power command counts once: the next end is someone's.
+    fn is_ended_by_our_power(&mut self, now: SystemTime) -> bool {
+        let power = self.power_asked.take();
+        power.is_some_and(|t| now.duration_since(t).is_ok_and(|d| d < POWER_ECHO))
     }
 
     /// The server disables a one-shot alarm when it rings it: with a clock ahead of ours, before

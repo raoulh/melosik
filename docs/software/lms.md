@@ -445,8 +445,8 @@ late would invert the power.
 - A command that fails is not sent again on the same connection: the status is read, and says
   whether LMS did it.
 - No press leaves while the alarm rings here, on or off: the command would end the server's alarm,
-  and the ring with it. The last press leaves when the ring stops or is snoozed. Only Play in
-  standby turns the power on during the ring.
+  and leave only the local sound. The last press leaves when the ring stops or is snoozed. Only
+  Play in standby turns the power on during the ring.
 - Otherwise `power 0` leaves at once, even over a command not answered yet. When that command may
   start the music (Play, a track, a menu), it could turn the power on again after the press:
   `power 0` is sent a second time once it ends. LMS ignores it when the power is already off.
@@ -477,7 +477,8 @@ What a command does with the power off, on LMS 9.1.2 (`lms_bench`,
 The other actions of a menu are sent as they are, and LMS decides.
 
 The `power` command always ends an LMS alarm, even a snoozed one (`Slim/Utils/Alarm.pm`). When it
-comes from the app, the snooze kept here goes on: [alarm.md](alarm.md#physical-controls).
+comes from the app, the ring or the snooze kept here goes on:
+[alarm.md](alarm.md#physical-controls).
 
 The power off and on of the outputs (`aude`, sent by LMS with it) asks nothing of the player: LMS
 pauses or stops the stream first, and the output is then silent.

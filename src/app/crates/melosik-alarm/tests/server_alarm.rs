@@ -173,14 +173,105 @@ fn a_stop_on_the_server_ends_a_pending_snooze() {
     assert_eq!(next_ring(&mut s, at(7, 1, 0), 60 * MIN), None);
 }
 
-/// Sent before the ring, run by the server during it: the end told looks like a Stop.
-#[test]
-fn a_power_command_the_server_runs_during_its_ring_ends_the_ring() {
+/// Sent at 7:00:02, run by the server during its ring: the end told at 7:00:04 looks like a stop.
+/// The stream it stops is seen stopped before or after that state.
+fn ring_ended_by_our_power(stream_first: bool) -> Scheduler {
     let mut s = ringing_both();
     s.on_input(PowerAsked, at(7, 0, 2));
-    let out = tell(&mut s, Idle, at(7, 0, 3));
+    let stream_stops = |s: &mut Scheduler, now| {
+        s.on_input(ServerStop, now);
+        s.on_input(Player { playing: false }, now);
+        s.on_input(Tick, now);
+    };
+    if stream_first {
+        stream_stops(&mut s, at(7, 0, 3));
+    }
+    let out = tell(&mut s, Idle, at(7, 0, 4));
+    assert!(!out.contains(&Ringing(false)));
+    if !stream_first {
+        s.on_input(Tick, at(7, 0, 4));
+        stream_stops(&mut s, at(7, 0, 5));
+    }
+    assert!(s.is_ringing(), "stream first: {stream_first}");
+    s
+}
+
+#[test]
+fn a_ring_outlives_the_end_our_own_power_command_gives_it_on_the_server() {
+    for (stream_first, silent) in [(true, at(7, 0, 3)), (false, at(7, 0, 5))] {
+        let mut s = ring_ended_by_our_power(stream_first);
+        let early = s.on_input(Tick, silent + DELAY - SEC);
+        assert!(early.is_empty(), "{early:?}");
+        let out = s.on_input(Tick, silent + DELAY);
+        assert!(out.contains(&PlayLocal { volume: 70 }), "{stream_first}");
+
+        s.on_input(ServerStop, silent + DELAY + SEC);
+        let out = s.on_input(Tick, silent + DELAY + MIN);
+        assert!(!out.contains(&StopLocal) && s.is_ringing());
+
+        let out = s.on_input(Snooze, at(7, 5, 0));
+        assert!(out.contains(&StopLocal) && out.contains(&Ringing(false)));
+        let again = at(7, 5, 0) + OURS;
+        assert_eq!(next_ring(&mut s, at(7, 5, 0), 10 * MIN), Some(again));
+        let out = s.on_input(Tick, again + DELAY);
+        assert!(out.contains(&PlayLocal { volume: 70 }));
+
+        let out = s.on_input(Stop, again + MIN);
+        assert!(out.contains(&StopLocal) && out.contains(&Ringing(false)));
+        assert_eq!(next_ring(&mut s, again + MIN, 60 * MIN), None);
+    }
+}
+
+#[test]
+fn the_local_sound_already_playing_goes_on_when_our_power_ends_the_alarm_of_the_server() {
+    let mut s = ringing_both();
+    s.on_input(Player { playing: false }, at(7, 0, 5));
+    let out = s.on_input(Tick, at(7, 0, 5) + DELAY);
+    assert!(out.contains(&PlayLocal { volume: 70 }));
+    s.on_input(PowerAsked, at(7, 0, 36));
+    let out = tell(&mut s, Idle, at(7, 0, 37));
+    assert!(!out.contains(&StopLocal) && s.is_ringing());
+}
+
+/// The music asked with the power on: the next stream is not the one that command stopped.
+#[test]
+fn music_after_the_ring_kept_from_our_power_holds_the_local_sound_and_its_stop_answers() {
+    let mut s = ring_ended_by_our_power(true);
+    s.on_input(Player { playing: true }, at(7, 0, 6));
+    let out = s.on_input(Tick, at(7, 0, 6) + 2 * DELAY);
+    assert!(out.is_empty() && s.is_ringing(), "{out:?}");
+    let out = s.on_input(ServerStop, at(7, 2, 0));
     assert!(out.contains(&Ringing(false)));
-    assert_eq!(next_ring(&mut s, at(7, 0, 3), 60 * MIN), None);
+}
+
+#[test]
+fn one_power_command_keeps_one_ring_and_only_for_a_moment() {
+    let mut s = ringing_both();
+    s.on_input(PowerAsked, at(7, 0, 2));
+    let out = tell(&mut s, Idle, at(7, 0, 2) + POWER_ECHO);
+    assert!(out.contains(&Ringing(false)), "too old");
+
+    let mut s = ringing_both();
+    s.on_input(PowerAsked, at(7, 0, 2));
+    tell(&mut s, Idle, at(7, 0, 3));
+    tell(&mut s, ServerAlarmState::Ringing, at(7, 0, 4));
+    let out = tell(&mut s, Idle, at(7, 0, 5));
+    assert!(out.contains(&Ringing(false)), "already used");
+}
+
+/// The server froze on the command: its end is told before the answer, or the failure, is.
+#[test]
+fn a_power_command_still_without_an_answer_counts_for_as_long_as_it_may_wait() {
+    let answer_limit = 10 * SEC;
+    let mut s = ringing_both();
+    s.on_input(PowerAsked, at(7, 0, 2));
+    tell(&mut s, Idle, at(7, 0, 3) + answer_limit);
+    assert!(s.is_ringing());
+
+    let mut s = snoozed_both();
+    s.on_input(PowerAsked, at(7, 1, 0));
+    tell(&mut s, Idle, at(7, 1, 1) + answer_limit);
+    assert!(s.is_snoozed());
 }
 
 /// Snoozed on both sides at 7:00:10, for the time of the config.

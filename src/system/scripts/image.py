@@ -887,8 +887,8 @@ def check_config(tree, ref, p):
 
 
 def check_clock_command(tree, cfg, p):
-    # The app takes a command that does not start for a device without an answer: the pages of the
-    # time would show and never change anything.
+    # The app takes a command that does not start for a device without time settings: they would be
+    # missing from the screen, with only an error in the log.
     cmd = cfg.get("system", {}).get("clock_command")
     if not cmd:
         return

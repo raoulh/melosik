@@ -291,7 +291,10 @@ async fn a_step_sets_the_nearest_second_and_the_alarm_is_told() {
     bed.send(ClockCommand::Step(LATER)).await;
     let set = format!("set {}", NOON + 3600);
     assert_eq!(bed.calls().await, [set.as_str(), "status"]);
-    assert_eq!(bed.alarm.try_recv(), Ok(AlarmInput::ClockSet));
+    assert_eq!(
+        bed.alarm.try_recv(),
+        Ok(AlarmInput::ClockSet { by_hand: true })
+    );
     assert!(bed.alarm.try_recv().is_err());
     assert_eq!(bed.posts().len(), 1, "the settings are the same");
     for (ms, second) in [(499, 0), (500, 1), (999, 1)] {
@@ -327,8 +330,8 @@ async fn a_failing_device_keeps_the_settings_read_before() {
     bed.posts();
     bed.device(|d| d.fails = true);
     bed.send(ClockCommand::Watch(true)).await;
-    sleep(REFRESH * 2).await;
-    assert_eq!(bed.calls().await.len(), 3);
+    sleep(REFRESH).await;
+    assert_eq!(bed.calls().await.len(), 2);
     assert!(bed.posts().is_empty());
     let zone = "Europe/Paris".to_owned();
     bed.send(ClockCommand::Zone(zone.clone())).await;
@@ -348,6 +351,60 @@ async fn a_failing_device_keeps_the_settings_read_before() {
     bed.device(|d| d.babbles = None);
     sleep(REFRESH).await;
     assert_eq!(bed.posts(), [settings("UTC", true, None)], "it was taken");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_time_taken_is_not_told_as_refused_once_the_settings_are_read_again() {
+    let bed = Bed::new(|_| ());
+    bed.send(ClockCommand::Watch(true)).await;
+    bed.calls().await;
+    bed.posts();
+    bed.device(|d| d.babbles = Some("usage: clock".into()));
+    bed.send(ClockCommand::Step(LATER)).await;
+    assert_eq!(bed.calls().await.len(), 2);
+    let failed = Some(ClockChange::Time);
+    assert_eq!(bed.posts(), [settings("UTC", false, failed.clone())]);
+    bed.device(|d| d.babbles = None);
+    sleep(REFRESH).await;
+    assert_eq!(bed.calls().await, ["status"]);
+    assert_eq!(bed.posts(), [settings("UTC", false, None)]);
+
+    // Refused, and not read either: the reading that comes back does not make it taken.
+    bed.device(|d| d.fails = true);
+    bed.send(ClockCommand::Step(LATER)).await;
+    bed.calls().await;
+    bed.device(|d| d.fails = false);
+    sleep(REFRESH).await;
+    assert_eq!(bed.calls().await, ["status"]);
+    assert_eq!(bed.posts(), [settings("UTC", false, failed)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_that_stops_answering_is_asked_less_often() {
+    let bed = Bed::new(|_| ());
+    bed.calls().await;
+    bed.device(|d| d.fails = true);
+    bed.send(ClockCommand::Watch(true)).await;
+    assert_eq!(bed.calls().await, ["status"]);
+    sleep(REFRESH).await;
+    assert_eq!(bed.calls().await, ["status"], "one failure may be a chance");
+    sleep(SLOW_REFRESH - S(1)).await;
+    assert!(bed.calls().await.is_empty());
+    sleep(S(1)).await;
+    assert_eq!(bed.calls().await, ["status"]);
+
+    // Someone is there: a change brings the first pace back.
+    bed.send(ClockCommand::NetworkTime(true)).await;
+    assert_eq!(bed.calls().await, ["network on", "status"]);
+    sleep(REFRESH).await;
+    assert_eq!(bed.calls().await, ["status"]);
+    bed.device(|d| d.fails = false);
+    sleep(REFRESH).await;
+    assert!(bed.calls().await.is_empty(), "slow again");
+    sleep(SLOW_REFRESH - REFRESH).await;
+    assert_eq!(bed.calls().await, ["status"]);
+    sleep(REFRESH).await;
+    assert_eq!(bed.calls().await, ["status"], "it answers again");
 }
 
 #[tokio::test(start_paused = true)]
@@ -396,7 +453,10 @@ async fn the_first_network_time_is_told_to_the_alarm() {
     assert!(bed.alarm.try_recv().is_err());
     bed.device(|d| d.synced = true);
     sleep(REFRESH * 3).await;
-    assert_eq!(bed.alarm.try_recv(), Ok(AlarmInput::ClockSet));
+    assert_eq!(
+        bed.alarm.try_recv(),
+        Ok(AlarmInput::ClockSet { by_hand: false })
+    );
     assert!(bed.alarm.try_recv().is_err(), "once");
 }
 
@@ -519,6 +579,62 @@ async fn an_absent_command_or_one_that_hangs_fails_the_change() {
     reaches("given up", failed(ClockChange::Zone("Asia/Tokyo".into()))).await;
     drop(commands);
     task.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_alarm_rings_while_the_command_does_not_answer() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut config = crate::tests::config("version = 1\n");
+    config.paths.data_dir = folder.path().into();
+    let mut tasks = JoinSet::new();
+    let (named_tx, named) = watch::channel(None);
+    let zones = zone::spawn(&mut tasks, named);
+    let (engine, _played) = std::sync::mpsc::sync_channel(4);
+    let (_server, connected) = watch::channel(None);
+    let (_tell, news) = alarm::server_news();
+    let link = alarm::AlarmLink {
+        engine,
+        status: Arc::default(),
+        server: connected,
+        target: watch::channel(ServerTarget::default()).1,
+        news,
+        zone: zones.used.clone(),
+    };
+    let handle = alarm::spawn(&mut tasks, &config, Mac([2, 0, 0, 0, 0, 1]), None, link);
+    let command = script(&folder, KEEPS);
+    let links = Links {
+        named: named_tx,
+        zone: zones.used.clone(),
+        alarm: handle.inputs.clone(),
+    };
+    let (posts, post) = posting();
+    let (commands, service) = service(Some(&command), RealtimeCpu::current(), links, post).unwrap();
+    tasks.spawn(service);
+    let utc = TimeZone::get("UTC").unwrap();
+    reaches("the zone of the device", || *zones.used.borrow() == utc).await;
+    reaches("settings", || !posts.lock().unwrap().is_empty()).await;
+
+    script(&folder, "touch hangs; exec tail -f /dev/null");
+    commands.send(ClockCommand::Step(LATER)).await.unwrap();
+    reaches("hangs", || folder.path().join("hangs").exists()).await;
+    let soon = (Timestamp::now().as_second() + 2).rem_euclid(86_400);
+    let alarm = melosik_alarm::LocalAlarm {
+        id: "a".into(),
+        time_s: soon.try_into().unwrap(),
+        days: (0..7).collect(),
+        enabled: true,
+        repeat: true,
+        volume: None,
+        url: None,
+        station: None,
+        shuffle: None,
+    };
+    let synced = AlarmInput::Synced(vec![alarm]);
+    handle.inputs.send(synced).await.unwrap();
+    reaches("rings", || handle.ringing.borrow().is_some()).await;
+    let last = posts.lock().unwrap().last().cloned().flatten();
+    assert_eq!(last.unwrap().failed, None, "the command still runs");
+    tasks.abort_all();
 }
 
 /// The Clock, the night and the next alarm follow a zone asked by a screen, with a real command.

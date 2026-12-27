@@ -42,7 +42,7 @@ fn year_start(year: i16) -> Timestamp {
 fn step(t: DateTime, step: ClockStep) -> DateTime {
     let turn = |value: i8, first: i8, count: i8| {
         let by = if step.up { 1 } else { count - 1 };
-        // Widened: a day of the month plus a month is past an i8's comfort, not past an i16.
+        // Widened: a day of the month plus a step can overflow an i8.
         let turned = (i16::from(value - first) + i16::from(by)) % i16::from(count);
         turned as i8 + first
     };

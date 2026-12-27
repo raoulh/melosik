@@ -326,10 +326,10 @@ fn a_clock_set_during_a_snooze_does_not_make_a_stop_of_our_own_power_command() {
         let mut s = snoozed_both();
         ask_power(&mut s, at(7, 1, 0));
         s.set_uptime(uptime(at(7, 1, 2)));
-        s.on_input(ClockSet, set);
+        s.on_input(ClockSet { by_hand: false }, set);
         end_on_the_server(&mut s, set);
         assert!(s.is_snoozed(), "{h}:{m}:{sec}");
-        let again = at(7, 0, 10) + OURS;
+        let again = (at(7, 0, 10) + OURS).min(set + OURS);
         assert_eq!(next_ring(&mut s, set, 90 * MIN), Some(again));
     }
 }
@@ -341,7 +341,7 @@ fn a_clock_set_during_a_ring_does_not_make_a_stop_of_our_own_power_command() {
         let mut s = ringing_both();
         ask_power(&mut s, at(7, 1, 0));
         s.set_uptime(uptime(at(7, 1, 2)));
-        s.on_input(ClockSet, set);
+        s.on_input(ClockSet { by_hand: true }, set);
         let out = end_on_the_server(&mut s, set);
         assert!(!out.contains(&Ringing(false)), "{h}:{m}:{sec}");
         s.on_input(ServerStop, set);
@@ -362,7 +362,7 @@ fn an_old_power_command_stays_old_whatever_the_clock_says() {
     let mut s = snoozed_both();
     ask_power(&mut s, at(7, 1, 0));
     s.set_uptime(uptime(at(7, 1, 0)) + POWER_ECHO);
-    s.on_input(ClockSet, at(7, 1, 1));
+    s.on_input(ClockSet { by_hand: true }, at(7, 1, 1));
     end_on_the_server(&mut s, at(7, 1, 1));
     assert!(!s.is_snoozed());
 }

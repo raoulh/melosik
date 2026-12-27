@@ -29,8 +29,8 @@ pub use usual::{KnownServer, Standing};
 pub const FILE_VERSION: u32 = 1;
 /// An RTC that refused a wake is tried again after this long, not on every tick.
 pub const RTC_RETRY: Duration = Duration::from_secs(60);
-/// A saved ring further ahead than this shows a clock that is wrong, now or when it rang: a
-/// last ring believed there would silence every alarm for as long.
+/// A saved ring further ahead than this shows a clock that is wrong, now or when it rang: it
+/// waits for the clock to be set.
 pub const FUTURE_SLACK: Duration = Duration::from_secs(86_400);
 /// The clocks of the server and of the board may differ by this for a due time of the server
 /// to be the one of a local alarm. Alarms are set to the minute.
@@ -283,7 +283,11 @@ pub enum AlarmInput {
     /// The system time zone changed.
     Zone(TimeZone),
     /// The system clock was set, and the RTC with it.
-    ClockSet,
+    ClockSet {
+        /// Someone chose this time on the screen, and reads there when the next alarm rings.
+        /// `false` for a correction by the network, after which an alarm just answered stays so.
+        by_hand: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -740,8 +744,15 @@ impl Scheduler {
                 self.tz = tz;
                 self.arm_again();
             }
-            AlarmInput::ClockSet => self.arm_again(),
+            AlarmInput::ClockSet { by_hand } => {
+                self.arm_again();
+                if by_hand && self.last_fired.is_some_and(|f| f > now) {
+                    self.last_fired = None;
+                    self.dirty = true;
+                }
+            }
         }
+        self.bound_snooze(now);
         self.check_last_ring(now);
         self.judge_restored(now);
         self.drive(now, &mut out);
@@ -775,11 +786,22 @@ impl Scheduler {
         }
     }
 
-    /// Whether the clock ran to `now` instead of being set. A time once far ahead and reached
-    /// this way was stamped by a clock that was ahead; reached by a jump, it was right, and the
-    /// clock had lost the time since.
-    fn clock_ran(&self, now: SystemTime) -> bool {
-        self.checked.is_some_and(|c| !is_far_ahead(now, c))
+    /// A clock set back would make the snooze longer by as much. One read from the file at the
+    /// start is left alone: that clock may be the one that is wrong.
+    fn bound_snooze(&mut self, now: SystemTime) {
+        let longest = now + self.snooze_duration();
+        if self.checked.is_some_and(|c| now < c)
+            && let Some(s) = self.snoozed.as_mut()
+        {
+            s.until = s.until.min(longest);
+        }
+    }
+
+    /// Whether the clock ran to `now`, by steps of at most `step`, instead of being set. A time
+    /// once ahead and reached this way was stamped by a clock that was ahead; reached by a jump,
+    /// it was right, and the clock had lost the time since.
+    fn clock_ran(&self, now: SystemTime, step: Duration) -> bool {
+        self.checked.is_some_and(|c| now <= c + step)
     }
 
     /// Resumes or drops the ring read from the file, once the clock can tell which. The catch-up
@@ -788,7 +810,11 @@ impl Scheduler {
         let Some(s) = self.aside.take_if(|s| !is_far_ahead(s.until, now)) else {
             return;
         };
-        if !self.clock_ran(now) && self.last_fired.is_none_or(|f| f < s.due) {
+        // One still to come, after a clock set back, is announced and rings.
+        if !self.clock_ran(now, FUTURE_SLACK)
+            && s.due <= now
+            && self.last_fired.is_none_or(|f| f < s.due)
+        {
             self.last_fired = Some(s.due);
             self.dirty = true;
         }
@@ -813,14 +839,17 @@ impl Scheduler {
         false
     }
 
-    /// A last ring far in the future is ignored and not forgotten: it counts again if the clock
-    /// had lost the time, or the catch-up would ring an alarm already answered.
+    /// A last ring ahead by more than the catch-up window is ignored, or every alarm would be
+    /// silent until then. It is not forgotten: it counts again if the clock had lost the time,
+    /// or the catch-up would ring an alarm already answered. Nearer, it is a small correction of
+    /// the clock just after the ring.
     fn check_last_ring(&mut self, now: SystemTime) {
-        let far_ahead = self.last_fired.is_some_and(|f| is_far_ahead(f, now));
+        let window = self.cfg.catch_up_max;
+        let far_ahead = self.last_fired.is_some_and(|f| f > now + window);
         if far_ahead && !self.last_far_ahead {
             tracing::warn!(last = ?self.last_fired, ?now, "alarm: last ring is in the future");
         }
-        if self.last_far_ahead && !far_ahead && self.clock_ran(now) {
+        if self.last_far_ahead && !far_ahead && self.clock_ran(now, window) {
             self.last_fired = None;
             self.dirty = true;
         }
@@ -1119,8 +1148,13 @@ impl Scheduler {
         self.arm(now, out);
     }
 
+    /// The last ring, as long as it counts: no occurrence rings up to there.
+    fn answered_to(&self) -> Option<SystemTime> {
+        self.last_fired.filter(|_| !self.last_far_ahead)
+    }
+
     /// Rings the latest occurrence in `(checked, now]`, no older than the catch-up window and
-    /// newer than the last one that rang: a clock set back never rings an alarm twice.
+    /// newer than the last one that rang.
     fn fire_due(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
         let window = now
             .checked_sub(self.cfg.catch_up_max)
@@ -1129,10 +1163,12 @@ impl Scheduler {
             Some(c) if c <= now => c.max(window),
             _ => window,
         };
-        if let Some(f) = self.last_fired.filter(|_| !self.last_far_ahead) {
+        if let Some(f) = self.answered_to() {
             from = from.max(f);
         }
-        self.checked = Some(now);
+        if let Some(c) = self.checked.replace(now) {
+            self.log_skipped(c, window);
+        }
         let due = self
             .alarms
             .iter()
@@ -1149,13 +1185,38 @@ impl Scheduler {
         }
         let id = self.alarms[i].id.clone();
         self.dirty = true;
-        self.start_ring(id, None, at, at, now, out);
+        // Rung before its time, then the clock was set back: it is the ring already heard.
+        if self.ring.as_ref().is_none_or(|r| r.due != at) {
+            self.start_ring(id, None, at, at, now, out);
+        }
+    }
+
+    /// An occurrence that a jump of the clock left behind the catch-up window does not ring: the
+    /// log is the only trace of it.
+    fn log_skipped(&self, checked: SystemTime, window: SystemTime) {
+        let after = self.answered_to().map_or(checked, |f| f.max(checked));
+        if after >= window {
+            return;
+        }
+        let skipped = self
+            .alarms
+            .iter()
+            .filter(|a| self.rings(a))
+            .filter_map(|a| Some((self.next_after(a, after)?, a)))
+            .filter(|(due, _)| *due <= window)
+            .min_by_key(|(due, _)| *due);
+        if let Some((due, alarm)) = skipped {
+            let id = &alarm.id;
+            tracing::warn!(id, ?due, clock_was = ?checked, "alarm: the clock jumped over it, not rung");
+        }
     }
 
     /// The server rings its own alarm; the local sound covers while the stream is silent, for
     /// whatever reason, and gives way as soon as the server plays (docs/software/alarm.md).
     fn cover(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
         let Some(r) = self.ring.as_mut() else { return };
+        // A clock set back would lengthen the ring by as much.
+        r.from = r.from.min(now);
         if now.duration_since(r.from).unwrap_or_default() >= self.cfg.ring_max {
             return self.end_ring(out);
         }
@@ -1219,11 +1280,13 @@ impl Scheduler {
 
     /// The next deadline and the alarm it rings; `None` for that of a server left since.
     fn next_due(&self, now: SystemTime) -> Option<(SystemTime, Option<&LocalAlarm>)> {
+        // An alarm answered just before a small correction of the clock does not ring again.
+        let after = self.answered_to().map_or(now, |f| f.max(now));
         let next = self
             .alarms
             .iter()
             .filter(|a| self.rings(a))
-            .filter_map(|a| self.next_after(a, now).map(|at| (at, Some(a))))
+            .filter_map(|a| self.next_after(a, after).map(|at| (at, Some(a))))
             .min_by_key(|(at, _)| *at);
         let snooze = self.snoozed.as_ref().filter(|s| s.until > now).map(|s| {
             let own = |a: &&LocalAlarm| s.foreign.is_none() && a.id == s.id;

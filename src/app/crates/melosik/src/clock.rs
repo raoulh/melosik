@@ -20,6 +20,8 @@ pub const COMMAND_QUEUE: usize = 16;
 /// The command says it ends within 5 s, its wait for another call included.
 const RUN_LIMIT: Duration = Duration::from_secs(8);
 const REFRESH: Duration = Duration::from_secs(5);
+/// Once the reading failed twice: a command that hangs would otherwise run most of the time.
+const SLOW_REFRESH: Duration = Duration::from_secs(60);
 /// The first reading of a start may come before the device is ready.
 const START_TRIES: u32 = 4;
 const START_RETRY: Duration = Duration::from_secs(10);
@@ -152,11 +154,15 @@ struct Service<C, N, P> {
     asked: bool,
     status: Option<Status>,
     failed: Option<ClockChange>,
+    /// `failed` was taken by the device, and only the reading after it failed.
+    unread: bool,
     posted: Option<ClockSettings>,
     /// The last name read, with what the zone files give for it.
     named: Option<(String, Option<TimeZone>)>,
     /// The reading fails, which is logged once.
     silent: bool,
+    /// Readings that failed since the last good one or the last change.
+    failures: u32,
 }
 
 /// Runs the command, one call at a time, until the last sender of `commands` is gone.
@@ -183,9 +189,11 @@ async fn run<C, R, N, P>(
         asked: false,
         status: None,
         failed: None,
+        unread: false,
         posted: None,
         named: None,
         silent: false,
+        failures: 0,
     };
     if service.start().await {
         service.serve().await;
@@ -229,12 +237,17 @@ where
                 self.show();
                 continue;
             }
+            let refresh = if self.failures > 1 {
+                SLOW_REFRESH
+            } else {
+                REFRESH
+            };
             tokio::select! {
                 command = self.commands.recv() => match command {
                     Some(command) => self.take(command),
                     None => return,
                 },
-                () = sleep(REFRESH), if self.watched => self.asked = true,
+                () = sleep(refresh), if self.watched => self.asked = true,
             }
         }
     }
@@ -282,11 +295,14 @@ where
         }
         if change == ClockChange::Time {
             // Even after a failure: a command that ran out of time may have set the clock.
-            self.clock_set().await;
+            self.clock_set(true).await;
         }
         self.failed = done.is_err().then(|| change.clone());
+        self.unread = false;
+        self.failures = 0;
         if !self.read().await {
             self.failed = Some(change);
+            self.unread = done.is_ok();
         }
         self.show();
     }
@@ -296,9 +312,10 @@ where
         named.unwrap_or_else(|| self.links.zone.borrow().clone())
     }
 
-    async fn clock_set(&mut self) {
+    async fn clock_set(&mut self, by_hand: bool) {
+        let set = AlarmInput::ClockSet { by_hand };
         // Refused only by an alarm that has ended.
-        let _ = self.links.alarm.send(AlarmInput::ClockSet).await;
+        let _ = self.links.alarm.send(set).await;
     }
 
     async fn read(&mut self) -> bool {
@@ -306,6 +323,7 @@ where
         let status = match read.and_then(|text| Status::parse(&text)) {
             Ok(status) => status,
             Err(why) => {
+                self.failures = self.failures.saturating_add(1);
                 if !std::mem::replace(&mut self.silent, true) {
                     tracing::warn!(why, "clock command: settings not read");
                 }
@@ -313,7 +331,11 @@ where
             }
         };
         self.silent = false;
+        self.failures = 0;
         self.name_zone(&status.zone).await;
+        if std::mem::take(&mut self.unread) {
+            self.failed = None;
+        }
         // A command given up on may have done its work all the same.
         self.failed.take_if(|change| match change {
             ClockChange::Zone(name) => *name == status.zone,
@@ -323,7 +345,7 @@ where
         let synced = status.synced;
         let before = self.status.replace(status);
         if synced && before.is_some_and(|b| !b.synced) {
-            self.clock_set().await;
+            self.clock_set(false).await;
         }
         true
     }

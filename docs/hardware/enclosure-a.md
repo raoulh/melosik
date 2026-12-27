@@ -451,6 +451,10 @@ clamp.
      connector. It is reached from the front, on the right of the module, between the floor and tray 1, with
      the amp in place. From now on the switch turns on the amp and the bridge board together:
      [open point](power.md#battery-to-amp).
+   - **From this moment, never a PoE network cable nor a powered USB-C cable on the Luckfox again**, the bench
+     habits included: the UPS module feeds it, and two 5 V sources would push into each other. An
+     ordinary network cable, from a port without PoE, stays allowed. To go back to one of them, first
+     switch off and unplug the 2×4 connector.
 
    **To take the bridge board out**, mains adapter unplugged, switch of the UPS module off, the drawer out of
    the enclosure:
@@ -615,7 +619,8 @@ wires of the amp (1.05 mm each), the standby circuit beside the body (1.06 mm).
 - **Supply of the amp**: length, insulation (Ø1.9 mm taken, the largest of the contact), gauge and colours of
   the lead; wire that the crimp contacts of the fuse holder take (not published), holder closed on
   its fuse (Ø9 × 57 mm, collar 14 mm taken, from its datasheet); hold of the adhesive base on matt PLA;
-  capacitance of the amp, read on its large capacitors ([inrush](power.md#fuse)); time to fall under
+  whether the UPS module cuts when the capacitors of the amp charge, 880 µF read on 2026-12-27
+  ([inrush](power.md#fuse)); time to fall under
   1 V between pins 1 and 2 once the switch is off; sleeve: whether it slides over the insulation and is tight
   once shrunk (Ø2.7 mm taken over it).
 - **Jack and switch**: [the sizes below](#jack-and-switch).

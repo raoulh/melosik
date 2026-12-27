@@ -1718,9 +1718,9 @@ when the mode becomes "always". A change to "room" takes the last reading at onc
   there.
 - With `follow_room` and a light sensor, the level goes from the night one, at `dark_lux`, to the
   day one, at `bright_lux`. The share between them grows with the logarithm of the light, as the eye
-  compares lights by their ratio. A page never goes under 5 %, the night Clock never above
-  `night.max_percent`. A page touched in a dark room is therefore dim. A night level chosen above
-  the day one stops at the day one.
+  compares lights by their ratio. A page never goes under 5 %, nor under `backlight.min_percent`;
+  the night Clock never goes above `night.max_percent`. A page touched in a dark room is therefore
+  dim. A night level chosen above the day one stops at the day one.
 - The level moves once the readings have gone the same way for 3 s: a hand over the sensor or a
   lamp just switched on does not make the page blink. A change under 2 % of the way between the two
   levels is ignored. Only a first reading in the 3 s after the start sets the level directly; a later

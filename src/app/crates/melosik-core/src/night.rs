@@ -62,8 +62,13 @@ pub struct NightRules {
 }
 
 impl NightRules {
+    /// The lowest level of a page: the platform's minimum if it is higher than the readable one.
+    pub fn page_floor(&self) -> u8 {
+        self.min_percent.clamp(PAGE_MIN_PERCENT, FULL_PERCENT)
+    }
+
     pub fn day(&self) -> u8 {
-        self.day_percent.clamp(PAGE_MIN_PERCENT, FULL_PERCENT)
+        self.day_percent.clamp(self.page_floor(), FULL_PERCENT)
     }
 
     pub fn night(&self) -> u8 {
@@ -283,7 +288,7 @@ impl Night {
 
     /// Shows a level under the finger that chooses it; `None` ends it.
     pub fn preview(&mut self, at: Duration, percent: Option<u8>) {
-        let least = self.rules.min_percent.min(PAGE_MIN_PERCENT);
+        let least = self.rules.min_percent.min(FULL_PERCENT);
         match percent {
             Some(p) => self.preview = Some((at, p.clamp(least, FULL_PERCENT))),
             None => self.end_preview(),
@@ -447,7 +452,7 @@ impl Night {
     fn page_level(&self) -> u8 {
         self.followed()
             .unwrap_or(self.rules.day())
-            .max(PAGE_MIN_PERCENT)
+            .max(self.rules.page_floor())
     }
 
     fn clock_level(&self) -> u8 {
@@ -1217,6 +1222,28 @@ mod tests {
     }
 
     #[test]
+    fn nothing_goes_under_a_platform_minimum_above_the_readable_one() {
+        let rules = NightRules {
+            day_percent: 5,
+            night_percent: 0,
+            min_percent: 8,
+            ..FOLLOW
+        };
+        assert_eq!((rules.page_floor(), rules.day(), rules.night()), (8, 8, 8));
+        let mut sim = Sim::with(rules, NOON);
+        sim.lux(1, 0.0);
+        sim.touch();
+        assert_eq!(sim.percent(), 8, "a page in a dark room");
+        sim.preview(Some(3));
+        assert_eq!(sim.percent(), 8, "under the finger");
+        let none = NightRules {
+            min_percent: 0,
+            ..rules
+        };
+        assert_eq!(none.page_floor(), PAGE_MIN_PERCENT);
+    }
+
+    #[test]
     fn a_night_level_above_the_day_one_never_lights_a_dark_room_more() {
         let upside_down = NightRules {
             day_percent: 8,
@@ -1487,7 +1514,7 @@ mod tests {
         };
         assert_eq!([0, 5, 100, 255].map(|p| shown(5, p)), [5, 5, 100, 100]);
         assert_eq!([0, 255].map(|p| shown(0, p)), [0, 100]);
-        assert_eq!(shown(10, 5), 5, "the least day level");
+        assert_eq!(shown(10, 5), 10, "the platform's minimum");
     }
 
     #[test]

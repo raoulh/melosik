@@ -54,7 +54,7 @@ impl Light {
         self.levels.then(|| LightView {
             day: LevelView {
                 percent: rules.day(),
-                min: melosik_core::PAGE_MIN_PERCENT,
+                min: rules.page_floor(),
                 max: melosik_core::FULL_PERCENT,
             },
             night: LevelView {

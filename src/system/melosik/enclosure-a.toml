@@ -42,6 +42,8 @@ rotation = 0
 
 [backlight]
 path = "/sys/class/backlight/backlight"
+# The panel stays black under this.
+min_percent = 8
 
 [light_sensor]
 path = "/run/sensors/light"     # BH1750, linked by a udev rule: iio:deviceN follows probe order

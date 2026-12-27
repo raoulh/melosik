@@ -165,7 +165,7 @@ RS100-4 speaker: [hardware/audio.md](../hardware/audio.md#high-pass-filter).
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `path` | path | required | sysfs backlight directory (`/sys/class/backlight/<name>`) |
-| `min_percent` | int | 5 | lowest level of the night Clock, so the screen never goes fully dark by accident, and its level until the user chooses one; at most `night.max_percent` |
+| `min_percent` | int | 5 | lowest level of the night Clock, so the screen never goes fully dark by accident, and its level until the user chooses one; also of the pages, the day level and the slider preview (a page never goes under 5 %); at most `night.max_percent` |
 | `in_settings` | bool | true | offers the two levels of the screen in the settings; see [what the screen offers](#what-the-screen-offers) |
 
 ### `[light_sensor]` (absent: night mode by the time)
@@ -192,10 +192,10 @@ When the night Clock shows, and how bright it is: [ui.md](ui.md#night-mode).
 | `idle_s` | int 5–3600 | 60 | without a touch for that long at night, the night Clock shows |
 | `max_percent` | int 1–100 | 20 | highest level of the night Clock, whatever the user chooses and whatever the light of the room |
 
-**`dark_lux`, `light_lux`, `bright_lux`, `max_percent` and `backlight.min_percent` are starting
-values**, not measurements. The sensor of enclosure A sits under its top, behind a window whose
-transmission is not known yet, so the light it reads is lower than that of the room. They are
-to be set from readings on the board. The night starts with the **day** Clock on, at its day
+**`dark_lux`, `light_lux`, `bright_lux` and `max_percent` are starting values**, not measurements
+(`backlight.min_percent` of enclosure A, 8, is measured: its panel is black below). The sensor of
+enclosure A sits under its top, behind a window whose transmission is not known yet, so the light
+it reads is lower than that of the room. They are to be set from readings on the board. The night starts with the **day** Clock on, at its day
 level, and ends with the **night** Clock on:
 - `dark_lux` above the reading in the darkest room with the day Clock on;
 - `light_lux` below the reading with a bedside lamp on and the night Clock showing.
@@ -486,6 +486,7 @@ rotation = 0                    # SQ-17: mounting orientation
 
 [backlight]
 path = "/sys/class/backlight/backlight"          # SQ-17
+min_percent = 8
 
 [light_sensor]
 path = "/sys/bus/iio/devices/iio:device0"        # SQ-17

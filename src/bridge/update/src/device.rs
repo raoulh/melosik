@@ -108,6 +108,17 @@ mod tests {
     ];
 
     #[test]
+    fn looks_for_the_names_the_firmware_gives() {
+        let firmware = include_str!("../../firmware/src/main.rs");
+        for line in [
+            format!("config.manufacturer = Some({:?});", BRIDGE_NAMES.0),
+            format!("config.product = Some({:?});", BRIDGE_NAMES.1),
+        ] {
+            assert!(firmware.contains(&line), "{line}");
+        }
+    }
+
+    #[test]
     fn finds_the_bridge_its_version_and_its_serial_port() {
         let root = TempDir::new("scan-bridge");
         device(

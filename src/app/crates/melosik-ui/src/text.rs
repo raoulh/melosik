@@ -659,9 +659,14 @@ impl Lang {
     /// "{host}:{port}", with no-break spaces around the colon in French.
     pub fn address(self, server: &ServerAddress) -> String {
         let ServerAddress { host, port } = server;
+        format!("{host}{}", self.port_suffix(*port))
+    }
+
+    /// What follows the host in [`Self::address`].
+    pub fn port_suffix(self, port: u16) -> String {
         match self {
-            Lang::En => format!("{host}:{port}"),
-            Lang::Fr => format!("{host}\u{a0}:\u{a0}{port}"),
+            Lang::En => format!(":{port}"),
+            Lang::Fr => format!("\u{a0}:\u{a0}{port}"),
         }
     }
 

@@ -211,8 +211,8 @@ impl Model {
             network: NetworkState::default(),
             preview: None,
             preview_turns: 0,
-            // Until the settings come: a drawn waveform must not blink into the bar.
             about: None,
+            // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
                 ..Default::default()

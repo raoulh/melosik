@@ -40,32 +40,34 @@ impl Model {
     pub fn info_view(&self) -> InfoData {
         let lang = self.lang;
         let mut pairs = Vec::new();
-        let mut add = |key, value: Option<String>| {
-            pairs.extend(value.filter(|v| !v.is_empty()).map(|value| InfoPair {
+        let pair = |key, value: Option<String>| {
+            value.filter(|v| !v.is_empty()).map(|value| InfoPair {
                 key: lang.label(key).into(),
                 value: value.into(),
-            }));
+                ..Default::default()
+            })
         };
         // As it is printed on a box or shown by a router.
         let mac = |mac: melosik_core::Mac| mac.to_string().to_uppercase();
         if let Some(used) = self.network.in_use() {
-            add(Label::WifiName, used.wifi);
-            add(Label::IpAddress, used.address.map(|a| a.to_string()));
-            add(Label::MacAddress, used.mac.map(mac));
-            let server = self.settings.server.as_ref();
-            add(Label::MusicServer, server.map(|s| lang.address(s)));
+            pairs.extend(pair(Label::WifiName, used.wifi));
+            let address = used.address.map(|a| a.to_string());
+            pairs.extend(pair(Label::IpAddress, address));
+            pairs.extend(pair(Label::MacAddress, used.mac.map(mac)));
+            let server = self.settings.server.as_ref().and_then(|server| {
+                let host = pair(Label::MusicServer, Some(server.host.clone()))?;
+                let port = lang.port_suffix(server.port).into();
+                Some(InfoPair { port, ..host })
+            });
+            pairs.extend(server);
         } else {
             let not_connected = lang.label(Label::NotConnected).to_string();
-            add(Label::Network, Some(not_connected));
-            add(
-                Label::MacAddress,
-                self.about.as_ref().map(|a| mac(a.player_mac)),
-            );
+            pairs.extend(pair(Label::Network, Some(not_connected)));
+            let player = self.about.as_ref().map(|a| mac(a.player_mac));
+            pairs.extend(pair(Label::MacAddress, player));
         }
-        add(
-            Label::PlayerNameHint,
-            Some(self.settings.player_name.clone()),
-        );
+        let name = self.settings.player_name.clone();
+        pairs.extend(pair(Label::PlayerNameHint, Some(name)));
         InfoData {
             title: lang.label(Label::Network).into(),
             pairs: ModelRc::new(VecModel::from(pairs)),

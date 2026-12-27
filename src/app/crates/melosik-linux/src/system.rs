@@ -139,7 +139,8 @@ mod tests {
     fn the_kernel_names_its_release_and_its_machine() {
         let (release, machine) = kernel();
         assert!(release.starts_with(|c: char| c.is_ascii_digit()));
-        assert_eq!(machine, std::env::consts::ARCH);
+        // Not the name of the target: a 32-bit build may run on a 64-bit kernel.
+        assert!(!machine.is_empty());
     }
 
     #[test]

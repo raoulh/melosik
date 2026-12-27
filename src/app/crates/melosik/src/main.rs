@@ -359,7 +359,8 @@ fn run(
         )));
         let post = bridge.clone();
         let class = Path::new(melosik_linux::NET_CLASS);
-        let (to_network, network) = network::service(&config.network, class, move |view| {
+        let host = move || melosik_linux::wired::host(class);
+        let (to_network, network) = network::service(&config.network, class, host, move |view| {
             post.post(UiUpdate::Networks(view));
         });
         tasks.spawn(network);

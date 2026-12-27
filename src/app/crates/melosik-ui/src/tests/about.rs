@@ -1,7 +1,8 @@
 //! About, the network in use, the licences and their texts.
 
 use melosik_core::{
-    AmbientView, NetworkCommand, NetworkView, RingSound, Ringing, UiUpdate, Watch, Wired,
+    AmbientView, CurrentWifi, Level, NetworkCommand, NetworkView, RingSound, Ringing, Ssid,
+    UiUpdate, Watch, Wifi, Wired,
 };
 
 use super::keyboard::Shown;
@@ -28,7 +29,7 @@ fn said(ui: &AppWindow) -> Vec<String> {
 
 fn pairs(ui: &AppWindow) -> Vec<(String, String)> {
     let pairs = ui.get_network_info().pairs;
-    let text = |pair: InfoPair| (pair.key.to_string(), pair.value.to_string());
+    let text = |pair: InfoPair| (pair.key.to_string(), format!("{}{}", pair.value, pair.port));
     pairs.iter().map(text).collect()
 }
 
@@ -151,6 +152,31 @@ fn network_asked(sink: &Sink) -> Vec<NetworkCommand> {
 }
 
 #[test]
+fn a_long_server_name_is_cut_and_its_port_is_not() {
+    let ui = offscreen_window().unwrap();
+    let scene = scene_named("about-network-widest-fr");
+    for (width, height) in SIZES {
+        show_scene(&ui, &scene, width, height).unwrap();
+        let pairs = ui.get_network_info().pairs;
+        let rows = 0..pairs.row_count();
+        let mut served = rows.filter_map(|row| Some((row, pairs.row_data(row)?)));
+        let (row, server) = served.find(|(_, pair)| !pair.port.is_empty()).unwrap();
+        let drawn = |value: &str, port: &str| {
+            let (value, port) = (value.into(), port.into());
+            let key = server.key.clone();
+            pairs.set_row_data(row, InfoPair { key, value, port });
+            render_capture(&ui, width, height).unwrap().pixels
+        };
+        // Doubled, so it is too long at every size.
+        let long = server.value.repeat(2);
+        let cut = drawn(&long, &server.port);
+        let longer = format!("{long}.and.more");
+        assert!(drawn(&longer, &server.port) == cut, "{width}x{height}");
+        assert!(drawn(&long, ":9001") != cut, "{width}x{height}");
+    }
+}
+
+#[test]
 fn the_network_page_follows_the_network_while_it_is_open() {
     let (ui, model, sink) = alarms_with_sink("about");
     let enter = |page| {
@@ -183,6 +209,43 @@ fn the_network_page_follows_the_network_while_it_is_open() {
     let keys: Vec<_> = pairs(&ui).into_iter().map(|p| p.0).collect();
     assert_eq!(keys, ["MAC address", "Music server", "Player name"]);
     assert_eq!(ui.get_page(), Page::NetworkInfo);
+
+    // A cable still without an address gives way to the Wi-Fi that has one.
+    let network = |address: Option<[u8; 4]>| {
+        let cable = Wired::Connected {
+            address: address.map(Into::into),
+            mac: Some(melosik_core::Mac([0x02, 0, 0, 0, 0, 0x31])),
+        };
+        let wifi = Wifi {
+            current: Some(CurrentWifi {
+                ssid: Ssid::new("Livebox-4F2A").unwrap(),
+                level: Some(Level::Good),
+                address: Some([192, 168, 1, 27].into()),
+                mac: Some(melosik_core::Mac([0x02, 0, 0, 0, 0, 0x27])),
+            }),
+            ..Default::default()
+        };
+        UiUpdate::Networks(NetworkView {
+            wired: Some(cable),
+            wifi: Some(wifi),
+            ..Default::default()
+        })
+    };
+    let told = |ui: &AppWindow| pairs(ui).into_iter().take(2).collect::<Vec<_>>();
+    let both = |a: &str, b: &str, c: &str, d: &str| {
+        vec![(a.to_owned(), b.to_owned()), (c.to_owned(), d.to_owned())]
+    };
+    refresh(&ui, &model, &network(None));
+    let wifi = both("Wi-Fi", "Livebox-4F2A", "IP address", "192.168.1.27");
+    assert_eq!(told(&ui), wifi);
+    refresh(&ui, &model, &network(Some([192, 168, 1, 31])));
+    let wired = both(
+        "IP address",
+        "192.168.1.31",
+        "MAC address",
+        "02:00:00:00:00:31",
+    );
+    assert_eq!(told(&ui), wired);
 
     touch(&ui, BACK);
     assert_eq!(ui.get_page(), Page::About);
@@ -325,7 +388,7 @@ fn a_long_text_slides_line_by_line_from_its_first_to_its_last() {
 }
 
 #[test]
-fn the_last_line_of_a_text_shows_at_every_size() {
+fn something_is_drawn_at_the_end_of_a_text_at_every_size() {
     let ui = offscreen_window().unwrap();
     let scene = scene_named("licence-text-end");
     for (width, height) in SIZES {

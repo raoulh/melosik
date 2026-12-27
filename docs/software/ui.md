@@ -1561,6 +1561,8 @@ which leads to the network in use and to the licences.
 - **Network page**: the network in use is the cable, else the Wi-Fi joined, else what the system
   says of the interface of the default route, for a device whose config describes no network. The
   MAC address is the one of that interface; without a network it is the one the player gives to LMS.
+  Such a device tries the IPv4 route then the IPv6 one (no MAC line for an IPv6 address), and on a
+  local network without a default route it says "Not connected".
   The page follows a change while it is shown. The system is asked only while About or this page
   shows.
 - **Code of the project page**: `code/project-code.png` has one pixel per module, quiet zone

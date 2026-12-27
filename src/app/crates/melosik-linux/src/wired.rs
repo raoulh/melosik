@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
@@ -51,17 +51,31 @@ fn mac(folder: &Path) -> Option<Mac> {
 /// The interface behind the default route, or `None` without one: the first address found would
 /// often be the one of a bridge or of a container.
 pub fn host(class: &Path) -> Option<Host> {
-    host_from(class, source_address()?)
+    Some(host_from(class, first_source(source_address)?))
 }
 
-fn host_from(class: &Path, address: Ipv4Addr) -> Option<Host> {
-    if address.is_loopback() || address.is_unspecified() {
-        return None;
+/// IPv4 first, then IPv6 for a network that has nothing else. The destinations are ones kept
+/// for documentation (RFC 5737, RFC 3849).
+fn first_source(source: impl FnMut(IpAddr) -> Option<IpAddr>) -> Option<IpAddr> {
+    let v4 = Ipv4Addr::new(192, 0, 2, 1);
+    let v6 = Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1);
+    let mut usable = [IpAddr::V4(v4), IpAddr::V6(v6)]
+        .into_iter()
+        .filter_map(source)
+        .filter(|address| !address.is_loopback() && !address.is_unspecified());
+    usable.next()
+}
+
+fn host_from(class: &Path, address: IpAddr) -> Host {
+    // The kernel only tells the IPv4 address of an interface by its name.
+    let folder = match address {
+        IpAddr::V4(address) => interface_of(class, address),
+        IpAddr::V6(_) => None,
+    };
+    Host {
+        address,
+        mac: folder.and_then(|folder| mac(&folder)),
     }
-    Some(Host {
-        address: IpAddr::V4(address),
-        mac: interface_of(class, address).and_then(|folder| mac(&folder)),
-    })
 }
 
 fn interface_of(class: &Path, address: Ipv4Addr) -> Option<PathBuf> {
@@ -74,14 +88,15 @@ fn interface_of(class: &Path, address: Ipv4Addr) -> Option<PathBuf> {
 }
 
 /// Connecting a UDP socket sends nothing: the kernel only picks the route, and with it the
-/// address to send from. The destination is one kept for documentation (RFC 5737).
-fn source_address() -> Option<Ipv4Addr> {
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
-    match socket.local_addr().ok()?.ip() {
-        IpAddr::V4(address) => Some(address),
-        IpAddr::V6(_) => None,
-    }
+/// address to send from.
+fn source_address(to: IpAddr) -> Option<IpAddr> {
+    let any: IpAddr = match to {
+        IpAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
+        IpAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
+    };
+    let socket = UdpSocket::bind((any, 0)).ok()?;
+    socket.connect((to, 9)).ok()?;
+    Some(socket.local_addr().ok()?.ip())
 }
 
 /// `EADDRNOTAVAIL` when the interface has no IPv4 address yet.
@@ -155,17 +170,32 @@ mod tests {
     #[test]
     fn a_computer_shows_the_address_it_sends_from() {
         let class = tempfile::tempdir().unwrap();
-        let address = Ipv4Addr::new(192, 0, 2, 20);
-        let shown = Host {
-            address: IpAddr::V4(address),
-            mac: None,
-        };
-        assert_eq!(host_from(class.path(), address), Some(shown));
-        assert_eq!(host_from(class.path(), Ipv4Addr::LOCALHOST), None);
-        assert_eq!(host_from(class.path(), Ipv4Addr::UNSPECIFIED), None);
-        // A build host has a default route or none: both are right.
+        for address in ["192.0.2.20", "2001:db8::20"] {
+            let address = address.parse().unwrap();
+            let shown = Host { address, mac: None };
+            assert_eq!(host_from(class.path(), address), shown);
+        }
+        let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        assert_eq!(source_address(loopback), Some(loopback));
+        // A build host has a default route or none, in each family: all are right.
+        let _ = source_address(Ipv6Addr::LOCALHOST.into());
         let here = host(class.path());
         assert!(here.is_none_or(|host| !host.address.is_loopback()));
+    }
+
+    #[test]
+    fn a_network_without_ipv4_gives_the_ipv6_address() {
+        let v4: IpAddr = "192.0.2.20".parse().unwrap();
+        let v6: IpAddr = "2001:db8::20".parse().unwrap();
+        let both = |to: IpAddr| Some(if to.is_ipv4() { v4 } else { v6 });
+        assert_eq!(first_source(both), Some(v4));
+        let only_v6 = |to: IpAddr| to.is_ipv6().then_some(v6);
+        assert_eq!(first_source(only_v6), Some(v6));
+        for useless in [Ipv4Addr::LOCALHOST, Ipv4Addr::UNSPECIFIED] {
+            let route = |to: IpAddr| Some(if to.is_ipv4() { useless.into() } else { v6 });
+            assert_eq!(first_source(route), Some(v6), "{useless}");
+        }
+        assert_eq!(first_source(|_| None), None);
     }
 
     #[test]

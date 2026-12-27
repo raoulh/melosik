@@ -3,30 +3,35 @@
 use std::path::Path;
 
 use melosik_config::Network;
-use melosik_core::{NetworkCommand, NetworkView, Watch};
-use melosik_linux::wired::{self, WiredInterface};
+use melosik_core::{Host, NetworkCommand, NetworkView, Watch};
+use melosik_linux::wired::WiredInterface;
 use melosik_net::wifi::{self, Client, ControlSocket};
 use tokio::sync::mpsc;
 
 /// The queue of its commands and the service, which only reads on a computer that manages its
-/// network by itself. `class` is where the kernel lists the interfaces.
-pub fn service<F: FnMut(NetworkView) + Send>(
+/// network by itself. `class` is where the kernel lists the interfaces, `host` reads the
+/// address of such a computer.
+pub fn service<H, F>(
     config: &Network,
     class: &Path,
+    host: H,
     post: F,
 ) -> (
     mpsc::Sender<NetworkCommand>,
-    impl Future<Output = ()> + Send + use<F>,
-) {
+    impl Future<Output = ()> + Send + use<H, F>,
+)
+where
+    H: FnMut() -> Option<Host> + Send,
+    F: FnMut(NetworkView) + Send,
+{
     let wifi = config.wpa_socket.clone().map(ControlSocket::new);
     let wired = config.wired.as_ref();
     let wired = wired.map(|name| WiredInterface::new(class, name));
     let (sender, commands) = mpsc::channel(wifi::COMMAND_QUEUE);
     let wired = wired.map(|wired| move || wired.read());
-    let class = class.to_owned();
     let service = async move {
         if wifi.is_none() && wired.is_none() {
-            wifi::follow_host(move || wired::host(&class), commands, post).await;
+            wifi::follow_host(host, commands, post).await;
         } else {
             wifi::run(wifi.map(Client::new), wired, commands, post).await;
         }
@@ -54,16 +59,19 @@ mod tests {
         let views: Arc<Mutex<Vec<NetworkView>>> = Arc::default();
         let posted = views.clone();
         let post = move |view| posted.lock().unwrap().push(view);
-        let (commands, service) = service(&Network::default(), Path::new("/none"), post);
+        let host = Host {
+            address: [192, 0, 2, 20].into(),
+            mac: None,
+        };
+        let class = Path::new("/none");
+        let (commands, service) = service(&Network::default(), class, move || Some(host), post);
         drop(commands);
         service.await;
-        let views = views.lock().unwrap();
-        let host = views.first().and_then(|view| view.host);
         let expected = NetworkView {
-            host,
+            host: Some(host),
             ..NetworkView::default()
         };
-        assert_eq!(*views, [expected]);
+        assert_eq!(*views.lock().unwrap(), [expected]);
     }
 
     #[test]
@@ -93,7 +101,7 @@ mod tests {
         let views: Arc<Mutex<Vec<NetworkView>>> = Arc::default();
         let posted = views.clone();
         let post = move |view| posted.lock().unwrap().push(view);
-        let (commands, service) = service(&config, folder.path(), post);
+        let (commands, service) = service(&config, folder.path(), || None, post);
         commands
             .try_send(NetworkCommand::Watch(Watch::State))
             .unwrap();

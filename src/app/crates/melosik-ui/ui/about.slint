@@ -23,6 +23,8 @@ export struct AboutData {
 export struct InfoPair {
     key: string,
     value: string,
+    // Drawn after the value and never cut: a value too long gives way to it.
+    port: string,
 }
 
 export struct InfoData {
@@ -130,10 +132,19 @@ export component InfoPage inherits OverPage {
             text: pair.key;
             dim: true;
         }
-        Line {
+        value := Line {
             y: Theme.about-value-y;
+            width: min(self.preferred-width, Theme.about-w - port.width);
             height: Theme.about-value-h;
             text: pair.value;
+            font-size: Theme.fs-artist;
+        }
+        port := Line {
+            x: value.x + value.width;
+            y: Theme.about-value-y;
+            width: self.preferred-width;
+            height: Theme.about-value-h;
+            text: pair.port;
             font-size: Theme.fs-artist;
         }
     }

@@ -10,6 +10,9 @@ pub const SAMPLE_US: u64 = 1000;
 /// the push switch; not yet checked on the board.
 pub const DEBOUNCE_SAMPLES: u8 = 20;
 
+/// Dial steps sent for one detent of the encoder.
+pub const STEPS_PER_DETENT: i16 = 1;
+
 /// Contacts read at one sample, true when closed.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Contacts {
@@ -84,7 +87,7 @@ impl Knob {
         }
     }
 
-    /// +1 for a clockwise detent, where A changes before B.
+    /// Positive for a clockwise detent, where A changes before B.
     fn sample(&mut self, a: bool, b: bool) -> i16 {
         let moved = (a != self.a, b != self.b);
         (self.a, self.b) = (a, b);
@@ -92,8 +95,8 @@ impl Knob {
             return 0;
         }
         match (self.rest.replace(a), moved) {
-            (Some(_), (false, true)) => 1,
-            (Some(_), (true, false)) => -1,
+            (Some(_), (false, true)) => STEPS_PER_DETENT,
+            (Some(_), (true, false)) => -STEPS_PER_DETENT,
             // First rest position, or both contacts changed since the last sample: the
             // direction is unknown.
             _ => 0,
@@ -102,7 +105,7 @@ impl Knob {
 }
 
 /// Owns the state of the controls and of what the host was told.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Panel {
     push: Button,
     snooze: Button,
@@ -162,8 +165,18 @@ impl Panel {
         self.announce || self.changed != 0 || self.steps != 0
     }
 
-    /// The next report to write, if any.
-    pub fn take(&mut self) -> Option<Report> {
+    /// Offers the next report to `write`, which tells whether it took it. A report refused is
+    /// built again at the next call: it never outlives the host it was meant for.
+    pub fn offer(&mut self, write: impl FnOnce(&Report) -> bool) {
+        let before = self.clone();
+        if let Some(report) = self.take()
+            && !write(&report)
+        {
+            *self = before;
+        }
+    }
+
+    fn take(&mut self) -> Option<Report> {
         if !self.announce && self.changed == 0 && self.steps == 0 {
             return None;
         }
@@ -352,6 +365,48 @@ mod tests {
         ));
         assert!(!panel.sample(OPEN, false));
         assert_eq!(panel.take(), None);
+    }
+
+    #[test]
+    fn a_report_refused_is_offered_again_with_what_followed() {
+        let mut panel = ready();
+        hold(&mut panel, Contacts { a: true, ..OPEN }, 1);
+        let both = Contacts {
+            a: true,
+            b: true,
+            ..OPEN
+        };
+        assert!(panel.sample(both, true));
+        panel.offer(|report| {
+            assert_eq!(report, &[0, 1]);
+            false
+        });
+        assert!(panel.sample(Contacts { b: true, ..OPEN }, true));
+        assert!(panel.sample(OPEN, true));
+        let mut sent = None;
+        panel.offer(|report| {
+            sent = Some(*report);
+            true
+        });
+        assert_eq!(sent, Some([0, 2]));
+        assert!(!panel.sample(OPEN, true));
+    }
+
+    #[test]
+    fn a_report_refused_is_dropped_with_the_host() {
+        let mut panel = ready();
+        for _ in 0..30 {
+            panel.sample(SNOOZE, true);
+            panel.offer(|_| false);
+        }
+        assert!(!panel.sample(SNOOZE, false));
+        assert_eq!(hold(&mut panel, SNOOZE, 100), [[0, 0]]);
+    }
+
+    #[test]
+    fn open_contacts_send_no_key() {
+        let mut panel = Panel::new();
+        assert_eq!(hold(&mut panel, OPEN, 60_000), [[0, 0]]);
     }
 
     #[test]

@@ -12,6 +12,7 @@ use core::fmt::Write as _;
 use core::sync::atomic::{AtomicBool, AtomicI16, AtomicU8, AtomicU32, Ordering};
 
 use embassy_executor::Spawner;
+use embassy_futures::poll_once;
 use embassy_futures::select::{Either, select};
 use embassy_rp::gpio::{Drive, Input, Level, Output, Pull};
 use embassy_rp::i2c;
@@ -28,6 +29,7 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
 use embassy_usb::class::cdc_acm::{self, CdcAcmClass, ControlChanged, Receiver, Sender};
+use embassy_usb::class::hid::{self as usb_hid, HidBootProtocol, HidSubclass, HidWriter};
 use embassy_usb::control::{InResponse, OutResponse, Recipient, Request, RequestType};
 use embassy_usb::descriptor::{SynchronizationType, UsageType};
 use embassy_usb::driver::{
@@ -47,7 +49,9 @@ use melosik_bridge_core::diag::{
 };
 use melosik_bridge_core::feedback::{self, Feedback};
 use melosik_bridge_core::format::{self, DEFAULT_RATE, SampleFormat};
+use melosik_bridge_core::hid::{self, REPORT_DESCRIPTOR, REPORT_LEN};
 use melosik_bridge_core::indicator::{self, AmpState, Indicator, Status};
+use melosik_bridge_core::panel::{Contacts, Panel, SAMPLE_US};
 use melosik_bridge_core::ring::Ring;
 use melosik_bridge_core::scan::Buf;
 use melosik_bridge_core::uac::{self, Change, Controls, Setup};
@@ -176,6 +180,13 @@ async fn main(spawner: Spawner) {
     // Pulled down: only the pull-up of a supplied amplifier raises it, and the bridge feeds
     // nothing into one that has no supply.
     let error = Input::new(p.PIN_10, Pull::Down);
+    let controls = PanelPins {
+        a: Input::new(p.PIN_14, Pull::Up),
+        b: Input::new(p.PIN_15, Pull::Up),
+        push: Input::new(p.PIN_26, Pull::Up),
+        snooze: Input::new(p.PIN_27, Pull::Up),
+        standby: Input::new(p.PIN_28, Pull::Up),
+    };
 
     let Pio {
         mut common,
@@ -220,7 +231,7 @@ async fn main(spawner: Spawner) {
     config.manufacturer = Some("Melosik");
     config.product = Some("Melosik USB-I2S bridge");
     config.max_power = 100;
-    // Two functions: each one gets an interface association, which needs these codes.
+    // Three functions: each one gets an interface association, which needs these codes.
     config.composite_with_iads = true;
     config.device_class = 0xEF;
     config.device_sub_class = 0x02;
@@ -231,6 +242,7 @@ async fn main(spawner: Spawner) {
     static CONTROL_BUF: StaticCell<[u8; 64]> = StaticCell::new();
     static HANDLER: StaticCell<UacHandler> = StaticCell::new();
     static CDC_STATE: StaticCell<cdc_acm::State> = StaticCell::new();
+    static HID_STATE: StaticCell<usb_hid::State> = StaticCell::new();
     let mut builder = Builder::new(
         driver,
         config,
@@ -306,6 +318,20 @@ async fn main(spawner: Spawner) {
     );
     let (serial_tx, serial_rx, serial_control) = serial.split_with_control();
 
+    // Before the audio handler, for the same reason as the serial port.
+    let reports = PanelReports::new(
+        &mut builder,
+        HID_STATE.init(usb_hid::State::new()),
+        usb_hid::Config {
+            report_descriptor: &REPORT_DESCRIPTOR,
+            request_handler: None,
+            poll_ms: hid::POLL_MS,
+            max_packet_size: REPORT_LEN as u16,
+            hid_subclass: HidSubclass::No,
+            hid_boot_protocol: HidBootProtocol::None,
+        },
+    );
+
     let handler = HANDLER.init(UacHandler {
         controls: Controls::new(control_interface, data.info().addr.into(), DEFAULT_RATE),
         sys_hz,
@@ -321,6 +347,7 @@ async fn main(spawner: Spawner) {
     spawner.spawn(stream(data, sys_hz).unwrap());
     spawner.spawn(send_feedback(fb).unwrap());
     spawner.spawn(watch_error(error).unwrap());
+    spawner.spawn(front_panel(controls, reports).unwrap());
     spawner.spawn(led(ws, board_led, panics).unwrap());
     spawner.spawn(serial_lines(serial_tx, panics).unwrap());
     spawner.spawn(serial_commands(serial_rx, serial_control).unwrap());
@@ -602,6 +629,45 @@ async fn watch_error(mut error: Input<'static>) -> ! {
             Timer::after(ERROR_HOLDOFF).await;
         }
         was_low = low;
+    }
+}
+
+struct PanelPins {
+    a: Input<'static>,
+    b: Input<'static>,
+    push: Input<'static>,
+    snooze: Input<'static>,
+    standby: Input<'static>,
+}
+
+impl PanelPins {
+    /// Each contact closes to GND.
+    fn read(&self) -> Contacts {
+        Contacts {
+            a: self.a.is_low(),
+            b: self.b.is_low(),
+            push: self.push.is_low(),
+            snooze: self.snooze.is_low(),
+            standby: self.standby.is_low(),
+        }
+    }
+}
+
+type PanelReports = HidWriter<'static, Driver<'static, USB>, REPORT_LEN>;
+
+/// Knows nothing of the amplifier: the controls answer whatever its state.
+#[embassy_executor::task]
+async fn front_panel(pins: PanelPins, mut reports: PanelReports) -> ! {
+    let mut panel = Panel::new();
+    loop {
+        // First, so the pull-ups have raised the lines. Not a ticker, which takes its late
+        // samples at once after a stall: a bounce would then count as a held level.
+        Timer::after_micros(SAMPLE_US).await;
+        if panel.sample(pins.read(), BUS.load(Ordering::Relaxed)) {
+            // Never waits: the write is done in one poll, or not at all while the host has yet
+            // to read the previous report.
+            panel.offer(|report| poll_once(reports.write(report)).is_ready());
+        }
     }
 }
 

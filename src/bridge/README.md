@@ -32,6 +32,7 @@ The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C sc
 | Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error alone (bit 2) is checked again instead of a fault, for 60 s at most since the last power-up or passing check; a non-zero `0x7C`, and any register read that differs from what was written, is read a second time and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; an amp that has reset after a passing check is set up again at once, its mute line held, without a cut or a backoff; a reset before any passing check since the power-up, and any other failure, cut the lines (mute, then disable) and start the amp again with a backoff, 0.25 s doubling up to 8 s, back to 0.25 s only once a periodic check passes at least 30 s after the last power-up or set-up again; looking for the supply of the amp does not raise the delay |
 | Watchdog | 1 s, fed only while both the I2S feeder and the amp task make progress |
 | Serial port | CDC ACM next to the audio function (`/dev/ttyACM0` on Linux): amplifier diagnostics, see [Diagnostics](#diagnostics); the audio endpoints keep their addresses |
+| Buttons and encoder | HID device after the serial port, answering whatever the state of the amp: see [Front panel](#front-panel) |
 
 The output delay to add for group sync is the ring target (3 ms) plus the amp's own latency:
 measure it with the protocol below, then enter it in LMS as the player's `playDelay`
@@ -310,7 +311,7 @@ Longest time from the loss of the amp's supply to the last clock edge, from the 
 | bridge board, in these 15 s | 0.1 s | 0.3 s |
 | bridge board, during a start, which runs to its end | 0.67 s | 0.87 s |
 | bridge board, at worst, while the I2S feeder refuses a rate change | 0.87 s | 1.14 s |
-| jumper wiring, Amp4: three failed checks on I2C | 1.1 s | not wired |
+| jumper wiring, Amp4: three failed checks on I2C | 1.1 s, 1.3 s while the I2S feeder refuses a rate change | not wired |
 
 The feeder refuses a rate change when it does not take the new divider within 20 ms: a fault of the
 bridge itself. The change is tried again between the other steps, which it delays.
@@ -650,8 +651,35 @@ and less than 0.1 V left between the two terminals before the USB is plugged.
      `enable` and `mute-line` tell only what the bridge drives;
    - `error-line` reads `low` as long as the amp has never answered, then `unused`, never `high`;
    - pins 12, 35 and 40 are read as in step 2;
-   - in step 5, `clocks=stopped` comes 1.1 s at most after the amp stops answering. Note only: the
-     time from the switch, which adds what the capacitors of the amp hold.
+   - in step 5, `clocks=stopped` comes 1.1 s at most after the amp stops answering, 1.3 s if the
+     I2S feeder refuses a rate change at that moment. Note only: the time from the switch, which
+     adds what the capacitors of the amp hold.
+
+### Buttons and encoder
+
+On a Linux PC, with `evtest` on the input device `Melosik Melosik USB-I2S bridge`. Steps 0 to 2
+need no button.
+
+0. **Nothing on the header.** Plug the bridge with the header empty: `evtest` lists `KEY_POWER`,
+   `KEY_SLEEP`, `KEY_PLAYPAUSE` and `REL_DIAL`, and no event comes in 10 minutes, music playing.
+   `aplay -l`, the serial port and `lsusb -v` read as in steps 2 and 3 of the first list.
+1. **A wire for a contact.** From GND to GP28, GP27 then GP26, one at a time: `KEY_POWER`,
+   `KEY_SLEEP`, `KEY_PLAYPAUSE`, down while the wire touches and up when it leaves.
+2. **Without the amp.** Amp supply off, LED blinking red: step 1 gives the same events, with no
+   visible delay.
+3. **Buttons.** Buttons and encoder plugged, twenty short presses on each: twenty presses and
+   twenty releases, never two for one.
+4. **Encoder.** One turn clockwise, detent by detent: 24 times `REL_DIAL` 1. One turn back: 24
+   times -1. A knob held between two detents, then let go back, gives nothing. A turn as fast as
+   the hand can: the sum of the values is the number of detents. A wrong sign means A and B
+   swapped on the header.
+5. **Held keys.** Snooze held while the USB is plugged: no event before it is released and pressed
+   again. Snooze held while the USB is unplugged: `evtest` ends, and the key does not stay down on
+   the PC. Held while the PC goes to sleep, then released: the key is up after the resume.
+6. **During music.** `long-48k.wav` for 10 minutes while the knob is turned and the buttons are
+   pressed without a stop: no dropout, no underrun or overrun flash, `Momentary freq` within
+   200 ppm. Then switch the amp off as in step 5 of
+   [Supplies in any order](#supplies-in-any-order), the knob turning: the clocks stop as fast.
 
 ## I2C scan tool
 

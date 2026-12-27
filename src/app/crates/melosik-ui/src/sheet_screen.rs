@@ -474,7 +474,7 @@ fn choices(choices: &[Choice], busy: bool) -> Vec<SheetChoice> {
 /// Whether a menu may open. A press begun before the alarm, the night clock or a change of page
 /// can still end in one.
 pub(crate) fn may_open(ui: &AppWindow) -> bool {
-    !ui.get_ringing() && !ui.get_asleep() && !ui.get_sliding()
+    !ui.get_ringing() && !ui.get_covered() && !ui.get_sliding()
 }
 
 /// Whether the frames are taken by a page or a sheet on its way: the page under it builds, asks

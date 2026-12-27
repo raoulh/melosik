@@ -107,7 +107,8 @@ impl Slides {
     }
 }
 
-/// Nothing slides under the night clock or a ringing alarm.
+/// Nothing slides under the Clock of the night or of the player turned off, nor under a ringing
+/// alarm.
 fn still(ui: &AppWindow) -> bool {
-    ui.get_asleep() || ui.get_ringing()
+    ui.get_covered() || ui.get_ringing()
 }

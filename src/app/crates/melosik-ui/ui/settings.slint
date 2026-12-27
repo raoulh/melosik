@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import {
     Banner,
+    ClockIcon,
     CloudIcon,
     DiscIcon,
     GearIcon,
@@ -28,6 +29,8 @@ export struct SettingsData {
     device-group: string,
     night: string,
     night-sub: string,
+    idle: string,
+    idle-sub: string,
     waveform: string,
     waveform-sub: string,
     waveform-on: bool,
@@ -61,6 +64,19 @@ export struct LanguageData {
     // 0 English, 1 French.
     selected: int,
     note: string,
+}
+
+// How long the player waits before it turns itself off.
+export struct IdleData {
+    title: string,
+    one-minute: string,
+    five-minutes: string,
+    quarter-hour: string,
+    half-hour: string,
+    one-hour: string,
+    never: string,
+    // The row that is on, from the top.
+    selected: int,
 }
 
 // Opaque, so that they cover the pages that slide underneath.
@@ -117,6 +133,7 @@ export component SettingsPage inherits OverPage {
     // Position of the list, owned by the window.
     in-out property <length> scroll;
     callback open-night;
+    callback open-idle;
     callback open-language;
     callback open-about;
     callback open-volume;
@@ -158,6 +175,16 @@ export component SettingsPage inherits OverPage {
                         root.open-night();
                     }
                     MoonIcon { }
+                }
+                MenuRow {
+                    height: Theme.set-row-h;
+                    label: root.data.idle;
+                    strong: true;
+                    sub: root.data.idle-sub;
+                    clicked => {
+                        root.open-idle();
+                    }
+                    ClockIcon { }
                 }
             }
             SettingsGroup {
@@ -304,5 +331,65 @@ export component LanguagePage inherits OverPage {
         height: Theme.set-note-h;
         text: root.data.note;
         color: Theme.fg-dim;
+    }
+}
+
+export component IdlePage inherits OverPage {
+    in property <IdleData> data;
+    callback choose(int);
+    title: root.data.title;
+    RadioRow {
+        y: Theme.idle-top;
+        mark-left: true;
+        label: root.data.one-minute;
+        on: root.data.selected == 0;
+        clicked => {
+            root.choose(0);
+        }
+    }
+    RadioRow {
+        y: Theme.idle-top + Theme.row-h;
+        mark-left: true;
+        label: root.data.five-minutes;
+        on: root.data.selected == 1;
+        clicked => {
+            root.choose(1);
+        }
+    }
+    RadioRow {
+        y: Theme.idle-top + 2 * Theme.row-h;
+        mark-left: true;
+        label: root.data.quarter-hour;
+        on: root.data.selected == 2;
+        clicked => {
+            root.choose(2);
+        }
+    }
+    RadioRow {
+        y: Theme.idle-top + 3 * Theme.row-h;
+        mark-left: true;
+        label: root.data.half-hour;
+        on: root.data.selected == 3;
+        clicked => {
+            root.choose(3);
+        }
+    }
+    RadioRow {
+        y: Theme.idle-top + 4 * Theme.row-h;
+        mark-left: true;
+        label: root.data.one-hour;
+        on: root.data.selected == 4;
+        clicked => {
+            root.choose(4);
+        }
+    }
+    RadioRow {
+        y: Theme.idle-top + 5 * Theme.row-h;
+        mark-left: true;
+        label: root.data.never;
+        on: root.data.selected == 5;
+        clicked => {
+            root.choose(5);
+        }
     }
 }

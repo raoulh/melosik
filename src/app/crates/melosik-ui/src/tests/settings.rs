@@ -92,6 +92,7 @@ fn drag(ui: &AppWindow, from: f32, to: f32) {
 fn page_of(row: Setting) -> Option<Page> {
     match row {
         Setting::Night => Some(Page::NightTheme),
+        Setting::Idle => Some(Page::IdleDelay),
         Setting::Volume => Some(Page::AlarmVolume),
         Setting::Waveform => None,
         Setting::Network => Some(Page::Network),

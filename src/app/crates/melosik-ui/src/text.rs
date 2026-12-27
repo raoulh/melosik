@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use melosik_core::{AlarmDay, Language, RingSound, ServerAddress};
+use melosik_core::{AlarmDay, IdleDelay, Language, RingSound, ServerAddress};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
@@ -136,6 +136,8 @@ pub enum Label {
     AlarmVolume,
     Language,
     LanguageNote,
+    TurnOff,
+    TurnOffWhenIdle,
     NotKept,
     StorageUnavailable,
     SavedByNewer,
@@ -513,6 +515,10 @@ impl Lang {
             (Lang::Fr, Language) => "Langue",
             (Lang::En, LanguageNote) => "Applies at once. The server is not restarted.",
             (Lang::Fr, LanguageNote) => "S’applique tout de suite. Le serveur ne redémarre pas.",
+            (Lang::En, TurnOff) => "Turn off",
+            (Lang::Fr, TurnOff) => "Éteindre",
+            (Lang::En, TurnOffWhenIdle) => "Turn off when idle",
+            (Lang::Fr, TurnOffWhenIdle) => "Éteindre au repos",
             (Lang::En, NotKept) => "Settings won't be kept",
             (Lang::Fr, NotKept) => "Réglages non conservés",
             (Lang::En, StorageUnavailable) => "Storage unavailable",
@@ -805,6 +811,20 @@ impl Lang {
     /// "Tomorrow {time}": the day of an alarm and its time, without the source.
     pub fn alarm_when(self, day: AlarmDay, time: &str) -> String {
         format!("{} {time}", self.day(day))
+    }
+
+    /// How long the player waits before it turns itself off.
+    pub fn idle_delay(self, delay: IdleDelay) -> &'static str {
+        match (delay, self) {
+            (IdleDelay::OneMinute, _) => "1 minute",
+            (IdleDelay::FiveMinutes, _) => "5 minutes",
+            (IdleDelay::QuarterHour, _) => "15 minutes",
+            (IdleDelay::HalfHour, _) => "30 minutes",
+            (IdleDelay::OneHour, Lang::En) => "1 hour",
+            (IdleDelay::OneHour, Lang::Fr) => "1 heure",
+            (IdleDelay::Never, Lang::En) => "Never",
+            (IdleDelay::Never, Lang::Fr) => "Jamais",
+        }
     }
 
     /// The sound that is heard: "Alarm · {station}", or "Alarm" alone while the station is not
@@ -1340,6 +1360,8 @@ mod tests {
         Label::AlarmVolume,
         Label::Language,
         Label::LanguageNote,
+        Label::TurnOff,
+        Label::TurnOffWhenIdle,
         Label::NotKept,
         Label::StorageUnavailable,
         Label::SavedByNewer,

@@ -1,0 +1,74 @@
+import { Theme } from "theme.slint";
+import { AlarmIcon, WakeArea } from "components.slint";
+import { NightColors, NightTint } from "night.slint";
+
+export struct OffData {
+    // On black, in the colour of the night theme.
+    night: bool,
+    tint: NightTint,
+    time: string,
+    date: string,
+    // Empty without an alarm: no line.
+    alarm: string,
+}
+
+// The player is off. No key and no other word: a touch only turns it on.
+export component OffClock inherits Rectangle {
+    in property <OffData> data;
+    callback touched;
+    property <color> ink: root.data.night ? NightColors.of(root.data.tint) : Theme.fg;
+    property <color> alarm-ink: root.ink.with-alpha(Theme.off-alarm-shade);
+    background: root.data.night ? Theme.bands : Theme.base;
+    clip: true;
+    WakeArea {
+        touched => {
+            root.touched();
+        }
+    }
+    Text {
+        y: Theme.off-time-top;
+        width: parent.width;
+        height: Theme.off-time-h;
+        text: root.data.time;
+        color: root.ink;
+        font-family: Theme.off-family;
+        font-size: Theme.fs-off;
+        font-weight: 200;
+        letter-spacing: Theme.clock-spacing;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        y: Theme.off-date-top;
+        width: parent.width;
+        height: Theme.ck-date-h;
+        text: root.data.date;
+        color: root.ink;
+        font-size: Theme.fs-title;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.data.alarm != "": HorizontalLayout {
+        y: Theme.off-alarm-top;
+        width: parent.width;
+        height: Theme.off-alarm-h;
+        alignment: center;
+        spacing: Theme.off-icon-gap;
+        VerticalLayout {
+            alignment: center;
+            AlarmIcon {
+                width: Theme.off-icon;
+                height: Theme.off-icon;
+                fill: root.alarm-ink;
+            }
+        }
+        Text {
+            text: root.data.alarm;
+            color: root.alarm-ink;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            vertical-alignment: center;
+        }
+    }
+}

@@ -55,6 +55,10 @@ export component PlusIcon inherits Icon {
     commands: "M10.8 4h2.4v6.8H20v2.4h-6.8V20h-2.4v-6.8H4v-2.4h6.8z";
 }
 
+export component PowerIcon inherits Icon {
+    commands: "M11 2h2v10h-2zM7.1 4.6l1.1 1.7A7 7 0 1 0 15.8 6.3l1.1-1.7A9 9 0 1 1 7.1 4.6z";
+}
+
 export component BackIcon inherits Icon {
     commands: "M15.4 4.6 17.1 6.3 11.4 12l5.7 5.7-1.7 1.7L8 12z";
 }
@@ -745,7 +749,7 @@ export component MenuButton inherits Tap {
     }
 }
 
-export enum HeaderLeft { none, menu, back }
+export enum HeaderLeft { none, menu, back, power }
 export enum HeaderRight { none, close, text, grid, list, dots }
 
 // Whole pixels: 1.5 draws 1 or 2 depending on where the line lands, and below scale 1 a hairline
@@ -780,6 +784,8 @@ export component Header inherits Rectangle {
     in property <string> title;
     in property <string> sub;
     in property <HeaderLeft> left-button;
+    // The spoken name of the left key.
+    in property <string> left-label;
     in property <HeaderRight> right-button;
     in property <string> right-text;
     in property <bool> right-dim;
@@ -795,6 +801,11 @@ export component Header inherits Rectangle {
         y: 0;
         width: Theme.touch;
         height: Theme.touch;
+        accessible-role: button;
+        accessible-label: root.left-label;
+        accessible-action-default => {
+            root.left-clicked();
+        }
         clicked => {
             root.left-clicked();
         }
@@ -803,6 +814,10 @@ export component Header inherits Rectangle {
             height: Theme.ic;
         }
         if root.left-button == HeaderLeft.back: BackIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+        if root.left-button == HeaderLeft.power: PowerIcon {
             width: Theme.ic;
             height: Theme.ic;
         }
@@ -1057,10 +1072,11 @@ export component Toast inherits Rectangle {
 export component RadioRow inherits Tap {
     in property <string> label;
     in property <bool> on;
+    in property <bool> mark-left;
     height: Theme.row-h;
     Text {
-        x: Theme.sel-r;
-        width: Theme.sel-lbl-w;
+        x: root.mark-left ? Theme.sel-left-lbl-x : Theme.sel-r;
+        width: root.mark-left ? Theme.sel-left-lbl-w : Theme.sel-lbl-w;
         height: root.height;
         text: root.label;
         color: Theme.fg;
@@ -1070,7 +1086,7 @@ export component RadioRow inherits Tap {
         vertical-alignment: center;
     }
     RadioMark {
-        x: root.width - Theme.sel-r - self.width;
+        x: root.mark-left ? Theme.sel-r : root.width - Theme.sel-r - self.width;
         on: root.on;
     }
     Rule { }

@@ -7,6 +7,7 @@ mod keyboard;
 pub mod modes;
 mod network;
 mod night;
+mod off;
 pub mod opened;
 pub mod pick;
 mod playlist;
@@ -33,7 +34,7 @@ use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
-    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData,
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, IdleData, LanguageData, MenuData,
     NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
 };
 
@@ -126,6 +127,7 @@ pub struct Scene {
     /// The Settings list scrolled to its end.
     pub settings_end: bool,
     pub language_text: Option<LanguageData>,
+    pub idle_text: Option<IdleData>,
     pub night_theme_text: Option<NightThemeData>,
     pub night_preview_text: Option<NightPreviewData>,
     pub volume_text: Option<VolumeData>,
@@ -305,6 +307,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         settings_text: None,
         settings_end: false,
         language_text: None,
+        idle_text: None,
         night_theme_text: None,
         night_preview_text: None,
         volume_text: None,
@@ -1039,6 +1042,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(settings::all());
     scenes.extend(about::all());
     scenes.extend(night::all());
+    scenes.extend(off::all());
     scenes.extend(snooze::all(playing));
     scenes.extend(volume::all());
     scenes.extend(keyboard::all());
@@ -1555,6 +1559,7 @@ fn long_menu() -> MenuData {
         alarms: "Scheduled alarms".into(),
         alarms_sub: "Tomorrow morning 06:45".into(),
         settings: "Alarm clock settings".into(),
+        turn_off: "Turn the player off".into(),
     }
 }
 

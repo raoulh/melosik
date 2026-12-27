@@ -4,9 +4,10 @@
 use std::time::Duration;
 
 use melosik_core::{
-    About, AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm,
-    LmsAnswer, LmsFailure, LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept, NowPlaying,
-    PlayMode, Ringing, SettingChange, SettingsView, SnoozeEnd, Tickets, Track, UiCommand, UiUpdate,
+    About, AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, IdleDelay, Lane, LmsAction,
+    LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept,
+    NowPlaying, PlayMode, Ringing, SettingChange, SettingsView, SnoozeEnd, Tickets, Track,
+    UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -16,9 +17,9 @@ use crate::text::{self, Label, Lang};
 use crate::transition::Transition;
 use crate::waveform::Bars;
 use crate::{
-    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NightData,
-    NightThemeData, NightTint, NowData, NowState, PlayCard, PlayData, RingingData, SettingsData,
-    TimeData, TrackData,
+    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, IdleData, LanguageData, MenuData,
+    NightData, NightThemeData, NightTint, NowData, NowState, OffData, PlayCard, PlayData,
+    RingingData, SettingsData, TimeData, TrackData,
 };
 
 mod about;
@@ -1015,6 +1016,7 @@ impl Model {
         };
         MenuData {
             title: lang.label(Label::Menu).into(),
+            turn_off: lang.label(Label::TurnOff).into(),
             clock: lang.label(Label::Clock).into(),
             now: lang.label(Label::NowPlaying).into(),
             now_sub: self.track().map(|t| t.title.as_str()).unwrap_or("").into(),
@@ -1049,6 +1051,8 @@ impl Model {
             device_group: lang.label(Label::DeviceGroup).into(),
             night: lang.label(Label::NightTheme).into(),
             night_sub: lang.label(theme_label(self.settings.night_theme)).into(),
+            idle: lang.label(Label::TurnOffWhenIdle).into(),
+            idle_sub: lang.idle_delay(self.settings.turn_off_when_idle).into(),
             waveform: lang.label(Label::PlaybackWaveform).into(),
             waveform_sub: lang.label(Label::WaveformHint).into(),
             waveform_on: self.settings.waveform,
@@ -1111,6 +1115,24 @@ impl Model {
         }
     }
 
+    pub fn idle_view(&self) -> IdleData {
+        let lang = self.lang;
+        let on = self.settings.turn_off_when_idle;
+        IdleData {
+            title: lang.label(Label::TurnOffWhenIdle).into(),
+            one_minute: lang.idle_delay(IdleDelay::OneMinute).into(),
+            five_minutes: lang.idle_delay(IdleDelay::FiveMinutes).into(),
+            quarter_hour: lang.idle_delay(IdleDelay::QuarterHour).into(),
+            half_hour: lang.idle_delay(IdleDelay::HalfHour).into(),
+            one_hour: lang.idle_delay(IdleDelay::OneHour).into(),
+            never: lang.idle_delay(IdleDelay::Never).into(),
+            selected: IdleDelay::ALL
+                .iter()
+                .position(|delay| *delay == on)
+                .map_or(-1, |row| row as i32),
+        }
+    }
+
     pub fn asleep(&self) -> bool {
         matches!(
             self.ambient,
@@ -1118,9 +1140,14 @@ impl Model {
         )
     }
 
-    /// The player is off, and the day Clock takes the first touch as the night one does.
-    pub fn off_by_day(&self) -> bool {
-        self.ambient == AmbientView::OffDay
+    /// The player is off, by day or at night.
+    pub fn off(&self) -> bool {
+        matches!(self.ambient, AmbientView::OffDay | AmbientView::OffNight)
+    }
+
+    /// The Clock of the night or of the player turned off covers the pages.
+    pub fn covered(&self) -> bool {
+        self.asleep() || self.off()
     }
 
     /// Nothing but a Clock is shown.
@@ -1146,6 +1173,24 @@ impl Model {
                 .unwrap_or_default()
                 .into(),
             stop: self.lang.label(Label::Stop).into(),
+        }
+    }
+
+    pub fn off_view(&self, wall: &WallClock) -> OffData {
+        OffData {
+            night: self.asleep(),
+            tint: self.settings.night_theme.into(),
+            time: text::clock_time(wall.hour, wall.minute).into(),
+            date: self.lang.date(wall.weekday, wall.day, wall.month).into(),
+            alarm: self
+                .next_alarm
+                .as_ref()
+                .map(|next| {
+                    let time = text::clock_time(next.hour, next.minute);
+                    self.lang.alarm_when(next.day, &time)
+                })
+                .unwrap_or_default()
+                .into(),
         }
     }
 

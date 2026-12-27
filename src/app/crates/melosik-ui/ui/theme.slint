@@ -449,6 +449,10 @@ export global Theme {
     out property <color> sel-off: #ffffff99;
     out property <length> sel-r: 28px * scale;
     out property <length> sel-lbl-w: 560px * scale;
+    // The mark on the left, for a list of short labels.
+    out property <length> sel-left-lbl-x: 100px * scale;
+    out property <length> sel-left-lbl-w: 590px * scale;
+    out property <length> idle-top: 96px * scale;
     out property <length> sel-side: 44px * scale;
     out property <length> sel-ring: 3px * scale;
     out property <length> sel-dot: 16px * scale;
@@ -481,6 +485,21 @@ export global Theme {
     out property <length> about-text-pitch: 46px * scale;
     out property <color> about-mark: #ffffff80;
     out property <length> fs-licence: 30px * scale;
+
+    // The player is off: one big Clock.
+    out property <length> fs-off: 240px * scale;
+    // The digits of this size are a family of their own, at the sizes of the planned scales.
+    // From 200 px up to its next size, the digits of the night Clock are nearer.
+    out property <string> off-family: fs-off >= 200px && fs-off < 240px ? "Cantarell"
+        : "Cantarell Off";
+    out property <length> off-time-top: 170px * scale;
+    out property <length> off-time-h: 260px * scale;
+    out property <length> off-date-top: 444px * scale;
+    out property <length> off-alarm-top: 652px * scale;
+    out property <length> off-alarm-h: 48px * scale;
+    out property <length> off-icon: 32px * scale;
+    out property <length> off-icon-gap: 12px * scale;
+    out property <float> off-alarm-shade: 0.85;
 
     // Night: the colors of the clock on black, then its positions.
     out property <color> ng-amber: #b8741a;

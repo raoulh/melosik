@@ -39,7 +39,7 @@ use browse_screen::Then;
 use covers::Arrived;
 use editor::{Field, REPEAT_TICK, Repeat};
 use melosik_core::{
-    CommandSink, CoverRef, Lane, Language, LmsAnswer, LmsReply, NightTheme, QueueSaved,
+    CommandSink, CoverRef, IdleDelay, Lane, Language, LmsAnswer, LmsReply, NightTheme, QueueSaved,
     ServerCommand, SettingChange, UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
@@ -101,13 +101,15 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_settings(model.settings_view(at));
     keyboard_screen::show(ui, model, at);
     ui.set_language(model.language_view());
+    ui.set_idle(model.idle_view());
     about_screen::show(ui, model);
     ui.set_night_theme(model.night_theme_view());
     show_preview(ui, model);
     ui.set_night(model.night_view(wall));
     ui.set_asleep(model.asleep());
     ui.set_at_rest(model.at_rest());
-    ui.set_off_day(model.off_by_day());
+    ui.set_off_data(model.off_view(wall));
+    ui.set_off(model.off());
     let mut editor = model.editor_view(at);
     editor.days = kept_rows(ui.get_editor().days, editor.days);
     if !editor.open {
@@ -417,6 +419,19 @@ pub fn wire_commands(
             _ => Language::French,
         };
         let _ = s.send(UiCommand::Setting(SettingChange::Language(language)));
+    });
+    let s = sink.clone();
+    ui.on_choose_idle(move |row| {
+        let delay = usize::try_from(row)
+            .ok()
+            .and_then(|i| IdleDelay::ALL.get(i));
+        if let Some(delay) = delay {
+            let _ = s.send(UiCommand::Setting(SettingChange::TurnOffWhenIdle(*delay)));
+        }
+    });
+    let s = sink.clone();
+    ui.on_turn_off(move || {
+        let _ = s.send(UiCommand::Standby(true));
     });
     let s = sink.clone();
     ui.on_choose_night_theme(move |tint| {
@@ -1167,6 +1182,9 @@ pub fn show_scene(
     if let Some(language) = &scene.language_text {
         ui.set_language(language.clone());
     }
+    if let Some(idle) = &scene.idle_text {
+        ui.set_idle(idle.clone());
+    }
     if let Some(volume) = &scene.volume_text {
         ui.set_alarm_volume(volume.clone());
     }
@@ -1726,6 +1744,7 @@ mod tests {
         for (row, page) in [
             (Setting::Language, Page::Language),
             (Setting::Night, Page::NightTheme),
+            (Setting::Idle, Page::IdleDelay),
             (Setting::Server, Page::Server),
             (Setting::Player, Page::PlayerName),
             (Setting::About, Page::About),

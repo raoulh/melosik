@@ -6,8 +6,8 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use melosik_core::{
-    CommandSink, LmsAnswer, LmsFailure, LmsRequest, MenuCommand, MenuOf, NowPlaying, Ticket,
-    UiCommand, UiUpdate,
+    CommandSink, ItemMenu, LmsAnswer, LmsFailure, LmsRequest, MenuCommand, MenuOf, NowPlaying,
+    QueueSpot, Ticket, UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Image, ModelRc, SharedPixelBuffer, VecModel};
 
@@ -17,11 +17,12 @@ use crate::browse_screen::{BrowseScreen, Then};
 use crate::queue::HeldChange;
 use crate::queue_screen::QueueScreen;
 use crate::sheet::{
-    Answered, Choice, Content, LIBRARY, Offer, Pressed, QUEUE_ROW, QUEUED, QueueAct, Sheet,
+    Answered, Choice, Content, LIBRARY, More, Offer, Pressed, QUEUE_ROW, QUEUED, QueueAct, Sheet,
 };
 use crate::text::{Label, Lang};
 use crate::{
-    AppWindow, ListAct, Model, Page, SheetChoice, SheetData, SheetState, Theme, ToastData,
+    AppWindow, ListAct, Model, Page, SheetChoice, SheetData, SheetMore, SheetState, Theme,
+    ToastData,
 };
 
 /// What the sheet shows of the item before LMS answers.
@@ -111,8 +112,15 @@ impl SheetScreen {
         })
     }
 
-    /// Slides the sheet of an item in, and asks its menu.
-    pub fn open(&mut self, ui: &AppWindow, head: Head, of: MenuOf, offer: Offer) {
+    /// Slides the sheet of an item in with what is `known` of its menu, or asks for it.
+    pub fn open(
+        &mut self,
+        ui: &AppWindow,
+        head: Head,
+        of: MenuOf,
+        known: Option<ItemMenu>,
+        offer: Offer,
+    ) {
         let side = ui.global::<Theme>().get_sh_cover().round().max(1.0) as u32;
         let cover = head.cover.map(|c| reduced(c, side));
         ui.set_sheet(SheetData {
@@ -125,8 +133,9 @@ impl SheetScreen {
         });
         self.source = Source::Library;
         self.plays = None;
-        let request = self.sheet.open(of, offer);
-        self.send(request);
+        if let Some(request) = self.sheet.open(of, known, offer) {
+            self.send(request);
+        }
         self.rises(ui);
     }
 
@@ -161,7 +170,7 @@ impl SheetScreen {
 
     fn drop_menu(&self, asked: Option<Ticket>) {
         if let Some(ticket) = asked
-            && self.sink.send(UiCommand::DropItemMenu(ticket)).is_err()
+            && self.sink.send(UiCommand::Drop(ticket)).is_err()
         {
             tracing::debug!("ui: item menu not dropped");
         }
@@ -183,6 +192,7 @@ impl SheetScreen {
         ui: &AppWindow,
         change: HeldChange,
         item: Option<(MenuOf, bool)>,
+        spot: QueueSpot,
     ) {
         match (change, item) {
             (HeldChange::Lost, _) => {
@@ -191,12 +201,11 @@ impl SheetScreen {
             }
             _ if !self.on_row() => {}
             (HeldChange::Searching, _) | (_, None) => {
-                let asked = self.sheet.hold_back();
-                self.drop_menu(asked);
+                self.sheet.hold_back();
                 self.show_once_up(ui);
             }
             (HeldChange::Found(_) | HeldChange::Marked, Some((of, moves))) => {
-                self.reread(ui, of, Offer { moves, ..QUEUE_ROW });
+                self.moved(ui, of, spot, Offer { moves, ..QUEUE_ROW });
             }
         }
     }
@@ -241,32 +250,34 @@ impl SheetScreen {
         self.show_banner(ui);
     }
 
-    fn reread(&mut self, ui: &AppWindow, of: MenuOf, offer: Offer) {
-        let (asked, request) = self.sheet.reread(of, offer);
-        self.drop_menu(asked);
-        self.send(request);
-        self.show_once_up(ui);
+    fn moved(&mut self, ui: &AppWindow, of: MenuOf, spot: QueueSpot, offer: Offer) {
+        if let MenuOf::Queued { index, .. } = of
+            && self.sheet.moved(of, ItemMenu::queued(index, spot), offer)
+        {
+            self.show_once_up(ui);
+        }
     }
 
-    /// The sheet of the track playing names it by its index, which another controller may have
-    /// moved. Only that track is known here: when another one plays, where it went is not.
+    /// The sheet opened on the track playing names it by its index, which another controller may
+    /// have moved. Only the track playing is known here: when it is another one and the playlist
+    /// changed, where the first went is not.
     fn now_playing(&mut self, ui: &AppWindow, np: &NowPlaying) {
         let playlist = (np.playlist_timestamp, np.tracks);
         let same = std::mem::replace(&mut self.playlist, playlist) == playlist;
         let Source::Playing(id) = self.source else {
             return;
         };
-        if same || !self.sheet.is_open() {
+        if !self.sheet.is_open() {
             return;
         }
-        let track = np.track.as_ref().filter(|t| t.id == Some(id));
-        if let Some(of) = track.zip(np.index).and_then(|(t, index)| t.menu(index)) {
-            // The menu shown names it where it was: its keys do not wait for the new one.
-            if !self.sheet.is_of(&of) {
-                let asked = self.sheet.hold_back();
-                self.drop_menu(asked);
-            }
-            self.reread(ui, of, QUEUED);
+        let of = if same {
+            self.sheet.of().cloned()
+        } else {
+            let track = np.track.as_ref().filter(|t| t.id == Some(id));
+            track.zip(np.index).and_then(|(t, index)| t.menu(index))
+        };
+        if let Some(of) = of {
+            self.moved(ui, of, QueueSpot::of(np), QUEUED);
         } else {
             self.close(ui);
             self.sheet.queue_changed((self.clock)());
@@ -279,6 +290,13 @@ impl SheetScreen {
         if ui.get_sheet_rise() < 1.0 {
             self.held = true;
         } else {
+            self.show(ui);
+        }
+    }
+
+    fn more(&mut self, ui: &AppWindow) {
+        if let Some(request) = self.sheet.ask_more() {
+            self.send(request);
             self.show(ui);
         }
     }
@@ -383,12 +401,18 @@ impl SheetScreen {
 
     fn show(&self, ui: &AppWindow) {
         let mut data = ui.get_sheet();
+        let (more, more_text) = match self.sheet.more() {
+            More::None => (SheetMore::None, None),
+            More::Offered => (SheetMore::Offered, Some(Label::More)),
+            More::Waiting => (SheetMore::Waiting, Some(Label::Loading)),
+            More::Failed(_) => (SheetMore::Failed, Some(Label::MoreFailed)),
+        };
         let (state, title) = match self.sheet.content() {
             Content::Waiting => (SheetState::Waiting, Some(Label::Loading)),
             Content::Ready { keys, rows } => {
                 self.keys.set_vec(choices(keys, self.busy));
                 self.rows.set_vec(choices(rows, self.busy));
-                if keys.is_empty() && rows.is_empty() {
+                if keys.is_empty() && rows.is_empty() && more == SheetMore::None {
                     (SheetState::Empty, Some(Label::NothingHere))
                 } else {
                     (SheetState::Ready, None)
@@ -403,6 +427,12 @@ impl SheetScreen {
             ),
         };
         data.state = state;
+        data.more = more;
+        data.more_text = more_text
+            .map(|t| self.lang.label(t))
+            .unwrap_or_default()
+            .into();
+        data.more_dim = self.sheet.held();
         data.state_title = title.map(|t| self.lang.label(t)).unwrap_or_default().into();
         data.action = self.lang.label(Label::Retry).into();
         ui.set_sheet(data);
@@ -537,7 +567,7 @@ pub fn wire_sheet(
             let rows = rows.borrow();
             let (head, of) = rows.menu_of(index)?;
             s.sheet.set_from(rows.browse().shown_level());
-            s.open(ui, head, of, LIBRARY);
+            s.open(ui, head, of, rows.known_menu(index), LIBRARY);
             None
         });
     });
@@ -565,7 +595,7 @@ pub fn wire_sheet(
                 return None;
             }
             let model = model.borrow();
-            let (track, of) = model.now_item()?;
+            let (track, of, known) = model.now_item()?;
             let head = Head {
                 title: track.title.clone(),
                 subtitle: track.artist.clone(),
@@ -573,7 +603,7 @@ pub fn wire_sheet(
             };
             s.sheet.set_from(None);
             s.busy = tracks.borrow().takes_no_act(false);
-            s.open(ui, head, of, QUEUED);
+            s.open(ui, head, of, Some(known), QUEUED);
             s.source = track.id.map(Source::Playing).unwrap_or_default();
             None
         });
@@ -585,9 +615,15 @@ pub fn wire_sheet(
                 return None;
             }
             let (head, of, moves) = tracks.borrow_mut().menu_of(ui, index)?;
-            s.busy = tracks.borrow().takes_no_act(true);
+            let (busy, spot) = {
+                let tracks = tracks.borrow();
+                (tracks.takes_no_act(true), tracks.spot())
+            };
+            s.busy = busy;
             s.sheet.set_from(None);
-            s.open(ui, head, of, Offer { moves, ..QUEUE_ROW });
+            let known = ItemMenu::queued(u32::try_from(index).ok()?, spot);
+            let offer = Offer { moves, ..QUEUE_ROW };
+            s.open(ui, head, of, Some(known), offer);
             s.source = Source::Row;
             None
         });
@@ -636,6 +672,13 @@ pub fn wire_sheet(
         w(&|s, ui| {
             s.up(ui);
             settle(ui);
+            None
+        });
+    });
+    let w = with.clone();
+    ui.on_sheet_more(move || {
+        w(&|s, ui| {
+            s.more(ui);
             None
         });
     });

@@ -4,10 +4,10 @@
 use std::time::Duration;
 
 use melosik_core::{
-    About, AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, IdleDelay, Lane, LmsAction,
-    LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept,
-    NowPlaying, PlayMode, Ringing, SettingChange, SettingsView, SnoozeEnd, Tickets, Track,
-    UiCommand, UiUpdate,
+    About, AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, IdleDelay, ItemMenu, Lane,
+    LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept,
+    NowPlaying, PlayMode, QueueSpot, Ringing, SettingChange, SettingsView, SnoozeEnd, Tickets,
+    Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -877,11 +877,13 @@ impl Model {
         }
     }
 
-    /// The track playing, and where its menu is asked.
-    pub fn now_item(&self) -> Option<(&Track, MenuOf)> {
+    /// The track playing, where its menu is asked, and what the app knows of it.
+    pub fn now_item(&self) -> Option<(&Track, MenuOf, ItemMenu)> {
         let track = self.track()?;
-        let of = track.menu(self.now.as_ref()?.index?)?;
-        Some((track, of))
+        let now = self.now.as_ref()?;
+        let index = now.index?;
+        let menu = ItemMenu::queued(index, QueueSpot::of(now));
+        Some((track, track.menu(index)?, menu))
     }
 
     /// What the simulated scenes tell the playback modes, which the app feeds apart.

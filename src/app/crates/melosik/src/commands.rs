@@ -1,12 +1,13 @@
 //! The screens' commands, sorted on the UI thread to the task that carries them out:
 //! docs/software/ui.md, "Command path".
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use melosik_alarm::AlarmInput;
 use melosik_core::{
-    Busy, ClockCommand, CommandSink, LmsAction, LmsRequest, NetworkCommand, ServerCommand,
+    Busy, ClockCommand, CommandSink, Lane, LmsAction, LmsRequest, NetworkCommand, ServerCommand,
     SettingChange, UiCommand,
 };
 use tokio::sync::mpsc::{self, error::TrySendError};
@@ -20,6 +21,9 @@ use crate::power::PowerPress;
 /// LMS commands waiting behind the one in flight: room for a burst of taps during a slow
 /// request; past it the screen says busy rather than LMS replaying a stale backlog later.
 pub const COMMAND_QUEUE: usize = 8;
+
+/// The last request each lane left: see [`UiCommand::Drop`].
+pub type Dropped = HashMap<Lane, u64>;
 
 /// What the screens ask the LMS controller.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,7 +42,7 @@ pub struct CommandQueue {
     names: watch::Sender<String>,
     network: Option<mpsc::Sender<NetworkCommand>>,
     clock: Option<mpsc::Sender<ClockCommand>>,
-    dropped_menu: watch::Sender<u64>,
+    dropped: watch::Sender<Dropped>,
     server: Option<mpsc::Sender<ServerCommand>>,
     power: Option<mpsc::Sender<PowerPress>>,
     knob: Arc<AtomicBool>,
@@ -63,7 +67,7 @@ impl CommandQueue {
             names,
             network: None,
             clock: None,
-            dropped_menu: watch::Sender::default(),
+            dropped: watch::Sender::default(),
             server: None,
             power: None,
             knob,
@@ -81,13 +85,10 @@ impl CommandQueue {
         Self { clock, ..self }
     }
 
-    /// Told the last item menu dropped, see [`crate::controller::Commands::dropping`]. Not in
-    /// the queue of the LMS commands: it would wait behind the very request it drops.
-    pub fn with_dropped_menu(self, dropped_menu: watch::Sender<u64>) -> Self {
-        Self {
-            dropped_menu,
-            ..self
-        }
+    /// Told what the screens left, see [`crate::controller::Commands::dropping`]. Not in the
+    /// queue of the LMS commands: it would wait behind the very request it drops.
+    pub fn with_dropped(self, dropped: watch::Sender<Dropped>) -> Self {
+        Self { dropped, ..self }
     }
 
     /// `None` without a screen: nothing chooses a server.
@@ -119,8 +120,10 @@ impl CommandSink for CommandQueue {
                 }
                 offer(&self.lms, ToLms::Perform(request, Instant::now()))
             }
-            UiCommand::DropItemMenu(ticket) => {
-                self.dropped_menu.send_replace(ticket.seq);
+            UiCommand::Drop(ticket) => {
+                self.dropped.send_modify(|dropped| {
+                    dropped.insert(ticket.lane, ticket.seq);
+                });
                 Ok(())
             }
             UiCommand::Reconnect => offer(&self.lms, ToLms::Reconnect),
@@ -379,17 +382,25 @@ mod tests {
     }
 
     #[test]
-    fn a_dropped_menu_is_told_even_when_the_lms_queue_is_full() {
-        let (tell, told) = watch::channel(0);
+    fn a_dropped_request_is_told_even_when_the_lms_queue_is_full() {
+        let (tell, told) = watch::channel(Dropped::default());
         let (queue, mut lms, _alarm) = queue(1);
-        let queue = queue.with_dropped_menu(tell);
+        let queue = queue.with_dropped(tell);
         queue.send(UiCommand::Reconnect).unwrap();
         let menu = Ticket {
             lane: Lane::ItemMenu,
             seq: 3,
         };
-        queue.send(UiCommand::DropItemMenu(menu)).unwrap();
-        assert_eq!(*told.borrow(), 3);
+        queue.send(UiCommand::Drop(menu)).unwrap();
+        let page = Ticket {
+            lane: Lane::Browse,
+            seq: 7,
+        };
+        queue.send(UiCommand::Drop(page)).unwrap();
+        assert_eq!(
+            *told.borrow(),
+            Dropped::from([(Lane::ItemMenu, 3), (Lane::Browse, 7)])
+        );
         assert_eq!(lms.try_recv().unwrap(), ToLms::Reconnect);
         assert!(lms.try_recv().is_err());
     }

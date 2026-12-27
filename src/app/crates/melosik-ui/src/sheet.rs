@@ -199,6 +199,17 @@ pub enum Content {
     Failed(LmsFailure),
 }
 
+/// The entries under the known actions: only LMS has them, and it may take a minute to list them.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum More {
+    /// They are among the rows, or there are none.
+    #[default]
+    None,
+    Offered,
+    Waiting,
+    Failed(LmsFailure),
+}
+
 /// What a key or a row asks for, once the sheet is closed.
 #[derive(Debug, PartialEq)]
 pub enum Pressed {
@@ -248,6 +259,11 @@ pub struct Sheet {
     from: Option<u64>,
     offer: Offer,
     content: Content,
+    /// The menu drawn, when the app knows its actions; the entries LMS gave are added to it.
+    known: Option<ItemMenu>,
+    more: More,
+    /// Nothing can be asked on the item now.
+    held: bool,
     requests: ItemMenuRequests,
     runs: VecDeque<Run>,
     banner: Option<Banner>,
@@ -262,6 +278,9 @@ impl Sheet {
             from: None,
             offer: LIBRARY,
             content: Content::Waiting,
+            known: None,
+            more: More::None,
+            held: false,
             requests: ItemMenuRequests::default(),
             runs: VecDeque::new(),
             banner: None,
@@ -277,21 +296,73 @@ impl Sheet {
         self.from = from;
     }
 
-    /// Asks for the menu; the sheet waits for it.
-    pub fn open(&mut self, of: MenuOf, offer: Offer) -> LmsRequest {
+    /// Shows what is `known` of the menu. Otherwise the sheet waits for the request returned.
+    #[must_use]
+    pub fn open(
+        &mut self,
+        of: MenuOf,
+        known: Option<ItemMenu>,
+        offer: Offer,
+    ) -> Option<LmsRequest> {
+        self.reset();
+        self.offer = offer;
+        self.of = Some(of.clone());
+        if let Some(menu) = known {
+            self.known = Some(menu);
+            self.more = More::Offered;
+            self.draw();
+            return None;
+        }
+        self.content = Content::Waiting;
+        Some(self.requests.open(of))
+    }
+
+    fn reset(&mut self) {
         self.open = true;
         self.banner = None;
-        self.of = Some(of.clone());
-        self.offer = offer;
-        self.content = Content::Waiting;
-        self.requests.open(of)
+        self.of = None;
+        self.known = None;
+        self.more = More::None;
+        self.held = false;
+    }
+
+    fn draw(&mut self) {
+        let Some(menu) = &self.known else {
+            return;
+        };
+        self.content = ready(self.lang, menu, &self.offer);
+        if self.held
+            && let Content::Ready { keys, rows } = &mut self.content
+        {
+            for choice in keys.iter_mut().chain(rows) {
+                choice.act = None;
+            }
+        }
+    }
+
+    /// Asks LMS for the rest of the menu.
+    #[must_use]
+    pub fn ask_more(&mut self) -> Option<LmsRequest> {
+        if !self.open || self.held || !matches!(self.more, More::Offered | More::Failed(_)) {
+            return None;
+        }
+        let of = self.of.clone()?;
+        self.more = More::Waiting;
+        Some(self.requests.open(of))
+    }
+
+    pub fn more(&self) -> &More {
+        &self.more
+    }
+
+    /// Whether nothing can be asked on the item now.
+    pub fn held(&self) -> bool {
+        self.held
     }
 
     /// The menu of the whole queue: the app has all of it.
     pub fn open_queue(&mut self) {
-        self.open = true;
-        self.banner = None;
-        self.of = None;
+        self.reset();
         self.content = Content::Ready {
             keys: Vec::new(),
             rows: vec![
@@ -311,39 +382,36 @@ impl Sheet {
 
     /// The playback modes: no menu of LMS, and nothing to list.
     pub fn open_modes(&mut self) {
-        self.open = true;
-        self.banner = None;
-        self.of = None;
+        self.reset();
         self.content = Content::Ready {
             keys: Vec::new(),
             rows: Vec::new(),
         };
     }
 
-    /// The queue changed: until its track is found again, nothing can be asked on it. Returns
-    /// the request of the menu when it is still awaited, to be dropped.
-    #[must_use]
-    pub fn hold_back(&mut self) -> Option<Ticket> {
-        match &mut self.content {
-            Content::Ready { keys, rows } => {
-                for choice in keys.iter_mut().chain(rows) {
-                    choice.act = None;
-                }
-            }
-            content => *content = Content::Waiting,
-        }
-        self.requests.close()
+    /// The queue changed: until its track is found again, nothing can be asked on it. The rest
+    /// of the menu stays awaited: it is about the track, not about its place.
+    pub fn hold_back(&mut self) {
+        self.held = true;
+        self.draw();
     }
 
-    /// Asks for the menu of the item at its new place. The content stays until the answer.
-    pub fn reread(&mut self, of: MenuOf, offer: Offer) -> (Option<Ticket>, LmsRequest) {
-        let dropped = self.requests.close();
-        if matches!(self.content, Content::Failed(_)) {
-            self.content = Content::Waiting;
-        }
-        self.of = Some(of.clone());
+    /// Tells where the item is and what can be done with it now. Returns whether the menu drawn
+    /// changed.
+    #[must_use]
+    pub fn moved(&mut self, of: MenuOf, known: ItemMenu, offer: Offer) -> bool {
+        let entries = self.known.take().map(|menu| menu.entries);
+        let shown = self.content.clone();
+        self.known = Some(ItemMenu {
+            entries: entries.unwrap_or_default(),
+            ..known
+        });
+        let held = self.held;
+        self.of = Some(of);
         self.offer = offer;
-        (dropped, self.requests.open(of))
+        self.held = false;
+        self.draw();
+        held || self.content != shown
     }
 
     /// Says that what the user was working on is no longer the one it was.
@@ -362,7 +430,7 @@ impl Sheet {
             return None;
         }
         let of = self.of.clone()?;
-        Some(self.open(of, self.offer))
+        self.open(of, None, self.offer)
     }
 
     /// Returns the request of the menu when it is still awaited, to be dropped; a command
@@ -389,9 +457,9 @@ impl Sheet {
         &self.content
     }
 
-    /// Whether it is open on the menu of `of`.
-    pub fn is_of(&self, of: &MenuOf) -> bool {
-        self.of.as_ref() == Some(of)
+    /// What it is open on.
+    pub fn of(&self) -> Option<&MenuOf> {
+        self.of.as_ref()
     }
 
     /// Whether the command sent under `ticket` changes the queue.
@@ -473,18 +541,42 @@ impl Sheet {
         if self.runs.len() < before {
             self.failed(&LmsFailure::Busy, at);
         } else {
-            self.content = Content::Failed(LmsFailure::Busy);
+            self.menu_failed(LmsFailure::Busy);
         }
+    }
+
+    fn menu_failed(&mut self, why: LmsFailure) {
+        if self.known.is_some() {
+            self.more = More::Failed(why);
+        } else {
+            self.content = Content::Failed(why);
+        }
+    }
+
+    /// The known actions stay as they are: LMS gives them again, maybe for a place the item no
+    /// longer has.
+    fn add_entries(&mut self, menu: &ItemMenu) {
+        let Some(known) = &mut self.known else {
+            self.content = ready(self.lang, menu, &self.offer);
+            return;
+        };
+        let entries = menu.entries.iter();
+        known.entries = entries
+            .filter(|e| !e.command.names_an_index())
+            .cloned()
+            .collect();
+        self.more = More::None;
+        self.draw();
     }
 
     pub fn answer(&mut self, answer: &LmsAnswer, at: Duration) -> Answered {
         match self.requests.answer(answer) {
             None => Answered::Nothing,
             Some(ItemMenuAnswer::Menu(result)) => {
-                self.content = match result {
-                    Ok(menu) => ready(self.lang, menu, &self.offer),
-                    Err(why) => Content::Failed(why.into_owned()),
-                };
+                match result {
+                    Ok(menu) => self.add_entries(menu),
+                    Err(why) => self.menu_failed(why.into_owned()),
+                }
                 Answered::Sheet
             }
             Some(ItemMenuAnswer::Ran(result)) => {
@@ -527,7 +619,7 @@ impl Sheet {
         self.banner = Some(Banner {
             title: match why {
                 LmsFailure::NotConnected => Label::ServerUnreachable,
-                LmsFailure::Expired => Label::NoResponse,
+                LmsFailure::Expired | LmsFailure::TimedOut => Label::NoResponse,
                 _ => Label::CouldntAct,
             },
             server: *why == LmsFailure::NotConnected,

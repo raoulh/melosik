@@ -1213,10 +1213,11 @@ export global Spin {
 export component Spinner inherits Rectangle {
     property <angle> from: Spin.step * 360deg / Spin.steps;
     property <angle> to: root.from + 90deg;
+    in property <length> line: Theme.spinner-line;
     width: Theme.spinner;
     height: Theme.spinner;
     border-radius: self.width / 2;
-    border-width: Theme.spinner-line;
+    border-width: root.line;
     border-color: Theme.wave-off;
     Path {
         width: parent.width;
@@ -1224,7 +1225,7 @@ export component Spinner inherits Rectangle {
         viewbox-width: 72;
         viewbox-height: 72;
         stroke: Theme.fg;
-        stroke-width: Theme.spinner-line;
+        stroke-width: root.line;
         MoveTo {
             x: 36 + 32 * sin(root.from);
             y: 36 - 32 * cos(root.from);

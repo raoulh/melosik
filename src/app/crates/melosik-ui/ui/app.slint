@@ -23,7 +23,7 @@ import {
     FieldData, KeyboardData, KeyboardPage, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, TextProbe,
 } from "keyboard.slint";
 import { NameData, NameStage, PlayerNamePage } from "player_name.slint";
-import { Sheet, SheetChoice, SheetData, SheetIcon, SheetState, Toast, ToastData } from "sheet.slint";
+import { Sheet, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, Toast, ToastData } from "sheet.slint";
 import {
     ServerData, ServerIcon, ServerPage, ServerRow, ServerRowKind, ServerStage,
 } from "server.slint";
@@ -40,7 +40,7 @@ export {
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData, IdleData, OffData,
     NightData, NightThemeData, NightPreviewData, NightTint,
-    VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData, ServerData,
+    VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
     NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
     AboutData, AboutLine, InfoData, InfoPair, LicenceRow, LicencesData, LicenceText,
@@ -107,6 +107,7 @@ export component AppWindow inherits Window {
     callback sheet-row(int);
     callback sheet-close;
     callback sheet-retry;
+    callback sheet-more;
     // What the last action of a sheet came to. Its text stays while it fades.
     in property <ToastData> toast;
     out property <float> toast-shade: root.toast.shown ? 1 : 0;
@@ -273,7 +274,9 @@ export component AppWindow inherits Window {
         && ((root.page == Page.now-playing && root.now.state == NowState.loading
                 && !root.now.error-shown)
             || (root.page == Page.browse && root.browse-data.state == BrowseState.loading
-                && !root.browse-data.banner && !root.browse-head.shown)
+                && !root.browse-data.banner
+                && (!root.browse-head.shown || root.browse-data.slow))
+            || (root.page == Page.queue && root.queue-data.slow && !root.queue-data.banner)
             || (root.page == Page.server && root.server.stage == ServerStage.state
                 && root.server.icon == ServerIcon.spinner)
             || (root.page == Page.network && root.network.stage == NetworkStage.state
@@ -282,7 +285,7 @@ export component AppWindow inherits Window {
     property <bool> picker-spinner: root.picker-on && root.pick-data.state == BrowseState.loading
         && !root.pick-data.banner;
     property <bool> sheet-spinner: root.sheet-open && root.sheet-rise >= 1 && !root.sheet.modes
-        && root.sheet.state == SheetState.waiting;
+        && (root.sheet.state == SheetState.waiting || root.sheet.more == SheetMore.waiting);
     // About a turn a second. Between two steps nothing asks for a frame.
     Timer {
         interval: 90ms;
@@ -315,6 +318,7 @@ export component AppWindow inherits Window {
     callback pick-open(int);
     callback pick-back;
     callback pick-retry;
+    callback pick-slow;
     callback pick-scrolled(int, int);
     in property <QueueData> queue-data;
     in property <[QueueRow]> queue-rows;
@@ -468,6 +472,7 @@ export component AppWindow inherits Window {
     callback browse-back;
     callback browse-toggle;
     callback browse-retry;
+    callback browse-slow;
     callback browse-scrolled(int, int);
     callback queue-play(int);
     callback queue-retry;
@@ -486,6 +491,8 @@ export component AppWindow inherits Window {
     callback queue-touched;
     // The server never told the queue an edit was to give.
     callback queue-overdue;
+    // The queue shown waits for long.
+    callback queue-slow;
     // The queue has given up a wait: what depended on it may follow.
     callback queue-gave-up;
     callback queue-clear-cancel;
@@ -689,6 +696,7 @@ export component AppWindow inherits Window {
                 width: root.side;
                 height: root.side;
                 data: root.queue-data;
+                still: root.menu-open || root.ringing || root.sliding || root.sheet-open;
                 rows: root.queue-rows;
                 first: root.queue-first;
                 backdrop: root.backdrop;
@@ -1072,6 +1080,7 @@ export component AppWindow inherits Window {
                     still: root.sheet-rise < 1;
                     close => { root.sheet-close(); }
                     retry => { root.sheet-retry(); }
+                    more-tapped => { root.sheet-more(); }
                     key-tapped(i) => { root.sheet-key(i); }
                     row-tapped(i) => { root.sheet-row(i); }
                 }

@@ -286,6 +286,8 @@ pub enum ActionKind {
     Do,
     Play,
     Add,
+    /// Plays next; LMS names it `add-hold`.
+    Insert,
     More,
 }
 

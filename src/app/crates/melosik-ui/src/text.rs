@@ -35,6 +35,9 @@ pub enum Label {
     Loading,
     ChooseMusic,
     Browse,
+    More,
+    MoreFailed,
+    SlowServer,
     Retry,
     Menu,
     Clock,
@@ -317,6 +320,12 @@ impl Lang {
             (Lang::Fr, ChooseMusic) => "Choisissez une musique ou une radio",
             (Lang::En, Browse) => "Browse",
             (Lang::Fr, Browse) => "Parcourir",
+            (Lang::En, More) => "More…",
+            (Lang::Fr, More) => "Plus…",
+            (Lang::En, MoreFailed) => "Couldn’t load · Retry",
+            (Lang::Fr, MoreFailed) => "Échec du chargement · Réessayer",
+            (Lang::En, SlowServer) => "The server is slow to answer",
+            (Lang::Fr, SlowServer) => "Le serveur met du temps à répondre",
             (Lang::En, Retry) => "Retry",
             (Lang::Fr, Retry) => "Réessayer",
             (Lang::En, Menu) => "Menu",
@@ -723,7 +732,7 @@ impl Lang {
     pub fn tracks(self, n: u32) -> String {
         match (self, n) {
             (Lang::En, 1) => "1 track".to_owned(),
-            (Lang::Fr, 1) => "1 titre".to_owned(),
+            (Lang::Fr, 0 | 1) => format!("{n} titre"),
             (Lang::En, _) => format!("{n} tracks"),
             (Lang::Fr, _) => format!("{n} titres"),
         }
@@ -1259,6 +1268,9 @@ mod tests {
         Label::Loading,
         Label::ChooseMusic,
         Label::Browse,
+        Label::More,
+        Label::MoreFailed,
+        Label::SlowServer,
         Label::Retry,
         Label::Menu,
         Label::Clock,
@@ -1663,6 +1675,8 @@ mod tests {
     fn menu_subtitles() {
         assert_eq!(Lang::En.tracks(12), "12 tracks");
         assert_eq!(Lang::Fr.tracks(12), "12 titres");
+        assert_eq!(Lang::Fr.tracks(0), "0 titre");
+        assert_eq!(Lang::En.tracks(0), "0 tracks");
         assert_eq!(Lang::En.tracks(1), "1 track");
         assert_eq!(Lang::Fr.tracks(1), "1 titre");
         assert_eq!(Lang::En.current_source("FIP"), "Current: FIP");

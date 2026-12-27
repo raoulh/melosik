@@ -105,6 +105,7 @@ With a sheet open, Back closes the sheet and stays on the page. While a queue tr
 - Three action keys 208×136 at x=24, 256 and 488, 120 px under the sheet top, `--disc` fill, radius 20 px, icon above the label. A long label wraps on two lines.
 - Other entries: rows of 88 px under the keys, with an icon and, for an entry that opens a list, a chevron.
 - The sheet is as high as its entries, its top never above y=96. Album menu drawn: top 352, one row. Track menu: top 96, four rows visible below y=368, the others scroll; header and three keys stay in place.
+- It opens complete with the three action keys (those that apply to the item), and nothing is asked of LMS (2026-12-27). The last row, "More…", asks for the other entries, and has three states: offered; waiting, with a small spinner and "Loading…"; failed, "Couldn’t load · Retry". The entries LMS gives take its place; if there is none, the row goes.
 - Waiting and server error: top 360, height 360. Queue header menu: top 392, height 328, two rows of 100 px at y=504 and 608.
 - Banner over a list: 672×88 at (24, 608). Move hint: 672×80 at (24, 624).
 
@@ -194,7 +195,7 @@ way goes out when the movement starts, and a press that slides out of its key go
 waits for the server keeps its fill at half strength until the answer.
 
 ## 4. States and behaviors
-- Loading: `.skel` skeletons + `.spin`, never an empty screen. An opened list that is loading is the exception: it shows the skeleton rows without a spinner. Empty: icon, title, action ("Add an alarm"). Server error: full-screen `.state` with "Retry"; on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.
+- Loading: `.skel` skeletons + `.spin`, never an empty screen. An opened list that is loading is the exception: it shows the skeleton rows without a spinner for the first 3 s. After 3 s without a first row, Browse, the source picker, the Queue and an opened list show the spinner with "The server is slow to answer". Empty: icon, title, action ("Add an alarm"). Server error: full-screen `.state` with "Retry"; on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.
 - Long texts: title 2 lines then ellipsis; never permanent automatic scrolling. Missing cover art: `.cover.none` square with a note.
 - Long press ▲▼: fast scroll. The "Long press: fast scroll" hint is removed from the editing screen because the Volume row takes its place.
 - No server found: banner "No server found · searching again in {n} s", rows "Search again" (searches at once) and "Enter a server" (opens the address entry of Settings).
@@ -550,7 +551,7 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 - The sheet slides up from the bottom in 250 ms, ease-out, as a page slide (chosen 2026-12-24); the veil does not fade. It closes with the close key, a tap above it, or Back.
 - The three big keys are "Play", "Play Next" and "Add to End" ("Play this track", "Play Next" and "Move" for a queue row). Their labels, like "Remove", are those of the application, in the language of the player: a key is recognised by the command its entry carries, not by its text. The track that plays has none of the three in Now playing: LMS offers "Remove" and its entries for it, and the rows then start right under the header. This menu follows what LMS offers, even where the mockup draws the three keys. The other entries follow in the order LMS gives them, with the text of LMS.
 - An entry with a chevron opens a Browse page; Back returns from it to the list the menu was opened from.
-- Waiting for LMS: the header is already there, with the 72 px loader of the other screens and "Loading…", no key yet. Server unreachable: "Server unreachable" and a white "Retry" key 256×88 at (232, 592). Any other failure shows the texts of a Browse list that did not load, with the same key.
+- Waiting for LMS: the keys are there at once, and only "More…" waits. A row whose actions are not known waits as a whole: the header is already there, with the 72 px loader of the other screens and "Loading…", no key yet. Server unreachable: "Server unreachable" and a white "Retry" key 256×88 at (232, 592). Any other failure shows the texts of a Browse list that did not load, with the same key.
 - After an action the sheet closes. A banner then shows for 2 s with a short fade: "Added to end" after "Add to End", "Plays next" after "Play Next", "Saved" after "Save to Favorites". "Play" shows none: the current row follows LMS. An action LMS refuses shows the error banner of the application, "Couldn’t do that".
 
 ### Queue
@@ -762,6 +763,7 @@ which is the reference for the catalogue.
 | Browse, list refused by the server (added 2026-12-21) | Couldn’t load this list | Impossible de charger cette liste |
 | Browse, play refused (added 2026-12-21) | Couldn’t play | Lecture impossible |
 | Browse, action refused (added 2026-12-21) | Couldn’t do that | Action impossible |
+| List, slow server (added 2026-12-27) | The server is slow to answer | Le serveur met du temps à répondre |
 | Alarms, title | Alarms | Réveils |
 | Alarms, repeat days | Mon–Fri · {station} | Lun–Ven · {station} |
 | Alarms, repeat days | Sat–Sun · {station} | Sam–Dim · {station} |
@@ -910,6 +912,8 @@ which is the reference for the catalogue.
 | Context menu and header of an opened list, banner after adding | Added to end | Ajouté à la fin de la liste |
 | Context menu, banner after Play Next | Plays next | Sera lu ensuite |
 | Context menu, banner after saving to favorites | Saved | Enregistré |
+| Sheet, rest of the menu (added 2026-12-27) | More… | Plus… |
+| Sheet, rest not loaded (added 2026-12-27) | Couldn’t load · Retry | Échec du chargement · Réessayer |
 | Queue, banner after saving the playlist | Playlist saved | Liste enregistrée |
 | Queue, move hint | Tap where to put {title} | Touchez la nouvelle place |
 | Queue, banner when the track of a sheet, a swiped row or a move is lost (added 2026-12-25) | The queue has changed | La file a changé |

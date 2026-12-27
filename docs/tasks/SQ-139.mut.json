@@ -1,0 +1,56 @@
+{
+  "task": "SQ-139",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "last-ring-forgotten",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "from = from.max(f);",
+      "new": "from = from.min(f);",
+      "why": "The last occurrence that rang no longer bounds the search: a clock set back rings the same alarm a second time.",
+      "expect": [
+        "clock_set_back_does_not_ring_the_same_occurrence_twice"
+      ]
+    },
+    {
+      "id": "catch-up-lost-on-a-jump",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "Some(c) if c <= now => c.max(window),",
+      "new": "Some(c) if c <= now => now.max(window),",
+      "why": "Only what is due after this very instant is looked for: an alarm jumped over by a clock set forward is lost without a word.",
+      "expect": [
+        "clock_set_forward_past_the_alarm_rings_within_the_catch_up_window"
+      ]
+    },
+    {
+      "id": "ring-length-on-the-wall-clock",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "let left = r.ends.saturating_sub(self.uptime);",
+      "new": "let left = self.cfg.ring_max.saturating_sub(now.duration_since(r.from).unwrap_or_default());",
+      "why": "The length of a ring follows the clock again: a clock set back then forward while the alarm rings cuts it short.",
+      "expect": [
+        "a_ring_lasts_its_whole_length_when_the_clock_goes_back_and_comes_back"
+      ]
+    },
+    {
+      "id": "own-power-taken-as-a-stop",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "self.uptime.saturating_sub(t) < POWER_ECHO",
+      "new": "self.uptime.saturating_sub(t) >= POWER_ECHO",
+      "why": "The end that our own power command causes on the server is taken as a stop by the human: the snoozed alarm never rings again.",
+      "expect": [
+        "a_clock_set_during_a_snooze_does_not_make_a_stop_of_our_own_power_command"
+      ]
+    },
+    {
+      "id": "last-ring-kept-after-a-set-clock",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "if by_hand && self.last_fired.is_some_and(|f| f > now) {",
+      "new": "if by_hand && self.last_fired.is_some_and(|f| f < now) {",
+      "why": "A clock moved forward past an alarm, then back, leaves its last ring ahead: the alarm the screen announces does not ring.",
+      "expect": [
+        "an_alarm_rung_by_the_buttons_of_the_screen_rings_again_at_its_time"
+      ]
+    }
+  ]
+}

@@ -108,7 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | sq-139-clock-settings | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | 🔨 | the part under the screen; the pages are SQ-142 |
+| [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #112) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -457,11 +457,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Local alarm, left out of SQ-8 (limits in `software/alarm.md`):
   - the knob does not change the alarm volume during a ring: it still sets the LMS volume,
     its banner hidden under the ring screen;
-    `zone_missing` has no reader and the SPEC has no state for it;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;
-  - zone files in the board image (SQ-4); a zone change reaches the alarm only after about
-    5 min (time zone cache of `jiff`): the settings screen should tell the alarm directly;
   - the fallback beeps are computed on the audio thread: measure the cost on the board;
   - `cargo-mutants` misses: the format dispatch and header arithmetic of `decode_sound` and
     the waveform of `beeps` (`melosik-player/src/sound.rs`, 23), `Scheduler::is_snoozed` and
@@ -1049,6 +1046,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a player that turns itself off in a paused group takes with it the members whose "Synchronize
     Power" is on;
   - with LMS away, the end of the buffered music is looked for every 5 s only.
+- Time settings, left out of SQ-139 (reviews in `scratch/SQ-139/`):
+  - `Zones.missing` has no reader: SQ-142 shows it or removes it;
+  - a zone changed over SSH is seen at the next reading of the command only;
+  - a switch asked again while a step waits can put the step before the switch-off it needs: the
+    step is then refused and told as failed;
+  - an alarm can still be missed, untold, when the clock goes back by more than 10 minutes without
+    the screen and the app then restarts within 10 minutes of the last ring; or when its time falls
+    in the fraction of a second between the step and the message about it;
+  - a hung clock command is killed, not the children it started (`network on` starts ntpd).
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

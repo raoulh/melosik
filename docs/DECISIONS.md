@@ -4,6 +4,16 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-55 — An alarm may ring once too often, never be missed (2026-12-27): decided
+The time can now be set by hand, one step at a time. Moved past an alarm, the clock rings it by
+catch-up; moved back, the alarm was taken as already rung and stayed silent at its real time, while
+the screen and the RTC still announced it. From now on a clock set by hand to before the last ring
+forgets that ring, and a clock that goes back otherwise by more than the catch-up window (10
+minutes) no longer counts it. A smaller correction, that of the network time, does not ring an
+answered alarm again. The first network time after its switch on the screen counts as set by
+hand. Reason: between a ring too many and a morning without an alarm, the first is
+the lesser harm. Decided by the session during the review of SQ-139; the human may change it.
+
 ## D-54 — The off view, and the player that turns itself off (2026-12-26): decided
 Off, the Clock grows, the next alarm goes small at the very bottom and the menu key disappears. A
 touch turns the player on and shows the normal Clock. When nothing plays for a while, the player

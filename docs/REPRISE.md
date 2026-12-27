@@ -235,6 +235,9 @@ State as of 2026-12-27.
   [software/ui.md](software/ui.md#about).
   Off, a touch turns the player on; it turns itself off when nothing plays for 5 minutes (SQ-143).
   Its own view comes with SQ-144: [software/ui.md](software/ui.md#turn-off-when-idle).
+  The app reads and changes the zone, the network time and the clock of its device, and an alarm on
+  the screen rings whatever the clock did before (SQ-139); its pages come with SQ-142:
+  [software/architecture.md](software/architecture.md), [software/alarm.md](software/alarm.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -434,6 +437,7 @@ State as of 2026-12-27.
   loud music on battery.
 - SQ-141: the steps of `scratch/SQ-141/notes.md`: About, QR code, long licence texts.
 - SQ-143: the steps of `scratch/SQ-143/notes.md`: touch while off, turn-off after the delay, alarm.
+- SQ-139: the steps of `scratch/SQ-139/notes.md`: zone, clock moved past an alarm and back.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains

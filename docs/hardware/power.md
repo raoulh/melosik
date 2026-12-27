@@ -60,7 +60,10 @@ fuse in an in-line holder on the plus wire. The place and the route are in
 
 The switch of the module cuts BAT and the 5 V together (UPS schematic). In the finished radio it therefore
 turns on the amp and the 5 V behind the USB of the bridge board at the same time: the order "amp first, USB
-next" cannot be kept by hand there. Open point: [supply order](audio.md#usb-to-i2s-bridge).
+next" cannot be kept by hand there. The radio relies on the firmware of the bridge, which holds its lines
+low until the amp is supplied ([supply order](audio.md#bridge-board)). **Not yet checked on the board**: until
+[the bench protocol](../../src/bridge/README.md#supplies-in-any-order) has passed, keep the order, leave the 5V
+and 2×4 connectors of the module free, and do not use the radio closed.
 
 ### Current
 
@@ -264,13 +267,16 @@ terminal of the amp. "No reading" is what the meter shows with its probes in the
 
 **From then on, every time: the amp first, the USB next. To stop: the USB first, the amp next.** The USB-C cable
 goes in the RP2040-Zero only once the amp has its voltage, and comes out before the switch goes off: a bridge
-board powered in front of an amp that is off pushes current into it.
+board powered in front of an amp that is off can push current into it. The rule holds until
+[the bench protocol](../../src/bridge/README.md#supplies-in-any-order) of its firmware has passed.
 
-**This rule can be kept on the table only.** In the assembled radio the USB-C stays plugged behind the screwed
+**It can be kept on the table only.** In the assembled radio the USB-C stays plugged behind the screwed
 drawer, and one switch turns on the amp and the 5 V of the Luckfox, so of the bridge board, at the same time.
-Nothing here settles that conflict: [open point](#battery-to-amp), to be decided before the radio is used
-closed. The first time the bridge board itself
-runs has its own list: [Before the first power-up](../../hw/bridge-board/README.md#before-the-first-power-up).
+The answer is in the firmware ([Battery to amp](#battery-to-amp)), not yet checked on the board: **do not use the
+radio closed before that protocol has passed**.
+
+The first time the bridge board itself runs has its own list:
+[Before the first power-up](../../hw/bridge-board/README.md#before-the-first-power-up).
 
 Before any later work on the terminal, the amp or the fuse: USB out, mains adapter out, switch off, under 1 V
 between pins 1 and 2. If a supply wire has moved, take the fuse out and do steps 7 to 10 again.

@@ -1366,6 +1366,7 @@ mod tests {
 
     mod about;
     mod banner;
+    mod battery;
     pub(crate) mod delete;
     mod hold;
     mod keyboard;

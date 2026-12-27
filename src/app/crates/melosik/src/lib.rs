@@ -5,6 +5,7 @@
 #[cfg(panic = "abort")]
 compile_error!("melosik relies on catching panics: build it with panic = \"unwind\"");
 
+pub mod about;
 pub mod alarm;
 pub mod art;
 pub mod battery;
@@ -13,6 +14,7 @@ pub mod controller;
 pub mod hardware;
 pub mod healthy;
 pub mod identity;
+pub mod idle;
 pub mod keys;
 pub mod knob;
 pub mod logs;

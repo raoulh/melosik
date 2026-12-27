@@ -92,6 +92,25 @@ const SUBSETS: &[Subset] = &[
         weight: 300,
         texts: &["0123456789.:"],
     },
+    Subset {
+        name: "NAME",
+        family: "Cantarell Name",
+        size: 56.0,
+        weight: 700,
+        texts: &["Melosik"],
+    },
+    // The texts of the licences are in English, whatever the language of the screens.
+    Subset {
+        name: "LICENCE",
+        family: "Cantarell Licence",
+        size: 30.0,
+        weight: 300,
+        texts: &[
+            " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+            "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~",
+            "\u{a9}\u{201c}\u{201d}",
+        ],
+    },
 ];
 
 // Every subset also carries the ellipsis Slint draws when a label overflows its box.

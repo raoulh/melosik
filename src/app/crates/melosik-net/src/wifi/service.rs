@@ -1,10 +1,10 @@
 use std::future::pending;
 use std::time::Duration;
 
-use melosik_core::{NetworkCommand, NetworkView, Watch, Wired};
+use melosik_core::{Host, NetworkCommand, NetworkView, Watch, Wired};
 use tokio::select;
 use tokio::sync::mpsc;
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep, sleep_until};
 
 use super::client::Wake;
 use super::{Client, Daemon};
@@ -26,6 +26,7 @@ pub async fn run<D: Daemon>(
     let mut shown = NetworkView {
         wired: wired.as_mut().map(|read| read()),
         wifi: wifi.as_ref().map(|wifi| wifi.view().clone()),
+        host: None,
     };
     post(shown.clone());
     if let Some(wifi) = &mut wifi {
@@ -37,6 +38,7 @@ pub async fn run<D: Daemon>(
         let mut view = NetworkView {
             wired: shown.wired,
             wifi: wifi.as_ref().map(|wifi| wifi.view().clone()),
+            host: None,
         };
         if watched && wired_at <= Instant::now() {
             view.wired = wired.as_mut().map(|read| read());
@@ -63,6 +65,38 @@ pub async fn run<D: Daemon>(
                 }
             }
             () = sleep_until(wired_at), if watched && wired.is_some() => {}
+        }
+    }
+}
+
+/// The same for a computer that manages its network by itself: `host` tells what it uses.
+pub async fn follow_host(
+    mut host: impl FnMut() -> Option<Host> + Send,
+    mut commands: mpsc::Receiver<NetworkCommand>,
+    mut post: impl FnMut(NetworkView) + Send,
+) {
+    let mut shown = host();
+    let view = |host| NetworkView {
+        host,
+        ..NetworkView::default()
+    };
+    post(view(shown));
+    let mut watched = false;
+    loop {
+        select! {
+            command = commands.recv() => match command {
+                Some(NetworkCommand::Watch(watch)) => watched = watch != Watch::Nothing,
+                Some(_) => continue,
+                None => return,
+            },
+            () = sleep(WIRED_POLL), if watched => {}
+        }
+        if watched {
+            let now = host();
+            if now != shown {
+                shown = now;
+                post(view(shown));
+            }
         }
     }
 }

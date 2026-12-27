@@ -5,6 +5,8 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{Ordering, compiler_fence};
 
+use crate::Mac;
+
 /// A Wi-Fi network name: 1 to 32 bytes chosen by whoever set up the access point, in no known
 /// encoding. `Display` is for people; only the bytes identify the network.
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -140,12 +142,21 @@ pub fn wipe(bytes: &mut [u8]) {
     compiler_fence(Ordering::SeqCst);
 }
 
-/// What the screens show. A part the config does not name is `None`; both `None`: the device
-/// has no network of its own to set up.
+/// What the screens show. A part the config does not name is `None`; `wired` and `wifi` both
+/// `None`: the device has no network of its own to set up.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NetworkView {
     pub wired: Option<Wired>,
     pub wifi: Option<Wifi>,
+    /// Read only on a device whose config names neither of the two.
+    pub host: Option<Host>,
+}
+
+/// The interface a computer that manages its network by itself reaches the others through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Host {
+    pub address: IpAddr,
+    pub mac: Option<Mac>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,6 +168,8 @@ pub enum Wired {
     /// `address` is `None` until the network gives one.
     Connected {
         address: Option<IpAddr>,
+        /// The one of the interface.
+        mac: Option<Mac>,
     },
 }
 
@@ -181,6 +194,8 @@ pub struct CurrentWifi {
     /// `None` until a search has found it.
     pub level: Option<Level>,
     pub address: Option<IpAddr>,
+    /// The one this device joined with, which is not always the one of the hardware.
+    pub mac: Option<Mac>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

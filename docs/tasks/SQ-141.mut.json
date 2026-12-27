@@ -1,0 +1,28 @@
+{
+  "task": "SQ-141",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "unprintable-version-shown",
+      "file": "src/app/crates/melosik-core/src/about.rs",
+      "old": "} else if !version.chars().all(|c| c == ' ' || c.is_ascii_graphic()) {",
+      "new": "} else if false {",
+      "why": "A file that is not a version is shown as one: the page says what the device does not say.",
+      "expect": [
+        "a_version_file_holds_one_printable_line",
+        "a_file_without_a_version_gives_none_and_one_log_line"
+      ]
+    },
+    {
+      "id": "long-address-loses-its-end",
+      "file": "src/app/crates/melosik-ui/src/licences.rs",
+      "old": "if is_rule(word) {",
+      "new": "if true {",
+      "why": "An address wider than the page loses its end: the licence text is cut.",
+      "expect": [
+        "a_word_wider_than_the_page_is_cut_and_not_lost",
+        "every_text_is_shown_to_its_last_word"
+      ]
+    }
+  ]
+}

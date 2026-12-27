@@ -806,6 +806,7 @@ async fn settle_in_the_second_track(c: &Client<HyperTransport>, settle: impl Asy
             tokio::time::Instant::now() < deadline,
             "settled at {current:?}, not at 1"
         );
+        eprintln!("settled at {current:?}, not at 1: jumping again");
     }
 }
 

@@ -4,10 +4,10 @@
 use std::time::Duration;
 
 use melosik_core::{
-    AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, ItemMenu, Lane, LmsAction, LmsAlarm,
-    LmsAnswer, LmsFailure, LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept, NowPlaying,
-    PlayMode, QueueSpot, Ringing, SettingChange, SettingsView, SnoozeEnd, Tickets, Track,
-    UiCommand, UiUpdate,
+    About, AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, ItemMenu, Lane, LmsAction,
+    LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept,
+    NowPlaying, PlayMode, QueueSpot, Ringing, SettingChange, SettingsView, SnoozeEnd, Tickets,
+    Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -22,6 +22,7 @@ use crate::{
     TimeData, TrackData,
 };
 
+mod about;
 mod delete;
 mod network;
 mod player_name;
@@ -137,6 +138,8 @@ pub struct Model {
     preview: Option<NightTheme>,
     preview_turns: i32,
     settings: SettingsView,
+    /// None until the device was read.
+    about: Option<About>,
 }
 
 fn theme_label(theme: NightTheme) -> Label {
@@ -209,6 +212,7 @@ impl Model {
             network: NetworkState::default(),
             preview: None,
             preview_turns: 0,
+            about: None,
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -659,6 +663,7 @@ impl Model {
                     keyboard.hide();
                 }
             }
+            UiUpdate::About(about) => self.about = Some(about.clone()),
             UiUpdate::Settings(settings) => {
                 self.lang = settings.language.into();
                 self.settings = settings.clone();
@@ -1073,6 +1078,8 @@ impl Model {
                 .into(),
             language: lang.label(Label::Language).into(),
             language_sub: lang.name().into(),
+            about: lang.label(Label::About).into(),
+            about_sub: lang.label(Label::AboutHint).into(),
             ..Default::default()
         };
         if self.network_there() {
@@ -1108,7 +1115,15 @@ impl Model {
     }
 
     pub fn asleep(&self) -> bool {
-        self.ambient == AmbientView::NightClock
+        matches!(
+            self.ambient,
+            AmbientView::NightClock | AmbientView::OffNight
+        )
+    }
+
+    /// The player is off, and the day Clock takes the first touch as the night one does.
+    pub fn off_by_day(&self) -> bool {
+        self.ambient == AmbientView::OffDay
     }
 
     /// Nothing but a Clock is shown.
@@ -1669,6 +1684,8 @@ mod tests {
         for (ambient, asleep, at_rest) in [
             (AmbientView::NightClock, true, true),
             (AmbientView::DayClock, false, true),
+            (AmbientView::OffNight, true, true),
+            (AmbientView::OffDay, false, true),
             (AmbientView::Awake, false, false),
         ] {
             m.apply(&UiUpdate::Ambient(ambient), S(1));

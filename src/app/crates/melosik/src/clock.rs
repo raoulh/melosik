@@ -12,7 +12,7 @@ use melosik_alarm::{AlarmInput, stepped};
 use melosik_core::{ClockChange, ClockCommand, ClockSettings, ClockStep};
 use melosik_linux::system::RealtimeCpu;
 use tokio::sync::{mpsc, watch};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 use crate::{READ_TIMEOUT, process};
 
@@ -22,6 +22,9 @@ const RUN_LIMIT: Duration = Duration::from_secs(8);
 const REFRESH: Duration = Duration::from_secs(5);
 /// Once the reading failed twice: a command that hangs would otherwise run most of the time.
 const SLOW_REFRESH: Duration = Duration::from_secs(60);
+/// A network time that has not come within this after its switch has no network: it is then waited
+/// for at the slow pace.
+const SYNC_SOON: Duration = Duration::from_secs(300);
 /// The first reading of a start may come before the device is ready.
 const START_TRIES: u32 = 4;
 const START_RETRY: Duration = Duration::from_secs(10);
@@ -153,6 +156,9 @@ struct Service<C, N, P> {
     /// The settings are to be read again now.
     asked: bool,
     status: Option<Status>,
+    /// When a person turned network time on here, kept only while its first time is waited for:
+    /// that one counts as set by hand.
+    network_asked: Option<Instant>,
     failed: Option<ClockChange>,
     /// `failed` was taken by the device, and only the reading after it failed.
     unread: bool,
@@ -188,6 +194,7 @@ async fn run<C, R, N, P>(
         watched: false,
         asked: false,
         status: None,
+        network_asked: None,
         failed: None,
         unread: false,
         posted: None,
@@ -237,17 +244,19 @@ where
                 self.show();
                 continue;
             }
-            let refresh = if self.failures > 1 {
+            let late = self.network_asked.is_some_and(|t| t.elapsed() > SYNC_SOON);
+            let refresh = if self.failures > 1 || (late && !self.watched) {
                 SLOW_REFRESH
             } else {
                 REFRESH
             };
+            let reads = self.watched || self.network_asked.is_some();
             tokio::select! {
                 command = self.commands.recv() => match command {
                     Some(command) => self.take(command),
                     None => return,
                 },
-                () = sleep(refresh), if self.watched => self.asked = true,
+                () = sleep(refresh), if reads => self.asked = true,
             }
         }
     }
@@ -297,6 +306,10 @@ where
             // Even after a failure: a command that ran out of time may have set the clock.
             self.clock_set(true).await;
         }
+        if change == ClockChange::NetworkTime(true) {
+            // Even after a failure, for the same reason: the reading tells whether it is on.
+            self.network_asked = Some(Instant::now());
+        }
         self.failed = done.is_err().then(|| change.clone());
         self.unread = false;
         self.failures = 0;
@@ -342,10 +355,16 @@ where
             ClockChange::NetworkTime(on) => *on == status.network_time,
             ClockChange::Time => false,
         });
+        if !status.network_time {
+            self.network_asked = None;
+        }
         let synced = status.synced;
         let before = self.status.replace(status);
-        if synced && before.is_some_and(|b| !b.synced) {
-            self.clock_set(false).await;
+        if synced {
+            let by_hand = self.network_asked.take().is_some();
+            if by_hand || before.is_some_and(|b| !b.synced) {
+                self.clock_set(by_hand).await;
+            }
         }
         true
     }

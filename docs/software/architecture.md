@@ -659,7 +659,9 @@ then touches no network.
   again: the screens show what the device says, not what was asked.
 - **Nothing runs unasked**: `status` runs at the start, after each change, and every 5 s only as
   long as a page asks (`ClockCommand::Watch`); after two failures in a row, every 60 s until a
-  reading succeeds or a change is asked. So a zone changed outside the app, over SSH for example, is
+  reading succeeds or a change is asked. After network time is turned on from the app, it also runs
+  every 5 s, then every 60 s after 5 minutes, until the network has given the time
+  ([why](alarm.md#time-and-rtc)). So a zone changed outside the app, over SSH for example, is
   seen at the next of these readings only.
 - **Failures.** A call is given up and killed after 8 s. A failed change is logged and told in
   `ClockSettings::failed` until a change succeeds or the device shows it was made after all. A change

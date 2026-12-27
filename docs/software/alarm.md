@@ -586,6 +586,13 @@ rings only when both are on.
   - set by hand from the app, the last ring is forgotten, by whatever gap, and the file says so: an
     alarm that rang because the clock was set past it rings again at its time. So does another alarm
     due in the last `alarm.catch_up_max_min` before the new time, at once;
+  - set by the network just after network time was turned on from the app: the same, once. Set to
+    07:02 by hand, the alarm of 07:00 rings and is stopped; network time turned back on takes the
+    clock back to 06:55, and the alarm rings again at 07:00. This ends at the first time the network
+    gives, also when the clock was already right, or when network time is turned off; an app that
+    restarts forgets it. The app reads the state of the device every 5 s meanwhile, every minute
+    after 5 minutes without a time: an alarm that rang before the correction, and whose time comes
+    again before that reading, does not ring again;
   - moved by anything else (network, a command typed over SSH, the RTC), the last ring still counts
     up to `alarm.catch_up_max_min` ahead of the clock: a small correction does not ring twice an
     alarm just answered, and the next alarm shown is the one after it. Further ahead it no longer

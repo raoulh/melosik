@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+use melosik_alarm::{AlarmAction, AlarmConfig, LocalAlarm, Saved, Scheduler};
 use melosik_core::{AmbientView, ClockField, CommandSink, Mac, ServerTarget, UiCommand, UiUpdate};
 use tokio::task::{JoinHandle, JoinSet};
 
@@ -458,6 +459,105 @@ async fn the_first_network_time_is_told_to_the_alarm() {
         Ok(AlarmInput::ClockSet { by_hand: false })
     );
     assert!(bed.alarm.try_recv().is_err(), "once");
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_the_first_time_after_the_switch_counts_as_set_by_hand() {
+    let mut bed = Bed::new(|_| ());
+    bed.send(ClockCommand::Watch(true)).await;
+    bed.send(ClockCommand::NetworkTime(true)).await;
+    bed.calls().await;
+    for by_hand in [true, false] {
+        assert!(bed.alarm.try_recv().is_err(), "the clock has not moved yet");
+        bed.device(|d| d.synced = true);
+        sleep(REFRESH * 3).await;
+        assert_eq!(bed.alarm.try_recv(), Ok(AlarmInput::ClockSet { by_hand }));
+        assert!(bed.alarm.try_recv().is_err(), "once");
+        bed.device(|d| d.synced = false);
+        sleep(REFRESH * 3).await;
+    }
+
+    // Turned off before any time came, then on by something else.
+    bed.send(ClockCommand::NetworkTime(true)).await;
+    bed.calls().await;
+    bed.send(ClockCommand::NetworkTime(false)).await;
+    bed.calls().await;
+    bed.device(|d| (d.network_time, d.synced) = (true, true));
+    sleep(REFRESH).await;
+    let by_network = AlarmInput::ClockSet { by_hand: false };
+    assert_eq!(bed.alarm.try_recv(), Ok(by_network));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_time_of_the_network_is_waited_for_without_a_page() {
+    let by_hand = Ok(AlarmInput::ClockSet { by_hand: true });
+    let mut bed = Bed::new(|_| ());
+    bed.send(ClockCommand::NetworkTime(true)).await;
+    bed.calls().await;
+    sleep(REFRESH * 3).await;
+    assert_eq!(bed.calls().await, ["status"; 3]);
+    sleep(SYNC_SOON + SLOW_REFRESH).await;
+    bed.calls().await;
+    sleep(SLOW_REFRESH * 3).await;
+    assert_eq!(bed.calls().await, ["status"; 3], "no network");
+    bed.device(|d| d.synced = true);
+    sleep(SLOW_REFRESH).await;
+    assert_eq!(bed.alarm.try_recv(), by_hand);
+    bed.calls().await;
+    sleep(S(3600)).await;
+    assert!(bed.calls().await.is_empty(), "nothing left to wait for");
+
+    // Already right when it is turned on.
+    bed.send(ClockCommand::NetworkTime(true)).await;
+    assert_eq!(bed.calls().await, ["network on", "status"]);
+    assert_eq!(bed.alarm.try_recv(), by_hand);
+    sleep(S(3600)).await;
+    assert!(bed.calls().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_rung_by_the_buttons_rings_again_once_the_network_sets_the_clock_back() {
+    let alarm = LocalAlarm {
+        id: "a".into(),
+        time_s: 7 * 3600,
+        days: (0..7).collect(),
+        enabled: true,
+        repeat: true,
+        volume: None,
+        url: None,
+        station: None,
+        shuffle: None,
+    };
+    let saved = Saved {
+        alarms: vec![alarm],
+        ..Saved::default()
+    };
+    let cfg = AlarmConfig {
+        fallback_delay: S(30),
+        catch_up_max: S(600),
+        snooze: S(540),
+        ring_max: S(3600),
+        volume: 50,
+    };
+    let seven = SystemTime::UNIX_EPOCH + S(NOON.unsigned_abs() - 5 * 3600);
+    let mut scheduler = Scheduler::new(saved, cfg, TimeZone::UTC);
+    scheduler.on_input(AlarmInput::Boot, seven - S(300));
+    let by_hand = AlarmInput::ClockSet { by_hand: true };
+    let rings = AlarmAction::Ringing(true);
+    assert!(scheduler.on_input(by_hand, seven + S(120)).contains(&rings));
+    scheduler.on_input(AlarmInput::Stop, seven + S(120));
+
+    let mut bed = Bed::new(|_| ());
+    bed.send(ClockCommand::NetworkTime(true)).await;
+    bed.calls().await;
+    bed.device(|d| d.synced = true);
+    let mut now = seven - S(300);
+    scheduler.on_input(AlarmInput::Tick, now);
+    sleep(REFRESH).await;
+    now += REFRESH;
+    scheduler.on_input(bed.alarm.recv().await.unwrap(), now);
+    assert_eq!(scheduler.next_deadline(now), Some(seven));
+    assert!(scheduler.on_input(AlarmInput::Tick, seven).contains(&rings));
 }
 
 fn links(alarm: mpsc::Sender<AlarmInput>) -> Links {

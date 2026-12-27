@@ -1055,6 +1055,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the screen and the app then restarts within 10 minutes of the last ring; or when its time falls
     in the fraction of a second between the step and the message about it;
   - a hung clock command is killed, not the children it started (`network on` starts ntpd).
+- `src/app/deny.toml` ignores RUSTSEC-2026-0724 (`zbus`, desktop only): remove the entry when Slint
+  takes `zbus` 6.9 or later. Look at each Slint release.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

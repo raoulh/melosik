@@ -15,6 +15,7 @@ pub mod lines;
 pub mod ring;
 pub mod scan;
 pub mod uac;
+pub mod version;
 pub mod volume;
 pub mod watch;
 

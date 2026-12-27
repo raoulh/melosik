@@ -20,6 +20,7 @@ const PASSWORD: &str = "Soleil-2026";
 const LONGEST: &str = "correct-horse-battery-staple-correct-horse-battery-staple-12345";
 
 /// The keyboard alone, over the player name page: its states are those of any page.
+#[derive(Clone)]
 pub struct KeyboardScene {
     keyboard: Keyboard,
     placeholder: String,

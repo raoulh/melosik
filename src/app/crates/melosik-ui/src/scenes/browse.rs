@@ -10,7 +10,7 @@ use melosik_core::{
 use slint::{Model as _, ModelRc, VecModel};
 
 use super::Art;
-use crate::browse_screen::{BrowseScreen, ThumbPixels, Thumbnails, wire_browse};
+use crate::browse_screen::{BrowseScreen, Thumbnails, wire_browse};
 use crate::covers::Arrived;
 use crate::queue_screen::{QueueScreen, wire_queue};
 use crate::text::Lang;
@@ -81,12 +81,7 @@ impl Thumbnails for Covers {
             .into_iter()
             .filter(|(c, _)| Some(c) != self.missing.as_ref())
             .enumerate()
-            .map(|(i, (c, side))| {
-                let image = art[i % art.len()].render(side);
-                let pixels =
-                    ThumbPixels::clone_from_slice(&image.pixels, image.width, image.height);
-                (c, side, Some(pixels))
-            })
+            .map(|(i, (c, side))| (c, side, art[i % art.len()].thumb(side)))
             .collect()
     }
 }

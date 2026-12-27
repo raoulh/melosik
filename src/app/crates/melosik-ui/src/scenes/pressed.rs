@@ -200,19 +200,21 @@ fn settings_rows() -> [(&'static str, &'static str, Finger); 3] {
     ]
 }
 
-pub(super) fn all() -> Vec<Scene> {
+pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
     PRESSED
         .iter()
         .copied()
         .chain(settings_rows())
         .map(|(name, of, finger)| {
-            let mut scene = super::at_rest()
-                .into_iter()
+            let source = from
+                .iter()
                 .find(|s| s.name == of)
                 .unwrap_or_else(|| panic!("no scene {of}"));
-            scene.name = name;
-            scene.finger = Some(finger);
-            scene
+            Scene {
+                name,
+                finger: Some(finger),
+                ..source.clone()
+            }
         })
         .collect()
 }

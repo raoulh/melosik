@@ -1112,10 +1112,7 @@ pub fn show_scene(
         render::advance_clock(Duration::from_secs(1));
     }
     let sides = cover_sizes(ui, width, height);
-    let covers = scene
-        .art
-        .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
-    set_cover(ui, covers.as_ref());
+    set_cover_pixels(ui, scene.art.and_then(|a| a.covers(sides)).as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
     scenes::modes::rest(ui, &scene.model);
     if let Some(midway) = scene.midway {

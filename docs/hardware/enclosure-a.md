@@ -256,7 +256,7 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 | `a-amp-spacer` | 8.0 × 8.0 × 12.0 | 0.5 | end | none |
 | `a-jack-clamp` | 13.2 × 24.1 × 6.0 | 1.4 | face that touches the plate | none |
 | `a-chamber-back` | 123.1 × 138.6 × 9.5 | 34 | rear face | none |
-| `a-plinth` | 136.0 × 110.0 × 5.0 | 68 | underside | none |
+| `a-plinth` | 136.0 × 110.0 × 5.0 | 69 | underside | none |
 | `a-speaker-ring` | 104.0 × 104.0 × 6.0 | 20 | back | none, 6.2 mm bridges over the screw heads |
 | `a-snooze-pad` | 69.6 × 43.6 × 11.2 | 18 | underside | none, two 7.8 mm bridges |
 | `a-snooze-stop` | 70.0 × 46.0 × 8.2 | 19 | underside | none |
@@ -275,7 +275,7 @@ bed gave a good one with its former edge, a full 14 mm rounding.
 
 The new edge is described [below](#choices-of-the-print).
 
-About 1.47 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
+About 1.46 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
 because its top follows the rounded underside.
 
 Supports of the body, read as the surfaces past 45°. Sliced on 2026-12-24 with tree supports at 30°:

@@ -103,6 +103,7 @@ task file goes to `archive/tasks/`.
 | [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
 | [SQ-132](tasks/SQ-132.md) | UI: the spinners turn | merged (PR #106) | SQ-128 | implementer-light | reviewer, ui-reviewer | ⏸ | human: a spinner turns and the page stays smooth (`scratch/SQ-132/notes.md`) |
 | [SQ-131](tasks/SQ-131.md) | The menu of an item opens at once, a slow LMS no longer empties the lists | sq-131-item-menu | SQ-125, SQ-132 | implementer | reviewer, ui-reviewer | 📋 | before SQ-121, same files; never `trackinfo` on the human's server |
+| [SQ-137](tasks/SQ-137.md) | The app knows the state of its battery, and tells its UI | merged (PR #108) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: states of the battery on the board, with loud music too (`scratch/SQ-137/notes.md`) |
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
@@ -997,6 +998,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     reached while the app starts 2 s after the end of the rise, margin to measure on the board;
   - `bin/README.md`: `image_check` and `update_scripts` do not name the backlight checks (needs a
     proposal).
+- Buttons on the SARADC: with nothing wired to header 2 pin 8 the input floats and reads as presses
+  (36 of snooze in 20 s on the bench, some of standby at the start). The night Clock never shows and
+  an alarm would snooze itself. A lead that comes loose in the radio would do the same:
+  - `hardware/controls.md`, "Buttons": say it, with the resistor to fit before any trial at night;
+  - to decide: whether the app ignores a key pressed again and again without a pause.
 - Standby, left out of SQ-134 (reviews in `scratch/SQ-134/`):
   - `UiCommand::Standby` has no screen that sends it yet: the menu key of D-54 will;
   - a power off from another controller ends a snooze: ask the human whether they accept it;
@@ -1023,6 +1029,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - an opened album and the queue show skeletons without a spinner while they load, against the
     SPEC;
   - a spinner seen during a slide or behind a dialog stands still.
+- State of the battery, left out of SQ-137 (reviews in `scratch/SQ-137/`):
+  - no hysteresis around +50 mA: Charging and Mains may alternate at the end of a charge;
+  - the -10 mA bound is close to the offset of the INA219: a full battery on the charger may read as
+    on battery;
+  - `low` may come back near its bound when loud music stops and starts again;
+  - the percent is a straight line between `empty_mv` and `full_mv`: to correct after a full
+    discharge;
+  - a gauge plugged in after the start is not bound by the kernel: nothing asks for it.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

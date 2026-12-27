@@ -1015,10 +1015,26 @@ async fn the_queue_is_moved_removed_and_cleared_by_index() {
     let play = command(&album, ActionKind::Play);
     run(&c, &play).await;
     queue_is(&c, "play", &[A, B, C, D], Some(0)).await;
+    // LMS can take a start reported after a jump for the one of the new track, then skip that
+    // track at its own start. It pauses only once a start is in, so each jump follows a pause.
+    pause(&c).await;
     done(&c, LmsAction::QueuePlay(1)).await;
     queue_is(&c, "jump", &[A, B, C, D], Some(1)).await;
     mode_is(&c, "jump", PlayMode::Play).await;
-    pause(&c).await;
+    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+    loop {
+        pause(&c).await;
+        let current = queue(&c).await.current;
+        if current == Some(1) {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "paused at {current:?}, not at 1"
+        );
+        done(&c, LmsAction::QueuePlay(1)).await;
+        mode_is(&c, "jump again", PlayMode::Play).await;
+    }
 
     let moves = [
         ("up over the current", 3, 0, [D, A, B, C], 2),
@@ -1037,6 +1053,7 @@ async fn the_queue_is_moved_removed_and_cleared_by_index() {
 
     run(&c, &play).await;
     queue_is(&c, "play again", &[A, B, C, D], Some(0)).await;
+    pause(&c).await;
     done(&c, LmsAction::QueuePlay(2)).await;
     queue_is(&c, "jump", &[A, B, C, D], Some(2)).await;
     mode_is(&c, "jump", PlayMode::Play).await;
@@ -1052,6 +1069,7 @@ async fn the_queue_is_moved_removed_and_cleared_by_index() {
     queue_is(&c, "remove the current, last", &[B], Some(0)).await;
     mode_is(&c, "remove the current, last", PlayMode::Play).await;
 
+    pause(&c).await;
     run(&c, &play).await;
     queue_is(&c, "play again", &[A, B, C, D], Some(0)).await;
     mode_is(&c, "play again", PlayMode::Play).await;

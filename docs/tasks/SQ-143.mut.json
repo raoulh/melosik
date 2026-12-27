@@ -1,0 +1,59 @@
+{
+  "task": "SQ-143",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "idle-power-off-cuts-the-music",
+      "file": "src/app/crates/melosik/src/power.rs",
+      "old": "PowerPress::Idle if !self.on || self.has_music() => return,",
+      "new": "PowerPress::Idle if !self.on => return,",
+      "why": "The player never turns itself off while something plays or may be about to play.",
+      "expect": [
+        "the_idle_count_yields_to_the_music_and_to_the_alarm",
+        "a_player_nobody_uses_is_turned_off_unless_it_plays"
+      ]
+    },
+    {
+      "id": "kept-idle-power-off-leaves-before-lms-says-what-plays",
+      "file": "src/app/crates/melosik/src/power.rs",
+      "old": "AlarmPhase::Quiet => self.by == By::Idle && self.playing != Some(false),",
+      "new": "AlarmPhase::Quiet => self.by == By::Idle && self.playing == Some(true),",
+      "why": "A power off kept while LMS was away waits until LMS says that nothing plays, or it cuts music started elsewhere.",
+      "expect": [
+        "an_idle_power_off_kept_for_lms_waits_for_what_it_plays"
+      ]
+    },
+    {
+      "id": "touch-starts-the-music",
+      "file": "src/app/crates/melosik/src/power.rs",
+      "old": "true if pressed && !self.kept => PowerOrder::On,",
+      "new": "true if !self.kept => PowerOrder::On,",
+      "why": "A touch turns the player on without resuming the music; only the button may resume it.",
+      "expect": [
+        "a_touch_turns_the_player_on_once_and_without_music",
+        "a_burst_of_touches_turns_the_player_on_once_and_without_music"
+      ]
+    },
+    {
+      "id": "touch-on-the-off-view-acts",
+      "file": "src/app/crates/melosik-core/src/night.rs",
+      "old": "(self.asleep || self.off()) && !self.ringing",
+      "new": "self.asleep && !self.ringing",
+      "why": "By day too, the first touch on the off view is spent on turning the player on.",
+      "expect": [
+        "a_touch_while_off_asks_for_the_player_and_shows_it_once_on",
+        "standby_shows_the_day_clock_by_day_without_a_level_of_its_own"
+      ]
+    },
+    {
+      "id": "snooze-does-not-hold-the-count",
+      "file": "src/app/crates/melosik/src/idle.rs",
+      "old": "|| self.snoozed.borrow().is_some()",
+      "new": "",
+      "why": "The player does not turn itself off during a snooze: the power off would end the alarm in LMS.",
+      "expect": [
+        "an_alarm_holds_the_count_until_it_is_over_snoozes_included"
+      ]
+    }
+  ]
+}

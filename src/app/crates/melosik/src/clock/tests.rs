@@ -152,6 +152,40 @@ fn settings(zone: &str, network_time: bool, failed: Option<ClockChange>) -> Opti
     })
 }
 
+/// A zone one hour ahead of UTC all year, as a version 1 TZif file.
+fn tzif() -> Vec<u8> {
+    let mut file = b"TZif".to_vec();
+    file.resize(20, 0);
+    // UT and standard indicators, leap seconds, transitions, local time types, name bytes.
+    for count in [0u32, 0, 0, 0, 1, 4] {
+        file.extend(count.to_be_bytes());
+    }
+    file.extend(3600i32.to_be_bytes());
+    file.extend([0, 0]);
+    file.extend(b"CET\0");
+    file
+}
+
+#[test]
+fn a_name_behind_a_linked_folder_is_found_in_the_posix_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let posix = folder.path().join("posix");
+    std::fs::create_dir_all(posix.join("Europe")).unwrap();
+    std::fs::write(posix.join("Europe/Paris"), tzif()).unwrap();
+    std::os::unix::fs::symlink("posix/Europe", folder.path().join("Europe")).unwrap();
+    let system = TimeZoneDatabase::from_dir(folder.path()).unwrap();
+    assert!(system.get("Europe/Paris").is_err(), "the trap is gone");
+
+    let zone = find_zone("Europe/Paris", &system, &posix).unwrap();
+    assert_eq!(zone.iana_name(), Some("Europe/Paris"));
+    assert_eq!(zone.to_offset(Timestamp::UNIX_EPOCH), jiff::tz::offset(1));
+
+    for posix in [posix.as_path(), &folder.path().join("absent")] {
+        let error = find_zone("Europe/Nowhere", &system, posix).unwrap_err();
+        assert!(error.to_string().contains("Europe/Nowhere"), "{error}");
+    }
+}
+
 #[test]
 fn a_status_is_three_known_lines_in_any_order() {
     let full = Status {

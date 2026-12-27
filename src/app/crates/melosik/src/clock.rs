@@ -3,11 +3,12 @@
 
 use std::collections::VecDeque;
 use std::future::Future;
+use std::path::Path;
 use std::pin::pin;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use jiff::tz::TimeZone;
+use jiff::tz::{self, TimeZone, TimeZoneDatabase};
 use melosik_alarm::{AlarmInput, stepped};
 use melosik_core::{ClockChange, ClockCommand, ClockSettings, ClockStep};
 use melosik_linux::system::RealtimeCpu;
@@ -29,6 +30,7 @@ const SYNC_SOON: Duration = Duration::from_secs(300);
 const START_TRIES: u32 = 4;
 const START_RETRY: Duration = Duration::from_secs(10);
 const STATUS: &str = "status";
+const POSIX_ZONES: &str = "/usr/share/zoneinfo/posix";
 
 pub struct Links {
     /// Where the zone the device names goes, `None` when the zone files do not know it.
@@ -374,7 +376,9 @@ where
             return;
         }
         let wanted = name.to_owned();
-        let read = tokio::task::spawn_blocking(move || TimeZone::get(&wanted));
+        let read = tokio::task::spawn_blocking(move || {
+            find_zone(&wanted, tz::db(), Path::new(POSIX_ZONES))
+        });
         // A read that hangs tells nothing about the name: asked again at the next reading.
         if let Ok(Ok(zone)) = timeout(READ_TIMEOUT, read).await {
             if let Err(error) = &zone {
@@ -398,6 +402,16 @@ where
             self.posted = settings;
         }
     }
+}
+
+/// Buildroot keeps the zone files under `posix/` and links the folders above to them, and jiff
+/// does not list the names behind a linked folder.
+fn find_zone(name: &str, system: &TimeZoneDatabase, posix: &Path) -> Result<TimeZone, jiff::Error> {
+    system.get(name).or_else(|unknown| {
+        TimeZoneDatabase::from_dir(posix)
+            .and_then(|posix| posix.get(name))
+            .map_err(|_| unknown)
+    })
 }
 
 /// The command takes whole seconds: cut, every step would lose half of one.

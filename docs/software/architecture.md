@@ -646,8 +646,10 @@ then touches no network.
 - **One zone for the process.** `zone.rs` holds it in a `watch`; the Clock, the night hours and the
   alarm read this one and never ask the system, so they cannot disagree, and the UI thread reads no
   file. It is the zone the device names through its command when there is one, otherwise the
-  system's, read every minute. A name the zone files do not know is logged once and the system's
-  zone is used.
+  system's, read every minute. The name is looked up in the system's zone database, then in
+  `/usr/share/zoneinfo/posix`: Buildroot keeps the files there and links to them, and `jiff` does
+  not list the names behind a linked folder. A name found in neither is logged once and the
+  system's zone is used.
 - **The device has the settings only through a command**, `system.clock_command`
   ([config.md](config.md)); the board's is described in [system.md](system.md). `clock.rs` adds the
   verb and the value as arguments, never through a shell. Without this key no process is ever

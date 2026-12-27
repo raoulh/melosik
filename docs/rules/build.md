@@ -6,7 +6,8 @@
 | `bin/build <worktree> [-jN]` | agents | build, filtered errors, full log in `scratch/logs/` |
 | `bin/test <worktree> [test…]` | agents | tests (all, or the named ones) |
 | `bin/fmt <worktree>` | agents | formats `src/app` in place |
-| `bin/verify <worktree>` | orchestrator, in the background | build + tests + advisories (+ mutants if `mutation: true`); `scratch/verify/melosik-<sha>/summary.md`; nothing is redone if the SHA is already verified |
+| `bin/verify <worktree>` | orchestrator, in the background | build + tests + LMS bench + advisories (+ mutants); `scratch/verify/melosik-<sha>/summary.md`; nothing is redone if the SHA is already verified |
+| `bin/verify --report <worktree>` | orchestrator, in the background | the same, then tells GitHub the result, which the merge waits for (`rules/merge.md`) |
 
 A subagent runs bin/build and bin/test in the foreground, in a single call (timeout up to
 600000). A build that exceeds the tool timeout is not relaunched: `STATUS: waiting` with the
@@ -20,19 +21,24 @@ container name.
 | `src/system/` (Buildroot, kernel) | Luckfox SDK container, to be created by SQ-4 |
 | `hw/cad/` (enclosure model) | CAD container built from `hw/cad/Dockerfile` (build123d, locked packages), `bin/lib/cad.sh` |
 | Acoustic simulation | container, to be created by the task that needs it |
+| `shellcheck` | its own image, pinned by digest (`bin/lib/tests.sh`) |
 | Test LMS | LMS bench: `lmscommunity/lyrionmusicserver` pinned by digest, and `src/container/bench/` (squeezelite, library tools), started by `bin/lib/lms_bench.sh` ([tests.md](../software/tests.md#lms-bench)) |
 
-Nothing is installed on the host without the human. Exception: `python3` and `shellcheck`,
-already present.
+Nothing is installed on the host without the human. Exception: `python3`, already present.
 
 ## Parallelism
 Host: 64 cores, 62 GB of RAM. `-j16` by default (`SQ_JOBS`, or `bin/build <wt> -jN`): four
-heavy builds at the same time fill the cores, so at most four Rust builds or verifies run
-together, and at most two Buildroot or SDK builds (each takes several GB of disk and RAM).
+heavy builds at the same time fill the cores, so at most four Rust builds run together, and at
+most two Buildroot or SDK builds (each takes several GB of disk and RAM).
 The Rust image is built once per Dockerfile version, under a lock, and shared; each worktree
 has its own Cargo target dir in `scratch/cache/target/<worktree>/`, so a second build without
-change compiles nothing. A verify with mutants runs four mutant workers of `-j16` each: count
-it as four builds. No wall-clock measurement is valid under
+change compiles nothing.
+
+`bin/verify` runs its steps side by side on three quarters of the cores and leaves the last
+quarter free: one verify at a time, and count it as four builds. The LMS bench has a quarter for
+itself, but its results are only sure when no other build runs on those cores.
+
+No wall-clock measurement is valid under
 load: count events (rendered frames, samples) rather than milliseconds when a test measures
 performance on the host.
 

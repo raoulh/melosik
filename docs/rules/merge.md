@@ -1,20 +1,43 @@
 # Merge
 
-`main` moves only through a PR whose CI is green on its head (D-32): the two jobs, `verify`
-and `lms-bench`. `main` is protected on GitHub: both checks are required, the branch must
-contain the latest `main`, no direct or force push, administrators included. The session
-merges; the local `bin/verify` is not a merge condition, it stays the tool to reproduce a red
-CI run.
+`main` moves only through a PR whose check `merge-gate` is green on its head (D-32, D-58). One of
+two results makes it green: `bin/verify --report` on that exact commit on the PC, or the full CI
+(jobs `verify` and `lms-bench`). `main` is protected on GitHub: `merge-gate` is required, the
+branch must contain the latest `main`, no direct or force push, administrators included. The
+session merges. After each merge the CI runs everything on `main`.
 
 ## Conditions (all)
 1. Review closed: APPROVE from every reviewer requested by the task file, or blocking points
    fixed and reviewed. The approval covers the task's own diff: a merge of `main` without
    conflict keeps it, while a merge whose conflicts were resolved by hand, or a new task
    commit, needs a short re-review of that part on the new SHA.
-2. CI green on the PR head, both jobs (`rtk proxy gh pr checks <n>`). The CI runs the full
-   check on the head of the PR, not on its merge with `main`.
+2. `merge-gate` green on the PR head (`rtk proxy gh pr checks <n>`). The head of the PR is
+   verified, not its merge with `main`.
 3. Branch up to date with `main` (GitHub enforces it). Any new commit, a merge of `main`
-   included, runs the CI again.
+   included, is verified again.
+4. The last CI run of `main` is not red. Red: no merge but the one that fixes it. Still
+   running: the merge may go on.
+
+## Who verifies
+| PR | Verified by |
+|---|---|
+| `sq-*` branch, PC on | the PC: the orchestrator runs `bin/verify`, then `--report` |
+| `sq-*` branch, PC off | the full CI, which starts by itself |
+| from someone else | the full CI only; its branch never runs on the PC, since `bin/` runs on the host |
+| changes `.github/workflows/` or a script the CI calls (`bin/lib/ci.sh`, `bin/lib/pr_gate.py`) | the full CI: verify on the PC without `--report` |
+
+With the PC:
+- PR not open yet: commit, push, `bin/verify --report <worktree>`, then open the PR. A push
+  without a PR starts no CI. The CI of the PR finds the result and skips its two long jobs.
+- PR already open: a push starts the CI, which waits two minutes for the PC, then runs in full.
+  So commit, `bin/verify <worktree>`, push, then `--report` at once, which reuses the result.
+  Add `--no-bench` to the first run when every changed path is in the list of
+  `bin/lib/bench_rule.sh`.
+- Result told too late: `gh run cancel <run>`, then `gh run rerun <run>` once it has stopped.
+- A PR that changes `bin/` is verified by its own copy, `<worktree>/bin/verify`; another copy
+  refuses.
+- A red result of the PC keeps the gate red, even with a green CI. If the cause was the PC
+  itself (disk, network), move `scratch/verify/melosik-<sha>/` aside and run `--report` again.
 
 ## Board protocol
 A task that touches the board is merged once everything is green on the host. It stays ⏸ on
@@ -26,7 +49,7 @@ task, not a revert of the merge.
   that merge is a task-branch push, allowed without asking (`rules/routing.md`).
 - The orchestrator writes the closing commit (board row removed, `REPRISE.md`, task file
   moved to `docs/archive/tasks/`, a line in `DECISIONS.md` if the merge settled something) as
-  the last commit of the PR, before its final CI. It is made in the task worktree
+  the last commit of the PR, verified like any other. It is made in the task worktree
   (`.wt/SQ-<n>-melosik/docs/`), staged and committed with `git -C`.
 - `gh pr merge <n> --merge --delete-branch`: a merge commit, no squash, so that the local
   `main` follows `origin/main` by fast-forward.

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use melosik_core::{
-    AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm,
+    About, AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm,
     LmsAnswer, LmsFailure, LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept, NowPlaying,
     PlayMode, Ringing, SettingChange, SettingsView, SnoozeEnd, Tickets, Track, UiCommand, UiUpdate,
 };
@@ -21,6 +21,7 @@ use crate::{
     TimeData, TrackData,
 };
 
+mod about;
 mod delete;
 mod network;
 mod player_name;
@@ -136,6 +137,8 @@ pub struct Model {
     preview: Option<NightTheme>,
     preview_turns: i32,
     settings: SettingsView,
+    /// None until the device was read.
+    about: Option<About>,
 }
 
 fn theme_label(theme: NightTheme) -> Label {
@@ -208,6 +211,7 @@ impl Model {
             network: NetworkState::default(),
             preview: None,
             preview_turns: 0,
+            about: None,
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -658,6 +662,7 @@ impl Model {
                     keyboard.hide();
                 }
             }
+            UiUpdate::About(about) => self.about = Some(about.clone()),
             UiUpdate::Settings(settings) => {
                 self.lang = settings.language.into();
                 self.settings = settings.clone();
@@ -1070,6 +1075,8 @@ impl Model {
                 .into(),
             language: lang.label(Label::Language).into(),
             language_sub: lang.name().into(),
+            about: lang.label(Label::About).into(),
+            about_sub: lang.label(Label::AboutHint).into(),
             ..Default::default()
         };
         if self.network_there() {

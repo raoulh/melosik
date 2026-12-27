@@ -356,6 +356,9 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
     }
     at_least(raw.log.metrics_interval_s, 1).map_err(|e| err("log.metrics_interval_s", e))?;
     at_least(raw.system.watchdog_s, MIN_WATCHDOG_S).map_err(|e| err("system.watchdog_s", e))?;
+    if let Some(file) = &raw.system.version_file {
+        must_be_absolute(file).map_err(|e| err("system.version_file", e))?;
+    }
     let display = raw.display.map(|d| display(d, &err)).transpose()?;
     let inputs = inputs::resolve(raw.inputs, &file)?;
     if display.is_none() {

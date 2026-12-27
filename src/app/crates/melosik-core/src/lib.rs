@@ -1,6 +1,7 @@
 //! Shared types: messages between threads, models shown by the UI, player identity, `Clock`.
 //! One module per domain, so that each task edits only its own file.
 
+pub mod about;
 pub mod alarm;
 pub mod clock;
 pub mod command;
@@ -16,6 +17,7 @@ pub mod server;
 pub mod ui;
 pub mod waveform;
 
+pub use about::*;
 pub use alarm::*;
 pub use clock::*;
 pub use command::*;

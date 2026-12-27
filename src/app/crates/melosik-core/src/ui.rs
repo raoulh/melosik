@@ -1,5 +1,5 @@
 use crate::{
-    ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NetworkCommand, NetworkView,
+    About, ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NetworkCommand, NetworkView,
     NextAlarm, NowPlaying, QueuePage, ServerCommand, ServerView, SnoozeEnd, Ticket, Waveform,
     WaveformKey,
 };
@@ -176,6 +176,8 @@ pub enum UiUpdate {
     NextAlarm(Option<NextAlarm>),
     /// The network link is up; down, the clock keeps running and shows a banner.
     Network(bool),
+    /// Posted once: nothing of it changes while the app runs.
+    About(About),
     /// The wired and Wi-Fi networks, whole after each change.
     Networks(NetworkView),
     Server(ServerView),

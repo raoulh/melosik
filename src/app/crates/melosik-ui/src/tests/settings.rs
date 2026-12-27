@@ -2,36 +2,13 @@
 
 use super::slide::{refresh, rest};
 use super::*;
+pub(super) use crate::scenes::settings::Setting;
+use crate::scenes::settings::{self, GROUPS, ROW_H, TITLE_H, VIEW_H, VIEW_TOP};
 use slint::platform::WindowEvent;
 
-/// A row of the page, by its name: its place depends on the rows above it and on the scroll.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Setting {
-    Night,
-    Volume,
-    Waveform,
-    Network,
-    Server,
-    Player,
-    Language,
-}
-
-/// The rows of each title, from top to bottom. The one place to change when a row is added.
-const GROUPS: [&[Setting]; 4] = [
-    &[Setting::Night],
-    &[Setting::Volume, Setting::Waveform],
-    &[Setting::Network, Setting::Server, Setting::Player],
-    &[Setting::Language],
-];
-
-const VIEW_TOP: f32 = 88.0;
-const VIEW_H: f32 = 632.0;
 const VIEW_BANNER_H: f32 = 510.0;
-const TITLE_H: f32 = 56.0;
-const ROW_H: f32 = 90.0;
 /// Between the text of a row and its switch or chevron.
 const ROW_X: f32 = 300.0;
-const SWITCH_X: f32 = 636.0;
 const MENU_ENTRY: (f32, f32) = (360.0, 620.0);
 
 fn there(ui: &AppWindow, row: Setting) -> bool {
@@ -48,18 +25,15 @@ fn view_h(ui: &AppWindow) -> f32 {
 
 /// Top of `row` in the content, and the height of the whole content.
 fn placed(ui: &AppWindow, row: Setting) -> (Option<f32>, f32) {
-    let mut top = None;
-    let mut y = 0.0;
-    for group in GROUPS {
-        y += TITLE_H;
-        for &other in group.iter().filter(|other| there(ui, **other)) {
-            if other == row {
-                top = Some(y);
-            }
-            y += ROW_H;
-        }
-    }
-    (top, y)
+    settings::placed(row, there(ui, Setting::Network))
+}
+
+/// Middle of `row` where it is now, at scale 1, in sight or not.
+pub(super) fn settings_row_as_is(ui: &AppWindow, row: Setting) -> (f32, f32) {
+    let top = placed(ui, row).0;
+    let top = top.unwrap_or_else(|| panic!("no {row:?} row"));
+    let y = VIEW_TOP + top + ui.get_settings_scroll() + ROW_H / 2.0;
+    (ROW_X, y)
 }
 
 fn furthest(ui: &AppWindow) -> f32 {
@@ -68,8 +42,7 @@ fn furthest(ui: &AppWindow) -> f32 {
 
 /// Middle of `row`, at scale 1. The list is scrolled as little as shows the row whole.
 pub(super) fn settings_row(ui: &AppWindow, row: Setting) -> (f32, f32) {
-    let top = placed(ui, row).0;
-    let top = top.unwrap_or_else(|| panic!("no {row:?} row")) + ui.get_settings_scroll();
+    let top = settings_row_as_is(ui, row).1 - ROW_H / 2.0 - VIEW_TOP;
     let by = (-top).max(0.0) + (view_h(ui) - top - ROW_H).min(0.0);
     if by != 0.0 {
         assert_eq!(ui.get_page(), Page::Settings);
@@ -125,6 +98,7 @@ fn page_of(row: Setting) -> Option<Page> {
         Setting::Server => Some(Page::Server),
         Setting::Player => Some(Page::PlayerName),
         Setting::Language => Some(Page::Language),
+        Setting::About => Some(Page::About),
     }
 }
 
@@ -157,7 +131,7 @@ fn each_row_opens_its_page_from_the_top_and_from_the_end() {
 
 #[test]
 fn the_waveform_row_and_its_switch_answer_once_scrolled() {
-    for x in [ROW_X, SWITCH_X] {
+    for x in [ROW_X, SWITCH.0] {
         let (ui, _model, sink) = alarms_with_sink("settings");
         to_end(&ui);
         let y = settings_row(&ui, Setting::Waveform).1;
@@ -175,10 +149,8 @@ fn the_waveform_row_and_its_switch_answer_once_scrolled() {
 #[test]
 fn the_rows_follow_the_scale_of_the_screen() {
     let small = 480.0 / 720.0;
-    for (scrolled, row, y) in [
-        (false, Setting::Server, 571.0),
-        (true, Setting::Language, 675.0),
-    ] {
+    for (scrolled, row) in [(false, Setting::Server), (true, Setting::About)] {
+        let y = settings::middle(row, false, scrolled);
         let ui = offscreen_window().unwrap();
         let mut scene = scene_named("settings");
         scene.settings_end = scrolled;
@@ -278,8 +250,8 @@ fn the_list_comes_back_where_it_was_and_starts_at_the_top_from_the_menu() {
         let (kept, shot) = (ui.get_settings_scroll(), rest(&ui));
         assert!(kept < 0.0 && kept > furthest(&ui), "{kept}");
         // Tapped where it shows, whole or not.
-        let y = VIEW_TOP + placed(&ui, row).0.unwrap() + kept + ROW_H / 2.0;
-        tap(&ui, ROW_X, y);
+        let (x, y) = settings_row_as_is(&ui, row);
+        tap(&ui, x, y);
         ui.invoke_end_slide();
         assert_eq!(Some(ui.get_page()), page_of(row));
         rest(&ui);
@@ -330,19 +302,19 @@ fn the_mark_goes_from_the_top_to_the_bottom_of_the_view() {
     }
 }
 
+/// A finger cannot pull the list past an end: its position is set there.
 #[test]
-fn the_mark_stays_in_the_view_of_a_list_pulled_past_an_end() {
+fn the_mark_stays_in_the_view_when_the_list_is_set_past_an_end() {
     let (ui, _model, _sink) = alarms_with_sink("settings-not-kept");
     ui.set_has_backdrop(false);
-    let at_top = mark(&ui);
-    drag(&ui, 160.0, 560.0);
-    assert_eq!(mark(&ui), at_top);
-    release(&ui, (ROW_X, 560.0));
-    held_for(2000);
-    to_end(&ui);
-    let at_end = mark(&ui);
-    drag(&ui, 560.0, 160.0);
-    assert_eq!(mark(&ui), at_end);
+    let end = furthest(&ui);
+    for (at, past) in [(0.0, 150.0), (end, end - 150.0)] {
+        ui.set_settings_scroll(at);
+        let expected = mark(&ui);
+        ui.set_settings_scroll(past);
+        assert_eq!(mark(&ui), expected, "{past}");
+        assert_scroll(&ui, past);
+    }
 }
 
 #[test]

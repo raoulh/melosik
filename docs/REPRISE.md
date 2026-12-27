@@ -230,6 +230,8 @@ State as of 2026-12-27.
   [software/ui.md](software/ui.md#browse-screen).
   The app follows the state of its battery and tells its UI, which draws nothing of it yet (SQ-137):
   [software/architecture.md](software/architecture.md#battery).
+  Settings has its About page, with the licences of what the app contains (SQ-141):
+  [software/ui.md](software/ui.md#about).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -427,6 +429,7 @@ State as of 2026-12-27.
 - SQ-132: the steps of `scratch/SQ-132/notes.md`: a list that loads slowly, spinner and slides.
 - SQ-137: the steps of `scratch/SQ-137/notes.md`: charger unplugged and plugged, module removed,
   loud music on battery.
+- SQ-141: the steps of `scratch/SQ-141/notes.md`: About, QR code, long licence texts.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -575,10 +578,9 @@ State as of 2026-12-27.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, next: SQ-131 (menu of an item) and SQ-121 (search), one after the other: they change the
-  same files.
+- Code, in progress: SQ-131 (menu of an item), then SQ-121 (search): they change the same files.
 - Code of the rounds 11 to 14, one task each, to write from the SPEC: brightness and night, date and
-  time, About, the battery on screen, the off view.
+  time, the battery on screen, the off view.
 - Code of the rounds 12 to 18: the square menu, then the wide layouts, in the order of the last
   table of [SPEC-wide.md](design/ui/SPEC-wide.md); the item menu and the search come first.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.

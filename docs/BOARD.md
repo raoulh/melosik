@@ -781,8 +781,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     from its status line;
   - an Amp4 at −9.5 dBFS can reach 14 W by its datasheet: measure its level first (`audio.md`);
   - step 17 of the first power-up (Amp4) does not recall `PCM` at −16 dB for a file played from the PC;
-- `lms_bench`, `the_queue_is_moved_removed_and_cleared_by_index`: failed once in the CI on a branch
-  that touches no code (2026-12-24): the short tracks end before the move on a loaded host.
 - Choices of the human in the enclosure, left out of SQ-111:
   - clearances of 1.00 to 1.06 mm on assumed sizes (AMP Pro beside the bridge board, jack twice, feet,
     Luckfox, standby circuit): no margin for the print, to look at again with the measured sizes;

@@ -228,9 +228,10 @@ One command of the image, run as root, reads and changes the time settings of th
 | `set <seconds>` | sets the clock to this Unix time (UTC, 2020 to 2099), then the RTC; refused while the network time is on |
 
 The exit code is 0 when the call is done. Otherwise it is not 0, one line on stderr says why, and
-nothing has changed. If only the RTC fails, `set` says so on stderr and still returns 0: the clock
-is right until the next power cut. A call ends within 5 s, with or without a network; a second call
-at the same time waits up to 1 s, then is refused. `status` never waits.
+nothing has changed. If only the RTC fails, `set` says so on stderr and in the system log
+(`melosik-clock`) and still returns 0: the clock is right until the next power cut. A call ends
+within 5 s, with or without a network; a second call at the same time waits up to 1 s, then is
+refused. `status` never waits.
 
 | File | Content |
 |---|---|

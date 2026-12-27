@@ -285,18 +285,19 @@ impl Scheduler {
 }
 pub enum AlarmInput  { Tick, Boot, Player { playing: bool }, Server { connected: bool },
                        Synced(Vec<LocalAlarm>), Snooze, Stop, RtcFailed,
-                       Zone(jiff::tz::TimeZone), ClockSet }
+                       Zone(jiff::tz::TimeZone), ClockSet { by_hand: bool } }
 pub enum AlarmAction { PlayLocal { volume: u8 }, StopLocal, Ringing(bool),
                        SetRtcWake(SystemTime), ClearRtcWake, Persist }
 ```
 
 The rules are in [alarm.md](alarm.md). The time zone crate is `jiff`; the zone is the
-one of the process ([Time settings and time zone](#time-settings-and-time-zone)). In the binary, `alarm::spawn` feeds the scheduler every
-second from the system clock, the engine's `stream_playing` flag and the server address
-published by SlimProto (`PlayerLink.connected: watch::Sender<Option<Ipv4Addr>>`), reads the
-server alarms over JSON-RPC, and owns the RTC. The local sound is a `LocalSound { rate,
-channels, samples, gain, ramp }` decoded once by `melosik_player::decode_sound` on the
-blocking pool and looped by the engine.
+one of the process ([Time settings and time zone](#time-settings-and-time-zone)). In the
+binary, `alarm::spawn` feeds the scheduler every second from the system clock, the engine's
+`stream_playing` flag and the server address published by SlimProto
+(`PlayerLink.connected: watch::Sender<Option<Ipv4Addr>>`), reads the server alarms over
+JSON-RPC, and owns the RTC. The local sound is a `LocalSound { rate, channels, samples, gain,
+ramp }` decoded once by `melosik_player::decode_sound` on the blocking pool and looped by the
+engine.
 
 **`melosik-ui`**
 
@@ -647,11 +648,13 @@ then touches no network.
   month, and an hour skipped by daylight saving moves on. After each change the settings are read
   again: the screens show what the device says, not what was asked.
 - **Nothing runs unasked**: `status` runs at the start, after each change, and every 5 s only as
-  long as a page asks (`ClockCommand::Watch`). So a zone changed outside the app, over SSH for
-  example, is seen at the next of these readings only.
+  long as a page asks (`ClockCommand::Watch`); after two failures in a row, every 60 s until a
+  reading succeeds or a change is asked. So a zone changed outside the app, over SSH for example, is
+  seen at the next of these readings only.
 - **Failures.** A call is given up and killed after 8 s. A failed change is logged and told in
-  `ClockSettings::failed` until a change succeeds or the device shows it was made after all; the
-  settings already read stay. At the start, a command that does not answer is tried four times, 10 s
+  `ClockSettings::failed` until a change succeeds or the device shows it was made after all. A change
+  taken whose reading failed is told the same way, until the next good reading. The settings already
+  read stay. At the start, a command that does not answer is tried four times, 10 s
   apart, then the settings do not exist until the next start. The alarm never waits for this
   service.
 

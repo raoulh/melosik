@@ -574,11 +574,24 @@ rings only when both are on.
   device. The times of the two sides then no longer match, and every answer given on the server
   is ignored.
 - When the app starts or the clock jumps forward, an alarm missed by less than
-  `alarm.catch_up_max_min` (10 min) still rings, at most once; a clock set back never rings an
-  occurrence again. A one-shot alarm caught up locally stays enabled on the server.
-- The end of a snooze is a time of the clock: a clock set forward past it rings at once, a clock set
-  back makes the snooze that much longer. During a ring, a clock set back holds neither the local
-  sound nor the end of the ring; one set forward by the longest ring or more ends it.
+  `alarm.catch_up_max_min` (10 min) still rings, once. One that a jump of the clock left further
+  behind does not ring, and a WARN says so. A one-shot alarm caught up locally stays enabled on the
+  server.
+- **What the screen announces rings.** An alarm may ring once too many, it is never missed. When the
+  clock goes back before the last ring:
+  - set by hand from the app, the last ring is forgotten, by whatever gap, and the file says so: an
+    alarm that rang because the clock was set past it rings again at its time. So does another alarm
+    due in the last `alarm.catch_up_max_min` before the new time, at once;
+  - moved by anything else (network, a command typed over SSH, the RTC), the last ring still counts
+    up to `alarm.catch_up_max_min` ahead of the clock: a small correction does not ring twice an
+    alarm just answered, and the next alarm shown is the one after it. Further ahead it no longer
+    counts, and the alarms up to there ring.
+
+  The ring that is sounding does not start again, and a one-shot alarm that rang stays off.
+- The end of a snooze is a time of the clock: a clock set forward past it rings at once. A clock set
+  back never makes a snooze longer than its duration, counted from the new time. During a ring, a
+  clock set back holds neither the local sound nor the end of the ring, whoever plays; one set
+  forward by the longest ring or more ends it.
 - The server disables a one-shot alarm when it starts to ring it. A list that disables a
   one-shot up to 30 s before its local time does not silence the local alarm: it rings, and the
   next read disables it. So a one-shot disabled by hand in those 30 s still rings once. One
@@ -586,12 +599,12 @@ rings only when both are on.
   Arrêter, ends it.
 - With a server clock more than 30 s ahead, the local backup of a one-shot alarm is lost if the
   list is read earlier than 30 s before the local time.
-- A last ring saved more than a day ahead of the clock is ignored with a WARN, so that it does not
-  hold the next occurrences back, but it stays in the file. If the clock had lost the time, it
-  counts again once the clock is set: an alarm already answered does not ring twice. If the last
-  ring was stamped by a clock that was ahead, it is dropped when the clock comes within a day of
-  it. An app that is off at that moment misses this: the alarms up to that stamp may then not
-  ring, a day at most.
+- A last ring more than `alarm.catch_up_max_min` ahead of the clock is ignored with a WARN, so that
+  it does not hold the next occurrences back, but it stays in the file. If the clock had lost the
+  time, it counts again once the clock is set: an alarm already answered does not ring twice. If it
+  was stamped by a clock that was ahead, it is dropped when the clock runs to within
+  `alarm.catch_up_max_min` of it. An app that starts again just then misses this: an alarm due up to
+  that stamp, `alarm.catch_up_max_min` away at most, does not ring, and is not announced.
 - With `rtc.wake`, the RTC is armed with the next due time (alarm or snooze) at start and at
   each change; a refused wake is logged and tried again a minute later, or at once if the clock
   went back. Without an RTC or with

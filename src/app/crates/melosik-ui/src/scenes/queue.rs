@@ -27,6 +27,8 @@ pub enum Kind {
     Empty,
     /// The first page not answered yet.
     Loading,
+    /// Nor when the server is said slow.
+    Slow,
     /// A server answered and refused the page.
     Refused,
     /// No server answers.
@@ -187,7 +189,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
             continue;
         };
         let result = match scene.kind {
-            Kind::Loading => continue,
+            Kind::Loading | Kind::Slow => continue,
             Kind::Refused => Err(LmsFailure::Failed("table locked".into())),
             Kind::ServerDown => Err(LmsFailure::NotConnected),
             _ => Ok(LmsReply::Queue(QueuePage {
@@ -203,6 +205,12 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
             result,
         };
         screens.answer(ui, answer);
+    }
+    match scene.kind {
+        Kind::Slow => ui.invoke_queue_slow(),
+        // A capture settles for longer than the wait before the server is said slow.
+        Kind::Loading => ui.on_queue_slow(|| {}),
+        _ => {}
     }
     if scene.kind == Kind::NetworkDown {
         let down = UiUpdate::Network(false);
@@ -467,6 +475,7 @@ fn lengthen(ui: &AppWindow, kind: Kind) {
         }
         Kind::LongText
         | Kind::Loading
+        | Kind::Slow
         | Kind::PlayingMenu
         | Kind::OnlyMenu
         | Kind::ModesWaiting => {}

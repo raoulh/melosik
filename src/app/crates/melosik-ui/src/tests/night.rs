@@ -133,6 +133,8 @@ fn standby_by_day_finds_the_clock_whatever_was_open() {
         "delete",
         "name",
         "album-menu",
+        "album-menu-more",
+        "now-menu-more",
         SLIDING,
     ] {
         let (ui, model, sink) = match name {
@@ -141,7 +143,7 @@ fn standby_by_day_finds_the_clock_whatever_was_open() {
         };
         let sheet = ui.as_weak();
         ui.on_sheet_close(move || sheet.unwrap().set_sheet_open(false));
-        assert_eq!(ui.get_sheet_open(), name == "album-menu");
+        assert_eq!(ui.get_sheet_open(), name.contains("-menu"));
         shows(&ui, &model, AmbientView::DayClock);
         assert!(!ui.get_asleep(), "{name}: the day Clock is not covered");
         assert_eq!(ui.get_page(), Page::Clock, "{name}");

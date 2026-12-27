@@ -1091,6 +1091,8 @@ fn opened_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("opened-long-scrolled", en(Of::LongAlbum, State::Scrolled)),
         ("opened-loading", en(Of::Album, State::Loading)),
         ("opened-loading-fr", fr(Of::Album, State::Loading)),
+        ("opened-slow", en(Of::Album, State::Slow)),
+        ("opened-slow-fr", fr(Of::Album, State::Slow)),
         ("opened-waiting", en(Of::Album, State::Waiting)),
         ("opened-waiting-fr", fr(Of::Album, State::Waiting)),
         ("opened-network-down", en(Of::Album, State::NetworkDown)),
@@ -1190,6 +1192,8 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         ("queue-loading", QueueScene::new(Kind::Loading)),
         ("queue-loading-fr", fr_of(Kind::Loading)),
         ("queue-loading-long", long(Kind::Loading)),
+        ("queue-slow", QueueScene::new(Kind::Slow)),
+        ("queue-slow-fr", fr_of(Kind::Slow)),
         ("queue-refused", QueueScene::new(Kind::Refused)),
         ("queue-refused-fr", fr_of(Kind::Refused)),
         ("queue-error", QueueScene::new(Kind::ServerDown)),
@@ -1287,6 +1291,8 @@ fn pick_scenes(editing: &dyn Fn(Lang) -> Model) -> Vec<Scene> {
         ("pick-favorites-30", long(Level::Favorites)),
         ("pick-loading", PickScene::new(Level::Loading, Lang::En)),
         ("pick-loading-fr", PickScene::new(Level::Loading, Lang::Fr)),
+        ("pick-slow", PickScene::new(Level::Slow, Lang::En)),
+        ("pick-slow-fr", PickScene::new(Level::Slow, Lang::Fr)),
         (
             "pick-favorites-network-down",
             PickScene {
@@ -1414,6 +1420,8 @@ fn browse_scenes(model: Model) -> Vec<Scene> {
         ("browse-loading", BrowseScene::new(Level::Loading)),
         ("browse-loading-fr", fr_of(Level::Loading)),
         ("browse-loading-long", loading_long),
+        ("browse-slow", BrowseScene::new(Level::Slow)),
+        ("browse-slow-fr", fr_of(Level::Slow)),
         (
             "browse-empty-favorites",
             BrowseScene::new(Level::EmptyFavorites),

@@ -72,6 +72,10 @@ fn a_spinner_turns_wherever_it_is_seen_and_only_there() {
     }
     for name in [
         "browse-loading",
+        "browse-slow",
+        "opened-slow",
+        "queue-slow",
+        "pick-slow",
         "sheet-waiting",
         "album-menu-more-waiting",
         "now-loading",

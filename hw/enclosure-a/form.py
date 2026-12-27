@@ -1,5 +1,5 @@
-"""Outer form of the enclosure as plain numbers, for the drawings: the same surface as hull() of
-hw/cad/front.py, without the CAD kernel. hw/cad/check.py compares both.
+"""Outer form of the enclosure as plain numbers, for the drawings: the same surface as hull() and
+cap_hull() of hw/cad/front.py, without the CAD kernel. hw/cad/check.py compares both.
 
 Straight lines join each point of the outline of the front to its point on the outline of the rear.
 The roundings of the front and rear edges are added in the plane of a section: exact where the
@@ -11,6 +11,7 @@ import math
 from dims import COS, FORM as F, FRONT, SIN
 
 STEPS = 48  # points per corner
+FACET = math.radians(45)  # what the rounding of the rear edge leaves to a straight facet, see cap_hull()
 CX = (F["x0"] + F["x1"]) / 2
 
 
@@ -64,6 +65,21 @@ def section_y(y, inset=0.0):
     return out
 
 
+def rear_face():
+    """(x, z) of the outline of the flat outer face, where the facet of the rear edge ends."""
+    r = F["edge_rear"]
+    outline = section_y(F["rear"] - r)
+    out = []
+    for i, ((xa, ya, za), (xb, yb, zb)) in enumerate(lines()):
+        (x0, z0), (x1, z1) = outline[i - 1], outline[(i + 1) % len(outline)]
+        nx, nz = (z0 - z1) / math.dist((x0, z0), (x1, z1)), (x1 - x0) / math.dist((x0, z0), (x1, z1))
+        slope = ((xb - xa) * nx + (zb - za) * nz) / (yb - ya)
+        # The centre of the rounding is at r from the flank, measured square to its slope.
+        by = r * math.hypot(1, slope) - r * math.tan(FACET / 2)
+        out.append((outline[i][0] + by * nx, outline[i][1] + by * nz))
+    return out
+
+
 def crossings(outline, value, axis):
     """Smallest and largest coordinate of a closed outline on the line where the other is value."""
     hits = []
@@ -81,8 +97,9 @@ def surface(x, y, inset=0.0):
     return min(crossings(section_y(y, inset), x, 0)[1], (y * COS - FRONT - inset) / SIN)
 
 
-def round_corner(before, at, after, r, steps=10):
-    """Points of the arc of radius r tangent to the two sides of a corner."""
+def round_corner(before, at, after, r, left=0.0, steps=10):
+    """Points of the arc of radius r tangent to the two sides of a corner. It stops at the angle left
+    before the second side, and goes on straight to it."""
     def unit(p, q):
         length = math.dist(p, q)
         return (q[0] - p[0]) / length, (q[1] - p[1]) / length
@@ -94,8 +111,12 @@ def round_corner(before, at, after, r, steps=10):
     p, q = ((at[0] + w[0] * reach, at[1] + w[1] * reach) for w in (u, v))
     a, b = (math.atan2(e[1] - c[1], e[0] - c[0]) for e in (p, q))
     turn = (b - a + math.pi) % (2 * math.pi) - math.pi
-    return [(c[0] + r * math.cos(a + turn * i / steps), c[1] + r * math.sin(a + turn * i / steps))
-            for i in range(steps + 1)]
+    along = math.copysign(r * math.tan(left / 2), turn)
+    turn -= math.copysign(left, turn)
+    arc = [(c[0] + r * math.cos(a + turn * i / steps), c[1] + r * math.sin(a + turn * i / steps))
+           for i in range(steps + 1)]
+    end = a + turn
+    return arc + [(arc[-1][0] - along * math.sin(end), arc[-1][1] + along * math.cos(end))] * (left > 0)
 
 
 def side(x, inset=0.0, rounded_edges=True):
@@ -145,7 +166,7 @@ def close(one, two, inset, rounded_edges):
 
     def side_of(a, b):
         arc_f = round_corner(b[0], a[0], a[1], front)
-        arc_r = round_corner(a[-2], a[-1], b[-1], rear)
+        arc_r = round_corner(a[-2], a[-1], b[-1], rear, 0 if inset else FACET)
         mid = [p for p in a if between(arc_f[-1], p, arc_r[0])]
         return arc_f + mid + arc_r
 

@@ -108,7 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-154](tasks/SQ-154.md) | The bridge drives no line into an amp that has no supply | sq-154-bridge-clocks | - | implementer | embedded-reviewer, reviewer | 🔨 | lets one switch turn on the amp and the USB together |
+| [SQ-154](tasks/SQ-154.md) | The bridge drives no line into an amp that has no supply | merged (PR #118) | - | implementer | embedded-reviewer, reviewer | ⏸ | human: bench protocol "Supplies in any order" of `src/bridge/README.md`, with the amp (`scratch/SQ-154/notes.md`) |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -1049,6 +1049,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a player that turns itself off in a paused group takes with it the members whose "Synchronize
     Power" is on;
   - with LMS away, the end of the buffered music is looked for every 5 s only.
+- Bridge and supplies in any order, left out of SQ-154 (`scratch/SQ-154/pr.md`):
+  - "amp first, USB next" stays the rule until the bench protocol is passed; its first step reads
+    the level of /ERROR on GP10: under 2.0 V the bridge would stay silent;
+  - R4 and R5 feed 1.2 mA each into a dead amp;
+  - `i2c-scan` still needs the amp first, for good; so does the jumper wiring;
+  - Amp4: whether it answers on I2C without clocks, and a new reference for its standby current;
+  - guards on the bridge code need a change of `bin/lib/mut_json.py`, limited to `src/app`.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

@@ -439,8 +439,9 @@ port), "Player name". Without network: "Network" / "Not connected" at y 112, "MA
 at y 216, "Player name" at y 320.
 
 **Licences**, header "Licences": rows from y 96, one every 96, the name with its licence:
-Melosik GPL-3.0-or-later, Slint GPL-3.0-only, Symphonia MPL-2.0, Opus BSD-3-Clause, ALSA
-library LGPL-2.1, Cantarell font SIL OFL 1.1. Scroll thumb 6 × 200 at right 6, y 104.
+Melosik GPL-3.0-or-later, Slint GPL-3.0-only, Symphonia MPL-2.0, ALSA library LGPL-2.1,
+Cantarell font SIL OFL 1.1, GNU C library LGPL-2.1, libudev LGPL-2.1. Scroll thumb 6 × 200 at
+right 6, y 104.
 
 **Licence text**, header the name of the component: the text at 30, one line every 46 from
 y 108, scroll thumb. Licence texts are in English, never translated.

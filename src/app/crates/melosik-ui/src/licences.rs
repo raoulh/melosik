@@ -32,7 +32,7 @@ const LGPL_2_1: &str = include_str!("../licences/alsa-lib.txt");
 
 /// What is in the binary first, then the system libraries it is linked with whose licence is
 /// not a permissive one.
-pub(crate) const LICENCES: [Licence; 8] = [
+pub(crate) const LICENCES: [Licence; 7] = [
     Licence {
         name: Name::Proper("Melosik"),
         licence: "GPL-3.0-or-later",
@@ -47,11 +47,6 @@ pub(crate) const LICENCES: [Licence; 8] = [
         name: Name::Proper("Symphonia"),
         licence: "MPL-2.0",
         text: include_str!("../licences/symphonia.txt"),
-    },
-    Licence {
-        name: Name::Proper("Opus"),
-        licence: "BSD-3-Clause",
-        text: include_str!("../licences/opus.txt"),
     },
     Licence {
         name: Name::Label(Label::AlsaLibrary),

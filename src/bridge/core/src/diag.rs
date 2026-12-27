@@ -244,7 +244,8 @@ impl Tracker {
                 self.ok = false;
                 Some(Event::ErrorLine)
             }
-            (Action::Wait(_) | Action::Cut | Action::Restart, _) | (_, Outcome::NotApplied) => None,
+            (Action::Wait(_) | Action::Cut | Action::Restart | Action::Detect, _)
+            | (_, Outcome::NotApplied) => None,
             (Action::Start { step: 0 }, _) => Some(Event::Starting),
             (Action::Start { .. }, _) => action.is_last_step().then_some(Event::Started),
             // After a cut the sequence begins past its first steps.
@@ -257,10 +258,12 @@ impl Tracker {
                     (true, true) => None,
                 }
             }
-            (Action::Retime { rate }, _) => Some(Event::Rate(rate)),
+            (Action::Retime { rate }, o) if o != Outcome::NotAppliedFailed => {
+                Some(Event::Rate(rate))
+            }
             (Action::Probe, Outcome::Failed) => None,
             (Action::Check { .. }, Outcome::Failed) if !safe => None,
-            (_, Outcome::Failed) => {
+            (Action::Retime { .. }, _) | (_, Outcome::Failed) => {
                 self.ok = false;
                 Some(Event::Failed(action))
             }
@@ -330,7 +333,8 @@ pub struct View {
     pub amp: AmpView,
     /// What supervision reports, before the error line is taken into account.
     pub reported: AmpState,
-    pub error_line_low: bool,
+    /// `None` while its level means nothing: see `Supervisor::line_unused`.
+    pub error_line_low: Option<bool>,
     /// Falls of the error line since power-up.
     pub error_falls: u32,
     /// What the LED shows; its `amp` takes the error line into account.
@@ -352,10 +356,10 @@ pub struct View {
 pub fn led_reason(v: &View) -> &'static str {
     match (v.led.amp, v.reported, v.error_line_low) {
         (AmpState::Missing, ..) => "red blinking: no amplifier answers",
-        (AmpState::Fault, AmpState::Fault, true) => {
+        (AmpState::Fault, AmpState::Fault, Some(true)) => {
             "red: amplifier reports an error, error line low"
         }
-        (AmpState::Fault, AmpState::Fault, false) => {
+        (AmpState::Fault, AmpState::Fault, _) => {
             "red: amplifier reports an error or keeps resetting"
         }
         (AmpState::Fault, ..) => "red: error line low",
@@ -378,6 +382,7 @@ fn action_name(a: Action) -> &'static str {
     match a {
         Action::Start { .. } => "start",
         Action::Stop { .. } => "stop",
+        Action::Detect => "detection",
         Action::Probe => "probe",
         Action::PowerUp { .. } => "power-up",
         Action::PowerDown => "power-down",
@@ -457,12 +462,21 @@ pub fn write_line(v: &View, event: Option<Event>, out: &mut impl Write) -> fmt::
     )?;
     write!(
         out,
-        " error-line={} error-falls={} booster={} enable={} mute-line={}",
-        if v.error_line_low { "low" } else { "high" },
+        " error-line={} error-falls={} booster={} enable={} mute-line={} clocks={}",
+        match v.error_line_low {
+            Some(true) => "low",
+            Some(false) => "high",
+            None => "unused",
+        },
         v.error_falls,
         on_off(v.amp.lines.booster),
         on_off(v.amp.lines.enable),
         if v.amp.lines.mute { "held" } else { "released" },
+        if v.amp.lines.clocks {
+            "running"
+        } else {
+            "stopped"
+        },
     )?;
     write!(out, " errors=")?;
     write_errors(v.amp.readings.error(), model, out)?;
@@ -935,6 +949,12 @@ mod tests {
             t.on(Action::Retime { rate: 48_000 }, Outcome::NotApplied, false),
             None
         );
+        let retime = Action::Retime { rate: 48_000 };
+        assert_eq!(
+            t.on(retime, Outcome::NotAppliedFailed, true),
+            Some(Event::Failed(retime)),
+            "the rate has not changed"
+        );
     }
 
     fn view() -> View {
@@ -953,10 +973,11 @@ mod tests {
                     booster: true,
                     enable: true,
                     mute: false,
+                    clocks: true,
                 },
             },
             reported: AmpState::Ok,
-            error_line_low: false,
+            error_line_low: Some(false),
             error_falls: 7,
             led: Status {
                 usb: true,
@@ -986,7 +1007,7 @@ mod tests {
         assert_eq!(
             line(&view(), None),
             "t=12.345 amp=MA12070P@0x20 state=ok led=green: playing error-line=high \
-             error-falls=7 booster=on enable=on mute-line=released \
+             error-falls=7 booster=on enable=on mute-line=released clocks=running \
              errors=0x04 (bit 2 PLL error) \
              accumulated=0x84 (bit 2 PLL error, bit 7 DC protection) \
              regs=[0x35=0x08 ok, 0x36=0x81 want 0x01] rate=48000 format=24-bit \
@@ -1058,6 +1079,31 @@ mod tests {
     }
 
     #[test]
+    fn the_error_line_is_low_high_or_unused() {
+        let mut v = view();
+        assert!(line(&v, None).contains(" error-line=high "));
+        v.error_line_low = Some(true);
+        assert!(line(&v, None).contains(" error-line=low "));
+        v.error_line_low = None;
+        assert!(line(&v, None).contains(" error-line=unused "));
+        // A fault of the registers does not blame a line that is not wired.
+        v.reported = AmpState::Fault;
+        v.led.amp = AmpState::Fault;
+        assert_eq!(
+            led_reason(&v),
+            "red: amplifier reports an error or keeps resetting"
+        );
+    }
+
+    #[test]
+    fn a_detection_reports_nothing() {
+        let mut t = Tracker::new();
+        for outcome in [Outcome::Failed, Outcome::Done] {
+            assert_eq!(t.on(Action::Detect, outcome, false), None);
+        }
+    }
+
+    #[test]
     fn a_missing_amplifier_has_no_registers() {
         let mut v = view();
         v.amp = AmpView::new();
@@ -1070,7 +1116,7 @@ mod tests {
         assert!(
             l.contains(
                 " amp=none state=missing led=red blinking: no amplifier answers \
-                 error-line=high error-falls=7 booster=off enable=off mute-line=held \
+                 error-line=high error-falls=7 booster=off enable=off mute-line=held clocks=stopped \
                  errors=none accumulated=none regs=[] rate=changing \
                  format=idle volume=-20.25dB mute=yes "
             ),
@@ -1090,7 +1136,7 @@ mod tests {
             l.contains(
                 " amp=TAS5756M@0x4d state=ok led=green: playing error-line=high \
                  error-falls=7 booster=on enable=on mute-line=released \
-                 errors=none accumulated=none regs=[0x3d=0x30 ok] rate=48000 format=16-bit "
+                 clocks=running errors=none accumulated=none regs=[0x3d=0x30 ok] rate=48000 format=16-bit "
             ),
             "{l}"
         );
@@ -1122,7 +1168,7 @@ mod tests {
         let mut v = view();
         v.led.amp = amp;
         v.reported = reported;
-        v.error_line_low = low;
+        v.error_line_low = Some(low);
         v.led.usb = usb;
         v.led.playing = playing;
         led_reason(&v).to_string()
@@ -1315,7 +1361,7 @@ mod tests {
         v.amp.accumulator = Read::Value(0xFF);
         v.reported = AmpState::Fault;
         v.led.amp = AmpState::Fault;
-        v.error_line_low = true;
+        v.error_line_low = None;
         v.volume = i16::MIN;
         v.uptime_ms = u64::MAX;
         v.i2c_failed = u32::MAX;

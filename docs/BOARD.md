@@ -109,6 +109,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #112) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
+| [SQ-154](tasks/SQ-154.md) | The bridge drives no line into an amp that has no supply | merged (PR #118) | - | implementer | embedded-reviewer, reviewer | ⏸ | human: bench protocol "Supplies in any order" of `src/bridge/README.md`, with the amp (`scratch/SQ-154/notes.md`) |
 | [SQ-118](tasks/SQ-118.md) | The drawer, from the measurements of its parts | merged (PR #115) | SQ-116 | hw-designer | hw-reviewer | ⏸ | human: buy the M2.5 screws, dry fit then assembly (`scratch/SQ-118/montage-tiroir.md`); depth of the passive radiator, top edge of the rear cap |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 
@@ -1046,6 +1047,16 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     `fire_due` moves `checked` before the app is told of the change, up to 1 min later when the
     network set the clock;
   - a hung clock command is killed, not the children it started (`network on` starts ntpd).
+- Bridge and supplies in any order, left out of SQ-154 (`scratch/SQ-154/pr.md`):
+  - "amp first, USB next" stays the rule until the bench protocol is passed; its first step reads
+    the level of /ERROR on GP10: under 2.0 V the bridge would stay silent;
+  - R4 and R5 feed 1.2 mA each into a dead amp;
+  - `i2c-scan` still needs the amp first, for good; so does the jumper wiring;
+  - Amp4: whether it answers on I2C without clocks, and a new reference for its standby current;
+  - guards on the bridge code need a change of `bin/lib/mut_json.py`, limited to `src/app`;
+  - the "1.1 s" of the README for the jumpers and the Amp4 leaves out a refused rate change, 1.3 s;
+  - the bench protocol reads the lines at rest only: their edges at plug-in, in BOOTSEL and at a
+    forced reset, with the amp off, need an oscilloscope.
 - Drawer, left out of SQ-118 (`scratch/SQ-118/pr.md`, `notes.md`):
   - 1.00 mm between the amp and the RP2040-Zero, no margin for the print: to look at in the dry
     fit;

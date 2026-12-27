@@ -25,11 +25,11 @@ The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C sc
 | Clock | the RP2040 is the I2S clock master; the host follows it through an asynchronous feedback endpoint (10.14, every 1 ms) |
 | Buffer | 3 ms target in a 1024-frame ring, started once primed; flushed when the host stops |
 | Volume | feature unit master volume, -100 to 0 dB in 1 dB steps, and mute, both mapped to the amp's digital volume and mute; on the MA12070P, -64 dB and below is muted (errata 1.4) |
-| Mute | the amp's digital mute and its mute line, at power-up, while no stream runs, at stop and across a rate change: the registers are muted and ramp down before the line falls, the line rises before they are unmuted; the I2S sends zeros when idle |
-| Amp supply | on only while the USB host is there (configured, not suspended); sequences in [Wiring](#wiring) |
+| Mute | the amp's digital mute and its mute line, at power-up, while no stream runs, at stop and across a rate change: the registers are muted and ramp down before the line falls, the line rises before they are unmuted; the I2S sends zeros when idle, and nothing without an amp |
+| Amp supply | on only while the USB host is there (configured, not suspended) and the amp has its own supply; until then every line of the bridge stays low, clocks included: [Is the amp supplied?](#is-the-amp-supplied) |
 | Error line | in the 15 s that follow a power-up or a rate change, where a PLL error is expected, a fall of /ERROR has the registers checked at once (50 ms apart at least when it falls again), and only another error or no answer cuts the amp; outside them the fall itself cuts it: mute then disable, without I2C, then a new start after the backoff |
 | Rate change | amp muted, ring flushed, then the I2S divider changes with the ring idle; the amp unmutes once the ring plays again |
-| Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error alone (bit 2) is checked again instead of a fault, for 60 s at most since the last power-up or passing check; a non-zero `0x7C`, and any register read that differs from what was written, is read a second time and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; an amp that has reset after a passing check is set up again at once, its mute line held, without a cut or a backoff; a reset before any passing check since the power-up, and any other failure, cut the lines (mute, then disable) and start the amp again with a backoff, 0.25 s doubling up to 8 s, back to 0.25 s only once a periodic check passes at least 30 s after the last power-up or set-up again; an absent 12 V supply raises the delay too, so a passing fault just after it returns can wait up to 8 s |
+| Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error alone (bit 2) is checked again instead of a fault, for 60 s at most since the last power-up or passing check; a non-zero `0x7C`, and any register read that differs from what was written, is read a second time and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; an amp that has reset after a passing check is set up again at once, its mute line held, without a cut or a backoff; a reset before any passing check since the power-up, and any other failure, cut the lines (mute, then disable) and start the amp again with a backoff, 0.25 s doubling up to 8 s, back to 0.25 s only once a periodic check passes at least 30 s after the last power-up or set-up again; looking for the supply of the amp does not raise the delay |
 | Watchdog | 1 s, fed only while both the I2S feeder and the amp task make progress |
 | Serial port | CDC ACM next to the audio function (`/dev/ttyACM0` on Linux): amplifier diagnostics, see [Diagnostics](#diagnostics); the audio endpoints keep their addresses |
 
@@ -43,9 +43,9 @@ proportional only, so the ring settles off its target by the clock offset: about
 
 | State | RP2040-Zero (WS2812) | Pico (GP25) |
 |---|---|---|
-| no amp found on I2C | red, blinking at 1 Hz | blinking at 1 Hz |
+| no amp found: no supply on it, or no answer on I2C | red, blinking at 1 Hz | blinking at 1 Hz |
 | amp fault, until a check passes or the USB host leaves: error register non-zero (bit 2 alone only once 15 s have passed since the power-up or rate change, 60 s at most), registers lost again right after a power-up, or /ERROR low outside the 15 s window | solid red | blinking at 5 Hz |
-| no USB host: the amp is not supplied, and not looked for | dim grey | off |
+| no USB host: the amp is kept off, and not looked for | dim grey | off |
 | USB configured, not playing (also for the 0.3 s of an amp start, unless the host already plays: green) | blue | 0.1 s blip every 2 s |
 | playing | green | on |
 | underrun (the ring ran dry, then the host sent more without a stop or rate change in between) or overrun, one tick | yellow (underrun) or cyan (overrun) | inverted for 0.1 s |
@@ -65,19 +65,20 @@ text then starts with a newline.
 
 One line a second, for example:
 
-    t=12.345 amp=MA12070P@0x20 state=ok led=green: playing error-line=high error-falls=0 booster=on enable=on mute-line=released errors=0x00 (no error) accumulated=0x04 (bit 2 PLL error) regs=[0x35=0x08 ok, 0x36=0x81 ok, 0x40=0x36 ok, 0x41=0x00 ok] rate=48000 format=24-bit volume=-30.00dB mute=no underruns=0 overruns=0 resets=0 i2c-failed=0 i2c-recoveries=0 failed-checks=0 dropped=0
+    t=12.345 amp=MA12070P@0x20 state=ok led=green: playing error-line=high error-falls=0 booster=on enable=on mute-line=released clocks=running errors=0x00 (no error) accumulated=0x04 (bit 2 PLL error) regs=[0x35=0x08 ok, 0x36=0x81 ok, 0x40=0x36 ok, 0x41=0x00 ok] rate=48000 format=24-bit volume=-30.00dB mute=no underruns=0 overruns=0 resets=0 i2c-failed=0 i2c-recoveries=0 failed-checks=0 dropped=0
 
 | Field | Meaning |
 |---|---|
 | `t` | seconds since power-up |
 | `event` | only on a line sent at once, see below |
 | `amp` | model and I2C address, or `none` before the first probe answers |
-| `state` | what the amp task reports: `ok`, `fault`, `missing`, or `off` while the amp is not supplied, starting or stopping |
+| `state` | what the amp task reports: `ok`, `fault`, `missing`, or `off` while there is no USB host, and while the amp starts or stops |
 | `led` | the LED colour and why, as in [Status LED](#status-led) |
-| `error-line` | the /ERROR input, `low` (error) or `high`; always `high` when it is not wired |
-| `error-falls` | falls of /ERROR since power-up, those of a start or a stop included |
+| `error-line` | the /ERROR input: `high`, `low` (an error, or an amp without supply) or `unused` (low while the amp answers on I2C with everything off: the line is not wired, and is ignored) |
+| `error-falls` | falls of /ERROR since power-up, those of a start or a stop included, and one each time the amp loses its supply |
 | `booster`, `enable` | what the bridge drives, `on` or `off`; the bridge cannot tell whether the lines are wired |
 | `mute-line` | `held` (/MUTE low) or `released`, as driven too |
+| `clocks` | `running`, or `stopped`: BCLK, LRCLK and DATA held low |
 | `errors` | the error register read by the last check (MA12070P `0x7C`, live), its bits decoded; `unread` before the first check, `failed` if the read failed |
 | `accumulated` | MA12070P `0x6D`: every error bit set since the last clear, read once a second between checks; `unread` while the amp is not powered; `none` on the TAS5756M |
 | `regs` | each register the last check read back: `ok`, or the value read and the value wanted |
@@ -85,7 +86,7 @@ One line a second, for example:
 | `volume`, `mute` | what the host asked last |
 | `underruns`, `overruns` | ring underruns and overruns since power-up |
 | `resets` | panics and watchdog resets since power-on |
-| `i2c-failed` | every transfer that failed after its retry: checks, probes (it grows every probe while no amp answers), accumulator reads, dumps, `c` and `t` |
+| `i2c-failed` | every transfer that failed after its retry: checks, probes, accumulator reads, dumps, `c` and `t` |
 | `i2c-recoveries` | bus releases done (SCL pulses and STOP) |
 | `failed-checks` | checks failed in a row; the third drops the amp |
 | `dropped` | lines lost while the port was open: the host read too slowly (100 ms per packet) or the queue of 16 was full |
@@ -98,8 +99,9 @@ A change of the amp task's state sends a line at once, with `event=` after `t`: 
 amp), `amplifier reset` (registers differ from the writes), `I2C failed during <step>`. The
 other fields are read when the line is sent, not when the event happened.
 
-A normal start reads `starting`, `started`, `found`, `power-up`, then `check passed`. While no
-amp answers, each try reads `starting`, `started`, `stopping`, `stopped`.
+A normal start reads `starting`, `started`, `found`, `power-up`, then `check passed`. An amp
+without supply gives no event: nothing is started. When the amp is supplied but does not answer,
+each try reads `starting`, `started`, `stopping`, `stopped`.
 
 Commands, each followed by Enter:
 
@@ -191,7 +193,7 @@ I2S, I2C, power and the sources of the header pins:
 |---|---|---|---|
 | enable | GP8, output | 8 (/ENABLE), through a transistor | high = transistor on, /ENABLE low, amp enabled |
 | mute | GP9, output | 10 (/MUTE) | low = muted, high = playing |
-| error | GP10, input with pull-up | 16 (/ERROR, open drain) | low = error |
+| error | GP10, input with pull-down | 16 (/ERROR, open drain, pulled up by the amp) | high = amp supplied, no error |
 | booster | GP11, output | 11 | high = power stage supply on |
 
 GP8, GP9 and GP11 are low from the first instructions on. Before that, in reset, in BOOTSEL and
@@ -230,17 +232,64 @@ The jumper wiring also ties pin 8 to GND and pin 11 to 3V3. With the last two ro
 are driven but reach nothing: only the I2C registers mute, and `booster`, `enable` and
 `mute-line` do not describe the amp.
 
+### Is the amp supplied?
+
+A line driven high into an amp without supply pushes current into it, through its input protection
+diodes. So with the amp off, GP1 to GP3, GP8, GP9 and GP11 stay low. With a USB host, the bridge
+starts the amp on the first of these signs:
+
+- **/ERROR reads high.** The amp pulls it up from its own supply. GP10 has the pull-down of the
+  RP2040, so that it reads low without that supply or without the wire.
+- **The amp answers on I2C with every line low and no clock**, asked every 500 ms while /ERROR is
+  low. `error-line` then reads `unused`, until it reads high three times in a row, at least 10 ms
+  apart: the input floats on its pull-down there, and noise must not pass for a wired line.
+
+| Wiring | Sign | Longest detection |
+|---|---|---|
+| bridge board | /ERROR; a disabled MA12070P does not answer on I2C | 0.35 s |
+| jumper wiring | I2C: pin 8 is tied to GND | 0.9 s |
+| Amp4 (TAS5756M) | I2C; **not yet checked on a board** that it answers without clocks | 0.9 s |
+
+The detection comes before the 0.3 s of the start sequence. On the bridge board, an amp that holds
+/ERROR low while it is disabled is taken for an amp without supply, and is not started.
+
+The firmware cannot stop two currents: the I2C pull-ups of the bridge, 1.2 mA each, and, on the
+jumper wiring, the wire from the bridge 3V3 to pin 11.
+
+The internal pull-down is 50 to 80 kOhm: with a pull-up on the amp above about 22 kOhm, a supplied
+amp might not read high, and the bridge would stay silent. The value of that pull-up is not
+published: [measure the level first](#supplies-in-any-order).
+
 ### Supply sequences
 
 The order of the Linux driver of the MA12070P (`ma120x0p.c`) and its delays, except the first
-one. The I2S clocks run all along. The first start waits until 200 ms after the boot: a
-watchdog reset drops the lines without the stop sequence, and the booster needs that rest.
+one. The first start waits until 200 ms after the boot: a watchdog reset drops the lines without
+the stop sequence, and the booster needs that rest.
 
 | Sequence | Steps |
 |---|---|
-| start: a USB host appears, or a retry after the backoff | mute held, disabled, booster off, 50 ms; booster on, 200 ms; enabled, 50 ms; then the first I2C access |
-| stop: USB suspended or unconfigured, or no amp answers | registers muted if an amp runs; mute held, 30 ms; disabled, 200 ms; booster off, 200 ms |
-| cut: a fault, an error line that falls, an amp that no longer answers | mute held and disabled at once, 200 ms; booster off, 200 ms |
+| start: a USB host and a supplied amp, or a retry after the backoff | mute held, disabled, booster off, clocks on, 50 ms; booster on, 200 ms; enabled, 50 ms; then the first I2C access |
+| stop: USB suspended or unconfigured, or no amp answers | registers muted if an amp runs; mute held, 30 ms; disabled, clocks off, 200 ms; booster off, 200 ms |
+| cut: a fault, an error line that falls, an amp that no longer answers | mute held, disabled and clocks off at once, 200 ms; booster off, 200 ms |
+
+"Clocks off" holds the three I2S pins low at the pads. Behind them the PIO goes on at the same
+rate: the ring empties, the host gets its feedback and the rate changes as usual.
+
+Longest time from the loss of the amp's supply to the last clock edge, from the host tests:
+
+| Wiring | Clocks | Booster |
+|---|---|---|
+| bridge board, playing, more than 15 s after a start or a rate change | 10 ms | 0.21 s |
+| bridge board, in these 15 s | 0.1 s | 0.3 s |
+| bridge board, during a start, which runs to its end | 0.67 s | 0.87 s |
+| bridge board, at worst, while the I2S feeder refuses a rate change | 0.87 s | 1.14 s |
+| jumper wiring, Amp4: three failed checks on I2C | 1.1 s | not wired |
+
+The feeder refuses a rate change when it does not take the new divider within 20 ms: a fault of the
+bridge itself. The change is tried again between the other steps, which it delays.
+
+On these last two wirings the amp has no mute or enable line. When a supplied amp stops answering,
+its clocks stop without a mute first, which may be heard.
 
 ## Build check
 
@@ -268,9 +317,10 @@ Load: one RS100-4 driver on one output and a 4 Ohm resistor of at least 25 W on 
 them to listen to the other channel.
 
 Power order, every time: the amp supply first, then the bridge USB; unplug the USB first, then
-the amp supply. The bridge drives the I2S lines as soon as it has USB power, and an unpowered
-amp would take them through its input protection diodes. On the bridge board, GP9 and GP11 rise
-too as soon as a USB host is there.
+the amp supply. The firmware holds its lines low in front of an amp without supply, but this is
+**not yet checked on a board**: keep the order until [Supplies in any order](#supplies-in-any-order)
+has passed on the bridge board. Keep it for good on the jumper wiring, where the bridge 3V3 feeds
+pin 11 directly.
 
 Amp supply: neither the AMP Pro readme (github.com/INNO-MAKER/AMP-Pro) nor its manual gives
 the polarity of its DC jack, so the bench feeds the amp through the green screw terminal, whose
@@ -299,16 +349,18 @@ to the header are read and the amp plays (docs/hardware/bench-log.md, 2026-12-24
 below are not yet measured on a board**: those of the amp off come from an AMP-PRO V3.2 alone
 (docs/hardware/audio.md), the others follow from the circuit. "High" on pins 10 and 11 is the
 bridge 3V3 behind a 1 kOhm / 10 kOhm divider: about 3.0 V, at least 2.38 V; on pin 16 it is the
-amp's own level, about 3 V. "Low" is under 0.5 V.
+amp's own level, about 3 V with nothing on it, lower once the pull-down of GP10 loads it. "Low" is
+under 0.5 V.
 
 | State | Pin 8 /ENABLE | Pin 10 /MUTE | Pin 11 booster | Pin 16 /ERROR |
 |---|---|---|---|---|
-| amp alone, or bridge in BOOTSEL | 4.2 V | low | low | about 3 V |
-| bridge running, no USB host, or USB suspended | 4.2 V | low | low | about 3 V |
+| amp alone | 4.2 V | low | low | about 3 V |
+| bridge in BOOTSEL, or running without a USB host, or USB suspended | 4.2 V | low | low | high, 2.0 V at least |
+| bridge running, amp without supply | low | low | low | low |
 | host connected, nothing playing, or paused, or muted by the host | low | low | high | high, see below |
 | playing | low | high | high | high |
 | cut by a fault, the first 0.2 s | 4.2 V | low | high | low while the error lasts |
-| cut by a fault, then up to 8 s before the next start | 4.2 V | low | low | not known |
+| cut by a fault, then up to 8 s before the next start | 4.2 V | low | low | high; low, the amp is not started again |
 | scan tool running | low | low | high | not known |
 
 Pin 16 may be low for up to 15 s after a start or a rate change, while the amp reports a PLL
@@ -322,25 +374,28 @@ error: note whether it is.
    Plug the USB with BOOTSEL held: pins 10 and 11 low, pin 8 high. Pin 8 low here means that the
    transistor conducts while the RP2040 is in reset: stop.
 3. Copy the scan tool (`melosik-i2c-scan-grb.uf2`), which holds its levels, unlike the bridge
-   that cycles them when no amp answers: pin 11 high, pin 10 low, pin 8 low. Pin 8 high means that
+   which keeps them low without an amp: pin 11 high, pin 10 low, pin 8 low. Pin 8 high means that
    the transistor does not conduct: stop.
 4. Copy `melosik-bridge-grb.uf2` and check that `/dev/ttyACM0` shows `booster=`. Unplug the USB,
    remove the resistor.
 5. Amp alone, 12.0 V, current limit 0.5 A, no load, not connected to the bridge: pins 8, 10, 11
    and 16 as in the first row. Pin 8 or pin 16 different: note it before going on. Switch off.
 6. Connect the amp. Amp supply first, then the bridge from a USB charger, which is no host: the
-   second row, LED dim grey. The amp must stay off: pin 11 low, pin 8 at 4.2 V.
+   second row, LED dim grey. The amp must stay off: pin 11 low, pin 8 at 4.2 V. Pin 16 under 2.0 V:
+   stop, the bridge may take this amp for one without supply; note the value.
 7. Unplug the charger, plug the PC: third row, `state=ok`, LED blue. The events read `starting`,
    `started`, `found`, `power-up`. `check passed` must follow; `fault` after 15 s of
    `PLL settling`, up to 60 s if the rate changes meanwhile, means that the image or the I2S wires
-   use [the wrong pins](#which-firmware-goes-with-which-wiring). If no amp answers, pin 11 rises and
-   falls at each try: flash the scan tool to measure at rest.
+   use [the wrong pins](#which-firmware-goes-with-which-wiring). LED blinking red: with pin 11 low
+   all the time, the bridge sees no supply, look at pin 16; with pin 11 rising and falling, the
+   amp is supplied but does not answer, flash the scan tool to measure at rest.
 8. Play a file: pin 10 goes high; pause it, then mute it with `amixer`: pin 10 goes low each time.
 9. Suspend the PC: the second row again. Resume: the third.
 10. More than 15 s after the last start or rate change, while playing, pull pin 16 to GND through
     100 Ohm for less than 1 s: `error line fell` at once, `error-falls` grows, LED red, pin 8 back
-    to 4.2 V and pin 10 low, then a new start. Then hold it low: each start lasts 15 s, then is
-    cut, and the time off grows up to 8 s.
+    to 4.2 V and pin 10 low, then a new start. Then hold it low: the amp is cut and stays off, LED
+    blinking red, since a low line also means an amp without supply. Release it: it starts again
+    within 8 s.
 11. Current limit back to 3 A, connect the load, then the steps below; step 0 is for the
     jumper wiring.
 
@@ -432,7 +487,8 @@ error: note whether it is.
     about 8 ns; data changes on the falling BCLK edge, the MSB one BCLK after the LRCLK edge
     (standard I2S).
 14. Faults, during playback at -30 dB. The first two break the power order on purpose: they
-    mirror an amp brown-out on battery and an amp powered after the Luckfox; keep -30 dB.
+    mirror an amp brown-out on battery and an amp powered after the Luckfox; keep -30 dB. On the
+    bridge board only, once [Supplies in any order](#supplies-in-any-order) has passed.
     - cut the amp supply for 5 s and restore it: the LED shows "no amp found" then comes
       back; the sound returns at -30 dB, not louder;
     - start the bridge with the amp supply off, play, then power the amp: it plays at the
@@ -443,11 +499,11 @@ error: note whether it is.
       wire to AMP header pin 3 (SDA) from the GP6 row to a GND row for 30 s, then put it back.
       The bridge keeps its pull-up and reads NACKs; the amp sees SDA held low, so no stray
       START. Expected: three failed checks (300 ms apart), then the amp is dropped: the LED
-      shows "no amp found" (red blinking at 1 Hz); the probes then back off from 0.25 s,
-      doubling up to 8 s. With the bridge board the sound stops at the third failed check. With
-      the jumper wiring it may keep playing: the bridge cannot silence an amp that does not
-      answer. Once the wire is back, the amp is found
-      within 8 s, powered up muted, then plays at -30 dB, not louder; no panic blink.
+      shows "no amp found" (red blinking at 1 Hz). The sound stops at the third failed check. On
+      the bridge board the amp is muted and disabled first, and the starts then back off from
+      0.25 s, doubling up to 8 s. On the jumper wiring only the clocks stop: note whether it pops.
+      Once the wire is back, the amp is found
+      within 9 s, powered up muted, then plays at -30 dB, not louder; no panic blink.
 15. Suspend and resume: `systemctl suspend` with the bridge playing. While suspended the amp is
     muted (no hiss); with the bridge board it is also disabled and its power stage off (the
     supply current drops); on resume the playback restarts muted,
@@ -476,14 +532,16 @@ error: note whether it is.
     stream and note the idle supply current: the bridge does not put the TAS5756M in standby.
     The datasheet puts the standby request at `0x02` bit 5, the Linux driver at bit 4:
     - take the bridge off the bus: amp supply on, unplug the bridge's SDA and SCL wires and
-      leave its USB plugged, so the I2S clocks keep running. The LED shows "no amp found";
+      leave its USB plugged. The LED shows "no amp found" and `clocks=stopped`: note the supply
+      current again, as the reference of the next steps. They compare the two bits without the
+      clocks; what standby saves with the clocks running is not measured here;
     - wire a Raspberry Pi to the Amp4 SDA, SCL and GND (Pi pins 3, 5 and 6, bus 1).
       `i2cdetect -y 1` shows the amp at its strapped address, one of the `Amp::Tas5756m`
       entries of `amp::PROBE` (`0x4C` to `0x4F`), written `<addr>` below;
     - `i2cset -y 1 <addr> 0x00 0x00` (page 0), then `i2cset -y 1 <addr> 0x02 0x10`;
       `i2cget -y 1 <addr> 0x02` reads `0x10`; note the current. Then the same with `0x20`
       (reads `0x20`), note it again, and `0x02` = `0x00` to finish. The standby bit is the one
-      that drops the current well below the idle value above; say which, or that neither does;
+      that drops the current well below that reference; say which, or that neither does;
     - bring the bridge back: unwire the Pi, reconnect the bridge's SDA and SCL, unplug and
       replug its USB. The LED goes back to "USB configured"; play `short-48k-16.wav` and say
       whether the amp plays.
@@ -499,7 +557,79 @@ error: note whether it is.
     the marking of its flash chip: the image starts with the W25Q080 boot stage, and the
     flash chip of this clone is not documented.
 
+### Supplies in any order
+
+On the bridge board, with the amp and the speaker of the steps above. It checks that the bridge
+pushes nothing into an amp without supply; until it has passed, keep the power order. Its steps go
+from the safest to the least safe: **stop at the first one that fails**. A reading marked "note
+only" has no limit and stops nothing. DC meter against GND (header pin 14); a scope on pin 12 is
+better than the meter where it is named.
+
+The amp is on the table, fed by the lab supply on its screw terminal, 12.0 V, current limit 3 A; the
+bridge is fed by the charger or the PC, never by the battery module. If the wires of that module are on
+the terminal, take them off first, and do its checks 7 to 10 again when they go back
+([Battery to amp](../../docs/hardware/power.md#checks-before-the-first-power-up-on-battery)). "Amp off"
+is the output of the lab supply switched off, never a wire pulled from the terminal with the power on,
+and less than 0.1 V left between the two terminals before the USB is plugged.
+
+0. **The right image.** Amp on first, then the bridge on the PC, and read the status line
+   ([Diagnostics](#diagnostics)): it must carry the field `clocks=`. **No such field, or no status
+   line: do not switch the amp off.** It is not this image; an older one runs its clocks into an amp
+   without supply, and step 1 would pass with it all the same. Leave the amp on, flash
+   `melosik-bridge` (`echo bootsel > /dev/ttyACM0`, or the BOOT button), then do this step again. Do
+   it again too after any other flash or change of module.
+1. **The sign of the supply.** Amp on, bridge on a USB charger, which is no host, `melosik-bridge`
+   running. Read pin 16, then the GP10 pin of the module: 2.0 V or more on GP10 (VIH of the RP2040),
+   with 2.4 V a comfortable margin. Less: the bridge cannot tell that this amp is supplied. Note
+   only: pin 16, then pin 16 again without the bridge board, about 3 V (USB unplugged, then amp off,
+   to take the board off and to put it back). With the three values, the pull-up of the amp is 2.2 kOhm x (pin 16 without the bridge - pin 16 with
+   it) / (pin 16 with it - GP10), 2.2 kOhm being R12.
+2. **Amp off, no host.** Unplug the USB, switch the amp off, then plug the charger. Pins 10, 11, 12,
+   35 and 40: under 0.1 V, no edge on the scope. GP10: under 0.8 V (VIL of the RP2040). Note only,
+   since nothing published says what an MA12070P without supply accepts:
+   - pins 3 and 5: (3.3 V - reading) / 2.2 kOhm is the current of each I2C pull-up into the amp,
+     1.2 mA computed;
+   - the screw terminal: the voltage that these two currents lift on the supply of the amp. The lab
+     supply, still connected, may hold it down.
+3. **Amp off, host playing.** Plug a PC instead of the charger and play `long-48k.wav` at once. LED
+   blinking red; the status line reads `error-line=low booster=off enable=off mute-line=held
+   clocks=stopped`, with no event line. Same levels as in step 2, for 5 min. `aplay` runs without an
+   error, `Momentary freq` stays within 200 ppm. The current of a line is the voltage across its series
+   resistor divided by its value (100 Ohm for R1 to R3, 1 kOhm for R8 and R10): 0 V on each.
+4. **The amp comes after.** Still playing, at -30 dB, switch the amp on. It plays within about 1 s,
+   muted first; `clocks=running` and `error-line=high`. Note only, with a scope: the level of pin 16
+   while the amp is supplied but still disabled and the clocks run, that is for about 250 ms from
+   the first edge on pin 12 to the fall of pin 8. Say whether it stays high all that time: the
+   firmware does not count on it, and lets a start go to its end when the line falls.
+5. **The amp goes first.** More than 15 s later, still playing, switch the amp off. `error-falls`
+   grows by one, then `clocks=stopped`. With a scope, one channel on pin 12 and the other on pin 16:
+   the clock stops within 10 ms of the fall of pin 16. Note only: how long pin 16 takes to fall
+   after the switch, the time the capacitors of the amp keep it supplied. Same levels as in step 2
+   afterwards.
+6. **Together.** The amp supply and a powered USB hub that carries the bridge on one switched power
+   strip, the PC playing in a loop at -30 dB (`aplay` started again if it stops). On for 20 s, off for
+   10 s, ten times, listening close to the speaker: no click, no pop, no panic blink, the sound
+   comes back each time. Then ten times without a stream.
+7. **Rate change.** Step 12 of the list above, then once more with the amp switched off during the
+   change and on again 5 s later: the new file plays at the right speed.
+8. **One hour** of `long-48k.wav`, amp on: no dropout, `clocks=running` all along, `error-falls`,
+   `underruns` and `overruns` unchanged.
+9. **Amp4**, if there is one, GP8 to GP11 unconnected: amp first, then USB. `amp=TAS5756M` and
+   `state=ok` within 2 s, `error-line=unused`. If it stays at `amp=none`, the TAS5756M does not
+   answer without clocks: note it, this wiring is not usable with this firmware. Then steps 3 to
+   5, with these differences:
+   - these readings do not exist, since the lines are not wired: pins 8, 10, 11 and 16, GP10,
+     `error-falls`, and the voltage across the series resistors of the bridge board. `booster`,
+     `enable` and `mute-line` tell only what the bridge drives;
+   - `error-line` reads `low` as long as the amp has never answered, then `unused`, never `high`;
+   - pins 12, 35 and 40 are read as in step 2;
+   - in step 5, `clocks=stopped` comes 1.1 s at most after the amp stops answering. Note only: the
+     time from the switch, which adds what the capacitors of the amp hold.
+
 ## I2C scan tool
+
+**The amp supply first, always, even once the bridge itself accepts any order**: this tool raises
+the booster and enable lines from its boot, without looking at the supply.
 
 A bench tool, not part of the product: `melosik-i2c-scan` looks at the amplifier I2C bus
 (GP6 SDA, GP7 SCL) and tells why the bridge's probe gets no answer. At boot it runs the start

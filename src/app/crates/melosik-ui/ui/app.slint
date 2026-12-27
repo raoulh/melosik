@@ -4,7 +4,8 @@ import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_play
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import {
-    ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WheelArea,
+    ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WakeArea,
+    WheelArea,
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import {
@@ -162,6 +163,8 @@ export component AppWindow inherits Window {
     in property <bool> asleep;
     // Nothing but a Clock is shown: the night one, or the day one in standby.
     in property <bool> at-rest;
+    // The player is off by day: the next touch only turns it on.
+    in property <bool> off-day;
     in property <NightData> night;
     in property <EditorData> editor;
     in property <RowSwipeData> alarm-swipe;
@@ -1056,6 +1059,9 @@ export component AppWindow inherits Window {
                 opacity: root.toast-shade;
                 data: root.toast;
             }
+        }
+        if root.off-day: WakeArea {
+            touched => { root.wake(); }
         }
         if root.asleep: NightClock {
             data: root.night;

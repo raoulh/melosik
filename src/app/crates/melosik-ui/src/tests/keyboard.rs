@@ -376,6 +376,7 @@ fn a_saved_name_comes_back_to_settings_and_says_so_for_a_while() {
         network_chosen: true,
         not_kept: None,
         night_theme: NightTheme::Amber,
+        turn_off_when_idle: Default::default(),
     };
     apply(&ui, &model, &UiUpdate::Settings(named), at);
     assert_eq!(ui.get_settings().player_sub, "attic · Saved");

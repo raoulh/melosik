@@ -107,6 +107,7 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_night(model.night_view(wall));
     ui.set_asleep(model.asleep());
     ui.set_at_rest(model.at_rest());
+    ui.set_off_day(model.off_by_day());
     let mut editor = model.editor_view(at);
     editor.days = kept_rows(ui.get_editor().days, editor.days);
     if !editor.open {

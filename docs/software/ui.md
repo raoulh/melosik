@@ -1018,7 +1018,7 @@ the key gets `Busy` back at once, and the UI thread never waits.
 | `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8); the name of a `Rename` goes first to the player, which keeps it even when the queue is full |
 | `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
 | `Setting` | the settings task (`melosik/src/settings.rs`), queue of `CHANGE_QUEUE` (8) |
-| `Touched` | [night mode](#night-mode), without a queue: a burst is one touch |
+| `Touched` | [night mode](#night-mode) and the [idle count](#turn-off-when-idle), without a queue: a burst is one touch |
 | `Standby` | the controller session, on its own queue: [Standby](#standby) |
 | `Backlight` | dropped with a debug log, no consumer yet |
 
@@ -1686,7 +1686,8 @@ drives the backlight. Keys: [config.md](config.md#night).
 - During a snooze, a first touch shows the Stop key instead: [Snooze on the Clock](#snooze-on-the-clock).
 - Without a screen, or once it has failed, the first notch changes the volume.
 - An alarm that rings goes over it: [alarm.md](alarm.md#screen-during-the-night). During the
-  second after its end, a touch or a notch on the night Clock does nothing.
+  second after its end, or after the end of its snooze, a touch or a notch on the night Clock does
+  nothing.
 - Its data (`NightData`) holds no playback state and the pages are hidden underneath: it is
   drawn once a minute, whatever plays, but for the volume banner, for 2 s after a volume
   change.
@@ -1724,14 +1725,43 @@ any other controller put it on and off.
   or ends in standby, the Clock follows.
 - One page stays: the [night theme preview](#night-theme-preview), at night. The night Clock covers
   it, and the first touch lights the preview, not the day Clock.
-- By day, a touch acts at once and the pages can be opened. At night, the first touch or notch
-  lights the day Clock and does nothing else. After `idle_s` without a touch the Clock of standby
-  shows again, from any page, by day too.
-- Nothing touched on the screen puts the power on by itself, except what starts the music.
+- By day as at night, the first touch or notch turns the player on without resuming the music
+  ([lms.md](lms.md#power)) and does nothing else: no key acts under the finger, and the volume stays.
+  The day Clock and its level show at once, without waiting for LMS. A burst is one press. The click
+  of the knob keeps its action, which may start the music.
+- `AmbientView` tells standby (`OffDay`, `OffNight`) from the night Clock (`NightClock`) and from
+  the day Clock of a snooze (`DayClock`). Both states of standby are drawn as the Clock of the hour.
+- During a snooze the player stays off whatever is touched: the power would end the alarm in LMS. The
+  Clock shows its Arrêter key, by day a touch acts at once, at night the first one lights the day
+  Clock, and after `idle_s` the Clock comes back from any page. Standby itself shows once the snooze
+  is over.
 - When the power comes back, the Clock and the level are those of the moment. A press of the button
   that puts it on counts as a touch; a press that puts it off does not. At night, after `idle_s`,
   a player put on by another controller leaves the night Clock.
-- An alarm rings over it as with the power on, and standby comes back after it.
+- An alarm rings over it as with the power on, and standby comes back after it. The touch that stops
+  the ring or its snooze, and those of the second after it, do not turn the player on.
+- Without a screen, a notch of the knob in standby is a turn of the volume like the others.
+
+### Turn off when idle
+
+The player turns itself off when nothing has played and nobody has used it for a while: 1, 5, 15 or
+30 minutes, 1 hour, or never. The delay is `turn_off_when_idle` in `settings.toml`
+([architecture.md](architecture.md#persistent-data)), 5 minutes when it was never changed.
+
+- `IdleCount` (`melosik-core`) counts while the power is on, nothing plays and no alarm rings or is
+  snoozed. The count starts from zero when one of these ends, and again at each touch, notch or
+  button. A pause is nothing that plays.
+- Something plays when LMS says so, when a command that may start the music has no answer yet, or
+  when the player still has a stream. The last one covers the music that goes on from the buffer
+  while LMS is away; nobody tells its end, which is looked for every 5 s.
+- The elapsed time is that of the monotonic clock. The time of day is not an input of the count: a
+  clock set by the network or by hand cannot turn the player off.
+- A new delay applies to the count in progress. The touch that chose it starts the count again, so
+  that a shorter delay never turns the player off under the finger.
+- The power off it asks for has a mark of its own, as it gives way to everything else
+  ([lms.md](lms.md#power)). It is dropped when a touch, a notch or a button came while it waited its
+  turn.
+- Without a screen there is no count: nothing would show that the player went off.
 
 ## Planned SPEC to Slint mapping
 

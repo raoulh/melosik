@@ -103,16 +103,16 @@ task file goes to `archive/tasks/`.
 | [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: author name of About, scan of its QR code (point A1 of `docs/design/ui/round-11.html`) |
 | [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
 | [SQ-132](tasks/SQ-132.md) | UI: the spinners turn | merged (PR #106) | SQ-128 | implementer-light | reviewer, ui-reviewer | ⏸ | human: a spinner turns and the page stays smooth (`scratch/SQ-132/notes.md`) |
-| [SQ-131](tasks/SQ-131.md) | The menu of an item opens at once, a slow LMS no longer empties the lists | sq-131-item-menu | SQ-125, SQ-132 | implementer | reviewer, ui-reviewer | 🔨 | before SQ-121, same files; never `trackinfo` on the human's server |
+| [SQ-131](tasks/SQ-131.md) | The menu of an item opens at once, a slow LMS no longer empties the lists | merged (PR #120) | SQ-125, SQ-132 | implementer | reviewer, ui-reviewer | ⏸ | human: sheet, one touch on "More…" and the slow line on the board (`scratch/SQ-131/notes.md`) |
 | [SQ-137](tasks/SQ-137.md) | The app knows the state of its battery, and tells its UI | merged (PR #108) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: states of the battery on the board, with loud music too (`scratch/SQ-137/notes.md`) |
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-144](tasks/SQ-144.md) | The off view, the power key of the menu and the delay in Settings | merged (PR #120) | SQ-143, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: off view by day and at night, key of the menu, delay (`scratch/SQ-144/notes.md`) |
-| [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #112) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
+| [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #120) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
 | [SQ-154](tasks/SQ-154.md) | The bridge drives no line into an amp that has no supply | merged (PR #118) | - | implementer | embedded-reviewer, reviewer | ⏸ | human: bench protocol "Supplies in any order" of `src/bridge/README.md`, with the amp (`scratch/SQ-154/notes.md`) |
 | [SQ-118](tasks/SQ-118.md) | The drawer, from the measurements of its parts | merged (PR #115) | SQ-116 | hw-designer | hw-reviewer | ⏸ | human: buy the M2.5 screws, dry fit then assembly (`scratch/SQ-118/montage-tiroir.md`); depth of the passive radiator, top edge of the rear cap |
-| [SQ-146](tasks/SQ-146.md) | The user sets the light of the screen and when the night shows | sq-146-light-levels | SQ-143 | implementer | reviewer, embedded-reviewer | 🔨 | the engine only; the pages are SQ-147 |
+| [SQ-146](tasks/SQ-146.md) | The user sets the light of the screen and when the night shows | merged (PR #120) | SQ-143 | implementer | reviewer, embedded-reviewer | ⏸ | human: levels and modes on the board, after SQ-147 (`scratch/SQ-146/notes.md`) |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -1041,7 +1041,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - with LMS away, the end of the buffered music is looked for every 5 s only.
 - Off view, left out of SQ-144 (`scratch/SQ-144/pr.md`):
   - readability at a distance and at night, redraw of the large digits: to judge on the board;
-  - AM/PM on it comes with SQ-150, the battery with SQ-148, the wide layout with SQ-152.
+  - AM/PM on it comes with SQ-150, the battery with SQ-148, the wide layout with SQ-152;
+  - some keys have no name for a screen reader (`ui/components.slint`);
+  - the red line of the next alarm at night has a contrast of about 2.6 to 1: to judge on the board.
 - Time settings, left out of SQ-139 (reviews in `scratch/SQ-139/`):
   - `Zones.missing` has no reader: SQ-142 shows it or removes it;
   - a zone changed over SSH is seen at the next reading of the command only;
@@ -1091,6 +1093,21 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     compares the script with itself.
 - `src/app/deny.toml` ignores RUSTSEC-2026-0724 (`zbus`, desktop only): remove the entry when Slint
   takes `zbus` 6.9 or later. Look at each Slint release.
+- A slow LMS, left out of SQ-131 (reviews in `scratch/SQ-131/`):
+  - taken by SQ-121: "More…" touched again after the sheet was closed asks LMS a second time, a
+    freeze more; the held "More…" row is hardly dimmed; a new wait started when another list is
+    shown while the first was slow has no test of its own (`BrowseScreen::watch`);
+  - not checked on a real server: whether LMS performs later a command that ran out of time;
+  - smoothness of the slide of the sheet, now at its full height from the start, to judge on the
+    board.
+- Light and night, left out of SQ-146 (`scratch/SQ-146/pr.md`):
+  - `night.bright_lux` 200 is a starting value: to set with the sensor fitted, as well as the level
+    of a page touched in the dark (8 % here, the least the panel lights at);
+  - with `light_sensor.in_settings = false` the mode may be "room" while "room" is not offered:
+    SQ-147 has to show something;
+  - the cap for a low battery goes in `Night::page_level` (SQ-148);
+  - `update_scripts`: "a deaf app is not killed 10 s after TERM" measures a duration and failed once
+    on a loaded computer.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

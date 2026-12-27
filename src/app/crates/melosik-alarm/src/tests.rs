@@ -4,9 +4,13 @@ use jiff::civil::date;
 use jiff::tz::TimeZone;
 use melosik_core::{AlarmSpec, BUILT_IN_SOUND, LmsAlarm};
 
-use super::*;
+use super::{Scheduler as Device, *};
 use AlarmAction::{Ringing, *};
 use AlarmInput::*;
+
+#[path = "../tests/bench/mod.rs"]
+mod bench;
+use bench::Scheduler;
 
 const MIN: Duration = Duration::from_secs(60);
 const DELAY: Duration = Duration::from_secs(30);
@@ -810,7 +814,7 @@ fn a_ring_after_a_snooze_goes_on_after_a_restart() {
     );
     let (s, out) = restarted(&s, due + 68 * MIN);
     assert_eq!(rings(&out), 1);
-    assert_eq!(s.ring.unwrap().due, due);
+    assert_eq!(s.ring.as_ref().unwrap().due, due);
 }
 
 #[test]
@@ -1103,7 +1107,7 @@ fn an_alarm_rings_at_the_time_a_clock_days_ahead_already_rang_it() {
         assert_eq!(rings(&out), 0);
         assert_eq!(rings(&run(&mut s, monday, due - MIN, MIN)), 0);
         assert_eq!(rings(&run(&mut s, due - MIN, due + 30 * MIN, MIN)), 1);
-        assert_eq!(s.ring.unwrap().from, due);
+        assert_eq!(s.ring.as_ref().unwrap().from, due);
     }
 }
 

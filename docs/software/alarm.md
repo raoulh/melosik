@@ -503,7 +503,11 @@ app starts:
   too, and does not sound. A new ring takes its place; the alarm deleted or turned off removes it.
 - `alarm.ring_max_min` is checked again when a ring or a snooze read from the file starts to
   sound, as the clock may have been corrected since the start. A Répéter asked since the start
-  always rings at its end.
+  always rings at its end, and so does a snooze read from the file that a clock set back has
+  shortened. One that the clock jumps past by `alarm.ring_max_min` or more, without having gone back
+  since the start, does not ring: a clock that was behind at the start and is then put right looks
+  the same, and that snooze is as old as it seems. Only a clock set forward by mistake over a
+  snooze already read from the file loses it.
 - With **a clock ahead at the start**, by `alarm.ring_max_min` or more, the ring looks over: it is
   dropped with a WARN, and lost.
 - **A ring that crashes the app** is resumed at each restart by the supervisor, for up to
@@ -589,9 +593,12 @@ rings only when both are on.
 
   The ring that is sounding does not start again, and a one-shot alarm that rang stays off.
 - The end of a snooze is a time of the clock: a clock set forward past it rings at once. A clock set
-  back never makes a snooze longer than its duration, counted from the new time. During a ring, a
-  clock set back holds neither the local sound nor the end of the ring, whoever plays; one set
-  forward by the longest ring or more ends it.
+  back never makes a snooze longer than its duration, counted from the new time.
+- **The longest ring is real time**, `alarm.ring_max_min` counted on a clock nobody sets: whatever
+  the changes of the clock during a ring, back, forward or both, it ends neither sooner nor later,
+  and the local sound is not held, whoever plays. A ring started before its time by a clock set
+  forward, then set back, lasts its whole length from the time of the alarm. The ring saved in the
+  file follows the clock, so that a restart goes on with what was left.
 - The server disables a one-shot alarm when it starts to ring it. A list that disables a
   one-shot up to 30 s before its local time does not silence the local alarm: it rings, and the
   next read disables it. So a one-shot disabled by hand in those 30 s still rings once. One

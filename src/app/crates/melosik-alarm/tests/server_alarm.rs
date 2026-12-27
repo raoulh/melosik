@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use jiff::tz::TimeZone;
 use melosik_alarm::{
     AlarmAction, AlarmConfig, AlarmInput, LocalAlarm, MAX_URL, POWER_ECHO, SAME_ALARM, Saved,
-    Scheduler,
+    Scheduler as Device,
 };
 use melosik_core::{SNOOZE_RANGE, ServerAlarm, ServerAlarmState};
 
@@ -14,6 +14,9 @@ use AlarmInput::{
     Boot, ClockSet, Player, PowerAsked, Server, ServerStop, Snooze, Stop, Synced, Tick,
 };
 use ServerAlarmState::{Idle, Snoozed};
+
+mod bench;
+use bench::Scheduler;
 
 const SEC: Duration = Duration::from_secs(1);
 const MIN: Duration = Duration::from_secs(60);
@@ -96,17 +99,10 @@ fn tell_next(
         snooze: None,
         playing: state == ServerAlarmState::Ringing,
     };
-    s.set_uptime(uptime(now));
     s.on_input(AlarmInput::ServerAlarm(Some(alarm)), now)
 }
 
-/// Of a clock nobody has set since midnight.
-fn uptime(now: SystemTime) -> Duration {
-    now.duration_since(at(0, 0, 0)).unwrap_or_default()
-}
-
 fn ask_power(s: &mut Scheduler, now: SystemTime) {
-    s.set_uptime(uptime(now));
     s.on_input(PowerAsked, now);
 }
 
@@ -325,8 +321,8 @@ fn a_clock_set_during_a_snooze_does_not_make_a_stop_of_our_own_power_command() {
         let set = at(h, m, sec);
         let mut s = snoozed_both();
         ask_power(&mut s, at(7, 1, 0));
-        s.set_uptime(uptime(at(7, 1, 2)));
-        s.on_input(ClockSet { by_hand: false }, set);
+        s.on_input(Tick, at(7, 1, 2));
+        s.jump(ClockSet { by_hand: false }, set);
         end_on_the_server(&mut s, set);
         assert!(s.is_snoozed(), "{h}:{m}:{sec}");
         let again = (at(7, 0, 10) + OURS).min(set + OURS);
@@ -340,8 +336,8 @@ fn a_clock_set_during_a_ring_does_not_make_a_stop_of_our_own_power_command() {
         let set = at(h, m, sec);
         let mut s = ringing_both();
         ask_power(&mut s, at(7, 1, 0));
-        s.set_uptime(uptime(at(7, 1, 2)));
-        s.on_input(ClockSet { by_hand: true }, set);
+        s.on_input(Tick, at(7, 1, 2));
+        s.jump(ClockSet { by_hand: true }, set);
         let out = end_on_the_server(&mut s, set);
         assert!(!out.contains(&Ringing(false)), "{h}:{m}:{sec}");
         s.on_input(ServerStop, set);
@@ -361,8 +357,8 @@ fn a_clock_set_during_a_ring_does_not_make_a_stop_of_our_own_power_command() {
 fn an_old_power_command_stays_old_whatever_the_clock_says() {
     let mut s = snoozed_both();
     ask_power(&mut s, at(7, 1, 0));
-    s.set_uptime(uptime(at(7, 1, 0)) + POWER_ECHO);
-    s.on_input(ClockSet { by_hand: true }, at(7, 1, 1));
+    s.on_input(Tick, at(7, 1, 0) + POWER_ECHO);
+    s.jump(ClockSet { by_hand: true }, at(7, 1, 1));
     end_on_the_server(&mut s, at(7, 1, 1));
     assert!(!s.is_snoozed());
 }

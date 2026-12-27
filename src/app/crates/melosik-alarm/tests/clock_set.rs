@@ -8,13 +8,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
-use melosik_alarm::{AlarmAction, AlarmConfig, AlarmInput, LocalAlarm, Saved, Scheduler};
+use melosik_alarm::{AlarmAction, AlarmConfig, AlarmInput, LocalAlarm, Saved, Scheduler as Device};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
 
 use AlarmAction::{PlayLocal, Ringing, StopLocal};
-use AlarmInput::{Boot, ClockSet, Player, Server, Snooze, Stop, Tick};
+use AlarmInput::{Boot, ClockSet, Player, Server, ServerStop, Snooze, Stop, Tick};
+
+mod bench;
+use bench::Scheduler;
 
 const SEC: Duration = Duration::from_secs(1);
 const MIN: Duration = Duration::from_secs(60);
@@ -122,7 +125,7 @@ fn an_alarm_rung_by_the_buttons_of_the_screen_rings_again_at_its_time() {
     let mut s = booted(vec![alarm(7, 0)], now);
     for _ in 0..5 {
         now += MIN;
-        s.on_input(BY_HAND, now);
+        s.jump(BY_HAND, now);
         s.on_input(Tick, now + SEC);
     }
     assert!(s.is_ringing());
@@ -178,7 +181,7 @@ fn an_answered_alarm_stays_so_when_the_clock_that_lost_the_time_gets_it_back() {
     let mut s = answered();
     s.on_input(Tick, at(5, 0, 0));
     assert_eq!(s.next_deadline(at(5, 0, 0)), Some(at(7, 0, 0)));
-    s.on_input(BY_NETWORK, at(7, 5, 0));
+    s.jump(BY_NETWORK, at(7, 5, 0));
     assert_eq!(next_ring(&mut s, at(7, 5, 0), RING, SEC), None);
 }
 
@@ -264,8 +267,83 @@ fn a_ring_lasts_no_longer_when_the_clock_is_set_back() {
         let restart = set + 5 * MIN;
         let mut restarted = load(s.saved(), false, restart);
         assert!(restarted.is_ringing(), "stream: {stream}");
-        assert_eq!(end_of_ring(&mut restarted, restart), set + RING);
-        assert_eq!(end_of_ring(&mut s, set), set + RING, "stream: {stream}");
+        // It had rung for a minute.
+        let end = set + RING - MIN;
+        assert_eq!(end_of_ring(&mut restarted, restart), end);
+        assert_eq!(end_of_ring(&mut s, set), end, "stream: {stream}");
+    }
+}
+
+#[test]
+fn a_ring_lasts_its_whole_length_when_the_clock_goes_back_and_comes_back() {
+    for input in [Tick, BY_NETWORK, BY_HAND] {
+        for hours in [1, 2] {
+            let mut s = ringing(alarm(7, 0));
+            let back = at(7 - hours, 1, 0);
+            s.jump(input.clone(), back);
+            for second in 1..=5 * 60 {
+                s.on_input(Tick, back + second * SEC);
+            }
+            let now = at(7, 6, 0);
+            let out = s.jump(input.clone(), now);
+            assert!(s.is_ringing() && !out.contains(&Ringing(true)));
+            let mut restarted = load(s.saved(), false, now);
+            for s in [&mut s, &mut restarted] {
+                assert!(s.is_ringing(), "{input:?} {hours}");
+                assert_eq!(end_of_ring(s, now), at(8, 0, 0), "{input:?} {hours}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_clock_set_forward_does_not_end_a_ring() {
+    for input in [Tick, BY_NETWORK, BY_HAND] {
+        for hours in [1, 5] {
+            let mut s = ringing(alarm(7, 0));
+            let now = at(7 + hours, 1, 0);
+            s.jump(input.clone(), now);
+            let mut restarted = load(s.saved(), false, now);
+            for s in [&mut s, &mut restarted] {
+                assert!(s.is_ringing(), "{input:?} {hours}");
+                let end = now + RING - MIN;
+                assert_eq!(end_of_ring(s, now), end, "{input:?} {hours}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_early_ring_lasts_its_whole_length_from_the_real_time_of_the_alarm() {
+    let mut s = booted(vec![alarm(7, 0)], at(6, 0, 0));
+    assert!(s.jump(BY_HAND, at(7, 0, 0)).contains(&Ringing(true)));
+    let back = at(6, 1, 0);
+    let mut out = s.jump(BY_HAND, back);
+    for second in 1..=59 * 60 {
+        out.extend(s.on_input(Tick, back + second * SEC));
+    }
+    let again = |a: &&AlarmAction| matches!(a, Ringing(_) | PlayLocal { .. } | StopLocal);
+    assert_eq!(out.iter().find(again), None);
+    let now = at(7, 0, 0);
+    let mut restarted = load(s.saved(), false, now);
+    for s in [&mut s, &mut restarted] {
+        assert_eq!(end_of_ring(s, now), at(8, 0, 0));
+    }
+}
+
+#[test]
+fn a_radio_on_before_the_ring_is_not_its_stream_after_a_clock_set_back() {
+    for (set, answers) in [(at(6, 58, 0), false), (at(6, 59, 50), true)] {
+        let saved = Saved {
+            alarms: vec![alarm(7, 0)],
+            ..Saved::default()
+        };
+        let mut s = load(saved, true, at(7, 30, 0));
+        s.on_input(Player { playing: true }, at(7, 30, 0));
+        s.jump(BY_HAND, set);
+        assert!(s.on_input(Tick, at(7, 0, 0)).contains(&Ringing(true)));
+        s.on_input(ServerStop, at(7, 0, 5));
+        assert_eq!(s.is_ringing(), !answers);
     }
 }
 
@@ -283,10 +361,20 @@ fn a_snooze_lasts_no_longer_when_the_clock_is_set_back() {
 }
 
 #[test]
+fn a_snooze_read_from_the_file_rings_when_the_clock_goes_back_and_comes_back() {
+    let mut s = ringing(alarm(7, 0));
+    s.on_input(Snooze, at(7, 1, 0));
+    let mut s = load(s.saved(), false, at(7, 2, 0));
+    s.jump(Tick, at(5, 2, 0));
+    assert!(s.is_snoozed());
+    assert!(s.jump(Tick, at(7, 2, 0)).contains(&Ringing(true)));
+}
+
+#[test]
 fn a_clock_set_forward_does_not_move_the_end_of_a_snooze() {
     let mut s = ringing(alarm(7, 0));
     s.on_input(Snooze, at(7, 1, 0));
-    s.on_input(BY_HAND, at(7, 5, 0));
+    s.jump(BY_HAND, at(7, 5, 0));
     let end = at(7, 1, 0) + SNOOZE;
     assert_eq!(next_ring(&mut s, at(7, 5, 0), RING, SEC), Some(end));
 }
@@ -331,7 +419,7 @@ fn jumped_over(alarms: Vec<LocalAlarm>, to: SystemTime) -> Vec<String> {
     let mut s = booted(alarms, at(6, 55, 0));
     let log = Capture::default();
     tracing::subscriber::with_default(log.clone(), || {
-        s.on_input(BY_NETWORK, to);
+        s.jump(BY_NETWORK, to);
         s.on_input(Tick, to + SEC);
     });
     let lines = log.0.lock().unwrap();

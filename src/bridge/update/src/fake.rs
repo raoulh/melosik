@@ -72,6 +72,9 @@ pub struct World {
     pub tty: Option<&'static str>,
     pub tty_fails: bool,
     pub open_fails: bool,
+    pub opens: u32,
+    /// Command turned down once, and the status it leaves: 0 for an endpoint that just stalls.
+    pub refuse: Option<(u8, u32)>,
     /// Pages that keep a wrong byte, and how many more times.
     pub bad_pages: BTreeMap<usize, u32>,
     /// Firmwares that go to the bootloader by themselves, or never come on the bus.
@@ -214,6 +217,8 @@ impl FakeBoard {
             tty: Some("ttyACM0"),
             tty_fails: false,
             open_fails: false,
+            opens: 0,
+            refuse: None,
             bad_pages: BTreeMap::new(),
             broken: Vec::new(),
             silent: Vec::new(),
@@ -295,7 +300,8 @@ impl Board for FakeBoard {
     }
 
     fn open(&mut self, bootloader: &Bootloader) -> io::Result<Box<dyn Pipe>> {
-        let world = self.0.borrow();
+        let mut world = self.0.borrow_mut();
+        world.opens += 1;
         assert_eq!((bootloader.bus, bootloader.address), (1, 7));
         if world.open_fails {
             return Err(io::ErrorKind::PermissionDenied.into());
@@ -368,6 +374,11 @@ impl FakeRom {
             _ => 8,
         };
         assert_eq!(args, size, "argument size of {id:#x}");
+        let refuse = self.world.borrow().refuse;
+        if let Some((_, status)) = refuse.filter(|(command, _)| *command == id) {
+            self.world.borrow_mut().refuse = None;
+            return self.refuse(status);
+        }
         if matches!(id, 0x03 | 0x84 | 0x05) {
             assert!(self.exclusive, "the USB drive could write at the same time");
             assert!(!self.xip, "the flash is not reachable");

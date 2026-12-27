@@ -9,15 +9,18 @@ use crate::picoboot::{Client, Pipe};
 use crate::tries::{self, Tries};
 use crate::uf2::Firmware;
 
-/// The board waits for this before it starts the app: `docs/software/system.md`, "Bridge
-/// firmware", gives the total.
+/// Time for all the writes. The board waits for them before it starts the app:
+/// `docs/software/system.md`, "Bridge firmware", gives the total.
 pub const LIMIT: Duration = Duration::from_secs(60);
 /// A try that could not finish in what is left would leave the bridge in its bootloader.
 const TRY: Duration = Duration::from_secs(20);
 const PRESENT: Duration = Duration::from_secs(3);
 /// The bridge stops the amp before it restarts.
 const ENTER: Duration = Duration::from_secs(5);
+/// Not taken from `LIMIT`: a write that ends just in time must still see its bridge come back.
 const RETURN: Duration = Duration::from_secs(10);
+/// Between two tries, for a USB port or a chip that is still settling.
+const PAUSE: Duration = Duration::from_millis(1500);
 const POLL: Duration = Duration::from_millis(100);
 
 pub type Log<'a> = &'a mut dyn FnMut(&str);
@@ -54,13 +57,7 @@ pub fn target(seen: &Seen) -> Result<Target, String> {
     }
 }
 
-fn wait(
-    board: &mut dyn Board,
-    time: Duration,
-    end: Duration,
-    done: impl Fn(&Seen) -> bool,
-) -> Seen {
-    let end = end.min(board.now() + time);
+fn wait(board: &mut dyn Board, end: Duration, done: impl Fn(&Seen) -> bool) -> Seen {
     loop {
         let seen = board.scan();
         if done(&seen) || board.now() >= end {
@@ -75,6 +72,10 @@ fn is_at(seen: &Seen, version: &str) -> bool {
 }
 
 /// Brings the bridge to `version`, that of `firmware`. The error says why it stays as it is.
+///
+/// A bridge that runs still plays: past the counted tries it is left alone. In its bootloader it
+/// is mute, and nobody can reach it in its enclosure, so one more try is made at each start,
+/// counted or not.
 pub fn update(
     board: &mut dyn Board,
     firmware: &Firmware,
@@ -82,44 +83,60 @@ pub fn update(
     tries: &Tries,
     log: Log<'_>,
 ) -> Result<(), String> {
-    let end = board.now() + LIMIT;
-    let mut seen = wait(board, PRESENT, end, |s| *s != Seen::default());
+    let start = board.now();
+    let end = start + LIMIT;
+    let mut seen = wait(board, start + PRESENT, |s| *s != Seen::default());
+    let mut tried = false;
     loop {
         if is_at(&seen, version) {
             tries.clear();
             return Ok(());
         }
         let target = target(&seen)?;
-        let count = tries.count(version);
-        if count >= tries::MAX {
-            return Err(format!(
-                "{version} was tried {count} times without success, no other try"
-            ));
-        }
         if board.now() + TRY > end {
             return Err("no time left for another try, the next start goes on".into());
         }
-        tries
-            .record(version, count + 1)
-            .map_err(|e| format!("cannot count the tries, nothing is written: {e}"))?;
-        log(&format!(
-            "bridge {}, image {version}: try {} of {}",
-            name(&target),
-            count + 1,
-            tries::MAX
-        ));
+        let what = format!("bridge {}, image {version}", name(&target));
+        match (count_try(tries, version), &target) {
+            (Ok(count), _) => log(&format!("{what}: try {count} of {}", tries::MAX)),
+            (Err(e), Target::Bridge(_)) => {
+                return Err(format!("{e}: the bridge keeps its firmware"));
+            }
+            (Err(e), Target::Bootloader(_)) if tried => {
+                return Err(format!(
+                    "{e}: the bridge stays in its bootloader, the next start tries again"
+                ));
+            }
+            (Err(e), Target::Bootloader(_)) => {
+                log(&format!("{what}: {e}, one try at this start"));
+            }
+        }
+        tried = true;
         if let Err(e) = attempt(board, target, firmware, end, log) {
             log(&format!("try failed: {e}"));
+            board.sleep(PAUSE);
         }
         seen = board.scan();
     }
 }
 
+/// The number of the try about to be made, or why it cannot be a counted one.
+fn count_try(tries: &Tries, version: &str) -> Result<u32, String> {
+    let count = tries.count(version);
+    if count >= tries::MAX {
+        return Err(format!("{version} was tried {count} times without success"));
+    }
+    tries
+        .record(version, count + 1)
+        .map_err(|e| format!("cannot count the tries: {e}"))?;
+    Ok(count + 1)
+}
+
 /// Writes `firmware` whatever the bridge runs.
 pub fn flash(board: &mut dyn Board, firmware: &Firmware, log: Log<'_>) -> Result<(), String> {
-    let end = board.now() + LIMIT;
-    let seen = wait(board, PRESENT, end, |s| *s != Seen::default());
-    attempt(board, target(&seen)?, firmware, end, log)
+    let start = board.now();
+    let seen = wait(board, start + PRESENT, |s| *s != Seen::default());
+    attempt(board, target(&seen)?, firmware, start + LIMIT, log)
 }
 
 pub fn name(target: &Target) -> &str {
@@ -158,7 +175,8 @@ fn attempt(
     // The chip may restart before its answer is read: what counts is that the bridge comes back.
     let _ = rom.reboot();
     drop(rom);
-    let seen = wait(board, RETURN, end, |s| !s.bridges.is_empty());
+    let back = board.now() + RETURN;
+    let seen = wait(board, back, |s| !s.bridges.is_empty());
     match (&seen.bridges[..], &firmware.version) {
         ([], _) if seen.bootloaders.is_empty() => Err("the bridge did not come back".into()),
         ([], _) => Err("the bridge went back to its bootloader".into()),
@@ -179,7 +197,8 @@ fn enter(board: &mut dyn Board, bridge: &Bridge, end: Duration) -> Result<Bootlo
         board
             .bootsel(tty)
             .map_err(|e| format!("cannot write to {tty}: {e}"))?;
-        let seen = wait(board, ENTER, end, |s| !s.bootloaders.is_empty());
+        let gone = end.min(board.now() + ENTER);
+        let seen = wait(board, gone, |s| !s.bootloaders.is_empty());
         match &seen.bootloaders[..] {
             [] => {}
             [one] if one.port == bridge.port => return Ok(one.clone()),
@@ -214,7 +233,8 @@ mod tests {
         }
 
         fn tries(&self) -> Tries {
-            Tries::new(self.dir.path().join("bridge-tries"))
+            let dir = self.dir.path();
+            Tries::new(dir.join("bridge-tries"), dir.join("lost"))
         }
 
         fn update(&mut self) -> Result<(), String> {
@@ -229,6 +249,12 @@ mod tests {
         fn is_new(&self) -> bool {
             self.board.runs().as_deref() == Some(NEW) && self.board.holds(&firmware(NEW))
         }
+    }
+
+    /// Writes started: each one erases the first sector first.
+    fn writes(board: &FakeBoard) -> usize {
+        let ops = board.ops();
+        ops.iter().filter(|op| **op == Op::Erase(0)).count()
     }
 
     fn bootloader(port: &str) -> Bootloader {
@@ -313,15 +339,21 @@ mod tests {
     }
 
     #[test]
-    fn two_cuts_in_a_row_are_mended_too() {
-        let mut bench = Bench::new(old_firmware());
-        for at in [20, 30] {
-            bench.board.0.borrow_mut().cut = Some((at, Cut::Half));
-            assert!(bench.update().is_err());
-            bench.board.power_on();
+    fn any_number_of_cuts_in_a_row_is_mended() {
+        for cuts in 2..7 {
+            let mut bench = Bench::new(old_firmware());
+            for n in 0..cuts {
+                bench.board.0.borrow_mut().cut = Some((10 + 5 * n, Cut::Half));
+                assert!(bench.update().is_err());
+                assert_eq!(writes(&bench.board), 1);
+                assert_eq!(bench.tries().count(NEW), 3.min(n as u32 + 1));
+                bench.board.power_on();
+                assert_eq!(bench.board.scan().bootloaders.len(), 1);
+            }
+            bench.update().unwrap();
+            assert!(bench.is_new(), "{cuts} cuts");
+            assert_eq!(bench.tries().count(NEW), 0);
         }
-        bench.update().unwrap();
-        assert!(bench.is_new());
     }
 
     #[test]
@@ -382,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn a_firmware_that_does_not_start_is_tried_three_times_in_all() {
+    fn a_firmware_that_does_not_start_gets_three_tries_then_one_per_start() {
         for silent in [false, true] {
             let mut bench = Bench::new(old_firmware());
             {
@@ -394,17 +426,39 @@ mod tests {
                 };
                 list.push(NEW.to_owned());
             }
-            let mut erased = 0;
+            let mut starts = Vec::new();
             for _ in 0..6 {
                 assert!(bench.update().is_err());
-                let ops = bench.board.ops();
-                erased += ops.iter().filter(|op| **op == Op::Erase(0)).count();
+                starts.push(writes(&bench.board));
                 bench.board.power_on();
             }
             // One that never shows on the bus cannot be written again.
-            assert_eq!(erased, if silent { 1 } else { 3 });
-            assert_eq!(bench.tries().count(NEW), erased as u32);
+            let expected = if silent {
+                [1, 0, 0, 0, 0, 0]
+            } else {
+                [3, 1, 1, 1, 1, 1]
+            };
+            assert_eq!(starts, expected);
+            assert_eq!(bench.tries().count(NEW), if silent { 1 } else { 3 });
         }
+    }
+
+    #[test]
+    fn the_last_try_that_leaves_the_bridge_in_its_bootloader_gets_one_more_at_the_next_start() {
+        let mut bench = Bench::new(old_firmware());
+        bench.tries().record(NEW, 2).unwrap();
+        bench.board.0.borrow_mut().broken.push(NEW.to_owned());
+        assert!(bench.update().unwrap_err().contains("next start"));
+        assert_eq!(writes(&bench.board), 1, "no loop in the same start");
+        bench.board.power_on();
+        assert!(bench.update().unwrap_err().contains("next start"));
+        assert_eq!(writes(&bench.board), 1);
+        bench.board.0.borrow_mut().broken.clear();
+        bench.board.power_on();
+        assert_eq!(bench.board.runs().as_deref(), Some(NEW));
+        bench.update().unwrap();
+        assert!(bench.board.ops().is_empty());
+        assert_eq!(bench.tries().count(NEW), 0);
     }
 
     #[test]
@@ -420,13 +474,24 @@ mod tests {
     }
 
     #[test]
-    fn tries_that_cannot_be_counted_are_not_made() {
-        let mut bench = Bench::new(old_firmware());
+    fn tries_that_cannot_be_counted_are_only_made_on_a_bridge_in_its_bootloader() {
         let fw = Firmware::parse(&uf2(&firmware(NEW))).unwrap();
-        let tries = Tries::new("/nonexistent/tries");
-        let error = update(&mut bench.board, &fw, NEW, &tries, &mut |_| {}).unwrap_err();
+        let tries = Tries::new("/nonexistent/tries", "/nonexistent/lost");
+        let mut board = FakeBoard::new(old_firmware(), &[firmware(NEW)]);
+        let error = update(&mut board, &fw, NEW, &tries, &mut |_| {}).unwrap_err();
         assert!(error.contains("cannot count"), "{error}");
-        assert_eq!(bench.board.0.borrow().bootsels, 0);
+        assert_eq!(board.0.borrow().bootsels, 0);
+
+        let mut board = FakeBoard::new(vec![0xff; SECTOR], &[firmware(NEW)]);
+        board.0.borrow_mut().broken.push(NEW.to_owned());
+        let error = update(&mut board, &fw, NEW, &tries, &mut |_| {}).unwrap_err();
+        assert!(error.contains("cannot count"), "{error}");
+        assert_eq!(writes(&board), 1);
+        board.0.borrow_mut().broken.clear();
+        board.0.borrow_mut().flash.fill(0xff);
+        board.power_on();
+        update(&mut board, &fw, NEW, &tries, &mut |_| {}).unwrap();
+        assert!(board.holds(&firmware(NEW)));
     }
 
     #[test]
@@ -482,12 +547,47 @@ mod tests {
     fn a_bootloader_that_cannot_be_opened_is_a_failed_try() {
         let mut bench = Bench::new(old_firmware());
         bench.board.0.borrow_mut().open_fails = true;
-        assert!(bench.update().is_err());
+        for (opens, count) in [(3, 3), (4, 3), (5, 3)] {
+            let start = bench.board.now();
+            assert!(bench.update().is_err());
+            assert!(bench.board.now() - start >= PAUSE);
+            assert_eq!(bench.board.0.borrow().opens, opens);
+            assert_eq!(bench.tries().count(NEW), count);
+        }
         assert!(bench.board.holds(&old_firmware()));
+        // The board restarted, the bridge did not: it is still in its bootloader.
         bench.board.0.borrow_mut().open_fails = false;
-        bench.board.power_on();
-        assert_eq!(bench.board.runs(), None);
-        assert_eq!(bench.tries().count(NEW), 3);
+        bench.update().unwrap();
+        assert!(bench.is_new());
+        assert_eq!(bench.tries().count(NEW), 0);
+    }
+
+    #[test]
+    fn a_command_that_fails_once_costs_one_try() {
+        // Exclusive access, exit XIP, erase, write, read, reboot.
+        for command in [0x01, 0x06, 0x03, 0x05, 0x84, 0x02] {
+            for (status, message) in [
+                (0, "broken pipe"),
+                (3, "refused by the bootloader, status 3"),
+            ] {
+                let mut bench = Bench::new(old_firmware());
+                bench.board.0.borrow_mut().refuse = Some((command, status));
+                bench.update().unwrap();
+                assert!(bench.is_new());
+                let log = bench.log.join("\n");
+                assert!(
+                    log.contains("try 2 of 3") && !log.contains("try 3"),
+                    "{log}"
+                );
+                // The answer to a restart is not looked at, the bridge that comes back is.
+                let message = if command == 0x02 {
+                    "went back"
+                } else {
+                    message
+                };
+                assert!(log.contains(message), "{command:#x}: {log}");
+            }
+        }
     }
 
     #[test]
@@ -499,14 +599,33 @@ mod tests {
             let result = bench.update();
             let time = bench.board.now() - start;
             // One sector may be under way when the time is over.
-            assert!(time < LIMIT + Duration::from_millis(slow) * 20, "{time:?}");
-            assert_eq!(result.is_ok(), slow <= 400, "{slow} ms");
+            let sector = Duration::from_millis(slow) * 20;
+            assert!(time < LIMIT + sector + RETURN + PAUSE, "{time:?}");
+            assert_eq!(result.is_ok(), slow <= 2000, "{slow} ms");
             // Whatever was reached, the next start of a healthy flash ends the work.
             bench.board.0.borrow_mut().slow = Duration::from_millis(5);
             bench.board.power_on();
             bench.update().unwrap();
             assert!(bench.is_new());
         }
+    }
+
+    #[test]
+    fn a_write_that_ends_just_in_time_still_sees_the_bridge_come_back() {
+        let mut late = 0;
+        for slow in (800..1600).step_by(10) {
+            let mut bench = Bench::new(old_firmware());
+            bench.board.0.borrow_mut().slow = Duration::from_millis(slow);
+            let start = bench.board.now();
+            let result = bench.update();
+            let written = bench
+                .log
+                .iter()
+                .any(|l| l.contains("written and read back"));
+            assert_eq!(result.is_ok(), written, "{slow} ms: {result:?}");
+            late += u32::from(written && bench.board.now() - start > LIMIT);
+        }
+        assert!(late > 0);
     }
 
     #[test]

@@ -92,10 +92,9 @@ touch "$t/run/data-unavailable"
 run start
 logged "no data partition"
 [ $rc -eq 0 ] || fail "no data partition: the script ends with $rc"
-[ ! -e "$t/calls" ] || fail "the tool ran with nowhere to count the tries"
-grep -q "no data partition" "$t/logged" || fail "the skipped update is not logged"
+[ "$(cat "$t/calls")" = update ] || fail "no data partition: a bridge in its bootloader stays mute"
 rm "$t/run/data-unavailable"
-ok "without the data partition the bridge is left alone"
+ok "the tool also runs without the data partition"
 
 # The bound of the script alone, shortened: a tool deaf to TERM must be killed.
 sed -e 's/^LIMIT=.*/LIMIT=1/' -e 's/timeout -k 5/timeout -k 1/' "$init" >"$t/short"

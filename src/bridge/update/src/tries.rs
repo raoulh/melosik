@@ -8,11 +8,16 @@ pub const MAX: u32 = 3;
 
 pub struct Tries {
     path: PathBuf,
+    /// There when the data partition is not: what is written in its place is lost.
+    lost: PathBuf,
 }
 
 impl Tries {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+    pub fn new(path: impl Into<PathBuf>, lost: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            lost: lost.into(),
+        }
     }
 
     /// Unreadable or about another version: none.
@@ -26,6 +31,9 @@ impl Tries {
 
     /// On the disk before it returns: a cut during the try it announces must find it counted.
     pub fn record(&self, version: &str, count: u32) -> io::Result<()> {
+        if self.lost.exists() {
+            return Err(io::Error::other("no data partition"));
+        }
         let dir = self.path.parent().unwrap_or(Path::new("."));
         let new = self.path.with_extension("new");
         let mut file = File::create(&new)?;
@@ -48,7 +56,7 @@ mod tests {
     #[test]
     fn counts_per_version_until_cleared() {
         let dir = TempDir::new("tries");
-        let tries = Tries::new(dir.path().join("bridge-tries"));
+        let tries = Tries::new(dir.path().join("bridge-tries"), dir.path().join("lost"));
         assert_eq!(tries.count("a"), 0);
         tries.record("a", 2).unwrap();
         assert_eq!((tries.count("a"), tries.count("b")), (2, 0));
@@ -62,7 +70,7 @@ mod tests {
     #[test]
     fn a_damaged_file_counts_for_none() {
         let dir = TempDir::new("tries-damaged");
-        let tries = Tries::new(dir.path().join("bridge-tries"));
+        let tries = Tries::new(dir.path().join("bridge-tries"), dir.path().join("lost"));
         for text in ["", "a", "x a", "-1 a"] {
             fs::write(dir.path().join("bridge-tries"), text).unwrap();
             assert_eq!(tries.count("a"), 0, "{text:?}");
@@ -71,6 +79,18 @@ mod tests {
 
     #[test]
     fn a_count_that_cannot_be_written_is_an_error() {
-        assert!(Tries::new("/nonexistent/tries").record("a", 1).is_err());
+        let tries = Tries::new("/nonexistent/tries", "/nonexistent/lost");
+        assert!(tries.record("a", 1).is_err());
+    }
+
+    #[test]
+    fn nothing_is_counted_without_the_data_partition() {
+        let dir = TempDir::new("tries-lost");
+        let path = dir.path().join("bridge-tries");
+        fs::write(dir.path().join("lost"), "").unwrap();
+        let tries = Tries::new(&path, dir.path().join("lost"));
+        let error = tries.record("a", 1).unwrap_err().to_string();
+        assert_eq!(error, "no data partition");
+        assert!(!path.exists());
     }
 }

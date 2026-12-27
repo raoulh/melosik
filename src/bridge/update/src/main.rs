@@ -58,6 +58,8 @@ fn main() -> ExitCode {
         firmware: PathBuf::from("/usr/lib/melosik/bridge"),
         conf: PathBuf::from("/etc/melosik/bridge.conf"),
         tries: PathBuf::from("/data/melosik/bridge-tries"),
+        data_lost: PathBuf::from("/run/data-unavailable"),
+        lock: PathBuf::from("/run/melosik-bridge.lock"),
     };
     let mut bus = Bus {
         start: Instant::now(),

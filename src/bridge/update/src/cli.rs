@@ -1,6 +1,6 @@
 //! Commands of `melosik-bridge`.
 
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -16,6 +16,10 @@ pub struct Paths {
     pub firmware: PathBuf,
     pub conf: PathBuf,
     pub tries: PathBuf,
+    /// Exists when the data partition does not: the tries cannot be counted.
+    pub data_lost: PathBuf,
+    /// Held by a run that writes to the bridge.
+    pub lock: PathBuf,
 }
 
 /// Exit code: 0 done, 1 the bridge is not at what was asked, 2 wrong command line.
@@ -46,6 +50,29 @@ fn say(out: &mut dyn Write, line: &str) {
     let _ = writeln!(out, "{line}");
 }
 
+/// Two runs would each take the bootloader the other one opened for a bridge to write to. The
+/// kernel drops the lock with the process, even killed. A lock that cannot be taken at all is no
+/// reason to leave a bridge mute.
+fn lock(paths: &Paths, out: &mut dyn Write) -> Result<Option<File>, String> {
+    let locked = File::create(&paths.lock)
+        .map_err(TryLockError::Error)
+        .and_then(|file| file.try_lock().map(|()| file));
+    match locked {
+        Ok(file) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => {
+            Err("another melosik-bridge is under way, nothing is written".into())
+        }
+        Err(TryLockError::Error(e)) => {
+            say(out, &format!("no lock, {}: {e}", paths.lock.display()));
+            Ok(None)
+        }
+    }
+}
+
+fn tries(paths: &Paths) -> Tries {
+    Tries::new(&paths.tries, &paths.data_lost)
+}
+
 fn load(paths: &Paths) -> Result<Image, String> {
     image::load(&paths.firmware, &image::led(&paths.conf)?)
 }
@@ -59,15 +86,15 @@ fn status(paths: &Paths, board: &mut dyn Board, out: &mut dyn Write) -> Result<(
     say(out, &format!("bridge: {bridge}"));
     let image = load(paths)?;
     say(out, &format!("image: {}", image.version));
-    let count = Tries::new(&paths.tries).count(&image.version);
+    let count = tries(paths).count(&image.version);
     say(out, &format!("tries: {count} of {}", tries::MAX));
     Ok(())
 }
 
 fn update(paths: &Paths, board: &mut dyn Board, out: &mut dyn Write) -> Result<(), String> {
     let Image { firmware, version } = load(paths)?;
-    let tries = Tries::new(&paths.tries);
-    update::update(board, &firmware, &version, &tries, &mut |line| {
+    let _lock = lock(paths, out)?;
+    update::update(board, &firmware, &version, &tries(paths), &mut |line| {
         say(out, line);
     })?;
     say(out, &format!("the bridge runs {version}"));
@@ -86,13 +113,21 @@ fn flash(
     if !force {
         let led = image::led(&paths.conf)?;
         match &firmware.version {
-            None => return Err(format!("{file}: not a Melosik bridge firmware (--force)")),
+            None => {
+                return Err(format!(
+                    "{file}: not a Melosik bridge firmware; with --force, only its BOOT button \
+                     may bring the bridge back"
+                ));
+            }
             Some(version) if !version.ends_with(&format!(".{led}")) => {
-                return Err(format!("{file}: {version} is not a {led} build (--force)"));
+                return Err(format!(
+                    "{file}: {version} is not a {led} build; --force writes it all the same"
+                ));
             }
             Some(_) => {}
         }
     }
+    let _lock = lock(paths, out)?;
     update::flash(board, &firmware, &mut |line| say(out, line))?;
     let version = firmware.version.as_deref().unwrap_or("without version");
     say(out, &format!("the bridge runs {file}, {version}"));
@@ -135,6 +170,8 @@ mod tests {
                 firmware: dir.path().into(),
                 conf: dir.path().join("bridge.conf"),
                 tries: dir.path().join("tries"),
+                data_lost: dir.path().join("data-lost"),
+                lock: dir.path().join("lock"),
             };
             Self { dir, paths }
         }
@@ -270,7 +307,8 @@ mod tests {
             let mut board = board();
             let (code, out) = files.run(&mut board, &["flash", file]);
             assert!(code == 1 && out.contains("--force"), "{out}");
-            assert!(board.ops().is_empty());
+            assert_eq!(out.contains("only its BOOT button"), file == &old, "{out}");
+            assert!(board.ops().is_empty() && board.0.borrow().bootsels == 0);
             assert_eq!(files.run(&mut board, &["flash", file, "--force"]).0, 0);
             assert_eq!(files.run(&mut board, &["flash", "--force", file]).0, 0);
         }
@@ -280,6 +318,50 @@ mod tests {
             assert_eq!(files.run(&mut board, &["flash", file, "--force"]).0, 1);
             assert!(board.ops().is_empty());
         }
+    }
+
+    #[test]
+    fn a_second_run_leaves_the_bridge_to_the_first() {
+        let files = Files::new();
+        let mut board = board();
+        let file = files.write("new.uf2", uf2(&firmware("0.3.0+ccc.grb")));
+        let first = File::create(&files.paths.lock).unwrap();
+        first.try_lock().unwrap();
+        for args in [&["update"][..], &["flash", &file]] {
+            let (code, out) = files.run(&mut board, args);
+            assert!(code == 1 && out.contains("another melosik-bridge"), "{out}");
+        }
+        assert!(board.ops().is_empty() && board.0.borrow().bootsels == 0);
+        assert!(!files.paths.tries.exists());
+        assert_eq!(files.run(&mut board, &["status"]).0, 0);
+        drop(first);
+        assert_eq!(files.run(&mut board, &["update"]).0, 0);
+        assert_eq!(files.run(&mut board, &["flash", &file]).0, 0);
+    }
+
+    #[test]
+    fn a_lock_that_cannot_be_made_does_not_leave_the_bridge_mute() {
+        let mut files = Files::new();
+        files.paths.lock = "/nonexistent/lock".into();
+        let mut board = board();
+        let (code, out) = files.run(&mut board, &["update"]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("no lock, /nonexistent/lock"), "{out}");
+    }
+
+    #[test]
+    fn without_the_data_partition_only_a_bridge_in_its_bootloader_is_written() {
+        let files = Files::new();
+        files.write("data-lost", "");
+        let mut board = board();
+        let (code, out) = files.run(&mut board, &["update"]);
+        assert!(code == 1 && out.contains("no data partition"), "{out}");
+        assert_eq!(board.0.borrow().bootsels, 0);
+        board.0.borrow_mut().flash[0] ^= 1;
+        board.power_on();
+        let (code, out) = files.run(&mut board, &["update"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(board.runs().as_deref(), Some("0.2.0+bbb.grb"));
     }
 
     #[test]

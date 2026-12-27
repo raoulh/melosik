@@ -3,14 +3,11 @@
 # S94confirm: a start that hangs here goes back to the other slot.
 ROOT=${MELOSIK_ROOT:-}
 LOG=$ROOT/run/melosik-bridge.log
-# Above the limit the tool sets itself, and well under the 300 s of the confirmation.
+# Above the 60 s of writes and the 10 s of return the tool sets itself, and well under the 300 s of
+# the confirmation.
 LIMIT=75
 
 update() {
-	if [ -e "$ROOT/run/data-unavailable" ]; then
-		echo "no data partition to count the tries in: the bridge is left as it is"
-		return
-	fi
 	timeout -k 5 "$LIMIT" melosik-bridge update
 	rc=$?
 	[ $rc -le 2 ] || echo "the update of the bridge stopped with code $rc"

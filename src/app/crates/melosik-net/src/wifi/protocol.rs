@@ -7,7 +7,7 @@
 use std::fmt::Write;
 use std::net::IpAddr;
 
-use melosik_core::{Level, Password, Secret, Security, Ssid, WifiNetwork};
+use melosik_core::{Level, Mac, Password, Secret, Security, Ssid, WifiNetwork};
 
 /// Longest reply of the service: a longer list comes in several.
 pub const MAX_REPLY: usize = 8192;
@@ -307,6 +307,7 @@ pub struct Status {
     /// The network in use, once the access point has let this device in.
     pub connected: Option<(u32, Ssid)>,
     pub address: Option<IpAddr>,
+    pub mac: Option<Mac>,
 }
 
 impl Status {
@@ -327,6 +328,7 @@ pub fn parse_status(reply: &[u8]) -> Status {
             .zip(field(b"ssid").and_then(name))
             .filter(|_| completed),
         address: field(b"ip_address").and_then(number),
+        mac: field(b"address").and_then(number),
     }
 }
 
@@ -668,6 +670,7 @@ mod tests {
             Status {
                 connected: Some((2, ssid("caf\u{e9}\nid=9"))),
                 address: Some("192.0.2.7".parse().unwrap()),
+                mac: Some(Mac([2, 0, 0, 0, 0, 2])),
             }
         );
         let trying = parse_status(b"ssid=home\nid=2\nwpa_state=4WAY_HANDSHAKE\n");

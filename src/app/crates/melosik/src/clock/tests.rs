@@ -778,7 +778,9 @@ async fn a_zone_asked_by_the_screen_moves_the_clock_the_night_and_the_alarm() {
         lux: watch::channel(None).1,
         ringing: handle.ringing.clone(),
         standby: watch::channel(false).1,
+        snoozed: handle.snoozed.clone(),
         activity: Arc::default(),
+        power: mpsc::channel(1).0,
     };
     tasks.spawn(night::run(
         night::rules(&config),

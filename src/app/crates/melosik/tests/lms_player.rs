@@ -369,7 +369,7 @@ async fn the_power_of_lms_puts_the_app_in_standby_and_out_of_it() {
     for _ in 0..2 {
         request(&c, &["power", "0"]).await;
         logs(&player, "standby", "true").await;
-        logs(&player, "view", "DayClock").await;
+        logs(&player, "view", "OffDay").await;
         request(&c, &["power", "1"]).await;
         logs(&player, "standby", "false").await;
         logs(&player, "view", "Awake").await;
@@ -2804,6 +2804,129 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         answers.iter().all(|a| a.result == Ok(LmsReply::Done)),
         "{answers:?}"
     );
+}
+
+/// Counts one minute, the shortest delay offered, against music that lasts longer.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_player_at_rest_turns_itself_off_and_a_touch_turns_it_on_without_music() {
+    use melosik::commands::COMMAND_QUEUE;
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik::night::Activity;
+    use melosik_core::{AmbientView, IdleDelay, UiUpdate};
+    use std::sync::{Arc, Mutex};
+
+    const DELAY: Duration = Duration::from_secs(60);
+    const PLAYED: Duration = Duration::from_secs(72);
+    const ON_WITHIN: Duration = Duration::from_secs(1);
+    // The status that follows a power command is about a second late.
+    const SETTLED: Duration = Duration::from_secs(4);
+
+    let bench = bench();
+    let player = ReferencePlayer::start(&bench, reference_mac(90), PLAYER_TIMEOUT).unwrap();
+    let mac = player.mac();
+    let c = client(&bench, mac);
+    seen(&c).await;
+
+    let dir = tempfile::tempdir().unwrap();
+    // The night is kept half a day away, for the views to be those of the day.
+    let hour = jiff::Zoned::now().hour();
+    let (from, to) = ((hour + 11) % 24, (hour + 13) % 24);
+    let text = format!(
+        "version = 1\n[night]\nfrom = \"{from:02}:00\"\nto = \"{to:02}:00\"\n\
+         [paths]\ndata_dir = {:?}\ncache_dir = {:?}\n",
+        dir.path().join("data"),
+        dir.path().join("cache"),
+    );
+    let config = melosik_config::parse(&text, None, &melosik_config::Env::default()).unwrap();
+    let activity = Arc::new(Activity::default());
+    let view = Arc::new(Mutex::new(AmbientView::Awake));
+    let (to_alarm, _alarm) = tokio::sync::mpsc::channel(1);
+    let parts = melosik::standby::Parts {
+        inputs: Vec::new(),
+        backlight: None,
+        lux: watch::channel(None).1,
+        ringing: watch::channel(None).1,
+        snoozed: watch::channel(None).1,
+        alarm: to_alarm,
+        activity: activity.clone(),
+        idle_delay: watch::channel(IdleDelay::OneMinute).1,
+        streams: Box::new(|| false),
+    };
+    let post = {
+        let view = view.clone();
+        move |update| {
+            if let UiUpdate::Ambient(v) = update {
+                *view.lock().unwrap() = v;
+            }
+        }
+    };
+    let mut tasks = JoinSet::new();
+    let (standby, _power) =
+        melosik::standby::spawn(&mut tasks, &config, parts, jiff::Zoned::now, post, |_| ());
+
+    let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
+    let (_to_lms, commands) = tokio::sync::mpsc::channel(COMMAND_QUEUE);
+    let covers = dir.path().join("covers");
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(covers, 8, melosik::art::readable),
+        post: |_: UiUpdate| {},
+        turns,
+        commands: Commands::new(commands, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: None,
+        alarm: server_news().0,
+        standby,
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let (_joined_tx, joined) = watch::channel(None);
+    let controller = follow(on_bench(&bench), joined, 0, connect, mac, screen);
+    let script = async {
+        request(&c, &["playlist", "play", "/music/shelf/240.flac"]).await;
+        request(&c, &["playlist", "add", "/music/album/01.flac"]).await;
+        until(&c, "playback", EVENT_TIMEOUT, playing).await;
+        let end = Instant::now() + PLAYED;
+        while Instant::now() < end {
+            let np = c.now_playing().await.unwrap();
+            assert_eq!(np.power, Some(true), "turned off under the music: {np:?}");
+            tokio::time::sleep(POLL).await;
+        }
+
+        request(&c, &["pause", "1"]).await;
+        let paused = Instant::now();
+        let off = |np: &NowPlaying| np.power == Some(false);
+        until(&c, "end of the count", DELAY + EVENT_TIMEOUT, off).await;
+        let waited = paused.elapsed();
+        assert!(waited > DELAY - ON_WITHIN, "off after {waited:?}");
+        assert_eq!(*view.lock().unwrap(), AmbientView::OffDay);
+        tokio::time::sleep(SETTLED).await;
+
+        assert!(activity.touched(), "the touch is for the page under it");
+        let touched = Instant::now();
+        until(&c, "power", ON_WITHIN, |np| np.power == Some(true)).await;
+        assert!(
+            !activity.touched(),
+            "the second touch is kept from the page"
+        );
+        while touched.elapsed() < SETTLED {
+            let np = c.now_playing().await.unwrap();
+            assert_eq!(np.power, Some(true), "{np:?}");
+            assert_ne!(np.mode, PlayMode::Play, "a touch started the music");
+            assert_eq!(*view.lock().unwrap(), AmbientView::Awake);
+            tokio::time::sleep(POLL).await;
+        }
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
 }
 
 /// The queue and the playback modes as the screen runs them, each command sent as it comes.

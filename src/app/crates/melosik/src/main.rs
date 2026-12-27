@@ -304,6 +304,11 @@ fn run(
                 snoozed: handle.snoozed.clone(),
                 alarm: handle.inputs.clone(),
                 activity: activity.clone(),
+                idle_delay: user.turn_off_when_idle(),
+                streams: Box::new({
+                    let status = status.clone();
+                    move || status.stream_playing.load(Relaxed)
+                }),
             },
             move || zones.now(),
             move |u| post.post(u),
@@ -359,15 +364,18 @@ fn run(
             tasks.spawn(server::run(choices, lan, links, move |u| post.post(u)));
             to_server
         });
+        bridge.post(UiUpdate::About(melosik::about::read(
+            config.system.version_file.as_deref(),
+            &system::kernel(),
+            who.mac,
+        )));
         let post = bridge.clone();
         let class = Path::new(melosik_linux::NET_CLASS);
-        let network = network::service(&config.network, class, move |view| {
+        let host = move || melosik_linux::wired::host(class);
+        let (to_network, network) = network::service(&config.network, class, host, move |view| {
             post.post(UiUpdate::Networks(view));
         });
-        let to_network = network.map(|(to_network, service)| {
-            tasks.spawn(service);
-            to_network
-        });
+        tasks.spawn(network);
         let post = bridge.clone();
         let links = clock::Links {
             named,
@@ -390,7 +398,7 @@ fn run(
             knob_taken.clone(),
             activity.clone(),
         )
-        .with_network(to_network.clone())
+        .with_network(Some(to_network.clone()))
         .with_clock(to_clock.clone())
         .with_dropped_menu(drop_menu)
         .with_server(to_server)

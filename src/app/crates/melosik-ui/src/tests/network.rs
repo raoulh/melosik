@@ -83,6 +83,7 @@ fn networks(names: &[&str]) -> NetworkView {
             networks: Some(names.iter().map(|n| network(n)).collect()),
             ..Default::default()
         }),
+        host: None,
     }
 }
 
@@ -211,7 +212,7 @@ fn a_player_without_wifi_looks_for_nothing_while_its_page_slides_in() {
     let ui = &shown.0;
     let cable = NetworkView {
         wired: Some(Wired::NoCable),
-        wifi: None,
+        ..NetworkView::default()
     };
     post(&shown, cable);
     slide_part(ui, |ui| ui.invoke_open(Page::Network));
@@ -534,10 +535,14 @@ fn a_known_network_or_a_cable_needs_no_first_start() {
             ssid: ssid(OTHER),
             level: None,
             address: None,
+            mac: None,
         });
     }
     let cable = NetworkView {
-        wired: Some(Wired::Connected { address: None }),
+        wired: Some(Wired::Connected {
+            address: None,
+            mac: None,
+        }),
         ..networks(&[OTHER])
     };
     for view in [joined, cable, NetworkView::default()] {

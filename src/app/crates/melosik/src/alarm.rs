@@ -478,9 +478,7 @@ impl StandbyButton {
     /// would; entering it must not, or the day Clock would stay lit at night.
     fn pressed(&self) -> Option<AlarmInput> {
         let rings = self.ringing.borrow().is_some();
-        if rings || *self.standby.borrow() {
-            self.activity.touched();
-        }
+        self.activity.button(rings || *self.standby.borrow());
         if rings {
             return Some(AlarmInput::Stop);
         }

@@ -98,6 +98,7 @@ task file goes to `archive/tasks/`.
 | [SQ-130](tasks/SQ-130.md) | System: an update installs on the board | merged (PR #101) | SQ-9 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: agree to a real update of the board, both slots one after the other (`scratch/SQ-130/notes.md`), with an image of the main of that day |
 | [SQ-128](tasks/SQ-128.md) | UI: on the board, a frame draws only what changed | merged (PR #96) | - | implementer | reviewer, embedded-reviewer | ⏸ | human: tearing by eye and sound during slides, once an image carries SQ-122 and SQ-128 |
 | [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
+| [SQ-141](tasks/SQ-141.md) | About: version, project, network and licences | merged (PR #111) | SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: About on the board, QR code read by a phone, scroll of a licence (`scratch/SQ-141/notes.md`) |
 | [SQ-140](tasks/SQ-140.md) | Settings: one scrolling list under four titles | merged (PR #110) | SQ-133 | implementer | reviewer, ui-reviewer | ⏸ | human: scroll and press of the settings on the board (`scratch/SQ-140/notes.md`) |
 | [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: author name of About, scan of its QR code (point A1 of `docs/design/ui/round-11.html`) |
 | [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
@@ -108,6 +109,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | sq-139-clock-settings | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | 🔨 | the part under the screen; the pages are SQ-142 |
+| [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -1038,6 +1040,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the percent is a straight line between `empty_mv` and `full_mv`: to correct after a full
     discharge;
   - a gauge plugged in after the start is not bound by the kernel: nothing asks for it.
+- About, left out of SQ-141 (`scratch/SQ-141/pr.md`):
+  - the notices of the Rust crates (MIT, Apache-2.0, BSD, ISC, Unicode-3.0) are asked for with a
+    binary and are not shown, nor is a row for `libgcc_s`: SQ-153, before the first published image;
+  - the paragraphs of a licence are wrapped to the page, their ornamental rules shortened.
+- Idle turn-off, left out of SQ-143 (`scratch/SQ-143/pr.md`):
+  - the behaviour in a sync group is read in the sources of LMS, not tried on the bench;
+  - a player that turns itself off in a paused group takes with it the members whose "Synchronize
+    Power" is on;
+  - with LMS away, the end of the buffered music is looked for every 5 s only.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

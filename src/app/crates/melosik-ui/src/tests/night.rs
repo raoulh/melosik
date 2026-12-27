@@ -109,7 +109,7 @@ fn the_night_finds_the_clock_whatever_was_open() {
     }
 }
 
-fn shows(ui: &AppWindow, model: &RefCell<Model>, ambient: AmbientView) {
+pub(super) fn shows(ui: &AppWindow, model: &RefCell<Model>, ambient: AmbientView) {
     model.borrow_mut().apply(&UiUpdate::Ambient(ambient), S(1));
     present(ui, &model.borrow(), &scenes::all()[0].wall, S(1));
     render_capture(ui, 720, 720).unwrap();
@@ -118,6 +118,29 @@ fn shows(ui: &AppWindow, model: &RefCell<Model>, ambient: AmbientView) {
     let slide = ui.global::<Theme>().get_slide_time().unsigned_abs();
     render::render_after(ui, 720, 720, Duration::from_millis(slide)).unwrap();
     render_capture(ui, 720, 720).unwrap();
+}
+
+#[test]
+fn the_touch_that_turns_the_player_on_does_nothing_else() {
+    for off in [AmbientView::OffDay, AmbientView::OffNight] {
+        let (ui, model, sink) = alarms_with_sink("now-playing");
+        shows(&ui, &model, off);
+        assert_eq!(ui.get_page(), Page::Clock);
+        // The menu button.
+        press(&ui, (60.0, 44.0));
+        assert_eq!(
+            sink.touches.get(),
+            1,
+            "{off:?}: as soon as the finger lands"
+        );
+        shows(&ui, &model, AmbientView::Awake);
+        release(&ui, (60.0, 44.0));
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(!ui.get_menu_open(), "{off:?}");
+        assert!(sink.sent.borrow().is_empty(), "{off:?}");
+        tap(&ui, 60.0, 44.0);
+        assert!(ui.get_menu_open(), "{off:?}: the next one acts");
+    }
 }
 
 /// By day too, and the pages are there again at the first touch.
@@ -245,6 +268,26 @@ fn snooze_and_stop_at_night_do_not_wake_the_day_clock() {
         ui.set_ringing(false);
         let after = render_capture(&ui, 720, 720).unwrap().pixels;
         assert!(after == capture_of(&ui, "night-red"));
+    }
+}
+
+#[test]
+fn snooze_and_stop_with_the_player_off_do_not_turn_it_on() {
+    for off in [AmbientView::OffDay, AmbientView::OffNight] {
+        for (y, sent) in [(360.0, UiCommand::Snooze), (588.0, UiCommand::StopAlarm)] {
+            let (ui, model, sink) = alarms_with_sink("now-playing");
+            let ringing = Ringing {
+                id: "a1".into(),
+                sound: RingSound::Server,
+            };
+            let rings = UiUpdate::AlarmRinging(Some(ringing));
+            model.borrow_mut().apply(&rings, S(1));
+            shows(&ui, &model, off);
+            tap(&ui, 360.0, y);
+            advance_clock(S(2));
+            assert_eq!(*sink.sent.borrow(), [sent], "{off:?}");
+            assert_eq!(sink.touches.get(), 0, "{off:?}");
+        }
     }
 }
 

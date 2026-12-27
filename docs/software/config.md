@@ -301,6 +301,7 @@ the player reports a failed track by itself. The records that the libraries writ
 | `healthy_command` | list of string | absent | command run once the app is healthy and has stayed so for `max(60 s, 2 x watchdog_s)` after the start (board: `["/usr/bin/rauc", "status", "mark-good"]`); no shell, 3 attempts; see architecture, "Watchdog and app alive" |
 | `clock_command` | list of string | absent | command that reads and changes the time settings of the device (board: `["/usr/libexec/melosik/clock"]`). The app adds `status`, `zone <name>`, `network on` or `off`, or `set <Unix seconds>`; no shell, 8 s per call. `status` prints `zone=<name>`, `network_time=on` or `off`, `synced=yes` or `no`, one per line. Absent: no time settings; see architecture, "Time settings and time zone" |
 | `watchdog_s` | int ≥ 3 | 10 | internal watchdog, checked every second: a thread (audio, io, UI) stuck longer stops the app with code 70 |
+| `version_file` | path | absent | file whose one line is the version of the system, shown as "System" on the About page and read once at start. Absent key: no such line. A file that is missing, empty, longer than a line or than 32 characters, or not printable ASCII gives no line either, and one log line says why. The board image writes `/etc/melosik/version` |
 
 ## Command-line options
 
@@ -507,6 +508,7 @@ level = "info"
 [system]
 healthy_command = ["/usr/bin/rauc", "status", "mark-good"]
 clock_command = ["/usr/libexec/melosik/clock"]
+version_file = "/etc/melosik/version"
 ```
 
 The pack voltages follow the 3S battery of [../hardware/power.md](../hardware/power.md) (to be

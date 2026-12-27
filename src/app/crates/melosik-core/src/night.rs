@@ -35,7 +35,8 @@ pub struct Glow {
     pub at_once: bool,
 }
 
-/// The finger that stopped the alarm lifts, and its button bounces, after the alarm ended.
+/// The finger that stopped the alarm lifts, taps twice, or its button bounces, after the alarm or
+/// its snooze ended.
 const RING_SETTLE: Duration = Duration::from_secs(1);
 
 /// The noise of the reading must not move the backlight all night.
@@ -54,11 +55,13 @@ pub struct Night {
     opposed: Option<Duration>,
     touched: Option<Duration>,
     ringing: bool,
-    rang: Option<Duration>,
+    /// End of the last ring or snooze.
+    answered: Option<Duration>,
     /// Touched less than the idle time ago.
     awake: bool,
     asleep: bool,
     standby: bool,
+    snoozed: bool,
     dimmed: u8,
 }
 
@@ -72,10 +75,11 @@ impl Night {
             opposed: None,
             touched: None,
             ringing: false,
-            rang: None,
+            answered: None,
             awake: false,
             asleep: false,
             standby: false,
+            snoozed: false,
             dimmed: rules.min_percent,
         }
     }
@@ -106,18 +110,21 @@ impl Night {
         }
     }
 
-    pub fn touch(&mut self, at: Duration) {
+    /// Whether this touch asks for the player to come on.
+    pub fn touch(&mut self, at: Duration) -> bool {
         let settling = self
-            .rang
+            .answered
             .is_some_and(|end| at.saturating_sub(end) < RING_SETTLE);
-        if !self.ringing && !settling {
-            self.touched = Some(at);
+        if self.ringing || settling {
+            return false;
         }
+        self.touched = Some(at);
+        self.off()
     }
 
     pub fn ring(&mut self, at: Duration, ringing: bool) {
         if self.ringing && !ringing {
-            self.rang = Some(at);
+            self.answered = Some(at);
         }
         self.ringing = ringing;
     }
@@ -130,6 +137,19 @@ impl Night {
         self.standby = on;
     }
 
+    pub fn snooze(&mut self, at: Duration, on: bool) {
+        if self.snoozed && !on {
+            self.answered = Some(at);
+        }
+        self.snoozed = on;
+    }
+
+    /// The player is off. A snooze comes first: a touch must find its Stop key, and turning the
+    /// player on would end the alarm in LMS.
+    pub fn off(&self) -> bool {
+        self.standby && !self.snoozed
+    }
+
     /// To call after every event and at least every second: `minute` is the local time, in
     /// minutes since midnight.
     pub fn update(&mut self, at: Duration, minute: u16) {
@@ -140,9 +160,11 @@ impl Night {
         if (undecided || self.silent(at)) && !waiting {
             self.night = Some(by_time);
         }
-        self.awake = self
+        let used = self
             .touched
             .is_some_and(|last| at.saturating_sub(last) < self.rules.idle);
+        // Off, a touch lights the screen through the player it turns on.
+        self.awake = used && !self.off();
         // Undecided, the screen already has something to show: what the time says.
         self.asleep = self.night.unwrap_or(by_time) && !self.awake;
         let wanted = self.wanted(at);
@@ -162,9 +184,10 @@ impl Night {
         self.asleep || (self.standby && !self.awake)
     }
 
-    /// The next touch or turn of the knob is spent on lighting the screen.
+    /// The next touch or turn of the knob is spent on lighting the screen, or on turning the
+    /// player on.
     pub fn wakes_on_touch(&self) -> bool {
-        self.asleep && !self.ringing
+        (self.asleep || self.off()) && !self.ringing
     }
 
     /// `None` at start, before anything has decided between day and night.
@@ -605,10 +628,10 @@ mod tests {
         sim.update();
         assert!(sim.night.at_rest() && !sim.night.asleep());
         assert_eq!(sim.night.glow(), full(false));
-        assert!(!sim.night.wakes_on_touch(), "a touch acts at once");
+        assert!(sim.night.wakes_on_touch(), "it only turns the player on");
         sim.night.standby(false);
         sim.update();
-        assert!(!sim.night.at_rest());
+        assert!(!sim.night.at_rest() && !sim.night.wakes_on_touch());
     }
 
     #[test]
@@ -624,13 +647,37 @@ mod tests {
     }
 
     #[test]
-    fn a_touch_leaves_the_clock_of_standby_for_the_idle_time() {
+    fn a_touch_while_off_asks_for_the_player_and_shows_it_once_on() {
+        for (minute, lux) in [(NOON, 900.0), (MIDNIGHT, 0.0)] {
+            let mut sim = Sim::new(minute);
+            sim.lux(1, lux);
+            assert!(!sim.night.touch(sim.at()), "on, it asks for nothing");
+            sim.night.standby(true);
+            sim.lux(5, lux);
+            assert!(sim.night.touch(sim.at()));
+            sim.update();
+            assert!(sim.night.off() && sim.night.at_rest());
+            assert_eq!(sim.night.asleep(), minute == MIDNIGHT);
+            sim.night.standby(false);
+            sim.update();
+            assert!(!sim.night.at_rest() && !sim.night.wakes_on_touch());
+            assert_eq!(sim.night.glow(), full(true));
+            assert!(!sim.night.touch(sim.at()), "the rest of the burst");
+        }
+    }
+
+    #[test]
+    fn a_touch_during_a_snooze_leaves_the_player_off_and_its_clock_for_the_idle_time() {
         for (minute, lux) in [(NOON, 900.0), (MIDNIGHT, 0.0)] {
             let mut sim = Sim::new(minute);
             sim.lux(1, lux);
             sim.night.standby(true);
+            sim.night.snooze(sim.at(), true);
             sim.lux(5, lux);
-            sim.touch();
+            assert!(sim.night.at_rest() && !sim.night.off());
+            assert_eq!(sim.night.wakes_on_touch(), minute == MIDNIGHT);
+            assert!(!sim.night.touch(sim.at()));
+            sim.update();
             assert!(!sim.night.at_rest() && !sim.night.asleep());
             sim.night.standby(true);
             sim.lux(59, lux);
@@ -639,6 +686,65 @@ mod tests {
             assert!(sim.night.at_rest());
             assert_eq!(sim.night.asleep(), minute == MIDNIGHT);
         }
+    }
+
+    #[test]
+    fn the_end_of_a_snooze_shows_the_player_off_at_once() {
+        let mut sim = Sim::new(NOON);
+        sim.night.standby(true);
+        sim.night.snooze(sim.at(), true);
+        sim.lux(1, 900.0);
+        sim.touch();
+        assert!(!sim.night.at_rest());
+        sim.night.snooze(sim.at(), false);
+        sim.update();
+        assert!(sim.night.off() && sim.night.at_rest() && sim.night.wakes_on_touch());
+    }
+
+    #[test]
+    fn the_finger_that_stopped_the_alarm_does_not_turn_the_player_on() {
+        let mut sim = Sim::new(NOON);
+        sim.lux(1, 900.0);
+        sim.night.standby(true);
+        sim.ring(true);
+        assert!(!sim.night.touch(sim.at()));
+        sim.ring(false);
+        assert!(!sim.night.touch(sim.at()));
+        sim.lux(1, 900.0);
+        assert!(sim.night.touch(sim.at()));
+    }
+
+    #[test]
+    fn a_second_tap_on_stop_during_a_snooze_does_not_turn_the_player_on() {
+        let mut sim = Sim::new(NOON);
+        sim.lux(1, 900.0);
+        sim.night.standby(true);
+        sim.night.snooze(sim.at(), true);
+        assert!(!sim.night.touch(sim.at()));
+        sim.night.snooze(sim.at(), false);
+        assert!(!sim.night.touch(sim.at()));
+        sim.night.snooze(sim.at(), false);
+        sim.lux(1, 900.0);
+        sim.night.snooze(sim.at(), false);
+        assert!(sim.night.touch(sim.at()), "a touch of its own");
+    }
+
+    #[test]
+    fn a_snooze_that_rings_again_leaves_no_wait_to_its_end() {
+        let mut sim = Sim::new(NOON);
+        sim.lux(1, 900.0);
+        sim.night.standby(true);
+        sim.night.snooze(sim.at(), true);
+        sim.ring(true);
+        sim.night.snooze(sim.at(), false);
+        assert_eq!(sim.night.glow(), full(true));
+        assert!(!sim.night.wakes_on_touch(), "Snooze must work at once");
+        sim.night.snooze(sim.at(), true);
+        sim.ring(false);
+        sim.lux(1, 900.0);
+        assert!(!sim.night.touch(sim.at()));
+        sim.update();
+        assert!(!sim.night.at_rest(), "the touch shows the Stop key");
     }
 
     #[test]

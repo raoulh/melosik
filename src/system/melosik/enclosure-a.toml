@@ -104,3 +104,4 @@ level = "info"
 [system]
 healthy_command = ["/usr/bin/rauc", "status", "mark-good"]
 clock_command = ["/usr/libexec/melosik/clock"]
+version_file = "/etc/melosik/version"

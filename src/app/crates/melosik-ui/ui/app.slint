@@ -4,7 +4,8 @@ import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_play
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import {
-    ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WheelArea,
+    ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WakeArea,
+    WheelArea,
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import {
@@ -27,6 +28,10 @@ import {
     ServerData, ServerIcon, ServerPage, ServerRow, ServerRowKind, ServerStage,
 } from "server.slint";
 import { NetworkData, NetworkPage, NetworkRow, NetworkStage } from "network.slint";
+import {
+    AboutData, AboutLine, AboutPage, InfoData, InfoPage, InfoPair, LicenceRow, LicencePage, LicencesData,
+    LicencesPage, LicenceText,
+} from "about.slint";
 import { ModeData, ModesLabels, ModesSheet, PillData } from "modes.slint";
 
 export {
@@ -38,6 +43,7 @@ export {
     VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
     NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
+    AboutData, AboutLine, InfoData, InfoPair, LicenceRow, LicencesData, LicenceText,
     Spin,
 }
 
@@ -143,6 +149,13 @@ export component AppWindow inherits Window {
     in property <SettingsData> settings;
     // Position of the list, kept here: the page is dropped while one of its rows is open.
     in-out property <length> settings-scroll;
+    in property <AboutData> about;
+    in property <InfoData> network-info;
+    in property <LicencesData> licences;
+    in-out property <length> licences-scroll;
+    // The text of the row last opened.
+    in property <LicenceText> licence;
+    in-out property <length> licence-scroll;
     in property <LanguageData> language;
     in property <NightThemeData> night-theme;
     in property <NightPreviewData> night-preview;
@@ -150,6 +163,8 @@ export component AppWindow inherits Window {
     in property <bool> asleep;
     // Nothing but a Clock is shown: the night one, or the day one in standby.
     in property <bool> at-rest;
+    // The player is off by day: the next touch only turns it on.
+    in property <bool> off-day;
     in property <NightData> night;
     in property <EditorData> editor;
     in property <RowSwipeData> alarm-swipe;
@@ -197,7 +212,7 @@ export component AppWindow inherits Window {
     // A search would disturb the stream of an alarm; the state still tells the end of a join.
     property <int> network-needed: root.asleep ? 0
         : root.page == Page.network || root.network.first ? (root.ringing ? 1 : 2)
-        : root.page == Page.settings ? 1 : 0;
+        : root.page == Page.settings || root.page == Page.about || root.page == Page.network-info ? 1 : 0;
     // The last one asked, kept on the frames of a slide. Sleep and an alarm end the slide.
     property <int> network-asked;
     property <int> network-watch: root.sliding && !root.asleep && !root.ringing
@@ -339,6 +354,7 @@ export component AppWindow inherits Window {
     callback toggle-waveform;
     // 0 English, 1 French.
     callback choose-language(int);
+    callback open-licence(int);
     callback choose-night-theme(NightTint);
     callback preview-night-theme(NightTint);
     callback step-night-preview(int);
@@ -734,6 +750,7 @@ export component AppWindow inherits Window {
                 back => { root.back(); }
                 open-night => { root.open(Page.night-theme); }
                 open-language => { root.open(Page.language); }
+                open-about => { root.open(Page.about); }
                 open-volume => {
                     root.volume-open(false);
                     root.open(Page.alarm-volume);
@@ -753,6 +770,58 @@ export component AppWindow inherits Window {
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
                 choose(i) => { root.choose-language(i); }
+            }
+            if root.holds(Page.about): AboutPage {
+                visible: root.seen(Page.about);
+                x: root.x-of(Page.about);
+                width: root.side;
+                height: root.side;
+                data: root.about;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                open-network => { root.open(Page.network-info); }
+                open-licences => {
+                    root.licences-scroll = 0;
+                    root.open(Page.licences);
+                }
+            }
+            if root.holds(Page.network-info): InfoPage {
+                visible: root.seen(Page.network-info);
+                x: root.x-of(Page.network-info);
+                width: root.side;
+                height: root.side;
+                data: root.network-info;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+            }
+            if root.holds(Page.licences): LicencesPage {
+                visible: root.seen(Page.licences);
+                x: root.x-of(Page.licences);
+                width: root.side;
+                height: root.side;
+                data: root.licences;
+                scroll <=> root.licences-scroll;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose(i) => {
+                    root.open-licence(i);
+                    root.licence-scroll = 0;
+                    root.open(Page.licence-text);
+                }
+            }
+            if root.holds(Page.licence-text): LicencePage {
+                visible: root.seen(Page.licence-text);
+                x: root.x-of(Page.licence-text);
+                width: root.side;
+                height: root.side;
+                data: root.licence;
+                scroll <=> root.licence-scroll;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
             }
             if root.holds(Page.night-theme): NightThemePage {
                 visible: root.seen(Page.night-theme);
@@ -990,6 +1059,9 @@ export component AppWindow inherits Window {
                 opacity: root.toast-shade;
                 data: root.toast;
             }
+        }
+        if root.off-day: WakeArea {
+            touched => { root.wake(); }
         }
         if root.asleep: NightClock {
             data: root.night;

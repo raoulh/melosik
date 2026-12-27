@@ -1,7 +1,7 @@
 use crate::{
-    ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NetworkCommand, NetworkView,
-    NextAlarm, NowPlaying, QueuePage, ServerCommand, ServerView, SnoozeEnd, Ticket, Waveform,
-    WaveformKey,
+    ConnectionState, IdleDelay, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NetworkCommand,
+    NetworkView, NextAlarm, NowPlaying, QueuePage, ServerCommand, ServerView, SnoozeEnd, Ticket,
+    Waveform, WaveformKey,
 };
 
 /// An alarm that rings, snoozes aside.
@@ -43,6 +43,7 @@ pub enum SettingChange {
     Language(Language),
     Waveform(bool),
     NightTheme(NightTheme),
+    TurnOffWhenIdle(IdleDelay),
     /// A network was joined, or the choice skipped: the first start does not ask again.
     NetworkChosen,
 }
@@ -70,6 +71,7 @@ pub struct SettingsView {
     /// The levels of the track in Now Playing, or the plain bar.
     pub waveform: bool,
     pub night_theme: NightTheme,
+    pub turn_off_when_idle: IdleDelay,
     pub player_name: String,
     /// The name was given at start-up: a rename would not outlive it.
     pub player_locked: bool,

@@ -99,7 +99,7 @@ impl Power {
             PowerPress::On(on) => (on, By::Person),
             PowerPress::Wake if self.on => return,
             PowerPress::Wake => (true, By::Touch),
-            PowerPress::Idle if !self.on || self.music || self.playing == Some(true) => return,
+            PowerPress::Idle if !self.on || self.has_music() => return,
             PowerPress::Idle => (false, By::Idle),
         };
         self.on = on;
@@ -145,6 +145,11 @@ impl Power {
         if playing {
             self.stay_on();
         }
+    }
+
+    /// Some music plays, or may be about to.
+    fn has_music(&self) -> bool {
+        self.music || self.playing == Some(true)
     }
 
     /// Drops a power off that nobody pressed and that has not left.
@@ -284,6 +289,7 @@ pub struct Standby {
     pub power: Power,
     presses: mpsc::Receiver<PowerPress>,
     shown: watch::Sender<bool>,
+    music: watch::Sender<bool>,
     alarm: Option<Alarm>,
 }
 
@@ -301,6 +307,7 @@ impl Standby {
             power: Power::default(),
             presses,
             shown,
+            music: watch::Sender::new(false),
             alarm: None,
         }
     }
@@ -312,6 +319,11 @@ impl Standby {
     ) -> Self {
         let alarm = Some(Alarm { ringing, snoozed });
         Self { alarm, ..self }
+    }
+
+    /// `music` carries true while LMS says that some plays, or may be about to say it.
+    pub fn with_music(self, music: watch::Sender<bool>) -> Self {
+        Self { music, ..self }
     }
 
     /// Takes the next press, or returns when the alarm starts or ends: [`Self::to_send`] may
@@ -334,6 +346,13 @@ impl Standby {
         self.show();
     }
 
+    /// The server is left, or not joined yet: nothing asked of it gets an answer.
+    pub fn left(&mut self) {
+        self.power.music_ended();
+        self.power.lost();
+        self.show();
+    }
+
     fn phase(&self) -> AlarmPhase {
         self.alarm.as_ref().map_or(AlarmPhase::Quiet, Alarm::phase)
     }
@@ -352,15 +371,16 @@ impl Standby {
 
     pub fn show(&self) {
         let standby = !self.power.is_on();
-        let changed = self.shown.send_if_modified(|shown| {
-            let changed = *shown != standby;
-            *shown = standby;
-            changed
-        });
-        if changed {
+        if tell(&self.shown, standby) {
             tracing::info!(standby, "power");
         }
+        tell(&self.music, self.power.has_music());
     }
+}
+
+/// True when it changes what was told.
+fn tell(told: &watch::Sender<bool>, now: bool) -> bool {
+    told.send_if_modified(|told| std::mem::replace(told, now) != now)
 }
 
 #[cfg(test)]

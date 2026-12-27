@@ -7,12 +7,13 @@ use melosik_alarm::AlarmInput;
 use melosik_config::Config;
 use melosik_core::alarm::SnoozeEnd;
 use melosik_core::ui::Ringing;
-use melosik_core::{HalEvent, UiUpdate};
+use melosik_core::{HalEvent, IdleDelay, UiUpdate};
 use melosik_hal::{Backlight, InputSource};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use crate::alarm::{self, StandbyButton};
+use crate::idle;
 use crate::night::{self, Activity, Senses};
 use crate::power::{PowerPress, Standby};
 
@@ -27,10 +28,13 @@ pub struct Parts {
     /// Snooze and Stop, from the buttons.
     pub alarm: mpsc::Sender<AlarmInput>,
     pub activity: Arc<Activity>,
+    pub idle_delay: watch::Receiver<IdleDelay>,
+    /// Whether some music comes out here, even with LMS away.
+    pub streams: Box<dyn Fn() -> bool + Send>,
 }
 
-/// Starts the buttons and the night. The [`Standby`] is for the LMS controller, the sender for
-/// what else switches the power. `also` sees every input.
+/// Starts the buttons, the night and the idle count. The [`Standby`] is for the LMS controller,
+/// the sender for what else switches the power. `also` sees every input.
 pub fn spawn(
     tasks: &mut JoinSet<()>,
     config: &Config,
@@ -64,6 +68,17 @@ pub fn spawn(
             level.send_replace(Some(percent));
         },
     ));
+    let (music, musics) = watch::channel(false);
+    let followed = idle::Followed {
+        standby: standby.clone(),
+        music: musics,
+        ringing: parts.ringing.clone(),
+        snoozed: parts.snoozed.clone(),
+        delay: parts.idle_delay,
+        activity: parts.activity.clone(),
+        power: power.clone(),
+    };
+    tasks.spawn(idle::run(followed, parts.streams));
     let button = StandbyButton {
         ringing: parts.ringing.clone(),
         power: power.clone(),
@@ -71,6 +86,8 @@ pub fn spawn(
         activity: parts.activity,
     };
     tasks.spawn(alarm::buttons(parts.inputs, parts.alarm, button, also));
-    let standby = Standby::new(presses, in_standby).with_alarm(parts.ringing, parts.snoozed);
+    let standby = Standby::new(presses, in_standby)
+        .with_alarm(parts.ringing, parts.snoozed)
+        .with_music(music);
     (standby, power)
 }

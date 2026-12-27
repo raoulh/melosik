@@ -328,6 +328,7 @@ pub async fn follow<T, F, C, P>(
             end = session(Client::new(rpc, player), state, &mut screen) => end == End::Reconnect,
         };
         no_network = seen.borrow().no_network;
+        screen.standby.left();
         if let Some(Lane::Alarms | Lane::AlarmDefault) =
             screen.commands.abandon(&screen.post).map(|t| t.lane)
         {
@@ -408,8 +409,7 @@ where
     let mut waking = pin!(Fuse::terminated());
     let mut power_hold = pin!(Fuse::terminated());
     // The last session may have ended with a command in flight.
-    standby.power.music_ended();
-    standby.power.lost();
+    standby.left();
     let mut serving = pin!(
         join(
             async {
@@ -465,6 +465,7 @@ where
                         again.set(Fuse::terminated());
                         retries.success();
                     }
+                    standby.show();
                 }
                 if first || now.no_network != last.no_network {
                     post(UiUpdate::Network(!now.no_network));
@@ -658,6 +659,7 @@ where
                     waking.set(Fuse::terminated());
                     perform.set(Fuse::terminated());
                     standby.power.music_ended();
+                    standby.show();
                 }
                 None
             }

@@ -13,6 +13,7 @@ pub mod controller;
 pub mod hardware;
 pub mod healthy;
 pub mod identity;
+pub mod idle;
 pub mod keys;
 pub mod knob;
 pub mod logs;

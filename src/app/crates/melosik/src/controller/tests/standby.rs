@@ -7,7 +7,7 @@ use jiff::civil::date;
 use jiff::tz::TimeZone;
 use melosik_core::alarm::SnoozeEnd;
 use melosik_core::ui::{AmbientView, RingSound, Ringing};
-use melosik_core::{ButtonId, HalEvent};
+use melosik_core::{ButtonId, HalEvent, IdleDelay};
 use melosik_hal::{EventStream, InputSource};
 use melosik_testkit::fake::FakeBacklight;
 use tokio::task::JoinSet;
@@ -637,6 +637,207 @@ async fn the_button_works_with_no_server_to_join() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_burst_of_touches_turns_the_player_on_once_and_without_music() {
+    joined(false, async |b| {
+        b.lms.hold("power");
+        for _ in 0..3 {
+            b.press(PowerPress::Wake).await;
+            assert!(!b.in_standby(), "before the answer");
+        }
+        // Read before the touch, received after it.
+        b.told(Some(false)).await;
+        assert!(!b.in_standby());
+        b.lms.release();
+        settle().await;
+        b.told(Some(false)).await;
+        assert!(!b.in_standby(), "nor just after the answer");
+        assert_eq!(b.sent(), ["power 1 1"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_touch_with_lms_away_is_told_at_its_return() {
+    joined(false, async |b| {
+        b.gone().await;
+        b.press(PowerPress::Wake).await;
+        assert!(!b.in_standby());
+        assert!(b.sent().is_empty());
+        b.back().await;
+        assert!(!b.in_standby());
+        assert_eq!(b.sent(), ["power 1 1"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_touch_lms_refuses_gives_back_the_off_state() {
+    joined(false, async |b| {
+        b.lms.refuse(Some("power"));
+        b.press(PowerPress::Wake).await;
+        assert_eq!(b.powers(), ["1 1"], "not sent again");
+        assert!(b.in_standby());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_touch_that_counted_on_the_power_of_some_music_shows_its_refusal() {
+    joined(false, async |b| {
+        b.lms.hold("power");
+        b.ask(LmsAction::Play).await;
+        b.press(PowerPress::Wake).await;
+        assert!(!b.in_standby());
+        b.lms.refuse(Some("power"));
+        b.lms.release();
+        settle().await;
+        assert_eq!(b.sent(), ["power 1 1"]);
+        assert!(b.in_standby());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn play_just_after_a_touch_waits_for_the_power() {
+    joined(false, async |b| {
+        b.lms.hold("power");
+        b.press(PowerPress::Wake).await;
+        b.ask(LmsAction::Play).await;
+        assert_eq!(b.sent(), ["power 1 1"]);
+        b.lms.release();
+        settle().await;
+        assert_eq!(b.sent(), ["power 1 1", "play"]);
+        assert!(!b.in_standby());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_player_nobody_uses_is_turned_off_unless_it_plays() {
+    joined(true, async |b| {
+        b.press(PowerPress::Idle).await;
+        assert!(!b.in_standby(), "it plays");
+        b.told(Some(true)).await;
+        b.lms.hold("play");
+        b.ask(LmsAction::Play).await;
+        b.press(PowerPress::Idle).await;
+        assert!(!b.in_standby(), "it may play soon");
+        b.lms.release();
+        settle().await;
+        b.told(Some(true)).await;
+        assert!(b.powers().is_empty());
+        b.press(PowerPress::Idle).await;
+        assert!(b.in_standby());
+        assert_eq!(b.powers(), ["0"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn play_touched_as_the_player_turns_itself_off_plays() {
+    joined(true, async |b| {
+        b.told(Some(true)).await;
+        b.lms.hold("power");
+        b.press(PowerPress::Idle).await;
+        b.ask(LmsAction::Play).await;
+        b.lms.release();
+        settle().await;
+        assert_eq!(b.sent(), ["power 0", "power 1 1", "play"]);
+        assert!(!b.in_standby());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_button_wins_over_the_idle_power_off() {
+    joined(true, async |b| {
+        b.told(Some(true)).await;
+        b.lms.hold("power");
+        b.press(PowerPress::Toggle).await;
+        b.press(PowerPress::Idle).await;
+        assert!(b.in_standby());
+        b.press(PowerPress::Toggle).await;
+        b.lms.release();
+        settle().await;
+        assert_eq!(b.powers(), ["0", "1"]);
+        assert!(!b.in_standby());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_idle_power_off_kept_for_lms_leaves_only_if_nothing_plays() {
+    for (mode, sent) in [("play", None), ("pause", Some("0")), ("stop", Some("0"))] {
+        joined(true, async |b| {
+            b.told(Some(true)).await;
+            b.gone().await;
+            b.press(PowerPress::Idle).await;
+            assert!(b.in_standby(), "{mode}: the screen goes off all the same");
+            assert!(b.powers().is_empty());
+            b.lms.status.borrow_mut()["mode"] = mode.into();
+            b.back().await;
+            assert_eq!(b.powers(), Vec::from_iter(sent), "{mode}");
+            assert_eq!(b.in_standby(), sent.is_some(), "{mode}");
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_that_starts_before_the_idle_power_off_leaves_drops_it() {
+    joined(true, async |b| {
+        b.told(Some(true)).await;
+        b.gone().await;
+        b.press(PowerPress::Idle).await;
+        assert!(b.in_standby());
+        b.rings(true).await;
+        assert!(!b.in_standby());
+        b.lms.status.borrow_mut()["mode"] = "stop".into();
+        b.back().await;
+        b.snoozes(true).await;
+        b.rings(false).await;
+        // Pressed by a count that had not seen the alarm yet.
+        b.press(PowerPress::Idle).await;
+        assert!(!b.in_standby());
+        b.snoozes(false).await;
+        assert!(b.powers().is_empty());
+        assert!(!b.in_standby());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_idle_count_hears_of_the_music_and_of_what_may_start_some() {
+    let (press, presses) = mpsc::channel(4);
+    let (shown, standby) = watch::channel(false);
+    let (music, plays) = watch::channel(false);
+    let wire = |rings, snoozes| {
+        let power = Standby::new(presses, shown).with_alarm(rings, snoozes);
+        (power.with_music(music), press)
+    };
+    joined_by(true, standby, wire, async |b| {
+        let plays = || *plays.borrow();
+        assert!(plays(), "as soon as it is read");
+        b.told(Some(true)).await;
+        assert!(!plays());
+        b.lms.hold("play");
+        b.ask(LmsAction::Play).await;
+        assert!(plays(), "it may start");
+        b.lms.refuse(Some("play"));
+        b.lms.release();
+        settle().await;
+        b.told(Some(true)).await;
+        assert!(!plays(), "refused");
+        b.gone().await;
+        b.back().await;
+        assert!(plays(), "read again");
+        b.gone().await;
+        assert!(!plays(), "LMS says nothing any more");
+    })
+    .await;
+}
+
 /// Buttons pressed by the test.
 struct Pressed(mpsc::Receiver<HalEvent>);
 
@@ -672,6 +873,8 @@ async fn the_button_lms_the_screen_and_the_backlight_are_wired_together() {
             snoozed,
             alarm,
             activity: Arc::new(Activity::default()),
+            idle_delay: watch::channel(IdleDelay::default()).1,
+            streams: Box::new(|| false),
         };
         let post = move |update| {
             if let UiUpdate::Ambient(view) = update {

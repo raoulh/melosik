@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use melosik_core::{
-    ConnectionState, Language, NightTheme, NotKept, ServerAddress, SettingsView, UiUpdate,
+    ConnectionState, IdleDelay, Language, NightTheme, NotKept, ServerAddress, SettingsView,
+    UiUpdate,
 };
 
 use super::{Art, Scene, connected, model, now, scene, track, waveform};
@@ -29,6 +30,7 @@ pub(super) fn posted(language: Language) -> SettingsView {
         network_chosen: true,
         not_kept: None,
         night_theme: NightTheme::Amber,
+        turn_off_when_idle: IdleDelay::default(),
     }
 }
 

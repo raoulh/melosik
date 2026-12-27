@@ -235,6 +235,11 @@ fn unplugged() -> NetworkView {
     }
 }
 
+fn settings_row(name: &'static str, lang: Lang, view: NetworkView) -> Scene {
+    let model = player(lang, posted(lang), view);
+    scene(name, Page::Settings, model, Some(Art::Warm))
+}
+
 /// Each state in a language, under the names of its captures.
 fn states(lang: Lang, names: [&'static str; 23]) -> Vec<Scene> {
     let [
@@ -267,14 +272,6 @@ fn states(lang: Lang, names: [&'static str; 23]) -> Vec<Scene> {
     let office = on(wifi(office), HOME);
     let mut unsupported_picked = opened(lang, office.clone());
     unsupported_picked.network_pick(3, T);
-    let row_of = |name, view| {
-        scene(
-            name,
-            Page::Settings,
-            player(lang, posted(lang), view),
-            Some(Art::Warm),
-        )
-    };
     vec![
         page(list, opened(lang, plugged(home(lang)))),
         page(no_cable, opened(lang, home(lang))),
@@ -297,8 +294,8 @@ fn states(lang: Lang, names: [&'static str; 23]) -> Vec<Scene> {
         page(kept, not_forgotten(lang)),
         page(service, opened(lang, out_of_order())),
         page(no_wire, opened(lang, unplugged())),
-        row_of(row, home(lang)),
-        row_of(row_wired, plugged(home(lang))),
+        settings_row(row, lang, home(lang)),
+        settings_row(row_wired, lang, plugged(home(lang))),
     ]
 }
 
@@ -547,6 +544,12 @@ pub(super) fn all() -> Vec<Scene> {
             "settings-wired-fr",
         ],
     ));
+    for (name, lang) in [
+        ("settings-network-end", Lang::En),
+        ("settings-network-end-fr", Lang::Fr),
+    ] {
+        scenes.push(settings::end(settings_row(name, lang, home(lang))));
+    }
     scenes.extend(long());
     scenes.push(page("network-list-many", opened(Lang::En, many())));
     let mut wide = opened(Lang::Fr, on(wifi(around(Lang::Fr)), WIDEST));

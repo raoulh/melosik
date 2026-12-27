@@ -21,7 +21,6 @@ const BANNER: (f32, f32) = (360.0, 355.0);
 const CURRENT_ROW: u8 = 0;
 const OTHER_ROW: u8 = 1;
 const OPEN_ROW: u8 = 2;
-const SETTINGS_ROW: u8 = 2;
 
 fn list_row(index: u8) -> (f32, f32) {
     (300.0, 150.0 + 103.0 * f32::from(index))
@@ -115,7 +114,7 @@ fn send(ui: &AppWindow, model: &RefCell<Model>, typed: &str) {
 fn the_settings_row_opens_the_list_and_only_a_page_shown_watches() {
     let (ui, _model, sink) = alarms_with_sink("settings-network");
     asked(&sink);
-    touch(&ui, settings_row(SETTINGS_ROW));
+    touch(&ui, settings_row(&ui, Setting::Network));
     assert_eq!(ui.get_page(), Page::Network);
     assert_eq!(asked(&sink), [NetworkCommand::Watch(Watch::Networks)]);
     touch(&ui, CLOSE);
@@ -196,7 +195,7 @@ fn the_page_slides_out_as_it_was_and_the_search_ends_with_the_slide() {
 
 #[test]
 fn an_alarm_or_sleep_during_a_slide_is_told_at_once() {
-    let asleep = UiUpdate::Ambient(AmbientView { asleep: true });
+    let asleep = UiUpdate::Ambient(AmbientView::NightClock);
     for (update, level) in [(ring(true), Watch::State), (asleep, Watch::Nothing)] {
         let (ui, model, sink) = page("network-list-no-cable");
         slide_part(&ui, |ui| ui.invoke_open(Page::Settings));
@@ -381,7 +380,13 @@ fn falling_asleep_leaves_the_page_and_drops_the_password() {
         .keyboard_mut()
         .unwrap()
         .press(Key::Char('S'));
-    let asleep = |asleep| UiUpdate::Ambient(AmbientView { asleep });
+    let asleep = |asleep| {
+        UiUpdate::Ambient(if asleep {
+            AmbientView::NightClock
+        } else {
+            AmbientView::Awake
+        })
+    };
     apply(ui, model, &asleep(true), at());
     render_capture(ui, 720, 720).unwrap();
     assert_eq!(ui.get_page(), Page::Clock);

@@ -140,11 +140,15 @@ export component AppWindow inherits Window {
     in property <MenuData> menu;
     in property <AlarmsData> alarms;
     in property <SettingsData> settings;
+    // Position of the list, kept here: the page is dropped while one of its rows is open.
+    in-out property <length> settings-scroll;
     in property <LanguageData> language;
     in property <NightThemeData> night-theme;
     in property <NightPreviewData> night-preview;
     // The night clock covers the pages.
     in property <bool> asleep;
+    // Nothing but a Clock is shown: the night one, or the day one in standby.
+    in property <bool> at-rest;
     in property <NightData> night;
     in property <EditorData> editor;
     in property <RowSwipeData> alarm-swipe;
@@ -386,9 +390,12 @@ export component AppWindow inherits Window {
         root.queue-let-go();
         root.page-changed();
     }
+    // The night may start or end while a Clock is up.
+    changed asleep => { root.show-clock(); }
+    changed at-rest => { root.show-clock(); }
     // Whatever was left open, the touch that wakes the screen finds the Clock.
-    changed asleep => {
-        if root.asleep {
+    function show-clock() {
+        if root.at-rest {
             root.sheet-close();
             root.queue-let-go();
             // Only with an editor: it would also close the default volume page before it sends.
@@ -396,10 +403,10 @@ export component AppWindow inherits Window {
                 root.editor-back();
             }
             // The night clock covers the preview, which is still there once woken.
-            if root.page != Page.night-preview {
-                root.choose(Page.clock);
-            } else {
+            if root.page == Page.night-preview && root.asleep {
                 root.end-slide();
+            } else {
+                root.choose(Page.clock);
             }
         }
     }
@@ -695,6 +702,7 @@ export component AppWindow inherits Window {
                 width: root.side;
                 height: root.side;
                 data: root.settings;
+                scroll <=> root.settings-scroll;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
@@ -903,7 +911,12 @@ export component AppWindow inherits Window {
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 close => { root.close-menu(); }
-                choose(page) => { root.choose(page); }
+                choose(page) => {
+                    if page == Page.settings {
+                        root.settings-scroll = 0;
+                    }
+                    root.choose(page);
+                }
             }
             // What leaves takes no touch.
             if root.sliding || (!root.menu-open && root.menu-shade > 0): Shield {

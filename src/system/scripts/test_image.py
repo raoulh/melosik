@@ -470,7 +470,7 @@ def main():
                sub("etc/init.d/S00-watchdog", "/run/watchdog.pid", "/run/wd.pid"))
         broken("no-pidof", "tools: pidof missing from the image",
                lambda t: os.remove(os.path.join(t, "usr/bin/pidof")))
-        broken("unresolved", "not resolved", sub("etc/init.d/S00data", ">/data/etc/timezone", ">$TZFILE"))
+        broken("unresolved", "not resolved", sub("etc/init.d/S00data", '>"$ETC/timezone.new"', ">$TZFILE"))
         broken("localtime-in-rootfs", "writes: /etc/localtime resolves",
                lambda t: (os.remove(os.path.join(t, "etc/localtime")),
                           os.symlink("../usr/share/zoneinfo/UTC", os.path.join(t, "etc/localtime"))))
@@ -748,6 +748,12 @@ def main():
                lambda t: os.chmod(os.path.join(t, "usr/libexec/melosik/wifi-dhcp"), 0o644))
         broken("no-wifi-supervise", "listing: /usr/libexec/melosik/wifi-supervise missing",
                lambda t: os.remove(os.path.join(t, "usr/libexec/melosik/wifi-supervise")))
+        broken("clock-not-exec", "listing: /usr/libexec/melosik/clock is not executable",
+               lambda t: os.chmod(os.path.join(t, "usr/libexec/melosik/clock"), 0o644))
+        broken("no-clock", "listing: /usr/libexec/melosik/clock missing",
+               lambda t: os.remove(os.path.join(t, "usr/libexec/melosik/clock")))
+        broken("no-hwclock", "tools: hwclock missing from the image",
+               lambda t: os.remove(os.path.join(t, "usr/bin/hwclock")))
         broken("env-no-ro", "sys_bootargs must have ro", lambda t: None,
                env_override=env_with(sys_bootargs="root=/dev/mmcblk0p6 rootfstype=squashfs rw"))
         broken("env-no-squashfs", "sys_bootargs must have rootfstype=squashfs", lambda t: None,

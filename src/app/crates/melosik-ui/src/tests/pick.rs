@@ -421,8 +421,8 @@ fn a_list_already_read_tells_the_category() {
 fn the_picker_closes_with_its_editor() {
     let rig = Rig::new("alarm-edit");
     rig.open();
-    doze(&rig.ui, &rig.model, true);
-    doze(&rig.ui, &rig.model, false);
+    doze(&rig.ui, &rig.model, AmbientView::NightClock);
+    doze(&rig.ui, &rig.model, AmbientView::Awake);
     assert!(!rig.ui.get_editor().open);
     assert!(!rig.ui.get_picking());
     assert_eq!(rig.ui.get_pick_rows().row_count(), 0);
@@ -590,7 +590,7 @@ fn another_server_leaves_the_volume_of_an_alarm_with_its_editor() {
 #[test]
 fn a_default_volume_moved_for_the_server_left_is_not_sent_to_the_next_one() {
     let rig = Rig::new("settings");
-    rig.tap(settings_row(4));
+    rig.tap(settings_row(&rig.ui, Setting::Volume));
     let before = rig.ui.get_alarm_volume().value;
     rig.tap(MORE);
     assert_ne!(rig.ui.get_alarm_volume().value, before);

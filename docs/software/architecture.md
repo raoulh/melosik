@@ -558,7 +558,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   thread. There is no shortcut from the UI to the engine, with three exceptions:
   - `PlayLocal` and `StopLocal`, sent by the alarm logic when LMS does not answer;
   - the volume of the local alarm sound;
-  - the backlight and the standby, which are not LMS state.
+  - the backlight, which is not LMS state.
 - **Audio output shared with the alarm.** One engine owns the ALSA device and has two sources:
   the server stream and a local sound. The local sound has priority: `PlayLocal` pauses the
   server stream and plays the local sound in a loop until `StopLocal`; the output stays open

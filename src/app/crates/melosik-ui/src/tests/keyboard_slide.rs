@@ -3,7 +3,7 @@
 use melosik_core::{AmbientView, LmsAction, LmsAnswer, LmsReply, RingSound, Ringing, UiUpdate};
 use slint::platform::WindowEvent;
 
-use super::keyboard::{CLOSE, PLAYER_ROW, apply, caret, hit, letter_key, opened, text, type_in};
+use super::keyboard::{CLOSE, apply, caret, hit, letter_key, opened, text, type_in};
 use super::slide::{SIDE, assert_side_by_side, later, refresh, rest, slide_time, tap_seen};
 use super::*;
 use crate::keyboard::keys::Key;
@@ -19,7 +19,7 @@ fn ring(on: bool) -> UiUpdate {
 }
 
 fn asleep() -> UiUpdate {
-    UiUpdate::Ambient(AmbientView { asleep: true })
+    UiUpdate::Ambient(AmbientView::NightClock)
 }
 
 /// The answer of LMS to the name last asked.
@@ -36,9 +36,9 @@ fn saved(sink: &Sink) -> UiUpdate {
 }
 
 /// Settings, its Player row just tapped: the keyboard on its way in.
-fn entering() -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+pub(super) fn entering() -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
     let (ui, model, sink) = alarms_with_sink("settings");
-    let (x, y) = settings_row(PLAYER_ROW);
+    let (x, y) = settings_row(&ui, Setting::Player);
     tap(&ui, x, y);
     later(&ui, slide_time(&ui) / 5);
     assert!(ui.get_sliding());
@@ -94,7 +94,7 @@ fn the_keyboard_slides_in_and_out_with_what_it_shows() {
     let (ui, model, sink) = alarms_with_sink("settings");
     let settings = rest(&ui);
     let part = slide_time(&ui) / 5;
-    let pressed = tap_seen(&ui, settings_row(PLAYER_ROW));
+    let pressed = tap_seen(&ui, settings_row(&ui, Setting::Player));
     assert!(pressed != settings);
     assert!(later(&ui, Duration::ZERO) == pressed, "nothing jumps");
     assert_eq!(knob_uses(&sink), [true], "from the start of the slide");
@@ -125,7 +125,7 @@ fn the_keyboard_slides_in_and_out_with_what_it_shows() {
 #[test]
 fn no_key_answers_while_the_keyboard_slides_in() {
     let (ui, model, sink) = alarms_with_sink("settings");
-    let (x, y) = settings_row(PLAYER_ROW);
+    let (x, y) = settings_row(&ui, Setting::Player);
     tap(&ui, x, y);
     later(&ui, slide_time(&ui) / 5);
     let keys = all_keys(&model);
@@ -186,7 +186,7 @@ fn a_key_held_when_the_page_is_left_leaves_no_popup() {
     let at = letter_key(&model, Key::Char('n'));
     // The corner side of the popup, above the key and clear of its letter.
     let corner = (at.1 as usize - 60) * 720 + at.0 as usize - 80;
-    let row = settings_row(PLAYER_ROW);
+    let row = settings_row(&ui, Setting::Player);
     // Opened again during the exit, then after it.
     for turned in [true, false] {
         press(&ui, at);
@@ -239,7 +239,11 @@ fn the_keyboard_opened_again_while_it_leaves_is_live() {
     later(&ui, slide_time(&ui) / 5);
     let front = ui.get_front();
     // The part of Settings already in.
-    tap(&ui, SIDE * (1.0 - front) / 2.0, settings_row(PLAYER_ROW).1);
+    tap(
+        &ui,
+        SIDE * (1.0 - front) / 2.0,
+        settings_row(&ui, Setting::Player).1,
+    );
     assert_eq!(ui.get_page(), Page::PlayerName);
     assert!((ui.get_front() - front).abs() < 0.01, "turned round");
     rest(&ui);

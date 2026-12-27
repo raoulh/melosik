@@ -1012,7 +1012,8 @@ the key gets `Busy` back at once, and the UI thread never waits.
 | `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
 | `Setting` | the settings task (`melosik/src/settings.rs`), queue of `CHANGE_QUEUE` (8) |
 | `Touched` | [night mode](#night-mode), without a queue: a burst is one touch |
-| `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
+| `Standby` | the controller session, on its own queue: [Standby](#standby) |
+| `Backlight` | dropped with a debug log, no consumer yet |
 
 The routing is done in the sink rather than on the io thread, so that one queue per consumer
 is enough: a backlog of LMS commands (a server slow to answer) never holds Snooze or Stop.
@@ -1355,18 +1356,32 @@ and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `Night
 after each change; the file and its rules are in
 [architecture.md](architecture.md#persistent-data).
 
-| Row | Value shown | Tap |
-|---|---|---|
-| Night theme | the theme chosen | opens the Night theme page |
-| Playback waveform | switch, with its note | `SettingChange::Waveform` |
-| Network | name of the Wi-Fi network with its level, "Wired" with a cable, "Not connected" otherwise; no row when the config describes no network | opens the [Network](#network) page |
-| LMS server | configured or chosen host and port, else the address joined; "Server unreachable" while the server does not answer, "No server found" while there is none; a lock when the options or the config gave it | opens the [LMS server](#lms-server) page |
-| Player | name of the player, renamed by LMS included; "Kitchen · Saved" for 4 s after a rename; a lock when `-n` gave it | opens the [Player name](#player-name) page |
-| Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
-| Language | the language in its own words | opens the Language page |
+| Title | Row | Value shown | Tap |
+|---|---|---|---|
+| Screen | Night theme | the theme chosen | opens the Night theme page |
+| Sound and alarm | Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
+| | Playback waveform | switch, with its note | `SettingChange::Waveform` |
+| Network and server | Network | name of the Wi-Fi network with its level, "Wired" with a cable, "Not connected" otherwise; no row when the config describes no network | opens the [Network](#network) page |
+| | LMS server | configured or chosen host and port, else the address joined; "Server unreachable" while the server does not answer, "No server found" while there is none; a lock when the options or the config gave it | opens the [LMS server](#lms-server) page |
+| | Player | name of the player, renamed by LMS included; "Kitchen · Saved" for 4 s after a rename; a lock when `-n` gave it | opens the [Player name](#player-name) page |
+| Device | Language | the language in its own words | opens the Language page |
 
-- A row without a screen is drawn like an inert menu entry, and a value the app does not have
-  is left out rather than replaced by a sample.
+- **One list under four titles** (`SettingsGroup`). A row is placed by the layout, never by a
+  number: adding one is a `MenuRow` in its group.
+- **A setting the device does not have is absent**: no greyed row, no gap, no message. The page
+  does not know the device, it shows a row when the model gives it: the model leaves the name of
+  the network empty when the config describes none, and the rows below move up. A value the app
+  does not have yet is left out, its row stays.
+- **Scroll**: the page starts at the top when it is opened from the menu and comes back where it was
+  from one of its pages. The page is gone while another one shows, so the position is kept in the
+  window (`settings-scroll`). When the list shortens, the position is brought back so that its last
+  row stays at the bottom of the view.
+- **Scroll mark** (`ScrollMark`): a thin line at the right edge, as long as the part of the list
+  that shows. It takes no touch, stays inside the view when the list is pulled past an end, and
+  is absent when everything fits.
+- **Tests** ask for a row by its name: `settings_row` (`melosik-ui/src/tests/settings.rs`) gives its
+  place on the screen and scrolls the list when it has to. A new row is added to the table `GROUPS`
+  of that file; a test checks it against the page.
 - **No optimistic state**: a tap sends the change, and the switch or the radio follows the
   view that comes back. When the queue is full (io stuck) the tap is lost with a log line and
   the row keeps showing the real value.
@@ -1380,8 +1395,8 @@ after each change; the file and its rules are in
   color. A row opens the [preview](#night-theme-preview) of its theme and changes nothing by
   itself. The choice is kept in `settings.toml`, used the next time the night Clock shows.
 - **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
-  says so at the bottom of the Settings page, and the list scrolls above it, its last visible
-  row cut so that the scroll shows. Its subtitle gives the reason: storage unavailable (the
+  says so at the bottom of the Settings page. The list ends above it, with a shorter scroll mark,
+  and its last row can still be reached. Its subtitle gives the reason: storage unavailable (the
   marker `paths.data_unavailable` exists at start-up, or the last write failed) or saved by a
   newer version of the app.
 
@@ -1615,8 +1630,12 @@ drives the backlight. Keys: [config.md](config.md#night).
   touch.
 - Without a sensor and with the time not set yet, the night Clock may show in daylight until the
   time is set.
+- At start the first reading decides at once: `hold_s` is for the changes. A first reading between
+  the two thresholds leaves it to the local time, and so does a sensor silent for 3 s.
 
 **Night Clock**
+- At start, it is the first frame when the local time says night. If a first reading then says day,
+  the day Clock replaces it.
 - It shows when it is night and nobody touched the screen or the knob for `idle_s`. It
   replaces the page in use: the app goes back to the Clock, the menu closes and **an alarm
   being edited is dropped without being saved**. The one exception is the
@@ -1633,12 +1652,46 @@ drives the backlight. Keys: [config.md](config.md#night).
   change.
 
 **Backlight**
-- 100 % by day, after a touch and while an alarm rings, always at once. On the night Clock, from
-  `backlight.min_percent` in the dark to `night.max_percent` at `light_lux`, by steps of 4
-  points every 100 ms; without a reading, `min_percent`. A change under 2 points is ignored.
+- 100 % by day, after a touch and while an alarm rings. On the night Clock, from
+  `backlight.min_percent` in the dark to `night.max_percent` at `light_lux`; without a reading,
+  `min_percent`. A change under 2 points is ignored.
+- A touch, the knob and an alarm act at once. Any other change goes by steps every 100 ms: 4 points
+  down, 5 points up, so 0 to 100 % takes 2 s.
+- The app starts from the level it reads on the backlight, and leaves it alone as long as neither
+  the sensor nor the time has decided. A level that cannot be read is logged once, and the first
+  level is then written in one go.
+- For 5 s after the first level read or written, the level is read again every second and put back
+  if it changed. The program that lights the screen before the app stops at a level that is not
+  its own, but it may look just before the app writes and write just after. Later, a level changed
+  by another program stays, as long as the app has nothing to write.
+- The level reached is kept in the file `backlight` of `data_dir`, for the boot script that lights
+  the screen before the app runs: one line, a percent from 0 to 100. It is written when the fade of
+  a change between day and night ends, never for a touch, an alarm or a change of the light within
+  the night. A file that cannot be written is logged once.
 - One write at a time, off the UI and io threads. A write refused, or blocked for more than 2 s,
-  is logged once and tried again: every 500 ms for 100 %, every 5 s for a dim level.
+  is logged once and tried again: every 500 ms after a touch or for an alarm, every 5 s otherwise.
 - Without `[backlight]` in the config, only the colors change.
+
+### Standby
+
+Standby is the power of the player in LMS ([lms.md](lms.md#power)): the button of the enclosure and
+any other controller put it on and off.
+
+- It shows the Clock of the hour: the day Clock by day, the night Clock at night. Day and night are
+  those of `Night`, and so is the backlight: standby adds no level of its own.
+- When the power goes off, that Clock replaces the page in use at once, without waiting for
+  `idle_s`; an alarm being edited is dropped as when the night Clock shows. When the night starts
+  or ends in standby, the Clock follows.
+- One page stays: the [night theme preview](#night-theme-preview), at night. The night Clock covers
+  it, and the first touch lights the preview, not the day Clock.
+- By day, a touch acts at once and the pages can be opened. At night, the first touch or notch
+  lights the day Clock and does nothing else. After `idle_s` without a touch the Clock of standby
+  shows again, from any page, by day too.
+- Nothing touched on the screen puts the power on by itself, except what starts the music.
+- When the power comes back, the Clock and the level are those of the moment. A press of the button
+  that puts it on counts as a touch; a press that puts it off does not. At night, after `idle_s`,
+  a player put on by another controller leaves the night Clock.
+- An alarm rings over it as with the power on, and standby comes back after it.
 
 ## Planned SPEC to Slint mapping
 

@@ -74,7 +74,7 @@ fn levels(title: &str) -> UiUpdate {
 }
 
 fn night() -> UiUpdate {
-    UiUpdate::Ambient(AmbientView { asleep: true })
+    UiUpdate::Ambient(AmbientView::NightClock)
 }
 
 fn alarm() -> UiUpdate {

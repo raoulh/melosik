@@ -755,7 +755,7 @@ mod running {
         assert_eq!(blocking_threads(&config("version = 1\n")), 4);
         assert_eq!(blocking_threads(&config(SENSORS)), 6);
         let backlight = "version = 1\n[backlight]\npath = \"/none/bl\"\n";
-        assert_eq!(blocking_threads(&config(backlight)), 5);
+        assert_eq!(blocking_threads(&config(backlight)), 6);
     }
 
     /// Two sensor reads hung in their driver and two hung name lookups: does a file write still

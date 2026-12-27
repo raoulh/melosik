@@ -14,9 +14,10 @@ use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::milestones::{self, Milestones};
 use melosik::network;
-use melosik::night::{self, Activity};
+use melosik::night::Activity;
 use melosik::output;
 use melosik::player::{self, Fault};
+use melosik::power::Standby;
 use melosik::ready::{self, ReadyFile};
 use melosik::server::{self, Lan, SERVER_QUEUE};
 use melosik::settings::{self, Store};
@@ -24,7 +25,8 @@ use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
-use melosik::{Hardware, Launch, Roots, Start, alarm, battery, identity, keys};
+use melosik::{Hardware, Launch, Roots, Start, alarm, battery, identity, keys, standby};
+use melosik_alarm::POWER_ECHO;
 use melosik_config::{Config, Display, Env};
 use melosik_core::{CommandSink, Language, Mac, ServerTarget, SettingChange, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
@@ -283,6 +285,23 @@ fn run(
             news,
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        let post = bridge.clone();
+        let (standby, power) = standby::spawn(
+            &mut tasks,
+            &config,
+            standby::Parts {
+                inputs: std::mem::take(&mut hw.inputs),
+                backlight: hw.backlight.take(),
+                lux: lux_rx,
+                ringing: handle.ringing.clone(),
+                snoozed: handle.snoozed.clone(),
+                alarm: handle.inputs.clone(),
+                activity: activity.clone(),
+            },
+            jiff::Zoned::now,
+            move |u| post.post(u),
+            ui::knob_to(turns, activity.clone(), knob_taken.clone(), bridge.clone()),
+        );
         let waveforms = screen
             .is_some()
             .then(|| {
@@ -301,6 +320,7 @@ fn run(
                 waveforms: waveforms.as_ref().map(WaveformThread::handle),
                 post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
                 alarm: tell_alarm,
+                standby,
             },
             turns_rx,
             Commands::new(to_lms_rx, LMS_TIMEOUT).dropping(dropped_menu),
@@ -351,19 +371,8 @@ fn run(
         )
         .with_network(to_network.clone())
         .with_dropped_menu(drop_menu)
-        .with_server(to_server);
-        let post = bridge.clone();
-        tasks.spawn(night::run(
-            night::rules(&config),
-            night::Senses {
-                lux: lux_rx,
-                ringing: handle.ringing.clone(),
-                activity: activity.clone(),
-            },
-            hw.backlight.take(),
-            jiff::Zoned::now,
-            move |u| post.post(u),
-        ));
+        .with_server(to_server)
+        .with_power(power);
         let post = bridge.clone();
         battery::start(&mut tasks, hw.gauge.take(), move |u| post.post(u));
         tasks.spawn(ui::next_alarm_card(
@@ -379,11 +388,6 @@ fn run(
             handle.snooze,
             handle.default_volume,
             bridge.clone(),
-        ));
-        tasks.spawn(alarm::buttons(
-            std::mem::take(&mut hw.inputs),
-            handle.inputs,
-            ui::knob_to(turns, activity.clone(), knob_taken.clone(), bridge.clone()),
         ));
         (beats, handle.beats, commands, to_network, waveforms)
     };
@@ -529,6 +533,9 @@ const KNOB_QUEUE: usize = 16;
 
 /// A command or a cover past this counts as failed; Cometd's hold gets this much on top.
 const LMS_TIMEOUT: Duration = Duration::from_secs(10);
+// Otherwise the end of an alarm by a power command still waiting for its answer would count as
+// someone's stop.
+const _: () = assert!(POWER_ECHO.as_secs() > LMS_TIMEOUT.as_secs());
 
 /// Covers live in their own folder: every file in it counts in the bound and is evicted
 /// oldest first, except a `.part` being written, which its writer renames or removes.
@@ -542,6 +549,7 @@ struct ToScreen<P> {
     waveforms: Option<Waveforms>,
     post: P,
     alarm: alarm::TellAlarm,
+    standby: Standby,
 }
 
 fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
@@ -560,6 +568,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         waveforms,
         post,
         alarm,
+        standby,
     } = to_screen;
     let screen = Screen {
         covers: art,
@@ -574,6 +583,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         thumbs,
         waveforms,
         alarm,
+        standby,
     };
     let connect = |s: &Server| {
         (
@@ -716,6 +726,8 @@ fn show(
     beat.start(slint::TimerMode::Repeated, watchdog::PERIOD, move || {
         beats.fetch_add(1, Relaxed);
     });
+    // Before the first frame, which must already be the night Clock at night.
+    refresh();
     // Fires on the first turn of the event loop, assumed to follow the first frame; not yet
     // checked on the board. A start-up figure, not a vsync timestamp.
     let shown = milestones.clone();

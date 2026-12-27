@@ -1,4 +1,5 @@
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::sync::{Mutex, mpsc as sync_mpsc};
 
 use jiff::civil::date;
@@ -16,8 +17,9 @@ const S: fn(u64) -> Duration = Duration::from_secs;
 const MS: fn(u64) -> Duration = Duration::from_millis;
 
 const NIGHT: &str = "version = 1\n[backlight]\npath = \"/b\"\n[light_sensor]\npath = \"/l\"\n";
+const BY_TIME: &str = "version = 1\n[backlight]\npath = \"/b\"\n";
 
-/// Refuses its writes while `broken`.
+/// Never readable; refuses its writes while `broken`.
 struct Flaky {
     broken: Arc<AtomicBool>,
     tries: Arc<Mutex<Vec<u32>>>,
@@ -26,6 +28,9 @@ struct Flaky {
 impl Backlight for Flaky {
     fn max(&self) -> u32 {
         100
+    }
+    fn level(&self) -> io::Result<u32> {
+        Err(io::Error::other("no"))
     }
     fn set(&mut self, level: u32) -> io::Result<()> {
         self.tries.lock().unwrap().push(level);
@@ -47,6 +52,9 @@ struct Hung {
 impl Backlight for Hung {
     fn max(&self) -> u32 {
         100
+    }
+    fn level(&self) -> io::Result<u32> {
+        Ok(100)
     }
     fn set(&mut self, level: u32) -> io::Result<()> {
         self.tries.lock().unwrap().push(level);
@@ -87,38 +95,44 @@ async fn full_after_a_hung_write(light: impl FnOnce(&Bed)) {
     hung.recv().await.unwrap();
     light(&bed);
     pass(READ_TIMEOUT + MS(1200)).await;
-    assert_eq!(
-        *tries.lock().unwrap(),
-        [100, 96],
-        "the driver is still stuck"
-    );
+    assert_eq!(*tries.lock().unwrap(), [96], "the driver is still stuck");
     release.send(()).unwrap();
     sleep(MS(500)).await;
-    assert_eq!(*tries.lock().unwrap(), [100, 96, 100]);
+    assert_eq!(*tries.lock().unwrap(), [96, 100]);
 }
 
 struct Bed {
     lux: Option<watch::Sender<Option<f32>>>,
     ringing: watch::Sender<Option<Ringing>>,
+    standby: watch::Sender<bool>,
     activity: Arc<Activity>,
-    posts: Arc<Mutex<Vec<(u64, bool)>>>,
+    posts: Arc<Mutex<Vec<(u64, AmbientView)>>>,
+    kept: Arc<Mutex<Vec<u8>>>,
     task: JoinHandle<()>,
     start: Instant,
 }
 
 impl Bed {
     fn new(from: Zoned, backlight: Option<Box<dyn Backlight>>) -> Self {
+        Self::with(NIGHT, from, backlight)
+    }
+
+    fn with(toml: &str, from: Zoned, backlight: Option<Box<dyn Backlight>>) -> Self {
         let (lux, lux_rx) = watch::channel(None);
         let (ringing, ringing_rx) = watch::channel(None);
+        let (standby, standby_rx) = watch::channel(false);
         let activity = Arc::new(Activity::default());
         let posts = Arc::new(Mutex::new(Vec::new()));
         let start = Instant::now();
         let seen = posts.clone();
+        let kept = Arc::new(Mutex::new(Vec::new()));
+        let keep = kept.clone();
         let task = tokio::spawn(run(
-            rules(&config(NIGHT)),
+            rules(&config(toml)),
             Senses {
                 lux: lux_rx,
                 ringing: ringing_rx,
+                standby: standby_rx,
                 activity: activity.clone(),
             },
             backlight,
@@ -128,21 +142,42 @@ impl Bed {
                     panic!("{update:?}");
                 };
                 let at = start.elapsed().as_secs();
-                seen.lock().unwrap().push((at, view.asleep));
+                seen.lock().unwrap().push((at, view));
             },
+            move |percent| keep.lock().unwrap().push(percent),
         ));
         Self {
             lux: Some(lux),
             ringing,
+            standby,
             activity,
             posts,
+            kept,
             task,
             start,
         }
     }
 
-    fn posts(&self) -> Vec<(u64, bool)> {
+    fn views(&self) -> Vec<(u64, AmbientView)> {
         self.posts.lock().unwrap().clone()
+    }
+
+    /// Whether the night Clock is on, for the tests without standby.
+    fn posts(&self) -> Vec<(u64, bool)> {
+        let night = |view| view == AmbientView::NightClock;
+        self.views()
+            .into_iter()
+            .map(|p| (p.0, night(p.1)))
+            .collect()
+    }
+
+    /// Without the first second, where the first tick and a first reading come in any order.
+    fn later(&self) -> Vec<(u64, bool)> {
+        self.posts().into_iter().filter(|p| p.0 > 0).collect()
+    }
+
+    fn kept(&self) -> Vec<u8> {
+        self.kept.lock().unwrap().clone()
     }
 
     /// One reading a second, as a sensor would.
@@ -160,6 +195,14 @@ impl Bed {
             sound,
         }));
     }
+}
+
+fn paused() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap()
 }
 
 fn paris() -> TimeZone {
@@ -181,10 +224,12 @@ fn the_rules_come_from_the_config() {
     assert_eq!((r.min_percent, r.max_percent), (5, 20));
     assert_eq!((r.hold, r.idle), (S(30), S(60)));
     assert_eq!(r.silence, S(30), "three reads are shorter than the hold");
+    assert_eq!(r.first_wait, FIRST_WAIT);
     let slow = NIGHT.to_owned() + "poll_ms = 60000\n";
     assert_eq!(rules(&config(&slow)).silence, S(180));
     let bare = rules(&config("version = 1\n"));
     assert_eq!((bare.min_percent, bare.silence), (0, S(30)));
+    assert_eq!(bare.first_wait, Duration::ZERO);
 }
 
 #[test]
@@ -196,18 +241,191 @@ fn a_low_level_never_switches_the_screen_off() {
     assert_eq!(raw_level(u32::MAX, 100), u32::MAX);
 }
 
+#[test]
+fn a_level_read_is_never_taken_for_a_brighter_one() {
+    for (max, raw, percent) in [
+        (255, 0, 0),
+        (255, 13, 5),
+        (255, 12, 4),
+        (255, 255, 100),
+        (7, 6, 85),
+        (100, 300, 100),
+        (0, 0, 0),
+        (u32::MAX, u32::MAX, 100),
+    ] {
+        assert_eq!(percent_of(max, raw), percent, "{raw} of {max}");
+    }
+}
+
+/// Feeds `levels` one after the other, each written before the next.
+async fn keep_all(dir: &Path, levels: &[u8]) {
+    let (level, rx) = watch::channel(None);
+    tokio::join!(keep_level(dir, rx), async move {
+        for percent in levels {
+            level.send_replace(Some(*percent));
+            sleep(S(1)).await;
+        }
+    });
+}
+
+#[test]
+fn the_level_kept_is_one_line_written_only_when_it_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("backlight");
+    let inode = || fs::metadata(&file).unwrap().ino();
+    paused().block_on(async {
+        keep_all(dir.path(), &[100, 5]).await;
+        assert_eq!(fs::read_to_string(&file).unwrap(), "5\n");
+        let before = inode();
+        keep_all(dir.path(), &[5, 5]).await;
+        assert_eq!(inode(), before, "not written again");
+        fs::write(&file, "1").unwrap();
+        keep_all(dir.path(), &[100]).await;
+        assert_eq!(fs::read_to_string(&file).unwrap(), "100\n");
+    });
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "no leftover");
+}
+
+#[test]
+fn a_data_folder_that_refuses_the_level_is_one_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    // Not permissions: root passes them, and the tests may run as root.
+    let not_a_folder = dir.path().join("data");
+    fs::write(&not_a_folder, "").unwrap();
+    let ((), log) = logged(|| paused().block_on(keep_all(&not_a_folder, &[5, 100, 5])));
+    let warnings = log.matches("not kept for the next start").count();
+    assert_eq!(warnings, 1, "{log}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_at_night_never_goes_above_the_level_it_finds() {
+    let light = FakeBacklight::new(100).at(30);
+    let bed = Bed::new(at(12, 1, 23, 0), Some(Box::new(light.clone())));
+    sleep(S(3) - MS(1)).await;
+    assert!(light.levels().is_empty(), "nothing has decided yet");
+    assert_eq!(bed.posts(), [(0, true)], "the night Clock meanwhile");
+    sleep(S(5)).await;
+    assert_eq!(light.levels(), [26, 22, 18, 14, 10, 6, 5]);
+    assert_eq!(bed.posts(), [(0, true)]);
+    assert_eq!(bed.kept(), [5]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_by_day_from_a_dark_screen_takes_two_seconds() {
+    let light = FakeBacklight::new(255);
+    let bed = Bed::with(BY_TIME, at(12, 1, 12, 0), Some(Box::new(light.clone())));
+    sleep(MS(1850)).await;
+    assert!(bed.kept().is_empty(), "not during the fade");
+    sleep(MS(100)).await;
+    let levels = light.levels();
+    assert_eq!((levels[0], levels[19..].to_vec()), (13, vec![255]));
+    assert!(levels.windows(2).all(|w| w[0] < w[1] && w[1] - w[0] <= 13));
+    assert_eq!(bed.posts(), [(0, false)]);
+    assert_eq!(bed.kept(), [100]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_at_the_right_level_writes_nothing() {
+    for (hour, raw, percent) in [(12, 255, 100), (23, 13, 5)] {
+        let light = FakeBacklight::new(255).at(raw);
+        let bed = Bed::with(BY_TIME, at(12, 1, hour, 0), Some(Box::new(light.clone())));
+        sleep(S(30)).await;
+        assert_eq!((light.levels(), bed.kept()), (Vec::new(), vec![percent]));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_level_changed_by_another_program_at_start_is_put_back() {
+    // Found right by day, and faded to by night.
+    for (start, from, wanted) in [(255, at(12, 1, 12, 0), 255), (255, at(12, 1, 23, 0), 13)] {
+        let backlight = FakeBacklight::new(255).at(start);
+        let mut other = backlight.clone();
+        let _bed = Bed::with(BY_TIME, from, Some(Box::new(backlight.clone())));
+        sleep(MS(2100)).await;
+        for level in [100, 101] {
+            other.set(level).unwrap();
+            sleep(S(1)).await;
+            assert_eq!(backlight.levels().last(), Some(&wanted), "{level}");
+        }
+        let writes = backlight.levels().len();
+        sleep(S(2)).await;
+        assert_eq!(backlight.levels().len(), writes, "nothing to correct");
+        other.set(100).unwrap();
+        sleep(S(60)).await;
+        assert_eq!(backlight.levels().last(), Some(&100), "read no more");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_level_changed_while_the_screen_fades_ends_right() {
+    let backlight = FakeBacklight::new(255).at(0);
+    let mut other = backlight.clone();
+    let _bed = Bed::with(BY_TIME, at(12, 1, 12, 0), Some(Box::new(backlight.clone())));
+    sleep(MS(1950)).await;
+    other.set(20).unwrap();
+    sleep(S(2)).await;
+    assert_eq!(backlight.levels().last(), Some(&255));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_reading_does_not_wait_for_the_hold_time() {
+    let light = FakeBacklight::new(100).at(50);
+    let bed = Bed::new(at(12, 1, 12, 0), Some(Box::new(light.clone())));
+    sleep(S(1)).await;
+    bed.lit(1, 0.0).await;
+    assert_eq!(bed.later(), [(1, true)], "a dark room at noon");
+    assert_eq!(light.levels()[0], 46);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_touch_right_after_the_start_lights_the_screen_at_once() {
+    let light = FakeBacklight::new(100).at(5);
+    let bed = Bed::new(at(12, 1, 23, 0), Some(Box::new(light.clone())));
+    sleep(S(1)).await;
+    assert!(bed.activity.touched());
+    sleep(S(30)).await;
+    assert_eq!(light.levels(), [100]);
+    assert_eq!(bed.later(), [(1, false)]);
+    assert!(
+        bed.kept().is_empty(),
+        "a touch is not the level of the night"
+    );
+}
+
+#[test]
+fn a_backlight_that_cannot_be_read_goes_straight_to_its_level() {
+    let ((), log) = logged(|| {
+        paused().block_on(async {
+            let tries = Arc::new(Mutex::new(Vec::new()));
+            let light = Flaky {
+                broken: Arc::default(),
+                tries: tries.clone(),
+            };
+            let _bed = Bed::with(BY_TIME, at(12, 1, 23, 0), Some(Box::new(light)));
+            sleep(S(10)).await;
+            assert_eq!(*tries.lock().unwrap(), [5]);
+        });
+    });
+    assert_eq!(log.matches("level at start unknown").count(), 1, "{log}");
+}
+
+#[test]
+fn the_first_frame_follows_the_time() {
+    let rules = rules(&config(NIGHT));
+    for (hour, asleep) in [(12, false), (23, true)] {
+        let UiUpdate::Ambient(view) = first(&rules, &at(12, 1, hour, 0)) else {
+            panic!("not the ambient");
+        };
+        assert_eq!(view == AmbientView::NightClock, asleep, "{hour}:00");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_screen_dims_by_steps_and_a_touch_lights_it_at_once() {
-    let light = FakeBacklight::new(100);
+    let light = FakeBacklight::new(100).at(100);
     let bed = Bed::new(at(12, 1, 23, 0), Some(Box::new(light.clone())));
-    sleep(S(59)).await;
-    assert_eq!(light.levels(), [100], "one write for the day");
-    assert!(!bed.activity.touched(), "lit: a touch is a touch");
-    sleep(S(59)).await;
-    assert_eq!(bed.posts(), []);
-    sleep(S(1) + MS(250)).await;
-    assert_eq!(bed.posts().len(), 1);
-    assert_eq!(light.levels(), [100, 96, 92, 88], "10 steps a second");
+    sleep(S(3) + MS(250)).await;
+    assert_eq!(light.levels(), [96, 92, 88], "10 steps a second");
     sleep(S(5)).await;
     let dimmed = light.levels();
     assert_eq!(dimmed.last(), Some(&5));
@@ -226,13 +444,14 @@ async fn the_screen_dims_by_steps_and_a_touch_lights_it_at_once() {
     assert!(!bed.posts().last().unwrap().1);
     sleep(S(70)).await;
     assert!(bed.posts().last().unwrap().1, "and back");
+    assert_eq!(bed.kept(), [5], "once, whatever happens during the night");
 }
 
 #[tokio::test(start_paused = true)]
 async fn an_alarm_lights_the_screen_at_once_then_the_night_is_back() {
-    let light = FakeBacklight::new(100);
+    let light = FakeBacklight::new(100).at(100);
     let bed = Bed::new(at(12, 1, 23, 0), Some(Box::new(light.clone())));
-    sleep(S(62) + MS(50)).await;
+    sleep(S(3) + MS(50)).await;
     let fading = light.levels().len();
     bed.ring(true);
     sleep(MS(1)).await;
@@ -240,11 +459,13 @@ async fn an_alarm_lights_the_screen_at_once_then_the_night_is_back() {
     assert!(!bed.activity.touched(), "Snooze works at the first touch");
     sleep(S(600)).await;
     assert_eq!(light.levels().len(), fading + 1);
+    assert!(bed.kept().is_empty(), "the level of a ring is not kept");
     bed.ring(false);
     bed.activity.touched();
     sleep(S(5)).await;
     assert_eq!(light.levels().last(), Some(&5));
-    assert_eq!(bed.posts(), [(60, true)], "the night Clock never left");
+    assert_eq!(bed.posts(), [(0, true)], "the night Clock never left");
+    assert_eq!(bed.kept(), [5]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -252,27 +473,38 @@ async fn the_light_wins_over_the_time_until_the_sensor_stops() {
     let light = FakeBacklight::new(100);
     let mut bed = Bed::new(at(12, 1, 23, 0), Some(Box::new(light.clone())));
     bed.lit(120, 80.0).await;
-    assert_eq!(bed.posts(), [], "a lit room at 23:00");
+    assert_eq!(bed.posts().last(), Some(&(0, false)), "a lit room at 23:00");
+    assert!(bed.later().is_empty());
     bed.lit(60, 0.0).await;
-    assert_eq!(bed.posts(), [(150, true)], "dark for the hold time");
+    assert_eq!(bed.later(), [(150, true)], "dark for the hold time");
     bed.lit(20, 2.0).await;
     assert_eq!(light.levels().last(), Some(&10), "a little more light");
+    let dark = light.levels().len();
     bed.lit(60, 80.0).await;
-    assert_eq!(bed.posts(), [(150, true), (230, false)]);
+    assert_eq!(bed.later(), [(150, true), (230, false)]);
+    let up = &light.levels()[dark..];
+    assert_eq!(up.last(), Some(&100));
+    assert!(up.windows(2).all(|w| w[1] - w[0] <= 5), "{up:?}");
     bed.lux = None;
     sleep(S(60)).await;
     assert_eq!(bed.posts().last(), Some(&(289, true)), "the time decides");
     assert!(!bed.task.is_finished());
+    assert_eq!(
+        bed.kept(),
+        [100, 5, 100, 5],
+        "not the level of each reading"
+    );
 }
 
 #[tokio::test(start_paused = true)]
 async fn without_a_backlight_only_the_screen_changes() {
     let bed = Bed::new(at(12, 1, 23, 0), None);
     sleep(S(61)).await;
-    assert_eq!(bed.posts(), [(60, true)]);
+    assert_eq!(bed.posts(), [(0, true)]);
     assert!(bed.activity.touched());
     sleep(MS(1)).await;
-    assert_eq!(bed.posts(), [(60, true), (61, false)]);
+    assert_eq!(bed.posts(), [(0, true), (61, false)]);
+    assert!(bed.kept().is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -284,7 +516,7 @@ async fn the_window_follows_the_local_time_across_a_clock_change() {
     ] {
         let bed = Bed::new(day.clone(), None);
         sleep(S(10 * 3600)).await;
-        assert_eq!(bed.posts(), [(60, true), (hours * 3600, false)], "{day}");
+        assert_eq!(bed.posts(), [(0, true), (hours * 3600, false)], "{day}");
         bed.task.abort();
     }
 }
@@ -298,6 +530,7 @@ async fn a_backlight_that_refuses_is_tried_again_but_not_in_a_loop() {
         tries: tries.clone(),
     };
     let bed = Bed::new(at(12, 1, 23, 0), Some(Box::new(light)));
+    bed.activity.touched();
     sleep(S(2) + MS(100)).await;
     assert_eq!(*tries.lock().unwrap(), [100; 5], "every 500 ms");
     broken.store(false, Relaxed);
@@ -316,27 +549,23 @@ async fn a_backlight_that_refuses_is_tried_again_but_not_in_a_loop() {
 #[test]
 fn full_brightness_refused_once_is_written_500_ms_later() {
     let ((), log) = logged(|| {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .start_paused(true)
-            .build()
-            .unwrap()
-            .block_on(async {
-                let broken = Arc::new(AtomicBool::new(true));
-                let tries = Arc::new(Mutex::new(Vec::new()));
-                let light = Flaky {
-                    broken: broken.clone(),
-                    tries: tries.clone(),
-                };
-                let _bed = Bed::new(at(12, 1, 12, 0), Some(Box::new(light)));
-                sleep(MS(499)).await;
-                assert_eq!(*tries.lock().unwrap(), [100]);
-                broken.store(false, Relaxed);
-                sleep(MS(2)).await;
-                assert_eq!(*tries.lock().unwrap(), [100, 100]);
-                sleep(S(60)).await;
-                assert_eq!(tries.lock().unwrap().len(), 2);
-            });
+        paused().block_on(async {
+            let broken = Arc::new(AtomicBool::new(true));
+            let tries = Arc::new(Mutex::new(Vec::new()));
+            let light = Flaky {
+                broken: broken.clone(),
+                tries: tries.clone(),
+            };
+            let bed = Bed::new(at(12, 1, 12, 0), Some(Box::new(light)));
+            bed.activity.touched();
+            sleep(MS(499)).await;
+            assert_eq!(*tries.lock().unwrap(), [100]);
+            broken.store(false, Relaxed);
+            sleep(MS(2)).await;
+            assert_eq!(*tries.lock().unwrap(), [100, 100]);
+            sleep(S(60)).await;
+            assert_eq!(tries.lock().unwrap().len(), 2);
+        });
     });
     assert_eq!(log.matches("backlight: no").count(), 1, "{log}");
 }
@@ -352,4 +581,99 @@ async fn a_touch_during_a_hung_write_lights_the_screen_when_the_driver_is_back()
         bed.activity.touched();
     })
     .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn standby_shows_the_day_clock_by_day_without_a_level_of_its_own() {
+    use AmbientView::{Awake, DayClock};
+    let light = FakeBacklight::new(100).at(100);
+    let bed = Bed::with(BY_TIME, at(12, 1, 12, 0), Some(Box::new(light.clone())));
+    sleep(S(10)).await;
+    bed.standby.send_replace(true);
+    sleep(S(10)).await;
+    assert!(!bed.activity.touched(), "a touch by day acts at once");
+    sleep(S(70)).await;
+    bed.standby.send_replace(false);
+    sleep(S(5)).await;
+    assert_eq!(
+        bed.views(),
+        [
+            (0, Awake),
+            (10, DayClock),
+            (20, Awake),
+            (80, DayClock),
+            (90, Awake)
+        ]
+    );
+    assert_eq!(light.level().unwrap(), 100);
+    assert_eq!(light.levels(), [0; 0], "standby adds no level of its own");
+}
+
+#[tokio::test(start_paused = true)]
+async fn standby_follows_the_start_and_the_end_of_the_night() {
+    use AmbientView::{Awake, DayClock, NightClock};
+    let light = FakeBacklight::new(100).at(100);
+    let bed = Bed::with(BY_TIME, at(12, 1, 21, 59), Some(Box::new(light.clone())));
+    sleep(S(10)).await;
+    bed.standby.send_replace(true);
+    sleep(S(110)).await;
+    assert_eq!(bed.views(), [(0, Awake), (10, DayClock), (60, NightClock)]);
+    assert_eq!(light.level().unwrap(), 5);
+    sleep(S(9 * 3600)).await;
+    assert_eq!(bed.views()[3..], [(9 * 3600 + 60, DayClock)]);
+    assert_eq!(light.level().unwrap(), 100);
+    assert_eq!(
+        bed.kept(),
+        [100, 5, 100],
+        "at the start, then at the changes only"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn at_night_the_first_touch_in_standby_only_lights_the_day_clock() {
+    use AmbientView::{Awake, NightClock};
+    let light = FakeBacklight::new(100).at(5);
+    let bed = Bed::with(BY_TIME, at(12, 1, 23, 0), Some(Box::new(light.clone())));
+    bed.standby.send_replace(true);
+    sleep(S(10)).await;
+    assert_eq!(bed.views(), [(0, NightClock)]);
+    assert!(bed.activity.touched(), "spent on lighting the screen");
+    sleep(S(1)).await;
+    assert_eq!(light.level().unwrap(), 100);
+    assert!(!bed.activity.touched());
+    sleep(S(70)).await;
+    assert_eq!(bed.views()[1..], [(10, Awake), (71, NightClock)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_lights_the_screen_in_standby_and_standby_comes_back() {
+    let light = FakeBacklight::new(100).at(5);
+    let bed = Bed::with(BY_TIME, at(12, 1, 23, 0), Some(Box::new(light.clone())));
+    bed.standby.send_replace(true);
+    sleep(S(10)).await;
+    bed.ring(true);
+    sleep(S(1)).await;
+    assert_eq!(light.level().unwrap(), 100);
+    bed.ring(false);
+    sleep(S(10)).await;
+    assert_eq!(light.level().unwrap(), 5);
+    assert_eq!(bed.views(), [(0, AmbientView::NightClock)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_controller_gone_leaves_standby_as_it_was() {
+    let bed = Bed::with(BY_TIME, at(12, 1, 12, 0), None);
+    bed.standby.send_replace(true);
+    sleep(S(5)).await;
+    let Bed {
+        standby,
+        posts,
+        task,
+        ..
+    } = bed;
+    drop(standby);
+    sleep(S(5)).await;
+    let last = *posts.lock().unwrap().last().unwrap();
+    assert_eq!(last, (0, AmbientView::DayClock));
+    assert!(!task.is_finished());
 }

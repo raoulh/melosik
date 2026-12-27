@@ -278,7 +278,7 @@ fn a_server_set_at_start_up_cannot_be_changed() {
 #[test]
 fn the_settings_row_opens_the_page_which_searches_at_once() {
     let (ui, _model, sink) = alarms_with_sink("settings");
-    touch(&ui, settings_row(2));
+    touch(&ui, settings_row(&ui, Setting::Server));
     assert_eq!(asked(&sink), [ServerCommand::Search]);
     assert_eq!(ui.get_server().head, "Searching for servers…");
     touch(&ui, CLOSE);

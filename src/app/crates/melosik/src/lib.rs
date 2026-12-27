@@ -21,10 +21,12 @@ pub mod network;
 pub mod night;
 pub mod output;
 pub mod player;
+pub mod power;
 pub mod ready;
 pub mod reopen;
 pub mod server;
 pub mod settings;
+pub mod standby;
 pub mod thumbs;
 pub mod ui;
 pub mod watchdog;
@@ -105,9 +107,11 @@ fn format_version(version: &str, commit: Option<&str>) -> String {
 /// Threads of the io runtime's blocking pool, which is shared: each sensor, the backlight, the
 /// lookup of the server name and the one of a server being tried keep at most one call in flight,
 /// so with one thread per device plus four, a hung driver and hung lookups together still leave a
-/// thread for the save of the player name and one for the save of the settings.
+/// thread for the save of the player name and one for the save of the settings. A backlight has
+/// one more, for the save of its level.
 pub fn blocking_threads(config: &Config) -> usize {
     let devices = [
+        config.backlight.is_some(),
         config.backlight.is_some(),
         config.light_sensor.is_some(),
         config.battery.is_some(),

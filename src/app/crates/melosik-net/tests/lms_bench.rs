@@ -789,6 +789,26 @@ async fn pause(c: &Client<HyperTransport>) {
     }
 }
 
+/// Jumps to the second track and runs `settle`, again if LMS is then on another track: it can
+/// take a start reported after a jump for the one of the new track, then skip that track at its
+/// own start. It pauses only once a start is in, hence the pause before the jump.
+async fn settle_in_the_second_track(c: &Client<HyperTransport>, settle: impl AsyncFn()) {
+    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+    loop {
+        pause(c).await;
+        done(c, LmsAction::QueuePlay(1)).await;
+        settle().await;
+        let current = queue(c).await.current;
+        if current == Some(1) {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "settled at {current:?}, not at 1"
+        );
+    }
+}
+
 const A: &str = "Première lueur";
 const B: &str = "Grüße aus Köln";
 const C: &str = "日の出";
@@ -1015,10 +1035,12 @@ async fn the_queue_is_moved_removed_and_cleared_by_index() {
     let play = command(&album, ActionKind::Play);
     run(&c, &play).await;
     queue_is(&c, "play", &[A, B, C, D], Some(0)).await;
-    done(&c, LmsAction::QueuePlay(1)).await;
+    settle_in_the_second_track(&c, async || {
+        mode_is(&c, "jump", PlayMode::Play).await;
+        pause(&c).await;
+    })
+    .await;
     queue_is(&c, "jump", &[A, B, C, D], Some(1)).await;
-    mode_is(&c, "jump", PlayMode::Play).await;
-    pause(&c).await;
 
     let moves = [
         ("up over the current", 3, 0, [D, A, B, C], 2),
@@ -1037,6 +1059,7 @@ async fn the_queue_is_moved_removed_and_cleared_by_index() {
 
     run(&c, &play).await;
     queue_is(&c, "play again", &[A, B, C, D], Some(0)).await;
+    pause(&c).await;
     done(&c, LmsAction::QueuePlay(2)).await;
     queue_is(&c, "jump", &[A, B, C, D], Some(2)).await;
     mode_is(&c, "jump", PlayMode::Play).await;
@@ -1052,6 +1075,7 @@ async fn the_queue_is_moved_removed_and_cleared_by_index() {
     queue_is(&c, "remove the current, last", &[B], Some(0)).await;
     mode_is(&c, "remove the current, last", PlayMode::Play).await;
 
+    pause(&c).await;
     run(&c, &play).await;
     queue_is(&c, "play again", &[A, B, C, D], Some(0)).await;
     mode_is(&c, "play again", PlayMode::Play).await;
@@ -1509,4 +1533,217 @@ async fn a_sync_group_shares_its_playback_modes() {
         })
         .await;
     request(&c1, &["sync", "-"]).await;
+}
+
+fn powered(on: bool, playing: bool) -> impl FnMut(&LmsState) -> bool {
+    move |s| {
+        s.now_playing
+            .as_ref()
+            .is_some_and(|np| np.power == Some(on) && (np.mode == PlayMode::Play) == playing)
+    }
+}
+
+/// Plays the second track of the bench album at 15 s, then puts the power off.
+async fn off_in_the_second_track(c: &Client<HyperTransport>, play: &MenuCommand) {
+    c.power(true).await.unwrap();
+    run(c, play).await;
+    queue_is(c, "play", &[A, B, C, D], Some(0)).await;
+    settle_in_the_second_track(c, async || {
+        playing_from(c, Duration::from_millis(1)).await;
+        // Far from the end: squeezelite has decoded this 30 s track about 10 s before it ends, and
+        // LMS then drops a paused track it has been asked to seek in for the next one.
+        done(c, LmsAction::Seek(Duration::from_secs(8))).await;
+        // Past the seek: LMS stops what still buffers instead of pausing it.
+        playing_from(c, Duration::from_secs(10)).await;
+    })
+    .await;
+    c.power(false).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let np = c.now_playing().await.unwrap();
+    assert_eq!((np.power, np.mode), (Some(false), PlayMode::Stop));
+}
+
+async fn playing_from(c: &Client<HyperTransport>, elapsed: Duration) {
+    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+    loop {
+        let np = c.now_playing().await.unwrap();
+        if np.mode == PlayMode::Play && np.elapsed >= elapsed {
+            return;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{np:?}");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_power_goes_both_ways_through_cometd() {
+    let bench = bench();
+    let player = player(&bench, 44);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let (album, _) = bench_album(&c).await;
+    let play = command(&album, ActionKind::Play);
+    LocalSet::new()
+        .run_until(async {
+            let mut rx = cometd(&bench, player.mac());
+            run(&c, &play).await;
+            wait_for(&mut rx, "music", powered(true, true)).await;
+            playing_from(&c, Duration::from_secs(3)).await;
+
+            // As another controller does it.
+            request(&c, &["power", "0"]).await;
+            let asked = tokio::time::Instant::now();
+            wait_for(&mut rx, "power off", powered(false, false)).await;
+            assert!(
+                asked.elapsed() < Duration::from_secs(4),
+                "{:?}",
+                asked.elapsed()
+            );
+
+            c.power(true).await.unwrap();
+            wait_for(&mut rx, "music again", powered(true, true)).await;
+            playing_from(&c, Duration::from_secs(3)).await;
+
+            c.power(false).await.unwrap();
+            wait_for(&mut rx, "power off again", powered(false, false)).await;
+            c.power_on_silently().await.unwrap();
+            wait_for(&mut rx, "power on in silence", powered(true, false)).await;
+        })
+        .await;
+}
+
+/// The table of docs/software/lms.md, "Power". Each row: the power, whether it plays, the track
+/// and whether it goes on from where it was.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn what_starts_the_music_in_standby() {
+    let bench = bench();
+    let player = player(&bench, 45);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let (album, _) = bench_album(&c).await;
+    let play = command(&album, ActionKind::Play);
+    assert_eq!(play.cmd, ["playlistcontrol"], "{play:?}");
+    let menu = |command: &MenuCommand| ItemMenuRequests::default().run(command).action;
+    let shuffle = |mode: &str| {
+        menu(&MenuCommand {
+            cmd: ["playlist", "shuffle", mode].map(String::from).to_vec(),
+            params: Vec::new(),
+            paged: false,
+            next_window: None,
+        })
+    };
+    let one = |action: LmsAction| (format!("{action:?}"), vec![action]);
+    let mut seen = Vec::new();
+    for woken in [false, true] {
+        for (name, actions) in [
+            one(LmsAction::Play),
+            one(LmsAction::Next),
+            one(LmsAction::QueuePlay(2)),
+            one(LmsAction::Previous),
+            one(LmsAction::Seek(Duration::from_secs(12))),
+            ("cmd:load".to_owned(), vec![menu(&play)]),
+            ("shuffled".to_owned(), vec![shuffle("1"), menu(&play)]),
+        ] {
+            done(&c, shuffle("0")).await;
+            off_in_the_second_track(&c, &play).await;
+            if woken {
+                c.power_on_silently().await.unwrap();
+            }
+            for action in actions {
+                done(&c, action).await;
+            }
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            let np = c.now_playing().await.unwrap();
+            let row = (
+                woken,
+                name,
+                np.power == Some(true),
+                np.mode == PlayMode::Play,
+                queue(&c).await.current,
+                np.elapsed >= Duration::from_secs(8),
+            );
+            eprintln!("{row:?} {:?}", np.elapsed);
+            seen.push(row);
+        }
+    }
+    let row = |woken, action: &str, on, plays, track, goes_on| {
+        (woken, action.to_owned(), on, plays, Some(track), goes_on)
+    };
+    assert_eq!(
+        seen,
+        [
+            row(false, "Play", true, true, 1, false),
+            row(false, "Next", true, true, 2, false),
+            row(false, "QueuePlay(2)", true, true, 2, false),
+            row(false, "Previous", true, true, 0, false),
+            row(false, "Seek(12s)", false, false, 1, true),
+            row(false, "cmd:load", true, true, 0, false),
+            row(false, "shuffled", true, true, 0, false),
+            row(true, "Play", true, true, 1, true),
+            row(true, "Next", true, true, 2, false),
+            row(true, "QueuePlay(2)", true, true, 2, false),
+            row(true, "Previous", true, false, 1, false),
+            row(true, "Seek(12s)", true, false, 1, true),
+            row(true, "cmd:load", true, true, 0, false),
+            row(true, "shuffled", true, true, 0, false),
+        ]
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn an_lms_alarm_in_standby_gives_the_standby_back() {
+    const DAY: u64 = 86_400;
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    let state_is = async |c: &Client<HyperTransport>, state: &str, power: u8, for_s: u64| {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(for_s);
+        loop {
+            let status = alarm_status(c).await;
+            if status["alarm_state"] == state && status["power"] == power {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "not {state} with power {power}: {status}"
+            );
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    };
+    let bench = bench();
+    let player = player(&bench, 46);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let (album, _) = bench_album(&c).await;
+    run(&c, &command(&album, ActionKind::Play)).await;
+    pause(&c).await;
+    c.power(false).await.unwrap();
+
+    // The bench LMS and this test both run in UTC.
+    let due = ((now() + 15) / 60 + 1) * 60;
+    let spec = AlarmSpec {
+        time: Duration::from_secs(due % DAY),
+        days: (0..7).collect(),
+        enabled: true,
+        repeat: true,
+        volume: Some(40),
+        url: None,
+        shuffle: None,
+        picked: None,
+    };
+    let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec)).await.unwrap() else {
+        panic!("no alarm id");
+    };
+    state_is(&c, "set", 0, 5).await;
+    state_is(&c, "active", 1, due + 20 - now()).await;
+    c.answer_alarm(false).await.unwrap();
+    state_is(&c, "set", 0, 5).await;
+    assert_ne!(c.now_playing().await.unwrap().mode, PlayMode::Play);
+    done(&c, LmsAction::AlarmDelete { id }).await;
 }

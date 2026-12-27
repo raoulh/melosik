@@ -4,9 +4,9 @@
 use std::time::Duration;
 
 use melosik_core::{
-    AlarmsOwner, BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure,
-    LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, Ringing,
-    SettingChange, SettingsView, SnoozeEnd, Tickets, Track, UiCommand, UiUpdate,
+    AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm,
+    LmsAnswer, LmsFailure, LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept, NowPlaying,
+    PlayMode, Ringing, SettingChange, SettingsView, SnoozeEnd, Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -103,8 +103,7 @@ pub struct Model {
     /// The failure and when it came.
     transport_failure: Option<(LmsFailure, Duration)>,
     ringing: Option<Ringing>,
-    /// The night clock is shown.
-    asleep: bool,
+    ambient: AmbientView,
     snooze_min: u32,
     snoozed: Option<SnoozeEnd>,
     alarms: Vec<LmsAlarm>,
@@ -188,7 +187,7 @@ impl Model {
             ringing: None,
             snooze_min: DEFAULT_SNOOZE_MIN,
             snoozed: None,
-            asleep: false,
+            ambient: AmbientView::Awake,
             alarms: Vec::new(),
             alarms_on: true,
             left_off: None,
@@ -664,7 +663,7 @@ impl Model {
                 self.settings = settings.clone();
                 self.network_told(at);
             }
-            UiUpdate::Ambient(ambient) => self.asleep = ambient.asleep,
+            UiUpdate::Ambient(ambient) => self.ambient = *ambient,
             UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
             UiUpdate::Snoozed(end) => self.snoozed = *end,
             UiUpdate::Alarms(list) => {
@@ -1039,6 +1038,10 @@ impl Model {
         };
         let mut data = SettingsData {
             title: lang.label(Label::Settings).into(),
+            screen_group: lang.label(Label::ScreenGroup).into(),
+            sound_group: lang.label(Label::SoundGroup).into(),
+            network_group: lang.label(Label::NetworkGroup).into(),
+            device_group: lang.label(Label::DeviceGroup).into(),
             night: lang.label(Label::NightTheme).into(),
             night_sub: lang.label(theme_label(self.settings.night_theme)).into(),
             waveform: lang.label(Label::PlaybackWaveform).into(),
@@ -1102,7 +1105,12 @@ impl Model {
     }
 
     pub fn asleep(&self) -> bool {
-        self.asleep
+        self.ambient == AmbientView::NightClock
+    }
+
+    /// Nothing but a Clock is shown.
+    pub fn at_rest(&self) -> bool {
+        self.ambient != AmbientView::Awake
     }
 
     pub fn night_view(&self, wall: &WallClock) -> NightData {
@@ -1654,13 +1662,37 @@ mod tests {
     #[test]
     fn the_night_comes_and_goes_with_the_night_task() {
         let mut m = Model::new(Lang::En, "lms");
-        assert!(!m.asleep());
-        for asleep in [true, false] {
-            m.apply(
-                &UiUpdate::Ambient(melosik_core::AmbientView { asleep }),
-                S(1),
-            );
-            assert_eq!(m.asleep(), asleep);
+        assert!(!m.asleep() && !m.at_rest());
+        for (ambient, asleep, at_rest) in [
+            (AmbientView::NightClock, true, true),
+            (AmbientView::DayClock, false, true),
+            (AmbientView::Awake, false, false),
+        ] {
+            m.apply(&UiUpdate::Ambient(ambient), S(1));
+            assert_eq!((m.asleep(), m.at_rest()), (asleep, at_rest));
+        }
+    }
+
+    #[test]
+    fn the_settings_have_four_titles() {
+        for (lang, titles) in [
+            (
+                Lang::En,
+                ["Screen", "Sound and alarm", "Network and server", "Device"],
+            ),
+            (
+                Lang::Fr,
+                ["Écran", "Son et réveil", "Réseau et serveur", "Appareil"],
+            ),
+        ] {
+            let view = Model::new(lang, "lms").settings_view(Duration::ZERO);
+            let groups = [
+                view.screen_group,
+                view.sound_group,
+                view.network_group,
+                view.device_group,
+            ];
+            assert_eq!(groups, titles);
         }
     }
 

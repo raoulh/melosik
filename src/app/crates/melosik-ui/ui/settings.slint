@@ -14,12 +14,17 @@ import {
     QueueIcon,
     RadioIcon,
     RadioRow,
+    ScrollMark,
     Shield,
     Switch,
 } from "components.slint";
 
 export struct SettingsData {
     title: string,
+    screen-group: string,
+    sound-group: string,
+    network-group: string,
+    device-group: string,
     night: string,
     night-sub: string,
     waveform: string,
@@ -83,111 +88,167 @@ export component OverPage inherits Rectangle {
     @children
 }
 
+// A title and the rows under it. The layout places them: a row that is absent leaves no gap.
+component SettingsGroup inherits VerticalLayout {
+    in property <string> title;
+    Rectangle {
+        height: Theme.set-title-block-h;
+        Text {
+            x: Theme.set-title-x;
+            y: Theme.set-title-y;
+            width: parent.width - 2 * self.x;
+            height: Theme.lh-detail;
+            text: root.title;
+            color: Theme.fg-dim;
+            font-size: Theme.fs-body;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    @children
+}
+
 export component SettingsPage inherits OverPage {
     in property <SettingsData> data;
+    // Position of the list, owned by the window.
+    in-out property <length> scroll;
     callback open-night;
     callback open-language;
     callback open-volume;
     callback open-player;
     callback open-server;
     callback open-network;
-    // The rows after the network, when there is one, stand one further.
-    property <int> after: root.data.network != "" ? 1 : 0;
     callback toggle-waveform;
     title: root.data.title;
-    Flickable {
-        y: Theme.row-top;
+    list := Flickable {
+        // The content may shorten or the view grow, also while a sub-page has replaced this one.
+        property <length> scroll-end: min(0, self.height - self.viewport-height);
+        function keep-within() {
+            self.viewport-y = max(self.viewport-y, self.scroll-end);
+        }
+        y: Theme.set-view-y;
         width: parent.width;
-        height: root.data.banner ? Theme.set-list-banner-h : Theme.set-list-h;
-        viewport-height: (5 + root.after) * Theme.row-pitch + Theme.row-h;
-        MenuRow {
+        height: root.data.banner ? Theme.set-view-banner-h : Theme.set-view-h;
+        viewport-y <=> root.scroll;
+        viewport-height: groups.preferred-height;
+        init => {
+            self.keep-within();
+        }
+        changed scroll-end => {
+            self.keep-within();
+        }
+        groups := VerticalLayout {
+            x: 0;
+            // A child lower than the view is centred in it.
             y: 0;
-            label: root.data.night;
-            strong: true;
-            sub: root.data.night-sub;
-            clicked => {
-                root.open-night();
-            }
-            MoonIcon { }
-        }
-        Rectangle {
-            y: Theme.row-pitch;
-            height: Theme.row-h;
-            MenuRow {
-                label: root.data.waveform;
-                strong: true;
-                sub: root.data.waveform-sub;
-                label-w: Theme.set-sw-lbl-w;
-                chevron: false;
-                clicked => {
-                    root.toggle-waveform();
-                }
-                QueueIcon { }
-            }
-            Switch {
-                x: parent.width - Theme.set-sw-r - self.width;
-                y: Theme.set-sw-y;
-                on: root.data.waveform-on;
-                clicked => {
-                    root.toggle-waveform();
+            width: parent.width;
+            SettingsGroup {
+                title: root.data.screen-group;
+                MenuRow {
+                    height: Theme.set-row-h;
+                    label: root.data.night;
+                    strong: true;
+                    sub: root.data.night-sub;
+                    clicked => {
+                        root.open-night();
+                    }
+                    MoonIcon { }
                 }
             }
-        }
-        if root.data.network != "": MenuRow {
-            y: 2 * Theme.row-pitch;
-            label: root.data.network;
-            strong: true;
-            sub: root.data.network-sub;
-            clicked => {
-                root.open-network();
+            SettingsGroup {
+                title: root.data.sound-group;
+                MenuRow {
+                    height: Theme.set-row-h;
+                    label: root.data.volume;
+                    strong: true;
+                    sub: root.data.volume-sub;
+                    clicked => {
+                        root.open-volume();
+                    }
+                    NoteIcon { }
+                }
+                Rectangle {
+                    height: Theme.set-row-h;
+                    MenuRow {
+                        height: parent.height;
+                        label: root.data.waveform;
+                        strong: true;
+                        sub: root.data.waveform-sub;
+                        label-w: Theme.set-sw-lbl-w;
+                        chevron: false;
+                        clicked => {
+                            root.toggle-waveform();
+                        }
+                        QueueIcon { }
+                    }
+                    Switch {
+                        x: parent.width - Theme.set-sw-r - self.width;
+                        y: Theme.set-sw-y;
+                        on: root.data.waveform-on;
+                        clicked => {
+                            root.toggle-waveform();
+                        }
+                    }
+                }
             }
-            NetworkMark {
-                icon: root.data.network-icon;
+            SettingsGroup {
+                title: root.data.network-group;
+                if root.data.network != "": MenuRow {
+                    height: Theme.set-row-h;
+                    label: root.data.network;
+                    strong: true;
+                    sub: root.data.network-sub;
+                    clicked => {
+                        root.open-network();
+                    }
+                    NetworkMark {
+                        icon: root.data.network-icon;
+                    }
+                }
+                MenuRow {
+                    height: Theme.set-row-h;
+                    label: root.data.server;
+                    strong: true;
+                    sub: root.data.server-sub;
+                    locked: root.data.server-locked;
+                    clicked => {
+                        root.open-server();
+                    }
+                    CloudIcon { }
+                }
+                MenuRow {
+                    height: Theme.set-row-h;
+                    label: root.data.player;
+                    strong: true;
+                    sub: root.data.player-sub;
+                    locked: root.data.player-locked;
+                    clicked => {
+                        root.open-player();
+                    }
+                    RadioIcon { }
+                }
+            }
+            SettingsGroup {
+                title: root.data.device-group;
+                MenuRow {
+                    height: Theme.set-row-h;
+                    label: root.data.language;
+                    strong: true;
+                    sub: root.data.language-sub;
+                    clicked => {
+                        root.open-language();
+                    }
+                    GearIcon { }
+                }
             }
         }
-        MenuRow {
-            inert: true;
-            y: (2 + root.after) * Theme.row-pitch;
-            label: root.data.server;
-            strong: true;
-            sub: root.data.server-sub;
-            locked: root.data.server-locked;
-            clicked => {
-                root.open-server();
-            }
-            CloudIcon { }
-        }
-        MenuRow {
-            y: (3 + root.after) * Theme.row-pitch;
-            label: root.data.player;
-            strong: true;
-            sub: root.data.player-sub;
-            locked: root.data.player-locked;
-            clicked => {
-                root.open-player();
-            }
-            RadioIcon { }
-        }
-        MenuRow {
-            y: (4 + root.after) * Theme.row-pitch;
-            label: root.data.volume;
-            strong: true;
-            sub: root.data.volume-sub;
-            clicked => {
-                root.open-volume();
-            }
-            NoteIcon { }
-        }
-        MenuRow {
-            y: (5 + root.after) * Theme.row-pitch;
-            label: root.data.language;
-            strong: true;
-            sub: root.data.language-sub;
-            clicked => {
-                root.open-language();
-            }
-            GearIcon { }
-        }
+    }
+    ScrollMark {
+        y: list.y;
+        height: list.height;
+        content: list.viewport-height;
+        above: -list.viewport-y;
     }
     if root.data.banner: Banner {
         x: Theme.gap;

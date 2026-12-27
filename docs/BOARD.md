@@ -98,9 +98,13 @@ task file goes to `archive/tasks/`.
 | [SQ-130](tasks/SQ-130.md) | System: an update installs on the board | merged (PR #101) | SQ-9 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: agree to a real update of the board, both slots one after the other (`scratch/SQ-130/notes.md`), with an image of the main of that day |
 | [SQ-128](tasks/SQ-128.md) | UI: on the board, a frame draws only what changed | merged (PR #96) | - | implementer | reviewer, embedded-reviewer | ⏸ | human: tearing by eye and sound during slides, once an image carries SQ-122 and SQ-128 |
 | [SQ-122](tasks/SQ-122.md) | UI: a change of track without a stutter | merged (PR #94) | SQ-96, SQ-97 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: listen to a few changes of track on the board, once an image carries SQ-122 and SQ-128 |
-| [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: look at the animation of the off view (`docs/design/ui/round-16.html`), author name of About |
+| [SQ-140](tasks/SQ-140.md) | Settings: one scrolling list under four titles | merged (PR #110) | SQ-133 | implementer | reviewer, ui-reviewer | ⏸ | human: scroll and press of the settings on the board (`scratch/SQ-140/notes.md`) |
+| [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: author name of About, scan of its QR code (point A1 of `docs/design/ui/round-11.html`) |
 | [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
 | [SQ-137](tasks/SQ-137.md) | The app knows the state of its battery, and tells its UI | sq-137-battery-state | — | implementer | reviewer, embedded-reviewer | 🔨 | the indicator and the lower light come in later tasks |
+| [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
+| [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
+| [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -779,8 +783,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     from its status line;
   - an Amp4 at −9.5 dBFS can reach 14 W by its datasheet: measure its level first (`audio.md`);
   - step 17 of the first power-up (Amp4) does not recall `PCM` at −16 dB for a file played from the PC;
-- `lms_bench`, `the_queue_is_moved_removed_and_cleared_by_index`: failed once in the CI on a branch
-  that touches no code (2026-12-24): the short tracks end before the move on a loaded host.
 - Choices of the human in the enclosure, left out of SQ-111:
   - clearances of 1.00 to 1.06 mm on assumed sizes (AMP Pro beside the bridge board, jack twice, feet,
     Luckfox, standby circuit): no margin for the print, to look at again with the measured sizes;
@@ -994,6 +996,28 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     reached while the app starts 2 s after the end of the rise, margin to measure on the board;
   - `bin/README.md`: `image_check` and `update_scripts` do not name the backlight checks (needs a
     proposal).
+- Standby, left out of SQ-134 (reviews in `scratch/SQ-134/`):
+  - `UiCommand::Standby` has no screen that sends it yet: the menu key of D-54 will;
+  - a power off from another controller ends a snooze: ask the human whether they accept it;
+  - in standby the output and the amp stay powered: idle hiss and current to judge on the board;
+  - when the first read of the light fails, the level is written in one go: a jump, not a fade;
+  - a seek in standby in the last seconds of a track can move LMS to the next one.
+- Command that sets the clock, left out of SQ-138 (reviews in `scratch/SQ-138/`):
+  - how long the RTC keeps the time without 5 V is not measured: with the network time off and no
+    cell, the alarm may shift;
+  - `bin/README.md` does not name `test_clock.sh` among the tests of `update_scripts`.
+  - `clock`: when `localtime` is missing or is not a link, a refused zone leaves the new link; the
+    result of `flush` is ignored by `network`; a cut while `network on` fails leaves the network
+    time on at the next start;
+  - no test sees `S00data` call `zone_config` from `populate`: the test calls it directly.
+- Grouped settings, left out of SQ-140 (reviews in `scratch/SQ-140/`):
+  - a group whose rows were all absent would still show its title: no config leads to that today;
+  - Settings reached by "back" from a page opened by a banner shows the last scroll, not the top.
+  - no test for a drag that starts on a switch, nor for the scroll after a change of window size;
+  - back then menu > Settings before a fling has run out: the return to the top could be lost (read
+    in the code, not reproduced);
+  - to fix with the About row: the test of the scroll mark "pulled past an end" proves nothing,
+    since Slint already stops the list at its ends; two tests and a scene still hold row positions.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -1014,8 +1038,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a command with a value that is not text or a number is dropped without a log; the arguments are
     cloned for each entry; `has_menu()` clones for a list;
 - Night mode, left out of SQ-84 (reviews in `scratch/SQ-84/`):
-  - an app restarted at night shows the day Clock at 100 % for `idle_s`: start asleep when the
-    first reading, or the window, says night;
   - `backlight.min_percent` above 20 without `night.max_percent` refuses the start (the message
     names both keys): take the larger of the two as the default;
   - `Zoned::now` runs on the io thread at every event; the alarm reads its zone off it;

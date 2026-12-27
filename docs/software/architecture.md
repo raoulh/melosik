@@ -647,7 +647,8 @@ then touches no network.
   month, and an hour skipped by daylight saving moves on. After each change the settings are read
   again: the screens show what the device says, not what was asked.
 - **Nothing runs unasked**: `status` runs at the start, after each change, and every 5 s only as
-  long as a page asks (`ClockCommand::Watch`).
+  long as a page asks (`ClockCommand::Watch`). So a zone changed outside the app, over SSH for
+  example, is seen at the next of these readings only.
 - **Failures.** A call is given up and killed after 8 s. A failed change is logged and told in
   `ClockSettings::failed` until a change succeeds or the device shows it was made after all; the
   settings already read stay. At the start, a command that does not answer is tried four times, 10 s

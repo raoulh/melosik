@@ -51,7 +51,7 @@ use melosik_bridge_core::indicator::{self, AmpState, Indicator, Status};
 use melosik_bridge_core::ring::Ring;
 use melosik_bridge_core::scan::Buf;
 use melosik_bridge_core::uac::{self, Change, Controls, Setup};
-use melosik_bridge_core::{RING_FRAMES, target_frames, volume};
+use melosik_bridge_core::{RING_FRAMES, start, target_frames, version, volume};
 use smart_leds::RGB8;
 use static_cell::StaticCell;
 
@@ -76,6 +76,12 @@ type LedOrder = embassy_rp::pio_programs::ws2812::Grb;
 // pid.codes test PID: fine on a bench, a product needs its own.
 const USB_VID: u16 = 0x1209;
 const USB_PID: u16 = 0x0001;
+
+const VERSION: &str = env!("BRIDGE_VERSION");
+static VERSION_MARK: [u8; version::marked_len(VERSION)] = version::marked(VERSION);
+const CONTROL_BYTES: usize = 64;
+// The serial number goes out as a UTF-16 string descriptor, built in the control buffer.
+const _: () = assert!(2 + 2 * VERSION.len() <= CONTROL_BYTES);
 
 const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(1);
 const SERIAL_PACKET: usize = 64;
@@ -154,11 +160,14 @@ const WATCHDOG_TRIGGER: u32 = 1 << 31;
 /// the flashing tools also reboot through the watchdog, and their resets must not count.
 const ARMED_SCRATCH: usize = 1;
 const ARMED_MAGIC: u32 = 0x4d45_4c4f;
+/// Failed runs in a row, cleared once USB is configured. The bootrom uses scratch 4 to 7.
+const STARTS_SCRATCH: usize = 2;
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
     let mut watchdog = Watchdog::new(p.WATCHDOG);
+    leave_failing_firmware(&mut watchdog);
     let panics = panic_count(&mut watchdog);
     // A core halted by a debug probe would otherwise reset the chip under the debugger.
     watchdog.pause_on_debug(true);
@@ -219,6 +228,7 @@ async fn main(spawner: Spawner) {
     let mut config = embassy_usb::Config::new(USB_VID, USB_PID);
     config.manufacturer = Some("Melosik");
     config.product = Some("Melosik USB-I2S bridge");
+    config.serial_number = Some(firmware_version());
     config.max_power = 100;
     // Two functions: each one gets an interface association, which needs these codes.
     config.composite_with_iads = true;
@@ -228,7 +238,7 @@ async fn main(spawner: Spawner) {
 
     static CONFIG_DESC: StaticCell<[u8; 384]> = StaticCell::new();
     static BOS_DESC: StaticCell<[u8; 32]> = StaticCell::new();
-    static CONTROL_BUF: StaticCell<[u8; 64]> = StaticCell::new();
+    static CONTROL_BUF: StaticCell<[u8; CONTROL_BYTES]> = StaticCell::new();
     static HANDLER: StaticCell<UacHandler> = StaticCell::new();
     static CDC_STATE: StaticCell<cdc_acm::State> = StaticCell::new();
     let mut builder = Builder::new(
@@ -237,7 +247,7 @@ async fn main(spawner: Spawner) {
         CONFIG_DESC.init([0; 384]),
         BOS_DESC.init([0; 32]),
         &mut [],
-        CONTROL_BUF.init([0; 64]),
+        CONTROL_BUF.init([0; CONTROL_BYTES]),
     );
 
     let mut func = builder.function(uac::CLASS_AUDIO, uac::SUBCLASS_AUDIOCONTROL, 0);
@@ -326,6 +336,23 @@ async fn main(spawner: Spawner) {
     spawner.spawn(serial_commands(serial_rx, serial_control).unwrap());
     spawner.spawn(feed_watchdog(watchdog).unwrap());
     amplifier(i2c, lines, sys_hz).await;
+}
+
+/// Read from the marked text, so that the linker keeps it in the file.
+fn firmware_version() -> &'static str {
+    version::unmarked(core::hint::black_box(&VERSION_MARK))
+}
+
+/// Comes before `panic_count`, which forgets how the last run ended, and before the first pin
+/// is driven: in the bootloader the resistors of the bridge board hold the amplifier.
+fn leave_failing_firmware(watchdog: &mut Watchdog) {
+    let failed =
+        watchdog.get_scratch(ARMED_SCRATCH) == ARMED_MAGIC && watchdog.reset_reason().is_some();
+    let starts = start::failed_starts(watchdog.get_scratch(STARTS_SCRATCH), failed);
+    watchdog.set_scratch(STARTS_SCRATCH, starts);
+    if start::gives_up(starts) {
+        embassy_rp::rom_data::reset_to_usb_boot(0, 0);
+    }
 }
 
 /// The scratch registers survive a watchdog reset but not a power cycle. The panic handler
@@ -1101,6 +1128,7 @@ fn view(panics: u32) -> View {
         recoveries: I2C_RECOVERIES.load(Ordering::Relaxed),
         check_fails: CHECK_FAILS.load(Ordering::Relaxed),
         dropped: DROPPED.load(Ordering::Relaxed),
+        version: firmware_version(),
         error_falls: ERROR_FALLS.load(Ordering::Relaxed),
     }
 }
@@ -1227,6 +1255,9 @@ async fn feed_watchdog(mut watchdog: Watchdog) -> ! {
     let mut tick = Ticker::every(Duration::from_millis(100));
     loop {
         tick.next().await;
+        if CONFIGURED.load(Ordering::Relaxed) {
+            watchdog.set_scratch(STARTS_SCRATCH, 0);
+        }
         let now = beats();
         if now.0 != seen.0 && now.1 != seen.1 {
             watchdog.feed(WATCHDOG_TIMEOUT);

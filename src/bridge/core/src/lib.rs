@@ -14,6 +14,7 @@ pub mod indicator;
 pub mod lines;
 pub mod ring;
 pub mod scan;
+pub mod start;
 pub mod uac;
 pub mod version;
 pub mod volume;

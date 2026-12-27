@@ -4,7 +4,8 @@ State as of 2026-12-26.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 356 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 363 screens: [design/ui/SPEC.md](design/ui/SPEC.md);
+  wide screens: [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D, with the Hublot
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
@@ -549,6 +550,8 @@ State as of 2026-12-26.
   banner, repeat and shuffle, the header of an opened list and the search: SQ-123, SQ-124, SQ-125 and
   SQ-121, in that order. Rounds 11, 13 and 14 (SQ-133), chosen on 2026-12-26, drew
   the grouped settings, brightness, night, date and time, About, the battery and the off view.
+  Rounds 12, 15, 17 and 18 (SQ-136), chosen the same day, drew every page on a wide screen and the
+  full-screen menu again, wide and square.
 
 ## Next launchable tasks
 - Code, in progress: SQ-132 (spinners), SQ-134 (standby with LMS); then SQ-131 (menu of an item) and
@@ -556,7 +559,8 @@ State as of 2026-12-26.
 - Code of the rounds 11 to 14, one task each, to write from the SPEC: the settings a device declares
   and the grouped list, brightness and night, date and time, About, the battery on screen, the off
   view. SQ-137 (state of the battery) and SQ-138 (command that sets the clock) are in progress.
-- Mockups, in progress: SQ-136 (wide screens); its files are on its branch until it is merged.
+- Code of the rounds 12 to 18: the square menu, then the wide layouts, in the order of the last
+  table of [SPEC-wide.md](design/ui/SPEC-wide.md); the item menu and the search come first.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

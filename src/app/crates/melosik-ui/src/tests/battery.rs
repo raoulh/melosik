@@ -82,20 +82,13 @@ fn every_header_shows_the_icon_on_battery_and_nothing_when_plugged_in() {
 fn the_dark_screens_show_the_battery_at_every_size_and_the_theme_preview_does_not() {
     let ui = offscreen_window().unwrap();
     let mut all = scenes::all();
-    let sizes = [
-        (720, 720),
-        (480, 480),
-        (1080, 1080),
-        (800, 480),
-        (1280, 400),
-    ];
     for (name, expected) in [
         ("night-amber", true),
         ("off-night-white", true),
         ("night-preview-amber", false),
     ] {
         let scene = all.iter_mut().find(|scene| scene.name == name).unwrap();
-        for (width, height) in sizes {
+        for (width, height) in SIZES {
             let [without, with] = [PLUGGED, on_battery(60)].map(|battery| {
                 scene.model.apply(&UiUpdate::Battery(Some(battery)), S(1));
                 show_scene(&ui, scene, width, height).unwrap();

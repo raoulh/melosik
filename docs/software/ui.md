@@ -625,7 +625,7 @@ whole menu again at each frame, for a tile.
 
 **Cost.** The menu exists only while it is shown: closed, a minute or a track that changes builds
 and draws nothing. Open and at rest it runs no timer and no animation; a minute draws the time
-again, a new title its text. A pressed tile is opaque, so its content is drawn over one color. The
+and the date again, a new title its text. A pressed tile is opaque, so its content is drawn over one color. The
 opening is a fade in place, without zoom.
 
 ### Browse model

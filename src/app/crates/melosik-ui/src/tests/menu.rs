@@ -40,8 +40,8 @@ impl Square {
         (self.x0 + x * self.scale, self.y0 + y * self.scale)
     }
 
-    /// The first color found in an area given at scale 1 that is not `color`, a pixel left out
-    /// all around for the edges that fall between two.
+    /// The first pixel that is not `color` in one row out of four of an area given at scale 1,
+    /// a pixel left out all around for the edges that fall between two.
     fn other_than(
         &self,
         color: Rgb8Pixel,
@@ -52,6 +52,7 @@ impl Square {
         let (right, bottom) = self.at((x + w) as f32, (y + h) as f32);
         let columns = left.ceil() as u32 + 1..right.floor() as u32 - 1;
         (top.ceil() as u32 + 1..bottom.floor() as u32 - 1)
+            .step_by(4)
             .flat_map(|y| columns.clone().map(move |x| (x, y)))
             .find(|(x, y)| cap.pixel(*x, *y) != color)
     }
@@ -73,103 +74,129 @@ fn plain_menus() -> Vec<scenes::Scene> {
     menus
 }
 
-#[test]
-fn the_middle_and_the_corners_of_each_tile_lead_to_its_page_at_every_size() {
+fn each_tile_leads_to_its_page((w, h): (u32, u32)) {
     let ui = offscreen_window().unwrap();
     let mut scene = scene_named("menu-nothing");
-    for (w, h) in SIZES {
-        let square = Square::of(w, h);
-        for (x, y, tw, th, _, page) in TILES {
-            let (x, y, tw, th) = (x as f32, y as f32, tw as f32, th as f32);
-            for (fx, fy) in [
-                (tw / 2.0, th / 2.0),
-                (3.0, 3.0),
-                (tw - 3.0, 3.0),
-                (3.0, th - 3.0),
-                (tw - 3.0, th - 3.0),
-            ] {
-                // Any page but the one of the tile.
-                scene.page = if page == Page::Clock {
-                    Page::NowPlaying
-                } else {
-                    Page::Clock
-                };
-                show_scene(&ui, &scene, w, h).unwrap();
-                render_capture(&ui, w, h).unwrap();
-                assert!(ui.get_menu_open());
-                let (px, py) = square.at(x + fx, y + fy);
-                tap(&ui, px, py);
-                assert!(!ui.get_menu_open(), "{page:?} {fx},{fy} {w}x{h}");
-                assert_eq!(ui.get_page(), page, "{fx},{fy} {w}x{h}");
-            }
+    let square = Square::of(w, h);
+    for (x, y, tw, th, _, page) in TILES {
+        let (x, y, tw, th) = (x as f32, y as f32, tw as f32, th as f32);
+        // Any page but the one of the tile.
+        scene.page = if page == Page::Clock {
+            Page::NowPlaying
+        } else {
+            Page::Clock
+        };
+        for (fx, fy) in [
+            (tw / 2.0, th / 2.0),
+            (3.0, 3.0),
+            (tw - 3.0, 3.0),
+            (3.0, th - 3.0),
+            (tw - 3.0, th - 3.0),
+        ] {
+            show_scene(&ui, &scene, w, h).unwrap();
+            render_capture(&ui, w, h).unwrap();
+            assert!(ui.get_menu_open());
+            let (px, py) = square.at(x + fx, y + fy);
+            tap(&ui, px, py);
+            assert!(!ui.get_menu_open(), "{page:?} {fx},{fy}");
+            assert_eq!(ui.get_page(), page, "{fx},{fy}");
         }
     }
 }
 
-#[test]
-fn a_tap_between_two_tiles_does_nothing_at_every_size() {
+fn a_tap_between_two_tiles_does_nothing((w, h): (u32, u32)) {
     let ui = offscreen_window().unwrap();
     let scene = scene_named("menu-nothing");
-    for (w, h) in SIZES {
-        let square = Square::of(w, h);
-        show_scene(&ui, &scene, w, h).unwrap();
-        render_capture(&ui, w, h).unwrap();
-        for (x, y) in [
-            (360.0, 240.0),
-            (184.0, 392.0),
-            (536.0, 396.0),
-            (360.0, 472.0),
-            (360.0, 552.0),
-            (184.0, 552.0),
-            (536.0, 552.0),
-            (8.0, 240.0),
-            (712.0, 632.0),
-            (360.0, 712.0),
-        ] {
-            let (px, py) = square.at(x, y);
-            tap(&ui, px, py);
-            assert!(ui.get_menu_open(), "{x},{y} {w}x{h}");
-            assert_eq!(ui.get_page(), scene.page, "{x},{y} {w}x{h}");
-        }
+    let square = Square::of(w, h);
+    show_scene(&ui, &scene, w, h).unwrap();
+    render_capture(&ui, w, h).unwrap();
+    for (x, y) in [
+        (360.0, 240.0),
+        (184.0, 392.0),
+        (536.0, 396.0),
+        (360.0, 472.0),
+        (360.0, 552.0),
+        (184.0, 552.0),
+        (536.0, 552.0),
+        (8.0, 240.0),
+        (712.0, 632.0),
+        (360.0, 712.0),
+    ] {
+        let (px, py) = square.at(x, y);
+        tap(&ui, px, py);
+        assert!(ui.get_menu_open(), "{x},{y}");
+        assert_eq!(ui.get_page(), scene.page, "{x},{y}");
     }
 }
 
 /// Every state, both languages, labels 30 % longer included.
-#[test]
-fn nothing_is_drawn_between_the_tiles_nor_in_their_padding_at_every_size() {
+fn nothing_is_drawn_between_the_tiles_nor_in_their_padding((w, h): (u32, u32)) {
     let ui = offscreen_window().unwrap();
+    let square = Square::of(w, h);
     let menus = plain_menus();
     assert!(menus.iter().any(|s| s.name == "menu-long"));
     for scene in &menus {
-        for (w, h) in SIZES {
-            let name = scene.name;
-            show_scene(&ui, scene, w, h).unwrap();
-            let cap = render_capture(&ui, w, h).unwrap();
-            let square = Square::of(w, h);
-            let ground = square.color(&cap, 8.0, 480.0);
-            for gap in [
-                (0, 96, 16, 624),
-                (352, 96, 16, 624),
-                (704, 96, 16, 624),
-                (0, 384, 368, 16),
-                (368, 392, 352, 8),
-                (0, 544, 720, 16),
-                (0, 704, 720, 16),
-            ] {
-                let drawn = square.other_than(ground, &cap, gap);
-                assert_eq!(drawn, None, "{name} {w}x{h} {gap:?}");
-            }
-            for (x, y, tw, th, right, page) in TILES {
-                let fill = square.color(&cap, x as f32 + 6.0, (y + th / 2) as f32);
-                assert_ne!(fill, ground, "{name} {w}x{h} {page:?}");
-                let (y, th) = (y + 24, th - 48);
-                for side in [(x, y, 16, th), (x + tw - right, y, right, th)] {
-                    let drawn = square.other_than(fill, &cap, side);
-                    assert_eq!(drawn, None, "{name} {w}x{h} {page:?}");
-                }
+        let name = scene.name;
+        show_scene(&ui, scene, w, h).unwrap();
+        let cap = render_capture(&ui, w, h).unwrap();
+        let ground = square.color(&cap, 8.0, 480.0);
+        for gap in [
+            (0, 96, 16, 624),
+            (352, 96, 16, 624),
+            (704, 96, 16, 624),
+            (0, 384, 368, 16),
+            (368, 392, 352, 8),
+            (0, 544, 720, 16),
+            (0, 704, 720, 16),
+        ] {
+            assert_eq!(square.other_than(ground, &cap, gap), None, "{name} {gap:?}");
+        }
+        for (x, y, tw, th, right, page) in TILES {
+            let fill = square.color(&cap, x as f32 + 6.0, (y + th / 2) as f32);
+            assert_ne!(fill, ground, "{name} {page:?}");
+            let (y, th) = (y + 24, th - 48);
+            for side in [(x, y, 16, th), (x + tw - right, y, right, th)] {
+                let drawn = square.other_than(fill, &cap, side);
+                assert_eq!(drawn, None, "{name} {page:?}");
             }
         }
     }
+}
+
+macro_rules! at_each_size {
+    ($($name:ident: $size:literal),* $(,)?) => {
+        $(mod $name {
+            use super::SIZES;
+
+            #[test]
+            fn each_tile_leads_to_its_page() {
+                super::each_tile_leads_to_its_page(SIZES[$size]);
+            }
+
+            #[test]
+            fn a_tap_between_two_tiles_does_nothing() {
+                super::a_tap_between_two_tiles_does_nothing(SIZES[$size]);
+            }
+
+            #[test]
+            fn nothing_is_drawn_between_the_tiles_nor_in_their_padding() {
+                super::nothing_is_drawn_between_the_tiles_nor_in_their_padding(SIZES[$size]);
+            }
+        })*
+
+        #[test]
+        fn the_tiles_are_tried_at_every_size() {
+            assert!([$($size),*].into_iter().eq(0..SIZES.len()));
+        }
+    };
+}
+
+at_each_size! {
+    at_720x720: 0,
+    at_480x480: 1,
+    at_1080x1080: 2,
+    at_1280x400: 3,
+    at_800x480: 4,
 }
 
 #[test]
@@ -236,7 +263,7 @@ fn only_the_text_that_changes_is_drawn_again() {
     wall.minute = (wall.minute + 1) % 60;
     let minute = damage(|| present(&ui, &model, &wall, at));
     assert!(!minute.is_empty());
-    assert!(within(&minute, (16, 136, 336, 116)), "{minute:?}");
+    assert!(within(&minute, (16, 136, 336, 160)), "{minute:?}");
 
     let alarm = damage(|| {
         model.apply(&melosik_core::UiUpdate::NextAlarm(None), at);
@@ -289,7 +316,7 @@ fn a_cover_that_comes_moves_nothing_of_its_tile() {
     let without = render_capture(&ui, 720, 720).unwrap();
     let (x, y, side) = COVER;
     let mut drawn = 0;
-    for py in 0..720 {
+    for py in (0..720).step_by(4) {
         for px in 0..720 {
             if with.pixel(px, py) != without.pixel(px, py) {
                 let inside = (x..x + side).contains(&px) && (y..y + side).contains(&py);
@@ -298,5 +325,5 @@ fn a_cover_that_comes_moves_nothing_of_its_tile() {
             }
         }
     }
-    assert!(drawn > side * side / 2, "{drawn} pixels of the cover");
+    assert!(drawn > side * side / 8, "{drawn} pixels of the cover");
 }

@@ -502,9 +502,13 @@ mod tests {
     #[test]
     fn a_thumbnail_is_the_cover_at_its_side() {
         let big = halves(MAX_SOURCE_SIDE, 300);
+        let same = CoverSides {
+            tile: 208,
+            ..sides(208, 208, 1)
+        };
         assert_eq!(
             thumbnail(big.clone(), 208),
-            Some(derive(&big, sides(208, 208, 1)).unwrap().cover)
+            Some(derive(&big, same).unwrap().cover)
         );
         let small = solid(40, 30, [9, 8, 7]);
         let up = thumbnail(small, 72).unwrap();

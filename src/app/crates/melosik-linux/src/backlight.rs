@@ -34,6 +34,10 @@ impl Backlight for SysfsBacklight {
         self.max
     }
 
+    fn level(&self) -> io::Result<u32> {
+        read_number(&self.brightness)
+    }
+
     fn set(&mut self, level: u32) -> io::Result<()> {
         fs::write(&self.brightness, level.min(self.max).to_string())
     }
@@ -55,7 +59,9 @@ mod tests {
         let dir = device("255\n");
         let mut bl = SysfsBacklight::open(dir.path()).unwrap();
         assert_eq!(bl.max(), 255);
+        assert_eq!(bl.level().unwrap(), 0);
         bl.set(100).unwrap();
+        assert_eq!(bl.level().unwrap(), 100);
         assert_eq!(
             fs::read_to_string(dir.path().join("brightness")).unwrap(),
             "100"

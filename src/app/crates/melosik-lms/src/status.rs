@@ -83,6 +83,7 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
             .get("player_connected")
             .and_then(as_bool)
             .unwrap_or(false),
+        power: result.get("power").and_then(as_bool),
         mode,
         volume,
         elapsed: seconds(result.get("time")).unwrap_or_default(),
@@ -273,6 +274,14 @@ mod tests {
             (0, 3, Some(0), 3)
         );
         assert_eq!(q.timestamp, Some(1797405554.3024));
+    }
+
+    #[test]
+    fn the_power_is_unknown_until_the_status_tells_it() {
+        let power = |status: Value| now_playing_from_status(&status).unwrap().power;
+        assert_eq!(power(json!({ "mode": "stop", "power": 0 })), Some(false));
+        assert_eq!(power(json!({ "mode": "stop", "power": "1" })), Some(true));
+        assert_eq!(power(json!({ "mode": "stop" })), None);
     }
 
     #[test]

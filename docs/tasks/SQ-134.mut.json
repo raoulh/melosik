@@ -1,0 +1,57 @@
+{
+  "task": "SQ-134",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "taken-press-overruled-by-old-status",
+      "file": "src/app/crates/melosik/src/power.rs",
+      "old": "Some(Asked::Sent(asked) | Asked::Taken(asked)) if asked != on => return,",
+      "new": "Some(Asked::Sent(asked)) if asked != on => return,",
+      "why": "A status read before the press and received just after its answer lights the screen again for a second.",
+      "expect": [
+        "a_status_older_than_the_press_changes_nothing"
+      ]
+    },
+    {
+      "id": "hold-ends-without-a-read",
+      "file": "src/app/crates/melosik/src/controller.rs",
+      "old": "reread = standby.power.rest();",
+      "new": "standby.power.rest();",
+      "why": "LMS pushes nothing for a power it already had: without the read, the screen and LMS disagree until the next event.",
+      "expect": [
+        "a_power_lms_already_had_is_read_again"
+      ]
+    },
+    {
+      "id": "previous-wakes-the-player-first",
+      "file": "src/app/crates/melosik/src/controller.rs",
+      "old": "matches!(action, LmsAction::Play)",
+      "new": "matches!(action, LmsAction::Play | LmsAction::Previous)",
+      "why": "After a silent power on, LMS leaves the player paused on Previous: the music asked for never starts.",
+      "expect": [
+        "only_play_turns_the_power_on_first"
+      ]
+    },
+    {
+      "id": "entering-standby-counts-as-a-touch",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "if rings || *self.standby.borrow() {",
+      "new": "if rings || !*self.standby.borrow() {",
+      "why": "Entering standby at night lights the day Clock instead of the night one, and leaving it does not light the screen.",
+      "expect": [
+        "the_standby_button_stops_a_ring_or_switches_the_power"
+      ]
+    },
+    {
+      "id": "backlight-file-written-at-each-tick",
+      "file": "src/app/crates/melosik/src/night.rs",
+      "old": "if steady && kept != night.night() {",
+      "new": "if steady && (kept != night.night() || glow.percent > 0) {",
+      "why": "The state directory is written at every tick instead of at a day or night change only: the flash wears out with nothing visible.",
+      "expect": [
+        "standby_follows_the_start_and_the_end_of_the_night",
+        "a_start_at_night_never_goes_above_the_level_it_finds"
+      ]
+    }
+  ]
+}

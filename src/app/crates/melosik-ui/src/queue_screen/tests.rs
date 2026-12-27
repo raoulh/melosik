@@ -796,6 +796,7 @@ fn the_queue_is_asked_once_per_playlist_change_and_only_over_now_playing() {
 fn the_queue_is_not_asked_at_night() {
     let rig = over_now_playing(0, 3);
     rig.ui.set_asleep(true);
+    rig.ui.set_at_rest(true);
     render_capture(&rig.ui, 720, 720).unwrap();
     assert_eq!(rig.ui.get_page(), Page::Clock);
     rig.fresh();

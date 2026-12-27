@@ -195,7 +195,7 @@ fn the_page_slides_out_as_it_was_and_the_search_ends_with_the_slide() {
 
 #[test]
 fn an_alarm_or_sleep_during_a_slide_is_told_at_once() {
-    let asleep = UiUpdate::Ambient(AmbientView { asleep: true });
+    let asleep = UiUpdate::Ambient(AmbientView::NightClock);
     for (update, level) in [(ring(true), Watch::State), (asleep, Watch::Nothing)] {
         let (ui, model, sink) = page("network-list-no-cable");
         slide_part(&ui, |ui| ui.invoke_open(Page::Settings));
@@ -380,7 +380,13 @@ fn falling_asleep_leaves_the_page_and_drops_the_password() {
         .keyboard_mut()
         .unwrap()
         .press(Key::Char('S'));
-    let asleep = |asleep| UiUpdate::Ambient(AmbientView { asleep });
+    let asleep = |asleep| {
+        UiUpdate::Ambient(if asleep {
+            AmbientView::NightClock
+        } else {
+            AmbientView::Awake
+        })
+    };
     apply(ui, model, &asleep(true), at());
     render_capture(ui, 720, 720).unwrap();
     assert_eq!(ui.get_page(), Page::Clock);

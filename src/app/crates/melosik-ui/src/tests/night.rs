@@ -92,6 +92,7 @@ fn the_night_finds_the_clock_whatever_was_open() {
     ] {
         let (ui, model, sink) = alarms_with_sink(name);
         ui.set_asleep(true);
+        ui.set_at_rest(true);
         render_capture(&ui, 720, 720).unwrap();
         // The page left closes what it held one turn after it changes.
         advance_clock(Duration::ZERO);
@@ -105,6 +106,59 @@ fn the_night_finds_the_clock_whatever_was_open() {
         ui.invoke_end_slide();
         assert_eq!(ui.get_page(), Page::Clock, "{name}: nothing is left below");
         assert!(!ui.get_menu_open(), "{name}: nothing is left below");
+    }
+}
+
+fn shows(ui: &AppWindow, model: &RefCell<Model>, ambient: AmbientView) {
+    model.borrow_mut().apply(&UiUpdate::Ambient(ambient), S(1));
+    present(ui, &model.borrow(), &scenes::all()[0].wall, S(1));
+    render_capture(ui, 720, 720).unwrap();
+    advance_clock(Duration::ZERO);
+    // No touch goes through while a page slides or the menu fades.
+    let slide = ui.global::<Theme>().get_slide_time().unsigned_abs();
+    render::render_after(ui, 720, 720, Duration::from_millis(slide)).unwrap();
+    render_capture(ui, 720, 720).unwrap();
+}
+
+/// By day too, and the pages are there again at the first touch.
+#[test]
+fn standby_by_day_finds_the_clock_whatever_was_open() {
+    const SLIDING: &str = "the keyboard on its way in";
+    for name in [
+        "settings",
+        "menu",
+        "alarm-edit",
+        "queue",
+        "now-playing",
+        "delete",
+        "name",
+        "album-menu",
+        SLIDING,
+    ] {
+        let (ui, model, sink) = match name {
+            SLIDING => keyboard_slide::entering(),
+            _ => alarms_with_sink(name),
+        };
+        let sheet = ui.as_weak();
+        ui.on_sheet_close(move || sheet.unwrap().set_sheet_open(false));
+        assert_eq!(ui.get_sheet_open(), name == "album-menu");
+        shows(&ui, &model, AmbientView::DayClock);
+        assert!(!ui.get_asleep(), "{name}: the day Clock is not covered");
+        assert_eq!(ui.get_page(), Page::Clock, "{name}");
+        assert!(!ui.get_menu_open() && !ui.get_editor().open, "{name}");
+        assert!(!ui.get_confirm().open, "{name}");
+        assert!(!ui.get_sheet_open() && !ui.get_sliding(), "{name}");
+        assert_eq!(ui.get_keyboard(), KeyboardData::default(), "{name}");
+        let mut sent = sink.sent.borrow().clone();
+        sent.retain(|c| !matches!(c, UiCommand::TakeKnob(_)));
+        assert!(sent.is_empty(), "{name}: nothing is saved, not {sent:?}");
+        let knob = knob_uses(&sink);
+        assert_ne!(knob.last(), Some(&true), "{name}: the volume has its knob");
+
+        tap(&ui, 60.0, 44.0);
+        assert!(ui.get_menu_open(), "{name}: a touch acts at once");
+        shows(&ui, &model, AmbientView::Awake);
+        assert!(ui.get_menu_open(), "{name}: and what it opened stays");
     }
 }
 
@@ -143,13 +197,16 @@ fn the_alarm_screen_follows_the_night_clock_underneath() {
     let by_day = capture_of(&ui, "ringing");
     let by_night = capture_of(&ui, "night-white-ringing");
     let mut scene = scene_named("night-white-ringing");
-    for asleep in [false, true, false] {
-        let update = UiUpdate::Ambient(AmbientView { asleep });
-        scene.model.apply(&update, S(1));
+    use AmbientView::{Awake, NightClock};
+    for ambient in [Awake, NightClock, Awake] {
+        scene.model.apply(&UiUpdate::Ambient(ambient), S(1));
         present(&ui, &scene.model, &scene.wall, S(1));
         let shown = render_capture(&ui, 720, 720).unwrap().pixels;
-        let expected = if asleep { &by_night } else { &by_day };
-        assert!(shown == *expected, "asleep: {asleep}");
+        let expected = match ambient {
+            NightClock => &by_night,
+            _ => &by_day,
+        };
+        assert!(shown == *expected, "{ambient:?}");
     }
 }
 
@@ -243,7 +300,7 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
     present(&ui, &scene.model, &scene.wall, S(64));
     assert!(!redrawn(S(1)));
     // The same updates by day do redraw.
-    let awake = UiUpdate::Ambient(AmbientView { asleep: false });
+    let awake = UiUpdate::Ambient(AmbientView::Awake);
     scene.model.apply(&awake, S(65));
     present(&ui, &scene.model, &scene.wall, S(65));
     assert!(redrawn(S(1)));

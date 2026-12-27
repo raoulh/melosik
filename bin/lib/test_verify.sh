@@ -138,6 +138,12 @@ row() { grep -h -m 1 "^| $1 | " "$RESULTS"/*/summary.md; }
 # The table of results, without the durations nor the dates.
 table() { sed -n '/^| Step | Result |/,/^$/p' "$RESULTS"/*/summary.md; }
 benched() { grep -q '^lms_bench lms_long$' "$CTL/calls.log"; }
+# "<lane> start" and "<lane> <exit code>" of each lane, in alphabetical order.
+lanes_log() {
+    sed -nE 's/^[0-9:]{8} ([a-z]+): (start), CPUs [0-9,]+$/\1 \2/p
+        s/^[0-9:]{8} ([a-z]+): end, rc=([0-9]+)$/\1 \2/p' "$RESULTS"/*/lanes.log | sort
+}
+both_ends() { for l; do printf '%s 0\n%s start\n' "$l" "$l"; done | sort; }
 
 setup 4
 expect 2 'usage: verify' "unknown option" pv --bogus
@@ -177,6 +183,9 @@ check "the bench has its share" grep -q 'cpuset-cpus 8,40,.*jobs=16$' "$CTL/opts
 check "the tests have theirs" grep -q 'cpuset-cpus 16,48,.*jobs=8$' "$CTL/opts.log"
 check "the containers of the runner itself too" \
     grep -q 'run .*--cpuset-cpus 16,48,.*cargo deny' "$CTL/docker.log"
+check "lanes.log: start, end and exit code of each lane" [ \
+    "$(lanes_log)" = "$(both_ends advisories bench cad coverage debug release rest)" ]
+check "lanes.log: nothing else" [ "$(wc -l < <(cat "$RESULTS"/*/lanes.log))" = 14 ]
 check "the count adds up" grep -qE "^tests: ([0-9]+)/\1 ok$" "$(compgen -G "$RESULTS/*/test.txt")"
 expect 0 '^already verified' "side by side: the result is reused" pv
 
@@ -209,9 +218,16 @@ for cpus in 4 64; do
     rm "$PV/left-behind"
 done
 
+setup 64 fail-build fail-rust_test fail-lms_bench
+expect 2 '^RED: ' "three red lanes" pv
+check "lanes.log: their exit codes, a red build included" [ \
+    "$(lanes_log | grep -v ' start$' | xargs)" = \
+    "advisories 0 bench 1 cad 0 coverage 1 debug 0 release 2 rest 0" ]
+
 setup 64 die
 expect 1 '^RED: ' "a lane killed from outside" pv
 check "its step did not finish" grep -q 'did not finish' <<<"$(row tests)"
+check "lanes.log: it has no end" [ "$(lanes_log | grep '^cad ')" = "cad start" ]
 
 # An interrupted run stops its steps, keeps no result and gives the SHA back.
 setup 64 hang
@@ -280,6 +296,7 @@ check "mutants: in the summary" grep -q '2 of 2 killed' <<<"$(row mutants)"
 setup 64 fail-mutants
 expect 1 '^RED: ' "mutants: a survivor is red" pv_task
 check "mutants: red in the summary" grep -q 'FAILED: .*1 of 2 killed' <<<"$(row mutants)"
+check "mutants: red in lanes.log" grep -qx 'mutants 1' <<<"$(lanes_log)"
 
 rm -rf "$PV"
 [ $failed -eq 0 ] || exit 1

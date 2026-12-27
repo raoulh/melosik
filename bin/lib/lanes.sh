@@ -5,8 +5,9 @@
 # Under this many hardware threads the steps run one after the other, without any limit.
 SQ_PARALLEL_MIN=16
 
-# Two cargo runs on one target folder wait for each other: each lane below has its folders to
-# itself (release and bridge, llvm-cov-target, debug). What no lane names goes to "rest".
+# Two cargo runs on one target folder wait for each other, so no two lanes below share one
+# (release and bridge, llvm-cov-target, debug). The LMS bench does share debug: while it
+# compiles its tests, it and the debug lane may wait. What no lane names goes to "rest".
 SQ_LANE_RELEASE=(app_config ui_captures bridge_lint bridge_test)
 SQ_LANE_COVERAGE=(rust_test)
 SQ_LANE_DEBUG=(rust_lint rust_noopus)

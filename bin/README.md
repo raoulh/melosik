@@ -86,12 +86,14 @@ in `src/bridge`), `bin/test` does not. Duplicate crate versions are reported as 
 - From 16 hardware threads (`SQ_PARALLEL_MIN` in `bin/lib/lanes.sh`), the tests run in lanes,
   next to the mutants and the LMS bench. Below, one step after the other, without any limit.
 - A lane holds the tests that share a Cargo profile folder: Cargo locks it, two of them at once
-  would only wait. A test of `SQ_TESTS` named in no lane goes to the last one.
+  would only wait. The bench still compiles in the folder of the debug lane, and either may wait
+  for the other then. A test of `SQ_TESTS` named in no lane goes to the last one.
 - Whole cores: a quarter is left to the other programs of the machine, a quarter goes to the
   bench alone when it runs, since it plays in real time, and the rest to the other steps. These
   run at the lowest priority, the tests before the build of the mutants.
 - The output folder keeps one log per lane (`test-<lane>.txt`), `build.txt`, `bench.txt`,
-  `mutants.txt` and `lanes.log`, the start and end of each. `summary.md` keeps its order of rows.
+  `mutants.txt` and `lanes.log`: the start, the end and the exit code of each lane, the bench
+  included. `summary.md` keeps its order of rows.
 
 ## Report to GitHub
 

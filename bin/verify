@@ -110,9 +110,12 @@ rc_of() {
 failure() { if [ "$1" -eq 125 ]; then echo "FAILED (did not finish)"; else echo "FAILED (rc=$1)"; fi; }
 
 do_build() {
+    local rc
     step build "$SQ_BIN/build" "$WT"
+    rc=$?
     # Removed first: what is found afterwards was rendered by this run.
     rm -rf "$SCRATCH/cache/target/$(basename "$WT")/captures"
+    return $rc
 }
 
 do_tests() {  # do_tests <log name> [test…]
@@ -157,8 +160,10 @@ advisories() {
 
 runners=$(sq_mutant_runners "$WT")
 do_mutants() {
-    [[ $runners != *json* ]] || step mutants sq_mutants_json "$WT"
-    [[ $runners != *diff* ]] || step cargo-mutants sq_mutants_diff "$WT"
+    local rc=0
+    [[ $runners != *json* ]] || step mutants sq_mutants_json "$WT" || rc=$?
+    [[ $runners != *diff* ]] || step cargo-mutants sq_mutants_diff "$WT" || rc=$?
+    return $rc
 }
 
 benched=
@@ -167,24 +172,28 @@ sq_split_cpus "${benched:-0}" < <(sq_cpu_list)
 
 lanes=()
 label=melosik.verify=$SHA-$$
-# lane <cpus> <cpu shares> <cmd…>: in the background, its processes and containers on these
-# CPUs. The shares only rank our containers between themselves: what keeps the machine usable
-# is the quarter of the CPUs no lane may use.
+# lane <name> <cpus> <cpu shares> <cmd…>: in the background, its processes and containers on
+# these CPUs. The shares only rank our containers between themselves: what keeps the machine
+# usable is the quarter of the CPUs no lane may use. A start without an end in lanes.log is a
+# lane that was killed.
 lane() {
-    local cpus=$1 shares=$2
-    shift 2
+    local name=$1 cpus=$2 shares=$3 rc
+    shift 3
     # Its own process group, so that an interrupted run stops everything the lane started.
     set -m
     (
         set +m
-        taskset -pc "$cpus" "$BASHPID"
-        [ "$cpus" = "$SQ_CPUS_BENCH" ] || renice -n 19 "$BASHPID"
+        printf '%(%T)T %s: start, CPUs %s\n' -1 "$name" "$cpus"
+        taskset -pc "$cpus" "$BASHPID" >/dev/null
+        [ "$cpus" = "$SQ_CPUS_BENCH" ] || renice -n 19 "$BASHPID" >/dev/null
         export SQ_JOBS=$caller_jobs
         [ -n "$SQ_JOBS" ] || SQ_JOBS=$(($(sq_count_cpus "$cpus") / 4))
         [ -n "$caller_jobs" ] || [ "$cpus" != "$SQ_CPUS_BENCH" ] || SQ_JOBS=$(sq_count_cpus "$cpus")
         export SQ_DOCKER_OPTS="--cpuset-cpus $cpus --cpu-shares $shares --label $label"
         read -r -a SQ_DOCKER_ARGS <<<"$SQ_DOCKER_OPTS"
         "$@"
+        rc=$?
+        printf '%(%T)T %s: end, rc=%s\n' -1 "$name" "$rc"
     ) </dev/null >>"$OUT/lanes.log" 2>&1 &
     lanes+=($!)
     set +m
@@ -208,24 +217,26 @@ interrupted() {
 }
 
 release_lane() {
-    do_build
-    do_tests test-release "${SQ_LANE_RELEASE[@]}"
+    local rc=0
+    do_build || rc=$?
+    do_tests test-release "${SQ_LANE_RELEASE[@]}" || rc=$?
+    return $rc
 }
 
 logs=()
 if [ -n "$SQ_CPUS_STEPS" ]; then
     trap interrupted INT TERM HUP
     logs=(release coverage debug cad rest)
-    [ -z "$benched" ] || lane "$SQ_CPUS_BENCH" 1024 do_bench
+    [ -z "$benched" ] || lane bench "$SQ_CPUS_BENCH" 1024 do_bench
     # More shares than the tests: the mutants have time limits.
-    [ -z "$runners" ] || lane "$SQ_CPUS_STEPS" 512 do_mutants
-    lane "$SQ_CPUS_STEPS" 128 release_lane
-    lane "$SQ_CPUS_STEPS" 128 do_tests test-coverage "${SQ_LANE_COVERAGE[@]}"
-    lane "$SQ_CPUS_STEPS" 128 do_tests test-debug "${SQ_LANE_DEBUG[@]}"
-    lane "$SQ_CPUS_STEPS" 128 do_tests test-cad "${SQ_LANE_CAD[@]}"
+    [ -z "$runners" ] || lane mutants "$SQ_CPUS_STEPS" 512 do_mutants
+    lane release "$SQ_CPUS_STEPS" 128 release_lane
+    lane coverage "$SQ_CPUS_STEPS" 128 do_tests test-coverage "${SQ_LANE_COVERAGE[@]}"
+    lane debug "$SQ_CPUS_STEPS" 128 do_tests test-debug "${SQ_LANE_DEBUG[@]}"
+    lane cad "$SQ_CPUS_STEPS" 128 do_tests test-cad "${SQ_LANE_CAD[@]}"
     read -r -a rest <<<"$(sq_lane_rest)"
-    lane "$SQ_CPUS_STEPS" 128 do_tests test-rest "${rest[@]}"
-    [ -z "$app" ] || lane "$SQ_CPUS_STEPS" 128 step advisories advisories
+    lane rest "$SQ_CPUS_STEPS" 128 do_tests test-rest "${rest[@]}"
+    [ -z "$app" ] || lane advisories "$SQ_CPUS_STEPS" 128 step advisories advisories
     wait "${lanes[@]}"
     trap - INT TERM HUP
 else

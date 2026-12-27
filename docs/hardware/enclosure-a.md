@@ -443,10 +443,13 @@ clamp.
      the 2×4 connector of the UPS module still free and no other USB cable or supply on the Luckfox, so that the
      bridge board gets nothing, switch on: +9 to +12.6 V, red probe on pin 1, black on pin 2. Any other
      reading: switch off, fuse out, checks 7 to 9 again.
+   - **Not before [the bench protocol](../../src/bridge/README.md#supplies-in-any-order) of the bridge has
+     passed**: from the next step on, the switch turns on the amp and the bridge board together, and only the
+     firmware then protects the amp ([why](power.md#battery-to-amp)). The protocol reads the header pins: run it
+     on the table, before the pair goes in the drawer.
    - Switch off, wait for under 1 V between pins 1 and 2, then plug the wires of the Luckfox on the 2×4
      connector. It is reached from the front, on the right of the module, between the floor and tray 1, with
-     the amp in place. From now on the switch turns on the amp and the bridge board together:
-     [open point](power.md#battery-to-amp).
+     the amp in place.
 
    **To take the bridge board out**, mains adapter unplugged, switch of the UPS module off, the drawer out of
    the enclosure:

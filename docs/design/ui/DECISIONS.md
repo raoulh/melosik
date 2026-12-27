@@ -369,16 +369,73 @@ The human chose A on every point ([feedback-14.md](feedback-14.md)).
 - V2-A: a turn-off key at the top left of the menu, opposite the close key. A seventh "Turn off"
   row (V2-B) was rejected.
 - With V2: waking by touch moves the clock to the normal Clock, the rest slides and fades in
-  ("it brings some dynamism"). To be judged in round 16.
+  ("it brings some dynamism"). Judged in round 16 (E1-A).
 - S1-A: "Turn off when idle" is a page of choices, "5 minutes" at start; five boxes on one line
   (S1-B) rejected. When the device turns off by itself, the LMS power state is updated.
 - B2-A: the bar is the battery icon itself, one to three segments, and the percentage goes in
   steps of 10; a gauge under the word (B2-B) rejected.
 - G2-A: "Battery level" in the "Screen" group of Settings; the "Device" group (G2-B) rejected.
 
-## Proposed (R16): animation between the Off screen and the Clock
-Asked with the answers to round 14 (V2). Variant A recommended: 400 ms, the time slides and
-shrinks through three embedded in-between sizes (230, 220, 210), the cards rise while fading in;
-reverse in 250 ms. Variant B: one jump from 240 to 200 px at mid-course. Cost not measured on the
-board.
+## Round 16 feedback
 
+Copied as is in [feedback-16.md](feedback-16.md).
+
+## Locked (R16)
+
+- E1-A: animation between the Off screen and the Clock. 400 ms at wake-up, the time slides and
+  shrinks through three embedded in-between sizes (230, 220, 210), the cards rise while fading
+  in; reverse in 250 ms. Cost not measured on the board.
+
+## Rejected (R16)
+
+- E1-B (one jump from 240 to 200 px at mid-course, no extra glyph size): not chosen, no reason
+  given.
+
+## Round 15 feedback
+
+Copied as is in [feedback-15.md](feedback-15.md).
+
+## Locked (R15)
+
+- H1-A: wide day clock.
+- H2-A: wide ringing alarm.
+- H3-A: while a snooze is pending, the time is centred and the Stop block stays at the bottom over the full width, where Stop was during the ringing.
+- L1-A, L2-A: wide Now Playing and volume overlay.
+- F1-A: wide queue.
+- P1-A, P2-A, P3-A: wide list, grid and opened album.
+- W-menu-A: the layout is kept, the drawing is to be revised: "not great with only 6 items, bigger icons may be needed to give the content volume" (round 17).
+- W-sheet-A, W-keys-A, W-alarms-A, W-alarm-A, W-source-A, W-settings-A, W-bright-A: wide bottom sheet, name and search keyboard pages, alarm list, alarm editor, source list, Settings list (G1-A grouped) and a Settings sub-page.
+
+## Rejected (R15)
+
+- H3-B: two-line snooze text and a 324×220 Stop block in the cards column. Not chosen: the target is smaller and moves compared with the ringing screen.
+
+## Round 17 feedback
+
+Copied as is in [feedback-17.md](feedback-17.md).
+
+## Locked (R17)
+
+- W-menu: C (two live tiles: time, now playing). The human wants the 720×720 menu redrawn close
+  to C (round 18).
+
+## Rejected (R17)
+
+- W-menu A (six tiles) and B (side icons): C preferred.
+- Leaving the square menu as it is: refused by the human's remark.
+
+## Round 18 feedback
+
+Copied as is in [feedback-18.md](feedback-18.md).
+
+## Locked (R18)
+
+- M-menu: A, the square menu has the layout of the wide menu C: time and now playing as two
+  tiles side by side, then Queue, Browse, Alarms and Settings in two rows of two. It replaces
+  the six rows of D2-C.
+- Menu cover: 160 units on every format, wide menu included (220 in round 17).
+
+## Rejected (R18)
+
+- M-menu B (now playing over the full width, time band, four destinations in one row): not
+  chosen, no reason given.

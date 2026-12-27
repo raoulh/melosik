@@ -32,7 +32,8 @@ sq_log() {  # sq_log <worktree> <step>
 # sq_keep_captures <worktree> <out>: copies the UI captures of bin/test into <out>/captures and
 # prints the summary.md cell. A missing or empty folder is a result, not an error.
 sq_keep_captures() {
-    local src=$SCRATCH/cache/target/$(basename "$1")/captures n=0
+    local src n=0
+    src=$SCRATCH/cache/target/$(basename "$1")/captures
     rm -rf "$2/captures"
     [ -d "$src" ] && n=$(find "$src" -name '*.png' | wc -l)
     if [ "$n" -eq 0 ]; then
@@ -43,6 +44,9 @@ sq_keep_captures() {
         { echo "none (copy from $src failed)"; return 0; }
     echo "$n PNG files in $2/captures"
 }
+
+# Options every container takes: how a full verification keeps each step on its own cores.
+read -r -a SQ_DOCKER_ARGS <<<"${SQ_DOCKER_OPTS:-}"
 
 # run_step <name> <log> <cmd…>: full output to the log, a filtered excerpt on screen.
 run_step() {

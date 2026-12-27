@@ -57,7 +57,7 @@ sq_rust() {
     mkdir -p "$SCRATCH/cache/home" "$SCRATCH/cache/cargo" "$SCRATCH/cache/target/$target"
     [ -z "${SQ_BENCH_NET:-}" ] || bench=(--network "$SQ_BENCH_NET" -v "$SQ_BENCH_CTL:/bench/ctl"
         -e MELOSIK_BENCH_CTL=/bench/ctl -e MELOSIK_BENCH_LMS=lms:9000) ro=:ro
-    docker run --rm -u "$(id -u):$(id -g)" --label "melosik.task=$name" \
+    docker run --rm "${SQ_DOCKER_ARGS[@]}" -u "$(id -u):$(id -g)" --label "melosik.task=$name" \
         --name "melosik-$name-$$-${SRANDOM:-$RANDOM}" "${bench[@]}" \
         -v "$wt:/work$ro" -w "/work/src/$dir" -v "$SCRATCH/cache:/cache" \
         -e HOME=/cache/home -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR="/cache/target/$target" \

@@ -19,8 +19,8 @@ sizes.
 |---|---|---|
 | Clock (Horloge) | time and date centered, next alarm, now playing | D3-B |
 | Now playing (Lecture en cours) | cover art on the left, text on the right, [waveform](#waveform) or plain bar, three buttons; the [playback modes](#playback-modes) in the header | D1-B, D5-A, D5-B |
-| Volume | opaque banner between the two header keys when the knob turns or LMS changes the volume set, on every screen, the menu and the ring screen included | V1-B |
-| Menu | full screen, opened from the header of each view | D2-C |
+| Volume | opaque banner between the two header keys when the knob turns or LMS changes the volume set, on every screen, the menu and the ring screen included; not on the [off view](#standby) | V1-B |
+| Menu | full screen, opened from the header of each view; the power key at the left of its header turns the player off | D2-C |
 | Browse (Parcourir) | LMS menus as a list at the first level, cover art grid after that | D4-C |
 | Queue (File d'attente) | thumbnail, title, artist, current track marked; two [playback mode](#playback-modes) keys above the list | — |
 | Alarms (Réveils) | time, days, source, one-gesture activation | — |
@@ -489,8 +489,8 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme, its preview, Player name, Network, About and the pages under it),
-each with whether the menu or a link opened it, and whether the full-screen menu is open; the window only reads `page` (top of the
+Settings, Language, Night theme, its preview, Turn off when idle, Player name, Network, About and
+the pages under it), each with whether the menu or a link opened it, and whether the full-screen menu is open; the window only reads `page` (top of the
 stack), `page-over` (opened by a link) and `menu-open` back from it. `wire_navigation` connects
 the window callbacks to it on the UI thread; every step is a few vector operations, nothing waits.
 
@@ -502,6 +502,7 @@ the window callbacks to it on the UI thread; every step is a few vector operatio
 | `open(page)` | a link inside a page (the queue key of Now playing): the page goes over the one holding the link |
 | `back` | closes the menu if open, else leaves the page: to the menu, over the page that was under it, when the menu opened it, to the page holding the link otherwise; the root page is never left |
 | `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
+| `turn-off` | the power key of the menu: closes the menu and sends `UiCommand::Standby(true)`; the [off view](#standby) comes with the state posted back |
 
 Back undoes the last step (D-42), with this one rule and no case per page. A page is in the
 stack once at most, which bounds it: opened again, it moves to the top and the pages linked
@@ -1356,8 +1357,8 @@ the press, so a Stop refused by a full queue leaves the block to be held again.
 
 ### Settings screen
 
-Opened from the menu, its header shows back, which leads to the menu. Its pages: `SettingsPage`
-and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `NightPreviewPage`
+Opened from the menu, its header shows back, which leads to the menu. Its pages: `SettingsPage`,
+`LanguagePage` and `IdlePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `NightPreviewPage`
 (`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
 (`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
 after each change; the file and its rules are in
@@ -1366,6 +1367,7 @@ after each change; the file and its rules are in
 | Title | Row | Value shown | Tap |
 |---|---|---|---|
 | Screen | Night theme | the theme chosen | opens the Night theme page |
+| | Turn off when idle | the delay chosen, "Never" included | opens the page of the same name |
 | Sound and alarm | Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
 | | Playback waveform | switch, with its note | `SettingChange::Waveform` |
 | Network and server | Network | name of the Wi-Fi network with its level, "Wired" with a cable, "Not connected" otherwise; no row when the config describes no network | opens the [Network](#network) page |
@@ -1397,6 +1399,10 @@ after each change; the file and its rules are in
 - **Playback waveform** off: Now Playing shows the plain bar even when the levels are there, and
   [nothing is computed](#waveform-levels). It wins over `ui.waveform` of the config
   ([config.md](config.md#ui)).
+- **Turn off when idle**: six choices, from one minute to never, as `IdleDelay::ALL` lists them. A
+  tap sends `SettingChange::TurnOffWhenIdle` and the page stays, as for the language. The mark is
+  at the left of the row, as drawn; that of the language stays at the right (`mark-left` of
+  `RadioRow`). What the delay does is in [Turn off when idle](#turn-off-when-idle).
 - **Language**: applied on the UI thread to the player model, Browse and Queue at once, dates
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
@@ -1715,22 +1721,27 @@ drives the backlight. Keys: [config.md](config.md#night).
 
 ### Standby
 
-Standby is the power of the player in LMS ([lms.md](lms.md#power)): the button of the enclosure and
-any other controller put it on and off.
+Standby is the power of the player in LMS ([lms.md](lms.md#power)): the button of the enclosure, the
+power key of the menu and any other controller put it on and off.
 
-- It shows the Clock of the hour: the day Clock by day, the night Clock at night. Day and night are
-  those of `Night`, and so is the backlight: standby adds no level of its own.
-- When the power goes off, that Clock replaces the page in use at once, without waiting for
-  `idle_s`; an alarm being edited is dropped as when the night Clock shows. When the night starts
-  or ends in standby, the Clock follows.
-- One page stays: the [night theme preview](#night-theme-preview), at night. The night Clock covers
-  it, and the first touch lights the preview, not the day Clock.
+- It shows the off view (`OffClock`, `melosik-ui/ui/off.slint`): the time in digits of 240 px, the
+  date, and the next alarm with the text of the card of the Clock. No alarm, no line. By day it is
+  white on the plain dark ground, at night in the colour of the night theme on `#000`. Day and night
+  are those of `Night`, and so is the backlight: standby adds no level of its own.
+- The off view has no key, no cover and no other word. It covers everything but a ringing alarm: the
+  volume banner does not show over it, only over the ring screen.
+- When the power goes off, the off view replaces the page in use at once, without waiting for
+  `idle_s` and without a transition. The pages under it go back to the Clock: the menu closes, an
+  alarm being edited is dropped, and the [night theme preview](#night-theme-preview) closes too,
+  which stays under the night Clock. When the night starts or ends in standby, the colours follow.
+- The pages are hidden under it, and nothing is drawn while nothing changes: one frame a minute for
+  the time.
 - By day as at night, the first touch or notch turns the player on without resuming the music
   ([lms.md](lms.md#power)) and does nothing else: no key acts under the finger, and the volume stays.
   The day Clock and its level show at once, without waiting for LMS. A burst is one press. The click
   of the knob keeps its action, which may start the music.
 - `AmbientView` tells standby (`OffDay`, `OffNight`) from the night Clock (`NightClock`) and from
-  the day Clock of a snooze (`DayClock`). Both states of standby are drawn as the Clock of the hour.
+  the day Clock of a snooze (`DayClock`).
 - During a snooze the player stays off whatever is touched: the power would end the alarm in LMS. The
   Clock shows its Arrêter key, by day a touch acts at once, at night the first one lights the day
   Clock, and after `idle_s` the Clock comes back from any page. Standby itself shows once the snooze
@@ -1746,7 +1757,8 @@ any other controller put it on and off.
 
 The player turns itself off when nothing has played and nobody has used it for a while: 1, 5, 15 or
 30 minutes, 1 hour, or never. The delay is `turn_off_when_idle` in `settings.toml`
-([architecture.md](architecture.md#persistent-data)), 5 minutes when it was never changed.
+([architecture.md](architecture.md#persistent-data)), 5 minutes when it was never changed. It is
+chosen in the [settings](#settings-screen).
 
 - `IdleCount` (`melosik-core`) counts while the power is on, nothing plays and no alarm rings or is
   snoozed. The count starts from zero when one of these ends, and again at each touch, notch or
@@ -1858,7 +1870,10 @@ Cantarell file at each screen side, and writes a `BitmapFont` per subset under i
 times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
 editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +,
 `Cantarell Keyboard` for the 40 px keys, `Cantarell Pad` for the 48 px numeric pad,
-`Cantarell Name` for the 56 px name of the app and `Cantarell Licence` for the 30 px licence texts).
+`Cantarell Name` for the 56 px name of the app, `Cantarell Licence` for the 30 px licence texts and
+`Cantarell Off` for the 240 px time of the off view, digits and colon only). On a side of 600 px the
+off view needs 200 px: `Theme.off-family` takes them from the main family, which has them for the
+night Clock, where the subset would only give its 160 px digits.
 `melosik_ui::new_window` registers them with the software renderer just after the window is
 created: its generated code registers
 the compiler's fonts first, so a text whose family matches no font falls back on a full font

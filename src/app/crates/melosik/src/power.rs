@@ -26,6 +26,14 @@ pub enum PowerOrder {
     OnSilently,
 }
 
+/// What the alarm of this device does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlarmPhase {
+    Quiet,
+    Rings,
+    Snoozed,
+}
+
 /// The power shown: the one LMS tells, or the one asked here while LMS cannot tell yet.
 #[derive(Debug)]
 pub struct Power {
@@ -78,14 +86,16 @@ impl Power {
         self.off_again = self.music && !self.on;
     }
 
-    /// The power to send now: only the latest one. One kept while LMS was away is old: it
-    /// starts no music, and does not cut an `alarm` that rings or is snoozed here.
-    pub fn to_send(&mut self, alarm: bool) -> Option<PowerOrder> {
+    /// The power to send now: only the latest one. LMS ends its alarm on any of them: none
+    /// leaves while the alarm rings here. One kept while LMS was away is old: it starts no
+    /// music, and does not cut a snooze.
+    pub fn to_send(&mut self, alarm: AlarmPhase) -> Option<PowerOrder> {
         let Some(Asked::ToSend(on)) = self.asked else {
             return None;
         };
         let order = match (on, self.kept) {
-            (false, true) if alarm => return None,
+            _ if alarm == AlarmPhase::Rings => return None,
+            (false, true) if alarm == AlarmPhase::Snoozed => return None,
             (false, _) => PowerOrder::Off,
             (true, false) => PowerOrder::On,
             (true, true) => PowerOrder::OnSilently,
@@ -182,10 +192,17 @@ struct Alarm {
 }
 
 impl Alarm {
-    /// It rings or is snoozed. The ring is read again last: a snooze may end between the two.
-    fn is_on(&self) -> bool {
-        let rings = || self.ringing.borrow().is_some();
-        rings() || self.snoozed.borrow().is_some() || rings()
+    /// The new phase is published before the old one is cleared: the ring stays borrowed so that
+    /// it can neither start nor end before the snooze is read.
+    fn phase(&self) -> AlarmPhase {
+        let ringing = self.ringing.borrow();
+        if ringing.is_some() {
+            AlarmPhase::Rings
+        } else if self.snoozed.borrow().is_some() {
+            AlarmPhase::Snoozed
+        } else {
+            AlarmPhase::Quiet
+        }
     }
 
     async fn changed(&mut self) {
@@ -253,7 +270,7 @@ impl Standby {
 
     /// [`Power::to_send`], with the alarm of this device.
     pub fn to_send(&mut self) -> Option<PowerOrder> {
-        let alarm = self.alarm.as_ref().is_some_and(Alarm::is_on);
+        let alarm = self.alarm.as_ref().map_or(AlarmPhase::Quiet, Alarm::phase);
         self.power.to_send(alarm)
     }
 
@@ -272,6 +289,7 @@ impl Standby {
 
 #[cfg(test)]
 mod tests {
+    use super::AlarmPhase::{Quiet, Rings, Snoozed};
     use super::*;
 
     fn pressed(press: PowerPress) -> Power {
@@ -286,10 +304,10 @@ mod tests {
         assert!(power.is_on());
         power.told(false);
         assert!(!power.is_on());
-        assert_eq!(power.to_send(false), None, "what LMS says is not sent back");
+        assert_eq!(power.to_send(Quiet), None, "what LMS says is not sent back");
         power.lost();
         assert!(!power.is_on(), "the state is kept while LMS is away");
-        assert_eq!(power.to_send(false), None);
+        assert_eq!(power.to_send(Quiet), None);
         power.told(true);
         assert!(power.is_on());
     }
@@ -298,18 +316,18 @@ mod tests {
     fn a_press_shows_at_once_and_is_sent_once() {
         let mut power = pressed(PowerPress::Toggle);
         assert!(!power.is_on());
-        assert_eq!(power.to_send(false), Some(PowerOrder::Off));
-        assert_eq!(power.to_send(false), None);
+        assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
+        assert_eq!(power.to_send(Quiet), None);
         power.press(PowerPress::Toggle);
         assert!(power.is_on());
-        assert_eq!(power.to_send(false), Some(PowerOrder::On));
+        assert_eq!(power.to_send(Quiet), Some(PowerOrder::On));
     }
 
     #[test]
     fn a_power_asked_by_its_value_does_not_toggle() {
         let mut power = pressed(PowerPress::On(true));
         assert!(power.is_on());
-        let sent = power.to_send(false);
+        let sent = power.to_send(Quiet);
         assert_eq!(sent, Some(PowerOrder::On), "LMS may hold another one");
         power.press(PowerPress::On(false));
         assert!(!power.is_on());
@@ -320,8 +338,8 @@ mod tests {
         let mut power = pressed(PowerPress::Toggle);
         power.press(PowerPress::Toggle);
         power.press(PowerPress::Toggle);
-        assert_eq!(power.to_send(false), Some(PowerOrder::Off));
-        assert_eq!(power.to_send(false), None);
+        assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
+        assert_eq!(power.to_send(Quiet), None);
     }
 
     #[test]
@@ -329,7 +347,7 @@ mod tests {
         let mut power = pressed(PowerPress::Toggle);
         power.told(true);
         assert!(!power.is_on(), "not sent yet");
-        assert_eq!(power.to_send(false), Some(PowerOrder::Off));
+        assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
         power.told(true);
         assert!(!power.is_on(), "not answered yet");
         power.answered(true);
@@ -345,7 +363,7 @@ mod tests {
     fn a_status_that_agrees_gives_the_last_word_back_at_once() {
         for answered in [false, true] {
             let mut power = pressed(PowerPress::Toggle);
-            assert_eq!(power.to_send(false), Some(PowerOrder::Off));
+            assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
             if answered {
                 power.answered(true);
             }
@@ -361,23 +379,23 @@ mod tests {
     #[test]
     fn a_press_over_a_command_in_flight_leaves_after_it() {
         let mut power = pressed(PowerPress::Toggle);
-        assert_eq!(power.to_send(false), Some(PowerOrder::Off));
+        assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
         power.press(PowerPress::Toggle);
         power.answered(true);
         power.told(false);
         assert!(power.is_on());
         power.rest();
-        assert_eq!(power.to_send(false), Some(PowerOrder::On));
+        assert_eq!(power.to_send(Quiet), Some(PowerOrder::On));
     }
 
     #[test]
     fn after_a_failure_lms_says_what_it_holds() {
         let mut power = pressed(PowerPress::Toggle);
-        assert_eq!(power.to_send(false), Some(PowerOrder::Off));
+        assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
         power.answered(false);
         power.rest();
         assert!(!power.is_on());
-        let sent = power.to_send(false);
+        let sent = power.to_send(Quiet);
         assert_eq!(sent, None, "not sent again while LMS is there");
         power.told(true);
         assert!(power.is_on());
@@ -387,9 +405,9 @@ mod tests {
     fn a_press_lms_never_confirmed_is_sent_at_its_return() {
         let presses: [fn(&mut Power); 3] = [
             |_| {},
-            |power| assert_eq!(power.to_send(false), Some(PowerOrder::Off)),
+            |power| assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off)),
             |power| {
-                assert_eq!(power.to_send(false), Some(PowerOrder::Off));
+                assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
                 power.answered(false);
             },
         ];
@@ -399,17 +417,17 @@ mod tests {
             power.lost();
             power.told(true);
             assert!(!power.is_on(), "the button was used while LMS was away");
-            assert_eq!(power.to_send(false), Some(PowerOrder::Off));
+            assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
         }
     }
 
     #[test]
     fn a_press_lms_took_is_not_said_again() {
         let mut power = pressed(PowerPress::Toggle);
-        assert_eq!(power.to_send(false), Some(PowerOrder::Off));
+        assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
         power.answered(true);
         power.lost();
-        assert_eq!(power.to_send(false), None);
+        assert_eq!(power.to_send(Quiet), None);
         power.told(true);
         assert!(power.is_on());
     }
@@ -432,20 +450,39 @@ mod tests {
     fn a_power_on_kept_for_lms_starts_no_music() {
         let mut power = pressed(PowerPress::On(true));
         power.lost();
-        assert_eq!(power.to_send(true), Some(PowerOrder::OnSilently));
+        assert_eq!(power.to_send(Snoozed), Some(PowerOrder::OnSilently));
         power.press(PowerPress::On(true));
-        assert_eq!(power.to_send(false), Some(PowerOrder::On), "a new press");
+        assert_eq!(power.to_send(Quiet), Some(PowerOrder::On), "a new press");
     }
 
     #[test]
     fn a_power_off_kept_for_lms_waits_for_the_end_of_the_alarm() {
         let mut power = pressed(PowerPress::On(false));
-        assert_eq!(power.to_send(true), Some(PowerOrder::Off), "pressed now");
+        assert_eq!(power.to_send(Snoozed), Some(PowerOrder::Off), "pressed now");
         power.lost();
-        assert_eq!(power.to_send(true), None);
+        assert_eq!(power.to_send(Snoozed), None);
         power.told(true);
         assert!(!power.is_on());
-        assert_eq!(power.to_send(false), Some(PowerOrder::Off));
+        assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
+    }
+
+    #[test]
+    fn no_power_leaves_while_the_alarm_rings() {
+        for (on, order, kept_order) in [
+            (false, PowerOrder::Off, PowerOrder::Off),
+            (true, PowerOrder::On, PowerOrder::OnSilently),
+        ] {
+            for kept in [false, true] {
+                let mut power = pressed(PowerPress::On(on));
+                if kept {
+                    power.lost();
+                }
+                assert_eq!(power.to_send(Rings), None);
+                assert_eq!(power.is_on(), on);
+                let expected = if kept { kept_order } else { order };
+                assert_eq!(power.to_send(Quiet), Some(expected), "as it was");
+            }
+        }
     }
 
     #[test]
@@ -454,7 +491,7 @@ mod tests {
             let mut power = pressed(PowerPress::On(false));
             power.lost();
             power.music_sent(wake);
-            assert_eq!(power.to_send(false), None);
+            assert_eq!(power.to_send(Quiet), None);
         }
     }
 
@@ -464,15 +501,15 @@ mod tests {
             let mut power = Power::default();
             power.music_sent(wake);
             power.press(PowerPress::On(false));
-            assert_eq!(power.to_send(false), Some(PowerOrder::Off));
+            assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
             power.answered(true);
             power.rest();
             power.told(true);
             power.music_ended();
             assert!(!power.is_on());
-            assert_eq!(power.to_send(false), Some(PowerOrder::Off));
+            assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
             power.music_ended();
-            assert_eq!(power.to_send(false), None);
+            assert_eq!(power.to_send(Quiet), None);
         }
     }
 
@@ -486,11 +523,11 @@ mod tests {
             let mut power = Power::default();
             power.music_sent(false);
             power.press(PowerPress::On(false));
-            power.to_send(false);
+            power.to_send(Quiet);
             later(&mut power);
-            power.to_send(false);
+            power.to_send(Quiet);
             power.music_ended();
-            assert_eq!(power.to_send(false), None);
+            assert_eq!(power.to_send(Quiet), None);
         }
     }
 
@@ -505,7 +542,7 @@ mod tests {
         assert!(power.is_on(), "a status from before");
         assert!(!power.music_ended());
         power.press(PowerPress::Toggle);
-        assert_eq!(power.to_send(false), Some(PowerOrder::Off));
+        assert_eq!(power.to_send(Quiet), Some(PowerOrder::Off));
     }
 
     #[test]
@@ -530,7 +567,7 @@ mod tests {
         power.told(false);
         power.music_sent(true);
         power.press(PowerPress::On(false));
-        power.to_send(false);
+        power.to_send(Quiet);
         assert!(!power.woken(true));
         assert!(!power.is_on());
     }
@@ -538,11 +575,11 @@ mod tests {
     #[test]
     fn a_wake_drops_the_press_lms_did_not_answer() {
         let mut power = pressed(PowerPress::On(false));
-        power.to_send(false);
+        power.to_send(Quiet);
         power.answered(false);
         power.music_sent(true);
         power.lost();
-        assert_eq!(power.to_send(false), None);
+        assert_eq!(power.to_send(Quiet), None);
     }
 
     #[test]

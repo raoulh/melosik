@@ -246,8 +246,9 @@ rings at its end.
   snooze goes on, and rings with the local sound if the server no longer has its own. The end of the
   server's alarm is expected for 10 s from the answer to the command, or from its timeout. A
   `power` sent by another controller cannot be told from a stop: it ends the snooze.
-- A power off pressed while LMS is away waits for the end of the ring or of the snooze:
-  [lms.md](lms.md#power).
+- No press on the power leaves while the alarm rings here, and a power off pressed while LMS is away
+  also waits for the end of the snooze: [lms.md](lms.md#power). A `power` sent before the ring that
+  the server runs during it still ends the ring, like a stop.
 - Répéter or Arrêter on Melosik comes back as such a change. It finds the ring already ended,
   and it neither restarts nor ends the snooze. A snooze shorter than 10 s is refused, so that
   this echo, about 1 s late, cannot fall on the second ring.

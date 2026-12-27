@@ -444,17 +444,20 @@ late would invert the power.
   answer, the status is read once more and believed.
 - A command that fails is not sent again on the same connection: the status is read, and says
   whether LMS did it.
-- `power 0` leaves at once, even over a command not answered yet. When that command may start the
-  music (Play, a track, a menu), it could turn the power on again after the press: `power 0` is sent
-  a second time once it ends. LMS ignores it when the power is already off.
+- No press leaves while the alarm rings here, on or off: the command would end the server's alarm,
+  and the ring with it. The last press leaves when the ring stops or is snoozed. Only Play in
+  standby turns the power on during the ring.
+- Otherwise `power 0` leaves at once, even over a command not answered yet. When that command may
+  start the music (Play, a track, a menu), it could turn the power on again after the press:
+  `power 0` is sent a second time once it ends. LMS ignores it when the power is already off.
 - After a command that turns the power on by itself, the status is read at once: a press just after
   it would otherwise ask again for the power on.
 - While LMS is away the button works and its last press is kept, however long. Without a press, the
   power LMS then tells wins.
   - An "on" is sent as `power 1 1` when LMS comes back: the player is on, and no music starts long
     after the press.
-  - An "off" waits for the end of an alarm that rings or is snoozed here, as the command would stop
-    it. Pressed during a snooze with LMS there, it leaves at once.
+  - An "off" also waits for the end of a snooze here, as the command would end the server's alarm.
+    Pressed during a snooze with LMS there, it leaves at once.
 - A `status` without `power` changes nothing.
 - When LMS puts the power on, it plays again only what the power off had paused (`powerOnResume`,
   `Slim/Player/Player.pm`, 9.1.2).

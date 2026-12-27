@@ -306,6 +306,101 @@ async fn a_power_off_pressed_with_lms_there_does_not_wait_for_the_alarm() {
     .await;
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_second_power_off_waits_for_the_end_of_the_ring() {
+    joined(true, async |b| {
+        b.lms.hold("playlist");
+        b.ask(LmsAction::Next).await;
+        b.press(PowerPress::Toggle).await;
+        assert_eq!(b.powers(), ["0"]);
+        b.rings(true).await;
+        b.lms.release();
+        settle().await;
+        assert_eq!(b.powers(), ["0"], "it would stop the ring");
+        assert!(b.in_standby());
+        b.rings(false).await;
+        assert_eq!(b.powers(), ["0", "0"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_power_off_behind_another_power_waits_for_the_end_of_the_ring() {
+    joined(true, async |b| {
+        b.lms.hold("power");
+        b.press(PowerPress::On(true)).await;
+        b.press(PowerPress::On(false)).await;
+        b.rings(true).await;
+        b.lms.release();
+        settle().await;
+        assert_eq!(b.powers(), ["1"], "it would stop the ring");
+        b.rings(false).await;
+        assert_eq!(b.powers(), ["1", "0"]);
+        assert!(b.in_standby());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_power_on_kept_for_lms_leaves_after_the_ring() {
+    joined(false, async |b| {
+        b.gone().await;
+        b.press(PowerPress::Toggle).await;
+        b.rings(true).await;
+        b.back().await;
+        assert!(b.powers().is_empty(), "it would stop the ring");
+        b.rings(false).await;
+        assert_eq!(b.powers(), ["1 1"]);
+        assert!(!b.in_standby());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_snooze_lets_go_all_that_waited_but_a_kept_power_off() {
+    for (on, kept, sent) in [
+        (false, false, Some("0")),
+        (false, true, None),
+        (true, false, Some("1")),
+        (true, true, Some("1 1")),
+    ] {
+        joined(!on, async |b| {
+            if kept {
+                b.gone().await;
+            }
+            b.rings(true).await;
+            b.press(PowerPress::On(on)).await;
+            if kept {
+                b.back().await;
+            }
+            assert!(b.powers().is_empty(), "on {on}, kept {kept}");
+            b.snoozes(true).await;
+            assert!(b.powers().is_empty(), "on {on}, kept {kept}: still rings");
+            b.rings(false).await;
+            assert_eq!(b.powers(), Vec::from_iter(sent), "on {on}, kept {kept}");
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_last_press_before_the_end_of_the_ring_is_the_only_one_sent() {
+    for (on, sent) in [(true, "1"), (false, "0")] {
+        joined(on, async |b| {
+            b.gone().await;
+            b.press(PowerPress::On(!on)).await;
+            b.rings(true).await;
+            b.back().await;
+            b.press(PowerPress::On(on)).await;
+            assert!(b.powers().is_empty(), "it would stop the ring");
+            b.rings(false).await;
+            assert_eq!(b.powers(), [sent]);
+            assert_eq!(b.in_standby(), !on);
+        })
+        .await;
+    }
+}
+
 /// An entry of a menu that plays.
 fn play_a_list() -> LmsAction {
     LmsAction::Menu {

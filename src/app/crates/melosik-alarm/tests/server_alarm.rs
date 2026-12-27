@@ -173,6 +173,16 @@ fn a_stop_on_the_server_ends_a_pending_snooze() {
     assert_eq!(next_ring(&mut s, at(7, 1, 0), 60 * MIN), None);
 }
 
+/// Sent before the ring, run by the server during it: the end told looks like a Stop.
+#[test]
+fn a_power_command_the_server_runs_during_its_ring_ends_the_ring() {
+    let mut s = ringing_both();
+    s.on_input(PowerAsked, at(7, 0, 2));
+    let out = tell(&mut s, Idle, at(7, 0, 3));
+    assert!(out.contains(&Ringing(false)));
+    assert_eq!(next_ring(&mut s, at(7, 0, 3), 60 * MIN), None);
+}
+
 /// Snoozed on both sides at 7:00:10, for the time of the config.
 fn snoozed_both() -> Scheduler {
     let mut s = ringing_both();

@@ -236,8 +236,34 @@ def bridge():
     x, y = LF_HOLES["rear-right"]
     s -= box(x - 4, x + 4, y, b["y1"] + 1, z + b["low_top"], z + b["top"] + 1)
     s -= box(b["x0"] - 1, b["x0"] + b["edge"], b["y0"] - 1, b["y1"] + 1, z + b["edge_top"], z + b["top"] + 1)
+    s -= button_place(z, z + b["top"] + 1)
     amp_face = d.derived()["amp_pcb"] + d.AMP["pcb"]
     return in_block(s + box(j["x0"], j["x1"], j["y0"], j["y1"], amp_face, b["z0"]))
+
+
+def button_place(z0, z1):
+    """What the header of the buttons and the housing on it cover of the bridge board, seen from above."""
+    h, p = d.BUTTON_HEADER, d.BUTTON_PLUG
+    x = h["x"] + (h["pins"] - 1) * h["pitch"] / 2
+    return box(x - p["w"] / 2, x + p["w"] / 2, h["y"] - p["t"] / 2, h["y"] + p["t"] / 2, z0, z1)
+
+
+def button_plug():
+    """Header of the buttons with its housing on it, and its joints under the board."""
+    h, p, b = d.BUTTON_HEADER, d.BUTTON_PLUG, d.BRIDGE
+    face, end, half = b["z0"] + b["pcb"], h["x"] + (h["pins"] - 1) * h["pitch"], h["pitch"] / 2
+    return in_block(button_place(face, face + h["base"] + p["h"])
+                    + box(h["x"] - half, end + half, h["y"] - half, h["y"] + half, b["z0"] - h["joint"], b["z0"]))
+
+
+def button_wires():
+    """Out of the housing, then in the room kept over the Luckfox, from where each one goes up to its part."""
+    w, plug = BUTTON_WIRES, button_plug().bounding_box()
+    x, y, z = plug.center().X, plug.center().Y, (w["z0"] + w["z1"]) / 2
+    path = FilletPolyline((x, y, plug.max.Z), (x, y, z), (x, w["y0"], z), radius=w["bend"])
+    # Six wires fit in a circle three wires across, as seven would.
+    bundle = sweep(Plane(path @ 0, z_dir=path % 0) * Circle(1.5 * w["d"]), path)
+    return bundle + box(*(w[k] for k in ("x0", "x1", "y0", "y1", "z0", "z1")))
 
 
 def rp2040():
@@ -488,6 +514,8 @@ ENVELOPES = {
     "amp-fuse": amp_fuse,
     "amp-wires": amp_wires,
     "bridge": bridge,
+    "button-plug": button_plug,
+    "button-wires": button_wires,
     "rp2040": rp2040,
     "usb-plug": usb_plug,
     "usb-joints": usb_joints,

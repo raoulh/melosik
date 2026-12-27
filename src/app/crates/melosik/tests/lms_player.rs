@@ -368,7 +368,7 @@ async fn the_power_of_lms_puts_the_app_in_standby_and_out_of_it() {
     for _ in 0..2 {
         request(&c, &["power", "0"]).await;
         logs(&player, "standby", "true").await;
-        logs(&player, "view", "DayClock").await;
+        logs(&player, "view", "OffDay").await;
         request(&c, &["power", "1"]).await;
         logs(&player, "standby", "false").await;
         logs(&player, "view", "Awake").await;

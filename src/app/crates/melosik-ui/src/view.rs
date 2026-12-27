@@ -1105,7 +1105,15 @@ impl Model {
     }
 
     pub fn asleep(&self) -> bool {
-        self.ambient == AmbientView::NightClock
+        matches!(
+            self.ambient,
+            AmbientView::NightClock | AmbientView::OffNight
+        )
+    }
+
+    /// The player is off, and the day Clock takes the first touch as the night one does.
+    pub fn off_by_day(&self) -> bool {
+        self.ambient == AmbientView::OffDay
     }
 
     /// Nothing but a Clock is shown.
@@ -1666,6 +1674,8 @@ mod tests {
         for (ambient, asleep, at_rest) in [
             (AmbientView::NightClock, true, true),
             (AmbientView::DayClock, false, true),
+            (AmbientView::OffNight, true, true),
+            (AmbientView::OffDay, false, true),
             (AmbientView::Awake, false, false),
         ] {
             m.apply(&UiUpdate::Ambient(ambient), S(1));

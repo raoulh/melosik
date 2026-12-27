@@ -50,7 +50,9 @@ pub fn spawn(
         lux: parts.lux,
         ringing: parts.ringing.clone(),
         standby: standby.clone(),
+        snoozed: parts.snoozed.clone(),
         activity: parts.activity.clone(),
+        power: power.clone(),
     };
     tasks.spawn(night::run(
         rules,

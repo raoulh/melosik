@@ -93,10 +93,14 @@ pub enum AmbientView {
     /// The page someone uses.
     #[default]
     Awake,
-    /// Standby by day.
+    /// The player is off, an alarm is snoozed, and it is not dark: a touch acts at once.
     DayClock,
     /// Dark, and nobody has touched the screen for a while.
     NightClock,
+    /// The player is off: the next touch only turns it on.
+    OffDay,
+    /// The same in the dark.
+    OffNight,
 }
 
 /// UI thread → io thread.

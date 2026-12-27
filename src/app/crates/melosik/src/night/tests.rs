@@ -6,7 +6,6 @@ use jiff::civil::date;
 use jiff::tz::TimeZone;
 use melosik_core::RingSound;
 use melosik_testkit::fake::FakeBacklight;
-use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, yield_now};
 use tokio::time::{advance, sleep};
 
@@ -105,6 +104,8 @@ struct Bed {
     lux: Option<watch::Sender<Option<f32>>>,
     ringing: watch::Sender<Option<Ringing>>,
     standby: watch::Sender<bool>,
+    snoozed: watch::Sender<Option<SnoozeEnd>>,
+    presses: mpsc::Receiver<PowerPress>,
     activity: Arc<Activity>,
     posts: Arc<Mutex<Vec<(u64, AmbientView)>>>,
     kept: Arc<Mutex<Vec<u8>>>,
@@ -121,6 +122,8 @@ impl Bed {
         let (lux, lux_rx) = watch::channel(None);
         let (ringing, ringing_rx) = watch::channel(None);
         let (standby, standby_rx) = watch::channel(false);
+        let (snoozed, snoozed_rx) = watch::channel(None);
+        let (power, presses) = mpsc::channel(4);
         let activity = Arc::new(Activity::default());
         let posts = Arc::new(Mutex::new(Vec::new()));
         let start = Instant::now();
@@ -133,7 +136,9 @@ impl Bed {
                 lux: lux_rx,
                 ringing: ringing_rx,
                 standby: standby_rx,
+                snoozed: snoozed_rx,
                 activity: activity.clone(),
+                power,
             },
             backlight,
             move || &from + jiff::SignedDuration::try_from(start.elapsed()).unwrap(),
@@ -150,6 +155,8 @@ impl Bed {
             lux: Some(lux),
             ringing,
             standby,
+            snoozed,
+            presses,
             activity,
             posts,
             kept,
@@ -160,6 +167,17 @@ impl Bed {
 
     fn views(&self) -> Vec<(u64, AmbientView)> {
         self.posts.lock().unwrap().clone()
+    }
+
+    /// What the controller does of a touch while off: the presses, and the player on again.
+    fn turned_on(&mut self) -> usize {
+        let mut wakes = 0;
+        while let Ok(press) = self.presses.try_recv() {
+            assert_eq!(press, PowerPress::Wake);
+            self.standby.send_replace(false);
+            wakes += 1;
+        }
+        wakes
     }
 
     /// Whether the night Clock is on, for the tests without standby.
@@ -585,42 +603,36 @@ async fn a_touch_during_a_hung_write_lights_the_screen_when_the_driver_is_back()
 
 #[tokio::test(start_paused = true)]
 async fn standby_shows_the_day_clock_by_day_without_a_level_of_its_own() {
-    use AmbientView::{Awake, DayClock};
+    use AmbientView::{Awake, OffDay};
     let light = FakeBacklight::new(100).at(100);
-    let bed = Bed::with(BY_TIME, at(12, 1, 12, 0), Some(Box::new(light.clone())));
+    let mut bed = Bed::with(BY_TIME, at(12, 1, 12, 0), Some(Box::new(light.clone())));
     sleep(S(10)).await;
     bed.standby.send_replace(true);
     sleep(S(10)).await;
-    assert!(!bed.activity.touched(), "a touch by day acts at once");
-    sleep(S(70)).await;
-    bed.standby.send_replace(false);
+    assert!(bed.activity.touched(), "it only turns the player on");
+    sleep(MS(1)).await;
+    assert_eq!(bed.turned_on(), 1);
+    sleep(S(90)).await;
+    assert!(!bed.activity.touched());
     sleep(S(5)).await;
-    assert_eq!(
-        bed.views(),
-        [
-            (0, Awake),
-            (10, DayClock),
-            (20, Awake),
-            (80, DayClock),
-            (90, Awake)
-        ]
-    );
+    assert_eq!(bed.turned_on(), 0, "it is on");
+    assert_eq!(bed.views(), [(0, Awake), (10, OffDay), (20, Awake)]);
     assert_eq!(light.level().unwrap(), 100);
     assert_eq!(light.levels(), [0; 0], "standby adds no level of its own");
 }
 
 #[tokio::test(start_paused = true)]
 async fn standby_follows_the_start_and_the_end_of_the_night() {
-    use AmbientView::{Awake, DayClock, NightClock};
+    use AmbientView::{Awake, OffDay, OffNight};
     let light = FakeBacklight::new(100).at(100);
     let bed = Bed::with(BY_TIME, at(12, 1, 21, 59), Some(Box::new(light.clone())));
     sleep(S(10)).await;
     bed.standby.send_replace(true);
     sleep(S(110)).await;
-    assert_eq!(bed.views(), [(0, Awake), (10, DayClock), (60, NightClock)]);
+    assert_eq!(bed.views(), [(0, Awake), (10, OffDay), (60, OffNight)]);
     assert_eq!(light.level().unwrap(), 5);
     sleep(S(9 * 3600)).await;
-    assert_eq!(bed.views()[3..], [(9 * 3600 + 60, DayClock)]);
+    assert_eq!(bed.views()[3..], [(9 * 3600 + 60, OffDay)]);
     assert_eq!(light.level().unwrap(), 100);
     assert_eq!(
         bed.kept(),
@@ -630,15 +642,17 @@ async fn standby_follows_the_start_and_the_end_of_the_night() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn at_night_the_first_touch_in_standby_only_lights_the_day_clock() {
-    use AmbientView::{Awake, NightClock};
+async fn at_night_the_first_touch_in_standby_only_shows_the_day_clock() {
+    use AmbientView::{Awake, NightClock, OffNight};
     let light = FakeBacklight::new(100).at(5);
-    let bed = Bed::with(BY_TIME, at(12, 1, 23, 0), Some(Box::new(light.clone())));
+    let mut bed = Bed::with(BY_TIME, at(12, 1, 23, 0), Some(Box::new(light.clone())));
     bed.standby.send_replace(true);
     sleep(S(10)).await;
-    assert_eq!(bed.views(), [(0, NightClock)]);
-    assert!(bed.activity.touched(), "spent on lighting the screen");
-    sleep(S(1)).await;
+    assert_eq!(bed.views(), [(0, OffNight)]);
+    assert!(bed.activity.touched(), "spent on turning the player on");
+    sleep(MS(1)).await;
+    assert_eq!(bed.turned_on(), 1);
+    sleep(MS(999)).await;
     assert_eq!(light.level().unwrap(), 100);
     assert!(!bed.activity.touched());
     sleep(S(70)).await;
@@ -657,7 +671,66 @@ async fn an_alarm_lights_the_screen_in_standby_and_standby_comes_back() {
     bed.ring(false);
     sleep(S(10)).await;
     assert_eq!(light.level().unwrap(), 5);
-    assert_eq!(bed.views(), [(0, AmbientView::NightClock)]);
+    assert_eq!(bed.views(), [(0, AmbientView::OffNight)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_touch_during_a_snooze_leaves_the_player_off() {
+    use AmbientView::{Awake, DayClock, OffDay};
+    let mut bed = Bed::with(BY_TIME, at(12, 1, 12, 0), None);
+    bed.snoozed.send_replace(Some(SnoozeEnd {
+        hour: 12,
+        minute: 9,
+    }));
+    bed.standby.send_replace(true);
+    sleep(S(10)).await;
+    assert!(!bed.activity.touched(), "a touch acts at once");
+    sleep(S(5)).await;
+    assert_eq!(bed.turned_on(), 0, "LMS would end the alarm");
+    bed.snoozed.send_replace(None);
+    sleep(S(5)).await;
+    let views = bed.views();
+    assert_eq!(
+        views[views.len() - 3..],
+        [(0, DayClock), (10, Awake), (15, OffDay)]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_touch_as_the_alarm_starts_turns_nothing_on() {
+    let mut bed = Bed::with(BY_TIME, at(12, 1, 12, 0), None);
+    bed.standby.send_replace(true);
+    sleep(S(10)).await;
+    bed.activity.touched();
+    bed.ring(true);
+    sleep(S(1)).await;
+    assert_eq!(bed.turned_on(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn neither_the_button_nor_a_device_without_a_screen_wakes_by_a_touch() {
+    let mut bed = Bed::with(BY_TIME, at(12, 1, 12, 0), None);
+    bed.standby.send_replace(true);
+    sleep(S(10)).await;
+    bed.activity.button(true);
+    sleep(S(1)).await;
+    assert_eq!(bed.turned_on(), 0, "it asks for the power itself");
+    bed.activity.no_screen();
+    assert!(!bed.activity.touched());
+    sleep(S(1)).await;
+    assert_eq!(bed.turned_on(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_touch_the_controller_cannot_take_leaves_the_player_off() {
+    let mut bed = Bed::with(BY_TIME, at(12, 1, 12, 0), None);
+    bed.standby.send_replace(true);
+    sleep(S(10)).await;
+    for _ in 0..6 {
+        bed.activity.touched();
+        sleep(S(1)).await;
+    }
+    assert_eq!(bed.turned_on(), 4);
 }
 
 #[tokio::test(start_paused = true)]
@@ -674,6 +747,6 @@ async fn a_controller_gone_leaves_standby_as_it_was() {
     drop(standby);
     sleep(S(5)).await;
     let last = *posts.lock().unwrap().last().unwrap();
-    assert_eq!(last, (0, AmbientView::DayClock));
+    assert_eq!(last, (0, AmbientView::OffDay));
     assert!(!task.is_finished());
 }

@@ -712,7 +712,7 @@ async fn the_button_lms_the_screen_and_the_backlight_are_wired_together() {
         press().await;
         assert_eq!(b.powers(), ["0"]);
         tick().await;
-        assert_eq!(shown(), Some(AmbientView::DayClock));
+        assert_eq!(shown(), Some(AmbientView::OffDay));
 
         tokio::time::sleep(POWER_HOLD).await;
         b.told(Some(true)).await;
@@ -720,7 +720,7 @@ async fn the_button_lms_the_screen_and_the_backlight_are_wired_together() {
         assert_eq!(shown(), Some(AmbientView::Awake));
         b.told(Some(false)).await;
         tick().await;
-        assert_eq!(shown(), Some(AmbientView::DayClock));
+        assert_eq!(shown(), Some(AmbientView::OffDay));
         assert_eq!(b.powers(), ["0"], "LMS asked, nothing to tell it");
 
         b.rings(true).await;

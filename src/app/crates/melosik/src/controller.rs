@@ -615,6 +615,9 @@ where
                 if standby.power.woken(Result::is_ok(&woken)) {
                     power_hold.set(tokio::time::sleep(POWER_HOLD).fuse());
                     standby.show();
+                } else if woken.is_err() {
+                    // A touch may have shown the power on, counting on it.
+                    reread = true;
                 }
                 perform.set(run(&rpc, request, woken).fuse());
                 None
@@ -687,10 +690,11 @@ where
                             tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
                             commands.in_flight = Some(request.ticket);
                             keep_id(&mut request.action, |id| alarm.keeps_id(id));
-                            let wake = !standby.power.is_on() && needs_power(&request.action);
+                            let wake = standby.wakes_first() && needs_power(&request.action);
                             if request.action.may_play() {
                                 alarm.asked();
                                 standby.power.music_sent(wake);
+                                standby.show();
                             }
                             if wake {
                                 alarm.power_asked();
@@ -718,6 +722,15 @@ where
         {
             volume.set(set_volume(&rpc, level).fuse());
         }
+        if let Some(np) = &fresh
+            && connected(&last.connection)
+        {
+            standby.power.playing(np.mode == PlayMode::Play);
+            if let Some(on) = np.power {
+                standby.power.told(on);
+            }
+            standby.show();
+        }
         if connected(&last.connection)
             && powering.is_terminated()
             && let Some(order) = standby.to_send()
@@ -736,7 +749,6 @@ where
         again.set(Fuse::terminated());
         retries.success();
         let level = np.volume;
-        let power = np.power;
         let want = np.track.as_ref().and_then(|t| t.cover.clone());
         let after = np.next_cover.clone().filter(|c| want.as_ref() != Some(c));
         composed(&mut np);
@@ -744,10 +756,6 @@ where
         let playing = np.mode != PlayMode::Stop;
         post(UiUpdate::NowPlaying(np));
         if connected(&last.connection) {
-            if let Some(on) = power {
-                standby.power.told(on);
-                standby.show();
-            }
             if let Some(level) = level {
                 if answered {
                     knob.confirmed();

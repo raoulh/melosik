@@ -120,6 +120,29 @@ fn shows(ui: &AppWindow, model: &RefCell<Model>, ambient: AmbientView) {
     render_capture(ui, 720, 720).unwrap();
 }
 
+#[test]
+fn the_touch_that_turns_the_player_on_does_nothing_else() {
+    for off in [AmbientView::OffDay, AmbientView::OffNight] {
+        let (ui, model, sink) = alarms_with_sink("now-playing");
+        shows(&ui, &model, off);
+        assert_eq!(ui.get_page(), Page::Clock);
+        // The menu button.
+        press(&ui, (60.0, 44.0));
+        assert_eq!(
+            sink.touches.get(),
+            1,
+            "{off:?}: as soon as the finger lands"
+        );
+        shows(&ui, &model, AmbientView::Awake);
+        release(&ui, (60.0, 44.0));
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(!ui.get_menu_open(), "{off:?}");
+        assert!(sink.sent.borrow().is_empty(), "{off:?}");
+        tap(&ui, 60.0, 44.0);
+        assert!(ui.get_menu_open(), "{off:?}: the next one acts");
+    }
+}
+
 /// By day too, and the pages are there again at the first touch.
 #[test]
 fn standby_by_day_finds_the_clock_whatever_was_open() {

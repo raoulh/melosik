@@ -669,7 +669,7 @@ impl Lang {
     pub fn tracks(self, n: u32) -> String {
         match (self, n) {
             (Lang::En, 1) => "1 track".to_owned(),
-            (Lang::Fr, 1) => "1 titre".to_owned(),
+            (Lang::Fr, 0 | 1) => format!("{n} titre"),
             (Lang::En, _) => format!("{n} tracks"),
             (Lang::Fr, _) => format!("{n} titres"),
         }
@@ -1583,6 +1583,8 @@ mod tests {
     fn menu_subtitles() {
         assert_eq!(Lang::En.tracks(12), "12 tracks");
         assert_eq!(Lang::Fr.tracks(12), "12 titres");
+        assert_eq!(Lang::Fr.tracks(0), "0 titre");
+        assert_eq!(Lang::En.tracks(0), "0 tracks");
         assert_eq!(Lang::En.tracks(1), "1 track");
         assert_eq!(Lang::Fr.tracks(1), "1 titre");
         assert_eq!(Lang::En.current_source("FIP"), "Current: FIP");

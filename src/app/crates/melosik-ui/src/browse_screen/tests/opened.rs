@@ -319,7 +319,7 @@ fn the_header_greys_without_the_server_and_its_keys_while_one_acts() {
     for act in [ListAct::Play, ListAct::Shuffle, ListAct::Add] {
         rig.screen.borrow_mut().whole(&rig.ui, whole_of(act));
         assert_eq!(keys(&rig), (true, false), "{act:?}");
-        let failed = Err(LmsFailure::Expired);
+        let failed = Err(LmsFailure::Busy);
         rig.reply(&rig.last(), failed);
         assert_eq!(keys(&rig), (true, true), "{act:?}");
     }

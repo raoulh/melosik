@@ -858,11 +858,11 @@ mod tests {
         assert_eq!(run(save, &mut requests), Reply::Done);
         let sent = client.transport().sent.borrow();
         assert_eq!(
-            sent[1].1["params"][1],
+            sent[2].1["params"][1],
             json!(["playlist", "move", "3", "2"])
         );
         assert_eq!(
-            sent[2].1["params"][1],
+            sent[3].1["params"][1],
             json!([
                 "favorites",
                 "add",

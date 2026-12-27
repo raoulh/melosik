@@ -130,8 +130,16 @@ fn menu(scene: SheetScene) -> ItemMenu {
 fn playable(start: u32) -> MenuPage {
     let mut page = albums(start, 40, false);
     for item in &mut page.items {
-        let run = |kind| (kind, command("playlistcontrol", false));
-        let kinds = [ActionKind::Play, ActionKind::Insert, ActionKind::Add];
+        let run = |(kind, cmd): (_, &str)| {
+            let mut run = command("playlistcontrol", false);
+            run.params = vec![("cmd".to_owned(), cmd.to_owned())];
+            (kind, run)
+        };
+        let kinds = [
+            (ActionKind::Play, "load"),
+            (ActionKind::Insert, "insert"),
+            (ActionKind::Add, "add"),
+        ];
         item.actions.extend(kinds.map(run));
     }
     page

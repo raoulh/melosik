@@ -36,6 +36,9 @@ pub const MAX_ROWS: u32 = 50_000;
 /// Sources whose home entry is kept, so that a day of browsing does not grow the memory.
 const KNOWN_SOURCES: usize = 32;
 
+/// A list that waits longer says the server is slow.
+const SLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Where a level was left: a position, its rows are the level's own.
 #[derive(Clone, Copy)]
 struct Place {
@@ -139,6 +142,10 @@ pub struct BrowseScreen {
     stale: bool,
     /// A list is open for a page that slides in on it: entering must not start at the home.
     opening: bool,
+    /// The list waited for, None for the home; `slow` once it was for longer than `SLOW_AFTER`.
+    waiting: Option<Option<u64>>,
+    slow: bool,
+    overdue: slint::Timer,
 }
 
 impl BrowseScreen {
@@ -167,6 +174,9 @@ impl BrowseScreen {
             server: String::new(),
             stale: false,
             opening: false,
+            waiting: None,
+            slow: false,
+            overdue: slint::Timer::default(),
         }
     }
 
@@ -292,6 +302,7 @@ impl BrowseScreen {
             } else if std::mem::take(&mut self.opening) {
                 // The page still slides in: it will ask the home of the new server.
                 self.browse.leave();
+                self.drop_left();
                 self.show(ui);
             }
             return;
@@ -337,6 +348,7 @@ impl BrowseScreen {
             }
             if !shown && std::mem::take(&mut self.opening) {
                 self.browse.leave();
+                self.drop_left();
             }
             if shown || self.stale {
                 self.show(ui);
@@ -354,6 +366,7 @@ impl BrowseScreen {
             self.failed = None;
             self.places.clear();
             self.browse.leave();
+            self.drop_left();
             self.covers.leave();
             self.rows.set_vec(Vec::new());
         }
@@ -566,6 +579,49 @@ impl BrowseScreen {
         self.start = place.above;
         self.visible = place.visible;
         self.covers.clear();
+        self.waiting = None;
+        self.slow = false;
+        self.overdue.stop();
+    }
+
+    fn drop_left(&mut self) {
+        if let Some(command) = self.browse.take_left()
+            && self.sink.send(command).is_err()
+        {
+            tracing::debug!("a page left is read all the same");
+        }
+    }
+
+    /// Asking the page again by itself does not start the wait over.
+    fn watch(&mut self, ui: &AppWindow) {
+        let waits = self.covers.shown() && self.browse.waits();
+        let waiting = waits.then(|| self.browse.shown_level());
+        if waiting == self.waiting {
+            return;
+        }
+        self.waiting = waiting;
+        self.slow = false;
+        if !waits {
+            self.overdue.stop();
+            return;
+        }
+        let weak = ui.as_weak();
+        let picks = self.browse.picks();
+        self.overdue
+            .start(slint::TimerMode::SingleShot, SLOW_AFTER, move || {
+                if let Some(ui) = weak.upgrade() {
+                    if picks {
+                        ui.invoke_pick_slow();
+                    } else {
+                        ui.invoke_browse_slow();
+                    }
+                }
+            });
+    }
+
+    fn slow(&mut self, ui: &AppWindow) {
+        self.slow = self.waiting.is_some();
+        self.show(ui);
     }
 
     fn send(&mut self, command: UiCommand) {
@@ -579,6 +635,7 @@ impl BrowseScreen {
     /// A refused request is marked failed and not asked again until a retry or a scroll, so
     /// this ends. Nothing is asked while a page or a sheet moves: its end comes here again.
     fn pump(&mut self, ui: &AppWindow) {
+        self.drop_left();
         if self.host.moving(ui) {
             return;
         }
@@ -612,6 +669,7 @@ impl BrowseScreen {
     /// Nothing changes on a page that slides or under a sheet that moves; `page_shown` and
     /// `settle` show it all.
     fn show(&mut self, ui: &AppWindow) {
+        self.watch(ui);
         self.stale = self.host.moving(ui);
         if self.stale {
             return;
@@ -634,7 +692,11 @@ impl BrowseScreen {
             Status::Loading => (
                 BrowseState::Loading,
                 String::new(),
-                self.label(Label::Loading),
+                self.label(if self.slow {
+                    Label::SlowServer
+                } else {
+                    Label::Loading
+                }),
                 String::new(),
             ),
             Status::Empty if favorites => (
@@ -938,6 +1000,8 @@ pub fn wire_browse(ui: &AppWindow, mut screen: BrowseScreen) -> Rc<RefCell<Brows
     ui.on_browse_toggle(move || w(&|s, ui| s.toggle(ui)));
     let w = with.clone();
     ui.on_browse_retry(move || w(&|s, ui| s.retry(ui)));
+    let w = with.clone();
+    ui.on_browse_slow(move || w(&|s, ui| s.slow(ui)));
     ui.on_browse_scrolled(move |first, count| with(&|s, ui| s.scrolled(ui, first, count)));
     handle
 }
@@ -1014,6 +1078,8 @@ pub fn wire_picker(
     });
     let w = with.clone();
     ui.on_pick_retry(move || w(&|s, ui| s.retry(ui)));
+    let w = with.clone();
+    ui.on_pick_slow(move || w(&|s, ui| s.slow(ui)));
     ui.on_pick_scrolled(move |first, count| with(&|s, ui| s.scrolled(ui, first, count)));
     handle
 }

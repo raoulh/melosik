@@ -2438,6 +2438,8 @@ fn shuffled(seq: u64) -> ToLms {
 async fn a_list_played_shuffled_is_answered_before_the_queue_gives_up_waiting() {
     let dir = tempfile::tempdir().unwrap();
     let lms = Lms::default();
+    // A status that cannot be read is asked again, and would take a permit of the list.
+    *lms.status.borrow_mut() = old_status();
     let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
     let (state_tx, state) = watch::channel(LmsState::default());
     let rpc = Client::new(lms.clone(), MAC);
@@ -2446,10 +2448,11 @@ async fn a_list_played_shuffled_is_answered_before_the_queue_gives_up_waiting() 
             let task = tokio::task::spawn_local(async move {
                 session(rpc, state, &mut screen).await;
             });
-            // The status read on connect.
-            lms.gate.add_permits(1);
+            // What is read on connect is answered at once, nothing after it.
+            lms.gate.add_permits(100);
             state_tx.send_replace(connected(None));
             settle().await;
+            lms.gate.forget_permits(100);
             commands.send(shuffled(1)).await.unwrap();
             tokio::task::spawn_local(nine_seconds_each(lms.clone(), 2));
             tokio::time::sleep(SHUFFLED_BY - Duration::from_secs(1)).await;
@@ -2458,9 +2461,13 @@ async fn a_list_played_shuffled_is_answered_before_the_queue_gives_up_waiting() 
             tokio::time::sleep(ANSWER_LOST - SHUFFLED_BY).await;
             settle().await;
             // Loaded: only the order it plays in was not read.
-            assert_eq!(answers(&posted), [(1, Ok(LmsReply::Done))]);
+            assert_eq!(
+                answers(&posted),
+                [(1, Ok(LmsReply::Done))],
+                "{:?}",
+                lms.sent.borrow()
+            );
 
-            // The read left unanswered holds one more permit.
             commands.send(shuffled(2)).await.unwrap();
             tokio::time::sleep(ANSWER_LOST).await;
             assert_eq!(answers(&posted)[1..], [(2, Err(LmsFailure::TimedOut))]);

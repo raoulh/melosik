@@ -297,6 +297,7 @@ export component AppWindow inherits Window {
     callback pick-open(int);
     callback pick-back;
     callback pick-retry;
+    callback pick-slow;
     callback pick-scrolled(int, int);
     in property <QueueData> queue-data;
     in property <[QueueRow]> queue-rows;
@@ -446,6 +447,7 @@ export component AppWindow inherits Window {
     callback browse-back;
     callback browse-toggle;
     callback browse-retry;
+    callback browse-slow;
     callback browse-scrolled(int, int);
     callback queue-play(int);
     callback queue-retry;

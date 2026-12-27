@@ -539,6 +539,51 @@ fn a_refused_request_shows_the_error_and_retry_asks_again() {
 }
 
 #[test]
+fn a_slow_list_says_so_while_it_is_asked_again_and_comes() {
+    let rig = Rig::new();
+    rig.home();
+    rig.ui.invoke_browse_open_home(1);
+    let second = std::time::Duration::from_secs(1);
+    crate::render::advance_clock(second * 2);
+    assert_eq!(rig.data().state_sub, "Loading…");
+    let first = rig.last();
+    rig.reply(&first, Err(LmsFailure::TimedOut));
+    assert_ne!(ticket(&rig.last()), ticket(&first), "asked again");
+    assert_eq!(rig.data().state, BrowseState::Loading);
+    crate::render::advance_clock(second * 2);
+    assert_eq!(rig.data().state_sub, "The server is slow to answer");
+    let again = rig.last();
+    rig.reply(&again, Err(LmsFailure::TimedOut));
+    assert_eq!(rig.data().state_sub, "The server is slow to answer");
+    let last = rig.last();
+    rig.reply(&last, Ok(LmsReply::Menu(page(0, 5))));
+    assert_eq!(rig.data().state, BrowseState::Ready);
+
+    // The next list waits from its own start.
+    rig.ui.invoke_browse_back();
+    rig.ui.invoke_browse_open_home(1);
+    assert_eq!(rig.data().state_sub, "Loading…");
+}
+
+#[test]
+fn a_list_left_before_it_came_is_taken_back() {
+    let rig = Rig::new();
+    rig.home();
+    rig.ui.invoke_browse_open_home(1);
+    let left = rig.last();
+    rig.ui.invoke_browse_back();
+    let drop = UiCommand::Drop(ticket(&left));
+    assert!(rig.sink.sent.borrow().contains(&drop));
+
+    rig.ui.invoke_browse_open_home(1);
+    let left = rig.last();
+    rig.sink.full.set(true);
+    rig.ui.invoke_browse_back();
+    let drop = UiCommand::Drop(ticket(&left));
+    assert!(!rig.sink.sent.borrow().contains(&drop));
+}
+
+#[test]
 fn empty_favorites_and_an_empty_level_say_so() {
     let rig = Rig::new();
     rig.home();
@@ -618,7 +663,7 @@ fn what_a_reachable_server_says_stays_off_the_screen() {
     let rig = Rig::new();
     rig.radios(300);
     rig.ui.invoke_browse_scrolled(150, 8);
-    rig.reply(&rig.last(), Err(LmsFailure::Expired));
+    rig.reply(&rig.last(), Err(LmsFailure::Busy));
     let data = rig.data();
     assert_eq!(data.state, BrowseState::Ready);
     assert_eq!(
@@ -679,7 +724,7 @@ fn a_row_with_only_a_do_runs_it_on_a_tap() {
         ("Couldn’t do that", "")
     );
     rig.ui.invoke_browse_open(1);
-    rig.reply(&rig.last(), Err(LmsFailure::Expired));
+    rig.reply(&rig.last(), Err(LmsFailure::Busy));
     assert_eq!(rig.data().banner_title, "Couldn’t do that");
 
     let rig = Rig::new();
@@ -1667,9 +1712,7 @@ fn a_list_whose_reading_is_refused_stays_under_the_banner() {
     let rows = screen.rig.rows();
     screen.reread();
     let sent = screen.sent();
-    screen
-        .rig
-        .reply(&screen.rig.last(), Err(LmsFailure::Expired));
+    screen.rig.reply(&screen.rig.last(), Err(LmsFailure::Busy));
     screen.draw();
     assert!(screen.rig.rows() == rows);
     let data = screen.rig.data();

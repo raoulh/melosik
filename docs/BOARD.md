@@ -1041,8 +1041,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     discharge;
   - a gauge plugged in after the start is not bound by the kernel: nothing asks for it.
 - About, left out of SQ-141 (`scratch/SQ-141/pr.md`):
-  - the notices of the Rust crates (MIT, Apache-2.0, BSD, ISC, Unicode-3.0) are asked for with a
-    binary and are not shown, nor is a row for `libgcc_s`: SQ-153, before the first published image;
+  - no row for `libgcc_s`; the notices of the Rust crates are not shown, their file comes with the
+    binary (SQ-153);
   - the paragraphs of a licence are wrapped to the page, their ornamental rules shortened.
 - Idle turn-off, left out of SQ-143 (`scratch/SQ-143/pr.md`):
   - the behaviour in a sync group is read in the sources of LMS, not tried on the bench;
@@ -1056,6 +1056,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `i2c-scan` still needs the amp first, for good; so does the jumper wiring;
   - Amp4: whether it answers on I2C without clocks, and a new reference for its standby current;
   - guards on the bridge code need a change of `bin/lib/mut_json.py`, limited to `src/app`.
+- Licence notices, left out of SQ-153, before the first published image:
+  - the kernel, U-Boot, the Wi-Fi driver and its firmware are built outside Buildroot: `make legal-info`
+    does not list them, and it was never run for the rest of the image;
+  - the bridge firmware has no notices file;
+  - the Rust standard library, and texts a crate keeps outside its root and `LICENSES/`, are absent;
+  - the build covers the whole workspace, the notices only `-p melosik`: a feature enabled by a tool of
+    the workspace could link a crate the file does not name, and `--check` would not see it, since it
+    compares the script with itself.
 - `src/app/deny.toml` ignores RUSTSEC-2026-0724 (`zbus`, desktop only): remove the entry when Slint
   takes `zbus` 6.9 or later. Look at each Slint release.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):

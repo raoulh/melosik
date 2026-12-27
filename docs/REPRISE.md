@@ -236,9 +236,9 @@ State as of 2026-12-27.
   Off, a touch turns the player on; it turns itself off when nothing plays for 5 minutes (SQ-143).
   Its own view comes with SQ-144: [software/ui.md](software/ui.md#turn-off-when-idle).
   The app reads and changes the zone, the network time and the clock of its device, and an alarm on
-  the screen rings after such a change, but for two rare cases it names (SQ-139); its pages come
-  with SQ-142:
-  [software/architecture.md](software/architecture.md), [software/alarm.md](software/alarm.md).
+  the screen rings after such a change, but for the two rare cases named in
+  [software/alarm.md](software/alarm.md#time-and-rtc) (SQ-139); its pages come with SQ-142:
+  [software/architecture.md](software/architecture.md).
   Each binary comes with the licence notices of its Rust libraries, made from `Cargo.lock` (SQ-153):
   [software/system.md](software/system.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is

@@ -258,6 +258,25 @@ fn the_page_comes_before_its_tracks_and_its_cover() {
 }
 
 #[test]
+fn a_slow_list_says_so_under_its_header() {
+    let rig = Rig::new();
+    let first = rig.opening(row(OpenedKind::Album, false));
+    let second = std::time::Duration::from_secs(1);
+    crate::render::advance_clock(second * 2);
+    assert!(!rig.data().slow);
+    rig.reply(&first, Err(LmsFailure::TimedOut));
+    assert_ne!(ticket(&rig.last()), ticket(&first), "asked again");
+    crate::render::advance_clock(second * 2);
+    let data = rig.data();
+    assert!(data.slow && head(&rig).shown);
+    assert_eq!(data.state_sub, "The server is slow to answer");
+
+    rig.reply(&rig.last(), Ok(LmsReply::Menu(tracks(0, 13))));
+    let data = rig.data();
+    assert_eq!((data.state, data.slow), (BrowseState::Ready, false));
+}
+
+#[test]
 fn a_cover_already_prepared_comes_with_the_page_and_a_late_one_is_dropped() {
     let rig = Rig::new();
     rig.thumbs.ready.borrow_mut().push(cover());

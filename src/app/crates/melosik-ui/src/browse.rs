@@ -197,9 +197,9 @@ struct Level {
 }
 
 /// How many times a page the server was too slow to give is asked again by itself.
-const RETRIES: u32 = 2;
+pub(crate) const RETRIES: u32 = 2;
 
-fn too_slow(failure: &LmsFailure) -> bool {
+pub(crate) fn too_slow(failure: &LmsFailure) -> bool {
     matches!(failure, LmsFailure::TimedOut | LmsFailure::Expired)
 }
 

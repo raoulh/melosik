@@ -255,7 +255,9 @@ export component AppWindow inherits Window {
         && ((root.page == Page.now-playing && root.now.state == NowState.loading
                 && !root.now.error-shown)
             || (root.page == Page.browse && root.browse-data.state == BrowseState.loading
-                && !root.browse-data.banner && !root.browse-head.shown)
+                && !root.browse-data.banner
+                && (!root.browse-head.shown || root.browse-data.slow))
+            || (root.page == Page.queue && root.queue-data.slow && !root.queue-data.banner)
             || (root.page == Page.server && root.server.stage == ServerStage.state
                 && root.server.icon == ServerIcon.spinner)
             || (root.page == Page.network && root.network.stage == NetworkStage.state
@@ -466,6 +468,8 @@ export component AppWindow inherits Window {
     callback queue-touched;
     // The server never told the queue an edit was to give.
     callback queue-overdue;
+    // The queue shown waits for long.
+    callback queue-slow;
     // The queue has given up a wait: what depended on it may follow.
     callback queue-gave-up;
     callback queue-clear-cancel;
@@ -669,6 +673,7 @@ export component AppWindow inherits Window {
                 width: root.side;
                 height: root.side;
                 data: root.queue-data;
+                still: root.menu-open || root.ringing || root.sliding || root.sheet-open;
                 rows: root.queue-rows;
                 first: root.queue-first;
                 backdrop: root.backdrop;

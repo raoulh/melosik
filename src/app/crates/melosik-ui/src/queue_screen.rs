@@ -11,7 +11,7 @@ use melosik_core::{
 };
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 
-use crate::browse_screen::{MAX_ROWS, Thumbnails};
+use crate::browse_screen::{MAX_ROWS, SLOW_AFTER, Thumbnails};
 use crate::covers::{Arrived, Covers};
 use crate::queue::{Change, HeldChange, Outcome, Queue, Status, Wait};
 use crate::sheet::QueueAct;
@@ -70,6 +70,11 @@ pub struct QueueScreen {
     settles: slint::Timer,
     /// The wait `settles` bounds.
     watched: Option<(Wait, u64)>,
+    /// Whether the page shown waits for its first rows.
+    waiting: bool,
+    /// It has waited so long that the server is said slow.
+    slow: bool,
+    late: slint::Timer,
     /// Under "Server unreachable": the host and the next attempt.
     server: String,
     /// Whether something changed while a page slid, not shown yet.
@@ -100,6 +105,9 @@ impl QueueScreen {
             left_alone: slint::Timer::default(),
             settles: slint::Timer::default(),
             watched: None,
+            waiting: false,
+            slow: false,
+            late: slint::Timer::default(),
             server: String::new(),
             stale: false,
             placed: false,
@@ -277,6 +285,7 @@ impl QueueScreen {
                 self.failed = None;
                 self.placed = false;
                 self.queue.leave();
+                self.drop_left();
                 self.watch(ui);
                 self.covers.leave();
                 self.show(ui);
@@ -350,6 +359,8 @@ impl QueueScreen {
                 self.fails(outcome);
             }
         }
+        // The page that was read would make the command wait.
+        self.drop_left();
         self.show(ui);
     }
 
@@ -477,6 +488,40 @@ impl QueueScreen {
                     ui.invoke_queue_overdue();
                 }
             });
+    }
+
+    fn drop_left(&mut self) {
+        if let Some(command) = self.queue.take_left()
+            && self.sink.send(command).is_err()
+        {
+            tracing::debug!("a queue page left is read all the same");
+        }
+    }
+
+    /// Asking the page again by itself does not start the wait over.
+    fn watch_page(&mut self, ui: &AppWindow) {
+        let waits = self.queue.waits();
+        if waits == self.waiting {
+            return;
+        }
+        self.waiting = waits;
+        self.slow = false;
+        if !waits {
+            self.late.stop();
+            return;
+        }
+        let weak = ui.as_weak();
+        self.late
+            .start(slint::TimerMode::SingleShot, SLOW_AFTER, move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_queue_slow();
+                }
+            });
+    }
+
+    fn slow(&mut self, ui: &AppWindow) {
+        self.slow = self.waiting;
+        self.show(ui);
     }
 
     fn overdue(&mut self, ui: &AppWindow) {
@@ -725,6 +770,7 @@ impl QueueScreen {
     /// A refused request is marked failed and not asked again until a retry or a scroll, so
     /// this ends. Nothing is asked while a page or a sheet moves: its end comes here again.
     fn pump(&mut self, ui: &AppWindow) {
+        self.drop_left();
         if moving(ui) {
             return;
         }
@@ -753,6 +799,7 @@ impl QueueScreen {
     /// Nothing changes on a page that slides or under a sheet that moves; `page_shown` and
     /// `settle` show it all.
     fn show(&mut self, ui: &AppWindow) {
+        self.watch_page(ui);
         ui.set_order_held(!self.can_shuffle());
         self.stale = moving(ui);
         if self.stale {
@@ -768,6 +815,10 @@ impl QueueScreen {
         let none = || (String::new(), String::new(), String::new());
         let (state, (state_title, state_sub, state_action)) = match &status {
             Status::Ready => (QueueState::Ready, none()),
+            Status::Loading if self.slow => {
+                let sub = self.label(Label::SlowServer);
+                (QueueState::Loading, (String::new(), sub, String::new()))
+            }
             Status::Loading => (QueueState::Loading, none()),
             Status::Empty => (
                 QueueState::Empty,
@@ -807,6 +858,7 @@ impl QueueScreen {
             state_title: state_title.into(),
             state_sub: state_sub.into(),
             state_action: state_action.into(),
+            slow: self.slow && status == Status::Loading,
             banner: !banner_title.is_empty(),
             banner_title: banner_title.into(),
             banner_sub: banner_sub.into(),
@@ -1005,6 +1057,8 @@ pub fn wire_queue(ui: &AppWindow, mut screen: QueueScreen) -> Rc<RefCell<QueueSc
             ui.invoke_queue_gave_up();
         }
     });
+    let w = with.clone();
+    ui.on_queue_slow(move || w(&|s, ui| s.slow(ui)));
     let w = with.clone();
     ui.on_queue_clear_cancel(move || w(&|s, ui| s.let_go(ui)));
     let w = with.clone();

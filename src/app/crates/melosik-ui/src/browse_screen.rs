@@ -37,7 +37,7 @@ pub const MAX_ROWS: u32 = 50_000;
 const KNOWN_SOURCES: usize = 32;
 
 /// A list that waits longer says the server is slow.
-const SLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+pub(crate) const SLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Where a level was left: a position, its rows are the level's own.
 #[derive(Clone, Copy)]
@@ -619,7 +619,7 @@ impl BrowseScreen {
             });
     }
 
-    fn slow(&mut self, ui: &AppWindow) {
+    pub(crate) fn slow(&mut self, ui: &AppWindow) {
         self.slow = self.waiting.is_some();
         self.show(ui);
     }
@@ -761,6 +761,7 @@ impl BrowseScreen {
             state_title: state_title.into(),
             state_sub: state_sub.into(),
             state_action: state_action.into(),
+            slow: self.slow && status == Status::Loading,
             banner: !banner_title.is_empty(),
             banner_title: banner_title.into(),
             banner_sub: banner_sub.into(),

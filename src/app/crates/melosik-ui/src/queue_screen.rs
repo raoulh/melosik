@@ -28,7 +28,7 @@ const MOVE_LEFT_ALONE: Duration = Duration::from_secs(60);
 pub(crate) const EDIT_SETTLES: Duration = Duration::from_secs(3);
 
 /// The answer of a command sent elsewhere: past what it may wait to be sent, then LMS to answer.
-pub(crate) const ANSWER_LOST: Duration = Duration::from_secs(25);
+pub const ANSWER_LOST: Duration = Duration::from_secs(25);
 
 /// What the queue holds a track for.
 #[derive(Clone, Debug, Default, PartialEq)]

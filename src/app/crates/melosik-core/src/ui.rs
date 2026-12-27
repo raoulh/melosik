@@ -118,9 +118,9 @@ pub enum AmbientView {
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiCommand {
     Lms(LmsRequest),
-    /// The item menu this ticket asked is closed: its request is not waited for any more, and
-    /// gets no answer.
-    DropItemMenu(Ticket),
+    /// What this ticket asked is left. An item menu is not waited for any more; a page of a
+    /// list is not asked if its request still waits to be sent. Neither gets an answer then.
+    Drop(Ticket),
     /// Retry on "Server unreachable": skip the rest of the reconnect wait.
     Reconnect,
     /// Someone uses the screen: it stays lit, or lights up at night.

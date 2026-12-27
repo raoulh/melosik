@@ -37,7 +37,7 @@ impl CommandSink for Sink {
         }
         match cmd {
             UiCommand::Lms(request) => self.sent.borrow_mut().push(request),
-            UiCommand::DropItemMenu(ticket) => self.dropped.borrow_mut().push(ticket),
+            UiCommand::Drop(ticket) => self.dropped.borrow_mut().push(ticket),
             _ => {}
         }
         Ok(())

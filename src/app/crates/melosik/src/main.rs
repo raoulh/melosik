@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime};
 
 use melosik::art::{self, ArtHandle, ArtThread};
-use melosik::commands::{COMMAND_QUEUE, CommandQueue};
+use melosik::commands::{COMMAND_QUEUE, CommandQueue, Dropped};
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::milestones::{self, Milestones};
@@ -274,7 +274,7 @@ fn run(
         );
         let (turns, turns_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
-        let (drop_menu, dropped_menu) = watch::channel(0);
+        let (tell_dropped, dropped) = watch::channel(Dropped::default());
         let (tell_alarm, news) = alarm::server_news();
         let tell_choice = tell_alarm.clone();
         let link = alarm::AlarmLink {
@@ -323,7 +323,7 @@ fn run(
                 standby,
             },
             turns_rx,
-            Commands::new(to_lms_rx, LMS_TIMEOUT).dropping(dropped_menu),
+            Commands::new(to_lms_rx, LMS_TIMEOUT).dropping(dropped),
         ));
         let (to_settings, changes) = mpsc::channel(settings::CHANGE_QUEUE);
         let known = settings::Known::new(
@@ -370,7 +370,7 @@ fn run(
             activity.clone(),
         )
         .with_network(to_network.clone())
-        .with_dropped_menu(drop_menu)
+        .with_dropped(tell_dropped)
         .with_server(to_server)
         .with_power(power);
         let post = bridge.clone();

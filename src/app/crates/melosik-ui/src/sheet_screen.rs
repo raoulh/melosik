@@ -170,7 +170,7 @@ impl SheetScreen {
 
     fn drop_menu(&self, asked: Option<Ticket>) {
         if let Some(ticket) = asked
-            && self.sink.send(UiCommand::DropItemMenu(ticket)).is_err()
+            && self.sink.send(UiCommand::Drop(ticket)).is_err()
         {
             tracing::debug!("ui: item menu not dropped");
         }

@@ -264,8 +264,7 @@ impl ItemMenuRequests {
         }
     }
 
-    /// The request still awaited, for [`crate::UiCommand::DropItemMenu`]: LMS performs one
-    /// command at a time, and the next key would wait for this one.
+    /// The request still awaited, for [`crate::UiCommand::Drop`].
     #[must_use]
     pub fn close(&mut self) -> Option<Ticket> {
         self.awaited.take()

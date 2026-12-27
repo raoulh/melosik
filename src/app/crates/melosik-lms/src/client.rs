@@ -2,6 +2,7 @@
 //! construction; no public method takes another one, so no command can reach another player.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use melosik_core::{
     AlarmSpec, LmsAction, Mac, MenuCommand, MenuOf, NowPlaying, QueueSaved, Repeat, Shuffle,
@@ -27,6 +28,10 @@ const ALARM_SOUND_PAGES: usize = 10;
 const PLAYLIST_PAGE: usize = 100;
 /// Bounds the reading against a server whose count never ends it.
 const PLAYLIST_PAGES: usize = 100;
+
+/// Some servers take a minute to give the menu of a track: docs/software/lms.md, "Menu of an
+/// item".
+const ITEM_MENU_WAIT: Duration = Duration::from_secs(90);
 
 /// LMS writes 36 characters; the uuid is kept in a file.
 const UUID_MAX: usize = 128;
@@ -87,44 +92,55 @@ impl<T: Transport> Client<T> {
         &self.transport
     }
 
-    async fn call(&self, target: Target, args: Vec<String>) -> Result<Value, RpcError> {
+    async fn call(
+        &self,
+        target: Target,
+        args: Vec<String>,
+        wait: Option<Duration>,
+    ) -> Result<Value, RpcError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let player = match target {
             Target::Player => self.player.to_string(),
             Target::Server => String::new(),
         };
         let body = json!({"id": id, "method": "slim.request", "params": [player, args]});
-        let reply = self
-            .transport
-            .post(JSONRPC_PATH, body.to_string().into_bytes())
-            .await?;
+        let body = body.to_string().into_bytes();
+        let reply = match wait {
+            Some(wait) => self.transport.post_within(JSONRPC_PATH, body, wait).await,
+            None => self.transport.post(JSONRPC_PATH, body).await,
+        }?;
         parse_reply(&reply, id)
     }
 
     /// A command for the local player, e.g. `["mixer", "volume", "+5"]`.
     pub async fn player_request(&self, args: Vec<String>) -> Result<Value, RpcError> {
-        self.call(Target::Player, args).await
+        self.call(Target::Player, args, None).await
     }
 
     /// The order is set first: LMS keeps the track playing in front of the queue it shuffles, so
     /// a list loaded before would always start with its first track.
-    async fn play_shuffled(&self, command: &MenuCommand) -> Result<Reply, RpcError> {
+    pub async fn load_shuffled(&self, command: &MenuCommand) -> Result<(), RpcError> {
         let load = menu_args(command, 0, 0, None).ok_or(RpcError::MissingInput)?;
         let shuffle = action_args(&LmsAction::SetShuffle(Shuffle::Tracks))?;
         self.player_request(shuffle).await?;
         refused(&self.player_request(load).await?)?;
-        // Random Play refuses the order and answers success all the same.
+        Ok(())
+    }
+
+    /// Whether a list just loaded shuffled plays so: Random Play refuses the order and answers
+    /// success all the same.
+    pub async fn order_played(&self) -> Reply {
         let order = self
             .player_request(strings(&["playlist", "shuffle", "?"]))
             .await;
-        Ok(match order {
+        match order {
             Ok(order) if field_u32(&order, "_shuffle") != Some(1) => Reply::InOrder,
             Ok(_) => Reply::Done,
             Err(error) => {
                 tracing::warn!(%error, "order of the list played not read");
                 Reply::Done
             }
-        })
+        }
     }
 
     async fn save_queue(&self, name: &str, replace: bool) -> Result<QueueSaved, RpcError> {
@@ -212,7 +228,7 @@ impl<T: Transport> Client<T> {
 
     /// A command that concerns the server and no player, e.g. `["serverstatus", "0", "50"]`.
     pub async fn server_request(&self, args: Vec<String>) -> Result<Value, RpcError> {
-        self.call(Target::Server, args).await
+        self.call(Target::Server, args, None).await
     }
 
     /// What tells this server from another, whatever its address. `None`: it has none.
@@ -449,10 +465,12 @@ impl<T: Transport> Client<T> {
             return self.save_queue(name, *replace).await.map(Reply::QueueSaved);
         }
         if let LmsAction::PlayShuffled(command) = action {
-            return self.play_shuffled(command).await;
+            self.load_shuffled(command).await?;
+            return Ok(self.order_played().await);
         }
         let args = action_args(action)?;
-        let result = self.player_request(args).await?;
+        let wait = matches!(action, LmsAction::ItemMenu(_)).then_some(ITEM_MENU_WAIT);
+        let result = self.call(Target::Player, args, wait).await?;
         Ok(match action {
             LmsAction::RootMenu { start, .. } => {
                 Reply::Menu(menu_from_slimbrowse(&result, *start)?)
@@ -665,6 +683,8 @@ mod tests {
     pub(crate) struct FakeTransport {
         pub sent: RefCell<Vec<(String, Value)>>,
         pub replies: RefCell<VecDeque<Result<Option<Value>, TransportError>>>,
+        /// Of the posts that have a wait of their own.
+        pub waits: RefCell<Vec<Duration>>,
     }
 
     impl Transport for FakeTransport {
@@ -685,6 +705,16 @@ mod tests {
                     .into_bytes()),
             };
             ready(reply)
+        }
+
+        fn post_within(
+            &self,
+            path: &str,
+            body: Vec<u8>,
+            wait: Duration,
+        ) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+            self.waits.borrow_mut().push(wait);
+            self.post(path, body)
         }
 
         fn get(
@@ -812,6 +842,12 @@ mod tests {
         let Reply::ItemMenu(menu) = block(client.perform(&LmsAction::ItemMenu(of))).unwrap() else {
             panic!("not a menu");
         };
+        block(client.perform(&LmsAction::Pause)).unwrap();
+        assert_eq!(
+            *client.transport().waits.borrow(),
+            [ITEM_MENU_WAIT],
+            "of the menu only"
+        );
         let mut requests = ItemMenuRequests::default();
         let run = |command: &MenuCommand, requests: &mut ItemMenuRequests| {
             block(client.perform(&requests.run(command).action)).unwrap()

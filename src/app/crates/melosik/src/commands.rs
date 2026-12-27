@@ -15,6 +15,7 @@ use tokio::time::Instant;
 
 use crate::alarm;
 use crate::night::Activity;
+use crate::power::PowerPress;
 
 /// LMS commands waiting behind the one in flight: room for a burst of taps during a slow
 /// request; past it the screen says busy rather than LMS replaying a stale backlog later.
@@ -38,6 +39,7 @@ pub struct CommandQueue {
     network: Option<mpsc::Sender<NetworkCommand>>,
     dropped_menu: watch::Sender<u64>,
     server: Option<mpsc::Sender<ServerCommand>>,
+    power: Option<mpsc::Sender<PowerPress>>,
     knob: Arc<AtomicBool>,
     activity: Arc<Activity>,
 }
@@ -61,6 +63,7 @@ impl CommandQueue {
             network: None,
             dropped_menu: watch::Sender::default(),
             server: None,
+            power: None,
             knob,
             activity,
         }
@@ -83,6 +86,14 @@ impl CommandQueue {
     /// `None` without a screen: nothing chooses a server.
     pub fn with_server(self, server: Option<mpsc::Sender<ServerCommand>>) -> Self {
         Self { server, ..self }
+    }
+
+    /// Where the standby asked on the screen goes, with the presses of the button.
+    pub fn with_power(self, power: mpsc::Sender<PowerPress>) -> Self {
+        Self {
+            power: Some(power),
+            ..self
+        }
     }
 }
 
@@ -113,6 +124,10 @@ impl CommandSink for CommandQueue {
             },
             UiCommand::Server(command) => match &self.server {
                 Some(server) => offer(server, command),
+                None => Ok(()),
+            },
+            UiCommand::Standby(on) => match &self.power {
+                Some(power) => offer(power, PowerPress::On(!on)),
                 None => Ok(()),
             },
             UiCommand::TakeKnob(taken) => {
@@ -366,7 +381,20 @@ mod tests {
     fn commands_without_a_handler_are_dropped() {
         let (queue, mut lms, mut alarm) = queue(4);
         queue.send(UiCommand::Standby(true)).unwrap();
+        queue.send(UiCommand::Backlight(50)).unwrap();
         assert!(lms.try_recv().is_err());
         assert!(alarm.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_standby_asked_on_the_screen_is_a_power_by_its_value() {
+        let (none, _lms, _alarm) = queue(1);
+        let (power, mut presses) = mpsc::channel(2);
+        let queue = none.with_power(power);
+        queue.send(UiCommand::Standby(true)).unwrap();
+        queue.send(UiCommand::Standby(false)).unwrap();
+        assert_eq!(queue.send(UiCommand::Standby(false)), Err(Busy));
+        assert_eq!(presses.try_recv(), Ok(PowerPress::On(false)));
+        assert_eq!(presses.try_recv(), Ok(PowerPress::On(true)));
     }
 }

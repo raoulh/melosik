@@ -212,6 +212,22 @@ fn stream_waits_under_the_alarm_sound_and_resumes_in_its_own_format() {
 }
 
 #[test]
+fn a_stop_from_the_server_leaves_the_alarm_sound_playing() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let _p = r.stream(start(raw_le(), true), &long(4), true).unwrap();
+    r.until(&PlayerEvent::TrackStarted);
+    r.cmd(PlayerCommand::PlayLocal(dc(1000)));
+    let before = r.out.samples().len();
+    steps(&mut r, 2);
+    r.cmd(PlayerCommand::Stop);
+    let stopped = r.out.samples().len();
+    steps(&mut r, 4);
+    let s = r.out.samples();
+    assert!(before < stopped && stopped < s.len());
+    assert!(s[before..].iter().all(|&v| v == LEVEL / 2));
+}
+
+#[test]
 fn stream_starting_under_the_alarm_sound_keeps_the_output() {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     r.cmd(PlayerCommand::PlayLocal(dc(1000)));

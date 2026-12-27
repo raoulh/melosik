@@ -52,7 +52,7 @@ impl Model {
     /// Whether the knob moves the cursor. The ring screen, the night clock and
     /// a confirmation cover the keyboard.
     pub fn keyboard_knob(&self) -> bool {
-        self.keyboard().is_some() && !self.ringing() && !self.asleep && !self.playlist.asking()
+        self.keyboard().is_some() && !self.ringing() && !self.at_rest() && !self.playlist.asking()
     }
 
     /// The key at `index` of the page shown: the request it sends, for the primary key. The

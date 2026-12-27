@@ -87,10 +87,16 @@ pub struct SettingsView {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BatteryView;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AmbientView {
-    /// The night Clock is on: dark, and nobody has touched the screen for a while.
-    pub asleep: bool,
+/// What the hour and the standby ask of the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AmbientView {
+    /// The page someone uses.
+    #[default]
+    Awake,
+    /// Standby by day.
+    DayClock,
+    /// Dark, and nobody has touched the screen for a while.
+    NightClock,
 }
 
 /// UI thread → io thread.

@@ -33,6 +33,8 @@ use serde::Deserialize;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::night::Activity;
+use crate::power::PowerPress;
 use crate::server::{NAME_WAIT, http_port};
 use crate::{Blocking, READ_TIMEOUT};
 
@@ -272,6 +274,12 @@ impl TellAlarm {
         self.tell(AlarmInput::Asked);
     }
 
+    /// A power command is about to be sent, or just has its answer: the server ends its own
+    /// alarm on any of them, even snoozed.
+    pub fn power_asked(&self) {
+        self.tell(AlarmInput::PowerAsked);
+    }
+
     fn changed(&self, input: AlarmInput) {
         let mut changes = self.changes();
         *changes += 1;
@@ -492,9 +500,36 @@ pub async fn zones<F>(
     }
 }
 
-/// The snooze bar snoozes; the standby button stops a ring and is a no-op for the alarm
-/// otherwise.
-pub fn from_event(event: &HalEvent) -> Option<AlarmInput> {
+/// What the standby button does: it stops the alarm that rings and nothing else, or it switches
+/// the power. A snooze is left alone, the alarm must still ring at its end.
+pub struct StandbyButton {
+    pub ringing: watch::Receiver<Option<Ringing>>,
+    pub power: mpsc::Sender<PowerPress>,
+    /// True in standby.
+    pub standby: watch::Receiver<bool>,
+    pub activity: Arc<Activity>,
+}
+
+impl StandbyButton {
+    /// What the alarm is told, if anything. Leaving the standby lights the screen as a touch
+    /// would; entering it must not, or the day Clock would stay lit at night.
+    fn pressed(&self) -> Option<AlarmInput> {
+        let rings = self.ringing.borrow().is_some();
+        if rings || *self.standby.borrow() {
+            self.activity.touched();
+        }
+        if rings {
+            return Some(AlarmInput::Stop);
+        }
+        if self.power.try_send(PowerPress::Toggle).is_err() {
+            tracing::warn!("power: busy, standby button dropped");
+        }
+        None
+    }
+}
+
+/// The snooze bar snoozes; the standby button is [`StandbyButton`].
+fn from_event(event: &HalEvent, standby: &StandbyButton) -> Option<AlarmInput> {
     match event {
         HalEvent::Button {
             id: ButtonId::Snooze,
@@ -503,7 +538,7 @@ pub fn from_event(event: &HalEvent) -> Option<AlarmInput> {
         HalEvent::Button {
             id: ButtonId::Standby,
             pressed: true,
-        } => Some(AlarmInput::Stop),
+        } => standby.pressed(),
         _ => None,
     }
 }
@@ -521,12 +556,13 @@ pub fn from_command(command: &UiCommand) -> Option<AlarmInput> {
 pub async fn buttons(
     inputs: Vec<Box<dyn InputSource>>,
     alarm: mpsc::Sender<AlarmInput>,
+    standby: StandbyButton,
     mut also: impl FnMut(&HalEvent) + Send,
 ) {
     crate::watch(inputs, move |event| {
         tracing::debug!(?event, "input");
         also(&event);
-        if let Some(input) = from_event(&event)
+        if let Some(input) = from_event(&event, &standby)
             && alarm.try_send(input.clone()).is_err()
         {
             tracing::warn!("alarm: busy, {input:?} dropped");

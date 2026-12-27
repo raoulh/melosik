@@ -1,6 +1,48 @@
 #!/bin/sh
+# Network time. /usr/libexec/melosik/clock turns it on and off.
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+NTPD=/usr/sbin/ntpd
+PID=$ROOT/run/ntpd.pid
+# Written by ntp-rtc once ntpd has set the clock.
+SYNCED=$ROOT/run/ntp-synced
+
+signal() { start-stop-daemon -K -q -p "$PID" -x $NTPD "$@"; }
+
+start() {
+	[ ! -e "$ROOT/data/etc/ntp-disabled" ] || return 0
+	signal -t && return
+	rm -f "$SYNCED" "$PID"
+	start-stop-daemon -S -q -b -m -p "$PID" -x $NTPD -- -n -S /usr/libexec/melosik/ntp-rtc -p pool.ntp.org || return
+	# The number is in the file by now, but ntpd may not have its name yet: a stop that comes at once
+	# would not find it, and an ntpd that comes up after this gives up would set the clock.
+	i=0
+	while ! signal -t; do
+		if [ $i -ge 5 ]; then
+			kill -9 "$(cat "$PID")" 2>/dev/null
+			rm -f "$PID"
+			return 1
+		fi
+		sleep 0.2
+		i=$((i + 1))
+	done
+}
+
+# ntpd acts on the signal once its name lookup ends: about 10 s without a network.
+stop() {
+	signal
+	i=0
+	while signal -t; do
+		[ $i -ne 8 ] || signal -s KILL
+		[ $i -lt 12 ] || return 1
+		sleep 0.2
+		i=$((i + 1))
+	done
+	rm -f "$SYNCED" "$PID"
+}
+
 case "$1" in
-	start) start-stop-daemon -S -q -b -m -p /run/ntpd.pid -x /usr/sbin/ntpd -- -n -S /usr/libexec/melosik/ntp-rtc -p pool.ntp.org ;;
-	stop) start-stop-daemon -K -q -p /run/ntpd.pid ;;
+	start) start ;;
+	stop) stop ;;
 	*) echo "usage: $0 start|stop"; exit 1 ;;
 esac

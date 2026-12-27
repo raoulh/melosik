@@ -27,7 +27,7 @@ pub(super) fn night(theme: NightTheme, language: Language, alarm: bool) -> [UiUp
             ..posted(language)
         }),
         UiUpdate::NextAlarm(next),
-        UiUpdate::Ambient(AmbientView { asleep: true }),
+        UiUpdate::Ambient(AmbientView::NightClock),
     ]
 }
 

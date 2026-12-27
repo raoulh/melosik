@@ -241,6 +241,16 @@ rings at its end.
   one ringing here does not answer it. When that time was not seen (connected during the ring,
   for example), the two cannot be told apart, and the server's alarm is taken for ours. Two
   alarms 30 s apart or less are taken for one: an answer to one also stops the other here.
+- The `power` command ends the server's alarm, even snoozed. Sent by Melosik (standby button, or
+  Play in standby) while the alarm rings or is snoozed here, it is not an answer. The ring goes on:
+  the local sound takes over after the usual silence, unless the music asked with the power plays.
+  The snooze goes on too, and rings with the local sound if the server no longer has its own. The
+  end of the server's alarm is expected for 12 s from the command, then from its answer or its
+  timeout (10 s), and one command explains one end only. A `power` sent by another controller cannot
+  be told from a stop: it ends the ring or the snooze.
+- No press on the power leaves while the alarm rings here, and a power off pressed while LMS is away
+  also waits for the end of the snooze: [lms.md](lms.md#power). One sent
+  before the ring may still be run by LMS during it: the ring goes on, as above.
 - Répéter or Arrêter on Melosik comes back as such a change. It finds the ring already ended,
   and it neither restarts nor ends the snooze. A snooze shorter than 10 s is refused, so that
   this echo, about 1 s late, cannot fall on the second ring.
@@ -267,7 +277,7 @@ silence of the player alone.
 | Control | During an alarm | Outside an alarm |
 |---|---|---|
 | Snooze bar (top) | Répéter | to be defined (proposed: nothing, or toggle the night screen) |
-| Standby button | Arrêter | standby or screen wake |
+| Standby button | Arrêter | standby, on or off ([ui.md](ui.md#standby)) |
 | Knob | alarm sound volume (not yet) | playback volume, click = pause |
 
 Each control comes from the config (evdev or GPIO line, D-15); a control missing from the
@@ -279,10 +289,15 @@ The snooze duration is the server's `alarmSnoozeSeconds`, told in each status, f
 without the server; `alarm.snooze_min` (9 min) serves until the server has told one. Both
 sides then ring again together. Répéter rings again after it; Arrêter ends the ring and a pending
 snooze until the next occurrence, without disabling the alarm. Both do nothing outside a ring.
+The standby button is Arrêter only while it rings, and that press does nothing else: the power stays
+as it was. During a snooze it puts the player in standby or out of it, and the snooze goes on.
 During a snooze, Arrêter is on the Clock
 ([ui.md](ui.md#snooze-on-the-clock)).
 Répéter and Arrêter are also sent to the server (`jivealarm`, [lms.md](lms.md#alarms)) without
 waiting for its answer, so that it snoozes or stops its own alarm.
+
+The alarm rings in standby as with the power on: the local copy and the RTC wake know nothing of
+it. LMS puts the power on for its own alarm, and back off about 1 s after its end.
 
 ### Stop
 

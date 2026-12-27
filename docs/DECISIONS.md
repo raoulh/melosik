@@ -29,6 +29,11 @@ goes down only then. Measured on the board the same day: the charge deduced from
 about 20 points as the charger leaves, so no level shows while charging and the smoothing starts
 again when the source changes.
 
+## D-52 — Standby shows the Clock of the hour (2026-12-26): decided
+When LMS powers the player off, or when the standby button does, the screen shows the Clock: the day
+one by day, the night one at night. The hours of the night are set in Settings. Reason: choice of
+the human, in place of the night Clock at any hour. The screens for the hours come from SQ-133.
+
 ## D-51 — A real layout for wide screens (2026-12-26): decided
 On a screen that is not nearly square, 1024×600 for example, the app shows a square in the middle.
 The human wants it to use the whole width. The mockups come first (SQ-136), then the code, one

@@ -12,6 +12,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use melosik::alarm::{AlarmHandle, AlarmLink, TellAlarm, server_news, spawn};
+use melosik::power::Standby;
 use melosik_alarm::AlarmInput;
 use melosik_core::{
     ActionKind, AlarmSpec, BUILT_IN_SOUND, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuItem, MenuPage,
@@ -290,6 +291,93 @@ async fn pause_resume_stop_and_volume_reach_the_player() {
     until(&c, "stop", EVENT_TIMEOUT, |np| np.mode == PlayMode::Stop).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(flat(&player).await, "the file grows after stop");
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_power_off_silences_the_player_without_a_complaint() {
+    let bench = bench();
+    let mut player = Player::start(&bench, 77);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
+    until(&c, "playback", EVENT_TIMEOUT, playing).await;
+    let started = player.log().len();
+
+    for _ in 0..2 {
+        assert!(
+            grows(&player).await,
+            "the file does not grow with the power on"
+        );
+        request(&c, &["power", "0"]).await;
+        until(&c, "power off", EVENT_TIMEOUT, |np| np.power == Some(false)).await;
+        // The first second drains what the output had already taken.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(flat(&player).await, "the file grows with the power off");
+
+        request(&c, &["power", "1"]).await;
+        until(&c, "resume", EVENT_TIMEOUT, playing).await;
+    }
+    assert!(player.alive());
+    let log = player.log();
+    let bad: Vec<&str> = log[started..]
+        .lines()
+        .filter(|l| l.contains("WARN") || l.contains("ERROR"))
+        .collect();
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// The values of `name` logged so far, in order.
+fn logged(player: &Player, name: &str) -> Vec<String> {
+    let log = plain(&player.log());
+    let name = format!("{name}=");
+    let values = log.lines().map(|l| field(l, &name));
+    values.filter(|v| !v.is_empty()).collect()
+}
+
+async fn logs(player: &Player, name: &str, last: &str) {
+    let deadline = Instant::now() + EVENT_TIMEOUT;
+    while logged(player, name).last().map(String::as_str) != Some(last) {
+        let seen = logged(player, name);
+        assert!(Instant::now() < deadline, "no {name}={last}: {seen:?}");
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_power_of_lms_puts_the_app_in_standby_and_out_of_it() {
+    let bench = bench();
+    let dir = tempfile::tempdir().unwrap();
+    let light = dir.path().join("light");
+    std::fs::create_dir(&light).unwrap();
+    std::fs::write(light.join("max_brightness"), "200\n").unwrap();
+    std::fs::write(light.join("brightness"), "50\n").unwrap();
+    // The night is kept half a day away, for the views to be those of the day.
+    let hour = jiff::Zoned::now().hour();
+    let (from, to) = ((hour + 11) % 24, (hour + 13) % 24);
+    let tables = format!(
+        "[backlight]\npath = {light:?}\n[night]\nfrom = \"{from:02}:00\"\nto = \"{to:02}:00\"\n"
+    );
+    let player = Player::launch(&bench, 79, dir, &tables);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    request(&c, &["power", "1"]).await;
+    logs(&player, "view", "Awake").await;
+
+    for _ in 0..2 {
+        request(&c, &["power", "0"]).await;
+        logs(&player, "standby", "true").await;
+        logs(&player, "view", "DayClock").await;
+        request(&c, &["power", "1"]).await;
+        logs(&player, "standby", "false").await;
+        logs(&player, "view", "Awake").await;
+    }
+
+    let level = std::fs::read_to_string(light.join("brightness")).unwrap();
+    assert_eq!(level.trim(), "200");
+    let kept = std::fs::read_to_string(player.dir.path().join("data/backlight")).unwrap();
+    assert_eq!(kept, "100\n");
 }
 
 #[tokio::test]
@@ -2535,6 +2623,7 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
         thumbs: None,
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
+        standby: Standby::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -2648,6 +2737,7 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         thumbs: None,
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
+        standby: Standby::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -2864,6 +2954,7 @@ async fn a_row_removed_after_a_shuffle_is_the_track_shown_on_it() {
         thumbs: None,
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
+        standby: Standby::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3013,6 +3104,7 @@ async fn a_rename_reaches_lms_at_once_or_when_it_comes_back() {
         thumbs: None,
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
+        standby: Standby::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3125,6 +3217,7 @@ async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
         thumbs: None,
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
+        standby: Standby::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3212,6 +3305,7 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
         thumbs: None,
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
+        standby: Standby::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3350,6 +3444,7 @@ async fn a_library_track_gives_its_levels_while_it_plays_without_an_underrun() {
         thumbs: None,
         waveforms: Some(waves.handle()),
         alarm: melosik::alarm::server_news().0,
+        standby: Standby::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -4195,6 +4290,7 @@ async fn a_player_that_found_no_server_joins_the_one_chosen_on_the_screen() {
         thumbs: None,
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
+        standby: Standby::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;

@@ -190,10 +190,11 @@ fn the_slide_to_a_preview_ends_when_the_night_comes() {
     advance_clock(Duration::from_millis(slide) / 5);
     assert!(ui.get_sliding());
     ui.set_asleep(true);
+    ui.set_at_rest(true);
     advance_clock(Duration::ZERO);
     assert!(!ui.get_sliding());
     ui.set_asleep(false);
-    doze(&ui, &model, false);
+    doze(&ui, &model, AmbientView::Awake);
     assert_eq!(ui.get_page(), Page::NightPreview);
     assert_eq!(shown(&ui), NightTint::Red);
 }
@@ -256,7 +257,7 @@ fn a_touch_or_a_notch_gives_a_preview_five_more_minutes() {
 fn the_night_clock_leaves_the_preview_to_come_back_to() {
     let (ui, model, sink) = opened(1);
     goes_quiet(&sink);
-    doze(&ui, &model, true);
+    doze(&ui, &model, AmbientView::NightClock);
     assert_eq!(ui.get_page(), Page::NightPreview);
     assert_eq!(knob_uses(&sink), [true, false]);
     assert_eq!(reports(&sink, 10), 0);
@@ -264,7 +265,7 @@ fn the_night_clock_leaves_the_preview_to_come_back_to() {
     tap(&ui, USE.0, USE.1);
     assert_eq!(sink.touches.get(), before + 1, "the wake and nothing else");
 
-    doze(&ui, &model, false);
+    doze(&ui, &model, AmbientView::Awake);
     assert_eq!(knob_uses(&sink), [true, false, true]);
     assert_eq!(shown(&ui), NightTint::White);
     assert!(reports(&sink, 290) >= 285);
@@ -274,6 +275,20 @@ fn the_night_clock_leaves_the_preview_to_come_back_to() {
             .iter()
             .all(|c| !matches!(c, UiCommand::Setting(SettingChange::NightTheme(_))))
     );
+}
+
+/// In standby the day Clock covers nothing: the preview would stay on the screen.
+#[test]
+fn the_end_of_the_night_in_standby_leaves_the_preview_for_the_clock() {
+    let (ui, model, sink) = opened(1);
+    doze(&ui, &model, AmbientView::NightClock);
+    assert_eq!(ui.get_page(), Page::NightPreview);
+    doze(&ui, &model, AmbientView::DayClock);
+    advance_clock(Duration::ZERO);
+    assert_eq!(ui.get_page(), Page::Clock);
+    assert_eq!(knob_uses(&sink).last(), Some(&false), "the volume again");
+    let chosen = |c: &UiCommand| matches!(c, UiCommand::Setting(SettingChange::NightTheme(_)));
+    assert!(!sink.sent.borrow().iter().any(chosen));
 }
 
 #[test]

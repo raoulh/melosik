@@ -1,5 +1,6 @@
 use std::sync::mpsc::{Receiver, sync_channel};
 
+use futures_util::FutureExt;
 use melosik_alarm::SavedRing;
 use melosik_core::{BUILT_IN_SOUND, RingSound, ServerAlarmState};
 use melosik_testkit::fake::FakeRtc;
@@ -450,20 +451,67 @@ fn alarm_file_from_a_newer_app_is_kept_and_not_used() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
 }
 
+/// The standby button with an alarm that rings or not, in standby or not.
+fn standby_button(
+    rings: bool,
+    in_standby: bool,
+) -> (StandbyButton, mpsc::Receiver<PowerPress>, Arc<Activity>) {
+    let ringing = rings.then(|| Ringing {
+        id: "a".into(),
+        sound: RingSound::BuiltIn,
+    });
+    let (power, presses) = mpsc::channel(1);
+    let activity = Arc::new(Activity::default());
+    let button = StandbyButton {
+        ringing: watch::channel(ringing).1,
+        power,
+        standby: watch::channel(in_standby).1,
+        activity: activity.clone(),
+    };
+    (button, presses, activity)
+}
+
+fn touched(activity: &Activity) -> bool {
+    activity.seen.notified().now_or_never().is_some()
+}
+
 #[test]
-fn snooze_bar_snoozes_and_standby_stops() {
+fn the_standby_button_stops_a_ring_or_switches_the_power() {
+    let press = HalEvent::Button {
+        id: ButtonId::Standby,
+        pressed: true,
+    };
+    for in_standby in [false, true] {
+        let (button, mut presses, activity) = standby_button(true, in_standby);
+        assert_eq!(from_event(&press, &button), Some(AlarmInput::Stop));
+        assert!(touched(&activity));
+        assert!(presses.try_recv().is_err(), "the ring takes the press");
+
+        let (button, mut presses, activity) = standby_button(false, in_standby);
+        assert_eq!(from_event(&press, &button), None, "a snooze is kept");
+        assert_eq!(touched(&activity), in_standby, "only the way out lights");
+        assert_eq!(presses.try_recv(), Ok(PowerPress::Toggle));
+    }
+    let (button, mut presses, _) = standby_button(false, false);
+    assert_eq!(from_event(&press, &button), None);
+    assert_eq!(from_event(&press, &button), None, "a full queue drops it");
+    assert_eq!(presses.try_recv(), Ok(PowerPress::Toggle));
+    assert!(presses.try_recv().is_err());
+}
+
+#[test]
+fn the_snooze_bar_snoozes_and_the_other_buttons_leave_the_alarm_alone() {
     let press = |id, pressed| HalEvent::Button { id, pressed };
+    let (button, mut presses, _) = standby_button(false, false);
+    let from_event = |event| from_event(&event, &button);
     assert_eq!(
-        from_event(&press(ButtonId::Snooze, true)),
+        from_event(press(ButtonId::Snooze, true)),
         Some(AlarmInput::Snooze)
     );
-    assert_eq!(
-        from_event(&press(ButtonId::Standby, true)),
-        Some(AlarmInput::Stop)
-    );
-    assert_eq!(from_event(&press(ButtonId::Snooze, false)), None);
-    assert_eq!(from_event(&press(ButtonId::Standby, false)), None);
-    assert_eq!(from_event(&press(ButtonId::KnobButton, true)), None);
+    assert_eq!(from_event(press(ButtonId::Snooze, false)), None);
+    assert_eq!(from_event(press(ButtonId::Standby, false)), None);
+    assert_eq!(from_event(press(ButtonId::KnobButton, true)), None);
+    assert!(presses.try_recv().is_err());
     assert_eq!(from_command(&UiCommand::Snooze), Some(AlarmInput::Snooze));
     assert_eq!(from_command(&UiCommand::StopAlarm), Some(AlarmInput::Stop));
     assert_eq!(from_command(&UiCommand::Standby(true)), None);

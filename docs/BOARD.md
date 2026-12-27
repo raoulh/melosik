@@ -102,6 +102,7 @@ task file goes to `archive/tasks/`.
 | [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: author name of About, scan of its QR code (point A1 of `docs/design/ui/round-11.html`) |
 | [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
+| [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -781,8 +782,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     from its status line;
   - an Amp4 at −9.5 dBFS can reach 14 W by its datasheet: measure its level first (`audio.md`);
   - step 17 of the first power-up (Amp4) does not recall `PCM` at −16 dB for a file played from the PC;
-- `lms_bench`, `the_queue_is_moved_removed_and_cleared_by_index`: failed once in the CI on a branch
-  that touches no code (2026-12-24): the short tracks end before the move on a loaded host.
 - Choices of the human in the enclosure, left out of SQ-111:
   - clearances of 1.00 to 1.06 mm on assumed sizes (AMP Pro beside the bridge board, jack twice, feet,
     Luckfox, standby circuit): no margin for the print, to look at again with the measured sizes;
@@ -996,6 +995,12 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     reached while the app starts 2 s after the end of the rise, margin to measure on the board;
   - `bin/README.md`: `image_check` and `update_scripts` do not name the backlight checks (needs a
     proposal).
+- Standby, left out of SQ-134 (reviews in `scratch/SQ-134/`):
+  - `UiCommand::Standby` has no screen that sends it yet: the menu key of D-54 will;
+  - a power off from another controller ends a snooze: ask the human whether they accept it;
+  - in standby the output and the amp stay powered: idle hiss and current to judge on the board;
+  - when the first read of the light fails, the level is written in one go: a jump, not a fade;
+  - a seek in standby in the last seconds of a track can move LMS to the next one.
 - Command that sets the clock, left out of SQ-138 (reviews in `scratch/SQ-138/`):
   - how long the RTC keeps the time without 5 V is not measured: with the network time off and no
     cell, the alarm may shift;
@@ -1032,8 +1037,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a command with a value that is not text or a number is dropped without a log; the arguments are
     cloned for each entry; `has_menu()` clones for a list;
 - Night mode, left out of SQ-84 (reviews in `scratch/SQ-84/`):
-  - an app restarted at night shows the day Clock at 100 % for `idle_s`: start asleep when the
-    first reading, or the window, says night;
   - `backlight.min_percent` above 20 without `night.max_percent` refuses the start (the message
     names both keys): take the larger of the two as the default;
   - `Zoned::now` runs on the io thread at every event; the alarm reads its zone off it;

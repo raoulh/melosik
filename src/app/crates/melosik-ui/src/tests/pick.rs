@@ -421,8 +421,8 @@ fn a_list_already_read_tells_the_category() {
 fn the_picker_closes_with_its_editor() {
     let rig = Rig::new("alarm-edit");
     rig.open();
-    doze(&rig.ui, &rig.model, true);
-    doze(&rig.ui, &rig.model, false);
+    doze(&rig.ui, &rig.model, AmbientView::NightClock);
+    doze(&rig.ui, &rig.model, AmbientView::Awake);
     assert!(!rig.ui.get_editor().open);
     assert!(!rig.ui.get_picking());
     assert_eq!(rig.ui.get_pick_rows().row_count(), 0);

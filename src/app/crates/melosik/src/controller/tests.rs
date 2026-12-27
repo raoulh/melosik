@@ -20,6 +20,8 @@ use super::*;
 use crate::alarm::CopyOwner;
 use crate::waveforms::{Timing, WaveformThread};
 
+mod standby;
+
 const MAC: Mac = Mac([0, 4, 32, 1, 2, 3]);
 /// A track of 5.12 s.
 const STEPS: &[u8] = include_bytes!("../../../melosik-player/tests/fixtures/steps.flac");
@@ -306,6 +308,7 @@ fn commanded(
         thumbs: None,
         waveforms: None,
         alarm: crate::alarm::server_news().0,
+        standby: Standby::default(),
     };
     (screen, posted, (turns_tx, commands_tx))
 }
@@ -1586,7 +1589,7 @@ async fn an_item_menu_and_a_refusal_come_back_composed() {
     let rpc = Client::new(Lms::open(), MAC);
     let mut requests = ItemMenuRequests::default();
     let open = requests.open(MenuOf::Queued { track: 7, index: 0 });
-    let (_, _, result) = run(&rpc, open).await;
+    let (_, _, result) = run(&rpc, open, Ok(())).await;
     let Ok(LmsReply::ItemMenu(menu)) = result else {
         panic!("{result:?}");
     };
@@ -1596,7 +1599,7 @@ async fn an_item_menu_and_a_refusal_come_back_composed() {
         cmd: vec!["playlist".into(), "delete".into(), "0".into()],
         ..MenuCommand::default()
     });
-    let (_, _, result) = run(&rpc, delete).await;
+    let (_, _, result) = run(&rpc, delete, Ok(())).await;
     let Err(LmsFailure::Failed(why)) = result else {
         panic!("{result:?}");
     };
@@ -1853,6 +1856,7 @@ async fn the_alarm_has_what_lms_took_before_the_screen_is_answered() {
             thumbs: None,
             waveforms: None,
             alarm,
+            standby: Standby::default(),
         };
         let (state_tx, state) = watch::channel(LmsState::default());
         let rpc = Client::new(Lms::open(), MAC);

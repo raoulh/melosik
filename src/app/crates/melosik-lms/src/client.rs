@@ -258,6 +258,21 @@ impl<T: Transport> Client<T> {
         self.player_request(strings(&["stop"])).await.map(|_| ())
     }
 
+    /// Off, LMS pauses what plays; on, it may play it again.
+    pub async fn power(&self, on: bool) -> Result<(), RpcError> {
+        let on = if on { "1" } else { "0" };
+        self.player_request(strings(&["power", on]))
+            .await
+            .map(|_| ())
+    }
+
+    /// On without the music LMS would play again by itself: what is asked next says what plays.
+    pub async fn power_on_silently(&self) -> Result<(), RpcError> {
+        self.player_request(strings(&["power", "1", "1"]))
+            .await
+            .map(|_| ())
+    }
+
     /// The player's switch for all its alarms. Only an explicit 0 reads as off: a reply
     /// without the value must not silence the local alarm.
     pub async fn alarms_enabled(&self) -> Result<bool, RpcError> {
@@ -879,6 +894,24 @@ mod tests {
             sent[1].1["params"],
             json!([MAC.to_string(), ["jivealarm", "stop:1"]])
         );
+    }
+
+    #[test]
+    fn power_is_a_command_of_the_player() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        block(client.power(false)).unwrap();
+        block(client.power(true)).unwrap();
+        block(client.power_on_silently()).unwrap();
+        let sent = client.transport().sent.borrow();
+        let expected = [
+            json!(["power", "0"]),
+            json!(["power", "1"]),
+            json!(["power", "1", "1"]),
+        ];
+        assert_eq!(sent.len(), expected.len());
+        for (sent, command) in sent.iter().zip(expected) {
+            assert_eq!(sent.1["params"], json!([MAC.to_string(), command]));
+        }
     }
 
     #[test]

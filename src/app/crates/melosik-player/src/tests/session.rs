@@ -397,6 +397,16 @@ fn setd_reports_and_stores_the_name() {
     );
 }
 
+/// LMS switches the outputs with the power, which stops the stream by itself.
+#[test]
+fn the_power_of_the_outputs_asks_nothing_of_the_player() {
+    let (mut s, _, now) = session();
+    for on in [false, true] {
+        let aude = ServerMessage::Aude { spdif: on, dac: on };
+        assert_eq!(s.on_server(aude, now), []);
+    }
+}
+
 #[test]
 fn player_events_map_to_stat_codes() {
     let (mut s, _, now) = session();

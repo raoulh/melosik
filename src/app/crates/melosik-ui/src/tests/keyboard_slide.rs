@@ -19,7 +19,7 @@ fn ring(on: bool) -> UiUpdate {
 }
 
 fn asleep() -> UiUpdate {
-    UiUpdate::Ambient(AmbientView { asleep: true })
+    UiUpdate::Ambient(AmbientView::NightClock)
 }
 
 /// The answer of LMS to the name last asked.
@@ -36,7 +36,7 @@ fn saved(sink: &Sink) -> UiUpdate {
 }
 
 /// Settings, its Player row just tapped: the keyboard on its way in.
-fn entering() -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+pub(super) fn entering() -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
     let (ui, model, sink) = alarms_with_sink("settings");
     let (x, y) = settings_row(&ui, Setting::Player);
     tap(&ui, x, y);

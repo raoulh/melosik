@@ -293,7 +293,10 @@ fn the_page_under_a_sheet_takes_no_touch_and_its_veil_closes_it() {
 fn an_alarm_or_the_night_closes_the_sheet() {
     for act in [
         (|ui| ui.set_ringing(true)) as fn(&AppWindow),
-        |ui| ui.set_asleep(true),
+        |ui| {
+            ui.set_asleep(true);
+            ui.set_at_rest(true);
+        },
         |ui| ui.set_page(Page::Clock),
     ] {
         let (ui, mut screen) = shown("album-menu");

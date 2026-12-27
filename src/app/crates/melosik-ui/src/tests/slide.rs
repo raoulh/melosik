@@ -209,6 +209,7 @@ fn the_night_ends_the_slide_on_the_clock() {
     ui.invoke_open(Page::Language);
     render::advance_clock(slide_time(&ui) / 5);
     ui.set_asleep(true);
+    ui.set_at_rest(true);
     render::advance_clock(Duration::ZERO);
     assert!(!ui.get_sliding());
     assert_eq!(ui.get_page(), Page::Clock);
@@ -382,7 +383,7 @@ fn an_alarm_or_the_night_cuts_the_exit_of_the_volume_page() {
         id: "1".into(),
         sound: RingSound::Server,
     }));
-    let night = UiUpdate::Ambient(AmbientView { asleep: true });
+    let night = UiUpdate::Ambient(AmbientView::NightClock);
     for (update, page) in [(ring, Page::Settings), (night, Page::Clock)] {
         let (ui, model, sink) = moved_volume();
         tap(&ui, BACK.0, BACK.1);

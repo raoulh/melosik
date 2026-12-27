@@ -217,6 +217,8 @@ State as of 2026-12-26.
   [software/ui.md](software/ui.md), "Header of an opened list".
   The boot shows Melosik's logo and the light rises from dark to its last level (SQ-135):
   [software/system.md](software/system.md).
+  Turned off in LMS, the player shows the Clock of the hour, and the light is kept for the next
+  start (SQ-134): [software/ui.md](software/ui.md#standby).
   The image has a command that reads and sets the zone, the network time and the clock (SQ-138):
   [software/system.md](software/system.md#time).
   Settings is one scrolling list under four titles (SQ-140):
@@ -410,6 +412,8 @@ State as of 2026-12-26.
 - SQ-130: say yes to a real update of the board, then the steps of `scratch/SQ-130/notes.md`.
 - SQ-125: the steps of `scratch/SQ-125/notes.md`: header of a list, play all, shuffle, add to end.
 - SQ-135: the steps of `scratch/SQ-135/notes.md`: logo, dark start, rise of the light, way back.
+- SQ-134: the steps of `scratch/SQ-134/notes.md`: power from LMS by day and by night, button,
+  alarm in standby, level of the light kept across a restart.
 - SQ-138: the steps of `scratch/SQ-138/notes.md`: zone, network time off, time set by hand, restart,
   then the RTC without power.
 - SQ-140: the steps of `scratch/SQ-140/notes.md`: scroll of the settings, press, network row absent.
@@ -561,8 +565,8 @@ State as of 2026-12-26.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: SQ-132 (spinners), SQ-134 (standby with LMS); then SQ-131 (menu of an item) and
-  SQ-121 (search), one after the other: they change the same files.
+- Code, in progress: SQ-132 (spinners); then SQ-131 (menu of an item) and SQ-121 (search), one after
+  the other: they change the same files.
 - Code of the rounds 11 to 14, one task each, to write from the SPEC: brightness and night, date and
   time, About, the battery on screen, the off view. SQ-137 (state of the battery) is in progress.
 - Code of the rounds 12 to 18: the square menu, then the wide layouts, in the order of the last

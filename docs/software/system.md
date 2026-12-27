@@ -165,9 +165,10 @@ board. The kernel times count from its first line.
   start hides that; if the logo still moves once lit, the hypothesis is wrong.
 - **Fade in.** `/etc/init.d/S00backlight` raises the backlight to the percentage in
   `/data/melosik/backlight` (one line, an integer from 0 to 100, written by the app), in 20 steps
-  over about 1 s. File absent, empty or damaged: 50 %. Below 5: 5 %. It never lowers the light, and
-  stops as soon as it reads a level it did not write: the app has taken over. The path of the
-  backlight is the variable `LIGHT` of the script; another board changes this line.
+  over about 1 s. File absent, empty or damaged: 50 %. Below 8: 8 %, under which the panel is
+  black. It rounds up to a raw level, as the app does. It never lowers the light, and stops as soon
+  as it reads a level it did not write: the app has taken over. The path of the backlight and the
+  lowest level are the variables `LIGHT` and `MIN` of the script; another board changes them.
 - **`/data` slow or lost.** The script sorts before `S00data`, which may repair for minutes, and
   runs in the background: neither the boot nor the light waits for the other. It waits for a mount on
   `/data`, partition, read-only or tmpfs, for 2 s at most, then lights at 50 % without the file: full light

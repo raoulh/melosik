@@ -1048,6 +1048,7 @@ the key gets `Busy` back at once, and the UI thread never waits.
 | `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8); the name of a `Rename` goes first to the player, which keeps it even when the queue is full |
 | `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
 | `Setting` | the settings task (`melosik/src/settings.rs`), queue of `CHANGE_QUEUE` (8) |
+| `PreviewLight` | [night mode](#night-mode), without a queue: the last one wins |
 | `Touched` | [night mode](#night-mode) and the [idle count](#turn-off-when-idle), without a queue: a burst is one touch |
 | `Standby` | the controller session, on its own queue: [Standby](#standby) |
 | `Backlight` | dropped with a debug log, no consumer yet |
@@ -1708,16 +1709,33 @@ The policy is `Night` (`melosik-core/src/night.rs`): no clock, sensor or screen 
 night task (`melosik/src/night.rs`), on the io thread, feeds it, posts `UiUpdate::Ambient` and
 drives the backlight. Keys: [config.md](config.md#night).
 
-**Night or day**
+**When it is night** is a choice of the user, `night_mode` in
+[`settings.toml`](config.md#what-the-user-chooses):
+
+| Mode | Night | Offered |
+|---|---|---|
+| hours | between two local times, whatever the sensor reads; two equal times are an empty night | always; the default without a sensor |
+| room | when the room is dark, by the rules below | with a light sensor, then the default |
+| always, never | always or never | always |
+
+In every mode the night Clock waits for `idle_s` without a touch. A new choice counts at once: it
+forgets neither the last touch, nor a ring, nor standby, so a page in use stays under the finger
+when the mode becomes "always". A change to "room" takes the last reading at once, without
+`hold_s`: the question changed, not the room.
+
+**Dark or lit room**, in the "room" mode
 - With a light sensor: night at or below `dark_lux`, day at or above `light_lux`. Between the
   two the last state stays, and a change needs every reading of `hold_s` past the threshold:
   a hand over the sensor, or a lamp close to a threshold, does not make the screen blink.
-- Without a sensor (D-15), or when it has not answered for `hold_s` (three reads at least), the
-  local time decides, between `from` and `to`. The sensor takes over again when it answers.
+- When the sensor has not answered for `hold_s` (three reads at least), the local time decides,
+  between the two hours. The sensor takes over again when it answers.
+- While the hours decide, a reading between the two thresholds changes nothing: the night
+  still begins and ends at its hours. The first reading that agrees with them takes over at once,
+  one that contradicts them after `hold_s`; from then on the hours no longer count.
 - Something laid on the sensor reads as the dark: the night Clock then shows by day, until a
   touch.
-- Without a sensor and with the time not set yet, the night Clock may show in daylight until the
-  time is set.
+- When the hours decide and the time is not set yet, the night Clock may show in daylight until
+  the time is set.
 - At start the first reading decides at once: `hold_s` is for the changes. A first reading between
   the two thresholds leaves it to the local time, and so does a sensor silent for 3 s.
 
@@ -1728,7 +1746,7 @@ drives the backlight. Keys: [config.md](config.md#night).
   replaces the page in use: the app goes back to the Clock, the menu closes and **an alarm
   being edited is dropped without being saved**. The one exception is the
   [theme preview](#night-theme-preview), found again on waking.
-- The first touch, or the first notch of the knob, lights the day Clock at full brightness and
+- The first touch, or the first notch of the knob, lights the day Clock at the level of a page and
   does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
   that a page is in use, once a second at most; on a desktop, moving the mouse counts.
 - During a snooze, a first touch shows the Stop key instead: [Snooze on the Clock](#snooze-on-the-clock).
@@ -1741,11 +1759,28 @@ drives the backlight. Keys: [config.md](config.md#night).
   change.
 
 **Backlight**
-- 100 % by day, after a touch and while an alarm rings. On the night Clock, from
-  `backlight.min_percent` in the dark to `night.max_percent` at `light_lux`; without a reading,
-  `min_percent`. A change under 2 points is ignored.
-- A touch, the knob and an alarm act at once. Any other change goes by steps every 100 ms: 4 points
-  down, 5 points up, so 0 to 100 % takes 2 s.
+- **A ringing alarm is at 100 %**, whatever the levels chosen.
+- The user chooses two levels: day for the pages and the day Clock, night for the night Clock. Their
+  bounds and defaults are in [config.md](config.md#what-the-user-chooses). `Night::page_level` is
+  the one place every day level goes through: a limit on it, on a low battery for instance, goes
+  there.
+- With `follow_room` and a light sensor, the level goes from the night one, at `dark_lux`, to the
+  day one, at `bright_lux`. The share between them grows with the logarithm of the light, as the eye
+  compares lights by their ratio. A page never goes under 5 %, nor under `backlight.min_percent`;
+  the night Clock never goes above `night.max_percent`. A page touched in a dark room is therefore
+  dim. A night level chosen above the day one stops at the day one.
+- The level moves once the readings have gone the same way for 3 s: a hand over the sensor or a
+  lamp just switched on does not make the page blink. A change under 2 % of the way between the two
+  levels is ignored. Only a first reading in the 3 s after the start sets the level directly; a later
+  one is held, then fades, like any other.
+- Without following, without a sensor, or while it is silent: the two levels as they are.
+- A touch, the knob, an alarm and a level chosen act at once. Any other change goes by steps every
+  100 ms: 4 points down, 5 points up, so 0 to 100 % takes 2 s.
+- **Preview**: `UiCommand::PreviewLight(Some(percent))` shows a level while its slider is dragged,
+  and nothing is kept. In a burst only the last one counts. It ends with `PreviewLight(None)`, when
+  an alarm rings, when the night Clock or standby shows, and by itself 10 s after the last one
+  received: the screen never keeps the level of a page that is gone. The page takes its level back at
+  once, even if the light of the room changed meanwhile.
 - The app starts from the level it reads on the backlight, and leaves it alone as long as neither
   the sensor nor the time has decided. A level that cannot be read is logged once, and the first
   level is then written in one go.
@@ -1755,11 +1790,21 @@ drives the backlight. Keys: [config.md](config.md#night).
   by another program stays, as long as the app has nothing to write.
 - The level reached is kept in the file `backlight` of `data_dir`, for the boot script that lights
   the screen before the app runs: one line, a percent from 0 to 100. It is written when the fade of
-  a change between day and night ends, never for a touch, an alarm or a change of the light within
-  the night. A file that cannot be written is logged once.
+  a change between day and night ends and when the user changes a level or `follow_room`, never for
+  a touch, an alarm, a preview or a change of the light of the room. It is the level of the Clock of
+  the hour, even when chosen from a page. A file that cannot be written is logged once.
 - One write at a time, off the UI and io threads. A write refused, or blocked for more than 2 s,
   is logged once and tried again: every 500 ms after a touch or for an alarm, every 5 s otherwise.
 - Without `[backlight]` in the config, only the colors change.
+
+**What the screen is told**, so that no page reads the config:
+- `SettingsView.light`: the two levels, their bounds, and `follow`, `None` when following is not
+  offered. The whole is `None` when the levels are not offered.
+- `SettingsView.night`: the mode, the two hours, whether "room" is offered, and `idle_s`. With a
+  sensor used but [hidden](config.md#what-the-screen-offers), the mode may be "room" although it is
+  not offered.
+- `UiUpdate::Night`, at each change: whether it is night now, and what said so, the light, the hours
+  or the mode ("always", "never"). Nothing is posted before the first decision.
 
 ### Standby
 

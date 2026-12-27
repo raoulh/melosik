@@ -286,7 +286,7 @@ A setting the device does not have is absent: no greyed row, no gap, no message.
 
 - With a light sensor, first a row "Follow room light", sub "Uses the light sensor", with a switch, 112 high at y=100. The sliders then start at y=252. Without a sensor, no such row.
 - Two sliders, 176 apart: "Day" and "Night", or "In a bright room" and "In a dark room" while following the room light. Label 32 px bold at left 32, "NN %" right-aligned at 32 px. The touch area is 656×88 from 52 below the label; track 12 high (radius 6), knob 40.
-- Minimum 5 % for both; Night is limited to 20 % (proposed, see open questions).
+- Minimum 5 % for both, or the platform's `backlight.min_percent` if higher (8 % on enclosure A); Night is limited to 20 % (proposed, see open questions).
 - While Night is dragged, the screen takes that level and y=640 reads "Screen shows the night level". The day level returns on release.
 - Knob devices only: the slider the knob moves has an 8 px ring (white at 30 %), and y=640 reads "The knob moves the circled slider." (28 px, dim, centred).
 
@@ -683,7 +683,7 @@ clean cut.
 2. Player name with the server unreachable: "Saved on this player only", sent to the server when it returns, is a proposal not yet validated.
 3. The entries under the three keys of a menu come in the language of the server, the rest of the sheet in the language of the player: a sheet can mix the two when they differ.
 4. No screen offers to clear the recent searches.
-5. Brightness: a minimum of 5 % and a night level limited to 20 % (proposed).
+5. Brightness: a minimum of 5 % (8 % on enclosure A, whose panel is black below) and a night level limited to 20 % (proposed).
 6. About: the exact author name to show ("raoulh" or another).
 7. Low battery: the day light capped at 50 % (proposed).
 8. Turn off with the server unreachable: the screen turns off at once and LMS receives the power

@@ -809,6 +809,8 @@ async fn a_zone_asked_by_the_screen_moves_the_clock_the_night_and_the_alarm() {
     let view = shown.clone();
     let clock = zones.clone();
     let senses = night::Senses {
+        rules: watch::channel(night::rules(&config)).1,
+        preview: watch::channel(None).1,
         lux: watch::channel(None).1,
         ringing: handle.ringing.clone(),
         standby: watch::channel(false).1,
@@ -817,11 +819,14 @@ async fn a_zone_asked_by_the_screen_moves_the_clock_the_night_and_the_alarm() {
         power: mpsc::channel(1).0,
     };
     tasks.spawn(night::run(
-        night::rules(&config),
         senses,
         None,
         move || clock.now(),
-        move |update| *view.lock().unwrap() = Some(update),
+        move |update| {
+            if matches!(update, UiUpdate::Ambient(_)) {
+                *view.lock().unwrap() = Some(update);
+            }
+        },
         |_| (),
     ));
     let command = script(&folder, KEEPS);

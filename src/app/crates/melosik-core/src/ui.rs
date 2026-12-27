@@ -1,7 +1,9 @@
+use std::time::Duration;
+
 use crate::{
     About, ClockCommand, ClockSettings, ConnectionState, IdleDelay, LmsAlarm, LmsAnswer,
-    LmsRequest, MenuPage, NetworkCommand, NetworkView, NextAlarm, NowPlaying, QueuePage,
-    ServerCommand, ServerView, SnoozeEnd, Ticket, Waveform, WaveformKey,
+    LmsRequest, MenuPage, NetworkCommand, NetworkView, NextAlarm, NightMode, NightNow, NowPlaying,
+    QueuePage, ServerCommand, ServerView, SnoozeEnd, Ticket, Waveform, WaveformKey,
 };
 
 /// An alarm that rings, snoozes aside.
@@ -46,6 +48,41 @@ pub enum SettingChange {
     TurnOffWhenIdle(IdleDelay),
     /// A network was joined, or the choice skipped: the first start does not ask again.
     NetworkChosen,
+    DayPercent(u8),
+    NightPercent(u8),
+    FollowRoom(bool),
+    NightMode(NightMode),
+    /// Local minutes since midnight.
+    NightFrom(u16),
+    NightTo(u16),
+}
+
+/// A level of the screen and what it can be set to, in percent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LevelView {
+    pub percent: u8,
+    pub min: u8,
+    pub max: u8,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LightView {
+    pub day: LevelView,
+    pub night: LevelView,
+    /// Whether the levels follow the light of the room; `None` when that is no choice here.
+    pub follow: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NightView {
+    pub mode: NightMode,
+    /// Local minutes since midnight. Equal, there is no night.
+    pub from: u16,
+    pub to: u16,
+    /// [`NightMode::Room`] can be chosen.
+    pub room_offered: bool,
+    /// The night Clock shows after this long without a touch.
+    pub idle: Duration,
 }
 
 /// Where the web server of LMS answers.
@@ -81,6 +118,9 @@ pub struct SettingsView {
     pub server_locked: bool,
     /// A network was joined or skipped once: the first start asks for none.
     pub network_chosen: bool,
+    /// `None` when the levels of the screen are no choice of the user here.
+    pub light: Option<LightView>,
+    pub night: NightView,
     /// Why a change applies but is lost at the next restart, when it is.
     pub not_kept: Option<NotKept>,
 }
@@ -143,6 +183,9 @@ pub enum UiCommand {
     StopAlarm,
     Standby(bool),
     Backlight(u8),
+    /// The level under the finger that moves a slider, not kept. `None` ends it; it also ends by
+    /// itself, a while after the last one.
+    PreviewLight(Option<u8>),
 }
 
 /// Whose alarms the list on screen shows.
@@ -172,6 +215,8 @@ pub enum UiUpdate {
     Settings(SettingsView),
     Battery(Option<BatteryView>),
     Ambient(AmbientView),
+    /// Whether it is night, after each change, even while someone keeps a page lit.
+    Night(NightNow),
     /// The volume of the alarms without their own; `None` until a server gave it.
     AlarmDefaultVolume(Option<u8>),
     /// The alarm ringing, the screen offering Snooze and Stop; `None` when none is.

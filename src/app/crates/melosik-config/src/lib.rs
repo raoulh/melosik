@@ -426,6 +426,13 @@ fn night(n: &Night, err: &impl Fn(&str, String) -> ConfigError) -> Result<(), Co
             format!("{} must be above dark_lux ({})", n.light_lux, n.dark_lux),
         ));
     }
+    between(n.bright_lux, min, max).map_err(|e| err("night.bright_lux", e))?;
+    if n.bright_lux <= n.light_lux {
+        return Err(err(
+            "night.bright_lux",
+            format!("{} must be above light_lux ({})", n.bright_lux, n.light_lux),
+        ));
+    }
     in_range(n.hold_s, 1, 3600).map_err(|e| err("night.hold_s", e))?;
     in_range(n.idle_s, 5, 3600).map_err(|e| err("night.idle_s", e))?;
     in_range(u32::from(n.max_percent), 1, 100).map_err(|e| err("night.max_percent", e))

@@ -293,6 +293,7 @@ fn run(
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
         let post = bridge.clone();
+        let (to_preview, preview) = watch::channel(None);
         let (standby, power) = standby::spawn(
             &mut tasks,
             &config,
@@ -305,6 +306,8 @@ fn run(
                 alarm: handle.inputs.clone(),
                 activity: activity.clone(),
                 idle_delay: user.turn_off_when_idle(),
+                night_rules: user.night_rules(),
+                preview,
                 streams: Box::new({
                     let status = status.clone();
                     move || status.stream_playing.load(Relaxed)
@@ -401,6 +404,7 @@ fn run(
         .with_network(Some(to_network.clone()))
         .with_clock(to_clock.clone())
         .with_dropped(tell_dropped)
+        .with_preview(to_preview)
         .with_server(to_server)
         .with_power(power);
         let post = bridge.clone();

@@ -43,6 +43,7 @@ pub struct CommandQueue {
     network: Option<mpsc::Sender<NetworkCommand>>,
     clock: Option<mpsc::Sender<ClockCommand>>,
     dropped: watch::Sender<Dropped>,
+    preview: watch::Sender<Option<u8>>,
     server: Option<mpsc::Sender<ServerCommand>>,
     power: Option<mpsc::Sender<PowerPress>>,
     knob: Arc<AtomicBool>,
@@ -68,6 +69,7 @@ impl CommandQueue {
             network: None,
             clock: None,
             dropped: watch::Sender::default(),
+            preview: watch::Sender::default(),
             server: None,
             power: None,
             knob,
@@ -89,6 +91,12 @@ impl CommandQueue {
     /// queue of the LMS commands: it would wait behind the very request it drops.
     pub fn with_dropped(self, dropped: watch::Sender<Dropped>) -> Self {
         Self { dropped, ..self }
+    }
+
+    /// Told the level a slider asks for. Never full: a slider moves faster than the backlight,
+    /// and only its last level counts.
+    pub fn with_preview(self, preview: watch::Sender<Option<u8>>) -> Self {
+        Self { preview, ..self }
     }
 
     /// `None` without a screen: nothing chooses a server.
@@ -124,6 +132,10 @@ impl CommandSink for CommandQueue {
                 self.dropped.send_modify(|dropped| {
                     dropped.insert(ticket.lane, ticket.seq);
                 });
+                Ok(())
+            }
+            UiCommand::PreviewLight(percent) => {
+                self.preview.send_replace(percent);
                 Ok(())
             }
             UiCommand::Reconnect => offer(&self.lms, ToLms::Reconnect),
@@ -411,6 +423,22 @@ mod tests {
         drop((lms, alarm));
         assert_eq!(queue.send(UiCommand::Lms(play(1))), Err(Busy));
         assert_eq!(queue.send(UiCommand::StopAlarm), Err(Busy));
+    }
+
+    #[test]
+    fn a_burst_of_previews_leaves_its_last_level_and_each_one_is_told() {
+        let (alone, _lms, _alarm) = queue(1);
+        let (preview, mut asked) = watch::channel(None);
+        alone.send(UiCommand::PreviewLight(Some(7))).unwrap();
+        let queue = alone.with_preview(preview);
+        for percent in 5..60 {
+            queue.send(UiCommand::PreviewLight(Some(percent))).unwrap();
+        }
+        assert_eq!(*asked.borrow_and_update(), Some(59));
+        queue.send(UiCommand::PreviewLight(Some(59))).unwrap();
+        assert!(asked.has_changed().unwrap(), "the same level lasts longer");
+        queue.send(UiCommand::PreviewLight(None)).unwrap();
+        assert_eq!(*asked.borrow_and_update(), None);
     }
 
     #[test]

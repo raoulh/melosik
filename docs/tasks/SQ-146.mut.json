@@ -1,0 +1,56 @@
+{
+  "task": "SQ-146",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "ring-at-the-level-of-the-pages",
+      "file": "src/app/crates/melosik-core/src/night.rs",
+      "old": "_ if self.ringing => FULL_PERCENT,",
+      "new": "_ if self.ringing => self.page_level(),",
+      "why": "A ringing alarm is no brighter than the day level the user chose.",
+      "expect": [
+        "each_level_shows_where_it_belongs"
+      ]
+    },
+    {
+      "id": "preview-without-an-end",
+      "file": "src/app/crates/melosik-core/src/night.rs",
+      "old": "if old || self.ringing",
+      "new": "if (old && !old) || self.ringing",
+      "why": "A preview whose end was lost keeps its level after its page is gone.",
+      "expect": [
+        "a_preview_shows_at_once_and_ends_with_none_or_by_itself"
+      ]
+    },
+    {
+      "id": "choice-forgets-the-touch",
+      "file": "src/app/crates/melosik-core/src/night.rs",
+      "old": "self.rules = rules;",
+      "new": "self.rules = rules;\n        self.touched = None;",
+      "why": "Choosing a mode takes the page from under the finger.",
+      "expect": [
+        "a_mode_changed_on_a_page_waits_for_the_end_of_its_use"
+      ]
+    },
+    {
+      "id": "hidden-level-still-applied",
+      "file": "src/app/crates/melosik/src/settings/light.rs",
+      "old": "if self.levels {",
+      "new": "if self.levels || !self.levels {",
+      "why": "A level saved before the platform hid its setting still counts, and nobody can change it.",
+      "expect": [
+        "a_setting_the_platform_hides_leaves_its_saved_value_without_effect"
+      ]
+    },
+    {
+      "id": "room-kept-without-its-sensor",
+      "file": "src/app/crates/melosik/src/settings/light.rs",
+      "old": ".filter(|mode| self.sensor || *mode != NightMode::Room)",
+      "new": ".filter(|mode| self.sensor || *mode != NightMode::Room || *mode == NightMode::Room)",
+      "why": "The night waits for a sensor that is no longer there.",
+      "expect": [
+        "the_room_chosen_then_its_sensor_removed_leaves_the_hours"
+      ]
+    }
+  ]
+}

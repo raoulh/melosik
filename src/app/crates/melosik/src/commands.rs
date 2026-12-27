@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use melosik_alarm::AlarmInput;
 use melosik_core::{
-    Busy, CommandSink, LmsAction, LmsRequest, NetworkCommand, ServerCommand, SettingChange,
-    UiCommand,
+    Busy, ClockCommand, CommandSink, LmsAction, LmsRequest, NetworkCommand, ServerCommand,
+    SettingChange, UiCommand,
 };
 use tokio::sync::mpsc::{self, error::TrySendError};
 use tokio::sync::watch;
@@ -37,6 +37,7 @@ pub struct CommandQueue {
     settings: mpsc::Sender<SettingChange>,
     names: watch::Sender<String>,
     network: Option<mpsc::Sender<NetworkCommand>>,
+    clock: Option<mpsc::Sender<ClockCommand>>,
     dropped_menu: watch::Sender<u64>,
     server: Option<mpsc::Sender<ServerCommand>>,
     power: Option<mpsc::Sender<PowerPress>>,
@@ -61,6 +62,7 @@ impl CommandQueue {
             settings,
             names,
             network: None,
+            clock: None,
             dropped_menu: watch::Sender::default(),
             server: None,
             power: None,
@@ -72,6 +74,11 @@ impl CommandQueue {
     /// `None` when the config names no network: its commands are then dropped.
     pub fn with_network(self, network: Option<mpsc::Sender<NetworkCommand>>) -> Self {
         Self { network, ..self }
+    }
+
+    /// `None` when the config names no clock command: its commands are then dropped.
+    pub fn with_clock(self, clock: Option<mpsc::Sender<ClockCommand>>) -> Self {
+        Self { clock, ..self }
     }
 
     /// Told the last item menu dropped, see [`crate::controller::Commands::dropping`]. Not in
@@ -120,6 +127,10 @@ impl CommandSink for CommandQueue {
             UiCommand::Setting(change) => offer(&self.settings, change),
             UiCommand::Network(command) => match &self.network {
                 Some(network) => offer(network, command),
+                None => Ok(()),
+            },
+            UiCommand::Clock(command) => match &self.clock {
+                Some(clock) => offer(clock, command),
                 None => Ok(()),
             },
             UiCommand::Server(command) => match &self.server {
@@ -351,6 +362,20 @@ mod tests {
         with.send(UiCommand::Network(search.clone())).unwrap();
         assert_eq!(with.send(UiCommand::Network(search.clone())), Err(Busy));
         assert_eq!(network_rx.try_recv().unwrap(), search);
+    }
+
+    #[test]
+    fn a_clock_command_reaches_its_service_when_there_is_one() {
+        let (without, mut lms, _alarm) = queue(1);
+        let off = ClockCommand::NetworkTime(false);
+        without.send(UiCommand::Clock(off.clone())).unwrap();
+        assert!(lms.try_recv().is_err());
+
+        let (clock, mut clock_rx) = mpsc::channel(1);
+        let with = queue(1).0.with_clock(Some(clock));
+        with.send(UiCommand::Clock(off.clone())).unwrap();
+        assert_eq!(with.send(UiCommand::Clock(off.clone())), Err(Busy));
+        assert_eq!(clock_rx.try_recv().unwrap(), off);
     }
 
     #[test]

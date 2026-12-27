@@ -476,6 +476,7 @@ pub enum LogFormat {
 #[serde(default, deny_unknown_fields)]
 pub struct System {
     pub healthy_command: Option<Vec<String>>,
+    pub clock_command: Option<Vec<String>>,
     pub watchdog_s: u32,
     pub version_file: Option<PathBuf>,
 }
@@ -484,6 +485,7 @@ impl Default for System {
     fn default() -> Self {
         Self {
             healthy_command: None,
+            clock_command: None,
             watchdog_s: 10,
             version_file: None,
         }

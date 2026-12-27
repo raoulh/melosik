@@ -32,6 +32,7 @@ axis = "REL_X"
 data_dir = "/data/melosik"
 [system]
 healthy_command = ["rauc", "status", "mark-good"]
+clock_command = ["clock", "--board"]
 "#;
 
 fn env() -> Env {
@@ -103,6 +104,7 @@ fn a_board_config_is_valid() {
     );
     assert_eq!(c.paths.data_dir, PathBuf::from("/data/melosik"));
     assert_eq!(c.system.healthy_command.unwrap()[0], "rauc");
+    assert_eq!(c.system.clock_command.unwrap(), ["clock", "--board"]);
 }
 
 #[test]

@@ -109,6 +109,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-144](tasks/SQ-144.md) | The off view, the power key of the menu and the delay in Settings | merged (PR #120) | SQ-143, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: off view by day and at night, key of the menu, delay (`scratch/SQ-144/notes.md`) |
+| [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #112) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
 | [SQ-154](tasks/SQ-154.md) | The bridge drives no line into an amp that has no supply | merged (PR #118) | - | implementer | embedded-reviewer, reviewer | ⏸ | human: bench protocol "Supplies in any order" of `src/bridge/README.md`, with the amp (`scratch/SQ-154/notes.md`) |
 | [SQ-118](tasks/SQ-118.md) | The drawer, from the measurements of its parts | merged (PR #115) | SQ-116 | hw-designer | hw-reviewer | ⏸ | human: buy the M2.5 screws, dry fit then assembly (`scratch/SQ-118/montage-tiroir.md`); depth of the passive radiator, top edge of the rear cap |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
@@ -459,11 +460,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Local alarm, left out of SQ-8 (limits in `software/alarm.md`):
   - the knob does not change the alarm volume during a ring: it still sets the LMS volume,
     its banner hidden under the ring screen;
-    `zone_missing` has no reader and the SPEC has no state for it;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;
-  - zone files in the board image (SQ-4); a zone change reaches the alarm only after about
-    5 min (time zone cache of `jiff`): the settings screen should tell the alarm directly;
   - the fallback beeps are computed on the audio thread: measure the cost on the board;
   - `cargo-mutants` misses: the format dispatch and header arithmetic of `decode_sound` and
     the waveform of `beeps` (`melosik-player/src/sound.rs`, 23), `Scheduler::is_snoozed` and
@@ -1043,13 +1041,26 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Off view, left out of SQ-144 (`scratch/SQ-144/pr.md`):
   - readability at a distance and at night, redraw of the large digits: to judge on the board;
   - AM/PM on it comes with SQ-150, the battery with SQ-148, the wide layout with SQ-152.
+- Time settings, left out of SQ-139 (reviews in `scratch/SQ-139/`):
+  - `Zones.missing` has no reader: SQ-142 shows it or removes it;
+  - a zone changed over SSH is seen at the next reading of the command only;
+  - a switch asked again while a step waits can put the step before the switch-off it needs: the
+    step is then refused and told as failed;
+  - an alarm can still be missed, untold, in the two cases of
+    [software/alarm.md](software/alarm.md#time-and-rtc). The second one may be closed in the code:
+    `fire_due` moves `checked` before the app is told of the change, up to 1 min later when the
+    network set the clock;
+  - a hung clock command is killed, not the children it started (`network on` starts ntpd).
 - Bridge and supplies in any order, left out of SQ-154 (`scratch/SQ-154/pr.md`):
   - "amp first, USB next" stays the rule until the bench protocol is passed; its first step reads
     the level of /ERROR on GP10: under 2.0 V the bridge would stay silent;
   - R4 and R5 feed 1.2 mA each into a dead amp;
   - `i2c-scan` still needs the amp first, for good; so does the jumper wiring;
   - Amp4: whether it answers on I2C without clocks, and a new reference for its standby current;
-  - guards on the bridge code need a change of `bin/lib/mut_json.py`, limited to `src/app`.
+  - guards on the bridge code need a change of `bin/lib/mut_json.py`, limited to `src/app`;
+  - the "1.1 s" of the README for the jumpers and the Amp4 leaves out a refused rate change, 1.3 s;
+  - the bench protocol reads the lines at rest only: their edges at plug-in, in BOOTSEL and at a
+    forced reset, with the amp off, need an oscilloscope.
 - Drawer, left out of SQ-118 (`scratch/SQ-118/pr.md`, `notes.md`):
   - 1.00 mm between the amp and the RP2040-Zero, no margin for the print: to look at in the dry
     fit;

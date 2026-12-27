@@ -243,9 +243,10 @@ One command of the image, run as root, reads and changes the time settings of th
 | `set <seconds>` | sets the clock to this Unix time (UTC, 2020 to 2099), then the RTC; refused while the network time is on |
 
 The exit code is 0 when the call is done. Otherwise it is not 0, one line on stderr says why, and
-nothing has changed. If only the RTC fails, `set` says so on stderr and still returns 0: the clock
-is right until the next power cut. A call ends within 5 s, with or without a network; a second call
-at the same time waits up to 1 s, then is refused. `status` never waits.
+nothing has changed. If only the RTC fails, `set` says so on stderr and in the system log
+(`melosik-clock`) and still returns 0: the clock is right until the next power cut. A call ends
+within 5 s, with or without a network; a second call at the same time waits up to 1 s, then is
+refused. `status` never waits.
 
 | File | Content |
 |---|---|
@@ -257,7 +258,8 @@ at the same time waits up to 1 s, then is refused. `status` never waits.
 - Zone: the two files are written under another name, flushed to the eMMC, then moved into place,
   the link first. A power cut leaves the old zone or the new one, at worst with the old name in
   `timezone`; the next boot makes both agree. If the second move fails, the old link is put back. A
-  program that is running may keep the old zone: the app reads it once, at its start.
+  program that is running may keep the old zone. The app does not: it takes the name that
+  `clock status` gives after each change ([architecture.md](architecture.md#time-settings-and-time-zone)).
 - Only `/data` is flushed (`sync -f`): during an update, a flush of everything could take longer
   than the call may last.
 - `/etc/localtime` is a link to this link: a program that follows only the first one gets the right

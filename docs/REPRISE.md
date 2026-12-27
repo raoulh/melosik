@@ -16,12 +16,11 @@ State as of 2026-12-27.
 - On the bench since 2026-12-25, the Luckfox runs the board image and plays through the bridge and the
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on PoE: a powered USB-C takes the only USB controller from the bridge.
-  Since 2026-12-27 it runs the image `0.1767.0` (main after SQ-134) on slot A; slot B keeps
-  `0.1640.0` (main after SQ-124), as a way back. Several starts from power off by the human with
+  Since 2026-12-27 it runs the image `0.1850.0` (main after SQ-118) on slot B; slot A keeps
+  `0.1767.0` (main after SQ-134), as a way back. Several starts from power off by the human with
   `0.1640.0`: the screen lights up and the touch works each time. The input of the two top buttons
-  is not wired there and sends presses by itself: until its 820 Ω resistor is fitted, leave
-  `[inputs.snooze]` and `[inputs.standby]` out of the config
-  (`scratch/IMG-main-6c5739d/no-buttons.sh`, lost at each start), or the night Clock never shows.
+  is not wired there and sends presses by itself: a bench image leaves `[inputs.snooze]` and
+  `[inputs.standby]` out of the config, until the buttons are wired to the bridge.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -237,6 +236,10 @@ State as of 2026-12-27.
   Its own view comes with SQ-144: [software/ui.md](software/ui.md#turn-off-when-idle).
   A player that is off shows its own view, the menu turns it off and Settings holds the delay before
   it turns itself off (SQ-144): [software/ui.md](software/ui.md).
+  The app reads and changes the zone, the network time and the clock of its device, and an alarm on
+  the screen rings after such a change, but for the two rare cases named in
+  [software/alarm.md](software/alarm.md#time-and-rtc) (SQ-139); its pages come with SQ-142:
+  [software/architecture.md](software/architecture.md).
   The bridge drives no line into an amp without a supply (SQ-154), to prove on the bench:
   [src/bridge/README.md](../src/bridge/README.md).
   Each binary comes with the licence notices of its Rust libraries, made from `Cargo.lock` (SQ-153):
@@ -440,6 +443,7 @@ State as of 2026-12-27.
 - SQ-141: the steps of `scratch/SQ-141/notes.md`: About, QR code, long licence texts.
 - SQ-143: the steps of `scratch/SQ-143/notes.md`: touch while off, turn-off after the delay, alarm.
 - SQ-144: the steps of `scratch/SQ-144/notes.md`, with a test LMS.
+- SQ-139: the steps of `scratch/SQ-139/notes.md`: zone, clock moved past an alarm and back.
 - SQ-154: flash the bridge, then "Supplies in any order" of
   [src/bridge/README.md](../src/bridge/README.md), before the radio is closed.
 - SQ-118: the drawer: dry fit, then the assembly of `scratch/SQ-118/montage-tiroir.md`; cells in and

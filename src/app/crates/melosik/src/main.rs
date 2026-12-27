@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime};
 
+use jiff::tz::TimeZone;
 use melosik::art::{self, ArtHandle, ArtThread};
+use melosik::clock;
 use melosik::commands::{COMMAND_QUEUE, CommandQueue};
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
@@ -25,6 +27,7 @@ use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
+use melosik::zone;
 use melosik::{Hardware, Launch, Roots, Start, alarm, battery, identity, keys, standby};
 use melosik_alarm::POWER_ECHO;
 use melosik_config::{Config, Display, Env};
@@ -240,7 +243,7 @@ fn run(
     let mut tasks = JoinSet::new();
     let (lux, lux_rx) = watch::channel(None);
     let activity = Arc::new(Activity::default());
-    let (io_beats, alarm_beats, commands, to_network, waveforms) = {
+    let (io_beats, alarm_beats, commands, to_network, to_clock, zone, waveforms) = {
         let _io = rt.enter();
         if fault == Fault::PanicIo {
             tasks.spawn(async { panic!("injected io fault") });
@@ -277,12 +280,16 @@ fn run(
         let (drop_menu, dropped_menu) = watch::channel(0);
         let (tell_alarm, news) = alarm::server_news();
         let tell_choice = tell_alarm.clone();
+        let (named, names) = watch::channel(None);
+        let zones = zone::spawn(&mut tasks, names);
+        let zone = zones.used.clone();
         let link = alarm::AlarmLink {
             engine: alarm_engine,
             status: status.clone(),
             server: server.clone(),
             target: target.clone(),
             news,
+            zone: zone.clone(),
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
         let post = bridge.clone();
@@ -303,7 +310,7 @@ fn run(
                     move || status.stream_playing.load(Relaxed)
                 }),
             },
-            jiff::Zoned::now,
+            move || zones.now(),
             move |u| post.post(u),
             ui::knob_to(turns, activity.clone(), knob_taken.clone(), bridge.clone()),
         );
@@ -369,6 +376,20 @@ fn run(
             post.post(UiUpdate::Networks(view));
         });
         tasks.spawn(network);
+        let post = bridge.clone();
+        let links = clock::Links {
+            named,
+            zone: zone.clone(),
+            alarm: handle.inputs.clone(),
+        };
+        let clock_command = config.system.clock_command.as_deref();
+        let clock = clock::service(clock_command, realtime_cpu, links, move |settings| {
+            post.post(UiUpdate::Clock(settings));
+        });
+        let to_clock = clock.map(|(to_clock, service)| {
+            tasks.spawn(service);
+            to_clock
+        });
         let commands = CommandQueue::new(
             to_lms,
             handle.inputs.clone(),
@@ -378,6 +399,7 @@ fn run(
             activity.clone(),
         )
         .with_network(Some(to_network.clone()))
+        .with_clock(to_clock.clone())
         .with_dropped_menu(drop_menu)
         .with_server(to_server)
         .with_power(power);
@@ -397,7 +419,15 @@ fn run(
             handle.default_volume,
             bridge.clone(),
         ));
-        (beats, handle.beats, commands, to_network, waveforms)
+        (
+            beats,
+            handle.beats,
+            commands,
+            to_network,
+            to_clock,
+            zone,
+            waveforms,
+        )
     };
 
     let now = Instant::now();
@@ -465,6 +495,7 @@ fn run(
         ui_gone.store(true, Relaxed);
         activity.no_screen();
         network::no_screen(to_network);
+        clock::no_screen(to_clock);
         // Closes the handles too: no cover is fetched for a screen that is not there.
         drop(art);
         drop(thumbs);
@@ -481,6 +512,7 @@ fn run(
         art: art.as_ref().map(ArtThread::handle),
         thumbs: thumbs.as_ref().map(ThumbThread::handle),
         commands,
+        zone,
     };
     let on_panic = ready.clone();
     let io = std::thread::Builder::new()
@@ -516,6 +548,7 @@ fn run(
     drop(thumbs);
     drop(waveforms);
     network::no_screen(to_network);
+    clock::no_screen(to_clock);
     io.join().map_err(|_| "the io thread panicked")?;
     Ok(())
 }
@@ -612,6 +645,7 @@ struct Feeds {
     art: Option<ArtHandle>,
     thumbs: Option<Thumbs>,
     commands: CommandQueue,
+    zone: watch::Receiver<TimeZone>,
 }
 
 fn show(
@@ -628,6 +662,7 @@ fn show(
         art,
         thumbs,
         commands,
+        zone,
     } = feeds;
     let commands: Rc<dyn CommandSink> = Rc::new(commands);
     let lang = model.lang();
@@ -689,9 +724,6 @@ fn show(
     let display = display.clone();
     let fit = RefCell::new(Fit::default());
     let hide = slint::Timer::default();
-    // Resolved once: reading the zone each second is file I/O on the UI thread. A zone
-    // changed while running shows after a restart.
-    let zone = jiff::tz::TimeZone::system();
     let update: Rc<dyn Fn()> = Rc::new(move || {
         let Some(ui) = weak.upgrade() else { return };
         let at = started.elapsed();
@@ -721,7 +753,7 @@ fn show(
             }
         }
         transition::follow(&ui, model, cover, at);
-        let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.clone()));
+        let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.borrow().clone()));
         melosik_ui::present(&ui, model, &wall, at);
         melosik_ui::arm_hide(&hide, model, at, refresh);
     });

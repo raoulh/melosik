@@ -22,6 +22,7 @@ pub mod transition;
 mod volume;
 pub(crate) mod waveform;
 
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use melosik_core::{
@@ -31,7 +32,8 @@ use melosik_core::{
 };
 use slint::{ModelRc, VecModel};
 
-use crate::art::RgbImage;
+use crate::art::{self, Derived, RgbImage};
+use crate::browse_screen::ThumbPixels;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
@@ -89,8 +91,54 @@ impl Art {
             pixels,
         }
     }
+
+    /// The cover as the art thread hands it over.
+    pub fn covers(self, sides: crate::CoverSides) -> Option<crate::CoverPixels> {
+        static READY: Ready<(Art, crate::CoverSides), Option<Derived>> =
+            Ready(Mutex::new(Vec::new()));
+        let derived = READY.get((self, sides), || {
+            art::derive(&self.render(600), sides.cover, sides.card, sides.viewport)
+        });
+        Some(crate::CoverPixels::from(derived.get()?.as_ref()?))
+    }
+
+    /// The same picture in a row or a cell of a list.
+    pub fn thumb(self, side: u32) -> Option<ThumbPixels> {
+        static READY: Ready<(Art, u32), RgbImage> = Ready(Mutex::new(Vec::new()));
+        let image = READY.get((self, side), || self.render(side));
+        let image = image.get()?;
+        Some(ThumbPixels::clone_from_slice(
+            &image.pixels,
+            image.width,
+            image.height,
+        ))
+    }
 }
 
+/// Pictures computed once for the whole process: they cost more than the screens drawn with
+/// them, and hundreds of scenes show the same three. Each caller still makes its own buffer:
+/// Slint takes the same buffer for an image that did not change, and draws nothing again.
+struct Ready<K, V>(Mutex<Vec<(K, Arc<OnceLock<V>>)>>);
+
+impl<K: PartialEq, V> Ready<K, V> {
+    fn get(&self, key: K, make: impl FnOnce() -> V) -> Arc<OnceLock<V>> {
+        // Made with the list unlocked: a thread only waits for the picture it asks for.
+        let picture = {
+            let mut list = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((_, known)) = list.iter().find(|(k, _)| *k == key) {
+                known.clone()
+            } else {
+                let new = Arc::default();
+                list.push((key, Arc::clone(&new)));
+                new
+            }
+        };
+        picture.get_or_init(make);
+        picture
+    }
+}
+
+#[derive(Clone)]
 pub struct Scene {
     /// Named after the screen of `current.html` it reproduces.
     pub name: &'static str,
@@ -334,9 +382,12 @@ fn long_track() -> Track {
 
 pub fn all() -> Vec<Scene> {
     let mut scenes = at_rest();
-    scenes.extend(banner::all(at_rest()));
-    scenes.extend(battery::all(at_rest()));
-    scenes.extend(pressed::all());
+    let banners = banner::all(&scenes);
+    let batteries = battery::all(&scenes);
+    let pressed = pressed::all(&scenes);
+    scenes.extend(banners);
+    scenes.extend(batteries);
+    scenes.extend(pressed);
     scenes
 }
 

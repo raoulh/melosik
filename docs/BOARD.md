@@ -1109,6 +1109,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the cap for a low battery goes in `Night::page_level` (SQ-148);
   - `update_scripts`: "a deaf app is not killed 10 s after TERM" measures a duration and failed once
     on a loaded computer.
+- Screen tests, left out of SQ-159: the guard on the list of sizes compares indices, not names
+  (`every_scene_at_480x480` would run another size after a reorder of `SIZES`, green): give the
+  width and the height to the macro (`melosik-ui/src/lib.rs`).
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

@@ -272,10 +272,10 @@ fn keys(name: &str) -> Vec<Area> {
     found
 }
 
-#[test]
-fn every_key_and_row_of_every_screen_shows_a_press() {
+/// One screen in four, from the `part`th.
+fn every_key_and_row_shows_a_press(part: usize) {
     let mut wrong = Vec::new();
-    for &(name, expected) in SCREENS {
+    for &(name, expected) in SCREENS.iter().skip(part).step_by(4) {
         let found = keys(name);
         if found.len() != expected {
             let places: Vec<_> = found
@@ -286,6 +286,26 @@ fn every_key_and_row_of_every_screen_shows_a_press() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn every_key_and_row_of_every_screen_shows_a_press_1() {
+    every_key_and_row_shows_a_press(0);
+}
+
+#[test]
+fn every_key_and_row_of_every_screen_shows_a_press_2() {
+    every_key_and_row_shows_a_press(1);
+}
+
+#[test]
+fn every_key_and_row_of_every_screen_shows_a_press_3() {
+    every_key_and_row_shows_a_press(2);
+}
+
+#[test]
+fn every_key_and_row_of_every_screen_shows_a_press_4() {
+    every_key_and_row_shows_a_press(3);
 }
 
 /// A key, and a row of a scrolling list.

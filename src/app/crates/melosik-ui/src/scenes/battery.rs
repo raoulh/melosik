@@ -156,7 +156,13 @@ fn level_page(name: &'static str, language: Language, level: BatteryLevel) -> Sc
     scene(name, Page::BatteryLevel, model, Some(Art::Warm))
 }
 
-pub(super) fn all(mut from: Vec<Scene>) -> Vec<Scene> {
+fn over(from: &[Scene], source: &str, name: &'static str) -> Option<Scene> {
+    let mut scene = from.iter().find(|scene| scene.name == source)?.clone();
+    scene.name = name;
+    Some(scene)
+}
+
+pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
     let mut scenes = vec![
         level_page("battery-level", Language::English, BatteryLevel::Bar),
         level_page("battery-level-fr", Language::French, BatteryLevel::Bar),
@@ -169,8 +175,7 @@ pub(super) fn all(mut from: Vec<Scene>) -> Vec<Scene> {
     scenes.extend(
         SET.into_iter()
             .filter_map(|(name, source, battery, language, level)| {
-                let from = from.iter().find(|scene| scene.name == source)?;
-                let mut scene = scene(name, from.page, from.model.clone(), from.art);
+                let mut scene = over(from, source, name)?;
                 let settings = offered(language, level);
                 scene.model.apply(&UiUpdate::Settings(settings), T);
                 told(&mut scene, battery, true);
@@ -178,9 +183,7 @@ pub(super) fn all(mut from: Vec<Scene>) -> Vec<Scene> {
             }),
     );
     scenes.extend(SHOWN.into_iter().filter_map(|(name, source, battery)| {
-        let at = from.iter().position(|scene| scene.name == source)?;
-        let mut scene = from.swap_remove(at);
-        scene.name = name;
+        let mut scene = over(from, source, name)?;
         told(&mut scene, battery, !name.ends_with("no-alarm"));
         Some(scene)
     }));
@@ -194,7 +197,7 @@ mod tests {
 
     #[test]
     fn every_battery_scene_finds_the_screen_it_is_laid_over() {
-        let scenes = all(super::super::at_rest());
+        let scenes = all(&super::super::at_rest());
         assert_eq!(scenes.len(), 3 + SET.len() + SHOWN.len());
         for scene in &scenes[3..] {
             assert_ne!(

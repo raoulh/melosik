@@ -32,6 +32,7 @@ M3_HEAD = 6.8  # ISO 10642 countersunk head, 6.72 at most
 # Thread pitch 0.5: five threads, reached only if a gasket is not pressed at all.
 MIN_THREAD = 2.5
 M25 = 2.9  # ISO 273, medium fit
+M25_HEAD = 5.2  # DIN 965 countersunk head, 4.7 at most
 
 # --- rear cap -----------------------------------------------------------------------------------
 CAP_T = 2.5
@@ -137,25 +138,68 @@ FLANK = 1.1  # an inset of the hull is taken along X and Z: its slanted flanks a
 BACK_SCREWS = ((-4.5, 44.0), (-4.5, 78.0), (30.0, 122.5), (98.0, 122.5), (30.0, -2.5), (98.0, -2.5))
 PR_HOLE = 7.5  # depth of the holes of the radiator inserts, for the longest reach of the screw
 DRAWER_SCREWS = ((118.0, 5.0), (118.0, 104.0), (213.0, 20.0), (213.0, 102.0))  # (x, z)
-# Hole spacing of the UPS module: Waveshare CAD. Centred on the board, for M3 screws: both to be
-# measured.
-UPS_HOLES = (46.0, 86.0)
-UPS_RAIL_W = 9.0  # a countersunk M3 head fits in its underside
+# Holes Ø2.9 of the UPS module: 52 mm between centres across, 102 mm between their outer edges along the
+# board, measured on the part, 2026-12-27. Taken as centred on the board: to be measured.
+UPS_HOLES = (52.0, 99.1)
+# Two M2.5 screws from below hold its front. Behind, the rear plate goes too far down for a driver: the
+# board goes through a slit of the plate, 0.4 mm higher than itself. left, right: width of the rails, from
+# the edges of the board, between its parts; the right one starts behind the pins of the 2 x 4 connector.
+# pad: width and depth of the front seats, their rear face at 45 degrees for the print. slot: half length
+# of the holes, for 98 to 100 mm between those of the module. open: opening of the floor from the edges.
+UPS_RAILS = dict(left=4.0, right=6.0, right_y=18.5, pad=8.0, pad_top=9.0, slot=0.6, open=12.0)
+UPS_SLOT = dict(play=0.4)
 UPS_TRAY = dict(z0=-1.0, x0=124.0, rim=12.0)  # floor under the rails
-# Under the UPS module, strip without pins or parts along each pair of holes. Assumed: to be
-# measured, it bounds the width of the rails.
-UPS_FREE_W = 11.0
+# Parts under and above the board: x0, x1, y0, y1 from its front left corner, then the height above the
+# board. Read on photos of the part, 0.5 mm either way.
+UPS_UNDER = ((13.0, 48.0, 4.0, 9.0), (5.0, 53.0, 12.5, 98.5), (50.0, 58.1, 13.5, 17.5))
+UPS_ABOVE = ((10.0, 52.0, 3.0, 9.0, d.UPS["plug"]), (0.0, 60.0, 10.0, 22.0, d.UPS["plug"]),
+             (50.0, 59.0, 13.0, 18.0, 17.0))
+UPS_SCREW = dict(d=2.5, length=12.0, nut=5.0, nut_h=2.0)
 # Fuse of the amp, in the bay on the right of the UPS module, along Y: x of its axis, y0 its front
 # end, tie_y its cable tie, on the rear tube: the front half pulls out through the open front of the bay.
-AMP_FUSE = dict(x=193.3, y0=26.0, tie_y=77.0)
+AMP_FUSE = dict(x=193.05, y0=26.0, tie_y=77.0)
+# Two slots of the floor for a second tie, round the same tube, in front of the glued base. x0, x1: on
+# each side of the axis; w: along Y; groove: depth of the way of the tie under the floor, which slides on
+# the body.
+FUSE_SLOTS = dict(y=67.3, x0=4.3, x1=6.4, w=3.2, groove=2.0)
 # Wires of the amp. bat: x of the BAT connector, read on photos of the module; plus, minus: x of each
-# along the left wall; end: rear edge of the amp, its terminal is not further back. All to be measured.
-AMP_WIRES = dict(bat=150.5, plus=117.2, minus=119.8, end=118.0, bend=3.0, strip=10.0)
-AMP_PRO_HOLES = []  # (x, y, diameter), to be measured
+# along the left wall; end: rear end of the terminal of the amp, measured on the part, 2026-12-27.
+AMP_WIRES = dict(bat=150.5, plus=117.2, minus=119.8, end=94.0, bend=3.0, strip=10.0)
+# Four holes Ø2.75, 3.4 mm from the two edges of each corner, measured on the part, 2026-12-27.
+AMP_HOLE = dict(d=2.75, inset=3.4)
+# The front right hole is over the opening of the header: the board rests on the three others. rear, by
+# its screw on a support of the drawer; front, on a loose spacer that slides in with it; seat, under a
+# lip of the drawer: no driver reaches this one.
+AMP_PRO_HOLES = dict(rear=(d.AMP["x0"] + AMP_HOLE["inset"], d.AMP["y1"] - AMP_HOLE["inset"]),
+                     front=(d.AMP["x0"] + AMP_HOLE["inset"], d.AMP["y0"] + AMP_HOLE["inset"]),
+                     seat=(d.AMP["x1"] - AMP_HOLE["inset"], d.AMP["y1"] - AMP_HOLE["inset"]))
+# neck: what touches the board, over the height neck_h; free: square round a hole taken as clear of
+# parts on both faces of the board, to be measured. foot: diameter of the loose spacer below its neck.
+AMP_REST = dict(neck=5.0, neck_h=4.0, free=7.0, foot=8.0, post=7.6)
+AMP_LIP = dict(play=0.4, t=3.0, bite=3.0, chamfer=1.0)
+# M2.5 × 20: ISO 4762 head, ISO 4032 nut across flats. slot, groove: where the nut cannot turn, behind
+# the support and under the tray.
+AMP_SCREW = dict(d=2.5, length=20.0, head_d=4.5, head_k=2.5, nut=5.0, nut_h=2.0)
+AMP_NUT = dict(w=5.2, slot_z=43.0, slot_h=2.2, groove=1.8)
 WIRING_HOLES = []  # (x, y, diameter), to be measured
 VENTS_HIGH = dict(x0=131.0, pitch=7.0, count=10, w=3.0, z0=97.0, z1=106.0)  # above the Luckfox
 LF_HOLE_INSET = d.LF["hole"]  # Luckfox STEP file: 4 holes Ø2.7, 45 mm apart
 LF_STANDOFF = 5.2
+LF_HOLE_D = 2.7  # Luckfox STEP file
+# M2.5 × 14, same head and nut as those of the amp. Fitted from below before the amp, head under the
+# upper tray, nut on the board. The fourth hole stays empty: a head there would stop the capacitor of
+# the bridge board, which slides under it with the amp.
+LF_SCREW = dict(AMP_SCREW, length=14.0)
+LF_HOLES = {
+    "rear-left": (d.LF["x0"] + LF_HOLE_INSET, d.LF["y1"] - LF_HOLE_INSET),
+    "rear-right": (d.LF["x1"] - LF_HOLE_INSET, d.LF["y1"] - LF_HOLE_INSET),
+    "front-left": (d.LF["x0"] + LF_HOLE_INSET, d.LF["y0"] + LF_HOLE_INSET),
+}
+LF_EMPTY_HOLE = (d.LF["x1"] - LF_HOLE_INSET, d.LF["y0"] + LF_HOLE_INSET)
+# Luckfox STEP file: from the axis of each hole to the nearest part above the board. Front left, a nut
+# may not turn: to be tried on the board, else a screw from above in a nut glued under the tray.
+LF_NUT_ROOM = {"rear-left": 3.37, "rear-right": 3.45, "front-left": 2.63}
+LF_NUT_TIGHT = "front-left"
 LF_REAR_PARTS = 44.3  # Luckfox STEP file: rear end of the parts under the board, before the holes
 # Luckfox STEP file: tails of the pin headers behind the front holes. From the front edge of the
 # board, from its nearest side edge for the inner header, and down from its underside.
@@ -171,6 +215,13 @@ LF_LOW = dict(y=27.0, top=8.5)
 # Its section shows a slot open upwards: entry from the top, to be confirmed on the board.
 LF_FPC = dict(x=41.2, y=13.0, w=3.5, top=d.LF["fpc"])
 DRAWER_WALL_Z0 = 14.0
+# Largest section of the XHP-2 housing at the end of the cable of the jack, JST XH datasheet, with its
+# play: width and height of the way cut through the plate and the clamp. The housing itself is assumed.
+JACK_WAY = (6.1, 7.8)
+# Split clamp on the thread of the jack, against the front face of the plate. left, right: ends of its
+# two ears from the axis; nut_x: front of the groove of the nut, open to the right.
+JACK_CLAMP = dict(bore=8.0, od=13.2, l=6.0, slit=1.5, left=5.5, right=6.0, z0=6.5, screw_z=10.5, length=12.0,
+                  nut_w=5.2, nut_x=3.9)
 # Opening of the right wall for the cable of the switch: its connector, to be measured, goes through.
 SWITCH_CABLE = dict(y0=70.0, y1=86.0, z0=16.0, z1=30.0)
 # Side walls of the drawer. The left one stays under the hole of the speaker wires, the right one

@@ -451,9 +451,12 @@ enclosure.
 
 Power order: the bench brings the amp supply up first, then plugs the USB. The enclosure
 cannot keep that order: the UPS brings both rails up together, and a nearly empty battery may
-drop the amp rail first, so the bridge can drive I2S and booster pin 11 into an unpowered
-AMP Pro. Open; the board measurement that settles it is the current into the AMP Pro 3.3 V
-logic rail with the amp unpowered and the bridge running.
+drop the amp rail first. The answer is in the bridge firmware: it holds the I2S lines, booster
+pin 11 and the other control lines low until it sees the amp supplied, and again once the supply
+is lost ([how and how fast](../../src/bridge/README.md#is-the-amp-supplied)). Not yet checked on
+the board: until [the bench protocol](../../src/bridge/README.md#supplies-in-any-order) has
+passed, the bench order stays and the radio is not used closed. The protocol also measures what
+still flows into the unpowered AMP Pro: the two I2C pull-ups, 1.2 mA each (computed).
 
 ### Rates
 

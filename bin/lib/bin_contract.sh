@@ -15,6 +15,8 @@ failed=0
 
 mkdir -p "$FX/src/container" "$FX/src/app/src"
 cp "$WT/src/container/Dockerfile" "$FX/src/container/Dockerfile"
+rm -rf "$FX/src/app/notices" && cp -r "$WT/src/app/notices" "$FX/src/app/notices"
+cp "$WT/src/app/deny.toml" "$FX/src/app/deny.toml"
 cat >"$FX/src/app/Cargo.toml" <<'EOF'
 [package]
 name = "fixture"

@@ -451,7 +451,11 @@ impl Known {
             waveform: store.waveform(),
             night_theme: store.night_theme(),
             turn_off_when_idle: *store.idle_delay.borrow(),
-            battery_level: store.battery_level(),
+            battery_level: if self.battery_offered {
+                store.battery_level()
+            } else {
+                BatteryLevel::default()
+            },
             battery_offered: self.battery_offered,
             network_chosen: store.network_chosen(),
             light: store.light.light_view(&night),
@@ -745,7 +749,12 @@ mod tests {
             let changed = task
                 .change(SettingChange::BatteryLevel(BatteryLevel::Percent))
                 .await;
-            assert_eq!(changed.battery_level, BatteryLevel::Percent);
+            let shown = if offered {
+                BatteryLevel::Percent
+            } else {
+                BatteryLevel::Bar
+            };
+            assert_eq!(changed.battery_level, shown, "{more}");
         }
     }
 

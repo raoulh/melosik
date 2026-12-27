@@ -146,8 +146,10 @@ fn a_spinner_out_of_sight_asks_for_nothing() {
     assert!(turns(&ui));
     let listing = ui.get_browse_data();
     ui.set_asleep(true);
+    ui.set_at_rest(true);
     // Falling asleep asks for the clock and drops the listing: both are put back, or the
-    // timer would stop for want of a spinner. The handler may only run on the second turn.
+    // timer would stop for want of a spinner. The handler may only run on the second pass of
+    // the loop.
     render_capture(&ui, 720, 720).unwrap();
     render_capture(&ui, 720, 720).unwrap();
     assert_eq!(ui.get_page(), Page::Clock);
@@ -156,6 +158,7 @@ fn a_spinner_out_of_sight_asks_for_nothing() {
     still("screen asleep");
     assert_eq!(ui.get_page(), Page::Browse);
     ui.set_asleep(false);
+    ui.set_at_rest(false);
     assert!(turns(&ui));
     let mut editor = ui.get_editor();
     editor.open = true;

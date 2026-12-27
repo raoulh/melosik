@@ -10,17 +10,25 @@ snd-usb-audio, no driver is needed.
   No hardware: tested on the host by `bin/test` (`bridge_test`).
 - `firmware/` (`melosik-bridge`): embassy firmware for `thumbv6m-none-eabi`. The I2S runs on
   PIO0, fed from core 1; USB, I2C and the LED run on core 0.
+- `update/` (`melosik-bridge-update`): `melosik-bridge`, the tool of the board image that writes
+  this firmware over USB at start, when its version differs:
+  [Bridge firmware](../../docs/software/system.md#bridge-firmware).
 
 Build: `bin/build <worktree> --target bridge` writes `melosik-bridge-grb.uf2` (standard WS2812B
 order: the AYWHP RP2040-Zero, measured 2026-12-19; the Pico has no WS2812, so both images
 behave the same there) and `melosik-bridge-rgb.uf2` (for a board whose LED is wired RGB).
 The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C scan tool below.
 
+On a board that runs the image, copy a file to it and give it to `melosik-bridge flash`. A
+firmware flashed by hand lasts one session: the next start of the board writes the one of its image
+back.
+
 ## Device
 
 | | |
 |---|---|
 | USB | full speed, UAC1, VID:PID `1209:0001` (pid.codes test PID, not for a product) |
+| Version | the USB serial number and the end of the status line, for example `0.1.0+59f99536522d.grb`: `version.sh` hashes the sources, the build adds the LED order |
 | Formats | stereo, S16_LE (alt 1) and S24_3LE (alt 2), 44100 and 48000 Hz, in one PCM: both alternate settings share the data endpoint `0x01` and the feedback endpoint `0x81`, with a wMaxPacketSize of 196 and 294 bytes |
 | Clock | the RP2040 is the I2S clock master; the host follows it through an asynchronous feedback endpoint (10.14, every 1 ms) |
 | Buffer | 3 ms target in a 1024-frame ring, started once primed; flushed when the host stops |
@@ -31,6 +39,7 @@ The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C sc
 | Rate change | amp muted, ring flushed, then the I2S divider changes with the ring idle; the amp unmutes once the ring plays again |
 | Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error alone (bit 2) is checked again instead of a fault, for 60 s at most since the last power-up or passing check; a non-zero `0x7C`, and any register read that differs from what was written, is read a second time and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; an amp that has reset after a passing check is set up again at once, its mute line held, without a cut or a backoff; a reset before any passing check since the power-up, and any other failure, cut the lines (mute, then disable) and start the amp again with a backoff, 0.25 s doubling up to 8 s, back to 0.25 s only once a periodic check passes at least 30 s after the last power-up or set-up again; looking for the supply of the amp does not raise the delay |
 | Watchdog | 1 s, fed only while both the I2S feeder and the amp task make progress |
+| Boot guard | five runs in a row that end in a panic or a watchdog reset before the host has configured the bridge: it restarts in the ROM's USB boot mode, to be flashed again without the BOOT button |
 | Serial port | CDC ACM next to the audio function (`/dev/ttyACM0` on Linux): amplifier diagnostics, see [Diagnostics](#diagnostics); the audio endpoints keep their addresses |
 
 The output delay to add for group sync is the ring target (3 ms) plus the amp's own latency:
@@ -65,7 +74,7 @@ text then starts with a newline.
 
 One line a second, for example:
 
-    t=12.345 amp=MA12070P@0x20 state=ok led=green: playing error-line=high error-falls=0 booster=on enable=on mute-line=released clocks=running errors=0x00 (no error) accumulated=0x04 (bit 2 PLL error) regs=[0x35=0x08 ok, 0x36=0x81 ok, 0x40=0x36 ok, 0x41=0x00 ok] rate=48000 format=24-bit volume=-30.00dB mute=no underruns=0 overruns=0 resets=0 i2c-failed=0 i2c-recoveries=0 failed-checks=0 dropped=0
+    t=12.345 amp=MA12070P@0x20 state=ok led=green: playing error-line=high error-falls=0 booster=on enable=on mute-line=released clocks=running errors=0x00 (no error) accumulated=0x04 (bit 2 PLL error) regs=[0x35=0x08 ok, 0x36=0x81 ok, 0x40=0x36 ok, 0x41=0x00 ok] rate=48000 format=24-bit volume=-30.00dB mute=no underruns=0 overruns=0 resets=0 i2c-failed=0 i2c-recoveries=0 failed-checks=0 dropped=0 version=0.1.0+59f99536522d.grb
 
 | Field | Meaning |
 |---|---|
@@ -90,6 +99,7 @@ One line a second, for example:
 | `i2c-recoveries` | bus releases done (SCL pulses and STOP) |
 | `failed-checks` | checks failed in a row; the third drops the amp |
 | `dropped` | lines lost while the port was open: the host read too slowly (100 ms per packet) or the queue of 16 was full |
+| `version` | version of the firmware, with the LED order of the build |
 
 A change of the amp task's state sends a line at once, with `event=` after `t`: `starting` and
 `started` (the two ends of the start sequence), `found`, `power-up` (registers written),

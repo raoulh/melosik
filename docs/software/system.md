@@ -69,8 +69,11 @@ the licence chosen, then each text once with the crates that share it.
   `/usr/share/doc/melosik/NOTICES.txt.gz`.
 - A crate that ships no licence text stops the build and is named. An entry of
   `src/app/notices/exceptions.toml` then gives the text, its source and the reason.
-- Not covered: the Rust standard library, the bridge firmware, and the rest of the image
-  (kernel, BusyBox, system libraries, Wi-Fi firmware).
+- The firmware of the bridge and the tool that writes it have their own files,
+  `NOTICES-bridge-firmware.txt.gz` and `NOTICES-bridge-tool.txt.gz`, from
+  `src/bridge/notices/notices.py`, with the same rules.
+- Not covered: the Rust standard library and the rest of the image (kernel, BusyBox, system
+  libraries, Wi-Fi firmware).
 
 ## Board config
 
@@ -111,7 +114,7 @@ Nodes to write or enable, per board:
 | U-Boot and its environment | try counter for RAUC |
 | boot A, boot B | kernel and DTB |
 | rootfs A, rootfs B | read-only system (squashfs or ext4 mounted read-only), with the app and the board config |
-| data | settings, local alarms, player identity, Wi-Fi, time zone, network time switch, cover art cache, bounded logs |
+| data | settings, local alarms, player identity, Wi-Fi, time zone, network time switch, cover art cache, bounded logs, tries of the bridge update |
 
 Nothing writes to the rootfs at run time. `/tmp` and `/run` are tmpfs, with bounded sizes:
 RAM is 256 MB on the RV1106. Sizes and offsets on the Pico Ultra W:
@@ -138,6 +141,8 @@ RAM is 256 MB on the RV1106. Sizes and offsets on the Pico Ultra W:
   started early. It shows the clock before the network is there; player and controller
   connect afterwards. Measure before optimizing.
 - A supervisor restarts the app if it stops (option A of the alarm, [alarm.md](alarm.md)).
+- The app starts after the check of the bridge firmware, which adds 3 s without a bridge and up to
+  80 s when it has to write it: [Bridge firmware](#bridge-firmware).
 
 ### What the screen shows
 
@@ -441,7 +446,8 @@ I2C4): no camera on Melosik, and its memory is given back. Not yet checked on th
   `CONFIG_SND_PCM_TIMER` is off.
 - The bridge's diagnostics serial port ([bridge README](../../src/bridge/README.md#diagnostics))
   is `/dev/ttyACM0` on the board (`CONFIG_USB_ACM=y`); the check fails when `audio.output` is the
-  bridge and the option is off.
+  bridge and the option is off. The board uses it too, to
+  [update the firmware](#bridge-firmware).
 
 Partitions (`board/pico-ultra-w/env.txt`, `blkdevparts` passed by U-Boot):
 
@@ -626,6 +632,109 @@ license file for it. Images are published with it as the SDK ships it (D-35,
 
 Boot time and image size: not measured yet; the build prints the size of `boot.img` and
 `rootfs.img`, the on-board protocol measures the boot.
+
+### Bridge firmware
+
+The image holds the firmware of the RP2040 bridge and writes it over USB, without opening the
+enclosure. The firmware of the bridge is then always the one of the running slot.
+
+| File | Contents |
+|---|---|
+| `/usr/lib/melosik/bridge/` | `melosik-bridge-grb.uf2`, `melosik-bridge-rgb.uf2`, `version`, `SHA256SUMS` |
+| `/etc/melosik/bridge.conf` | `led=grb` or `led=rgb`: the build that the bridge of this board takes |
+| `/usr/bin/melosik-bridge` | the tool, `src/bridge/update/` |
+| `/data/melosik/bridge-tries` | the version being tried and how many times |
+| `/run/melosik-bridge.log` | what the last start did, also in the system log |
+
+**Version.** `src/bridge/version.sh` prints `<version of Cargo.toml>+<12 hex digits>`, a hash of
+the sources of the firmware, uncommitted changes included. It changes with `core/`, `firmware/`,
+`.cargo/`, `Cargo.toml` or `Cargo.lock`, not with each image: two images with the same firmware
+write nothing. The build adds the LED order, for example `0.1.0+59f99536522d.grb`. The bridge
+gives this text as its USB serial number, read in sysfs without opening the device, and at the end
+of its [status line](../../src/bridge/README.md#diagnostics). Three consequences:
+- the tool shares `Cargo.lock` with the firmware: a change of its dependencies changes the version;
+- the Rust toolchain is not in the hash: a new one alone does not reach the bridge;
+- a firmware built without `bin/build` says `0.1.0+dev.<led>`, which no image has.
+
+**When.** `S98bridge` runs `melosik-bridge update` before the app opens the sound card. The bridge
+is written when its version differs from the one of the image, older or newer, so a fallback to the
+other slot takes its firmware back too. A bridge that reports no version, as before this mechanism,
+is updated as well. A firmware flashed by hand is replaced at the next start unless it is the one
+of the image.
+
+**How.** The tool sends `bootsel` on the serial port of the bridge, which stops the amp and
+restarts in the bootloader of the RP2040's ROM, then speaks its PICOBOOT protocol. The ROM
+only starts a flash whose first 256 bytes carry the right checksum, so the order is:
+1. erase the first sector: from here on, a power cut leaves the bridge in its bootloader;
+2. erase, write and read back every other sector;
+3. write and read back the first sector, its first page last;
+4. restart, and wait for the bridge to come back with the expected version.
+
+After a cut the next start finds the bootloader and finishes the work. One window is left: a cut
+in the very first moment of the erase of step 1 may leave a page that still passes its checksum.
+During the whole update the RP2040 drives no pin, and the resistors of the
+[bridge board](../../hw/bridge-board/README.md) keep the amp muted and disabled.
+
+**What it touches.** Only `1209:0001` with the manufacturer and product names of the bridge, or the
+bootloader `2e8a:0003`. A bootloader does not say which board it is on: with more than one
+device, bridge or bootloader, nothing is written.
+
+**Bounded tries.** Each try is recorded in `/data`, synced, before the bridge is touched; without
+a writable `/data`, nothing is written. After three tries for one version, power cuts included, the
+bridge stays as it is, the log says so and the app starts. The count goes back to zero once
+the bridge runs the version of the image, and another version has its own three tries. The way
+out by hand is `melosik-bridge flash <file>`, which does not count.
+
+**Bounded time.** What the app waits for, at most:
+
+| Case | Delay |
+|---|---|
+| bridge already at the version of the image | one read of sysfs |
+| no bridge on the bus | 3 s |
+| update | 60 s, all tries of one start together |
+| tool stuck in a USB transfer | 80 s: `S98bridge` ends it at 75 s, kills it 5 s later |
+
+A new try starts only with 20 s left. The 5 minutes of
+[Confirmation and fallback](#confirmation-and-fallback) stay out of reach: `image.py check` refuses
+a limit of `S98bridge` above a third of them. The time of a real update is not yet measured on the
+board.
+
+**Firmware that does not start.** A firmware that fails before USB works cannot take `bootsel`.
+The bridge counts its runs that end in a panic or a watchdog reset before the host has configured
+it; after five in a row, about 5 s, it goes to the bootloader by itself, and the tool or the next
+start writes again. A missing host is not a failure. The guard cannot catch a crash in the clock
+setup that comes before it, nor a firmware that configures USB and then fails each time: the
+first needs the BOOT button.
+
+**By hand**, over SSH:
+
+```sh
+melosik-bridge status                        # version of the bridge, of the image, tries used
+melosik-bridge update                        # what the start does
+melosik-bridge flash <file.uf2> [--force]    # any file; --force also takes one of another build
+```
+
+Stop the app first (`/etc/init.d/S99melosik stop`): it holds the sound card, which goes away.
+The exit code is 0 when the bridge runs what was asked, 1 when it does not, 2 for a wrong command
+line.
+
+**Why a tool of our own.** picotool was the other candidate:
+
+| | picotool 2.1.1 | `melosik-bridge` |
+|---|---|---|
+| Size on the board | 1525 kB, plus libusb 160 kB and libstdc++ 2249 kB if absent ([Debian trixie, armhf](https://packages.debian.org/trixie/picotool), installed sizes read on 2026-12-27) | 450 kB, glibc only |
+| Build | C++, a Buildroot package to write, the pico-sdk sources and libusb | 8 s, in the container and the workspace of the firmware |
+| Write order | no option sets it | first sector last, checked by a test |
+| Rules above | a script around it | in the tool, tested against a fake bootloader |
+| Licence | BSD-3-Clause, libusb LGPL-2.1-or-later | GPL-3.0-or-later, crates checked by `cargo deny` |
+
+The USB access is the `nusb` crate, in pure Rust. The notices of the firmware and of the tool are
+in the image, `/usr/share/doc/melosik/NOTICES-bridge-firmware.txt.gz` and
+`NOTICES-bridge-tool.txt.gz`.
+
+`image.py check` recomputes the checksums, checks that each UF2 carries the version of the
+`version` file with its own LED order, that `bridge.conf` names one of the two, and that the tool
+runs on the board's libraries.
 
 ## A/B update
 
@@ -935,6 +1044,8 @@ first one and has no migration.
 
 ### Pitfalls
 
+- An install does not write the firmware of the bridge: the new slot does it at its first start,
+  and a fallback writes the previous one again ([Bridge firmware](#bridge-firmware)).
 - With both env copies lost, U-Boot uses its built-in env: no `blkdevparts`, no root, no
   boot. Reflash `env.img`.
 - `rauc info` checks the signature of a bundle, not its payload: a payload altered after

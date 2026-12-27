@@ -447,10 +447,13 @@ clamp.
      the 2×4 connector of the UPS module still free and no other USB cable or supply on the Luckfox, so that the
      bridge board gets nothing, switch on: +9 to +12.6 V, red probe on pin 1, black on pin 2. Any other
      reading: switch off, fuse out, checks 7 to 9 again.
+   - **Not before [the bench protocol](../../src/bridge/README.md#supplies-in-any-order) of the bridge has
+     passed**: from the next step on, the switch turns on the amp and the bridge board together, and only the
+     firmware then protects the amp ([why](power.md#battery-to-amp)). The protocol reads the header pins: run it
+     on the table, before the pair goes in the drawer.
    - Switch off, wait for under 1 V between pins 1 and 2, then plug the wires of the Luckfox on the 2×4
      connector. It is reached from the front, on the right of the module, between the floor and tray 1, with
-     the amp in place. From now on the switch turns on the amp and the bridge board together:
-     [open point](power.md#battery-to-amp).
+     the amp in place.
    - **From this moment, never a PoE network cable nor a powered USB-C cable on the Luckfox again**, the bench
      habits included: the UPS module feeds it, and two 5 V sources would push into each other. An
      ordinary network cable, from a port without PoE, stays allowed. To go back to one of them, first
@@ -709,7 +712,9 @@ Decided on 2026-12-27 from the first prints, and drawn:
   its top edge stands 0.5 to 1.1 mm off the body; rim down, it would stand on its pegs. A full rounding
   hangs over the bed and prints badly: the 14 mm arc stops at 45°, 4.1 mm from the outer face, and a
   straight facet goes on to that face, 8.2 mm from the side. It adds 1.15 mm at most outside, nothing
-  inside. To be confirmed by the print.
+  inside. The edge on the bed stays visible: set the first layer so that it is not squashed, or deburr it
+  lightly. To be confirmed by the print: a clean edge all around above the bed, and the gap at the joint
+  with the body, mainly along the top edge, against the 0.5 to 1.1 mm of the former cap.
 
 Decided (D-47), and drawn:
 

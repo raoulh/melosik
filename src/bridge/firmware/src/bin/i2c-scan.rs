@@ -174,7 +174,8 @@ async fn i2s_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8, rate: u32) -> Phas
         clocks::clk_sys_freq(),
         rate,
         || Drive::_4mA,
-    );
+    )
+    .set(true);
     // Keeps the FIFO fed with silence for far longer than a phase lasts; dropping it aborts.
     let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);
 
@@ -263,7 +264,8 @@ async fn watch_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8) -> [Stats; WINDO
             sys_hz,
             watch::FIRST_RATE,
             || Drive::_4mA,
-        );
+        )
+        .set(true);
         {
             let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);
             poll(bus, addr, &WINDOWS[1], &mut stats[1]).await;
@@ -292,7 +294,8 @@ async fn watch_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8) -> [Stats; WINDO
             sys_hz,
             watch::FIRST_RATE,
             || Drive::_2mA,
-        );
+        )
+        .set(true);
         {
             let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);
             poll(bus, addr, &WINDOWS[4], &mut stats[4]).await;
@@ -378,6 +381,8 @@ async fn main(spawner: Spawner) {
             Op::Set(Line::Booster, on) => booster.set_level(on.into()),
             Op::Set(Line::Enable, on) => enable.set_level(on.into()),
             Op::Set(Line::Mute, on) => mute.set_level((!on).into()),
+            // Each phase starts and stops its own.
+            Op::Set(Line::Clocks, _) => {}
             Op::DelayMs(ms) => Timer::after_millis(ms.into()).await,
             Op::Write(..) => {}
         }

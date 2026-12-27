@@ -5,7 +5,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ItemEntry, ItemMenu, KnownAction, LmsAnswer, LmsFailure, LmsReply, MenuCommand, UiCommand,
+    ActionKind, ItemEntry, ItemMenu, KnownAction, LmsAnswer, LmsFailure, LmsReply, MenuCommand,
+    MenuPage, UiCommand,
 };
 use slint::{Model as _, ModelRc, VecModel};
 
@@ -22,7 +23,9 @@ use crate::{AppWindow, Page, SheetChoice};
 pub enum Of {
     Row,
     Tile,
-    /// The track that plays: LMS offers to remove it, and none of the three keys.
+    /// An album whose row gives its three actions.
+    Known,
+    /// The track that plays: it can be removed, and has none of the three keys.
     Playing,
 }
 
@@ -40,6 +43,12 @@ pub enum State {
     Added,
     /// "Add to End" refused.
     Refused,
+    /// As it opens, with "More…".
+    Offered,
+    /// "More…" touched, not answered yet.
+    MoreWaiting,
+    /// "More…" not answered in time.
+    MoreFailed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,15 +73,11 @@ impl SheetScene {
 
 fn menu(scene: SheetScene) -> ItemMenu {
     let run = || command("playlistcontrol", false);
-    let known = if scene.of == Of::Playing {
-        vec![(KnownAction::Remove, run())]
-    } else {
-        vec![
-            (KnownAction::Play, run()),
-            (KnownAction::PlayNext, run()),
-            (KnownAction::AddToEnd, run()),
-        ]
-    };
+    let known = vec![
+        (KnownAction::Play, run()),
+        (KnownAction::PlayNext, run()),
+        (KnownAction::AddToEnd, run()),
+    ];
     let commands = [
         command("favorites add", false),
         library(&[("mode", "albums"), ("artist_id", "2")]),
@@ -119,6 +124,25 @@ fn menu(scene: SheetScene) -> ItemMenu {
         known,
         entries: entries.collect::<Vec<_>>(),
     }
+}
+
+/// Albums with the actions the server gives a row that can be played.
+fn playable(start: u32) -> MenuPage {
+    let mut page = albums(start, 40, false);
+    for item in &mut page.items {
+        let run = |(kind, cmd): (_, &str)| {
+            let mut run = command("playlistcontrol", false);
+            run.params = vec![("cmd".to_owned(), cmd.to_owned())];
+            (kind, run)
+        };
+        let kinds = [
+            (ActionKind::Play, "load"),
+            (ActionKind::Insert, "insert"),
+            (ActionKind::Add, "add"),
+        ];
+        item.actions.extend(kinds.map(run));
+    }
+    page
 }
 
 pub(super) fn library(params: &[(&str, &str)]) -> MenuCommand {
@@ -196,7 +220,10 @@ pub fn show(ui: &AppWindow, scene: SheetScene, model: &Model) {
         ui.invoke_browse_open_home(0);
         ui.invoke_browse_open(0);
         settle(&screens, ui, &sink, &|start| {
-            Some(Ok(albums(start, 40, false)))
+            Some(Ok(match scene.of {
+                Of::Known => playable(start),
+                _ => albums(start, 40, false),
+            }))
         });
         if ui.get_browse_data().grid != (scene.of == Of::Tile) {
             ui.invoke_browse_toggle();
@@ -214,8 +241,12 @@ pub fn show(ui: &AppWindow, scene: SheetScene, model: &Model) {
     // An answer waits for the sheet to be up.
     ui.get_sheet_rise();
     crate::render::advance_clock(Duration::from_secs(1));
+    if matches!(scene.of, Of::Known | Of::Playing) && scene.state != State::Offered {
+        ui.invoke_sheet_more();
+    }
     match scene.state {
-        State::Waiting => {}
+        State::Waiting | State::Offered | State::MoreWaiting => {}
+        State::MoreFailed => answer(Err(LmsFailure::TimedOut)),
         State::NoServer => answer(Err(LmsFailure::NotConnected)),
         _ => answer(Ok(LmsReply::ItemMenu(menu(scene)))),
     }

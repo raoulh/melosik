@@ -79,6 +79,8 @@ export struct BrowseData {
     state-title: string,
     state-sub: string,
     state-action: string,
+    // Loading, for so long that the server is said slow.
+    slow: bool,
     banner: bool,
     banner-title: string,
     banner-sub: string,
@@ -524,6 +526,10 @@ export component BrowsePage inherits Rectangle {
     clip: true;
     Shield { }
 
+    // Nothing loads while the network is down. A header says what is loading: the spinner comes
+    // under it only once the server is slow.
+    property <bool> spins: root.data.state == BrowseState.loading && !root.data.banner
+        && (!root.list-head.shown || root.data.slow);
     property <length> home-pitch: root.data.picker ? Theme.src-pitch : Theme.br-home-pitch;
     property <length> pitch: root.data.grid ? Theme.br-cell-pitch-y : Theme.row-pitch;
     property <int> per-line: root.data.grid ? 3 : 1;
@@ -666,18 +672,17 @@ export component BrowsePage inherits Rectangle {
         y: root.list-top + root.lead;
         height: root.height - self.y;
         clip: true;
-        // The rows below the third leave their place to the spinner, which has none under a
-        // header.
-        for i in root.data.banner || root.list-head.shown ? 6 : 3: SkeletonRow {
+        // The rows below the third leave their place to the spinner. Under a header it takes the
+        // place of them all, once the server is slow.
+        for i in root.spins && root.list-head.shown ? 0 : root.spins ? 3 : 6: SkeletonRow {
             y: i * Theme.row-pitch;
             height: Theme.row-h;
             step: i;
         }
     }
-    // The banner takes the spinner's place: nothing loads while the network is down.
-    if root.data.state == BrowseState.loading && !root.data.banner && !root.still
-        && !root.list-head.shown: StatePanel {
-        y: Theme.pl-loading-top;
+    if root.spins && !root.still: StatePanel {
+        y: root.list-head.shown ? root.list-top + root.lead + Theme.oh-empty-gap
+            : Theme.pl-loading-top;
         width: parent.width;
         spinner: true;
         subtitle: root.data.state-sub;

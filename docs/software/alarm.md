@@ -247,8 +247,9 @@ rings at its end.
   The snooze goes on too, and rings with the local sound if the server no longer has its own. The
   end of the server's alarm is expected for 12 s from the command, then from its answer or its
   timeout (10 s). One command explains one end, or two when the first comes before its answer: the
-  answer starts the 12 s again. A `power` sent by another controller cannot be told from a stop: it
-  ends the ring or the snooze.
+  answer starts the 12 s again. These delays are measured on the time the app has run, not on the
+  clock: a clock set by hand or by NTP in between never turns our own command into a stop. A
+  `power` sent by another controller cannot be told from a stop: it ends the ring or the snooze.
 - The power off the player asks for by itself ([ui.md](ui.md#turn-off-when-idle)) opens these 12 s
   too: when the alarm starts just after it, a stop made on another controller meanwhile is taken for
   its effect, and the ring goes on here.
@@ -509,7 +510,11 @@ app starts:
   too, and does not sound. A new ring takes its place; the alarm deleted or turned off removes it.
 - `alarm.ring_max_min` is checked again when a ring or a snooze read from the file starts to
   sound, as the clock may have been corrected since the start. A Répéter asked since the start
-  always rings at its end.
+  always rings at its end, and so does a snooze read from the file that a clock set back has
+  shortened. One that the clock jumps past by `alarm.ring_max_min` or more, without having been
+  shortened since the start, does not ring: a clock that was behind at the start and is then put
+  right looks the same, and that snooze is as old as it seems. Only a clock set forward by mistake
+  over a snooze read from the file, and not shortened since, loses it.
 - With **a clock ahead at the start**, by `alarm.ring_max_min` or more, the ring looks over: it is
   dropped with a WARN, and lost.
 - **A ring that crashes the app** is resumed at each restart by the supervisor, for up to
@@ -562,14 +567,17 @@ rings only when both are on.
   SQ-17.
 - Without an alarm RTC in the config, on a desktop for example, the local alarm sounds only if
   the app is running: it does not wake the machine from sleep.
-- The alarm logic is checked every second against the system time, in the system time zone
-  (`TZ`, `/etc/localtime`). The zone is read again every minute, and the time zone library
-  caches it for a few minutes: a new zone takes effect within about five minutes, and the
-  next alarm and the RTC wake move with it. Without a zone the alarm keeps the last one (UTC
-  at start), logs an ERROR at each change of that state and publishes it in its status
-  (`zone_missing`), which the UI will show; nothing reads it yet. The image must carry the
-  zone files: no database is bundled.
-- A time change (NTP correcting, daylight saving switch) is picked up at the next check. On a
+- The alarm logic is checked every second against the system time, in the zone of the process,
+  the same as the Clock and the night hours
+  ([architecture.md](architecture.md#time-settings-and-time-zone)). A new zone moves the next
+  alarm and the RTC wake at once. Where the config names no `system.clock_command`, the zone is the
+  system's (`TZ`, `/etc/localtime`), read again every minute and cached by the time zone library:
+  a change made outside the app then takes a few minutes. Without a zone the last one stays (UTC at
+  start), with an ERROR logged at each change of that state; `Zones::missing` says so, for a screen
+  that does not exist yet. The image must carry the zone files: no database is bundled.
+- A time change (NTP correcting, daylight saving switch) is picked up at the next check. A change
+  made from the app, and the first correction by the network that the app sees, are checked at once,
+  and the RTC wake is armed again. On a
   daylight saving day an alarm rings once at its local time; an alarm in the skipped hour
   rings an hour later, at 03:30 for 02:30 (RFC 5545); in the repeated hour, the first time
   only.
@@ -577,8 +585,43 @@ rings only when both are on.
   device. The times of the two sides then no longer match, and every answer given on the server
   is ignored.
 - When the app starts or the clock jumps forward, an alarm missed by less than
-  `alarm.catch_up_max_min` (10 min) still rings, at most once; a clock set back never rings an
-  occurrence again. A one-shot alarm caught up locally stays enabled on the server.
+  `alarm.catch_up_max_min` (10 min) still rings, once. One that a jump of the clock left further
+  behind does not ring, and a WARN says so. A one-shot alarm caught up locally stays enabled on the
+  server.
+- **What the screen announces rings**: that is the aim, and an alarm may ring once too many rather
+  than be missed. Two known cases still miss one, without a warning:
+  - the clock goes back by more than `alarm.catch_up_max_min`, other than from the screen, and the
+    app restarts while the clock reads less than that before the last ring: an alarm due up to the
+    time of that ring does not ring;
+  - the clock is set back from the screen, or by network time just turned on there, less than
+    `alarm.catch_up_max_min` behind the last ring, and the check of every second comes before the
+    app is told of the change: an alarm due before that check, and no later than the last ring,
+    does not ring.
+
+  When the clock goes back before the last ring:
+  - set by hand from the app, the last ring is forgotten, by whatever gap, and the file says so: an
+    alarm that rang because the clock was set past it rings again at its time. So does another alarm
+    due in the last `alarm.catch_up_max_min` before the new time, at once;
+  - set by the network just after network time was turned on from the app: the same, once. Set to
+    07:02 by hand, the alarm of 07:00 rings and is stopped; network time turned back on takes the
+    clock back to 06:55, and the alarm rings again at 07:00. This ends at the first time the network
+    gives, also when the clock was already right, or when network time is turned off; an app that
+    restarts forgets it. The app reads the state of the device every 5 s meanwhile, every minute
+    after 5 minutes without a time: an alarm that rang before the correction, and whose time comes
+    again before that reading, does not ring again;
+  - moved by anything else (network, a command typed over SSH, the RTC), the last ring still counts
+    up to `alarm.catch_up_max_min` ahead of the clock: a small correction does not ring twice an
+    alarm just answered, and the next alarm shown is the one after it. Further ahead it no longer
+    counts, and the alarms up to there ring.
+
+  The ring that is sounding does not start again, and a one-shot alarm that rang stays off.
+- The end of a snooze is a time of the clock: a clock set forward past it rings at once. A clock set
+  back never makes a snooze longer than its duration, counted from the new time.
+- **The longest ring is real time**, `alarm.ring_max_min` counted on a clock nobody sets: whatever
+  the changes of the clock during a ring, back, forward or both, it ends neither sooner nor later,
+  and the local sound is not held, whoever plays. A ring started before its time by a clock set
+  forward, then set back, lasts its whole length from the time of the alarm. The ring saved in the
+  file follows the clock, so that a restart goes on with what was left.
 - The server disables a one-shot alarm when it starts to ring it. A list that disables a
   one-shot up to 30 s before its local time does not silence the local alarm: it rings, and the
   next read disables it. So a one-shot disabled by hand in those 30 s still rings once. One
@@ -586,12 +629,12 @@ rings only when both are on.
   Arrêter, ends it.
 - With a server clock more than 30 s ahead, the local backup of a one-shot alarm is lost if the
   list is read earlier than 30 s before the local time.
-- A last ring saved more than a day ahead of the clock is ignored with a WARN, so that it does not
-  hold the next occurrences back, but it stays in the file. If the clock had lost the time, it
-  counts again once the clock is set: an alarm already answered does not ring twice. If the last
-  ring was stamped by a clock that was ahead, it is dropped when the clock comes within a day of
-  it. An app that is off at that moment misses this: the alarms up to that stamp may then not
-  ring, a day at most.
+- A last ring more than `alarm.catch_up_max_min` ahead of the clock is ignored with a WARN, so that
+  it does not hold the next occurrences back, but it stays in the file. If the clock had lost the
+  time, it counts again once the clock is set: an alarm already answered does not ring twice. If it
+  was stamped by a clock that was ahead, it is dropped when the clock runs to within
+  `alarm.catch_up_max_min` of it. An app that starts again just then misses this: an alarm due up to
+  that stamp, `alarm.catch_up_max_min` away at most, does not ring, and is not announced.
 - With `rtc.wake`, the RTC is armed with the next due time (alarm or snooze) at start and at
   each change; a refused wake is logged and tried again a minute later, or at once if the clock
   went back. Without an RTC or with

@@ -2544,43 +2544,6 @@ async fn the_built_in_sound_pauses_the_server_chosen_last() {
     r.task.abort();
 }
 
-#[tokio::test(start_paused = true)]
-async fn time_zone_changes_reach_the_alarm_and_a_missing_one_is_published() {
-    let paris = TimeZone::fixed(jiff::tz::offset(1));
-    let reads = Arc::new(Mutex::new(VecDeque::from([
-        Some(TimeZone::UTC),
-        Some(paris.clone()),
-        None,
-        None,
-        Some(paris.clone()),
-    ])));
-    let (tx, mut got) = mpsc::channel(4);
-    let (missing, seen) = watch::channel(false);
-    let task = tokio::spawn(zones(
-        move || reads.lock().unwrap().pop_front().flatten(),
-        Some(TimeZone::UTC),
-        tx,
-        missing,
-    ));
-    tokio::time::sleep(ZONE_PERIOD + TICK).await;
-    assert!(got.try_recv().is_err());
-    tokio::time::sleep(ZONE_PERIOD).await;
-    assert_eq!(got.try_recv().unwrap(), AlarmInput::Zone(paris.clone()));
-    assert!(!*seen.borrow());
-    tokio::time::sleep(ZONE_PERIOD).await;
-    assert!(*seen.borrow());
-    tokio::time::sleep(ZONE_PERIOD).await;
-    assert!(got.try_recv().is_err());
-    tokio::time::sleep(ZONE_PERIOD).await;
-    assert!(!*seen.borrow());
-    assert_eq!(got.try_recv().unwrap(), AlarmInput::Zone(paris));
-    drop(got);
-    tokio::time::timeout(ZONE_PERIOD * 2, task)
-        .await
-        .expect("zones end with the alarm")
-        .unwrap();
-}
-
 #[tokio::test]
 async fn stuck_sound_file_gives_the_built_in_sound_and_keeps_the_saved_alarms() {
     let dir = tempfile::tempdir().unwrap();
@@ -2709,6 +2672,7 @@ async fn the_alarms_are_read_at_the_port_of_the_server_chosen() {
         server: watched,
         target: targets,
         news,
+        zone: watch::channel(TimeZone::UTC).1,
     };
     let mut tasks = JoinSet::new();
     let _handle = spawn(&mut tasks, &config, Mac([2, 0, 0, 0, 0, 1]), None, link);
@@ -2731,6 +2695,42 @@ async fn the_alarms_are_read_at_the_port_of_the_server_chosen() {
 }
 
 #[tokio::test]
+async fn the_spawned_alarm_follows_the_zone_of_the_process() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(FILE), toml_of(&saved(vec![seven(None)]))).unwrap();
+    let env = melosik_config::Env {
+        home: Some(dir.path().into()),
+        ..melosik_config::Env::default()
+    };
+    let mut config = melosik_config::parse("version = 1\n", None, &env).unwrap();
+    config.paths.data_dir = dir.path().into();
+    let (engine, _queue) = sync_channel(4);
+    let (_server, watched) = watch::channel(None);
+    let (zone, zones) = watch::channel(TimeZone::UTC);
+    let link = AlarmLink {
+        engine,
+        status: Arc::default(),
+        server: watched,
+        target: watch::channel(ServerTarget::default()).1,
+        news: server_news().1,
+        zone: zones,
+    };
+    let mut tasks = JoinSet::new();
+    let handle = spawn(&mut tasks, &config, Mac([2, 0, 0, 0, 0, 1]), None, link);
+    let mut upcoming = handle.upcoming;
+    let mut due_in = async |tz: TimeZone| {
+        let told = upcoming.wait_for(|u| u.as_ref().is_some_and(|u| u.zone == tz));
+        let told = tokio::time::timeout(Duration::from_secs(10), told).await;
+        told.expect("the zone is not followed").unwrap().clone()
+    };
+    due_in(TimeZone::UTC).await;
+    let east = TimeZone::fixed(jiff::tz::offset(5));
+    zone.send_replace(east.clone());
+    due_in(east).await;
+    tasks.abort_all();
+}
+
+#[tokio::test]
 async fn spawned_alarm_beats_while_its_alarm_file_hangs() {
     let dir = tempfile::tempdir().unwrap();
     let path = fifo(&dir, FILE);
@@ -2749,6 +2749,7 @@ async fn spawned_alarm_beats_while_its_alarm_file_hangs() {
         server: watched,
         target: watch::channel(ServerTarget::default()).1,
         news: server_news().1,
+        zone: watch::channel(TimeZone::UTC).1,
     };
     // Ends the hung read even when an assert fails: the runtime waits for it at shutdown.
     struct Unblock(PathBuf);

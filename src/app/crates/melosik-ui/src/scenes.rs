@@ -7,6 +7,7 @@ mod keyboard;
 pub mod modes;
 mod network;
 mod night;
+mod off;
 pub mod opened;
 pub mod pick;
 mod playlist;
@@ -35,7 +36,7 @@ use crate::browse_screen::ThumbPixels;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
-    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData,
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, IdleData, LanguageData, MenuData,
     NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
 };
 
@@ -174,6 +175,7 @@ pub struct Scene {
     /// The Settings list scrolled to its end.
     pub settings_end: bool,
     pub language_text: Option<LanguageData>,
+    pub idle_text: Option<IdleData>,
     pub night_theme_text: Option<NightThemeData>,
     pub night_preview_text: Option<NightPreviewData>,
     pub volume_text: Option<VolumeData>,
@@ -353,6 +355,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         settings_text: None,
         settings_end: false,
         language_text: None,
+        idle_text: None,
         night_theme_text: None,
         night_preview_text: None,
         volume_text: None,
@@ -1089,6 +1092,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(settings::all());
     scenes.extend(about::all());
     scenes.extend(night::all());
+    scenes.extend(off::all());
     scenes.extend(snooze::all(playing));
     scenes.extend(volume::all());
     scenes.extend(keyboard::all());
@@ -1146,6 +1150,8 @@ fn opened_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("opened-long-scrolled", en(Of::LongAlbum, State::Scrolled)),
         ("opened-loading", en(Of::Album, State::Loading)),
         ("opened-loading-fr", fr(Of::Album, State::Loading)),
+        ("opened-slow", en(Of::Album, State::Slow)),
+        ("opened-slow-fr", fr(Of::Album, State::Slow)),
         ("opened-waiting", en(Of::Album, State::Waiting)),
         ("opened-waiting-fr", fr(Of::Album, State::Waiting)),
         ("opened-network-down", en(Of::Album, State::NetworkDown)),
@@ -1245,6 +1251,8 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         ("queue-loading", QueueScene::new(Kind::Loading)),
         ("queue-loading-fr", fr_of(Kind::Loading)),
         ("queue-loading-long", long(Kind::Loading)),
+        ("queue-slow", QueueScene::new(Kind::Slow)),
+        ("queue-slow-fr", fr_of(Kind::Slow)),
         ("queue-refused", QueueScene::new(Kind::Refused)),
         ("queue-refused-fr", fr_of(Kind::Refused)),
         ("queue-error", QueueScene::new(Kind::ServerDown)),
@@ -1342,6 +1350,8 @@ fn pick_scenes(editing: &dyn Fn(Lang) -> Model) -> Vec<Scene> {
         ("pick-favorites-30", long(Level::Favorites)),
         ("pick-loading", PickScene::new(Level::Loading, Lang::En)),
         ("pick-loading-fr", PickScene::new(Level::Loading, Lang::Fr)),
+        ("pick-slow", PickScene::new(Level::Slow, Lang::En)),
+        ("pick-slow-fr", PickScene::new(Level::Slow, Lang::Fr)),
         (
             "pick-favorites-network-down",
             PickScene {
@@ -1469,6 +1479,8 @@ fn browse_scenes(model: Model) -> Vec<Scene> {
         ("browse-loading", BrowseScene::new(Level::Loading)),
         ("browse-loading-fr", fr_of(Level::Loading)),
         ("browse-loading-long", loading_long),
+        ("browse-slow", BrowseScene::new(Level::Slow)),
+        ("browse-slow-fr", fr_of(Level::Slow)),
         (
             "browse-empty-favorites",
             BrowseScene::new(Level::EmptyFavorites),
@@ -1514,6 +1526,19 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("tile-menu", of(Of::Tile, State::Short)),
         ("now-menu", of(Of::Playing, State::Many)),
         ("now-menu-fr", fr(of(Of::Playing, State::Many))),
+        ("album-menu-more", of(Of::Known, State::Offered)),
+        ("album-menu-more-fr", fr(of(Of::Known, State::Offered))),
+        ("album-menu-more-waiting", of(Of::Known, State::MoreWaiting)),
+        (
+            "album-menu-more-waiting-fr",
+            fr(of(Of::Known, State::MoreWaiting)),
+        ),
+        ("album-menu-more-failed", of(Of::Known, State::MoreFailed)),
+        (
+            "album-menu-more-failed-fr",
+            fr(of(Of::Known, State::MoreFailed)),
+        ),
+        ("now-menu-more", of(Of::Playing, State::Offered)),
         ("sheet-waiting", of(Of::Row, State::Waiting)),
         ("sheet-unreachable", of(Of::Row, State::NoServer)),
         ("sheet-unreachable-fr", fr(of(Of::Row, State::NoServer))),
@@ -1527,7 +1552,7 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
     .map(|(name, s)| {
         let page = match s.of {
             Of::Playing => Page::NowPlaying,
-            Of::Row | Of::Tile => Page::Browse,
+            Of::Row | Of::Tile | Of::Known => Page::Browse,
         };
         Scene {
             sheet: Some(s),
@@ -1605,6 +1630,7 @@ fn long_menu() -> MenuData {
         alarms: "Scheduled alarms".into(),
         alarms_sub: "Tomorrow morning 06:45".into(),
         settings: "Alarm clock settings".into(),
+        turn_off: "Turn the player off".into(),
     }
 }
 

@@ -99,6 +99,13 @@ const SUBSETS: &[Subset] = &[
         weight: 700,
         texts: &["Melosik"],
     },
+    Subset {
+        name: "OFF",
+        family: "Cantarell Off",
+        size: 240.0,
+        weight: 200,
+        texts: &["0123456789:"],
+    },
     // The texts of the licences are in English, whatever the language of the screens.
     Subset {
         name: "LICENCE",

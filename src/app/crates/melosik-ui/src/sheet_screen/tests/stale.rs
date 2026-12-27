@@ -22,19 +22,12 @@ impl Rig {
         self.screens.apply(&self.ui, &UiUpdate::NowPlaying(np));
     }
 
-    /// The menu asked last: pages of the queue may be asked after it.
-    fn last_menu(&self) -> LmsRequest {
-        let sent = self.sink.sent.borrow();
-        let menus = |r: &&LmsRequest| matches!(r.action, LmsAction::ItemMenu(_));
-        sent.iter().rev().find(menus).cloned().unwrap()
-    }
-
-    /// LMS gives the menu asked last, of track `track` at `index`.
+    /// The sheet is about `track` at `index`, with the rest of its menu.
     pub(super) fn gives_menu(&self, track: i64, index: u32) {
-        let asked = self.last_menu();
-        let of = MenuOf::Queued { track, index };
-        assert_eq!(asked.action, LmsAction::ItemMenu(of));
-        self.answer(&asked, Ok(LmsReply::ItemMenu(track_menu())));
+        self.about(track, index);
+        if self.ui.get_sheet().more == SheetMore::Offered {
+            self.gives_more(track_menu());
+        }
     }
 
     /// The sheet of Now Playing, up with its menu: track 0, second of three.
@@ -102,23 +95,14 @@ fn the_sheet_of_now_playing_names_no_stale_index() {
     );
     let sent = rig.sent();
     rig.plays(0, 2, 4, 3.0);
-    let reads = |r: &LmsRequest| {
-        matches!(
-            r.action,
-            LmsAction::ItemMenu(_) | LmsAction::QueuePage { .. }
-        )
-    };
+    let reads = |r: &LmsRequest| matches!(r.action, LmsAction::QueuePage { .. });
     assert!(rig.sink.sent.borrow()[sent..].iter().all(reads));
-    let sent = rig.sent();
+    rig.about(0, 2);
     rig.ui.invoke_sheet_row(0);
-    rig.ui.invoke_sheet_key(0);
-    rig.ui.invoke_sheet_key(1);
-    assert_eq!(rig.sent(), sent);
-    assert!(rig.ui.get_sheet_open());
-    rig.gives_menu(0, 2);
-    rig.ui.invoke_sheet_row(0);
-    assert_eq!(rig.sent(), sent + 1);
-    assert_eq!(rig.last().ticket.lane, Lane::ItemRun);
+    let LmsAction::Menu { command, .. } = rig.last().action else {
+        panic!("not a menu command");
+    };
+    assert_eq!(command.cmd, ["playlist", "delete", "2"]);
 }
 
 #[test]

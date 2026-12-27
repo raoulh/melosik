@@ -6,6 +6,7 @@ import {
     FolderIcon,
     GearIcon,
     Header,
+    HeaderLeft,
     HeaderRight,
     MenuRow,
     NoteIcon,
@@ -17,6 +18,7 @@ import {
 // each time would rebuild the rows.
 export struct MenuData {
     title: string,
+    turn-off: string,
     clock: string,
     now: string,
     now-sub: string,
@@ -34,6 +36,7 @@ export component MenuScreen inherits Rectangle {
     in property <image> backdrop;
     in property <bool> has-backdrop;
     callback close;
+    callback turn-off;
     callback choose(Page);
     background: Theme.base;
     clip: true;
@@ -50,6 +53,11 @@ export component MenuScreen inherits Rectangle {
     Shield { }
     Header {
         title: root.data.title;
+        left-button: HeaderLeft.power;
+        left-label: root.data.turn-off;
+        left-clicked => {
+            root.turn-off();
+        }
         right-button: HeaderRight.close;
         right-clicked => {
             root.close();

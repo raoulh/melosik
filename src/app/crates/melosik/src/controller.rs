@@ -15,14 +15,18 @@ use melosik_core::{
     LmsAnswer, LmsFailure, LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode,
     ServerAddress, ServerTarget, Ticket, UiUpdate,
 };
-use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
+use melosik_lms::{
+    Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport, TransportError,
+};
 use melosik_net::{CoverCache, CoverError, Download, LmsState, run_cometd};
+use melosik_ui::queue_screen::ANSWER_LOST;
 use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, timeout_at};
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 use crate::alarm::TellAlarm;
 use crate::art::ArtHandle;
-use crate::commands::ToLms;
+use crate::commands::{Dropped, ToLms};
 use crate::knob::{KNOB_HOLD, Knob};
 use crate::power::{POWER_HOLD, PowerOrder, Standby};
 use crate::thumbs::Thumbs;
@@ -118,9 +122,9 @@ pub struct Commands {
     in_flight: Option<Ticket>,
     /// The durations being read: beside the other requests, which never wait for them.
     durations: Option<Ticket>,
-    /// The last item menu closed before its answer. LMS can take seconds to give a menu, and
-    /// the key pressed next must not wait for it.
-    dropped_menu: watch::Receiver<u64>,
+    /// The item menu being read, beside the others too: LMS can take a minute to give one.
+    menu: Option<Ticket>,
+    dropped: watch::Receiver<Dropped>,
     /// A request queued longer than this is answered `Expired` instead of performed: taps
     /// made while LMS was stalled would otherwise all replay once it answers again.
     expiry: Duration,
@@ -132,21 +136,34 @@ impl Commands {
             rx,
             in_flight: None,
             durations: None,
-            dropped_menu: watch::channel(0).1,
+            menu: None,
+            dropped: watch::channel(Dropped::default()).1,
             expiry,
         }
     }
 
-    /// `dropped_menu`: see [`crate::commands::CommandQueue::with_dropped_menu`].
-    pub fn dropping(self, dropped_menu: watch::Receiver<u64>) -> Self {
-        Self {
-            dropped_menu,
-            ..self
-        }
+    /// `dropped`: see [`crate::commands::CommandQueue::with_dropped`].
+    pub fn dropping(self, dropped: watch::Receiver<Dropped>) -> Self {
+        Self { dropped, ..self }
     }
 
-    fn is_dropped(&self, ticket: Ticket) -> bool {
-        ticket.lane == Lane::ItemMenu && ticket.seq <= *self.dropped_menu.borrow()
+    fn is_left(&self, ticket: Ticket) -> bool {
+        let dropped = self.dropped.borrow();
+        dropped
+            .get(&ticket.lane)
+            .is_some_and(|last| ticket.seq <= *last)
+    }
+
+    /// Only what reads for a screen: a command asked before the screen was left still counts.
+    fn is_dropped(&self, request: &LmsRequest) -> bool {
+        let reads = match &request.action {
+            LmsAction::ItemMenu(_) | LmsAction::RootMenu { .. } | LmsAction::QueuePage { .. } => {
+                true
+            }
+            LmsAction::Menu { command, .. } => command.paged,
+            _ => false,
+        };
+        reads && self.is_left(request.ticket)
     }
 
     /// Answers at once a request that cannot reach LMS; a reconnect has nothing to cut short.
@@ -159,7 +176,8 @@ impl Commands {
 
     /// Answers the command in flight, which LMS may have performed, and returns its ticket.
     fn abandon(&mut self, post: &impl Fn(UiUpdate)) -> Option<Ticket> {
-        if let Some(ticket) = self.durations.take() {
+        let beside = [self.durations.take(), self.menu.take()];
+        for ticket in beside.into_iter().flatten() {
             post(not_connected(ticket));
         }
         let ticket = self.in_flight.take()?;
@@ -401,6 +419,7 @@ where
     // One request at a time keeps them in the order they were asked.
     let mut perform = pin!(Fuse::terminated());
     let mut durations = pin!(Fuse::terminated());
+    let mut menu = pin!(Fuse::terminated());
     let mut cover = pin!(Fuse::terminated());
     let mut ahead = pin!(Fuse::terminated());
     let mut volume = pin!(Fuse::terminated());
@@ -611,7 +630,7 @@ where
                 reread = standby.power.rest();
                 None
             }
-            (request, woken) = &mut waking => {
+            (request, asked, woken) = &mut waking => {
                 alarm.power_asked();
                 if standby.power.woken(Result::is_ok(&woken)) {
                     power_hold.set(tokio::time::sleep(POWER_HOLD).fuse());
@@ -620,7 +639,7 @@ where
                     // A touch may have shown the power on, counting on it.
                     reread = true;
                 }
-                perform.set(run(&rpc, request, woken).fuse());
+                perform.set(run(&rpc, request, asked, woken).fuse());
                 None
             }
             (ticket, after, result) = &mut perform => {
@@ -652,14 +671,19 @@ where
                 post(UiUpdate::Answer(LmsAnswer { ticket, result }));
                 None
             }
-            Ok(()) = commands.dropped_menu.changed() => {
-                if commands.in_flight.is_some_and(|t| commands.is_dropped(t)) {
+            (ticket, _, result) = &mut menu => {
+                commands.menu = None;
+                if let Err(e) = &result {
+                    tracing::warn!(?ticket, "lms: item menu: {e}");
+                }
+                post(UiUpdate::Answer(LmsAnswer { ticket, result }));
+                None
+            }
+            Ok(()) = commands.dropped.changed() => {
+                if commands.menu.is_some_and(|t| commands.is_left(t)) {
                     tracing::debug!("lms: item menu closed, its request is dropped");
-                    commands.in_flight = None;
-                    waking.set(Fuse::terminated());
-                    perform.set(Fuse::terminated());
-                    standby.power.music_ended();
-                    standby.show();
+                    commands.menu = None;
+                    menu.set(Fuse::terminated());
                 }
                 None
             }
@@ -670,8 +694,8 @@ where
                 || !connected(&last.connection) =>
             {
                 match command {
-                    ToLms::Perform(request, _) if commands.is_dropped(request.ticket) => {
-                        tracing::debug!("lms: item menu closed before its request was sent");
+                    ToLms::Perform(request, _) if commands.is_dropped(&request) => {
+                        tracing::debug!(ticket = ?request.ticket, "lms: left before its request was sent");
                     }
                     ToLms::Perform(mut request, asked) if connected(&last.connection) => {
                         if asked.elapsed() > commands.expiry {
@@ -687,7 +711,12 @@ where
                             if let Some(left) = commands.durations.replace(request.ticket) {
                                 post(failed(left, LmsFailure::Expired));
                             }
-                            durations.set(run(&rpc, request, Ok(())).fuse());
+                            durations.set(run(&rpc, request, asked, Ok(())).fuse());
+                        } else if request.ticket.lane == Lane::ItemMenu {
+                            if let Some(left) = commands.menu.replace(request.ticket) {
+                                post(failed(left, LmsFailure::Expired));
+                            }
+                            menu.set(run(&rpc, request, asked, Ok(())).fuse());
                         } else {
                             tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
                             commands.in_flight = Some(request.ticket);
@@ -700,9 +729,9 @@ where
                             }
                             if wake {
                                 alarm.power_asked();
-                                waking.set(wake_for(&rpc, request).fuse());
+                                waking.set(wake_for(&rpc, request, asked).fuse());
                             } else {
-                                perform.set(run(&rpc, request, Ok(())).fuse());
+                                perform.set(run(&rpc, request, asked, Ok(())).fuse());
                             }
                         }
                     }
@@ -999,19 +1028,44 @@ async fn set_power<T: Transport>(rpc: &Client<T>, order: PowerOrder) -> Result<(
 async fn wake_for<T: Transport>(
     rpc: &Client<T>,
     request: LmsRequest,
-) -> (LmsRequest, Result<(), RpcError>) {
+    asked: Instant,
+) -> (LmsRequest, Instant, Result<(), RpcError>) {
     let woken = rpc.power_on_silently().await;
-    (request, woken)
+    (request, asked, woken)
+}
+
+/// Playing a whole list shuffled takes three requests: from the touch, all of them must end
+/// before the queue stops waiting for the list that replaces it.
+const SHUFFLED_BY: Duration = Duration::from_secs(24);
+const _: () = assert!(SHUFFLED_BY.as_secs() < ANSWER_LOST.as_secs());
+
+async fn perform_by<T: Transport>(
+    rpc: &Client<T>,
+    action: &LmsAction,
+    asked: Instant,
+) -> Result<LmsReply, RpcError> {
+    let LmsAction::PlayShuffled(command) = action else {
+        return rpc.perform(action).await;
+    };
+    let end = asked + SHUFFLED_BY;
+    timeout_at(end, rpc.load_shuffled(command))
+        .await
+        .unwrap_or(Err(TransportError::Timeout.into()))?;
+    // The list plays all the same: only its order is not known.
+    Ok(timeout_at(end, rpc.order_played())
+        .await
+        .unwrap_or(LmsReply::Done))
 }
 
 /// `woken`: the power-on that goes before the request, whose failure is the request's.
 async fn run<T: Transport>(
     rpc: &Client<T>,
     request: LmsRequest,
+    asked: Instant,
     woken: Result<(), RpcError>,
 ) -> (Ticket, After, Result<LmsReply, LmsFailure>) {
     let mut result = match woken {
-        Ok(()) => rpc.perform(&request.action).await,
+        Ok(()) => perform_by(rpc, &request.action, asked).await,
         Err(e) => Err(e),
     };
     if let Ok(LmsReply::Menu(page)) = &mut result {
@@ -1030,6 +1084,7 @@ async fn run<T: Transport>(
                 compose(&mut why);
                 LmsFailure::AlarmsLeftOff(why)
             }
+            RpcError::Transport(TransportError::Timeout) => LmsFailure::TimedOut,
             e => {
                 let mut why = e.to_string();
                 compose(&mut why);

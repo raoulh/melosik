@@ -25,6 +25,8 @@ pub enum Level {
     AlbumsLong,
     /// Albums whose page is not answered yet.
     Loading,
+    /// Still not answered when the server is said slow.
+    Slow,
     EmptyFavorites,
     /// No server answers.
     ServerError,
@@ -266,7 +268,7 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
     settle(&screens, ui, &sink, &|_| None);
     let total = if long { 4 } else { 40 };
     let level = |start| match scene.level {
-        Level::Loading => None,
+        Level::Loading | Level::Slow => None,
         Level::ServerError => Some(Err(LmsFailure::NotConnected)),
         Level::Refused => Some(Err(LmsFailure::Failed("table locked".into()))),
         _ => Some(Ok(albums(start, total, long))),
@@ -281,6 +283,7 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
         Level::Albums
         | Level::AlbumsLong
         | Level::Loading
+        | Level::Slow
         | Level::ServerError
         | Level::Refused => {
             ui.invoke_browse_open_home(0);
@@ -292,6 +295,12 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
         ui.invoke_browse_toggle();
     }
     ui.invoke_browse_scrolled(0, 24);
+    match scene.level {
+        Level::Slow => ui.invoke_browse_slow(),
+        // A capture settles for longer than the wait before the server is said slow.
+        Level::Loading => ui.on_browse_slow(|| {}),
+        _ => {}
+    }
     if scene.network_down {
         screen.borrow_mut().apply(ui, &UiUpdate::Network(false));
     }

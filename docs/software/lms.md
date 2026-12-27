@@ -183,6 +183,15 @@ no play and no add; and LMS **plays** a row it marks `touchToPlay` instead of an
 menu. A `more` command is therefore never sent as a plain Browse command
 (`LmsAction::Menu`), only as `LmsAction::ItemMenu`.
 
+The three actions below are known without a request, from the actions of the row or of its page
+(`base.actions` with `itemsParams` and `commonParams`); for a track of the queue, the one playing
+included, they are built from its index (`ItemMenu::queued`), with the omissions listed below.
+The sheet shows them at once, and the menu is asked only when "More…" is touched. A row with an
+unknown action has none known: its whole menu is asked as soon as the sheet opens. A menu request
+waits 90 s for its answer (`ITEM_MENU_WAIT`), every other request 10 s (`LMS_TIMEOUT`). With
+known actions, those LMS gives again in its answer are not shown twice, and an entry that names
+an index of the queue is left out.
+
 **Known actions.** They are told by their command: the text is in the server's language.
 
 | Action | From Browse | From the queue |
@@ -227,8 +236,10 @@ answered as a success with nothing loaded; it is not told apart.
 
 **Late answers.** `ItemMenuRequests` holds the menu open, one at a time for the whole app.
 Opening another one or closing it makes the answer still in flight stale, and `answer` gives
-None for it. Closing it also drops the request, so that it holds back no other command:
-[Dropped menu](ui.md#dropped-menu). The entries run have their own lane, so that closing the menu does not hide the
+None for it. The request runs beside the queue of commands, and a new one takes the place of the
+one under way, which is answered `Expired`. Closing the menu also drops the request:
+[Dropped requests](ui.md#dropped-requests). The entries run have
+their own lane, so that closing the menu does not hide the
 failure of the entry just pressed. The last 10 runs are awaited, so that a second one does not
 hide the failure of the first; a run the command queue refuses is taken back with `refused`.
 When the session ends, each run still pending is answered with a failure, which is shown; only
@@ -288,6 +299,13 @@ artist, which opens tracks but names no album.
 loaded and the first track that plays is drawn. In the other order the list starts with its own first
 track, which the shuffle then keeps in front. Ten runs of each on an album, a playlist and a folder: a
 drawn track every time in one order, the first of the list every time in the other.
+
+The whole action (shuffle, load, order read back) is bounded at 24 s from the touch
+(`SHUFFLED_BY`), under the 25 s after which the queue stops waiting (`ANSWER_LOST`); a
+compile-time check keeps this order. A time out before the load is answered fails the action
+(`TimedOut`); after it, the list plays and only its order is not known. When the load fails after
+the shuffle, shuffle stays on and the queue being played is already reordered. It is not undone:
+the former order is lost.
 
 **How long it plays.** The rows have no duration, and `albums` has no tag for one. The tracks are read
 again by pages, `count` coming with each, and added up (`melosik-lms/src/durations.rs`):
@@ -368,12 +386,18 @@ JSON decoding.
 ## Expected behavior
 
 - At start: show the clock without waiting for the server, then connect.
+- LMS serves one request at a time, those of its players included: a slow one makes everything
+  wait. Measured on 2026-12-26 on an LMS 9.2.0 with a library of about 18 000 artists,
+  `trackinfo items 0 100 menu:1 track_id:…` took 57 to 59 s; "All artists" took 0.12 s alone, and
+  56 s asked one second after a `trackinfo`. The cause inside LMS is not known. Hence no
+  `trackinfo` unless "More…" is touched.
 - Server unreachable: SPEC states (full-screen "Réessayer", or a banner if the screen is
   full). Reconnect with a growing, capped delay.
 - After a Cometd reconnect, resubscribe and reread the full state: events may have been lost.
 - The binary's controller runs on the io thread. It follows `server.host` when set, else the
   server the player joined, and is replaced only when the player joins a different one. The
-  Cometd transport's timeout is the 60 s hold plus 10 s; commands keep 10 s. The name lookup
+  Cometd transport's timeout is the 60 s hold plus 10 s; commands keep 10 s, menus of an item
+  excepted ([Menu of an item](#menu-of-an-item)). The name lookup
   is bounded at 5 s and shared between concurrent requests; an IP address skips it. Only a
   connection that fails with "network unreachable" or "network down" shows the "network down"
   banner. "Host unreachable" is a LAN server that is off (no ARP answer) while the Wi-Fi
@@ -403,8 +427,9 @@ JSON decoding.
 - A JSON-RPC or Cometd reply over 4 MiB is an error: the transport stops reading at the
   bound.
 - The knob sends the volume the banner shows, never a step: see [Knob volume](#knob-volume).
-- Screen commands go through `Client::perform`, one at a time and in order; while the
-  connection is down they are answered `NotConnected` at once. `perform` returns
+- Screen commands go through `Client::perform`, one at a time and in order, the durations of a
+  list and the menu of an item excepted; while
+  the connection is down they are answered `NotConnected` at once. `perform` returns
   `melosik_core::LmsReply`, re-exported as `melosik_lms::Reply`, so the answer reaches the
   screen unchanged ([ui.md](ui.md#command-path)).
 - The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).

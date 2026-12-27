@@ -29,20 +29,27 @@ pub(super) fn tap_seen(ui: &AppWindow, at: (f32, f32)) -> Vec<slint::Rgb8Pixel> 
 
 /// Where the left edge of `page`, drawn at rest, is found in `shot`.
 fn edge(shot: &[slint::Rgb8Pixel], page: &[slint::Rgb8Pixel]) -> i32 {
-    let differ = |shift: i32| {
-        let columns = shift.max(0)..(720 + shift).min(720);
-        let mut wrong = 0_u32;
-        for y in (20..700).step_by(12) {
-            for x in columns.clone() {
-                let at = |x: i32| usize::try_from(y * 720 + x).unwrap();
-                wrong += u32::from(shot[at(x)] != page[at(x - shift)]);
+    let mut best = (f64::INFINITY, 0);
+    for shift in -520_i32..=520 {
+        let width = 720 - shift.unsigned_abs() as usize;
+        let from = |at: i32| usize::try_from(at.max(0)).unwrap();
+        let (in_shot, in_page) = (from(shift), from(-shift));
+        let mut wrong = 0;
+        for row in (20..700).step_by(12).map(|y| y * 720) {
+            let shot = &shot[row + in_shot..][..width];
+            let page = &page[row + in_page..][..width];
+            wrong += shot.iter().zip(page).filter(|(a, b)| a != b).count();
+            // A thousand places to try: a wrong one is left at the first rows that tell it.
+            if wrong as f64 / width as f64 >= best.0 {
+                break;
             }
         }
-        f64::from(wrong) / f64::from(columns.end - columns.start)
-    };
-    (-520..=520)
-        .min_by(|a, b| differ(*a).total_cmp(&differ(*b)))
-        .unwrap()
+        let differ = wrong as f64 / width as f64;
+        if differ < best.0 {
+            best = (differ, shift);
+        }
+    }
+    best.1
 }
 
 /// `left` and `right` side by side, `right` as far as `front` says.

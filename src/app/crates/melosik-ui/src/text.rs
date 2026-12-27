@@ -208,6 +208,17 @@ pub enum Label {
     All,
     Tracks,
     LiveRadio,
+    About,
+    AboutHint,
+    Licences,
+    LicencesHint,
+    WifiName,
+    IpAddress,
+    MacAddress,
+    MusicServer,
+    AlsaLibrary,
+    CantarellFont,
+    GnuCLibrary,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -612,6 +623,28 @@ impl Lang {
             (Lang::Fr, Tracks) => "Titres",
             (Lang::En, LiveRadio) => "Live radio",
             (Lang::Fr, LiveRadio) => "En direct",
+            (Lang::En, About) => "About",
+            (Lang::Fr, About) => "À propos",
+            (Lang::En, AboutHint) => "Version, credits",
+            (Lang::Fr, AboutHint) => "Version, crédits",
+            (Lang::En, Licences) => "Licences",
+            (Lang::Fr, Licences) => "Licences",
+            (Lang::En, LicencesHint) => "GPL-3.0-or-later · libraries and fonts",
+            (Lang::Fr, LicencesHint) => "GPL-3.0-or-later · bibliothèques et polices",
+            (Lang::En, WifiName) => "Wi-Fi",
+            (Lang::Fr, WifiName) => "Wi-Fi",
+            (Lang::En, IpAddress) => "IP address",
+            (Lang::Fr, IpAddress) => "Adresse IP",
+            (Lang::En, MacAddress) => "MAC address",
+            (Lang::Fr, MacAddress) => "Adresse MAC",
+            (Lang::En, MusicServer) => "Music server",
+            (Lang::Fr, MusicServer) => "Serveur de musique",
+            (Lang::En, AlsaLibrary) => "ALSA library",
+            (Lang::Fr, AlsaLibrary) => "Bibliothèque ALSA",
+            (Lang::En, CantarellFont) => "Cantarell font",
+            (Lang::Fr, CantarellFont) => "Police Cantarell",
+            (Lang::En, GnuCLibrary) => "GNU C library",
+            (Lang::Fr, GnuCLibrary) => "Bibliothèque C GNU",
         }
     }
 
@@ -629,6 +662,25 @@ impl Lang {
         match self {
             Lang::En => format!("{host}:{port}"),
             Lang::Fr => format!("{host}\u{a0}:\u{a0}{port}"),
+        }
+    }
+
+    pub fn application(self, version: &str) -> String {
+        // The same word in both languages.
+        format!("Application {version}")
+    }
+
+    pub fn system(self, version: &str) -> String {
+        match self {
+            Lang::En => format!("System {version}"),
+            Lang::Fr => format!("Système {version}"),
+        }
+    }
+
+    pub fn by(self, author: &str) -> String {
+        match self {
+            Lang::En => format!("by {author}"),
+            Lang::Fr => format!("par {author}"),
         }
     }
 
@@ -1355,6 +1407,17 @@ mod tests {
         Label::All,
         Label::Tracks,
         Label::LiveRadio,
+        Label::About,
+        Label::AboutHint,
+        Label::Licences,
+        Label::LicencesHint,
+        Label::WifiName,
+        Label::IpAddress,
+        Label::MacAddress,
+        Label::MusicServer,
+        Label::AlsaLibrary,
+        Label::CantarellFont,
+        Label::GnuCLibrary,
     ];
 
     #[test]
@@ -1375,6 +1438,8 @@ mod tests {
                 Label::Source,
                 Label::Playlists,
                 Label::Albums,
+                Label::Licences,
+                Label::WifiName,
             ]
             .contains(&label)
             {
@@ -1639,6 +1704,9 @@ mod tests {
             ] {
                 all.push(lang.ringing_header(sound, Some("x")));
             }
+            all.push(lang.application("0.1.0"));
+            all.push(lang.system("0.1.0"));
+            all.push(lang.by("x"));
             all.push(lang.snooze_detail(9, "x"));
             all.push(lang.snooze_line("x", Some(9)));
             for i in 0..12 {
@@ -1780,6 +1848,8 @@ mod tests {
             (&crate::fonts::KEY, "Cantarell Key", 72),
             (&crate::fonts::KEYBOARD, "Cantarell Keyboard", 40),
             (&crate::fonts::PAD, "Cantarell Pad", 48),
+            (&crate::fonts::NAME, "Cantarell Name", 56),
+            (&crate::fonts::LICENCE, "Cantarell Licence", 30),
         ] {
             assert_eq!(font.family_name.as_slice(), family.as_bytes());
             assert!(font.glyphs.iter().any(|g| g.pixel_size == base));

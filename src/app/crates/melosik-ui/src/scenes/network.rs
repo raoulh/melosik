@@ -39,7 +39,7 @@ fn network(name: &str, level: Level, security: Security) -> Option<WifiNetwork> 
     })
 }
 
-fn wifi(networks: Vec<WifiNetwork>) -> NetworkView {
+pub(super) fn wifi(networks: Vec<WifiNetwork>) -> NetworkView {
     NetworkView {
         wired: Some(Wired::NoCable),
         wifi: Some(Wifi {
@@ -51,7 +51,7 @@ fn wifi(networks: Vec<WifiNetwork>) -> NetworkView {
     }
 }
 
-fn around(lang: Lang) -> Vec<WifiNetwork> {
+pub(super) fn around(lang: Lang) -> Vec<WifiNetwork> {
     [
         network(HOME, Level::Good, Security::Password),
         network(OTHER, Level::Fair, Security::Password),
@@ -80,11 +80,11 @@ fn on(view: NetworkView, name: &str) -> NetworkView {
 }
 
 /// The networks of the mockup, on the first one.
-fn home(lang: Lang) -> NetworkView {
+pub(super) fn home(lang: Lang) -> NetworkView {
     on(wifi(around(lang)), HOME)
 }
 
-fn plugged(view: NetworkView) -> NetworkView {
+pub(super) fn plugged(view: NetworkView) -> NetworkView {
     NetworkView {
         wired: Some(Wired::Connected {
             address: Some([192, 168, 1, 31].into()),
@@ -116,7 +116,7 @@ fn joining(view: NetworkView, name: &str, state: JoinState) -> NetworkView {
     with_wifi(view, |wifi| wifi.join = join)
 }
 
-fn player(lang: Lang, settings: SettingsView, view: NetworkView) -> Model {
+pub(super) fn player(lang: Lang, settings: SettingsView, view: NetworkView) -> Model {
     let updates = [
         connected(),
         UiUpdate::Settings(settings),

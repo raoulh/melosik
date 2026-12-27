@@ -1,0 +1,210 @@
+import { Theme } from "theme.slint";
+import { MenuRow, ScrollMark } from "components.slint";
+import { OverPage } from "settings.slint";
+
+export struct AboutLine {
+    text: string,
+    dim: bool,
+}
+
+export struct AboutData {
+    title: string,
+    name: string,
+    // What the device does not say has no line.
+    lines: [AboutLine],
+    project: string,
+    network: string,
+    // Empty without an address: the row keeps one line.
+    network-sub: string,
+    licences: string,
+    licences-sub: string,
+}
+
+export struct InfoPair {
+    key: string,
+    value: string,
+}
+
+export struct InfoData {
+    title: string,
+    pairs: [InfoPair],
+}
+
+export struct LicenceRow {
+    name: string,
+    licence: string,
+}
+
+export struct LicencesData {
+    title: string,
+    rows: [LicenceRow],
+}
+
+export struct LicenceText {
+    title: string,
+    lines: [string],
+}
+
+component Line inherits Text {
+    in property <bool> dim;
+    x: Theme.about-x;
+    width: Theme.about-w;
+    height: Theme.about-line-h;
+    color: self.dim ? Theme.fg-dim : Theme.fg;
+    font-size: Theme.fs-body;
+    font-weight: 300;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+component AboutRow inherits MenuRow {
+    height: Theme.about-row-h;
+    label-x: Theme.about-x;
+    label-w: Theme.about-row-lbl-w;
+    strong: true;
+}
+
+export component AboutPage inherits OverPage {
+    in property <AboutData> data;
+    callback open-network;
+    callback open-licences;
+    title: root.data.title;
+    Line {
+        y: Theme.about-name-y;
+        width: Theme.about-side-w;
+        height: Theme.about-name-h;
+        text: root.data.name;
+        font-family: "Cantarell Name";
+        font-size: Theme.fs-time;
+        font-weight: 700;
+    }
+    for line[i] in root.data.lines: Line {
+        y: Theme.about-lines-y + i * Theme.about-line-pitch;
+        width: Theme.about-side-w;
+        text: line.text;
+        dim: line.dim;
+    }
+    // One pixel per module: smoothed, its edges would be grey.
+    Image {
+        x: Theme.about-code-x;
+        y: Theme.about-name-y;
+        width: Theme.about-code-side;
+        height: self.width;
+        source: @image-url("../code/project-code.png");
+        image-fit: fill;
+        image-rendering: pixelated;
+    }
+    Line {
+        y: Theme.about-project-y;
+        height: Theme.about-value-h;
+        text: root.data.project;
+        font-size: Theme.fs-artist;
+    }
+    AboutRow {
+        y: Theme.about-network-y;
+        label: root.data.network;
+        sub: root.data.network-sub;
+        clicked => {
+            root.open-network();
+        }
+    }
+    AboutRow {
+        y: Theme.about-network-y + self.height;
+        label: root.data.licences;
+        sub: root.data.licences-sub;
+        clicked => {
+            root.open-licences();
+        }
+    }
+}
+
+export component InfoPage inherits OverPage {
+    in property <InfoData> data;
+    title: root.data.title;
+    for pair[i] in root.data.pairs: Rectangle {
+        y: Theme.about-name-y + i * Theme.about-pair-pitch;
+        width: root.width;
+        height: Theme.about-pair-pitch;
+        Line {
+            y: 0;
+            text: pair.key;
+            dim: true;
+        }
+        Line {
+            y: Theme.about-value-y;
+            height: Theme.about-value-h;
+            text: pair.value;
+            font-size: Theme.fs-artist;
+        }
+    }
+}
+
+// A list, and the mark of the SPEC beside it.
+component AboutList inherits Rectangle {
+    in-out property <length> scroll;
+    in property <length> content;
+    y: Theme.about-list-y;
+    list := Flickable {
+        width: parent.width;
+        height: parent.height;
+        viewport-y <=> root.scroll;
+        viewport-height: root.content;
+        @children
+    }
+    ScrollMark {
+        x: parent.width - self.width - Theme.about-mark-w;
+        y: Theme.about-mark-y;
+        width: Theme.about-mark-w;
+        height: parent.height - 2 * self.y;
+        view: list.height;
+        content: list.viewport-height;
+        above: -list.viewport-y;
+        tint: Theme.about-mark;
+    }
+}
+
+export component LicencesPage inherits OverPage {
+    in property <LicencesData> data;
+    // Position of the list, owned by the window.
+    in-out property <length> scroll;
+    callback choose(int);
+    title: root.data.title;
+    AboutList {
+        width: root.width;
+        height: root.height - self.y;
+        scroll <=> root.scroll;
+        content: root.data.rows.length * Theme.about-row-h;
+        for row[i] in root.data.rows: AboutRow {
+            y: i * self.height;
+            label: row.name;
+            sub: row.licence;
+            clicked => {
+                root.choose(i);
+            }
+        }
+    }
+}
+
+export component LicencePage inherits OverPage {
+    in property <LicenceText> data;
+    in-out property <length> scroll;
+    // The longest text has near a thousand lines: only the ones in sight have an element, which
+    // takes the next line as the text goes by.
+    property <int> in-sight: ceil(root.height / Theme.about-text-pitch) + 1;
+    property <int> first: max(0, floor((-root.scroll - Theme.about-text-top) / Theme.about-text-pitch));
+    title: root.data.title;
+    AboutList {
+        width: root.width;
+        height: root.height - self.y;
+        scroll <=> root.scroll;
+        content: root.data.lines.length * Theme.about-text-pitch + 2 * Theme.about-text-top;
+        for slot in root.in-sight: Line {
+            property <int> index: root.first + slot;
+            y: Theme.about-text-top + self.index * Theme.about-text-pitch;
+            height: Theme.about-text-pitch;
+            text: self.index < root.data.lines.length ? root.data.lines[self.index] : "";
+            font-family: "Cantarell Licence";
+            font-size: Theme.fs-licence;
+        }
+    }
+}

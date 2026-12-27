@@ -4,6 +4,11 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-57 — The board image carries the firmware of the bridge (2026-12-27): decided
+The firmware of the RP2040 travels in the board image with its version, and the Luckfox flashes it
+over USB when the bridge does not run that one, a way back by RAUC included. Reason: asked by the
+human, since flashing by hand means taking the amp and the bridge out of the radio.
+
 ## D-54 — The off view, and the player that turns itself off (2026-12-26): decided
 Off, the Clock grows, the next alarm goes small at the very bottom and the menu key disappears. A
 touch turns the player on and shows the normal Clock. When nothing plays for a while, the player

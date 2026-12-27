@@ -1,12 +1,12 @@
 # src/bridge
 
 Firmware of the RP2040 that receives the board's audio over USB and sends it to the amp
-over I2S (D-30). It is a standard USB Audio Class 1 device: Linux drives it with
-snd-usb-audio, no driver is needed.
+over I2S (D-30), and reads the buttons and the volume encoder (D-56). It is a standard USB
+Audio Class 1 and HID device: Linux drives it with snd-usb-audio and usbhid, no driver is needed.
 
 - `core/` (`melosik-bridge-core`): UAC1 descriptors and class requests, the 10.14 feedback
   loop, the sample ring, the format table, the volume mapping, the amp register and supply
-  sequences.
+  sequences, the front panel and its HID reports.
   No hardware: tested on the host by `bin/test` (`bridge_test`).
 - `firmware/` (`melosik-bridge`): embassy firmware for `thumbv6m-none-eabi`. The I2S runs on
   PIO0, fed from core 1; USB, I2C and the LED run on core 0.
@@ -38,6 +38,33 @@ measure it with the protocol below, then enter it in LMS as the player's `playDe
 (`docs/software/audio.md#output-delay`). The feedback loop is
 proportional only, so the ring settles off its target by the clock offset: about 0.1 ms at
 100 ppm.
+
+## Front panel
+
+Three buttons and the encoder, on one header of the bridge board
+([controls.md](../../docs/hardware/controls.md)). Every contact closes to GND and uses the
+RP2040's internal pull-up: no resistor, no 3V3 nor 5V on the header.
+
+| Header, in order | RP2040 | HID usage | Linux |
+|---|---|---|---|
+| ground | GND | | |
+| standby button | GP28 | Consumer Power | `KEY_POWER` |
+| snooze pad | GP27 | Consumer Sleep | `KEY_SLEEP` |
+| encoder push | GP26 | Consumer Play/Pause | `KEY_PLAYPAUSE` |
+| encoder B | GP15 | Generic Desktop Dial, relative | `REL_DIAL` |
+| encoder A | GP14 | same | same |
+
+- The contacts are read every 1 ms. A button counts once its level has held for 20 ms, not yet
+  checked on the board.
+- One detent is one step, clockwise positive. The encoder rests with A and B equal, both open
+  then both closed in turn (24 detents, 12 pulses): a step is a rest position reached from the
+  other one. A bounce, or a half detent that comes back, sends nothing. An encoder with one full
+  pulse per detent would give two steps.
+- A key held when the bridge starts sends nothing before it is released once.
+- When the host leaves or sleeps, every key is released and the turns are dropped. A key still
+  held when the host is back sends nothing before it is released.
+- A press shorter than the time between two polls (8 ms) still reaches the host, as a press then
+  a release.
 
 ## Status LED
 

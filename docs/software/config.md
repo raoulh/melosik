@@ -241,7 +241,7 @@ missing at boot or goes away is opened again, every 1 s doubling up to 30 s; a w
 
 | `source` | Keys | Meaning |
 |---|---|---|
-| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder) or any input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
+| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder), a USB HID device or any other input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
 | `gpio` | `chip` (path or label); `line` (int) or `line_name` (string); `active_low` (bool, false); `debounce_ms` (int, 20); knob: `line_a`, `line_b`, `steps_per_notch` (int, 4) | GPIO lines read through the kernel character device, debounced and decoded in the app |
 | `keyboard` | `key` (string, Slint key name); knob: `keys = ["Up", "Down"]` | keys of the window, desktop only; needs `[display]` |
 
@@ -474,27 +474,24 @@ wpa_socket = "/run/wpa_supplicant/wlan0"
 wired = "eth0"
 
 [inputs.snooze]
-source = "gpio"
-chip = "gpiochip1"              # SQ-17
-line = 0                        # SQ-17
-active_low = true
+source = "evdev"
+device_name = "Melosik Melosik USB-I2S bridge"   # USB HID function of the bridge
+code = "KEY_SLEEP"
 
 [inputs.standby]
-source = "gpio"
-chip = "gpiochip1"              # SQ-17
-line = 1                        # SQ-17
-active_low = true
+source = "evdev"
+device_name = "Melosik Melosik USB-I2S bridge"   # USB HID function of the bridge
+code = "KEY_POWER"
 
 [inputs.knob]
 source = "evdev"
-device_name = "rotary@0"        # SQ-17: name of the rotary-encoder device
-axis = "REL_X"
+device_name = "Melosik Melosik USB-I2S bridge"   # USB HID function of the bridge
+axis = "REL_DIAL"
 
 [inputs.knob_button]
-source = "gpio"
-chip = "gpiochip1"              # SQ-17
-line = 2                        # SQ-17
-active_low = true
+source = "evdev"
+device_name = "Melosik Melosik USB-I2S bridge"   # USB HID function of the bridge
+code = "KEY_PLAYPAUSE"
 
 [paths]
 data_dir = "/data/melosik"

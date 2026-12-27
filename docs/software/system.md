@@ -95,12 +95,9 @@ Nodes to write or enable, per board:
 - I2C2 (header 1, pins 3 and 5) for the INA219 gauge of the UPS module (0x41) and the BH1750
   light sensor (0x23): [power.md](../hardware/power.md#gauge) and
   [controls.md](../hardware/controls.md#light-sensor).
-- Inputs: the encoder A and B channels are GPIO lines read by the app (debounce and
-  quadrature in the app); the encoder click, the snooze bar and the standby button are
-  `adc-keys` on the SARADC, read by the app as evdev devices. Pins, levels and pull-ups:
-  [controls.md](../hardware/controls.md#pins).
-- U-Boot ignores its download key, which shares SARADC_IN0 with the knob click:
-  [controls.md](../hardware/controls.md#buttons-adc-keys-on-the-saradc).
+- Inputs: no node. The encoder, its push, the snooze pad and the standby button are wired to the
+  RP2040 bridge (D-56), which shows them as one USB HID device: [Controls](#controls). The SDK's
+  `adc-keys` node is deleted: nothing is wired to its ADC input.
 - RTC: the SoC's (`/dev/rtc0`), set from NTP: [cpu-display.md](../hardware/cpu-display.md#rtc).
   The UPS module keeps the board powered during a power cut, as long as the battery lasts.
 
@@ -357,11 +354,9 @@ Sources, pinned:
 
 Patches: `board/pico-ultra-w/uboot/*.patch` are applied in order to a copy of the SDK U-Boot;
 a patch that no longer applies fails the build. `0001` makes U-Boot ignore its download key,
-which shares SARADC_IN0 with the knob click
-([controls.md](../hardware/controls.md#buttons-adc-keys-on-the-saradc)). `0002` makes it
-load the FIT from the partition named by `boot_part`, set by the A/B boot script. The kernel has no
-patch: the build copies the board DT, its config fragment and the [boot logo](#what-the-screen-shows)
-into its sources.
+read on SARADC_IN0, to which nothing is wired. `0002` makes it load the FIT from the partition
+named by `boot_part`, set by the A/B boot script. The kernel has no patch: the build copies the
+board DT, its config fragment and the [boot logo](#what-the-screen-shows) into its sources.
 
 `src/system/patches/<package>/*.patch` are applied by Buildroot (`BR2_GLOBAL_PATCH_DIR`).
 Buildroot patches a package only when it extracts it, so `build-image.sh` extracts BusyBox again at
@@ -626,6 +621,29 @@ license file for it. Images are published with it as the SDK ships it (D-35,
 
 Boot time and image size: not measured yet; the build prints the size of `boot.img` and
 `rootfs.img`, the on-board protocol measures the boot.
+
+### Controls
+
+The kernel makes one evdev device of the bridge's HID function, named after its USB strings:
+`Melosik Melosik USB-I2S bridge`. `/etc/melosik/melosik.toml` reads it by that name, since
+`/dev/input/eventN` changes when the bridge is plugged back.
+
+| Control | HID usage | evdev |
+|---|---|---|
+| snooze pad | Consumer 0x32, Sleep | `KEY_SLEEP` |
+| standby button | Consumer 0x30, Power | `KEY_POWER` |
+| encoder push | Consumer 0xCD, Play/Pause | `KEY_PLAYPAUSE` |
+| encoder, one detent | Generic Desktop 0x37, Dial, relative | `REL_DIAL`, ±1 |
+
+- Kernel: `CONFIG_HID`, `CONFIG_HID_GENERIC` and `CONFIG_USB_HID`, all off in the SDK, are set in
+  `melosik.config`.
+- Debounce, quadrature and the keys held at start or at unplug are handled by the bridge:
+  [bridge README](../../src/bridge/README.md#front-panel).
+- Without the bridge, or while USB-C is powered, there is neither sound nor button: the touch
+  screen stays. The app opens the device again when it comes back.
+- `image.py check` fails when an input of the config reads another device than the bridge, a code
+  or an axis the bridge does not send (name and usages are read from its firmware), when one of
+  the three kernel options is off, and when an `adc-keys` node is enabled.
 
 ## A/B update
 

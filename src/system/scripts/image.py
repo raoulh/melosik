@@ -621,6 +621,8 @@ def check_notices(tree, p):
         return
     if b"\nCRATES\n" not in text or b"Text of: " not in text:
         p.error(f"notices: {NOTICES} holds no licence text")
+    elif b"(armv7-unknown-linux-gnueabihf)" not in text.split(b"\n", 1)[0]:
+        p.error(f"notices: {NOTICES} is not for armv7-unknown-linux-gnueabihf")
 
 
 SUPERVISE = "/usr/libexec/melosik/supervise"

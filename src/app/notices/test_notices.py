@@ -48,6 +48,19 @@ class Crates(unittest.TestCase):
                              {"LICENSE-APACHE": "a", "LICENSE-MIT": "m", "LICENSE-UNICODE": "u"})
         self.assertEqual(self.notice(package), ("MIT AND Unicode-3.0", ["m", "u"]))
 
+    def test_and_with_a_text_missing(self):
+        package = self.crate("half", "MIT AND Unicode-3.0", {"LICENSE-MIT": "m"})
+        with self.assertRaisesRegex(notices.Error, "half 1.0.0: no licence text"):
+            self.notice(package)
+
+    def test_empty_or_unreadable_text(self):
+        with self.assertRaisesRegex(notices.Error, "blank 1.0.0: empty licence text"):
+            self.notice(self.crate("blank", "MIT", {"LICENSE": " \n", "NOTICE": "n"}))
+        package = self.crate("latin", "MIT", {"LICENSE": ""})
+        (self.tmp / "latin" / "LICENSE").write_bytes(b"Copyright Ren\xe9")
+        with self.assertRaisesRegex(notices.Error, "latin 1.0.0: LICENSE is not UTF-8"):
+            self.notice(package)
+
     def test_licences_directory_and_refused_licence(self):
         package = self.crate("ui", "GPL-3.0-only OR LicenseRef-Other",
                              {"LICENSES/GPL-3.0-only.txt": "gpl",
@@ -66,6 +79,15 @@ class Crates(unittest.TestCase):
         self.assertEqual(self.notice(self.crate("bare", "MIT", {}), given), ("MIT", ["given"]))
         with self.assertRaisesRegex(notices.Error, "remove its exception"):
             self.notice(self.crate("bare", "MIT", {"LICENSE": "x"}), given)
+        for declared in ("Apache-2.0", "MIT AND Unicode-3.0"):
+            with self.assertRaisesRegex(notices.Error, "other 1.0.0: exception licence 'MIT'"):
+                self.notice(self.crate("other", declared, {}), {("other", "1.0.0"): given["bare", "1.0.0"]})
+
+    def test_licence_file_alone_is_refused(self):
+        package = self.crate("file", None, {"LICENSE": "x"})
+        package["license_file"] = "LICENSE"
+        with self.assertRaisesRegex(notices.Error, "file 1.0.0: declares no licence"):
+            self.notice(package)
 
     def test_exception_without_reason(self):
         path = self.tmp / "exceptions.toml"

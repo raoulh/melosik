@@ -122,13 +122,21 @@ def choose(expression, names, allowed):
             fam = family(name.rsplit("/", 1)[-1]) if is_licence(name) else None
             if fam is None or any(lic.startswith(fam) for lic in chosen):
                 kept.append(name)
-        if any(is_licence(n) for n in kept):
+        families = [family(n.rsplit("/", 1)[-1]) for n in kept if is_licence(n)]
+        if all(any(f is None or lic.startswith(f) for f in families) for lic in chosen):
             return " AND ".join(sorted(chosen, key=rank)), kept
     raise Error("no licence text")
 
 
 def clean(text):
     return "\n".join(line.rstrip() for line in text.splitlines()).strip("\n")
+
+
+def read_text(path):
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise Error(f"{path.name} is not UTF-8") from None
 
 
 def read_exceptions(path):
@@ -155,21 +163,34 @@ def crate_notice(package, exceptions, allowed):
         files[package["license_file"]] = root / package["license_file"]
     shipped = any(is_licence(n) or n == package.get("license_file") for n in files)
     exception = exceptions.get((name, version))
-    if exception:
-        if shipped:
-            raise Error(f"{who}: ships a licence text, remove its exception")
-        extra = [path.read_text(encoding="utf-8", errors="replace") for path in files.values()]
-        return exception["licence"], [clean(exception["body"])] + [clean(t) for t in extra]
     try:
         if not package.get("license"):
-            if not shipped:
-                raise Error("no licence text")
-            licence, kept = f"see {package.get('license_file')}", list(files)
+            raise Error("declares no licence expression")
+        if exception:
+            if shipped:
+                raise Error("ships a licence text, remove its exception")
+            declared = [" AND ".join(sorted(a, key=rank))
+                        for a in alternatives(package["license"]) if a <= allowed]
+            if exception["licence"] not in declared:
+                raise Error(f"exception licence '{exception['licence']}' is not an allowed "
+                            f"licence of '{package['license']}'")
+            licence = exception["licence"]
+            texts = [clean(exception["body"])]
+            kept = list(files)
         else:
             licence, kept = choose(package["license"], list(files), allowed)
+            texts = []
+        for rel in kept:
+            text = clean(read_text(files[rel]))
+            if text:
+                texts.append(text)
+            elif is_licence(rel):
+                raise Error(f"empty licence text in {rel}")
+        if not texts or not all(texts):
+            raise Error("empty licence text")
     except Error as error:
         raise Error(f"{who}: {error}") from None
-    return licence, [clean(files[n].read_text(encoding="utf-8", errors="replace")) for n in kept]
+    return licence, texts
 
 
 def render(target, notices):
@@ -249,7 +270,7 @@ def linked_crates(target):
 def allowed_licences():
     deny = HERE.parent / "deny.toml"
     if not deny.is_file():
-        return set(PREFERENCE)
+        raise Error(f"{deny} is missing")
     return set(tomllib.loads(deny.read_text(encoding="utf-8"))["licenses"]["allow"])
 
 

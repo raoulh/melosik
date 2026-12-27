@@ -101,7 +101,7 @@ task file goes to `archive/tasks/`.
 | [SQ-140](tasks/SQ-140.md) | Settings: one scrolling list under four titles | merged (PR #110) | SQ-133 | implementer | reviewer, ui-reviewer | ⏸ | human: scroll and press of the settings on the board (`scratch/SQ-140/notes.md`) |
 | [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: author name of About, scan of its QR code (point A1 of `docs/design/ui/round-11.html`) |
 | [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
-| [SQ-132](tasks/SQ-132.md) | UI: the spinners turn | sq-132-spinner | SQ-128 | implementer-light | reviewer, ui-reviewer | 🔨 | the software renderer ignores rotations |
+| [SQ-132](tasks/SQ-132.md) | UI: the spinners turn | merged (PR #106) | SQ-128 | implementer-light | reviewer, ui-reviewer | ⏸ | human: a spinner turns and the page stays smooth (`scratch/SQ-132/notes.md`) |
 | [SQ-131](tasks/SQ-131.md) | The menu of an item opens at once, a slow LMS no longer empties the lists | sq-131-item-menu | SQ-125, SQ-132 | implementer | reviewer, ui-reviewer | 📋 | before SQ-121, same files; never `trackinfo` on the human's server |
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
@@ -1019,6 +1019,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     in the code, not reproduced);
   - to fix with the About row: the test of the scroll mark "pulled past an end" proves nothing,
     since Slint already stops the list at its ends; two tests and a scene still hold row positions.
+- Spinners, left out of SQ-132 (reviews in `scratch/SQ-132/`):
+  - an opened album and the queue show skeletons without a spinner while they load, against the
+    SPEC;
+  - a spinner seen during a slide or behind a dialog stands still.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

@@ -117,7 +117,7 @@ Reasons in [power.md](power.md#battery-to-amp), place in
 | Adhesive base for a cable tie, 13 × 13 mm | 1 | Reichelt, HT 151-02243 (MB2APT-A) | €1.06 | €1.06 |
 | Heat-shrink sleeve 3.2 → 1.6 mm, black, 200 mm, pack of 10: one piece cut to length | 1 | Reichelt, FREI SDH 3,2 SW | €0.33 | €0.33 |
 | | | | **Total** | **€6.58** |
-| Cable tie, 2.5 × 1.0 mm at most | 1 | | not read | |
+| Cable tie, 2.5 × 1.0 mm at most: one on the adhesive base, one through the two slots of the floor | 2 | | not read | |
 
 - The first lead of the pack plugs on BAT, its minus wire goes to the amp. The second gives the plus wire from
   the holder to the amp; its connector is cut off.
@@ -148,14 +148,14 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | ISO 4762 cap screw M3 × 16: snooze pad | 4 | Audiophonics 12328, black steel 8.8, bag of 10 | €1.80 | 2026-12-24 |
 | ISO 7380-1 button head screw M3 × 10, **steel**: speaker | 6 | Audiophonics 6210, black steel 10.9, bag of 10 | €1.20 | 2026-12-24 |
 | M3 washer, 0.5 mm thick, speaker, covering a Ø4.3 hole | 6 | Audiophonics 12048, stainless, bag of 10 | €0.70 | 2026-12-24 |
-| M3 nut, 2.4 mm high: UPS module | 4 | Audiophonics 4483, steel DIN 934, bag of 10 | €0.80 | 2026-12-24 |
-| M2.5 nut, 2 mm high: Luckfox | 4 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
+| M2.5 nut, 2 mm high: Luckfox (3), amp (2), UPS module (2), clamp of the jack (1) | 8 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
 | Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 | 2026-12-24 |
 | Magnet Ø6 × 2 mm: speaker ring (6), rear cap (8) | 14 | supermagnete S-06-02-N, 2 packs of 10 at €0.31 each | €6.20 | 2026-12-24 |
 | Stick-on foot Ø20.6 × 5 mm, black polyurethane, under the plinth | 4 | Reichelt, FREI GF 62-6, pack of 6 | €1.90 | 2026-12-24 |
-| | | **Total read** | **€29.20** | |
-| ISO 10642 countersunk screw M3 × 14: UPS module | 4 | | not read | |
-| M2.5 × 14 screw: Luckfox | 4 | | not read | |
+| | | **Total read**, without the "not read" lines below | **€28.40** | |
+| Countersunk screw M2.5 × 12, DIN 965 or ISO 7046: UPS module (2), clamp of the jack (1) | 3 | | not read | |
+| ISO 4762 cap screw M2.5 × 20: AMP Pro | 2 | | not read | |
+| M2.5 × 14 screw: Luckfox, its front right hole left empty | 3 | | not read | |
 | Foam 1 mm thick, behind the screen | 1 | | not read | |
 | Sealant for the chamber back and the wire hole, glue dot for the light sensor board | 1 each | | not read | |
 | Strip board 1.6 mm, for the snooze and standby circuits (standby: 34 × 24 mm) | 1 | | not read | |
@@ -168,12 +168,19 @@ date they were read; "not read" means no vendor page was read, and the line is n
   Check the thread on receipt.
 - Feet: the page gives 5 mm in its title and 6 mm in its technical data. 5 mm is drawn; at least 4.6 mm
   is needed for the [air inlet](enclosure-a.md#layout). To be measured on receipt.
-- No M3 × 14 countersunk screw was seen in the part of the Audiophonics list that was read
-  (8, 10, 12, 16 and 20 mm). The screws of the AMP Pro are not counted: its holes are to be
-  measured.
-- Not needed any more: the M3 × 10 countersunk screws of the UPS module (now × 14), the M3 × 12 of
-  the radiator, the two Ø2 × 14 steel pins of the snooze bar, the screws and the removable sealant
-  of the separate top, the M3 × 8 of the screen frame.
+- The bag of 10 M2.5 nuts covers the eight, with two to spare. The head of the M2.5 countersunk screws is
+  Ø4.7 × 1.5 mm at most (DIN 965:
+  [Keller & Kalmbach](https://www.keller-kalmbach.com/products/fasteners/screws/countersunk-screws/din-965-countersunk-bolt/p/520965254),
+  [Aspen](https://www.aspenfasteners.com/v/vspfiles/files/docs/Metric_DIN_965_spec.pdf), read 2026-12-27): the
+  countersinks of the drawer are made for it.
+- The M2.5 screws are not in the total: no vendor page with a price was read for these three lines on
+  2026-12-27. The nearest one read is a button head M2.5 × 20, black steel, for the amp: Audiophonics
+  [13506](https://www.audiophonics.fr/en/button-head-screw/tbhc-buttonhead-screw-iso-7380-steel-109-black-m25x20mm-x10-p-13506.html),
+  bag of 10 at €1.60; the page does not give the size of its head.
+- The M3 × 12 standoffs are for the Amp4 on the bench: the printed drawer is made for the AMP Pro.
+- Not needed any more: the M3 nuts (Audiophonics 4483) and countersunk screws of the UPS module, whose
+  holes are Ø2.9 and take M2.5, the M3 × 12 of the radiator, the two Ø2 × 14 steel pins of the snooze bar,
+  the screws and the removable sealant of the separate top, the M3 × 8 of the screen frame.
 - The model takes its insert hole diameter from the RS PRO 204-0616 vendor page. The price of
   that insert could not be read. The ruthex page gives the same length (5.7 mm) and diameters of
   3.9, 4.0 and 4.6 mm, but no hole: to be tried on the insert test piece before the body is
@@ -209,8 +216,8 @@ shipping.
 | Fuse, holder and wires from the battery to the amp | €7 |
 | Encoder, volume knob, switches, sensor, wiring | €20 |
 | Filament, 2 spools | €60 |
-| Inserts, screws, standoffs, magnets, feet (read prices only) | €29 |
-| **Total** | **€376** |
+| Inserts, screws, standoffs, magnets, feet (read prices only, the M2.5 screws are not in it) | €28 |
+| **Total**, without the [lines "not read"](#screws-inserts-and-small-hardware) | **€375** |
 
 With the Louder Raspberry HAT instead of the Amp4: about €65 less. With the Innomaker
 AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype starts with the

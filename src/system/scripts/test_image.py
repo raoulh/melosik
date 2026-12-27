@@ -3,6 +3,7 @@
 config: the good tree passes, each broken copy fails on its own message."""
 import contextlib
 import io
+import gzip
 import os
 import re
 import shutil
@@ -114,7 +115,10 @@ def make_tree(root):
           "null::respawn:/usr/libexec/melosik/supervise\n")
     os.makedirs(os.path.join(tree, "etc/ssl/certs"))
     write(os.path.join(tree, "etc/ssl/certs/ca-certificates.crt"), "")
-    env = dict(os.environ, MELOSIK_KERNEL_OUT=kout, MELOSIK_WIFI_FW=fw, MELOSIK_KEYRING=keyring,
+    notices = os.path.join(root, "NOTICES.txt")
+    write(notices, "Melosik (armv7-unknown-linux-gnueabihf).\n\nCRATES\na 1 | MIT | [1]\nEND\n[1] Text of: a 1\n")
+    env = dict(os.environ, MELOSIK_NOTICES=notices, MELOSIK_KERNEL_OUT=kout, MELOSIK_WIFI_FW=fw,
+               MELOSIK_KEYRING=keyring,
                MELOSIK_VERSION="0.12.0+g0123abcd.dirty")
     subprocess.run(["sh", os.path.join(BOARD, "post-build.sh"), tree], env=env, check=True)
     return tree
@@ -381,6 +385,14 @@ def main():
                lambda t: write(os.path.join(t, "bin/busybox"), b"\0BusyBox v1.37.0 (Debian)\0", "wb"))
         broken("busybox-no-version", "busybox: no version in /bin/busybox",
                lambda t: write(os.path.join(t, "bin/busybox"), b"\x7fELF", "wb"))
+        gz = "usr/share/doc/melosik/NOTICES.txt.gz"
+        broken("notices-missing", "notices:", lambda t: os.remove(os.path.join(t, gz)))
+        broken("notices-empty", "notices:", lambda t: write(os.path.join(t, gz), b"", "wb"))
+        broken("notices-not-notices", "holds no licence text",
+               lambda t: write(os.path.join(t, gz), gzip.compress(b"hello\n"), "wb"))
+        broken("notices-other-target", "is not for armv7",
+               lambda t: write(os.path.join(t, gz), gzip.compress(
+                   b"x (x86_64-unknown-linux-gnu).\n\nCRATES\nEND\n[1] Text of: a 1\n"), "wb"))
         broken("busybox-missing", "busybox: /bin/busybox missing",
                lambda t: os.remove(os.path.join(t, "bin/busybox")))
         broken("busybox-tested-unknown", "busybox: no BUSYBOX_VERSION in", lambda t: None,

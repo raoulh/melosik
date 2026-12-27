@@ -64,15 +64,22 @@ SPK_HEAD = dict(d=5.7, k=1.65)
 RING = dict(outer=104.0, inner=83.0, proud=2.5, n1=-4.5)  # n1: back, on the flange of the speaker
 MAGNET = dict(d=6.0, t=2.0)
 
-# strip: free of the cell holder along both short edges, Waveshare STEP file. The front one carries the
-# four XH connectors; plug: height of a mated one above the board, JST XH datasheet.
-UPS = dict(x0=125.0, x1=185.0, y0=27.0, y1=120.0, z0=7.0, pcb=1.6, holder=21.5, under=4.0, strip=7.6, plug=9.8)
+# 3S module in hand, not the one of the Waveshare STEP file: board of 107.5 x 60 mm, 24 mm high with its
+# cells and the parts under it, nothing on its last 7.3 mm, which go to the rear: measured on the part,
+# 2026-12-27. cells: both ends of the cell holder from the front edge, the first one read on a photo of
+# the part, 0.5 mm either way. plug: mated XH connector above the board, JST XH datasheet. pcb: assumed, to
+# be measured.
+UPS = dict(x0=125.0, x1=185.0, y0=19.0, y1=126.5, z0=7.0, pcb=1.6, holder=20.4, under=2.0,
+           cells=(22.0, 100.2), plug=9.8)
 SHELF1 = dict(z0=36.0, z1=39.0, y0=34.0, x0=112.0)
 # AMP Pro: board, height of the capacitors and length of the header measured on the part
-# (docs/hardware/audio.md). The place of the header and the parts under the board are to be measured.
-AMP = dict(x0=123.0, x1=178.0, y0=54.0, y1=119.0, spacer=12.0, pcb=1.6, top=13.7, under=7.0,
-           tall_x1=170.5)  # the capacitors stop before the bridge board: to be measured
-AMP_HEADER = dict(x0=170.5, x1=178.5, y0=59.5, y1=113.5, down=14.0)
+# (docs/hardware/audio.md). under: parts under it, the header apart; tall_x1: right end of the
+# capacitors, 44 mm from the left edge. Both measured on the part, 2026-12-27.
+AMP = dict(x0=123.0, x1=178.0, y0=53.0, y1=118.0, spacer=12.0, pcb=1.6, top=13.7, under=2.8,
+           tall_x1=167.0)
+# Its body stops 1.5 mm from the right edge, measured on the part, 2026-12-27; the pins may lean by
+# 1.5 mm on each side. Along Y it is taken as centred: to be measured.
+AMP_HEADER = dict(x0=170.0, x1=178.0, y0=59.0, y1=113.0, down=14.0)
 SHELF2 = dict(z0=70.0, z1=73.0, y0=66.0, x0=140.0)
 LF = dict(x0=145.0, x1=195.0, y0=70.0, y1=120.0, spacer=3.5, pcb=1.6, top=14.15, under=2.46,
           hole=2.5, fpc=4.1)
@@ -82,24 +89,29 @@ LF_USB_A = dict(x0=19.7, x1=26.9, z1=14.15, out=1.65)
 LF_RJ45 = dict(x0=27.78, x1=43.82, z1=13.4, out=1.77)
 # Bourns PEC11R: the M7 bushing is only 5 mm long, hence the floor of its dish, 2 mm thick (hw/cad/params.py).
 ENC = dict(knob=35.0, knob_h=16.3, knob_gap=1.0, body=6.5, body_w=13.4, pins=3.7)
-# Board between the amp and the Luckfox, and the RP2040-Zero soldered under it: values of
-# hw/bridge-board/README.md. x0 of the board, z0 and the place of its socket (J1) depend on the header
-# of the amp: to be measured. top: parts above the board, low_top: under the screws of the Luckfox.
-BRIDGE = dict(x0=171.5, x1=200.0, y0=60.0, y1=121.0, z0=61.1, pcb=1.6, top=6.0, low_top=3.8)
-BRIDGE_SOCKET = dict(x0=172.0, x1=177.0, y0=61.0, y1=112.0)
-RP2040 = dict(x0=181.5, x1=199.5, y0=61.2, y1=84.7, z0=57.47)
-# Its USB-C faces the front. Largest plug of the USB Type-C specification; the plug in hand is to be
-# measured.
+# Board between the amp and the Luckfox, and the RP2040-Zero soldered under it: hw/bridge-board/README.md.
+# Length 70, 22 mm past the right edge of the amp and 3 mm past each of its ends, measured on the part,
+# 2026-12-27; the 3 mm add up to 71: the rear ones are kept, the front ones are 2 here. z0: to be measured.
+# top: parts above the board, a capacitor lies there, its height is read on a photo; low_top: under the
+# screws of the Luckfox; edge: strip along the left edge with nothing but joints, under edge_top.
+BRIDGE = dict(x0=170.0, x1=200.0, y0=51.0, y1=121.0, z0=61.1, pcb=1.6, top=6.0, low_top=3.8, edge=3.0,
+              edge_top=3.5)
+BRIDGE_SOCKET = dict(x0=171.5, x1=176.5, y0=60.5, y1=111.5)
+# Its USB-C faces the front. Place along Y read on a photo of the part, 2.5 mm either way.
+RP2040 = dict(x0=179.0, x1=197.0, y0=90.7, y1=114.2, z0=57.47)
+# Largest plug of the USB Type-C specification; the plug in hand is not larger, measured 2026-12-27.
 USB_C = dict(w=9.0, z0=54.22, z=55.84)
 USB_PLUG = dict(w=12.8, h=7.0, length=30.0)
 # BH1750 board, docs/hardware/controls.md. The place of the sensor on it is to be measured.
 # Long side along Y, between the material above the chamber and the knob; y0 keeps it off the drawer.
 LIGHT_BOARD = dict(x=117.0, y=102.0, w=13.5, l=18.5, t=2.3, y0=91.0)
-# Every size of these two is assumed and to be measured on the part. d: hole of the plate; body:
-# largest diameter behind the plate, over the length back, wires included; flange: largest diameter
-# of the flange and of the nut, over the length front on each side of the plate.
-JACK = dict(x=193.0, z=24.0, d=10.9, body=14.0, back=30.0, flange=14.0, front=5.0)
-SWITCH = dict(x=216.5, z=56.3, d=16.0, body=16.0, back=30.0, flange=18.0, front=5.0)
+# d: hole of the plate, measured on both parts, 2026-12-27; body: largest diameter behind the plate, over
+# the length back, wires included; flange: largest diameter of what stands out behind the plate, over the
+# length front. The nut of the switch, 14 across its flats, is taken across its corners. The jack has no
+# nut: a printed clamp holds it. Every back and front, and the flange of the jack, are assumed: to be
+# measured.
+JACK = dict(x=193.0, z=24.0, d=8.0, body=8.0, back=30.0, flange=11.5, front=5.5)
+SWITCH = dict(x=216.5, z=56.3, d=11.7, body=11.7, back=30.0, flange=16.2, front=5.0)
 # In-line holder of the fuse of the amp, ESKA datasheet: two tubes of diameter d and, from collar[0] to
 # collar[1], an oval collar taken round at its largest width.
 FUSE_HOLDER = dict(d=9.0, length=57.0, collar_d=14.0, collar=(19.0, 38.0))

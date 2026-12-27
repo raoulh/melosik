@@ -37,7 +37,7 @@ Z_TOP = 146.0  # above the knob
 def placed(part):
     """A part of the electronics block, whose numbers are written before the block is moved."""
     dy, dz = BLOCK
-    return {k: v + (dy if k[0] == "y" else dz if k in ("z", "z0", "z1") else 0) for k, v in part.items()}
+    return {k: v + dy if k[0] == "y" else v + dz if k in ("z", "z0", "z1") else v for k, v in part.items()}
 
 
 UPS, AMP, AMP_HEADER, BRIDGE, BRIDGE_SOCKET, RP2040, USB_C, LF, SHELF1, SHELF2, JACK, SWITCH, VENTS = map(
@@ -80,13 +80,14 @@ def clearances(d):
     plate = PLATE[0]
     wall, niche = P.DRAWER_RIGHT, P.NICHE
     socket = P.CAP_PEG["d"] / 2 + P.CAP_PEG["play"] + P.CAP_PEG["rim"]
-    jack = max(JACK["body"], JACK["flange"]) / 2
+    jack, clamp = max(JACK["body"], JACK["flange"]) / 2, P.JACK_CLAMP["od"] / 2
     switch = max(SWITCH["body"], SWITCH["flange"]) / 2
     corner = math.dist((JACK["x"], JACK["z"]), (niche["x1"] - niche["r"], niche["z0"] + niche["r"]))
     return {
         "Clamp of the screen / UPS module": UPS["y0"] - form.face_y(LEVEL["ups_top"], P.CLAMP["t"] - 1),
         "UPS module, cells included / amp shelf": SHELF1["z0"] - LEVEL["ups_top"],
-        "UPS module / drawer plate": plate - UPS["y1"],
+        "Tall parts of the UPS module / drawer plate": plate - UPS["y0"] - UPS["cells"][1],
+        "Rear edge of the UPS module / wall of the niche": niche["z0"] - niche["t"] - UPS["z0"] - UPS["pcb"],
         "Header of the AMP Pro, downwards / UPS module": LEVEL["amp_pcb"] - AMP_HEADER["down"] - LEVEL["ups_top"],
         "Tallest part of the AMP Pro / Luckfox shelf": SHELF2["z0"] - LEVEL["amp_top"],
         "AMP Pro / drawer plate": plate - AMP["y1"],
@@ -97,8 +98,8 @@ def clearances(d):
         "Luckfox / drawer plate": plate - LF["y1"],
         "Top of the Luckfox / encoder pins": pins - LEVEL["lf_top"],
         "Top of the Luckfox / screws of the snooze board": CONTROL["board"] - 1.6 - P.M3_CAP["h"] - LEVEL["lf_top"],
-        "Jack / UPS module": JACK["x"] - jack - UPS["x1"],
-        "Jack / wall of the drawer": wall["x0"] - JACK["x"] - jack,
+        "Clamp of the jack / UPS module": JACK["x"] - clamp - UPS["x1"],
+        "Clamp of the jack / wall of the drawer": wall["x0"] - JACK["x"] - clamp,
         "Jack / edge of the niche": min(niche["x1"] - JACK["x"], niche["r"] - corner) - jack,
         "Switch / wall of the drawer": SWITCH["x"] - switch - wall["x1"],
         "Switch / sockets of the cap pegs": min(abs(SWITCH["z"] - z) for _, z in P.CAP_PEGS["drawer"]) - switch - socket,
@@ -435,12 +436,12 @@ def electronics_section(v):
         o.append(box(v, s["y0"], s["z0"], PLATE[0], s["z1"], "shelf"))
     tray = P.UPS_TRAY["z0"] + BLOCK[1]
     o.append(box(v, UPS["y0"], tray, PLATE[0], tray + 3, "shelf"))
+    o.append(box(v, PLATE[0], UPS["z0"], PLATE[1], UPS["z0"] + UPS["pcb"] + P.UPS_SLOT["play"], "void"))
     o.append(box(v, UPS["y0"], UPS["z0"], UPS["y1"], UPS["z0"] + UPS["pcb"], "pcb"))
-    o.append(box(v, UPS["y0"] + UPS["strip"], UPS["z0"] + UPS["pcb"], UPS["y1"] - UPS["strip"], LEVEL["ups_top"], "shelf", 2))
-    o.append(box(v, UPS["y0"] + 12, UPS["z0"] + 3.1, UPS["y0"] + 79, UPS["z0"] + 21.6, "cell", 3))
+    o.append(box(v, UPS["y0"] + UPS["cells"][0], UPS["z0"] + UPS["pcb"], UPS["y0"] + UPS["cells"][1], LEVEL["ups_top"], "shelf", 2))
     o.append(box(v, AMP["y0"], LEVEL["amp_pcb"], AMP["y1"], LEVEL["amp_pcb"] + AMP["pcb"], "pcb"))
     o.append(box(v, AMP["y0"] + 3, LEVEL["amp_pcb"] + AMP["pcb"], AMP["y1"] - 3, LEVEL["amp_top"], "pcb"))
-    for y in (AMP["y0"] + 4, AMP["y1"] - 4):
+    for y in (AMP["y0"] + P.AMP_HOLE["inset"], AMP["y1"] - P.AMP_HOLE["inset"]):
         o.append(box(v, y - 3, SHELF1["z1"], y + 3, LEVEL["amp_pcb"], "spacer"))
     o.append(box(v, AMP_HEADER["y0"], LEVEL["amp_pcb"] - AMP_HEADER["down"], AMP_HEADER["y1"], LEVEL["amp_pcb"], "hid"))
     o.append(box(v, BRIDGE["y0"], BRIDGE["z0"], BRIDGE["y1"], LEVEL["bridge_top"], "hid"))
@@ -777,8 +778,7 @@ TOP_CAPTION = (
     "stands in the free strip beside it. On the right, dashed parts are behind the rear cap: the radiator, the "
     "chamber back, the drawer plate, the USB-A port that it closes off, the battery switch and the four pegs, "
     "whose magnets hold the cap. The niche leaves the connectors and the air vents open, and its edge gives the "
-    "fingers a hold to pull the cap. The place of the header and the sizes of the bridge board, of the jack and of"
-    " the switch are to be measured on the parts."
+    "fingers a hold to pull the cap. The lengths of the jack and of the switch are to be measured on the parts."
 )
 
 

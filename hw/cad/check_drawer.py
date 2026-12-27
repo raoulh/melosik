@@ -3,28 +3,72 @@
 import math
 from itertools import pairwise
 
-from build123d import FilletPolyline
+from build123d import FilletPolyline, GeomType
 
 from check_assembly import DRAWER, way_out
-from envelopes import (VENDOR, amp_wire_paths, fuse_front, luckfox_under, ribbon_path, screen_ribbon,
+from envelopes import (VENDOR, amp_under, amp_wire_paths, fuse_front, luckfox_under, ribbon_path, screen_ribbon,
                        ups_under, usb_joints, usb_tie, vendor_models)
 from measure import HW, OVERLAP, overlap, spread
-from rear import REAR, lf_standoffs, ups_tray, vent_slots
+from rear import REAR, amp_seats, lf_standoffs, ups_tray, vent_slots
 from shapes import *  # noqa: F403
 
 
-def ups_rails():
-    return ups_tray() & box(-FAR, FAR, -FAR, REAR, UPS_TRAY["z0"] + d.E, FAR)
+# Board and holes of the AMP Pro as measured on the part, 2026-12-27. Written a second time on purpose:
+# the supports, the envelope and their screws all follow AMP_PRO_HOLES, and would hide its error.
+AMP_MEASURED = dict(w=55.0, length=65.0, hole=3.4)
+
+
+def check_amp_holes(report, parts):
+    """The holes and the seat as built, against the measured board laid at its place."""
+    m, r = AMP_MEASURED, hole(M25) / 2
+    left, right = d.AMP["x0"] + m["hole"], d.AMP["x0"] + m["w"] - m["hole"]
+    rear, front = (d.AMP["y1"] + d.BLOCK[0] + y for y in (-m["hole"], m["hole"] - m["length"]))
+    for name, part, at in (("rear support", "drawer", (left, rear)), ("slot of the tray", "drawer", (left, front)),
+                           ("loose spacer", "amp-spacer", (left, front))):
+        axes = [face.axis_of_rotation for face in parts[part].faces()
+                if face.geom_type == GeomType.CYLINDER and abs(face.radius - r) < 1e-3]
+        off = min((math.dist(at, (axis.position.X, axis.position.Y)) for axis in axes
+                   if abs(axis.direction.Z) > 0.999), default=math.inf)
+        report.add(off <= 0.05, f"{name} of the amp: {off:.2f} mm off the measured hole")
+    z, half = d.derived()["amp_pcb"] + d.BLOCK[1], AMP_REST["free"] / 2
+    seat = (parts["drawer"] & box(right - half, right + half, rear, rear + m["hole"], z - 1, z)).bounding_box()
+    off = abs(seat.center().X - right)
+    report.add(off <= 0.05, f"rear seat of the amp: {off:.2f} mm off the measured hole")
+
+
+def check_luckfox_nuts(report):
+    corner = LF_SCREW["nut"] / math.sqrt(3)
+    for name, room in LF_NUT_ROOM.items():
+        text = f"nut of the Luckfox, {name}: {corner:.2f} mm to turn, {room:.2f} mm to the nearest part"
+        if name == LF_NUT_TIGHT:
+            report.info(f"{text}: to be tried on the board, a head of {LF_SCREW['head_d'] / 2:.2f} mm passes")
+            report.add(LF_SCREW["head_d"] / 2 < room, f"head of a screw from above, {name}: passes")
+        else:
+            report.add(corner <= room, text)
+
+
+def ups_rails(drawer):
+    """Rails and seats, and what they become in the plate, round the slit."""
+    u, floor = d.UPS, UPS_TRAY["z0"] + d.E
+    slit = box(u["x0"] - GAP, u["x1"] + GAP, REAR, d.D, floor, u["z0"] + u["pcb"] + UPS_SLOT["play"] + d.E)
+    return in_block(ups_tray() & box(-FAR, FAR, -FAR, REAR, floor, FAR)) + (drawer & in_block(slit))
 
 
 def check_drawer(report, parts, bought):
     """The contacts of the drawer must not hide the rest of it: its body is checked alone."""
-    body = parts["drawer"] - in_block(ups_rails()) - in_block(lf_standoffs())
-    for name in ("ups", "luckfox"):
+    rails = ups_rails(parts["drawer"])
+    body = parts["drawer"] - rails - in_block(lf_standoffs()) - in_block(amp_seats())
+    for name in ("ups", "luckfox", "amp"):
         report.gap(f"drawer without its supports / {name}", body, bought[name])
     # The boards rest on their supports: only what is under them can show a support too wide.
-    report.gap("drawer rails / parts under the UPS module", ups_rails(), ups_under())
+    report.gap("drawer rails / parts under the UPS module", rails, in_block(ups_under()))
+    lip = rails & in_block(box(-FAR, FAR, -FAR, FAR, d.UPS["z0"] + 1, FAR))
+    report.gap("slit of the UPS module / its board", lip, bought["ups"], UPS_SLOT["play"])
     report.gap("standoffs / parts under the Luckfox", lf_standoffs(), luckfox_under())
+    for name, support in (("rear seats", in_block(amp_seats())), ("loose spacer", parts["amp-spacer"])):
+        report.gap(f"{name} of the amp / parts under its board", support, amp_under())
+    lip = in_block(amp_seats() & box(-FAR, FAR, -FAR, REAR, d.derived()["amp_pcb"] + 1, FAR))
+    report.gap("lip of the amp / its board", lip, bought["amp"], AMP_LIP["play"])
     # A slot that faces the closed part of the cap lets no air out.
     closed = overlap(in_block(vent_slots(REAR, FAR)), parts["rear-cap"])
     report.add(closed <= OVERLAP, f"slots of the plate, behind them: {closed:.1f} mm3 of the rear cap")
@@ -128,10 +172,11 @@ def near_pieces(model, part):
                 yield solid, piece
 
 
-def check_vendor(report, parts):
+def check_vendor(report, parts, bought):
     """The boxes of envelopes.py against the manufacturer models, when they are downloaded."""
     models, missing = vendor_models(HW / "vendor")
     posts = in_block(lf_standoffs())
+    screws = {name: shape for name, shape in bought.items() if name.startswith("luckfox-screw-")}
     for name, model in models.items():
         for other, part in parts.items():
             if (other, name) == ("drawer", "luckfox"):
@@ -150,6 +195,9 @@ def check_vendor(report, parts):
                 gaps = [a.distance_to(b) for a, b in near_pieces(model, part)]
                 found = f"{min(gaps):.2f} mm" if gaps else "nothing near"
                 report.add(not gaps or min(gaps) >= GAP - 1e-6, f"{name} model / {other}: {found} (minimum {GAP:g})")
+        for screw, shape in screws.items():
+            common = overlap(shape, model)
+            report.add(common <= OVERLAP, f"{name} model / {screw}: overlap of {common:.1f} mm3")
         report.info(f"{name} model checked: {VENDOR[name][0]}")
     for path in missing:
         report.info(f"hw/vendor/{path} not downloaded: only its envelope is checked")

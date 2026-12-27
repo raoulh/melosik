@@ -1,0 +1,82 @@
+# Crates that ship no licence text. Each entry holds for one version: an update of the crate
+# is checked again. The source is pinned at the commit the crate was published from.
+
+[[crate]]
+name = "drm-fourcc"
+version = "2.2.0"
+licence = "MIT"
+reason = "Neither the crate nor its repository has a licence file: standard MIT text, holder taken from the authors of Cargo.toml, no year published."
+source = "https://github.com/dzfranklin/drm-fourcc-rs/tree/7b9f80060ffd4b35cd236437e65a17fb517d163c"
+text = "texts/drm-fourcc-MIT.txt"
+
+[[crate]]
+name = "gpiocdev"
+version = "0.8.0"
+licence = "MIT"
+reason = "The published crate leaves out the LICENSES directory of its repository."
+source = "https://github.com/warthog618/gpiocdev-rs/blob/dabf4a64996813e3669931a2199970e67ffa5faa/LICENSES/MIT.txt"
+text = "texts/gpiocdev-MIT.txt"
+
+[[crate]]
+name = "gpiocdev-uapi"
+version = "0.7.0"
+licence = "MIT"
+reason = "The published crate leaves out the LICENSES directory of its repository."
+source = "https://github.com/warthog618/gpiocdev-rs/blob/dabf4a64996813e3669931a2199970e67ffa5faa/LICENSES/MIT.txt"
+text = "texts/gpiocdev-MIT.txt"
+
+[[crate]]
+name = "ioctl-sys"
+version = "0.8.0"
+licence = "MIT"
+reason = "The licence files are at the root of the repository, outside the crate."
+source = "https://github.com/jmesmon/ioctl/blob/3436b6ed458ad52c3b6724098342b668ad9b0545/LICENSE-MIT"
+text = "texts/ioctl-sys-MIT.txt"
+
+[[crate]]
+name = "lyon_algorithms"
+version = "1.0.22"
+licence = "MIT"
+reason = "The licence files are at the root of the repository, outside the crate."
+source = "https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-MIT"
+text = "texts/lyon-MIT.txt"
+
+[[crate]]
+name = "lyon_extra"
+version = "1.1.0"
+licence = "MIT"
+reason = "The licence files are at the root of the repository, outside the crate."
+source = "https://github.com/nical/lyon/blob/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-MIT"
+text = "texts/lyon-MIT.txt"
+
+[[crate]]
+name = "lyon_geom"
+version = "1.0.20"
+licence = "MIT"
+reason = "The licence files are at the root of the repository, outside the crate."
+source = "https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-MIT"
+text = "texts/lyon-MIT.txt"
+
+[[crate]]
+name = "lyon_path"
+version = "1.0.19"
+licence = "MIT"
+reason = "The licence files are at the root of the repository, outside the crate."
+source = "https://github.com/nical/lyon/blob/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-MIT"
+text = "texts/lyon-MIT.txt"
+
+[[crate]]
+name = "rspolib"
+version = "0.1.2"
+licence = "MIT"
+reason = "The published crate has no licence file."
+source = "https://github.com/mondeja/rspolib/blob/8170d99ebad29d894712ccb3dc6d0be2198d3055/LICENSE"
+text = "texts/rspolib-MIT.txt"
+
+[[crate]]
+name = "taffy"
+version = "0.15.1"
+licence = "MIT"
+reason = "The published crate has no licence file."
+source = "https://github.com/DioxusLabs/taffy/blob/0064bd54cbe38bf1d8bcd6ec6ab0704d45fb048a/LICENSE"
+text = "texts/taffy-MIT.txt"

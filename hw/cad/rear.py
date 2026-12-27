@@ -59,18 +59,57 @@ def drawer_plate():
 
 
 def ups_tray():
-    """Two rails under the UPS module, on a floor open between them for the air."""
-    u, t, (dx, dy) = d.UPS, UPS_TRAY, UPS_HOLES
-    x, y = (u["x0"] + u["x1"]) / 2, (u["y0"] + u["y1"]) / 2
-    z1 = t["z0"] + d.E
-    s = box(t["x0"], DRAWER_RIGHT["x1"], u["y0"], REAR, t["z0"], z1)
-    s -= box(x - dx / 2 + UPS_RAIL_W, x + dx / 2 - UPS_RAIL_W, u["y0"] + t["rim"], REAR - t["rim"], t["z0"] - 1, z1 + 1)
+    """Two rails and two front seats under the UPS module, on a floor open between them for the air.
+    Its rear edge is held by the slit of the plate, its front one by two screws."""
+    u, t, r, (dx, dy) = d.UPS, UPS_TRAY, UPS_RAILS, UPS_HOLES
+    x0, x1, y0, z0, under = u["x0"], u["x1"], u["y0"], t["z0"], u["z0"]
+    top = z0 + d.E
+    s = box(t["x0"], DRAWER_RIGHT["x1"], y0, REAR, z0, top)
+    s -= box(x0 + r["open"], x1 - r["open"], y0 + t["rim"], REAR - t["rim"], z0 - 1, top + 1)
+    s += box(x0, x0 + r["left"], y0, REAR, top, under)
+    s += box(x1 - r["right"], x1, y0 + r["right_y"], REAR, top, under)
+    ramp = [(y0, top), (y0, under), (y0 + r["pad_top"], under), (y0 + r["pad_top"] + under - top, top)]
+    for left in (x0, x1 - r["pad"]):
+        s += prism_x(ramp, left, left + r["pad"])
+    y, half, head = (y0 + u["y1"] - dy) / 2, hole(M25) / 2, M25_HEAD / 2
+    # The cone of the head, stretched along Y like the hole.
+    cone = [(-head, z0), (head, z0), (half, z0 + head - half), (half, under + 1),
+            (-half, under + 1), (-half, z0 + head - half)]
+    f = FUSE_SLOTS
     for i in (-1, 1):
-        at = x + i * dx / 2
-        s += box(at - UPS_RAIL_W / 2, at + UPS_RAIL_W / 2, u["y0"], REAR, z1, u["z0"])
-        for j in (-1, 1):
-            s -= Pos(at, y + j * dy / 2, t["z0"]) * Rot(180, 0, 0) * countersink(hole(M3), M3_HEAD)
-    return s
+        at = (x0 + x1 + i * dx) / 2
+        for end in (y - r["slot"], y + r["slot"]):
+            s -= Pos(at, end, z0) * Rot(180, 0, 0) * countersink(hole(M25), M25_HEAD)
+        s -= prism_y([(at + x, z) for x, z in cone], y - r["slot"], y + r["slot"])
+        inner, outer = sorted((AMP_FUSE["x"] + i * f["x0"], AMP_FUSE["x"] + i * f["x1"]))
+        s -= box(inner, outer, f["y"] - f["w"] / 2, f["y"] + f["w"] / 2, z0 - 1, top + 1)
+    return s - box(AMP_FUSE["x"] - f["x1"], AMP_FUSE["x"] + f["x1"], f["y"] - f["w"] / 2, f["y"] + f["w"] / 2,
+                   z0 - 1, z0 + f["groove"])
+
+
+def ups_slot():
+    """Way of the rear edge of the UPS module through the plate, that holds it down."""
+    u = d.UPS
+    return box(u["x0"] - GAP, u["x1"] + GAP, REAR - 1, d.D + 1, u["z0"], u["z0"] + u["pcb"] + UPS_SLOT["play"])
+
+
+def jack_way(y0, y1, dia):
+    """Hole of the jack, with the corners its connector needs: the flange covers them."""
+    x, z, (w, h) = d.JACK["x"], d.JACK["z"], JACK_WAY
+    return cyl_y(x, z, dia, y0, y1) + box(x - w / 2, x + w / 2, y0, y1, z - h / 2, z + h / 2)
+
+
+def jack_clamp():
+    """Split ring on the thread of the jack, in place of its nut, closed by a screw across its ears."""
+    c, x, z = JACK_CLAMP, d.JACK["x"], d.JACK["z"]
+    y0, y = REAR - c["l"], REAR - c["l"] / 2
+    s = cyl_y(x, z, c["od"], y0, REAR) + box(x - c["left"], x + c["right"], y0, REAR, c["z0"], z)
+    s -= jack_way(y0 - 1, REAR + 1, c["bore"])
+    s -= box(x - c["slit"] / 2, x + c["slit"] / 2, y0 - 1, REAR + 1, c["z0"] - 1, z)
+    s -= Pos(x - c["left"], y, c["screw_z"]) * Rot(0, -90, 0) * countersink(hole(M25), M25_HEAD)
+    half = c["nut_w"] / 2
+    s -= box(x + c["nut_x"], x + c["right"] + 1, y0 - 1, REAR + 1, c["screw_z"] - half, c["screw_z"] + half)
+    return single(in_block(s), "jack-clamp")
 
 
 def lf_standoffs():
@@ -95,6 +134,35 @@ def lf_standoffs():
     return posts
 
 
+def amp_seats():
+    """What the AMP Pro rests on behind, both grown from the rear plate for the print: a support for its
+    left screw, with the slot of the nut, and a seat under a lip that holds the right corner down."""
+    r, n, lip = AMP_REST, AMP_NUT, AMP_LIP
+    z0, z1, half = d.SHELF1["z1"], d.derived()["amp_pcb"], r["neck"] / 2
+    x, y = AMP_PRO_HOLES["rear"]
+    s = box(x - r["post"] / 2, x + r["post"] / 2, y - half, REAR, z0, z1 - r["neck_h"])
+    s += box(x - half, x + half, y - half, REAR, z1 - r["neck_h"], z1)
+    s -= box(x - n["w"] / 2, x + n["w"] / 2, y - half - 1, y + n["w"] / 2 + 0.6,
+             n["slot_z"], n["slot_z"] + n["slot_h"])
+    s -= cyl_z(x, y, hole(M25), z0 - 1, z1 + 1)
+    x, y = AMP_PRO_HOLES["seat"]
+    front = d.AMP_HEADER["y1"] + GAP
+    edge, under, c = d.AMP["y1"] - lip["bite"], z1 + d.AMP["pcb"] + lip["play"], lip["chamfer"]
+    s += box(x - half, x + half, front, REAR, z0, z1)
+    s += prism_x([(edge, under + c), (edge + c, under), (REAR, under), (REAR, under + lip["t"]),
+                  (edge, under + lip["t"])], x - half, x + half)
+    return s + box(x - half, x + half, d.AMP["y1"] + GAP, REAR, z1, under)
+
+
+def amp_spacer():
+    """Loose spacer of the front left hole. It slides in with the amp: fixed, it would stop the parts
+    under the board on their way."""
+    r, (x, y) = AMP_REST, AMP_PRO_HOLES["front"]
+    z0, z1 = d.SHELF1["z1"], d.derived()["amp_pcb"]
+    s = cyl_z(x, y, r["foot"], z0, z1 - r["neck_h"]) + cyl_z(x, y, r["neck"], z0, z1)
+    return single(in_block(s - cyl_z(x, y, hole(M25), z0 - 1, z1 + 1)), "amp-spacer")
+
+
 def trays():
     """Everything in front of the rear plate, in the coordinates of the boards."""
     low, high, left, right = d.SHELF1, d.SHELF2, DRAWER_LEFT, DRAWER_RIGHT
@@ -117,7 +185,17 @@ def trays():
     # Open to the front edge: the bridge board only leaves with the amp, whose header hangs in the tray.
     h = d.AMP_HEADER
     s -= box(h["x0"] - GAP, h["x1"] + GAP, low["y0"] - 1, h["y1"] + GAP, low["z0"] - 1, low["z1"] + 1)
-    for x, y, dia in AMP_PRO_HOLES + WIRING_HOLES:
+    s += amp_seats()
+    x, y = AMP_PRO_HOLES["rear"]
+    s -= cyl_z(x, y, hole(M25), low["z0"] - 1, low["z1"] + 1)
+    # Slot of the loose spacer, open to the front, and the groove under it that keeps its nut from turning.
+    x, y = AMP_PRO_HOLES["front"]
+    half = hole(M25) / 2
+    s -= box(x - half, x + half, low["y0"] - 1, y, low["z0"] - 1, low["z1"] + 1)
+    s -= cyl_z(x, y, 2 * half, low["z0"] - 1, low["z1"] + 1)
+    half = AMP_NUT["w"] / 2
+    s -= box(x - half, x + half, low["y0"] - 1, y + half + 0.6, low["z0"] - 1, low["z0"] + AMP_NUT["groove"])
+    for x, y, dia in WIRING_HOLES:
         s -= cyl_z(x, y, hole(dia), low["z0"] - 1, low["z1"] + 1)
     lf = d.LF
     for x in (lf["x0"] + LF_HOLE_INSET, lf["x1"] - LF_HOLE_INSET):
@@ -138,9 +216,9 @@ def plate_openings():
     s = Part()
     for port, y1 in ((RJ45_HOLE, d.D + 1), (USB_A_POCKET, REAR + USB_A_POCKET["depth"])):
         s += box(x + port["x0"], x + port["x1"], REAR, y1, z0, face + port["z1"])
-    for part in (d.JACK, d.SWITCH):
-        s += cyl_y(part["x"], part["z"], hole(part["d"]), REAR - 1, d.D + 1)
-    return s + vent_slots(REAR - 1, d.D + 1)
+    s += jack_way(REAR - 1, d.D + 1, hole(d.JACK["d"]))
+    s += cyl_y(d.SWITCH["x"], d.SWITCH["z"], hole(d.SWITCH["d"]), REAR - 1, d.D + 1)
+    return s + vent_slots(REAR - 1, d.D + 1) + ups_slot()
 
 
 def drawer():

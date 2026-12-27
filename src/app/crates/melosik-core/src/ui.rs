@@ -40,12 +40,23 @@ pub enum NightTheme {
     Red,
 }
 
+/// How much of the charge the screen tells.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BatteryLevel {
+    /// Three segments.
+    #[default]
+    Bar,
+    /// The segments, and the percent on the day Clock.
+    Percent,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingChange {
     Language(Language),
     Waveform(bool),
     NightTheme(NightTheme),
     TurnOffWhenIdle(IdleDelay),
+    BatteryLevel(BatteryLevel),
     /// A network was joined, or the choice skipped: the first start does not ask again.
     NetworkChosen,
     DayPercent(u8),
@@ -109,6 +120,9 @@ pub struct SettingsView {
     pub waveform: bool,
     pub night_theme: NightTheme,
     pub turn_off_when_idle: IdleDelay,
+    pub battery_level: BatteryLevel,
+    /// The device has a battery and the platform leaves its setting to the user.
+    pub battery_offered: bool,
     pub player_name: String,
     /// The name was given at start-up: a rename would not outlive it.
     pub player_locked: bool,

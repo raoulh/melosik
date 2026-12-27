@@ -248,7 +248,7 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 |---|---|---|---|---|
 | `a-body` | 244.5 × 159.8 × 132.9 | 936 | front | yes, see below |
 | `a-face` | 230.5 × 129.8 × 4.0 | 58 | back | the lip over the tail of the screen (55 × 5 mm), hidden |
-| `a-rear-cap` | 244.5 × 142.0 × 31.6 | 127 | outer face | first 4.5 mm of the rounded edge, **visible** |
+| `a-rear-cap` | 244.5 × 142.0 × 31.6 | 130 | outer face | none, the rounded edge ends in a 45° facet |
 | `a-drawer` | 113.7 × 133.8 × 98.0 | 165 | rear plate | none expected, bridges up to 28 × 3 mm |
 | `a-chamber-back` | 123.1 × 138.6 × 9.5 | 34 | rear face | none |
 | `a-plinth` | 136.0 × 110.0 × 5.0 | 68 | underside | none |
@@ -258,7 +258,7 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 | `a-screen-clamp` | 75.0 × 111.4 × 5.8 | 17 | rear face | none |
 | `a-standby-cap` | 15.0 × 15.0 × 5.5 | 1 | flange | none |
 
-About 1.46 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
+About 1.47 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
 because its top follows the rounded underside.
 
 Supports of the body, read as the surfaces past 45°. Sliced on 2026-12-24 with tree supports at 30°:
@@ -612,12 +612,19 @@ The model draws the first option of each line.
 | Choice | Drawn | Other options |
 |---|---|---|
 | Face on the bed | visible side up, support hidden under a lip | visible side down: finish of the plate, but the ledge of the glass needs supports |
-| Rear cap on the bed | outer face down, supports on a visible rounded edge | rim down, supports inside |
 | Length and plugging of the screen ribbon | 200 mm, plugged with the drawer pulled out by 56 mm | 250 mm: the drawer comes almost fully out, but 107 mm of ribbon to store once it is in |
 
 Decided, and in print since 2026-12-24:
 
 - **Body on the bed**: front down, tree supports at 30°, most of them hidden by the face.
+
+Decided on 2026-12-27 from the first prints, and drawn:
+
+- **Rear cap on the bed**: outer face down, without supports. Printed on its side with supports it bends,
+  its top edge stands 0.5 to 1.1 mm off the body; rim down, it would stand on its pegs. A full rounding
+  hangs over the bed and prints badly: the 14 mm arc stops at 45°, 4.1 mm from the outer face, and a
+  straight facet goes on to that face, 8.2 mm from the side. It adds 1.15 mm at most outside, nothing
+  inside. To be confirmed by the print.
 
 Decided (D-47), and drawn:
 

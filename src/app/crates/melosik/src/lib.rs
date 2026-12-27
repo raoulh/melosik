@@ -22,6 +22,7 @@ pub mod night;
 pub mod output;
 pub mod player;
 pub mod power;
+pub mod process;
 pub mod ready;
 pub mod reopen;
 pub mod server;

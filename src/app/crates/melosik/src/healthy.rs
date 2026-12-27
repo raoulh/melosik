@@ -2,19 +2,17 @@
 //! confirmed once it has stayed up, so a release that crashes a while after the start is
 //! rolled back by the boot counter. Contract: architecture.md, "Watchdog and app alive".
 
-use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::process::Command;
-use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
+use tokio::time::{Instant, sleep, sleep_until};
 
 use melosik_config::Display;
 use melosik_linux::system::RealtimeCpu;
 
 use crate::milestones::{self, Milestones};
+use crate::process::{self, Failure};
 
 /// The criteria must be met within this after the start of the process.
 pub const WINDOW: Duration = Duration::from_secs(30);
@@ -35,9 +33,6 @@ pub const RUN_LIMIT: Duration = Duration::from_secs(30);
 /// rauc or its D-Bus service may not be ready yet at boot.
 pub const ATTEMPTS: u32 = 3;
 pub const RETRY_GAP: Duration = Duration::from_secs(10);
-
-/// What is kept of the command's output: it goes to the log, not to the supervisor's pipe.
-const OUTPUT_LIMIT: u64 = 2048;
 
 const AUDIO: &str = "audio output (audio.output)";
 const FIRST_FRAME: &str = "first frame";
@@ -291,14 +286,14 @@ async fn run(program: &str, args: &[String], plan: &Plan) -> Outcome {
     let mut shown = vec![program.to_owned()];
     shown.extend_from_slice(args);
     for attempt in 1..=plan.attempts.max(1) {
-        match attempt_once(program, args, plan).await {
-            Ok(()) => {
+        match process::run(program, args, plan.run_limit, plan.realtime_cpu).await {
+            Ok(_) => {
                 tracing::info!(command = ?shown, "the system is confirmed");
                 return Outcome::Confirmed;
             }
-            Err((retry, why)) => {
+            Err(Failure { started, why }) => {
                 tracing::warn!(command = ?shown, attempt, "healthy_command {why}");
-                if !retry {
+                if !started {
                     return Outcome::Failed;
                 }
             }
@@ -310,83 +305,13 @@ async fn run(program: &str, args: &[String], plan: &Plan) -> Outcome {
     Outcome::Failed
 }
 
-/// `Err((retry, reason))`: a program that cannot start will not start at the next attempt.
-async fn attempt_once(program: &str, args: &[String], plan: &Plan) -> Result<(), (bool, String)> {
-    let limit = plan.run_limit;
-    // Piped, never inherited: an orphaned child must not hold the supervisor's log pipe open.
-    let mut command = Command::new(program);
-    plan.realtime_cpu.give_to(command.as_std_mut());
-    let mut child = command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| (false, format!("did not start: {e}")))?;
-    let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) else {
-        return Err((false, "has no output pipes".into()));
-    };
-    let deadline = Instant::now() + limit;
-    let readers = (tokio::spawn(capture(out)), tokio::spawn(capture(err)));
-    let status = match timeout(limit, child.wait()).await {
-        Ok(status) => status,
-        Err(_) => {
-            // Killed and reaped here: a grandchild holding the pipes must not outlast the bound.
-            let _ = child.kill().await;
-            readers.0.abort();
-            readers.1.abort();
-            return Err((true, format!("did not end within {limit:?}")));
-        }
-    };
-    match status {
-        Ok(status) if status.success() => {
-            readers.0.abort();
-            readers.1.abort();
-            Ok(())
-        }
-        Ok(status) => {
-            // A background process may keep the pipes open: the read ends at the deadline.
-            let (mut out, mut err) = readers;
-            let both = timeout_at(deadline, async { tokio::join!(&mut out, &mut err) }).await;
-            out.abort();
-            err.abort();
-            let (out, err) = match both {
-                Ok((out, err)) => (out.unwrap_or_default(), err.unwrap_or_default()),
-                Err(_) => (String::new(), String::new()),
-            };
-            Err((true, format!("failed: {status}{}", output(&out, &err))))
-        }
-        Err(e) => Err((true, format!("could not be waited for: {e}"))),
-    }
-}
-
-/// Reads at most [`OUTPUT_LIMIT`] bytes and drains the rest, so that the child never blocks
-/// on a full pipe.
-async fn capture(mut pipe: impl AsyncRead + Unpin) -> String {
-    let mut kept = Vec::new();
-    let _ = (&mut pipe).take(OUTPUT_LIMIT).read_to_end(&mut kept).await;
-    let _ = tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await;
-    String::from_utf8_lossy(&kept).trim().to_owned()
-}
-
-fn output(out: &str, err: &str) -> String {
-    let mut text = String::new();
-    if !out.is_empty() {
-        text += &format!("; stdout: {out}");
-    }
-    if !err.is_empty() {
-        text += &format!("; stderr: {err}");
-    }
-    text
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tests::logged;
     use std::cell::Cell;
     use std::path::Path;
+    use tokio::time::timeout;
 
     const MS: Duration = Duration::from_millis(10);
 

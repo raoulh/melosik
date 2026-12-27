@@ -6,11 +6,12 @@ use std::time::Duration;
 
 use melosik_alarm::{Accepted, AlarmInput, LocalAlarm};
 use melosik_core::{
-    AlarmSpec, HalEvent, ItemEntry, ItemMenuRequests, Lane, MENU_PAGE, MenuCommand, MenuItem,
-    MenuOf, MenuPage, OpenedKind, Track, WaveformKey,
+    ActionKind, AlarmSpec, HalEvent, ItemEntry, ItemMenuRequests, Lane, MENU_PAGE, MenuCommand,
+    MenuItem, MenuOf, MenuPage, OpenedKind, Track, UiCommand, WaveformKey,
 };
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, WaveformCache};
+use melosik_ui::browse::{Browse, HomeEntry, Status};
 use melosik_ui::{Lang, Model};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
@@ -163,7 +164,7 @@ impl Transport for Lms {
                     "alarms_loop": [{"id": "a", "time": 25200, "dow": "1"}],
                 }),
                 "status" => me.answer_status(),
-                "menu" => json!({
+                "menu" | "radios" => json!({
                     "count": 1,
                     "offset": 0,
                     "item_loop": [{
@@ -225,6 +226,28 @@ impl Download for Lms {
     async fn download(&self, path: &str) -> Result<File, TransportError> {
         self.gets.borrow_mut().push(path.to_owned());
         Ok(File(Some(STEPS.to_vec())))
+    }
+}
+
+/// LMS behind a transport that gives a request up, as the one of the app does.
+struct Patient(Lms);
+
+impl Transport for Patient {
+    async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError> {
+        let answer = tokio::time::timeout(EXPIRY, self.0.post(path, body)).await;
+        answer.unwrap_or(Err(TransportError::Timeout))
+    }
+
+    async fn get(&self, path: &str, limit: usize) -> Result<Vec<u8>, TransportError> {
+        self.0.get(path, limit).await
+    }
+}
+
+impl Download for Patient {
+    type Body = File;
+
+    async fn download(&self, path: &str) -> Result<File, TransportError> {
+        self.0.download(path).await
     }
 }
 
@@ -2544,6 +2567,88 @@ async fn a_page_left_before_it_is_sent_never_is_and_a_command_of_its_screen_stay
             );
             assert!(lms.commands("albums").is_empty());
             assert_eq!(lms.commands("menu").len(), 1);
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+}
+
+/// The home of Browse, with the radios alone.
+fn browse_home() -> Browse {
+    let go = MenuCommand {
+        cmd: vec!["radios".into()],
+        paged: true,
+        ..MenuCommand::default()
+    };
+    let root = MenuPage {
+        total: 1,
+        items: vec![MenuItem {
+            id: Some("radios".into()),
+            node: Some("home".into()),
+            actions: vec![(ActionKind::Go, go)],
+            ..MenuItem::default()
+        }],
+        ..MenuPage::default()
+    };
+    let mut browse = Browse::new(Lang::En);
+    browse.enter();
+    let Some(UiCommand::Lms(asked)) = browse.next_command() else {
+        panic!("the home is not asked");
+    };
+    browse.answer(LmsAnswer {
+        ticket: asked.ticket,
+        result: Ok(LmsReply::Menu(root)),
+    });
+    browse
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_list_opened_on_a_frozen_server_comes_without_another_touch() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(Patient(lms.clone()), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+
+            let mut browse = browse_home();
+            let mut next = browse.open_home(HomeEntry::Radios);
+            lms.hold("radios");
+            let opened = tokio::time::Instant::now();
+            let frozen = lms.clone();
+            tokio::task::spawn_local(async move {
+                tokio::time::sleep(Duration::from_secs(25)).await;
+                frozen.release();
+            });
+            while let Some(UiCommand::Lms(request)) = next {
+                assert_eq!(browse.status(), Status::Loading);
+                let ticket = request.ticket;
+                let asked = ToLms::Perform(request, tokio::time::Instant::now());
+                commands.send(asked).await.unwrap();
+                let answer = loop {
+                    settle().await;
+                    let answer = posted.borrow().iter().find_map(|update| match update {
+                        UiUpdate::Answer(a) if a.ticket == ticket => Some(a.clone()),
+                        _ => None,
+                    });
+                    if let Some(answer) = answer {
+                        break answer;
+                    }
+                    assert!(opened.elapsed() < Duration::from_secs(60), "no answer");
+                };
+                browse.answer(answer);
+                next = browse.next_command();
+            }
+            assert_eq!(browse.status(), Status::Ready);
+            assert_eq!(lms.commands("radios").len(), 3);
+            let waited = opened.elapsed();
+            assert!(waited >= Duration::from_secs(25) && waited < Duration::from_secs(26));
             drop(state_tx);
             task.await.unwrap();
         })

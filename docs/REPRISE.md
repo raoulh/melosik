@@ -235,6 +235,8 @@ State as of 2026-12-27.
   [software/ui.md](software/ui.md#about).
   Off, a touch turns the player on; it turns itself off when nothing plays for 5 minutes (SQ-143).
   Its own view comes with SQ-144: [software/ui.md](software/ui.md#turn-off-when-idle).
+  Each binary comes with the licence notices of its Rust libraries, made from `Cargo.lock` (SQ-153):
+  [software/system.md](software/system.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).

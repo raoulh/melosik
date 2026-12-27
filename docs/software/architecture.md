@@ -655,7 +655,8 @@ then touches no network.
   changed", and the config or the built-in default decides. Keys: `language` (`"en"` or
   `"fr"`, default English), `network_chosen` (true once a network was joined from the screen, or
   the choice skipped, at the first start), `night_theme` (`"amber"`, `"white"` or `"red"`,
-  default amber) and `waveform` (boolean, over `ui.waveform`).
+  default amber), `waveform` (boolean, over `ui.waveform`) and `turn_off_when_idle` (minutes `1`,
+  `5`, `15`, `30` or `60`, or `"never"`, default 5: [ui.md](ui.md#turn-off-when-idle)).
   - A known key with an unusable value counts as never changed, with a warning in the log.
   - An unknown key is ignored, kept, and written back as it was read. Adding a key
     therefore does not change `version`: going back to an older app loses nothing.

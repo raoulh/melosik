@@ -353,6 +353,7 @@ message on the player. LMS says little of what it did, so `QueueSave` surrounds 
 | Clock | player `status` (mode, current title); `alarms` for the next alarm |
 | Now playing | `status` subscription, which asks for the current track and the next one, for its cover; `pause 1`, `play`, `playlist index +1`, `button jump_rew`, `time`; `playlist repeat <n>`, `playlist shuffle <n>` ([modes](#repeat-and-shuffle)) |
 | Standby button | `power 0`, `power 1` ([power](#power)) |
+| Standby, first touch | `power 1 1`, without resuming ([power](#power)) |
 | Volume | `mixer volume <0–100>`, the value shown ([knob](#knob-volume)); value received through the subscription |
 | Browse | `menu`, then the actions of the SlimBrowse entries |
 | Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>`; `playlist move`, `playlist delete`, `playlist clear` ([indexes](#menu-of-an-item)); `playlist repeat <n>`, `playlist shuffle <n>` ([modes](#repeat-and-shuffle)); `playlist save` ([above](#saving-the-queue-as-a-playlist)) |
@@ -458,6 +459,15 @@ late would invert the power.
     after the press.
   - An "off" also waits for the end of a snooze here, as the command would end the server's alarm.
     Pressed during a snooze with LMS there, it leaves at once.
+- A touch or a notch in standby asks for an "on" without resuming, `power 1 1`: a touch never
+  starts the music. It is otherwise a press like those of the button. Play pressed after it is sent
+  as Play in standby is.
+- The power off of a player [that nobody uses](ui.md#turn-off-when-idle) gives way to everything:
+  - It is not asked while some music plays or is asked for, nor sent once an alarm rings or is
+    snoozed here: the start of the alarm drops it, and the player is on.
+  - Any press, touch or music asked before it leaves replaces it.
+  - While LMS is away the screen goes off and the command is kept. It leaves only when LMS is back
+    and says that nothing plays; when something plays it is dropped, and the player shows on.
 - A `status` without `power` changes nothing.
 - When LMS puts the power on, it plays again only what the power off had paused (`powerOnResume`,
   `Slim/Player/Player.pm`, 9.1.2).

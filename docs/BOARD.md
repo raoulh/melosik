@@ -1048,6 +1048,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a player that turns itself off in a paused group takes with it the members whose "Synchronize
     Power" is on;
   - with LMS away, the end of the buffered music is looked for every 5 s only.
+- `src/app/deny.toml` ignores RUSTSEC-2026-0724 (`zbus`, desktop only): remove the entry when Slint
+  takes `zbus` 6.9 or later. Look at each Slint release.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

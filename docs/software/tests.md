@@ -58,7 +58,8 @@ without the bench, which a second job runs, see [bin/README.md](../../bin/README
   `armv7-unknown-linux-gnueabihf`
 - everything in `bin/test`
 - `cargo deny check advisories`: it needs the network and its result changes without any
-  commit, so it runs here only
+  commit, so it runs here only. An advisory that no update can remove may be ignored one by one
+  in `deny.toml`, with its reason and what ends the exception
 - the mutants of the task (see [Mutants](#mutants))
 - the integration tests on the [LMS bench](#lms-bench): `bin/test <worktree> lms_bench`,
   a step outside the default list. The controller tests are in

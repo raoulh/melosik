@@ -21,7 +21,6 @@ const BANNER: (f32, f32) = (360.0, 355.0);
 const CURRENT_ROW: u8 = 0;
 const OTHER_ROW: u8 = 1;
 const OPEN_ROW: u8 = 2;
-const SETTINGS_ROW: u8 = 2;
 
 fn list_row(index: u8) -> (f32, f32) {
     (300.0, 150.0 + 103.0 * f32::from(index))
@@ -115,7 +114,7 @@ fn send(ui: &AppWindow, model: &RefCell<Model>, typed: &str) {
 fn the_settings_row_opens_the_list_and_only_a_page_shown_watches() {
     let (ui, _model, sink) = alarms_with_sink("settings-network");
     asked(&sink);
-    touch(&ui, settings_row(SETTINGS_ROW));
+    touch(&ui, settings_row(&ui, Setting::Network));
     assert_eq!(ui.get_page(), Page::Network);
     assert_eq!(asked(&sink), [NetworkCommand::Watch(Watch::Networks)]);
     touch(&ui, CLOSE);

@@ -590,7 +590,7 @@ fn another_server_leaves_the_volume_of_an_alarm_with_its_editor() {
 #[test]
 fn a_default_volume_moved_for_the_server_left_is_not_sent_to_the_next_one() {
     let rig = Rig::new("settings");
-    rig.tap(settings_row(4));
+    rig.tap(settings_row(&rig.ui, Setting::Volume));
     let before = rig.ui.get_alarm_volume().value;
     rig.tap(MORE);
     assert_ne!(rig.ui.get_alarm_volume().value, before);

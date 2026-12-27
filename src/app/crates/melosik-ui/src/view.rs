@@ -1669,6 +1669,29 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_have_four_titles() {
+        for (lang, titles) in [
+            (
+                Lang::En,
+                ["Screen", "Sound and alarm", "Network and server", "Device"],
+            ),
+            (
+                Lang::Fr,
+                ["Écran", "Son et réveil", "Réseau et serveur", "Appareil"],
+            ),
+        ] {
+            let view = Model::new(lang, "lms").settings_view(Duration::ZERO);
+            let groups = [
+                view.screen_group,
+                view.sound_group,
+                view.network_group,
+                view.device_group,
+            ];
+            assert_eq!(groups, titles);
+        }
+    }
+
+    #[test]
     fn a_setting_without_a_value_leaves_its_row_with_the_label() {
         let mut m = Model::new(Lang::En, "lms");
         let view = m.settings_view(Duration::ZERO);

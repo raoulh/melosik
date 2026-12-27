@@ -446,16 +446,20 @@ wires the amp control pins:
 |---|---|---|---|---|---|
 | /ENABLE | GP8 | 9 | 8 | 2N3904, emitter to GND, collector on pin 8; GP8 high = amp enabled | amp disabled |
 | /MUTE | GP9 | 10 | 10 | 1 kΩ in series, 10 kΩ to GND; GP9 high = mute released | muted |
-| /ERROR | GP10, input | 11 | 16 | 2.2 kΩ in series | not read |
+| /ERROR | GP10, input with pull-down | 11 | 16 | 2.2 kΩ in series; high = amp supplied, no error | not read |
 | booster | GP11 | 12 | 11 | 1 kΩ in series, 10 kΩ to GND; GP11 high = booster on | booster off |
 | GND | GND | 22 | 6, 9, 14, 20, 25, 30, 34, 39 | direct | - |
 
-- Firmware order, that of the `merus-amp` driver: booster on, 200 ms, /ENABLE low (GP8 high),
-  50 ms, then mute released.
-- Supply order: the amp first, then USB; to stop, USB first. The firmware runs its clocks from its
-  boot: into an unpowered amp each I2S line pushes about 22 mA at its peaks, 33 mA on average for
-  the three (computed), and no published limit covers it. The finished radio needs the clocks
-  stopped while the amp does not answer, or that supply order guaranteed:
+- Firmware order, that of the `merus-amp` driver: I2S clocks, booster on, 200 ms, /ENABLE low (GP8
+  high), 50 ms, then mute released.
+- Supply order on the bench: the amp first, then USB; to stop, USB first. Into an unpowered amp each
+  I2S line would push about 22 mA at its peaks, 33 mA on average for the three (computed), and
+  no published limit covers it. The firmware therefore holds the clocks and the control lines low
+  until the amp is seen supplied (/ERROR high, or an answer on I2C), and again once it is lost:
+  [how and how fast](../../src/bridge/README.md#is-the-amp-supplied). The finished radio, whose
+  switch turns both supplies on at once, relies on it. **Not yet checked on the board**: the bench
+  order stays until [the protocol](../../src/bridge/README.md#supplies-in-any-order) has passed.
+  The I2C pull-ups still feed 1.2 mA each into an amp that is off:
   [state of the lines](../../hw/bridge-board/README.md#state-of-the-lines).
 - Header pins 1, 2, 4 and 17 and the Zero 5V pin stay unconnected: the bridge is powered by
   USB only, the amp by its own supply.

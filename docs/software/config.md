@@ -50,7 +50,8 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
   disable a feature.
 - A device that is configured but missing at start (no file, no GPIO line, no ALSA device)
   logs a `WARN` naming the key and the path, disables that feature, and the app goes on. The
-  audio output is retried every 5 s.
+  audio output is retried every 5 s. The battery gauge is looked for again every
+  `battery.poll_s`, with one `WARN` after three failed readings.
 - Paths are absolute. `~` and variables are not expanded, except the XDG defaults computed by
   the app.
 
@@ -204,11 +205,14 @@ If the first reading exceeds the second, the screen lights its own sensor and no
 |---|---|---|---|
 | `hwmon_name` | string | required, not empty | `name` file of the hwmon device to look for (the `hwmonN` number changes between boots) |
 | `voltage` | string | `"in1_input"` | bus voltage file, mV |
-| `current` | string | absent | current file, mA; absent: no charge/discharge state |
+| `current` | string | absent | current file, mA; absent: the app cannot tell battery from mains, the state stays unknown |
 | `current_sign` | string `charge-positive`, `discharge-positive` | `charge-positive` | sign convention of the current |
 | `empty_mv` | int | required | pack voltage read as 0 % |
 | `full_mv` | int | required | pack voltage read as 100 % |
 | `poll_s` | int | 10 | read interval, at least 1 |
+| `low_percent` | int | 20 | 1 to 50; the battery is low at or below this charge, until it is more than 3 points above it. Only judged on battery, or in the unknown state |
+
+What the app makes of the readings: [architecture.md](architecture.md#battery).
 
 ### `[rtc]` (absent: no wake by RTC)
 
@@ -504,4 +508,4 @@ healthy_command = ["/usr/bin/rauc", "status", "mark-good"]
 ```
 
 The pack voltages follow the 3S battery of [../hardware/power.md](../hardware/power.md) (to be
-checked against the chosen cells by SQ-17).
+checked against the chosen cells by SQ-17). `battery.low_percent` keeps its default, 20.

@@ -83,9 +83,24 @@ pub struct SettingsView {
     pub not_kept: Option<NotKept>,
 }
 
-// Placeholder: filled by the UI.
-#[derive(Clone, Debug, PartialEq)]
-pub struct BatteryView;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BatteryState {
+    Mains,
+    Charging,
+    OnBattery,
+    /// The gauge measures no current: nothing tells the mains from the battery.
+    Unknown,
+    NotResponding,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BatteryView {
+    pub state: BatteryState,
+    /// Charge left. `None` while the charger is there: it raises the voltage the charge is
+    /// read from.
+    pub percent: Option<u8>,
+    pub low: bool,
+}
 
 /// What the hour and the standby ask of the screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

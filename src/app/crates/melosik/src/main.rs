@@ -25,7 +25,7 @@ use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
-use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys, standby};
+use melosik::{Hardware, Launch, Roots, Start, alarm, battery, identity, keys, standby};
 use melosik_alarm::POWER_ECHO;
 use melosik_config::{Config, Display, Env};
 use melosik_core::{CommandSink, Language, Mac, ServerTarget, SettingChange, UiUpdate};
@@ -373,6 +373,8 @@ fn run(
         .with_dropped_menu(drop_menu)
         .with_server(to_server)
         .with_power(power);
+        let post = bridge.clone();
+        battery::start(&mut tasks, hw.gauge.take(), move |u| post.post(u));
         tasks.spawn(ui::next_alarm_card(
             handle.upcoming,
             bridge.clone(),

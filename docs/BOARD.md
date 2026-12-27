@@ -108,7 +108,6 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-153](tasks/SQ-153.md) | Licence notices of the Rust libraries travel with the binary | `sq-153-notices` | SQ-141 | implementer-light | reviewer | 🔨 | - |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -1041,14 +1040,22 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     discharge;
   - a gauge plugged in after the start is not bound by the kernel: nothing asks for it.
 - About, left out of SQ-141 (`scratch/SQ-141/pr.md`):
-  - the notices of the Rust crates (MIT, Apache-2.0, BSD, ISC, Unicode-3.0) are asked for with a
-    binary and are not shown, nor is a row for `libgcc_s`: SQ-153, before the first published image;
+  - no row for `libgcc_s`; the notices of the Rust crates are not shown, their file comes with the
+    binary (SQ-153);
   - the paragraphs of a licence are wrapped to the page, their ornamental rules shortened.
 - Idle turn-off, left out of SQ-143 (`scratch/SQ-143/pr.md`):
   - the behaviour in a sync group is read in the sources of LMS, not tried on the bench;
   - a player that turns itself off in a paused group takes with it the members whose "Synchronize
     Power" is on;
   - with LMS away, the end of the buffered music is looked for every 5 s only.
+- Licence notices, left out of SQ-153, before the first published image:
+  - the kernel, U-Boot, the Wi-Fi driver and its firmware are built outside Buildroot: `make legal-info`
+    does not list them, and it was never run for the rest of the image;
+  - the bridge firmware has no notices file;
+  - the Rust standard library, and texts a crate keeps outside its root and `LICENSES/`, are absent;
+  - the build covers the whole workspace, the notices only `-p melosik`: a feature enabled by a tool of
+    the workspace could link a crate the file does not name, and `--check` would not see it, since it
+    compares the script with itself.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

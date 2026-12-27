@@ -164,11 +164,15 @@ capacitors are on the RP2040-Zero. The load of this board on 3V3 is 3 mA (R4 and
 | Amp on, firmware before the start | 4.2 V, GP8 low | GP9 low | GP11 low | I2S low; I2C idle at 3.3 V | disabled, muted, booster off |
 | Amp on, playing | under 0.2 V | 3.0 V | 3.0 V | running | on |
 | USB on, amp off, as the firmware leaves the lines | 0 V | 0 V | 0 V | I2S low; R4 and R5: 1.2 mA each | off; 2.4 mA into the amp |
-| USB on, amp off, lines high or running: the scan tool, an older firmware, or up to about 1 s after the amp has lost its supply | 0 V | 2.7 mA at most | 2.7 mA at most | 22 mA peak a line, 33 mA on average for the three | off; 42 mA on average into the amp |
+| USB on, amp off, lines high or running: the scan tool, an older firmware, or for a time after the amp has lost its supply (below) | 0 V | 2.7 mA at most | 2.7 mA at most | 22 mA peak a line, 33 mA on average for the three | off; 42 mA on average into the amp |
 | Bridge not plugged | 4.2 V | 0.2 V read | 0 V read | - | disabled, muted, booster off |
 
 - The last row and the 4.2 V of pin 8 were read on the amp alone. The other levels and currents are
   computed, not read on a board.
+- An amp that loses its supply gets the clocks for 10 ms more while it plays, 0.67 s at most during
+  its start; the booster line falls 0.2 s after them. If the bridge is refusing a rate change
+  at that moment: 0.87 s at most for the clocks, 1.14 s for the booster
+  ([every case](../../src/bridge/README.md#supply-sequences)).
 - **Supply order on the bench: the amp first, then USB. To stop, USB first, then the amp.** Clocks
   running into an amp without supply push about 33 mA on average into it. The resistors keep the
   RP2040 under its limit; nothing published says what an unpowered MA12070P accepts on its inputs.

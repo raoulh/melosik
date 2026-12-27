@@ -1056,6 +1056,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `i2c-scan` still needs the amp first, for good; so does the jumper wiring;
   - Amp4: whether it answers on I2C without clocks, and a new reference for its standby current;
   - guards on the bridge code need a change of `bin/lib/mut_json.py`, limited to `src/app`.
+- `src/app/deny.toml` ignores RUSTSEC-2026-0724 (`zbus`, desktop only): remove the entry when Slint
+  takes `zbus` 6.9 or later. Look at each Slint release.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

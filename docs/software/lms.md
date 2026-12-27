@@ -663,6 +663,10 @@ measured on the bench.
 
 ## Group sync
 
+A touch on a device that is off, member of a group that plays, makes it join the music: LMS restarts
+the group when one of its members becomes active, and the `noplay` of `power 1 1` does not prevent it
+(read in `Slim/Player/StreamingController.pm`, not tried on the bench).
+
 LMS keeps the members of a sync group together by timing their commands; the player only
 executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimproto.c`,
 `output.c`) and `melosik-slimproto`; Melosik does the same unless stated.

@@ -75,6 +75,9 @@ fn a_spinner_turns_wherever_it_is_seen_and_only_there() {
         "sheet-waiting",
         "now-loading",
         "name-saving",
+        "server-searching",
+        "network-searching",
+        "pick-loading",
     ] {
         assert!(spinning.contains(&name), "{name}: {spinning:?}");
     }
@@ -85,12 +88,15 @@ fn the_picture_changes_at_each_step_and_comes_back_after_a_turn() {
     let ui = offscreen_window().unwrap();
     show(&ui, "browse-loading");
     let first = render_capture(&ui, 720, 720).unwrap().pixels;
-    let later = |by| render::render_after(&ui, 720, 720, by).unwrap().pixels;
-    assert_ne!(later(STEP), first);
-    for _ in 1..ui.global::<Spin>().get_steps() - 1 {
-        assert_ne!(later(STEP), first);
+    let mut before = first.clone();
+    for _ in 1..ui.global::<Spin>().get_steps() {
+        let next = render::render_after(&ui, 720, 720, STEP).unwrap().pixels;
+        assert_ne!(next, before);
+        assert_ne!(next, first);
+        before = next;
     }
-    assert_eq!(later(STEP), first);
+    let last = render::render_after(&ui, 720, 720, STEP).unwrap().pixels;
+    assert_eq!(last, first);
 }
 
 #[test]
@@ -124,12 +130,46 @@ fn a_spinner_out_of_sight_asks_for_nothing() {
     ui.set_ringing(true);
     still("under the ring screen");
     ui.set_ringing(false);
+    let listing = ui.get_browse_data();
     ui.set_asleep(true);
+    // Falling asleep asks for the clock and drops the listing: both are put back, or the
+    // timer would stop for want of a spinner. The handler may only run on the second turn.
     render_capture(&ui, 720, 720).unwrap();
-    let at = step(&ui);
-    render::advance_clock(STEP);
-    assert_eq!(step(&ui), at, "screen asleep");
+    render_capture(&ui, 720, 720).unwrap();
+    assert_eq!(ui.get_page(), Page::Clock);
+    ui.set_page(Page::Browse);
+    ui.set_browse_data(listing);
+    still("screen asleep");
+    assert_eq!(ui.get_page(), Page::Browse);
     ui.set_asleep(false);
+    assert!(turns(&ui));
+    let mut editor = ui.get_editor();
+    editor.open = true;
+    ui.set_editor(editor.clone());
+    still("under the alarm editor");
+    editor.open = false;
+    ui.set_editor(editor);
+    let mut confirm = ui.get_queue_confirm();
+    confirm.open = true;
+    ui.set_queue_confirm(confirm.clone());
+    still("under the queue confirmation");
+    confirm.open = false;
+    ui.set_queue_confirm(confirm);
+    let mut confirm = ui.get_playlist_confirm();
+    confirm.open = true;
+    ui.set_playlist_confirm(confirm.clone());
+    still("under the playlist confirmation");
+    confirm.open = false;
+    ui.set_playlist_confirm(confirm);
+    assert!(turns(&ui));
+    let mut keyboard = ui.get_keyboard();
+    keyboard.open = true;
+    ui.set_keyboard(keyboard.clone());
+    ui.set_keyboard_page(Page::Browse);
+    still("under the keyboard");
+    keyboard.open = false;
+    ui.set_keyboard(keyboard);
+    assert!(turns(&ui));
     ui.set_page(Page::Clock);
     still("on another page");
 
@@ -157,6 +197,10 @@ fn no_slint_file_asks_for_a_transform_the_renderer_ignores() {
         }
     }
     let mut read = 0;
-    check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui"), &mut read);
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    check(&manifest.join("ui"), &mut read);
     assert!(read > 20, "{read} files read");
+    let app = read;
+    check(&manifest.join("../../tools/bench/ui"), &mut read);
+    assert!(read > app, "no file of the bench read");
 }

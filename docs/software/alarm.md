@@ -613,8 +613,9 @@ rings only when both are on.
 ## Battery
 
 - The INA219 gauge of the UPS module says whether the device is on battery and what remains.
-  The UI can show it; the local alarm keeps working. Without a gauge in the config, no
-  indicator.
+  The app turns its readings into a state, a charge while on battery and a low mark
+  ([architecture.md](architecture.md#battery)), sent to the UI; the local alarm does not
+  depend on them and keeps working. Without a gauge in the config, nothing is read.
 - On battery, proposed: reduced backlight, Wi-Fi kept to try the LMS alarm.
 - Low battery before an alarm: the local alarm sound keeps priority over everything else.
 

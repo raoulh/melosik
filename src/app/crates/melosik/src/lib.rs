@@ -138,7 +138,7 @@ pub struct Panicked(pub String);
 /// Runs the opened hardware next to `tasks`. Returns only when a task panics; a task that ends
 /// normally, or no task at all, leaves the rest running. The RTC and the inputs are the alarm's:
 /// see [`alarm::spawn`] and [`alarm::buttons`]. `lux` gets every reading of the light sensor,
-/// for [`night::run`], which has the backlight.
+/// for [`night::run`], which has the backlight. The gauge is read by [`battery::start`].
 pub async fn serve(
     mut hw: Hardware,
     lux: tokio::sync::watch::Sender<Option<f32>>,
@@ -149,19 +149,6 @@ pub async fn serve(
         tasks.spawn(poll("light_sensor", period, sensor, move |read| {
             tracing::debug!(lux = read, "light_sensor");
             lux.send_replace(Some(read));
-        }));
-    }
-    if let Some((gauge, period)) = hw.gauge.take() {
-        let gauge = Blocking::new(gauge, READ_TIMEOUT, |g| g.read());
-        let mut smoothed = battery::Smoothed::default();
-        let mut shown = None;
-        tasks.spawn(poll("battery", period, gauge, move |reading| {
-            tracing::debug!(?reading, "battery");
-            let percent = smoothed.push(&reading);
-            if percent != shown {
-                shown = percent;
-                tracing::info!(percent, "battery");
-            }
         }));
     }
     tasks.spawn(watch(std::mem::take(&mut hw.inputs), |event| {

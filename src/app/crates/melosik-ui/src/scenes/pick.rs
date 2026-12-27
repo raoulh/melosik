@@ -20,6 +20,8 @@ pub enum Level {
     NoServer,
     /// The alarm plays one of the favorites.
     Favorites,
+    /// The list of the favorites has not answered yet.
+    Loading,
 }
 
 /// What the alarm plays.
@@ -196,11 +198,16 @@ pub fn show(ui: &AppWindow, scene: PickScene) {
                 LmsAction::RootMenu { .. } => root(),
                 _ => favorites(names),
             };
+            if scene.level == Level::Loading
+                && !matches!(request.action, LmsAction::RootMenu { .. })
+            {
+                continue;
+            }
             let answer = LmsAnswer {
                 ticket: request.ticket,
                 result: match scene.level {
                     Level::NoServer => Err(LmsFailure::NotConnected),
-                    Level::Home | Level::Favorites => Ok(LmsReply::Menu(menu)),
+                    Level::Home | Level::Favorites | Level::Loading => Ok(LmsReply::Menu(menu)),
                 },
             };
             // A picker plays nothing, so no page follows its answers.
@@ -209,7 +216,7 @@ pub fn show(ui: &AppWindow, scene: PickScene) {
     };
     screen.set_server(ui, scene.lang.unreachable_host("lms.local", 5));
     settle(&mut screen);
-    if scene.level == Level::Favorites || scene.plays == Plays::Favorite {
+    if matches!(scene.level, Level::Favorites | Level::Loading) || scene.plays == Plays::Favorite {
         screen.open_home(ui, 2);
         settle(&mut screen);
         screen.scrolled(ui, 0, 24);

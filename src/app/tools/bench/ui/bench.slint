@@ -1,9 +1,10 @@
 import "../../../crates/melosik-ui/fonts/Cantarell-VF.otf";
 import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "../../../crates/melosik-ui/ui/now_playing.slint";
 import { Sheet, SheetChoice, SheetIcon, SheetState } from "../../../crates/melosik-ui/ui/sheet.slint";
+import { Spin, Spinner } from "../../../crates/melosik-ui/ui/components.slint";
 import { Theme as UiTheme } from "../../../crates/melosik-ui/ui/theme.slint";
 
-export { NowData, NowState, TimeData, TrackData, UiTheme }
+export { NowData, NowState, TimeData, TrackData, UiTheme, Spin }
 
 // SPEC tokens, defined for 720×720 on 4", multiplied by the scale computed at launch.
 export global Theme {
@@ -290,7 +291,7 @@ export component Bench inherits Window {
     // 0 page slide, 1 list, 2 grid, 3 clock, 4 slide from the playing page to the queue,
     // 5 slide back from the queue to the menu, 6 change of track, 7 rise of the waveform,
     // 8 rise of the menu of an item, 9 whole change of track, 10 a second of playback,
-    // 11 change to a track without a cover, then back.
+    // 11 change to a track without a cover, then back, 12 the turning spinner.
     in property <int> scene: 3;
     // Horizontal offset of the slide, or vertical offset of the list and the grid.
     in property <length> offset: 0px;
@@ -463,7 +464,7 @@ export component Bench inherits Window {
         }
 
         // The page of the app itself, so that the bench cannot drift from it.
-        if root.scene == 6 || root.scene == 7 || root.scene >= 9: NowPlayingPage {
+        if root.scene == 6 || root.scene == 7 || (root.scene >= 9 && root.scene <= 11): NowPlayingPage {
             data: root.now;
             track: root.now-track;
             time: root.now-time;
@@ -481,6 +482,8 @@ export component Bench inherits Window {
             wave-from: root.scene == 6 || root.scene == 9 || root.scene == 11 ? root.old-heights : [];
             wave-rise: root.rise;
         }
+
+        if root.scene == 12: Spinner { }
 
         // The sheet of the app over a list of transparent rows, the page it costs the most to redraw.
         if root.scene == 8: QueuePage {

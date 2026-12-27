@@ -14,7 +14,7 @@ use std::io;
 
 pub use client::{Client, Wake};
 pub use protocol::Event;
-pub use service::{COMMAND_QUEUE, run};
+pub use service::{COMMAND_QUEUE, follow_host, run};
 pub use socket::ControlSocket;
 
 /// The Wi-Fi service. It starts after the app and may restart at any time.

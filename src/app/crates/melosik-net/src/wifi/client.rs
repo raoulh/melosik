@@ -605,6 +605,7 @@ impl<D: Daemon> Client<D> {
             ssid: ssid.clone(),
             level: None,
             address: status.address,
+            mac: status.mac,
         });
         self.show();
         let settled = status.connected.is_none() || status.address.is_some();

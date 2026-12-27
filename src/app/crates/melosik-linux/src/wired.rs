@@ -1,11 +1,13 @@
-//! The state of a wired interface: its cable from sysfs, its IPv4 address from the kernel.
+//! The state of a wired interface: its cable from sysfs, its IPv4 address from the kernel. And
+//! the interface a computer that manages its network by itself uses, whichever it is.
 
+use std::fs;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
-use melosik_core::Wired;
+use melosik_core::{Host, Mac, Wired};
 
 use crate::sysfs::read_number;
 
@@ -34,7 +36,51 @@ impl WiredInterface {
         }
         Wired::Connected {
             address: ipv4_address(&self.name).ok().map(IpAddr::V4),
+            mac: mac(&self.folder),
         }
+    }
+}
+
+/// `None` for an interface without one of its own: a tunnel, the loopback.
+fn mac(folder: &Path) -> Option<Mac> {
+    let text = fs::read_to_string(folder.join("address")).ok()?;
+    let mac = text.trim().parse().ok()?;
+    (mac != Mac([0; 6])).then_some(mac)
+}
+
+/// The interface behind the default route, or `None` without one: the first address found would
+/// often be the one of a bridge or of a container.
+pub fn host(class: &Path) -> Option<Host> {
+    host_from(class, source_address()?)
+}
+
+fn host_from(class: &Path, address: Ipv4Addr) -> Option<Host> {
+    if address.is_loopback() || address.is_unspecified() {
+        return None;
+    }
+    Some(Host {
+        address: IpAddr::V4(address),
+        mac: interface_of(class, address).and_then(|folder| mac(&folder)),
+    })
+}
+
+fn interface_of(class: &Path, address: Ipv4Addr) -> Option<PathBuf> {
+    let mut entries = fs::read_dir(class).ok()?.flatten();
+    let found = entries.find(|entry| {
+        let name = entry.file_name();
+        name.to_str().and_then(|name| ipv4_address(name).ok()) == Some(address)
+    })?;
+    Some(found.path())
+}
+
+/// Connecting a UDP socket sends nothing: the kernel only picks the route, and with it the
+/// address to send from. The destination is one kept for documentation (RFC 5737).
+fn source_address() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(address) => Some(address),
+        IpAddr::V6(_) => None,
     }
 }
 
@@ -67,8 +113,6 @@ fn ipv4_address(name: &str) -> io::Result<Ipv4Addr> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use super::*;
 
     #[test]
@@ -84,7 +128,44 @@ mod tests {
         assert_eq!(wired.read(), Wired::NoCable);
         fs::write(&carrier, "1\n").unwrap();
         let address = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
-        assert_eq!(wired.read(), Wired::Connected { address });
+        let connected = |mac| Wired::Connected { address, mac };
+        assert_eq!(wired.read(), connected(None));
+        let own = class.path().join("lo/address");
+        fs::write(&own, "02:00:00:00:00:07\n").unwrap();
+        assert_eq!(wired.read(), connected(Some(Mac([2, 0, 0, 0, 0, 7]))));
+        fs::write(&own, "00:00:00:00:00:00\n").unwrap();
+        assert_eq!(wired.read(), connected(None), "loopback");
+        fs::write(&own, "none\n").unwrap();
+        assert_eq!(wired.read(), connected(None));
+    }
+
+    #[test]
+    fn the_interface_of_an_address_gives_its_mac() {
+        let class = tempfile::tempdir().unwrap();
+        let localhost = Ipv4Addr::LOCALHOST;
+        assert_eq!(interface_of(class.path(), localhost), None);
+        assert_eq!(interface_of(&class.path().join("none"), localhost), None);
+        for name in ["melosik-none", "lo"] {
+            fs::create_dir(class.path().join(name)).unwrap();
+        }
+        let lo = class.path().join("lo");
+        assert_eq!(interface_of(class.path(), localhost), Some(lo));
+    }
+
+    #[test]
+    fn a_computer_shows_the_address_it_sends_from() {
+        let class = tempfile::tempdir().unwrap();
+        let address = Ipv4Addr::new(192, 0, 2, 20);
+        let shown = Host {
+            address: IpAddr::V4(address),
+            mac: None,
+        };
+        assert_eq!(host_from(class.path(), address), Some(shown));
+        assert_eq!(host_from(class.path(), Ipv4Addr::LOCALHOST), None);
+        assert_eq!(host_from(class.path(), Ipv4Addr::UNSPECIFIED), None);
+        // A build host has a default route or none: both are right.
+        let here = host(class.path());
+        assert!(here.is_none_or(|host| !host.address.is_loopback()));
     }
 
     #[test]
@@ -94,7 +175,11 @@ mod tests {
             fs::create_dir(class.path().join(name)).unwrap();
             fs::write(class.path().join(name).join("carrier"), "1\n").unwrap();
             let wired = WiredInterface::new(class.path(), name);
-            assert_eq!(wired.read(), Wired::Connected { address: None });
+            let connected = Wired::Connected {
+                address: None,
+                mac: None,
+            };
+            assert_eq!(wired.read(), connected);
         }
         assert_eq!(
             ipv4_address("melosik-none").unwrap_err().raw_os_error(),

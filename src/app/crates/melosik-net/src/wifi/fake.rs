@@ -356,7 +356,7 @@ impl State {
         } else {
             "SCANNING"
         };
-        let _ = writeln!(reply, "wpa_state={state}");
+        let _ = writeln!(reply, "wpa_state={state}\naddress=02:00:00:00:00:02");
         if let Some(address) = self.address.filter(|_| self.completed) {
             let _ = writeln!(reply, "ip_address={address}");
         }

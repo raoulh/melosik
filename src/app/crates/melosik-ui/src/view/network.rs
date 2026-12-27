@@ -121,7 +121,7 @@ fn is_join(command: &UiCommand) -> bool {
 /// The rows of the list: the cable first, then the current network, then the others.
 fn rows(view: &NetworkView) -> Vec<Row> {
     let mut rows = Vec::new();
-    if let Some(Wired::Connected { address }) = view.wired {
+    if let Some(Wired::Connected { address, .. }) = view.wired {
         rows.push(Row::Wired(address));
     }
     let Some(wifi) = view.wifi.as_ref().filter(|w| w.ready) else {

@@ -471,6 +471,7 @@ pub enum LogFormat {
 pub struct System {
     pub healthy_command: Option<Vec<String>>,
     pub watchdog_s: u32,
+    pub version_file: Option<PathBuf>,
 }
 
 impl Default for System {
@@ -478,6 +479,7 @@ impl Default for System {
         Self {
             healthy_command: None,
             watchdog_s: 10,
+            version_file: None,
         }
     }
 }

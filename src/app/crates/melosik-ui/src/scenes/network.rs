@@ -1,7 +1,7 @@
 //! The network page, the first start and the row of the settings.
 
 use melosik_core::{
-    CurrentWifi, ForgetError, ForgetFailed, Join, JoinError, JoinState, Level, NetworkView,
+    CurrentWifi, ForgetError, ForgetFailed, Join, JoinError, JoinState, Level, Mac, NetworkView,
     Security, SettingsView, Ssid, UiUpdate, Wifi, WifiNetwork, Wired,
 };
 use slint::{ModelRc, SharedString, VecModel};
@@ -15,6 +15,9 @@ use crate::{NetworkData, NetworkIcon, NetworkRow, Page, SettingsData};
 
 const HOME: &str = "Livebox-4F2A";
 const OTHER: &str = "Freebox-Salon";
+/// Locally administered: no device carries them.
+const WIFI_MAC: Mac = Mac([0x02, 0, 0, 0, 0, 0x27]);
+const WIRED_MAC: Mac = Mac([0x02, 0, 0, 0, 0, 0x31]);
 const TYPED: &str = "Soleil-2026";
 /// As long as a name can be, in wide letters.
 const WIDEST: &str = "MAISON WWW MAMIE ET GRAND-PAPA M";
@@ -44,6 +47,7 @@ fn wifi(networks: Vec<WifiNetwork>) -> NetworkView {
             networks: Some(networks),
             ..Default::default()
         }),
+        host: None,
     }
 }
 
@@ -70,6 +74,7 @@ fn on(view: NetworkView, name: &str) -> NetworkView {
         ssid,
         level: Some(Level::Good),
         address: Some([192, 168, 1, 27].into()),
+        mac: Some(WIFI_MAC),
     });
     with_wifi(view, |wifi| wifi.current = current)
 }
@@ -80,9 +85,11 @@ fn home(lang: Lang) -> NetworkView {
 }
 
 fn plugged(view: NetworkView) -> NetworkView {
-    let address = Some([192, 168, 1, 31].into());
     NetworkView {
-        wired: Some(Wired::Connected { address }),
+        wired: Some(Wired::Connected {
+            address: Some([192, 168, 1, 31].into()),
+            mac: Some(WIRED_MAC),
+        }),
         ..view
     }
 }
@@ -231,7 +238,7 @@ fn out_of_order() -> NetworkView {
 fn unplugged() -> NetworkView {
     NetworkView {
         wired: Some(Wired::NoCable),
-        wifi: None,
+        ..NetworkView::default()
     }
 }
 

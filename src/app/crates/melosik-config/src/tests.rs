@@ -134,6 +134,7 @@ fn defaults_are_a_desktop_without_hardware() {
     assert!(c.ui.waveform);
     assert_eq!(c.log, Log::default());
     assert_eq!(c.system.watchdog_s, 10);
+    assert_eq!(c.system.version_file, None);
     assert!(c.eq.is_none() && c.backlight.is_none() && c.light_sensor.is_none());
     assert!(c.battery.is_none() && c.rtc.is_none());
 }
@@ -341,6 +342,10 @@ fn values_out_of_range_are_refused() {
         ("[network]\nwired = \"sixteen-letters-\"", "network.wired"),
         ("[log]\nmetrics_interval_s = 0", "log.metrics_interval_s"),
         ("[system]\nwatchdog_s = 2", "system.watchdog_s"),
+        (
+            "[system]\nversion_file = \"etc/version\"",
+            "system.version_file",
+        ),
         ("[display]\nrotation = 45", "display.rotation"),
         ("[display]\nsize = \"720\"", "display.size"),
         ("[display]\nsize = \"0x720\"", "display.size"),
@@ -1111,6 +1116,13 @@ fn the_environment_is_read_once() {
         PathBuf::from("/etc/melosik/melosik.toml")
     );
     assert_eq!(Env::from_process().system_config, env.system_config);
+}
+
+#[test]
+fn the_version_file_is_an_optional_path() {
+    let c = ok("version = 1\n[system]\nversion_file = \"/etc/melosik/version\"\n");
+    let file = Some("/etc/melosik/version".into());
+    assert_eq!(c.system.version_file, file);
 }
 
 #[test]

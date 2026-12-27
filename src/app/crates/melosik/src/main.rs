@@ -332,15 +332,17 @@ fn run(
             tasks.spawn(server::run(choices, lan, links, move |u| post.post(u)));
             to_server
         });
+        bridge.post(UiUpdate::About(melosik::about::read(
+            config.system.version_file.as_deref(),
+            &system::kernel(),
+            who.mac,
+        )));
         let post = bridge.clone();
         let class = Path::new(melosik_linux::NET_CLASS);
-        let network = network::service(&config.network, class, move |view| {
+        let (to_network, network) = network::service(&config.network, class, move |view| {
             post.post(UiUpdate::Networks(view));
         });
-        let to_network = network.map(|(to_network, service)| {
-            tasks.spawn(service);
-            to_network
-        });
+        tasks.spawn(network);
         let commands = CommandQueue::new(
             to_lms,
             handle.inputs.clone(),
@@ -349,7 +351,7 @@ fn run(
             knob_taken.clone(),
             activity.clone(),
         )
-        .with_network(to_network.clone())
+        .with_network(Some(to_network.clone()))
         .with_dropped_menu(drop_menu)
         .with_server(to_server);
         let post = bridge.clone();

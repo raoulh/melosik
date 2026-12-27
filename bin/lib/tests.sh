@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan hw_acoustics hw_cad docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps rust_notices app_config image_check update_scripts rauc_bundle ui_slint ui_captures bridge_fmt bridge_lint bridge_test bridge_licenses bin_contract lms_ctl"
+SQ_TESTS="hw_plan hw_acoustics hw_cad docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps rust_notices app_config image_check update_scripts rauc_bundle ui_slint ui_captures bridge_fmt bridge_lint bridge_test bridge_licenses bridge_notices bridge_version bin_contract lms_ctl"
 
 t_hw_plan()    { python3 -I "$1/hw/enclosure-a/plan.py" --check; }
 t_hw_acoustics() { python3 -I "$1/hw/acoustics/speaker_box.py" --check; }
@@ -121,30 +121,42 @@ sq_bridge() { SQ_RUST_DIR=bridge sq_rust "$@"; }
 t_bridge_fmt() { sq_bridge "$1" cargo fmt --all --check; }
 t_bridge_lint() {
     local wt=$1
-    sq_bridge "$wt" cargo clippy -p melosik-bridge-core --all-targets --locked -- -D warnings || return 1
+    sq_bridge "$wt" cargo clippy --all-targets --locked -- -D warnings || return 1
     sq_bridge "$wt" cargo clippy --release -p melosik-bridge --target thumbv6m-none-eabi --locked \
         -- -D warnings || return 1
     sq_bridge "$wt" cargo clippy --release -p melosik-bridge --target thumbv6m-none-eabi --locked \
         --features led-rgb -- -D warnings
 }
 # The firmware is hardware glue, validated by the protocol of src/bridge/README.md; the
-# logic it runs lives in the core crate, held to the same threshold as src/app.
+# logic it runs lives in the core crate, held to the same threshold as src/app. So is the update
+# tool, but for its two files that open the USB bus and the serial port, replaced by a fake.
 t_bridge_test() {
-    local wt=$1 rc name json
+    local wt=$1 rc name json glue='update/src/(main|usb)\.rs$'
+    local pkgs=(-p melosik-bridge-core -p melosik-bridge-update)
     name=$(basename "$wt")-bridge
     json=$SCRATCH/cache/target/$name/coverage.json
     rm -f "$json"
-    sq_bridge "$wt" cargo llvm-cov clean -p melosik-bridge-core || return 1
-    sq_bridge "$wt" cargo llvm-cov -p melosik-bridge-core --locked --show-missing-lines \
-        --fail-under-lines "$SQ_COVERAGE_MIN"
+    sq_bridge "$wt" cargo llvm-cov clean --workspace || return 1
+    sq_bridge "$wt" cargo llvm-cov "${pkgs[@]}" --locked --show-missing-lines \
+        --ignore-filename-regex "$glue" --fail-under-lines "$SQ_COVERAGE_MIN"
     rc=$?
-    sq_bridge "$wt" cargo llvm-cov report -p melosik-bridge-core --json --summary-only \
+    sq_bridge "$wt" cargo llvm-cov report "${pkgs[@]}" --json --summary-only \
+        --ignore-filename-regex "$glue" \
         --output-path "/cache/target/$name/coverage.json" >/dev/null
     [ -f "$json" ] && python3 -I "$SQ_LIB/coverage_summary.py" "$json" "$SQ_COVERAGE_MIN" |
         sed 's/^summary: coverage/summary: bridge core coverage/'
-    [ $rc -eq 0 ] || { echo "FAILED: bridge core tests or coverage below ${SQ_COVERAGE_MIN}% of lines (rc=$rc)"; return 1; }
+    [ $rc -eq 0 ] || { echo "FAILED: bridge tests or coverage below ${SQ_COVERAGE_MIN}% of lines (rc=$rc)"; return 1; }
 }
 t_bridge_licenses() { sq_bridge "$1" cargo deny --locked check licenses bans sources; }
+t_bridge_notices() {
+    local wt=$1 t out
+    for t in thumbv6m-none-eabi armv7-unknown-linux-gnueabihf; do
+        out=/cache/target/$(basename "$wt")-bridge/notices-check/$t.txt
+        sq_bridge "$wt" python3 -I notices/notices.py --target "$t" --out "$out" || return 1
+        sq_bridge "$wt" python3 -I notices/notices.py --target "$t" --check "$out" || return 1
+    done
+}
+t_bridge_version() { sh "$1/src/bridge/test_version.sh"; }
 
 t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }
 

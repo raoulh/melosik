@@ -343,7 +343,8 @@ fn panic_count(watchdog: &mut Watchdog) -> u32 {
 }
 
 /// Busy-polls the TX FIFO on core 1, which has nothing else to do. Silence goes out
-/// whenever the ring is not running, so the clocks the amplifier locks on never stop.
+/// whenever the ring is not running, so the PIO never stops clocking: a pause does not unlock
+/// the amplifier. Its pins may still be held low downstream, by the clock line.
 /// Runs from RAM: a flash cache miss while core 0 also reads flash could starve the FIFO.
 #[unsafe(link_section = ".data.feed_i2s")]
 #[inline(never)]
@@ -790,9 +791,9 @@ async fn retime(
                 })
                 .await;
                 // APPLIED_RATE stays at zero so the stream keeps dropping; the lines are
-                // already safe if the mute failed, and the next pass retries it all.
+                // already safe if the mute failed, and a later pass runs the change again.
                 if taken.is_err() {
-                    return Outcome::NotApplied;
+                    return control::not_applied(outcome);
                 }
             }
             Step::Seed => {

@@ -47,6 +47,13 @@ fn between(from: u64, to: u64) -> Track<bool> {
     Track(vec![(0, false), (from, true), (to, false)])
 }
 
+/// `on` for `on_ms`, then `off` for `off_ms`, again and again up to `end`.
+fn flapping<T: Copy>(on: T, on_ms: u64, off: T, off_ms: u64, end: u64) -> Track<T> {
+    let period = on_ms + off_ms;
+    let changes = (0..end).step_by(period as usize);
+    Track(changes.flat_map(|t| [(t, on), (t + on_ms, off)]).collect())
+}
+
 fn always<T>(v: T) -> Track<T> {
     Track(vec![(0, v)])
 }
@@ -63,6 +70,11 @@ struct Scene {
     stuck: Track<bool>,
     /// The amplifier reports an error, on its line when it is enabled and in its register.
     error: Track<bool>,
+    /// The I2C bus reaches the amplifier.
+    i2c: Track<bool>,
+    /// A level of the error line that the amplifier has no part in: a bad contact, or noise on
+    /// an input that nothing drives.
+    line: Track<Option<bool>>,
 }
 
 impl Scene {
@@ -74,6 +86,8 @@ impl Scene {
             rate: always(RATE),
             stuck: always(false),
             error: always(false),
+            i2c: always(true),
+            line: always(None),
         }
     }
 }
@@ -139,6 +153,9 @@ impl Bench {
     }
 
     fn line_low(&self) -> bool {
+        if let Some(high) = self.scene.line.at(self.now) {
+            return !high;
+        }
         self.scene.wiring != Wiring::Board
             || !self.supplied()
             || (self.lines.enable && self.scene.error.at(self.now))
@@ -215,7 +232,7 @@ impl Bench {
 
     /// Whether an amplifier acknowledges a transfer.
     fn transfer(&mut self) -> Result<bool, LineCut> {
-        let answers = self.supplied() && self.enabled();
+        let answers = self.supplied() && self.enabled() && self.scene.i2c.at(self.now);
         self.pass_time(if answers { 1 } else { DEAD_TRANSFER_MS })?;
         Ok(answers)
     }
@@ -283,7 +300,7 @@ impl Bench {
                 Step::AwaitApplied => {
                     if self.scene.stuck.at(self.now) {
                         self.pass_time(APPLY_WAIT_MS)?;
-                        return Ok(Outcome::NotApplied);
+                        return Ok(control::not_applied(outcome));
                     }
                     self.applied_rate = rate;
                 }
@@ -486,7 +503,7 @@ fn nothing_is_raised_without_a_host() {
 
 /// What the bridge does when the supply goes; the times cover the start, the play, then the
 /// change and what follows it.
-fn stories(wiring: Wiring) -> [Scene; 5] {
+fn stories(wiring: Wiring) -> [Scene; 6] {
     let base = Scene::new(wiring);
     let change = Track(vec![(0, RATE), (1_500, 44_100)]);
     [
@@ -508,16 +525,34 @@ fn stories(wiring: Wiring) -> [Scene; 5] {
             host: between(0, 1_500),
             rate: change,
             stuck: between(1_500, NEVER),
+            ..base.clone()
+        },
+        Scene {
+            rate: Track(vec![(0, RATE), (1, 44_100)]),
+            stuck: between(1, NEVER),
             ..base
         },
     ]
 }
 
+/// What a rate change refused from the start on adds: it is tried again after each step that
+/// runs with the clocks, six of `START` and four of `STOP`.
+const REFUSED_START_MS: u64 = 10 * APPLY_WAIT_MS;
+
 #[test]
 fn a_supply_lost_at_any_time_stops_every_line() {
     for wiring in WIRINGS {
-        let bound = clocks_bound(wiring);
         for story in stories(wiring) {
+            let mut bound = clocks_bound(wiring);
+            // The booster falls last, 200 ms after the others. A rate change the feeder
+            // refuses, tried again between the checks, puts it off.
+            let mut booster = bound + 200;
+            if story.stuck.0.len() > 1 {
+                booster += 3 * (DEAD_TRANSFER_MS + 30 + APPLY_WAIT_MS);
+            }
+            if story.stuck.at(1) {
+                bound += REFUSED_START_MS;
+            }
             for lost in (0..2_600).step_by(7) {
                 let mut b = Bench::new(Scene {
                     supply: between(0, lost),
@@ -525,9 +560,6 @@ fn a_supply_lost_at_any_time_stops_every_line() {
                 });
                 b.run_to(lost + 6_000);
                 assert!(b.worst_clocks() <= bound, "{:?} {:?}", b.worst_fed, b.scene);
-                // The booster falls last, 200 ms after the others. A rate change the feeder
-                // refuses, tried again between the checks, puts it off.
-                let booster = bound + 200 + 3 * (DEAD_TRANSFER_MS + 30 + APPLY_WAIT_MS);
                 assert!(b.worst_fed[0] <= booster, "{:?} {:?}", b.worst_fed, b.scene);
                 assert!(b.worst_fed[1] <= bound, "{:?}", b.scene);
                 assert!(b.worst_fed[2] <= bound, "{:?}", b.scene);
@@ -558,6 +590,129 @@ fn a_supply_back_after_any_absence_plays_again() {
                 assert_eq!(b.sup.state(), AmpState::Ok);
                 assert!(b.worst_clocks() <= clocks_bound(wiring), "{:?}", b.scene);
             }
+        }
+    }
+}
+
+/// Faults that come and go faster than the time without a cut that brings the shortest backoff
+/// back.
+fn flickers(wiring: Wiring, on: u64, off: u64, end: u64) -> [Scene; 5] {
+    let base = Scene::new(wiring);
+    [
+        Scene {
+            supply: flapping(true, on, false, off, end),
+            ..base.clone()
+        },
+        Scene {
+            i2c: flapping(true, on, false, off, end),
+            ..base.clone()
+        },
+        Scene {
+            error: flapping(false, on, true, off, end),
+            ..base.clone()
+        },
+        Scene {
+            line: flapping(None, on, Some(false), off, end),
+            ..base.clone()
+        },
+        // The worst for the clocks: a line that announces a supply that is not there.
+        Scene {
+            supply: always(false),
+            line: flapping(Some(true), on, None, off, end),
+            ..base
+        },
+    ]
+}
+
+#[test]
+fn a_fault_that_comes_and_goes_starts_the_amplifier_less_and_less() {
+    for wiring in WIRINGS {
+        let mut most = [0; 5];
+        for on in [15, 90, 400, 650, 1_100, 4_000, 17_000] {
+            for off in [12, 130, 700, 3_000] {
+                let end = (5 * (on + off)).max(40_000);
+                for (i, scene) in flickers(wiring, on, off, end).into_iter().enumerate() {
+                    let mut b = Bench::new(scene);
+                    b.run_to(end);
+                    assert!(
+                        b.worst_clocks() <= clocks_bound(wiring),
+                        "{:?} {wiring:?} {i} {on} {off}",
+                        b.worst_fed
+                    );
+                    let mut backoff = u64::from(control::BACKOFF_MIN_MS);
+                    for run in b.clocks.windows(3).step_by(2) {
+                        let (up, down, again) = (run[0].0, run[1].0, run[2].0);
+                        // Gaps too short to drop the amplifier may let it play that long.
+                        if down - up >= control::BACKOFF_RESET_MS {
+                            backoff = u64::from(control::BACKOFF_MIN_MS);
+                        }
+                        // The backoff runs from the cut; a clean stop mutes for 30 ms before
+                        // it stops the clocks.
+                        let rest = again - down;
+                        assert!(
+                            rest + 30 >= backoff,
+                            "{rest} < {backoff}: {wiring:?} {i} {on} {off}"
+                        );
+                        backoff = (backoff * 2).min(u64::from(control::BACKOFF_MAX_MS));
+                    }
+                    most[i] = most[i].max(b.clocks.len() / 2);
+                }
+            }
+        }
+        // Two faults go unseen: a line that is not wired, and an amplifier without an error
+        // register.
+        let seen = match wiring {
+            Wiring::Board => [true; 5],
+            Wiring::Jumpers => [true, true, true, false, true],
+            Wiring::Amp4 => [true, true, false, false, true],
+        };
+        assert_eq!(most.map(|m| m > 3), seen, "{wiring:?}: {most:?}");
+    }
+}
+
+#[test]
+fn noise_on_an_unwired_error_line_cuts_nothing() {
+    for wiring in [Wiring::Jumpers, Wiring::Amp4] {
+        for high in [11, 20] {
+            for gap in [35, 101, 690] {
+                let settled = u64::from(SETTLE_MS) + 2_000;
+                let mut noise = flapping(Some(true), high, None, gap, 40_000).0;
+                noise.retain(|c| c.0 > settled);
+                noise.insert(0, (0, None));
+                let mut b = Bench::new(Scene {
+                    line: Track(noise),
+                    ..Scene::new(wiring)
+                });
+                b.run_to(40_000);
+                assert!(b.plays(), "{:?} {high} {gap}", b.scene.wiring);
+                assert_eq!(b.cuts, []);
+                assert_eq!(b.clocks.len(), 1);
+                assert!(b.sup.line_unused());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_silent_amplifier_is_dropped_at_once_by_a_refused_rate_change() {
+    for wiring in WIRINGS {
+        for silent in 2_000..2_100 {
+            let mut b = Bench::new(Scene {
+                rate: Track(vec![(0, RATE), (1_500, 44_100)]),
+                stuck: between(1_500, 5_000),
+                i2c: between(0, silent),
+                ..Scene::new(wiring)
+            });
+            b.run_to(silent - 100);
+            assert!(b.sup.powered());
+            let bound = silent + 2 * (DEAD_TRANSFER_MS + 30 + APPLY_WAIT_MS);
+            while b.sup.powered() {
+                b.run_to(b.now + 1);
+                assert!(b.now <= bound, "{wiring:?} {silent}");
+            }
+            assert_eq!(b.sup.state(), AmpState::Missing);
+            b.run_to(8_000);
+            assert_eq!(b.applied_rate, 44_100, "the change is not forgotten");
         }
     }
 }

@@ -105,8 +105,19 @@ pub enum Outcome {
     Settling,
     /// The I2S feeder did not take the new divider in time: the clock has not moved.
     NotApplied,
+    /// The same, and the transfer that mutes the amplifier had failed before it.
+    NotAppliedFailed,
     /// The error line fell where `Supervisor::cuts` says it cuts: the action was abandoned.
     ErrorLine,
+}
+
+/// Outcome of a rate change whose divider was not taken, from how its mute went. A plain
+/// `Failed` would say that the clock has moved, and the change would never be tried again.
+pub fn not_applied(mute: Outcome) -> Outcome {
+    match mute {
+        Outcome::Failed => Outcome::NotAppliedFailed,
+        _ => Outcome::NotApplied,
+    }
 }
 
 /// Verdict of a check from the error register (when the amp has one) and the read-back.
@@ -206,6 +217,12 @@ pub const LINE_CHECK_GAP_MS: u64 = 50;
 pub const CHECK_FAILS_MAX: u8 = 3;
 /// Time between two `Detect` while no amplifier answers.
 pub const DETECT_MS: u64 = 500;
+/// High readings in a row before an error line taken for unwired is believed. Such an input
+/// floats on its pull-down: noise read once as a wired line would cut a sound amplifier.
+pub const LINE_WIRED_READS: u8 = 3;
+/// Shortest time between two of these readings. The firmware polls the line at this pace: two
+/// passes closer together would count the same level twice.
+pub const LINE_READ_GAP_MS: u64 = 10;
 pub const BACKOFF_MIN_MS: u32 = 250;
 pub const BACKOFF_MAX_MS: u32 = 8000;
 /// Time without a cut since the power-up before the backoff starts again from the shortest
@@ -229,8 +246,10 @@ pub struct Supervisor {
     /// The last probe or transfer that counted got no answer.
     missing: bool,
     /// The amplifier answered while the error line was low: the line is not wired and its
-    /// level means nothing, unless it reads high one day.
+    /// level means nothing, until it reads high `LINE_WIRED_READS` times in a row.
     line_unused: bool,
+    high_reads: u8,
+    high_read_at: u64,
     detect_at: u64,
     /// The feeder has just refused a rate change: one other action goes first, or a feeder
     /// stuck for good would hold back the checks and the stop of the amplifier.
@@ -269,6 +288,8 @@ impl Supervisor {
             supply: Supply::Off,
             missing: false,
             line_unused: false,
+            high_reads: 0,
+            high_read_at: 0,
             detect_at: 0,
             retime_refused: false,
             fell: false,
@@ -343,6 +364,21 @@ impl Supervisor {
     /// The error line fell and `cuts` said no: the registers are to be checked at once.
     pub fn error_fell(&mut self) {
         self.fell = true;
+        self.high_reads = 0;
+    }
+
+    /// Whether the error line is to be taken as low.
+    fn read_line(&mut self, low: bool, now: u64) -> bool {
+        if low || !self.line_unused {
+            self.high_reads = 0;
+            return low;
+        }
+        if now >= self.high_read_at {
+            self.high_reads += 1;
+            self.high_read_at = now + LINE_READ_GAP_MS;
+        }
+        self.line_unused = self.high_reads < LINE_WIRED_READS;
+        self.line_unused
     }
 
     pub fn next(&mut self, w: &Wanted, now: u64) -> Action {
@@ -350,7 +386,7 @@ impl Supervisor {
             return Action::Restart;
         }
         // The stop of a detached host. A rate change would use I2C after its first step.
-        let w = &if w.restart {
+        let mut wanted = if w.restart {
             Wanted {
                 bus: false,
                 rate: self.rate,
@@ -359,9 +395,8 @@ impl Supervisor {
         } else {
             *w
         };
-        if !w.error_low {
-            self.line_unused = false;
-        }
+        wanted.error_low = self.read_line(w.error_low, now);
+        let w = &wanted;
         if w.error_low && self.cuts(Action::Cut, now) {
             return Action::Cut;
         }
@@ -448,11 +483,11 @@ impl Supervisor {
     /// Records how `action` went. True when the firmware must drive the amplifier safe
     /// through its control lines (mute, then disable) before anything else, without I2C.
     pub fn report(&mut self, action: Action, outcome: Outcome, now: u64) -> bool {
-        self.retime_refused = outcome == Outcome::NotApplied;
+        self.retime_refused = matches!(outcome, Outcome::NotApplied | Outcome::NotAppliedFailed);
         if let Action::Retime { rate } = action {
             // The clock has moved even when the amplifier did not answer. When it has not,
             // the rate stays as it was so that the next pass runs the handshake again.
-            if outcome != Outcome::NotApplied {
+            if !self.retime_refused {
                 self.rate = rate;
                 self.settle_until = now + u64::from(SETTLE_MS);
             }
@@ -528,7 +563,7 @@ impl Supervisor {
                 self.forget(now, 0);
                 false
             }
-            (_, Outcome::Failed) => {
+            (_, Outcome::Failed | Outcome::NotAppliedFailed) => {
                 self.missing = true;
                 self.forget(now, STOP_AFTER_CUT as u8);
                 true
@@ -1134,6 +1169,44 @@ mod tests {
             [Action::Stop { step: 4 }, Action::Stop { step: 5 }]
         );
         assert!(s.powered());
+    }
+
+    #[test]
+    fn a_refused_retime_does_not_hide_a_failed_mute() {
+        assert_eq!(not_applied(Outcome::Done), Outcome::NotApplied);
+        assert_eq!(not_applied(Outcome::Failed), Outcome::NotAppliedFailed);
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        let mut now = settle(&mut s, &mut amp, &w, 0);
+        w.rate = 96_000;
+        let retime = Action::Retime { rate: 96_000 };
+        assert_eq!(s.next(&w, now), retime);
+        assert!(
+            amp.report(&mut s, retime, Outcome::NotAppliedFailed, now),
+            "the lines are to be made safe"
+        );
+        assert_eq!(s.state(), AmpState::Missing);
+        assert!(!s.powered());
+        // The stop goes on although the feeder stays stuck, and the change is not forgotten.
+        let mut stops = Vec::new();
+        while stops.len() < STOP.len() - STOP_AFTER_CUT {
+            match s.next(&w, now) {
+                a @ Action::Stop { step } => {
+                    stops.push(usize::from(step));
+                    now += duration(a);
+                    assert!(!s.report(a, Outcome::Done, now));
+                }
+                a => {
+                    assert_eq!(a, retime);
+                    assert!(!s.report(a, Outcome::NotApplied, now));
+                }
+            }
+        }
+        assert_eq!(stops, (STOP_AFTER_CUT..STOP.len()).collect::<Vec<_>>());
+        assert_eq!(s.next(&w, now), retime);
+        assert!(!s.report(retime, Outcome::Done, now));
+        assert_ne!(s.next(&w, now), retime);
     }
 
     #[test]
@@ -2365,12 +2438,72 @@ mod tests {
         assert_eq!(check_due(&mut s, &mut amp, &w, now), (Outcome::Done, false));
         assert!(!s.cuts(Action::Cut, now), "the level means nothing");
         assert!(matches!(s.next(&w, now), Action::Wait(_)));
-        // Seen high once, it is wired after all.
+        // High for good, it is wired after all.
         w.error_low = false;
-        assert!(matches!(s.next(&w, now), Action::Wait(_)));
-        assert!(!s.line_unused());
+        for read in 1..=LINE_WIRED_READS {
+            assert!(s.line_unused());
+            assert!(matches!(s.next(&w, now), Action::Wait(_)));
+            assert_eq!(s.line_unused(), read < LINE_WIRED_READS);
+            now += LINE_READ_GAP_MS;
+        }
         w.error_low = true;
         assert_eq!(s.next(&w, now), Action::Cut);
+    }
+
+    #[test]
+    fn noise_on_an_unwired_line_is_no_line() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        w.error_low = true;
+        let mut now = settle(&mut s, &mut amp, &w, REST_MS) + u64::from(SETTLE_MS);
+        assert_eq!(check_due(&mut s, &mut amp, &w, now), (Outcome::Done, false));
+        let mut read = |s: &mut Supervisor, low: bool, now: u64| {
+            w.error_low = low;
+            let a = s.next(&w, now);
+            assert!(matches!(a, Action::Wait(_)), "{a:?}");
+            assert!(s.line_unused());
+        };
+        // One level read by many passes counts once.
+        for _ in 0..10 {
+            read(&mut s, false, now);
+        }
+        read(&mut s, true, now + 1);
+        // Never high often enough in a row.
+        for _ in 0..5 {
+            for low in [false, false, true] {
+                now += LINE_READ_GAP_MS;
+                read(&mut s, low, now);
+            }
+        }
+        // A fall between two passes also breaks the row.
+        for _ in 1..LINE_WIRED_READS {
+            now += LINE_READ_GAP_MS;
+            read(&mut s, false, now);
+        }
+        s.error_fell();
+        w.error_low = false;
+        now += LINE_READ_GAP_MS;
+        assert!(matches!(s.next(&w, now), Action::LineCheck { .. }));
+        assert!(s.line_unused());
+    }
+
+    #[test]
+    fn noise_on_an_unwired_line_starts_no_dead_amplifier() {
+        let mut s = Supervisor::new(R);
+        s.line_unused = true;
+        let mut w = wanted();
+        w.error_low = false;
+        assert_eq!(s.next(&w, REST_MS), Action::Detect);
+        assert!(!s.report(Action::Detect, Outcome::Failed, REST_MS));
+        assert!(matches!(
+            s.next(&w, REST_MS + LINE_READ_GAP_MS),
+            Action::Wait(_)
+        ));
+        assert_eq!(
+            s.next(&w, REST_MS + 2 * LINE_READ_GAP_MS),
+            Action::Start { step: 0 }
+        );
     }
 
     #[test]

@@ -258,10 +258,12 @@ impl Tracker {
                     (true, true) => None,
                 }
             }
-            (Action::Retime { rate }, _) => Some(Event::Rate(rate)),
+            (Action::Retime { rate }, o) if o != Outcome::NotAppliedFailed => {
+                Some(Event::Rate(rate))
+            }
             (Action::Probe, Outcome::Failed) => None,
             (Action::Check { .. }, Outcome::Failed) if !safe => None,
-            (_, Outcome::Failed) => {
+            (Action::Retime { .. }, _) | (_, Outcome::Failed) => {
                 self.ok = false;
                 Some(Event::Failed(action))
             }
@@ -946,6 +948,12 @@ mod tests {
         assert_eq!(
             t.on(Action::Retime { rate: 48_000 }, Outcome::NotApplied, false),
             None
+        );
+        let retime = Action::Retime { rate: 48_000 };
+        assert_eq!(
+            t.on(retime, Outcome::NotAppliedFailed, true),
+            Some(Event::Failed(retime)),
+            "the rate has not changed"
         );
     }
 

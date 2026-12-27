@@ -4,6 +4,7 @@ config: the good tree passes, each broken copy fails on its own message."""
 import contextlib
 import io
 import gzip
+import hashlib
 import os
 import re
 import shutil
@@ -75,6 +76,42 @@ def tested_busybox():
         return next(line.split("=")[1].strip() for line in f if line.startswith("ARG BUSYBOX_VERSION="))
 
 
+BRIDGE_VERSION = "0.1.0+0123456789ab"
+
+
+def fake_uf2(mark, size=700):
+    payload = (mark.encode() + b"\0").rjust(size, b"\xff")
+    chunks = [payload[at:at + 256].ljust(256, b"\0") for at in range(0, size, 256)]
+    return b"".join(
+        struct.pack("<8I", 0x0A324655, 0x9E5D5157, 0x2000, 0x10000000 + n * 256, 256, n, len(chunks),
+                    0xE48BFF56) + c + bytes(220) + struct.pack("<I", 0x0AB16F30)
+        for n, c in enumerate(chunks))
+
+
+def write_bridge(folder, version=BRIDGE_VERSION, marks=None):
+    """The two firmware builds, with their version and checksums."""
+    lines = []
+    for led in image.BRIDGE_LEDS:
+        name = f"melosik-bridge-{led}.uf2"
+        mark = (marks or {}).get(led, f"melosik-bridge-version={version}.{led}")
+        data = fake_uf2(mark)
+        write(os.path.join(folder, name), data, "wb")
+        lines.append(f"{hashlib.sha256(data).hexdigest()}  {name}\n")
+    write(os.path.join(folder, "version"), version + "\n")
+    write(os.path.join(folder, "SHA256SUMS"), "".join(lines))
+
+
+def make_bridge(root):
+    folder = os.path.join(root, "bridge")
+    os.makedirs(folder)
+    write_bridge(folder)
+    write(os.path.join(folder, "melosik-bridge"), fake_elf([LIBS[-1]]), "wb")
+    for name, target in (("tool", "armv7-unknown-linux-gnueabihf"), ("firmware", "thumbv6m-none-eabi")):
+        write(os.path.join(folder, f"NOTICES-{name}.txt"),
+              f"The bridge ({target}).\n\nCRATES\na 1 | MIT | [1]\nEND\n[1] Text of: a 1\n")
+    return folder
+
+
 def make_tree(root):
     tree = os.path.join(root, "tree")
     shutil.copytree(os.path.join(BOARD, "rootfs-overlay"), tree, symlinks=True)
@@ -118,7 +155,7 @@ def make_tree(root):
     notices = os.path.join(root, "NOTICES.txt")
     write(notices, "Melosik (armv7-unknown-linux-gnueabihf).\n\nCRATES\na 1 | MIT | [1]\nEND\n[1] Text of: a 1\n")
     env = dict(os.environ, MELOSIK_NOTICES=notices, MELOSIK_KERNEL_OUT=kout, MELOSIK_WIFI_FW=fw,
-               MELOSIK_KEYRING=keyring,
+               MELOSIK_KEYRING=keyring, MELOSIK_BRIDGE=make_bridge(root),
                MELOSIK_VERSION="0.12.0+g0123abcd.dirty")
     subprocess.run(["sh", os.path.join(BOARD, "post-build.sh"), tree], env=env, check=True)
     return tree
@@ -393,6 +430,50 @@ def main():
         broken("notices-other-target", "is not for armv7",
                lambda t: write(os.path.join(t, gz), gzip.compress(
                    b"x (x86_64-unknown-linux-gnu).\n\nCRATES\nEND\n[1] Text of: a 1\n"), "wb"))
+        for name, target in (("tool", "armv7"), ("firmware", "thumbv6m")):
+            bridge_gz = f"usr/share/doc/melosik/NOTICES-bridge-{name}.txt.gz"
+            broken(f"bridge-notices-{name}-missing", "notices:", lambda t: os.remove(os.path.join(t, bridge_gz)))
+            broken(f"bridge-notices-{name}-other-target", f"NOTICES-bridge-{name}.txt.gz is not for {target}",
+                   lambda t: write(os.path.join(t, bridge_gz), gzip.compress(
+                       b"x (x86_64-unknown-linux-gnu).\n\nCRATES\nEND\n[1] Text of: a 1\n"), "wb"))
+        fw = "usr/lib/melosik/bridge"
+        broken("bridge-no-version", "bridge: no version in", lambda t: os.remove(os.path.join(t, fw, "version")))
+        broken("bridge-version-of-another-build", "melosik-bridge-grb.uf2 does not carry the version 0.1.0+ffffffffffff.grb",
+               lambda t: write(os.path.join(t, fw, "version"), "0.1.0+ffffffffffff\n"))
+        broken("bridge-builds-swapped", "melosik-bridge-rgb.uf2 does not carry the version",
+               lambda t: write_bridge(os.path.join(t, fw), marks={
+                   "rgb": f"melosik-bridge-version={BRIDGE_VERSION}.grb"}))
+        # Its start alone: the marker must end where the version does.
+        broken("bridge-longer-version", "melosik-bridge-grb.uf2 does not carry the version",
+               lambda t: write_bridge(os.path.join(t, fw), marks={
+                   "grb": f"melosik-bridge-version={BRIDGE_VERSION}.grbx"}))
+        broken("bridge-wrong-sum", "melosik-bridge-grb.uf2 does not match its line of SHA256SUMS",
+               lambda t: write(os.path.join(t, fw, "melosik-bridge-grb.uf2"),
+                               fake_uf2(f"melosik-bridge-version={BRIDGE_VERSION}.grb", size=900), "wb"))
+        broken("bridge-no-sum", "melosik-bridge-rgb.uf2 does not match its line of SHA256SUMS",
+               sub(f"{fw}/SHA256SUMS", "melosik-bridge-rgb.uf2", "other.uf2"))
+        broken("bridge-one-build", "bridge: melosik-bridge-rgb.uf2:",
+               lambda t: os.remove(os.path.join(t, fw, "melosik-bridge-rgb.uf2")))
+        broken("bridge-not-uf2", "melosik-bridge-grb.uf2: no UF2 block at 0",
+               lambda t: write(os.path.join(t, fw, "melosik-bridge-grb.uf2"), bytes(1024), "wb"))
+        broken("bridge-cut-uf2", "melosik-bridge-grb.uf2: not whole UF2 blocks",
+               lambda t: os.truncate(os.path.join(t, fw, "melosik-bridge-grb.uf2"), 700))
+        conf = "etc/melosik/bridge.conf"
+        broken("bridge-no-led", "bridge.conf must set led", sub(conf, "\nled=", "\n#led="))
+        broken("bridge-bad-led", "bridge.conf must set led", sub(conf, "\nled=grb", "\nled=bgr"))
+        tool = "usr/bin/melosik-bridge"
+        broken("bridge-tool-missing", "bridge: /usr/bin/melosik-bridge: unreadable ELF",
+               lambda t: os.remove(os.path.join(t, tool)))
+        broken("bridge-tool-x86", "bridge: /usr/bin/melosik-bridge is not an ARM binary",
+               lambda t: write(os.path.join(t, tool), fake_elf([], machine=62), "wb"))
+        broken("bridge-tool-lib", "bridge: libusb-1.0.so.0 not in /lib or /usr/lib",
+               lambda t: write(os.path.join(t, tool), fake_elf(["libusb-1.0.so.0"]), "wb"))
+        init = "etc/init.d/S98bridge"
+        broken("bridge-init-missing", "bridge: /etc/init.d/S98bridge missing", lambda t: os.remove(os.path.join(t, init)))
+        broken("bridge-unbounded", "S98bridge does not bound the update",
+               sub(init, 'timeout -k 5 "$LIMIT" ', ""))
+        broken("bridge-slow", "bridge: the update may take 200 s of the 300 s",
+               sub(init, "\nLIMIT=75", "\nLIMIT=200"))
         broken("busybox-missing", "busybox: /bin/busybox missing",
                lambda t: os.remove(os.path.join(t, "bin/busybox")))
         broken("busybox-tested-unknown", "busybox: no BUSYBOX_VERSION in", lambda t: None,

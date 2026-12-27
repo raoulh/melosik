@@ -1,0 +1,28 @@
+#!/bin/sh
+# Brings the bridge to the firmware of the image before the app opens its sound card. After
+# S94confirm: a start that hangs here goes back to the other slot.
+ROOT=${MELOSIK_ROOT:-}
+LOG=$ROOT/run/melosik-bridge.log
+# Above the limit the tool sets itself, and well under the 300 s of the confirmation.
+LIMIT=75
+
+update() {
+	if [ -e "$ROOT/run/data-unavailable" ]; then
+		echo "no data partition to count the tries in: the bridge is left as it is"
+		return
+	fi
+	timeout -k 5 "$LIMIT" melosik-bridge update
+	rc=$?
+	[ $rc -le 2 ] || echo "the update of the bridge stopped with code $rc"
+}
+
+case "$1" in
+	start)
+		update >"$LOG" 2>&1
+		# Not waited for: a logger that blocks must not hold the app.
+		( logger -t melosik-bridge <"$LOG" & )
+		;;
+	stop) ;;
+	*) echo "usage: $0 start|stop"; exit 1 ;;
+esac
+exit 0

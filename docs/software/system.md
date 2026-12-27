@@ -1045,7 +1045,8 @@ first one and has no migration.
 ### Pitfalls
 
 - An install does not write the firmware of the bridge: the new slot does it at its first start,
-  and a fallback writes the previous one again ([Bridge firmware](#bridge-firmware)).
+  and a fallback writes the previous one again, unless that slot holds an image without `S98bridge`
+  ([Bridge firmware](#bridge-firmware)).
 - With both env copies lost, U-Boot uses its built-in env: no `blkdevparts`, no root, no
   boot. Reflash `env.img`.
 - `rauc info` checks the signature of a bundle, not its payload: a payload altered after

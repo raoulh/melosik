@@ -57,6 +57,21 @@ screen.
     Rust target ([Pico Ultra W image](#pico-ultra-w-image)). A static musl binary is not an
     easy way around it: the linuxkms backend needs libinput and libudev, built for musl too.
 
+### Licence notices
+
+The licences of the Rust libraries ask for their notice with every copy of a binary.
+`src/app/notices/notices.py` writes it as `NOTICES.txt`: each linked crate with its version and
+the licence chosen, then each text once with the crates that share it.
+
+- Source: `cargo metadata` and `cargo tree` for the target and its features. Dev and build
+  dependencies and procedural macros are not linked and are left out.
+- `bin/build` writes it next to the binary of each target. The board image holds it at
+  `/usr/share/doc/melosik/NOTICES.txt.gz`.
+- A crate that ships no licence text stops the build and is named. An entry of
+  `src/app/notices/exceptions.toml` then gives the text, its source and the reason.
+- Not covered: the Rust standard library, the bridge firmware, and the rest of the image
+  (kernel, BusyBox, system libraries, Wi-Fi firmware).
+
 ## Board config
 
 - File read by the app at launch, shipped read-only with the image: `/etc/melosik/`. Format

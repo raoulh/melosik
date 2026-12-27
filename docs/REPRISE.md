@@ -238,6 +238,8 @@ State as of 2026-12-27.
   The app reads and changes the zone, the network time and the clock of its device, and an alarm on
   the screen rings whatever the clock did before (SQ-139); its pages come with SQ-142:
   [software/architecture.md](software/architecture.md), [software/alarm.md](software/alarm.md).
+  Each binary comes with the licence notices of its Rust libraries, made from `Cargo.lock` (SQ-153):
+  [software/system.md](software/system.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).

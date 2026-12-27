@@ -59,11 +59,19 @@ if [ -n "${cad:-}" ] && [ ! -f "$WT/hw/cad/Dockerfile" ]; then
 fi
 
 wtname=$(basename "$WT")
+# The licence notices of the crates linked into one binary, written next to it.
+notices() {
+    sq_rust "$WT" python3 -I notices/notices.py --target "$1" \
+        --out "/cache/target/$wtname/$1/$2/NOTICES.txt" | sed "s#/cache/#$SCRATCH/cache/#g"
+    [ "${PIPESTATUS[0]}" -eq 0 ]
+}
+
 build() {
     local t bins=()
     [ ${#triples[@]} -gt 0 ] || return 0
     sq_rust "$WT" cargo build --release --locked "${triples[@]/#/--target=}" || return 2
     for t in "${triples[@]}"; do
+        notices "$t" release || return 2
         bins+=("/cache/target/$wtname/$t/release/melosik")
     done
     # One summary line per binary, with its host path, for the screen and for verify.
@@ -114,6 +122,7 @@ image() {
         version=0.$version.0+g$(git -C "$WT" rev-parse --short=12 HEAD) || return 2
     git -C "$WT" diff --quiet HEAD -- || version=$version.dirty
     sq_rust "$WT" cargo build --profile image --locked --target=$arm || return 2
+    notices $arm image || return 2
     sq_rauc_keys "$WT" "$SCRATCH$out/keyring.pem" || return 2
     sq_sdk "$WT" bash board/pico-ultra-w/build-image.sh \
         "/cache/target/$wtname/$arm/image/melosik" "$out/keyring.pem" "$version" |

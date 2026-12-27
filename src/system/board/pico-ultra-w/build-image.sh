@@ -13,6 +13,8 @@ cross=$MELOSIK_SDK/tools/linux/toolchain/arm-rockchip830-linux-uclibcgnueabihf/b
 dts=rv1106g-melosik-pico-ultra-w
 [ -f "$bin" ] || { echo "no binary: $bin" >&2; exit 2; }
 [ -f "$keyring" ] || { echo "no keyring: $keyring" >&2; exit 2; }
+notices=$(dirname "$bin")/NOTICES.txt
+[ -s "$notices" ] || { echo "no licence notices: $notices" >&2; exit 2; }
 mkdir -p "$MELOSIK_OUT"
 cd "$MELOSIK_OUT"
 export CCACHE_DIR=${BR_CACHE_DIR:-$MELOSIK_OUT/ccache}
@@ -82,7 +84,7 @@ br melosik-dirclean
 br busybox-dirclean
 br BR2_JLEVEL="$jobs" MELOSIK_BINARY="$bin" MELOSIK_KERNEL_OUT="$MELOSIK_OUT" \
     MELOSIK_WIFI_FW="$MELOSIK_OUT/wifi-src/aic8800dc_fw" MELOSIK_KEYRING="$keyring" \
-    MELOSIK_VERSION="$version"
+    MELOSIK_VERSION="$version" MELOSIK_NOTICES="$notices"
 
 # Kconfig silently drops a fragment line whose dependency is off; the board's init scripts rely on these.
 bbcfg=$(ls buildroot/build/busybox-*/.config)

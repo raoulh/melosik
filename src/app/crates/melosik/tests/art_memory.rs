@@ -75,6 +75,7 @@ fn peak_of(bytes: &[u8], viewport: u32) -> (usize, bool) {
     let sides = CoverSides {
         cover: 450,
         card: 180,
+        tile: 240,
         viewport,
     };
     let before = LIVE.load(Relaxed);
@@ -90,6 +91,7 @@ fn held_by_a_change(covers: [&[u8]; 2]) -> usize {
     let sides = CoverSides {
         cover: 450,
         card: 180,
+        tile: 240,
         viewport: 1080,
     };
     let before = LIVE.load(Relaxed);

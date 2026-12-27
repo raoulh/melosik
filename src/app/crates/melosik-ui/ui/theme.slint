@@ -205,6 +205,43 @@ export global Theme {
     out property <length> hdr-text-w: 144px * scale;
     out property <length> hdr-t-text-x: 160px * scale;
     out property <length> hdr-t-text-w: 400px * scale;
+    // The six tiles of the menu.
+    out property <color> mn-tile: #ffffff1a;
+    out property <color> mn-pressed: #6a5a5e;
+    // Behind the tiles when no track is shown.
+    out property <color> mn-plain: #2a2326;
+    out property <length> mn-radius: 24px * scale;
+    out property <length> mn-left: 16px * scale;
+    out property <length> mn-right: 368px * scale;
+    out property <length> mn-top: 100px * scale;
+    out property <length> mn-tile-w: 336px * scale;
+    out property <length> mn-clock-h: 284px * scale;
+    out property <length> mn-now-h: 292px * scale;
+    out property <length> mn-keys-y: 400px * scale;
+    out property <length> mn-keys-y2: 560px * scale;
+    out property <length> mn-key-h: 144px * scale;
+    out property <length> mn-pad: 16px * scale;
+    out property <length> mn-clock-gap: 8px * scale;
+    out property <length> mn-now-gap: 4px * scale;
+    out property <length> mn-cover: 160px * scale;
+    out property <length> mn-note: 72px * scale;
+    out property <length> mn-icon: 80px * scale;
+    out property <length> mn-key-text-x: 108px * scale;
+    out property <length> mn-key-pad-r: 12px * scale;
+    out property <length> mn-fs-time: 96px * scale;
+    // Digits of a family of their own, as `off-family`: between 80 and 96 px, whose nearest
+    // embedded size is 80 px, the common family is nearer.
+    out property <string> mn-time-family: mn-fs-time >= 79.99px && mn-fs-time < 96px ? "Cantarell"
+        : "Cantarell Menu";
+    out property <length> mn-lh-time: 116px * scale;
+    out property <length> mn-lh-line: 36px * scale;
+    out property <length> mn-fs-name: 34px * scale;
+    // The factor brings the natural line of the font, 1.2 times its size, to the line height.
+    out property <length> mn-lh-name: 40px * scale;
+    out property <float> mn-lhf-name: 0.98;
+    out property <length> mn-lh-sub: 32px * scale;
+    out property <float> mn-lhf-sub: 0.952;
+
     out property <length> row-top: 100px * scale;
     out property <length> row-pitch: 103px * scale;
     out property <length> row-h: 100px * scale;

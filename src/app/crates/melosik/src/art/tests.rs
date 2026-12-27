@@ -15,6 +15,7 @@ use super::*;
 const SIDES: CoverSides = CoverSides {
     cover: 450,
     card: 180,
+    tile: 240,
     viewport: 720,
 };
 
@@ -149,6 +150,7 @@ fn a_cover_is_prepared_at_the_sides_asked() {
     let pixels = prepare(&jpeg(600, 500), SIDES, Rank::Cover, &|| true).unwrap();
     assert_eq!(pixels.cover.size(), (450, 450).into());
     assert_eq!(pixels.card.size(), (180, 180).into());
+    assert_eq!(pixels.tile.size(), (240, 240).into());
     assert_eq!(pixels.backdrop.size(), (720, 720).into());
 }
 
@@ -604,6 +606,7 @@ fn pixels(side: u32) -> CoverPixels {
     CoverPixels {
         cover: buffer(),
         card: buffer(),
+        tile: buffer(),
         backdrop: buffer(),
         blend: None,
         of: None,

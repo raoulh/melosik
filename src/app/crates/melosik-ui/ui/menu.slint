@@ -1,27 +1,28 @@
 import { Theme } from "theme.slint";
 import { Page } from "page.slint";
+import { PlayCard } from "clock.slint";
 import {
     AlarmIcon,
-    ClockIcon,
     FolderIcon,
     GearIcon,
     Header,
     HeaderLeft,
     HeaderRight,
-    MenuRow,
     NoteIcon,
     QueueIcon,
+    RadioIcon,
     Shield,
+    Tap,
+    WarnIcon,
 } from "components.slint";
 
 // Fixed entries rather than a model: the texts are set again on every tick, and a new model
-// each time would rebuild the rows.
+// each time would rebuild the tiles.
 export struct MenuData {
     title: string,
     turn-off: string,
     clock: string,
     now: string,
-    now-sub: string,
     queue: string,
     queue-sub: string,
     browse: string,
@@ -30,17 +31,190 @@ export struct MenuData {
     settings: string,
 }
 
+// Apart from the rest of the menu, as `MenuNow`: a struct that changes draws every text read
+// from it again, and the minute changes only these two.
+export struct MenuClock {
+    time: string,
+    date: string,
+}
+
+export struct MenuNow {
+    card: PlayCard,
+    // A stream without an end: a radio stands in for its missing cover, not a note.
+    live: bool,
+    title: string,
+    artist: string,
+}
+
+// The whole tile is the target. Pressed, it is opaque: the renderer then blends nothing.
+component MenuTile inherits Tap {
+    in property <string> name;
+    width: Theme.mn-tile-w;
+    background: Theme.mn-tile;
+    border-radius: Theme.mn-radius;
+    press-fill: Theme.mn-pressed;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => {
+        root.clicked();
+    }
+}
+
+component ClockTile inherits MenuTile {
+    in property <MenuClock> data;
+    height: Theme.mn-clock-h;
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.mn-clock-gap;
+        padding-left: Theme.mn-pad;
+        padding-right: Theme.mn-pad;
+        Text {
+            height: Theme.mn-lh-time;
+            text: root.data.time;
+            color: Theme.fg;
+            font-family: Theme.mn-time-family;
+            font-size: Theme.mn-fs-time;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            height: Theme.mn-lh-line;
+            text: root.data.date;
+            color: Theme.fg-dim;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            height: Theme.lh-state;
+            text: root.name;
+            color: Theme.fg;
+            font-size: Theme.fs-title;
+            font-weight: 600;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The name of a tile, on two lines at most.
+component TileName inherits Text {
+    height: self.preferred-height > Theme.mn-lh-name * 1.5 ? 2 * Theme.mn-lh-name : Theme.mn-lh-name;
+    color: Theme.fg;
+    font-size: Theme.mn-fs-name;
+    font-weight: 600;
+    wrap: word-wrap;
+    max-lines: 2;
+    line-height-factor: Theme.mn-lhf-name;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+component NowTile inherits MenuTile {
+    in property <MenuNow> data;
+    // Of the exact size of its box: the renderer copies it, and scales nothing.
+    in property <image> cover;
+    in property <bool> has-cover;
+    height: Theme.mn-now-h;
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.mn-now-gap;
+        padding-left: Theme.mn-pad;
+        padding-right: Theme.mn-pad;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: Theme.mn-cover;
+                height: Theme.mn-cover;
+                border-radius: Theme.cover-radius;
+                background: Theme.cover-none;
+                clip: true;
+                if root.has-cover: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.cover;
+                    image-fit: ImageFit.cover;
+                }
+                if !root.has-cover: Rectangle {
+                    width: Theme.mn-note;
+                    height: Theme.mn-note;
+                    opacity: Theme.icon-cover-none;
+                    if root.data.card == PlayCard.warn: WarnIcon { }
+                    if root.data.card != PlayCard.warn && root.data.live: RadioIcon { }
+                    if root.data.card != PlayCard.warn && !root.data.live: NoteIcon { }
+                }
+            }
+        }
+        TileName {
+            text: root.data.title;
+            horizontal-alignment: center;
+        }
+        if root.data.artist != "": Text {
+            height: Theme.mn-lh-line;
+            text: root.data.artist;
+            color: Theme.fg-dim;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The icon is given as child.
+component KeyTile inherits MenuTile {
+    in property <string> sub;
+    height: Theme.mn-key-h;
+    Rectangle {
+        x: Theme.mn-pad;
+        width: Theme.mn-icon;
+        height: Theme.mn-icon;
+        @children
+    }
+    VerticalLayout {
+        x: Theme.mn-key-text-x;
+        width: root.width - self.x - Theme.mn-key-pad-r;
+        height: root.height;
+        alignment: center;
+        TileName {
+            text: root.name;
+        }
+        if root.sub != "": Text {
+            height: self.preferred-height > Theme.mn-lh-sub * 1.5 ? 2 * Theme.mn-lh-sub : Theme.mn-lh-sub;
+            text: root.sub;
+            color: Theme.fg-dim;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            wrap: word-wrap;
+            max-lines: 2;
+            line-height-factor: Theme.mn-lhf-sub;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}
+
 // Opaque, so that it covers the page it was opened from without blending over it.
 export component MenuScreen inherits Rectangle {
     in property <MenuData> data;
+    in property <MenuClock> clock;
+    in property <MenuNow> now;
+    in property <image> cover;
+    in property <bool> has-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
     callback close;
     callback turn-off;
     callback choose(Page);
-    background: Theme.base;
+    property <bool> of-track: root.now.card == PlayCard.track;
+    background: root.of-track ? Theme.base : Theme.mn-plain;
     clip: true;
-    if root.has-backdrop: Image {
+    if root.of-track && root.has-backdrop: Image {
         width: parent.width;
         height: parent.height;
         source: root.backdrop;
@@ -63,52 +237,59 @@ export component MenuScreen inherits Rectangle {
             root.close();
         }
     }
-    MenuRow {
-        y: Theme.row-top;
-        label: root.data.clock;
+    ClockTile {
+        x: Theme.mn-left;
+        y: Theme.mn-top;
+        name: root.data.clock;
+        data: root.clock;
         clicked => {
             root.choose(Page.clock);
         }
-        ClockIcon { }
     }
-    MenuRow {
-        y: Theme.row-top + Theme.row-pitch;
-        label: root.data.now;
-        sub: root.data.now-sub;
+    NowTile {
+        x: Theme.mn-right;
+        y: Theme.mn-top;
+        name: root.data.now;
+        data: root.now;
+        cover: root.cover;
+        has-cover: root.of-track && root.has-cover;
         clicked => {
             root.choose(Page.now-playing);
         }
-        NoteIcon { }
     }
-    MenuRow {
-        y: Theme.row-top + 2 * Theme.row-pitch;
-        label: root.data.queue;
+    KeyTile {
+        x: Theme.mn-left;
+        y: Theme.mn-keys-y;
+        name: root.data.queue;
         sub: root.data.queue-sub;
         clicked => {
             root.choose(Page.queue);
         }
         QueueIcon { }
     }
-    MenuRow {
-        y: Theme.row-top + 3 * Theme.row-pitch;
-        label: root.data.browse;
+    KeyTile {
+        x: Theme.mn-right;
+        y: Theme.mn-keys-y;
+        name: root.data.browse;
         clicked => {
             root.choose(Page.browse);
         }
         FolderIcon { }
     }
-    MenuRow {
-        y: Theme.row-top + 4 * Theme.row-pitch;
-        label: root.data.alarms;
+    KeyTile {
+        x: Theme.mn-left;
+        y: Theme.mn-keys-y2;
+        name: root.data.alarms;
         sub: root.data.alarms-sub;
         clicked => {
             root.choose(Page.alarms);
         }
         AlarmIcon { }
     }
-    MenuRow {
-        y: Theme.row-top + 5 * Theme.row-pitch;
-        label: root.data.settings;
+    KeyTile {
+        x: Theme.mn-right;
+        y: Theme.mn-keys-y2;
+        name: root.data.settings;
         clicked => {
             root.choose(Page.settings);
         }

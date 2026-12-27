@@ -21,9 +21,7 @@ impl Midway {
         match self {
             Midway::Fade(step, before) => {
                 let before = before
-                    .and_then(|a| {
-                        art::derive(&a.render(600), sides.cover, sides.card, sides.viewport)
-                    })
+                    .and_then(|a| art::derive(&a.render(600), sides))
                     .map(|set| CoverPixels::from(&set));
                 ui.set_had_cover(before.is_some());
                 let from = before.as_ref().map(|set| &set.backdrop);

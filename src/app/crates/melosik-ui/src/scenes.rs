@@ -4,6 +4,7 @@ pub mod about;
 mod banner;
 pub mod browse;
 mod keyboard;
+mod menu;
 pub mod modes;
 mod network;
 mod night;
@@ -335,6 +336,7 @@ pub fn all() -> Vec<Scene> {
     let mut scenes = at_rest();
     scenes.extend(banner::all(at_rest()));
     scenes.extend(pressed::all());
+    scenes.extend(menu::all());
     scenes
 }
 
@@ -642,15 +644,6 @@ fn at_rest() -> Vec<Scene> {
         Scene {
             menu: true,
             ..scene("menu-clock", Clock, playing(Lang::En), Some(Art::Warm))
-        },
-        Scene {
-            menu: true,
-            ..scene(
-                "menu-no-alarm",
-                Clock,
-                model(Lang::En, &[now(None, 35)], false),
-                None,
-            )
         },
         Scene {
             menu: true,
@@ -1573,12 +1566,11 @@ fn long_menu() -> MenuData {
         title: "Main menu".into(),
         clock: "Clock and standby".into(),
         now: "Playing right now".into(),
-        now_sub: "Teardrop".into(),
         queue: "Playback queue".into(),
         queue_sub: "12 tracks waiting".into(),
         browse: "Browse music".into(),
         alarms: "Scheduled alarms".into(),
-        alarms_sub: "Tomorrow morning 06:45".into(),
+        alarms_sub: "Tomorrow morning at a quarter to seven, 06:45".into(),
         settings: "Alarm clock settings".into(),
         turn_off: "Turn the player off".into(),
     }

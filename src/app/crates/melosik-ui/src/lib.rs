@@ -96,7 +96,9 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     show_now(ui, model, at);
     transition::show(ui, model, at);
-    ui.set_menu(model.menu_view());
+    ui.set_menu(model.menu_view(at));
+    ui.set_menu_clock(model.menu_clock_view(wall));
+    ui.set_menu_now(model.menu_now_view(at));
     show_alarms(ui, model, at);
     ui.set_settings(model.settings_view(at));
     keyboard_screen::show(ui, model, at);
@@ -1018,27 +1020,24 @@ fn follow_pages(ui: &AppWindow, screens: Vec<(Page, Tell)>) {
 /// The decoded cover of the current track, sized for the screen, and its backdrop.
 pub type CoverSet = art::Derived;
 
-/// Pixel sides of the playing cover and of the clock card cover at the current theme scale.
-pub fn cover_sides(ui: &AppWindow) -> (u32, u32) {
-    let theme = ui.global::<Theme>();
-    let px = |l: f32| l.round().max(1.0) as u32;
-    (px(theme.get_pl_cover()), px(theme.get_card_cover()))
-}
-
 /// The sizes a cover is prepared at for a window of `width`×`height` at the current scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoverSides {
     pub cover: u32,
     pub card: u32,
+    /// The one of the menu.
+    pub tile: u32,
     /// Side of the square backdrop.
     pub viewport: u32,
 }
 
 pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
-    let (cover, card) = cover_sides(ui);
+    let theme = ui.global::<Theme>();
+    let px = |l: f32| l.round().max(1.0) as u32;
     CoverSides {
-        cover,
-        card,
+        cover: px(theme.get_pl_cover()),
+        card: px(theme.get_card_cover()),
+        tile: px(theme.get_mn_cover()),
         viewport: scale::viewport_side(width, height),
     }
 }
@@ -1048,6 +1047,7 @@ pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
 pub struct CoverPixels {
     pub cover: SharedPixelBuffer<Rgb8Pixel>,
     pub card: SharedPixelBuffer<Rgb8Pixel>,
+    pub tile: SharedPixelBuffer<Rgb8Pixel>,
     pub backdrop: SharedPixelBuffer<Rgb8Pixel>,
     /// See [`CoverPixels::over`]; without it, the backdrop changes in one frame.
     pub blend: Option<transition::Blend>,
@@ -1063,6 +1063,7 @@ impl From<&CoverSet> for CoverPixels {
         Self {
             cover: buffer(&set.cover),
             card: buffer(&set.card),
+            tile: buffer(&set.tile),
             backdrop: buffer(&set.backdrop),
             blend: None,
             of: None,
@@ -1079,12 +1080,14 @@ pub fn set_cover_pixels(ui: &AppWindow, covers: Option<&CoverPixels>) {
         Some(c) => {
             ui.set_cover(Image::from_rgb8(c.cover.clone()));
             ui.set_clock_cover(Image::from_rgb8(c.card.clone()));
+            ui.set_menu_cover(Image::from_rgb8(c.tile.clone()));
             ui.set_backdrop(Image::from_rgb8(c.backdrop.clone()));
             ui.set_has_backdrop(true);
         }
         None => {
             ui.set_cover(Image::default());
             ui.set_clock_cover(Image::default());
+            ui.set_menu_cover(Image::default());
             ui.set_backdrop(Image::default());
             ui.set_has_backdrop(false);
         }
@@ -1130,9 +1133,7 @@ pub fn show_scene(
         render::advance_clock(Duration::from_secs(1));
     }
     let sides = cover_sizes(ui, width, height);
-    let covers = scene
-        .art
-        .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
+    let covers = scene.art.and_then(|a| art::derive(&a.render(600), sides));
     set_cover(ui, covers.as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
     scenes::modes::rest(ui, &scene.model);
@@ -1349,6 +1350,7 @@ mod tests {
     mod keyboard;
     mod keyboard_press;
     mod keyboard_slide;
+    mod menu;
     mod network;
     mod off;
     mod pick;
@@ -1464,10 +1466,15 @@ mod tests {
     fn covers_are_sized_for_the_scale() {
         let ui = offscreen_window().unwrap();
         ui.global::<Theme>().set_scale(1.5);
-        assert_eq!(cover_sides(&ui), (450, 180));
         let sides = cover_sizes(&ui, 1280, 1080);
-        assert_eq!((sides.cover, sides.card, sides.viewport), (450, 180, 1080));
-        let set = art::derive(&scenes::Art::Dark.render(64), 450, 180, 1080).unwrap();
+        let expected = CoverSides {
+            cover: 450,
+            card: 180,
+            tile: 240,
+            viewport: 1080,
+        };
+        assert_eq!(sides, expected);
+        let set = art::derive(&scenes::Art::Dark.render(64), sides).unwrap();
         assert_eq!(set.backdrop.width, 1080);
         assert_eq!(scenes::Art::Light.render(0).width, 1);
     }
@@ -1590,8 +1597,8 @@ mod tests {
         };
         tap_at(60.0, 44.0);
         assert!(ui.get_menu_open());
-        // The Settings row lies over play/pause.
-        tap_at(360.0, 620.0);
+        // The Settings tile lies over play/pause.
+        tap_at(380.0, 620.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::Settings);
         assert_eq!(toggles.get(), 0, "the page under the menu took a tap");
@@ -1612,12 +1619,12 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
-        tap_at(360.0, 150.0);
+        tap_at(184.0, 242.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::Clock);
         tap_at(60.0, 44.0);
         assert!(ui.get_menu_open(), "the clock opens the menu too");
-        tap_at(360.0, 253.0);
+        tap_at(536.0, 246.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
@@ -1631,14 +1638,14 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
-        tap_at(360.0, 562.0);
+        tap_at(184.0, 632.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::Alarms);
         // The Alarms header has back where the others have the menu.
         tap_at(60.0, 44.0);
         assert!(ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
-        tap_at(360.0, 356.0);
+        tap_at(184.0, 472.0);
         assert_eq!(ui.get_page(), Page::Queue);
         assert!(
             !ui.get_page_over(),
@@ -1646,7 +1653,7 @@ mod tests {
         );
         tap_at(60.0, 44.0);
         assert!(ui.get_menu_open());
-        tap_at(360.0, 459.0);
+        tap_at(536.0, 472.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::Browse);
     }
@@ -3153,7 +3160,6 @@ mod tests {
         let ui = offscreen_window().unwrap();
         // The rows in view: the Add button below the alarms has lines of its own.
         let scenes = [
-            ("menu", 0, 6),
             // The two keys side by side above the rows are one line, as high as they are.
             ("queue", 1, 5),
             ("browse", 0, 3),

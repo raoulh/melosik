@@ -986,11 +986,15 @@ def bridge_controls():
     return " ".join(m[1] for m in names), {HID_EVDEV.get(int(u, 16)) for u in usages}
 
 
+CONTROLS = ("snooze", "standby", "knob", "knob_button")
+
+
 def check_inputs(inputs, codes, options, p):
     """The buttons and the encoder are wired to the bridge alone, which shows them as one HID
     device: no other input of the board carries them."""
-    if not inputs:
-        return
+    for key in CONTROLS:
+        if key not in inputs:
+            p.error(f"config: inputs.{key} is missing, the enclosure has this control")
     device, sent = bridge_controls()
     if device is None:
         p.error("config: no USB strings or HID usages found in the bridge firmware")
@@ -1087,7 +1091,7 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
                     seen[reg[0]] = child.path
 
     options = dict(re.findall(r"^CONFIG_(\w+)=(\S+)", kconfig_text or "", re.M))
-    check_inputs(cfg.get("inputs"), codes, options if kconfig_text is not None else None, p)
+    check_inputs(cfg.get("inputs", {}), codes, options if kconfig_text is not None else None, p)
     card = output_card(cfg)
     kind = udev_card_ids(tree, bridge_ids()).get(card)
     if kind in ("bridge", "usb"):

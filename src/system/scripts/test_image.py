@@ -925,6 +925,41 @@ def main():
                    'device_name = "panel-keys"\ncode = "KEY_POWER"'))
         broken("inputs-gpio", "inputs.knob does not read the bridge",
                sub(board_config, '[inputs.knob]\nsource = "evdev"', '[inputs.knob]\nsource = "gpio"'))
+
+        def without_inputs(*names):
+            def f(tree):
+                path = os.path.join(tree, board_config)
+                with open(path) as fh:
+                    text = fh.read()
+                for name in names:
+                    text, n = re.subn(rf"^\[inputs\.{name}\]\n(?:\w.*\n)+", "", text, flags=re.M)
+                    assert n == 1, name
+                write(path, text)
+            return f
+        controls = ("snooze", "standby", "knob", "knob_button")
+        for name in controls:
+            broken(f"inputs-no-{name}", f"config: inputs.{name} is missing", without_inputs(name))
+            # No [inputs] table at all.
+            broken(f"inputs-none-{name}", f"config: inputs.{name} is missing",
+                   without_inputs(*controls))
+        broken("inputs-empty", "config: inputs.snooze is missing",
+               lambda t: (without_inputs(*controls)(t),
+                          write(os.path.join(t, board_config), "\n[inputs]\n", "a")))
+        # The image check reads the firmware sources: a text it no longer finds must not pass.
+        for name, const, pattern in (
+                ("manufacturer", "BRIDGE_MAIN", r"config\.manufacturer = .*\n"),
+                ("product", "BRIDGE_MAIN", r"config\.product = .*\n"),
+                ("usages", "BRIDGE_HID", r"pub const USAGE_.*\n")):
+            source = getattr(image, const)
+            with open(source) as f:
+                text, n = re.subn(pattern, "", f.read())
+            assert n, name
+            copy = os.path.join(root, f"bridge-no-{name}.rs")
+            write(copy, text)
+            setattr(image, const, copy)
+            broken(f"bridge-no-{name}",
+                   "config: no USB strings or HID usages found in the bridge firmware", nothing)
+            setattr(image, const, source)
         for name in ("HID", "HID_GENERIC", "USB_HID"):
             broken(f"inputs-no-{name}",
                    f"kernel: the controls are a USB HID device but CONFIG_{name} is not set", nothing,

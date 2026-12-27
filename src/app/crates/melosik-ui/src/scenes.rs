@@ -1290,6 +1290,8 @@ fn pick_scenes(editing: &dyn Fn(Lang) -> Model) -> Vec<Scene> {
             PickScene::new(Level::Favorites, Lang::Fr),
         ),
         ("pick-favorites-30", long(Level::Favorites)),
+        ("pick-loading", PickScene::new(Level::Loading, Lang::En)),
+        ("pick-loading-fr", PickScene::new(Level::Loading, Lang::Fr)),
         (
             "pick-favorites-network-down",
             PickScene {

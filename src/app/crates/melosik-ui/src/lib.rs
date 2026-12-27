@@ -1335,6 +1335,7 @@ mod tests {
     mod settings;
     mod slide;
     mod snooze;
+    mod spinner;
     mod volume;
 
     use settings::{Setting, choice_row, settings_row, settings_row_as_is};
@@ -3149,31 +3150,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// The spinner redraws at every frame: nothing may keep it running out of sight.
-    #[test]
-    fn the_browse_spinner_stops_out_of_sight() {
-        let ui = offscreen_window().unwrap();
-        let scene = scenes::all()
-            .into_iter()
-            .find(|s| s.name == "browse-loading")
-            .unwrap();
-        show_scene(&ui, &scene, 720, 720).unwrap();
-        let spins = || {
-            render_capture(&ui, 720, 720).unwrap();
-            ui.window().has_active_animations()
-        };
-        assert!(spins());
-        ui.set_menu_open(true);
-        assert!(!spins(), "under the menu");
-        ui.set_menu_open(false);
-        assert!(spins());
-        ui.set_ringing(true);
-        assert!(!spins(), "under the ring screen");
-        ui.set_ringing(false);
-        ui.set_page(Page::Clock);
-        assert!(!spins(), "on another page");
     }
 
     /// The ring screen is opaque: whatever lies beneath, it draws the same pixels, and the

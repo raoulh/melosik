@@ -226,6 +226,9 @@ fn keys(name: &str) -> Vec<Area> {
     // Pressing all over takes longer than a wait for LMS may last.
     ui.on_queue_overdue(|| {});
     ui.on_modes_overdue(|| {});
+    // A step of a spinner would pass for a press.
+    ui.global::<Spin>().set_held(true);
+    screen.frame(Duration::ZERO);
     let rest = screen.pixels.clone();
     let mut found = Vec::new();
     for y in (STEP / 2..SIDE as usize).step_by(STEP) {

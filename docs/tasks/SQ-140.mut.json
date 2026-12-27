@@ -1,0 +1,58 @@
+{
+  "task": "SQ-140",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "scroll-not-kept-by-the-window",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "scroll <=> root.settings-scroll;",
+      "new": "",
+      "why": "The position lives in the page, which is dropped under a sub-page: back shows the list at its top.",
+      "expect": [
+        "the_list_comes_back_where_it_was_and_starts_at_the_top_from_the_menu"
+      ]
+    },
+    {
+      "id": "menu-keeps-the-old-scroll",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "root.settings-scroll = 0;",
+      "new": "root.settings-scroll = root.settings-scroll;",
+      "why": "Settings opened from the menu shows the place of the previous visit instead of its first row.",
+      "expect": [
+        "the_list_comes_back_where_it_was_and_starts_at_the_top_from_the_menu"
+      ]
+    },
+    {
+      "id": "scroll-past-the-end-kept",
+      "file": "src/app/crates/melosik-ui/ui/settings.slint",
+      "old": "self.viewport-y = max(self.viewport-y, self.scroll-end);",
+      "new": "self.viewport-y = self.viewport-y;",
+      "why": "A row or the banner that goes while the list is at its end leaves an empty band under the last row.",
+      "expect": [
+        "a_list_that_shortens_at_its_end_stays_filled",
+        "a_banner_that_goes_leaves_the_list_at_its_end_even_under_another_page"
+      ]
+    },
+    {
+      "id": "no-bound-when-the-page-comes-back",
+      "file": "src/app/crates/melosik-ui/ui/settings.slint",
+      "old": "init => {",
+      "new": "function at-start() {",
+      "why": "The banner goes while a sub-page has replaced Settings: the kept position is past the end when the page is built again.",
+      "expect": [
+        "a_banner_that_goes_leaves_the_list_at_its_end_even_under_another_page"
+      ]
+    },
+    {
+      "id": "list-under-the-banner",
+      "file": "src/app/crates/melosik-ui/ui/settings.slint",
+      "old": "height: root.data.banner ? Theme.set-view-banner-h : Theme.set-view-h;",
+      "new": "height: Theme.set-view-h;",
+      "why": "The view runs under the storage banner: the last row stays hidden and cannot be reached.",
+      "expect": [
+        "the_list_scrolls_above_the_storage_banner",
+        "the_mark_goes_from_the_top_to_the_bottom_of_the_view"
+      ]
+    }
+  ]
+}

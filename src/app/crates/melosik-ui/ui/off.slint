@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
-import { AlarmIcon, WakeArea } from "components.slint";
+import { BatteryLine, BatteryMark, BatteryNote } from "battery.slint";
+import { AlarmIcon, Banner, WakeArea } from "components.slint";
 import { NightColors, NightTint } from "night.slint";
 
 export struct OffData {
@@ -10,6 +11,11 @@ export struct OffData {
     date: string,
     // Empty without an alarm: no line.
     alarm: string,
+    battery: BatteryLine,
+    // The low banner, which takes the place of the battery line.
+    banner: bool,
+    banner-title: string,
+    banner-sub: string,
 }
 
 // The player is off. No key and no other word: a touch only turns it on.
@@ -70,5 +76,24 @@ export component OffClock inherits Rectangle {
             font-weight: 300;
             vertical-alignment: center;
         }
+    }
+    if root.data.battery.mark != BatteryMark.none && !root.data.banner: BatteryNote {
+        y: Theme.bt-off-top;
+        width: root.width;
+        line: root.data.battery;
+        ink: root.ink;
+    }
+    // `keyed`: a touch here turns the player on, as anywhere else.
+    if root.data.banner: Banner {
+        x: Theme.gap;
+        y: Theme.bt-off-banner-top;
+        width: root.width - 2 * Theme.gap;
+        height: Theme.ck-banner-h;
+        icon-y: Theme.ck-banner-icon-top;
+        text-y: Theme.ck-banner-text-top;
+        text-h: Theme.ck-banner-text-h;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+        keyed: true;
     }
 }

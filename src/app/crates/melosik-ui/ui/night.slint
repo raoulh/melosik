@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BatteryLine, BatteryMark, BatteryNote } from "battery.slint";
 import {
     AlarmIcon, CloseIcon, Lines, MoonIcon, RadioMark, Rule, StopIcon, Tap, WakeArea,
 } from "components.slint";
@@ -15,6 +16,7 @@ export struct NightData {
     snoozed: bool,
     snooze-line: string,
     stop: string,
+    battery: BatteryLine,
 }
 
 export struct NightThemeData {
@@ -130,6 +132,13 @@ export component NightClock inherits Rectangle {
             font-weight: 300;
             vertical-alignment: center;
         }
+    }
+    // The preview puts the alarm where this line would be.
+    if root.data.battery.mark != BatteryMark.none && !root.asked && root.alarm-top == Theme.ng-alarm-top: BatteryNote {
+        y: Theme.bt-ng-top;
+        width: root.width;
+        line: root.data.battery;
+        ink: root.tint;
     }
     key := Tap {
         visible: root.asked;

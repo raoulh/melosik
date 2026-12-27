@@ -12,7 +12,8 @@ use jiff::Zoned;
 use melosik_config::{Config, store};
 use melosik_core::alarm::SnoozeEnd;
 use melosik_core::{
-    AmbientView, BatteryView, FULL_PERCENT, Glow, Night, NightMode, NightRules, Ringing, UiUpdate, fade,
+    AmbientView, BatteryView, FULL_PERCENT, Glow, Night, NightMode, NightRules, Ringing, UiUpdate,
+    fade,
 };
 use melosik_hal::Backlight;
 use tokio::sync::{Notify, mpsc, watch};

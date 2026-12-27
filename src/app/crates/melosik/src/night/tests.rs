@@ -289,7 +289,8 @@ fn the_rules_come_from_the_config() {
     assert_eq!((r.day(), r.night(), r.bright_lux), (100, 5, 200.0));
     assert_eq!(bare.first_wait, Duration::ZERO);
     assert_eq!(bare.low_battery_percent, FULL_PERCENT);
-    let pack = "[battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\nlow_light_percent = 30\n";
+    let pack =
+        "[battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\nlow_light_percent = 30\n";
     let low = rules(&config(&format!("version = 1\n{pack}")));
     assert_eq!(low.low_battery_percent, 30);
 }

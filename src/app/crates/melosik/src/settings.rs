@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use melosik_config::{Config, store};
 use melosik_core::{
-    BatteryLevel, IdleDelay, Language, NightRules, NightTheme, NotKept, ServerAddress, ServerTarget,
-    SettingChange, SettingsView, UiUpdate,
+    BatteryLevel, IdleDelay, Language, NightRules, NightTheme, NotKept, ServerAddress,
+    ServerTarget, SettingChange, SettingsView, UiUpdate,
 };
 use melosik_ui::keyboard::address;
 use tokio::sync::{mpsc, watch};
@@ -711,7 +711,10 @@ mod tests {
             store.apply(SettingChange::BatteryLevel(level));
             store.flush();
             let text = file(dir.path());
-            assert_eq!(text, format!("battery_level = \"{written}\"\nversion = 1\n"));
+            assert_eq!(
+                text,
+                format!("battery_level = \"{written}\"\nversion = 1\n")
+            );
             assert_eq!(open(dir.path()).battery_level(), level);
         }
     }

@@ -2,6 +2,7 @@
 
 pub mod about;
 mod banner;
+pub(crate) mod battery;
 pub mod browse;
 mod keyboard;
 pub mod modes;
@@ -334,6 +335,7 @@ fn long_track() -> Track {
 pub fn all() -> Vec<Scene> {
     let mut scenes = at_rest();
     scenes.extend(banner::all(at_rest()));
+    scenes.extend(battery::all(at_rest()));
     scenes.extend(pressed::all());
     scenes
 }

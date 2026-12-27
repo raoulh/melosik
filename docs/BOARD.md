@@ -1056,6 +1056,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the build covers the whole workspace, the notices only `-p melosik`: a feature enabled by a tool of
     the workspace could link a crate the file does not name, and `--check` would not see it, since it
     compares the script with itself.
+- `src/app/deny.toml` ignores RUSTSEC-2026-0724 (`zbus`, desktop only): remove the entry when Slint
+  takes `zbus` 6.9 or later. Look at each Slint release.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

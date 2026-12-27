@@ -789,6 +789,26 @@ async fn pause(c: &Client<HyperTransport>) {
     }
 }
 
+/// Jumps to the second track and runs `settle`, again if LMS is then on another track: it can
+/// take a start reported after a jump for the one of the new track, then skip that track at its
+/// own start. It pauses only once a start is in, hence the pause before the jump.
+async fn settle_in_the_second_track(c: &Client<HyperTransport>, settle: impl AsyncFn()) {
+    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+    loop {
+        pause(c).await;
+        done(c, LmsAction::QueuePlay(1)).await;
+        settle().await;
+        let current = queue(c).await.current;
+        if current == Some(1) {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "settled at {current:?}, not at 1"
+        );
+    }
+}
+
 const A: &str = "Première lueur";
 const B: &str = "Grüße aus Köln";
 const C: &str = "日の出";
@@ -1015,26 +1035,12 @@ async fn the_queue_is_moved_removed_and_cleared_by_index() {
     let play = command(&album, ActionKind::Play);
     run(&c, &play).await;
     queue_is(&c, "play", &[A, B, C, D], Some(0)).await;
-    // LMS can take a start reported after a jump for the one of the new track, then skip that
-    // track at its own start. It pauses only once a start is in, so each jump follows a pause.
-    pause(&c).await;
-    done(&c, LmsAction::QueuePlay(1)).await;
-    queue_is(&c, "jump", &[A, B, C, D], Some(1)).await;
-    mode_is(&c, "jump", PlayMode::Play).await;
-    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
-    loop {
+    settle_in_the_second_track(&c, async || {
+        mode_is(&c, "jump", PlayMode::Play).await;
         pause(&c).await;
-        let current = queue(&c).await.current;
-        if current == Some(1) {
-            break;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "paused at {current:?}, not at 1"
-        );
-        done(&c, LmsAction::QueuePlay(1)).await;
-        mode_is(&c, "jump again", PlayMode::Play).await;
-    }
+    })
+    .await;
+    queue_is(&c, "jump", &[A, B, C, D], Some(1)).await;
 
     let moves = [
         ("up over the current", 3, 0, [D, A, B, C], 2),
@@ -1542,13 +1548,15 @@ async fn off_in_the_second_track(c: &Client<HyperTransport>, play: &MenuCommand)
     c.power(true).await.unwrap();
     run(c, play).await;
     queue_is(c, "play", &[A, B, C, D], Some(0)).await;
-    done(c, LmsAction::QueuePlay(1)).await;
-    playing_from(c, Duration::from_millis(1)).await;
-    // Far from the end: squeezelite has decoded this 30 s track about 10 s before it ends, and
-    // LMS then drops a paused track it has been asked to seek in for the next one.
-    done(c, LmsAction::Seek(Duration::from_secs(8))).await;
-    // Past the seek: LMS stops what still buffers instead of pausing it.
-    playing_from(c, Duration::from_secs(10)).await;
+    settle_in_the_second_track(c, async || {
+        playing_from(c, Duration::from_millis(1)).await;
+        // Far from the end: squeezelite has decoded this 30 s track about 10 s before it ends, and
+        // LMS then drops a paused track it has been asked to seek in for the next one.
+        done(c, LmsAction::Seek(Duration::from_secs(8))).await;
+        // Past the seek: LMS stops what still buffers instead of pausing it.
+        playing_from(c, Duration::from_secs(10)).await;
+    })
+    .await;
     c.power(false).await.unwrap();
     tokio::time::sleep(Duration::from_secs(1)).await;
     let np = c.now_playing().await.unwrap();

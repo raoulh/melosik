@@ -344,6 +344,8 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
         }
         at_least(b.poll_s, 1).map_err(|e| err("battery.poll_s", e))?;
         in_range(b.low_percent.into(), 1, 50).map_err(|e| err("battery.low_percent", e))?;
+        in_range(b.low_light_percent.into(), 5, 100)
+            .map_err(|e| err("battery.low_light_percent", e))?;
     }
     if let Some(r) = &raw.rtc {
         must_be_absolute(&r.device).map_err(|e| err("rtc.device", e))?;

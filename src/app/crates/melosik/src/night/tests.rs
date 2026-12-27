@@ -4,7 +4,7 @@ use std::sync::{Mutex, mpsc as sync_mpsc};
 
 use jiff::civil::date;
 use jiff::tz::TimeZone;
-use melosik_core::{NightNow, NightSource, RingSound};
+use melosik_core::{BatteryState, NightNow, NightSource, RingSound};
 use melosik_testkit::fake::FakeBacklight;
 use tokio::task::{JoinHandle, yield_now};
 use tokio::time::{advance, sleep};
@@ -107,6 +107,7 @@ struct Bed {
     ringing: watch::Sender<Option<Ringing>>,
     standby: watch::Sender<bool>,
     snoozed: watch::Sender<Option<SnoozeEnd>>,
+    battery: watch::Sender<Option<BatteryView>>,
     presses: mpsc::Receiver<PowerPress>,
     activity: Arc<Activity>,
     posts: Arc<Mutex<Vec<(u64, AmbientView)>>>,
@@ -128,6 +129,7 @@ impl Bed {
         let (ringing, ringing_rx) = watch::channel(None);
         let (standby, standby_rx) = watch::channel(false);
         let (snoozed, snoozed_rx) = watch::channel(None);
+        let (battery, battery_rx) = watch::channel(None);
         let (power, presses) = mpsc::channel(4);
         let activity = Arc::new(Activity::default());
         let posts = Arc::new(Mutex::new(Vec::new()));
@@ -145,6 +147,7 @@ impl Bed {
                 ringing: ringing_rx,
                 standby: standby_rx,
                 snoozed: snoozed_rx,
+                battery: battery_rx,
                 activity: activity.clone(),
                 power,
             },
@@ -167,6 +170,7 @@ impl Bed {
             ringing,
             standby,
             snoozed,
+            battery,
             presses,
             activity,
             posts,
@@ -231,6 +235,14 @@ impl Bed {
         }
     }
 
+    fn low_battery(&self, low: bool) {
+        self.battery.send_replace(Some(BatteryView {
+            state: BatteryState::OnBattery,
+            percent: Some(if low { 20 } else { 60 }),
+            low,
+        }));
+    }
+
     fn ring(&self, on: bool) {
         let sound = RingSound::Server;
         self.ringing.send_replace(on.then(|| Ringing {
@@ -276,6 +288,10 @@ fn the_rules_come_from_the_config() {
     assert_eq!((r.follow, bare.follow), (true, false));
     assert_eq!((r.day(), r.night(), r.bright_lux), (100, 5, 200.0));
     assert_eq!(bare.first_wait, Duration::ZERO);
+    assert_eq!(bare.low_battery_percent, FULL_PERCENT);
+    let pack = "[battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\nlow_light_percent = 30\n";
+    let low = rules(&config(&format!("version = 1\n{pack}")));
+    assert_eq!(low.low_battery_percent, 30);
 }
 
 #[test]
@@ -898,6 +914,47 @@ async fn the_light_of_the_room_moves_the_level_and_not_the_one_kept() {
     bed.lit(5, 20.0).await;
     assert_eq!(light.level().unwrap(), 48);
     assert_eq!(bed.kept(), [100, 48], "chosen by the user");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_low_battery_dims_the_page_by_steps_until_it_is_over() {
+    let light = FakeBacklight::new(100).at(100);
+    let bed = Bed::new(at(12, 1, 12, 0), Some(Box::new(light.clone())));
+    bed.choose(|r| r.low_battery_percent = 50);
+    bed.activity.touched();
+    bed.lit(6, 200.0).await;
+    bed.low_battery(false);
+    bed.lit(2, 200.0).await;
+    assert!(light.levels().is_empty());
+    bed.low_battery(true);
+    bed.lit(3, 200.0).await;
+    assert_eq!(light.levels()[..2], [96, 92]);
+    assert_eq!(light.level().unwrap(), 50);
+    bed.ring(true);
+    sleep(S(1)).await;
+    assert_eq!(light.level().unwrap(), 100);
+    bed.ring(false);
+    bed.lit(6, 200.0).await;
+    assert_eq!(light.level().unwrap(), 50);
+    bed.low_battery(false);
+    bed.lit(3, 200.0).await;
+    assert_eq!(light.level().unwrap(), 100);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_without_a_battery_keeps_its_night() {
+    let bed = Bed::with(BY_TIME, at(12, 1, 21, 59), None);
+    let Bed {
+        battery,
+        posts,
+        task,
+        ..
+    } = bed;
+    drop(battery);
+    sleep(S(70)).await;
+    let last = *posts.lock().unwrap().last().unwrap();
+    assert_eq!(last, (60, AmbientView::NightClock));
+    assert!(!task.is_finished());
 }
 
 #[tokio::test(start_paused = true)]

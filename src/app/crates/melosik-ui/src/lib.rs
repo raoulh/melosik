@@ -1347,6 +1347,7 @@ mod tests {
     mod keyboard_press;
     mod keyboard_slide;
     mod network;
+    mod off;
     mod pick;
     mod playlist;
     mod preview;
@@ -2020,7 +2021,7 @@ mod tests {
     fn the_list_scrolls_above_the_storage_banner() {
         use slint::platform::{PointerEventButton, WindowEvent};
         let (ui, _model, _sink) = alarms_with_sink("settings-not-kept");
-        let (x, y) = settings_row_as_is(&ui, Setting::Player);
+        let (x, y) = settings_row_as_is(&ui, Setting::Server);
         assert!(y > 598.0 && y < 720.0, "{y}");
         tap(&ui, x, y);
         assert_eq!(ui.get_page(), Page::Settings, "the banner covers the list");
@@ -2031,12 +2032,12 @@ mod tests {
             button,
         });
         for step in 1..=10_u8 {
-            let position = at(560.0 - 30.0 * f32::from(step));
+            let position = at(560.0 - 40.0 * f32::from(step));
             ui.window()
                 .dispatch_event(WindowEvent::PointerMoved { position });
         }
         ui.window().dispatch_event(WindowEvent::PointerReleased {
-            position: at(260.0),
+            position: at(160.0),
             button,
         });
         render_capture(&ui, 720, 720).unwrap();

@@ -1110,7 +1110,7 @@ export component AppWindow inherits Window {
     }
 
     // Last: Slint also repaints the later siblings of an element under `if` that goes away.
-    if root.volume-shown && (!root.off || root.ringing): VolumeBanner {
+    if root.volume-shown: VolumeBanner {
         x: (root.width - self.width) / 2;
         y: (root.height - root.side) / 2 + Theme.vol-y;
         volume: root.now.volume;

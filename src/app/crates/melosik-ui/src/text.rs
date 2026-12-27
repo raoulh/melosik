@@ -1845,6 +1845,16 @@ mod tests {
     }
 
     #[test]
+    fn off_size_has_its_glyphs() {
+        let font = &crate::fonts::OFF;
+        let map = font.character_map.as_slice();
+        assert_eq!(map.iter().collect::<String>(), "0123456789:\u{2026}");
+        assert_eq!(font.family_name.as_slice(), b"Cantarell Off");
+        let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+        assert_eq!(sizes, [133, 160, 240, 360]);
+    }
+
+    #[test]
     fn digits_and_colon_sizes_have_their_glyphs() {
         for (font, family, chars, expected) in [
             (
@@ -1921,8 +1931,8 @@ mod tests {
             .collect();
         let keys = vec!["\u{2212}".to_owned(), "+".to_owned()];
         // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w,
-        // ed-colon-w, av-w and av-key-w), at the sizes of scale 1 (fs-time, fs-label,
-        // fs-digits, fs-colon, fs-volume, fs-key).
+        // ed-colon-w, av-w, av-key-w and the whole width), at the sizes of scale 1 (fs-time,
+        // fs-label, fs-digits, fs-colon, fs-volume, fs-key, fs-off).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
             (&crate::fonts::PREVIEW, &times, 200.0, 56),
@@ -1931,6 +1941,7 @@ mod tests {
             (&crate::fonts::COLON, &colon, 60.0, 96),
             (&crate::fonts::VOLUME, &volumes, 528.0, 128),
             (&crate::fonts::KEY, &keys, 240.0, 72),
+            (&crate::fonts::OFF, &times, 720.0, 240),
         ] {
             assert!(
                 font.glyphs.iter().any(|g| g.pixel_size == base),

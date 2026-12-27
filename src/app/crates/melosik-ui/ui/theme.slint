@@ -489,8 +489,9 @@ export global Theme {
     // The player is off: one big Clock.
     out property <length> fs-off: 240px * scale;
     // The digits of this size are a family of their own, at the sizes of the planned scales.
-    // From 200 px up to its next size, the digits of the night Clock are nearer.
-    out property <string> off-family: fs-off >= 200px && fs-off < 240px ? "Cantarell"
+    // From 200 px up to its next size, the digits of the night Clock are nearer. The bound is a
+    // little lower: at a side of 600 px the product with the scale falls just under 200.
+    out property <string> off-family: fs-off >= 199.99px && fs-off < 240px ? "Cantarell"
         : "Cantarell Off";
     out property <length> off-time-top: 170px * scale;
     out property <length> off-time-h: 260px * scale;

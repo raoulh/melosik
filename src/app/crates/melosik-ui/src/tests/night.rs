@@ -8,14 +8,14 @@ use slint::{Rgb8Pixel, SharedPixelBuffer};
 
 const S: fn(u64) -> Duration = Duration::from_secs;
 
-const TINTS: [(&str, Rgb8Pixel); 3] = [
+pub(super) const TINTS: [(&str, Rgb8Pixel); 3] = [
     ("night-amber", Rgb8Pixel::new(0xb8, 0x74, 0x1a)),
     ("night-white", Rgb8Pixel::new(0x8a, 0x8a, 0x8a)),
     ("night-red", Rgb8Pixel::new(0xb8, 0x1c, 0x1c)),
 ];
 
 /// Between black and `tint`, the edges of the glyphs included.
-fn shade_of(p: Rgb8Pixel, tint: Rgb8Pixel) -> bool {
+pub(super) fn shade_of(p: Rgb8Pixel, tint: Rgb8Pixel) -> bool {
     let near = |a: u8, b: u8, c: u8, d: u8| {
         (i32::from(a) * i32::from(b) - i32::from(c) * i32::from(d)).abs() <= 3 * 255
     };

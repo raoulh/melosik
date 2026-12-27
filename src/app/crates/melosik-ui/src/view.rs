@@ -747,8 +747,9 @@ impl Model {
         self.volume_at.map(|t| t + VOLUME_HIDE_AFTER)
     }
 
+    /// Nothing but a ringing alarm shows over the player turned off.
     pub fn volume_shown(&self, at: Duration) -> bool {
-        self.volume_hide_at().is_some_and(|end| at < end)
+        (!self.off() || self.ringing()) && self.volume_hide_at().is_some_and(|end| at < end)
     }
 
     pub(crate) fn track(&self) -> Option<&Track> {
@@ -1383,7 +1384,7 @@ mod tests {
     use super::*;
     use crate::transition::WaveView;
     use crate::waveform;
-    use melosik_core::{AlarmDay, LmsReply, RingSound, Ticket, Waveform, WaveformKey};
+    use melosik_core::{AlarmDay, Language, LmsReply, RingSound, Ticket, Waveform, WaveformKey};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
 
@@ -1412,7 +1413,7 @@ mod tests {
         assert_eq!(english.stop, "Stop");
         m.apply(
             &UiUpdate::Settings(SettingsView {
-                language: melosik_core::Language::French,
+                language: Language::French,
                 ..Default::default()
             }),
             S(1),
@@ -1568,7 +1569,7 @@ mod tests {
         assert_eq!(m.night_view(&wall()).snooze_line, "Rings at 06:54");
         m.apply(
             &settings(SettingsView {
-                language: melosik_core::Language::French,
+                language: Language::French,
                 ..Default::default()
             }),
             S(0),
@@ -1679,7 +1680,7 @@ mod tests {
         );
         m.apply(
             &settings(SettingsView {
-                language: melosik_core::Language::French,
+                language: Language::French,
                 night_theme: NightTheme::Red,
                 ..Default::default()
             }),
@@ -1732,6 +1733,116 @@ mod tests {
         ] {
             m.apply(&UiUpdate::Ambient(ambient), S(1));
             assert_eq!((m.asleep(), m.at_rest()), (asleep, at_rest));
+            let off = matches!(ambient, AmbientView::OffDay | AmbientView::OffNight);
+            assert_eq!((m.off(), m.covered()), (off, off || asleep), "{ambient:?}");
+        }
+    }
+
+    #[test]
+    fn the_off_view_follows_the_state() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&UiUpdate::Ambient(AmbientView::OffDay), S(1));
+        let d = m.off_view(&wall());
+        assert!(!d.night);
+        assert_eq!((d.time.as_str(), d.alarm.as_str()), ("06:42", ""));
+        assert_eq!(d.date, Lang::En.date(0, 30, 11));
+
+        for (day, en, fr) in [
+            (AlarmDay::Today, "Today 07:00", "Aujourd\u{2019}hui 07:00"),
+            (AlarmDay::Tomorrow, "Tomorrow 07:00", "Demain 07:00"),
+            (AlarmDay::Weekday(3), "Thursday 07:00", "Jeudi 07:00"),
+        ] {
+            let next = NextAlarm {
+                hour: 7,
+                minute: 0,
+                day,
+                source: "Radio Nova".into(),
+                built_in: false,
+            };
+            m.apply(&UiUpdate::NextAlarm(Some(next)), S(1));
+            for (language, line) in [(Language::English, en), (Language::French, fr)] {
+                m.apply(
+                    &settings(SettingsView {
+                        language,
+                        ..Default::default()
+                    }),
+                    S(1),
+                );
+                assert_eq!(m.off_view(&wall()).alarm, line);
+            }
+        }
+        assert_eq!(m.off_view(&wall()).date, Lang::Fr.date(0, 30, 11));
+        m.apply(&UiUpdate::NextAlarm(None), S(1));
+        assert_eq!(m.off_view(&wall()).alarm, "");
+
+        m.apply(&UiUpdate::Ambient(AmbientView::OffNight), S(1));
+        for theme in [NightTheme::Amber, NightTheme::White, NightTheme::Red] {
+            m.apply(
+                &settings(SettingsView {
+                    night_theme: theme,
+                    ..Default::default()
+                }),
+                S(1),
+            );
+            let d = m.off_view(&wall());
+            assert!(d.night);
+            assert_eq!(NightTheme::from(d.tint), theme);
+        }
+    }
+
+    #[test]
+    fn the_idle_page_and_its_row_follow_the_settings() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert_eq!(m.settings_view(Duration::ZERO).idle_sub, "5 minutes");
+        for (language, title, labels) in [
+            (
+                Language::English,
+                "Turn off when idle",
+                [
+                    "1 minute",
+                    "5 minutes",
+                    "15 minutes",
+                    "30 minutes",
+                    "1 hour",
+                    "Never",
+                ],
+            ),
+            (
+                Language::French,
+                "\u{c9}teindre au repos",
+                [
+                    "1 minute",
+                    "5 minutes",
+                    "15 minutes",
+                    "30 minutes",
+                    "1 heure",
+                    "Jamais",
+                ],
+            ),
+        ] {
+            for (row, delay) in IdleDelay::ALL.into_iter().enumerate() {
+                m.apply(
+                    &settings(SettingsView {
+                        language,
+                        turn_off_when_idle: delay,
+                        ..Default::default()
+                    }),
+                    S(1),
+                );
+                let d = m.idle_view();
+                assert_eq!(d.selected, row as i32);
+                assert_eq!(d.title, title);
+                let shown = [
+                    &d.one_minute,
+                    &d.five_minutes,
+                    &d.quarter_hour,
+                    &d.half_hour,
+                    &d.one_hour,
+                    &d.never,
+                ];
+                assert_eq!(shown.map(|l| l.as_str()), labels);
+                assert_eq!(m.settings_view(Duration::ZERO).idle_sub, labels[row]);
+            }
         }
     }
 
@@ -1773,7 +1884,7 @@ mod tests {
         assert!(!view.banner);
         m.apply(
             &settings(SettingsView {
-                language: melosik_core::Language::French,
+                language: Language::French,
                 player_name: "Cuisine".into(),
                 not_kept: Some(NotKept::Storage),
                 ..Default::default()
@@ -2197,6 +2308,7 @@ mod tests {
         assert_eq!(d.browse, "Browse");
         assert_eq!(d.alarms, "Alarms");
         assert_eq!(d.settings, "Settings");
+        assert_eq!(d.turn_off, "Turn off");
         assert_eq!(d.now_sub, "");
         assert_eq!(d.queue_sub, "");
         assert_eq!(d.alarms_sub, "No alarm");

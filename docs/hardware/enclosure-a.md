@@ -163,11 +163,11 @@ the soldered USB cable of the bridge, from its joints to its plug. It presses th
 of its travel, takes the amp out of the drawer with the bridge board on its header and the two supply
 wires laid along the left wall, and compares the air that passes between the feet with the slots of
 the floor. It keeps the room of the wires of the buttons and of the encoder, checks that their plug is outside
-the body with the drawer out, and that they reach it. On that way out the bridge board passes under the heads of the three screws of the Luckfox,
-and a fourth one would stop it. It does not see the other wires, the other plugged connectors, the
-barrel jack of the amp, the strength of the prints, nor the grip of the clamp of the 12.6 V jack. The
-UPS module leaves with the amp in place: 5 mm forward out of its slit, its front edge raised by about
-1.5 mm, then forward.
+the body with the drawer out, and that they reach it. On that way out the bridge board passes under
+the heads of the three screws of the Luckfox, and a fourth one would stop it. It does not see the
+other wires, the other plugged connectors, the barrel jack of the amp, the strength of the prints,
+nor the grip of the clamp of the 12.6 V jack. The UPS module leaves with the amp in place: 5 mm
+forward out of its slit, its front edge raised by about 1.5 mm, then forward.
 
 ## Wiring
 
@@ -191,9 +191,10 @@ UPS module leaves with the amp in place: 5 mm forward out of its slit, its front
   the switch goes back to the module by a 16 × 14 mm opening in the right wall of the drawer.
 - Buttons and encoder: one plug on the bridge board, plugged with the drawer **fully out**:
   [their wires](#wires-of-the-buttons-and-of-the-encoder).
-- **Other wires between the body and the drawer** (light sensor, speaker, Wi-Fi antenna): each needs its path with the drawer in, plus 60 mm free, to be plugged with the drawer
-  pulled out by 56 mm. Glue or tie them beyond these 60 mm, and keep the spare length above the
-  Luckfox or beside the trays. Their paths are not modelled.
+- **Other wires between the body and the drawer** (light sensor, speaker, Wi-Fi antenna): each
+  needs its path with the drawer in, plus 60 mm free, to be plugged with the drawer pulled out by
+  56 mm. Glue or tie them beyond these 60 mm, and keep the spare length above the Luckfox or beside
+  the trays. Their paths are not modelled.
 - Wi-Fi antenna (IPEX): glued against the right wall, its last 60 mm left free.
 - Speaker: its two wires are the only thing that crosses the chamber, by a Ø5 hole sealed afterwards.
   They go to the **speaker output of the AMP Pro**, on the lower tray: the same green 6-pin screw terminal

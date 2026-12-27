@@ -160,7 +160,8 @@ const WATCHDOG_TRIGGER: u32 = 1 << 31;
 /// the flashing tools also reboot through the watchdog, and their resets must not count.
 const ARMED_SCRATCH: usize = 1;
 const ARMED_MAGIC: u32 = 0x4d45_4c4f;
-/// Failed runs in a row, cleared once USB is configured. The bootrom uses scratch 4 to 7.
+/// Failed runs in a row, cleared once USB is configured. The bootrom uses scratch 4 to 7, and
+/// 0 and 1 on the way to its bootloader, which clears the armed mark.
 const STARTS_SCRATCH: usize = 2;
 
 #[embassy_executor::main]

@@ -969,8 +969,6 @@ export component AppWindow inherits Window {
             }
         }
         if root.off-day: WakeArea {
-            width: root.side;
-            height: root.side;
             touched => { root.wake(); }
         }
         if root.asleep: NightClock {

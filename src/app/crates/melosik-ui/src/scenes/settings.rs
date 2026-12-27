@@ -1,4 +1,4 @@
-//! The Settings and Language screens, and Now Playing with the waveform off.
+//! The Settings, Language and Turn off when idle screens, and Now Playing with the waveform off.
 
 use std::time::Duration;
 
@@ -9,12 +9,13 @@ use melosik_core::{
 
 use super::{Art, Scene, connected, model, now, scene, track, waveform};
 use crate::text::Lang;
-use crate::{LanguageData, Page, SettingsData};
+use crate::{IdleData, LanguageData, Page, SettingsData};
 
 /// A row of the page, by its name: its place depends on the rows above it and on the scroll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Setting {
     Night,
+    Idle,
     Volume,
     Waveform,
     Network,
@@ -26,7 +27,7 @@ pub(crate) enum Setting {
 
 /// The rows of each title, from top to bottom. Every place of a row is computed from it.
 pub(crate) const GROUPS: [&[Setting]; 4] = [
-    &[Setting::Night],
+    &[Setting::Night, Setting::Idle],
     &[Setting::Volume, Setting::Waveform],
     &[Setting::Network, Setting::Server, Setting::Player],
     &[Setting::Language, Setting::About],
@@ -87,6 +88,7 @@ pub(super) fn posted(language: Language) -> SettingsView {
         not_kept: None,
         night_theme: NightTheme::Amber,
         turn_off_when_idle: IdleDelay::default(),
+        ..SettingsView::default()
     }
 }
 
@@ -142,6 +144,10 @@ pub(super) fn all() -> Vec<Scene> {
         waveform: false,
         ..view
     };
+    let never = |view| SettingsView {
+        turn_off_when_idle: IdleDelay::Never,
+        ..view
+    };
     let warm = Some(Art::Warm);
     vec![
         shown("settings", Page::Settings, en(), warm),
@@ -191,6 +197,14 @@ pub(super) fn all() -> Vec<Scene> {
             language_text: Some(long_language()),
             ..shown("language-30", Page::Language, en(), warm)
         },
+        shown("idle", Page::IdleDelay, en(), warm),
+        shown("idle-fr", Page::IdleDelay, fr(), warm),
+        shown("idle-never", Page::IdleDelay, never(en()), warm),
+        shown("idle-never-fr", Page::IdleDelay, never(fr()), warm),
+        Scene {
+            idle_text: Some(long_idle()),
+            ..shown("idle-30", Page::IdleDelay, en(), warm)
+        },
         shown("now-waveform-off", Page::NowPlaying, off(en()), warm),
         shown("now-waveform-off-fr", Page::NowPlaying, off(fr()), warm),
     ]
@@ -206,6 +220,8 @@ pub(super) fn long_settings() -> SettingsData {
         device_group: "This device".into(),
         night: "Night display theme".into(),
         night_sub: "Softly dimmed white".into(),
+        idle: "Turn off when nothing plays".into(),
+        idle_sub: "15 minutes".into(),
         waveform: "Playback progress waveform".into(),
         waveform_sub: "Plain bar when the waveform is off".into(),
         waveform_on: true,
@@ -230,5 +246,18 @@ fn long_language() -> LanguageData {
         french: "Français".into(),
         selected: 0,
         note: "Applies immediately. The music server is not restarted.".into(),
+    }
+}
+
+fn long_idle() -> IdleData {
+    IdleData {
+        title: "Turn off when nothing plays".into(),
+        one_minute: "After one minute".into(),
+        five_minutes: "After five minutes".into(),
+        quarter_hour: "After fifteen minutes".into(),
+        half_hour: "After thirty minutes".into(),
+        one_hour: "After one hour".into(),
+        never: "Never, always on".into(),
+        selected: 1,
     }
 }

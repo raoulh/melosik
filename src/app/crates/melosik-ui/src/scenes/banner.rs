@@ -19,12 +19,11 @@ const SHOWN: [(&str, &str, u8); 12] = [
     ("volume-night-preview-amber", "night-preview-amber", 42),
 ];
 
-pub(super) fn all(mut from: Vec<Scene>) -> Vec<Scene> {
+pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
     SHOWN
         .into_iter()
         .filter_map(|(name, source, volume)| {
-            let at = from.iter().position(|scene| scene.name == source)?;
-            let mut scene = from.swap_remove(at);
+            let mut scene = from.iter().find(|scene| scene.name == source)?.clone();
             scene.name = name;
             scene.model.apply(&UiUpdate::Volume(volume), T);
             scene.at = T;
@@ -39,7 +38,7 @@ mod tests {
 
     #[test]
     fn every_banner_scene_finds_the_screen_it_is_laid_over() {
-        let scenes = all(super::super::all());
+        let scenes = all(&super::super::all());
         assert_eq!(scenes.len(), SHOWN.len());
         for scene in scenes {
             assert!(scene.model.volume_shown(scene.at), "{}", scene.name);

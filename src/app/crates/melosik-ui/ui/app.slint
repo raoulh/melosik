@@ -4,8 +4,7 @@ import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_play
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import {
-    ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WakeArea,
-    WheelArea,
+    ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WheelArea,
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import {
@@ -13,8 +12,9 @@ import {
 } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
-import { LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
+import { IdleData, IdlePage, LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
 import { NightClock, NightColors, NightData, NightPreviewData, NightPreviewPage, NightThemeData, NightThemePage, NightTint } from "night.slint";
+import { OffClock, OffData } from "off.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 import { VolumeData, VolumePage } from "volume.slint";
@@ -23,7 +23,7 @@ import {
     FieldData, KeyboardData, KeyboardPage, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, TextProbe,
 } from "keyboard.slint";
 import { NameData, NameStage, PlayerNamePage } from "player_name.slint";
-import { Sheet, SheetChoice, SheetData, SheetIcon, SheetState, Toast, ToastData } from "sheet.slint";
+import { Sheet, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, Toast, ToastData } from "sheet.slint";
 import {
     ServerData, ServerIcon, ServerPage, ServerRow, ServerRowKind, ServerStage,
 } from "server.slint";
@@ -38,9 +38,9 @@ export {
     FieldData, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
     Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
-    QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData,
+    QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData, IdleData, OffData,
     NightData, NightThemeData, NightPreviewData, NightTint,
-    VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData, ServerData,
+    VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
     NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
     AboutData, AboutLine, InfoData, InfoPair, LicenceRow, LicencesData, LicenceText,
@@ -76,7 +76,7 @@ export component AppWindow inherits Window {
     // How much of the menu shows when it opens or closes in place.
     out property <float> menu-shade: root.menu-open ? 1 : 0;
     animate menu-shade {
-        duration: root.sliding || root.asleep || root.ringing ? 0ms : Theme.menu-fade-time;
+        duration: root.sliding || root.covered || root.ringing ? 0ms : Theme.menu-fade-time;
     }
     // The menu of an item, over any page.
     in property <bool> sheet-open;
@@ -86,7 +86,7 @@ export component AppWindow inherits Window {
     // How much of the sheet is up.
     out property <float> sheet-rise: root.sheet-open ? 1 : 0;
     animate sheet-rise {
-        duration: root.sliding || root.asleep || root.ringing ? 0ms : Theme.slide-time;
+        duration: root.sliding || root.covered || root.ringing ? 0ms : Theme.slide-time;
         easing: Theme.slide-easing;
     }
     callback sheet-up;
@@ -107,6 +107,7 @@ export component AppWindow inherits Window {
     callback sheet-row(int);
     callback sheet-close;
     callback sheet-retry;
+    callback sheet-more;
     // What the last action of a sheet came to. Its text stays while it fades.
     in property <ToastData> toast;
     out property <float> toast-shade: root.toast.shown ? 1 : 0;
@@ -157,14 +158,18 @@ export component AppWindow inherits Window {
     in property <LicenceText> licence;
     in-out property <length> licence-scroll;
     in property <LanguageData> language;
+    in property <IdleData> idle;
     in property <NightThemeData> night-theme;
     in property <NightPreviewData> night-preview;
     // The night clock covers the pages.
     in property <bool> asleep;
     // Nothing but a Clock is shown: the night one, or the day one in standby.
     in property <bool> at-rest;
-    // The player is off by day: the next touch only turns it on.
-    in property <bool> off-day;
+    // The player is off, by day or at night: the next touch only turns it on.
+    in property <bool> off;
+    in property <OffData> off-data;
+    // A Clock covers the pages: that of the night, or that of the player turned off.
+    out property <bool> covered: root.asleep || root.off;
     in property <NightData> night;
     in property <EditorData> editor;
     in property <RowSwipeData> alarm-swipe;
@@ -202,7 +207,7 @@ export component AppWindow inherits Window {
     }
     // The first start: once nothing else asks for the screen.
     property <bool> network-wanted: root.network.wanted && root.page == Page.clock
-        && !root.menu-open && !root.sliding && !root.ringing && !root.asleep;
+        && !root.menu-open && !root.sliding && !root.ringing && !root.covered;
     changed network-wanted => {
         if (self.network-wanted) {
             root.open(Page.network);
@@ -210,12 +215,12 @@ export component AppWindow inherits Window {
     }
     // What the screen needs from the service: 0 nothing, 1 its state, 2 the networks in range.
     // A search would disturb the stream of an alarm; the state still tells the end of a join.
-    property <int> network-needed: root.asleep ? 0
+    property <int> network-needed: root.covered ? 0
         : root.page == Page.network || root.network.first ? (root.ringing ? 1 : 2)
         : root.page == Page.settings || root.page == Page.about || root.page == Page.network-info ? 1 : 0;
     // The last one asked, kept on the frames of a slide. Sleep and an alarm end the slide.
     property <int> network-asked;
-    property <int> network-watch: root.sliding && !root.asleep && !root.ringing
+    property <int> network-watch: root.sliding && !root.covered && !root.ringing
         ? root.network-asked : root.network-needed;
     changed network-watch => {
         if (root.network-watch != root.network-asked) {
@@ -240,12 +245,12 @@ export component AppWindow inherits Window {
     // Whether the keyboard moves its cursor with the knob.
     in property <bool> keyboard-knob;
     property <bool> knob-taken: root.alarm-volume.knob || root.keyboard-knob
-        || (root.page == Page.night-preview && !root.ringing && !root.asleep);
+        || (root.page == Page.night-preview && !root.ringing && !root.covered);
     // The preview is looked at without being touched: for this long after the last use it must
     // neither dim nor give way to the night clock. The night policy sees these as touches.
     property <int> preview-hold-s: 300;
     property <int> preview-unused-s;
-    property <bool> preview-up: root.page == Page.night-preview && !root.asleep;
+    property <bool> preview-up: root.page == Page.night-preview && !root.covered;
     // Apart from `now`: any change to that struct would ask for a frame, even at night.
     in property <bool> volume-shown;
     property <bool> night-colors: root.asleep || (root.preview-up && !root.ringing);
@@ -269,7 +274,9 @@ export component AppWindow inherits Window {
         && ((root.page == Page.now-playing && root.now.state == NowState.loading
                 && !root.now.error-shown)
             || (root.page == Page.browse && root.browse-data.state == BrowseState.loading
-                && !root.browse-data.banner && !root.browse-head.shown)
+                && !root.browse-data.banner
+                && (!root.browse-head.shown || root.browse-data.slow))
+            || (root.page == Page.queue && root.queue-data.slow && !root.queue-data.banner)
             || (root.page == Page.server && root.server.stage == ServerStage.state
                 && root.server.icon == ServerIcon.spinner)
             || (root.page == Page.network && root.network.stage == NetworkStage.state
@@ -278,11 +285,11 @@ export component AppWindow inherits Window {
     property <bool> picker-spinner: root.picker-on && root.pick-data.state == BrowseState.loading
         && !root.pick-data.banner;
     property <bool> sheet-spinner: root.sheet-open && root.sheet-rise >= 1 && !root.sheet.modes
-        && root.sheet.state == SheetState.waiting;
+        && (root.sheet.state == SheetState.waiting || root.sheet.more == SheetMore.waiting);
     // About a turn a second. Between two steps nothing asks for a frame.
     Timer {
         interval: 90ms;
-        running: !Spin.held && !root.asleep && !root.ringing
+        running: !Spin.held && !root.covered && !root.ringing
             && (root.page-spinner || root.picker-spinner || root.sheet-spinner);
         triggered => { Spin.step = mod(Spin.step + 1, Spin.steps); }
     }
@@ -311,6 +318,7 @@ export component AppWindow inherits Window {
     callback pick-open(int);
     callback pick-back;
     callback pick-retry;
+    callback pick-slow;
     callback pick-scrolled(int, int);
     in property <QueueData> queue-data;
     in property <[QueueRow]> queue-rows;
@@ -354,6 +362,7 @@ export component AppWindow inherits Window {
     callback toggle-waveform;
     // 0 English, 1 French.
     callback choose-language(int);
+    callback choose-idle(int);
     callback open-licence(int);
     callback choose-night-theme(NightTint);
     callback preview-night-theme(NightTint);
@@ -361,6 +370,7 @@ export component AppWindow inherits Window {
     // A touch by day, at most one a second, and the one that wakes the night clock.
     callback touched;
     callback wake;
+    callback turn-off;
     callback editor-back;
     callback editor-ok;
     // A ▲▼ key held (field 0 the hour, 1 the minute; delta ±1), then let go.
@@ -435,6 +445,7 @@ export component AppWindow inherits Window {
     // The night may start or end while a Clock is up.
     changed asleep => { root.show-clock(); }
     changed at-rest => { root.show-clock(); }
+    changed off => { root.show-clock(); }
     // Whatever was left open, the touch that wakes the screen finds the Clock.
     function show-clock() {
         if root.at-rest {
@@ -445,7 +456,7 @@ export component AppWindow inherits Window {
                 root.editor-back();
             }
             // The night clock covers the preview, which is still there once woken.
-            if root.page == Page.night-preview && root.asleep {
+            if root.page == Page.night-preview && root.asleep && !root.off {
                 root.end-slide();
             } else {
                 root.choose(Page.clock);
@@ -461,6 +472,7 @@ export component AppWindow inherits Window {
     callback browse-back;
     callback browse-toggle;
     callback browse-retry;
+    callback browse-slow;
     callback browse-scrolled(int, int);
     callback queue-play(int);
     callback queue-retry;
@@ -479,6 +491,8 @@ export component AppWindow inherits Window {
     callback queue-touched;
     // The server never told the queue an edit was to give.
     callback queue-overdue;
+    // The queue shown waits for long.
+    callback queue-slow;
     // The queue has given up a wait: what depended on it may follow.
     callback queue-gave-up;
     callback queue-clear-cancel;
@@ -554,7 +568,7 @@ export component AppWindow inherits Window {
 
         // Hidden at night: what changes on the pages, a track or its time, redraws nothing.
         ActivityArea {
-            visible: !root.asleep;
+            visible: !root.covered;
             touched => {
                 root.preview-unused-s = 0;
                 root.touched();
@@ -682,6 +696,7 @@ export component AppWindow inherits Window {
                 width: root.side;
                 height: root.side;
                 data: root.queue-data;
+                still: root.menu-open || root.ringing || root.sliding || root.sheet-open;
                 rows: root.queue-rows;
                 first: root.queue-first;
                 backdrop: root.backdrop;
@@ -749,6 +764,7 @@ export component AppWindow inherits Window {
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
                 open-night => { root.open(Page.night-theme); }
+                open-idle => { root.open(Page.idle-delay); }
                 open-language => { root.open(Page.language); }
                 open-about => { root.open(Page.about); }
                 open-volume => {
@@ -770,6 +786,17 @@ export component AppWindow inherits Window {
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
                 choose(i) => { root.choose-language(i); }
+            }
+            if root.holds(Page.idle-delay): IdlePage {
+                visible: root.seen(Page.idle-delay);
+                x: root.x-of(Page.idle-delay);
+                width: root.side;
+                height: root.side;
+                data: root.idle;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose(i) => { root.choose-idle(i); }
             }
             if root.holds(Page.about): AboutPage {
                 visible: root.seen(Page.about);
@@ -1006,6 +1033,10 @@ export component AppWindow inherits Window {
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 close => { root.close-menu(); }
+                turn-off => {
+                    root.close-menu();
+                    root.turn-off();
+                }
                 choose(page) => {
                     if page == Page.settings {
                         root.settings-scroll = 0;
@@ -1049,6 +1080,7 @@ export component AppWindow inherits Window {
                     still: root.sheet-rise < 1;
                     close => { root.sheet-close(); }
                     retry => { root.sheet-retry(); }
+                    more-tapped => { root.sheet-more(); }
                     key-tapped(i) => { root.sheet-key(i); }
                     row-tapped(i) => { root.sheet-row(i); }
                 }
@@ -1060,10 +1092,7 @@ export component AppWindow inherits Window {
                 data: root.toast;
             }
         }
-        if root.off-day: WakeArea {
-            touched => { root.wake(); }
-        }
-        if root.asleep: NightClock {
+        if root.asleep && !root.off: NightClock {
             data: root.night;
             dead: root.ringing;
             touched => { root.wake(); }
@@ -1072,6 +1101,10 @@ export component AppWindow inherits Window {
                     root.stop-alarm();
                 }
             }
+        }
+        if root.off: OffClock {
+            data: root.off-data;
+            touched => { root.wake(); }
         }
         // Above everything else: the alarm is answered before anything on the page.
         if root.ringing: RingingScreen {

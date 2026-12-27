@@ -3,11 +3,14 @@
 use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
-use melosik_alarm::{AlarmAction, AlarmConfig, AlarmInput, LocalAlarm, Saved, Scheduler};
+use melosik_alarm::{AlarmAction, AlarmConfig, AlarmInput, LocalAlarm, Saved, Scheduler as Device};
 use melosik_core::{AlarmSpec, LmsAlarm};
 
 use AlarmAction::{Persist, PlayLocal, Ringing, StopLocal};
 use AlarmInput::{Boot, Player, Server, Snooze, Stop, Synced, Tick};
+
+mod bench;
+use bench::Scheduler;
 
 const MIN: Duration = Duration::from_secs(60);
 const DELAY: Duration = Duration::from_secs(30);

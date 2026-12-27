@@ -11,7 +11,9 @@ use std::{fs, io};
 use jiff::Zoned;
 use melosik_config::{Config, store};
 use melosik_core::alarm::SnoozeEnd;
-use melosik_core::{AmbientView, Glow, Night, NightRules, Ringing, UiUpdate, fade};
+use melosik_core::{
+    AmbientView, FULL_PERCENT, Glow, Night, NightMode, NightRules, Ringing, UiUpdate, fade,
+};
 use melosik_hal::Backlight;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
@@ -90,30 +92,39 @@ impl Activity {
     }
 }
 
+/// What the config alone says, before any choice of the user.
 pub fn rules(config: &Config) -> NightRules {
     let night = &config.night;
+    let sensor = config.light_sensor.is_some();
     let hold = Duration::from_secs(u64::from(night.hold_s));
     let poll = config.light_sensor.as_ref().map_or(Duration::ZERO, |s| {
         Duration::from_millis(u64::from(s.poll_ms))
     });
-    // The config checks that both are readings a sensor can give: no loss that matters.
+    // The config checks that these are readings a sensor can give: no loss that matters.
     #[allow(clippy::cast_possible_truncation)]
-    let (dark_lux, light_lux) = (night.dark_lux as f32, night.light_lux as f32);
+    let [dark_lux, light_lux, bright_lux] =
+        [night.dark_lux, night.light_lux, night.bright_lux].map(|lux| lux as f32);
+    let min_percent = config.backlight.as_ref().map_or(0, |b| b.min_percent);
     NightRules {
+        mode: if sensor {
+            NightMode::Room
+        } else {
+            NightMode::Hours
+        },
         dark_lux,
         light_lux,
+        bright_lux,
         hold,
         silence: hold.max(poll * READS_MISSED),
-        first_wait: if config.light_sensor.is_some() {
-            FIRST_WAIT
-        } else {
-            Duration::ZERO
-        },
+        first_wait: if sensor { FIRST_WAIT } else { Duration::ZERO },
         from: night.from.minutes,
         to: night.to.minutes,
         idle: Duration::from_secs(u64::from(night.idle_s)),
-        min_percent: config.backlight.as_ref().map_or(0, |b| b.min_percent),
+        day_percent: FULL_PERCENT,
+        night_percent: min_percent,
+        min_percent,
         max_percent: night.max_percent,
+        follow: sensor,
     }
 }
 
@@ -141,6 +152,10 @@ fn view(night: &Night) -> AmbientView {
 
 /// What the night follows. A sender that is gone leaves its last value.
 pub struct Senses {
+    /// The config and the choices of the user put together.
+    pub rules: watch::Receiver<NightRules>,
+    /// The level a slider asks for, see [`melosik_core::UiCommand::PreviewLight`].
+    pub preview: watch::Receiver<Option<u8>>,
     pub lux: watch::Receiver<Option<f32>>,
     pub ringing: watch::Receiver<Option<Ringing>>,
     /// True in standby.
@@ -151,9 +166,9 @@ pub struct Senses {
     pub power: mpsc::Sender<PowerPress>,
 }
 
-/// `keep` gets the backlight reached after each change between day and night.
+/// `keep` gets the level the next start should light: once a change between day and night is
+/// reached, and when the user chooses another one.
 pub async fn run(
-    rules: NightRules,
     senses: Senses,
     backlight: Option<Box<dyn Backlight>>,
     now: impl Fn() -> Zoned,
@@ -161,6 +176,8 @@ pub async fn run(
     keep: impl Fn(u8),
 ) {
     let Senses {
+        mut rules,
+        mut preview,
         mut lux,
         mut ringing,
         mut standby,
@@ -169,17 +186,20 @@ pub async fn run(
         power,
     } = senses;
     let start = Instant::now();
-    let mut night = Night::new(rules);
+    let mut night = Night::new(*rules.borrow_and_update());
     let mut dimmer = backlight.map(Dimmer::new);
     let mut ticks = interval(TICK);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let (mut lux_open, mut ringing_open) = (true, true);
     let (mut standby_open, mut snoozed_open) = (true, true);
+    let (mut rules_open, mut preview_open) = (true, true);
     night.standby(*standby.borrow_and_update());
     night.snooze(start.elapsed(), snoozed.borrow_and_update().is_some());
     let mut shown = None;
+    let mut told = None;
     let mut kept = None;
     loop {
+        let mut chosen = false;
         let due = dimmer.as_ref().and_then(|d| d.due(night.glow()?));
         // A touch comes after them: it means something else once the alarm rings or is snoozed.
         tokio::select! {
@@ -217,6 +237,19 @@ pub async fn run(
                     tracing::warn!("power: busy, touch dropped");
                 }
             }
+            // After the touch that came with it: a level asked on a screen still asleep is lost.
+            changed = rules.changed(), if rules_open => match changed {
+                Ok(()) => {
+                    let new = *rules.borrow_and_update();
+                    chosen = levels(night.rules()) != levels(&new);
+                    night.set_rules(start.elapsed(), new);
+                }
+                Err(_) => rules_open = false,
+            },
+            changed = preview.changed(), if preview_open => match changed {
+                Ok(()) => night.preview(start.elapsed(), *preview.borrow_and_update()),
+                Err(_) => preview_open = false,
+            },
             _ = ticks.tick() => if let Some(dimmer) = &mut dimmer {
                 dimmer.hold().await;
             },
@@ -230,16 +263,35 @@ pub async fn run(
             tracing::info!(?view, "night");
             post(ambient(&night));
         }
+        let now = night.night();
+        if told != now
+            && let Some(now) = now
+        {
+            told = Some(now);
+            tracing::info!(night = now.night, by = ?now.said_by, "night");
+            post(UiUpdate::Night(now));
+        }
         if let (Some(dimmer), Some(glow)) = (&mut dimmer, night.glow()) {
             dimmer.toward(glow).await;
+            let Some(resting) = night.resting_level() else {
+                continue;
+            };
             // A touch or a ring at night is not what the next start should light.
-            let steady = dimmer.level == Some(glow.percent) && !glow.at_once;
-            if steady && kept != night.night() {
-                kept = night.night();
-                keep(glow.percent);
+            let steady = dimmer.level == Some(resting) && !glow.at_once;
+            let is_night = now.map(|n| n.night);
+            if chosen || (steady && kept != is_night) {
+                keep(resting);
+            }
+            if steady {
+                kept = is_night;
             }
         }
     }
+}
+
+/// What the user chose of the light, as opposed to when the night shows.
+fn levels(rules: &NightRules) -> (u8, u8, bool) {
+    (rules.day(), rules.night(), rules.follow)
 }
 
 fn minute_of_day(now: &Zoned) -> u16 {

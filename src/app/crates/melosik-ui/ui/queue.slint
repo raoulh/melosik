@@ -31,6 +31,8 @@ export struct QueueData {
     state-title: string,
     state-sub: string,
     state-action: string,
+    // Loading, for so long that the server is said slow.
+    slow: bool,
     banner: bool,
     banner-title: string,
     banner-sub: string,
@@ -180,6 +182,8 @@ component QueueRowView inherits HoldTap {
 // Opaque, so that it covers the pages that slide underneath.
 export component QueuePage inherits Rectangle {
     in property <QueueData> data;
+    // Under an opaque overlay, or on a slide: nothing may move of its own.
+    in property <bool> still;
     in property <[QueueRow]> rows;
     // Index of `rows[0]`, apart from `data` so a scroll does not set the whole screen.
     in property <int> first;
@@ -445,11 +449,18 @@ export component QueuePage inherits Rectangle {
     if root.data.state == QueueState.loading: Rectangle {
         y: Theme.row-top;
         height: root.height - Theme.row-top;
-        for i in 6: SkeletonQueueRow {
+        // The rows below the third leave their place to the spinner.
+        for i in root.data.slow && !root.data.banner ? 3 : 6: SkeletonQueueRow {
             y: i * Theme.row-pitch;
             height: Theme.row-h;
             step: i;
         }
+    }
+    if root.data.slow && !root.data.banner && !root.still: StatePanel {
+        y: Theme.pl-loading-top;
+        width: parent.width;
+        spinner: true;
+        subtitle: root.data.state-sub;
     }
 
     if root.data.state == QueueState.empty || root.data.state == QueueState.error: StatePanel {

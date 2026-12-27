@@ -8,14 +8,14 @@ use slint::{Rgb8Pixel, SharedPixelBuffer};
 
 const S: fn(u64) -> Duration = Duration::from_secs;
 
-const TINTS: [(&str, Rgb8Pixel); 3] = [
+pub(super) const TINTS: [(&str, Rgb8Pixel); 3] = [
     ("night-amber", Rgb8Pixel::new(0xb8, 0x74, 0x1a)),
     ("night-white", Rgb8Pixel::new(0x8a, 0x8a, 0x8a)),
     ("night-red", Rgb8Pixel::new(0xb8, 0x1c, 0x1c)),
 ];
 
 /// Between black and `tint`, the edges of the glyphs included.
-fn shade_of(p: Rgb8Pixel, tint: Rgb8Pixel) -> bool {
+pub(super) fn shade_of(p: Rgb8Pixel, tint: Rgb8Pixel) -> bool {
     let near = |a: u8, b: u8, c: u8, d: u8| {
         (i32::from(a) * i32::from(b) - i32::from(c) * i32::from(d)).abs() <= 3 * 255
     };
@@ -156,6 +156,8 @@ fn standby_by_day_finds_the_clock_whatever_was_open() {
         "delete",
         "name",
         "album-menu",
+        "album-menu-more",
+        "now-menu-more",
         SLIDING,
     ] {
         let (ui, model, sink) = match name {
@@ -164,7 +166,7 @@ fn standby_by_day_finds_the_clock_whatever_was_open() {
         };
         let sheet = ui.as_weak();
         ui.on_sheet_close(move || sheet.unwrap().set_sheet_open(false));
-        assert_eq!(ui.get_sheet_open(), name == "album-menu");
+        assert_eq!(ui.get_sheet_open(), name.contains("-menu"));
         shows(&ui, &model, AmbientView::DayClock);
         assert!(!ui.get_asleep(), "{name}: the day Clock is not covered");
         assert_eq!(ui.get_page(), Page::Clock, "{name}");

@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use melosik_core::PlayMode;
+
 use super::*;
 
 mod edits;
@@ -45,6 +47,7 @@ pub(crate) fn playing(index: u32, tracks: u32, stamp: f64) -> NowPlaying {
     NowPlaying {
         index: Some(index),
         tracks,
+        mode: PlayMode::Play,
         playlist_timestamp: Some(stamp),
         ..NowPlaying::default()
     }
@@ -277,16 +280,128 @@ fn a_failed_page_waits_for_a_retry_or_a_scroll() {
     let (t, _) = sent(q.next_command());
     q.answer(LmsAnswer {
         ticket: t,
-        result: Err(LmsFailure::Expired),
+        result: Err(LmsFailure::Busy),
     });
     assert_eq!(q.status(), Status::Ready);
-    assert_eq!(q.failure(), Some(&LmsFailure::Expired));
+    assert_eq!(q.failure(), Some(&LmsFailure::Busy));
     assert!(q.next_command().is_none());
     q.set_window(150, 8);
     assert!(q.next_command().is_none());
     q.set_window(400, 8);
     assert!(q.failure().is_none());
     assert!(q.next_command().is_some());
+}
+
+/// Answers the page just asked as a server too slow does.
+fn late(q: &mut Queue, failure: LmsFailure) -> LmsAction {
+    let (ticket, action) = sent(q.next_command());
+    let result = Err(failure);
+    assert!(q.answer(LmsAnswer { ticket, result }));
+    action
+}
+
+#[test]
+fn a_page_the_server_is_too_slow_to_give_is_asked_twice_more() {
+    let mut q = Queue::new();
+    q.enter();
+    assert_eq!(late(&mut q, LmsFailure::TimedOut), asked(0));
+    assert_eq!(q.status(), Status::Loading);
+    assert_eq!(late(&mut q, LmsFailure::Expired), asked(0));
+    assert_eq!(q.status(), Status::Loading);
+    assert_eq!(late(&mut q, LmsFailure::TimedOut), asked(0));
+    assert_eq!(q.status(), Status::Error(LmsFailure::TimedOut));
+    assert!(q.next_command().is_none());
+
+    // Asked by the user, it has its two more times again.
+    q.retry();
+    late(&mut q, LmsFailure::TimedOut);
+    late(&mut q, LmsFailure::TimedOut);
+    assert_eq!(q.status(), Status::Loading);
+    let (t, _) = sent(q.next_command());
+    assert!(q.answer(reply(t, page(0, 1000, Some(0)))));
+
+    // A page that came ends the count of those before it.
+    q.set_window(150, 8);
+    late(&mut q, LmsFailure::TimedOut);
+    late(&mut q, LmsFailure::TimedOut);
+    assert_eq!(q.failure(), None);
+    late(&mut q, LmsFailure::TimedOut);
+    assert_eq!(q.failure(), Some(&LmsFailure::TimedOut));
+}
+
+#[test]
+fn a_page_read_ahead_is_not_asked_more_of_a_slow_server() {
+    let mut q = Queue::new();
+    q.prepare();
+    q.now_playing(&playing(0, 6, 1.0));
+    late(&mut q, LmsFailure::TimedOut);
+    assert!(q.next_command().is_none());
+    // Opened, the page is asked anew.
+    q.enter();
+    assert!(q.next_command().is_some());
+}
+
+#[test]
+fn a_page_nobody_waits_for_is_taken_back_and_a_command_is_not() {
+    let reading = || {
+        let mut q = opened(0, 1000);
+        assert_eq!(q.take_left(), None);
+        q.set_window(150, 8);
+        let (t, _) = sent(q.next_command());
+        (q, t)
+    };
+    let (mut q, t) = reading();
+    q.leave();
+    assert_eq!(q.take_left(), Some(UiCommand::Drop(t)));
+    assert_eq!(q.take_left(), None);
+
+    // A tap on a row does not wait behind the page.
+    let (mut q, t) = reading();
+    let (play, _) = sent(q.play(2));
+    assert_eq!(q.take_left(), Some(UiCommand::Drop(t)));
+    // The playlist changes, then the page is left: the tap still counts.
+    q.now_playing(&playing(0, 1000, 2.0));
+    assert_eq!(q.take_left(), None);
+    q.leave();
+    assert_eq!(q.take_left(), None, "{play:?}");
+
+    let (mut q, t) = reading();
+    q.now_playing(&playing(0, 1000, 2.0));
+    assert_eq!(q.take_left(), Some(UiCommand::Drop(t)));
+
+    // An edit goes on, whatever is shown.
+    let mut q = opened(0, 6);
+    assert!(q.hold(2));
+    sent(q.remove_held());
+    q.leave();
+    assert_eq!(q.take_left(), None);
+}
+
+#[test]
+fn a_page_read_ahead_is_kept_when_now_playing_is_left() {
+    let mut q = Queue::new();
+    q.prepare();
+    q.now_playing(&playing(0, 6, 1.0));
+    let (t, _) = sent(q.next_command());
+    q.leave();
+    assert_eq!(q.take_left(), None);
+    assert!(q.answer(reply(t, page(0, 6, Some(0)))));
+}
+
+#[test]
+fn only_the_page_shown_waits_for_its_rows() {
+    let mut q = Queue::new();
+    assert!(!q.waits());
+    q.prepare();
+    assert!(!q.waits());
+    q.enter();
+    assert!(q.waits());
+    q.apply(&UiUpdate::Network(false));
+    assert!(!q.waits(), "nothing is asked without a network");
+    q.apply(&UiUpdate::Network(true));
+    let (t, _) = sent(q.next_command());
+    q.answer(reply(t, page(0, 6, None)));
+    assert!(!q.waits());
 }
 
 #[test]

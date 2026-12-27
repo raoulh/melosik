@@ -39,7 +39,7 @@ use browse_screen::Then;
 use covers::Arrived;
 use editor::{Field, REPEAT_TICK, Repeat};
 use melosik_core::{
-    CommandSink, CoverRef, Lane, Language, LmsAnswer, LmsReply, NightTheme, QueueSaved,
+    CommandSink, CoverRef, IdleDelay, Lane, Language, LmsAnswer, LmsReply, NightTheme, QueueSaved,
     ServerCommand, SettingChange, UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
@@ -101,13 +101,15 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_settings(model.settings_view(at));
     keyboard_screen::show(ui, model, at);
     ui.set_language(model.language_view());
+    ui.set_idle(model.idle_view());
     about_screen::show(ui, model);
     ui.set_night_theme(model.night_theme_view());
     show_preview(ui, model);
     ui.set_night(model.night_view(wall));
     ui.set_asleep(model.asleep());
     ui.set_at_rest(model.at_rest());
-    ui.set_off_day(model.off_by_day());
+    ui.set_off_data(model.off_view(wall));
+    ui.set_off(model.off());
     let mut editor = model.editor_view(at);
     editor.days = kept_rows(ui.get_editor().days, editor.days);
     if !editor.open {
@@ -417,6 +419,19 @@ pub fn wire_commands(
             _ => Language::French,
         };
         let _ = s.send(UiCommand::Setting(SettingChange::Language(language)));
+    });
+    let s = sink.clone();
+    ui.on_choose_idle(move |row| {
+        let delay = usize::try_from(row)
+            .ok()
+            .and_then(|i| IdleDelay::ALL.get(i));
+        if let Some(delay) = delay {
+            let _ = s.send(UiCommand::Setting(SettingChange::TurnOffWhenIdle(*delay)));
+        }
+    });
+    let s = sink.clone();
+    ui.on_turn_off(move || {
+        let _ = s.send(UiCommand::Standby(true));
     });
     let s = sink.clone();
     ui.on_choose_night_theme(move |tint| {
@@ -906,10 +921,13 @@ impl Screens {
         if plays_next {
             open.plays_next(ui);
         }
-        let busy = self.queue.borrow().takes_no_act(open.on_row());
+        let (busy, spot) = {
+            let queue = self.queue.borrow();
+            (queue.takes_no_act(open.on_row()), queue.spot())
+        };
         open.set_busy(ui, busy);
         if let Some(change) = change {
-            open.queue_changed(ui, change, item);
+            open.queue_changed(ui, change, item, spot);
         }
         open.queue_counted(ui, total);
         drop(open);
@@ -1112,10 +1130,7 @@ pub fn show_scene(
         render::advance_clock(Duration::from_secs(1));
     }
     let sides = cover_sizes(ui, width, height);
-    let covers = scene
-        .art
-        .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
-    set_cover(ui, covers.as_ref());
+    set_cover_pixels(ui, scene.art.and_then(|a| a.covers(sides)).as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
     scenes::modes::rest(ui, &scene.model);
     if let Some(midway) = scene.midway {
@@ -1166,6 +1181,9 @@ pub fn show_scene(
     }
     if let Some(language) = &scene.language_text {
         ui.set_language(language.clone());
+    }
+    if let Some(idle) = &scene.idle_text {
+        ui.set_idle(idle.clone());
     }
     if let Some(volume) = &scene.volume_text {
         ui.set_alarm_volume(volume.clone());
@@ -1329,6 +1347,7 @@ mod tests {
     mod keyboard_press;
     mod keyboard_slide;
     mod network;
+    mod off;
     mod pick;
     mod playlist;
     mod preview;
@@ -1394,35 +1413,70 @@ mod tests {
         }
     }
 
-    /// Every scene renders at every size; the square viewport is centered and the bands
-    /// around it stay black.
-    #[test]
-    fn every_scene_renders_at_every_size() {
+    /// Every scene renders at `SIZES[size]`; the square viewport is centered and the bands
+    /// around it stay black. `part`: which quarter of the scenes.
+    fn every_scene_renders(size: usize, part: usize) {
+        let (w, h) = SIZES[size];
         let ui = offscreen_window().unwrap();
-        for scene in scenes::all() {
-            for (w, h) in SIZES {
-                let cap = capture_scene(&ui, &scene, w, h).unwrap();
-                assert_eq!(cap.pixels.len(), (w * h) as usize);
-                let side = w.min(h);
-                let (x0, y0) = ((w - side) / 2, (h - side) / 2);
-                let lit = cap.pixels.iter().filter(|p| luma(**p) > 0).count();
-                // The preview is the night clock, black around it.
-                let night =
-                    !ui.get_ringing() && (ui.get_asleep() || ui.get_page() == Page::NightPreview);
-                let least = if night { 100 } else { 4 };
-                assert!(
-                    lit > (side * side / least) as usize,
-                    "{} {w}x{h}",
-                    scene.name
-                );
-                if x0 > 0 {
-                    assert_eq!(luma(cap.pixel(x0 / 2, h / 2)), 0, "{} {w}x{h}", scene.name);
-                }
-                if y0 > 0 {
-                    assert_eq!(luma(cap.pixel(w / 2, y0 / 2)), 0, "{} {w}x{h}", scene.name);
-                }
+        for scene in scenes::all().iter().skip(part).step_by(4) {
+            let cap = capture_scene(&ui, scene, w, h).unwrap();
+            assert_eq!(cap.pixels.len(), (w * h) as usize);
+            let side = w.min(h);
+            let (x0, y0) = ((w - side) / 2, (h - side) / 2);
+            // The preview is the night clock, black around it.
+            let night =
+                !ui.get_ringing() && (ui.get_asleep() || ui.get_page() == Page::NightPreview);
+            let least = (side * side / if night { 100 } else { 4 }) as usize;
+            if x0 > 0 {
+                assert_eq!(luma(cap.pixel(x0 / 2, h / 2)), 0, "{} {w}x{h}", scene.name);
             }
+            if y0 > 0 {
+                assert_eq!(luma(cap.pixel(w / 2, y0 / 2)), 0, "{} {w}x{h}", scene.name);
+            }
+            let black = slint::Rgb8Pixel::default();
+            let mut lit = cap.pixels.iter().filter(|p| **p != black);
+            assert!(lit.nth(least).is_some(), "{} {w}x{h}", scene.name);
         }
+    }
+
+    /// One test per size and quarter of the scenes.
+    macro_rules! every_scene_renders {
+        ($($name:ident: $size:literal),* $(,)?) => {
+            $(mod $name {
+                #[test]
+                fn part_1() {
+                    super::every_scene_renders($size, 0);
+                }
+
+                #[test]
+                fn part_2() {
+                    super::every_scene_renders($size, 1);
+                }
+
+                #[test]
+                fn part_3() {
+                    super::every_scene_renders($size, 2);
+                }
+
+                #[test]
+                fn part_4() {
+                    super::every_scene_renders($size, 3);
+                }
+            })*
+
+            #[test]
+            fn every_scene_renders_at_every_size() {
+                assert!([$($size),*].into_iter().eq(0..SIZES.len()));
+            }
+        };
+    }
+
+    every_scene_renders! {
+        every_scene_at_720x720: 0,
+        every_scene_at_480x480: 1,
+        every_scene_at_1080x1080: 2,
+        every_scene_at_1280x400: 3,
+        every_scene_at_800x480: 4,
     }
 
     #[test]
@@ -1726,6 +1780,7 @@ mod tests {
         for (row, page) in [
             (Setting::Language, Page::Language),
             (Setting::Night, Page::NightTheme),
+            (Setting::Idle, Page::IdleDelay),
             (Setting::Server, Page::Server),
             (Setting::Player, Page::PlayerName),
             (Setting::About, Page::About),
@@ -2001,7 +2056,7 @@ mod tests {
     fn the_list_scrolls_above_the_storage_banner() {
         use slint::platform::{PointerEventButton, WindowEvent};
         let (ui, _model, _sink) = alarms_with_sink("settings-not-kept");
-        let (x, y) = settings_row_as_is(&ui, Setting::Player);
+        let (x, y) = settings_row_as_is(&ui, Setting::Server);
         assert!(y > 598.0 && y < 720.0, "{y}");
         tap(&ui, x, y);
         assert_eq!(ui.get_page(), Page::Settings, "the banner covers the list");
@@ -2012,12 +2067,12 @@ mod tests {
             button,
         });
         for step in 1..=10_u8 {
-            let position = at(560.0 - 30.0 * f32::from(step));
+            let position = at(560.0 - 40.0 * f32::from(step));
             ui.window()
                 .dispatch_event(WindowEvent::PointerMoved { position });
         }
         ui.window().dispatch_event(WindowEvent::PointerReleased {
-            position: at(260.0),
+            position: at(160.0),
             button,
         });
         render_capture(&ui, 720, 720).unwrap();

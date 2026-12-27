@@ -1,0 +1,56 @@
+{
+  "task": "SQ-144",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "off-by-day-only",
+      "file": "src/app/crates/melosik-ui/src/view.rs",
+      "old": "matches!(self.ambient, AmbientView::OffDay | AmbientView::OffNight)\n    }",
+      "new": "matches!(self.ambient, AmbientView::OffDay)\n    }",
+      "why": "A player turned off at night shows the Clock of a player that is on.",
+      "expect": [
+        "the_night_comes_and_goes_with_the_night_task"
+      ]
+    },
+    {
+      "id": "banner-over-the-off-view",
+      "file": "src/app/crates/melosik-ui/src/view.rs",
+      "old": "(!self.off() || self.ringing()) && self.volume_hide_at()",
+      "new": "self.volume_hide_at()",
+      "why": "A volume changed on another controller lights a banner on a player that is off.",
+      "expect": [
+        "no_volume_banner_shows_over_the_view_unless_an_alarm_rings"
+      ]
+    },
+    {
+      "id": "off-view-over-the-ring",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "            data: root.off-data;\n            touched => { root.wake(); }",
+      "new": "            z: 10;\n            data: root.off-data;\n            touched => { root.wake(); }",
+      "why": "An alarm rings behind the off view: no Stop on the screen.",
+      "expect": [
+        "an_alarm_rings_over_the_view_then_gives_it_back"
+      ]
+    },
+    {
+      "id": "touch-that-does-not-wake",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "            data: root.off-data;\n            touched => { root.wake(); }",
+      "new": "            data: root.off-data;\n            touched => { }",
+      "why": "The off view has no key: without its touch the screen cannot turn the player on.",
+      "expect": [
+        "the_whole_screen_takes_one_touch_that_only_wakes"
+      ]
+    },
+    {
+      "id": "pages-kept-under-the-off-view",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "changed off => { root.show-clock(); }",
+      "new": "changed off => { }",
+      "why": "A player turned off under the night Clock wakes on the preview of the night theme instead of the Clock.",
+      "expect": [
+        "a_player_turned_off_under_the_night_clock_wakes_on_the_clock"
+      ]
+    }
+  ]
+}

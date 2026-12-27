@@ -41,6 +41,8 @@ rotation = 0
 
 [backlight]
 path = "/sys/class/backlight/backlight"
+# The panel stays black under this.
+min_percent = 8
 
 [light_sensor]
 path = "/run/sensors/light"     # BH1750, linked by a udev rule: iio:deviceN follows probe order
@@ -50,6 +52,7 @@ path = "/run/sensors/light"     # BH1750, linked by a udev rule: iio:deviceN fol
 [night]
 dark_lux = 2.0
 light_lux = 6.0
+bright_lux = 200.0
 max_percent = 20
 
 [battery]
@@ -99,4 +102,5 @@ level = "info"
 
 [system]
 healthy_command = ["/usr/bin/rauc", "status", "mark-good"]
+clock_command = ["/usr/libexec/melosik/clock"]
 version_file = "/etc/melosik/version"

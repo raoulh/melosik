@@ -20,7 +20,36 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  # Says whether the PC already verified the head of the PR. If this job fails, green is empty
+  # and the two heavy jobs run.
+  pc-status:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: &read-status
+      contents: read
+      statuses: read
+    outputs:
+      green: ${{ steps.pc.outputs.green }}
+    env: &gate-env
+      GITHUB_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+    steps:
+      - &checkout-script
+        name: Checkout, this commit only
+        run: |
+          git init --quiet --object-format=sha256 --initial-branch=ci-checkout .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth 1 origin "$HEAD_SHA"
+          git checkout --quiet --detach "$HEAD_SHA"
+
+      - name: Result of the PC
+        id: pc
+        run: python3 -I bin/lib/pr_gate.py pc-status
+
   verify:
+    needs: pc-status
+    if: ${{ !cancelled() && needs.pc-status.outputs.green != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -159,6 +188,8 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   lms-bench:
+    needs: pc-status
+    if: ${{ !cancelled() && needs.pc-status.outputs.green != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -190,3 +221,20 @@ jobs:
             scratch/logs
           retention-days: 7
           if-no-files-found: ignore
+
+  # The only check the protection of main requires. GitHub takes a skipped job for a success, so
+  # this one always runs and judges the others itself.
+  merge-gate:
+    needs: [pc-status, verify, lms-bench]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: *read-status
+    env: *gate-env
+    steps:
+      - *checkout-script
+
+      - name: Decide
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 -I bin/lib/pr_gate.py decide

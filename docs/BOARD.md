@@ -101,6 +101,8 @@ task file goes to `archive/tasks/`.
 | [SQ-140](tasks/SQ-140.md) | Settings: one scrolling list under four titles | sq-140-settings-groups | SQ-133 | implementer | reviewer, ui-reviewer | 🔨 | G1-A; the rows that exist today, the next tasks add theirs |
 | [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: look at the animation of the off view (`docs/design/ui/round-16.html`), author name of About |
 | [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
+| [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: author name of About, scan of its QR code (point A1 of `docs/design/ui/round-11.html`) |
+| [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

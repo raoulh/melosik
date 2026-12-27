@@ -846,6 +846,42 @@ async fn the_menu_of_a_row_plays_plays_next_and_adds() {
     queue_is(&c, "play an album next", &[A, A, B, C, D, B, C, D], Some(0)).await;
 }
 
+/// The keys of the menu shown before LMS gives it: what they send is worked out from the row.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_keys_known_from_a_row_alone_play_play_next_and_add() {
+    let bench = bench();
+    let player = player(&bench, 47);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let (album, tracks) = bench_album(&c).await;
+    let known = |row: MenuItem| {
+        let menu = row.known_menu();
+        menu.unwrap_or_else(|| panic!("nothing known from {row:?}"))
+    };
+    let track = known(row(&c, &tracks, B).await);
+    let album = known(album);
+
+    run_known(&c, &track, KnownAction::Play).await;
+    queue_is(&c, "play a track", &[B], Some(0)).await;
+    mode_is(&c, "play a track", PlayMode::Play).await;
+
+    pause(&c).await;
+    run_known(&c, &album, KnownAction::AddToEnd).await;
+    queue_is(&c, "add an album", &[B, A, B, C, D], Some(0)).await;
+    run_known(&c, &track, KnownAction::PlayNext).await;
+    queue_is(&c, "play a track next", &[B, B, A, B, C, D], Some(0)).await;
+    run_known(&c, &track, KnownAction::AddToEnd).await;
+    queue_is(&c, "add a track", &[B, B, A, B, C, D, B], Some(0)).await;
+
+    run_known(&c, &album, KnownAction::Play).await;
+    queue_is(&c, "play an album", &[A, B, C, D], Some(0)).await;
+    mode_is(&c, "play an album", PlayMode::Play).await;
+    pause(&c).await;
+    run_known(&c, &album, KnownAction::PlayNext).await;
+    queue_is(&c, "play an album next", &[A, A, B, C, D, B, C, D], Some(0)).await;
+}
+
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn the_menu_of_a_queued_track_plays_moves_and_removes_it() {

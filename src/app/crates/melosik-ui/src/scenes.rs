@@ -35,8 +35,8 @@ use crate::browse_screen::ThumbPixels;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
-    AlarmRow, AlarmsData, ConfirmData, CoverPixels, CoverSides, DayPill, EditorData, LanguageData,
-    MenuData, NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData,
+    NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -91,22 +91,18 @@ impl Art {
     }
 
     /// The cover as the art thread hands it over.
-    pub fn covers(self, sides: CoverSides) -> Option<CoverPixels> {
-        static READY: Ready<(Art, CoverSides), Option<Derived>> = Ready::new();
+    pub fn covers(self, sides: crate::CoverSides) -> Option<crate::CoverPixels> {
+        static READY: Ready<(Art, crate::CoverSides), Option<Derived>> =
+            Ready(Mutex::new(Vec::new()));
         let derived = READY.get((self, sides), || {
-            let CoverSides {
-                cover,
-                card,
-                viewport,
-            } = sides;
-            art::derive(&self.render(600), cover, card, viewport)
+            art::derive(&self.render(600), sides.cover, sides.card, sides.viewport)
         });
-        Some(CoverPixels::from(derived.get()?.as_ref()?))
+        Some(crate::CoverPixels::from(derived.get()?.as_ref()?))
     }
 
     /// The same picture in a row or a cell of a list.
     pub fn thumb(self, side: u32) -> Option<ThumbPixels> {
-        static READY: Ready<(Art, u32), RgbImage> = Ready::new();
+        static READY: Ready<(Art, u32), RgbImage> = Ready(Mutex::new(Vec::new()));
         let image = READY.get((self, side), || self.render(side));
         let image = image.get()?;
         Some(ThumbPixels::clone_from_slice(
@@ -123,10 +119,6 @@ impl Art {
 struct Ready<K, V>(Mutex<Vec<(K, Arc<OnceLock<V>>)>>);
 
 impl<K: PartialEq, V> Ready<K, V> {
-    const fn new() -> Self {
-        Self(Mutex::new(Vec::new()))
-    }
-
     fn get(&self, key: K, make: impl FnOnce() -> V) -> Arc<OnceLock<V>> {
         // Made with the list unlocked: a thread only waits for the picture it asks for.
         let picture = {

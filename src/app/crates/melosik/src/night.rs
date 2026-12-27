@@ -4,7 +4,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
 use std::{fs, io};
 
@@ -44,6 +44,9 @@ pub struct Activity {
     pub(crate) seen: Notify,
     /// The same for the idle count.
     pub(crate) used: Notify,
+    pub(crate) uses: AtomicU32,
+    /// The uses the idle count knew of when it asked for the power off.
+    pub(crate) idle_at: AtomicU32,
     pub(crate) wakes: AtomicBool,
     by_button: AtomicBool,
     screenless: AtomicBool,
@@ -52,14 +55,14 @@ pub struct Activity {
 impl Activity {
     /// True when this touch only lights the screen and must do nothing else.
     pub fn touched(&self) -> bool {
-        self.used.notify_one();
+        self.count_use();
         self.seen.notify_one();
         self.wakes.load(Relaxed) && !self.screenless()
     }
 
     /// The standby button. It asks for the power itself: at most it lights the screen.
     pub fn button(&self, lights: bool) {
-        self.used.notify_one();
+        self.count_use();
         if lights {
             self.by_button.store(true, Relaxed);
             self.seen.notify_one();
@@ -69,7 +72,17 @@ impl Activity {
     /// With nothing to light, the first notch of the knob at night is a turn like the others.
     pub fn no_screen(&self) {
         self.screenless.store(true, Relaxed);
+        self.count_use();
+    }
+
+    fn count_use(&self) {
+        self.uses.fetch_add(1, Relaxed);
         self.used.notify_one();
+    }
+
+    /// The power off of the idle count is out of date: someone came while it waited its turn.
+    pub(crate) fn used_since_idle(&self) -> bool {
+        self.uses.load(Relaxed) != self.idle_at.load(Relaxed)
     }
 
     pub fn screenless(&self) -> bool {
@@ -163,7 +176,7 @@ pub async fn run(
     let (mut lux_open, mut ringing_open) = (true, true);
     let (mut standby_open, mut snoozed_open) = (true, true);
     night.standby(*standby.borrow_and_update());
-    night.snooze(snoozed.borrow_and_update().is_some());
+    night.snooze(start.elapsed(), snoozed.borrow_and_update().is_some());
     let mut shown = None;
     let mut kept = None;
     loop {
@@ -179,7 +192,10 @@ pub async fn run(
                 Err(_) => ringing_open = false,
             },
             changed = snoozed.changed(), if snoozed_open => match changed {
-                Ok(()) => night.snooze(snoozed.borrow_and_update().is_some()),
+                Ok(()) => {
+                    let on = snoozed.borrow_and_update().is_some();
+                    night.snooze(start.elapsed(), on);
+                }
                 Err(_) => snoozed_open = false,
             },
             changed = lux.changed(), if lux_open => match changed {

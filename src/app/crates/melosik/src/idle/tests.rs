@@ -5,6 +5,7 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 use super::*;
+use crate::power::{PowerOrder, Standby};
 
 const S: fn(u64) -> Duration = Duration::from_secs;
 
@@ -16,6 +17,7 @@ struct Bed {
     delay: watch::Sender<IdleDelay>,
     activity: Arc<Activity>,
     streams: Arc<AtomicBool>,
+    power: mpsc::Sender<PowerPress>,
     presses: mpsc::Receiver<PowerPress>,
     start: Instant,
     task: JoinSet<()>,
@@ -24,7 +26,11 @@ struct Bed {
 impl Bed {
     /// On, silent, and set to turn itself off after five minutes.
     fn new() -> Self {
-        let (power, presses) = mpsc::channel(1);
+        Self::with_queue(1)
+    }
+
+    fn with_queue(places: usize) -> Self {
+        let (power, presses) = mpsc::channel(places);
         let mut bed = Self {
             standby: watch::Sender::new(false),
             music: watch::Sender::new(false),
@@ -33,6 +39,7 @@ impl Bed {
             delay: watch::Sender::new(IdleDelay::default()),
             activity: Arc::default(),
             streams: Arc::default(),
+            power: power.clone(),
             presses,
             start: Instant::now(),
             task: JoinSet::new(),
@@ -60,6 +67,19 @@ impl Bed {
         let press = timeout(S(7200), self.presses.recv()).await.ok()?;
         assert_eq!(press, Some(PowerPress::Idle));
         Some(self.start.elapsed().as_secs())
+    }
+
+    /// The power off is asked, and its queue is read only after `then`.
+    async fn read_after(then: impl FnOnce(&Self)) -> Standby {
+        let bed = Self::with_queue(2);
+        bed.at(301).await;
+        then(&bed);
+        sleep(S(1)).await;
+        let shown = watch::Sender::new(false);
+        let mut standby = Standby::new(bed.presses, shown).with_activity(bed.activity);
+        standby.power.playing(false);
+        while timeout(S(1), standby.changed()).await.is_ok() {}
+        standby
     }
 
     fn ring(&self, on: bool) {
@@ -173,6 +193,39 @@ async fn never_is_never_until_another_delay_is_chosen() {
     bed.activity.touched();
     bed.delay.send_replace(IdleDelay::OneMinute);
     assert_eq!(bed.turned_off().await, Some(chosen + 60));
+}
+
+#[tokio::test(start_paused = true)]
+async fn someone_who_comes_before_the_power_off_is_read_finds_the_player_on() {
+    let mut unused = Bed::read_after(|_| ()).await;
+    assert_eq!(unused.to_send(), Some(PowerOrder::Off));
+    let mut touched = Bed::read_after(|bed| {
+        bed.activity.touched();
+    })
+    .await;
+    assert!(touched.power.is_on());
+    assert_eq!(touched.to_send(), None);
+    let mut pressed = Bed::read_after(|bed| {
+        bed.activity.button(false);
+        bed.power.try_send(PowerPress::Toggle).unwrap();
+    })
+    .await;
+    assert!(!pressed.power.is_on(), "the button turns it off, not on");
+    assert_eq!(pressed.to_send(), Some(PowerOrder::Off));
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_touch_that_kept_it_on_the_player_goes_off_a_delay_later() {
+    let bed = Bed::with_queue(2);
+    let shown = watch::Sender::new(false);
+    bed.at(301).await;
+    bed.activity.touched();
+    let mut standby = Standby::new(bed.presses, shown).with_activity(bed.activity);
+    standby.changed().await;
+    assert!(standby.power.is_on());
+    standby.changed().await;
+    assert!(!standby.power.is_on());
+    assert_eq!(bed.start.elapsed().as_secs(), 601);
 }
 
 #[tokio::test(start_paused = true)]

@@ -1,10 +1,13 @@
 //! The power of the player in LMS, and what the standby button asks of it.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use melosik_core::alarm::SnoozeEnd;
 use melosik_core::ui::Ringing;
 use tokio::sync::{mpsc, watch};
+
+use crate::night::Activity;
 
 /// How long a power command keeps the last word once LMS has taken it: LMS sends its status
 /// 1.3 s later, and one sent before may still come.
@@ -291,6 +294,7 @@ pub struct Standby {
     shown: watch::Sender<bool>,
     music: watch::Sender<bool>,
     alarm: Option<Alarm>,
+    activity: Arc<Activity>,
 }
 
 impl Default for Standby {
@@ -309,6 +313,7 @@ impl Standby {
             shown,
             music: watch::Sender::new(false),
             alarm: None,
+            activity: Arc::default(),
         }
     }
 
@@ -326,6 +331,11 @@ impl Standby {
         Self { music, ..self }
     }
 
+    /// Where someone who comes while [`PowerPress::Idle`] waits its turn is seen.
+    pub fn with_activity(self, activity: Arc<Activity>) -> Self {
+        Self { activity, ..self }
+    }
+
     /// Takes the next press, or returns when the alarm starts or ends: [`Self::to_send`] may
     /// then have something new.
     pub async fn changed(&mut self) {
@@ -337,7 +347,13 @@ impl Standby {
             }
         };
         tokio::select! {
-            Some(press) = self.presses.recv() => self.power.press(press),
+            Some(press) = self.presses.recv() => {
+                if press == PowerPress::Idle && self.activity.used_since_idle() {
+                    tracing::info!("power: someone is there, still on");
+                } else {
+                    self.power.press(press);
+                }
+            }
             () = alarm => {}
         }
         if self.phase() != AlarmPhase::Quiet {

@@ -83,11 +83,12 @@ pub fn spawn(
         ringing: parts.ringing.clone(),
         power: power.clone(),
         standby,
-        activity: parts.activity,
+        activity: parts.activity.clone(),
     };
     tasks.spawn(alarm::buttons(parts.inputs, parts.alarm, button, also));
     let standby = Standby::new(presses, in_standby)
         .with_alarm(parts.ringing, parts.snoozed)
-        .with_music(music);
+        .with_music(music)
+        .with_activity(parts.activity);
     (standby, power)
 }

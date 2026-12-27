@@ -1646,7 +1646,8 @@ drives the backlight. Keys: [config.md](config.md#night).
 - During a snooze, a first touch shows the Stop key instead: [Snooze on the Clock](#snooze-on-the-clock).
 - Without a screen, or once it has failed, the first notch changes the volume.
 - An alarm that rings goes over it: [alarm.md](alarm.md#screen-during-the-night). During the
-  second after its end, a touch or a notch on the night Clock does nothing.
+  second after its end, or after the end of its snooze, a touch or a notch on the night Clock does
+  nothing.
 - Its data (`NightData`) holds no playback state and the pages are hidden underneath: it is
   drawn once a minute, whatever plays, but for the volume banner, for 2 s after a volume
   change.
@@ -1698,7 +1699,7 @@ any other controller put it on and off.
   that puts it on counts as a touch; a press that puts it off does not. At night, after `idle_s`,
   a player put on by another controller leaves the night Clock.
 - An alarm rings over it as with the power on, and standby comes back after it. The touch that stops
-  the ring, and those of the second after it, do not turn the player on.
+  the ring or its snooze, and those of the second after it, do not turn the player on.
 - Without a screen, a notch of the knob in standby is a turn of the volume like the others.
 
 ### Turn off when idle
@@ -1718,7 +1719,8 @@ The player turns itself off when nothing has played and nobody has used it for a
 - A new delay applies to the count in progress. The touch that chose it starts the count again, so
   that a shorter delay never turns the player off under the finger.
 - The power off it asks for has a mark of its own, as it gives way to everything else
-  ([lms.md](lms.md#power)).
+  ([lms.md](lms.md#power)). It is dropped when a touch, a notch or a button came while it waited its
+  turn.
 - Without a screen there is no count: nothing would show that the player went off.
 
 ## Planned SPEC to Slint mapping

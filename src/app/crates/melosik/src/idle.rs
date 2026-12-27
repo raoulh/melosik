@@ -2,6 +2,7 @@
 //! Contract: docs/software/ui.md, "Turn off when idle".
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use melosik_core::alarm::SnoozeEnd;
@@ -43,6 +44,7 @@ impl Followed {
 pub async fn run(mut followed: Followed, streams: impl Fn() -> bool) {
     let started = Instant::now();
     let mut count = IdleCount::new(*followed.delay.borrow_and_update());
+    let mut uses = followed.activity.uses.load(Relaxed);
     loop {
         let now = started.elapsed();
         let holds = followed.holds();
@@ -52,6 +54,7 @@ pub async fn run(mut followed: Followed, streams: impl Fn() -> bool) {
             // Counted again whatever becomes of the press: one that is not followed is not
             // repeated at once.
             count.used(now);
+            followed.activity.idle_at.store(uses, Relaxed);
             if followed.power.try_send(PowerPress::Idle).is_err() {
                 tracing::warn!("too many power presses waiting: still on");
             }
@@ -67,7 +70,10 @@ pub async fn run(mut followed: Followed, streams: impl Fn() -> bool) {
         };
         tokio::select! {
             biased;
-            () = followed.activity.used.notified() => count.used(started.elapsed()),
+            () = followed.activity.used.notified() => {
+                uses = followed.activity.uses.load(Relaxed);
+                count.used(started.elapsed());
+            }
             Ok(()) = followed.standby.changed() => {}
             Ok(()) = followed.music.changed() => {}
             Ok(()) = followed.ringing.changed() => {}

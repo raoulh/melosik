@@ -1,13 +1,15 @@
 //! The power of the player: what LMS tells, what the standby button asks.
 
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 use futures_util::stream;
 use jiff::civil::date;
 use jiff::tz::TimeZone;
+use melosik_alarm::{AlarmConfig, Saved, Scheduler};
 use melosik_core::alarm::SnoozeEnd;
 use melosik_core::ui::{AmbientView, RingSound, Ringing};
-use melosik_core::{ButtonId, HalEvent, IdleDelay};
+use melosik_core::{ButtonId, HalEvent, IdleDelay, ServerAlarm, ServerAlarmState};
 use melosik_hal::{EventStream, InputSource};
 use melosik_testkit::fake::FakeBacklight;
 use tokio::task::JoinSet;
@@ -557,6 +559,78 @@ async fn the_alarm_hears_of_a_power_command_again_at_its_answer() {
     }
 }
 
+/// The 7:00 alarm rings here and on the server, a second after the power off of the idle count left.
+#[tokio::test(start_paused = true)]
+async fn an_alarm_that_starts_as_the_player_turns_itself_off_goes_on_ringing() {
+    let due = date(2026, 12, 16).at(7, 0, 0, 0);
+    let due = SystemTime::from(due.to_zoned(TimeZone::UTC).unwrap());
+    let after = |s| due + Duration::from_secs(s);
+    let server = |state| {
+        AlarmInput::ServerAlarm(Some(ServerAlarm {
+            state: Some(state),
+            ..ServerAlarm::default()
+        }))
+    };
+    for answered_late in [false, true] {
+        let alarm = LocalAlarm {
+            id: "a".into(),
+            time_s: 7 * 3600,
+            days: (0..7).collect(),
+            enabled: true,
+            repeat: true,
+            volume: None,
+            url: None,
+            station: None,
+            shuffle: None,
+        };
+        let saved = Saved {
+            alarms: vec![alarm],
+            ..Saved::default()
+        };
+        let cfg = AlarmConfig {
+            fallback_delay: Duration::from_secs(30),
+            catch_up_max: Duration::from_secs(600),
+            snooze: Duration::from_secs(540),
+            ring_max: Duration::from_secs(3600),
+            volume: 50,
+        };
+        let mut alarm = Scheduler::new(saved, cfg, TimeZone::UTC);
+        let before = due - Duration::from_secs(60);
+        alarm.on_input(AlarmInput::Server { connected: true }, before);
+        alarm.on_input(AlarmInput::Boot, before);
+        joined(true, async |b| {
+            b.told(Some(true)).await;
+            b.heard();
+            if answered_late {
+                b.lms.hold("power");
+            }
+            b.press(PowerPress::Idle).await;
+            assert_eq!(b.powers(), ["0"]);
+            let asked = b.heard();
+            assert!(asked.contains(&AlarmInput::PowerAsked), "{asked:?}");
+            for input in asked {
+                alarm.on_input(input, due - Duration::from_secs(1));
+            }
+            alarm.on_input(AlarmInput::Tick, due);
+            alarm.on_input(server(ServerAlarmState::Ringing), due);
+            assert!(alarm.is_ringing());
+            b.rings(true).await;
+
+            b.holds(false);
+            b.lms.release();
+            b.told(Some(false)).await;
+            for input in b.heard() {
+                alarm.on_input(input, after(1));
+            }
+            alarm.on_input(server(ServerAlarmState::Idle), after(2));
+            alarm.on_input(AlarmInput::Tick, after(2));
+            assert!(alarm.is_ringing(), "answered late: {answered_late}");
+            assert_eq!(b.powers(), ["0"]);
+        })
+        .await;
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn only_play_turns_the_power_on_first() {
     let index = || LmsAction::QueuePlay(2);
@@ -939,4 +1013,42 @@ async fn the_button_lms_the_screen_and_the_backlight_are_wired_together() {
     assert_eq!(light.levels().last(), Some(&100));
     let kept = std::fs::read_to_string(data.path().join("backlight")).unwrap();
     assert_eq!(kept, "100\n");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_touch_reaches_the_power_off_that_waits_for_the_controller() {
+    for touched in [false, true] {
+        let data = tempfile::tempdir().unwrap();
+        let mut config = crate::tests::config("version = 1\n");
+        config.paths.data_dir = data.path().into();
+        let activity = Arc::new(Activity::default());
+        let parts = crate::standby::Parts {
+            inputs: Vec::new(),
+            backlight: None,
+            lux: watch::channel(None).1,
+            ringing: watch::channel(None).1,
+            snoozed: watch::channel(None).1,
+            alarm: mpsc::channel(1).0,
+            activity: activity.clone(),
+            idle_delay: watch::channel(IdleDelay::OneMinute).1,
+            streams: Box::new(|| false),
+        };
+        let noon = date(2026, 6, 1).at(12, 0, 0, 0);
+        let noon = noon.to_zoned(TimeZone::UTC).unwrap();
+        let mut tasks = JoinSet::new();
+        let now = move || noon.clone();
+        let (mut standby, _power) =
+            crate::standby::spawn(&mut tasks, &config, parts, now, |_| (), |_| ());
+        tokio::time::sleep(Duration::from_secs(61)).await;
+        if touched {
+            activity.touched();
+        }
+        let read = tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                standby.changed().await;
+            }
+        });
+        assert!(read.await.is_err());
+        assert_eq!(standby.power.is_on(), touched);
+    }
 }

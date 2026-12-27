@@ -35,7 +35,8 @@ pub struct Glow {
     pub at_once: bool,
 }
 
-/// The finger that stopped the alarm lifts, and its button bounces, after the alarm ended.
+/// The finger that stopped the alarm lifts, taps twice, or its button bounces, after the alarm or
+/// its snooze ended.
 const RING_SETTLE: Duration = Duration::from_secs(1);
 
 /// The noise of the reading must not move the backlight all night.
@@ -54,7 +55,8 @@ pub struct Night {
     opposed: Option<Duration>,
     touched: Option<Duration>,
     ringing: bool,
-    rang: Option<Duration>,
+    /// End of the last ring or snooze.
+    answered: Option<Duration>,
     /// Touched less than the idle time ago.
     awake: bool,
     asleep: bool,
@@ -73,7 +75,7 @@ impl Night {
             opposed: None,
             touched: None,
             ringing: false,
-            rang: None,
+            answered: None,
             awake: false,
             asleep: false,
             standby: false,
@@ -111,7 +113,7 @@ impl Night {
     /// Whether this touch asks for the player to come on.
     pub fn touch(&mut self, at: Duration) -> bool {
         let settling = self
-            .rang
+            .answered
             .is_some_and(|end| at.saturating_sub(end) < RING_SETTLE);
         if self.ringing || settling {
             return false;
@@ -122,7 +124,7 @@ impl Night {
 
     pub fn ring(&mut self, at: Duration, ringing: bool) {
         if self.ringing && !ringing {
-            self.rang = Some(at);
+            self.answered = Some(at);
         }
         self.ringing = ringing;
     }
@@ -135,7 +137,10 @@ impl Night {
         self.standby = on;
     }
 
-    pub fn snooze(&mut self, on: bool) {
+    pub fn snooze(&mut self, at: Duration, on: bool) {
+        if self.snoozed && !on {
+            self.answered = Some(at);
+        }
         self.snoozed = on;
     }
 
@@ -667,7 +672,7 @@ mod tests {
             let mut sim = Sim::new(minute);
             sim.lux(1, lux);
             sim.night.standby(true);
-            sim.night.snooze(true);
+            sim.night.snooze(sim.at(), true);
             sim.lux(5, lux);
             assert!(sim.night.at_rest() && !sim.night.off());
             assert_eq!(sim.night.wakes_on_touch(), minute == MIDNIGHT);
@@ -687,11 +692,11 @@ mod tests {
     fn the_end_of_a_snooze_shows_the_player_off_at_once() {
         let mut sim = Sim::new(NOON);
         sim.night.standby(true);
-        sim.night.snooze(true);
+        sim.night.snooze(sim.at(), true);
         sim.lux(1, 900.0);
         sim.touch();
         assert!(!sim.night.at_rest());
-        sim.night.snooze(false);
+        sim.night.snooze(sim.at(), false);
         sim.update();
         assert!(sim.night.off() && sim.night.at_rest() && sim.night.wakes_on_touch());
     }
@@ -707,6 +712,39 @@ mod tests {
         assert!(!sim.night.touch(sim.at()));
         sim.lux(1, 900.0);
         assert!(sim.night.touch(sim.at()));
+    }
+
+    #[test]
+    fn a_second_tap_on_stop_during_a_snooze_does_not_turn_the_player_on() {
+        let mut sim = Sim::new(NOON);
+        sim.lux(1, 900.0);
+        sim.night.standby(true);
+        sim.night.snooze(sim.at(), true);
+        assert!(!sim.night.touch(sim.at()));
+        sim.night.snooze(sim.at(), false);
+        assert!(!sim.night.touch(sim.at()));
+        sim.night.snooze(sim.at(), false);
+        sim.lux(1, 900.0);
+        sim.night.snooze(sim.at(), false);
+        assert!(sim.night.touch(sim.at()), "a touch of its own");
+    }
+
+    #[test]
+    fn a_snooze_that_rings_again_leaves_no_wait_to_its_end() {
+        let mut sim = Sim::new(NOON);
+        sim.lux(1, 900.0);
+        sim.night.standby(true);
+        sim.night.snooze(sim.at(), true);
+        sim.ring(true);
+        sim.night.snooze(sim.at(), false);
+        assert_eq!(sim.night.glow(), full(true));
+        assert!(!sim.night.wakes_on_touch(), "Snooze must work at once");
+        sim.night.snooze(sim.at(), true);
+        sim.ring(false);
+        sim.lux(1, 900.0);
+        assert!(!sim.night.touch(sim.at()));
+        sim.update();
+        assert!(!sim.night.at_rest(), "the touch shows the Stop key");
     }
 
     #[test]

@@ -27,7 +27,7 @@ sizes.
 | Alarm edit (Édition d'un réveil) | ▲▼, long press to scroll fast, days as 88 px pills | D7-B |
 | Pick a source (Choisir une source) | what the alarm plays: built-in sound, current playlist or an LMS entry | D14-C |
 | Alarm ringing (Réveil qui sonne) | Répéter (amber) at the top, Arrêter (white) at the bottom | D8-A |
-| Settings (Réglages) | night theme, waveform, server, player, alarm volume, language | — |
+| Settings (Réglages) | night theme, waveform, server, player, alarm volume, language, [About](#about) | — |
 
 Navigation: menu from every header, back `<` on the left, contextual action on the right
 (model: [Navigation](#navigation)). The left key follows how the page was opened (D-40): Queue
@@ -489,8 +489,8 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme, its preview, Player name, Network), each with whether the menu or a link
-opened it, and whether the full-screen menu is open; the window only reads `page` (top of the
+Settings, Language, Night theme, its preview, Player name, Network, About and the pages under it),
+each with whether the menu or a link opened it, and whether the full-screen menu is open; the window only reads `page` (top of the
 stack), `page-over` (opened by a link) and `menu-open` back from it. `wire_navigation` connects
 the window callbacks to it on the UI thread; every step is a few vector operations, nothing waits.
 
@@ -1364,6 +1364,7 @@ after each change; the file and its rules are in
 | | LMS server | configured or chosen host and port, else the address joined; "Server unreachable" while the server does not answer, "No server found" while there is none; a lock when the options or the config gave it | opens the [LMS server](#lms-server) page |
 | | Player | name of the player, renamed by LMS included; "Kitchen · Saved" for 4 s after a rename; a lock when `-n` gave it | opens the [Player name](#player-name) page |
 | Device | Language | the language in its own words | opens the Language page |
+| | About | "Version, credits" | opens the [About](#about) page |
 
 - **One list under four titles** (`SettingsGroup`). A row is placed by the layout, never by a
   number: adding one is a `MenuRow` in its group.
@@ -1376,11 +1377,12 @@ after each change; the file and its rules are in
   window (`settings-scroll`). When the list shortens, the position is brought back so that its last
   row stays at the bottom of the view.
 - **Scroll mark** (`ScrollMark`): a thin line at the right edge, as long as the part of the list
-  that shows. It takes no touch, stays inside the view when the list is pulled past an end, and
-  is absent when everything fits.
+  that shows. It takes no touch and is absent when everything fits. A finger cannot pull the list
+  past an end; the mark keeps its bounds as a guard, for a position set from the code.
 - **Tests** ask for a row by its name: `settings_row` (`melosik-ui/src/tests/settings.rs`) gives its
-  place on the screen and scrolls the list when it has to. A new row is added to the table `GROUPS`
-  of that file; a test checks it against the page.
+  place on the screen and scrolls the list when it has to. The geometry it uses
+  (`melosik-ui/src/scenes/settings.rs`) is also the one of the pressed captures. A new row is added
+  to the table `GROUPS` of that file; a test checks it against the page.
 - **No optimistic state**: a tap sends the change, and the switch or the radio follows the
   view that comes back. When the queue is full (io stuck) the tap is lost with a log line and
   the row keeps showing the real value.
@@ -1545,6 +1547,32 @@ The Network row of Settings and the "No network" banner of the Clock open the pa
   joined, sets it. A ringing alarm, the menu or a sleeping player hold it back.
 - **"Connected to …"** shows for 4 s over the list. A join still running when the page is left goes
   on in the service, and its end is not told.
+
+### About
+
+The last row of Settings opens the page (`view/about.rs`, `about_screen.rs`, `ui/about.slint`),
+which leads to the network in use and to the licences.
+
+- **What the device does not say is not shown.** The binary fills `About` (`melosik-core`) once at
+  start: its version, the version of the system, read from the file named by `system.version_file`
+  ([config.md](config.md#system)), and the kernel. Without a system version that line is absent and
+  the lines below move up. Without an address, neither the Network row nor the page says one.
+- **Network page**: the network in use is the cable, else the Wi-Fi joined, else what the system
+  says of the interface of the default route, for a device whose config describes no network. The
+  MAC address is the one of that interface; without a network it is the one the player gives to LMS.
+  The page follows a change while it is shown. The system is asked only while About or this page
+  shows.
+- **Code of the project page**: `code/project-code.png` has one pixel per module, quiet zone
+  included, and is enlarged without smoothing. `code/make_code.py` makes it. A test reads the code
+  back from the rendered page at each captured size.
+- **Licences**: the texts are files of the repository, embedded in the binary and unchanged
+  (`melosik-ui/licences/`, `fonts/OFL.txt`, `LICENSE`). They are never translated. The list names
+  the parts of the SPEC and every other part whose licence is not permissive, the system libraries
+  the binary is linked with included. A new one is a row of `LICENCES` (`melosik-ui/src/licences.rs`).
+- **A licence text** is cut into lines when its page opens, once, with the widths of the embedded
+  glyphs: paragraphs are filled again to the width of the page, headings and lists keep their lines.
+  The page has an element only for the lines in sight; scrolling changes their text and their place.
+  A rule of dashes or stars wider than the page is shortened to it.
 
 ### Night theme preview
 
@@ -1748,7 +1776,8 @@ Cantarell file at each screen side, and writes a `BitmapFont` per subset under i
 (`Cantarell Label` for the 48 px Snooze and Stop labels, `Cantarell Time` for the 56 px list
 times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
 editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +,
-`Cantarell Keyboard` for the 40 px keys and `Cantarell Pad` for the 48 px numeric pad).
+`Cantarell Keyboard` for the 40 px keys, `Cantarell Pad` for the 48 px numeric pad,
+`Cantarell Name` for the 56 px name of the app and `Cantarell Licence` for the 30 px licence texts).
 `melosik_ui::new_window` registers them with the software renderer just after the window is
 created: its generated code registers
 the compiler's fonts first, so a text whose family matches no font falls back on a full font

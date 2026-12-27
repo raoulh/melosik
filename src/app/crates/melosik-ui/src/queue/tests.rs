@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use melosik_core::PlayMode;
+
 use super::*;
 
 mod edits;
@@ -45,6 +47,7 @@ pub(crate) fn playing(index: u32, tracks: u32, stamp: f64) -> NowPlaying {
     NowPlaying {
         index: Some(index),
         tracks,
+        mode: PlayMode::Play,
         playlist_timestamp: Some(stamp),
         ..NowPlaying::default()
     }

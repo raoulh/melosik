@@ -1459,6 +1459,19 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("tile-menu", of(Of::Tile, State::Short)),
         ("now-menu", of(Of::Playing, State::Many)),
         ("now-menu-fr", fr(of(Of::Playing, State::Many))),
+        ("album-menu-more", of(Of::Known, State::Offered)),
+        ("album-menu-more-fr", fr(of(Of::Known, State::Offered))),
+        ("album-menu-more-waiting", of(Of::Known, State::MoreWaiting)),
+        (
+            "album-menu-more-waiting-fr",
+            fr(of(Of::Known, State::MoreWaiting)),
+        ),
+        ("album-menu-more-failed", of(Of::Known, State::MoreFailed)),
+        (
+            "album-menu-more-failed-fr",
+            fr(of(Of::Known, State::MoreFailed)),
+        ),
+        ("now-menu-more", of(Of::Playing, State::Offered)),
         ("sheet-waiting", of(Of::Row, State::Waiting)),
         ("sheet-unreachable", of(Of::Row, State::NoServer)),
         ("sheet-unreachable-fr", fr(of(Of::Row, State::NoServer))),
@@ -1472,7 +1485,7 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
     .map(|(name, s)| {
         let page = match s.of {
             Of::Playing => Page::NowPlaying,
-            Of::Row | Of::Tile => Page::Browse,
+            Of::Row | Of::Tile | Of::Known => Page::Browse,
         };
         Scene {
             sheet: Some(s),

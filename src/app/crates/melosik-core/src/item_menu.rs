@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 
 use crate::{
     ActionKind, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest, MENU_PAGE,
-    MenuCommand, MenuItem, Ticket, Tickets, Track,
+    MenuCommand, MenuItem, NowPlaying, PlayMode, Ticket, Tickets, Track,
 };
 
 /// Runs awaiting their answer. The app's command queue holds 8 and one more is in flight; the
@@ -166,6 +166,16 @@ pub struct QueueSpot {
     pub current: u32,
     /// False when paused or stopped.
     pub playing: bool,
+}
+
+impl QueueSpot {
+    /// LMS takes a player that names no track to be at the first one.
+    pub fn of(np: &NowPlaying) -> Self {
+        Self {
+            current: np.index.unwrap_or(0),
+            playing: np.mode == PlayMode::Play,
+        }
+    }
 }
 
 impl MenuItem {

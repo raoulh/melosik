@@ -3,7 +3,8 @@
 
 use melosik_core::{
     ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest,
-    MENU_PAGE, NowPlaying, QueuePage, Shuffle, Ticket, Tickets, Track, UiCommand, UiUpdate,
+    MENU_PAGE, NowPlaying, QueuePage, QueueSpot, Shuffle, Ticket, Tickets, Track, UiCommand,
+    UiUpdate,
 };
 
 pub use crate::browse::Status;
@@ -102,7 +103,10 @@ struct Sent {
 
 /// Whether LMS may have performed the command: a request that timed out may have been.
 fn taken(result: &Result<LmsReply, LmsFailure>) -> bool {
-    matches!(result, Ok(_) | Err(LmsFailure::Failed(_)))
+    matches!(
+        result,
+        Ok(_) | Err(LmsFailure::Failed(_) | LmsFailure::TimedOut)
+    )
 }
 
 /// How far the queue is followed.
@@ -126,6 +130,8 @@ pub struct Queue {
     rows: Paged<Track>,
     failure: Option<LmsFailure>,
     current: Option<u32>,
+    /// False when paused or stopped.
+    playing: bool,
     /// The playlist as the player state or a page last gave it: its timestamp and its length.
     stamp: (Option<f64>, u32),
     /// The server has given its stamp.
@@ -166,6 +172,7 @@ impl Queue {
             rows: Paged::bounded(),
             failure: None,
             current: None,
+            playing: false,
             stamp: (None, 0),
             known: false,
             ahead: false,
@@ -280,6 +287,8 @@ impl Queue {
         let current = np.index.filter(|i| *i < np.tracks);
         let moved = current != self.current;
         self.current = current;
+        let playing = QueueSpot::of(np).playing;
+        let replayed = std::mem::replace(&mut self.playing, playing) != playing;
         let changed = self.restamp(stamp);
         if changed {
             self.one_took_effect(np.shuffle);
@@ -294,16 +303,21 @@ impl Queue {
             self.window_at_current();
         }
         if !changed {
-            if !moved {
-                return Change::None;
-            }
-            if self.held.as_ref().is_some_and(|held| !held.searching()) {
+            if (moved || replayed) && self.held.as_ref().is_some_and(|held| !held.searching()) {
                 self.held_change = Some(HeldChange::Marked);
             }
-            return Change::Mark;
+            return if moved { Change::Mark } else { Change::None };
         }
         self.reload(np.tracks);
         Change::Reload
+    }
+
+    /// What the menu of a track depends on.
+    pub fn spot(&self) -> QueueSpot {
+        QueueSpot {
+            current: self.current.unwrap_or(0),
+            playing: self.playing,
+        }
     }
 
     fn restamp(&mut self, stamp: (Option<f64>, u32)) -> bool {

@@ -22,7 +22,7 @@ import {
     FieldData, KeyboardData, KeyboardPage, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, TextProbe,
 } from "keyboard.slint";
 import { NameData, NameStage, PlayerNamePage } from "player_name.slint";
-import { Sheet, SheetChoice, SheetData, SheetIcon, SheetState, Toast, ToastData } from "sheet.slint";
+import { Sheet, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, Toast, ToastData } from "sheet.slint";
 import {
     ServerData, ServerIcon, ServerPage, ServerRow, ServerRowKind, ServerStage,
 } from "server.slint";
@@ -35,7 +35,7 @@ export {
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData,
     NightData, NightThemeData, NightPreviewData, NightTint,
-    VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData, ServerData,
+    VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
     NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
     Spin,
@@ -101,6 +101,7 @@ export component AppWindow inherits Window {
     callback sheet-row(int);
     callback sheet-close;
     callback sheet-retry;
+    callback sheet-more;
     // What the last action of a sheet came to. Its text stays while it fades.
     in property <ToastData> toast;
     out property <float> toast-shade: root.toast.shown ? 1 : 0;
@@ -263,7 +264,7 @@ export component AppWindow inherits Window {
     property <bool> picker-spinner: root.picker-on && root.pick-data.state == BrowseState.loading
         && !root.pick-data.banner;
     property <bool> sheet-spinner: root.sheet-open && root.sheet-rise >= 1 && !root.sheet.modes
-        && root.sheet.state == SheetState.waiting;
+        && (root.sheet.state == SheetState.waiting || root.sheet.more == SheetMore.waiting);
     // About a turn a second. Between two steps nothing asks for a frame.
     Timer {
         interval: 90ms;
@@ -980,6 +981,7 @@ export component AppWindow inherits Window {
                     still: root.sheet-rise < 1;
                     close => { root.sheet-close(); }
                     retry => { root.sheet-retry(); }
+                    more-tapped => { root.sheet-more(); }
                     key-tapped(i) => { root.sheet-key(i); }
                     row-tapped(i) => { root.sheet-row(i); }
                 }

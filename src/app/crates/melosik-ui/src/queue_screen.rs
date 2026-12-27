@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuOf, NowPlaying, Shuffle, Ticket, UiCommand,
-    UiUpdate,
+    CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuOf, NowPlaying, QueueSpot, Shuffle, Ticket,
+    UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 
@@ -357,7 +357,9 @@ impl QueueScreen {
         self.failed = match outcome {
             Outcome::Played | Outcome::PlaysNext => None,
             Outcome::Failed(why) => Some((Label::CouldntPlay, why)),
-            Outcome::EditFailed(why @ LmsFailure::Expired) => Some((Label::NoResponse, why)),
+            Outcome::EditFailed(why @ (LmsFailure::Expired | LmsFailure::TimedOut)) => {
+                Some((Label::NoResponse, why))
+            }
             Outcome::EditFailed(why) => Some((Label::CouldntAct, why)),
         };
     }
@@ -512,6 +514,10 @@ impl QueueScreen {
     pub(crate) fn held_item(&self) -> Option<(MenuOf, bool)> {
         let of = self.queue.held_track()?.menu(self.queue.held()?)?;
         Some((of, self.queue.total() > 1))
+    }
+
+    pub(crate) fn spot(&self) -> QueueSpot {
+        self.queue.spot()
     }
 
     fn item(&self, index: u32) -> Option<(Head, MenuOf, bool)> {

@@ -5,8 +5,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    CoverRef, ItemEntry, ItemMenu, KnownAction, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    NowPlaying, QueuePage, QueueSaved, Repeat, Shuffle, Ticket, Track, UiCommand, UiUpdate,
+    CoverRef, ItemEntry, ItemMenu, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply, NowPlaying,
+    PlayMode, QueuePage, QueueSaved, Repeat, Shuffle, Ticket, Track, UiCommand, UiUpdate,
 };
 use slint::Model as _;
 
@@ -144,6 +144,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
         _ => {}
     }
     let np = NowPlaying {
+        mode: PlayMode::Play,
         index: (!empty).then_some(0),
         tracks: tracks.len() as u32,
         playlist_timestamp: Some(1.0),
@@ -253,15 +254,20 @@ fn edit(
     // The window tells a change of page at its next turn, and that closes a sheet or a row
     // already open.
     crate::render::advance_clock(Duration::ZERO);
-    let menu = match scene.kind {
+    let ofs = match scene.kind {
         Kind::TrackMenu | Kind::TrackMenuWaiting | Kind::Moving => {
-            Some((3, track_menu(scene.lang)))
+            Some((3, ("Daft Punk", "4"), ("Random Access Memories", "7")))
         }
-        Kind::PlayingMenu | Kind::OnlyMenu => Some((0, playing_menu(scene.lang))),
+        Kind::PlayingMenu | Kind::OnlyMenu => Some((0, ("Afro Medusa", "1"), ("Pasilda", "2"))),
         _ => None,
     };
-    if let Some((row, menu)) = menu {
+    if let Some((row, artist, album)) = ofs {
         open_sheet(ui, || ui.invoke_queue_item_menu(row));
+        ui.invoke_sheet_more();
+        let menu = ItemMenu {
+            entries: entries(scene.lang, artist, album),
+            ..ItemMenu::default()
+        };
         let last = sink.sent.borrow().last().cloned();
         if let Some(UiCommand::Lms(request)) = last {
             let answer = LmsAnswer {
@@ -336,27 +342,6 @@ fn open_sheet(ui: &AppWindow, open: impl FnOnce()) {
     open();
     ui.get_sheet_rise();
     crate::render::advance_clock(Duration::from_secs(1));
-}
-
-fn track_menu(lang: Lang) -> ItemMenu {
-    ItemMenu {
-        title: None,
-        known: vec![
-            (KnownAction::Play, command("playlist jump 3", false)),
-            (KnownAction::PlayNext, command("playlist move 3 1", false)),
-            (KnownAction::Remove, command("playlist delete 3", false)),
-        ],
-        entries: entries(lang, ("Daft Punk", "4"), ("Random Access Memories", "7")),
-    }
-}
-
-/// LMS leaves out what would do nothing on the track being played.
-fn playing_menu(lang: Lang) -> ItemMenu {
-    ItemMenu {
-        title: None,
-        known: vec![(KnownAction::Remove, command("playlist delete 0", false))],
-        entries: entries(lang, ("Afro Medusa", "1"), ("Pasilda", "2")),
-    }
 }
 
 /// The artist and the album with the id each has in the library.

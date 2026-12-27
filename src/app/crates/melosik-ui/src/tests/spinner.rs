@@ -73,6 +73,7 @@ fn a_spinner_turns_wherever_it_is_seen_and_only_there() {
     for name in [
         "browse-loading",
         "sheet-waiting",
+        "album-menu-more-waiting",
         "now-loading",
         "name-saving",
         "server-searching",
@@ -195,11 +196,13 @@ fn a_spinner_out_of_sight_asks_for_nothing() {
     ui.set_page(Page::Clock);
     still("on another page");
 
-    show(&ui, "sheet-waiting");
-    assert!(turns(&ui));
-    ui.set_sheet_open(false);
-    render_capture(&ui, 720, 720).unwrap();
-    assert!(!turns(&ui), "sheet closed");
+    for scene in ["sheet-waiting", "album-menu-more-waiting"] {
+        show(&ui, scene);
+        assert!(turns(&ui), "{scene}");
+        ui.set_sheet_open(false);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(!turns(&ui), "{scene} closed");
+    }
 }
 
 #[test]

@@ -901,10 +901,13 @@ impl Screens {
         if plays_next {
             open.plays_next(ui);
         }
-        let busy = self.queue.borrow().takes_no_act(open.on_row());
+        let (busy, spot) = {
+            let queue = self.queue.borrow();
+            (queue.takes_no_act(open.on_row()), queue.spot())
+        };
         open.set_busy(ui, busy);
         if let Some(change) = change {
-            open.queue_changed(ui, change, item);
+            open.queue_changed(ui, change, item, spot);
         }
         open.queue_counted(ui, total);
         drop(open);

@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, BUILT_IN_SOUND, CommandSink, CoverRef, LmsAnswer, LmsFailure, MenuCommand, MenuOf,
-    Opened, OpenedKind, UiCommand, UiUpdate,
+    ActionKind, BUILT_IN_SOUND, CommandSink, CoverRef, ItemMenu, LmsAnswer, LmsFailure,
+    MenuCommand, MenuOf, Opened, OpenedKind, UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
@@ -438,6 +438,11 @@ impl BrowseScreen {
             cover: row.cover.and_then(|c| self.covers.get(c)).cloned(),
         };
         Some((head, of))
+    }
+
+    /// The part of that menu the row gives.
+    pub fn known_menu(&self, index: i32) -> Option<ItemMenu> {
+        self.browse.known_menu(u32::try_from(index).ok()?)
     }
 
     /// Gives the window the lists of the picker.

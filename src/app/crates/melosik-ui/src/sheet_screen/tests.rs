@@ -18,6 +18,7 @@ use crate::{BrowseState, Navigator, Screens, offscreen_window, wire_navigation};
 
 mod fingers;
 mod modes;
+mod more;
 mod queue;
 mod stale;
 mod whole;
@@ -288,6 +289,27 @@ impl Rig {
         assert_eq!(self.ui.get_sheet_rise(), 0.0);
     }
 
+    /// Touches "More…", which LMS answers with `menu`.
+    fn gives_more(&self, menu: ItemMenu) {
+        self.ui.invoke_sheet_more();
+        assert_eq!(self.ui.get_sheet().more, SheetMore::Waiting);
+        self.answer(&self.last(), Ok(LmsReply::ItemMenu(menu)));
+        assert_eq!(self.ui.get_sheet().more, SheetMore::None);
+    }
+
+    /// The sheet is about `track`, at `index` in the queue.
+    fn about(&self, track: i64, index: u32) {
+        let of = MenuOf::Queued { track, index };
+        assert_eq!(self.sheet.borrow().sheet.of(), Some(&of));
+    }
+
+    /// How many menus were asked.
+    fn menus(&self) -> usize {
+        let sent = self.sink.sent.borrow();
+        let menus = sent.iter().filter(|r| r.ticket.lane == Lane::ItemMenu);
+        menus.count()
+    }
+
     /// Lets a sheet that closes slide out.
     fn gone(&self) {
         assert!(!self.ui.get_sheet_open());
@@ -303,7 +325,7 @@ impl Rig {
         rig.playing(Some(7));
         rig.ui.invoke_now_menu();
         rig.up();
-        rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
+        rig.gives_more(menu());
         let index = rig.rows().iter().position(|r| r.1).unwrap();
         rig.ui.invoke_sheet_row(index as i32);
         rig.ui.invoke_end_slide();
@@ -424,16 +446,15 @@ fn the_menu_of_what_plays_opens_from_now_playing() {
         (&*data.title, &*data.subtitle),
         ("Glass Harbour", "Nils Vagen")
     );
-    let of = MenuOf::Queued { track: 7, index: 1 };
-    assert_eq!(rig.last().action, LmsAction::ItemMenu(of));
-    let menu = ItemMenu {
-        known: vec![(KnownAction::Remove, command("playlist delete", false))],
-        ..ItemMenu::default()
-    };
-    rig.up();
-    rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu)));
-    assert!(rig.keys().is_empty());
-    assert_eq!(rig.rows().len(), 1);
+    rig.about(7, 1);
+    assert_eq!(rig.menus(), 0);
+    assert!(
+        rig.keys().is_empty(),
+        "it plays: neither play nor play next"
+    );
+    assert_eq!(rig.rows(), [("Remove".into(), false)]);
+    assert_eq!(data.state, SheetState::Ready);
+    assert_eq!((data.more, &*data.more_text), (SheetMore::Offered, "More…"));
 }
 
 #[test]
@@ -441,6 +462,7 @@ fn a_failed_menu_offers_another_try() {
     for (result, title) in [
         (Err(LmsFailure::NotConnected), "Server unreachable"),
         (Err(LmsFailure::Expired), "Server unreachable"),
+        (Err(LmsFailure::TimedOut), "Couldn’t load this list"),
         (
             Err(LmsFailure::Failed("no".into())),
             "Couldn’t load this list",
@@ -707,8 +729,9 @@ fn play_leads_nowhere_once_the_user_went_on() {
     rig.playing(Some(7));
     rig.ui.invoke_now_menu();
     rig.up();
+    rig.ui.invoke_sheet_more();
     rig.answer(&rig.last(), Ok(entry(then("randomplay", "nowPlaying"))));
-    rig.ui.invoke_sheet_row(0);
+    rig.ui.invoke_sheet_row(rig.rows().len() as i32 - 1);
     let run = rig.last();
     rig.go(Page::Browse);
     assert!(rig.ui.get_browse_data().home);
@@ -909,7 +932,7 @@ fn a_list_opened_from_now_playing_returns_there() {
     rig.playing(Some(7));
     rig.ui.invoke_now_menu();
     rig.up();
-    rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
+    rig.gives_more(menu());
     // Neither Play nor Play Next is a row, and the first entry follows them.
     let index = rig.rows().iter().position(|r| r.1).unwrap();
     rig.ui.invoke_sheet_row(index as i32);
@@ -984,7 +1007,7 @@ fn another_server_while_a_list_slides_in_shows_its_home() {
         rig.playing(Some(7));
         rig.ui.invoke_now_menu();
         rig.up();
-        rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
+        rig.gives_more(menu());
         let index = rig.rows().iter().position(|r| r.1).unwrap();
         rig.ui.invoke_sheet_row(index as i32);
         assert!(rig.ui.get_sliding());
@@ -1162,7 +1185,7 @@ fn a_sheet_shown_without_a_slide_shows_its_answer_at_once() {
     rig.ui.set_ringing(true);
     let of = MenuOf::Queued { track: 7, index: 1 };
     let head = Head::default();
-    rig.sheet.borrow_mut().open(&rig.ui, head, of, QUEUED);
+    rig.sheet.borrow_mut().open(&rig.ui, head, of, None, QUEUED);
     rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
     assert_eq!(rig.ui.get_sheet().state, SheetState::Ready);
 }
@@ -1271,8 +1294,7 @@ fn a_track_that_changes_under_the_finger_gives_its_own_menu() {
     frames(40);
     assert!(rig.ui.get_sheet_open());
     assert_eq!(rig.ui.get_sheet().title, "Slow Tide");
-    let of = MenuOf::Queued { track: 8, index: 2 };
-    assert_eq!(rig.last().action, LmsAction::ItemMenu(of));
+    rig.about(8, 2);
 }
 
 #[test]
@@ -1288,6 +1310,7 @@ fn back_and_a_transport_key_close_the_sheet() {
     });
     rig.playing(Some(7));
     rig.ui.invoke_now_menu();
+    rig.ui.invoke_sheet_more();
     let request = rig.last();
     assert!(rig.ui.get_sheet_open());
     rig.ui.invoke_toggle();

@@ -4,9 +4,9 @@
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuOf, MenuPage,
-    Opened, OpenedKind, Ticket, Tickets, UiCommand, UiUpdate,
+    ActionKind, ConnectionState, CoverRef, ItemMenu, Lane, LmsAction, LmsAnswer, LmsFailure,
+    LmsReply, LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuOf,
+    MenuPage, Opened, OpenedKind, Ticket, Tickets, UiCommand, UiUpdate,
 };
 
 use crate::text::{Label, Lang};
@@ -665,6 +665,11 @@ impl Browse {
     /// The menu of the item at `index`. Choosing what an alarm plays has none.
     pub fn menu(&self, index: u32) -> Option<MenuOf> {
         self.item(index).filter(|_| !self.picks)?.menu()
+    }
+
+    /// What the row at `index` says of its menu without asking for it.
+    pub fn known_menu(&self, index: u32) -> Option<ItemMenu> {
+        self.item(index)?.known_menu()
     }
 
     /// The row of the level shown whose action the server has not answered yet.

@@ -882,7 +882,23 @@ def check_config(tree, ref, p):
             p.error(msg)
         else:
             p.warn(msg)
+    check_clock_command(tree, cfg, p)
     check_audio(tree, cfg, p)
+
+
+def check_clock_command(tree, cfg, p):
+    # The app takes a command that does not start for a device without an answer: the pages of the
+    # time would show and never change anything.
+    cmd = cfg.get("system", {}).get("clock_command")
+    if not cmd:
+        return
+    path = target_path(tree, cmd[0])
+    if not cmd[0].startswith("/"):
+        p.error(f"config: system.clock_command runs {cmd[0]}, not an absolute path")
+    elif not os.path.isfile(path):
+        p.error(f"config: system.clock_command runs {cmd[0]}, absent from the image")
+    elif not os.stat(path).st_mode & 0o100:
+        p.error(f"config: system.clock_command runs {cmd[0]}, not executable")
 
 
 class Node:

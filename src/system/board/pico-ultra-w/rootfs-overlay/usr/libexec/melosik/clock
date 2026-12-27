@@ -24,6 +24,9 @@ lock() {
 	done
 }
 
+# Not waited for: a logger that blocks must hold neither the caller nor the lock.
+log() { ( logger -t melosik-clock -- "$*" >/dev/null 2>&1 9>&- & ); }
+
 # Only /data: an update that fills the other slot would hold a global sync for seconds.
 flush() { sync -f "$ETC" 2>/dev/null; }
 
@@ -115,8 +118,9 @@ set_clock() {
 	[ -e "$OFF" ] || die "network time is on"
 	date -u -s "@$1" >/dev/null 2>&1 || die "cannot set the clock"
 	# BusyBox's timeout leaves a watcher behind for up to 1 s: it must not keep the lock.
-	timeout 2 "$ROOT/sbin/hwclock" -w -u >/dev/null 2>&1 9>&- ||
-		echo "clock: set, but not the RTC" >&2
+	timeout 2 "$ROOT/sbin/hwclock" -w -u >/dev/null 2>&1 9>&- && return
+	log "set, but not the RTC"
+	echo "clock: set, but not the RTC" >&2
 }
 
 case "$1:$#" in

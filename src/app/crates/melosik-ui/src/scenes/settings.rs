@@ -87,6 +87,7 @@ pub(super) fn posted(language: Language) -> SettingsView {
         not_kept: None,
         night_theme: NightTheme::Amber,
         turn_off_when_idle: IdleDelay::default(),
+        ..SettingsView::default()
     }
 }
 

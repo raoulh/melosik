@@ -51,6 +51,7 @@ path = "/run/sensors/light"     # BH1750, linked by a udev rule: iio:deviceN fol
 [night]
 dark_lux = 2.0
 light_lux = 6.0
+bright_lux = 200.0
 max_percent = 20
 
 [battery]

@@ -136,6 +136,8 @@ impl Default for Alarm {
 pub struct Night {
     pub dark_lux: f64,
     pub light_lux: f64,
+    /// The light of a bright room, where the screen reaches its day level.
+    pub bright_lux: f64,
     pub hold_s: u32,
     pub from: TimeOfDay,
     pub to: TimeOfDay,
@@ -148,6 +150,7 @@ impl Default for Night {
         Self {
             dark_lux: 2.0,
             light_lux: 6.0,
+            bright_lux: 200.0,
             hold_s: 30,
             from: TimeOfDay { minutes: 22 * 60 },
             to: TimeOfDay { minutes: 7 * 60 },
@@ -256,6 +259,9 @@ pub struct Backlight {
     pub path: PathBuf,
     #[serde(default = "default_min_percent")]
     pub min_percent: u8,
+    /// Off, the config alone sets the levels and the user is offered none.
+    #[serde(default = "default_true")]
+    pub in_settings: bool,
 }
 
 fn default_min_percent() -> u8 {
@@ -270,6 +276,9 @@ pub struct LightSensor {
     pub channel: String,
     #[serde(default = "default_poll_ms")]
     pub poll_ms: u32,
+    /// Off, the sensor still tells the night but the user is offered nothing about it.
+    #[serde(default = "default_true")]
+    pub in_settings: bool,
 }
 
 fn default_channel() -> String {

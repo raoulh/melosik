@@ -57,8 +57,8 @@ RP2040's internal pull-up: no resistor, no 3V3 nor 5V on the header.
 
 - The contacts are read every 1 ms. A button changes state once 20 more readings contradict it than
   confirm it: 20 ms after a clean press, a little later when the contact opens now and then during
-  the press. Less than 20 ms of contact, or a glitch that comes back less than half of the time,
-  sends nothing. The 20 ms are not yet checked on the board.
+  the press. Less than 20 ms of contact sends nothing, nor do short glitches that are there well
+  under half of the time. The 20 ms are not yet checked on the board.
 - One detent is one step, clockwise positive. The encoder rests with A and B equal, both open
   then both closed in turn (24 detents, 12 pulses): a step is a rest position reached from the
   other one. A bounce, or a half detent that comes back, sends nothing. An encoder with one full
@@ -770,7 +770,10 @@ for the 5 ms watch below.
    rule as the bridge) to the RPI-RP2 drive.
 2. Read: a serial port `Melosik I2C scan` (1209:0002) appears. `cat /dev/ttyACM0`, after
    `stty -F /dev/ttyACM0 raw` if the terminal mangles the lines. A report comes every 2 s.
-3. Return to the bridge: BOOTSEL again and copy `melosik-bridge-grb.uf2`.
+3. Return to the bridge: unplug the USB and, on a PC, empty header J2, because the buttons become
+   the PC's power and sleep keys as soon as the bridge firmware runs
+   ([Buttons and encoder](#buttons-and-encoder)). Then BOOTSEL again and copy
+   `melosik-bridge-grb.uf2`.
 
 LED: blue if at least one address answered in the last scan, red otherwise.
 

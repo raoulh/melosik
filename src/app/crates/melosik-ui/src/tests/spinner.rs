@@ -114,11 +114,11 @@ fn only_a_step_asks_for_a_frame_and_the_loop_sleeps_in_between() {
 fn a_spinner_out_of_sight_asks_for_nothing() {
     let ui = offscreen_window().unwrap();
     show(&ui, "browse-loading");
+    // A spinner out of sight draws nothing whether or not its timer runs, and a whole second
+    // of steps can bring the arc back where it started: one step alone tells.
     let still = |why: &str| {
-        render_capture(&ui, 720, 720).unwrap();
-        let at = step(&ui);
+        assert!(!turns(&ui), "{why}");
         assert_eq!(frames_in_a_second(&ui), 0, "{why}");
-        assert_eq!(step(&ui), at, "{why}");
     };
     ui.set_menu_open(true);
     still("under the menu");
@@ -127,9 +127,23 @@ fn a_spinner_out_of_sight_asks_for_nothing() {
     ui.set_sliding(true);
     still("while the page slides");
     ui.set_sliding(false);
+    assert!(turns(&ui));
     ui.set_ringing(true);
     still("under the ring screen");
+    // Ringing runs change handlers: the spinner must not have stopped for want of its page.
+    assert_eq!(ui.get_page(), Page::Browse);
+    assert!(ui.get_browse_data().state == BrowseState::Loading);
     ui.set_ringing(false);
+    assert!(turns(&ui));
+    let sheet = ui.get_sheet();
+    let mut modes = sheet.clone();
+    modes.modes = true;
+    ui.set_sheet(modes);
+    ui.set_sheet_open(true);
+    still("under a sheet with no spinner");
+    ui.set_sheet_open(false);
+    ui.set_sheet(sheet);
+    assert!(turns(&ui));
     let listing = ui.get_browse_data();
     ui.set_asleep(true);
     // Falling asleep asks for the clock and drops the listing: both are put back, or the
@@ -149,12 +163,14 @@ fn a_spinner_out_of_sight_asks_for_nothing() {
     still("under the alarm editor");
     editor.open = false;
     ui.set_editor(editor);
+    assert!(turns(&ui));
     let mut confirm = ui.get_queue_confirm();
     confirm.open = true;
     ui.set_queue_confirm(confirm.clone());
     still("under the queue confirmation");
     confirm.open = false;
     ui.set_queue_confirm(confirm);
+    assert!(turns(&ui));
     let mut confirm = ui.get_playlist_confirm();
     confirm.open = true;
     ui.set_playlist_confirm(confirm.clone());
@@ -167,6 +183,9 @@ fn a_spinner_out_of_sight_asks_for_nothing() {
     ui.set_keyboard(keyboard.clone());
     ui.set_keyboard_page(Page::Browse);
     still("under the keyboard");
+    ui.set_keyboard_page(Page::PlayerName);
+    assert!(turns(&ui), "keyboard of another page");
+    ui.set_keyboard_page(Page::Browse);
     keyboard.open = false;
     ui.set_keyboard(keyboard);
     assert!(turns(&ui));

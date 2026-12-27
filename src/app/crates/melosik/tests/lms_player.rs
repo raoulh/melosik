@@ -2850,6 +2850,8 @@ async fn a_player_at_rest_turns_itself_off_and_a_touch_turns_it_on_without_music
         alarm: to_alarm,
         activity: activity.clone(),
         idle_delay: watch::channel(IdleDelay::OneMinute).1,
+        night_rules: watch::channel(melosik::night::rules(&config)).1,
+        preview: watch::channel(None).1,
         streams: Box::new(|| false),
     };
     let post = {

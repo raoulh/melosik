@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use melosik_config::{Config, store};
 use melosik_core::{
-    IdleDelay, Language, NightTheme, NotKept, ServerAddress, ServerTarget, SettingChange,
-    SettingsView, UiUpdate,
+    IdleDelay, Language, NightRules, NightTheme, NotKept, ServerAddress, ServerTarget,
+    SettingChange, SettingsView, UiUpdate,
 };
 use melosik_ui::keyboard::address;
 use tokio::sync::{mpsc, watch};
@@ -18,6 +18,9 @@ use tokio::time::timeout;
 use toml::{Table, Value};
 
 use crate::server::http_port;
+use light::Light;
+
+mod light;
 
 pub const FILE: &str = "settings.toml";
 const FILE_VERSION: i64 = 1;
@@ -62,6 +65,8 @@ pub struct Store {
     /// Told of each change of the waveform setting, before anything is written.
     waveform_switch: OnceLock<Box<dyn Fn(bool) + Send + Sync>>,
     idle_delay: watch::Sender<IdleDelay>,
+    light: Light,
+    night_rules: watch::Sender<NightRules>,
     /// Told each time a write is about to wait for `writing`.
     #[cfg(test)]
     entered: OnceLock<mpsc::UnboundedSender<()>>,
@@ -102,7 +107,10 @@ impl Store {
             (TURN_OFF_WHEN_IDLE, turn_off_when_idle(&table).is_some()),
             (NETWORK_CHOSEN, network_chosen(&table).is_some()),
             (SERVER, server(&table).is_some()),
-        ] {
+        ]
+        .into_iter()
+        .chain(light::known(&table))
+        {
             if let Some(value) = table.get(key).filter(|_| !known) {
                 tracing::warn!("{}: {key} = {value} ignored", path.display());
             }
@@ -113,6 +121,8 @@ impl Store {
             tracing::warn!("settings: the data folder is not kept, changes are lost at restart");
         }
         let idle_delay = turn_off_when_idle(&table).unwrap_or_default();
+        let light = Light::new(config);
+        let night_rules = watch::Sender::new(light.rules(&table));
         Arc::new(Self {
             path,
             default_waveform: config.ui.waveform,
@@ -126,6 +136,8 @@ impl Store {
             writing: Mutex::new(()),
             waveform_switch: OnceLock::new(),
             idle_delay: watch::Sender::new(idle_delay),
+            light,
+            night_rules,
             #[cfg(test)]
             entered: OnceLock::new(),
         })
@@ -146,6 +158,11 @@ impl Store {
     /// The delay in use, then each change of it.
     pub fn turn_off_when_idle(&self) -> watch::Receiver<IdleDelay> {
         self.idle_delay.subscribe()
+    }
+
+    /// The night and the levels in use, then each change of them.
+    pub fn night_rules(&self) -> watch::Receiver<NightRules> {
+        self.night_rules.subscribe()
     }
 
     fn network_chosen(&self) -> bool {
@@ -204,13 +221,25 @@ impl Store {
             SettingChange::NightTheme(t) => (NIGHT_THEME, Value::from(theme_code(t))),
             SettingChange::TurnOffWhenIdle(d) => (TURN_OFF_WHEN_IDLE, idle_code(d)),
             SettingChange::NetworkChosen => (NETWORK_CHOSEN, Value::from(true)),
+            SettingChange::DayPercent(p) => light::day_percent(p),
+            SettingChange::NightPercent(p) => light::night_percent(p),
+            SettingChange::FollowRoom(on) => light::follow_room(on),
+            SettingChange::NightMode(m) => light::night_mode(m),
+            SettingChange::NightFrom(minutes) => light::night_from(minutes),
+            SettingChange::NightTo(minutes) => light::night_to(minutes),
         };
         let mut state = lock(&self.state);
         // Flash wear: the value already in place is not a change.
         if state.table.insert(key.into(), value.clone()) != Some(value) {
             state.unsaved = !self.read_only;
         }
+        let rules = self.light.rules(&state.table);
         drop(state);
+        self.night_rules.send_if_modified(|now| {
+            let new = *now != rules;
+            *now = rules;
+            new
+        });
         match change {
             SettingChange::Waveform(on) => {
                 if let Some(switch) = self.waveform_switch.get() {
@@ -393,12 +422,15 @@ impl Known {
         let joined = *self.joined.borrow_and_update();
         let target = self.target.borrow().clone();
         let port = http_port(&target, self.http_port);
+        let night = *store.night_rules.borrow();
         SettingsView {
             language: store.language(),
             waveform: store.waveform(),
             night_theme: store.night_theme(),
             turn_off_when_idle: *store.idle_delay.borrow(),
             network_chosen: store.network_chosen(),
+            light: store.light.light_view(&night),
+            night: store.light.night_view(&night),
             player_locked: self.player_locked,
             player_name: self.player.borrow_and_update().clone(),
             server: target.address.or_else(|| {
@@ -502,6 +534,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
+    use melosik_core::NightMode;
     use tempfile::TempDir;
     use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -669,6 +702,22 @@ mod tests {
             .change(SettingChange::TurnOffWhenIdle(IdleDelay::Never))
             .await;
         assert_eq!(changed.turn_off_when_idle, IdleDelay::Never);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_view_carries_the_light_and_the_night() {
+        let dir = TempDir::new().unwrap();
+        let config = settings(dir.path(), "[backlight]\npath = \"/b\"");
+        let mut task = start(&Store::open(&config), &config);
+        let first = task.posts.recv().await.unwrap();
+        assert_eq!(first.light.unwrap().day.percent, 100);
+        assert_eq!(first.night.mode, NightMode::Hours);
+        let changed = task.change(SettingChange::DayPercent(1)).await;
+        assert_eq!(changed.light.unwrap().day.percent, 5);
+        let changed = task
+            .change(SettingChange::NightMode(NightMode::Always))
+            .await;
+        assert_eq!(changed.night.mode, NightMode::Always);
     }
 
     #[tokio::test(start_paused = true)]

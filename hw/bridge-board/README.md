@@ -608,7 +608,9 @@ steps are for a board just built or rewired.
    3 V. TP6: under 1.2 V. GP8, on its leg of R6: 0 V. Amp supply current: about 0 A.
 6. **Amp on, then USB with the RP2040 in BOOTSEL.** Same values, except TP12, loaded by the
    RP2040: 2.0 V at least. TP6 at 3.3 V, TP4 and TP5 at about 3.2 V. The amp stays at 0 A.
-7. **Amp on, then USB with the firmware**, on a PC, speaker unplugged: TP12 stays above
+7. **Amp on, then USB with the firmware**, on a PC, speaker unplugged, J2 empty: its buttons are the
+   power and sleep keys of the PC
+   ([bridge README](../../src/bridge/README.md#buttons-and-encoder)). TP12 stays above
    2.0 V, TP11 then TP9 change in that order, TP9 falls under 0.2 V, the amp answers at 0x20.
 
 With a build that leaves GP8, GP9 and GP11 alone, the amp stays disabled.

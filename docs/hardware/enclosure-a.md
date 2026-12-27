@@ -790,7 +790,8 @@ leave the enclosure. Its four pads are used from below instead, and the plate cl
 3. The cable comes forward under the Luckfox, is tied to tray 2, then goes round the loop of the screen
    ribbon and down in front of the amp and of the bridge board.
 4. It ends in the USB-C of the RP2040-Zero, by a normal plug: the bridge can be unplugged, and
-   flashed from a computer.
+   flashed from a computer. Unplug the buttons from J2 first: once flashed, they are the power and
+   sleep keys of that computer ([bridge README](../../src/bridge/README.md#buttons-and-encoder)).
 
 - **Tie**: an eyelet beside the slot, in the thickness of tray 2, for a cable tie of 2.5 × 1.3 mm at
   most. The tie takes the pull, not the pads. The pins pass 1.2 to 1.9 mm under the board (STEP of the

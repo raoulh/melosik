@@ -55,8 +55,10 @@ RP2040's internal pull-up: no resistor, no 3V3 nor 5V on the header.
 | encoder B | GP15 | Generic Desktop Dial, relative | `REL_DIAL` |
 | encoder A | GP14 | same | same |
 
-- The contacts are read every 1 ms. A button counts once its level has held for 20 ms, not yet
-  checked on the board.
+- The contacts are read every 1 ms. A button changes state once 20 more readings contradict it than
+  confirm it: 20 ms after a clean press, a little later when the contact opens now and then during
+  the press. Less than 20 ms of contact, or a glitch that comes back less than half of the time,
+  sends nothing. The 20 ms are not yet checked on the board.
 - One detent is one step, clockwise positive. The encoder rests with A and B equal, both open
   then both closed in turn (24 detents, 12 pulses): a step is a rest position reached from the
   other one. A bounce, or a half detent that comes back, sends nothing. An encoder with one full
@@ -64,8 +66,11 @@ RP2040's internal pull-up: no resistor, no 3V3 nor 5V on the header.
 - A key held when the bridge starts sends nothing before it is released once.
 - When the host leaves or sleeps, every key is released and the turns are dropped. A key still
   held when the host is back sends nothing before it is released.
-- A press shorter than the time between two polls (8 ms) still reaches the host, as a press then
-  a release.
+- The host polls every 8 ms. When it polls late, a press and its release that both came in between
+  still reach it, as a press then a release.
+- **On a PC, standby and snooze are its power and sleep keys**: a press can switch it off. Before
+  plugging this firmware into a PC, leave the header empty, or follow
+  [Buttons and encoder](#buttons-and-encoder).
 
 ## Status LED
 
@@ -80,6 +85,9 @@ RP2040's internal pull-up: no resistor, no 3V3 nor 5V on the header.
 | at least one panic or watchdog reset since power-on | magenta for 0.1 s every 3 s | inverted for 0.3 s every 3 s |
 
 ## Diagnostics
+
+On a PC, leave the buttons unplugged: they are its power and sleep keys
+([Buttons and encoder](#buttons-and-encoder)).
 
 The bridge reports the amplifier on its serial port, without a reflash. Read it with
 `stty -F /dev/ttyACM0 raw -echo` then `cat /dev/ttyACM0`, and send a command from another
@@ -330,6 +338,10 @@ Run by hand on a desktop Linux PC, a Raspberry Pi Pico and the AMP Pro wired as 
 then on the Amp4 and the RP2040-Zero (steps 17 and 20). Note each result with the date in the
 task folder.
 
+**Header J2 stays empty, GP27 and GP28 stay free**, in every step but those of
+[Buttons and encoder](#buttons-and-encoder): the bridge is also a keyboard, whose standby and snooze
+buttons can switch the PC off.
+
 Two wirings: the bridge board, which starts with
 [its first power-up](#first-power-up-of-the-bridge-board), or the jumper wiring that follows. The
 firmware is the same.
@@ -371,6 +383,7 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
 
 ### First power-up of the bridge board
 
+Header J2 empty: its buttons can switch the PC off ([Buttons and encoder](#buttons-and-encoder)).
 With a multimeter only, no speaker connected before the last step. DC voltages against GND
 (header pin 14), on the AMP Pro header. On a hand-built board, the resistances from GP8 to GP11
 to the header are read and the amp plays (docs/hardware/bench-log.md, 2026-12-24). **The levels
@@ -587,11 +600,12 @@ error: note whether it is.
 
 ### Supplies in any order
 
-On the bridge board, with the amp and the speaker of the steps above. It checks that the bridge
-pushes nothing into an amp without supply; until it has passed, keep the power order. Its steps go
-from the safest to the least safe: **stop at the first one that fails**. A reading marked "note
-only" has no limit and stops nothing. DC meter against GND (header pin 14); a scope on pin 12 is
-better than the meter where it is named.
+On the bridge board, header J2 empty (its buttons can switch the PC off: [Buttons and
+encoder](#buttons-and-encoder)), with the amp and the speaker of the steps above. It checks that
+the bridge pushes nothing into an amp without supply; until it has passed, keep the power order.
+Its steps go from the safest to the least safe: **stop at the first one that fails**. A reading
+marked "note only" has no limit and stops nothing. DC meter against GND (header pin 14); a scope on
+pin 12 is better than the meter where it is named.
 
 The amp is on the table, fed by the lab supply on its screw terminal, 12.0 V, current limit 3 A; the
 bridge is fed by the charger or the PC, never by the battery module. If the wires of that module are on
@@ -657,29 +671,84 @@ and less than 0.1 V left between the two terminals before the USB is plugged.
 
 ### Buttons and encoder
 
-On a Linux PC, with `evtest` on the input device `Melosik Melosik USB-I2S bridge`. Steps 0 to 2
-need no button.
+**For the PC, the bridge is a keyboard with a power key and a sleep key.** Standby (GP28) sends
+`KEY_POWER`, snooze (GP27) sends `KEY_SLEEP`: without the precautions below, a press switches the
+PC off or puts it to sleep.
 
-0. **Nothing on the header.** Plug the bridge with the header empty: `evtest` lists `KEY_POWER`,
-   `KEY_SLEEP`, `KEY_PLAYPAUSE` and `REL_DIAL`, and no event comes in 10 minutes, music playing.
-   `aplay -l`, the serial port and `lsusb -v` read as in steps 2 and 3 of the first list.
-1. **A wire for a contact.** From GND to GP28, GP27 then GP26, one at a time: `KEY_POWER`,
-   `KEY_SLEEP`, `KEY_PLAYPAUSE`, down while the wire touches and up when it leaves.
-2. **Without the amp.** Amp supply off, LED blinking red: step 1 gives the same events, with no
-   visible delay.
-3. **Buttons.** Buttons and encoder plugged, twenty short presses on each: twenty presses and
-   twenty releases, never two for one.
+Before step 0, with the bridge unplugged:
+
+1. Save your work and close what must not be lost.
+2. In a **first terminal** of the desktop session (not over SSH, where the lock may be refused):
+
+       systemd-inhibit --what=handle-power-key:handle-suspend-key --mode=block sleep infinity
+
+   It prints nothing and does not return. Leave it alone until the end of the protocol, step 5
+   included. If it returns, there is no lock: stop here.
+3. In a second terminal, `systemd-inhibit --list` shows a line with
+   `handle-power-key:handle-suspend-key` and `block`. No such line: stop here.
+
+After **each** plug of the bridge, in the **second terminal**:
+
+- `grep -A4 Melosik /proc/bus/input/devices`: the `Handlers=` line gives the `eventN` of the
+  device `Melosik Melosik USB-I2S bridge`. `N` may change at each plug.
+- `sudo evtest --grab /dev/input/eventN`, with that number. `--grab` keeps the keys from every
+  other program. It holds only while `evtest` runs: it ends when the bridge is unplugged, and with
+  Ctrl+C.
+
+**What this does not cover.** The lock stops systemd only. While `evtest --grab` is not running, a
+desktop may handle the key itself and switch the PC off all the same. So, up to the end:
+
+- never touch GP28 nor GP27, by a button or by a wire, unless `evtest --grab` is running;
+- plug the USB with header J2 empty or every contact open. The one exception is the encoder push
+  (GP26) in step 5: its key, play/pause, at worst starts or pauses a music player;
+- plug or unplug J2 with the USB unplugged;
+- after a plug, press the encoder push first (GP26 to GND). No `KEY_PLAYPAUSE` line in the second
+  terminal: `evtest` is not on the bridge, do not touch the other two;
+- watch the second terminal while you press: each press prints its lines before the next one. No new
+  line, or `evtest` back at the prompt (the bridge restarted): hands off, start `evtest --grab`
+  again first.
+
+Other commands (`lsusb`, `aplay`) go in a third terminal.
+
+0. **Nothing on the header.** J2 empty, plug the bridge and start `evtest --grab`: it lists
+   `KEY_POWER`, `KEY_SLEEP`, `KEY_PLAYPAUSE` and `REL_DIAL`, and no event comes in 10 minutes, music
+   playing. An event here comes without a hand: unplug the USB and stop the protocol.
+   `aplay -l` and the serial port read as in steps 2 and 3 of the first list.
+   `sudo lsusb -v -d 1209:0001` reads `wTotalLength` 0x0117 (279 bytes), `bNumInterfaces` 5, and an
+   endpoint 0x84 IN, interrupt, `wMaxPacketSize` 2 bytes, `bInterval` 8.
+1. **A wire for a contact.** `evtest --grab` still running. From GND to GP26, then GP27, then GP28,
+   one at a time: `KEY_PLAYPAUSE`, `KEY_SLEEP`, `KEY_POWER`, down while the wire touches and up when
+   it leaves. Take the wire off.
+2. **Without the amp**, only once [Supplies in any order](#supplies-in-any-order) has passed. Unplug
+   the USB, switch the amp supply off, plug the USB, start `evtest --grab` again. LED blinking red:
+   step 1 gives the same events, with no visible delay.
+3. **Buttons.** Take the wire off, unplug the USB, switch the amp supply on, plug the buttons and
+   the encoder on J2, hands off. Plug the USB, start `evtest --grab` again. No event for 1 minute,
+   then twenty short presses on each button, the encoder push first: twenty presses and twenty
+   releases, never two for one.
 4. **Encoder.** One turn clockwise, detent by detent: 24 times `REL_DIAL` 1. One turn back: 24
    times -1. A knob held between two detents, then let go back, gives nothing. A turn as fast as
    the hand can: the sum of the values is the number of detents. A wrong sign means A and B
    swapped on the header.
-5. **Held keys.** Snooze held while the USB is plugged: no event before it is released and pressed
-   again. Snooze held while the USB is unplugged: `evtest` ends, and the key does not stay down on
-   the PC. Held while the PC goes to sleep, then released: the key is up after the resume.
-6. **During music.** `long-48k.wav` for 10 minutes while the knob is turned and the buttons are
-   pressed without a stop: no dropout, no underrun or overrun flash, `Momentary freq` within
-   200 ppm. Then switch the amp off as in step 5 of
-   [Supplies in any order](#supplies-in-any-order), the knob turning: the clocks stop as fast.
+5. **Held keys, with the encoder push only.** `evtest` cannot run at the moment of a plug, so
+   standby and snooze stay untouched in this whole step; the bridge treats the three buttons alike.
+   The first terminal keeps its lock.
+   - Held at unplug: hold the encoder push (`KEY_PLAYPAUSE` 1) and unplug the USB. `evtest` ends.
+     Let go.
+   - Held at plug: hold the encoder push, plug the USB, start `evtest --grab` again while holding.
+     No event. Let go: still no event. Press again: one press, one release.
+   - Held when the PC goes to sleep: `evtest --grab` running, hold the encoder push and type
+     `systemctl suspend` in the third terminal. Once the PC sleeps, let go, then wake it with its
+     own keyboard. If `evtest` has ended, find `N` and start it again. The key is up: no event
+     comes, apart from a release that was still to be read. Press again: one press, one release.
+6. **During music, with the knob and the encoder push only.** A restart of the bridge would end
+   `evtest` in the middle of the presses: standby and snooze stay untouched. `evtest --grab`
+   running, `long-48k.wav` for 10 minutes while the knob is turned and pushed without a stop: no
+   dropout, no underrun or overrun flash, `Momentary freq` within 200 ppm. Then, only once
+   [Supplies in any order](#supplies-in-any-order) has passed, switch the amp off as in its step 5,
+   the knob turning: the clocks stop as fast.
+7. **End, in this order.** Hands off the buttons, unplug the USB: `evtest` ends. Only then, Ctrl+C
+   in the first terminal: the power and sleep keys of the PC work again.
 
 ## I2C scan tool
 

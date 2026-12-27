@@ -89,7 +89,8 @@ Mechanical principle:
 The buttons and the encoder go to the RP2040 of the USB to I2S bridge, not to the Luckfox
 ([D-56](../DECISIONS.md)). They plug onto header J2 of the
 [bridge board](../../hw/bridge-board/README.md#j2-buttons-and-encoder), a 1×6 at 2.54 mm. The bridge
-is then also a USB keyboard for the Luckfox.
+is then also a USB keyboard for the Luckfox, and for a PC: there, standby and snooze can switch it
+off ([Buttons and encoder](../../src/bridge/README.md#buttons-and-encoder)).
 
 | J2 pin | Signal | RP2040 | Key sent, evdev |
 |---|---|---|---|

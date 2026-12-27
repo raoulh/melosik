@@ -226,6 +226,8 @@ State as of 2026-12-27.
   [software/system.md](software/system.md#time).
   Settings is one scrolling list under four titles (SQ-140):
   [software/ui.md](software/ui.md#settings-screen).
+  The spinners turn, and only while they are seen (SQ-132):
+  [software/ui.md](software/ui.md#browse-screen).
   The app follows the state of its battery and tells its UI, which draws nothing of it yet (SQ-137):
   [software/architecture.md](software/architecture.md#battery).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
@@ -422,6 +424,7 @@ State as of 2026-12-27.
 - SQ-138: the steps of `scratch/SQ-138/notes.md`: zone, network time off, time set by hand, restart,
   then the RTC without power.
 - SQ-140: the steps of `scratch/SQ-140/notes.md`: scroll of the settings, press, network row absent.
+- SQ-132: the steps of `scratch/SQ-132/notes.md`: a list that loads slowly, spinner and slides.
 - SQ-137: the steps of `scratch/SQ-137/notes.md`: charger unplugged and plugged, module removed,
   loud music on battery.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
@@ -572,8 +575,8 @@ State as of 2026-12-27.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: SQ-132 (spinners); then SQ-131 (menu of an item) and SQ-121 (search), one after
-  the other: they change the same files.
+- Code, next: SQ-131 (menu of an item) and SQ-121 (search), one after the other: they change the
+  same files.
 - Code of the rounds 11 to 14, one task each, to write from the SPEC: brightness and night, date and
   time, About, the battery on screen, the off view.
 - Code of the rounds 12 to 18: the square menu, then the wide layouts, in the order of the last

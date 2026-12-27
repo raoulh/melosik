@@ -1,0 +1,37 @@
+{
+  "task": "SQ-132",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "network-spinner-forgotten",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "root.network.icon == NetworkIcon.spinner)",
+      "new": "false)",
+      "why": "A place where a spinner is seen is missing from the list: the Network page shows a spinner that stands still.",
+      "expect": [
+        "a_spinner_turns_wherever_it_is_seen_and_only_there"
+      ]
+    },
+    {
+      "id": "spinner-steps-under-the-ring-screen",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "running: !Spin.held && !root.asleep && !root.ringing",
+      "new": "running: !Spin.held && !root.asleep",
+      "why": "The timer runs on under the ring screen and wakes the UI thread for a spinner nobody sees.",
+      "expect": [
+        "a_spinner_out_of_sight_asks_for_nothing"
+      ]
+    },
+    {
+      "id": "arc-ignores-the-step",
+      "file": "src/app/crates/melosik-ui/ui/components.slint",
+      "old": "property <angle> from: Spin.step * 360deg / Spin.steps;",
+      "new": "property <angle> from: 0deg;",
+      "why": "The step advances but the picture stays the same: the spinner is fixed on the screen while its state says it turns.",
+      "expect": [
+        "the_picture_changes_at_each_step_and_comes_back_after_a_turn",
+        "a_spinner_turns_wherever_it_is_seen_and_only_there"
+      ]
+    }
+  ]
+}

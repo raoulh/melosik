@@ -295,6 +295,7 @@ the player reports a failed track by itself. The records that the libraries writ
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `healthy_command` | list of string | absent | command run once the app is healthy and has stayed so for `max(60 s, 2 x watchdog_s)` after the start (board: `["/usr/bin/rauc", "status", "mark-good"]`); no shell, 3 attempts; see architecture, "Watchdog and app alive" |
+| `clock_command` | list of string | absent | command that reads and changes the time settings of the device (board: `["/usr/libexec/melosik/clock"]`). The app adds `status`, `zone <name>`, `network on` or `off`, or `set <Unix seconds>`; no shell, 8 s per call. `status` prints `zone=<name>`, `network_time=on` or `off`, `synced=yes` or `no`, one per line. Absent: no time settings; see architecture, "Time settings and time zone" |
 | `watchdog_s` | int ≥ 3 | 10 | internal watchdog, checked every second: a thread (audio, io, UI) stuck longer stops the app with code 70 |
 
 ## Command-line options
@@ -501,6 +502,7 @@ level = "info"
 
 [system]
 healthy_command = ["/usr/bin/rauc", "status", "mark-good"]
+clock_command = ["/usr/libexec/melosik/clock"]
 ```
 
 The pack voltages follow the 3S battery of [../hardware/power.md](../hardware/power.md) (to be

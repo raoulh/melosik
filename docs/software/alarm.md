@@ -246,7 +246,9 @@ rings at its end.
   the local sound takes over after the usual silence, unless the music asked with the power plays.
   The snooze goes on too, and rings with the local sound if the server no longer has its own. The
   end of the server's alarm is expected for 12 s from the command, then from its answer or its
-  timeout (10 s), and one command explains one end only. A `power` sent by another controller cannot
+  timeout (10 s), and one command explains one end only. These delays are measured on the time the
+  app has run, not on the clock: a clock set by hand or by NTP in between never turns our own
+  command into a stop. A `power` sent by another controller cannot
   be told from a stop: it ends the ring or the snooze.
 - No press on the power leaves while the alarm rings here, and a power off pressed while LMS is away
   also waits for the end of the snooze: [lms.md](lms.md#power). One sent
@@ -554,14 +556,17 @@ rings only when both are on.
   SQ-17.
 - Without an alarm RTC in the config, on a desktop for example, the local alarm sounds only if
   the app is running: it does not wake the machine from sleep.
-- The alarm logic is checked every second against the system time, in the system time zone
-  (`TZ`, `/etc/localtime`). The zone is read again every minute, and the time zone library
-  caches it for a few minutes: a new zone takes effect within about five minutes, and the
-  next alarm and the RTC wake move with it. Without a zone the alarm keeps the last one (UTC
-  at start), logs an ERROR at each change of that state and publishes it in its status
-  (`zone_missing`), which the UI will show; nothing reads it yet. The image must carry the
-  zone files: no database is bundled.
-- A time change (NTP correcting, daylight saving switch) is picked up at the next check. On a
+- The alarm logic is checked every second against the system time, in the zone of the process,
+  the same as the Clock and the night hours
+  ([architecture.md](architecture.md#time-settings-and-time-zone)). A new zone moves the next
+  alarm and the RTC wake at once. Where the config names no `system.clock_command`, the zone is the
+  system's (`TZ`, `/etc/localtime`), read again every minute and cached by the time zone library:
+  a change made outside the app then takes a few minutes. Without a zone the last one stays (UTC at
+  start), with an ERROR logged at each change of that state; `Zones::missing` says so, for a screen
+  that does not exist yet. The image must carry the zone files: no database is bundled.
+- A time change (NTP correcting, daylight saving switch) is picked up at the next check. A change
+  made from the app, and the first correction by the network that the app sees, are checked at once,
+  and the RTC wake is armed again. On a
   daylight saving day an alarm rings once at its local time; an alarm in the skipped hour
   rings an hour later, at 03:30 for 02:30 (RFC 5545); in the repeated hour, the first time
   only.
@@ -571,6 +576,9 @@ rings only when both are on.
 - When the app starts or the clock jumps forward, an alarm missed by less than
   `alarm.catch_up_max_min` (10 min) still rings, at most once; a clock set back never rings an
   occurrence again. A one-shot alarm caught up locally stays enabled on the server.
+- The end of a snooze is a time of the clock: a clock set forward past it rings at once, a clock set
+  back makes the snooze that much longer. During a ring, a clock set back holds neither the local
+  sound nor the end of the ring; one set forward by the longest ring or more ends it.
 - The server disables a one-shot alarm when it starts to ring it. A list that disables a
   one-shot up to 30 s before its local time does not silence the local alarm: it rings, and the
   next read disables it. So a one-shot disabled by hand in those 30 s still rings once. One

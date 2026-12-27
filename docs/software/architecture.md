@@ -284,13 +284,14 @@ impl Scheduler {
     pub fn saved(&self) -> Saved;  // the alarm file: alarms and last occurrence that rang
 }
 pub enum AlarmInput  { Tick, Boot, Player { playing: bool }, Server { connected: bool },
-                       Synced(Vec<LocalAlarm>), Snooze, Stop, RtcFailed }
+                       Synced(Vec<LocalAlarm>), Snooze, Stop, RtcFailed,
+                       Zone(jiff::tz::TimeZone), ClockSet }
 pub enum AlarmAction { PlayLocal { volume: u8 }, StopLocal, Ringing(bool),
                        SetRtcWake(SystemTime), ClearRtcWake, Persist }
 ```
 
-The rules are in [alarm.md](alarm.md). The time zone crate is `jiff` (system zone from `TZ`
-and `/etc/localtime`, read at start). In the binary, `alarm::spawn` feeds the scheduler every
+The rules are in [alarm.md](alarm.md). The time zone crate is `jiff`; the zone is the
+one of the process ([Time settings and time zone](#time-settings-and-time-zone)). In the binary, `alarm::spawn` feeds the scheduler every
 second from the system clock, the engine's `stream_playing` flag and the server address
 published by SlimProto (`PlayerLink.connected: watch::Sender<Option<Ipv4Addr>>`), reads the
 server alarms over JSON-RPC, and owns the RTC. The local sound is a `LocalSound { rate,
@@ -452,7 +453,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 
 | From → to | Channel | When full |
 |---|---|---|
-| UI → io | tokio `mpsc`, one per consumer (LMS and settings: 8, alarm: 16, network: 8), `try_send` | the UI drops the command and logs it; no wait on the UI thread |
+| UI → io | tokio `mpsc`, one per consumer (LMS and settings: 8, alarm: 16, network: 8, clock: 16), `try_send` | the UI drops the command and logs it; no wait on the UI thread |
 | io → UI | `slint::invoke_from_event_loop` | updates are coalesced on the io side: one pending update per kind |
 | io → audio, bytes | SPSC byte ring (`stream_ring`, crate `rtrb`) | the stream reader stops reading the socket |
 | io → audio, commands | `std::sync::mpsc::sync_channel(32)`, read with `try_recv` between periods | `try_send` fails, logged; does not happen in normal use |
@@ -497,8 +498,8 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   (`RLIMIT_RTTIME`), which ends the process: its counter keeps moving, so the watchdog alone
   would not see it, while it starves every other thread of the single core. Only the soft
   limit is lowered. The kernel's `SIGKILL` at the hard limit is given up: a hard limit once
-  lowered cannot be raised back without `CAP_SYS_RESOURCE`, and `healthy_command` runs with
-  the limit the app was started with.
+  lowered cannot be raised back without `CAP_SYS_RESOURCE`, and `healthy_command` and
+  `clock_command` run with the limit the app was started with.
 - The audio output is probed once during the start, then on its own thread: a missing or busy
   device logs a `WARN` naming `audio.output` and is retried every 5 s, never an exit. Until it opens, a track fails to
   open (STMn) and the volume stays in software.
@@ -628,6 +629,30 @@ then touches no network.
   listed as unsupported, for the screens to offer no join: one asked for anyway fails and is
   undone. `wpa_supplicant` picks a known network by its signal at start: the app sets no
   priority between them.
+
+## Time settings and time zone
+
+- **One zone for the process.** `zone.rs` holds it in a `watch`; the Clock, the night hours and the
+  alarm read this one and never ask the system, so they cannot disagree, and the UI thread reads no
+  file. It is the zone the device names through its command when there is one, otherwise the
+  system's, read every minute. A name the zone files do not know is logged once and the system's
+  zone is used.
+- **The device has the settings only through a command**, `system.clock_command`
+  ([config.md](config.md)); the board's is described in [system.md](system.md). `clock.rs` adds the
+  verb and the value as arguments, never through a shell. Without this key no process is ever
+  started and `UiUpdate::Clock(None)` tells the screens that there is nothing to set.
+- **Changes** (`UiCommand::Clock`) run one after the other on the io thread. During a call, of two
+  zones or two switches the last one asked stays, and steps in a row add up into one `set`. The
+  steps are computed on the local date and time (`melosik_alarm::stepped`): the day stays in the
+  month, and an hour skipped by daylight saving moves on. After each change the settings are read
+  again: the screens show what the device says, not what was asked.
+- **Nothing runs unasked**: `status` runs at the start, after each change, and every 5 s only as
+  long as a page asks (`ClockCommand::Watch`).
+- **Failures.** A call is given up and killed after 8 s. A failed change is logged and told in
+  `ClockSettings::failed` until a change succeeds or the device shows it was made after all; the
+  settings already read stay. At the start, a command that does not answer is tried four times, 10 s
+  apart, then the settings do not exist until the next start. The alarm never waits for this
+  service.
 
 ## Persistent data
 

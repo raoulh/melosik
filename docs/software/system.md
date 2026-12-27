@@ -242,7 +242,8 @@ at the same time waits up to 1 s, then is refused. `status` never waits.
 - Zone: the two files are written under another name, flushed to the eMMC, then moved into place,
   the link first. A power cut leaves the old zone or the new one, at worst with the old name in
   `timezone`; the next boot makes both agree. If the second move fails, the old link is put back. A
-  program that is running may keep the old zone: the app reads it once, at its start.
+  program that is running may keep the old zone. The app does not: it takes the name that
+  `clock status` gives after each change ([architecture.md](architecture.md#time-settings-and-time-zone)).
 - Only `/data` is flushed (`sync -f`): during an update, a flush of everything could take longer
   than the call may last.
 - `/etc/localtime` is a link to this link: a program that follows only the first one gets the right

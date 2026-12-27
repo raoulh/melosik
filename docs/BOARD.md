@@ -80,7 +80,7 @@ task file goes to `archive/tasks/`.
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
 | [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure (`docs/hardware/enclosure-a.md`, To be measured on receipt); the choices are drawn (SQ-111) |
-| [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | merged (PR #82) | SQ-110 | hw-designer | hw-reviewer | ⏸ | human: buy the feet, a thin USB-C data cable and a tie (`docs/hardware/bom.md`); print the standby cap with a piece of the top; read the sizes of `docs/hardware/enclosure-a.md` (To be measured on receipt) before printing `a-drawer` |
+| [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | merged (PR #82) | SQ-110 | hw-designer | hw-reviewer | ⏸ | human: buy the feet, a thin USB-C data cable and a tie (`docs/hardware/bom.md`); the parts are printed |
 | [SQ-112](tasks/SQ-112.md) | An alarm survives a restart and a server cut | merged (PR #78) | SQ-88 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-112/notes.md`, first of all: does the board keep the time with mains and battery cut for 15 min? |
 | [SQ-113](tasks/SQ-113.md) | Alarms: those of the usual server survive a server found by the search | merged (PR #86) | SQ-85, SQ-112, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-113/notes.md` on the board, with two LMS; first: stop the usual one and wait for an alarm |
 | [SQ-114](tasks/SQ-114.md) | Mockup round 8: Stop during a snooze, "Current playlist", alarms of an absent server | merged (PR #83) | SQ-88, SQ-98 | ui-designer | the human's choices | ✅ | round 8 chosen and in the reference mockup; the code is SQ-115 and SQ-113 |
@@ -109,6 +109,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #112) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
+| [SQ-118](tasks/SQ-118.md) | The drawer, from the measurements of its parts | merged (PR #115) | SQ-116 | hw-designer | hw-reviewer | ⏸ | human: buy the M2.5 screws, dry fit then assembly (`scratch/SQ-118/montage-tiroir.md`); depth of the passive radiator, top edge of the rear cap |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -759,9 +760,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a full settings queue drops a choice in silence, as for every setting;
   - no test covers the night Clock arriving during the slide back from the preview;
 - Hublot form in the CAD, left out of SQ-110 (reviews in `scratch/SQ-110/`):
+  - temperature inside at full power, to measure on the assembled radio;
   - length of the screen ribbon: measure the tail of the screen before buying it;
   - no price read yet for a few screws, the foam, the sealant, the ribbon, the USB cable and its tie;
-  - temperature inside at full power, before the drawer is frozen;
 - Source of an alarm, left out of SQ-88 (reviews in `scratch/SQ-88/`):
   - a source over 4096 bytes set elsewhere goes to the current playlist at the first edit;
   - a favorite renamed in LMS keeps its old name on the device;
@@ -790,8 +791,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     Luckfox, standby circuit): no margin for the print, to look at again with the measured sizes;
   - the comparison with the 3D model of the Luckfox is run by hand, not in the CI;
   - balance on the feet when the volume knob is pushed, strength of the USB joints: only on the print;
-  - the way out of the amp is checked without its spacers, screws and wires: to add when its holes are
-    measured, before `a-drawer`;
 - Choice of the server, left out of SQ-85 (reviews in `scratch/SQ-85/`):
   - a server typed by host name and the same one found by address are two rows of the list, and going
     from one to the other empties the cover cache;
@@ -821,20 +820,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the test `a_list_that_changed_on_the_old_server_is_not_read_again` does not prove its guard; two
     cheap mutants to add: `follow_up` without the wait for the sheet, `replaces` always false;
 - Battery to amp, left out of SQ-116:
-  - two slots in the drawer floor for the tie of the fuse holder, if the adhesive does not hold on matt
-    PLA: to decide before `a-drawer` is printed;
   - between 3.15 and 6.6 A the XH contact is above its 3 A rating before the fuse opens;
   - 92 mm of the plus wire, from the UPS module to the holder, are sleeved but not behind the fuse;
   - the large capacitors of the amp are not added up: above 10 000 µF the inrush is to be looked at again
     before any power-up;
-  - current at 9 V computed with the efficiency read at 21 V: to measure with the INA219, once the
-    marking of its shunt R2 is read;
-  - **before the list of checks is followed**, with the drawer task (review 2 in `scratch/SQ-116/`): BOOT is
-    needed when the cells are first fitted and is out of reach in the drawer (`power.md` checks 4 and 9,
-    `enclosure-a.md` step 9): cells in, LEDs read and BOOT pressed before the module goes in, and the way
-    to take it out again; how the 2×4 connector is plugged with the amp in place;
-  - texts to bring in line at the same time: "All of this stays so", the USB-C cable plugged before check
-    10, "USB first, the amp next" with the single switch of the assembled radio;
+  - current at 9 V computed with the efficiency read at 21 V: to measure with the INA219;
 - Network screens, left out of SQ-92 (reviews in `scratch/SQ-92/`):
   - choice of the human: only the current network can be forgotten, as in the SPEC. A saved open network
     that takes a password later fails for ever, with no keyboard and no way to forget it; a known network
@@ -1056,6 +1046,25 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     `fire_due` moves `checked` before the app is told of the change, up to 1 min later when the
     network set the clock;
   - a hung clock command is killed, not the children it started (`network on` starts ntpd).
+- Drawer, left out of SQ-118 (`scratch/SQ-118/pr.md`, `notes.md`):
+  - 1.00 mm between the amp and the RP2040-Zero, no margin for the print: to look at in the dry
+    fit;
+  - grip of the jack in its printed clamp: not proved;
+  - thickness of the UPS board (1.6 mm) assumed, its slit is 2.0 mm high;
+  - one switch powers the amp and the Luckfox together in the closed radio: the bridge firmware
+    takes care of it (SQ-154), "amp first, USB next" stays the rule until its bench protocol is
+    passed;
+  - front left nut of the Luckfox: 2.63 mm from the axis to a connector, the nut needs up to 2.89
+    mm; to try on the bare board, this hole alone goes from above if it does not turn;
+  - 0.8 mm under the head of the rear right screw of the Luckfox while the amp slides in;
+  - to measure: screw heads of the Luckfox, barrel jack of the amp (not drawn), jack behind its
+    ribs, lying capacitor and rear joints of the bridge board;
+  - whether BOOT is needed again after the UPS module cuts by itself: not tested;
+  - a drawer for the Amp4: another part, to draw if the Amp4 is chosen;
+  - the top edge of the printed rear cap stands 0.5 to 1 mm off the body: cause not known; magnets
+    facing the upper screws of the drawer, or O-rings in the two peg sockets, are possible
+    remedies;
+  - the print orientation of the rear cap is not stated clearly in `enclosure-a.md`.
 - Licence notices, left out of SQ-153, before the first published image:
   - the kernel, U-Boot, the Wi-Fi driver and its firmware are built outside Buildroot: `make legal-info`
     does not list them, and it was never run for the rest of the image;

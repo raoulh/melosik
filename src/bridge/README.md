@@ -563,8 +563,14 @@ On the bridge board, with the amp and the speaker of the steps above. It checks 
 pushes nothing into an amp without supply; until it has passed, keep the power order. Its steps go
 from the safest to the least safe: **stop at the first one that fails**. A reading marked "note
 only" has no limit and stops nothing. DC meter against GND (header pin 14); a scope on pin 12 is
-better than the meter where it is named. "Amp off" is its supply disconnected at the screw
-terminal, and less than 0.1 V left between the two terminals before the USB is plugged.
+better than the meter where it is named.
+
+The amp is on the table, fed by the lab supply on its screw terminal, 12.0 V, current limit 3 A; the
+bridge is fed by the charger or the PC, never by the battery module. If the wires of that module are on
+the terminal, take them off first, and do its checks 7 to 10 again when they go back
+([Battery to amp](../../docs/hardware/power.md#checks-before-the-first-power-up-on-battery)). "Amp off"
+is the output of the lab supply switched off, never a wire pulled from the terminal with the power on,
+and less than 0.1 V left between the two terminals before the USB is plugged.
 
 0. **The right image.** Amp on first, then the bridge on the PC, and read the status line
    ([Diagnostics](#diagnostics)): it must carry the field `clocks=`. **No such field, or no status
@@ -583,7 +589,8 @@ terminal, and less than 0.1 V left between the two terminals before the USB is p
    since nothing published says what an MA12070P without supply accepts:
    - pins 3 and 5: (3.3 V - reading) / 2.2 kOhm is the current of each I2C pull-up into the amp,
      1.2 mA computed;
-   - the screw terminal: the voltage that these two currents lift on the supply of the amp.
+   - the screw terminal: the voltage that these two currents lift on the supply of the amp. The lab
+     supply, still connected, may hold it down.
 3. **Amp off, host playing.** Plug a PC instead of the charger and play `long-48k.wav` at once. LED
    blinking red; the status line reads `error-line=low booster=off enable=off mute-line=held
    clocks=stopped`, with no event line. Same levels as in step 2, for 5 min. `aplay` runs without an

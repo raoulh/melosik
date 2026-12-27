@@ -21,6 +21,23 @@ The other values below are computed from the sources listed at the end. No volta
 was measured on the board: what is marked "to be measured" still is, and the levels are checked in the
 [first power-up](../../src/bridge/README.md#first-power-up-of-the-bridge-board).
 
+**The board in hand is not the outline of the PCB constraints below**: it is a perfboard of 30 × 70 mm, 22 mm
+past the header edge of the amp and about 3 mm past each of its short edges (measured on the part, 2026-12-27).
+In the frame of [Constraints for the PCB](#constraints-for-the-pcb):
+
+| Point of the board in hand | Place | From |
+|---|---|---|
+| Outline | X 170 to 200, Y 51 to 121 | measured size and overhangs |
+| J1, middle | X 174.0, Y 86 | header 1.5 mm from its edge, measured; about the middle along Y, **assumed** |
+| RP2040-Zero | X 179 to 197, Y 90.7 to 114.2 | read on a photo, one hole of the board either way (2.5 mm) |
+| Lying capacitor, solder side up | X 182.5 to 194, Y 94 to 102, 6.0 mm high reserved | photo, height **to be measured** |
+| Two solder joints under a Luckfox screw | X 190.5 to 193, Y 115.2, 3.8 mm high at most | photo, height **to be measured** |
+
+The enclosure model has this board, 1.0 mm from the drawer plate at the back and 1.00 mm from the amp under the
+RP2040-Zero. It goes in and out of the drawer on the amp, under the rear right screw of the Luckfox. Its lying
+capacitor keeps the front right hole of the Luckfox empty, see
+[the two zones](#two-zones-under-the-luckfox-screws).
+
 ## Nets
 
 Header pins use the Raspberry Pi numbering, as printed in the AMP Pro manual.
@@ -178,8 +195,9 @@ capacitors are on the RP2040-Zero. The load of this board on 3V3 is 3 mA (R4 and
   RP2040 under its limit; nothing published says what an unpowered MA12070P accepts on its inputs.
 - The finished radio cannot rely on that order by hand. It relies on the firmware, which holds
   every line low until the amp is seen supplied, and again once it is not
-  ([how](../../src/bridge/README.md#is-the-amp-supplied)). **Not yet checked on the board**: the bench
-  keeps the order until [the protocol](../../src/bridge/README.md#supplies-in-any-order) has passed.
+  ([how](../../src/bridge/README.md#is-the-amp-supplied)). **Not yet checked on the board**: until
+  [the protocol](../../src/bridge/README.md#supplies-in-any-order) has passed, the bench keeps the order
+  and the radio is not used closed.
 - The firmware cannot help R4 and R5: they feed 1.2 mA each into an amp that is off for as long as the
   USB is there.
 - The dead 3V3 could be fed through R4 and R5 by about 1 mA at 1.15 V at most: too low to start
@@ -220,6 +238,10 @@ to back, Z up. The header edge of the amp is at X 178: "+5" means 5 mm past it. 
 of `hw/enclosure-a/dims.py`, before the boards and their drawer are moved together towards the front
 (`BLOCK`): in the enclosure as drawn, every Y is 10.9 mm less and every Z 1.7 mm more. Nothing
 changes between the boards.
+
+These positions were worked out before the amp was measured. For a PCB, start again from the measured header
+([audio.md](../../docs/hardware/audio.md#innomaker-hifi-amp-pro)); the board built by hand is described
+[above](#bridge-board).
 
 **In the PCB editor the front of the enclosure is at the bottom of the page.** KiCad shows the board
 from above with y going down, while Y goes to the back: typed as they are, these positions give a
@@ -310,7 +332,9 @@ along Y.
 
 ### Two zones under the Luckfox screws
 
-The heads of two M2.5 screws of the Luckfox hang under tray 2, over the wing.
+Two holes of the Luckfox are over the wing. The rear right one has its M2.5 screw, its head under tray 2. **The
+front right one stays empty**: the board slides in and out with the amp, and its lying capacitor, 6 mm high at
+most, would hit a head there by 1.2 mm.
 
 | Zone | Centre | Area | On the board if |
 |---|---|---|---|
@@ -320,6 +344,11 @@ The heads of two M2.5 screws of the Luckfox hang under tray 2, over the wing.
 - Height: 7.3 mm under the tray, less a head of 2.5 mm, less 1 mm: **3.8 mm**.
 - Radius: 2.25 mm of head, 0.2 mm of play in its Ø2.9 hole, 1 mm: 3.45 mm, rounded up to 4 mm.
 - The head, Ø4.5 × 2.5 mm, is **to be measured** on the screws bought.
+- Behind each screw, up to the rear edge, every part passes under its head when the board slides. The amp is then
+  lifted by 0.2 mm: 0.8 mm is left over a part 3.8 mm high.
+- A screw at the front right asks for parts of 3.6 mm at most in the whole strip X 188.5 to 196.5 behind it, for 1 mm
+  of room on the way: C2, 4.07 mm lying, and the pins of U1, 4.5 mm, are over it. Zone 1 is kept for a lower
+  board.
 
 U1 stays clear of both: at Y 76 its nearest pin is 7.6 mm from the centre of zone 1. Over all the
 places it may take (front edge at Y 61.2 to 88) no pin comes closer than 5.6 mm. It would enter
@@ -339,7 +368,7 @@ the solder joints of U1 take every push.
 above it, less than the length of the pins. The amp and the board slide together through the open front
 of the drawer, the header pins of the amp in the opening of the lower tray. To take the board out: the
 drawer out of the enclosure, the tie cut, the USB-C plug pulled forward, the wires and the screws of the amp
-undone, the amp lifted 0.5 mm and slid forward. The gestures are in the
+undone, the amp lifted 0.2 mm and slid forward. The gestures are in the
 [assembly order](../../docs/hardware/enclosure-a.md#assembly-order).
 
 ### Placement
@@ -419,7 +448,8 @@ worked out here, Y 61.2 and Y 76.
 | Tray, below | 18.5 mm | 15.2 mm |
 
 The body of a USB-C plug is taken as 12.8 × 7.0 mm, the largest right-angle plug of the USB
-specification, 30 to 35 mm long; the plug in hand is **to be measured**. It passes 1.76 mm under
+specification, 30 to 35 mm long; the plug in hand is within 12.8 × 7 × 30 mm (measured,
+2026-12-27). It passes 1.76 mm under
 the board and 6.1 mm from the amp and from the drawer. Its position along Y is a choice:
 
 - **At the front edge of the board** (Y 61.2), to be tried first: no lead can touch the plug, but
@@ -485,11 +515,11 @@ through the list before a PCB is drawn or another board is built.
 |---|---|---|
 | The RP2040-Zero in hand: outline, rows, pitch, holes, back parts | footprint from the original | footprint |
 | Strip bought: height of the plastic, length of the pins | taken from the Harwin drawing | height of the module |
-| USB cable, **to be chosen**: section and length of the body of its plug, diameter of its jacket | taken from the USB specification | place of the module along Y, route in the drawer |
+| USB cable: jacket Ø4.5 mm, plug within 12.8 × 7 × 30 mm | measured on the part, 2026-12-27 | place of the module along Y, route in the drawer |
 | Head of the M2.5 screws of the Luckfox: diameter, height | taken from a search result, not from a datasheet | [the two low zones](#two-zones-under-the-luckfox-screws) |
 | Jumper cap on its side, and Q1 lying: height | not published for the parts bought | place of JP1, JP2 and Q1, or a lower part above 6 mm |
 | End of the amp header that carries pin 1 | not published; assumed at the back | placement of J1 |
-| **Header pins of the amp**: axes of the end pins to both ends of the circuit, axis of each row to its edge | not published; assumed as on a HAT, 3.5 mm from the edge and centred on the 65 mm side | place of J1 and of the left edge against the rest of the board: zones and U1 stay fixed to the enclosure |
+| **Header pins of the amp**: axes of the end pins to both ends of the circuit, axis of each row to its edge | not published; the plastic is 1.5 mm from the edge (measured, 2026-12-27), the positions of this page still assume a HAT, 3.5 mm to the middle and centred on the 65 mm side | place of J1 and of the left edge against the rest of the board: zones and U1 stay fixed to the enclosure |
 | Length of the pins above the amp | sets the socket | J1, board plane, every height |
 | Capacitors of the amp to the pins of its header | estimated: the envelope taken overlaps J1 by 1 mm | left edge of the board; under 2.4 mm from the inner row, the board does not fit |
 | Socket bought: height, length of its solder tails | 8.5 mm assumed; tails not published | board plane; tails cut above 6 mm |

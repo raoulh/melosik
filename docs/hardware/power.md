@@ -14,14 +14,16 @@ mains ─▶ 12.6 V 2 A adapter ─▶ DC jack ─▶ UPS Module 3S ─┬─▶
 
 ## UPS Module 3S
 
-Waveshare board, also sold under the LAFVIN brand (same board in appearance, identical
-photos; not verified on a real unit).
+The unit in hand is a LAFVIN "UPS Module 3S". It has the functions and the connectors of the Waveshare module
+of the same name but **not its size**: the board is 14.5 mm longer and its holes are elsewhere. Sizes below are
+those of the LAFVIN; the CAD file of Waveshare does not describe it.
 
 | Item | Value | Source |
 |---|---|---|
-| Board | 60 × 93 mm | Waveshare CAD |
-| Height | 23.1 mm with the cell holder, about 4 mm underneath | Waveshare CAD; underside **to be measured** |
-| Mounting | 4 holes Ø3, 46 × 86 mm spacing | Waveshare CAD |
+| Board | 60 × 107.5 mm | measured on the part, 2026-12-27 |
+| Height | 24 mm, cell holder and parts underneath included, 2 mm of it underneath | measured on the part, 2026-12-27 |
+| Mounting | 4 holes Ø2.9, 52 × 99.1 mm between centres (102 mm outer edge to outer edge along the length) | measured on the part, 2026-12-27 |
+| Places on the board | XH connectors on one short edge, BOOT near one long edge, 2×4 connector near the other | photos of the part, ±0.5 mm: [`dims.py`](../../hw/enclosure-a/dims.py) |
 | Cells | 3 × 18650 in series, not supplied, about 32 Wh | Waveshare wiki |
 | Battery output | XH2.54 connector marked BAT, 9 to 12.6 V, 2 A per the wiki; cut by the SWITCH connector, no fuse on it | Waveshare wiki, UPS schematic |
 | 5 V output | 5 V 5 A, on USB-C and on a pin connector | Waveshare wiki |
@@ -33,11 +35,12 @@ Implementation points:
 
 - **Cells without a protection circuit, 67 mm long at most**: a protected cell is too long for
   the holder.
-- When first connecting the cells, press BOOT (Waveshare wiki).
+- When first connecting the cells, press BOOT (Waveshare wiki). In the drawer BOOT is under the tray of the
+  amp: the cells go in and BOOT is pressed **before** the module goes in the drawer.
 - The DC jack and the switch are delivered on cables of about 15 cm: they mount on the back
   plate of the drawer, the jack in the niche of the rear cap, the switch behind the cap, which comes
-  off to reach it. Their sizes are **to be measured** (plan.py uses holes of Ø10.9 and Ø16 meanwhile):
-  [largest sizes accepted](enclosure-a.md#jack-and-switch).
+  off to reach it. Holes of Ø8 and Ø11.7, measured on 2026-12-27; the jack came without a nut and is held by
+  a printed clamp: [jack and switch](enclosure-a.md#jack-and-switch).
 - The 5 V and the gauge's I2C go from the 2×4 connector to the Luckfox pins. A USB-C cable
   would have no room to bend in front of the board.
 - The I2C lines of the 2×4 connector go through level shifters with 4.7 kΩ pull-ups (R32,
@@ -58,9 +61,9 @@ fuse in an in-line holder on the plus wire. The place and the route are in
 The switch of the module cuts BAT and the 5 V together (UPS schematic). In the finished radio it therefore
 turns on the amp and the 5 V behind the USB of the bridge board at the same time: the order "amp first, USB
 next" cannot be kept by hand there. The radio relies on the firmware of the bridge, which holds its lines
-low until the amp is supplied ([supply order](audio.md#bridge-board)). **Not yet checked on the board**: leave
-the two supplies separate, and keep the order, until
-[the bench protocol](../../src/bridge/README.md#supplies-in-any-order) has passed.
+low until the amp is supplied ([supply order](audio.md#bridge-board)). **Not yet checked on the board**: until
+[the bench protocol](../../src/bridge/README.md#supplies-in-any-order) has passed, keep the order, leave the 5V
+and 2×4 connectors of the module free, and do not use the radio closed.
 
 ### Current
 
@@ -93,17 +96,17 @@ gets 12 W into 4 Ω at most.
 AWG 22 is the largest wire the contact takes. The 2 × 0.75 mm² cable of the speaker does not fit it.
 The connector on the module is taken as a genuine JST one: its maker is not published.
 
-Voltage lost, 547 mm of wire out and back (longest route in the 3D model):
+Voltage lost, 513 mm of wire out and back (route in the 3D model, ends included):
 
 | Part | Resistance |
 |---|---|
-| Wire, 547 mm | 33 mΩ |
+| Wire, 513 mm | 30 mΩ |
 | Fuse, cold | 28 mΩ |
 | Holder | 5 mΩ at most |
 | Two XH contacts | 20 to 40 mΩ |
-| **Total** | **86 to 106 mΩ** |
+| **Total** | **83 to 103 mΩ** |
 
-That is 0.16 to 0.19 V at 1.8 A, 0.26 to 0.32 V at 3 A: 2 % of a 9 V battery at the current of the
+That is 0.15 to 0.19 V at 1.8 A, 0.25 to 0.31 V at 3 A: 2 % of a 9 V battery at the current of the
 limiter. The amp stops at 4.1 V (undervoltage lockout, MA12070P datasheet).
 
 ### Why the module does not protect the wire
@@ -165,16 +168,20 @@ pins 1, 2, 4 and 17, so it changes no reading between the two supply terminals.
 "Module" is the UPS module, "switch" the push-button of the module, "pin 1" and "pin 2" those of the green
 terminal of the amp. "No reading" is what the meter shows with its probes in the air, often "OL".
 
-0. **Everything unplugged.** All of this stays so to the end of step 10:
+0. **Everything unplugged, the module out of the drawer.** All of this stays so to the end of step 10, except
+   what a step asks to change:
    - USB-C cable out of the RP2040-Zero, Luckfox off;
    - 12 V lab supply off, its wires removed from the amp;
    - nothing in the DC jack of the amp, nothing in its green terminal: no supply wire, no speaker;
    - mains adapter unplugged from the module, nothing on its 5V connector nor on its 2×4 connector;
    - the cells are in the module and none of its WARNING LEDs is lit. One lit: a cell is the wrong way
      round, take it out;
+   - then press **BOOT** once, on the long edge of the module: in the drawer it is out of reach;
    - the cable of the push-button is on the connector marked **SWITCH**, and the switch is **off**;
    - red lead of the meter in the socket marked **V/Ω**, never in the 10 A one: there the meter is a short
      circuit.
+
+   The module may now go in the drawer: [assembly order](enclosure-a.md#assembly-order), step 9.
 1. **The lead alone, plugged nowhere.** Ohms, from each metal contact in the white connector to the bare end
    of its wire: less than 1 Ω. From one bare end to the other: no reading.
    - The tip of a probe may be too thick for the contact: hold a needle against the tip.
@@ -195,9 +202,9 @@ terminal of the amp. "No reading" is what the meter shows with its probes in the
    - Minus sign: the lead is crossed. Switch off, unplug it, swap the two contacts in the white connector,
      start again at step 1.
    - 0 V: switch off, then look, in this order, at the marking of the connector (BAT), at the fuse (out of the
-     holder, less than 1 Ω; it blows if the bare ends have touched), at the plug of the push-button. If the
-     cells have just been fitted, press the BOOT button of the module once. Then switch on again. Still 0 V:
-     stop, report it.
+     holder, less than 1 Ω; it blows if the bare ends have touched), at the plug of the push-button. Then
+     switch on again. Still 0 V: press BOOT, [the module out of the drawer](#the-module-stays-off). 0 V
+     again: stop, report it.
    - About 5 V: the lead is on the 5V connector. Switch off, move it to BAT, start again at step 3.
    - Over 12.6 V: switch off and stop there, something is wrong in the module or the meter.
 5. **Back to zero.** Switch off, the meter still on the two ends: the voltage falls under 1 V.
@@ -230,7 +237,7 @@ terminal of the amp. "No reading" is what the meter shows with its probes in the
      off.
    - Ohms, from pin 2 to that ground: less than 1 Ω. If not, try **once** the other contact of the 5V
      connector and keep it for the next lines. Neither gives less than 1 Ω: the wires are wrong. A pin marked
-     GND on the 2×4 connector is the same ground, as long as the module is out of the drawer.
+     GND on the 2×4 connector is the same ground, within reach from the front of the drawer.
    - Ohms, from the metal shell of the USB-C socket of the bridge board to the same ground: less than 1 Ω.
    - Ohms, from pin 1 to the metal contact inside the half of the fuse holder whose wire goes to the amp:
      less than 1 Ω.
@@ -247,54 +254,65 @@ terminal of the amp. "No reading" is what the meter shows with its probes in the
    - Minus sign, or something hot: switch off at once and stop.
    - 0 V: switch off, take the fuse out, measure it in ohms. Over 1 Ω, it is blown: do not fit a larger one,
      look for the short circuit, start again at step 6. Under 1 Ω, it is good: the module may have cut by itself
-     when the capacitors charged, which harms nothing. Put the fuse back as above, press the BOOT button of the
-     module (edge opposite its white connectors), switch on again. Not yet tried on this module. Still 0 V, or it
-     cuts again: switch off, stop, report it.
+     when the capacitors charged, which harms nothing. Put the fuse back as above and switch on again. Still
+     0 V: press BOOT, [the module out of the drawer](#the-module-stays-off). Still 0 V after that, or it cuts again:
+     switch off, stop, report it.
 10. **The speaker.** Switch off. DC volts between pins 1 and 2: **wait for under 1 V** (time **to be
     measured**), then connect the speaker to its two terminals, among pins 3 to 6: never on
     the two marked "+" and "−" at step 6. Never join pins 1 and 2 to go faster.
     Steady above 8 V: the switch is not off. If the speaker is already in the enclosure, this step waits for
     the drawer to go in, with the same reading.
+    By then the Luckfox and its cable may be in the drawer, the USB-C plugged in the RP2040-Zero: that is allowed as
+    long as nothing powers the Luckfox (2×4 connector free or switch off, no other USB cable, no PoE).
 
 **From then on, every time: the amp first, the USB next. To stop: the USB first, the amp next.** The USB-C cable
 goes in the RP2040-Zero only once the amp has its voltage, and comes out before the switch goes off: a bridge
-board powered in front of an amp that is off can push current into it. This holds until
-[the bench protocol](../../src/bridge/README.md#supplies-in-any-order) of its firmware has passed. The first time the bridge board itself
-runs has its own list: [Before the first power-up](../../hw/bridge-board/README.md#before-the-first-power-up).
+board powered in front of an amp that is off can push current into it. The rule holds until
+[the bench protocol](../../src/bridge/README.md#supplies-in-any-order) of its firmware has passed.
+
+**It can be kept on the table only.** In the assembled radio the USB-C stays plugged behind the screwed
+drawer, and one switch turns on the amp and the 5 V of the Luckfox, so of the bridge board, at the same time.
+The answer is in the firmware ([Battery to amp](#battery-to-amp)), not yet checked on the board: **do not use the
+radio closed before that protocol has passed**.
+
+The first time the bridge board itself runs has its own list:
+[Before the first power-up](../../hw/bridge-board/README.md#before-the-first-power-up).
 
 Before any later work on the terminal, the amp or the fuse: USB out, mains adapter out, switch off, under 1 V
 between pins 1 and 2. If a supply wire has moved, take the fuse out and do steps 7 to 10 again.
+
+#### The module stays off
+
+BOOT wakes the module after its cells are fitted, or perhaps after it has cut by itself; the second is **to be
+checked** on this module. It is on the left long edge, under the tray of the amp, 3.5 mm behind the front edge of
+that tray: no finger reaches it in the drawer.
+
+1. Mains adapter unplugged, switch off, fuse out.
+2. Take the module out of the drawer: [the gestures](enclosure-a.md#assembly-order), end of step 9. The amp
+   stays in place. Lay the two supply wires aside, their ends still on the amp.
+3. No WARNING LED lit, then press BOOT once.
+4. Put the module back, the lead still off BAT, and start again at step 3. If the supply wires are already on
+   the amp, the fuse stays out: plug the lead on BAT, then steps 8 and 9.
 
 ## Gauge
 
 | Item | Value | Source |
 |---|---|---|
 | Bus | I2C2 of the Luckfox, header 1 pins 3 and 5 ([controls.md](controls.md#pins)) | device tree |
-| Address | 0x41 | UPS schematic ("INA219 0x41"); Waveshare demo `INA219.py` (code archive of 2024-07-22) |
-| Shunt | R2, 10 mΩ, declared as `shunt-resistor = <10000>` (µΩ). The schematic draws R2 as 0.1 Ω, see below | part: UPS schematic; value: Waveshare demo (0.01 Ω), marking R010 on the photo of the product page |
+| Address | 0x41 | read on the board, 2026-12-26; same in the UPS schematic and the Waveshare demo |
+| Shunt | R2, 10 mΩ, declared as `shunt-resistor = <10000>` (µΩ) | marking R010 read on the part, 2026-12-26 |
+| Sign | positive while charging, negative on battery | read on the board, 2026-12-26 |
 | Linux | kernel `ina2xx` hwmon driver, device `ina219`: `in1_input` (bus voltage, mV), `curr1_input` (mA) | device tree, board config |
 
-Three readings of R2, which do not agree:
-
-| Where | R2 |
-|---|---|
-| Waveshare schematic | 0.1 Ω, 1 % |
-| Waveshare demo `INA219.py` | 0.01 Ω |
-| photo of the product page, marking | R010, i.e. 10 mΩ |
-
-10 mΩ is kept: the photo shows the part fitted on a Waveshare module, and the maker's own code
-computes its currents with that value; only the drawing differs. This is not a reading of the unit in hand:
-**read the marking of its R2 before trusting any current**. With 0.1 Ω on the board and 10 mΩ
-declared, every current would read ten times too high. R2 is also in the path from the battery to the amp:
-at 0.1 Ω it would take 0.3 V more from the amp at 3 A.
+The Waveshare schematic draws R2 as 0.1 Ω, 1 %. The part fitted is 10 mΩ, as in the Waveshare demo: the
+currents read are right as they are. R2 is also in the path from the battery to the amp: 30 mV at 3 A.
 
 R21 and R22 are not the shunt of the gauge: they are the sense resistors of the
 [battery protection](#why-the-module-does-not-protect-the-wire).
 
-The LAFVIN unit is a clone: its address, its shunt and the sign of its current are **to be
-checked** on the board: `i2cdetect -y 2`; the marking of R2 (R010 is 10 mΩ, R100 is 0.1 Ω);
-`curr1_input` against a meter on a known load, on mains and on battery. `shunt_resistor` in sysfs
-only gives back the declared value.
+Read on the board on 2026-12-26: +1.6 A while charging, at 11.71 to 11.73 V. The module on at power-up, the
+driver binds by itself. The current was not compared with a meter. `shunt_resistor` in sysfs only gives back the
+declared value.
 
 For the app (`[battery]` of the board config):
 
@@ -302,8 +320,7 @@ For the app (`[battery]` of the board config):
   as in the Waveshare demo (`(V − 9) / 3.6`). Coarse under load: the amp's peaks pull the
   voltage down.
 - Mains or battery: the module gives no mains signal. The app reads the current, its sign set
-  by `current_sign` (positive while charging is assumed, **to be checked**: it depends on the
-  shunt orientation): a discharge beyond a small threshold means battery,
+  by `current_sign` (positive while charging, read on the board): a discharge beyond a small threshold means battery,
   anything else (charging, or full and idle on mains) means mains.
 
 ## Mains adapter

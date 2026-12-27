@@ -15,7 +15,8 @@ from build123d import export_stl
 
 from check_assembly import check_assembly
 from check_controls import check_controls
-from check_drawer import check_amp_supply, check_drawer, check_ribbon, check_usb_link, check_vendor
+from check_drawer import (check_amp_holes, check_amp_supply, check_drawer, check_luckfox_nuts, check_ribbon,
+                          check_usb_link, check_vendor)
 from check_form import check_form
 from envelopes import ENVELOPES
 from fixings import DRAWER_Y, FLOOR, light_roof
@@ -71,13 +72,27 @@ CONTACTS = {
     ("chamber-back", "radiator"): "flange on its gasket, body in its cutout",
     ("chamber-back", "rear-cap"): "pegs in their holes",
     ("drawer", "rear-cap"): "pegs in their sockets",
-    ("drawer", "ups"): "board on its rails",
+    ("drawer", "jack-screw"): "nut of the clamp, held against the plate",
+    ("drawer", "ups"): "board on its rails and in its slit",
     ("drawer", "luckfox"): "board on its standoffs",
-    ("drawer", "amp-fuse"): "base stuck on the floor",
+    **{("drawer", f"luckfox-screw-{name}"): "head under the upper tray, screw in its hole" for name in LF_HOLES},
+    **{("luckfox", f"luckfox-screw-{name}"): "screw in its hole, nut on the board" for name in LF_HOLES},
+    ("drawer", "amp"): "board on its rear seats, under the lip",
+    ("drawer", "amp-spacer"): "loose spacer on the lower tray",
+    ("drawer", "amp-screw-rear"): "screw in its support, nut in its slot",
+    ("drawer", "amp-screw-front"): "nut in the groove of the lower tray",
+    ("amp", "amp-spacer"): "board on its loose spacer",
+    ("amp", "amp-screw-rear"): "head on the board",
+    ("amp", "amp-screw-front"): "head on the board",
+    ("amp-spacer", "amp-screw-front"): "screw through the spacer",
+    ("drawer", "amp-fuse"): "base stuck on the floor, tie through its slots",
     ("drawer", "amp-wires"): "wires along the left wall",
     ("ups", "amp-wires"): "plug in the BAT connector",
     ("amp-fuse", "amp-wires"): "wires of the holder",
     ("drawer", "jack"): "in its hole of the plate",
+    ("drawer", "jack-clamp"): "clamp against the plate",
+    ("jack-clamp", "jack"): "clamp on the thread",
+    ("jack-clamp", "jack-screw"): "screw and nut of the clamp",
     ("drawer", "switch"): "in its hole of the plate",
     ("body", "snooze-pad"): "block in its opening, leaves on their bosses",
     ("body", "snooze-stop"): "both screwed on the bosses, the leaf between them",
@@ -324,10 +339,12 @@ def run(parts, folder):
     # Drawn at full excursion.
     report.gap("radiator at full travel / rear cap", bought["radiator"], parts["rear-cap"])
     check_drawer(report, parts, bought)
+    check_amp_holes(report, parts)
+    check_luckfox_nuts(report)
     check_usb_link(report, parts, bought)
     check_ribbon(report, parts, bought)
     check_amp_supply(report, parts, bought)
-    check_vendor(report, parts)
+    check_vendor(report, parts, bought)
     check_controls(report, parts, bought)
     check_assembly(report, parts, bought)
     for name, part in PARTS.items():

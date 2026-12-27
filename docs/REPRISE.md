@@ -9,8 +9,8 @@ State as of 2026-12-27.
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D, with the Hublot
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
-  2026-12-25, in matt white for this prototype, and every other part since 2026-12-27 but the
-  drawer, redrawn on the measured boards (SQ-118).
+  2026-12-25, in matt white for this prototype, and every other part since 2026-12-27, the
+  drawer included, redrawn on the measured boards (SQ-118); it is to be assembled.
   The first printed face did not take the glass: its corners are square, the model follows (SQ-126).
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - On the bench since 2026-12-25, the Luckfox runs the board image and plays through the bridge and the
@@ -394,10 +394,9 @@ State as of 2026-12-27.
   and after a restart).
 - SQ-93: the 15 steps of `scratch/SQ-93/notes.md` (preview of the night themes; the last one in a dark
   room decides the dark red).
-- SQ-110, SQ-111 (merged): the CAD has the Hublot form and the choices of D-47. Buy the feet, the USB
-  cable and its tie ([hardware/bom.md](hardware/bom.md)), then read the sizes of
-  [hardware/enclosure-a.md](hardware/enclosure-a.md#to-be-measured-on-receipt): print neither the
-  drawer nor the rear cap before.
+- SQ-110, SQ-111 (merged): the CAD has the Hublot form and the choices of D-47, and every part is
+  printed. Buy the feet, the USB cable and its tie ([hardware/bom.md](hardware/bom.md)); measure the
+  depth of the passive radiator before the back of the chamber is closed.
 - SQ-88: the 43 steps of `scratch/SQ-88/notes.md` (sources, built-in sound without the network, Stop
   and Snooze, slow server, sync group).
 - SQ-95: the 12 steps of `scratch/SQ-95/notes.md` (press feedback, the 100 ms delay, night screens,
@@ -440,6 +439,8 @@ State as of 2026-12-27.
 - SQ-143: the steps of `scratch/SQ-143/notes.md`: touch while off, turn-off after the delay, alarm.
 - SQ-154: flash the bridge, then "Supplies in any order" of
   [src/bridge/README.md](../src/bridge/README.md), before the radio is closed.
+- SQ-118: the drawer: dry fit, then the assembly of `scratch/SQ-118/montage-tiroir.md`; cells in and
+  BOOT pressed before the UPS module goes in.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -596,8 +597,8 @@ State as of 2026-12-27.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
-  The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come
-  first. SQ-12 is launchable.
+  The CAD carries it (SQ-110, SQ-111, SQ-118) and its parts are printed; the assembly comes next.
+  SQ-12 is launchable.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

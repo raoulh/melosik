@@ -82,7 +82,7 @@ br melosik-dirclean
 br busybox-dirclean
 br BR2_JLEVEL="$jobs" MELOSIK_BINARY="$bin" MELOSIK_KERNEL_OUT="$MELOSIK_OUT" \
     MELOSIK_WIFI_FW="$MELOSIK_OUT/wifi-src/aic8800dc_fw" MELOSIK_KEYRING="$keyring" \
-    MELOSIK_VERSION="$version"
+    MELOSIK_VERSION="$version" MELOSIK_NOTICES="$(dirname "$bin")/NOTICES.txt"
 
 # Kconfig silently drops a fragment line whose dependency is off; the board's init scripts rely on these.
 bbcfg=$(ls buildroot/build/busybox-*/.config)

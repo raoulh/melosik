@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan hw_acoustics hw_cad docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config image_check update_scripts rauc_bundle ui_slint ui_captures bridge_fmt bridge_lint bridge_test bridge_licenses bin_contract lms_ctl"
+SQ_TESTS="hw_plan hw_acoustics hw_cad docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps rust_notices app_config image_check update_scripts rauc_bundle ui_slint ui_captures bridge_fmt bridge_lint bridge_test bridge_licenses bin_contract lms_ctl"
 
 t_hw_plan()    { python3 -I "$1/hw/enclosure-a/plan.py" --check; }
 t_hw_acoustics() { python3 -I "$1/hw/acoustics/speaker_box.py" --check; }
@@ -50,6 +50,18 @@ t_rust_deps() {
     python3 -I "$SQ_LIB/test_check_deps.py" || return 1
     sq_rust "$wt" cargo metadata --format-version 1 --no-deps --locked >"$json" || return 1
     python3 -I "$SQ_LIB/check_deps.py" "$json"
+}
+
+# The notices of the three targets, each held against what cargo tree links for it.
+t_rust_notices() {
+    local wt=$1 name t out
+    name=$(basename "$wt")
+    python3 -I "$wt/src/app/notices/test_notices.py" || return 1
+    for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf; do
+        out=/cache/target/$name/notices-check/$t.txt
+        sq_rust "$wt" python3 -I notices/notices.py --target "$t" --out "$out" || return 1
+        sq_rust "$wt" python3 -I notices/notices.py --target "$t" --check "$out" || return 1
+    done
 }
 
 # The files the crates may not read (board config, contract doc) checked with the host

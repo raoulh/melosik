@@ -13,6 +13,7 @@ usage: image.py env <env.txt> <outdir>
 import argparse
 import configparser
 import fnmatch
+import gzip
 import os
 import re
 import struct
@@ -605,6 +606,21 @@ def check_app(tree, p):
     for lib in needed + ["libasound.so.2"]:
         if not any(os.path.exists(target_path(tree, f"{d}/{lib}")) for d in ("/lib", "/usr/lib")):
             p.error(f"app: {lib} not in /lib or /usr/lib")
+
+
+NOTICES = "/usr/share/doc/melosik/NOTICES.txt.gz"
+
+
+def check_notices(tree, p):
+    path = target_path(tree, NOTICES)
+    try:
+        with gzip.open(path) as f:
+            text = f.read()
+    except (OSError, EOFError, zlib.error) as e:
+        p.error(f"notices: {NOTICES}: {e}")
+        return
+    if b"\nCRATES\n" not in text or b"Text of: " not in text:
+        p.error(f"notices: {NOTICES} holds no licence text")
 
 
 SUPERVISE = "/usr/libexec/melosik/supervise"
@@ -1278,6 +1294,7 @@ def cmd_check(args):
     check_interfaces(args.tree, p)
     check_writes(args.tree, p)
     check_app(args.tree, p)
+    check_notices(args.tree, p)
     check_supervise(args.tree, p)
     check_tools(args.tree, p)
     check_watchdog(args.tree, p)

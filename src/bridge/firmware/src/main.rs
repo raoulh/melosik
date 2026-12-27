@@ -237,6 +237,7 @@ async fn main(spawner: Spawner) {
     config.device_sub_class = 0x02;
     config.device_protocol = 0x01;
 
+    // 279 bytes used. embassy-usb panics here, at each start, when the descriptors do not fit.
     static CONFIG_DESC: StaticCell<[u8; 384]> = StaticCell::new();
     static BOS_DESC: StaticCell<[u8; 32]> = StaticCell::new();
     static CONTROL_BUF: StaticCell<[u8; 64]> = StaticCell::new();

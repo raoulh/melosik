@@ -33,6 +33,9 @@ the human.
 - 65 × 56 mm; 13.85 mm above the circuit, 7 mm connector underneath; 12 mm standoffs in the
   HiFiBerry 3D model. The enclosure uses four female/female M3 × 12 ([bom.md](bom.md)); whether
   the board comes with standoffs is to be checked on receipt.
+- **The printed drawer does not take it as it is**: its supports are made for the AMP Pro (rear left post, rear
+  right seat, loose front spacer), whose holes are not those of the Amp4. Trying the Amp4 in the enclosure takes
+  another drawer; on the bench nothing changes.
 - Powered through the screw terminal, not the jack: a plug would stick out about 30 mm into the
   drawer.
 - HiFiBerry DAC+ driver (pcm512x), proven. EQ possible in the chip's DSP.
@@ -59,10 +62,18 @@ the human.
   board and does not apply to it.
 - Size, measured by the human on the part, 2026-12-23: board 55 × 65 mm, 1.6 mm thick; 15.3 mm from
   the underside of the board to the top of the capacitors; header going 14 mm down under the board,
-  its opening in the tray about 54 × 8 mm. **To be measured**: mounting holes, place of the header,
-  height of the parts under the board, and the right edge of the tall parts from the left edge of
-  the board, [47.5 mm at most](enclosure-a.md#to-be-measured-on-receipt); place and type of the
-  speaker terminal.
+  its opening in the tray about 54 × 8 mm.
+- Measured by the human on the part, 2026-12-27:
+
+  | What | Value |
+  |---|---|
+  | Four mounting holes, one at each corner | Ø2.75, centre 3.4 mm from both edges: M2.5 screws, not M3 |
+  | 40-pin header | 1.5 mm from its long edge |
+  | Green terminal | on the opposite long edge, 6.8 mm from the short edge, the front one in the enclosure |
+  | Tall parts | end 44 mm from the edge opposite the header |
+  | Parts under the board, the header aside | 2.8 mm |
+
+  Still open: [what the drawer takes for granted](enclosure-a.md#to-be-measured-on-receipt).
 
 ### Louder Raspberry HAT (Sonocotta)
 
@@ -455,7 +466,8 @@ wires the amp control pins:
 - Supply order: the amp first, then USB; to stop, USB first. The firmware runs its clocks from its
   boot: into an unpowered amp each I2S line pushes about 22 mA at its peaks, 33 mA on average for
   the three (computed), and no published limit covers it. The finished radio needs the clocks
-  stopped while the amp does not answer, or that supply order guaranteed:
+  stopped while the amp does not answer, or that supply order guaranteed; its single switch powers both
+  at once ([power.md](power.md#battery-to-amp)):
   [state of the lines](../../hw/bridge-board/README.md#state-of-the-lines).
 - Header pins 1, 2, 4 and 17 and the Zero 5V pin stay unconnected: the bridge is powered by
   USB only, the amp by its own supply.

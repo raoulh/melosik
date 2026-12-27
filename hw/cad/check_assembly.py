@@ -10,9 +10,10 @@ from build123d import Vector
 import front
 import snooze
 from controls import standby_level
+from envelopes import luckfox_screw
 from fixings import FLOOR
 from measure import OVERLAP, overlap, spread
-from rear import radiator_screws
+from rear import amp_seats, radiator_screws
 from shapes import *  # noqa: F403
 
 STEP = 2.0  # mm, below the depth of any wall or block standing in the way
@@ -33,7 +34,11 @@ CLAMP_GROUP = ("screen-clamp", "clamp-foam", "clamp-heads")
 BRIDGE = ("bridge", "rp2040")
 USB_LINK = ("usb-joints", "usb-cable", "usb-plug")
 AMP_SUPPLY = ("amp-fuse", "amp-wires")
-DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", *AMP_SUPPLY, "luckfox", "jack", "switch")
+AMP_FRONT = ("amp-spacer", "amp-screw-front")
+AMP_FIXING = (*AMP_FRONT, "amp-screw-rear")
+LF_FIXING = tuple(f"luckfox-screw-{name}" for name in LF_HOLES)
+DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", *AMP_FIXING, *AMP_SUPPLY, "luckfox", *LF_FIXING, "jack",
+          "jack-clamp", "jack-screw", "switch")
 FLEXIBLE = ("screen-ribbon",)
 
 # Blades of the drivers. No driver is chosen yet: sizes assumed, a longer blade only helps.
@@ -65,12 +70,18 @@ BENCH = (
     ("screen out of the face", SCREEN[:2], ("face",), (tuple(60 * v for v in FRONT),)),
     ("Luckfox and its joints", ("luckfox", "usb-joints"),
      tuple(name for name in DRAWER if name not in USB_LINK), ((0, 0, 40),)),
-    # Its plugs are out, and the wires of the amp laid aside.
-    ("UPS", ("ups",), ("drawer", "amp-fuse"), ((0, 0, 1), (0, -140, 0))),
 )
-# The bridge board has no room above it to leave the pins of the amp: the two go out as one.
+# The UPS module comes out of its slit level, then slides out with its front raised by UPS_TILT, over the
+# front seats: its plugs are out, and the wires of the amp laid aside. The amp stays, with its screws.
+UPS_OUT = ("UPS", ("ups",), ("drawer", "amp-fuse", "amp", *AMP_FIXING, "jack", "jack-clamp", "jack-screw"),
+           ((0, -4.7, 0), (0, 0, 0.8), (0, -60, 1.4), (0, -80, 0)))
+UPS_TILT = 1.6  # degrees, about its edge in the slit
+# The bridge board has no room above it to leave the pins of the amp: the two go out as one, with the
+# loose spacer. The rear screw is out, and the front one loose. The lip leaves less than 0.4 mm to lift.
+# Those of the Luckfox stay: lifted, the bridge board passes under their heads with less than GAP, but
+# more than PASSAGE.
 AMP_OUT = ("amp and its bridge board", ("amp", *BRIDGE),
-           ("drawer", "ups", *AMP_SUPPLY, "luckfox", "usb-joints"), ((0, 0, 0.5), (0, -140, 0)))
+           ("drawer", "ups", *AMP_SUPPLY, "luckfox", *LF_FIXING, "usb-joints"), ((0, 0, 0.2), (0, -140, 0)))
 
 
 def along(path):
@@ -197,8 +208,34 @@ def check_assembly(report, parts, bought):
         way_out(report, label, moving, solids, path)
     report.add(set(solids) == {"body"}, f"left at the end: {', '.join(sorted(solids))}")
     every = {**parts, **bought}
+    # The nuts are off when the Luckfox goes, its screws still stand in the tray.
+    bare = {**every, **{f"luckfox-screw-{name}": luckfox_screw(at, nut=False) for name, at in LF_HOLES.items()}}
     for label, names, others, path in BENCH:
         way_out(report, f"bench, {label}", {n: every[n] for n in names},
-                {n: every[n] for n in others if n not in names}, path)
+                {n: bare[n] for n in others if n not in names}, path)
+    label, names, others, path = UPS_OUT
+    y, z = d.D - d.E + d.BLOCK[0], d.UPS["z0"] + d.BLOCK[1]
+    raised = Pos(0, y, z + 0.2) * Rot(-UPS_TILT, 0, 0) * Pos(0, -y, -z) * every["ups"]
+    way_out(report, f"bench, {label}", {"ups": raised}, {n: every[n] for n in others}, path)
     label, names, others, path = AMP_OUT
-    passage(report, f"bench, {label}", {n: every[n] for n in names}, {n: every[n] for n in others}, path)
+    fixed = {n: every[n] for n in others}
+    way_out(report, f"bench, {label}", {
+        **{n: every[n] for n in names}, "amp-spacer": every["amp-spacer"],
+        "amp-screw-front": Pos(0, 0, -0.4) * every["amp-screw-front"]}, fixed, path)
+    # The seats touch the board by design, and the screw slides in its slot: the rest needs its room.
+    passage(report, f"bench, {label}", {n: every[n] for n in names},
+            {**fixed, "drawer": every["drawer"] - in_block(amp_seats())}, path)
+    heads = {n: every[n] for n in LF_FIXING}
+    passage(report, f"bench, {label}, under the screws of the Luckfox", {n: every[n] for n in names}, heads, path)
+    fourth = luckfox_screw(LF_EMPTY_HOLE)
+    stopped = [at for at in along(path) if overlap(Pos(*at) * every["bridge"], fourth) > OVERLAP]
+    report.add(bool(stopped), "front right hole of the Luckfox: a head there would "
+                              + ("stop the bridge board, no screw" if stopped else "let the bridge board pass"))
+    head = d.derived()["amp_pcb"] + d.AMP["pcb"] + AMP_SCREW["head_k"] + d.BLOCK[1]
+    tool(report, "amp, drawer out", [blade((x, y + d.BLOCK[0], head), (0, 0, 1), BLADE, REACH_OUT)
+                                     for x, y in (AMP_PRO_HOLES["rear"], AMP_PRO_HOLES["front"])],
+         {n: every[n] for n in DRAWER})
+    c, x = JACK_CLAMP, d.JACK["x"]
+    at = x - c["left"], d.D - d.E - c["l"] / 2 + d.BLOCK[0], c["screw_z"] + d.BLOCK[1]
+    tool(report, "clamp of the jack, UPS module out", [blade(at, (-1, 0, 0), BLADE, REACH_OUT)],
+         {n: every[n] for n in DRAWER if n != "ups"})

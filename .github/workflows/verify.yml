@@ -9,8 +9,10 @@ on:
 permissions:
   contents: read
 
+# GitHub keeps one waiting run per group and cancels the others: with one group for main, merges
+# close to each other would leave commits without a result.
 concurrency:
-  group: verify-${{ github.event.pull_request.number || github.ref }}
+  group: verify-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

@@ -74,8 +74,8 @@ class PcStatus(unittest.TestCase):
                          [f"https://api.invalid/repos/{REPO}/commits/{SHA}/statuses?per_page=100"])
 
     def test_red_is_known_at_once(self):
-        for state in ("failure", "error"):
-            self.assertFalse(self.green(env(), answers([status(state)])))
+        for told in (status("failure"), status("error"), status("success", kind="Bot")):
+            self.assertFalse(self.green(env(), answers([told])))
             self.assertEqual(self.clock.now, 0)
 
     def test_absent_is_waited_for_then_given_up(self):
@@ -120,10 +120,11 @@ class State(unittest.TestCase):
 
     def test_only_a_person(self):
         for kind in ("Bot", "Organization", None):
-            self.assertEqual(self.state(status("success", kind=kind)), "absent")
+            for state in ("success", "failure", "pending"):
+                self.assertEqual(self.state(status(state, kind=kind)), "error")
 
     def test_a_refused_one_does_not_uncover_an_older_one(self):
-        self.assertEqual(self.state(status("failure", kind="Bot"), status("success")), "absent")
+        self.assertEqual(self.state(status("failure", kind="Bot"), status("success")), "error")
 
     def test_no_usable_sha(self):
         for sha in ("", "main", SHA[:12], f"{SHA}/../x"):
@@ -167,6 +168,13 @@ class Decide(unittest.TestCase):
     def test_a_red_pc_wins_over_a_green_ci(self):
         self.assertFalse(self.green(needs(), status("failure")))
 
+    def test_a_workflow_cannot_cover_a_red_pc(self):
+        for state in ("success", "pending"):
+            covered = (status(state, kind="Bot"), status("failure"))
+            green, reason = pr_gate.decide(env(), needs(), answers(list(covered)))
+            self.assertFalse(green)
+            self.assertIn("not written by a user account", reason)
+
     def test_fork(self):
         fork = env(HEAD_REPO="stranger/thing")
         self.assertTrue(pr_gate.decide(fork, needs(), never)[0])
@@ -208,12 +216,24 @@ class Main(unittest.TestCase):
 
 
 class Workflow(unittest.TestCase):
-    """The names the script relies on are those of the workflow."""
+    """What the gate relies on in the workflow."""
 
-    def test_jobs(self):
+    def setUp(self):
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "../../.github/workflows/verify.yml")
-        text = open(path, encoding="utf-8").read()
+        with open(path, encoding="utf-8") as f:
+            self.text = f.read()
+
+    def test_a_merge_does_not_cancel_the_waiting_run_of_another(self):
+        groups = [line.strip() for line in self.text.splitlines()
+                  if line.strip().startswith("group:")]
+        self.assertEqual(
+            groups, ["group: verify-${{ github.event.pull_request.number || github.sha }}"])
+        self.assertIn(
+            "\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", self.text)
+
+    def test_jobs(self):
+        text = self.text
         for job in (*pr_gate.HEAVY, "pc-status", "merge-gate"):
             self.assertIn(f"\n  {job}:\n", text)
             self.assertNotEqual(job, pr_gate.CONTEXT)

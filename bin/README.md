@@ -11,7 +11,11 @@ Exit codes: 0 ok, 1 failing tests, 2 broken build or usage, 3 nothing to do loca
 `bin/verify`, 3 also means INCOMPLETE: everything else passed but the advisory database could
 not be fetched (network); that result is not cached, the next run redoes the SHA. 130:
 interrupted, its containers stopped, no result. With `--report`, 2 also means that GitHub was
-told nothing: commit not pushed, `gh` missing or refused.
+told nothing: commit not pushed, `gh` missing or refused, or a branch that changes the workflow
+or the gate.
+
+A power cut or a `kill -9` leaves the lock of the SHA, refused from then on with "verify already
+running": when no `bin/verify` runs, `rmdir` the folder that the message names.
 
 Binaries: `scratch/cache/target/<worktree>/<triple>/release/melosik`; bridge firmware:
 `scratch/cache/target/<worktree>-bridge/thumbv6m-none-eabi/release/melosik-{bridge,i2c-scan}-{grb,rgb}.uf2`.
@@ -66,7 +70,7 @@ next run overwrites them. `bin/verify` copies that folder to
 | `update_scripts` | `src/system/scripts/test_update.sh` in the RAUC container (dash, no network), with `rauc`, `fw_printenv`, `logger`, `sleep` and `reboot` stubbed on a fake root: `update` installs a newer bundle once, refuses an older, equal or malformed version, a non-https URL or one with a blank, and waits while the booted slot is not confirmed; `confirm-guard` reboots an unconfirmed slot only when another slot of `BOOT_ORDER` has tries left, the hardware watchdog no longer fed; `migrate-data`, killed during a migration, redoes only that step, ignores a stale `.format.tmp`, keeps a newer format and stops on a failed migration; then `test_supervise.sh`, run under dash and under BusyBox ash with fake apps: `supervise` learns from the ready file that the app runs, kills a start that never gets there, restarts an app that ends, and reboots the board when the app survives KILL, not before 5 minutes of uptime, the hardware watchdog no longer fed before a `sync` that may hang; a new `supervise` takes over the app left by the previous one; `S99melosik stop` keeps both stopped until `start` |
 | `rauc_bundle` | `src/system/scripts/test_bundle.sh` in the RAUC container (`src/system/container/rauc/Dockerfile`, RAUC built from its pinned release, tag `melosik-rauc:<hash>`, `bin/lib/rauc.sh`, no network): a bundle made by `bundle.sh` passes `rauc info` with its own certificate and carries the `compatible` of `system.conf`, the verity format, the version and both images; a bundle signed by another key, an unsigned squashfs and a truncated signature are refused, each on RAUC's own reason; a plain bundle, valid otherwise, is refused under the board's `system.conf`; a version with a shell character is refused |
 | `lms_ctl` | `bin/lib/test_lms_bench.sh`, offline with a fake `docker`: the bench control loop accepts only `restart-lms`, `start-player <mac> [-a 16|32] [-r <rate>]` and `stop-player <mac>`, refuses anything else (bad MAC, bad name, symlink, FIFO, directory, oversize, NUL, unknown verb), times out an action, stops on `down` (KILL if TERM is ignored) and after its TTL, cleans up this run only, by label, runs a private copy of itself, cuts LMS answers at 1 MiB, tags the bench image by file names and contents |
-| `verify_contract` | `bin/lib/test_verify.sh`: `bin/verify` on a copy with stub steps and a stub `docker`, `gh` and `lscpu`. The split of the cores; every test in one lane and one only; same table of results side by side and one after the other; a red, missing or killed step is red; partial and complete results, their reuse, an interrupted run; what `--report` sends and when it sends nothing; the paths that need the LMS bench |
+| `verify_contract` | `bin/lib/test_verify.sh`: `bin/verify` on a copy with stub steps and a stub `docker`, `gh` and `lscpu`. The split of the cores; every test in one lane and one only; same table of results side by side and one after the other; a red, missing or killed step is red; partial and complete results, their reuse, the refusals, an interrupted run; what `--report` sends and when it sends nothing; the paths that need the LMS bench |
 | `ci_gate` | `bin/lib/test_pr_gate.py`, offline: the decisions of the CI workflow (`bin/lib/pr_gate.py`). Which status of the PC counts, how long it is waited for, and the verdict of `merge-gate` for each outcome of the jobs, for a PR of this repository, of a fork, and for `main` |
 | `bin_shellcheck` | shellcheck, warnings included, on every shell script of `bin/`, in its own container (pinned by digest, no network) |
 | `lms_bench` | not in the default list: `bin/lib/lms_bench.sh up`, the `#[ignore]` tests of `melosik-net/tests/lms_bench.rs` and `melosik/tests/lms_player.rs` with `--ignored` on the bench network, then `down` whatever the result, without the long group run ([LMS bench](../docs/software/tests.md#lms-bench)); red, never skipped, when the bench does not start. `SQ_BENCH_LMS_LOG` sets LMS's log levels in its `--logging` form (`player.sync=debug`), refused by `up` otherwise; `down` keeps LMS's `server.log` in `SQ_BENCH_LOGS` (default `scratch/logs`) and prints its path |
@@ -103,6 +107,9 @@ in `src/bridge`), `bin/test` does not. Duplicate crate versions are reported as 
 - It decides about the bench itself: left out only when every path changed since `origin/main`
   is in `SQ_BENCH_EXEMPT` (`bin/lib/bench_rule.sh`). No `origin/main`, or any error: it runs.
 - Nothing is told for an incomplete, partial or interrupted run.
+- It refuses, before it runs or tells anything, a branch that changed one of `SQ_GATE_PATHS`
+  (`bin/lib/report.sh`) since `origin/main`: such a branch decides itself whether the result of
+  the PC is enough, so only the full CI verifies it.
 
 ## Mutants (`bin/verify`)
 
@@ -140,7 +147,9 @@ by image. The image carries `melosik.image=rust` (`cad` for the CAD one).
   green or when both jobs passed; red when either job failed, or when the PC is red even if both
   passed. It reads the status again, so a result told during the run counts.
 - The status is neither looked for nor used on `main` and for a PR from a fork: both jobs run.
-  Only a status written by a user account on this very SHA counts, and the latest one.
+  Only the latest status on this very SHA counts. One that no user account wrote is an error, and
+  the gate is red: read as absent, it would hide a red result of the PC.
+- A new push cancels the CI of its PR. Each commit of `main` has its own run, never cancelled.
 - A skipped job counts as passed for the branch protection of GitHub: `main` must require
   `merge-gate`, not the two jobs.
 - Checkout by `git` in shell, not `actions/checkout`, which initialises a SHA-1 repository.

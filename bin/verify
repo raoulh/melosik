@@ -59,6 +59,7 @@ recorded() {
 }
 
 if [ -n "$report" ]; then
+    sq_check_gate_untouched "$WT" || exit 2
     command -v gh >/dev/null || die "gh is not installed: GitHub cannot be told"
     slug=$(sq_github_slug "$WT") || die "the remote origin of $WT is not on GitHub"
     sq_check_pushed "$slug" "$FULL" || exit 2
@@ -224,8 +225,8 @@ release_lane() {
 }
 
 logs=()
+trap interrupted INT TERM HUP
 if [ -n "$SQ_CPUS_STEPS" ]; then
-    trap interrupted INT TERM HUP
     logs=(release coverage debug cad rest)
     [ -z "$benched" ] || lane bench "$SQ_CPUS_BENCH" 1024 do_bench
     # More shares than the tests: the mutants have time limits.
@@ -237,16 +238,25 @@ if [ -n "$SQ_CPUS_STEPS" ]; then
     read -r -a rest <<<"$(sq_lane_rest)"
     lane rest "$SQ_CPUS_STEPS" 128 do_tests test-rest "${rest[@]}"
     [ -z "$app" ] || lane advisories "$SQ_CPUS_STEPS" 128 step advisories advisories
-    wait "${lanes[@]}"
-    trap - INT TERM HUP
 else
     logs=(all)
-    do_build
-    do_tests test-all
-    [ -z "$benched" ] || do_bench
-    [ -z "$app" ] || step advisories advisories
-    do_mutants
+    export SQ_DOCKER_OPTS="${SQ_DOCKER_OPTS:-} --label $label"
+    read -r -a SQ_DOCKER_ARGS <<<"$SQ_DOCKER_OPTS"
+    # In the background: bash runs a trap only once the command in the foreground has ended.
+    set -m
+    (
+        set +m
+        do_build
+        do_tests test-all
+        [ -z "$benched" ] || do_bench
+        [ -z "$app" ] || step advisories advisories
+        do_mutants
+    ) </dev/null &
+    lanes=($!)
+    set +m
 fi
+wait "${lanes[@]}"
+trap - INT TERM HUP
 caps=$(sq_keep_captures "$WT" "$OUT")
 
 durations=()

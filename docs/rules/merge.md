@@ -24,7 +24,10 @@ session merges. After each merge the CI runs everything on `main`.
 | `sq-*` branch, PC on | the PC: the orchestrator runs `bin/verify`, then `--report` |
 | `sq-*` branch, PC off | the full CI, which starts by itself |
 | from someone else | the full CI only; its branch never runs on the PC, since `bin/` runs on the host |
-| changes `.github/workflows/` or a script the CI calls (`bin/lib/ci.sh`, `bin/lib/pr_gate.py`) | the full CI: verify on the PC without `--report` |
+| changes the workflow or the gate: `.github/workflows/`, `bin/lib/ci.sh`, `bin/lib/pr_gate.py` | the full CI only, never told from the PC: `bin/verify` without `--report`, which refuses |
+
+The last row is the whole list, `SQ_GATE_PATHS` in `bin/lib/report.sh`. A PR that changes another
+script of `bin/` may be told from the PC.
 
 With the PC:
 - PR not open yet: commit, push, `bin/verify --report <worktree>`, then open the PR. A push
@@ -38,6 +41,8 @@ With the PC:
   refuses.
 - A red result of the PC keeps the gate red, even with a green CI. If the cause was the PC
   itself (disk, network), move `scratch/verify/melosik-<sha>/` aside and run `--report` again.
+- A red result told after the gate turned green does not change the gate by itself: run the job
+  `merge-gate` again before any merge.
 
 ## Board protocol
 A task that touches the board is merged once everything is green on the host. It stays ⏸ on

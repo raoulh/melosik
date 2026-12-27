@@ -10,6 +10,8 @@
 . "$SQ_LIB/lanes.sh"
 # shellcheck source=bench_rule.sh
 . "$SQ_LIB/bench_rule.sh"
+# shellcheck source=report.sh
+. "$SQ_LIB/report.sh"
 # shellcheck source=expect.sh
 . "$SQ_LIB/expect.sh"
 WT=$(sq_worktree "${1:-}") || exit 2
@@ -53,7 +55,12 @@ for p in docs/rules/merge.md hw/enclosure-a/plan.py src/bridge/Cargo.lock README
     check "bench rule: $p does not" sq_bench_exempt "$p"
 done
 
-rm -rf "$PV" && mkdir -p "$PV"/{bin,fakebin,src/app,src/container,docs/tasks}
+for p in "${SQ_GATE_PATHS[@]}"; do
+    check "gate paths: $p is in the merge rules" grep -qF "\`$p\`" "$WT/docs/rules/merge.md"
+done
+
+rm -rf "$PV" && mkdir -p "$PV"/{bin,fakebin,src/app,src/container,docs/tasks,.github/workflows}
+echo 'name: verify' >"$PV/.github/workflows/verify.yml"
 cp -r "$SQ_BIN/verify" "$SQ_LIB" "$PV/bin/"
 rm -rf "$PV/bin/lib/__pycache__"
 cp "$WT/src/container/Dockerfile" "$PV/src/container/"
@@ -74,7 +81,9 @@ shift
 echo "\$*" >>"$CTL/calls.log"
 echo "\${SQ_DOCKER_OPTS:-none} jobs=\${SQ_JOBS:-none}" >>"$CTL/opts.log"
 [ ! -e "$CTL/dirty" ] || touch "$PV/left-behind"
-[ ! -e "$CTL/hang" ] || { echo \$\$ >>"$CTL/pids"; sleep 600; }
+# The lanes race for the lock of git: one commit is enough.
+[ ! -e "$CTL/move" ] || git -C "$PV" commit -q --allow-empty -m moved 2>/dev/null
+[ ! -e "$CTL/hang" ] || { echo \$\$ >>"$CTL/pids"; sleep 90; }
 [ ! -e "$CTL/die" ] || [[ " \$* " != *" hw_cad "* ]] || kill -9 \$PPID
 [ \$# -gt 0 ] || set -- \$SQ_TESTS
 rc=0
@@ -154,6 +163,16 @@ rm "$PV/untracked"
 echo x >>"$PV/src/app/Cargo.toml"
 expect 2 'uncommitted changes' "a changed file is refused" pv
 git -C "$PV" checkout -q -- src/app/Cargo.toml
+# In ctl/, which the repository ignores: the tree of the commit stays clean.
+cp -r "$PV/bin" "$CTL/bin"
+echo '# changed' >>"$CTL/bin/lib/tests.sh"
+expect 2 'this bin/ is not the one of the commit' "another bin/ is refused" \
+    env "${PVENV[@]}" "$CTL/bin/verify" "$PV"
+lock=$RESULTS/melosik-$(git -C "$PV" rev-parse --short=12 HEAD).lock
+mkdir -p "$lock"
+expect 2 'already running' "a SHA verified by another run is refused" pv
+check "the lock of the other run stays" [ -d "$lock" ]
+rmdir "$lock"
 check "nothing ran before a refusal" absent "$CTL/calls.log"
 
 # Partial and complete results, on a machine too small to share.
@@ -216,6 +235,10 @@ for cpus in 4 64; do
     expect 2 'changed during the run' "$cpus threads: a tree changed during the run" pv
     check "$cpus threads: no result for it" absent "$RESULTS/*/rc*"
     rm "$PV/left-behind"
+
+    setup "$cpus" move
+    expect 2 'changed during the run' "$cpus threads: another commit checked out during the run" pv
+    check "$cpus threads: no result for either" absent "$RESULTS/*/rc*"
 done
 
 setup 64 fail-build fail-rust_test fail-lms_bench
@@ -230,23 +253,32 @@ check "its step did not finish" grep -q 'did not finish' <<<"$(row tests)"
 check "lanes.log: it has no end" [ "$(lanes_log | grep '^cad ')" = "cad start" ]
 
 # An interrupted run stops its steps, keeps no result and gives the SHA back.
-setup 64 hang
-env "${PVENV[@]}" "$PV/bin/verify" "$PV" >/dev/null 2>&1 &
-pid=$!
-for ((i = 0; i < 300; i++)); do
-    [ "$(wc -l 2>/dev/null <"$CTL/pids")" = 6 ] && break
-    sleep 0.1
-done
-check "six calls of bin/test at once" [ "$(wc -l <"$CTL/pids")" = 6 ]
-kill -TERM "$pid"
-wait "$pid"
-check "an interrupted run exits 130" [ $? = 130 ]
-left=0
-while read -r p; do ! kill -0 "$p" 2>/dev/null || left=$((left + 1)); done <"$CTL/pids"
-check "its steps are stopped" [ $left = 0 ]
-check "its containers are looked for by label" grep -q 'ps .*label=melosik.verify=' "$CTL/docker.log"
-check "no result, no lock" absent "$RESULTS/*/rc*"
-check "no lock left" absent "$RESULTS/melosik-*.lock"
+interruption() {  # interruption <cpus> <calls of bin/test at once>
+    local pid p i rc left=0 start
+    setup "$1" hang
+    env "${PVENV[@]}" "$PV/bin/verify" "$PV" >/dev/null 2>&1 &
+    pid=$!
+    for ((i = 0; i < 300; i++)); do
+        [ "$(wc -l 2>/dev/null <"$CTL/pids")" = "$2" ] && break
+        sleep 0.1
+    done
+    check "$1 threads: calls of bin/test at once: $2" [ "$(wc -l <"$CTL/pids")" = "$2" ]
+    start=$SECONDS
+    kill -TERM "$pid"
+    wait "$pid"
+    rc=$?
+    check "$1 threads: an interrupted run exits 130" [ $rc = 130 ]
+    check "$1 threads: at once, not after the step" [ $((SECONDS - start)) -lt 60 ]
+    while read -r p; do ! kill -0 "$p" 2>/dev/null || left=$((left + 1)); done <"$CTL/pids"
+    check "$1 threads: its steps are stopped" [ $left = 0 ]
+    check "$1 threads: its containers have the label" grep -q 'label melosik.verify=' "$CTL/opts.log"
+    check "$1 threads: they are looked for by it" \
+        grep -q 'ps .*label=melosik.verify=' "$CTL/docker.log"
+    check "$1 threads: no result" absent "$RESULTS/*/rc*"
+    check "$1 threads: no lock left" absent "$RESULTS/melosik-*.lock"
+}
+interruption 4 1
+interruption 64 6
 
 # The report. A green result is told only for a pushed commit, and only when it is complete.
 setup 64
@@ -272,6 +304,37 @@ check "report: never as green" lacks success "$CTL/gh.log"
 setup 64 pushed fail-fetch
 expect 3 'GitHub is told nothing' "report: an incomplete result" pv --report
 check "report: nothing told" absent "$CTL/gh.log"
+
+# A branch that changes what decides a merge is never reported, however green it is.
+git -C "$PV" update-ref refs/remotes/origin/main HEAD
+refused() {  # refused <label>: the commit of the moment, then back to main
+    setup 64 pushed
+    expect 2 'only the full CI may verify it' "report: $1" pv --report
+    check "report: $1: nothing ran, nothing told" absent "$CTL/*.log"
+    git -C "$PV" checkout -q main
+}
+for p in .github/workflows/verify.yml .github/workflows/other.yml bin/lib/ci.sh bin/lib/pr_gate.py; do
+    git -C "$PV" checkout -q --detach
+    echo '# changed' >>"$PV/$p"
+    commit gate
+    refused "$p changed"
+done
+git -C "$PV" checkout -q --detach
+git -C "$PV" mv .github/workflows/verify.yml docs/verify.yml
+commit gate
+refused "a workflow moved away"
+git -C "$PV" checkout -q --detach
+echo '# changed' >>"$PV/bin/lib/lanes.sh"
+commit other
+setup 64 pushed
+expect 0 '' "report: another script of bin/ may be reported" pv --report
+check "report: and it is told" posted 'state=success'
+git -C "$PV" checkout -q main
+git -C "$PV" update-ref -d refs/remotes/origin/main
+setup 64 pushed
+expect 2 'cannot compare this branch with origin/main' "report: no origin/main" pv --report
+check "report: nothing told without a base" absent "$CTL/*.log"
+git -C "$PV" update-ref refs/remotes/origin/main HEAD
 
 echo text >"$PV/docs/page.md"
 commit two

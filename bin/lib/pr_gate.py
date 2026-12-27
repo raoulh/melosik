@@ -19,6 +19,10 @@ import urllib.request
 
 CONTEXT = "pc/verify"
 HEAVY = ("verify", "lms-bench")
+RED = {
+    "failure": "the PC verified this commit: red",
+    "error": f"the latest {CONTEXT} status is in error or was not written by a user account",
+}
 # The PC may tell its result just after the push that started the workflow.
 WAIT_S = 120
 POLL_S = 10
@@ -42,7 +46,9 @@ def fetch(url, token):
 
 
 def pc_state(env, get=fetch):
-    """State of the latest PC status of HEAD_SHA: success, failure, error, pending or absent."""
+    """State of the latest PC status of HEAD_SHA: success, failure, error, pending or absent.
+
+    error also stands for a status that no person wrote."""
     sha = env.get("HEAD_SHA", "")
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha):
         return "absent"
@@ -55,11 +61,13 @@ def pc_state(env, get=fetch):
     for status in statuses:
         if status.get("context") != CONTEXT:
             continue
-        # Writing a status takes push access, which a workflow token of this repository may
-        # also have: only a person counts.
-        by_person = (status.get("creator") or {}).get("type") == "User"
-        same_commit = str(status.get("url", "")).endswith(f"/statuses/{sha}")
-        return status.get("state", "absent") if by_person and same_commit else "absent"
+        if not str(status.get("url", "")).endswith(f"/statuses/{sha}"):
+            return "absent"
+        # A workflow token of this repository can write a status too. Taken as absent, it would
+        # hide a red result of the PC behind a green CI.
+        if (status.get("creator") or {}).get("type") != "User":
+            return "error"
+        return status.get("state", "absent")
     return "absent"
 
 
@@ -82,8 +90,8 @@ def pc_green(env, get=fetch, clock=time.monotonic, pause=time.sleep):
             state = f"unreadable ({e})"
         if state == "success":
             return True, "the PC verified this commit: green"
-        if state in ("failure", "error"):
-            return False, "the PC verified this commit: red"
+        if state in RED:
+            return False, RED[state]
         if clock() >= deadline:
             return False, f"no result of the PC for this commit: {state}"
         pause(POLL_S)
@@ -104,8 +112,8 @@ def decide(env, needs, get=fetch):
         return False, f"{told}; status of the PC unreadable ({e}): run this job again"
     if state == "success":
         return True, f"{told}; the PC verified this commit: green"
-    if state in ("failure", "error"):
-        return False, f"{told}; the PC verified this commit: red"
+    if state in RED:
+        return False, f"{told}; {RED[state]}"
     return ran_green, f"{told}; no result of the PC for this commit"
 
 

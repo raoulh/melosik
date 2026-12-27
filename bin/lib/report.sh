@@ -4,6 +4,23 @@
 
 # Not the name of a job of the workflow: GitHub requires both when a check and a status share it.
 SQ_STATUS_CONTEXT=pc/verify
+# What decides that the result of the PC is enough: a branch that changes it cannot rely on that
+# result. The only list of the rule, given in docs/rules/merge.md.
+SQ_GATE_PATHS=('.github/workflows/' 'bin/lib/ci.sh' 'bin/lib/pr_gate.py')
+
+# sq_check_gate_untouched <worktree> [base]. No base or a git error is a refusal.
+sq_check_gate_untouched() {
+    local base touched
+    if ! base=$(git -C "$1" merge-base "${2:-origin/main}" HEAD 2>/dev/null) ||
+        ! touched=$(git -C "$1" diff --name-only --no-renames "$base" HEAD -- "${SQ_GATE_PATHS[@]}"); then
+        echo "cannot compare this branch with ${2:-origin/main}: nothing is reported" >&2
+        return 1
+    fi
+    [ -n "$touched" ] || return 0
+    echo "this branch changes what decides a merge, only the full CI may verify it:" >&2
+    echo "$touched" >&2
+    return 1
+}
 
 sq_github_slug() {  # sq_github_slug <worktree>
     local url

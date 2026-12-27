@@ -271,6 +271,26 @@ fn snooze_and_stop_at_night_do_not_wake_the_day_clock() {
     }
 }
 
+#[test]
+fn snooze_and_stop_with_the_player_off_do_not_turn_it_on() {
+    for off in [AmbientView::OffDay, AmbientView::OffNight] {
+        for (y, sent) in [(360.0, UiCommand::Snooze), (588.0, UiCommand::StopAlarm)] {
+            let (ui, model, sink) = alarms_with_sink("now-playing");
+            let ringing = Ringing {
+                id: "a1".into(),
+                sound: RingSound::Server,
+            };
+            let rings = UiUpdate::AlarmRinging(Some(ringing));
+            model.borrow_mut().apply(&rings, S(1));
+            shows(&ui, &model, off);
+            tap(&ui, 360.0, y);
+            advance_clock(S(2));
+            assert_eq!(*sink.sent.borrow(), [sent], "{off:?}");
+            assert_eq!(sink.touches.get(), 0, "{off:?}");
+        }
+    }
+}
+
 fn plain_cover(secs: u64) -> CoverPixels {
     let side = |side: u32| {
         let mut pixels = SharedPixelBuffer::new(side, side);

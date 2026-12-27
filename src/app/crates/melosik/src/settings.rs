@@ -211,9 +211,13 @@ impl Store {
             state.unsaved = !self.read_only;
         }
         drop(state);
-        match (change, self.waveform_switch.get()) {
-            (SettingChange::Waveform(on), Some(switch)) => switch(on),
-            (SettingChange::TurnOffWhenIdle(delay), _) => {
+        match change {
+            SettingChange::Waveform(on) => {
+                if let Some(switch) = self.waveform_switch.get() {
+                    switch(on);
+                }
+            }
+            SettingChange::TurnOffWhenIdle(delay) => {
                 self.idle_delay.send_replace(delay);
             }
             _ => {}

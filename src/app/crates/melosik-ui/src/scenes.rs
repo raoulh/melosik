@@ -122,6 +122,8 @@ pub struct Scene {
     /// Replaces the alarm editor strings of the model, to check longer labels.
     pub editor_text: Option<EditorData>,
     pub settings_text: Option<SettingsData>,
+    /// The Settings list scrolled to its end.
+    pub settings_end: bool,
     pub language_text: Option<LanguageData>,
     pub night_theme_text: Option<NightThemeData>,
     pub night_preview_text: Option<NightPreviewData>,
@@ -141,7 +143,7 @@ pub struct Scene {
 
 /// A wheel turn longer than any list here, in the middle of the window, `down` of its height
 /// from the top.
-fn scroll_to_end(ui: &crate::AppWindow, down: f32) {
+pub(crate) fn scroll_to_end(ui: &crate::AppWindow, down: f32) {
     use slint::ComponentHandle;
 
     let size = ui.window().size();
@@ -298,6 +300,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         editor_text: None,
         confirm_text: None,
         settings_text: None,
+        settings_end: false,
         language_text: None,
         night_theme_text: None,
         night_preview_text: None,

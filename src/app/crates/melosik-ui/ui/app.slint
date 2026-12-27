@@ -141,6 +141,8 @@ export component AppWindow inherits Window {
     in property <MenuData> menu;
     in property <AlarmsData> alarms;
     in property <SettingsData> settings;
+    // Position of the list, kept here: the page is dropped while one of its rows is open.
+    in-out property <length> settings-scroll;
     in property <LanguageData> language;
     in property <NightThemeData> night-theme;
     in property <NightPreviewData> night-preview;
@@ -721,6 +723,7 @@ export component AppWindow inherits Window {
                 width: root.side;
                 height: root.side;
                 data: root.settings;
+                scroll <=> root.settings-scroll;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
@@ -929,7 +932,12 @@ export component AppWindow inherits Window {
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 close => { root.close-menu(); }
-                choose(page) => { root.choose(page); }
+                choose(page) => {
+                    if page == Page.settings {
+                        root.settings-scroll = 0;
+                    }
+                    root.choose(page);
+                }
             }
             // What leaves takes no touch.
             if root.sliding || (!root.menu-open && root.menu-shade > 0): Shield {

@@ -1190,6 +1190,10 @@ pub fn show_scene(
     // A scene that scrolls its list needs the layout of this size already.
     ui.window()
         .set_size(slint::PhysicalSize::new(width, height));
+    ui.set_settings_scroll(0.0);
+    if scene.settings_end {
+        scenes::scroll_to_end(ui, 0.5);
+    }
     if let Some(browse) = scene.browse {
         scenes::browse::show(ui, browse);
     }
@@ -1315,10 +1319,13 @@ mod tests {
     mod playlist;
     mod preview;
     mod server;
+    mod settings;
     mod slide;
     mod snooze;
     mod spinner;
     mod volume;
+
+    use settings::{Setting, choice_row, settings_row};
 
     const SIZES: [(u32, u32); 5] = [
         (720, 720),
@@ -1678,17 +1685,13 @@ mod tests {
         (ui, model, sink)
     }
 
-    /// Middle of the six rows of Settings, at scale 1.
-    fn settings_row(index: u8) -> (f32, f32) {
-        (300.0, 152.0 + 103.0 * f32::from(index))
-    }
-
     #[test]
     fn a_tap_on_the_waveform_row_or_its_switch_asks_for_the_other_value() {
         for (name, asked) in [("settings", false), ("settings-waveform-off", true)] {
-            for (x, y) in [settings_row(1), (636.0, 253.0)] {
+            for on_switch in [false, true] {
                 let (ui, model, sink) = alarms_with_sink(name);
-                tap(&ui, x, y);
+                let (x, y) = settings_row(&ui, Setting::Waveform);
+                tap(&ui, if on_switch { SWITCH.0 } else { x }, y);
                 let sent = sink.sent.borrow().clone();
                 assert!(
                     matches!(sent[..], [UiCommand::Setting(SettingChange::Waveform(on))] if on == asked),
@@ -1706,13 +1709,13 @@ mod tests {
     #[test]
     fn the_rows_of_the_settings_open_their_screen_and_back_returns() {
         let (ui, _model, sink) = alarms_with_sink("settings");
-        for (index, page) in [
-            (5, Page::Language),
-            (0, Page::NightTheme),
-            (2, Page::Server),
-            (3, Page::PlayerName),
+        for (row, page) in [
+            (Setting::Language, Page::Language),
+            (Setting::Night, Page::NightTheme),
+            (Setting::Server, Page::Server),
+            (Setting::Player, Page::PlayerName),
         ] {
-            let (x, y) = settings_row(index);
+            let (x, y) = settings_row(&ui, row);
             tap(&ui, x, y);
             assert_eq!(ui.get_page(), page);
             render_capture(&ui, 720, 720).unwrap();
@@ -1757,7 +1760,7 @@ mod tests {
     fn the_default_volume_is_sent_when_its_page_is_left() {
         use melosik_core::LmsAction;
         let (ui, _model, sink) = alarms_with_sink("settings");
-        let (x, y) = settings_row(4);
+        let (x, y) = settings_row(&ui, Setting::Volume);
         tap(&ui, x, y);
         assert_eq!(ui.get_page(), Page::AlarmVolume);
         render_capture(&ui, 720, 720).unwrap();
@@ -1786,7 +1789,7 @@ mod tests {
     #[test]
     fn a_default_volume_refused_by_a_full_queue_goes_back() {
         let (ui, _model, sink) = alarms_with_sink("settings");
-        let (x, y) = settings_row(4);
+        let (x, y) = settings_row(&ui, Setting::Volume);
         tap(&ui, x, y);
         render_capture(&ui, 720, 720).unwrap();
         tap(&ui, MORE.0, MORE.1);
@@ -1816,7 +1819,7 @@ mod tests {
     fn an_alarm_that_rings_over_the_volume_page_gives_the_knob_back() {
         use melosik_core::{RingSound, Ringing, UiUpdate};
         let (ui, model, sink) = alarms_with_sink("settings");
-        let (x, y) = settings_row(4);
+        let (x, y) = settings_row(&ui, Setting::Volume);
         tap(&ui, x, y);
         render_capture(&ui, 720, 720).unwrap();
         assert_eq!(knob_uses(&sink), [true]);
@@ -1882,7 +1885,7 @@ mod tests {
     fn falling_asleep_on_the_default_volume_page_sends_the_moved_value() {
         use melosik_core::LmsAction;
         let (ui, model, sink) = alarms_with_sink("settings");
-        let (x, y) = settings_row(4);
+        let (x, y) = settings_row(&ui, Setting::Volume);
         tap(&ui, x, y);
         render_capture(&ui, 720, 720).unwrap();
         tap(&ui, MORE.0, MORE.1);
@@ -1963,7 +1966,7 @@ mod tests {
     fn a_language_row_asks_for_its_language() {
         let (ui, _model, sink) = alarms_with_sink("language");
         for index in [1, 0] {
-            let (x, y) = settings_row(index);
+            let (x, y) = choice_row(index);
             tap(&ui, x, y);
         }
         let sent = sink.sent.borrow().clone();
@@ -1984,9 +1987,8 @@ mod tests {
     fn the_list_scrolls_above_the_storage_banner() {
         use slint::platform::{PointerEventButton, WindowEvent};
         let (ui, _model, _sink) = alarms_with_sink("settings-not-kept");
-        let (x, y) = settings_row(5);
-        tap(&ui, x, y);
-        assert_eq!(ui.get_page(), Page::Settings, "the banner covers the row");
+        tap(&ui, 300.0, 675.0);
+        assert_eq!(ui.get_page(), Page::Settings, "the banner covers the list");
         let button = PointerEventButton::Left;
         let at = |y: f32| slint::LogicalPosition::new(300.0, y);
         ui.window().dispatch_event(WindowEvent::PointerPressed {
@@ -2005,7 +2007,11 @@ mod tests {
         render_capture(&ui, 720, 720).unwrap();
         held_for(2000);
         render_capture(&ui, 720, 720).unwrap();
-        tap(&ui, 300.0, 560.0);
+        let scrolled = ui.get_settings_scroll();
+        let (x, y) = settings_row(&ui, Setting::Language);
+        assert_eq!(ui.get_settings_scroll(), scrolled, "already whole");
+        assert!(y < 598.0 - 44.0, "{y}");
+        tap(&ui, x, y);
         assert_eq!(ui.get_page(), Page::Language);
     }
 
@@ -2055,12 +2061,13 @@ mod tests {
     fn a_setting_refused_by_a_full_queue_keeps_the_value_shown() {
         let (ui, model, sink) = alarms_with_sink("settings");
         sink.full.set(true);
-        tap(&ui, 636.0, 253.0);
+        let (_, y) = settings_row(&ui, Setting::Waveform);
+        tap(&ui, SWITCH.0, y);
         present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
         assert!(ui.get_settings().waveform_on);
         let (ui, model, sink) = alarms_with_sink("language");
         sink.full.set(true);
-        let (x, y) = settings_row(1);
+        let (x, y) = choice_row(1);
         tap(&ui, x, y);
         present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
         assert_eq!(ui.get_language().selected, 0);

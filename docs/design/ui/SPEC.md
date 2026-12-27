@@ -1,10 +1,12 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
-Visual reference: `current.html` (356 screens, openable via `file://`), `kit/kit.css` (tokens and components).
+Visual reference: `current.html` (363 screens, openable via `file://`), `kit/kit.css` (tokens and components).
 Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
 next to them; section 9 is the complete table.
+Landscape screens use the wide layout, specified in [SPEC-wide.md](SPEC-wide.md); the
+1280×400 strip is not covered by it.
 
 ## 1. Locked decisions
 | Point | Choice | Reason |
@@ -12,7 +14,7 @@ next to them; section 9 is the complete table.
 | D0 | Blurred cover art background, white text | Consistent with reference R2 |
 | D0b | 720×720 | Target screen |
 | D1-B | Now playing: cover art on the left, title/artist/album on the right, waveform, 3 buttons | Cover art readable without animated zoom |
-| D2-C | Full-screen menu (6 entries) | 100 px targets, a single opaque surface |
+| M-menu A, replaces D2-C | Full-screen menu: the clock and the track side by side, then four large keys in 2×2 | the six rows of D2-C gave way to tiles that also show the time and the track; still a single opaque surface |
 | D3-B | Centered clock, two cards (alarm, playback) | Readable from afar |
 | D4-C | Browse: list or grid, toggle in the header | Both uses, a single gesture |
 | D5-A | Playback waveform (fallback D5-B simple bar) | Precomputed waveform; bar if unavailable or disabled |
@@ -164,6 +166,7 @@ They apply to the whole application, Back and the transport keys included.
 | Amber key | #f0a030, text #1a1214 | `--card` layer over #f0a030 (about #a87022) |
 | Row | no fill | `--disc` fill |
 | Card | `--card` | `--disc` layer over `--card` |
+| Menu tile | rgba(255,255,255,.10) | opaque #6a5a5e |
 | Grid thumbnail | cover and title | `--disc` plate extending 8 px around the cover and its title, radius 6 px |
 | Switch | `.sw` | `--disc` layer around the switch, in the shape of its touch area (136×88, fully rounded) |
 | Up / Down 88×88 | icon alone | round `--disc` plate |
@@ -208,9 +211,55 @@ waits for the server keeps its fill at half strength until the answer.
 - Settings list: see "Settings" below. A server or a name set at start-up keeps its value, with a lock instead of the chevron. The Network row shows the Wi-Fi name with its level icon, or "Wired".
 - Night theme preview: the Night theme list marks the current theme. Touching a theme shows it full screen with its name, the time, date and next alarm, three dots and "Use this theme". A swipe or the knob moves between themes. "Use this theme" applies it and returns to the list; the close key (top left, 88×88) or Back returns to the list and changes nothing.
 
+### Menu
+
+A single opaque surface over the page it was opened from: its blurred art under a
+rgba(0,0,0,.3) veil. Six destinations, no list: the clock and the track side by side, then four
+large keys in 2×2. Positions are for 720×720.
+
+| Element | x, y | Size | Content |
+|---|---|---|---|
+| Power key, accessible name "Turn off" | 16, 0 | 88×88 | power icon |
+| Title "Menu" | 168, 0 | 384×88 | `--title-font`, centred |
+| Battery | 560, 20 | 48 | icon alone, only on battery (below) |
+| Close | 616, 0 | 88×88 | close icon |
+| Clock tile | 16, 100 | 336×284 | time (96px, line 116), date, "Clock" |
+| Now playing tile | 368, 100 | 336×292 | cover 160×160, title, artist |
+| Queue, Browse tiles | 16 and 368, 400 | 336×144 | icon, name, subtitle |
+| Alarms, Settings tiles | 16 and 368, 560 | 336×144 | icon, name, subtitle |
+
+- Tiles: rgba(255,255,255,.10), radius 24 px, the whole tile is the target.
+- Clock tile: content centred: time, date, then the entry name "Clock" (36px, line 44). The
+  next alarm is not on this tile: it is the Alarms subtitle.
+- Now playing tile: content centred, gap 4, padding 0 16. Cover radius 6 px; title 34px, line
+  40, two lines then ellipsis; artist in `.ts`. No "Now playing" label: it is the accessible
+  name. The tile always leads to Now playing.
+- Destination tiles: a row, left aligned, gap 12, padding 0 12 0 16: 80 px icon, then a column
+  with the name (34px, line 40) and the subtitle (`.ts`, line 32). Each takes two lines at most
+  and is cut with "…" beyond; on a bottom key (Alarms, Settings) both on two lines fill the 144.
+  Subtitles: "{n} tracks" or "1 track" for the Queue, the next alarm for Alarms, as before.
+- Rendering: the veil and the tiles are static; the menu fades in, without zoom; a press is an
+  opaque background (section 3). It is redrawn only when the minute, the track or a subtitle
+  changes. It has no night version: at night it only opens from the day clock woken by touch.
+- The 160 px cover is 107 px at 480×480 and 800×480, 133 at 1024×600, 240 at 1080×1080. Wide
+  screens have their own placement.
+
+States:
+
+| State | What changes |
+|---|---|
+| Key pressed | that tile takes the pressed fill |
+| Nothing playing | note icon (72 px) on #3b3033 for the cover, "Nothing playing", no artist, no Queue subtitle, plain #2a2326 instead of the blurred art |
+| Radio without cover | radio icon for the cover, station name as title, station artist below |
+| Server unreachable | warning icon for the cover, "Server unreachable", no Queue subtitle, plain #2a2326 |
+| Very long title | two lines then ellipsis; the tile does not grow |
+| No enabled alarm | "No alarm" as the Alarms subtitle |
+| On battery | the icon left of the close key; the title stays centred between the keys |
+| French, longer labels | names and subtitles wrap to two lines at most each, then ellipsis |
+
 ### Settings
 
-One scrolling list under four titles, one touch per setting. Sizes below are at 720×720; a non-square screen uses the wide layout, specified apart.
+One scrolling list under four titles, one touch per setting. Sizes below are at 720×720; a landscape screen uses the wide layout ([SPEC-wide.md](SPEC-wide.md)).
 
 - Section title: 28 px weight 600, dim, left edge 28, in a block 56 high. Rows 90 high. The list starts at y=88 under the header (viewport 632 high), with a 4 px scroll thumb (white at 40 %) at x=710.
 - The scroll position is kept when returning from a sub-page.
@@ -261,7 +310,9 @@ The player is off in the LMS sense (player power). The screen shows the Off cloc
   through the wake-up animation (section 5); at night it shows the day Clock. It activates nothing
   else and does not restart the music.
 - A knob turn does the same (the turn that wakes changes no volume).
-- The player turns off by itself after the delay of "Turn off when idle", or from the menu: a power key at the top left of the menu header, opposite the close key, accessible name "Turn off". The six menu rows are unchanged.
+- The player turns off by itself after the delay of "Turn off when idle", or from the menu: a power
+  key at the top left of the menu header, opposite the close key, accessible name "Turn off". The
+  menu tiles below are not affected.
 - The alarm rings from the Off screen.
 - Other sizes: the same centred column, scaled (160 px time at 480×480, 200 px at 1024×600).
 
@@ -536,7 +587,7 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
 - A very short tap stays visible for at least 120 ms; a fade lasts at most 150 ms.
 
 ## 5. Rendering rules without a GPU
-- From the Off screen to the Clock (wake-up, proposed in round 16): 400 ms, plus 100 ms for the
+- From the Off screen to the Clock (wake-up): 400 ms, plus 100 ms for the
   background when paused. Nothing is scaled or rotated. Figures at 720×720, times from the touch,
   "ease" = ease-out cubic.
   - At night the first frame switches to the day colours and the plain day background.
@@ -557,7 +608,7 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
   250 ms. At night the night colours apply at the end.
 - Sizes of the time: 240, 230, 220, 210, 200 px at 720×720; 160, 153, 147, 140, 133 px at
   480×480 (positions and travel × 2/3); 200, 192, 183, 175, 167 px at 1024×600 (times × 5/6, end
-  positions are those of the Clock of the wide layout). Durations do not change.
+  positions are those of the Clock of the [wide layout](SPEC-wide.md)). Durations do not change.
 - A touch during either animation ends it at once, on its end screen, and does nothing else. A
   knob turn on the Off screen starts the wake-up without changing the volume. A ringing alarm or
   the night Clock cuts it and shows at once, as for a page slide.

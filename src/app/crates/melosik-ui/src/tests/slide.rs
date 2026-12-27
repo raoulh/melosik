@@ -18,10 +18,11 @@ pub(super) fn later(ui: &AppWindow, by: Duration) -> Vec<slint::Rgb8Pixel> {
     render::render_after(ui, 720, 720, by).unwrap().pixels
 }
 
-/// A tap, with the frame shown under the finger: what the slide starts from.
+/// A tap, with the frame shown under the finger: what the slide starts from. A list that scrolls
+/// shows the finger after 100 ms.
 pub(super) fn tap_seen(ui: &AppWindow, at: (f32, f32)) -> Vec<slint::Rgb8Pixel> {
     press(ui, at);
-    let pressed = later(ui, Duration::ZERO);
+    let pressed = later(ui, Duration::from_millis(110));
     release(ui, at);
     pressed
 }
@@ -70,8 +71,8 @@ fn told(ui: &AppWindow) -> Rc<RefCell<Vec<Page>>> {
 #[test]
 fn a_page_comes_from_the_right_and_back_sends_it_there() {
     let (ui, _model, _sink) = alarms_with_sink("settings");
+    let (x, y) = settings_row(&ui, Setting::Language);
     let settings = rest(&ui);
-    let (x, y) = settings_row(5);
     tap(&ui, x, y);
     let language = rest(&ui);
     assert_eq!(ui.get_page(), Page::Language);
@@ -141,15 +142,18 @@ fn back_during_a_slide_turns_it_round_from_where_it_is() {
 #[test]
 fn the_page_that_leaves_takes_no_touch() {
     let (ui, _model, sink) = alarms_with_sink("settings");
-    let ((x, y), (nx, ny)) = (settings_row(5), settings_row(0));
-    let (wx, wy) = settings_row(1);
+    let (x, y) = settings_row(&ui, Setting::Language);
+    let scroll = ui.get_settings_scroll();
+    let others = [Setting::Server, Setting::Waveform].map(|row| settings_row(&ui, row));
+    assert_eq!(ui.get_settings_scroll(), scroll, "all on the screen");
     tap(&ui, x, y);
     for by in [Duration::ZERO, slide_time(&ui) / 10] {
         later(&ui, by);
         // So early, Settings still covers most of the screen, the point tapped included.
         tap(&ui, x, y);
-        tap(&ui, nx, ny);
-        tap(&ui, wx, wy);
+        for (x, y) in others {
+            tap(&ui, x, y);
+        }
         assert_eq!(ui.get_page(), Page::Language);
     }
     assert!(sink.sent.borrow().is_empty());
@@ -214,7 +218,7 @@ fn the_night_ends_the_slide_on_the_clock() {
 /// The volume page opened from Settings, at rest, its value moved from 35 to 37 %.
 fn moved_volume() -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
     let (ui, model, sink) = alarms_with_sink("settings");
-    let (x, y) = settings_row(4);
+    let (x, y) = settings_row(&ui, Setting::Volume);
     tap(&ui, x, y);
     rest(&ui);
     tap(&ui, MORE.0, MORE.1);
@@ -242,8 +246,8 @@ fn assert_sent(sink: &Sink, volumes: &[u8]) {
 #[test]
 fn no_key_stays_lit_on_a_page_that_has_slid() {
     let (ui, _model, _sink) = alarms_with_sink("settings");
+    let (x, y) = settings_row(&ui, Setting::Language);
     let settings = rest(&ui);
-    let (x, y) = settings_row(5);
     tap(&ui, x, y);
     let language = later(&ui, slide_time(&ui));
     assert!(language == rest(&ui));
@@ -255,7 +259,7 @@ fn no_key_stays_lit_on_a_page_that_has_slid() {
 fn the_volume_page_slides_in_filled_with_the_knob() {
     let (ui, _model, sink) = alarms_with_sink("settings");
     let settings = rest(&ui);
-    let pressed = tap_seen(&ui, settings_row(4));
+    let pressed = tap_seen(&ui, settings_row(&ui, Setting::Volume));
     assert!(ui.get_sliding());
     assert!(later(&ui, Duration::ZERO) == pressed, "nothing jumps");
     assert_eq!(knob_uses(&sink), [true]);
@@ -333,7 +337,11 @@ fn the_volume_page_opened_again_while_it_leaves_is_live() {
     later(&ui, slide_time(&ui) / 5);
     let front = ui.get_front();
     // The part of Settings already in.
-    tap(&ui, SIDE * (1.0 - front) / 2.0, settings_row(4).1);
+    tap(
+        &ui,
+        SIDE * (1.0 - front) / 2.0,
+        settings_row(&ui, Setting::Volume).1,
+    );
     assert_eq!(ui.get_page(), Page::AlarmVolume);
     assert!(ui.get_sliding());
     assert!((ui.get_front() - front).abs() < 0.01, "turned round");
@@ -352,7 +360,7 @@ fn the_volume_page_opened_again_while_it_leaves_is_live() {
 #[test]
 fn back_while_the_volume_page_enters_leaves_it_as_from_rest() {
     let (ui, _model, sink) = alarms_with_sink("settings");
-    let (x, y) = settings_row(4);
+    let (x, y) = settings_row(&ui, Setting::Volume);
     tap(&ui, x, y);
     later(&ui, slide_time(&ui) / 5);
     ui.invoke_back();

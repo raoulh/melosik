@@ -86,7 +86,12 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-step-key", "alarm-edit", held(201.0, 130.0)),
     ("pressed-day-key", "alarm-edit", held(76.0, 437.0)),
     ("pressed-settings-row", "settings", held(360.0, 560.0)),
-    ("pressed-switch-row", "settings", held(633.0, 253.0)),
+    (
+        "pressed-settings-row-end",
+        "settings-network-end",
+        held(360.0, 675.0),
+    ),
+    ("pressed-switch-row", "settings", held(633.0, 425.0)),
     ("pressed-volume-key", "alarm-volume-own", held(504.0, 385.0)),
     ("pressed-snooze", "ringing", held(360.0, 360.0)),
     ("pressed-stop", "ringing", held(360.0, 587.0)),

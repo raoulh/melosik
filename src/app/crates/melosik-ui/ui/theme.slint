@@ -426,12 +426,24 @@ export global Theme {
     // The list's error banner, placed to cover "Add an alarm" and stay clear of the card.
     out property <length> cf-banner-y: 552px * scale;
 
-    // Settings and Language. With the banner, the list ends above it and scrolls.
+    // Height of the lists under the header, from row-top.
     out property <length> set-list-h: 620px * scale;
-    out property <length> set-list-banner-h: 465px * scale;
+    // Settings. With the banner, the list ends above it and scrolls.
+    out property <length> set-view-y: 88px * scale;
+    out property <length> set-view-h: 632px * scale;
+    out property <length> set-view-banner-h: 510px * scale;
+    out property <length> set-row-h: 90px * scale;
+    out property <length> set-title-x: 28px * scale;
+    out property <length> set-title-y: 12px * scale;
+    out property <length> set-title-block-h: 56px * scale;
     out property <length> set-sw-lbl-w: 444px * scale;
     out property <length> set-sw-r: 16px * scale;
-    out property <length> set-sw-y: 6px * scale;
+    out property <length> set-sw-y: 1px * scale;
+    // Where a list stands: a thin mark along its right edge.
+    out property <color> mark: #ffffff66;
+    out property <length> mark-x: 710px * scale;
+    out property <length> mark-w: 4px * scale;
+    // The mark of a chosen row, and the note under the choices of Language.
     out property <color> sel-off: #ffffff99;
     out property <length> sel-r: 28px * scale;
     out property <length> sel-lbl-w: 560px * scale;

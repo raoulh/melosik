@@ -12,7 +12,6 @@ use crate::keyboard::{FieldKind, Keyboard};
 
 /// Close or Back, at scale 1.
 pub(super) const CLOSE: (f32, f32) = (46.0, 44.0);
-pub(super) const PLAYER_ROW: u8 = 3;
 
 /// How long the Player row says "Saved".
 const SAVED: Duration = Duration::from_secs(4);
@@ -22,7 +21,7 @@ pub(super) type Shown = (AppWindow, Rc<RefCell<Model>>, Rc<Sink>);
 /// The name page reached from Settings, as a finger does it.
 pub(super) fn opened() -> Shown {
     let (ui, model, sink) = alarms_with_sink("settings");
-    let (x, y) = settings_row(PLAYER_ROW);
+    let (x, y) = settings_row(&ui, Setting::Player);
     tap(&ui, x, y);
     render_capture(&ui, 720, 720).unwrap();
     assert_eq!(ui.get_page(), Page::PlayerName);
@@ -321,7 +320,7 @@ fn close_drops_what_was_typed() {
     assert_eq!(ui.get_page(), Page::Settings);
     assert!(!ui.get_keyboard().open);
     assert!(asked(&sink).is_empty());
-    let (x, y) = settings_row(PLAYER_ROW);
+    let (x, y) = settings_row(&ui, Setting::Player);
     tap(&ui, x, y);
     render_capture(&ui, 720, 720).unwrap();
     assert_eq!(text(&model), "Kitchen");
@@ -425,7 +424,7 @@ fn an_answer_after_the_page_was_left_changes_nothing() {
 fn a_fixed_name_opens_no_keyboard() {
     let (ui, _model, sink) = alarms_with_sink("settings-name-fixed");
     assert!(ui.get_settings().player_locked);
-    let (x, y) = settings_row(PLAYER_ROW);
+    let (x, y) = settings_row(&ui, Setting::Player);
     tap(&ui, x, y);
     render_capture(&ui, 720, 720).unwrap();
     assert_eq!(ui.get_page(), Page::PlayerName);

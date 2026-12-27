@@ -148,14 +148,14 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | ISO 4762 cap screw M3 × 16: snooze pad | 4 | Audiophonics 12328, black steel 8.8, bag of 10 | €1.80 | 2026-12-24 |
 | ISO 7380-1 button head screw M3 × 10, **steel**: speaker | 6 | Audiophonics 6210, black steel 10.9, bag of 10 | €1.20 | 2026-12-24 |
 | M3 washer, 0.5 mm thick, speaker, covering a Ø4.3 hole | 6 | Audiophonics 12048, stainless, bag of 10 | €0.70 | 2026-12-24 |
-| M2.5 nut, 2 mm high: Luckfox (4), amp (2), UPS module (2), clamp of the jack (1) | 9 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
+| M2.5 nut, 2 mm high: Luckfox (3), amp (2), UPS module (2), clamp of the jack (1) | 8 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
 | Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 | 2026-12-24 |
 | Magnet Ø6 × 2 mm: speaker ring (6), rear cap (8) | 14 | supermagnete S-06-02-N, 2 packs of 10 at €0.31 each | €6.20 | 2026-12-24 |
 | Stick-on foot Ø20.6 × 5 mm, black polyurethane, under the plinth | 4 | Reichelt, FREI GF 62-6, pack of 6 | €1.90 | 2026-12-24 |
 | | | **Total read**, without the "not read" lines below | **€28.40** | |
 | Countersunk screw M2.5 × 12, DIN 965 or ISO 7046: UPS module (2), clamp of the jack (1) | 3 | | not read | |
 | ISO 4762 cap screw M2.5 × 20: AMP Pro | 2 | | not read | |
-| M2.5 × 14 screw: Luckfox | 4 | | not read | |
+| M2.5 × 14 screw: Luckfox, its front right hole left empty | 3 | | not read | |
 | Foam 1 mm thick, behind the screen | 1 | | not read | |
 | Sealant for the chamber back and the wire hole, glue dot for the light sensor board | 1 each | | not read | |
 | Strip board 1.6 mm, for the snooze and standby circuits (standby: 34 × 24 mm) | 1 | | not read | |
@@ -168,7 +168,7 @@ date they were read; "not read" means no vendor page was read, and the line is n
   Check the thread on receipt.
 - Feet: the page gives 5 mm in its title and 6 mm in its technical data. 5 mm is drawn; at least 4.6 mm
   is needed for the [air inlet](enclosure-a.md#layout). To be measured on receipt.
-- The bag of 10 M2.5 nuts covers the nine, with one to spare. The head of the M2.5 countersunk screws is
+- The bag of 10 M2.5 nuts covers the eight, with two to spare. The head of the M2.5 countersunk screws is
   Ø4.7 × 1.5 mm at most (DIN 965:
   [Keller & Kalmbach](https://www.keller-kalmbach.com/products/fasteners/screws/countersunk-screws/din-965-countersunk-bolt/p/520965254),
   [Aspen](https://www.aspenfasteners.com/v/vspfiles/files/docs/Metric_DIN_965_spec.pdf), read 2026-12-27): the

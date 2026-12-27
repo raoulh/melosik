@@ -146,10 +146,11 @@ at the position where it is plugged, and that the cap covers no slot of the draw
 the soldered USB cable of the bridge, from its joints to its plug. It presses the standby cap to the end
 of its travel, takes the amp out of the drawer with the bridge board on its header and the two supply
 wires laid along the left wall, and compares the air that passes between the feet with the slots of
-the floor. It does not see the other wires, the
-other plugged connectors, the strength of the prints, the grip of the clamp of the jack, nor the length
-of the screws of the Luckfox. The UPS module leaves with the amp in place: 5 mm forward out of its slit,
-its front edge raised by about 1.5 mm, then forward.
+the floor. On that way out the bridge board passes under the heads of the three screws of the Luckfox,
+and a fourth one would stop it. It does not see the other wires, the other plugged connectors, the
+barrel jack of the amp, the strength of the prints, nor the grip of the clamp of the 12.6 V jack. The
+UPS module leaves with the amp in place: 5 mm forward out of its slit, its front edge raised by about
+1.5 mm, then forward.
 
 ## Wiring
 
@@ -262,13 +263,13 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 | `a-screen-clamp` | 75.0 × 111.4 × 5.8 | 17 | rear face | none |
 | `a-standby-cap` | 15.0 × 15.0 × 5.5 | 1 | flange | none |
 
-Every part is printed for this prototype on 2026-12-27, except the drawer, its spacer and its clamp, sliced
-that day: 144 g and 3 h 21 min for the drawer, 2 g and 12 min for the two small ones. **None of the printed
-parts may change any more**: a part that does not fit is corrected on the drawer side or by hand.
+The slicer gives 144 g and 3 h 21 min for the drawer, 2 g and 12 min for its spacer and its clamp together
+(read 2026-12-27). **A printed part does not change any more**: one that does not fit is corrected by hand, or by
+one of the small loose parts.
 
 The rear cap is in matt white. It was printed standing, not outer face down: read on the photos, whose
-layer lines cross the joint with the body at a right angle; to be confirmed by the human. Without the drawer,
-its top edge stands 0.5 to 1.1 mm off the body (measured, 2026-12-27).
+layer lines cross the joint with the body at a right angle. Without the drawer, its top edge stands 0.5 to
+1.1 mm off the body (measured, 2026-12-27).
 
 About 1.46 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
 because its top follows the rounded underside.
@@ -312,7 +313,7 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 | Amp, rear left | 1 | M2.5 × 20 ISO 4762 and nut | from above, the nut in the slot of its support |
 | Amp, front left | 1 | M2.5 × 20 ISO 4762 and nut | from above, through the loose `a-amp-spacer`, the nut in the groove under tray 1 |
 | Clamp of the jack | 1 | M2.5 × 12 countersunk and nut | across `a-jack-clamp`, from the left |
-| Luckfox | 4 | M2.5 × 14 and nut | crosses 11.8 mm: tray 3, standoff 5.2, board 1.6, nut 2 |
+| Luckfox, front left and both rear holes | 3 | M2.5 × 14 and nut | **from below, before the amp goes in**, the nut on the board; crosses 10.1 mm: tray 3, standoff 3.5, board 1.6, nut 2 |
 
 - **UPS module**: its rear edge slides into a slit of the drawer plate, 2.0 mm high for a board taken at
   1.6 mm. Its two rear holes get no screw. The two front holes of the floor are slotted by ±0.6 mm from
@@ -320,6 +321,24 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 - **Amp**: three supports, two screws. The rear right corner sits on its seat under a lip, without a screw:
   its hole is out of reach once the bridge board is on. The front right corner has nothing, the opening for
   the header is there. The front spacer is loose, because a fixed one would stop the amp on its way in.
+- **Luckfox**: three screws of its four, heads under tray 2, right above the amp and the bridge board.
+  - They go in first, in the empty drawer: with the amp in, neither a hand nor a driver reaches them. A thin tape
+    or a drop of glue holds each head until the nuts are on.
+  - **The front right hole (X 192.5, Y 72.5) stays empty.** The bridge board slides under it with the amp, and
+    its lying capacitor, 6 mm high at most, would hit a head by 1.2 mm, 1.4 mm with the amp lifted; a nut by
+    0.7 and 0.9 mm. Once this capacitor is measured, the fourth screw may come back if it is at most 3.6 mm
+    high under a head, 4.1 mm under a nut.
+  - **0.8 mm is left under the rear right head while the amp slides**, lifted by 0.2 mm, instead of the 1 mm kept
+    everywhere else; 1.0 mm under the two left heads. It is a passage made by hand, not a place where two parts
+    stay; the 1 mm is back once the amp is down. Tape or glue below the head takes from it.
+  - **Never an M2.5 × 14 from above with the amp in place**: its tip would come 5.9 mm below tray 2, among the
+    joints of the bridge board and the tall parts of the amp.
+  - Other way, if the screws do not hold from below: three M2.5 nuts glued under tray 2 before the amp goes in,
+    and at the end M2.5 × 10 from above, or × 14 cut to 10. The front right hole stays empty there too.
+  - **Try the front left nut on the bare Luckfox first**, a screw through the hole. The small connector on its right
+    is 2.63 mm from the axis (Luckfox STEP file) and 3.3 mm high; a nut 5 mm across flats needs up to 2.89 mm to
+    turn. If it does not go down to the board, do this hole the other way: nut glued under tray 2, M2.5 × 10 from
+    above, whose head (2.25 mm from the axis) passes. The two rear holes have at least 3.37 mm.
 
 - The speaker screws are in steel because the magnets of the ring stick to their heads. A2 or A4
   stainless does not work.
@@ -371,6 +390,9 @@ clamp.
    stop and circuit, 4 screws from below.
 8. **Encoder** from below, its nut on the floor of the dish, then the knob.
 9. **Drawer**, on the bench, in this order:
+   - The three M2.5 × 14 of the Luckfox, from below in tray 2: the two left holes and the rear right one, held
+     by a thin tape or a drop of glue under the head. The front right hole stays empty, and the front left nut is
+     tried on the bare board before: [screws](#screws-and-inserts).
    - The switch, from the rear: its cable first, its nut from inside, the cable through the opening of the
      right wall. It is **off**.
    - The jack, from the rear, its cable first. It has no nut: slide `a-jack-clamp` on it from inside, its screw
@@ -401,7 +423,8 @@ clamp.
      its screw and its nut, two turns only.
    - Slide the pair in from the front, 0.2 mm above its place, over about 140 mm. The header pins pass
      through the opening of tray 1, open at the front, the nut of the spacer in the groove under that tray,
-     the rear right corner under its lip. 1.0 mm at the tightest: go slowly.
+     the rear right corner under its lip. 0.8 mm at the tightest, under the rear right screw of the Luckfox: go
+     slowly. The barrel jack of the amp must not catch the two wires of the left wall.
    - Set it down, put the rear left screw in, tighten it, then the front left one.
    - Checks 7, 8 and 9: the two supply wires go on the green terminal at check 7, the amp gets its first
      voltage at check 9. BOOT is out of reach by then:
@@ -413,7 +436,8 @@ clamp.
    - Solder the cable with the Luckfox upside down, beside the drawer. The board must work on the
      bench before it goes in: under the drawer plate, the joints are out of reach.
    - Lower the cable through the open front of the slot of tray 2, plug it into the RP2040-Zero while
-     holding the bridge board, then screw the Luckfox down.
+     holding the bridge board, then lay the Luckfox on its three screws and put the three nuts on it. No screw
+     goes in from above.
    - Tie the cable to tray 2 last, without pulling on the joints.
    - The supply wires may have been pushed: look at the sleeve, pull on the two wires at the terminal. With
      the 2×4 connector of the UPS module still free and no other USB cable or supply on the Luckfox, so that the
@@ -432,7 +456,8 @@ clamp.
      speaker wires from the terminal, lay the supply wires along the left wall, their ends taped apart, then
      take the rear left screw of the amp out and loosen the front left one by two turns: its spacer leaves
      with the amp.
-   - Lift the amp 0.2 mm, no more: the lip holds it. Slide it forward over about 140 mm, the bridge board on it.
+   - The Luckfox and its three screws stay. Lift the amp 0.2 mm, no more: the lip holds it, and 0.8 mm is left
+     under the rear right screw. Slide it forward over about 140 mm, the bridge board on it.
    - Unplug the bridge board from the header, outside the drawer.
    - To put the pair back: checks 7 to 9 once it is screwed down, before the USB-C plug goes in.
 
@@ -486,10 +511,9 @@ Parameters are in `hw/cad/params.py`.
 
 ### Print order and dry fit
 
-1. **Test pieces and measurements first.** For this prototype every part is printed: a value below that is
-   still to be measured can no longer change its part, it tells where to look when a part does not fit. For
-   another print, every value below is assumed, read on a photo or taken from a
-   drawing alone: measure it before the part. The [test pieces](#test-pieces) come on top.
+1. **Test pieces and measurements first.** Every value below is assumed, read on a photo or taken from a
+   drawing alone: measure it before printing the part. Once the part is printed, the value can no longer
+   change it: it tells where to look when the part does not fit. The [test pieces](#test-pieces) come on top.
 
    | Before printing | To be measured (value taken) | If it is off |
    |---|---|---|
@@ -548,7 +572,8 @@ Parameters are in `hw/cad/params.py`.
 | Snooze pad pressed at its centre and at both ends | both switches click before the stop |
 | Ribbon path, drawer in | no crease, no pull on the connectors, its loop does not touch the amp |
 | RJ45 plug through its opening | goes fully in and locks |
-| Amp with the bridge board on it, in and out of the drawer | slides over 140 mm without forcing, the header pins pass in the opening of tray 1 |
+| Amp with the bridge board on it, in and out of the drawer, the three screws of the Luckfox in place, no Luckfox | slides over 140 mm without forcing, the header pins pass in the opening of tray 1, nothing rubs under the three heads (0.8 mm at the rear right) |
+| Barrel jack of the amp, on the same way | touches neither the wires of the left wall nor the wall: up to 5.7 mm may pass the long edge of the board |
 | Fuse holder, with its wires | 1.05 mm beside the UPS module, 1.02 mm to the body; its front half pulls off and goes back without touching the module |
 | Supply wires of the amp, drawer in and out | they stay below the board of the amp and do not rub on the clamp or the body |
 | Standby cap | flush with the lowest edge of its hole, clicks under the finger, comes back |
@@ -569,7 +594,8 @@ Parameters are in `hw/cad/params.py`.
 
 ## To be measured on receipt
 
-**Seven gaps are at the minimum, with no margin for the print**: the amp beside the RP2040-Zero (1.00 mm),
+**Eight gaps are at the minimum, with no margin for the print**: the amp beside the RP2040-Zero (1.00 mm), the
+rear joints of the bridge board under the rear right screw of the Luckfox (1.0 mm, 0.8 mm while the amp slides),
 the body beside the fuse holder (1.02 mm), the underside of the Luckfox above its tray and the feet at the
 edges of the plinth (1.04 mm each), the UPS module beside the fuse holder and the screen clamp beside the
 wires of the amp (1.05 mm each), the standby circuit beside the body (1.06 mm).
@@ -591,14 +617,16 @@ wires of the amp (1.05 mm each), the standby circuit beside the body (1.06 mm).
 - **Jack and switch**: [the sizes below](#jack-and-switch).
 - **AMP Pro**: measured on 2026-12-27, sizes in [audio.md](audio.md#innomaker-hifi-amp-pro). Left: its
   underside around the three supported corners (7 × 7 mm taken as free), the centring of its header along its
-  long edge, how far its DC jack stands out of its left edge (2 mm taken, 5.7 mm of room).
+  long edge. Its barrel jack passes the left edge: 2 mm taken, 5.7 mm at most before it reaches the body. How far, at
+  which height and where along the edge is not measured, so the model does not draw it: it is a dry check, against
+  the two wires laid along the left wall.
 - **USB cable of the bridge**: jacket Ø4.5 mm and plug 12.8 × 7 × 30 mm at most, measured on 2026-12-27.
   Left: its bend and the height of the joints: [its route](#route-of-the-usb-cable-of-the-bridge).
 - **Bridge board**: 30 × 70 mm, measured on 2026-12-27. Left: its height above the amp, the place of the
   RP2040-Zero (±2.5 mm, one hole of the board), the height of its lying capacitor and of its rear joints.
   The list is in [the README of the board](../../hw/bridge-board/README.md#before-ordering-the-pcb).
-- **Luckfox**: heads of its M2.5 screws (taken as Ø4.5 × 2.5 mm), two of them hang over the bridge
-  board.
+- **Luckfox**: heads of its M2.5 screws (taken as Ø4.5 × 2.5 mm), one of them hangs over the bridge
+  board, two over the amp.
 - **Speaker**: basket, 84 mm in its STEP file for a 77.2 mm cutout in its datasheet, which no check can
   settle (the opening of the body is 78.2 mm and can be filed); angle of its six
   holes; rest position of the cone.
@@ -628,13 +656,15 @@ Both come with the UPS module, on 15 cm cables; their sizes are not published. M
 | | Jack | Switch |
 |---|---|---|
 | Hole in the plate | Ø8 | Ø11.7 |
-| Behind the plate | Ø8, its ribbed part Ø5.81; **no nut comes with it** | nut 14 mm across flats, taken at 16.2 mm across corners |
+| Behind the plate | Ø8; its ribbed part is 5.81 mm **long**, its diameter near 8 mm, **to be measured**; **no nut comes with it** | nut 14 mm across flats, taken at 16.2 mm across corners |
 | Flange, outside | Ø11.5, assumed | Ø13.7, 16.2 mm reserved |
 | Length behind the plate | 30 mm, assumed, over 80 mm free | 30 mm, assumed, over 80 mm free |
 | In front of the plate | 5.5 mm, assumed | 5 mm, assumed, 5.9 mm more to the cap |
 
 - **The jack is held by `a-jack-clamp`**, a printed split clamp tightened by one M2.5 screw against the rear
-  plate. No nut for it was found, its thread is not known. The grip of the clamp is not proven: try it before
+  plate. No nut for it was found, its thread is not known. The clamp holds only about 2.8 mm of ribs: they stop
+  5.81 mm behind the flange, and the plate takes 3 mm of them. The rest of its 6 mm is around the part behind the
+  ribs, whose diameter is **to be measured**. The grip is not proven: try it before
   the UPS module goes in. If it slips: a turn of tape on the ribbed part, a cable tie behind the clamp, or glue
   under the flange. The clamp is printed alone, it can be drawn again without the drawer.
 - The cables end in a connector taken as an XH housing, 5.75 × 7.4 mm (JST XH datasheet, **to be checked on the

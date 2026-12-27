@@ -34,7 +34,9 @@ In the frame of [Constraints for the PCB](#constraints-for-the-pcb):
 | Two solder joints under a Luckfox screw | X 190.5 to 193, Y 115.2, 3.8 mm high at most | photo, height **to be measured** |
 
 The enclosure model has this board, 1.0 mm from the drawer plate at the back and 1.00 mm from the amp under the
-RP2040-Zero. It goes in and out of the drawer on the amp.
+RP2040-Zero. It goes in and out of the drawer on the amp, under the rear right screw of the Luckfox. Its lying
+capacitor keeps the front right hole of the Luckfox empty, see
+[the two zones](#two-zones-under-the-luckfox-screws).
 
 ## Nets
 
@@ -317,7 +319,9 @@ along Y.
 
 ### Two zones under the Luckfox screws
 
-The heads of two M2.5 screws of the Luckfox hang under tray 2, over the wing.
+Two holes of the Luckfox are over the wing. The rear right one has its M2.5 screw, its head under tray 2. **The
+front right one stays empty**: the board slides in and out with the amp, and its lying capacitor, 6 mm high at
+most, would hit a head there by 1.2 mm.
 
 | Zone | Centre | Area | On the board if |
 |---|---|---|---|
@@ -327,6 +331,11 @@ The heads of two M2.5 screws of the Luckfox hang under tray 2, over the wing.
 - Height: 7.3 mm under the tray, less a head of 2.5 mm, less 1 mm: **3.8 mm**.
 - Radius: 2.25 mm of head, 0.2 mm of play in its Ø2.9 hole, 1 mm: 3.45 mm, rounded up to 4 mm.
 - The head, Ø4.5 × 2.5 mm, is **to be measured** on the screws bought.
+- Behind each screw, up to the rear edge, every part passes under its head when the board slides. The amp is then
+  lifted by 0.2 mm: 0.8 mm is left over a part 3.8 mm high.
+- A screw at the front right asks for parts of 3.6 mm at most in the whole strip X 188.5 to 196.5 behind it, for 1 mm
+  of room on the way: C2, 4.07 mm lying, and the pins of U1, 4.5 mm, are over it. Zone 1 is kept for a lower
+  board.
 
 U1 stays clear of both: at Y 76 its nearest pin is 7.6 mm from the centre of zone 1. Over all the
 places it may take (front edge at Y 61.2 to 88) no pin comes closer than 5.6 mm. It would enter

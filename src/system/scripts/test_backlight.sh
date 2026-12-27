@@ -18,6 +18,12 @@ shell=$1
 here=$(cd "$(dirname "$0")" && pwd)
 # BACKLIGHT: another copy of the script to test.
 script=${BACKLIGHT:-$here/../board/pico-ultra-w/rootfs-overlay/etc/init.d/S00backlight}
+# The start light must not go under what the app allows on this board.
+floor=$(sed -n 's/^min_percent = \([0-9]*\).*/\1/p' "$here/../melosik/enclosure-a.toml")
+[ -n "$floor" ] && [ "$(sed -n 's/^MIN=\([0-9]*\)$/\1/p' "$script")" = "$floor" ] || {
+	echo "FAILED: MIN of S00backlight is not the min_percent of enclosure-a.toml" >&2
+	exit 1
+}
 base=$(mktemp -d)
 trap 'rm -rf "$base"' EXIT
 export MELOSIK_ROOT="$base/root" T="$base"
@@ -91,41 +97,41 @@ from_file "level 100" '100\n' 255
 [ "$(sort -u "$base/sleeps")" = 0.05 ] && [ "$(wc -l <"$base/sleeps")" = 20 ] ||
 	fail "level 100: the raise does not take 1 s"
 [ "$(head -1 "$base/levels")" -le 13 ] || fail "level 100: starts with a jump"
-from_file "level 73" '73\n' 186
-from_file "level 5" '5\n' 12
-from_file "level 4, raised to 5" '4\n' 12
-from_file "level 0, raised to 5" '0\n' 12
-from_file "level 08, not octal" '08\n' 20
-from_file "level 000" '000\n' 12
-from_file "level without a newline" '73' 186
-from_file "level above 100" '101\n' 127
-from_file "level too long" '99999999999999999999\n' 127
-from_file "negative level" '-20\n' 127
-from_file "level with a fraction" '20.5\n' 127
-from_file "level that is a word" 'full\n' 127
-from_file "level that is a glob" '*\n' 127
-from_file "empty file" '' 127
-from_file "empty line" '\n20\n' 127
-from_file "file of zeros, after a power cut" '\000\000\000' 127
+from_file "level 73" '73\n' 187
+from_file "level 5, raised to 8" '5\n' 21
+from_file "level 9" '9\n' 23
+from_file "level 0, raised to 8" '0\n' 21
+from_file "level 08, not octal" '08\n' 21
+from_file "level 000" '000\n' 21
+from_file "level without a newline" '73' 187
+from_file "level above 100" '101\n' 128
+from_file "level too long" '99999999999999999999\n' 128
+from_file "negative level" '-20\n' 128
+from_file "level with a fraction" '20.5\n' 128
+from_file "level that is a word" 'full\n' 128
+from_file "level that is a glob" '*\n' 128
+from_file "empty file" '' 128
+from_file "empty line" '\n20\n' 128
+from_file "file of zeros, after a power cut" '\000\000\000' 128
 
 reset 0
 run "no file"
-expect "no file" 127
+expect "no file" 128
 
 reset 0
 rm -rf "${level%/*}"
 run "no folder"
-expect "no folder" 127
+expect "no folder" 128
 
 reset 0
 mkfifo "$level"
 run "a pipe instead of the file"
-expect "a pipe instead of the file" 127
+expect "a pipe instead of the file" 128
 
 reset 0
 mkdir "$level"
 run "a folder instead of the file"
-expect "a folder instead of the file" 127
+expect "a folder instead of the file" 128
 
 reset 200
 echo 20 >"$level"
@@ -146,7 +152,7 @@ expect "few levels" 1
 reset 0
 rm "$sys/max_brightness"
 run "no max_brightness"
-expect "no max_brightness" 127
+expect "no max_brightness" 128
 
 reset 0
 echo 100 >"$level"
@@ -170,13 +176,13 @@ expect "/data mounted late" 255
 reset 0
 : >"$MELOSIK_ROOT/proc/mounts"
 run "/data never mounted"
-expect "/data never mounted" 127
+expect "/data never mounted" 128
 [ "$(grep -c '^0.1$' "$base/sleeps")" = 20 ] || fail "/data never mounted: not raised after 2 s"
 
 reset 0
 rm "$MELOSIK_ROOT/proc/mounts"
 run "no /proc"
-expect "no /proc" 127
+expect "no /proc" 128
 
 reset 0
 : >"$MELOSIK_ROOT/proc/mounts"
@@ -188,13 +194,13 @@ reset 0
 : >"$MELOSIK_ROOT/proc/mounts"
 : >"$base/no-sleep"
 run "sleep fails"
-expect "sleep fails" 127
+expect "sleep fails" 128
 
 reset 0
 rm "$sys/brightness"
 echo 'echo 0 >"$MELOSIK_ROOT/sys/class/backlight/backlight/brightness"' >"$base/on-4"
 run "backlight that appears late"
-expect "backlight that appears late" 127
+expect "backlight that appears late" 128
 
 reset 0
 rm -r "$sys"
@@ -207,10 +213,10 @@ reset 0
 mkfifo "$base/hold"
 echo 'read -r _ <"$T/hold"' >"$base/on-1"
 timeout 5 $shell "$script" start || fail "start waits for the raise"
-[ "$(now)" -lt 127 ] || fail "start waits for the raise"
+[ "$(now)" -lt 128 ] || fail "start waits for the raise"
 echo >"$base/hold"
 i=0
-while [ "$(now)" != 127 ]; do
+while [ "$(now)" != 128 ]; do
 	i=$((i + 1))
 	[ $i -lt 200 ] || fail "the raise does not go on"
 	/bin/sleep 0.05

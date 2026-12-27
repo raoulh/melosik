@@ -37,12 +37,12 @@ impl Rig {
         self.answer(&asked, Ok(LmsReply::Queue(listed(ids, 0))));
     }
 
-    /// The sheet of a row, up, with its menu.
+    /// The sheet of a row, up, with the rest of its menu.
     pub(super) fn row_menu(&self, index: i32, menu: ItemMenu) {
         self.ui.invoke_queue_item_menu(index);
         assert!(self.ui.get_sheet_open());
         self.up();
-        self.answer(&self.last(), Ok(LmsReply::ItemMenu(menu)));
+        self.gives_more(menu);
         assert_eq!(self.ui.get_sheet().state, SheetState::Ready);
     }
 
@@ -89,8 +89,7 @@ fn the_sheet_of_a_queue_row_acts_on_the_queue() {
     rig.row_menu(3, track_menu());
     let data = rig.ui.get_sheet();
     assert_eq!((&*data.title, &*data.subtitle), ("Track 3", "Artist 3"));
-    let of = MenuOf::Queued { track: 3, index: 3 };
-    assert_eq!(rig.last().action, LmsAction::ItemMenu(of));
+    rig.about(3, 3);
     assert_eq!(rig.keys(), ["Play this track", "Play Next", "Move"]);
     assert_eq!(rig.dims(), [false; 3]);
     let rows = [
@@ -102,20 +101,13 @@ fn the_sheet_of_a_queue_row_acts_on_the_queue() {
 
 #[test]
 fn a_key_that_would_do_nothing_is_dimmed() {
-    let without = |known: &[KnownAction]| {
-        let mut menu = track_menu();
-        menu.known.retain(|(k, _)| !known.contains(k));
-        menu
-    };
-    let playing = without(&[KnownAction::Play, KnownAction::PlayNext]);
-    let next = without(&[KnownAction::PlayNext]);
-    for (ids, row, menu, dims) in [
-        (&[0, 1, 2][..], 0, playing.clone(), [true, true, false]),
-        (&[0, 1, 2], 1, next, [false, true, false]),
-        (&[0], 0, playing, [true, true, true]),
+    for (ids, row, dims) in [
+        (&[0, 1, 2][..], 0, [true, true, false]),
+        (&[0, 1, 2], 1, [false, true, false]),
+        (&[0], 0, [true, true, true]),
     ] {
         let rig = Rig::queue(ids);
-        rig.row_menu(row, menu);
+        rig.row_menu(row, track_menu());
         assert_eq!(rig.keys(), ["Play this track", "Play Next", "Move"]);
         assert_eq!(rig.dims(), dims);
         let sent = rig.sent();
@@ -208,10 +200,8 @@ fn the_sheet_follows_its_track() {
     assert_eq!(rig.sent(), sent, "nobody knows yet where the track is");
     assert!(rig.ui.get_sheet_open());
     rig.reads(&after);
-    let of = MenuOf::Queued { track: 3, index: 1 };
-    let asked = rig.last();
-    assert_eq!(asked.action, LmsAction::ItemMenu(of));
-    rig.answer(&asked, Ok(LmsReply::ItemMenu(track_menu())));
+    rig.about(3, 1);
+    assert_eq!(rig.menus(), 1, "its place is enough");
     assert_eq!(rig.ui.get_sheet().title, "Track 3");
     rig.ui.invoke_sheet_row(0);
     assert_eq!(rig.last().action, LmsAction::QueueRemove(1));
@@ -224,11 +214,12 @@ fn a_change_while_the_sheet_slides_in_waits_for_it() {
     rig.ui.invoke_queue_item_menu(3);
     let after = [0, 3, 1, 2, 4];
     rig.says(&after, 2.0);
-    assert!(matches!(rig.last().action, LmsAction::ItemMenu(_)));
+    assert_eq!(rig.dims(), [false; 3], "laid out later");
     rig.up();
+    assert_eq!(rig.dims(), [true; 3]);
     rig.reads(&after);
-    let of = MenuOf::Queued { track: 3, index: 1 };
-    assert_eq!(rig.last().action, LmsAction::ItemMenu(of));
+    rig.about(3, 1);
+    assert_eq!(rig.dims(), [false, true, false]);
 }
 
 #[test]
@@ -359,7 +350,7 @@ fn the_sheet_of_now_playing_follows_the_track_playing() {
     rig.says(&[0, 1, 2], 1.0);
     rig.ui.invoke_now_menu();
     rig.up();
-    rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
+    rig.gives_more(menu());
     let sent = rig.sent();
     rig.says(&[0, 1, 2], 1.0);
     assert_eq!(rig.sent(), sent, "nothing changed");
@@ -372,13 +363,8 @@ fn the_sheet_of_now_playing_follows_the_track_playing() {
         ..playing(2, 3, 2.0)
     };
     rig.screens.apply(&rig.ui, &UiUpdate::NowPlaying(np));
-    let of = MenuOf::Queued { track: 0, index: 2 };
-    let asked = |rig: &Rig| {
-        let sent = rig.sink.sent.borrow();
-        sent.iter()
-            .any(|r| r.action == LmsAction::ItemMenu(of.clone()))
-    };
-    assert!(asked(&rig));
+    rig.about(0, 2);
+    assert_eq!(rig.menus(), 1);
     assert!(rig.ui.get_sheet_open());
     let np = NowPlaying {
         track: Some(Track {

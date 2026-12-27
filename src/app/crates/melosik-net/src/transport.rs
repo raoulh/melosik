@@ -203,8 +203,9 @@ impl HyperTransport {
         path: &str,
         body: Vec<u8>,
         limit: usize,
+        wait: Duration,
     ) -> Result<Vec<u8>, TransportError> {
-        tokio::time::timeout(self.timeout, self.exchange(method, path, body, limit))
+        tokio::time::timeout(wait, self.exchange(method, path, body, limit))
             .await
             .unwrap_or(Err(TransportError::Timeout))
     }
@@ -261,11 +262,22 @@ pub(crate) fn http_error(e: hyper::Error) -> TransportError {
 
 impl Transport for HyperTransport {
     async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError> {
-        self.bounded(Method::POST, path, body, MAX_REPLY).await
+        self.post_within(path, body, self.timeout).await
+    }
+
+    async fn post_within(
+        &self,
+        path: &str,
+        body: Vec<u8>,
+        wait: Duration,
+    ) -> Result<Vec<u8>, TransportError> {
+        self.bounded(Method::POST, path, body, MAX_REPLY, wait)
+            .await
     }
 
     async fn get(&self, path: &str, limit: usize) -> Result<Vec<u8>, TransportError> {
-        self.bounded(Method::GET, path, Vec::new(), limit).await
+        self.bounded(Method::GET, path, Vec::new(), limit, self.timeout)
+            .await
     }
 }
 
@@ -377,6 +389,19 @@ mod tests {
         let t = HyperTransport::new("127.0.0.1", port, Duration::from_millis(100));
         assert_eq!(
             t.post("/cometd", b"[]".to_vec()).await,
+            Err(TransportError::Timeout)
+        );
+        drop(listener);
+    }
+
+    #[tokio::test]
+    async fn a_request_known_to_be_slow_has_its_own_wait() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(3600));
+        assert_eq!(
+            t.post_within("/jsonrpc.js", b"[]".to_vec(), Duration::from_millis(100))
+                .await,
             Err(TransportError::Timeout)
         );
         drop(listener);

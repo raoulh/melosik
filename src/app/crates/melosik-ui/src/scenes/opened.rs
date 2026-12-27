@@ -40,6 +40,8 @@ pub enum State {
     Scrolled,
     /// Neither the tracks nor the cover are there yet.
     Loading,
+    /// Still not there when the server is said slow.
+    Slow,
     /// How long it plays is not known yet.
     Counted,
     /// "Play all" is sent, not answered.
@@ -192,7 +194,8 @@ fn time(screens: &crate::Screens, ui: &AppWindow, sink: &Sink, of: Of) {
 pub fn show(ui: &AppWindow, scene: OpenedScene, model: &Model) {
     let sink = Rc::new(Sink::default());
     let covers = Rc::new(Covers {
-        missing: (scene.state == State::Loading).then(|| CoverRef::Artwork("7".into())),
+        missing: matches!(scene.state, State::Loading | State::Slow)
+            .then(|| CoverRef::Artwork("7".into())),
     });
     let browse = wire_browse(
         ui,
@@ -218,7 +221,7 @@ pub fn show(ui: &AppWindow, scene: OpenedScene, model: &Model) {
     ui.invoke_browse_scrolled(0, 24);
     ui.invoke_browse_open(0);
     settle(&screens, ui, &sink, &|_| match scene.state {
-        State::Loading => None,
+        State::Loading | State::Slow => None,
         State::Empty => Some(Ok(page(vec![]))),
         _ => Some(Ok(tracks(scene.of))),
     });
@@ -237,7 +240,10 @@ pub fn show(ui: &AppWindow, scene: OpenedScene, model: &Model) {
         }
     };
     match scene.state {
-        State::Rest | State::Counted | State::Loading | State::Empty => {}
+        State::Rest | State::Counted | State::Empty => {}
+        // A capture settles for longer than the wait before the server is said slow.
+        State::Loading => ui.on_browse_slow(|| {}),
+        State::Slow => ui.invoke_browse_slow(),
         State::Scrolled => super::scroll_to_end(ui, 0.8),
         State::Waiting => ui.invoke_browse_whole(ListAct::Play),
         State::NetworkDown => browse.borrow_mut().apply(ui, &UiUpdate::Network(false)),

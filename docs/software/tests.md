@@ -357,6 +357,20 @@ lost and that the schedule did not restart; it says nothing of a real device clo
   (`melosik-linux/src/system.rs`) and the `spin-audio` test fault, which need `SCHED_FIFO`
   and so a privilege the CI does not have. The board protocol checks both.
 
+## Cheap screen tests
+
+A line of our crates counts its executions under coverage, and all the test threads share the
+counters: a loop over pixels costs far more there than the drawing itself. A new screen test:
+
+- takes its screens from `scenes` and its pictures from `Art::covers` and `Art::thumb`, which
+  compute each picture once for the whole process; it never derives a cover or fills a picture
+  by itself;
+- loops over pixels only where it looks: some rows, one zone, and stops as soon as it knows;
+- walks many screens or many sizes as several tests, one per size or per part of the list, each
+  under 20 s under coverage while the whole binary runs;
+- keeps no state from one test to the next: only pictures are shared, and each test gets its
+  own buffer. Slint takes the same buffer for an unchanged image and does not draw it again.
+
 ## Mutants
 
 Two mechanisms, both in `bin/verify`:

@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import {
-    Banner, ChevronIcon, CheckLineIcon, ClockIcon, CloseIcon, DiscIcon, FolderIcon, GripIcon, Lines,
+    Banner, ChevronIcon, CheckLineIcon, ClockIcon, CloseIcon, DiscIcon, DotsIcon, FolderIcon, GripIcon, Lines,
     NextIcon, NoteIcon, PlayIcon, PlusIcon, Rule, SearchIcon, Shield, Spinner, StarIcon, Tap, TrashIcon,
 } from "components.slint";
 import { Thumb } from "browse.slint";
@@ -8,6 +8,9 @@ import { Thumb } from "browse.slint";
 export enum SheetIcon { none, play, next, add, star, trash, note, disc, clock, folder, search, move }
 
 export enum SheetState { waiting, ready, empty, error }
+
+// What the row under the known actions says of the rest of the menu.
+export enum SheetMore { none, offered, waiting, failed }
 
 // A key or a row of the sheet.
 export struct SheetChoice {
@@ -27,6 +30,9 @@ export struct SheetData {
     has-cover: bool,
     state: SheetState,
     state-title: string,
+    more: SheetMore,
+    more-text: string,
+    more-dim: bool,
     // The key of the error state.
     action: string,
     // The sheet of the playback modes, which has keys of its own.
@@ -116,6 +122,39 @@ component EntryRow inherits Tap {
     Rule { }
 }
 
+// Asks LMS for the rest of the menu, then shows how that goes.
+component MoreRow inherits Tap {
+    in property <SheetMore> more;
+    in property <string> text;
+    in property <bool> still;
+    in property <bool> dim;
+    inert: root.dim || root.more == SheetMore.waiting;
+    if root.more != SheetMore.waiting: DotsIcon {
+        x: Theme.sh-row-ic-x;
+        y: (root.height - self.height) / 2;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+    }
+    if root.more == SheetMore.waiting && !root.still: Spinner {
+        x: Theme.sh-row-ic-x;
+        y: (root.height - self.height) / 2;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+        line: Theme.sh-more-line;
+    }
+    Lines {
+        x: Theme.sh-row-lbl-x;
+        width: Theme.sh-row-lbl-w;
+        height: root.height;
+        text: root.text;
+        font-size: Theme.fs-artist;
+        color: root.inert ? Theme.fg-dim : Theme.fg;
+        max-lines: 2;
+        horizontal-alignment: left;
+    }
+    Rule { }
+}
+
 // The sheet alone: the page places it and slides it. It is as high as its rows, up to `room`,
 // past which they scroll under the header and the keys.
 export component Sheet inherits Rectangle {
@@ -129,12 +168,15 @@ export component Sheet inherits Rectangle {
     callback retry;
     callback key-tapped(int);
     callback row-tapped(int);
+    callback more-tapped;
+    property <bool> has-more: root.data.more != SheetMore.none;
+    property <int> lines: root.rows.length + (root.has-more ? 1 : 0);
     property <bool> ready: root.data.state == SheetState.ready;
     property <length> pitch: root.data.of-item ? Theme.sh-row-h : Theme.sh-row-pitch-plain;
     property <length> list-y: !root.data.of-item ? Theme.sh-list-plain-y
         : root.keys.length > 0 ? Theme.sh-list-y : Theme.sh-keys-y;
     height: min(root.room, root.ready
-        ? root.list-y + root.rows.length * root.pitch + Theme.sh-foot : Theme.sh-wait-h);
+        ? root.list-y + root.lines * root.pitch + Theme.sh-foot : Theme.sh-wait-h);
     background: Theme.card-solid;
     border-top-left-radius: Theme.sh-radius;
     border-top-right-radius: Theme.sh-radius;
@@ -209,7 +251,7 @@ export component Sheet inherits Rectangle {
         list := Flickable {
             y: root.list-y;
             height: root.height - self.y;
-            viewport-height: root.rows.length * root.pitch + Theme.sh-foot;
+            viewport-height: root.lines * root.pitch + Theme.sh-foot;
             // LMS sets no bound on the entries: only those in view and one more are made.
             property <int> made: min(root.rows.length, ceil(self.height / root.pitch) + 1);
             property <int> top: clamp(floor(-self.viewport-y / root.pitch), 0,
@@ -227,6 +269,15 @@ export component Sheet inherits Rectangle {
                 choice: root.rows[self.index];
                 side: root.data.of-item ? Theme.ic-s : Theme.ic;
                 clicked => { root.row-tapped(self.index); }
+            }
+            if root.has-more: MoreRow {
+                y: root.rows.length * root.pitch;
+                height: root.pitch;
+                more: root.data.more;
+                text: root.data.more-text;
+                dim: root.data.more-dim;
+                still: root.still;
+                clicked => { root.more-tapped(); }
             }
         }
     }

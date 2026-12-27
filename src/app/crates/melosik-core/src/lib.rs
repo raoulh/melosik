@@ -4,6 +4,7 @@
 pub mod about;
 pub mod alarm;
 pub mod clock;
+pub mod clock_settings;
 pub mod command;
 pub mod hal;
 pub mod identity;
@@ -21,6 +22,7 @@ pub mod waveform;
 pub use about::*;
 pub use alarm::*;
 pub use clock::*;
+pub use clock_settings::*;
 pub use command::*;
 pub use hal::*;
 pub use identity::*;

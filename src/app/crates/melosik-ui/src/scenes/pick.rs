@@ -22,6 +22,8 @@ pub enum Level {
     Favorites,
     /// The list of the favorites has not answered yet.
     Loading,
+    /// Nor when the server is said slow.
+    Slow,
 }
 
 /// What the alarm plays.
@@ -198,7 +200,7 @@ pub fn show(ui: &AppWindow, scene: PickScene) {
                 LmsAction::RootMenu { .. } => root(),
                 _ => favorites(names),
             };
-            if scene.level == Level::Loading
+            if matches!(scene.level, Level::Loading | Level::Slow)
                 && !matches!(request.action, LmsAction::RootMenu { .. })
             {
                 continue;
@@ -207,7 +209,9 @@ pub fn show(ui: &AppWindow, scene: PickScene) {
                 ticket: request.ticket,
                 result: match scene.level {
                     Level::NoServer => Err(LmsFailure::NotConnected),
-                    Level::Home | Level::Favorites | Level::Loading => Ok(LmsReply::Menu(menu)),
+                    Level::Home | Level::Favorites | Level::Loading | Level::Slow => {
+                        Ok(LmsReply::Menu(menu))
+                    }
                 },
             };
             // A picker plays nothing, so no page follows its answers.
@@ -216,13 +220,17 @@ pub fn show(ui: &AppWindow, scene: PickScene) {
     };
     screen.set_server(ui, scene.lang.unreachable_host("lms.local", 5));
     settle(&mut screen);
-    if matches!(scene.level, Level::Favorites | Level::Loading) || scene.plays == Plays::Favorite {
+    let list = matches!(scene.level, Level::Favorites | Level::Loading | Level::Slow);
+    if list || scene.plays == Plays::Favorite {
         screen.open_home(ui, 2);
         settle(&mut screen);
         screen.scrolled(ui, 0, 24);
     }
     if scene.level != Level::Favorites && scene.plays == Plays::Favorite {
         screen.back(ui);
+    }
+    if scene.level == Level::Slow {
+        screen.slow(ui);
     }
     if scene.network_down {
         screen.apply(ui, &UiUpdate::Network(false));

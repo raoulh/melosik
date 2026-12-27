@@ -503,6 +503,15 @@ def main():
                           os.remove(os.path.join(t, "etc/rauc/system.conf"))))
         broken("healthy-relative", "healthy_command runs rauc, not an absolute path",
                sub("etc/melosik/melosik.toml", '"/usr/bin/rauc"', '"rauc"'))
+        clock = "usr/libexec/melosik/clock"
+        broken("clock-command-absent", "clock_command runs /usr/libexec/melosik/clock, absent from the image",
+               lambda t: os.remove(os.path.join(t, clock)))
+        broken("clock-command-not-exec", "clock_command runs /usr/libexec/melosik/clock, not executable",
+               lambda t: os.chmod(os.path.join(t, clock), 0o644))
+        broken("clock-command-relative", "clock_command runs clock, not an absolute path",
+               sub("etc/melosik/melosik.toml", f'"/{clock}"', '"clock"'))
+        broken("clock-command-elsewhere", "clock_command runs /usr/bin/clock, absent from the image",
+               sub("etc/melosik/melosik.toml", f'"/{clock}"', '"/usr/bin/clock"'))
         broken("cache-in-rootfs", "paths.cache_dir = /var/cache/melosik",
                sub("etc/melosik/melosik.toml", '"/data/melosik/cache"', '"/var/cache/melosik"'))
         broken("world-writable", "listing: /etc/fstab is world-writable", lambda t: None,

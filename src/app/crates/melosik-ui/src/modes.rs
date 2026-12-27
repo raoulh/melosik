@@ -228,7 +228,7 @@ impl Modes {
     /// No answer in time says no more to the user than a refusal.
     fn fail(&mut self, why: LmsFailure) {
         self.failure = Some(match why {
-            LmsFailure::Expired => LmsFailure::Failed(why.to_string()),
+            LmsFailure::Expired | LmsFailure::TimedOut => LmsFailure::Failed(why.to_string()),
             why => why,
         });
     }

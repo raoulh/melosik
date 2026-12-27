@@ -62,6 +62,7 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-play", "now-playing", held(360.0, 620.0)),
     ("pressed-skip-key", "now-playing", held(508.0, 650.0)),
     ("pressed-card", "clock-day", held(180.0, 540.0)),
+    ("pressed-menu-power", "menu", held(60.0, 44.0)),
     ("pressed-menu-row", "menu", held(360.0, 250.0)),
     ("pressed-home-row", "browse", held(300.0, 160.0)),
     ("pressed-list-row", "browse-albums-list", held(360.0, 250.0)),
@@ -200,19 +201,21 @@ fn settings_rows() -> [(&'static str, &'static str, Finger); 3] {
     ]
 }
 
-pub(super) fn all() -> Vec<Scene> {
+pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
     PRESSED
         .iter()
         .copied()
         .chain(settings_rows())
         .map(|(name, of, finger)| {
-            let mut scene = super::at_rest()
-                .into_iter()
+            let source = from
+                .iter()
                 .find(|s| s.name == of)
                 .unwrap_or_else(|| panic!("no scene {of}"));
-            scene.name = name;
-            scene.finger = Some(finger);
-            scene
+            Scene {
+                name,
+                finger: Some(finger),
+                ..source.clone()
+            }
         })
         .collect()
 }

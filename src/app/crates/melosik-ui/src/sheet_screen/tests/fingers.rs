@@ -173,8 +173,7 @@ fn a_held_row_opens_its_sheet_and_plays_nothing() {
         release(&rig.ui, row(3));
         rig.wait(Duration::from_secs(1));
         assert_eq!(rig.ui.get_sheet().title, "Track 3");
-        let of = MenuOf::Queued { track: 3, index: 3 };
-        assert_eq!(rig.last().action, LmsAction::ItemMenu(of));
+        rig.about(3, 3);
     }
 }
 

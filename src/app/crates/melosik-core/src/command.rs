@@ -98,6 +98,9 @@ pub enum LmsFailure {
     /// Waited in the queue past the command timeout: dropped rather than performed late.
     #[error("waited too long for LMS, not sent")]
     Expired,
+    /// Sent, and not answered in time: LMS may still perform it.
+    #[error("LMS did not answer in time")]
+    TimedOut,
     #[error("LMS request failed: {0}")]
     Failed(String),
     /// The alarm was added again as `copy`, and the one it replaces is still there.

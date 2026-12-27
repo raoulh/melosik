@@ -32,6 +32,7 @@ axis = "REL_X"
 data_dir = "/data/melosik"
 [system]
 healthy_command = ["rauc", "status", "mark-good"]
+clock_command = ["clock", "--board"]
 "#;
 
 fn env() -> Env {
@@ -103,6 +104,7 @@ fn a_board_config_is_valid() {
     );
     assert_eq!(c.paths.data_dir, PathBuf::from("/data/melosik"));
     assert_eq!(c.system.healthy_command.unwrap()[0], "rauc");
+    assert_eq!(c.system.clock_command.unwrap(), ["clock", "--board"]);
 }
 
 #[test]
@@ -295,6 +297,8 @@ fn values_out_of_range_are_refused() {
         ("[night]\ndark_lux = nan", "night.dark_lux"),
         ("[night]\nlight_lux = inf", "night.light_lux"),
         ("[night]\ndark_lux = 6.0", "night.light_lux"),
+        ("[night]\nbright_lux = nan", "night.bright_lux"),
+        ("[night]\nbright_lux = 6.0", "night.bright_lux"),
         ("[night]\nhold_s = 0", "night.hold_s"),
         ("[night]\nhold_s = 3601", "night.hold_s"),
         ("[night]\nidle_s = 4", "night.idle_s"),
@@ -392,17 +396,32 @@ fn values_out_of_range_are_refused() {
 }
 
 #[test]
+fn a_platform_hides_a_light_setting_with_its_own_key() {
+    let read = |line: &str| {
+        let c = ok(&format!(
+            "version = 1\n[backlight]\npath = \"/b\"\n{line}[light_sensor]\npath = \"/l\"\n{line}"
+        ));
+        (
+            c.backlight.unwrap().in_settings,
+            c.light_sensor.unwrap().in_settings,
+        )
+    };
+    assert_eq!(read(""), (true, true));
+    assert_eq!(read("in_settings = false\n"), (false, false));
+}
+
+#[test]
 fn the_night_has_defaults_and_takes_its_keys() {
     let n = ok("version = 1\n").night;
-    assert_eq!((n.dark_lux, n.light_lux), (2.0, 6.0));
+    assert_eq!((n.dark_lux, n.light_lux, n.bright_lux), (2.0, 6.0, 200.0));
     assert_eq!((n.hold_s, n.idle_s, n.max_percent), (30, 60, 20));
     assert_eq!((n.from.minutes, n.to.minutes), (22 * 60, 7 * 60));
     let n = ok(
-        "version = 1\n[night]\ndark_lux = 0\nlight_lux = 1\nhold_s = 1\nidle_s = 5\n\
+        "version = 1\n[night]\ndark_lux = 0\nlight_lux = 1\nbright_lux = 2\nhold_s = 1\nidle_s = 5\n\
          from = \"23:59\"\nto = \"00:00\"\nmax_percent = 5\n[backlight]\npath = \"/b\"\n",
     )
     .night;
-    assert_eq!((n.dark_lux, n.light_lux), (0.0, 1.0));
+    assert_eq!((n.dark_lux, n.light_lux, n.bright_lux), (0.0, 1.0, 2.0));
     assert_eq!((n.hold_s, n.idle_s, n.max_percent), (1, 5, 5));
     assert_eq!((n.from.minutes, n.to.minutes), (1439, 0));
 }

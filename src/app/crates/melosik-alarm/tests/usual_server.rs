@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use jiff::tz::TimeZone;
 use melosik_alarm::{
     Accepted, AlarmAction, AlarmConfig, AlarmInput, Answer, KnownServer, LocalAlarm, Saved,
-    SavedRing, Scheduler, Standing,
+    SavedRing, Scheduler as Device, Standing,
 };
 use melosik_core::{BUILT_IN_SOUND, RingSound, ServerAlarm, ServerAlarmState};
 
@@ -16,6 +16,9 @@ use AlarmInput::{
     Snooze, Stop, Synced, Tick,
 };
 use ServerAlarmState::{Idle, Ringing, Snoozed};
+
+mod bench;
+use bench::Scheduler;
 
 const SEC: Duration = Duration::from_secs(1);
 const MIN: Duration = Duration::from_secs(60);

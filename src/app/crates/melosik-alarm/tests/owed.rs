@@ -5,12 +5,15 @@ use std::time::{Duration, SystemTime};
 use jiff::tz::TimeZone;
 use melosik_alarm::{
     AlarmAction, AlarmConfig, AlarmInput, Answer, LocalAlarm, MAX_TRIES, RETURN_WINDOW, SAME_ALARM,
-    Saved, Scheduler, Untold,
+    Saved, Scheduler as Device, Untold,
 };
 use melosik_core::{BUILT_IN_SOUND, ServerAlarm, ServerAlarmState};
 
 use AlarmInput::{Asked, Boot, Server, Snooze, Stop, Tick};
 use ServerAlarmState::{Idle, Ringing, Snoozed};
+
+mod bench;
+use bench::Scheduler;
 
 const SEC: Duration = Duration::from_secs(1);
 const MIN: Duration = Duration::from_secs(60);

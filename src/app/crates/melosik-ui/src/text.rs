@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use melosik_core::{AlarmDay, Language, RingSound, ServerAddress};
+use melosik_core::{AlarmDay, IdleDelay, Language, RingSound, ServerAddress};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
@@ -35,6 +35,9 @@ pub enum Label {
     Loading,
     ChooseMusic,
     Browse,
+    More,
+    MoreFailed,
+    SlowServer,
     Retry,
     Menu,
     Clock,
@@ -136,6 +139,8 @@ pub enum Label {
     AlarmVolume,
     Language,
     LanguageNote,
+    TurnOff,
+    TurnOffWhenIdle,
     NotKept,
     StorageUnavailable,
     SavedByNewer,
@@ -315,6 +320,12 @@ impl Lang {
             (Lang::Fr, ChooseMusic) => "Choisissez une musique ou une radio",
             (Lang::En, Browse) => "Browse",
             (Lang::Fr, Browse) => "Parcourir",
+            (Lang::En, More) => "More…",
+            (Lang::Fr, More) => "Plus…",
+            (Lang::En, MoreFailed) => "Couldn’t load · Retry",
+            (Lang::Fr, MoreFailed) => "Échec du chargement · Réessayer",
+            (Lang::En, SlowServer) => "The server is slow to answer",
+            (Lang::Fr, SlowServer) => "Le serveur met du temps à répondre",
             (Lang::En, Retry) => "Retry",
             (Lang::Fr, Retry) => "Réessayer",
             (Lang::En, Menu) => "Menu",
@@ -513,6 +524,10 @@ impl Lang {
             (Lang::Fr, Language) => "Langue",
             (Lang::En, LanguageNote) => "Applies at once. The server is not restarted.",
             (Lang::Fr, LanguageNote) => "S’applique tout de suite. Le serveur ne redémarre pas.",
+            (Lang::En, TurnOff) => "Turn off",
+            (Lang::Fr, TurnOff) => "Éteindre",
+            (Lang::En, TurnOffWhenIdle) => "Turn off when idle",
+            (Lang::Fr, TurnOffWhenIdle) => "Éteindre au repos",
             (Lang::En, NotKept) => "Settings won't be kept",
             (Lang::Fr, NotKept) => "Réglages non conservés",
             (Lang::En, StorageUnavailable) => "Storage unavailable",
@@ -717,7 +732,7 @@ impl Lang {
     pub fn tracks(self, n: u32) -> String {
         match (self, n) {
             (Lang::En, 1) => "1 track".to_owned(),
-            (Lang::Fr, 1) => "1 titre".to_owned(),
+            (Lang::Fr, 0 | 1) => format!("{n} titre"),
             (Lang::En, _) => format!("{n} tracks"),
             (Lang::Fr, _) => format!("{n} titres"),
         }
@@ -805,6 +820,20 @@ impl Lang {
     /// "Tomorrow {time}": the day of an alarm and its time, without the source.
     pub fn alarm_when(self, day: AlarmDay, time: &str) -> String {
         format!("{} {time}", self.day(day))
+    }
+
+    /// How long the player waits before it turns itself off.
+    pub fn idle_delay(self, delay: IdleDelay) -> &'static str {
+        match (delay, self) {
+            (IdleDelay::OneMinute, _) => "1 minute",
+            (IdleDelay::FiveMinutes, _) => "5 minutes",
+            (IdleDelay::QuarterHour, _) => "15 minutes",
+            (IdleDelay::HalfHour, _) => "30 minutes",
+            (IdleDelay::OneHour, Lang::En) => "1 hour",
+            (IdleDelay::OneHour, Lang::Fr) => "1 heure",
+            (IdleDelay::Never, Lang::En) => "Never",
+            (IdleDelay::Never, Lang::Fr) => "Jamais",
+        }
     }
 
     /// The sound that is heard: "Alarm · {station}", or "Alarm" alone while the station is not
@@ -1239,6 +1268,9 @@ mod tests {
         Label::Loading,
         Label::ChooseMusic,
         Label::Browse,
+        Label::More,
+        Label::MoreFailed,
+        Label::SlowServer,
         Label::Retry,
         Label::Menu,
         Label::Clock,
@@ -1340,6 +1372,8 @@ mod tests {
         Label::AlarmVolume,
         Label::Language,
         Label::LanguageNote,
+        Label::TurnOff,
+        Label::TurnOffWhenIdle,
         Label::NotKept,
         Label::StorageUnavailable,
         Label::SavedByNewer,
@@ -1641,6 +1675,8 @@ mod tests {
     fn menu_subtitles() {
         assert_eq!(Lang::En.tracks(12), "12 tracks");
         assert_eq!(Lang::Fr.tracks(12), "12 titres");
+        assert_eq!(Lang::Fr.tracks(0), "0 titre");
+        assert_eq!(Lang::En.tracks(0), "0 tracks");
         assert_eq!(Lang::En.tracks(1), "1 track");
         assert_eq!(Lang::Fr.tracks(1), "1 titre");
         assert_eq!(Lang::En.current_source("FIP"), "Current: FIP");
@@ -1823,6 +1859,16 @@ mod tests {
     }
 
     #[test]
+    fn off_size_has_its_glyphs() {
+        let font = &crate::fonts::OFF;
+        let map = font.character_map.as_slice();
+        assert_eq!(map.iter().collect::<String>(), "0123456789:\u{2026}");
+        assert_eq!(font.family_name.as_slice(), b"Cantarell Off");
+        let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+        assert_eq!(sizes, [133, 160, 240, 360]);
+    }
+
+    #[test]
     fn digits_and_colon_sizes_have_their_glyphs() {
         for (font, family, chars, expected) in [
             (
@@ -1899,8 +1945,8 @@ mod tests {
             .collect();
         let keys = vec!["\u{2212}".to_owned(), "+".to_owned()];
         // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w,
-        // ed-colon-w, av-w and av-key-w), at the sizes of scale 1 (fs-time, fs-label,
-        // fs-digits, fs-colon, fs-volume, fs-key).
+        // ed-colon-w, av-w, av-key-w and the whole width), at the sizes of scale 1 (fs-time,
+        // fs-label, fs-digits, fs-colon, fs-volume, fs-key, fs-off).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
             (&crate::fonts::PREVIEW, &times, 200.0, 56),
@@ -1909,6 +1955,7 @@ mod tests {
             (&crate::fonts::COLON, &colon, 60.0, 96),
             (&crate::fonts::VOLUME, &volumes, 528.0, 128),
             (&crate::fonts::KEY, &keys, 240.0, 72),
+            (&crate::fonts::OFF, &times, 720.0, 240),
         ] {
             assert!(
                 font.glyphs.iter().any(|g| g.pixel_size == base),

@@ -631,9 +631,9 @@ fn a_failure_over_rows_keeps_them() {
     let mut b = in_radios(250);
     b.set_window(150, 8);
     let second = b.next_command().unwrap();
-    answer(&mut b, &second, Err(LmsFailure::Expired));
+    answer(&mut b, &second, Err(LmsFailure::Busy));
     assert_eq!(b.status(), Status::Ready);
-    assert_eq!(b.failure(), Some(&LmsFailure::Expired));
+    assert_eq!(b.failure(), Some(&LmsFailure::Busy));
     assert_eq!(b.next_command(), None);
     // Scrolling on asks again.
     b.set_window(250, 8);
@@ -1456,8 +1456,8 @@ fn a_reading_refused_keeps_the_rows_and_is_not_asked_in_a_loop() {
     let mut b = between_two_pages(250);
     b.reread();
     let cmd = b.next_command().unwrap();
-    answer(&mut b, &cmd, Err(LmsFailure::Expired));
-    assert_eq!(b.failure(), Some(&LmsFailure::Expired));
+    answer(&mut b, &cmd, Err(LmsFailure::Busy));
+    assert_eq!(b.failure(), Some(&LmsFailure::Busy));
     assert_eq!((b.status(), b.total()), (Status::Ready, 250));
     assert_eq!(title(&b, 0).unwrap(), "Track 0");
     assert_eq!(title(&b, 199).unwrap(), "Track 199");
@@ -1932,4 +1932,93 @@ fn durations_hold_up_no_page_and_no_key() {
     let cmd = b.open(0).unwrap();
     menu_answer(&mut b, &cmd, only_tracks(0, 4));
     assert_eq!(b.next_durations(), None);
+}
+
+#[test]
+fn a_length_that_comes_late_is_not_taken_for_the_next_list() {
+    let mut b = in_album(4);
+    let late = b.next_durations().unwrap();
+    assert!(b.back());
+    let first = b.open(0).unwrap();
+    assert!(!minutes(&mut b, &late, 4, 4));
+    menu_answer(&mut b, &first, page(0, 4));
+    assert_eq!(starts_at(&b.next_durations().unwrap()), 0);
+}
+
+#[test]
+fn a_page_the_server_is_too_slow_to_give_is_asked_twice_more() {
+    let mut b = in_radios(250);
+    b.set_window(150, 8);
+    for slow in [
+        LmsFailure::TimedOut,
+        LmsFailure::Expired,
+        LmsFailure::TimedOut,
+    ] {
+        assert_eq!(b.failure(), None);
+        let cmd = b.next_command().unwrap();
+        assert_eq!(asked(&cmd).1, 100);
+        answer(&mut b, &cmd, Err(slow));
+    }
+    assert_eq!(b.failure(), Some(&LmsFailure::TimedOut));
+    assert_eq!(b.next_command(), None);
+
+    // "Try again" and a page that came each give the three tries back.
+    b.retry();
+    let cmd = b.next_command().unwrap();
+    answer(&mut b, &cmd, Err(LmsFailure::TimedOut));
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(100, 250));
+    b.set_window(240, 8);
+    for _ in 0..2 {
+        let cmd = b.next_command().unwrap();
+        assert_eq!(asked(&cmd).1, 200);
+        answer(&mut b, &cmd, Err(LmsFailure::TimedOut));
+    }
+    assert_eq!(b.failure(), None);
+}
+
+#[test]
+fn the_home_is_asked_again_only_while_it_is_shown() {
+    let mut b = Browse::new(Lang::En);
+    b.enter();
+    for _ in 0..3 {
+        assert_eq!(b.status(), Status::Loading);
+        assert!(b.waits());
+        let cmd = b.next_command().unwrap();
+        answer(&mut b, &cmd, Err(LmsFailure::TimedOut));
+    }
+    assert_eq!(b.status(), Status::Error(LmsFailure::TimedOut));
+    assert!(!b.waits());
+    assert_eq!(b.next_command(), None);
+    b.enter();
+    let cmd = b.next_command().unwrap();
+    answer(&mut b, &cmd, Err(LmsFailure::TimedOut));
+    assert_eq!(b.status(), Status::Loading, "entered again");
+    b.apply(&UiUpdate::Network(false));
+    assert!(!b.waits(), "nothing is asked without a network");
+}
+
+#[test]
+fn a_page_nobody_waits_for_is_taken_back_and_a_command_is_not() {
+    let mut b = in_radios(250);
+    assert_eq!(b.take_left(), None);
+    b.set_window(150, 8);
+    let second = b.next_command().unwrap();
+    b.back();
+    assert_eq!(b.take_left(), Some(UiCommand::Drop(ticket(&second))));
+    assert_eq!(b.take_left(), None);
+
+    let mut b = in_radios(250);
+    b.set_window(150, 8);
+    let second = b.next_command().unwrap();
+    b.reread();
+    assert_eq!(b.take_left(), Some(UiCommand::Drop(ticket(&second))));
+
+    let mut b = in_radios(250);
+    b.set_window(150, 8);
+    let second = b.next_command().unwrap();
+    b.play(2).unwrap();
+    assert_eq!(b.take_left(), Some(UiCommand::Drop(ticket(&second))));
+    b.leave();
+    assert_eq!(b.take_left(), None);
 }

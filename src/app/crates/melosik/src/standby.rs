@@ -7,7 +7,7 @@ use melosik_alarm::AlarmInput;
 use melosik_config::Config;
 use melosik_core::alarm::SnoozeEnd;
 use melosik_core::ui::Ringing;
-use melosik_core::{HalEvent, IdleDelay, UiUpdate};
+use melosik_core::{HalEvent, IdleDelay, NightRules, UiUpdate};
 use melosik_hal::{Backlight, InputSource};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -29,6 +29,8 @@ pub struct Parts {
     pub alarm: mpsc::Sender<AlarmInput>,
     pub activity: Arc<Activity>,
     pub idle_delay: watch::Receiver<IdleDelay>,
+    pub night_rules: watch::Receiver<NightRules>,
+    pub preview: watch::Receiver<Option<u8>>,
     /// Whether some music comes out here, even with LMS away.
     pub streams: Box<dyn Fn() -> bool + Send>,
 }
@@ -45,12 +47,13 @@ pub fn spawn(
 ) -> (Standby, mpsc::Sender<PowerPress>) {
     let (power, presses) = mpsc::channel(POWER_QUEUE);
     let (in_standby, standby) = watch::channel(false);
-    let rules = night::rules(config);
-    post(night::first(&rules, &now()));
+    post(night::first(&parts.night_rules.borrow(), &now()));
     let (level, levels) = watch::channel(None);
     let data_dir = config.paths.data_dir.clone();
     tasks.spawn(async move { night::keep_level(&data_dir, levels).await });
     let senses = Senses {
+        rules: parts.night_rules,
+        preview: parts.preview,
         lux: parts.lux,
         ringing: parts.ringing.clone(),
         standby: standby.clone(),
@@ -59,7 +62,6 @@ pub fn spawn(
         power: power.clone(),
     };
     tasks.spawn(night::run(
-        rules,
         senses,
         parts.backlight,
         now,

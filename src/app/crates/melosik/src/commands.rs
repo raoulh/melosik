@@ -1,13 +1,14 @@
 //! The screens' commands, sorted on the UI thread to the task that carries them out:
 //! docs/software/ui.md, "Command path".
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use melosik_alarm::AlarmInput;
 use melosik_core::{
-    Busy, CommandSink, LmsAction, LmsRequest, NetworkCommand, ServerCommand, SettingChange,
-    UiCommand,
+    Busy, ClockCommand, CommandSink, Lane, LmsAction, LmsRequest, NetworkCommand, ServerCommand,
+    SettingChange, UiCommand,
 };
 use tokio::sync::mpsc::{self, error::TrySendError};
 use tokio::sync::watch;
@@ -20,6 +21,9 @@ use crate::power::PowerPress;
 /// LMS commands waiting behind the one in flight: room for a burst of taps during a slow
 /// request; past it the screen says busy rather than LMS replaying a stale backlog later.
 pub const COMMAND_QUEUE: usize = 8;
+
+/// The last request each lane left: see [`UiCommand::Drop`].
+pub type Dropped = HashMap<Lane, u64>;
 
 /// What the screens ask the LMS controller.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,7 +41,9 @@ pub struct CommandQueue {
     settings: mpsc::Sender<SettingChange>,
     names: watch::Sender<String>,
     network: Option<mpsc::Sender<NetworkCommand>>,
-    dropped_menu: watch::Sender<u64>,
+    clock: Option<mpsc::Sender<ClockCommand>>,
+    dropped: watch::Sender<Dropped>,
+    preview: watch::Sender<Option<u8>>,
     server: Option<mpsc::Sender<ServerCommand>>,
     power: Option<mpsc::Sender<PowerPress>>,
     knob: Arc<AtomicBool>,
@@ -61,7 +67,9 @@ impl CommandQueue {
             settings,
             names,
             network: None,
-            dropped_menu: watch::Sender::default(),
+            clock: None,
+            dropped: watch::Sender::default(),
+            preview: watch::Sender::default(),
             server: None,
             power: None,
             knob,
@@ -74,13 +82,21 @@ impl CommandQueue {
         Self { network, ..self }
     }
 
-    /// Told the last item menu dropped, see [`crate::controller::Commands::dropping`]. Not in
-    /// the queue of the LMS commands: it would wait behind the very request it drops.
-    pub fn with_dropped_menu(self, dropped_menu: watch::Sender<u64>) -> Self {
-        Self {
-            dropped_menu,
-            ..self
-        }
+    /// `None` when the config names no clock command: its commands are then dropped.
+    pub fn with_clock(self, clock: Option<mpsc::Sender<ClockCommand>>) -> Self {
+        Self { clock, ..self }
+    }
+
+    /// Told what the screens left, see [`crate::controller::Commands::dropping`]. Not in the
+    /// queue of the LMS commands: it would wait behind the very request it drops.
+    pub fn with_dropped(self, dropped: watch::Sender<Dropped>) -> Self {
+        Self { dropped, ..self }
+    }
+
+    /// Told the level a slider asks for. Never full: a slider moves faster than the backlight,
+    /// and only its last level counts.
+    pub fn with_preview(self, preview: watch::Sender<Option<u8>>) -> Self {
+        Self { preview, ..self }
     }
 
     /// `None` without a screen: nothing chooses a server.
@@ -112,14 +128,24 @@ impl CommandSink for CommandQueue {
                 }
                 offer(&self.lms, ToLms::Perform(request, Instant::now()))
             }
-            UiCommand::DropItemMenu(ticket) => {
-                self.dropped_menu.send_replace(ticket.seq);
+            UiCommand::Drop(ticket) => {
+                self.dropped.send_modify(|dropped| {
+                    dropped.insert(ticket.lane, ticket.seq);
+                });
+                Ok(())
+            }
+            UiCommand::PreviewLight(percent) => {
+                self.preview.send_replace(percent);
                 Ok(())
             }
             UiCommand::Reconnect => offer(&self.lms, ToLms::Reconnect),
             UiCommand::Setting(change) => offer(&self.settings, change),
             UiCommand::Network(command) => match &self.network {
                 Some(network) => offer(network, command),
+                None => Ok(()),
+            },
+            UiCommand::Clock(command) => match &self.clock {
+                Some(clock) => offer(clock, command),
                 None => Ok(()),
             },
             UiCommand::Server(command) => match &self.server {
@@ -354,17 +380,39 @@ mod tests {
     }
 
     #[test]
-    fn a_dropped_menu_is_told_even_when_the_lms_queue_is_full() {
-        let (tell, told) = watch::channel(0);
+    fn a_clock_command_reaches_its_service_when_there_is_one() {
+        let (without, mut lms, _alarm) = queue(1);
+        let off = ClockCommand::NetworkTime(false);
+        without.send(UiCommand::Clock(off.clone())).unwrap();
+        assert!(lms.try_recv().is_err());
+
+        let (clock, mut clock_rx) = mpsc::channel(1);
+        let with = queue(1).0.with_clock(Some(clock));
+        with.send(UiCommand::Clock(off.clone())).unwrap();
+        assert_eq!(with.send(UiCommand::Clock(off.clone())), Err(Busy));
+        assert_eq!(clock_rx.try_recv().unwrap(), off);
+    }
+
+    #[test]
+    fn a_dropped_request_is_told_even_when_the_lms_queue_is_full() {
+        let (tell, told) = watch::channel(Dropped::default());
         let (queue, mut lms, _alarm) = queue(1);
-        let queue = queue.with_dropped_menu(tell);
+        let queue = queue.with_dropped(tell);
         queue.send(UiCommand::Reconnect).unwrap();
         let menu = Ticket {
             lane: Lane::ItemMenu,
             seq: 3,
         };
-        queue.send(UiCommand::DropItemMenu(menu)).unwrap();
-        assert_eq!(*told.borrow(), 3);
+        queue.send(UiCommand::Drop(menu)).unwrap();
+        let page = Ticket {
+            lane: Lane::Browse,
+            seq: 7,
+        };
+        queue.send(UiCommand::Drop(page)).unwrap();
+        assert_eq!(
+            *told.borrow(),
+            Dropped::from([(Lane::ItemMenu, 3), (Lane::Browse, 7)])
+        );
         assert_eq!(lms.try_recv().unwrap(), ToLms::Reconnect);
         assert!(lms.try_recv().is_err());
     }
@@ -375,6 +423,22 @@ mod tests {
         drop((lms, alarm));
         assert_eq!(queue.send(UiCommand::Lms(play(1))), Err(Busy));
         assert_eq!(queue.send(UiCommand::StopAlarm), Err(Busy));
+    }
+
+    #[test]
+    fn a_burst_of_previews_leaves_its_last_level_and_each_one_is_told() {
+        let (alone, _lms, _alarm) = queue(1);
+        let (preview, mut asked) = watch::channel(None);
+        alone.send(UiCommand::PreviewLight(Some(7))).unwrap();
+        let queue = alone.with_preview(preview);
+        for percent in 5..60 {
+            queue.send(UiCommand::PreviewLight(Some(percent))).unwrap();
+        }
+        assert_eq!(*asked.borrow_and_update(), Some(59));
+        queue.send(UiCommand::PreviewLight(Some(59))).unwrap();
+        assert!(asked.has_changed().unwrap(), "the same level lasts longer");
+        queue.send(UiCommand::PreviewLight(None)).unwrap();
+        assert_eq!(*asked.borrow_and_update(), None);
     }
 
     #[test]

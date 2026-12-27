@@ -3,7 +3,7 @@
 import math
 from itertools import pairwise
 
-from build123d import FilletPolyline
+from build123d import FilletPolyline, GeomType
 
 from check_assembly import DRAWER, way_out
 from envelopes import (VENDOR, amp_under, amp_wire_paths, fuse_front, luckfox_under, ribbon_path, screen_ribbon,
@@ -11,6 +11,40 @@ from envelopes import (VENDOR, amp_under, amp_wire_paths, fuse_front, luckfox_un
 from measure import HW, OVERLAP, overlap, spread
 from rear import REAR, amp_seats, lf_standoffs, ups_tray, vent_slots
 from shapes import *  # noqa: F403
+
+
+# Board and holes of the AMP Pro as measured on the part, 2026-12-27. Written a second time on purpose:
+# the supports, the envelope and their screws all follow AMP_PRO_HOLES, and would hide its error.
+AMP_MEASURED = dict(w=55.0, length=65.0, hole=3.4)
+
+
+def check_amp_holes(report, parts):
+    """The holes and the seat as built, against the measured board laid at its place."""
+    m, r = AMP_MEASURED, hole(M25) / 2
+    left, right = d.AMP["x0"] + m["hole"], d.AMP["x0"] + m["w"] - m["hole"]
+    rear, front = (d.AMP["y1"] + d.BLOCK[0] + y for y in (-m["hole"], m["hole"] - m["length"]))
+    for name, part, at in (("rear support", "drawer", (left, rear)), ("slot of the tray", "drawer", (left, front)),
+                           ("loose spacer", "amp-spacer", (left, front))):
+        axes = [face.axis_of_rotation for face in parts[part].faces()
+                if face.geom_type == GeomType.CYLINDER and abs(face.radius - r) < 1e-3]
+        off = min((math.dist(at, (axis.position.X, axis.position.Y)) for axis in axes
+                   if abs(axis.direction.Z) > 0.999), default=math.inf)
+        report.add(off <= 0.05, f"{name} of the amp: {off:.2f} mm off the measured hole")
+    z, half = d.derived()["amp_pcb"] + d.BLOCK[1], AMP_REST["free"] / 2
+    seat = (parts["drawer"] & box(right - half, right + half, rear, rear + m["hole"], z - 1, z)).bounding_box()
+    off = abs(seat.center().X - right)
+    report.add(off <= 0.05, f"rear seat of the amp: {off:.2f} mm off the measured hole")
+
+
+def check_luckfox_nuts(report):
+    corner = LF_SCREW["nut"] / math.sqrt(3)
+    for name, room in LF_NUT_ROOM.items():
+        text = f"nut of the Luckfox, {name}: {corner:.2f} mm to turn, {room:.2f} mm to the nearest part"
+        if name == LF_NUT_TIGHT:
+            report.info(f"{text}: to be tried on the board, a head of {LF_SCREW['head_d'] / 2:.2f} mm passes")
+            report.add(LF_SCREW["head_d"] / 2 < room, f"head of a screw from above, {name}: passes")
+        else:
+            report.add(corner <= room, text)
 
 
 def ups_rails(drawer):
@@ -138,10 +172,11 @@ def near_pieces(model, part):
                 yield solid, piece
 
 
-def check_vendor(report, parts):
+def check_vendor(report, parts, bought):
     """The boxes of envelopes.py against the manufacturer models, when they are downloaded."""
     models, missing = vendor_models(HW / "vendor")
     posts = in_block(lf_standoffs())
+    screws = {name: shape for name, shape in bought.items() if name.startswith("luckfox-screw-")}
     for name, model in models.items():
         for other, part in parts.items():
             if (other, name) == ("drawer", "luckfox"):
@@ -160,6 +195,9 @@ def check_vendor(report, parts):
                 gaps = [a.distance_to(b) for a, b in near_pieces(model, part)]
                 found = f"{min(gaps):.2f} mm" if gaps else "nothing near"
                 report.add(not gaps or min(gaps) >= GAP - 1e-6, f"{name} model / {other}: {found} (minimum {GAP:g})")
+        for screw, shape in screws.items():
+            common = overlap(shape, model)
+            report.add(common <= OVERLAP, f"{name} model / {screw}: overlap of {common:.1f} mm3")
         report.info(f"{name} model checked: {VENDOR[name][0]}")
     for path in missing:
         report.info(f"hw/vendor/{path} not downloaded: only its envelope is checked")

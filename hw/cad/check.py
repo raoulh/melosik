@@ -15,7 +15,8 @@ from build123d import export_stl
 
 from check_assembly import check_assembly
 from check_controls import check_controls
-from check_drawer import check_amp_supply, check_drawer, check_ribbon, check_usb_link, check_vendor
+from check_drawer import (check_amp_holes, check_amp_supply, check_drawer, check_luckfox_nuts, check_ribbon,
+                          check_usb_link, check_vendor)
 from check_form import check_form
 from envelopes import ENVELOPES
 from fixings import DRAWER_Y, FLOOR, light_roof
@@ -74,6 +75,8 @@ CONTACTS = {
     ("drawer", "jack-screw"): "nut of the clamp, held against the plate",
     ("drawer", "ups"): "board on its rails and in its slit",
     ("drawer", "luckfox"): "board on its standoffs",
+    **{("drawer", f"luckfox-screw-{name}"): "head under the upper tray, screw in its hole" for name in LF_HOLES},
+    **{("luckfox", f"luckfox-screw-{name}"): "screw in its hole, nut on the board" for name in LF_HOLES},
     ("drawer", "amp"): "board on its rear seats, under the lip",
     ("drawer", "amp-spacer"): "loose spacer on the lower tray",
     ("drawer", "amp-screw-rear"): "screw in its support, nut in its slot",
@@ -336,10 +339,12 @@ def run(parts, folder):
     # Drawn at full excursion.
     report.gap("radiator at full travel / rear cap", bought["radiator"], parts["rear-cap"])
     check_drawer(report, parts, bought)
+    check_amp_holes(report, parts)
+    check_luckfox_nuts(report)
     check_usb_link(report, parts, bought)
     check_ribbon(report, parts, bought)
     check_amp_supply(report, parts, bought)
-    check_vendor(report, parts)
+    check_vendor(report, parts, bought)
     check_controls(report, parts, bought)
     check_assembly(report, parts, bought)
     for name, part in PARTS.items():

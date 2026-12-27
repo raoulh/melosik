@@ -185,6 +185,21 @@ WIRING_HOLES = []  # (x, y, diameter), to be measured
 VENTS_HIGH = dict(x0=131.0, pitch=7.0, count=10, w=3.0, z0=97.0, z1=106.0)  # above the Luckfox
 LF_HOLE_INSET = d.LF["hole"]  # Luckfox STEP file: 4 holes Ø2.7, 45 mm apart
 LF_STANDOFF = 5.2
+LF_HOLE_D = 2.7  # Luckfox STEP file
+# M2.5 × 14, same head and nut as those of the amp. Fitted from below before the amp, head under the
+# upper tray, nut on the board. The fourth hole stays empty: a head there would stop the capacitor of
+# the bridge board, which slides under it with the amp.
+LF_SCREW = dict(AMP_SCREW, length=14.0)
+LF_HOLES = {
+    "rear-left": (d.LF["x0"] + LF_HOLE_INSET, d.LF["y1"] - LF_HOLE_INSET),
+    "rear-right": (d.LF["x1"] - LF_HOLE_INSET, d.LF["y1"] - LF_HOLE_INSET),
+    "front-left": (d.LF["x0"] + LF_HOLE_INSET, d.LF["y0"] + LF_HOLE_INSET),
+}
+LF_EMPTY_HOLE = (d.LF["x1"] - LF_HOLE_INSET, d.LF["y0"] + LF_HOLE_INSET)
+# Luckfox STEP file: from the axis of each hole to the nearest part above the board. Front left, a nut
+# may not turn: to be tried on the board, else a screw from above in a nut glued under the tray.
+LF_NUT_ROOM = {"rear-left": 3.37, "rear-right": 3.45, "front-left": 2.63}
+LF_NUT_TIGHT = "front-left"
 LF_REAR_PARTS = 44.3  # Luckfox STEP file: rear end of the parts under the board, before the holes
 # Luckfox STEP file: tails of the pin headers behind the front holes. From the front edge of the
 # board, from its nearest side edge for the inner header, and down from its underside.

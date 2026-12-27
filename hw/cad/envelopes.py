@@ -4,6 +4,8 @@ The jack and the panel switch have no published size: theirs are assumed. The li
 drawn without the place of its chip on it, not published either.
 """
 
+from functools import partial
+
 from build123d import Axis, Circle, FilletPolyline, Part, Plane, Pos, Rectangle, Rot, fillet, import_step, sweep
 
 import controls
@@ -202,13 +204,25 @@ def amp():
         board + off_holes(box(a["x0"], a["tall_x1"], a["y0"], a["y1"], z + a["pcb"], v["amp_top"])))
 
 
+def square(x, y, side, z0, z1):
+    half = side / 2
+    return box(x - half, x + half, y - half, y + half, z0, z1)
+
+
 def amp_screw(name):
     """One screw of the amp with its nut, tightened."""
     x, y = AMP_PRO_HOLES[name]
     m, top = AMP_SCREW, d.derived()["amp_pcb"] + d.AMP["pcb"]
     nut = {"rear": AMP_NUT["slot_z"] + AMP_NUT["slot_h"], "front": d.SHELF1["z0"] + AMP_NUT["groove"]}[name]
     return in_block(cyl_z(x, y, m["d"], top - m["length"], top) + cyl_z(x, y, m["head_d"], top, top + m["head_k"])
-                    + box(x - m["nut"] / 2, x + m["nut"] / 2, y - m["nut"] / 2, y + m["nut"] / 2, nut - m["nut_h"], nut))
+                    + square(x, y, m["nut"], nut - m["nut_h"], nut))
+
+
+def luckfox_screw(at, nut=True):
+    """One screw of the Luckfox, tightened. at: one of its holes."""
+    m, low, face = LF_SCREW, d.SHELF2["z0"], d.derived()["lf_face"]
+    screw = cyl_z(*at, m["head_d"], low - m["head_k"], low) + cyl_z(*at, m["d"], low, low + m["length"])
+    return in_block(screw + square(*at, m["nut"], face, face + m["nut_h"]) if nut else screw)
 
 
 def bridge():
@@ -218,6 +232,9 @@ def bridge():
     s = box(b["x0"], b["x1"], b["y0"], b["y1"], b["z0"], z + b["top"])
     for y in (a["y0"] + LF_HOLE_INSET, a["y1"] - LF_HOLE_INSET):
         s -= cyl_z(a["x1"] - LF_HOLE_INSET, y, 8, z + b["low_top"], z + b["top"] + 1)
+    # The board leaves forward: all that is behind the rear screw passes under its head.
+    x, y = LF_HOLES["rear-right"]
+    s -= box(x - 4, x + 4, y, b["y1"] + 1, z + b["low_top"], z + b["top"] + 1)
     s -= box(b["x0"] - 1, b["x0"] + b["edge"], b["y0"] - 1, b["y1"] + 1, z + b["edge_top"], z + b["top"] + 1)
     amp_face = d.derived()["amp_pcb"] + d.AMP["pcb"]
     return in_block(s + box(j["x0"], j["x1"], j["y0"], j["y1"], amp_face, b["z0"]))
@@ -256,7 +273,8 @@ def usb_cable():
     down = min(d.AMP["y0"], d.BRIDGE["y0"]) - GAP - c["d"] / 2 - 0.6
     path = FilletPolyline((c["x"], USB_JOINTS["y0"], c["z"]), (c["x"], d.LF["y0"], c["z"]),
                           (c["x"], USB_TIE["hole"][3], tied), (c["x"], USB_TIE["y0"], over),
-                          (side, down, over), (side, down, u["z"]), (plug, down, u["z"]), (plug, back, u["z"]), radius=c["bend"])
+                          (side, down, over), (side, down, u["z"]), (plug, down, u["z"]), (plug, back, u["z"]),
+                          radius=c["bend"])
     return in_block(sweep(Plane(path @ 0, z_dir=path % 0) * Circle(c["d"] / 2), path))
 
 
@@ -286,7 +304,7 @@ def luckfox_under():
 
 
 def luckfox():
-    """The parts above the board leave room for the ribbon."""
+    """The parts above the board leave room for the ribbon and for the nuts."""
     a, v, fpc = d.LF, d.derived(), LF_FPC
     low = v["lf_face"] + LF_LOW["top"]
     at = a["x0"], a["x1"], a["y0"], a["y1"]
@@ -294,6 +312,11 @@ def luckfox():
     above = (box(*at, v["lf_pcb"], v["lf_top"])
              - box(a["x0"] - 1, a["x1"] + 1, a["y0"] - 1, a["y0"] + LF_LOW["y"], low, v["lf_top"] + 1)
              - box(x - fpc["w"] / 2, x + fpc["w"] / 2, y - half, y + half, v["lf_face"] + fpc["top"], low + 1))
+    # Luckfox STEP file: nothing above the board nearer than half a nut across its flats. LF_NUT_ROOM
+    # tells where its corners do not turn.
+    for at in (*LF_HOLES.values(), LF_EMPTY_HOLE):
+        above -= (square(*at, LF_SCREW["nut"], v["lf_face"], v["lf_top"] + 1)
+                  + cyl_z(*at, LF_HOLE_D, v["lf_pcb"] - 1, v["lf_face"] + 1))
     ports = Part() + [box(a["x0"] + p["x0"], a["x0"] + p["x1"], a["y1"] - 1, a["y1"] + p["out"],
                           v["lf_face"], v["lf_face"] + p["z1"]) for p in (d.LF_RJ45, d.LF_USB_A)]
     return in_block(above + ports + luckfox_under())
@@ -470,6 +493,7 @@ ENVELOPES = {
     "usb-joints": usb_joints,
     "usb-cable": usb_cable,
     "luckfox": luckfox,
+    **{f"luckfox-screw-{name}": partial(luckfox_screw, at) for name, at in LF_HOLES.items()},
     "jack": jack,
     "jack-screw": jack_screw,
     "switch": switch,

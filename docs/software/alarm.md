@@ -511,10 +511,10 @@ app starts:
 - `alarm.ring_max_min` is checked again when a ring or a snooze read from the file starts to
   sound, as the clock may have been corrected since the start. A Répéter asked since the start
   always rings at its end, and so does a snooze read from the file that a clock set back has
-  shortened. One that the clock jumps past by `alarm.ring_max_min` or more, without having gone back
-  since the start, does not ring: a clock that was behind at the start and is then put right looks
-  the same, and that snooze is as old as it seems. Only a clock set forward by mistake over a
-  snooze already read from the file loses it.
+  shortened. One that the clock jumps past by `alarm.ring_max_min` or more, without having been
+  shortened since the start, does not ring: a clock that was behind at the start and is then put
+  right looks the same, and that snooze is as old as it seems. Only a clock set forward by mistake
+  over a snooze read from the file, and not shortened since, loses it.
 - With **a clock ahead at the start**, by `alarm.ring_max_min` or more, the ring looks over: it is
   dropped with a WARN, and lost.
 - **A ring that crashes the app** is resumed at each restart by the supervisor, for up to
@@ -588,8 +588,17 @@ rings only when both are on.
   `alarm.catch_up_max_min` (10 min) still rings, once. One that a jump of the clock left further
   behind does not ring, and a WARN says so. A one-shot alarm caught up locally stays enabled on the
   server.
-- **What the screen announces rings.** An alarm may ring once too many, it is never missed. When the
-  clock goes back before the last ring:
+- **What the screen announces rings**: that is the aim, and an alarm may ring once too many rather
+  than be missed. Two known cases still miss one, without a warning:
+  - the clock goes back by more than `alarm.catch_up_max_min`, other than from the screen, and the
+    app restarts while the clock reads less than that before the last ring: an alarm due up to the
+    time of that ring does not ring;
+  - the clock is set back from the screen, or by network time just turned on there, less than
+    `alarm.catch_up_max_min` behind the last ring, and the check of every second comes before the
+    app is told of the change: an alarm due before that check, and no later than the last ring,
+    does not ring.
+
+  When the clock goes back before the last ring:
   - set by hand from the app, the last ring is forgotten, by whatever gap, and the file says so: an
     alarm that rang because the clock was set past it rings again at its time. So does another alarm
     due in the last `alarm.catch_up_max_min` before the new time, at once;

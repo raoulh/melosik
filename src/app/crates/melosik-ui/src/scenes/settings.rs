@@ -62,6 +62,13 @@ fn unreachable() -> Scene {
     )
 }
 
+pub(super) fn end(scene: Scene) -> Scene {
+    Scene {
+        settings_end: true,
+        ..scene
+    }
+}
+
 pub(super) fn all() -> Vec<Scene> {
     let en = || posted(Language::English);
     let fr = || posted(Language::French);
@@ -85,6 +92,24 @@ pub(super) fn all() -> Vec<Scene> {
             settings_text: Some(long_settings()),
             ..shown("settings-30", Page::Settings, en(), warm)
         },
+        Scene {
+            settings_text: Some(long_settings()),
+            ..end(shown("settings-30-end", Page::Settings, en(), warm))
+        },
+        end(shown("settings-end", Page::Settings, en(), warm)),
+        end(shown("settings-end-fr", Page::Settings, fr(), warm)),
+        end(shown(
+            "settings-not-kept-end",
+            Page::Settings,
+            not_kept(en()),
+            warm,
+        )),
+        end(shown(
+            "settings-not-kept-end-fr",
+            Page::Settings,
+            not_kept(fr()),
+            warm,
+        )),
         shown("settings-waveform-off", Page::Settings, off(en()), warm),
         shown("settings-not-kept", Page::Settings, not_kept(en()), warm),
         shown("settings-not-kept-fr", Page::Settings, not_kept(fr()), None),
@@ -117,6 +142,10 @@ pub(super) fn all() -> Vec<Scene> {
 pub(super) fn long_settings() -> SettingsData {
     SettingsData {
         title: "Alarm clock settings".into(),
+        screen_group: "Screen display".into(),
+        sound_group: "Sound and alarm clock".into(),
+        network_group: "Network and music server".into(),
+        device_group: "This device".into(),
         night: "Night display theme".into(),
         night_sub: "Softly dimmed white".into(),
         waveform: "Playback progress waveform".into(),

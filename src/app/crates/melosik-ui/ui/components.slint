@@ -948,7 +948,7 @@ export component MenuRow inherits Tap {
     }
     if root.locked: LockIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;
-        y: Theme.row-chev-y;
+        y: (root.height - self.height) / 2;
         width: Theme.ic-s;
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;
@@ -1094,6 +1094,22 @@ export component Switch inherits Tap {
             border-radius: self.height / 2;
             background: root.on ? Theme.base : Theme.fg;
         }
+    }
+}
+
+// Where the view stands in a list longer than it. Only drawn: it takes no touch.
+export component ScrollMark inherits Rectangle {
+    in property <length> content;
+    // Height of the content above the view.
+    in property <length> above;
+    x: Theme.mark-x;
+    width: Theme.mark-w;
+    if root.content > root.height: Rectangle {
+        // A list pulled past an end goes further than its content.
+        y: (root.height - self.height) * clamp(root.above / (root.content - root.height), 0, 1);
+        height: root.height * (root.height / root.content);
+        border-radius: self.width / 2;
+        background: Theme.mark;
     }
 }
 

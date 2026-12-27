@@ -11,6 +11,62 @@ use super::{Art, Scene, connected, model, now, scene, track, waveform};
 use crate::text::Lang;
 use crate::{LanguageData, Page, SettingsData};
 
+/// A row of the page, by its name: its place depends on the rows above it and on the scroll.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Setting {
+    Night,
+    Volume,
+    Waveform,
+    Network,
+    Server,
+    Player,
+    Language,
+    About,
+}
+
+/// The rows of each title, from top to bottom. Every place of a row is computed from it.
+pub(crate) const GROUPS: [&[Setting]; 4] = [
+    &[Setting::Night],
+    &[Setting::Volume, Setting::Waveform],
+    &[Setting::Network, Setting::Server, Setting::Player],
+    &[Setting::Language, Setting::About],
+];
+
+// At scale 1.
+pub(crate) const VIEW_TOP: f32 = 88.0;
+pub(crate) const VIEW_H: f32 = 632.0;
+pub(crate) const TITLE_H: f32 = 56.0;
+pub(crate) const ROW_H: f32 = 90.0;
+
+/// Top of `row` in the content, and the height of the whole content. The Network row is only
+/// there with a `network`.
+pub(crate) fn placed(row: Setting, network: bool) -> (Option<f32>, f32) {
+    let mut top = None;
+    let mut y = 0.0;
+    for group in GROUPS {
+        y += TITLE_H;
+        for &other in group
+            .iter()
+            .filter(|other| network || **other != Setting::Network)
+        {
+            if other == row {
+                top = Some(y);
+            }
+            y += ROW_H;
+        }
+    }
+    (top, y)
+}
+
+/// Height of the middle of `row` on the screen, without the banner, the list being at its top
+/// or `at_end`.
+pub(crate) fn middle(row: Setting, network: bool, at_end: bool) -> f32 {
+    let (top, content) = placed(row, network);
+    let top = top.unwrap_or_else(|| panic!("no {row:?} row"));
+    let above = if at_end { content - VIEW_H } else { 0.0 };
+    VIEW_TOP + top - above + ROW_H / 2.0
+}
+
 /// What the settings task posts for a player that follows a server.
 pub(super) fn posted(language: Language) -> SettingsView {
     let player = match language {
@@ -161,6 +217,8 @@ pub(super) fn long_settings() -> SettingsData {
         volume_sub: "35%".into(),
         language: "Interface language".into(),
         language_sub: "English".into(),
+        about: "About this alarm clock".into(),
+        about_sub: "Versions, credits and licences".into(),
         ..Default::default()
     }
 }

@@ -2,10 +2,11 @@
 //! start.
 
 use std::collections::VecDeque;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use melosik_core::{
-    CurrentWifi, ForgetError, Join, JoinError, JoinState, Level, NetworkCommand, NetworkView,
+    CurrentWifi, ForgetError, Join, JoinError, JoinState, Level, Mac, NetworkCommand, NetworkView,
     Password, Security, SettingChange, Ssid, UiCommand, Watch, Wifi, WifiNetwork, Wired,
 };
 use slint::{ModelRc, VecModel};
@@ -114,6 +115,14 @@ pub(super) struct NetworkState {
     dismissing: Option<Duration>,
 }
 
+/// The network the device talks through.
+pub(super) struct InUse {
+    /// None on a cable, and on a device whose config names no network.
+    pub(super) wifi: Option<String>,
+    pub(super) address: Option<IpAddr>,
+    pub(super) mac: Option<Mac>,
+}
+
 fn is_join(command: &UiCommand) -> bool {
     matches!(command, UiCommand::Network(NetworkCommand::Join { .. }))
 }
@@ -121,7 +130,7 @@ fn is_join(command: &UiCommand) -> bool {
 /// The rows of the list: the cable first, then the current network, then the others.
 fn rows(view: &NetworkView) -> Vec<Row> {
     let mut rows = Vec::new();
-    if let Some(Wired::Connected { address }) = view.wired {
+    if let Some(Wired::Connected { address, .. }) = view.wired {
         rows.push(Row::Wired(address));
     }
     let Some(wifi) = view.wifi.as_ref().filter(|w| w.ready) else {
@@ -257,6 +266,36 @@ impl NetworkState {
     fn cable(&self) -> bool {
         let wired = self.view.as_ref().and_then(|v| v.wired);
         matches!(wired, Some(Wired::Connected { .. }))
+    }
+
+    /// The cable first, as the system routes. A link without an address yet gives way to one
+    /// that has it.
+    pub(super) fn in_use(&self) -> Option<InUse> {
+        let view = self.view.as_ref()?;
+        let wired = view.wired.and_then(|wired| match wired {
+            Wired::Absent | Wired::NoCable => None,
+            Wired::Connected { address, mac } => Some(InUse {
+                wifi: None,
+                address,
+                mac,
+            }),
+        });
+        let wifi = self.current().map(|current| InUse {
+            wifi: Some(current.ssid.to_string()),
+            address: current.address,
+            mac: current.mac,
+        });
+        let host = view.host.as_ref().map(|host| InUse {
+            wifi: None,
+            address: Some(host.address),
+            mac: host.mac,
+        });
+        let mut links: Vec<InUse> = [wired, wifi, host].into_iter().flatten().collect();
+        if links.is_empty() {
+            return None;
+        }
+        let used = links.iter().position(|link| link.address.is_some());
+        Some(links.swap_remove(used.unwrap_or(0)))
     }
 
     fn current(&self) -> Option<&CurrentWifi> {

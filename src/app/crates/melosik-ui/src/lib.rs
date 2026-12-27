@@ -1,5 +1,6 @@
 //! Slint UI: theme, screens, the models bound to them, scale and layout choice.
 
+mod about_screen;
 pub mod art;
 pub mod browse;
 pub mod browse_screen;
@@ -9,6 +10,7 @@ pub mod editor;
 pub mod hold;
 pub mod keyboard;
 mod keyboard_screen;
+mod licences;
 pub mod modes;
 pub mod modes_screen;
 pub mod nav;
@@ -99,6 +101,7 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_settings(model.settings_view(at));
     keyboard_screen::show(ui, model, at);
     ui.set_language(model.language_view());
+    about_screen::show(ui, model);
     ui.set_night_theme(model.night_theme_view());
     show_preview(ui, model);
     ui.set_night(model.night_view(wall));
@@ -279,6 +282,7 @@ pub fn wire_commands(
     sink: Rc<dyn CommandSink>,
     clock: impl Fn() -> Duration + 'static,
 ) {
+    about_screen::wire(ui, model.clone());
     let send_sink = sink.clone();
     let server_sink = server_screen::ServerSink::new(sink.clone());
     let alarm_model = model.clone();
@@ -1193,8 +1197,13 @@ pub fn show_scene(
     ui.window()
         .set_size(slint::PhysicalSize::new(width, height));
     ui.set_settings_scroll(0.0);
+    ui.set_licences_scroll(0.0);
+    ui.set_licence_scroll(0.0);
     if scene.settings_end {
         scenes::scroll_to_end(ui, 0.5);
+    }
+    if let Some(about) = scene.about {
+        scenes::about::show(ui, about, &scene.model);
     }
     if let Some(browse) = scene.browse {
         scenes::browse::show(ui, browse);
@@ -1312,6 +1321,7 @@ mod tests {
 
     use super::*;
 
+    mod about;
     mod banner;
     pub(crate) mod delete;
     mod hold;
@@ -1326,9 +1336,10 @@ mod tests {
     mod settings;
     mod slide;
     mod snooze;
+    mod spinner;
     mod volume;
 
-    use settings::{Setting, choice_row, settings_row};
+    use settings::{Setting, choice_row, settings_row, settings_row_as_is};
 
     const SIZES: [(u32, u32); 5] = [
         (720, 720),
@@ -1717,6 +1728,7 @@ mod tests {
             (Setting::Night, Page::NightTheme),
             (Setting::Server, Page::Server),
             (Setting::Player, Page::PlayerName),
+            (Setting::About, Page::About),
         ] {
             let (x, y) = settings_row(&ui, row);
             tap(&ui, x, y);
@@ -1989,7 +2001,9 @@ mod tests {
     fn the_list_scrolls_above_the_storage_banner() {
         use slint::platform::{PointerEventButton, WindowEvent};
         let (ui, _model, _sink) = alarms_with_sink("settings-not-kept");
-        tap(&ui, 300.0, 675.0);
+        let (x, y) = settings_row_as_is(&ui, Setting::Player);
+        assert!(y > 598.0 && y < 720.0, "{y}");
+        tap(&ui, x, y);
         assert_eq!(ui.get_page(), Page::Settings, "the banner covers the list");
         let button = PointerEventButton::Left;
         let at = |y: f32| slint::LogicalPosition::new(300.0, y);
@@ -3137,31 +3151,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// The spinner redraws at every frame: nothing may keep it running out of sight.
-    #[test]
-    fn the_browse_spinner_stops_out_of_sight() {
-        let ui = offscreen_window().unwrap();
-        let scene = scenes::all()
-            .into_iter()
-            .find(|s| s.name == "browse-loading")
-            .unwrap();
-        show_scene(&ui, &scene, 720, 720).unwrap();
-        let spins = || {
-            render_capture(&ui, 720, 720).unwrap();
-            ui.window().has_active_animations()
-        };
-        assert!(spins());
-        ui.set_menu_open(true);
-        assert!(!spins(), "under the menu");
-        ui.set_menu_open(false);
-        assert!(spins());
-        ui.set_ringing(true);
-        assert!(!spins(), "under the ring screen");
-        ui.set_ringing(false);
-        ui.set_page(Page::Clock);
-        assert!(!spins(), "on another page");
     }
 
     /// The ring screen is opaque: whatever lies beneath, it draws the same pixels, and the

@@ -25,7 +25,7 @@ use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
-use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys, standby};
+use melosik::{Hardware, Launch, Roots, Start, alarm, battery, identity, keys, standby};
 use melosik_alarm::POWER_ECHO;
 use melosik_config::{Config, Display, Env};
 use melosik_core::{CommandSink, Language, Mac, ServerTarget, SettingChange, UiUpdate};
@@ -357,15 +357,18 @@ fn run(
             tasks.spawn(server::run(choices, lan, links, move |u| post.post(u)));
             to_server
         });
+        bridge.post(UiUpdate::About(melosik::about::read(
+            config.system.version_file.as_deref(),
+            &system::kernel(),
+            who.mac,
+        )));
         let post = bridge.clone();
         let class = Path::new(melosik_linux::NET_CLASS);
-        let network = network::service(&config.network, class, move |view| {
+        let host = move || melosik_linux::wired::host(class);
+        let (to_network, network) = network::service(&config.network, class, host, move |view| {
             post.post(UiUpdate::Networks(view));
         });
-        let to_network = network.map(|(to_network, service)| {
-            tasks.spawn(service);
-            to_network
-        });
+        tasks.spawn(network);
         let commands = CommandQueue::new(
             to_lms,
             handle.inputs.clone(),
@@ -374,10 +377,12 @@ fn run(
             knob_taken.clone(),
             activity.clone(),
         )
-        .with_network(to_network.clone())
+        .with_network(Some(to_network.clone()))
         .with_dropped_menu(drop_menu)
         .with_server(to_server)
         .with_power(power);
+        let post = bridge.clone();
+        battery::start(&mut tasks, hw.gauge.take(), move |u| post.post(u));
         tasks.spawn(ui::next_alarm_card(
             handle.upcoming,
             bridge.clone(),

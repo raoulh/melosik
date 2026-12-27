@@ -134,6 +134,7 @@ fn defaults_are_a_desktop_without_hardware() {
     assert!(c.ui.waveform);
     assert_eq!(c.log, Log::default());
     assert_eq!(c.system.watchdog_s, 10);
+    assert_eq!(c.system.version_file, None);
     assert!(c.eq.is_none() && c.backlight.is_none() && c.light_sensor.is_none());
     assert!(c.battery.is_none() && c.rtc.is_none());
 }
@@ -189,6 +190,7 @@ limiter.threshold_db = -3.0
         (b.voltage.as_str(), b.current, b.current_sign, b.poll_s),
         ("in1_input", None, CurrentSign::ChargePositive, 10)
     );
+    assert_eq!(b.low_percent, 20);
     assert!(c.rtc.unwrap().wake);
     let eq = c.eq.unwrap();
     assert_eq!((eq.preamp_db, eq.filters[0].gain_db), (0.0, 0.0));
@@ -332,6 +334,14 @@ fn values_out_of_range_are_refused() {
             "[battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\npoll_s = 0",
             "battery.poll_s",
         ),
+        (
+            "[battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\nlow_percent = 0",
+            "battery.low_percent",
+        ),
+        (
+            "[battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\nlow_percent = 51",
+            "battery.low_percent",
+        ),
         ("[rtc]\ndevice = \"rtc0\"", "rtc.device"),
         ("[network]\nwpa_socket = \"wlan0\"", "network.wpa_socket"),
         ("[network]\nwired = \"\"", "network.wired"),
@@ -341,6 +351,10 @@ fn values_out_of_range_are_refused() {
         ("[network]\nwired = \"sixteen-letters-\"", "network.wired"),
         ("[log]\nmetrics_interval_s = 0", "log.metrics_interval_s"),
         ("[system]\nwatchdog_s = 2", "system.watchdog_s"),
+        (
+            "[system]\nversion_file = \"etc/version\"",
+            "system.version_file",
+        ),
         ("[display]\nrotation = 45", "display.rotation"),
         ("[display]\nsize = \"720\"", "display.size"),
         ("[display]\nsize = \"0x720\"", "display.size"),
@@ -368,6 +382,13 @@ fn values_out_of_range_are_refused() {
     let c = ok(floors);
     assert_eq!(c.audio.stream_buffer_kb, 64);
     assert_eq!(c.light_sensor.unwrap().poll_ms, 100);
+    for low in [1, 50] {
+        let c = ok(&format!(
+            "version = 1\n[battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\n\
+             low_percent = {low}\n"
+        ));
+        assert_eq!(c.battery.unwrap().low_percent, low);
+    }
 }
 
 #[test]
@@ -1111,6 +1132,13 @@ fn the_environment_is_read_once() {
         PathBuf::from("/etc/melosik/melosik.toml")
     );
     assert_eq!(Env::from_process().system_config, env.system_config);
+}
+
+#[test]
+fn the_version_file_is_an_optional_path() {
+    let c = ok("version = 1\n[system]\nversion_file = \"/etc/melosik/version\"\n");
+    let file = Some("/etc/melosik/version".into());
+    assert_eq!(c.system.version_file, file);
 }
 
 #[test]

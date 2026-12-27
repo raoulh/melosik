@@ -50,7 +50,8 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
   disable a feature.
 - A device that is configured but missing at start (no file, no GPIO line, no ALSA device)
   logs a `WARN` naming the key and the path, disables that feature, and the app goes on. The
-  audio output is retried every 5 s.
+  audio output is retried every 5 s. The battery gauge is looked for again every
+  `battery.poll_s`, with one `WARN` after three failed readings.
 - Paths are absolute. `~` and variables are not expanded, except the XDG defaults computed by
   the app.
 
@@ -204,11 +205,14 @@ If the first reading exceeds the second, the screen lights its own sensor and no
 |---|---|---|---|
 | `hwmon_name` | string | required, not empty | `name` file of the hwmon device to look for (the `hwmonN` number changes between boots) |
 | `voltage` | string | `"in1_input"` | bus voltage file, mV |
-| `current` | string | absent | current file, mA; absent: no charge/discharge state |
+| `current` | string | absent | current file, mA; absent: the app cannot tell battery from mains, the state stays unknown |
 | `current_sign` | string `charge-positive`, `discharge-positive` | `charge-positive` | sign convention of the current |
 | `empty_mv` | int | required | pack voltage read as 0 % |
 | `full_mv` | int | required | pack voltage read as 100 % |
 | `poll_s` | int | 10 | read interval, at least 1 |
+| `low_percent` | int | 20 | 1 to 50; the battery is low at or below this charge, until it is more than 3 points above it. Only judged on battery, or in the unknown state |
+
+What the app makes of the readings: [architecture.md](architecture.md#battery).
 
 ### `[rtc]` (absent: no wake by RTC)
 
@@ -296,6 +300,7 @@ the player reports a failed track by itself. The records that the libraries writ
 |---|---|---|---|
 | `healthy_command` | list of string | absent | command run once the app is healthy and has stayed so for `max(60 s, 2 x watchdog_s)` after the start (board: `["/usr/bin/rauc", "status", "mark-good"]`); no shell, 3 attempts; see architecture, "Watchdog and app alive" |
 | `watchdog_s` | int ≥ 3 | 10 | internal watchdog, checked every second: a thread (audio, io, UI) stuck longer stops the app with code 70 |
+| `version_file` | path | absent | file whose one line is the version of the system, shown as "System" on the About page and read once at start. Absent key: no such line. A file that is missing, empty, longer than a line or than 32 characters, or not printable ASCII gives no line either, and one log line says why. The board image writes `/etc/melosik/version` |
 
 ## Command-line options
 
@@ -501,7 +506,8 @@ level = "info"
 
 [system]
 healthy_command = ["/usr/bin/rauc", "status", "mark-good"]
+version_file = "/etc/melosik/version"
 ```
 
 The pack voltages follow the 3S battery of [../hardware/power.md](../hardware/power.md) (to be
-checked against the chosen cells by SQ-17).
+checked against the chosen cells by SQ-17). `battery.low_percent` keeps its default, 20.

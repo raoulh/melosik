@@ -293,6 +293,8 @@ pub struct Battery {
     pub full_mv: u32,
     #[serde(default = "default_poll_s")]
     pub poll_s: u32,
+    #[serde(default = "default_low_percent")]
+    pub low_percent: u8,
 }
 
 fn default_voltage() -> String {
@@ -301,6 +303,10 @@ fn default_voltage() -> String {
 
 fn default_poll_s() -> u32 {
     10
+}
+
+fn default_low_percent() -> u8 {
+    20
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -471,6 +477,7 @@ pub enum LogFormat {
 pub struct System {
     pub healthy_command: Option<Vec<String>>,
     pub watchdog_s: u32,
+    pub version_file: Option<PathBuf>,
 }
 
 impl Default for System {
@@ -478,6 +485,7 @@ impl Default for System {
         Self {
             healthy_command: None,
             watchdog_s: 10,
+            version_file: None,
         }
     }
 }

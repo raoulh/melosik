@@ -905,6 +905,7 @@ export component RadioMark inherits Rectangle {
 export component MenuRow inherits Tap {
     in property <string> label;
     in property <string> sub;
+    in property <length> label-x: Theme.row-lbl-x;
     in property <length> label-w: Theme.row-lbl-w;
     in property <bool> chevron: true;
     // A lock in place of the chevron: the row shows a value that cannot be changed.
@@ -923,7 +924,7 @@ export component MenuRow inherits Tap {
         @children
     }
     Text {
-        x: Theme.row-lbl-x;
+        x: root.label-x;
         y: root.sub == "" ? 0 : (root.height - 2 * Theme.lh-body) / 2;
         width: root.label-w;
         height: root.sub == "" ? root.height : Theme.lh-body;
@@ -935,7 +936,7 @@ export component MenuRow inherits Tap {
         vertical-alignment: center;
     }
     if root.sub != "": Text {
-        x: Theme.row-lbl-x;
+        x: root.label-x;
         y: root.height / 2;
         width: root.label-w;
         height: Theme.lh-body;
@@ -1102,14 +1103,17 @@ export component ScrollMark inherits Rectangle {
     in property <length> content;
     // Height of the content above the view.
     in property <length> above;
+    // Height of the view, when the mark is shorter than it.
+    in property <length> view: self.height;
+    in property <color> tint: Theme.mark;
     x: Theme.mark-x;
     width: Theme.mark-w;
-    if root.content > root.height: Rectangle {
-        // A list pulled past an end goes further than its content.
-        y: (root.height - self.height) * clamp(root.above / (root.content - root.height), 0, 1);
-        height: root.height * (root.height / root.content);
+    if root.content > root.view: Rectangle {
+        // A guard: a Flickable stops at its ends, but its position can be set past them.
+        y: (root.height - self.height) * clamp(root.above / (root.content - root.view), 0, 1);
+        height: max(Theme.mark-min, root.height * (root.view / root.content));
         border-radius: self.width / 2;
-        background: Theme.mark;
+        background: root.tint;
     }
 }
 
@@ -1179,8 +1183,20 @@ export component Skeleton inherits Rectangle {
     border-radius: Theme.skeleton-radius;
 }
 
-// Small-area animation allowed by the SPEC: only the arc turns, over a static ring.
+// The step of every spinner. The window advances it, and only while one can be seen.
+export global Spin {
+    in-out property <int> step;
+    out property <int> steps: 12;
+    // For what compares pictures pixel by pixel.
+    in property <bool> held;
+}
+
+// Small-area animation allowed by the SPEC: only the arc turns, over a static ring. The software
+// renderer ignores transforms, so the arc is drawn where it is; reading animation-tick() here
+// would ask for every frame.
 export component Spinner inherits Rectangle {
+    property <angle> from: Spin.step * 360deg / Spin.steps;
+    property <angle> to: root.from + 90deg;
     width: Theme.spinner;
     height: Theme.spinner;
     border-radius: self.width / 2;
@@ -1191,11 +1207,19 @@ export component Spinner inherits Rectangle {
         height: parent.height;
         viewbox-width: 72;
         viewbox-height: 72;
-        commands: "M 36 4 A 32 32 0 0 1 68 36";
         stroke: Theme.fg;
         stroke-width: Theme.spinner-line;
-        transform-origin: { x: self.width / 2, y: self.height / 2 };
-        transform-rotation: mod(animation-tick() / 1ms, 1000) / 1000 * 360deg;
+        MoveTo {
+            x: 36 + 32 * sin(root.from);
+            y: 36 - 32 * cos(root.from);
+        }
+        ArcTo {
+            radius-x: 32;
+            radius-y: 32;
+            x: 36 + 32 * sin(root.to);
+            y: 36 - 32 * cos(root.to);
+            sweep: true;
+        }
     }
 }
 

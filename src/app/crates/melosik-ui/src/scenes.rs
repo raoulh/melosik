@@ -1,5 +1,6 @@
 //! Simulated states of the screens, for the screenshots and the UI tests.
 
+pub mod about;
 mod banner;
 pub mod browse;
 mod keyboard;
@@ -12,7 +13,7 @@ mod playlist;
 pub mod pressed;
 pub mod queue;
 mod server;
-mod settings;
+pub(crate) mod settings;
 pub mod sheet;
 mod snooze;
 pub mod transition;
@@ -139,6 +140,8 @@ pub struct Scene {
     pub finger: Option<pressed::Finger>,
     /// The playback modes over Now Playing, beyond what the model tells of them.
     pub modes: Option<modes::ModesScene>,
+    /// The list of the licences or the text of one, scrolled.
+    pub about: Option<about::AboutScene>,
 }
 
 /// A wheel turn longer than any list here, in the middle of the window, `down` of its height
@@ -313,6 +316,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         midway: None,
         finger: None,
         modes: None,
+        about: None,
     }
 }
 
@@ -1033,6 +1037,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(waveform::all());
     scenes.extend(transition::all());
     scenes.extend(settings::all());
+    scenes.extend(about::all());
     scenes.extend(night::all());
     scenes.extend(snooze::all(playing));
     scenes.extend(volume::all());
@@ -1285,6 +1290,8 @@ fn pick_scenes(editing: &dyn Fn(Lang) -> Model) -> Vec<Scene> {
             PickScene::new(Level::Favorites, Lang::Fr),
         ),
         ("pick-favorites-30", long(Level::Favorites)),
+        ("pick-loading", PickScene::new(Level::Loading, Lang::En)),
+        ("pick-loading-fr", PickScene::new(Level::Loading, Lang::Fr)),
         (
             "pick-favorites-network-down",
             PickScene {

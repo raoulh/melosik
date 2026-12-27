@@ -443,6 +443,8 @@ export global Theme {
     out property <color> mark: #ffffff66;
     out property <length> mark-x: 710px * scale;
     out property <length> mark-w: 4px * scale;
+    // A finger's worth of the longest text would leave a mark too small to see.
+    out property <length> mark-min: 40px * scale;
     // The mark of a chosen row, and the note under the choices of Language.
     out property <color> sel-off: #ffffff99;
     out property <length> sel-r: 28px * scale;
@@ -453,6 +455,32 @@ export global Theme {
     out property <length> set-note-y: 330px * scale;
     out property <length> set-note-w: 624px * scale;
     out property <length> set-note-h: 68px * scale;
+
+    // About, and the pages under it.
+    out property <length> about-x: 32px * scale;
+    out property <length> about-w: 656px * scale;
+    out property <length> about-side-w: 390px * scale;
+    out property <length> about-line-h: 35px * scale;
+    out property <length> about-line-pitch: 42px * scale;
+    out property <length> about-name-y: 112px * scale;
+    out property <length> about-name-h: 70px * scale;
+    out property <length> about-lines-y: 196px * scale;
+    out property <length> about-code-x: 444px * scale;
+    out property <length> about-code-side: 244px * scale;
+    out property <length> about-project-y: 388px * scale;
+    out property <length> about-value-h: 40px * scale;
+    out property <length> about-network-y: 456px * scale;
+    out property <length> about-row-h: 96px * scale;
+    out property <length> about-row-lbl-w: 580px * scale;
+    out property <length> about-pair-pitch: 104px * scale;
+    out property <length> about-value-y: 36px * scale;
+    out property <length> about-list-y: 96px * scale;
+    out property <length> about-mark-w: 6px * scale;
+    out property <length> about-mark-y: 8px * scale;
+    out property <length> about-text-top: 12px * scale;
+    out property <length> about-text-pitch: 46px * scale;
+    out property <color> about-mark: #ffffff80;
+    out property <length> fs-licence: 30px * scale;
 
     // Night: the colors of the clock on black, then its positions.
     out property <color> ng-amber: #b8741a;

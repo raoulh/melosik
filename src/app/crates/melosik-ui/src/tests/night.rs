@@ -109,7 +109,7 @@ fn the_night_finds_the_clock_whatever_was_open() {
     }
 }
 
-fn shows(ui: &AppWindow, model: &RefCell<Model>, ambient: AmbientView) {
+pub(super) fn shows(ui: &AppWindow, model: &RefCell<Model>, ambient: AmbientView) {
     model.borrow_mut().apply(&UiUpdate::Ambient(ambient), S(1));
     present(ui, &model.borrow(), &scenes::all()[0].wall, S(1));
     render_capture(ui, 720, 720).unwrap();

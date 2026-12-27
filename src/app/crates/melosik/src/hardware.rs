@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use melosik_config::{ButtonInput, Config, CurrentSign, DeviceRef, KnobInput, LineRef};
 use melosik_core::ButtonId;
-use melosik_hal::{Backlight, Gauge, InputSource, LightSensor, Rtc};
+use melosik_hal::{Backlight, InputSource, LightSensor, Rtc};
 use melosik_linux::backlight::SysfsBacklight;
 use melosik_linux::evdev::{Binding, Device, EvdevInput};
 use melosik_linux::gauge::{GaugeSettings, HwmonGauge};
@@ -16,6 +16,7 @@ use melosik_linux::keyboard::{self, KeyMap, KeyboardSink};
 use melosik_linux::light::IioLight;
 use melosik_linux::rtc::RtcDevice;
 
+use crate::battery::{Battery, Reopened};
 use crate::keys;
 use crate::reopen::Reopening;
 
@@ -44,7 +45,7 @@ pub struct Hardware {
     pub keyboard: Option<KeyboardSink>,
     pub backlight: Option<Box<dyn Backlight>>,
     pub light: Option<(Box<dyn LightSensor>, Duration)>,
-    pub gauge: Option<(Box<dyn Gauge>, Duration)>,
+    pub gauge: Option<Battery>,
     pub rtc: Option<Box<dyn Rtc>>,
     /// The functions left off and why, as logged.
     pub disabled: Vec<String>,
@@ -170,12 +171,15 @@ pub fn open(config: &Config, roots: &Roots) -> Hardware {
                 empty_mv: b.empty_mv,
                 full_mv: b.full_mv,
             };
-            let setting = format!("battery.hwmon_name = {:?}", b.hwmon_name);
-            let opened = HwmonGauge::open(&roots.hwmon, settings);
-            let period = Duration::from_secs(b.poll_s.into());
-            hw.gauge = hw
-                .keep("battery", &setting, opened)
-                .map(|g| (Box::new(g) as Box<dyn Gauge>, period));
+            let hwmon = roots.hwmon.clone();
+            hw.gauge = Some(Battery {
+                gauge: Box::new(Reopened::new(move || {
+                    HwmonGauge::open(&hwmon, settings.clone())
+                })),
+                setting: format!("battery.hwmon_name = {:?}", b.hwmon_name),
+                period: Duration::from_secs(b.poll_s.into()),
+                low_percent: b.low_percent,
+            });
         }
     }
     match &config.rtc {

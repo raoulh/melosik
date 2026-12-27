@@ -13,6 +13,13 @@ pub fn hostname() -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// The release and the machine of the running kernel.
+pub fn kernel() -> (String, String) {
+    let uname = rustix::system::uname();
+    let text = |field: &std::ffi::CStr| field.to_string_lossy().into_owned();
+    (text(uname.release()), text(uname.machine()))
+}
+
 /// Time since boot, from `/proc/uptime`: the start-up milestones compare it across boots.
 pub fn uptime() -> Option<Duration> {
     uptime_from(Path::new("/proc/uptime"))
@@ -126,6 +133,14 @@ mod tests {
     #[test]
     fn the_host_name_is_not_empty() {
         assert!(hostname().is_some_and(|n| !n.is_empty()));
+    }
+
+    #[test]
+    fn the_kernel_names_its_release_and_its_machine() {
+        let (release, machine) = kernel();
+        assert!(release.starts_with(|c: char| c.is_ascii_digit()));
+        // Not the name of the target: a 32-bit build may run on a 64-bit kernel.
+        assert!(!machine.is_empty());
     }
 
     #[test]

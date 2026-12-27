@@ -20,6 +20,10 @@ slint = { version = "=1.19.1", default-features = false, features = [
     "renderer-software",
 ] }
 
+[dev-dependencies]
+# Reads the code of the project page from the captures, as a phone does.
+rqrr = { version = "0.11.0", default-features = false }
+
 [build-dependencies]
 slint-build = "=1.19.1"
 # Rasterizes the glyph subsets of build.rs; already in the tree through slint-build.

@@ -4,14 +4,14 @@ The jack and the panel switch have no published size: theirs are assumed. The li
 drawn without the place of its chip on it, not published either.
 """
 
-from build123d import Circle, FilletPolyline, Part, Plane, Pos, Rectangle, Rot, import_step, sweep
+from build123d import Axis, Circle, FilletPolyline, Part, Plane, Pos, Rectangle, Rot, fillet, import_step, sweep
 
 import controls
 import front
 import snooze
 from fixings import FLOOR, light_roof
 from params import *
-from shapes import (around_speaker, box, cyl_y, cyl_z, face_box, face_cyl, in_block, panel, panel_box,
+from shapes import (around_speaker, box, cyl_x, cyl_y, cyl_z, face_box, face_cyl, in_block, panel, panel_box,
                     panel_cyl)
 
 BEHIND = d.FRONT + d.SCREEN["thick"]  # back of the screen module
@@ -98,22 +98,24 @@ def clamp_foam():
 
 
 def ups_under():
-    """Pins and parts under the UPS module, out of the two strips taken as free."""
+    """Pins and parts under the UPS module."""
     u = d.UPS
-    s = box(u["x0"], u["x1"], u["y0"], u["y1"], u["z0"] - u["under"], u["z0"])
-    for side in (-1, 1):
-        x = (u["x0"] + u["x1"] + side * UPS_HOLES[0]) / 2
-        s -= box(x - UPS_FREE_W / 2, x + UPS_FREE_W / 2, u["y0"] - 1, u["y1"] + 1,
-                 u["z0"] - u["under"] - 1, u["z0"] + 1)
-    return s
+    return Part() + [box(u["x0"] + x0, u["x0"] + x1, u["y0"] + y0, u["y0"] + y1, u["z0"] - u["under"], u["z0"])
+                     for x0, x1, y0, y1 in UPS_UNDER]
 
 
 def ups():
-    """The place of the four XH connectors along the front edge is reserved over its whole width."""
-    u = d.UPS
-    x0, x1, y0, y1, face = u["x0"], u["x1"], u["y0"], u["y1"], u["z0"] + u["pcb"]
-    return in_block(box(x0, x1, y0, y1, u["z0"], face + u["plug"])
-                    + box(x0, x1, y0 + u["strip"], y1, face, d.derived()["ups_top"]) + ups_under())
+    """Board, cells and connectors, with the nuts of its two front screws."""
+    u, (dx, dy), n = d.UPS, UPS_HOLES, UPS_SCREW
+    x0, x1, y0, face, half = u["x0"], u["x1"], u["y0"], u["z0"] + u["pcb"], n["nut"] / 2
+    s = box(x0, x1, y0, u["y1"], u["z0"], face) + ups_under()
+    s += box(x0, x1, y0 + u["cells"][0], y0 + u["cells"][1], face, d.derived()["ups_top"])
+    for left, right, front, back, high in UPS_ABOVE:
+        s += box(x0 + left, x0 + right, y0 + front, y0 + back, face, face + high)
+    y, tip = (y0 + u["y1"] - dy) / 2, max(face + n["nut_h"], UPS_TRAY["z0"] + n["length"])
+    for x in ((x0 + x1 - dx) / 2, (x0 + x1 + dx) / 2):
+        s += box(x - half, x + half, y - half, y + half, face, tip)
+    return in_block(s)
 
 
 def fuse_axis():
@@ -129,10 +131,17 @@ def fuse_front():
 
 
 def amp_fuse():
-    """Holder, base and cable tie, without the head of the tie: it goes above."""
+    """Holder, base and its two cable ties, without the heads of the ties: they go above."""
     h, b, x, y, z = d.FUSE_HOLDER, d.TIE_BASE, AMP_FUSE["x"], AMP_FUSE["tie_y"], fuse_axis()
     half, floor = b["side"] / 2, UPS_TRAY["z0"] + d.E
+    low, r, t = UPS_TRAY["z0"] + FUSE_SLOTS["groove"], h["d"] / 2, b["tie_t"]
+    y0, y1 = FUSE_SLOTS["y"] - b["tie_w"] / 2, FUSE_SLOTS["y"] + b["tie_w"] / 2
+    # Pulled round the edge of the slots, the strap keeps a bend: square corners would touch the body.
+    turn, outer = t + 0.5, box(x - r - t, x + r + t, y0, y1, low - t, z)
+    outer = fillet(outer.edges().filter_by(Axis.Y).group_by(Axis.Z)[0], turn)
+    loop = outer - box(x - r, x + r, y0, y1, low, z) + cyl_y(x, z, h["d"] + 2 * t, y0, y1)
     return fuse_front() + in_block(
+        loop +
         cyl_y(x, z, h["d"], AMP_FUSE["y0"] + h["collar"][1], AMP_FUSE["y0"] + h["length"])
         + cyl_y(x, z, h["d"] + 2 * b["tie_t"], y - b["tie_w"] / 2, y + b["tie_w"] / 2)
         + box(x - half, x + half, y - half, y + half, floor, floor + b["h"]))
@@ -145,15 +154,15 @@ def amp_wire_paths():
     board. They stop beside the terminal: unscrewed, they stay there while the amp slides out.
     """
     w, u, f, z = AMP_WIRES, d.UPS, AMP_FUSE, fuse_axis()
-    top, y = u["z0"] + u["pcb"] + u["plug"], u["y0"] + u["strip"] / 2
+    top, y, ahead = u["z0"] + u["pcb"] + u["plug"], u["y0"] + sum(UPS_ABOVE[0][2:4]) / 2, u["y0"] + 1.5
     rear, turn, high = f["y0"] + d.FUSE_HOLDER["length"], 6.0, d.derived()["amp_pcb"] + 5
     plus, minus = w["bat"] + 1.25, w["bat"] - 1.25
     return {
-        "BAT to fuse": ((plus, y, top), (plus, y, 23), (f["x"], y, 23), (f["x"], f["y0"] - 7, 23),
-                        (f["x"], f["y0"] - 7, z), (f["x"], f["y0"], z)),
+        "BAT to fuse": ((plus, y, top), (plus, y, 23), (f["x"], y, 23), (f["x"], f["y0"] - 7.2, 23),
+                        (f["x"], f["y0"] - 7.2, z), (f["x"], f["y0"], z)),
         "fuse to amp": ((f["x"], rear, z), (f["x"], rear + turn, z), (f["x"], rear + turn, 28),
-                        (f["x"], u["y0"] + 0.5, 28), (w["plus"], u["y0"] + 0.5, 28),
-                        (w["plus"], u["y0"] + 0.5, 46), (w["plus"], w["end"], 46), (w["plus"], w["end"], high)),
+                        (f["x"], ahead, 28), (w["plus"], ahead, 28),
+                        (w["plus"], ahead, 46), (w["plus"], w["end"], 46), (w["plus"], w["end"], high)),
         "amp to BAT": ((minus, y, top), (minus, y, 23), (w["minus"], y, 23), (w["minus"], y, 42),
                        (w["minus"], w["end"] - 5, 42), (w["minus"], w["end"] - 5, high)),
     }
@@ -168,12 +177,38 @@ def amp_wires():
     return in_block(wires)
 
 
+def off_holes(shape):
+    """Without the squares taken as free of parts, round the holes of the amp in use."""
+    half = AMP_REST["free"] / 2
+    for x, y in AMP_PRO_HOLES.values():
+        shape -= box(x - half, x + half, y - half, y + half, 0, 100)
+    return shape
+
+
+def amp_under():
+    """Parts and header under the amp."""
+    a, h, z = d.AMP, d.AMP_HEADER, d.derived()["amp_pcb"]
+    return in_block(off_holes(box(a["x0"], a["x1"], a["y0"], a["y1"], z - a["under"], z))
+                    + box(h["x0"], h["x1"], h["y0"], h["y1"], z - h["down"], z))
+
+
 def amp():
     a, v = d.AMP, d.derived()
-    h, z = d.AMP_HEADER, v["amp_pcb"]
-    return in_block(box(a["x0"], a["x1"], a["y0"], a["y1"], z - a["under"], z + a["pcb"])
-                    + box(a["x0"], a["tall_x1"], a["y0"], a["y1"], z, v["amp_top"])
-                    + box(h["x0"], h["x1"], h["y0"], h["y1"], z - h["down"], z))
+    z = v["amp_pcb"]
+    board = box(a["x0"], a["x1"], a["y0"], a["y1"], z, z + a["pcb"])
+    for x, y in AMP_PRO_HOLES.values():
+        board -= cyl_z(x, y, AMP_HOLE["d"], z - 1, z + a["pcb"] + 1)
+    return amp_under() + in_block(
+        board + off_holes(box(a["x0"], a["tall_x1"], a["y0"], a["y1"], z + a["pcb"], v["amp_top"])))
+
+
+def amp_screw(name):
+    """One screw of the amp with its nut, tightened."""
+    x, y = AMP_PRO_HOLES[name]
+    m, top = AMP_SCREW, d.derived()["amp_pcb"] + d.AMP["pcb"]
+    nut = {"rear": AMP_NUT["slot_z"] + AMP_NUT["slot_h"], "front": d.SHELF1["z0"] + AMP_NUT["groove"]}[name]
+    return in_block(cyl_z(x, y, m["d"], top - m["length"], top) + cyl_z(x, y, m["head_d"], top, top + m["head_k"])
+                    + box(x - m["nut"] / 2, x + m["nut"] / 2, y - m["nut"] / 2, y + m["nut"] / 2, nut - m["nut_h"], nut))
 
 
 def bridge():
@@ -183,6 +218,7 @@ def bridge():
     s = box(b["x0"], b["x1"], b["y0"], b["y1"], b["z0"], z + b["top"])
     for y in (a["y0"] + LF_HOLE_INSET, a["y1"] - LF_HOLE_INSET):
         s -= cyl_z(a["x1"] - LF_HOLE_INSET, y, 8, z + b["low_top"], z + b["top"] + 1)
+    s -= box(b["x0"] - 1, b["x0"] + b["edge"], b["y0"] - 1, b["y1"] + 1, z + b["edge_top"], z + b["top"] + 1)
     amp_face = d.derived()["amp_pcb"] + d.AMP["pcb"]
     return in_block(s + box(j["x0"], j["x1"], j["y0"], j["y1"], amp_face, b["z0"]))
 
@@ -210,17 +246,17 @@ def usb_joints():
 
 
 def usb_cable():
-    """From the joints to the plug: out of the slot, down in front of the bridge board, then a half
-    turn in front of the plug."""
+    """From the joints to the plug: out of the slot, down in front of the bridge board, then back under it."""
     c, u, r = USB_CABLE, d.USB_C, d.RP2040
     plug, back = (r["x0"] + r["x1"]) / 2, r["y0"] - d.USB_PLUG["length"]
-    x, front = plug - d.USB_PLUG["w"] / 2 - GAP - c["d"], back - c["bend"] - 0.2
-    # The tie brings it to the middle of the tray. It then goes behind the loop of the screen ribbon,
-    # and in front of the amp before it goes down.
+    # The tie brings it to the middle of the tray. It then goes round the loop of the screen ribbon, a
+    # little higher to clear the parts of the bridge board, and down in front of that board.
     tied = (d.SHELF2["z0"] + d.SHELF2["z1"]) / 2
+    over, side = tied + 0.9, plug - 2 * c["bend"] - 0.4
+    down = min(d.AMP["y0"], d.BRIDGE["y0"]) - GAP - c["d"] / 2 - 0.6
     path = FilletPolyline((c["x"], USB_JOINTS["y0"], c["z"]), (c["x"], d.LF["y0"], c["z"]),
-                          (c["x"], USB_TIE["hole"][3], tied), (c["x"], 52.5, tied), (x, 51.5, tied),
-                          (x, front, u["z"]), (plug, front, u["z"]), (plug, back, u["z"]), radius=c["bend"])
+                          (c["x"], USB_TIE["hole"][3], tied), (c["x"], USB_TIE["y0"], over),
+                          (side, down, over), (side, down, u["z"]), (plug, down, u["z"]), (plug, back, u["z"]), radius=c["bend"])
     return in_block(sweep(Plane(path @ 0, z_dir=path % 0) * Circle(c["d"] / 2), path))
 
 
@@ -264,7 +300,7 @@ def luckfox():
 
 
 def on_plate(part):
-    """Jack or switch: body behind the plate, flange and nut on each side of it."""
+    """Switch: body in front of the plate, flange and nut on each side of it."""
     x, z, front = part["x"], part["z"], part["front"]
     return in_block(cyl_y(x, z, part["body"], d.D - d.E - part["back"], d.D - d.E)
                     + cyl_y(x, z, part["flange"], d.D - d.E - front, d.D - d.E)
@@ -273,7 +309,18 @@ def on_plate(part):
 
 
 def jack():
-    return on_plate(d.JACK)
+    p, y = d.JACK, d.D - d.E
+    x, z = p["x"], p["z"]
+    return in_block(cyl_y(x, z, p["body"], y - p["back"], y) + cyl_y(x, z, p["d"], y, d.D)
+                    + cyl_y(x, z, p["flange"], d.D, d.D + p["front"]))
+
+
+def jack_screw():
+    """Screw of the clamp of the jack, with its nut, tightened."""
+    c, n, x = JACK_CLAMP, UPS_SCREW, d.JACK["x"]
+    y, z, half, nut = d.D - d.E - c["l"] / 2, c["screw_z"], n["nut"] / 2, x + c["nut_x"]
+    return in_block(cyl_x(y, z, n["d"], x - c["left"], x - c["left"] + c["length"])
+                    + box(nut, nut + n["nut_h"], y - half, y + half, z - half, z + half))
 
 
 def switch():
@@ -413,6 +460,8 @@ ENVELOPES = {
     "screen-ribbon": screen_ribbon,
     "ups": ups,
     "amp": amp,
+    "amp-screw-rear": lambda: amp_screw("rear"),
+    "amp-screw-front": lambda: amp_screw("front"),
     "amp-fuse": amp_fuse,
     "amp-wires": amp_wires,
     "bridge": bridge,
@@ -422,6 +471,7 @@ ENVELOPES = {
     "usb-cable": usb_cable,
     "luckfox": luckfox,
     "jack": jack,
+    "jack-screw": jack_screw,
     "switch": switch,
     "light-board": light_board,
     "encoder": encoder,

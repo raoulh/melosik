@@ -6,25 +6,35 @@ from itertools import pairwise
 from build123d import FilletPolyline
 
 from check_assembly import DRAWER, way_out
-from envelopes import (VENDOR, amp_wire_paths, fuse_front, luckfox_under, ribbon_path, screen_ribbon,
+from envelopes import (VENDOR, amp_under, amp_wire_paths, fuse_front, luckfox_under, ribbon_path, screen_ribbon,
                        ups_under, usb_joints, usb_tie, vendor_models)
 from measure import HW, OVERLAP, overlap, spread
-from rear import REAR, lf_standoffs, ups_tray, vent_slots
+from rear import REAR, amp_seats, lf_standoffs, ups_tray, vent_slots
 from shapes import *  # noqa: F403
 
 
-def ups_rails():
-    return ups_tray() & box(-FAR, FAR, -FAR, REAR, UPS_TRAY["z0"] + d.E, FAR)
+def ups_rails(drawer):
+    """Rails and seats, and what they become in the plate, round the slit."""
+    u, floor = d.UPS, UPS_TRAY["z0"] + d.E
+    slit = box(u["x0"] - GAP, u["x1"] + GAP, REAR, d.D, floor, u["z0"] + u["pcb"] + UPS_SLOT["play"] + d.E)
+    return in_block(ups_tray() & box(-FAR, FAR, -FAR, REAR, floor, FAR)) + (drawer & in_block(slit))
 
 
 def check_drawer(report, parts, bought):
     """The contacts of the drawer must not hide the rest of it: its body is checked alone."""
-    body = parts["drawer"] - in_block(ups_rails()) - in_block(lf_standoffs())
-    for name in ("ups", "luckfox"):
+    rails = ups_rails(parts["drawer"])
+    body = parts["drawer"] - rails - in_block(lf_standoffs()) - in_block(amp_seats())
+    for name in ("ups", "luckfox", "amp"):
         report.gap(f"drawer without its supports / {name}", body, bought[name])
     # The boards rest on their supports: only what is under them can show a support too wide.
-    report.gap("drawer rails / parts under the UPS module", ups_rails(), ups_under())
+    report.gap("drawer rails / parts under the UPS module", rails, in_block(ups_under()))
+    lip = rails & in_block(box(-FAR, FAR, -FAR, FAR, d.UPS["z0"] + 1, FAR))
+    report.gap("slit of the UPS module / its board", lip, bought["ups"], UPS_SLOT["play"])
     report.gap("standoffs / parts under the Luckfox", lf_standoffs(), luckfox_under())
+    for name, support in (("rear seats", in_block(amp_seats())), ("loose spacer", parts["amp-spacer"])):
+        report.gap(f"{name} of the amp / parts under its board", support, amp_under())
+    lip = in_block(amp_seats() & box(-FAR, FAR, -FAR, REAR, d.derived()["amp_pcb"] + 1, FAR))
+    report.gap("lip of the amp / its board", lip, bought["amp"], AMP_LIP["play"])
     # A slot that faces the closed part of the cap lets no air out.
     closed = overlap(in_block(vent_slots(REAR, FAR)), parts["rear-cap"])
     report.add(closed <= OVERLAP, f"slots of the plate, behind them: {closed:.1f} mm3 of the rear cap")

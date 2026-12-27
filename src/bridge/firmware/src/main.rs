@@ -132,7 +132,10 @@ static DROPPED: AtomicU32 = AtomicU32::new(0);
 static I2C_FAILED: AtomicU32 = AtomicU32::new(0);
 static I2C_RECOVERIES: AtomicU32 = AtomicU32::new(0);
 static CHECK_FAILS: AtomicU8 = AtomicU8::new(0);
-static ERROR_LOW: AtomicBool = AtomicBool::new(false);
+/// Low until it is read: high says that the amplifier has its supply.
+static ERROR_LOW: AtomicBool = AtomicBool::new(true);
+/// An amplifier answers behind a low error line, which is then not wired.
+static LINE_UNUSED: AtomicBool = AtomicBool::new(false);
 static ERROR_FALLS: AtomicU32 = AtomicU32::new(0);
 static ERROR_FELL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// A low error line cuts the amplifier now, rather than being tolerated while its PLL settles.
@@ -167,20 +170,19 @@ async fn main(spawner: Spawner) {
     // GP8 is high to enable: a transistor inverts it into /ENABLE. Never wire GP8 straight to
     // pin 8 of the AMP-PRO V3.2, which is pulled up to 4.2 V.
     // See `docs/hardware/audio.md`, "USB to I2S bridge".
-    let lines = AmpLines {
-        booster: Output::new(p.PIN_11, Level::Low),
-        enable: Output::new(p.PIN_8, Level::Low),
-        mute: Output::new(p.PIN_9, Level::Low),
-        state: Lines::SAFE,
-    };
-    let error = Input::new(p.PIN_10, Pull::Up);
+    let booster = Output::new(p.PIN_11, Level::Low);
+    let enable = Output::new(p.PIN_8, Level::Low);
+    let mute = Output::new(p.PIN_9, Level::Low);
+    // Pulled down: only the pull-up of a supplied amplifier raises it, and the bridge feeds
+    // nothing into one that has no supply.
+    let error = Input::new(p.PIN_10, Pull::Down);
 
     let Pio {
         mut common,
         mut sm0,
         ..
     } = Pio::new(p.PIO0, Irqs);
-    i2s::start(
+    let clocks = i2s::start(
         &mut common,
         &mut sm0,
         p.PIN_1,
@@ -190,6 +192,13 @@ async fn main(spawner: Spawner) {
         DEFAULT_RATE,
         || Drive::_4mA,
     );
+    let lines = AmpLines {
+        booster,
+        enable,
+        mute,
+        clocks,
+        state: Lines::SAFE,
+    };
     let i2s = sm0;
     static CORE1_STACK: StaticCell<Stack<4096>> = StaticCell::new();
     spawn_core1(p.CORE1, CORE1_STACK.init(Stack::new()), move || {
@@ -550,6 +559,7 @@ struct AmpLines {
     booster: Output<'static>,
     enable: Output<'static>,
     mute: Output<'static>,
+    clocks: i2s::Gate,
     state: Lines,
 }
 
@@ -561,6 +571,7 @@ impl AmpLines {
             Line::Enable => self.enable.set_level(on.into()),
             // /MUTE itself: low is muted.
             Line::Mute => self.mute.set_level((!on).into()),
+            Line::Clocks => self.clocks.set(on),
         }
     }
 
@@ -568,6 +579,7 @@ impl AmpLines {
     fn safe(&mut self) {
         self.set(Line::Mute, true);
         self.set(Line::Enable, false);
+        self.set(Line::Clocks, false);
     }
 }
 
@@ -576,13 +588,11 @@ impl AmpLines {
 /// catches it when the line stays low.
 #[embassy_executor::task]
 async fn watch_error(mut error: Input<'static>) -> ! {
-    let mut was_low = false;
+    let mut was_low = true;
     loop {
         let edge = with_timeout(ERROR_POLL, error.wait_for_falling_edge())
             .await
             .is_ok();
-        // The line idles high through its pull-up when the amplifier board does not bring it
-        // out.
         let low = error.is_low();
         ERROR_LOW.store(low, Ordering::Relaxed);
         if edge || (low && !was_low) {
@@ -654,6 +664,17 @@ async fn probe(i2c: &mut Bus) -> Option<(Amp, u8)> {
         }
     }
     None
+}
+
+/// Looks for an amplifier behind a low error line. Not counted as I2C failures: nothing
+/// answers for as long as there is no supply.
+async fn detect(i2c: &mut Bus) -> Outcome {
+    for (_, addr) in amp::PROBE {
+        if i2c.read_reg(addr, 0).await.0.is_ok() {
+            return Outcome::Done;
+        }
+    }
+    Outcome::Failed
 }
 
 /// The bus of a check: the status line shows what the last one read, so nothing else records.
@@ -812,6 +833,7 @@ async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
         };
         let action = sup.next(&w, now_ms());
         LINE_CUTS.store(sup.cuts(Action::Cut, now_ms()), Ordering::Relaxed);
+        LINE_UNUSED.store(sup.line_unused(), Ordering::Relaxed);
         let mut fell = false;
         let work = async {
             match (action, found) {
@@ -835,6 +857,7 @@ async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
                     let powered = found.filter(|_| sup.powered());
                     retime(&mut i2c, powered, &mut lines, sys_hz, rate, w.volume).await
                 }
+                (Action::Detect, _) => detect(&mut i2c).await,
                 (Action::Probe, _) => {
                     found = probe(&mut i2c).await;
                     if found.is_some() {
@@ -1066,7 +1089,8 @@ fn view(panics: u32) -> View {
         uptime_ms: now_ms(),
         amp: AMP_VIEW.lock(Cell::get),
         reported: reported_amp(),
-        error_line_low: ERROR_LOW.load(Ordering::Relaxed),
+        error_line_low: (!LINE_UNUSED.load(Ordering::Relaxed))
+            .then(|| ERROR_LOW.load(Ordering::Relaxed)),
         led: status(panics),
         rate,
         format: SampleFormat::from_alt_setting(STREAM_ALT.load(Ordering::Relaxed)),

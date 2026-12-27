@@ -21,7 +21,8 @@ pub struct Wanted {
     pub volume: i16,
     pub mute: bool,
     pub rate: u32,
-    /// Level of the amplifier's error line, high (`false`) when it is not wired.
+    /// Level of the amplifier's error line, pulled up by the amplifier board and down by the
+    /// bridge: low without an amplifier supply too, and always when it is not wired.
     pub error_low: bool,
     /// The bridge is to be restarted, which stops the amplifier for good.
     pub restart: bool,
@@ -38,6 +39,8 @@ pub enum Action {
     Stop {
         step: u8,
     },
+    /// Look for an amplifier with every line low and no clock.
+    Detect,
     Probe,
     /// Run the power-up sequence; it leaves the amplifier muted.
     PowerUp {
@@ -201,6 +204,8 @@ pub const LINE_CHECK_GAP_MS: u64 = 50;
 /// bridge"); dropping the amplifier mutes and power-cycles it, an audible gap, while the
 /// next check usually passes. Three in a row is about a second at `CHECK_MS`.
 pub const CHECK_FAILS_MAX: u8 = 3;
+/// Time between two `Detect` while no amplifier answers.
+pub const DETECT_MS: u64 = 500;
 pub const BACKOFF_MIN_MS: u32 = 250;
 pub const BACKOFF_MAX_MS: u32 = 8000;
 /// Time without a cut since the power-up before the backoff starts again from the shortest
@@ -213,7 +218,7 @@ pub const BACKOFF_RESET_MS: u64 = 30_000;
 enum Supply {
     Off,
     Starting(u8),
-    /// The I2C bus may be used in this state only.
+    /// The I2C bus may be used in this state only, `Detect` apart.
     On,
     Stopping(u8),
 }
@@ -223,6 +228,13 @@ pub struct Supervisor {
     supply: Supply,
     /// The last probe or transfer that counted got no answer.
     missing: bool,
+    /// The amplifier answered while the error line was low: the line is not wired and its
+    /// level means nothing, unless it reads high one day.
+    line_unused: bool,
+    detect_at: u64,
+    /// The feeder has just refused a rate change: one other action goes first, or a feeder
+    /// stuck for good would hold back the checks and the stop of the amplifier.
+    retime_refused: bool,
     /// The error line fell and no check has looked at the registers since.
     fell: bool,
     /// The registers were checked since the last power-up with the line low.
@@ -256,6 +268,9 @@ impl Supervisor {
         Supervisor {
             supply: Supply::Off,
             missing: false,
+            line_unused: false,
+            detect_at: 0,
+            retime_refused: false,
             fell: false,
             line_checked: false,
             line_check_at: 0,
@@ -281,6 +296,11 @@ impl Supervisor {
 
     pub fn powered(&self) -> bool {
         self.powered
+    }
+
+    /// The error line carries nothing on this wiring.
+    pub fn line_unused(&self) -> bool {
+        self.line_unused
     }
 
     /// Checks failed in a row, below `CHECK_FAILS_MAX`.
@@ -314,7 +334,10 @@ impl Supervisor {
     /// True when a fall of the error line during `action` must abandon it and cut the lines.
     /// Moving the clock unlocks the amplifier's PLL, so a rate change is judged afterwards.
     pub fn cuts(&self, action: Action, now: u64) -> bool {
-        self.powered && !self.settling(now) && !matches!(action, Action::Retime { .. })
+        self.powered
+            && !self.line_unused
+            && !self.settling(now)
+            && !matches!(action, Action::Retime { .. })
     }
 
     /// The error line fell and `cuts` said no: the registers are to be checked at once.
@@ -336,12 +359,32 @@ impl Supervisor {
         } else {
             *w
         };
+        if !w.error_low {
+            self.line_unused = false;
+        }
         if w.error_low && self.cuts(Action::Cut, now) {
             return Action::Cut;
         }
-        if w.rate != self.rate {
-            return Action::Retime { rate: w.rate };
+        let retime = Action::Retime { rate: w.rate };
+        if w.rate == self.rate {
+            return self.converge(w, now);
         }
+        if !self.retime_refused {
+            return retime;
+        }
+        // Muted at the old rate, as the refused change left it.
+        let w = match self.out {
+            Some((volume, mute)) => Wanted { volume, mute, ..*w },
+            None => *w,
+        };
+        match self.converge(&w, now) {
+            Action::Wait(_) => retime,
+            a => a,
+        }
+    }
+
+    /// `next` once the error line and the rate have had their say.
+    fn converge(&mut self, w: &Wanted, now: u64) -> Action {
         match self.supply {
             Supply::Off if !w.bus => {
                 // Nothing is going to be tried again without a host.
@@ -349,7 +392,17 @@ impl Supervisor {
                 self.fault = false;
                 return Action::Wait(WAIT_MAX_MS);
             }
-            Supply::Off if now < self.retry_at => return wait(self.retry_at - now),
+            Supply::Off if now < self.retry_at => {
+                // Disabled, the amplifier releases its error line: low, it has no supply.
+                if w.error_low && !self.line_unused {
+                    self.lost_supply();
+                }
+                return wait(self.retry_at - now);
+            }
+            Supply::Off if w.error_low && now < self.detect_at => {
+                return wait(self.detect_at - now);
+            }
+            Supply::Off if w.error_low => return Action::Detect,
             Supply::Off => return Action::Start { step: 0 },
             Supply::Starting(step) if w.bus => return Action::Start { step },
             Supply::Stopping(step) => return Action::Stop { step },
@@ -365,7 +418,8 @@ impl Supervisor {
         if !w.bus {
             return Action::PowerDown;
         }
-        let asked = self.fell || (w.error_low && !self.line_checked);
+        let error_low = w.error_low && !self.line_unused;
+        let asked = self.fell || (error_low && !self.line_checked);
         if let Some((volume, mute)) = self.out
             && asked
             && now >= self.line_check_at
@@ -384,7 +438,7 @@ impl Supervisor {
         if now < due {
             return wait(due - now);
         }
-        if w.error_low || self.fell {
+        if error_low || self.fell {
             Action::LineCheck { volume, mute }
         } else {
             Action::Check { volume, mute }
@@ -394,6 +448,7 @@ impl Supervisor {
     /// Records how `action` went. True when the firmware must drive the amplifier safe
     /// through its control lines (mute, then disable) before anything else, without I2C.
     pub fn report(&mut self, action: Action, outcome: Outcome, now: u64) -> bool {
+        self.retime_refused = outcome == Outcome::NotApplied;
         if let Action::Retime { rate } = action {
             // The clock has moved even when the amplifier did not answer. When it has not,
             // the rate stays as it was so that the next pass runs the handshake again.
@@ -419,6 +474,17 @@ impl Supervisor {
                 true
             }
             (Action::Wait(_) | Action::Cut | Action::Restart, _) => false,
+            // Not a failed attempt: nothing was raised, so the backoff does not grow.
+            (Action::Detect, Outcome::Failed) => {
+                self.lost_supply();
+                self.detect_at = now + DETECT_MS;
+                false
+            }
+            (Action::Detect, _) => {
+                self.line_unused = true;
+                self.supply = Supply::Starting(0);
+                false
+            }
             (Action::Start { step }, _) => {
                 self.supply = if action.is_last_step() {
                     Supply::On
@@ -516,6 +582,11 @@ impl Supervisor {
             }
             (Action::Retime { .. }, _) => false,
         }
+    }
+
+    fn lost_supply(&mut self) {
+        self.missing = true;
+        self.fault = false;
     }
 
     /// Drops the amplifier; `STOP` runs from `stop_step` and the backoff alongside it.
@@ -696,10 +767,12 @@ mod tests {
                     | Action::Wait(_)
                     | Action::Cut
                     | Action::Restart
+                    | Action::Detect
             );
             // A rate change without an amplifier moves the clock only.
             if i2c && !matches!(a, Action::Retime { .. }) {
-                assert!(self.lines.booster && self.lines.enable, "{a:?}");
+                let l = self.lines;
+                assert!(l.booster && l.enable && l.clocks, "{a:?}");
             }
             match a {
                 Action::Start { .. } | Action::Stop { .. } => {
@@ -713,6 +786,10 @@ mod tests {
                     Outcome::Done
                 }
                 Action::Cut => Outcome::ErrorLine,
+                Action::Detect => {
+                    assert_eq!(self.lines, Lines::SAFE);
+                    Outcome::Done
+                }
                 Action::Probe | Action::Wait(_) | Action::Restart => Outcome::Done,
                 Action::PowerUp { volume } => self.write(&amp.power_up(volume)),
                 Action::PowerDown => self.write(&amp.power_down()),
@@ -733,6 +810,7 @@ mod tests {
             if cut {
                 self.lines.set(Line::Mute, true);
                 self.lines.set(Line::Enable, false);
+                self.lines.set(Line::Clocks, false);
             }
             cut
         }
@@ -1053,7 +1131,7 @@ mod tests {
         settle(&mut s, &mut amp, &w, now);
         assert_eq!(
             amp.log[..2],
-            [Action::Stop { step: 3 }, Action::Stop { step: 4 }]
+            [Action::Stop { step: 4 }, Action::Stop { step: 5 }]
         );
         assert!(s.powered());
     }
@@ -1768,7 +1846,8 @@ mod tests {
             Lines {
                 booster: true,
                 enable: true,
-                mute: false
+                mute: false,
+                clocks: true
             }
         );
     }
@@ -1777,13 +1856,13 @@ mod tests {
     fn only_the_supply_sequences_have_steps() {
         assert_eq!(Action::Start { step: 0 }.op(), Some(START[0]));
         assert_eq!(Action::Stop { step: 5 }.op(), Some(STOP[5]));
-        assert_eq!(Action::Start { step: 8 }.op(), None);
-        assert_eq!(Action::Stop { step: 6 }.op(), None);
+        assert_eq!(Action::Start { step: 9 }.op(), None);
+        assert_eq!(Action::Stop { step: 7 }.op(), None);
         assert_eq!(Action::Probe.op(), None);
-        assert!(Action::Start { step: 7 }.is_last_step());
-        assert!(!Action::Start { step: 6 }.is_last_step());
-        assert!(Action::Stop { step: 5 }.is_last_step());
-        assert!(!Action::Stop { step: 4 }.is_last_step());
+        assert!(Action::Start { step: 8 }.is_last_step());
+        assert!(!Action::Start { step: 7 }.is_last_step());
+        assert!(Action::Stop { step: 6 }.is_last_step());
+        assert!(!Action::Stop { step: 5 }.is_last_step());
         assert!(!Action::Probe.is_last_step());
     }
 
@@ -1863,7 +1942,8 @@ mod tests {
             Lines {
                 booster: true,
                 enable: false,
-                mute: true
+                mute: true,
+                clocks: false
             }
         );
         amp.fail_writes = false;
@@ -2018,11 +2098,12 @@ mod tests {
         let mut s = Supervisor::new(R);
         let mut amp = FakeAmp::new();
         let mut w = wanted();
-        w.error_low = true;
         let mut now = 0;
         let mut cuts = Vec::new();
         while cuts.len() < 7 {
             assert!(now < 10 * 60_000);
+            // A disabled amplifier releases the line.
+            w.error_low = amp.lines.enable;
             let a = s.next(&w, now);
             let o = amp.run(a);
             now += match a {
@@ -2092,7 +2173,8 @@ mod tests {
             assert_eq!(s.next(&w, now), line_check);
             assert!(amp.report(&mut s, line_check, outcome, now), "{outcome:?}");
             assert_eq!(s.state(), state);
-            assert_eq!(s.next(&w, now), Action::Stop { step: 3 });
+            let step = STOP_AFTER_CUT as u8;
+            assert_eq!(s.next(&w, now), Action::Stop { step });
         }
     }
 
@@ -2220,13 +2302,15 @@ mod tests {
     }
 
     #[test]
-    fn a_line_low_without_power_changes_nothing() {
+    fn a_line_low_during_the_start_changes_nothing() {
         let mut s = Supervisor::new(R);
         let mut amp = FakeAmp::new();
         let mut w = wanted();
+        let a = s.next(&w, REST_MS);
+        assert_eq!(a, Action::Start { step: 0 });
+        assert!(!amp.report(&mut s, a, Outcome::Done, REST_MS));
         w.error_low = true;
         s.error_fell();
-        assert_eq!(s.next(&w, REST_MS), Action::Start { step: 0 });
         while !s.powered() {
             let a = s.next(&w, REST_MS);
             assert!(!s.cuts(a, REST_MS), "{a:?}");
@@ -2237,6 +2321,117 @@ mod tests {
         assert!(matches!(s.next(&w, REST_MS), Action::LineCheck { .. }));
         w.error_low = false;
         assert!(matches!(s.next(&w, REST_MS), Action::Output { .. }));
+    }
+
+    #[test]
+    fn a_line_low_before_the_start_asks_for_a_detection() {
+        let mut s = Supervisor::new(R);
+        let mut w = wanted();
+        w.error_low = true;
+        assert!(matches!(s.next(&w, REST_MS - 1), Action::Wait(1)));
+        assert_eq!(s.state(), AmpState::Missing, "no supply");
+        let mut now = REST_MS;
+        for _ in 0..5 {
+            assert_eq!(s.next(&w, now), Action::Detect);
+            assert!(!s.report(Action::Detect, Outcome::Failed, now));
+            assert_eq!(s.state(), AmpState::Missing);
+            assert!(!s.line_unused());
+            let end = now + DETECT_MS;
+            assert_eq!(s.next(&w, end - 1), Action::Wait(1));
+            now = end;
+        }
+        assert_eq!(s.backoff, BACKOFF_MIN_MS, "nothing was raised");
+        // A line that rises is the supply: no reason to wait for the next detection.
+        w.error_low = false;
+        assert_eq!(s.next(&w, now - 1), Action::Start { step: 0 });
+    }
+
+    #[test]
+    fn an_amplifier_that_answers_behind_a_low_line_has_no_line() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        w.error_low = true;
+        let mut now = settle(&mut s, &mut amp, &w, REST_MS);
+        assert!(s.powered() && s.line_unused());
+        assert_eq!(amp.log[0], Action::Detect);
+        assert_eq!(amp.log[1..=START.len()], starts());
+        assert!(
+            !amp.log
+                .iter()
+                .any(|a| matches!(a, Action::LineCheck { .. }))
+        );
+        now += u64::from(SETTLE_MS);
+        assert_eq!(check_due(&mut s, &mut amp, &w, now), (Outcome::Done, false));
+        assert!(!s.cuts(Action::Cut, now), "the level means nothing");
+        assert!(matches!(s.next(&w, now), Action::Wait(_)));
+        // Seen high once, it is wired after all.
+        w.error_low = false;
+        assert!(matches!(s.next(&w, now), Action::Wait(_)));
+        assert!(!s.line_unused());
+        w.error_low = true;
+        assert_eq!(s.next(&w, now), Action::Cut);
+    }
+
+    #[test]
+    fn a_supply_lost_is_no_fault() {
+        let mut w = wanted();
+        let (mut s, mut amp, mut now) = playing_past_the_window(&w);
+        w.error_low = true;
+        assert_eq!(s.next(&w, now), Action::Cut);
+        assert!(amp.report(&mut s, Action::Cut, Outcome::ErrorLine, now));
+        assert_eq!(s.state(), AmpState::Fault);
+        // The backoff outlasts the stop from here on.
+        s.retry_at = now + CUT_STOP_MS + 100;
+        while s.supply != Supply::Off {
+            let a = s.next(&w, now);
+            now += duration(a);
+            assert!(!s.report(a, Outcome::Done, now));
+        }
+        // Low although the amplifier is disabled.
+        assert_eq!(s.next(&w, now), Action::Wait(100));
+        assert_eq!(s.state(), AmpState::Missing);
+        assert_eq!(s.next(&w, now + 100), Action::Detect);
+    }
+
+    #[test]
+    fn a_feeder_stuck_for_good_starves_neither_the_checks_nor_the_stop() {
+        let mut w = wanted();
+        let (mut s, mut amp, mut now) = playing_past_the_window(&w);
+        w.rate = 44_100;
+        let retime = Action::Retime { rate: 44_100 };
+        let mut checks = 0;
+        for _ in 0..200 {
+            let a = s.next(&w, now);
+            assert!(
+                !matches!(a, Action::Output { .. } | Action::Wait(_)),
+                "{a:?}"
+            );
+            if a == retime {
+                let muted = amp.amp.output(w.volume, true);
+                assert_eq!(amp.write(&muted), Outcome::Done);
+                now += duration(a);
+                assert!(!amp.report(&mut s, a, Outcome::NotApplied, now));
+            } else {
+                let o = amp.run(a);
+                assert_eq!(o, Outcome::Done, "checked against the muted output");
+                checks += 1;
+                assert!(!amp.report(&mut s, a, o, now));
+                assert_eq!(s.next(&w, now), retime, "tried again after each action");
+            }
+        }
+        assert!(checks > 10, "{checks}");
+        w.bus = false;
+        for _ in 0..40 {
+            let a = s.next(&w, now);
+            let o = match a {
+                Action::Retime { .. } => Outcome::NotApplied,
+                a => amp.run(a),
+            };
+            now += duration(a);
+            assert!(!amp.report(&mut s, a, o, now));
+        }
+        assert_eq!(amp.lines, Lines::SAFE);
     }
 
     #[test]

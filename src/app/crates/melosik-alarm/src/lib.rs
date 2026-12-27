@@ -14,11 +14,13 @@ use melosik_core::{
 };
 use serde::{Deserialize, Serialize};
 
+mod clock_step;
 mod owed;
 #[cfg(test)]
 mod tests;
 mod usual;
 
+pub use clock_step::stepped;
 use owed::Owed;
 pub use owed::{Answer, MAX_TRIES, RETURN_WINDOW, Untold};
 pub use usual::{KnownServer, Standing};
@@ -280,6 +282,8 @@ pub enum AlarmInput {
     RtcFailed,
     /// The system time zone changed.
     Zone(TimeZone),
+    /// The system clock was set, and the RTC with it.
+    ClockSet,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -426,7 +430,9 @@ pub struct Scheduler {
     owed: Owed,
     /// When this device last sent a power command, until an end of the server's alarm is put
     /// down to it.
-    power_asked: Option<SystemTime>,
+    /// On the clock of `uptime`.
+    power_asked: Option<Duration>,
+    uptime: Duration,
     server_snooze: Option<Duration>,
     default_volume: Option<u8>,
     /// What the RTC was last asked to do: `Some(None)` cleared, `None` unknown.
@@ -481,6 +487,7 @@ impl Scheduler {
             told: None,
             owed: Owed::default(),
             power_asked: None,
+            uptime: Duration::ZERO,
             server_snooze: saved
                 .snooze_s
                 .map(Duration::from_secs)
@@ -634,6 +641,12 @@ impl Scheduler {
         })
     }
 
+    /// Time since some fixed instant, on a clock that nobody sets, to tell before each input:
+    /// `now` may jump either way between two of them.
+    pub fn set_uptime(&mut self, uptime: Duration) {
+        self.uptime = uptime;
+    }
+
     pub fn on_input(&mut self, input: AlarmInput, now: SystemTime) -> Vec<AlarmAction> {
         let mut out = Vec::new();
         let ring = self.saved_ring();
@@ -718,15 +731,16 @@ impl Scheduler {
             AlarmInput::Stop => self.stop(&mut out),
             AlarmInput::Untold(untold) => self.untold(untold, now, &mut out),
             AlarmInput::Asked => self.owed.asked = Some(now),
-            AlarmInput::PowerAsked => self.power_asked = Some(now),
+            AlarmInput::PowerAsked => self.power_asked = Some(self.uptime),
             AlarmInput::RtcFailed => {
                 self.armed = None;
                 self.rtc_retry = Some(now + RTC_RETRY);
             }
             AlarmInput::Zone(tz) => {
                 self.tz = tz;
-                self.armed = None;
+                self.arm_again();
             }
+            AlarmInput::ClockSet => self.arm_again(),
         }
         self.check_last_ring(now);
         self.judge_restored(now);
@@ -863,7 +877,7 @@ impl Scheduler {
                 self.snooze(now, out);
             }
             (ServerAlarmState::Ringing, ServerAlarmState::Idle) if seen && ring => {
-                if self.is_ended_by_our_power(now) {
+                if self.is_ended_by_our_power() {
                     tracing::info!("alarm: ring ended on the server by the power, kept here");
                     // The same command stops the stream, maybe only after this state: that stop
                     // is no answer either.
@@ -877,7 +891,7 @@ impl Scheduler {
                 }
             }
             (ServerAlarmState::Snoozed, ServerAlarmState::Idle) if seen && (ring || snoozed) => {
-                if self.is_ended_by_our_power(now) {
+                if self.is_ended_by_our_power() {
                     tracing::info!("alarm: snooze ended on the server by the power, kept here");
                 } else {
                     tracing::info!("alarm: ended on the server");
@@ -889,9 +903,9 @@ impl Scheduler {
     }
 
     /// A power command counts once: the next end is someone's.
-    fn is_ended_by_our_power(&mut self, now: SystemTime) -> bool {
+    fn is_ended_by_our_power(&mut self) -> bool {
         let power = self.power_asked.take();
-        power.is_some_and(|t| now.duration_since(t).is_ok_and(|d| d < POWER_ECHO))
+        power.is_some_and(|t| self.uptime.saturating_sub(t) < POWER_ECHO)
     }
 
     /// The server disables a one-shot alarm when it rings it: with a clock ahead of ours, before
@@ -1161,12 +1175,21 @@ impl Scheduler {
             }
             return;
         }
+        // A clock set back would hold the local sound until it is past these again.
+        r.started = r.started.min(now);
+        r.heard = r.heard.map(|t| t.min(now));
         let quiet_since = r.heard.unwrap_or(r.started).max(r.started);
         let quiet = now.duration_since(quiet_since).unwrap_or_default();
         if !r.local && (r.built_in || !self.connected || quiet >= self.cfg.fallback_delay) {
             r.local = true;
             out.push(AlarmAction::PlayLocal { volume: r.volume });
         }
+    }
+
+    /// A failed attempt is not waited for either: it was for another time.
+    fn arm_again(&mut self) {
+        self.armed = None;
+        self.rtc_retry = None;
     }
 
     fn arm(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {

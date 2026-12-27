@@ -1183,6 +1183,24 @@ fn rtc_error_is_retried_after_a_minute_not_on_every_tick() {
     );
 }
 
+/// The board sets its RTC with its clock: the wake written before may be lost or wrong, and one
+/// that was refused is worth asking at once.
+#[test]
+fn a_set_clock_or_another_zone_arms_the_wake_again_at_once() {
+    let now = at(2026, 6, 1, 3, 0);
+    let wake = SetRtcWake(at(2026, 6, 1, 7, 0));
+    let mut s = booted(vec![alarm("a", 7, 0)], now);
+    assert_eq!(s.on_input(ClockSet, now), vec![wake.clone()]);
+    assert!(s.on_input(Tick, now).is_empty());
+    for input in [ClockSet, Zone(paris())] {
+        s.on_input(RtcFailed, now);
+        assert_eq!(s.on_input(input, now), vec![wake.clone()]);
+    }
+    let back = at(2026, 5, 20, 3, 0);
+    let out = s.on_input(ClockSet, back);
+    assert_eq!(out, vec![SetRtcWake(at(2026, 5, 20, 7, 0))]);
+}
+
 #[test]
 fn an_rtc_retry_set_before_the_clock_went_back_is_not_waited_for() {
     let now = at(2026, 6, 1, 3, 0);

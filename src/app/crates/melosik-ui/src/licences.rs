@@ -36,7 +36,8 @@ pub(crate) const LICENCES: [Licence; 7] = [
     Licence {
         name: Name::Proper("Melosik"),
         licence: "GPL-3.0-or-later",
-        text: include_str!("../../../../../LICENSE"),
+        // A link to the repository's LICENSE: src/app must build on its own.
+        text: include_str!("../licences/melosik.txt"),
     },
     Licence {
         name: Name::Proper("Slint"),

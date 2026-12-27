@@ -1569,7 +1569,8 @@ which leads to the network in use and to the licences.
   included, and is enlarged without smoothing. `code/make_code.py` makes it. A test reads the code
   back from the rendered page at each captured size.
 - **Licences**: the texts are files of the repository, embedded in the binary and unchanged
-  (`melosik-ui/licences/`, `fonts/OFL.txt`, `LICENSE`). They are never translated. The list names
+  (`melosik-ui/licences/`, where `melosik.txt` is a link to `LICENSE`, and `fonts/OFL.txt`).
+  They are never translated. The list names
   the parts of the SPEC and every other part whose licence is not permissive, the system libraries
   the binary is linked with included. A new one is a row of `LICENCES` (`melosik-ui/src/licences.rs`).
 - **A licence text** is cut into lines when its page opens, once, with the widths of the embedded

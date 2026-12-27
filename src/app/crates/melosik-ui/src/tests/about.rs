@@ -1,8 +1,11 @@
 //! About, the network in use, the licences and their texts.
 
-use melosik_core::{NetworkCommand, NetworkView, UiUpdate, Watch, Wired};
+use melosik_core::{
+    AmbientView, NetworkCommand, NetworkView, RingSound, Ringing, UiUpdate, Watch, Wired,
+};
 
 use super::keyboard::Shown;
+use super::night::shows;
 use super::slide::{refresh, rest};
 use super::*;
 use crate::licences::{LICENCES, drawn_width, lines};
@@ -137,17 +140,19 @@ fn the_network_page_tells_the_network_in_use() {
     );
 }
 
+/// What the pages asked the network service since the last call.
+fn network_asked(sink: &Sink) -> Vec<NetworkCommand> {
+    let network = |c| match c {
+        UiCommand::Network(command) => Some(command),
+        _ => None,
+    };
+    let sent = sink.sent.take().into_iter();
+    sent.filter_map(network).collect()
+}
+
 #[test]
 fn the_network_page_follows_the_network_while_it_is_open() {
     let (ui, model, sink) = alarms_with_sink("about");
-    let asked = |sink: &Sink| {
-        let network = |c| match c {
-            UiCommand::Network(command) => Some(command),
-            _ => None,
-        };
-        let sent = sink.sent.take().into_iter();
-        sent.filter_map(network).collect::<Vec<_>>()
-    };
     let enter = |page| {
         ui.invoke_open(page);
         ui.invoke_end_slide();
@@ -181,13 +186,16 @@ fn the_network_page_follows_the_network_while_it_is_open() {
 
     touch(&ui, BACK);
     assert_eq!(ui.get_page(), Page::About);
-    assert_eq!(asked(&sink), []);
+    assert_eq!(network_asked(&sink), []);
     ui.invoke_back();
     ui.invoke_end_slide();
     rest(&ui);
-    assert_eq!(asked(&sink), [NetworkCommand::Watch(Watch::Nothing)]);
+    assert_eq!(
+        network_asked(&sink),
+        [NetworkCommand::Watch(Watch::Nothing)]
+    );
     enter(Page::NetworkInfo);
-    assert_eq!(asked(&sink), [NetworkCommand::Watch(Watch::State)]);
+    assert_eq!(network_asked(&sink), [NetworkCommand::Watch(Watch::State)]);
 }
 
 /// The list of licences, scrolled as little as shows `row` whole, and the middle of this row.
@@ -228,6 +236,58 @@ fn each_licence_opens_its_text_and_back_returns_where_the_list_was() {
     touch(&ui, BACK);
     touch(&ui, LICENCES_ROW);
     assert_eq!(ui.get_licences_scroll(), 0.0, "from the top again");
+}
+
+/// Each page, and whether it follows the network.
+const PAGES: [(&str, Page, bool); 4] = [
+    ("about", Page::About, true),
+    ("about-network-wifi", Page::NetworkInfo, true),
+    ("licences-end", Page::Licences, false),
+    ("licence-text-middle", Page::LicenceText, false),
+];
+
+#[test]
+fn standby_and_the_night_find_the_clock_from_each_page() {
+    for ambient in [AmbientView::DayClock, AmbientView::NightClock] {
+        for (name, page, follows) in PAGES {
+            let (ui, model, sink) = alarms_with_sink(name);
+            assert_eq!(ui.get_page(), page, "{name}");
+            shows(&ui, &model, ambient);
+            assert_eq!(ui.get_page(), Page::Clock, "{name} {ambient:?}");
+            let nothing = NetworkCommand::Watch(Watch::Nothing);
+            let expected: Vec<_> = follows.then_some(nothing).into_iter().collect();
+            assert_eq!(network_asked(&sink), expected, "{name} {ambient:?}");
+
+            shows(&ui, &model, AmbientView::Awake);
+            ui.invoke_back();
+            ui.invoke_end_slide();
+            assert_eq!(ui.get_page(), Page::Clock, "{name}: nothing is left below");
+        }
+    }
+}
+
+#[test]
+fn an_alarm_covers_each_page_then_gives_it_back() {
+    let ring = |on: bool| {
+        UiUpdate::AlarmRinging(on.then(|| Ringing {
+            id: "1".to_owned(),
+            sound: RingSound::Server,
+        }))
+    };
+    let mut rung = Vec::new();
+    for (name, page, _) in PAGES {
+        let (ui, model, sink) = alarms_with_sink(name);
+        refresh(&ui, &model, &ring(false));
+        let before = rest(&ui);
+        refresh(&ui, &model, &ring(true));
+        rung.push(rest(&ui));
+        assert!(rung[0] == rung[rung.len() - 1], "{name}: only the alarm");
+        tap(&ui, 360.0, 588.0);
+        assert_eq!(*sink.sent.borrow(), [UiCommand::StopAlarm], "{name}");
+        refresh(&ui, &model, &ring(false));
+        assert_eq!(ui.get_page(), page, "{name}");
+        assert!(rest(&ui) == before, "{name}: as it was");
+    }
 }
 
 #[test]

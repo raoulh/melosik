@@ -1051,9 +1051,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a zone changed over SSH is seen at the next reading of the command only;
   - a switch asked again while a step waits can put the step before the switch-off it needs: the
     step is then refused and told as failed;
-  - an alarm can still be missed, untold, when the clock goes back by more than 10 minutes without
-    the screen and the app then restarts within 10 minutes of the last ring; or when its time falls
-    in the fraction of a second between the step and the message about it;
+  - an alarm can still be missed, untold, in the two cases of
+    [software/alarm.md](software/alarm.md#time-and-rtc). The second one may be closed in the code:
+    `fire_due` moves `checked` before the app is told of the change, up to 1 min later when the
+    network set the clock;
   - a hung clock command is killed, not the children it started (`network on` starts ntpd).
 - Licence notices, left out of SQ-153, before the first published image:
   - the kernel, U-Boot, the Wi-Fi driver and its firmware are built outside Buildroot: `make legal-info`

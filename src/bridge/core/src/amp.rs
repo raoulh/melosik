@@ -5,13 +5,17 @@
 use crate::volume;
 
 /// Control lines of the amplifier board, in their logical sense: `Set(Mute, true)` silences.
-/// They do nothing on a board that does not bring them out, nor on the TAS5756M.
+/// Except the clocks, they do nothing on a board that does not bring them out, nor on the
+/// TAS5756M.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
     /// Supply of the MA12070P power stage.
     Booster,
     Enable,
     Mute,
+    /// BCLK, LRCLK and DATA: held low when off, since a line left high feeds an amplifier
+    /// without supply through its input protections.
+    Clocks,
 }
 
 /// What the control lines are driven to.
@@ -20,6 +24,7 @@ pub struct Lines {
     pub booster: bool,
     pub enable: bool,
     pub mute: bool,
+    pub clocks: bool,
 }
 
 impl Lines {
@@ -28,6 +33,7 @@ impl Lines {
         booster: false,
         enable: false,
         mute: true,
+        clocks: false,
     };
 
     pub fn set(&mut self, line: Line, on: bool) {
@@ -35,6 +41,7 @@ impl Lines {
             Line::Booster => self.booster = on,
             Line::Enable => self.enable = on,
             Line::Mute => self.mute = on,
+            Line::Clocks => self.clocks = on,
         }
     }
 }
@@ -56,10 +63,11 @@ pub enum Amp {
 /// From the safe state to an amplifier that answers on I2C, still muted: the order of the
 /// Linux driver (`ma120x0p.c`) and its delays, except the first one. The amplifier must have
 /// its I2S clocks before it is enabled.
-pub const START: [Op; 8] = [
+pub const START: [Op; 9] = [
     Op::Set(Line::Mute, true),
     Op::Set(Line::Enable, false),
     Op::Set(Line::Booster, false),
+    Op::Set(Line::Clocks, true),
     Op::DelayMs(50),
     Op::Set(Line::Booster, true),
     Op::DelayMs(200),
@@ -70,18 +78,21 @@ pub const START: [Op; 8] = [
 /// Time the supply of the power stage stays off before it may be switched on again.
 pub const BOOSTER_REST_MS: u16 = 200;
 
-/// Back to the safe state, with the rest the supply needs before the next `START`.
-pub const STOP: [Op; 6] = [
+/// Back to the safe state, with the rest the supply needs before the next `START`. The clocks
+/// stop only once the amplifier is muted and disabled, or it would click.
+pub const STOP: [Op; 7] = [
     Op::Set(Line::Mute, true),
     Op::DelayMs(30),
     Op::Set(Line::Enable, false),
+    Op::Set(Line::Clocks, false),
     Op::DelayMs(200),
     Op::Set(Line::Booster, false),
     Op::DelayMs(BOOSTER_REST_MS),
 ];
 
-/// Where `STOP` resumes once a fault has cut the mute and enable lines without a delay.
-pub const STOP_AFTER_CUT: usize = 3;
+/// Where `STOP` resumes once a fault has cut the mute and enable lines, then the clocks,
+/// without a delay.
+pub const STOP_AFTER_CUT: usize = 4;
 
 /// I2C addresses tried at power-up, the ones the Pi overlays use first.
 pub const PROBE: [(Amp, u8); 8] = [
@@ -554,45 +565,49 @@ mod tests {
         v
     }
 
-    fn lines(booster: bool, enable: bool, mute: bool) -> Lines {
+    fn lines(booster: bool, enable: bool, mute: bool, clocks: bool) -> Lines {
         Lines {
             booster,
             enable,
             mute,
+            clocks,
         }
     }
 
     #[test]
     fn start_follows_the_driver() {
         // Whatever the lines were, the sequence goes through the safe state.
-        for before in [Lines::SAFE, lines(true, true, false)] {
+        for before in [Lines::SAFE, lines(true, true, false, false)] {
             assert_eq!(
                 holds(&START, before),
                 [
-                    (lines(false, false, true), 50),
-                    (lines(true, false, true), 200),
-                    (lines(true, true, true), 50),
+                    (lines(false, false, true, true), 50),
+                    (lines(true, false, true, true), 200),
+                    (lines(true, true, true, true), 50),
                 ]
             );
         }
-        assert_eq!(Lines::SAFE, lines(false, false, true));
+        assert_eq!(Lines::SAFE, lines(false, false, true, false));
     }
 
     #[test]
     fn stop_follows_the_driver() {
         assert_eq!(
-            holds(&STOP, lines(true, true, false)),
+            holds(&STOP, lines(true, true, false, true)),
             [
-                (lines(true, true, true), 30),
-                (lines(true, false, true), 200),
+                (lines(true, true, true, true), 30),
+                (lines(true, false, true, false), 200),
                 (Lines::SAFE, 200),
             ]
         );
-        // A cut has already muted then disabled: only the rest of the sequence remains.
-        assert_eq!(STOP[STOP_AFTER_CUT - 1], Op::Set(Line::Enable, false));
+        // A cut has already muted, disabled and stopped the clocks: only the rest remains.
         assert_eq!(
-            holds(&STOP[STOP_AFTER_CUT..], lines(true, false, true)),
-            [(lines(true, false, true), 200), (Lines::SAFE, 200)]
+            STOP[STOP_AFTER_CUT - 2..STOP_AFTER_CUT],
+            [Op::Set(Line::Enable, false), Op::Set(Line::Clocks, false)]
+        );
+        assert_eq!(
+            holds(&STOP[STOP_AFTER_CUT..], lines(true, false, true, false)),
+            [(lines(true, false, true, false), 200), (Lines::SAFE, 200)]
         );
     }
 

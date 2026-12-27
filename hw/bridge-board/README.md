@@ -187,11 +187,16 @@ current is chosen for the smallest pull-up Q1 can hold low.
   little current flows under 3.63 V, even without supply. If that did not hold, R12 limits the
   current to (3 − 0.6 V) / 2.2 k = 1.1 mA.
 - Low: a high-impedance input, so R12 adds nothing to the level.
-- The internal pull-down of the RP2040, on after a reset, loads the pull-up of the amp, whose
-  value is unknown. The firmware must turn it off, and ignore /ERROR while the amp is off:
-  the line then reads low.
-- On the hand-built board the firmware reads the line high, idle and playing. No error was present,
-  so the low level has not been seen.
+- The pull-up of the amp makes this line the sign that the amp is supplied: the firmware keeps the
+  internal pull-down of the RP2040, 50 to 80 kΩ, and starts nothing while the line reads low.
+- That pull-down loads the pull-up of the amp, whose value is unknown. From 3 V, GP10 stays above
+  the 2 V of VIH if it is about 22 kΩ or less: 3 × 50 / (50 + 2.2 + 22) = 2.0 V. **To be measured**:
+  GP10 with the amp on and the firmware running.
+- With an amp off whose dead 3V3 is lifted through R4 and R5, the line should stay near 0.7 V
+  (computed), under the 0.8 V of VIL. **To be measured** too.
+- On the hand-built board a firmware with the internal pull-up reads the line high, idle and
+  playing. It has not been read with the pull-down, and no error was present, so the low level has not
+  been seen.
 
 ### C1 and C2
 
@@ -210,25 +215,33 @@ with the five closed. What that current means for each contact is in
 |---|---|---|---|---|---|
 | Amp on, bridge without USB | 4.2 V, Q1 off | R9 to GND | R11 to GND | I2S: not driven; R4 and R5 leak 0.52 mA at most each into the dead 3V3 | disabled, muted, booster off |
 | Amp on, bridge in reset or in BOOTSEL | 4.2 V, Q1 off | R9 and the RP2040 pull-down | R11 and the RP2040 pull-down | I2S low by the RP2040 pull-downs; SDA and SCL at 3.2 V | disabled, muted, booster off |
-| Amp on, firmware before the start | 4.2 V, GP8 low | GP9 low | GP11 low | bus idle at 3.3 V | disabled, muted, booster off |
+| Amp on, firmware before the start | 4.2 V, GP8 low | GP9 low | GP11 low | I2S low; I2C idle at 3.3 V | disabled, muted, booster off |
 | Amp on, playing | under 0.2 V | 3.0 V | 3.0 V | running | on |
-| USB on, amp off, lines low | 0 V | 0 V | 0 V | R4 and R5: 1.2 mA each | off; 2.4 mA into the amp |
-| USB on, amp off, lines high or running | 0 V | 2.7 mA at most | 2.7 mA at most | 22 mA peak a line, 33 mA on average for the three | off; 42 mA on average into the amp |
+| USB on, amp off, as the firmware leaves the lines | 0 V | 0 V | 0 V | I2S low; R4 and R5: 1.2 mA each | off; 2.4 mA into the amp |
+| USB on, amp off, lines high or running: the scan tool, an older firmware, or for a time after the amp has lost its supply (below) | 0 V | 2.7 mA at most | 2.7 mA at most | 22 mA peak a line, 33 mA on average for the three | off; 42 mA on average into the amp |
 | Bridge not plugged | 4.2 V | 0.2 V read | 0 V read | - | disabled, muted, booster off |
 
 - The last row and the 4.2 V of pin 8 were read on the amp alone. The other levels and currents are
   computed, not read on a board.
-- **Supply order: the amp first, then USB. To stop, USB first, then the amp.** The firmware runs
-  BCLK and LRCLK from its boot, amp there or not: without the amp they push about 22 mA on average
-  into it. The resistors keep the RP2040 under its limit; nothing published says what an unpowered
-  MA12070P accepts on its inputs.
-- The finished radio cannot rely on that order by hand: either the firmware stops the clocks while
-  the amp does not answer, or the supplies are switched in that order. The PCB is the same in both
-  cases.
+- An amp that loses its supply gets the clocks for 10 ms more while it plays, 0.67 s at most during
+  its start; the booster line falls 0.2 s after them. If the bridge is refusing a rate change
+  at that moment: 0.87 s at most for the clocks, 1.14 s for the booster
+  ([every case](../../src/bridge/README.md#supply-sequences)).
+- **Supply order on the bench: the amp first, then USB. To stop, USB first, then the amp.** Clocks
+  running into an amp without supply push about 33 mA on average into it. The resistors keep the
+  RP2040 under its limit; nothing published says what an unpowered MA12070P accepts on its inputs.
+- The finished radio cannot rely on that order by hand. It relies on the firmware, which holds
+  every line low until the amp is seen supplied, and again once it is not
+  ([how](../../src/bridge/README.md#is-the-amp-supplied)). **Not yet checked on the board**: until
+  [the protocol](../../src/bridge/README.md#supplies-in-any-order) has passed, the bench keeps the order
+  and the radio is not used closed.
+- The firmware cannot help R4 and R5: they feed 1.2 mA each into an amp that is off for as long as the
+  USB is there.
 - The dead 3V3 could be fed through R4 and R5 by about 1 mA at 1.15 V at most: too low to start
   the RP2040. **To be measured**: TP6 with the amp on and no USB.
 - Start and stop order, from the Linux `merus-amp` driver: booster, then 200 ms, then /ENABLE,
-  then 50 ms, then /MUTE released; to stop, the reverse.
+  then 50 ms, then /MUTE released; to stop, the reverse. The I2S clocks run from before the booster
+  until /ENABLE is high again.
 
 ## Bill of materials
 
@@ -557,6 +570,7 @@ through the list before a PCB is drawn or another board is built.
 | Housing of J2 in hand: length, thickness; plastic and pins of its header | taken from the TE and Harwin parts | clearance of the plug to the USB cable and to the drawer |
 | Pin 8 to GND through an ammeter, amp on | pull-up unknown | R6 1 kΩ above 6 mA |
 | Pins 10 and 11 to GND, ohmmeter, amp off | pull-downs unknown | R8, R10 if under 4.8 kΩ |
+| Level of GP10 with the amp on and the firmware running | pull-up of /ERROR unknown, against the pull-down of the RP2040 | under 2.0 V: the firmware cannot see that the amp is supplied |
 | Level of pin 11 with GP11 high | the amp plays with these values; threshold unknown | R10 |
 | Continuity from header pin 10 to pin 34 of the MA12070P | mute not proven | the use of GP9 |
 
@@ -592,10 +606,10 @@ steps are for a board just built or rewired.
    (a pull-up of the amp may show some kΩ).
 5. **Amp on, bridge fitted, no USB.** TP9: about 4.2 V. TP10 and TP11: under 0.2 V. TP12: about
    3 V. TP6: under 1.2 V. GP8, on its leg of R6: 0 V. Amp supply current: about 0 A.
-6. **Amp on, then USB with the RP2040 in BOOTSEL.** Same values, TP6 at 3.3 V, TP4 and TP5 at
-   about 3.2 V. The amp stays at 0 A.
-7. **Amp on, then USB with the firmware**, speaker unplugged: TP11 then TP9 change in that order,
-   TP9 falls under 0.2 V, the amp answers at 0x20.
+6. **Amp on, then USB with the RP2040 in BOOTSEL.** Same values, except TP12, loaded by the
+   RP2040: 2.0 V at least. TP6 at 3.3 V, TP4 and TP5 at about 3.2 V. The amp stays at 0 A.
+7. **Amp on, then USB with the firmware**, on a PC, speaker unplugged: TP12 stays above
+   2.0 V, TP11 then TP9 change in that order, TP9 falls under 0.2 V, the amp answers at 0x20.
 
 With a build that leaves GP8, GP9 and GP11 alone, the amp stays disabled.
 

@@ -37,6 +37,9 @@ change compiles nothing.
 `bin/verify` runs its steps side by side on three quarters of the cores and leaves the last
 quarter free: one verify at a time, and count it as four builds. The LMS bench has a quarter for
 itself, but its results are only sure when no other build runs on those cores.
+Measured on 2026-12-27, with other work on the host and no mutants: 26 min 31 s in full, the
+LMS bench being the longest step (26 min 30 s), with at least 24.8 GB of RAM still available;
+20 min 18 s with `--no-bench`, the coverage tests being the longest (20 min 17 s).
 
 No wall-clock measurement is valid under
 load: count events (rendered frames, samples) rather than milliseconds when a test measures

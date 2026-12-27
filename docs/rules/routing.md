@@ -21,8 +21,9 @@ exact tool and its limits are added here through a proposal (`rules/archi.md`).
 
 ## Push and remote repository
 - The remote `origin` (github.com/raoulh/melosik) runs the CI on pull requests, in full when the
-  PC did not verify the commit, and on `main` (D-32, D-58). The session pushes the `sq-<n>-<word>` branches, opens their PRs and merges them
-  (`rules/merge.md`). `main` is never pushed directly.
+  PC did not verify the commit, and on `main` (D-32, D-58). The session pushes the
+  `sq-<n>-<word>` branches, opens their PRs and merges them (`rules/merge.md`). `main` is never
+  pushed directly.
 - **A tag, a force push or a branch outside `sq-*` needs the human's approval.**
 - One approval covers one push, not the next one.
 - Publishing the concept page (artifact) and any parts order: always with the human's

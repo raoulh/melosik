@@ -7,7 +7,7 @@ use std::time::Duration;
 pub const USAGE: &str = "\
 usage: melosik-bench [options]
   --scene NAME         slide, list, grid, clock, queue, menu, fade, bars, sheet, change, tick,
-                       uncover or all (default: all)
+                       uncover, spinner or all (default: all)
   --backend NAME       offscreen (bench platform, no display), linuxkms, winit…
                        (default: Slint's choice)
   --size WxH           window size, offscreen and winit (default: 720x720)
@@ -39,10 +39,11 @@ pub enum Scene {
     Change,
     Tick,
     Uncover,
+    Spinner,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 12] = [
+    pub const ALL: [Scene; 13] = [
         Scene::Slide,
         Scene::List,
         Scene::Grid,
@@ -55,6 +56,7 @@ impl Scene {
         Scene::Change,
         Scene::Tick,
         Scene::Uncover,
+        Scene::Spinner,
     ];
 
     pub fn name(self) -> &'static str {
@@ -71,6 +73,7 @@ impl Scene {
             Scene::Change => "change",
             Scene::Tick => "tick",
             Scene::Uncover => "uncover",
+            Scene::Spinner => "spinner",
         }
     }
 
@@ -89,6 +92,7 @@ impl Scene {
             Scene::Change => 9,
             Scene::Tick => 10,
             Scene::Uncover => 11,
+            Scene::Spinner => 12,
         }
     }
 
@@ -295,7 +299,8 @@ pub fn scene_offset(scene: Scene, t: f32, side: f32, content: f32) -> f32 {
         | Scene::Sheet
         | Scene::Change
         | Scene::Tick
-        | Scene::Uncover => 0.0,
+        | Scene::Uncover
+        | Scene::Spinner => 0.0,
     }
 }
 
@@ -672,11 +677,11 @@ mod tests {
             names,
             [
                 "slide", "list", "grid", "clock", "queue", "menu", "fade", "bars", "sheet",
-                "change", "tick", "uncover"
+                "change", "tick", "uncover", "spinner"
             ]
         );
         let indices: Vec<_> = Scene::ALL.iter().map(|s| s.index()).collect();
-        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     }
 
     #[test]

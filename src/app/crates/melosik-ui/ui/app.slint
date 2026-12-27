@@ -4,7 +4,7 @@ import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_play
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import {
-    ActivityArea, Hold, NetworkIcon, Shield, Veil, VolumeBanner, WheelArea,
+    ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WheelArea,
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import {
@@ -38,6 +38,7 @@ export {
     VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
     NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
+    Spin,
 }
 
 export component AppWindow inherits Window {
@@ -244,6 +245,31 @@ export component AppWindow inherits Window {
             root.preview-unused-s += 1;
             root.touched();
         }
+    }
+    // A timer runs on for hidden elements: every place a spinner can be seen is listed here.
+    property <bool> page-covered: root.menu-open || root.sliding || root.sheet-open
+        || root.editor.open || root.queue-confirm.open || root.playlist-confirm.open;
+    property <bool> keyboard-covers: root.keyboard.open && root.keyboard-page == root.page;
+    property <bool> page-spinner: !root.page-covered && !root.keyboard-covers
+        && ((root.page == Page.now-playing && root.now.state == NowState.loading
+                && !root.now.error-shown)
+            || (root.page == Page.browse && root.browse-data.state == BrowseState.loading
+                && !root.browse-data.banner && !root.browse-head.shown)
+            || (root.page == Page.server && root.server.stage == ServerStage.state
+                && root.server.icon == ServerIcon.spinner)
+            || (root.page == Page.network && root.network.stage == NetworkStage.state
+                && root.network.icon == NetworkIcon.spinner)
+            || (root.page == Page.player-name && root.player-name.stage == NameStage.saving));
+    property <bool> picker-spinner: root.picker-on && root.pick-data.state == BrowseState.loading
+        && !root.pick-data.banner;
+    property <bool> sheet-spinner: root.sheet-open && root.sheet-rise >= 1 && !root.sheet.modes
+        && root.sheet.state == SheetState.waiting;
+    // About a turn a second. Between two steps nothing asks for a frame.
+    Timer {
+        interval: 90ms;
+        running: !Spin.held && !root.asleep && !root.ringing
+            && (root.page-spinner || root.picker-spinner || root.sheet-spinner);
+        triggered => { Spin.step = mod(Spin.step + 1, Spin.steps); }
     }
     changed knob-taken => { root.take-knob(root.knob-taken); }
     in property <bool> ringing;

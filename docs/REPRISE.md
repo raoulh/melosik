@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-26.
+State as of 2026-12-27.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -15,9 +15,12 @@ State as of 2026-12-26.
 - On the bench since 2026-12-25, the Luckfox runs the board image and plays through the bridge and the
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on PoE: a powered USB-C takes the only USB controller from the bridge.
-  Since 2026-12-26 it runs the image `0.1640.0` (main after SQ-124) on slot B; slot A keeps the
-  image of SQ-119 with the kernel of SQ-127, as a way back. Several starts from power off by the
-  human: the screen lights up and the touch works each time.
+  Since 2026-12-27 it runs the image `0.1767.0` (main after SQ-134) on slot A; slot B keeps
+  `0.1640.0` (main after SQ-124), as a way back. Several starts from power off by the human with
+  `0.1640.0`: the screen lights up and the touch works each time. The input of the two top buttons
+  is not wired there and sends presses by itself: until its 820 Ω resistor is fitted, leave
+  `[inputs.snooze]` and `[inputs.standby]` out of the config
+  (`scratch/IMG-main-6c5739d/no-buttons.sh`, lost at each start), or the night Clock never shows.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -223,6 +226,10 @@ State as of 2026-12-26.
   [software/system.md](software/system.md#time).
   Settings is one scrolling list under four titles (SQ-140):
   [software/ui.md](software/ui.md#settings-screen).
+  The spinners turn, and only while they are seen (SQ-132):
+  [software/ui.md](software/ui.md#browse-screen).
+  The app follows the state of its battery and tells its UI, which draws nothing of it yet (SQ-137):
+  [software/architecture.md](software/architecture.md#battery).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -417,6 +424,9 @@ State as of 2026-12-26.
 - SQ-138: the steps of `scratch/SQ-138/notes.md`: zone, network time off, time set by hand, restart,
   then the RTC without power.
 - SQ-140: the steps of `scratch/SQ-140/notes.md`: scroll of the settings, press, network row absent.
+- SQ-132: the steps of `scratch/SQ-132/notes.md`: a list that loads slowly, spinner and slides.
+- SQ-137: the steps of `scratch/SQ-137/notes.md`: charger unplugged and plugged, module removed,
+  loud music on battery.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -565,10 +575,10 @@ State as of 2026-12-26.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: SQ-132 (spinners); then SQ-131 (menu of an item) and SQ-121 (search), one after
-  the other: they change the same files.
+- Code, next: SQ-131 (menu of an item) and SQ-121 (search), one after the other: they change the
+  same files.
 - Code of the rounds 11 to 14, one task each, to write from the SPEC: brightness and night, date and
-  time, About, the battery on screen, the off view. SQ-137 (state of the battery) is in progress.
+  time, About, the battery on screen, the off view.
 - Code of the rounds 12 to 18: the square menu, then the wide layouts, in the order of the last
   table of [SPEC-wide.md](design/ui/SPEC-wide.md); the item menu and the search come first.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.

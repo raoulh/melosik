@@ -528,3 +528,13 @@ fn a_touch_puts_the_cursor_at_the_nearest_gap() {
     assert_eq!(touched(1, 100.0), 13);
     assert_eq!(touched(9, 0.0), 12);
 }
+
+#[test]
+fn a_search_is_sent_once_long_enough_and_without_the_spaces_around_it() {
+    let search = |min_len, text: &str| Keyboard::new(FieldKind::Search { min_len }, text);
+    assert_eq!(search(0, "").press(Key::Send), None, "nothing to search");
+    assert_eq!(search(0, "   ").press(Key::Send), None);
+    assert_eq!(search(3, " \u{e9}t ").press(Key::Send), None, "two letters");
+    let sent = search(3, " \u{e9}t\u{e9} \"x\" ").press(Key::Send);
+    assert_eq!(sent.as_deref(), Some("\u{e9}t\u{e9} \"x\""));
+}

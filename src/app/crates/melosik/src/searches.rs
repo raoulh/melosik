@@ -1,5 +1,5 @@
 //! The last searches of the player: `searches.toml`, apart from the settings so that losing it
-//! costs nothing else. Contract: docs/software/config.md, "Data directory".
+//! costs nothing else. Contract: docs/software/architecture.md, "Persistent data".
 
 use std::path::PathBuf;
 

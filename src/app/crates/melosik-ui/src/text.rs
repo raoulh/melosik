@@ -1299,6 +1299,18 @@ mod tests {
     }
 
     #[test]
+    fn a_count_names_its_result_only_when_it_is_alone() {
+        for (count, name, en, fr) in [
+            (1, Some("Air"), "1 result: Air", "1 résultat\u{a0}: Air"),
+            (1, None, "1 result", "1 résultat"),
+            (4, Some("Air"), "4 results", "4 résultats"),
+        ] {
+            assert_eq!(Lang::En.found(count, name), en);
+            assert_eq!(Lang::Fr.found(count, name), fr);
+        }
+    }
+
+    #[test]
     fn a_past_search_says_its_day_unless_it_is_today() {
         for (day, en, fr) in [
             (SearchDay::Today, "", ""),

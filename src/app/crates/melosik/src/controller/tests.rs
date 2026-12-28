@@ -174,6 +174,10 @@ impl Transport for Lms {
                         "input": {"len": 1, "title": "Cherche\u{301}"},
                     }],
                 }),
+                "artists" => json!({
+                    "count": 1,
+                    "artists_loop": [{"id": 4, "artist": "Nun\u{303}ez"}],
+                }),
                 "trackinfo" => json!({
                     "count": 1,
                     "window": {"text": "Nin\u{303}o"},
@@ -1605,6 +1609,24 @@ fn the_texts_of_an_item_menu_are_composed() {
     composed_item_menu(&mut menu);
     assert_eq!(menu.title.as_deref(), Some("R\u{e9}cents"));
     assert_eq!(menu.entries[0].text, "Ni\u{f1}o");
+}
+
+#[tokio::test]
+async fn the_first_name_found_comes_back_composed() {
+    let rpc = Client::new(Lms::open(), MAC);
+    let request = LmsRequest {
+        ticket: transport(1),
+        action: LmsAction::Found {
+            category: SearchCategory::Artists,
+            words: "nunez".into(),
+        },
+    };
+    let (_, _, result) = run(&rpc, request, Instant::now(), Ok(())).await;
+    let Ok(LmsReply::Found(found)) = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(found.count, 1);
+    assert_eq!(found.first.as_deref(), Some("Nu\u{f1}ez"));
 }
 
 #[tokio::test]

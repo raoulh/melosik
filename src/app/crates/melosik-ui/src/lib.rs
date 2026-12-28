@@ -1463,6 +1463,7 @@ mod tests {
     mod snooze;
     mod spinner;
     mod volume;
+    mod wide;
 
     use settings::{Setting, choice_row, settings_row, settings_row_as_is};
 

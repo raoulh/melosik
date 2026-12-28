@@ -699,3 +699,45 @@ fn nothing_moves_when_the_app_starts() {
         }
     }
 }
+
+/// The movement is that of the square: a wide Clock comes and goes in one frame.
+#[test]
+fn a_wide_clock_goes_off_and_comes_back_at_once() {
+    for size in [(1280, 720), (1024, 600), (800, 480)] {
+        for art in [None, Some(scenes::Art::Warm)] {
+            for (view, _) in WAYS {
+                let mut stage = Stage::sized(other(view), &[], art, size);
+                let before = stage.pixels();
+                stage.turn(view);
+                assert!(!stage.ui.get_powering(), "{size:?} {view:?}");
+                let shown = stage.pixels();
+                assert!(shown != before, "{size:?} {view:?}");
+                assert!(shown == stage.rest(), "{size:?} {view:?}");
+                let expected = Stage::sized(view, &[], art, size).rest();
+                assert!(shown == expected, "{size:?} {view:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_touch_wakes_the_off_view_of_a_wide_screen() {
+    for (width, height) in [(1280, 720), (1024, 600), (800, 480)] {
+        let (w, h) = (width as f32, height as f32);
+        // Both margins, where the menu key and the cards of the wide Clock are, and the square.
+        for place in [
+            (4.0, h / 2.0),
+            (w - 40.0, h / 2.0),
+            (50.0, 30.0),
+            (w / 2.0, h / 2.0),
+        ] {
+            let mut stage = Stage::sized(AmbientView::OffDay, &[], None, (width, height));
+            stage.touch(place);
+            assert_eq!(stage.sink.touches.get(), 1, "{width} {place:?}");
+            assert_eq!(*stage.sink.sent.borrow(), [], "{width} {place:?}");
+            stage.turn(AmbientView::DayClock);
+            assert!(!stage.ui.get_menu_open(), "{width} {place:?}");
+            assert_eq!(stage.ui.get_page(), Page::Clock, "{width} {place:?}");
+        }
+    }
+}

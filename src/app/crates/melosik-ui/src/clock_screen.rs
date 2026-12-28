@@ -3,19 +3,24 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use melosik_core::{ClockField, CommandSink};
+use melosik_core::{ClockField, CommandSink, TimeFormat};
 use slint::ComponentHandle;
 
 use crate::editor::{REPEAT_TICK, Repeat};
 use crate::view::Model;
-use crate::{AppWindow, DateTimeData, TimeField, ZonesData, kept_rows, offer_until_taken, text};
+use crate::{AppWindow, DateTimeData, TimeField, ZonesData, kept_rows, offer_until_taken, written};
 
 /// Gives the list of cities the local time of a zone, or nothing for one that has no rules.
 /// `at` must not touch the model: the window asks while it lays a page out.
 pub fn wire_zone_times(ui: &AppWindow, at: impl Fn(&str) -> Option<(u8, u8)> + 'static) {
-    ui.on_zone_time(move |zone, _| {
+    ui.on_zone_time(move |zone, _, twelve| {
+        let format = if twelve {
+            TimeFormat::H12
+        } else {
+            TimeFormat::H24
+        };
         at(&zone)
-            .map(|(hour, minute)| text::clock_time(hour, minute))
+            .map(|(hour, minute)| written::clock_time(format, hour, minute).to_string())
             .unwrap_or_default()
             .into()
     });

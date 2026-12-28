@@ -77,7 +77,7 @@ impl Square {
 fn plain_menus() -> Vec<scenes::Scene> {
     let mut menus = scenes::all();
     menus.retain(|s| s.menu && s.finger.is_none() && !s.model.volume_shown(s.at));
-    menus.retain(|s| !s.model.ringing());
+    menus.retain(|s| !s.model.ringing() && !s.model.track_error_view(s.at).open);
     for scene in &mut menus {
         scene.art = None;
     }
@@ -314,7 +314,7 @@ fn a_closed_menu_draws_nothing() {
     render_capture(&ui, 720, 720).unwrap();
     render_capture(&ui, 720, 720).unwrap();
     ui.set_menu_clock(MenuClock {
-        time: "23:59".into(),
+        time: crate::written::clock_time(melosik_core::TimeFormat::H24, 23, 59),
         ..Default::default()
     });
     ui.set_menu_now(MenuNow {

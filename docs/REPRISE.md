@@ -274,6 +274,13 @@ State as of 2026-12-28.
   gives a clock command: [software/ui.md](software/ui.md).
   The off view turns into the Clock and back (SQ-145): the time moves in five sizes, the cards rise,
   400 ms to wake and 250 ms to turn off: [software/ui.md](software/ui.md).
+  A Wi-Fi that stays joined but no longer carries anything is joined again by itself (SQ-167): the
+  gateway is asked every 10 s, and a silence of 30 to 45 s is enough. The cause of the silence, met
+  four times on 2026-12-28, is not known yet.
+  The board lets the address of a pulled cable go within five seconds, and keeps the logs of its
+  last starts in `/data/log/` (SQ-173).
+  Times are written in 24 h or in 12 h, and dates in four ways, at the choice of the user (SQ-150).
+  A track that LMS cannot open is told on the screen, with its title (SQ-171).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -490,6 +497,13 @@ State as of 2026-12-28.
 - SQ-142: zone, network time and clock set from the screen, steps of `scratch/SQ-142/notes.md`.
 - SQ-145: the wake by eye and by the bench scene `power`, steps of `scratch/SQ-145/notes.md`.
 - SQ-170: the new speaker ring printed and put on the speaker, steps of `scratch/SQ-170/notes.md`.
+- SQ-167: the steps of `scratch/SQ-167/notes.md`: an artificial silence, the router off for five
+  minutes, the cable unplugged with a radio playing, the CPU taken by the supervisor.
+- SQ-173: the steps of `scratch/SQ-173/notes.md`: the cable pulled and plugged with a radio
+  playing, the logs read after a restart and after a power cut.
+- SQ-150: the short protocol of `scratch/SQ-150/notes.md`: 12 h then 24 h, one date format, an alarm
+  set in 12 h, the settings kept across a restart.
+- SQ-171: `scratch/SQ-171/notes.md`: a deleted file in a queue, the message read on the screen.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -639,11 +653,15 @@ State as of 2026-12-28.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the scale of the battery (SQ-164), the time formats (SQ-150), a track LMS
-  cannot open (SQ-171), the Wi-Fi that comes back by itself (SQ-167), the wired link and the kept
-  logs (SQ-173). Hardware, in progress: the light sensor (SQ-172).
-- Wide screens: the Clock is done (SQ-151); the off view and the ringing (SQ-152), then the other
-  pages, in the order of the last table of [SPEC-wide.md](design/ui/SPEC-wide.md).
+- Code, in progress: the scale of the battery (SQ-164), the direction of the knob and its steps per
+  detent (SQ-179). The light sensor received is checked against its printed slot and its wiring is
+  written (SQ-172): a dry fit comes first. The cells of the battery module are not held: one came
+  out on the bench and cut everything, SQ-178 proposes a pad, for the human to approve.
+- Wide screens: the Clock is done (SQ-151) and validated by the human on the PC on 2026-12-28. In
+  progress: the off view and the ringing (SQ-152), Now playing (SQ-174), the lists (SQ-175), the
+  menu (SQ-177) and the settings (SQ-176), then the other pages, in the order of the last table of
+  [SPEC-wide.md](design/ui/SPEC-wide.md). They are developed and reviewed apart, then gathered in
+  one PR, as the human chose, to spend one verification on all.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

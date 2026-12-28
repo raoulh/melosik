@@ -1,10 +1,12 @@
 import { Theme } from "theme.slint";
 import { BatteryLine, BatteryLook, BatteryMark } from "battery.slint";
 import { BatteryBanner, BatteryPageBanner } from "battery_banner.slint";
+import { TrackErrorBanner, TrackErrorData } from "track_error.slint";
 import { ClockData, ClockPage, PlayCard, PlayData } from "clock.slint";
 import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_playing.slint";
 import { MenuClock, MenuData, MenuNow, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
+import { WrittenTime } from "written_time.slint";
 import {
     ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WakeArea, WheelArea,
 } from "components.slint";
@@ -15,7 +17,7 @@ import {
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
 import { BatteryLevelData, BatteryLevelPage, IdleData, IdlePage, LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
-import { CitiesData, CitiesPage, DateTimeData, DateTimePage, DeviceTime, SetClockPage, TimeField, TimeZonePage, ZonesData } from "date_time.slint";
+import { CitiesData, CitiesPage, DateFormatData, DateFormatPage, DateTimeData, DateTimePage, DeviceTime, SetClockPage, TimeField, TimeZonePage, ZonesData } from "date_time.slint";
 import { NightClock, NightColors, NightData, NightPreviewData, NightPreviewPage, NightThemeData, NightThemePage, NightTint } from "night.slint";
 import { OffClock, OffData } from "off.slint";
 import { PowerCurve, PowerFrame, PowerMotion, PowerWay } from "power_motion.slint";
@@ -49,11 +51,11 @@ export {
     VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
     NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
-    CitiesData, DateTimeData, DeviceTime, TimeField, ZonesData,
+    CitiesData, DateFormatData, DateTimeData, DeviceTime, TimeField, WrittenTime, ZonesData,
     AboutData, AboutLine, InfoData, InfoPair, LicenceRow, LicencesData, LicenceText,
     BrightnessData, LevelData, NightChoice, NightPageData,
     PowerCurve, PowerFrame, PowerWay,
-    Spin, BatteryBanner, BatteryLevelData, BatteryLine, BatteryLook, BatteryMark,
+    Spin, TrackErrorData, BatteryBanner, BatteryLevelData, BatteryLine, BatteryLook, BatteryMark,
 }
 
 export component AppWindow inherits Window {
@@ -182,6 +184,7 @@ export component AppWindow inherits Window {
     in property <IdleData> idle;
     in property <BatteryLevelData> battery-level;
     in property <BatteryBanner> battery-banner;
+    in property <TrackErrorData> track-error;
     in property <NightThemeData> night-theme;
     in property <NightPreviewData> night-preview;
     // The night clock covers the pages.
@@ -193,6 +196,10 @@ export component AppWindow inherits Window {
     in property <OffData> off-data;
     // A Clock covers the pages: that of the night, or that of the player turned off.
     out property <bool> covered: root.asleep || root.off || root.power-moves;
+    // Not over what is being asked, typed or previewed.
+    property <bool> banner-fits: !root.covered && !root.ringing && !root.keyboard.open
+        && !root.confirm.open && !root.queue-confirm.open && !root.playlist-confirm.open
+        && !root.night-page.sheet && root.page != Page.night-preview;
     // The off view turns into the Clock, or back: `power-at` goes from 0 to 1 at an even pace.
     // It stands for the time, so that a late frame skips what it missed.
     out property <PowerWay> power-way;
@@ -319,6 +326,7 @@ export component AppWindow inherits Window {
     property <int> brightness-asks: root.brightness.asks;
     changed brightness-asks => { root.brightness-flush(); }
     in property <DateTimeData> date-time;
+    in property <DateFormatData> date-format;
     in property <ZonesData> zones;
     in property <CitiesData> cities;
     in property <DeviceTime> device-time;
@@ -326,8 +334,9 @@ export component AppWindow inherits Window {
     in-out property <length> cities-scroll;
     property <bool> clock-page: root.page == Page.date-time || root.page == Page.time-zone
         || root.page == Page.zone-cities || root.page == Page.set-clock;
-    // The device can no longer set its clock: these pages are gone.
-    property <bool> clock-lost: root.clock-page && !root.date-time.offered;
+    // The device can no longer set its clock: these pages are gone, the formats stay.
+    property <bool> clock-lost: root.clock-page && root.page != Page.date-time
+        && !root.date-time.offered;
     changed clock-lost => {
         if (self.clock-lost) {
             root.open(Page.settings);
@@ -344,7 +353,7 @@ export component AppWindow inherits Window {
     // Whether the device is read for these pages. Kept on the frames of a slide.
     property <bool> clock-asked;
     property <bool> clock-watch: root.covered || root.ringing ? false
-        : root.sliding ? root.clock-asked : root.clock-page;
+        : root.sliding ? root.clock-asked : root.clock-page && root.date-time.offered;
     changed clock-watch => {
         if (root.clock-watch != root.clock-asked) {
             root.clock-asked = root.clock-watch;
@@ -501,7 +510,11 @@ export component AppWindow inherits Window {
     // As `editor-press`; `editor-release` lets the key go.
     callback night-press(int, int);
     callback choose-battery-level(int);
+    // 12 hours when true.
+    callback choose-time-format(bool);
+    callback choose-date-format(int);
     callback close-battery-banner;
+    callback close-track-error;
     callback open-licence(int);
     callback choose-night-theme(NightTint);
     callback preview-night-theme(NightTint);
@@ -563,8 +576,8 @@ export component AppWindow inherits Window {
     callback clock-press(TimeField, bool);
     callback clock-release;
     // The local time of a zone by its name. The second text is the date and time shown: it only
-    // has the first one asked again when the minute turns.
-    pure callback zone-time(string, string) -> string;
+    // has the first one asked again when the minute turns. Written in 12 hours when true.
+    pure callback zone-time(string, string, bool) -> string;
     callback open-playing;
     callback toggle;
     callback previous;
@@ -762,7 +775,7 @@ export component AppWindow inherits Window {
                         ? Page.now-playing : Page.clock);
                 }
                 Rectangle {
-                    ClockPage {
+                    clock-view := ClockPage {
                         visible: root.seen(Page.clock);
                         x: root.x-of(Page.clock);
                         width: root.w-of(Page.clock);
@@ -993,6 +1006,19 @@ export component AppWindow inherits Window {
                 }
                 toggle-network => { root.toggle-network-time(); }
                 open-set => { root.open(Page.set-clock); }
+                choose-time(twelve) => { root.choose-time-format(twelve); }
+                open-date => { root.open(Page.date-format); }
+            }
+            if root.holds(Page.date-format): DateFormatPage {
+                visible: root.seen(Page.date-format);
+                x: root.x-of(Page.date-format);
+                width: root.side;
+                height: root.side;
+                data: root.date-format;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose(i) => { root.choose-date-format(i); }
             }
             if root.holds(Page.time-zone): TimeZonePage {
                 visible: root.seen(Page.time-zone);
@@ -1004,7 +1030,8 @@ export component AppWindow inherits Window {
                 busy: root.date-time.busy;
                 minute: root.device-time.line;
                 scroll <=> root.zones-scroll;
-                zone-time(zone, minute) => { root.zone-time(zone, minute) }
+                twelve: root.date-time.twelve;
+                zone-time(zone, minute, twelve) => { root.zone-time(zone, minute, twelve) }
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
@@ -1026,7 +1053,8 @@ export component AppWindow inherits Window {
                 busy: root.date-time.busy;
                 minute: root.device-time.line;
                 scroll <=> root.cities-scroll;
-                zone-time(zone, minute) => { root.zone-time(zone, minute) }
+                twelve: root.date-time.twelve;
+                zone-time(zone, minute, twelve) => { root.zone-time(zone, minute, twelve) }
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
@@ -1042,6 +1070,7 @@ export component AppWindow inherits Window {
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
+                battery: root.battery-banner.open ? root.battery-banner.title : "";
                 press(field, up) => { root.clock-press(field, up); }
                 release => { root.clock-release(); }
             }
@@ -1376,16 +1405,24 @@ export component AppWindow inherits Window {
                 width: root.view-w;
                 height: root.side;
             }
-            // The Clock has its own. Nor over what is being asked, typed or previewed.
+            // The Clock has its own, the header says it where the keys fill the page.
             if root.battery-banner.open && (root.page != Page.clock || root.menu-open)
-                && !root.covered && !root.ringing && !root.keyboard.open && !root.confirm.open
-                && !root.queue-confirm.open && !root.playlist-confirm.open
-                && !root.night-page.sheet
-                && root.page != Page.night-preview: BatteryPageBanner {
+                && root.banner-fits && root.page != Page.set-clock
+                && !root.track-error.open: BatteryPageBanner {
                 x: root.pad + Theme.gap;
                 width: root.side - 2 * Theme.gap;
                 data: root.battery-banner;
                 clicked => { root.close-battery-banner(); }
+            }
+            // The toast comes first: it answers what was just touched.
+            if root.track-error.open && root.banner-fits && root.toast-shade <= 0: TrackErrorBanner {
+                // The menu and the editor are squares over the Clock.
+                column: clock-view.wide && root.page == Page.clock && !root.menu-open
+                    && !root.editor.open;
+                x: self.column ? Theme.gap : root.pad + Theme.gap;
+                width: (self.column ? clock-view.clock-w : root.side) - 2 * Theme.gap;
+                data: root.track-error;
+                clicked => { root.close-track-error(); }
             }
             // The veil stands still, only the opaque sheet moves.
             if root.sheet-open || root.sheet-rise > 0: Rectangle {

@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BigTime, Digits, TimeSize, WrittenTime } from "written_time.slint";
 import {
     Banner,
     DownIcon,
@@ -27,8 +28,7 @@ export struct EditorData {
     ok-enabled: bool,
     // False while OK waits for its answer: the time and the days stay what was sent.
     editable: bool,
-    hour: string,
-    minute: string,
+    time: WrittenTime,
     days-label: string,
     days: [DayPill],
     source: string,
@@ -43,7 +43,6 @@ export struct EditorData {
 
 // The ▲ key, the value and the ▼ key of one time field.
 component TimeColumn inherits Rectangle {
-    in property <string> value;
     in property <bool> editable;
     callback press(int);
     callback release;
@@ -68,19 +67,7 @@ component TimeColumn inherits Rectangle {
             height: Theme.ic;
         }
     }
-    Text {
-        x: 0;
-        y: Theme.ed-num-y;
-        width: Theme.ed-col-w;
-        height: Theme.ed-num-h;
-        text: root.value;
-        color: Theme.fg;
-        font-family: "Cantarell Digits";
-        font-size: Theme.fs-digits;
-        font-weight: 600;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
+    @children
     RepeatTap {
         x: 0;
         y: Theme.ed-down-y;
@@ -143,7 +130,6 @@ export component EditorScreen inherits Rectangle {
         x: Theme.ed-col-h-x;
         y: 0;
         height: parent.height;
-        value: root.data.hour;
         editable: root.data.editable;
         press(delta) => {
             root.press(0, delta);
@@ -151,18 +137,36 @@ export component EditorScreen inherits Rectangle {
         release => {
             root.release();
         }
+        BigTime {
+            y: Theme.ed-num-y;
+            height: Theme.ed-num-h;
+            time: root.data.time;
+            size: TimeSize.editor;
+            hour-only: true;
+        }
     }
     TimeColumn {
         x: Theme.ed-col-m-x;
         y: 0;
         height: parent.height;
-        value: root.data.minute;
         editable: root.data.editable;
         press(delta) => {
             root.press(1, delta);
         }
         release => {
             root.release();
+        }
+        Text {
+            y: Theme.ed-num-y;
+            width: parent.width;
+            height: Theme.ed-num-h;
+            text: Digits.two(root.data.time.minute);
+            color: Theme.fg;
+            font-family: "Cantarell Digits";
+            font-size: Theme.fs-digits;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
     Text {

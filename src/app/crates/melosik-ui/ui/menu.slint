@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import { Page } from "page.slint";
 import { PlayCard } from "clock.slint";
 import {
@@ -32,7 +33,7 @@ export struct MenuData {
 // Apart from the rest of the menu, as `MenuNow`: a struct that changes draws every text read
 // from it again, and the minute changes only these two.
 export struct MenuClock {
-    time: string,
+    time: WrittenTime,
     date: string,
 }
 
@@ -65,25 +66,26 @@ component ClockTile inherits MenuTile {
         spacing: Theme.mn-clock-gap;
         padding-left: Theme.mn-pad;
         padding-right: Theme.mn-pad;
-        Text {
+        BigTime {
             height: Theme.mn-lh-time;
-            text: root.data.time;
-            color: Theme.fg;
-            font-family: Theme.mn-time-family;
-            font-size: Theme.fs-mn-time;
-            font-weight: 600;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+            time: root.data.time;
+            size: TimeSize.menu;
         }
-        Text {
+        Rectangle {
             height: Theme.mn-lh-line;
-            text: root.data.date;
-            color: Theme.fg-dim;
-            font-size: Theme.fs-body;
-            font-weight: 300;
-            overflow: elide;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+            // "Wednesday, September 30" takes the padding too.
+            Text {
+                x: (parent.width - self.width) / 2;
+                width: clamp(self.preferred-width, parent.width, parent.width + 2 * Theme.mn-pad);
+                height: parent.height;
+                text: root.data.date;
+                color: Theme.fg-dim;
+                font-size: Theme.fs-body;
+                font-weight: 300;
+                overflow: elide;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
         }
         Text {
             height: Theme.lh-state;

@@ -8,6 +8,7 @@ import { PowerFrame, PowerMotion } from "../../../crates/melosik-ui/ui/power_mot
 import { Sheet, SheetChoice, SheetIcon, SheetState } from "../../../crates/melosik-ui/ui/sheet.slint";
 import { Spin, Spinner } from "../../../crates/melosik-ui/ui/components.slint";
 import { Theme as UiTheme } from "../../../crates/melosik-ui/ui/theme.slint";
+import { WrittenTime } from "../../../crates/melosik-ui/ui/written_time.slint";
 
 export {
     MenuClock, MenuData, MenuNow, NowData, NowState, PlayCard, PowerFrame, TimeData, TrackData, UiTheme, Spin,
@@ -265,7 +266,7 @@ export component Bench inherits Window {
     // Square of the SPEC layout, centered when the screen is not square.
     in property <length> side: 720px;
     in property <bool> wide;
-    in property <string> tick-time;
+    in property <WrittenTime> tick-time;
     in property <image> backdrop;
     in property <image> cover;
     in property <[Row]> rows;
@@ -298,16 +299,16 @@ export component Bench inherits Window {
     in property <PowerFrame> power-frame;
     in property <image> card-cover;
     property <OffData> off-data: {
-        time: "07:30",
+        time: { hour: "07", minute: 30 },
         date: root.date,
         alarm: "Réveil demain à 7:30",
     };
     property <ClockData> clock-data: {
-        time: root.wide && root.scene == 10 ? root.tick-time : "07:30",
+        time: root.wide && root.scene == 10 ? root.tick-time : { hour: "07", minute: 30 },
         date: root.date,
         alarm-key: "Réveil",
         has-alarm: true,
-        alarm-time: "7:30",
+        alarm-time: { hour: "7", minute: 30 },
         alarm-label: "Demain",
         play-key: "Lecture",
     };

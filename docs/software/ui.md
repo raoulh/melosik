@@ -1576,7 +1576,7 @@ after each change; the file and its rules are in
 | Network and server | Network | name of the Wi-Fi network with its level, "Wired" with a cable, "Not connected" otherwise; no row when the config describes no network | opens the [Network](#network) page |
 | | LMS server | configured or chosen host and port, else the address joined; "Server unreachable" while the server does not answer, "No server found" while there is none; a lock when the options or the config gave it | opens the [LMS server](#lms-server) page |
 | | Player | name of the player, renamed by LMS included; "Kitchen · Saved" for 4 s after a rename; a lock when `-n` gave it | opens the [Player name](#player-name) page |
-| Device | Date and time | the zone of the device; no row without `system.clock_command` | opens the [Date and time](#date-and-time) page |
+| Device | Date and time | the zone of the device and the format of the time; the format alone without `system.clock_command` | opens the [Date and time](#date-and-time) page |
 | | Language | the language in its own words | opens the Language page |
 | | About | "Version, credits" | opens the [About](#about) page |
 
@@ -1851,15 +1851,16 @@ When the night starts, and what it looks like. The model is `view/night.rs`.
 
 ### Date and time
 
-Four pages in `melosik-ui/ui/date_time.slint`: Date and time, Time zone, the cities of a region,
-Set date and time. The model is `view/clock.rs`, the wiring `clock_screen.rs`. Behind them:
-[Time settings and time zone](architecture.md#time-settings-and-time-zone).
+Five pages in `melosik-ui/ui/date_time.slint`: Date and time, Time zone, the cities of a region,
+Set date and time, Date format. The model is `view/clock.rs`, the wiring `clock_screen.rs`.
+Behind them: [Time settings and time zone](architecture.md#time-settings-and-time-zone).
 
 - **They show what the device answered** (`ClockSettings`), never what was asked. A change waits
   for `ClockSettings::changes` to move; until then its row is inert, the switch and the mark stay
   where they are, and no other change is taken.
-- **They exist only with a clock command.** When the device tells it has none while a page shows,
-  the page gives way to Settings.
+- **Time zone, its cities and Set date and time exist only with a clock command.** When the device
+  tells it has none while one of them shows, it gives way to Settings. Date and time keeps its two
+  rows of formats, which are settings of the app.
 - **The device is read as long as one of them shows** (`clock-watch` of `AppWindow`), and no more
   once left, by a key, a ring or the standby. Going from one to the next stops nothing.
 - **Retries**: the start and the end of the reading, the zone and the switch are offered to the
@@ -1880,6 +1881,23 @@ Set date and time. The model is `view/clock.rs`, the wiring `clock_screen.rs`. B
   repeat is one `ClockCommand::Step`. It ends when the finger leaves, when the page closes and when
   an alarm rings. The page closes when the network sets the time again. A step can pass the time
   of an alarm, which then rings over the page.
+
+### Written times and dates
+
+The formats are in `SettingsView` (`TimeFormat`, `DateFormat`). A change is a `SettingChange`; its
+answer rewrites every page, the night and off views included. `date_format` is `None` until the
+user chooses: a change of language then changes the order of the date too.
+
+- **One type for a time**: `clock_time` (`melosik-ui/src/written.rs`) gives a `WrittenTime`: hour,
+  minute, suffix. Every page takes it whole. The texts join its parts with a no-break space;
+  `BigTime` (`ui/written_time.slint`) draws them at two sizes. A page cannot lose the suffix: it
+  has no field for the digits alone.
+- **`BigTime` in 12 h** puts each digit of the minutes in a cell as wide as a "0", because the
+  digits of Cantarell are not all as wide. In 24 h it is one text, as the mockups draw it.
+- **A new size of `BigTime`** needs a font subset with "A", "M" and "P" at the size of its suffix
+  (`build.rs`); the tests look for the glyphs and measure "12:58 PM" in its box at every size.
+- **The hour of an editor stays 0 to 23** in its model and in what it saves; only its writing
+  changes.
 
 ### Night theme preview
 
@@ -2195,6 +2213,40 @@ due within 24 hours, "Plug in the device" otherwise.
 - On the off view it takes no touch of its own: a touch there turns the player on, as anywhere else.
 
 The light on a low battery is in [Night mode](#night-mode).
+
+### Track error
+
+LMS says that it cannot open a track ([lms.md](lms.md#tracks-lms-cannot-open)), the UI shows it in its
+own words (`melosik-ui/src/view/track_error.rs`, `ui/track_error.slint`; SPEC, "A track LMS cannot
+play"). `UiUpdate::TrackError` holds the title, or none.
+
+LMS opens the next track while the current one still plays. The error therefore comes minutes before
+the music stops, if it stops at all. The model keeps it, and what played when it came:
+
+| What LMS reports then | Banner |
+|---|---|
+| nothing plays when the error comes | stays |
+| still the track that played | 5 s |
+| stopped on the track of the error | shows again, and stays |
+| stopped on the track that played: somebody stopped it | 5 s, the error no longer counts |
+| another track plays | 5 s from the error, or gone if it stayed; no later stop shows it again |
+| the queue is empty, or another server | gone |
+
+- A queue that ends goes back to its first track, stopped. That track may be the one that failed: the
+  stop is then no news of it, since other tracks have played.
+- LMS names the track in the title format of its settings, which may add the artist or the number.
+  A stop on another track than the one that played counts when the text of the error holds the title
+  of that track. A radio whose status shows its programme and not its name is not recognised: its
+  banner leaves after 5 s.
+- A touch closes the banner and forgets the error: closed while the music still plays, it does not
+  come back at the stop.
+- The banner is a `Banner` on a `Tap`, at the place of a toast and of `BatteryPageBanner`. It waits
+  for the toast to leave, and hides the low battery meanwhile. Unlike that one it shows on the Clock.
+  In the wide layout it stays in the square. The wide form of the Clock is the exception: there it has
+  the place of "No network", in the column of the time, clear of the cards. It covers that banner whole
+  until it closes.
+- The timer that turns an idle screen off does not know the banner. The model keeps the error
+  behind the off view, which draws none of it.
 
 ## Planned SPEC to Slint mapping
 

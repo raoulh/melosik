@@ -403,8 +403,15 @@ pub fn elapsed_text(seconds: u32) -> String {
 
 /// Text of the clock at `t` seconds: it changes once a minute, like the real clock.
 pub fn clock_text(t: Duration) -> String {
+    let (hour, minute) = clock_digits(t);
+    format!("{hour}:{minute:02}")
+}
+
+/// The hour as the Clock writes it, and the minute.
+pub fn clock_digits(t: Duration) -> (String, i32) {
     let minutes = 7 * 60 + 30 + t.as_secs() / 60;
-    format!("{:02}:{:02}", (minutes / 60) % 24, minutes % 60)
+    let hour = format!("{:02}", (minutes / 60) % 24);
+    (hour, (minutes % 60) as i32)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -799,6 +806,7 @@ mod tests {
         assert_eq!(clock_text(Duration::from_secs(60)), "07:31");
         assert_eq!(clock_text(Duration::from_secs(30 * 60)), "08:00");
         assert_eq!(clock_text(Duration::from_secs(17 * 3600)), "00:30");
+        assert_eq!(clock_digits(Duration::from_secs(90 * 60)), ("09".into(), 0));
     }
 
     #[test]

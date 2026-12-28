@@ -33,22 +33,28 @@ def plinth_bosses():
 
 
 def light_roof(outer):
-    """Underside of the wall above the light sensor, on which its board lies."""
-    return controls.surface(outer, d.LIGHT_BOARD["x"], d.LIGHT_BOARD["y"]) - d.E
+    """Underside of the wall above the light sensor: top of the slot of its board."""
+    return controls.surface(outer, LIGHT["x"], LIGHT["y"]) - d.E
 
 
 def light_seat(outer):
     """(added, removed): two grooves along Y, in which the board slides from the rear. The left one
     is in the material above the chamber."""
-    b, g, t = d.LIGHT_BOARD, LIGHT_SEAT, LIGHT_SEAT["lip_t"]
+    g, t = LIGHT_SEAT, LIGHT_SEAT["lip_t"]
     roof = light_roof(outer)
-    x0, x1 = b["x"] - b["w"] / 2 - g["play"], b["x"] + b["w"] / 2 + g["play"]
-    front, rear = b["y0"] - g["play"], b["y0"] + b["l"]
-    low = roof - b["t"] - g["play"]
+    x0, x1 = LIGHT["x"] - g["w"] / 2, LIGHT["x"] + g["w"] / 2
+    front, rear = g["y0"], g["y1"]
+    low = roof - g["h"]
     right = x1 + g["wall"]
     rail = prism_x([(front - t - roof + low - t, roof + 1), (front - t, low - t), (rear, low - t), (rear, roof + 1)],
                    x1 - g["lip"], right)
     return rail, box(x0, x1, front, FAR, low, roof)
+
+
+def light_relief(outer):
+    """What the sandpaper takes from the roof of the slot."""
+    r, roof = LIGHT_RELIEF, light_roof(outer)
+    return box(r["x0"], r["x1"], r["y0"], FAR, roof - 1, roof + r["depth"])
 
 
 def fixings(outer):

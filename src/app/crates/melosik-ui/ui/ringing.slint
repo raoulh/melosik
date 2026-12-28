@@ -1,9 +1,10 @@
 import { Theme } from "theme.slint";
+import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import { AlarmIcon, MoonIcon, Shield, StopIcon, Tap } from "components.slint";
 
 export struct RingingData {
     header: string,
-    time: string,
+    time: WrittenTime,
     snooze: string,
     snooze-detail: string,
     stop: string,
@@ -87,18 +88,13 @@ export component RingingScreen inherits Rectangle {
             overflow: elide;
         }
     }
-    Text {
+    BigTime {
         y: Theme.rg-time-top;
         width: parent.width;
         height: Theme.ck-time-h;
-        text: root.data.time;
-        color: root.night ? root.tint : Theme.fg;
-        font-family: Theme.clock-family;
-        font-size: Theme.fs-clock;
-        font-weight: 600;
-        letter-spacing: Theme.clock-spacing;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        time: root.data.time;
+        size: TimeSize.ringing;
+        ink: root.night ? root.tint : Theme.fg;
     }
     RingBlock {
         wide: root.wide;

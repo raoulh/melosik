@@ -44,6 +44,10 @@ export global Theme {
     out property <length> lh-title: 42px * scale;
     out property <length> lh-state: 44px * scale;
     out property <length> clock-spacing: -2px * scale;
+    // "AM" or "PM" after the digits of a Clock, drawn from a glyph subset of build.rs.
+    out property <length> fs-suffix: 48px * scale;
+    // The space before it, a part of its font size.
+    out property <float> suffix-gap: 0.25;
 
     // Page slide. A fixed motion: there is no reduced-motion setting yet.
     out property <duration> slide-time: 250ms;
@@ -651,6 +655,12 @@ export global Theme {
     out property <length> dt-row-lbl-w: 580px * scale;
     out property <length> dt-zone-lbl-w: 420px * scale;
     out property <length> dt-sw-y: 4px * scale;
+    out property <length> dt-format-lbl-w: 300px * scale;
+    out property <length> dt-format-x: 424px * scale;
+    out property <length> dt-format-x2: 562px * scale;
+    out property <length> dt-format-w: 130px * scale;
+    out property <length> dt-note-y: 520px * scale;
+    out property <length> dt-note-w: 656px * scale;
     out property <length> dt-mark-r: 28px * scale;
     out property <length> dt-time-r: 88px * scale;
     out property <length> dt-time-w: 160px * scale;

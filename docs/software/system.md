@@ -194,6 +194,22 @@ board. The kernel times count from its first line.
 Ethernet and 2.4 GHz Wi-Fi. Wi-Fi setup from the UI, stored on /data. Time from NTP when the
 network is there, RTC otherwise ([Time](#time)). SSH access only in development images.
 
+- `S40network` leaves `/usr/libexec/melosik/cable-watch` in the background for `eth0`. It reads
+  `carrier` once a second: the image has neither `ifplugd` nor `ip monitor`.
+  - when it starts, it releases the address, routes and DNS servers of `eth0`: after a stop or a
+    killed watcher, nothing says whether the cable stayed;
+  - with a cable it starts `udhcpc`, once the link has stayed one look without moving; without one
+    nothing is asked nor logged. A cable that keeps bouncing is released once and asks nothing
+    until it has held for one look;
+  - when the cable is pulled it ends the client and runs the `deconfig` of its script, since
+    `udhcpc` killed leaves the address, the routes and the DNS servers. Those of `wlan0` stay;
+  - a cable pulled and plugged back between two looks shows in `carrier_changes`, and the
+    address is asked again: the cable may have moved to another network;
+  - each change is one line in the log, under `melosik-net`.
+
+  A `udhcpc` that dies by itself is an accepted limit: it is not started again before the cable is
+  pulled, and its address stays until then.
+
 - The app joins and forgets networks through the control socket of `wpa_supplicant`,
   `/run/wpa_supplicant/wlan0`, set as `network.wpa_socket` in the board config
   ([architecture.md](architecture.md#network-service)). `update_config=1` in
@@ -218,6 +234,28 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     DHCP client is told of the network joined, changed or not;
   - a DHCP client gone while a network is joined is started again;
   - while the daemon keeps failing, the two clients are not looked at.
+- The link can stay joined while nothing sent leaves the chip any more, with no disconnect
+  event. So every other round the supervisor, while a network is joined, asks the Wi-Fi default
+  gateway with `arping` (2 s; each command of the probe is cut after 3 s):
+  - when the gateway is silent, the first other IPv4 neighbour of `wlan0` that the kernel holds
+    `REACHABLE` is asked too, and the probe fails unless it answers. The state alone is no
+    proof: a connection in another Wi-Fi traffic class can keep it while ordinary traffic is
+    mute. Three failures in a row ask `wpa_cli reassociate`, about 30 to 45 s after the link
+    falls silent;
+  - a gateway that never answered is no proof: some ignore such requests. The proof holds for
+    one address on one network. A new gateway protects nothing until it answers, normally at
+    the next probe;
+  - without a default route through `wlan0`, once a gateway has answered on the network joined,
+    the neighbour alone decides: the DHCP client drops the route with the address when a renewal
+    gets no reply, but a server of the network may still answer when no router is handed out any
+    more. Before any answer nothing is probed;
+  - the next attempt waits 1 min, then twice as long each time, 10 min at most; an answer of
+    the gateway starts over;
+  - the log tells the first attempt of a series, then the answer that ends it with how long the
+    silence lasted;
+  - a router that is off behind a separate access point cannot be told from a mute chip when no
+    other neighbour answers: the network is joined again, and the address can be lost until the
+    router is back.
 - Nothing restarts the supervisor. Without it Wi-Fi goes on, but a program that ends is not
   started again until the next boot or `/etc/init.d/S41wifi start`, which first stops what the
   dead supervisor left.
@@ -231,7 +269,9 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
   `/etc/init.d/S41wifi start`. Do not copy this output anywhere: it may show a password.
 - After a boot, or when several known networks are in range, `wpa_supplicant` picks one by its
   signal, not the last one joined. Forgetting the unwanted one is the only choice today.
-- Cable and Wi-Fi can be up together; nothing chooses between them.
+- Cable and Wi-Fi can be up together. Nothing chooses between two that work, but
+  `ignore_routes_with_linkdown` is set on `eth0`: with the cable unplugged, the kernel leaves
+  its route aside and the Wi-Fi one is used.
 
 ## Time
 
@@ -280,6 +320,26 @@ refused. `status` never waits.
 - During a name lookup, `ntpd` only acts on a stop signal when the lookup ends, about 10 s without a
   network: `S49ntp stop` kills it after 1.6 s. `S49ntp start` waits up to 1 s for `ntpd` to be there;
   after that it kills what it launched and fails, so that no `ntpd` runs after a refused call.
+
+## Logs
+
+`syslogd` keeps the log in a ring of 128 KiB in RAM, read with `logread`. It is the only place
+written line by line. The ring is lost at each restart, and a fault of the night is often found
+after one, so `/usr/libexec/melosik/log-keep` (started by `S03logs`) copies it compressed to
+`/data/log/`:
+
+- at a clean stop or restart, and every ten minutes, only if the ring has changed: the eMMC is
+  not written otherwise. A power cut loses at most the last ten minutes;
+- `log.gz` is the copy of the current start, `log.1.gz` to `log.3.gz` those of the three before
+  it. A start that saved nothing drops none;
+- at most 192 KiB of ring per file before compression, so under 1 MB in all;
+- a file is written aside, synced, then moved over the old one. `gzip` runs at the lowest
+  priority, and a copy waits 30 s at most for one in progress, so a stop cannot hang on it;
+- nothing is written when `/data` is not mounted, is read-only or is the tmpfs stand-in. On a
+  full `/data` the previous copy stays.
+
+Read them with `zcat /data/log/log.gz`. The copy holds what the ring holds, which includes
+names of networks and addresses: remove them before passing it on.
 
 ## Flash and console
 
@@ -560,7 +620,7 @@ overlay, and `image.py check` fails when one is missing. Writable state lives on
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the
   image ([Time](#time));
 - `/tmp` (32 MiB), `/run` (8 MiB) and `/dev/shm` (8 MiB) are tmpfs; `/var/log` goes to the
-  BusyBox syslog ring buffer (`logread`), never to flash.
+  BusyBox syslog ring buffer (`logread`), copied to `/data` now and then ([Logs](#logs)).
 
 Init: BusyBox init and `/etc/init.d` scripts, enough for a handful of services; systemd costs
 RAM and boot time the board does not have.
@@ -568,7 +628,7 @@ RAM and boot time the board does not have.
   `80-net-name-slot.rules` would rename them after their MAC address (`enx…`, `wlx…`), so
   `/etc/udev/rules.d` holds a file of the same name without any rule. `image.py check` fails when a
   rule of the image renames an interface that an init script names.
-- Network: `udhcpc` on `eth0`; Wi-Fi with `wpa_supplicant` on `/data/etc/wpa_supplicant.conf`
+- Network: `udhcpc` on `eth0` while a cable is plugged; Wi-Fi with `wpa_supplicant` on `/data/etc/wpa_supplicant.conf`
   and `udhcpc` on `wlan0`, renewed or restarted by `wifi-dhcp` ([Network](#network)). Not iwd: it needs D-Bus and the kernel crypto API, and
   `wpa_supplicant` is what the AIC8800 driver is tested with.
 - Time: BusyBox `ntpd` on `pool.ntp.org`, on or off by command ([Time](#time)). Hostname `melosik`.

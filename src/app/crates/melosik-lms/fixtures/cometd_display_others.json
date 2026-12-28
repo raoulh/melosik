@@ -1,0 +1,173 @@
+[
+ {
+  "data": {
+   "type": "showbriefly",
+   "display": {
+    "icon-id": "html/images/cover.png",
+    "type": "song",
+    "duration": 30000,
+    "text": [
+     "Now Playing",
+     "Good One"
+    ]
+   }
+  },
+  "id": "4",
+  "ext": {
+   "priority": ""
+  },
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01"
+ },
+ {
+  "data": {
+   "type": "showbriefly",
+   "display": {
+    "text": [
+     "Now Playing",
+     "Good One"
+    ],
+    "type": "icon",
+    "style": "play",
+    "play-mode": "play",
+    "icon-id": 0,
+    "is-remote": 0
+   }
+  },
+  "id": "4",
+  "ext": {
+   "priority": ""
+  },
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01"
+ },
+ {
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01",
+  "id": "4",
+  "data": {
+   "type": "showbriefly",
+   "display": {
+    "duration": "2000",
+    "text": [
+     "hello",
+     "there"
+    ]
+   }
+  },
+  "ext": {
+   "priority": ""
+  }
+ },
+ {
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01",
+  "ext": {
+   "priority": ""
+  },
+  "id": "4",
+  "data": {
+   "display": {
+    "text": [
+     "Adding",
+     "Good Two"
+    ],
+    "type": "mixed",
+    "style": "add",
+    "icon-id": 0
+   },
+   "type": "showbriefly"
+  }
+ },
+ {
+  "ext": {
+   "priority": ""
+  },
+  "id": "4",
+  "data": {
+   "display": {
+    "type": "icon",
+    "text": [
+     "15"
+    ],
+    "style": "sleep_15"
+   },
+   "type": "showbriefly"
+  },
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01"
+ },
+ {
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01",
+  "ext": {
+   "priority": ""
+  },
+  "id": "4",
+  "data": {
+   "type": "showbriefly",
+   "display": {
+    "style": "sleep_cancel",
+    "text": [
+     ""
+    ],
+    "type": "icon"
+   }
+  }
+ },
+ {
+  "id": "4",
+  "data": {
+   "type": "showbriefly",
+   "display": {
+    "text": [
+     "Stopped",
+     "Track 3"
+    ],
+    "type": "icon",
+    "play-mode": "stop",
+    "style": "stop",
+    "icon-id": 0,
+    "is-remote": 0
+   }
+  },
+  "ext": {
+   "priority": ""
+  },
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01"
+ },
+ {
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01",
+  "id": "4",
+  "data": {
+   "type": "showbriefly",
+   "display": {
+    "text": [
+     "Lecture en cours",
+     "Good One"
+    ],
+    "duration": 30000,
+    "type": "song",
+    "icon-id": "html/images/cover.png"
+   }
+  },
+  "ext": {
+   "priority": ""
+  }
+ },
+ {
+  "ext": {
+   "priority": ""
+  },
+  "data": {
+   "type": "showbriefly",
+   "display": {
+    "icon-id": 0,
+    "is-remote": 0,
+    "play-mode": "play",
+    "style": "play",
+    "type": "icon",
+    "text": [
+     "Lecture en cours",
+     "Good One"
+    ]
+   }
+  },
+  "id": "4",
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01"
+ }
+]

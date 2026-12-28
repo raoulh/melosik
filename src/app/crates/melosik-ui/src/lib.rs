@@ -34,6 +34,7 @@ pub mod transition;
 pub mod view;
 pub mod waveform;
 pub mod window;
+pub mod written;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -44,8 +45,9 @@ pub use clock_screen::wire_zone_times;
 use covers::Arrived;
 use editor::{Field, REPEAT_TICK, Repeat};
 use melosik_core::{
-    BatteryLevel, CommandSink, CoverRef, IdleDelay, Lane, Language, LmsAnswer, LmsReply,
-    NightTheme, QueueSaved, ServerCommand, SettingChange, UiCommand, UiUpdate,
+    BatteryLevel, CommandSink, CoverRef, DateFormat, IdleDelay, Lane, Language, LmsAnswer,
+    LmsReply, NightTheme, QueueSaved, ServerCommand, SettingChange, TimeFormat, UiCommand,
+    UiUpdate,
 };
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
@@ -118,8 +120,14 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_idle(model.idle_view());
     ui.set_battery_level(model.battery_level_view());
     show_battery(ui, model, wall);
+    ui.set_track_error(model.track_error_view(at));
     clock_screen::show(ui, model);
     ui.set_device_time(model.device_time(wall));
+    let dates = model.date_format_view(wall);
+    ui.set_date_format(DateFormatData {
+        rows: kept_rows(ui.get_date_format().rows, dates.rows),
+        ..dates
+    });
     about_screen::show(ui, model);
     ui.set_night_theme(model.night_theme_view());
     ui.set_brightness(model.brightness_view());
@@ -184,8 +192,8 @@ fn show_volume(ui: &AppWindow, model: &Model, at: Duration) {
 }
 
 /// When something shown now changes by itself: the volume banner or the banner of a failed
-/// transport key goes away, a change of track moves on. None when nothing does, so that the
-/// caller keeps no timer running.
+/// transport key or of a track goes away, a change of track moves on. None when nothing does,
+/// so that the caller keeps no timer running.
 fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     // Also under the menu or the ring screen: closing them must not bring back a banner
     // past its time.
@@ -201,6 +209,7 @@ fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
         .chain(named)
         .chain(server)
         .chain(model.network_hide_at(at))
+        .chain(model.track_error_hide_at(at))
         .min()
 }
 
@@ -481,11 +490,36 @@ pub fn wire_commands(
         };
         let _ = s.send(UiCommand::Setting(SettingChange::BatteryLevel(level)));
     });
+    let s = sink.clone();
+    ui.on_choose_time_format(move |twelve| {
+        let format = if twelve {
+            TimeFormat::H12
+        } else {
+            TimeFormat::H24
+        };
+        let _ = s.send(UiCommand::Setting(SettingChange::TimeFormat(format)));
+    });
+    let s = sink.clone();
+    ui.on_choose_date_format(move |row| {
+        let format = usize::try_from(row)
+            .ok()
+            .and_then(|i| DateFormat::ALL.get(i));
+        if let Some(format) = format {
+            let _ = s.send(UiCommand::Setting(SettingChange::DateFormat(*format)));
+        }
+    });
     let (battery_model, weak) = (alarm_model.clone(), ui.as_weak());
     ui.on_close_battery_banner(move || {
         battery_model.borrow_mut().battery_banner_close();
         if let Some(ui) = weak.upgrade() {
             ui.set_battery_banner(Default::default());
+        }
+    });
+    let (failed_model, weak) = (alarm_model.clone(), ui.as_weak());
+    ui.on_close_track_error(move || {
+        failed_model.borrow_mut().track_error_close();
+        if let Some(ui) = weak.upgrade() {
+            ui.set_track_error(Default::default());
         }
     });
     let s = sink.clone();
@@ -1445,6 +1479,7 @@ mod tests {
     mod brightness;
     mod date_time;
     pub(crate) mod delete;
+    mod formats;
     mod hold;
     mod keyboard;
     mod keyboard_press;
@@ -1462,6 +1497,7 @@ mod tests {
     mod slide;
     mod snooze;
     mod spinner;
+    mod track_error;
     mod volume;
     mod wide;
 
@@ -2202,12 +2238,12 @@ mod tests {
             button,
         });
         for step in 1..=10_u8 {
-            let position = at(560.0 - 40.0 * f32::from(step));
+            let position = at(560.0 - 44.0 * f32::from(step));
             ui.window()
                 .dispatch_event(WindowEvent::PointerMoved { position });
         }
         ui.window().dispatch_event(WindowEvent::PointerReleased {
-            position: at(160.0),
+            position: at(120.0),
             button,
         });
         render_capture(&ui, 720, 720).unwrap();
@@ -2332,8 +2368,7 @@ mod tests {
     }
 
     fn shown_time(ui: &AppWindow) -> String {
-        let editor = ui.get_editor();
-        format!("{}:{}", editor.hour, editor.minute)
+        ui.get_editor().time.to_string()
     }
 
     fn days_on(ui: &AppWindow) -> Vec<bool> {
@@ -2353,7 +2388,7 @@ mod tests {
     fn moved_by(ui: &AppWindow, (x, y): (f32, f32)) -> Vec<String> {
         let state = || {
             let editor = ui.get_editor();
-            let mut state = vec![editor.hour.to_string(), editor.minute.to_string()];
+            let mut state = vec![editor.time.hour.to_string(), editor.time.minute.to_string()];
             state.extend(days_on(ui).iter().map(bool::to_string));
             state
         };
@@ -2617,7 +2652,7 @@ mod tests {
             held_for(500);
             model.borrow_mut().editor_open(0);
             held_for(500);
-            assert_eq!(model.borrow().editor_view(Duration::ZERO).hour, "06");
+            assert_eq!(model.borrow().editor_view(Duration::ZERO).time.hour, "06");
         }
     }
 
@@ -2649,7 +2684,7 @@ mod tests {
         model.borrow_mut().editor_close();
         model.borrow_mut().editor_open(0);
         held_for(2000);
-        assert_eq!(model.borrow().editor_view(Duration::ZERO).hour, "06");
+        assert_eq!(model.borrow().editor_view(Duration::ZERO).time.hour, "06");
     }
 
     #[test]
@@ -2844,8 +2879,8 @@ mod tests {
         assert!(ui.get_alarms().rows == rows);
         assert_eq!(rows.row_count(), before.len() - 1);
         let left: Vec<_> = rows.iter().collect();
-        assert!(before.iter().any(|r| r.time.contains("8:30")));
-        assert!(!left.iter().any(|r| r.time.contains("8:30")));
+        assert!(before.iter().any(|r| r.time.to_string().contains("8:30")));
+        assert!(!left.iter().any(|r| r.time.to_string().contains("8:30")));
         assert!(left.iter().all(|r| before.contains(r)));
     }
 

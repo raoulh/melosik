@@ -1,9 +1,13 @@
 import { Theme } from "theme.slint";
-import { Banner, CheckIcon, ChevronIcon, Header, HeaderLeft, MenuRow, RepeatTap, ScrollMark, Switch } from "components.slint";
+import {
+    Banner, CheckIcon, ChevronIcon, Header, HeaderLeft, Lines, MenuRow, RadioRow, RepeatTap, Rule,
+    ScrollMark, Switch, Tap,
+} from "components.slint";
 import { OverPage } from "settings.slint";
+import { BigTime, Digits, TimeSize, WrittenTime } from "written_time.slint";
 
 export struct DateTimeData {
-    // Without it the device cannot set its clock: no row leads here.
+    // Without it the device cannot set its clock: only the formats are left.
     offered: bool,
     title: string,
     zone: string,
@@ -14,6 +18,12 @@ export struct DateTimeData {
     // The switch waits for the device.
     network-asked: bool,
     set: string,
+    time-format: string,
+    // The two keys, 12 hours on when `twelve`.
+    h24: string,
+    h12: string,
+    twelve: bool,
+    date-format: string,
     // A change runs: no other one is taken.
     busy: bool,
     // Said until a change is asked, or until a page of the clock opens again.
@@ -43,11 +53,19 @@ export struct CitiesData {
 // What the clock of the device shows.
 export struct DeviceTime {
     line: string,
-    hour: string,
-    minute: string,
+    date: string,
+    time: WrittenTime,
     day: string,
     month: string,
     year: string,
+}
+
+export struct DateFormatData {
+    title: string,
+    // Today, once in each format.
+    rows: [string],
+    selected: int,
+    note: string,
 }
 
 // In the order of the keys on the page.
@@ -71,6 +89,61 @@ component DateRow inherits MenuRow {
     label-x: Theme.dt-x;
     label-w: Theme.dt-row-lbl-w;
     strong: true;
+}
+
+component FormatKey inherits Tap {
+    in property <string> text;
+    in property <bool> on;
+    y: Theme.dt-sw-y;
+    width: Theme.dt-format-w;
+    height: Theme.touch;
+    press-fill: root.on ? Theme.card : Theme.disc;
+    border-radius: Theme.radius;
+    background: root.on ? Theme.fg : Theme.card-solid;
+    border-width: root.on ? 0 : Theme.line;
+    border-color: Theme.inset;
+    Text {
+        text: root.text;
+        color: root.on ? Theme.base : Theme.fg;
+        font-size: Theme.fs-body;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component TimeFormatRow inherits Rectangle {
+    in property <DateTimeData> data;
+    callback choose(bool);
+    height: Theme.dt-row-h;
+    Text {
+        x: Theme.dt-x;
+        width: Theme.dt-format-lbl-w;
+        height: parent.height;
+        text: root.data.time-format;
+        color: Theme.fg;
+        font-size: Theme.fs-body;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Rule { }
+    FormatKey {
+        x: Theme.dt-format-x;
+        text: root.data.h24;
+        on: !root.data.twelve;
+        clicked => {
+            root.choose(false);
+        }
+    }
+    FormatKey {
+        x: Theme.dt-format-x2;
+        text: root.data.h12;
+        on: root.data.twelve;
+        clicked => {
+            root.choose(true);
+        }
+    }
 }
 
 // A row with room at its right end for what is given as child.
@@ -153,8 +226,12 @@ export component DateTimePage inherits OverPage {
     callback open-zone;
     callback toggle-network;
     callback open-set;
+    callback choose-time(bool);
+    callback open-date;
+    // The rows above the formats.
+    property <int> above: !root.data.offered ? 0 : root.data.network-on ? 2 : 3;
     title: root.data.title;
-    DateRow {
+    if root.data.offered: DateRow {
         y: Theme.dt-list-y;
         label: root.data.zone;
         sub: root.data.zone-sub;
@@ -162,7 +239,7 @@ export component DateTimePage inherits OverPage {
             root.open-zone();
         }
     }
-    Rectangle {
+    if root.data.offered: Rectangle {
         y: Theme.dt-list-y + self.height;
         height: Theme.dt-row-h;
         DateRow {
@@ -186,7 +263,7 @@ export component DateTimePage inherits OverPage {
             }
         }
     }
-    if !root.data.network-on: DateRow {
+    if root.data.offered && !root.data.network-on: DateRow {
         y: Theme.dt-list-y + 2 * self.height;
         label: root.data.set;
         sub: root.now.line;
@@ -194,8 +271,47 @@ export component DateTimePage inherits OverPage {
             root.open-set();
         }
     }
+    TimeFormatRow {
+        y: Theme.dt-list-y + root.above * self.height;
+        data: root.data;
+        choose(twelve) => {
+            root.choose-time(twelve);
+        }
+    }
+    DateRow {
+        y: Theme.dt-list-y + (root.above + 1) * self.height;
+        label: root.data.date-format;
+        sub: root.now.date;
+        clicked => {
+            root.open-date();
+        }
+    }
     if root.data.failure != "": FailureBanner {
         text: root.data.failure;
+    }
+}
+
+export component DateFormatPage inherits OverPage {
+    in property <DateFormatData> data;
+    callback choose(int);
+    title: root.data.title;
+    for row[i] in root.data.rows: RadioRow {
+        y: Theme.dt-list-y + i * self.height;
+        height: Theme.dt-row-h;
+        mark-left: true;
+        label: row;
+        on: root.data.selected == i;
+        clicked => {
+            root.choose(i);
+        }
+    }
+    Lines {
+        x: Theme.dt-x;
+        y: Theme.dt-note-y;
+        width: Theme.dt-note-w;
+        text: root.data.note;
+        color: Theme.fg-dim;
+        vertical-alignment: top;
     }
 }
 
@@ -206,7 +322,8 @@ export component TimeZonePage inherits OverPage {
     // The minute shown: the times are asked again with it.
     in property <string> minute;
     in-out property <length> scroll;
-    pure callback zone-time(string, string) -> string;
+    in property <bool> twelve;
+    pure callback zone-time(string, string, bool) -> string;
     callback choose-region(int);
     callback choose-utc;
     title: root.data.title;
@@ -239,7 +356,7 @@ export component TimeZonePage inherits OverPage {
                 root.choose-utc();
             }
             ZoneMark {
-                time: root.zone-time(root.data.utc, root.minute);
+                time: root.zone-time(root.data.utc, root.minute, root.twelve);
                 on: root.data.utc-on;
             }
         }
@@ -257,7 +374,8 @@ export component CitiesPage inherits OverPage {
     in property <bool> busy;
     in property <string> minute;
     in-out property <length> scroll;
-    pure callback zone-time(string, string) -> string;
+    in property <bool> twelve;
+    pure callback zone-time(string, string, bool) -> string;
     callback choose(int);
     // A region has up to 170 cities: only the ones in sight have a row, and a time to work out.
     property <int> in-sight: ceil((root.height - Theme.dt-list-y) / Theme.dt-row-h) + 1;
@@ -280,7 +398,8 @@ export component CitiesPage inherits OverPage {
                 root.choose(self.index);
             }
             ZoneMark {
-                time: row.there ? root.zone-time(root.data.zones[row.index], root.minute) : "";
+                time: row.there
+                    ? root.zone-time(root.data.zones[row.index], root.minute, root.twelve) : "";
                 on: row.index == root.marks.city;
             }
         }
@@ -315,11 +434,8 @@ component StepValue inherits Text {
     vertical-alignment: center;
 }
 
-// A value between its two keys.
+// A value between its two keys, given as child.
 component StepColumn inherits Rectangle {
-    in property <string> value;
-    // The bigger type of the hour.
-    in property <bool> big;
     callback step(bool);
     callback release;
     StepKey {
@@ -333,22 +449,7 @@ component StepColumn inherits Rectangle {
             root.release();
         }
     }
-    if root.big: StepValue {
-        y: Theme.dt-time-value-y;
-        width: parent.width;
-        height: Theme.dt-time-value-h;
-        text: root.value;
-        font-family: "Cantarell Key";
-        font-size: Theme.fs-key;
-    }
-    if !root.big: StepValue {
-        y: Theme.dt-date-value-y;
-        width: parent.width;
-        height: Theme.dt-date-value-h;
-        text: root.value;
-        font-family: "Cantarell Date";
-        font-size: Theme.fs-date-set;
-    }
+    @children
     StepKey {
         y: parent.height - self.height;
         width: parent.width;
@@ -366,25 +467,35 @@ component TimeColumn inherits StepColumn {
     y: Theme.dt-time-y;
     width: Theme.dt-col-w;
     height: Theme.dt-time-h;
-    big: true;
 }
 
 component DateColumn inherits StepColumn {
+    in property <string> value;
     y: Theme.dt-date-y;
     width: Theme.dt-col-w;
     height: Theme.dt-date-h;
+    StepValue {
+        y: Theme.dt-date-value-y;
+        width: parent.width;
+        height: Theme.dt-date-value-h;
+        text: root.value;
+        font-family: "Cantarell Date";
+        font-size: Theme.fs-date-set;
+    }
 }
 
 export component SetClockPage inherits OverPage {
     in property <DateTimeData> data;
     in property <DeviceTime> now;
+    // The banner of the battery, whose place is taken by the keys.
+    in property <string> battery;
     callback press(TimeField, bool);
     callback release;
     bare: true;
     Header {
         title: root.data.set;
-        // The keys leave no room for the banner.
-        sub: root.data.failure;
+        // The keys leave no room for a banner.
+        sub: root.data.failure != "" ? root.data.failure : root.battery;
         left-button: HeaderLeft.back;
         left-clicked => {
             root.back();
@@ -392,7 +503,13 @@ export component SetClockPage inherits OverPage {
     }
     TimeColumn {
         x: Theme.dt-hour-x;
-        value: root.now.hour;
+        BigTime {
+            y: Theme.dt-time-value-y;
+            height: Theme.dt-time-value-h;
+            size: TimeSize.sheet;
+            time: root.now.time;
+            hour-only: true;
+        }
         step(up) => {
             root.press(TimeField.hour, up);
         }
@@ -415,7 +532,14 @@ export component SetClockPage inherits OverPage {
     }
     TimeColumn {
         x: Theme.dt-minute-x;
-        value: root.now.minute;
+        StepValue {
+            y: Theme.dt-time-value-y;
+            width: parent.width;
+            height: Theme.dt-time-value-h;
+            text: Digits.two(root.now.time.minute);
+            font-family: "Cantarell Key";
+            font-size: Theme.fs-key;
+        }
         step(up) => {
             root.press(TimeField.minute, up);
         }

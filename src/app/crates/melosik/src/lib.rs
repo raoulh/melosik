@@ -11,6 +11,7 @@ pub mod art;
 pub mod battery;
 pub mod clock;
 pub mod commands;
+pub mod confirmed;
 pub mod controller;
 pub mod hardware;
 pub mod healthy;

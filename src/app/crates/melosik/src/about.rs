@@ -20,7 +20,7 @@ pub fn read(version_file: Option<&Path>, kernel: &(String, String), player_mac: 
     }
 }
 
-fn system(file: &Path) -> Option<String> {
+pub(crate) fn system(file: &Path) -> Option<String> {
     let read = beginning(file);
     let version = match &read {
         Ok(content) => system_version(content).map_err(|e| e.to_string()),

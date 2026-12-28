@@ -11,11 +11,15 @@ use tokio::time::{Instant, sleep, sleep_until};
 use melosik_config::Display;
 use melosik_linux::system::RealtimeCpu;
 
+use crate::confirmed::{Record, Standing};
 use crate::milestones::{self, Milestones};
 use crate::process::{self, Failure};
 
 /// The criteria must be met within this after the start of the process.
 pub const WINDOW: Duration = Duration::from_secs(30);
+
+/// Window and hold under the fault that keeps a test short.
+pub const SHORT_CONFIRM: (Duration, Duration) = (Duration::from_secs(20), Duration::from_secs(2));
 
 /// How long after the start the criteria must keep holding, at least.
 pub const HOLD_MIN: Duration = Duration::from_secs(60);
@@ -156,6 +160,8 @@ pub struct Plan {
     pub run_limit: Duration,
     pub attempts: u32,
     pub retry_gap: Duration,
+    /// A version it knows only has to run.
+    pub record: Record,
     /// The one this process was started with: the command must not run under the limit that
     /// guards the audio thread.
     pub realtime_cpu: RealtimeCpu,
@@ -178,6 +184,7 @@ impl Plan {
             run_limit: RUN_LIMIT,
             attempts: ATTEMPTS,
             retry_gap: RETRY_GAP,
+            record: Record::default(),
             realtime_cpu,
         }
     }
@@ -202,8 +209,9 @@ async fn nap(poll: Duration, deadline: Instant) {
 }
 
 /// Calls `running` once the app runs, however late, then, with a command, waits for the criteria
-/// within the window, watches them until the hold ends and runs the command. A start slower than
-/// the window is never confirmed. The io runtime answering is shown by this task running at all.
+/// within the window, watches them until the hold ends and runs the command. The criteria are the
+/// healthy ones, or only the running ones for a version the record knows. A start slower than the
+/// window is never confirmed. The io runtime answering is shown by this task running at all.
 pub async fn confirm(
     plan: &Plan,
     mut probe: impl FnMut() -> Snapshot,
@@ -245,8 +253,18 @@ pub async fn confirm(
     let Some((program, args)) = plan.command.as_deref().and_then(<[String]>::split_first) else {
         return Outcome::NoCommand;
     };
+    let record = plan.record.clone();
+    let standing = tokio::task::spawn_blocking(move || record.standing())
+        .await
+        .unwrap_or(Standing::Unknown);
+    let missing = if standing == Standing::Confirmed {
+        tracing::info!("this version was confirmed before: running is enough");
+        missing_running
+    } else {
+        missing_healthy
+    };
     loop {
-        let lacking = missing_healthy(&probe());
+        let lacking = missing(&probe());
         if Instant::now() >= by {
             return not_alive(lacking);
         }
@@ -263,8 +281,9 @@ pub async fn confirm(
         nap(plan.poll, until).await;
         let snap = probe();
         let now = Instant::now();
-        let mut lacking = missing_healthy(&snap);
-        if snap.screen && ui.stalled(snap.ui_beats, now, plan.stall) {
+        let mut lacking = missing(&snap);
+        // A display that failed counts no beat: at the healthy level it is already missing.
+        if snap.screen && !snap.ui_gone && ui.stalled(snap.ui_beats, now, plan.stall) {
             lacking.push(UI_STALLED);
         }
         if alarm.stalled(snap.alarm_beats, now, plan.stall) {
@@ -279,7 +298,23 @@ pub async fn confirm(
             return Outcome::Lost;
         }
     }
-    run(program, args, plan).await
+    if standing == Standing::Confirmed {
+        let absent = missing_healthy(&probe());
+        if !absent.is_empty() {
+            tracing::warn!(
+                missing = absent.join(", "),
+                "confirming a version confirmed before without these"
+            );
+        }
+    }
+    let outcome = run(program, args, plan).await;
+    // Only the healthy level writes the record.
+    if let (Outcome::Confirmed, Standing::New(version)) = (&outcome, standing) {
+        let record = plan.record.clone();
+        // A write that cannot be done only warns: the system stays confirmed.
+        let _ = tokio::task::spawn_blocking(move || record.remember(&version)).await;
+    }
+    outcome
 }
 
 async fn run(program: &str, args: &[String], plan: &Plan) -> Outcome {
@@ -336,6 +371,7 @@ mod tests {
             run_limit: Duration::from_secs(5),
             attempts: 3,
             retry_gap: MS,
+            record: Record::default(),
             realtime_cpu: RealtimeCpu::current(),
         }
     }
@@ -701,6 +737,153 @@ mod tests {
         p.stall = 5 * MS;
         let (out, _, _) = go(&p, probe);
         assert_eq!(out, Outcome::Confirmed);
+    }
+
+    fn record(dir: &Path, version: &str) -> Record {
+        let version_file = dir.join("version");
+        std::fs::write(&version_file, format!("{version}\n")).unwrap();
+        Record::new(dir, Some(version_file))
+    }
+
+    fn known(dir: &Path, mark: &Path) -> Plan {
+        record(dir, "1.0").remember("1.0");
+        let mut p = plan(touch(mark));
+        p.record = record(dir, "1.0");
+        p
+    }
+
+    fn bare() -> Snapshot {
+        Snapshot {
+            ui_gone: true,
+            ui_beats: 0,
+            audio_open: false,
+            ..good()
+        }
+    }
+
+    #[test]
+    fn a_version_confirmed_before_needs_neither_audio_nor_display() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join("good");
+        let (out, log, _) = go(&known(dir.path(), &mark), bare);
+        assert_eq!(out, Outcome::Confirmed);
+        assert!(mark.exists());
+        assert!(log.contains("WARN"), "{log}");
+        assert!(log.contains(AUDIO) && log.contains(DISPLAY), "{log}");
+    }
+
+    #[test]
+    fn a_healthy_start_is_recorded_and_the_next_one_needs_only_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join("good");
+        let mut p = plan(touch(&mark));
+        p.record = record(dir.path(), "1.0");
+        p.window = 20 * MS;
+        assert_eq!(go(&p, bare).0, Outcome::NotAlive);
+        assert_eq!(p.record.standing(), Standing::New("1.0".into()));
+        p.start = Instant::now();
+        p.window = Duration::from_secs(5);
+        let (out, log, _) = go(&p, good);
+        assert_eq!(out, Outcome::Confirmed);
+        assert!(!log.contains("WARN"), "{log}");
+        assert_eq!(p.record.standing(), Standing::Confirmed);
+        std::fs::remove_file(&mark).unwrap();
+        p.start = Instant::now();
+        assert_eq!(go(&p, bare).0, Outcome::Confirmed);
+        assert!(mark.exists());
+    }
+
+    #[test]
+    fn a_version_the_record_does_not_hold_needs_audio_and_display() {
+        for (version, content) in [("1.1", None), ("", None), ("1.0", Some("broken ["))] {
+            let dir = tempfile::tempdir().unwrap();
+            let mark = dir.path().join("good");
+            let mut p = known(dir.path(), &mark);
+            p.record = record(dir.path(), version);
+            if let Some(content) = content {
+                std::fs::write(dir.path().join(crate::confirmed::FILE), content).unwrap();
+            }
+            p.window = 20 * MS;
+            let (out, log, _) = go(&p, bare);
+            assert_eq!(out, Outcome::NotAlive, "{version:?} {content:?}");
+            assert!(!mark.exists());
+            assert!(log.contains(AUDIO) && log.contains(DISPLAY), "{log}");
+        }
+    }
+
+    #[test]
+    fn a_known_version_that_does_not_run_is_not_confirmed() {
+        let no_alarm = Snapshot {
+            alarm_beats: 0,
+            ..bare()
+        };
+        let no_frame = Snapshot {
+            ui_beats: 0,
+            ..good()
+        };
+        for snap in [no_alarm, no_frame] {
+            let dir = tempfile::tempdir().unwrap();
+            let mark = dir.path().join("good");
+            let mut p = known(dir.path(), &mark);
+            p.window = 20 * MS;
+            let out = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async { timeout(30 * MS, confirm(&p, || snap, || {})).await });
+            assert!(out.is_err(), "{snap:?}");
+            assert!(!mark.exists());
+        }
+    }
+
+    #[test]
+    fn a_known_version_whose_counters_stall_is_not_confirmed() {
+        let stalls = [(false, UI_STALLED), (true, ALARM_STALLED)];
+        for (ui_moves, expected) in stalls {
+            let dir = tempfile::tempdir().unwrap();
+            let mark = dir.path().join("good");
+            let mut p = known(dir.path(), &mark);
+            p.hold = 300 * MS;
+            p.stall = 5 * MS;
+            let beats = Cell::new(0);
+            let probe = || {
+                beats.set(beats.get() + 1);
+                let (ui_beats, alarm_beats) = if ui_moves {
+                    (beats.get(), 1)
+                } else {
+                    (1, beats.get())
+                };
+                Snapshot {
+                    ui_beats,
+                    alarm_beats,
+                    audio_open: false,
+                    ..good()
+                }
+            };
+            let (out, log, _) = go(&p, probe);
+            assert_eq!(out, Outcome::Lost);
+            assert!(!mark.exists());
+            assert!(log.contains(expected), "{log}");
+        }
+    }
+
+    #[test]
+    fn a_command_that_fails_records_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = plan(sh("exit 1"));
+        p.record = record(dir.path(), "1.0");
+        assert_eq!(go(&p, good).0, Outcome::Failed);
+        assert!(!dir.path().join(crate::confirmed::FILE).exists());
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_written_leaves_the_system_confirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = plan(sh("exit 0"));
+        let version_file = dir.path().join("version");
+        std::fs::write(&version_file, "1.0\n").unwrap();
+        p.record = Record::new(&dir.path().join("none"), Some(version_file));
+        assert_eq!(go(&p, good).0, Outcome::Confirmed);
     }
 
     #[test]

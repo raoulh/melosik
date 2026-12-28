@@ -76,10 +76,9 @@ is the only thing the window is told: the models do not know it.
   alarm editor, the menu, the off view and the ringing screen have a wide form, whatever the page
   under them. Alarm volume, opened from the editor, stays in the square: it lays a plain ground over
   the whole viewport first, otherwise the sides of the editor would show, and take touches, beside
-  it. Under a dialog or a sheet, the scrim lies over the
-  wide page itself, which stays in sight. A full-page question takes the whole window, in its own
-  colour. So does the keyboard: its page is hidden under it, and it is on the plain background of
-  the theme.
+  it. Under a dialog or a sheet, the scrim lies over the wide page itself, which stays in sight. A
+  full-page question takes the whole window, in its own colour. So does the keyboard: its page is
+  hidden under it, and it is on the plain background of the theme.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
 The pages with a wide form:
@@ -89,10 +88,10 @@ The pages with a wide form:
   level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
   and its lists, LMS server, About, its Network page, Licences and their text.
 
-Over the pages: the alarm editor, the menu, the off view, the ringing screen. Still in the square: the grid of Browse,
-the player name and the keyboard, whose wide form of the SPEC is not drawn yet, and Alarm volume and
-Night theme with its preview, to which the SPEC gives none. The rows have one component for both
-forms and take their width from the page.
+Over the pages: the alarm editor, the menu, the off view, the ringing screen. Still in the square:
+the grid of Browse, the player name and the keyboard, whose wide form of the SPEC is not drawn yet,
+and Alarm volume and Night theme with its preview, to which the SPEC gives none. The rows have one
+component for both forms and take their width from the page.
 
 **Giving a page its wide form**:
 

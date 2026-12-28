@@ -407,6 +407,7 @@ pub struct Known {
     /// The disk refuses the player name, kept apart from the settings.
     name_lost: watch::Receiver<bool>,
     player_locked: bool,
+    knob: bool,
 }
 
 impl Known {
@@ -428,6 +429,7 @@ impl Known {
             player,
             name_lost,
             player_locked,
+            knob: config.inputs.knob.is_some(),
         }
     }
 
@@ -460,6 +462,7 @@ impl Known {
             network_chosen: store.network_chosen(),
             light: store.light.light_view(&night),
             night: store.light.night_view(&night),
+            knob: self.knob,
             player_locked: self.player_locked,
             player_name: self.player.borrow_and_update().clone(),
             server: target.address.or_else(|| {
@@ -1179,6 +1182,17 @@ mod tests {
         for locked in [false, true] {
             let mut task = start_named(&store, &settings(dir.path(), ""), locked);
             assert_eq!(task.posts.recv().await.unwrap().player_locked, locked);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_knob_is_told_when_the_config_has_one() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        let knob = "[display]\nbackend = \"winit\"\n[inputs.knob]\nsource = \"keyboard\"\nkeys = [\"Up\", \"Down\"]";
+        for (config, told) in [("", false), (knob, true)] {
+            let mut task = start(&store, &settings(dir.path(), config));
+            assert_eq!(task.posts.recv().await.unwrap().knob, told);
         }
     }
 

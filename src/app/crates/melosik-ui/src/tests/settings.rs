@@ -3,21 +3,24 @@
 use super::slide::{refresh, rest};
 use super::*;
 pub(super) use crate::scenes::settings::Setting;
-use crate::scenes::settings::{self, GROUPS, ROW_H, TITLE_H, VIEW_H, VIEW_TOP};
+use crate::scenes::settings::{self, GROUPS, OPTIONAL, ROW_H, TITLE_H, VIEW_H, VIEW_TOP};
 use slint::platform::WindowEvent;
 
 const VIEW_BANNER_H: f32 = 510.0;
 /// Between the text of a row and its switch or chevron.
 const ROW_X: f32 = 300.0;
-const MENU_ENTRY: (f32, f32) = (360.0, 620.0);
+const MENU_ENTRY: (f32, f32) = (536.0, 632.0);
 
-fn there(ui: &AppWindow, row: Setting) -> bool {
-    match row {
-        Setting::Network => !ui.get_settings().network.is_empty(),
-        Setting::Battery => !ui.get_settings().battery.is_empty(),
-        Setting::Clock => !ui.get_settings().clock.is_empty(),
-        _ => true,
-    }
+fn absent(ui: &AppWindow) -> Vec<Setting> {
+    let data = ui.get_settings();
+    let mut absent = OPTIONAL.to_vec();
+    absent.retain(|row| match row {
+        Setting::Brightness => data.brightness.is_empty(),
+        Setting::Battery => data.battery.is_empty(),
+        Setting::Clock => data.clock.is_empty(),
+        _ => data.network.is_empty(),
+    });
+    absent
 }
 
 fn view_h(ui: &AppWindow) -> f32 {
@@ -30,7 +33,7 @@ fn view_h(ui: &AppWindow) -> f32 {
 
 /// Top of `row` in the content, and the height of the whole content.
 fn placed(ui: &AppWindow, row: Setting) -> (Option<f32>, f32) {
-    settings::placed(row, |other| there(ui, other))
+    settings::placed(row, &absent(ui))
 }
 
 /// Middle of `row` where it is now, at scale 1, in sight or not.
@@ -96,7 +99,8 @@ fn drag(ui: &AppWindow, from: f32, to: f32) {
 
 fn page_of(row: Setting) -> Option<Page> {
     match row {
-        Setting::Night => Some(Page::NightTheme),
+        Setting::Brightness => Some(Page::Brightness),
+        Setting::Night => Some(Page::Night),
         Setting::Idle => Some(Page::IdleDelay),
         Setting::Battery => Some(Page::BatteryLevel),
         Setting::Volume => Some(Page::AlarmVolume),
@@ -121,14 +125,16 @@ fn change(ui: &AppWindow, with: impl FnOnce(&mut SettingsData)) {
 fn each_row_opens_its_page_from_the_top_and_from_the_end() {
     for scene in [
         "settings",
+        "settings-light",
         "settings-network",
         "settings-not-kept",
         "battery-settings",
+        "battery-settings-light",
     ] {
         for scrolled in [false, true] {
             for row in GROUPS.concat() {
                 let (ui, _model, _sink) = alarms_with_sink(scene);
-                let Some(page) = page_of(row).filter(|_| there(&ui, row)) else {
+                let Some(page) = page_of(row).filter(|_| !absent(&ui).contains(&row)) else {
                     continue;
                 };
                 if scrolled {
@@ -163,7 +169,7 @@ fn the_waveform_row_and_its_switch_answer_once_scrolled() {
 fn the_rows_follow_the_scale_of_the_screen() {
     let small = 480.0 / 720.0;
     for (scrolled, row) in [(false, Setting::Server), (true, Setting::About)] {
-        let y = settings::middle(row, false, scrolled);
+        let y = settings::middle(row, OPTIONAL, scrolled);
         let ui = offscreen_window().unwrap();
         let mut scene = scene_named("settings");
         scene.settings_end = scrolled;
@@ -304,7 +310,12 @@ fn assert_mark(ui: &AppWindow, top: f32, bottom: f32) {
 
 #[test]
 fn the_mark_goes_from_the_top_to_the_bottom_of_the_view() {
-    for scene in ["settings", "settings-network", "settings-not-kept"] {
+    for scene in [
+        "settings",
+        "settings-light",
+        "settings-network",
+        "settings-not-kept",
+    ] {
         let (ui, _model, _sink) = alarms_with_sink(scene);
         ui.set_has_backdrop(false);
         let view = view_h(&ui);
@@ -351,7 +362,8 @@ fn the_four_titles_show_in_both_languages() {
             |data| &mut data.device_group,
         ];
         for ((title, field), group) in titles.into_iter().zip(blank).zip(GROUPS) {
-            let first = group.iter().find(|&&row| there(&ui, row)).unwrap();
+            let gone = absent(&ui);
+            let first = group.iter().find(|row| !gone.contains(row)).unwrap();
             let bottom = settings_row(&ui, *first).1 - ROW_H / 2.0;
             assert!(bottom - TITLE_H >= VIEW_TOP, "{title}");
             let (top, bottom) = ((bottom - TITLE_H) as usize, bottom as usize);

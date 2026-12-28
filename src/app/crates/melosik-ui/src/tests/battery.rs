@@ -61,6 +61,8 @@ fn every_header_shows_the_icon_on_battery_and_nothing_when_plugged_in() {
         "language",
         "idle",
         "night-theme",
+        "brightness",
+        "night-page",
         "server-list",
     ];
     // Right half of the header, where the icon and the right key are.
@@ -112,6 +114,8 @@ fn the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung() {
         ("alarms-six", true),
         ("alarm-edit", true),
         ("settings", true),
+        ("brightness", true),
+        ("night-page", true),
         ("browse-albums-list", true),
         ("ringing", false),
         ("night-amber", false),
@@ -122,6 +126,7 @@ fn the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung() {
         ("playlist-replace", false),
         ("name", false),
         ("playlist-empty", false),
+        ("night-sheet", false),
     ];
     let band = (60, 630, 660, 698);
     for (name, shown) in expected {
@@ -156,6 +161,27 @@ fn a_touch_closes_the_banner_and_the_page_under_it_answers_again() {
     // The key to add an alarm is under it.
     tap(&ui, BANNER.0, BANNER.1);
     assert!(ui.get_editor().open);
+}
+
+#[test]
+fn a_touch_closes_the_banner_over_the_menu_and_leaves_the_tile_under_it_for_the_next() {
+    let wall = scene_named("menu").wall;
+    // Of the banner over each of the last two tiles.
+    for (x, under) in [(184.0, Page::Alarms), (536.0, Page::Settings)] {
+        let (ui, model, sink) = alarms_with_sink("menu");
+        let page = ui.get_page();
+        told(&ui, &model, &wall, &UiUpdate::Battery(Some(LOW)));
+        assert!(ui.get_battery_banner().open);
+        tap(&ui, x, BANNER.1);
+        assert!(!ui.get_battery_banner().open);
+        assert!(ui.get_menu_open(), "{under:?}");
+        assert_eq!(ui.get_page(), page);
+        assert!(sink.sent.borrow().is_empty());
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, x, BANNER.1);
+        assert!(!ui.get_menu_open(), "{under:?}");
+        assert_eq!(ui.get_page(), under);
+    }
 }
 
 #[test]

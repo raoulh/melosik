@@ -20,7 +20,10 @@ use slint::{
     ComponentHandle, Image, ModelRc, PlatformError, Rgb8Pixel, SharedPixelBuffer, VecModel,
 };
 
-use crate::ui::{Bench, NowData, NowState, Row, Spin, Theme, TimeData, TrackData, UiTheme};
+use crate::ui::{
+    Bench, MenuClock, MenuData, MenuNow, NowData, NowState, PlayCard, Row, Spin, Theme, TimeData,
+    TrackData, UiTheme,
+};
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -188,6 +191,7 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
     let covers: Vec<Image> = (0..GRID_COVERS).map(|i| image(100 + i, cell)).collect();
     ui.set_covers(ModelRc::new(VecModel::from(covers)));
     let (fade, rise, tracks) = setup_now_playing(ui, scale, side);
+    setup_menu(ui);
     Geometry {
         side: side as f32,
         scale,
@@ -254,6 +258,34 @@ fn setup_now_playing(ui: &Bench, scale: f32, side: u32) -> (Pace, Pace, [Track; 
     let fade = pace(theme.get_fade_time(), theme.get_fade_steps());
     let rise = pace(theme.get_wave_rise_time(), theme.get_wave_rise_steps());
     (fade, rise, tracks)
+}
+
+/// The app's menu, in French.
+fn setup_menu(ui: &Bench) {
+    let cover = ui.global::<UiTheme>().get_mn_cover().round() as u32;
+    ui.set_menu_cover(image(200, cover));
+    ui.set_menu(MenuData {
+        title: "Menu".into(),
+        turn_off: "Éteindre".into(),
+        clock: "Horloge".into(),
+        now: "Lecture en cours".into(),
+        queue: "File d’attente".into(),
+        browse: "Parcourir".into(),
+        alarms: "Réveils".into(),
+        settings: "Réglages".into(),
+    });
+    ui.set_menu_queue_sub("12 titres".into());
+    ui.set_menu_alarms_sub("Aujourd’hui 06:45".into());
+    ui.set_menu_clock(MenuClock {
+        time: "07:42".into(),
+        date: "samedi 26 décembre".into(),
+    });
+    ui.set_menu_card(PlayCard::Track);
+    ui.set_menu_now(MenuNow {
+        live: false,
+        title: "Un morceau au titre assez long".into(),
+        artist: "Artiste".into(),
+    });
 }
 
 /// The images and the bars of the track numbered `index`, and those of the one it follows.

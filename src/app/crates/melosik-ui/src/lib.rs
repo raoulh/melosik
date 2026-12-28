@@ -12,10 +12,12 @@ pub mod hold;
 pub mod keyboard;
 mod keyboard_screen;
 mod licences;
+mod light_screen;
 pub mod modes;
 pub mod modes_screen;
 pub mod nav;
 mod network_screen;
+mod night_screen;
 pub mod queue;
 pub mod queue_screen;
 pub mod render;
@@ -99,6 +101,12 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     show_now(ui, model, at);
     transition::show(ui, model, at);
     ui.set_menu(model.menu_view());
+    ui.set_menu_queue_sub(model.menu_queue_sub(at).into());
+    ui.set_menu_alarms_sub(model.menu_alarms_sub().into());
+    ui.set_menu_clock(model.menu_clock_view(wall));
+    let (card, now) = model.menu_now_view(at);
+    ui.set_menu_card(card);
+    ui.set_menu_now(now);
     show_alarms(ui, model, at);
     ui.set_settings(model.settings_view(at));
     keyboard_screen::show(ui, model, at);
@@ -110,6 +118,8 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_device_time(model.device_time(wall));
     about_screen::show(ui, model);
     ui.set_night_theme(model.night_theme_view());
+    ui.set_brightness(model.brightness_view());
+    ui.set_night_page(model.night_page_view());
     show_preview(ui, model);
     ui.set_night(model.night_view(wall));
     ui.set_asleep(model.asleep());
@@ -259,6 +269,7 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
     let weak = ui.as_weak();
     ui.on_back(move || match weak.upgrade() {
         Some(ui) if ui.get_sheet_open() => ui.invoke_sheet_close(),
+        Some(ui) if ui.get_night_page().sheet => ui.invoke_night_sheet_close(),
         Some(ui) if ui.get_playlist_confirm().open => ui.invoke_playlist_replace_cancel(),
         _ => s(&Navigator::back),
     });
@@ -302,6 +313,7 @@ pub fn wire_commands(
     let clock = Rc::new(clock);
     let network_sink =
         network_screen::NetworkSink::new(ui, model.clone(), sink.clone(), clock.clone());
+    let light_sink = light_screen::LightSink::new(model.clone(), sink.clone());
     let (now_clock, now_ui) = (clock.clone(), ui.as_weak());
     let show_now = Rc::new(move |model: &Model| {
         if let Some(ui) = now_ui.upgrade() {
@@ -311,6 +323,7 @@ pub fn wire_commands(
     let (shared, show) = (model.clone(), show_now.clone());
     let (page_ui, page_sink, page_clock) = (ui.as_weak(), sink.clone(), clock.clone());
     let (page_server, page_network) = (server_sink.clone(), network_sink.clone());
+    let page_light = light_sink.clone();
     ui.on_page_changed(move || {
         let mut model = shared.borrow_mut();
         model.transport_dismissed();
@@ -358,11 +371,24 @@ pub fn wire_commands(
         } else {
             model.network_leave();
         }
+        if ui.get_page() == Page::Brightness {
+            model.light_open();
+        } else {
+            model.light_leave();
+        }
+        if ui.get_page() == Page::Night {
+            model.night_open();
+        } else {
+            model.night_leave();
+        }
         keyboard_screen::show(&ui, &model, at);
+        ui.set_brightness(model.brightness_view());
+        ui.set_night_page(model.night_page_view());
         ui.set_settings(model.settings_view(at));
         show_volume(&ui, &model, at);
         drop(model);
         page_network.flush();
+        page_light.flush();
     });
     let knob_sink = sink.clone();
     let knob_retry = Rc::new(slint::Timer::default());
@@ -498,6 +524,8 @@ pub fn wire_commands(
         clock.clone(),
     );
     network_screen::wire(ui, network_sink);
+    light_screen::wire(ui, light_sink, clock.clone());
+    night_screen::wire(ui, alarm_model.clone(), sink.clone());
     clock_screen::wire(ui, alarm_model.clone(), sink.clone());
     server_screen::wire(ui, alarm_model.clone(), server_sink, clock.clone());
     let retry_model = alarm_model.clone();
@@ -698,6 +726,15 @@ fn wire_editor(
         };
         p(Key::Time(field), delta);
     });
+    let p = press.clone();
+    ui.on_night_press(move |field, delta| {
+        let field = if field == 0 {
+            Field::Hour
+        } else {
+            Field::Minute
+        };
+        p(Key::Night(field), delta);
+    });
     ui.on_volume_press(move |delta| press(Key::Volume, delta));
 }
 
@@ -705,6 +742,7 @@ fn wire_editor(
 #[derive(Clone, Copy)]
 enum Key {
     Time(Field),
+    Night(Field),
     Volume,
 }
 
@@ -712,6 +750,7 @@ impl Key {
     fn step(self, model: &mut Model, delta: i32) -> bool {
         match self {
             Self::Time(field) => model.editor_step(field, delta),
+            Self::Night(field) => model.night_sheet_step(field, delta),
             Self::Volume => model.volume_step(delta * VOLUME_STEP),
         }
     }
@@ -720,6 +759,7 @@ impl Key {
     fn owner(self, model: &Model) -> Option<u64> {
         match self {
             Self::Time(_) => model.editor_generation(),
+            Self::Night(_) => model.night_sheet_generation(),
             Self::Volume => model.volume_generation(),
         }
     }
@@ -740,6 +780,7 @@ fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
     ui.set_editor(fresh);
     // The editor opening closed the row moved aside.
     ui.set_alarm_swipe(model.swipe_view());
+    ui.set_night_page(model.night_page_view());
     show_volume(ui, model, at);
 }
 
@@ -1045,27 +1086,24 @@ fn follow_pages(ui: &AppWindow, screens: Vec<(Page, Tell)>) {
 /// The decoded cover of the current track, sized for the screen, and its backdrop.
 pub type CoverSet = art::Derived;
 
-/// Pixel sides of the playing cover and of the clock card cover at the current theme scale.
-pub fn cover_sides(ui: &AppWindow) -> (u32, u32) {
-    let theme = ui.global::<Theme>();
-    let px = |l: f32| l.round().max(1.0) as u32;
-    (px(theme.get_pl_cover()), px(theme.get_card_cover()))
-}
-
 /// The sizes a cover is prepared at for a window of `width`×`height` at the current scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoverSides {
     pub cover: u32,
     pub card: u32,
+    /// The one of the menu.
+    pub tile: u32,
     /// Side of the square backdrop.
     pub viewport: u32,
 }
 
 pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
-    let (cover, card) = cover_sides(ui);
+    let theme = ui.global::<Theme>();
+    let px = |l: f32| l.round().max(1.0) as u32;
     CoverSides {
-        cover,
-        card,
+        cover: px(theme.get_pl_cover()),
+        card: px(theme.get_card_cover()),
+        tile: px(theme.get_mn_cover()),
         viewport: scale::viewport_side(width, height),
     }
 }
@@ -1075,6 +1113,7 @@ pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
 pub struct CoverPixels {
     pub cover: SharedPixelBuffer<Rgb8Pixel>,
     pub card: SharedPixelBuffer<Rgb8Pixel>,
+    pub tile: SharedPixelBuffer<Rgb8Pixel>,
     pub backdrop: SharedPixelBuffer<Rgb8Pixel>,
     /// See [`CoverPixels::over`]; without it, the backdrop changes in one frame.
     pub blend: Option<transition::Blend>,
@@ -1090,6 +1129,7 @@ impl From<&CoverSet> for CoverPixels {
         Self {
             cover: buffer(&set.cover),
             card: buffer(&set.card),
+            tile: buffer(&set.tile),
             backdrop: buffer(&set.backdrop),
             blend: None,
             of: None,
@@ -1106,12 +1146,14 @@ pub fn set_cover_pixels(ui: &AppWindow, covers: Option<&CoverPixels>) {
         Some(c) => {
             ui.set_cover(Image::from_rgb8(c.cover.clone()));
             ui.set_clock_cover(Image::from_rgb8(c.card.clone()));
+            ui.set_menu_cover(Image::from_rgb8(c.tile.clone()));
             ui.set_backdrop(Image::from_rgb8(c.backdrop.clone()));
             ui.set_has_backdrop(true);
         }
         None => {
             ui.set_cover(Image::default());
             ui.set_clock_cover(Image::default());
+            ui.set_menu_cover(Image::default());
             ui.set_backdrop(Image::default());
             ui.set_has_backdrop(false);
         }
@@ -1176,8 +1218,10 @@ pub fn show_scene(
         now.state_action = action.into();
         ui.set_now(now);
     }
-    if let Some(menu) = &scene.menu_text {
+    if let Some((menu, [queue, alarms])) = &scene.menu_text {
         ui.set_menu(menu.clone());
+        ui.set_menu_queue_sub((*queue).into());
+        ui.set_menu_alarms_sub((*alarms).into());
     }
     if let Some(ring) = &scene.ring_text {
         ui.set_ring(ring.clone());
@@ -1214,6 +1258,12 @@ pub fn show_scene(
     }
     if let Some(volume) = &scene.volume_text {
         ui.set_alarm_volume(volume.clone());
+    }
+    if let Some(brightness) = &scene.brightness_text {
+        ui.set_brightness(brightness.clone());
+    }
+    if let Some(night) = &scene.night_page_text {
+        ui.set_night_page(night.clone());
     }
     if let Some(keyboard) = &scene.keyboard {
         keyboard.apply(ui, scene.model.lang());
@@ -1373,13 +1423,16 @@ mod tests {
     mod about;
     mod banner;
     mod battery;
+    mod brightness;
     mod date_time;
     pub(crate) mod delete;
     mod hold;
     mod keyboard;
     mod keyboard_press;
     mod keyboard_slide;
+    mod menu;
     mod network;
+    mod night_page;
     mod off;
     mod pick;
     mod playlist;
@@ -1529,10 +1582,15 @@ mod tests {
     fn covers_are_sized_for_the_scale() {
         let ui = offscreen_window().unwrap();
         ui.global::<Theme>().set_scale(1.5);
-        assert_eq!(cover_sides(&ui), (450, 180));
         let sides = cover_sizes(&ui, 1280, 1080);
-        assert_eq!((sides.cover, sides.card, sides.viewport), (450, 180, 1080));
-        let set = art::derive(&scenes::Art::Dark.render(64), 450, 180, 1080).unwrap();
+        let expected = CoverSides {
+            cover: 450,
+            card: 180,
+            tile: 240,
+            viewport: 1080,
+        };
+        assert_eq!(sides, expected);
+        let set = art::derive(&scenes::Art::Dark.render(64), sides).unwrap();
         assert_eq!(set.backdrop.width, 1080);
         assert_eq!(scenes::Art::Light.render(0).width, 1);
     }
@@ -1655,8 +1713,8 @@ mod tests {
         };
         tap_at(60.0, 44.0);
         assert!(ui.get_menu_open());
-        // The Settings row lies over play/pause.
-        tap_at(360.0, 620.0);
+        // The Settings tile lies over play/pause.
+        tap_at(380.0, 620.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::Settings);
         assert_eq!(toggles.get(), 0, "the page under the menu took a tap");
@@ -1677,12 +1735,12 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
-        tap_at(360.0, 150.0);
+        tap_at(184.0, 242.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::Clock);
         tap_at(60.0, 44.0);
         assert!(ui.get_menu_open(), "the clock opens the menu too");
-        tap_at(360.0, 253.0);
+        tap_at(536.0, 246.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
@@ -1696,14 +1754,14 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
-        tap_at(360.0, 562.0);
+        tap_at(184.0, 632.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::Alarms);
         // The Alarms header has back where the others have the menu.
         tap_at(60.0, 44.0);
         assert!(ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
-        tap_at(360.0, 356.0);
+        tap_at(184.0, 472.0);
         assert_eq!(ui.get_page(), Page::Queue);
         assert!(
             !ui.get_page_over(),
@@ -1711,7 +1769,7 @@ mod tests {
         );
         tap_at(60.0, 44.0);
         assert!(ui.get_menu_open());
-        tap_at(360.0, 459.0);
+        tap_at(536.0, 472.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::Browse);
     }
@@ -1812,7 +1870,7 @@ mod tests {
         let (ui, _model, sink) = alarms_with_sink("settings");
         for (row, page) in [
             (Setting::Language, Page::Language),
-            (Setting::Night, Page::NightTheme),
+            (Setting::Night, Page::Night),
             (Setting::Idle, Page::IdleDelay),
             (Setting::Server, Page::Server),
             (Setting::Player, Page::PlayerName),
@@ -3218,7 +3276,6 @@ mod tests {
         let ui = offscreen_window().unwrap();
         // The rows in view: the Add button below the alarms has lines of its own.
         let scenes = [
-            ("menu", 0, 6),
             // The two keys side by side above the rows are one line, as high as they are.
             ("queue", 1, 5),
             ("browse", 0, 3),

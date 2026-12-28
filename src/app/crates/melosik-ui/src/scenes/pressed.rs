@@ -1,7 +1,7 @@
 //! One screen per kind of key and row, with a finger on it.
 
 use super::Scene;
-use super::settings::{Setting, middle};
+use super::settings::{OPTIONAL, Setting, middle};
 use std::time::Duration;
 
 /// Where the finger is, in the 720 square the screens are drawn in.
@@ -63,7 +63,9 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-skip-key", "now-playing", held(508.0, 650.0)),
     ("pressed-card", "clock-day", held(180.0, 540.0)),
     ("pressed-menu-power", "menu", held(60.0, 44.0)),
-    ("pressed-menu-row", "menu", held(360.0, 250.0)),
+    ("pressed-menu-clock", "menu", held(184.0, 242.0)),
+    ("pressed-menu-now", "menu", held(536.0, 246.0)),
+    ("pressed-menu-queue", "menu", held(184.0, 472.0)),
     ("pressed-home-row", "browse", held(300.0, 160.0)),
     ("pressed-list-row", "browse-albums-list", held(360.0, 250.0)),
     (
@@ -186,17 +188,24 @@ fn settings_rows() -> [(&'static str, &'static str, Finger); 3] {
         (
             "pressed-settings-row",
             "settings",
-            held(360.0, middle(Setting::Server, false, false)),
+            held(360.0, middle(Setting::Server, OPTIONAL, false)),
         ),
         (
             "pressed-settings-row-end",
             "settings-network-end",
-            held(360.0, middle(Setting::About, true, true)),
+            held(
+                360.0,
+                middle(
+                    Setting::About,
+                    &[Setting::Brightness, Setting::Battery],
+                    true,
+                ),
+            ),
         ),
         (
             "pressed-switch-row",
             "settings",
-            held(633.0, middle(Setting::Waveform, false, false)),
+            held(633.0, middle(Setting::Waveform, OPTIONAL, false)),
         ),
     ]
 }

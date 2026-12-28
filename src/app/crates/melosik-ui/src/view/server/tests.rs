@@ -374,6 +374,21 @@ fn missing(next: NextSearch) -> ServerView {
 }
 
 #[test]
+fn the_menu_says_that_no_server_was_found() {
+    let mut m = model();
+    let tile = |m: &Model| {
+        let (card, now) = m.menu_now_view(NOW);
+        (card, now.title.to_string(), now.artist.to_string())
+    };
+    let warns = |label| (PlayCard::Warn, Lang::En.label(label).into(), String::new());
+    let at = Instant::now() + Duration::from_secs(20);
+    post(&mut m, &missing(NextSearch::At(at)));
+    assert_eq!(tile(&m), warns(Label::NoServer));
+    post(&mut m, &missing(NextSearch::Running));
+    assert_eq!(tile(&m), warns(Label::SearchingServers));
+}
+
+#[test]
 fn the_clock_counts_down_to_the_next_search() {
     let wall = wall();
     let mut m = model();

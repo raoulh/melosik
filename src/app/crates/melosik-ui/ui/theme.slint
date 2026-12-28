@@ -205,6 +205,45 @@ export global Theme {
     out property <length> hdr-text-w: 144px * scale;
     out property <length> hdr-t-text-x: 160px * scale;
     out property <length> hdr-t-text-w: 400px * scale;
+    // The six tiles of the menu.
+    out property <color> mn-tile: #ffffff1a;
+    out property <color> mn-pressed: #6a5a5e;
+    // Behind the tiles when no track is shown.
+    out property <color> mn-plain: #2a2326;
+    out property <length> mn-radius: 24px * scale;
+    out property <length> mn-left: 16px * scale;
+    out property <length> mn-right: 368px * scale;
+    out property <length> mn-top: 100px * scale;
+    out property <length> mn-tile-w: 336px * scale;
+    out property <length> mn-clock-h: 284px * scale;
+    out property <length> mn-now-h: 292px * scale;
+    out property <length> mn-keys-y: 400px * scale;
+    out property <length> mn-keys-y2: 560px * scale;
+    out property <length> mn-key-h: 144px * scale;
+    out property <length> mn-pad: 16px * scale;
+    out property <length> mn-clock-gap: 8px * scale;
+    out property <length> mn-now-gap: 4px * scale;
+    out property <length> mn-cover: 160px * scale;
+    out property <length> mn-note: 72px * scale;
+    out property <length> mn-icon: 80px * scale;
+    out property <length> mn-key-text-x: 108px * scale;
+    out property <length> mn-key-pad-r: 12px * scale;
+    out property <length> fs-mn-time: 96px * scale;
+    // Digits of a family of their own, as `off-family`: between 80 and 96 px, whose nearest
+    // embedded size is 80 px, the common family is nearer.
+    out property <string> mn-time-family: fs-mn-time >= 79.99px && fs-mn-time < 96px ? "Cantarell"
+        : "Cantarell Menu";
+    out property <length> mn-lh-time: 116px * scale;
+    out property <length> mn-lh-line: 36px * scale;
+    out property <length> fs-mn-name: 34px * scale;
+    // The factor brings the natural line of the font, 1.2 times its size, to the line height.
+    out property <length> mn-lh-name: 40px * scale;
+    out property <float> mn-lhf-name: 0.98;
+    out property <length> mn-lh-sub: 32px * scale;
+    out property <float> mn-lhf-sub: 0.952;
+    out property <length> mn-bleed: 6px * scale;
+    out property <length> mn-rise: 1.4px * scale;
+
     out property <length> row-top: 100px * scale;
     out property <length> row-pitch: 103px * scale;
     out property <length> row-h: 100px * scale;
@@ -756,6 +795,70 @@ export global Theme {
     out property <length> dots-r: 4px * scale;
     out property <length> dots-y: 6px * scale;
     out property <length> dots-lbl-w: 484px * scale;
+
+    // Brightness: the light sensor, then a label and a slider for each level.
+    out property <length> lt-row-y: 100px * scale;
+    out property <length> lt-row-h: 112px * scale;
+    out property <length> lt-row-lbl-w: 420px * scale;
+    out property <length> lt-sw-y: 12px * scale;
+    out property <length> lt-side: 32px * scale;
+    out property <length> lt-day-y: 252px * scale;
+    out property <length> lt-day-alone-y: 140px * scale;
+    out property <length> lt-step: 176px * scale;
+    out property <length> lt-lbl-w: 496px * scale;
+    out property <length> lt-lbl-h: 41px * scale;
+    out property <length> lt-value-w: 160px * scale;
+    out property <length> lt-bar-y: 52px * scale;
+    out property <length> lt-bar-w: 656px * scale;
+    out property <length> lt-bar-h: 88px * scale;
+    out property <length> lt-track-h: 12px * scale;
+    // From the end of the track to the centre of the handle at 0 and at 100.
+    out property <length> lt-margin: 20px * scale;
+    out property <length> lt-handle: 40px * scale;
+    out property <length> lt-ring: 56px * scale;
+    out property <color> lt-track: #ffffff47;
+    out property <length> lt-hint-y: 640px * scale;
+    out property <length> lt-hint-h: 36px * scale;
+
+    // Night: what holds now, the choices, the theme.
+    out property <length> ni-side: 32px * scale;
+    out property <length> ni-w: 656px * scale;
+    out property <length> ni-status-y: 94px * scale;
+    out property <length> ni-status-h: 41px * scale;
+    out property <length> ni-detail-y: 142px * scale;
+    out property <length> ni-detail-h: 36px * scale;
+    out property <length> ni-rule-y: 190px * scale;
+    out property <length> ni-rows-y: 192px * scale;
+    out property <length> ni-row-h: 96px * scale;
+    out property <length> ni-hours-lbl-w: 310px * scale;
+    out property <length> ni-from-x: 414px * scale;
+    out property <length> ni-to-x: 562px * scale;
+    out property <length> ni-time-y: 4px * scale;
+    out property <length> ni-time-w: 130px * scale;
+    out property <length> ni-dash-x: 544px * scale;
+    out property <length> ni-dash-w: 18px * scale;
+    out property <length> ni-tip-y: 678px * scale;
+    out property <length> ni-tip-short-y: 650px * scale;
+
+    // The sheet that sets one end of the night hours.
+    out property <color> ts-bg: #2a2023;
+    out property <length> ts-y: 220px * scale;
+    out property <length> ts-h: 500px * scale;
+    out property <length> ts-radius: 32px * scale;
+    out property <length> ts-title-y: 24px * scale;
+    out property <length> ts-title-h: 41px * scale;
+    out property <length> ts-hour-x: 160px * scale;
+    out property <length> ts-minute-x: 400px * scale;
+    out property <length> ts-col-w: 160px * scale;
+    out property <length> ts-colon-x: 320px * scale;
+    out property <length> ts-colon-w: 80px * scale;
+    out property <length> ts-more-y: 88px * scale;
+    out property <length> ts-value-y: 188px * scale;
+    out property <length> ts-value-h: 93px * scale;
+    out property <length> ts-less-y: 296px * scale;
+    out property <length> ts-done-x: 232px * scale;
+    out property <length> ts-done-y: 404px * scale;
+    out property <length> ts-done-w: 256px * scale;
 
     // Playback modes: the pill of what plays, its sheet, the keys of the queue.
     out property <length> mo-pill-x: 180px * scale;

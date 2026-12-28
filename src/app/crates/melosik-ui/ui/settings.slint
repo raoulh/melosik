@@ -19,6 +19,7 @@ import {
     RadioRow,
     ScrollMark,
     Shield,
+    SunIcon,
     Switch,
 } from "components.slint";
 
@@ -28,6 +29,9 @@ export struct SettingsData {
     sound-group: string,
     network-group: string,
     device-group: string,
+    // Empty when the backlight is not set from here: no row.
+    brightness: string,
+    brightness-sub: string,
     night: string,
     night-sub: string,
     idle: string,
@@ -139,6 +143,7 @@ export component SettingsPage inherits OverPage {
     in property <SettingsData> data;
     // Position of the list, owned by the window.
     in-out property <length> scroll;
+    callback open-brightness;
     callback open-night;
     callback open-idle;
     callback open-battery;
@@ -175,6 +180,16 @@ export component SettingsPage inherits OverPage {
             width: parent.width;
             SettingsGroup {
                 title: root.data.screen-group;
+                if root.data.brightness != "": MenuRow {
+                    height: Theme.set-row-h;
+                    label: root.data.brightness;
+                    strong: true;
+                    sub: root.data.brightness-sub;
+                    clicked => {
+                        root.open-brightness();
+                    }
+                    SunIcon { }
+                }
                 MenuRow {
                     height: Theme.set-row-h;
                     label: root.data.night;

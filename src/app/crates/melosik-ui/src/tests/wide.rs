@@ -7,7 +7,8 @@ use super::*;
 use crate::scenes::date_time::by_hand;
 use slint::Rgb8Pixel;
 
-const WIDE: [(u32, u32); 3] = [(1280, 720), (1024, 600), (800, 480)];
+/// The third is one of `SIZES`.
+pub(crate) const WIDE: [(u32, u32); 3] = [WIDE_SIZES[0], WIDE_SIZES[1], (800, 480)];
 const MENU: (f32, f32) = (60.0, 44.0);
 /// Of Now Playing, in its square.
 const PLAY: (f32, f32) = (360.0, 620.0);
@@ -15,7 +16,7 @@ const PLAY: (f32, f32) = (360.0, 620.0);
 /// out of its place has hundreds.
 const STRAY: usize = 10;
 
-const PAGES: [Page; 27] = [
+const PAGES: [Page; 28] = [
     Page::Clock,
     Page::NowPlaying,
     Page::Queue,
@@ -40,22 +41,25 @@ const PAGES: [Page; 27] = [
     Page::Night,
     Page::BatteryLevel,
     Page::DateTime,
+    Page::DateFormat,
     Page::TimeZone,
     Page::ZoneCities,
     Page::SetClock,
 ];
 
-struct Screen {
-    ui: AppWindow,
-    sink: Rc<Sink>,
+pub(super) struct Screen {
+    pub(super) ui: AppWindow,
+    pub(super) sink: Rc<Sink>,
     size: (u32, u32),
 }
 
 impl Screen {
-    fn on(scene: scenes::Scene, size: (u32, u32)) -> Self {
+    pub(super) fn on(scene: scenes::Scene, size: (u32, u32)) -> Self {
         let ui = offscreen_window().unwrap();
         show_scene(&ui, &scene, size.0, size.1).unwrap();
         assert!(ui.get_wide(), "{size:?}");
+        // The page of the scene is told as a change once: wired, it would open that page anew.
+        render_capture(&ui, size.0, size.1).unwrap();
         let sink = Rc::new(Sink::default());
         let at = scene.at;
         let model = Rc::new(RefCell::new(scene.model));
@@ -65,16 +69,16 @@ impl Screen {
         screen
     }
 
-    fn named(name: &str, size: (u32, u32)) -> Self {
+    pub(super) fn named(name: &str, size: (u32, u32)) -> Self {
         Self::on(scene_named(name), size)
     }
 
-    fn unit(&self) -> f32 {
+    pub(super) fn unit(&self) -> f32 {
         self.size.1 as f32 / 720.0
     }
 
     /// Width of the window, its height being 720.
-    fn width(&self) -> f32 {
+    pub(super) fn width(&self) -> f32 {
         self.size.0 as f32 / self.unit()
     }
 
@@ -83,7 +87,7 @@ impl Screen {
     }
 
     /// A tap in the canvas of the wide layout.
-    fn tap(&self, (x, y): (f32, f32)) {
+    pub(super) fn tap(&self, (x, y): (f32, f32)) {
         tap(&self.ui, x * self.unit(), y * self.unit());
         self.ui.invoke_end_slide();
         self.rest();
@@ -94,7 +98,7 @@ impl Screen {
         self.tap((self.margin() + x, y));
     }
 
-    fn rest(&self) -> Vec<Rgb8Pixel> {
+    pub(super) fn rest(&self) -> Vec<Rgb8Pixel> {
         let (w, h) = self.size;
         render_capture(&self.ui, w, h).unwrap().pixels
     }
@@ -104,7 +108,20 @@ impl Screen {
         render::render_after(&self.ui, w, h, by).unwrap().pixels
     }
 
-    fn found(&self) -> (Page, bool, usize) {
+    /// Taps all over both margins of the square; tells how many.
+    pub(super) fn tap_beside(&self) -> usize {
+        let mut taps = 0;
+        for x in [4.0, 60.0, self.margin() - 4.0] {
+            for y in (4..720).step_by(89) {
+                self.tap((x, y as f32));
+                self.tap((self.width() - x, y as f32));
+                taps += 2;
+            }
+        }
+        taps
+    }
+
+    pub(super) fn found(&self) -> (Page, bool, usize) {
         let sent = self.sink.sent.borrow().len();
         (self.ui.get_page(), self.ui.get_menu_open(), sent)
     }
@@ -142,6 +159,8 @@ impl Screen {
         };
         (0..shot.len())
             .filter(|at| shot[*at] != expected[*at])
+            // A letter cut by the edge of the window may come from the column beyond.
+            .filter(|at| (1..width - 1).contains(&(at % width)))
             .filter(|at| !is_near(at % width, at / width, shot[*at]))
             .count()
     }
@@ -189,18 +208,13 @@ impl Screen {
 }
 
 #[test]
-fn every_page_in_its_square_slides_beside_the_wide_clock() {
+fn every_page_slides_beside_the_wide_clock() {
     let mut scene = scene_named("clock-day");
     // Without it the pages of the clock give way to Settings.
     let clock = UiUpdate::Clock(Some(by_hand()));
     scene.model.apply(&clock, scene.at);
     let screen = Screen::on(scene, (800, 480));
-    let square: Vec<_> = PAGES
-        .into_iter()
-        .filter(|page| !screen.ui.invoke_has_wide(*page))
-        .collect();
-    assert!(!square.contains(&Page::Clock));
-    for page in square {
+    for page in PAGES.into_iter().filter(|page| *page != Page::Clock) {
         screen.there_and_back(page);
     }
 }
@@ -208,8 +222,9 @@ fn every_page_in_its_square_slides_beside_the_wide_clock() {
 #[test]
 fn a_page_slides_by_the_width_of_the_window_at_every_wide_size() {
     for size in WIDE {
+        // Both over the whole width, one of them, then none.
         Screen::named("clock-day", size).there_and_back(Page::Settings);
-        // Both in their square.
+        Screen::named("now-playing", size).there_and_back(Page::Settings);
         Screen::named("now-playing", size).there_and_back(Page::Queue);
     }
 }
@@ -308,7 +323,7 @@ fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
         for (name, page, menu) in [
             ("now-playing", Page::NowPlaying, false),
             ("queue", Page::Queue, false),
-            ("settings", Page::Settings, false),
+            ("name-local", Page::PlayerName, false),
             ("menu", Page::NowPlaying, true),
             // Over the wide Clock, whose cards reach into the margin.
             ("menu-clock", Page::Clock, true),
@@ -318,12 +333,7 @@ fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
             let shown = screen.rest();
             let (page_at, _, _) = screen.found();
             assert!(menu || page_at == page, "{name}");
-            for x in [4.0, 60.0, screen.margin() - 4.0] {
-                for y in (4..720).step_by(89) {
-                    screen.tap((x, y as f32));
-                    screen.tap((screen.width() - x, y as f32));
-                }
-            }
+            screen.tap_beside();
             assert_eq!(screen.found(), (page_at, menu, 0), "{name} {size:?}");
             assert!(screen.rest() == shown, "{name} {size:?}");
         }
@@ -338,12 +348,7 @@ fn a_tap_beside_a_ringing_alarm_reaches_nothing() {
             let before = screen.found();
             let shown = screen.rest();
             assert!(screen.ui.get_ringing(), "{name} {size:?}");
-            for x in [4.0, 60.0, screen.margin() - 4.0] {
-                for y in (4..720).step_by(89) {
-                    screen.tap((x, y as f32));
-                    screen.tap((screen.width() - x, y as f32));
-                }
-            }
+            screen.tap_beside();
             assert_eq!(screen.found(), before, "{name} {size:?}");
             assert!(screen.ui.get_ringing(), "{name} {size:?}");
             assert!(screen.rest() == shown, "{name} {size:?}");
@@ -392,7 +397,16 @@ fn the_window_changes_shape_and_back() {
         ((800, 480), Layout::Wide),
         ((720, 720), Layout::Square),
     ];
-    for name in ["clock-day", "now-playing"] {
+    for name in [
+        "clock-day",
+        "now-playing",
+        "settings-network",
+        "brightness",
+        "night-page",
+        "set-clock",
+        "time-zone",
+        "about",
+    ] {
         let plain = |ui: &AppWindow, (w, h): (u32, u32)| {
             // Prepared for one size, which the app does again after a change.
             ui.set_has_backdrop(false);
@@ -416,7 +430,13 @@ fn the_window_changes_shape_and_back() {
         for (((w, h), _), shown) in shapes.into_iter().zip(shown) {
             let ui = offscreen_window().unwrap();
             show_scene(&ui, &scene_named(name), w, h).unwrap();
-            assert!(shown == plain(&ui, (w, h)), "{name} {w}x{h}");
+            let fresh = plain(&ui, (w, h));
+            let off: Vec<_> = (0..fresh.len()).filter(|&i| fresh[i] != shown[i]).collect();
+            let lines = (
+                off.first().map(|i| i / w as usize),
+                off.last().map(|i| i / w as usize),
+            );
+            assert!(off.is_empty(), "{name} {w}x{h}: lines {lines:?} differ");
         }
     }
 }

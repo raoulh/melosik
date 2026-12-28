@@ -11,7 +11,7 @@ const VIEW_BANNER_H: f32 = 510.0;
 const ROW_X: f32 = 300.0;
 const MENU_ENTRY: (f32, f32) = (536.0, 632.0);
 
-fn absent(ui: &AppWindow) -> Vec<Setting> {
+pub(super) fn absent(ui: &AppWindow) -> Vec<Setting> {
     let data = ui.get_settings();
     let mut absent = OPTIONAL.to_vec();
     absent.retain(|row| match row {
@@ -96,7 +96,7 @@ fn drag(ui: &AppWindow, from: f32, to: f32) {
     }
 }
 
-fn page_of(row: Setting) -> Option<Page> {
+pub(super) fn page_of(row: Setting) -> Option<Page> {
     match row {
         Setting::Brightness => Some(Page::Brightness),
         Setting::Night => Some(Page::Night),
@@ -113,7 +113,7 @@ fn page_of(row: Setting) -> Option<Page> {
     }
 }
 
-fn change(ui: &AppWindow, with: impl FnOnce(&mut SettingsData)) {
+pub(super) fn change(ui: &AppWindow, with: impl FnOnce(&mut SettingsData)) {
     let mut data = ui.get_settings();
     with(&mut data);
     ui.set_settings(data);
@@ -289,6 +289,22 @@ fn the_list_comes_back_where_it_was_and_starts_at_the_top_from_the_menu() {
         assert_eq!(ui.get_page(), Page::Settings);
         assert_scroll(&ui, 0.0);
     }
+}
+
+#[test]
+fn a_list_at_its_end_with_an_optional_row_comes_back_there() {
+    let (ui, _model, _sink) = alarms_with_sink("settings-network");
+    to_end(&ui);
+    let kept = ui.get_settings_scroll();
+    let (x, y) = settings_row_as_is(&ui, Setting::Language);
+    tap(&ui, x, y);
+    ui.invoke_end_slide();
+    assert_eq!(ui.get_page(), Page::Language);
+    rest(&ui);
+    ui.invoke_back();
+    ui.invoke_end_slide();
+    rest(&ui);
+    assert_scroll(&ui, kept);
 }
 
 /// The lines the scroll mark covers, first and last.

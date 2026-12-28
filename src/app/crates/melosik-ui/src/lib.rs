@@ -1489,7 +1489,8 @@ mod tests {
     mod snooze;
     mod spinner;
     mod volume;
-    mod wide;
+    pub(crate) mod wide;
+    mod wide_settings;
 
     use settings::{Setting, choice_row, settings_row, settings_row_as_is};
 

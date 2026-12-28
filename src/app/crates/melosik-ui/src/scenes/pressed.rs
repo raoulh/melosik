@@ -1,7 +1,7 @@
 //! One screen per kind of key and row, with a finger on it.
 
 use super::Scene;
-use super::settings::{OPTIONAL, Setting, middle};
+use super::settings::{OPTIONAL, Setting, middle, wide_middle};
 use crate::scale::{Layout, layout_for};
 use std::time::Duration;
 
@@ -207,28 +207,33 @@ const PRESSED: &[(&str, &str, Finger)] = &[
 
 /// Their places follow the rows of the page.
 fn settings_rows() -> [(&'static str, &'static str, Finger); 3] {
+    let at_end = &[Setting::Brightness, Setting::Battery];
+    let waveform = wide_middle(Setting::Waveform, OPTIONAL);
     [
         (
             "pressed-settings-row",
             "settings",
-            held(360.0, middle(Setting::Server, OPTIONAL, false)),
+            held_wide(
+                (360.0, middle(Setting::Server, OPTIONAL, false)),
+                wide_middle(Setting::Server, OPTIONAL),
+            ),
         ),
         (
             "pressed-settings-row-end",
             "settings-network-end",
-            held(
-                360.0,
-                middle(
-                    Setting::About,
-                    &[Setting::Brightness, Setting::Battery],
-                    true,
-                ),
+            held_wide(
+                (360.0, middle(Setting::About, at_end, true)),
+                wide_middle(Setting::About, at_end),
             ),
         ),
         (
             "pressed-switch-row",
             "settings",
-            held(633.0, middle(Setting::Waveform, OPTIONAL, false)),
+            held_wide(
+                (633.0, middle(Setting::Waveform, OPTIONAL, false)),
+                // On the switch at every wide size.
+                (545.0, waveform.1),
+            ),
         ),
     ]
 }

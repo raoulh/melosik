@@ -38,9 +38,11 @@ net=$t/sys/class/net/eth0
 mkdir -p "$t/bin" "$t/names" "$t/all" "$t/run" "$t/etc/init.d" "$t/usr/libexec/melosik" \
 	"$t/usr/share/udhcpc" "$net" \
 	"$t/proc/sys/net/ipv4/conf/eth0"
+# A new file: rewriting a program another process is starting fails with "Text file busy".
 stub() {
-	cat >"$1"
-	chmod +x "$1"
+	cat >"$1.new"
+	chmod +x "$1.new"
+	mv "$1.new" "$1"
 }
 
 ln -s /bin/sleep "$t/names/udhcpc"

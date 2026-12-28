@@ -53,9 +53,11 @@ REAL_SLEEP=$(command -p -v sleep)
 REAL_MKFIFO=$(command -p -v mkfifo)
 export REAL_SLEEP REAL_MKFIFO
 
+# A new file: rewriting a program another process is starting fails with "Text file busy".
 stub() {
-	cat >"$1"
-	chmod +x "$1"
+	cat >"$1.new"
+	chmod +x "$1.new"
+	mv "$1.new" "$1"
 }
 
 stub "$base/bin/now" <<'END'

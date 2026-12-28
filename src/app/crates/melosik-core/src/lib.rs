@@ -19,6 +19,7 @@ pub mod searches;
 pub mod server;
 pub mod ui;
 pub mod waveform;
+pub mod zone_list;
 
 pub use about::*;
 pub use alarm::*;
@@ -38,3 +39,4 @@ pub use searches::*;
 pub use server::*;
 pub use ui::*;
 pub use waveform::*;
+pub use zone_list::*;

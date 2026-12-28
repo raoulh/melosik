@@ -261,6 +261,21 @@ pub enum Label {
     NightStarts,
     NightEnds,
     Done,
+    DateAndTime,
+    TimeZone,
+    TimeFromNetwork,
+    SetAutomatically,
+    WaitingForNetwork,
+    NetworkTimeOff,
+    SetDateAndTime,
+    Africa,
+    America,
+    Asia,
+    Atlantic,
+    Australia,
+    Europe,
+    IndianOcean,
+    Pacific,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -771,6 +786,36 @@ impl Lang {
             (Lang::Fr, NightEnds) => "La nuit finit à",
             (Lang::En, Done) => "Done",
             (Lang::Fr, Done) => "Terminé",
+            (Lang::En, DateAndTime) => "Date and time",
+            (Lang::Fr, DateAndTime) => "Date et heure",
+            (Lang::En, TimeZone) => "Time zone",
+            (Lang::Fr, TimeZone) => "Fuseau horaire",
+            (Lang::En, TimeFromNetwork) => "Time from network",
+            (Lang::Fr, TimeFromNetwork) => "Heure du réseau",
+            (Lang::En, SetAutomatically) => "Set automatically",
+            (Lang::Fr, SetAutomatically) => "Réglée toute seule",
+            (Lang::En, WaitingForNetwork) => "Waiting for the network",
+            (Lang::Fr, WaitingForNetwork) => "En attente du réseau",
+            (Lang::En, NetworkTimeOff) => "Off",
+            (Lang::Fr, NetworkTimeOff) => "Désactivée",
+            (Lang::En, SetDateAndTime) => "Set date and time",
+            (Lang::Fr, SetDateAndTime) => "Régler la date et l’heure",
+            (Lang::En, Africa) => "Africa",
+            (Lang::Fr, Africa) => "Afrique",
+            (Lang::En, America) => "America",
+            (Lang::Fr, America) => "Amérique",
+            (Lang::En, Asia) => "Asia",
+            (Lang::Fr, Asia) => "Asie",
+            (Lang::En, Atlantic) => "Atlantic",
+            (Lang::Fr, Atlantic) => "Atlantique",
+            (Lang::En, Australia) => "Australia",
+            (Lang::Fr, Australia) => "Australie",
+            (Lang::En, Europe) => "Europe",
+            (Lang::Fr, Europe) => "Europe",
+            (Lang::En, IndianOcean) => "Indian Ocean",
+            (Lang::Fr, IndianOcean) => "Océan Indien",
+            (Lang::En, Pacific) => "Pacific",
+            (Lang::Fr, Pacific) => "Pacifique",
         }
     }
 
@@ -1303,7 +1348,7 @@ impl Lang {
         }
     }
 
-    fn month(self, month: u8) -> &'static str {
+    pub(crate) fn month(self, month: u8) -> &'static str {
         const EN: [&str; 12] = [
             "January",
             "February",
@@ -1733,6 +1778,21 @@ mod tests {
         Label::NightStarts,
         Label::NightEnds,
         Label::Done,
+        Label::DateAndTime,
+        Label::TimeZone,
+        Label::TimeFromNetwork,
+        Label::SetAutomatically,
+        Label::WaitingForNetwork,
+        Label::NetworkTimeOff,
+        Label::SetDateAndTime,
+        Label::Africa,
+        Label::America,
+        Label::Asia,
+        Label::Atlantic,
+        Label::Australia,
+        Label::Europe,
+        Label::IndianOcean,
+        Label::Pacific,
     ];
 
     #[test]
@@ -1755,6 +1815,7 @@ mod tests {
                 Label::Albums,
                 Label::Licences,
                 Label::WifiName,
+                Label::Europe,
             ]
             .contains(&label)
             {
@@ -2272,10 +2333,19 @@ mod tests {
             .flat_map(|lang| (0..=100).map(|v| lang.percent(v)))
             .collect();
         let keys = vec!["\u{2212}".to_owned(), "+".to_owned()];
+        let months: Vec<String> = Lang::ALL
+            .iter()
+            .flat_map(|lang| (1..=12).map(|m| lang.month(m).to_owned()))
+            .collect();
+        let days_and_years: Vec<String> = (1..=31)
+            .chain(2000..2100)
+            .map(|n: u16| n.to_string())
+            .chain(keys.clone())
+            .collect();
         // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w,
-        // ed-colon-w, av-w, av-key-w, ts-col-w, ts-colon-w, the whole width and mn-tile-w less its
-        // padding), at the sizes of scale 1 (fs-time, fs-label, fs-digits, fs-colon, fs-volume,
-        // fs-key, fs-off, fs-mn-time).
+        // ed-colon-w, av-w, av-key-w, ts-col-w, ts-colon-w, dt-col-w, dt-colon-w, dt-month-w, the
+        // whole width and mn-tile-w less its padding), at the sizes of scale 1 (fs-time, fs-label,
+        // fs-digits, fs-colon, fs-volume, fs-key, fs-date-set, fs-off, fs-mn-time).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
             (&crate::fonts::PREVIEW, &times, 200.0, 56),
@@ -2286,6 +2356,8 @@ mod tests {
             (&crate::fonts::KEY, &keys, 160.0, 72),
             (&crate::fonts::KEY, &two_digits, 160.0, 72),
             (&crate::fonts::KEY, &colon, 80.0, 72),
+            (&crate::fonts::DATE, &days_and_years, 160.0, 40),
+            (&crate::fonts::DATE, &months, 240.0, 40),
             (&crate::fonts::OFF, &times, 720.0, 240),
             (&crate::fonts::MENU, &times, 304.0, 96),
         ] {

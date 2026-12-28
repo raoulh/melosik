@@ -91,6 +91,8 @@ component Column inherits Rectangle {
 
 export component NightPage inherits OverPage {
     in property <NightPageData> data;
+    // The low battery banner ends above the foot of the tip and would cut it.
+    in property <bool> banner-up;
     callback choose(NightChoice);
     callback open-theme;
     // The end of the night when true, or its start.
@@ -212,6 +214,7 @@ export component NightPage inherits OverPage {
         }
     }
     Lines {
+        visible: !root.banner-up;
         x: Theme.ni-side;
         y: root.data.room != "" ? Theme.ni-tip-y : Theme.ni-tip-short-y;
         width: Theme.ni-w;

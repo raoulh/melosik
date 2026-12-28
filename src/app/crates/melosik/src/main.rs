@@ -29,6 +29,7 @@ use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
 use melosik::zone;
+use melosik::zone_list::{self, ZoneTimes};
 use melosik::{Hardware, Launch, Roots, Start, alarm, battery, identity, keys, standby};
 use melosik_alarm::POWER_ECHO;
 use melosik_config::{Config, Display, Env};
@@ -45,7 +46,7 @@ use melosik_ui::transition::{self, Motion};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 
 thread_local! {
@@ -244,6 +245,7 @@ fn run(
     let mut tasks = JoinSet::new();
     let (lux, lux_rx) = watch::channel(None);
     let activity = Arc::new(Activity::default());
+    let times = ZoneTimes::default();
     let (io_beats, alarm_beats, commands, to_network, to_clock, zone, waveforms) = {
         let _io = rt.enter();
         if fault == Fault::PanicIo {
@@ -384,10 +386,12 @@ fn run(
         });
         tasks.spawn(network);
         let post = bridge.clone();
+        let watched = Arc::new(Notify::new());
         let links = clock::Links {
             named,
             zone: zone.clone(),
             alarm: handle.inputs.clone(),
+            watched: watched.clone(),
         };
         let clock_command = config.system.clock_command.as_deref();
         let clock = clock::service(clock_command, realtime_cpu, links, move |settings| {
@@ -395,6 +399,10 @@ fn run(
         });
         let to_clock = clock.map(|(to_clock, service)| {
             tasks.spawn(service);
+            let post = bridge.clone();
+            tasks.spawn(zone_list::offer(watched, times.clone(), move |zones| {
+                post.post(UiUpdate::Zones(zones));
+            }));
             to_clock
         });
         let (to_searches, asked) = mpsc::channel(searches::SEARCH_QUEUE);
@@ -526,6 +534,7 @@ fn run(
         thumbs: thumbs.as_ref().map(ThumbThread::handle),
         commands,
         zone,
+        times,
     };
     let on_panic = ready.clone();
     let io = std::thread::Builder::new()
@@ -659,6 +668,7 @@ struct Feeds {
     thumbs: Option<Thumbs>,
     commands: CommandQueue,
     zone: watch::Receiver<TimeZone>,
+    times: ZoneTimes,
 }
 
 fn show(
@@ -676,6 +686,7 @@ fn show(
         thumbs,
         commands,
         zone,
+        times,
     } = feeds;
     let commands: Rc<dyn CommandSink> = Rc::new(commands);
     let lang = model.lang();
@@ -717,6 +728,7 @@ fn show(
         .with_modes(modes);
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     melosik_ui::wire_commands(window, model.clone(), commands, move || started.elapsed());
+    melosik_ui::wire_zone_times(window, move |zone| times.at(zone, jiff::Timestamp::now()));
     if let Some(sink) = keyboard {
         let sink = Rc::new(sink);
         let keys_sink = sink.clone();

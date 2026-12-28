@@ -63,6 +63,10 @@ fn every_header_shows_the_icon_on_battery_and_nothing_when_plugged_in() {
         "night-theme",
         "brightness",
         "night-page",
+        "date-time",
+        "time-zone",
+        "cities-europe",
+        "set-clock",
         "server-list",
     ];
     // Right half of the header, where the icon and the right key are.
@@ -131,6 +135,10 @@ fn the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung() {
         ("settings", true),
         ("brightness", true),
         ("night-page", true),
+        ("date-time", true),
+        ("time-zone", true),
+        ("cities-europe", true),
+        ("set-clock", true),
         ("browse-albums-list", true),
         ("search", true),
         ("search-found", true),
@@ -154,6 +162,28 @@ fn the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung() {
         let low = scene_with(&ui, scene, LOW);
         assert!(ui.get_battery_banner().open, "{name}");
         assert_eq!(part(&low, band) != part(&before, band), shown, "{name}");
+    }
+}
+
+#[test]
+fn no_piece_of_the_note_at_the_foot_of_a_page_sticks_out_of_the_low_banner() {
+    let ui = offscreen_window().unwrap();
+    let mut all = scenes::all();
+    for name in ["night-page", "night-page-fr", "brightness", "brightness-fr"] {
+        let scene = all.iter_mut().find(|scene| scene.name == name).unwrap();
+        scene.model.apply(&UiUpdate::Battery(Some(LOW)), S(1));
+        for (width, height) in SIZES {
+            show_scene(&ui, scene, width, height).unwrap();
+            let shown = render_capture(&ui, width, height).unwrap().pixels;
+            let (mut night, mut light) = (ui.get_night_page(), ui.get_brightness());
+            assert!(!night.tip.is_empty() || !light.hint.is_empty(), "{name}");
+            night.tip = "".into();
+            light.hint = "".into();
+            ui.set_night_page(night);
+            ui.set_brightness(light);
+            let bare = render_capture(&ui, width, height).unwrap().pixels;
+            assert!(shown == bare, "{name} at {width}x{height}");
+        }
     }
 }
 

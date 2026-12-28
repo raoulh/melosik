@@ -1515,7 +1515,8 @@ after each change; the file and its rules are in
 | Network and server | Network | name of the Wi-Fi network with its level, "Wired" with a cable, "Not connected" otherwise; no row when the config describes no network | opens the [Network](#network) page |
 | | LMS server | configured or chosen host and port, else the address joined; "Server unreachable" while the server does not answer, "No server found" while there is none; a lock when the options or the config gave it | opens the [LMS server](#lms-server) page |
 | | Player | name of the player, renamed by LMS included; "Kitchen · Saved" for 4 s after a rename; a lock when `-n` gave it | opens the [Player name](#player-name) page |
-| Device | Language | the language in its own words | opens the Language page |
+| Device | Date and time | the zone of the device; no row without `system.clock_command` | opens the [Date and time](#date-and-time) page |
+| | Language | the language in its own words | opens the Language page |
 | | About | "Version, credits" | opens the [About](#about) page |
 
 - **One list under four titles** (`SettingsGroup`). A row is placed by the layout, never by a
@@ -1763,7 +1764,8 @@ page is there only when `SettingsView::light` is given.
 - **Knob**: on a device that has one (`SettingsView::knob`), it moves the circled slider by 5 % per
   notch, each notch being kept at once. Touching the other slider circles it. The page takes the
   knob with `UiCommand::TakeKnob`, like [Alarm volume](#alarm-volume), and gives it back when it
-  closes and while an alarm or the night Clock covers it. The click of the knob keeps its action.
+  closes and while the menu, an alarm or the night Clock covers it. The click of the knob keeps its
+  action.
 - A level just chosen stays shown until the settings that hold it come back: the slider does not
   jump back in between.
 
@@ -1784,7 +1786,36 @@ When the night starts, and what it looks like. The model is `view/night.rs`.
   queue, the sheet stays with its time. A touch outside, back or the night Clock closes it and changes
   nothing.
 - **Tip**: after how long without a touch the night shows, the key `idle_s` of the
-  [config](config.md).
+  [config](config.md). The low battery banner, which would cover only a part of it, hides it.
+
+### Date and time
+
+Four pages in `melosik-ui/ui/date_time.slint`: Date and time, Time zone, the cities of a region,
+Set date and time. The model is `view/clock.rs`, the wiring `clock_screen.rs`. Behind them:
+[Time settings and time zone](architecture.md#time-settings-and-time-zone).
+
+- **They show what the device answered** (`ClockSettings`), never what was asked. A change waits
+  for `ClockSettings::changes` to move; until then its row is inert, the switch and the mark stay
+  where they are, and no other change is taken.
+- **They exist only with a clock command.** When the device tells it has none while a page shows,
+  the page gives way to Settings.
+- **The device is read as long as one of them shows** (`clock-watch` of `AppWindow`), and no more
+  once left, by a key, a ring, the standby or the menu. Going from one to the next stops nothing.
+- **Retries**: the start and the end of the reading, the zone and the switch are offered to the
+  queue of commands until it takes them. A step of the clock is dropped when the queue is full: one
+  that comes late would move a time nobody looks at any more.
+- **Regions and cities** come from the names of the zone database (`ZoneList`, `melosik-core`):
+  the eight regions, "UTC" apart. The groups of links (`US`, `Etc`, `SystemV`…), the names in one
+  word, `Arctic` and `Antarctica` are left out. A device set to such a zone shows it on the page,
+  and no row carries the mark. So does an old name (`Asia/Calcutta`): only the names of the table
+  `zone.tab` are listed. Without the table, or when it leaves no city, every name is.
+- **The list of cities is virtual**: the page has elements only for the rows in sight, and asks for
+  the local time of those only (`zone-time`), again when the minute of the Clock changes. It opens
+  with the city of the device in the middle.
+- **A key held** on Set date and time repeats as those of the [alarm editor](#alarm-editor): each
+  repeat is one `ClockCommand::Step`. It ends when the finger leaves, when the page closes and when
+  an alarm rings. The page closes when the network sets the time again. A step can pass the time
+  of an alarm, which then rings over the page.
 
 ### Night theme preview
 
@@ -2148,8 +2179,9 @@ by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSE
 Cantarell file at each screen side, and writes a `BitmapFont` per subset under its own family
 (`Cantarell Label` for the 48 px Snooze and Stop labels, `Cantarell Time` for the 56 px list
 times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
-editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +
-and the hours of the Night sheet,
+editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +, the hours
+of the Night sheet and the time set by hand, `Cantarell Date` for the 40 px date and signs of that
+last page,
 `Cantarell Keyboard` for the 40 px keys, `Cantarell Pad` for the 48 px numeric pad,
 `Cantarell Name` for the 56 px name of the app, `Cantarell Licence` for the 30 px licence texts,
 `Cantarell Menu` for the 96 px time of the menu, digits and colon only, and

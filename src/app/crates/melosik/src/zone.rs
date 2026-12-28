@@ -17,8 +17,6 @@ pub const ZONE_PERIOD: Duration = Duration::from_secs(60);
 pub struct Zones {
     /// Read without any file access: also for the UI thread.
     pub used: watch::Receiver<TimeZone>,
-    /// Neither the device nor the system tells a zone: `used` is the last one, or UTC.
-    pub missing: watch::Receiver<bool>,
 }
 
 impl Zones {
@@ -33,10 +31,9 @@ pub fn spawn(tasks: &mut JoinSet<()>, named: watch::Receiver<Option<TimeZone>>) 
     if zone.is_none() {
         tracing::error!("no system time zone: UTC is used");
     }
-    let (missing_tx, missing) = watch::channel(zone.is_none());
     let (used_tx, used) = watch::channel(zone.clone().unwrap_or(TimeZone::UTC));
-    tasks.spawn(zones(system_zone, zone, named, used_tx, missing_tx));
-    Zones { used, missing }
+    tasks.spawn(zones(system_zone, zone, named, used_tx));
+    Zones { used }
 }
 
 fn system_zone() -> Option<TimeZone> {
@@ -44,13 +41,12 @@ fn system_zone() -> Option<TimeZone> {
 }
 
 /// Follows `named` at once, or without it the zone that `read` gives every [`ZONE_PERIOD`].
-/// Without either, the last zone stays and `missing` says so; both changes are logged once.
+/// Without either, the last zone stays; both changes are logged once.
 pub async fn zones<F>(
     read: F,
     mut last: Option<TimeZone>,
     mut named: watch::Receiver<Option<TimeZone>>,
     used: watch::Sender<TimeZone>,
-    missing: watch::Sender<bool>,
 ) where
     F: Fn() -> Option<TimeZone> + Clone + Send + 'static,
 {
@@ -73,7 +69,6 @@ pub async fn zones<F>(
         if zone == last {
             continue;
         }
-        missing.send_replace(zone.is_none());
         match &zone {
             None => tracing::error!("system time zone gone: the last one stays"),
             Some(tz) => {
@@ -99,7 +94,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_change_of_the_system_is_followed_and_a_missing_zone_is_published() {
+    async fn a_change_of_the_system_is_followed_and_the_last_zone_stays_without_one() {
         let reads = Arc::new(Mutex::new(VecDeque::from([
             Some(TimeZone::UTC),
             Some(paris()),
@@ -108,7 +103,6 @@ mod tests {
             Some(paris()),
         ])));
         let (tx, mut used) = watch::channel(TimeZone::UTC);
-        let (missing, seen) = watch::channel(false);
         // Without a command its end is gone from the start.
         let (_, named) = watch::channel(None);
         let task = tokio::spawn(zones(
@@ -116,20 +110,16 @@ mod tests {
             Some(TimeZone::UTC),
             named,
             tx,
-            missing,
         ));
         tokio::time::sleep(ZONE_PERIOD + TICK).await;
         assert!(!used.has_changed().unwrap());
         tokio::time::sleep(ZONE_PERIOD).await;
         assert_eq!(*used.borrow_and_update(), paris());
-        assert!(!*seen.borrow());
         for _ in 0..2 {
             tokio::time::sleep(ZONE_PERIOD).await;
-            assert!(*seen.borrow());
             assert!(!used.has_changed().unwrap());
         }
         tokio::time::sleep(ZONE_PERIOD).await;
-        assert!(!*seen.borrow());
         assert_eq!(*used.borrow(), paris());
         drop(used);
         tokio::time::timeout(ZONE_PERIOD * 2, task)
@@ -141,13 +131,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_zone_of_the_device_goes_before_the_one_of_the_system() {
         let (tx, used) = watch::channel(TimeZone::UTC);
-        let (missing, seen) = watch::channel(true);
         let (name, named) = watch::channel(None);
-        let task = tokio::spawn(zones(|| Some(TimeZone::UTC), None, named, tx, missing));
+        let task = tokio::spawn(zones(|| Some(TimeZone::UTC), None, named, tx));
         name.send_replace(Some(paris()));
         tokio::time::sleep(TICK).await;
         assert_eq!(*used.borrow(), paris());
-        assert!(!*seen.borrow());
         tokio::time::sleep(ZONE_PERIOD * 2).await;
         assert_eq!(*used.borrow(), paris());
         // A name the zone files do not know.
@@ -162,7 +150,6 @@ mod tests {
         let mut tasks = JoinSet::new();
         let zones = spawn(&mut tasks, watch::channel(None).1);
         let system = TimeZone::try_system().ok();
-        assert_eq!(*zones.missing.borrow(), system.is_none());
         let expected = system.unwrap_or(TimeZone::UTC);
         assert_eq!(*zones.now().time_zone(), expected);
     }

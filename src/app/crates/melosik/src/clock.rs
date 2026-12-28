@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::path::Path;
 use std::pin::pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -12,7 +13,7 @@ use jiff::tz::{self, TimeZone, TimeZoneDatabase};
 use melosik_alarm::{AlarmInput, stepped};
 use melosik_core::{ClockChange, ClockCommand, ClockSettings, ClockStep};
 use melosik_linux::system::RealtimeCpu;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::{READ_TIMEOUT, process};
@@ -30,13 +31,15 @@ const SYNC_SOON: Duration = Duration::from_secs(300);
 const START_TRIES: u32 = 4;
 const START_RETRY: Duration = Duration::from_secs(10);
 const STATUS: &str = "status";
-const POSIX_ZONES: &str = "/usr/share/zoneinfo/posix";
+pub(crate) const POSIX_ZONES: &str = "/usr/share/zoneinfo/posix";
 
 pub struct Links {
     /// Where the zone the device names goes, `None` when the zone files do not know it.
     pub named: watch::Sender<Option<TimeZone>>,
     pub zone: watch::Receiver<TimeZone>,
     pub alarm: mpsc::Sender<AlarmInput>,
+    /// Told at each page that opens.
+    pub watched: Arc<Notify>,
 }
 
 /// `None` without a command: this device has no such settings, and no process is ever started.
@@ -164,6 +167,7 @@ struct Service<C, N, P> {
     failed: Option<ClockChange>,
     /// `failed` was taken by the device, and only the reading after it failed.
     unread: bool,
+    changes: u32,
     posted: Option<ClockSettings>,
     /// The last name read, with what the zone files give for it.
     named: Option<(String, Option<TimeZone>)>,
@@ -199,6 +203,7 @@ async fn run<C, R, N, P>(
         network_asked: None,
         failed: None,
         unread: false,
+        changes: 0,
         posted: None,
         named: None,
         silent: false,
@@ -268,6 +273,13 @@ where
             ClockCommand::Watch(on) => {
                 self.watched = on;
                 self.asked = on;
+                if on {
+                    self.links.watched.notify_one();
+                }
+                // What failed on the page left is no news on the one that opens.
+                if on && self.failed.take().is_some() {
+                    self.show();
+                }
             }
             ClockCommand::Zone(name) => self.jobs.zone(name),
             ClockCommand::NetworkTime(on) => self.jobs.network_time(on),
@@ -304,6 +316,9 @@ where
         if let Err(why) = &done {
             tracing::warn!(?change, why, "clock command: change not taken");
         }
+        if change != ClockChange::Time {
+            self.changes = self.changes.wrapping_add(1);
+        }
         if change == ClockChange::Time {
             // Even after a failure: a command that ran out of time may have set the clock.
             self.clock_set(true).await;
@@ -319,6 +334,8 @@ where
             self.failed = Some(change);
             self.unread = done.is_ok();
         }
+        // Told even when nothing differs: the clock itself may have moved, and the screen shows it.
+        self.posted = None;
         self.show();
     }
 
@@ -396,6 +413,7 @@ where
             network_time: status.network_time,
             synced: status.synced,
             failed: self.failed.clone(),
+            changes: self.changes,
         });
         if settings != self.posted {
             (self.post)(settings.clone());
@@ -420,4 +438,4 @@ fn nearest_second(at: Timestamp) -> i64 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

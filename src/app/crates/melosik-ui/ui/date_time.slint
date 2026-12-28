@@ -1,0 +1,457 @@
+import { Theme } from "theme.slint";
+import { Banner, CheckIcon, ChevronIcon, Header, HeaderLeft, MenuRow, RepeatTap, ScrollMark, Switch } from "components.slint";
+import { OverPage } from "settings.slint";
+
+export struct DateTimeData {
+    // Without it the device cannot set its clock: no row leads here.
+    offered: bool,
+    title: string,
+    zone: string,
+    zone-sub: string,
+    network: string,
+    network-sub: string,
+    network-on: bool,
+    // The switch waits for the device.
+    network-asked: bool,
+    set: string,
+    // A change runs: no other one is taken.
+    busy: bool,
+    // Said until the next change, or until a page of the clock opens again.
+    failure: string,
+    // A command waits to be sent.
+    due: bool,
+}
+
+export struct ZonesData {
+    title: string,
+    regions: [string],
+    // Empty until the list is known.
+    utc: string,
+    utc-on: bool,
+    utc-asked: bool,
+    // The present city and the one asked, in the region opened. -1 when there is none.
+    city: int,
+    city-asked: int,
+}
+
+export struct CitiesData {
+    title: string,
+    labels: [string],
+    zones: [string],
+}
+
+// What the clock of the device shows.
+export struct DeviceTime {
+    line: string,
+    hour: string,
+    minute: string,
+    day: string,
+    month: string,
+    year: string,
+}
+
+// In the order of the keys on the page.
+export enum TimeField { hour, minute, day, month, year }
+
+component FailureBanner inherits Banner {
+    in property <string> text;
+    x: Theme.gap;
+    y: Theme.ed-banner-y;
+    width: Theme.ovl-w;
+    height: Theme.ck-banner-h;
+    icon-y: Theme.ck-banner-icon-top;
+    text-y: Theme.ck-banner-text-top;
+    text-h: Theme.ck-banner-text-h;
+    title: root.text;
+    wrap: true;
+}
+
+component DateRow inherits MenuRow {
+    height: Theme.dt-row-h;
+    label-x: Theme.dt-x;
+    label-w: Theme.dt-row-lbl-w;
+    strong: true;
+}
+
+// A row with room at its right end for what is given as child.
+component ZoneRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> inert;
+    in property <bool> waiting;
+    callback clicked;
+    height: Theme.dt-row-h;
+    MenuRow {
+        height: parent.height;
+        label: root.label;
+        label-x: Theme.dt-x;
+        label-w: Theme.dt-zone-lbl-w;
+        strong: true;
+        chevron: false;
+        inert: root.inert;
+        waiting: root.waiting;
+        clicked => {
+            root.clicked();
+        }
+    }
+    @children
+}
+
+// The right end of a row that applies a zone.
+component ZoneMark inherits Rectangle {
+    in property <string> time;
+    in property <bool> on;
+    Text {
+        x: parent.width - Theme.dt-time-r - self.width;
+        width: Theme.dt-time-w;
+        height: parent.height;
+        text: root.time;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    if root.on: CheckIcon {
+        x: parent.width - Theme.dt-mark-r - self.width;
+        y: (parent.height - self.height) / 2;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+    }
+}
+
+component ZoneList inherits Rectangle {
+    in-out property <length> scroll;
+    in property <length> content;
+    property <length> scroll-end: min(0, self.height - self.content);
+    y: Theme.dt-list-y;
+    // The banner of a failure takes its height from the list.
+    changed scroll-end => {
+        root.scroll = max(root.scroll, root.scroll-end);
+    }
+    list := Flickable {
+        width: parent.width;
+        height: parent.height;
+        viewport-y <=> root.scroll;
+        viewport-height: root.content;
+        @children
+    }
+    ScrollMark {
+        x: parent.width - self.width - Theme.dt-thumb-r;
+        y: Theme.dt-thumb-y;
+        width: Theme.dt-thumb-w;
+        height: parent.height - 2 * self.y;
+        view: list.height;
+        content: list.viewport-height;
+        above: -list.viewport-y;
+        tint: Theme.dt-thumb;
+    }
+}
+
+export component DateTimePage inherits OverPage {
+    in property <DateTimeData> data;
+    in property <DeviceTime> now;
+    callback open-zone;
+    callback toggle-network;
+    callback open-set;
+    title: root.data.title;
+    DateRow {
+        y: Theme.dt-list-y;
+        label: root.data.zone;
+        sub: root.data.zone-sub;
+        clicked => {
+            root.open-zone();
+        }
+    }
+    Rectangle {
+        y: Theme.dt-list-y + self.height;
+        height: Theme.dt-row-h;
+        DateRow {
+            label: root.data.network;
+            label-w: Theme.dt-zone-lbl-w;
+            sub: root.data.network-sub;
+            chevron: false;
+            inert: root.data.busy;
+            waiting: root.data.network-asked;
+            clicked => {
+                root.toggle-network();
+            }
+        }
+        Switch {
+            x: parent.width - Theme.set-sw-r - self.width;
+            y: Theme.dt-sw-y;
+            on: root.data.network-on;
+            inert: root.data.busy;
+            clicked => {
+                root.toggle-network();
+            }
+        }
+    }
+    if !root.data.network-on: DateRow {
+        y: Theme.dt-list-y + 2 * self.height;
+        label: root.data.set;
+        sub: root.now.line;
+        clicked => {
+            root.open-set();
+        }
+    }
+    if root.data.failure != "": FailureBanner {
+        text: root.data.failure;
+    }
+}
+
+export component TimeZonePage inherits OverPage {
+    in property <ZonesData> data;
+    in property <string> failure;
+    in property <bool> busy;
+    // The minute shown: the times are asked again with it.
+    in property <string> minute;
+    in-out property <length> scroll;
+    pure callback zone-time(string, string) -> string;
+    callback choose-region(int);
+    callback choose-utc;
+    title: root.data.title;
+    ZoneList {
+        width: root.width;
+        height: (root.failure == "" ? root.height : Theme.ed-banner-y) - self.y;
+        scroll <=> root.scroll;
+        content: (root.data.regions.length + (root.data.utc == "" ? 0 : 1)) * Theme.dt-row-h;
+        for region[i] in root.data.regions: ZoneRow {
+            y: i * self.height;
+            label: region;
+            clicked => {
+                root.choose-region(i);
+            }
+            // Further from the edge than on the other lists, clear of the scroll mark.
+            ChevronIcon {
+                x: parent.width - Theme.dt-mark-r - self.width;
+                y: (parent.height - self.height) / 2;
+                width: Theme.ic-s;
+                height: Theme.ic-s;
+                opacity: Theme.chev-opacity;
+            }
+        }
+        if root.data.utc != "": ZoneRow {
+            y: root.data.regions.length * self.height;
+            label: root.data.utc;
+            inert: root.busy;
+            waiting: root.data.utc-asked;
+            clicked => {
+                root.choose-utc();
+            }
+            ZoneMark {
+                time: root.zone-time(root.data.utc, root.minute);
+                on: root.data.utc-on;
+            }
+        }
+    }
+    if root.failure != "": FailureBanner {
+        text: root.failure;
+    }
+}
+
+export component CitiesPage inherits OverPage {
+    in property <CitiesData> data;
+    // The marks of the list.
+    in property <ZonesData> marks;
+    in property <string> failure;
+    in property <bool> busy;
+    in property <string> minute;
+    in-out property <length> scroll;
+    pure callback zone-time(string, string) -> string;
+    callback choose(int);
+    // A region has up to 170 cities: only the ones in sight have a row, and a time to work out.
+    property <int> in-sight: ceil((root.height - Theme.dt-list-y) / Theme.dt-row-h) + 1;
+    property <int> first: max(0, floor(-root.scroll / Theme.dt-row-h));
+    title: root.data.title;
+    ZoneList {
+        width: root.width;
+        height: (root.failure == "" ? root.height : Theme.ed-banner-y) - self.y;
+        scroll <=> root.scroll;
+        content: root.data.labels.length * Theme.dt-row-h;
+        for slot in min(root.in-sight, root.data.labels.length): row := ZoneRow {
+            property <int> index: root.first + slot;
+            property <bool> there: self.index < root.data.labels.length;
+            y: self.index * self.height;
+            visible: self.there;
+            label: self.there ? root.data.labels[self.index] : "";
+            inert: root.busy;
+            waiting: self.index == root.marks.city-asked;
+            clicked => {
+                root.choose(self.index);
+            }
+            ZoneMark {
+                time: row.there ? root.zone-time(root.data.zones[row.index], root.minute) : "";
+                on: row.index == root.marks.city;
+            }
+        }
+    }
+    if root.failure != "": FailureBanner {
+        text: root.failure;
+    }
+}
+
+component StepKey inherits RepeatTap {
+    in property <string> sign;
+    height: Theme.touch;
+    border-radius: Theme.radius;
+    background: Theme.card-solid;
+    border-width: Theme.line;
+    border-color: Theme.inset;
+    Text {
+        text: root.sign;
+        color: Theme.fg;
+        font-family: "Cantarell Date";
+        font-size: Theme.fs-date-set;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component StepValue inherits Text {
+    color: Theme.fg;
+    font-weight: 600;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+// A value between its two keys.
+component StepColumn inherits Rectangle {
+    in property <string> value;
+    // The bigger type of the hour.
+    in property <bool> big;
+    callback step(bool);
+    callback release;
+    StepKey {
+        y: 0;
+        width: parent.width;
+        sign: "+";
+        pressed => {
+            root.step(true);
+        }
+        released => {
+            root.release();
+        }
+    }
+    if root.big: StepValue {
+        y: Theme.dt-time-value-y;
+        width: parent.width;
+        height: Theme.dt-time-value-h;
+        text: root.value;
+        font-family: "Cantarell Key";
+        font-size: Theme.fs-key;
+    }
+    if !root.big: StepValue {
+        y: Theme.dt-date-value-y;
+        width: parent.width;
+        height: Theme.dt-date-value-h;
+        text: root.value;
+        font-family: "Cantarell Date";
+        font-size: Theme.fs-date-set;
+    }
+    StepKey {
+        y: parent.height - self.height;
+        width: parent.width;
+        sign: "\u{2212}";
+        pressed => {
+            root.step(false);
+        }
+        released => {
+            root.release();
+        }
+    }
+}
+
+component TimeColumn inherits StepColumn {
+    y: Theme.dt-time-y;
+    width: Theme.dt-col-w;
+    height: Theme.dt-time-h;
+    big: true;
+}
+
+component DateColumn inherits StepColumn {
+    y: Theme.dt-date-y;
+    width: Theme.dt-col-w;
+    height: Theme.dt-date-h;
+}
+
+export component SetClockPage inherits OverPage {
+    in property <DateTimeData> data;
+    in property <DeviceTime> now;
+    callback press(TimeField, bool);
+    callback release;
+    bare: true;
+    Header {
+        title: root.data.set;
+        // The keys leave no room for the banner.
+        sub: root.data.failure;
+        left-button: HeaderLeft.back;
+        left-clicked => {
+            root.back();
+        }
+    }
+    TimeColumn {
+        x: Theme.dt-hour-x;
+        value: root.now.hour;
+        step(up) => {
+            root.press(TimeField.hour, up);
+        }
+        release => {
+            root.release();
+        }
+    }
+    Text {
+        x: Theme.dt-colon-x;
+        y: Theme.dt-time-y + Theme.dt-time-value-y;
+        width: Theme.dt-colon-w;
+        height: Theme.dt-time-value-h;
+        text: ":";
+        color: Theme.fg;
+        font-family: "Cantarell Key";
+        font-size: Theme.fs-key;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TimeColumn {
+        x: Theme.dt-minute-x;
+        value: root.now.minute;
+        step(up) => {
+            root.press(TimeField.minute, up);
+        }
+        release => {
+            root.release();
+        }
+    }
+    DateColumn {
+        x: Theme.dt-day-x;
+        value: root.now.day;
+        step(up) => {
+            root.press(TimeField.day, up);
+        }
+        release => {
+            root.release();
+        }
+    }
+    DateColumn {
+        x: Theme.dt-month-x;
+        width: Theme.dt-month-w;
+        value: root.now.month;
+        step(up) => {
+            root.press(TimeField.month, up);
+        }
+        release => {
+            root.release();
+        }
+    }
+    DateColumn {
+        x: Theme.dt-year-x;
+        value: root.now.year;
+        step(up) => {
+            root.press(TimeField.year, up);
+        }
+        release => {
+            root.release();
+        }
+    }
+}

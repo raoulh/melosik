@@ -23,6 +23,7 @@ pub(crate) enum Setting {
     Network,
     Server,
     Player,
+    Clock,
     Language,
     About,
 }
@@ -37,7 +38,7 @@ pub(crate) const GROUPS: [&[Setting]; 4] = [
     ],
     &[Setting::Volume, Setting::Waveform],
     &[Setting::Network, Setting::Server, Setting::Player],
-    &[Setting::Language, Setting::About],
+    &[Setting::Clock, Setting::Language, Setting::About],
 ];
 
 // At scale 1.
@@ -46,9 +47,14 @@ pub(crate) const VIEW_H: f32 = 632.0;
 pub(crate) const TITLE_H: f32 = 56.0;
 pub(crate) const ROW_H: f32 = 90.0;
 
-/// The rows that a device without a set backlight, a battery nor a network of its own does not
-/// have.
-pub(crate) const OPTIONAL: &[Setting] = &[Setting::Brightness, Setting::Battery, Setting::Network];
+/// The rows that a device without a set backlight, a battery, a network of its own nor a clock to
+/// set does not have.
+pub(crate) const OPTIONAL: &[Setting] = &[
+    Setting::Brightness,
+    Setting::Battery,
+    Setting::Network,
+    Setting::Clock,
+];
 
 /// Top of `row` in the content, and the height of the whole content, without the `absent` rows.
 pub(crate) fn placed(row: Setting, absent: &[Setting]) -> (Option<f32>, f32) {

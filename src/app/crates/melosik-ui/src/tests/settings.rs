@@ -17,6 +17,7 @@ fn absent(ui: &AppWindow) -> Vec<Setting> {
     absent.retain(|row| match row {
         Setting::Brightness => data.brightness.is_empty(),
         Setting::Battery => data.battery.is_empty(),
+        Setting::Clock => data.clock.is_empty(),
         _ => data.network.is_empty(),
     });
     absent
@@ -107,6 +108,7 @@ fn page_of(row: Setting) -> Option<Page> {
         Setting::Network => Some(Page::Network),
         Setting::Server => Some(Page::Server),
         Setting::Player => Some(Page::PlayerName),
+        Setting::Clock => Some(Page::DateTime),
         Setting::Language => Some(Page::Language),
         Setting::About => Some(Page::About),
     }

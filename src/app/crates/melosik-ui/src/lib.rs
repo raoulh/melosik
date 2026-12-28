@@ -4,6 +4,7 @@ mod about_screen;
 pub mod art;
 pub mod browse;
 pub mod browse_screen;
+mod clock_screen;
 mod covers;
 mod delete;
 pub mod editor;
@@ -38,6 +39,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use browse_screen::Then;
+pub use clock_screen::wire_zone_times;
 use covers::Arrived;
 use editor::{Field, REPEAT_TICK, Repeat};
 use melosik_core::{
@@ -112,6 +114,8 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_idle(model.idle_view());
     ui.set_battery_level(model.battery_level_view());
     show_battery(ui, model, wall);
+    clock_screen::show(ui, model);
+    ui.set_device_time(model.device_time(wall));
     about_screen::show(ui, model);
     ui.set_night_theme(model.night_theme_view());
     ui.set_brightness(model.brightness_view());
@@ -525,6 +529,7 @@ pub fn wire_commands(
     network_screen::wire(ui, network_sink);
     light_screen::wire(ui, light_sink, clock.clone());
     night_screen::wire(ui, alarm_model.clone(), sink.clone());
+    clock_screen::wire(ui, alarm_model.clone(), sink.clone());
     server_screen::wire(ui, alarm_model.clone(), server_sink, clock.clone());
     let retry_model = alarm_model.clone();
     wire_editor(ui, alarm_model, sink.clone(), clock);
@@ -1289,6 +1294,9 @@ pub fn show_scene(
     if let Some(clock) = &scene.clock_text {
         ui.set_clock(clock.clone());
     }
+    if let Some(date_time) = &scene.date_time_text {
+        ui.set_date_time(date_time.clone());
+    }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
     use slint::ComponentHandle;
     // A scene that scrolls its list needs the layout of this size already.
@@ -1297,6 +1305,7 @@ pub fn show_scene(
     ui.set_settings_scroll(0.0);
     ui.set_licences_scroll(0.0);
     ui.set_licence_scroll(0.0);
+    scenes::date_time::show(ui, &scene.model);
     if scene.settings_end {
         scenes::scroll_to_end(ui, 0.5);
     }
@@ -1426,6 +1435,7 @@ mod tests {
     mod banner;
     mod battery;
     mod brightness;
+    mod date_time;
     pub(crate) mod delete;
     mod hold;
     mod keyboard;

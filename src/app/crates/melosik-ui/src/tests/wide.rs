@@ -390,7 +390,10 @@ fn a_track_error_on_the_wide_clock_covers_no_network_and_no_card() {
         assert!(network == Screen::named("clock-network-down", size).rest());
 
         let column = [24.0, 500.0, screen.width() - 396.0, 580.0];
-        assert_place(error_place("clock-day", size), column, "over the Clock");
+        // The width of the time does not move it.
+        for name in ["clock-day", "clock-12h", "clock-12h-widest-fr"] {
+            assert_place(error_place(name, size), column, name);
+        }
 
         // Without any banner, on the same background.
         let mut plain = scene_named("clock-network-down");
@@ -417,9 +420,12 @@ fn a_track_error_on_the_wide_clock_covers_no_network_and_no_card() {
         let [left, top, right, bottom] = column;
         let seen = hidden.filter(|i| both[*i] != alone[*i]).find(|i| {
             let [x, y] = [i % width, i / width].map(|at| at as f32 / screen.unit());
+            let pixel = 1.0 / screen.unit();
+            let is_inside = (left - pixel..=right + pixel).contains(&x)
+                && (top - pixel..=bottom + pixel).contains(&y);
             let is_corner = (x < left + RADIUS || x > right - RADIUS)
                 && (y < top + RADIUS || y > bottom - RADIUS);
-            !is_corner
+            !(is_inside && is_corner)
         });
         assert_eq!(seen, None, "{size:?}: a pixel of No network");
     }

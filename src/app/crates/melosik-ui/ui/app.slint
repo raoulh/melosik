@@ -1415,7 +1415,7 @@ export component AppWindow inherits Window {
                 data: root.battery-banner;
                 clicked => { root.close-battery-banner(); }
             }
-            // The toast goes in the same place, and answers what was just touched.
+            // The toast comes first: it answers what was just touched.
             if root.track-error.open && root.banner-fits && root.toast-shade <= 0: TrackErrorBanner {
                 // The menu and the editor are squares over the Clock.
                 column: clock-view.wide && root.page == Page.clock && !root.menu-open

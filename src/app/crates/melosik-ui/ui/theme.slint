@@ -141,6 +141,7 @@ export global Theme {
     out property <length> ck-banner-text-h: 66px * scale;
     out property <length> banner-text-x: 96px * scale;
     out property <length> banner-text-w: 560px * scale;
+    out property <length> banner-text-r: 16px * scale;
     out property <length> banner-sub-lh: 32px * scale;
 
     // Now playing (D1, bar fallback D5-B).
@@ -269,6 +270,8 @@ export global Theme {
     out property <length> row-ic-x: 28px * scale;
     out property <length> row-lbl-x: 112px * scale;
     out property <length> row-lbl-w: 520px * scale;
+    // Free at the right end of a label that follows the width of its row.
+    out property <length> row-lbl-r: 88px * scale;
     out property <length> row-chev-r: 20px * scale;
     out property <length> row-chev-y: 30px * scale;
 
@@ -484,7 +487,6 @@ export global Theme {
 
     // Confirmation over a page.
     out property <color> cf-scrim: #0000008c;
-    out property <length> cf-x: 48px * scale;
     out property <length> cf-y: 190px * scale;
     out property <length> cf-w: 624px * scale;
     out property <length> cf-h: 340px * scale;
@@ -510,9 +512,19 @@ export global Theme {
     out property <length> set-title-x: 28px * scale;
     out property <length> set-title-y: 12px * scale;
     out property <length> set-title-block-h: 56px * scale;
-    out property <length> set-sw-lbl-w: 444px * scale;
+    out property <length> set-sw-lbl-r: 164px * scale;
     out property <length> set-sw-r: 16px * scale;
     out property <length> set-sw-y: 1px * scale;
+    // Settings of a wide screen: two columns, their rows closer.
+    out property <length> set-wide-sw-lbl-r: 156px * scale;
+    out property <length> set-wide-view-y: 96px * scale;
+    out property <length> set-wide-gap: 16px * scale;
+    out property <length> set-wide-row-h: 88px * scale;
+    out property <length> set-wide-title-y: 4px * scale;
+    out property <length> set-wide-title-block-h: 44px * scale;
+    out property <length> set-wide-ic-x: 24px * scale;
+    out property <length> set-wide-lbl-x: 92px * scale;
+    out property <length> set-wide-lbl-r: 72px * scale;
     // Where a list stands: a thin mark along its right edge.
     out property <color> mark: #ffffff66;
     out property <length> mark-x: 710px * scale;
@@ -523,9 +535,11 @@ export global Theme {
     out property <color> sel-off: #ffffff99;
     out property <length> sel-r: 28px * scale;
     out property <length> sel-lbl-w: 560px * scale;
+    out property <length> sel-lbl-r: 132px * scale;
     // The mark on the left, for a list of short labels.
     out property <length> sel-left-lbl-x: 100px * scale;
     out property <length> sel-left-lbl-w: 590px * scale;
+    out property <length> sel-left-lbl-r: 30px * scale;
     out property <length> idle-top: 96px * scale;
     out property <length> sel-side: 44px * scale;
     out property <length> sel-ring: 3px * scale;
@@ -536,7 +550,6 @@ export global Theme {
 
     // About, and the pages under it.
     out property <length> about-x: 32px * scale;
-    out property <length> about-w: 656px * scale;
     out property <length> about-side-w: 390px * scale;
     out property <length> about-line-h: 35px * scale;
     out property <length> about-line-pitch: 42px * scale;
@@ -549,7 +562,7 @@ export global Theme {
     out property <length> about-value-h: 40px * scale;
     out property <length> about-network-y: 456px * scale;
     out property <length> about-row-h: 96px * scale;
-    out property <length> about-row-lbl-w: 580px * scale;
+    out property <length> about-row-lbl-r: 108px * scale;
     out property <length> about-pair-pitch: 104px * scale;
     out property <length> about-value-y: 36px * scale;
     out property <length> about-list-y: 96px * scale;
@@ -647,15 +660,14 @@ export global Theme {
     out property <length> dt-list-y: 100px * scale;
     out property <length> dt-row-h: 96px * scale;
     out property <length> dt-x: 32px * scale;
-    out property <length> dt-row-lbl-w: 580px * scale;
-    out property <length> dt-zone-lbl-w: 420px * scale;
+    out property <length> dt-row-lbl-r: 108px * scale;
+    out property <length> dt-zone-lbl-r: 268px * scale;
     out property <length> dt-sw-y: 4px * scale;
     out property <length> dt-format-lbl-w: 300px * scale;
     out property <length> dt-format-x: 424px * scale;
     out property <length> dt-format-x2: 562px * scale;
     out property <length> dt-format-w: 130px * scale;
     out property <length> dt-note-y: 520px * scale;
-    out property <length> dt-note-w: 656px * scale;
     out property <length> dt-mark-r: 28px * scale;
     out property <length> dt-time-r: 88px * scale;
     out property <length> dt-time-w: 160px * scale;
@@ -693,16 +705,14 @@ export global Theme {
     out property <length> sv-text-y: 416px * scale;
     out property <length> sv-main-y: 516px * scale;
     out property <length> sv-other-y: 620px * scale;
-    out property <length> sv-btn-x: 110px * scale;
     out property <length> sv-btn-w: 500px * scale;
     out property <length> sv-toast-y: 620px * scale;
     out property <length> sv-toast-list-h: 516px * scale;
 
     // Network.
-    out property <length> nw-lbl-w: 460px * scale;
+    out property <length> nw-lbl-r: 148px * scale;
     out property <length> nw-check-r: 92px * scale;
     out property <length> nw-lock-r: 28px * scale;
-    out property <length> nw-title-w: 664px * scale;
     out property <length> fs-state-title: 40px * scale;
     out property <length> nw-title-h: 104px * scale;
     out property <length> nw-icon-y: 150px * scale;
@@ -857,24 +867,30 @@ export global Theme {
     out property <length> lt-day-y: 252px * scale;
     out property <length> lt-day-alone-y: 140px * scale;
     out property <length> lt-step: 176px * scale;
-    out property <length> lt-lbl-w: 496px * scale;
     out property <length> lt-lbl-h: 41px * scale;
     out property <length> lt-value-w: 160px * scale;
     out property <length> lt-bar-y: 52px * scale;
-    out property <length> lt-bar-w: 656px * scale;
     out property <length> lt-bar-h: 88px * scale;
     out property <length> lt-track-h: 12px * scale;
     // From the end of the track to the centre of the handle at 0 and at 100.
     out property <length> lt-margin: 20px * scale;
     out property <length> lt-handle: 40px * scale;
     out property <length> lt-ring: 56px * scale;
+    // On a wide screen the handle reaches past the two ends of the track.
+    out property <length> lt-wide-side: 48px * scale;
+    out property <length> lt-wide-step: 220px * scale;
+    out property <length> lt-wide-lbl-h: 44px * scale;
+    out property <length> lt-wide-bar-y: 68px * scale;
+    out property <length> lt-wide-bar-h: 96px * scale;
+    out property <length> lt-wide-track-h: 16px * scale;
+    out property <length> lt-wide-handle: 64px * scale;
+    out property <length> lt-wide-ring: 80px * scale;
     out property <color> lt-track: #ffffff47;
     out property <length> lt-hint-y: 640px * scale;
     out property <length> lt-hint-h: 36px * scale;
 
     // Night: what holds now, the choices, the theme.
     out property <length> ni-side: 32px * scale;
-    out property <length> ni-w: 656px * scale;
     out property <length> ni-status-y: 94px * scale;
     out property <length> ni-status-h: 41px * scale;
     out property <length> ni-detail-y: 142px * scale;

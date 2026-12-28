@@ -706,7 +706,12 @@ export component AppWindow inherits Window {
     }
     // The pages that have a wide form. The others are drawn in the square.
     public pure function has-wide(page: Page) -> bool {
-        page == Page.clock
+        page == Page.clock || page == Page.settings || page == Page.brightness
+            || page == Page.night || page == Page.idle-delay || page == Page.battery-level
+            || page == Page.language || page == Page.date-time || page == Page.date-format
+            || page == Page.time-zone || page == Page.zone-cities || page == Page.set-clock
+            || page == Page.network || page == Page.server || page == Page.about
+            || page == Page.network-info || page == Page.licences || page == Page.licence-text
     }
     pure function w-of(page: Page) -> length {
         root.wide && root.has-wide(page) ? root.view-w : root.side
@@ -949,7 +954,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.settings): SettingsPage {
                 visible: root.seen(Page.settings);
                 x: root.x-of(Page.settings);
-                width: root.side;
+                width: root.w-of(Page.settings);
                 height: root.side;
                 data: root.settings;
                 scroll <=> root.settings-scroll;
@@ -975,7 +980,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.language): LanguagePage {
                 visible: root.seen(Page.language);
                 x: root.x-of(Page.language);
-                width: root.side;
+                width: root.w-of(Page.language);
                 height: root.side;
                 data: root.language;
                 backdrop: root.backdrop;
@@ -986,7 +991,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.date-time): DateTimePage {
                 visible: root.seen(Page.date-time);
                 x: root.x-of(Page.date-time);
-                width: root.side;
+                width: root.w-of(Page.date-time);
                 height: root.side;
                 data: root.date-time;
                 now: root.device-time;
@@ -1006,7 +1011,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.date-format): DateFormatPage {
                 visible: root.seen(Page.date-format);
                 x: root.x-of(Page.date-format);
-                width: root.side;
+                width: root.w-of(Page.date-format);
                 height: root.side;
                 data: root.date-format;
                 backdrop: root.backdrop;
@@ -1017,7 +1022,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.time-zone): TimeZonePage {
                 visible: root.seen(Page.time-zone);
                 x: root.x-of(Page.time-zone);
-                width: root.side;
+                width: root.w-of(Page.time-zone);
                 height: root.side;
                 data: root.zones;
                 failure: root.date-time.failure;
@@ -1039,7 +1044,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.zone-cities): CitiesPage {
                 visible: root.seen(Page.zone-cities);
                 x: root.x-of(Page.zone-cities);
-                width: root.side;
+                width: root.w-of(Page.zone-cities);
                 height: root.side;
                 data: root.cities;
                 marks: root.zones;
@@ -1057,7 +1062,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.set-clock): SetClockPage {
                 visible: root.seen(Page.set-clock);
                 x: root.x-of(Page.set-clock);
-                width: root.side;
+                width: root.w-of(Page.set-clock);
                 height: root.side;
                 data: root.date-time;
                 now: root.device-time;
@@ -1071,7 +1076,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.idle-delay): IdlePage {
                 visible: root.seen(Page.idle-delay);
                 x: root.x-of(Page.idle-delay);
-                width: root.side;
+                width: root.w-of(Page.idle-delay);
                 height: root.side;
                 data: root.idle;
                 backdrop: root.backdrop;
@@ -1082,7 +1087,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.brightness): BrightnessPage {
                 visible: root.seen(Page.brightness);
                 x: root.x-of(Page.brightness);
-                width: root.side;
+                width: root.w-of(Page.brightness);
                 height: root.side;
                 data: root.brightness;
                 backdrop: root.backdrop;
@@ -1097,7 +1102,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.night): NightPage {
                 visible: root.seen(Page.night);
                 x: root.x-of(Page.night);
-                width: root.side;
+                width: root.w-of(Page.night);
                 height: root.side;
                 data: root.night-page;
                 banner-up: root.battery-banner.open;
@@ -1115,7 +1120,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.battery-level): BatteryLevelPage {
                 visible: root.seen(Page.battery-level);
                 x: root.x-of(Page.battery-level);
-                width: root.side;
+                width: root.w-of(Page.battery-level);
                 height: root.side;
                 data: root.battery-level;
                 backdrop: root.backdrop;
@@ -1126,7 +1131,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.about): AboutPage {
                 visible: root.seen(Page.about);
                 x: root.x-of(Page.about);
-                width: root.side;
+                width: root.w-of(Page.about);
                 height: root.side;
                 data: root.about;
                 backdrop: root.backdrop;
@@ -1141,7 +1146,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.network-info): InfoPage {
                 visible: root.seen(Page.network-info);
                 x: root.x-of(Page.network-info);
-                width: root.side;
+                width: root.w-of(Page.network-info);
                 height: root.side;
                 data: root.network-info;
                 backdrop: root.backdrop;
@@ -1151,7 +1156,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.licences): LicencesPage {
                 visible: root.seen(Page.licences);
                 x: root.x-of(Page.licences);
-                width: root.side;
+                width: root.w-of(Page.licences);
                 height: root.side;
                 data: root.licences;
                 scroll <=> root.licences-scroll;
@@ -1167,7 +1172,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.licence-text): LicencePage {
                 visible: root.seen(Page.licence-text);
                 x: root.x-of(Page.licence-text);
-                width: root.side;
+                width: root.w-of(Page.licence-text);
                 height: root.side;
                 data: root.licence;
                 scroll <=> root.licence-scroll;
@@ -1231,7 +1236,7 @@ export component AppWindow inherits Window {
                 visible: root.seen(Page.server)
                     && !(root.keyboard.open && root.keyboard-page == Page.server);
                 x: root.x-of(Page.server);
-                width: root.side;
+                width: root.w-of(Page.server);
                 height: root.side;
                 data: root.server;
                 backdrop: root.backdrop;
@@ -1249,7 +1254,7 @@ export component AppWindow inherits Window {
                 visible: root.seen(Page.network)
                     && !(root.keyboard.open && root.keyboard-page == Page.network);
                 x: root.x-of(Page.network);
-                width: root.side;
+                width: root.w-of(Page.network);
                 height: root.side;
                 data: root.network;
                 backdrop: root.backdrop;
@@ -1316,7 +1321,8 @@ export component AppWindow inherits Window {
             }
             if root.keyboard.open: KeyboardPage {
                 visible: root.seen(root.keyboard-page);
-                x: root.x-of(root.keyboard-page);
+                // In the square, over a page that may be wide.
+                x: root.place(root.keyboard-page != root.page) + root.pad;
                 sliding: root.sliding;
                 width: root.side;
                 height: root.side;
@@ -1336,8 +1342,8 @@ export component AppWindow inherits Window {
                 place(line, x) => { root.keyboard-place(line, x); }
             }
             if root.confirm.open: ConfirmDialog {
-                x: root.pad;
-                width: root.side;
+                x: (root.view-w - self.width) / 2;
+                width: root.w-of(root.page);
                 height: root.side;
                 data: root.confirm;
                 cancel => { root.confirm-cancel(); }
@@ -1406,8 +1412,10 @@ export component AppWindow inherits Window {
                 && !root.queue-confirm.open && !root.playlist-confirm.open
                 && !root.night-page.sheet && root.page != Page.set-clock
                 && root.page != Page.night-preview: BatteryPageBanner {
-                x: root.pad + Theme.gap;
-                width: root.side - 2 * Theme.gap;
+                property <length> room: root.picker-on ? root.view-w
+                    : root.menu-open || root.editor.open ? root.side : root.w-of(root.page);
+                x: (root.view-w - self.room) / 2 + Theme.gap;
+                width: self.room - 2 * Theme.gap;
                 data: root.battery-banner;
                 clicked => { root.close-battery-banner(); }
             }

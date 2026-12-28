@@ -98,11 +98,13 @@ export component NightPage inherits OverPage {
     callback press(int, int);
     callback release;
     property <bool> by-hours: root.data.selected == NightChoice.hours;
+    // The keys of the hours stay at the same distance from the right edge of the page.
+    property <length> keys-dx: root.extra - root.inset;
     title: root.data.title;
     Text {
         x: Theme.ni-side;
         y: Theme.ni-status-y;
-        width: Theme.ni-w;
+        width: root.width - 2 * self.x;
         height: Theme.ni-status-h;
         text: root.data.status;
         color: Theme.fg;
@@ -115,31 +117,33 @@ export component NightPage inherits OverPage {
     Lines {
         x: Theme.ni-side;
         y: Theme.ni-detail-y;
-        width: Theme.ni-w;
+        width: root.width - 2 * self.x;
         height: Theme.ni-detail-h;
         text: root.data.detail;
         color: Theme.fg-dim;
     }
     Rule {
+        x: root.inset;
         y: Theme.ni-rule-y;
+        width: root.row-w;
         height: Theme.hairline;
     }
     VerticalLayout {
-        x: 0;
+        x: root.inset;
         y: Theme.ni-rows-y;
-        width: parent.width;
+        width: root.row-w;
         alignment: start;
         RadioRow {
             height: Theme.ni-row-h;
             mark-left: true;
             label: root.data.hours;
-            label-w: Theme.ni-hours-lbl-w;
+            label-w: Theme.ni-hours-lbl-w + root.keys-dx;
             on: root.by-hours;
             clicked => {
                 root.choose(NightChoice.hours);
             }
             Button {
-                x: Theme.ni-from-x;
+                x: Theme.ni-from-x + root.keys-dx;
                 y: Theme.ni-time-y;
                 width: Theme.ni-time-w;
                 text: root.data.from;
@@ -149,7 +153,7 @@ export component NightPage inherits OverPage {
                 }
             }
             Text {
-                x: Theme.ni-dash-x;
+                x: Theme.ni-dash-x + root.keys-dx;
                 y: 0;
                 width: Theme.ni-dash-w;
                 height: parent.height;
@@ -160,7 +164,7 @@ export component NightPage inherits OverPage {
                 vertical-alignment: center;
             }
             Button {
-                x: Theme.ni-to-x;
+                x: Theme.ni-to-x + root.keys-dx;
                 y: Theme.ni-time-y;
                 width: Theme.ni-time-w;
                 text: root.data.to;
@@ -212,7 +216,7 @@ export component NightPage inherits OverPage {
         visible: !root.banner-up;
         x: Theme.ni-side;
         y: root.data.room != "" ? Theme.ni-tip-y : Theme.ni-tip-short-y;
-        width: Theme.ni-w;
+        width: root.width - 2 * self.x;
         height: Theme.ni-detail-h;
         text: root.data.tip;
         color: Theme.fg-dim;
@@ -234,7 +238,7 @@ export component NightPage inherits OverPage {
             Text {
                 x: Theme.ni-side;
                 y: Theme.ts-title-y;
-                width: Theme.ni-w;
+                width: root.width - 2 * self.x;
                 height: Theme.ts-title-h;
                 text: root.data.sheet-title;
                 color: Theme.fg;
@@ -245,7 +249,7 @@ export component NightPage inherits OverPage {
                 vertical-alignment: center;
             }
             Column {
-                x: Theme.ts-hour-x;
+                x: Theme.ts-hour-x + root.extra / 2;
                 press(delta) => {
                     root.press(0, delta);
                 }
@@ -261,12 +265,12 @@ export component NightPage inherits OverPage {
                 }
             }
             Value {
-                x: Theme.ts-colon-x;
+                x: Theme.ts-colon-x + root.extra / 2;
                 width: Theme.ts-colon-w;
                 text: ":";
             }
             Column {
-                x: Theme.ts-minute-x;
+                x: Theme.ts-minute-x + root.extra / 2;
                 press(delta) => {
                     root.press(1, delta);
                 }
@@ -279,7 +283,7 @@ export component NightPage inherits OverPage {
                 }
             }
             Button {
-                x: Theme.ts-done-x;
+                x: Theme.ts-done-x + root.extra / 2;
                 y: Theme.ts-done-y;
                 width: Theme.ts-done-w;
                 strong: true;

@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    Banner, CheckIcon, ChevronIcon, Header, HeaderLeft, Lines, MenuRow, RadioRow, RepeatTap, Rule,
-    ScrollMark, Switch, Tap,
+    Banner, CheckIcon, ChevronIcon, Header, HeaderLeft, Lines, MenuRow, RadioRow, RepeatTap, RowList,
+    Rule, ScrollMark, Switch, Tap,
 } from "components.slint";
 import { OverPage } from "settings.slint";
 import { BigTime, Digits, TimeSize, WrittenTime } from "written_time.slint";
@@ -75,7 +75,6 @@ component FailureBanner inherits Banner {
     in property <string> text;
     x: Theme.gap;
     y: Theme.ed-banner-y;
-    width: Theme.ovl-w;
     height: Theme.ck-banner-h;
     icon-y: Theme.ck-banner-icon-top;
     text-y: Theme.ck-banner-text-top;
@@ -87,7 +86,7 @@ component FailureBanner inherits Banner {
 component DateRow inherits MenuRow {
     height: Theme.dt-row-h;
     label-x: Theme.dt-x;
-    label-w: Theme.dt-row-lbl-w;
+    label-w: root.width - Theme.dt-x - Theme.dt-row-lbl-r;
     strong: true;
 }
 
@@ -114,11 +113,13 @@ component FormatKey inherits Tap {
 
 component TimeFormatRow inherits Rectangle {
     in property <DateTimeData> data;
+    // From the places of the keys on a square screen.
+    in property <length> keys-dx;
     callback choose(bool);
     height: Theme.dt-row-h;
     Text {
         x: Theme.dt-x;
-        width: Theme.dt-format-lbl-w;
+        width: Theme.dt-format-lbl-w + root.keys-dx;
         height: parent.height;
         text: root.data.time-format;
         color: Theme.fg;
@@ -129,7 +130,7 @@ component TimeFormatRow inherits Rectangle {
     }
     Rule { }
     FormatKey {
-        x: Theme.dt-format-x;
+        x: Theme.dt-format-x + root.keys-dx;
         text: root.data.h24;
         on: !root.data.twelve;
         clicked => {
@@ -137,7 +138,7 @@ component TimeFormatRow inherits Rectangle {
         }
     }
     FormatKey {
-        x: Theme.dt-format-x2;
+        x: Theme.dt-format-x2 + root.keys-dx;
         text: root.data.h12;
         on: root.data.twelve;
         clicked => {
@@ -157,7 +158,7 @@ component ZoneRow inherits Rectangle {
         height: parent.height;
         label: root.label;
         label-x: Theme.dt-x;
-        label-w: Theme.dt-zone-lbl-w;
+        label-w: root.width - Theme.dt-x - Theme.dt-zone-lbl-r;
         strong: true;
         chevron: false;
         inert: root.inert;
@@ -195,13 +196,8 @@ component ZoneMark inherits Rectangle {
 component ZoneList inherits Rectangle {
     in-out property <length> scroll;
     in property <length> content;
-    property <length> scroll-end: min(0, self.height - self.content);
     y: Theme.dt-list-y;
-    // The banner of a failure takes its height from the list.
-    changed scroll-end => {
-        root.scroll = max(root.scroll, root.scroll-end);
-    }
-    list := Flickable {
+    list := RowList {
         width: parent.width;
         height: parent.height;
         viewport-y <=> root.scroll;
@@ -232,7 +228,9 @@ export component DateTimePage inherits OverPage {
     property <int> above: !root.data.offered ? 0 : root.data.network-on ? 2 : 3;
     title: root.data.title;
     if root.data.offered: DateRow {
+        x: root.inset;
         y: Theme.dt-list-y;
+        width: root.row-w;
         label: root.data.zone;
         sub: root.data.zone-sub;
         clicked => {
@@ -240,11 +238,13 @@ export component DateTimePage inherits OverPage {
         }
     }
     if root.data.offered: Rectangle {
+        x: root.inset;
         y: Theme.dt-list-y + self.height;
+        width: root.row-w;
         height: Theme.dt-row-h;
         DateRow {
             label: root.data.network;
-            label-w: Theme.dt-zone-lbl-w;
+            label-w: self.width - Theme.dt-x - Theme.dt-zone-lbl-r;
             sub: root.data.network-sub;
             chevron: false;
             inert: root.data.busy;
@@ -264,7 +264,9 @@ export component DateTimePage inherits OverPage {
         }
     }
     if root.data.offered && !root.data.network-on: DateRow {
+        x: root.inset;
         y: Theme.dt-list-y + 2 * self.height;
+        width: root.row-w;
         label: root.data.set;
         sub: root.now.line;
         clicked => {
@@ -272,14 +274,19 @@ export component DateTimePage inherits OverPage {
         }
     }
     TimeFormatRow {
+        x: root.inset;
         y: Theme.dt-list-y + root.above * self.height;
+        width: root.row-w;
+        keys-dx: root.extra - root.inset;
         data: root.data;
         choose(twelve) => {
             root.choose-time(twelve);
         }
     }
     DateRow {
+        x: root.inset;
         y: Theme.dt-list-y + (root.above + 1) * self.height;
+        width: root.row-w;
         label: root.data.date-format;
         sub: root.now.date;
         clicked => {
@@ -287,6 +294,7 @@ export component DateTimePage inherits OverPage {
         }
     }
     if root.data.failure != "": FailureBanner {
+        width: root.width - 2 * self.x;
         text: root.data.failure;
     }
 }
@@ -296,7 +304,9 @@ export component DateFormatPage inherits OverPage {
     callback choose(int);
     title: root.data.title;
     for row[i] in root.data.rows: RadioRow {
+        x: root.inset;
         y: Theme.dt-list-y + i * self.height;
+        width: root.row-w;
         height: Theme.dt-row-h;
         mark-left: true;
         label: row;
@@ -308,7 +318,7 @@ export component DateFormatPage inherits OverPage {
     Lines {
         x: Theme.dt-x;
         y: Theme.dt-note-y;
-        width: Theme.dt-note-w;
+        width: root.width - 2 * self.x;
         text: root.data.note;
         color: Theme.fg-dim;
         vertical-alignment: top;
@@ -333,7 +343,9 @@ export component TimeZonePage inherits OverPage {
         scroll <=> root.scroll;
         content: (root.data.regions.length + (root.data.utc == "" ? 0 : 1)) * Theme.dt-row-h;
         for region[i] in root.data.regions: ZoneRow {
+            x: root.inset;
             y: i * self.height;
+            width: root.row-w;
             label: region;
             clicked => {
                 root.choose-region(i);
@@ -348,7 +360,9 @@ export component TimeZonePage inherits OverPage {
             }
         }
         if root.data.utc != "": ZoneRow {
+            x: root.inset;
             y: root.data.regions.length * self.height;
+            width: root.row-w;
             label: root.data.utc;
             inert: root.busy;
             waiting: root.data.utc-asked;
@@ -362,6 +376,7 @@ export component TimeZonePage inherits OverPage {
         }
     }
     if root.failure != "": FailureBanner {
+        width: root.width - 2 * self.x;
         text: root.failure;
     }
 }
@@ -389,7 +404,9 @@ export component CitiesPage inherits OverPage {
         for slot in min(root.in-sight, root.data.labels.length): row := ZoneRow {
             property <int> index: root.first + slot;
             property <bool> there: self.index < root.data.labels.length;
+            x: root.inset;
             y: self.index * self.height;
+            width: root.row-w;
             visible: self.there;
             label: self.there ? root.data.labels[self.index] : "";
             inert: root.busy;
@@ -405,6 +422,7 @@ export component CitiesPage inherits OverPage {
         }
     }
     if root.failure != "": FailureBanner {
+        width: root.width - 2 * self.x;
         text: root.failure;
     }
 }
@@ -502,7 +520,7 @@ export component SetClockPage inherits OverPage {
         }
     }
     TimeColumn {
-        x: Theme.dt-hour-x;
+        x: Theme.dt-hour-x + root.extra / 2;
         BigTime {
             y: Theme.dt-time-value-y;
             height: Theme.dt-time-value-h;
@@ -518,7 +536,7 @@ export component SetClockPage inherits OverPage {
         }
     }
     Text {
-        x: Theme.dt-colon-x;
+        x: Theme.dt-colon-x + root.extra / 2;
         y: Theme.dt-time-y + Theme.dt-time-value-y;
         width: Theme.dt-colon-w;
         height: Theme.dt-time-value-h;
@@ -531,7 +549,7 @@ export component SetClockPage inherits OverPage {
         vertical-alignment: center;
     }
     TimeColumn {
-        x: Theme.dt-minute-x;
+        x: Theme.dt-minute-x + root.extra / 2;
         StepValue {
             y: Theme.dt-time-value-y;
             width: parent.width;
@@ -548,7 +566,7 @@ export component SetClockPage inherits OverPage {
         }
     }
     DateColumn {
-        x: Theme.dt-day-x;
+        x: Theme.dt-day-x + root.extra / 2;
         value: root.now.day;
         step(up) => {
             root.press(TimeField.day, up);
@@ -558,7 +576,7 @@ export component SetClockPage inherits OverPage {
         }
     }
     DateColumn {
-        x: Theme.dt-month-x;
+        x: Theme.dt-month-x + root.extra / 2;
         width: Theme.dt-month-w;
         value: root.now.month;
         step(up) => {
@@ -569,7 +587,7 @@ export component SetClockPage inherits OverPage {
         }
     }
     DateColumn {
-        x: Theme.dt-year-x;
+        x: Theme.dt-year-x + root.extra / 2;
         value: root.now.year;
         step(up) => {
             root.press(TimeField.year, up);

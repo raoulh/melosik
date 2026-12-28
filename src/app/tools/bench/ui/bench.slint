@@ -8,6 +8,7 @@ import { PowerFrame, PowerMotion } from "../../../crates/melosik-ui/ui/power_mot
 import { Sheet, SheetChoice, SheetIcon, SheetState } from "../../../crates/melosik-ui/ui/sheet.slint";
 import { Spin, Spinner } from "../../../crates/melosik-ui/ui/components.slint";
 import { Theme as UiTheme } from "../../../crates/melosik-ui/ui/theme.slint";
+import { WrittenTime } from "../../../crates/melosik-ui/ui/written_time.slint";
 
 export {
     MenuClock, MenuData, MenuNow, NowData, NowState, PlayCard, PowerFrame, TimeData, TrackData, UiTheme, Spin,
@@ -257,11 +258,15 @@ export component Bench inherits Window {
     // 8 rise of the menu of an item, 9 whole change of track, 10 a second of playback,
     // 11 change to a track without a cover, then back, 12 the turning spinner,
     // 13 the off view that turns into the Clock, then back.
+    // In the wide layout, 0 is the slide of the wide Clock to Now playing in its square, and 10 a
+    // minute of that Clock.
     in property <int> scene: 3;
     // Horizontal offset of the slide, or vertical offset of the list and the grid.
     in property <length> offset: 0px;
     // Square of the SPEC layout, centered when the screen is not square.
     in property <length> side: 720px;
+    in property <bool> wide;
+    in property <WrittenTime> tick-time;
     in property <image> backdrop;
     in property <image> cover;
     in property <[Row]> rows;
@@ -299,7 +304,7 @@ export component Bench inherits Window {
         alarm: "Réveil demain à 7:30",
     };
     property <ClockData> clock-data: {
-        time: { hour: "07", minute: 30 },
+        time: root.wide && root.scene == 10 ? root.tick-time : { hour: "07", minute: 30 },
         date: root.date,
         alarm-key: "Réveil",
         has-alarm: true,
@@ -322,6 +327,35 @@ export component Bench inherits Window {
     background: Theme.base;
     default-font-family: "Cantarell";
 
+    if root.wide && (root.scene == 0 || root.scene == 10): Rectangle {
+        clip: true;
+
+        ClockPage {
+            x: -root.offset;
+            width: root.width;
+            data: root.clock-data;
+            play: root.play-data;
+            cover: root.card-cover;
+            has-cover: true;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+        }
+        if root.scene == 0: NowPlayingPage {
+            x: root.width - root.offset + (root.width - root.side) / 2;
+            width: root.side;
+            data: root.now;
+            track: root.now-track;
+            time: root.now-time;
+            cover: root.cover;
+            has-cover: true;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+            wave-shown: true;
+            wave-heights: root.heights;
+            wave-played: root.played;
+        }
+    }
+
     Rectangle {
         x: (parent.width - root.side) / 2;
         y: (parent.height - root.side) / 2;
@@ -329,7 +363,7 @@ export component Bench inherits Window {
         height: root.side;
         clip: true;
 
-        if root.scene == 0: Rectangle {
+        if root.scene == 0 && !root.wide: Rectangle {
             x: -root.offset;
             width: 2 * root.side;
             Page {
@@ -466,7 +500,7 @@ export component Bench inherits Window {
         }
 
         // The page of the app itself, so that the bench cannot drift from it.
-        if root.scene == 6 || root.scene == 7 || (root.scene >= 9 && root.scene <= 11): NowPlayingPage {
+        if root.scene == 6 || root.scene == 7 || root.scene == 9 || (root.scene == 10 && !root.wide) || root.scene == 11: NowPlayingPage {
             data: root.now;
             track: root.now-track;
             time: root.now-time;

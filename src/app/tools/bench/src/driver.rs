@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use melosik_bench::{
     Change, Command, FrameStats, Options, Pace, PowerLoop, PowerStep, Record, Scene, USAGE,
-    change_at, clock_text, compute_scale, elapsed_text, frame_stats, parse_proc_cpu_ticks,
-    parse_status_kib, parse_system_ticks, picture_rgb, ping_pong, proc_cpu_percent, scene_offset,
-    sheet_open, square_side, system_cpu_percent,
+    change_at, clock_digits, clock_text, compute_scale, elapsed_text, frame_stats, is_wide,
+    parse_proc_cpu_ticks, parse_status_kib, parse_system_ticks, picture_rgb, ping_pong,
+    proc_cpu_percent, scene_offset, sheet_open, square_side, system_cpu_percent,
 };
 use melosik_ui::PowerWay;
 use melosik_ui::transition::half_to_page;
@@ -157,6 +157,9 @@ struct Track {
 /// Logical size of the square layout and its UI scale.
 struct Geometry {
     side: f32,
+    /// What the page slide goes by: the whole width in the wide layout.
+    slide_range: f32,
+    wide: bool,
     scale: f32,
     content_list: f32,
     content_grid: f32,
@@ -177,8 +180,10 @@ struct Geometry {
 fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
     let scale = compute_scale(width, height, opts.diagonal_mm, opts.scale);
     let side = square_side(width, height);
+    let wide = is_wide(width, height);
     ui.global::<Theme>().set_scale(scale);
     ui.set_side(side as f32);
+    ui.set_wide(wide);
     ui.set_backdrop(image(0, side));
     let cover = ui.global::<Theme>().get_cover().round() as u32;
     ui.set_cover(image(99, cover));
@@ -201,6 +206,8 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
     setup_menu(ui);
     Geometry {
         side: side as f32,
+        slide_range: if wide { width } else { side } as f32,
+        wide,
         scale,
         content_list: ui.get_list_height(),
         content_grid: ui.get_grid_height(),
@@ -399,7 +406,11 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32
         Scene::Grid => geo.content_grid,
         _ => 0.0,
     };
-    ui.set_offset(scene_offset(scene, t.as_secs_f32(), geo.side, content));
+    let range = match scene {
+        Scene::Slide => geo.slide_range,
+        _ => geo.side,
+    };
+    ui.set_offset(scene_offset(scene, t.as_secs_f32(), range, content));
     // A new step at every frame: the frame time is that of a drawn step.
     match scene {
         Scene::Fade => {
@@ -423,6 +434,15 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32
         }
         Scene::Uncover => {
             show_uncover(ui, geo, change_at(frame, geo.fade, geo.rise));
+        }
+        Scene::Tick if geo.wide => {
+            let minutes = Duration::from_secs(60 * u64::from(frame));
+            let (hour, minute) = clock_digits(minutes);
+            ui.set_tick_time(WrittenTime {
+                hour: hour.into(),
+                minute,
+                suffix: "".into(),
+            });
         }
         Scene::Tick => {
             let elapsed = frame % TRACK_SECONDS;

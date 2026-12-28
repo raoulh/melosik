@@ -43,7 +43,8 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   720×720 screen. They are multiplied by a scale computed at launch, from the diagonal given
   by the config, or failing that from the short side relative to 720.
 - **Layouts by shape.** The width/height ratio picks the layout:
-  - square: the SPEC one, the only one implemented for now;
+  - square: the SPEC one, which every page has;
+  - wide, from 4:3 to 16:9: [below](#wide-layout), one page at a time;
   - 1280×400 strip of enclosure B: to be mocked up later by a ui-designer round and a SPEC
     section, before any code;
   - other formats: fall back to the square layout, centered.
@@ -55,7 +56,60 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   at info; a window that fails or panics, or a screen that cannot open, is logged as an error
   and leads to the same headless run. Stop the app with Ctrl+C.
 - **Screenshots in CI** at several sizes (D-18): 720×720 compared with the reference, 480×480
-  and 1080×1080 without overflow, 1280×400 and 800×480 without crashing.
+  and 1080×1080 without overflow, 1280×400 and 800×480 without crashing. 1280×720, 1024×600 and
+  800×480 show the wide form of the pages that have one, and Now playing in its square.
+
+### Wide layout
+
+Contract: [SPEC-wide.md](../design/ui/SPEC-wide.md). `scale::layout_for` gives `Layout::Wide` when
+width / height is from 1.3 to 1.8, and the app sets `wide` of `AppWindow` at each change of size. It
+is the only thing the window is told: the models do not know it.
+
+- **The unit** is the height over 720, which is the scale of the square of that height: the tokens
+  are the same, and only the width grows, to W = 720 × width / height units. A forced scale and a
+  diagonal keep their meaning.
+- **The viewport** is the whole window. A page with a wide form fills it. Any other is drawn in the
+  square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
+  A slide goes by the width of the viewport for both kinds, so neither shows over the other.
+- **Over the pages**: the menu, the alarm editor, the dialogs, the sheets, the toast, the off view
+  and the ringing screen have no wide form yet and stay in the square. The menu, the editor and the
+  ringing screen lay a plain ground over the whole viewport first, otherwise the sides of a wide
+  page would show, and take touches, beside them. The off view does too, in black at night, and a
+  touch beside its square turns the player on, as on it.
+- **Volume banner**: centered on the width, with its larger icon, over every page.
+
+The pages with a wide form: the Clock.
+
+**Giving a page its wide form**:
+
+1. in the `.slint` file of the page, draw the wide form when `self.width > self.height`. The page
+   learns it from its own size: nothing is passed to it, and a test or the bench shows the wide form
+   by sizing the page. The dimensions are tokens of `theme.slint`, and what depends on W is computed
+   from `root.width`. The square keeps its own positions: `wide ? … : …` where one differs;
+2. in `app.slint`, add the page to `has-wide`, and give its instance `width: root.w-of(Page.<page>)`
+   in place of `root.side`. Its place, its slides and its touch area follow.
+
+Then its scenes are rendered at the three wide sizes and its fingers pressed there, with nothing to
+add: `Scene::sizes` asks `has-wide`. A finger of `scenes/pressed.rs` whose target is elsewhere in the
+wide form gives its place with `wide_at`. A view that can open over a page of the list and has no
+wide form itself needs the plain ground of the menu and the editor.
+
+**The Clock**. By day: the time and the date in a column at the left, the two cards at the right, one
+over the other. The battery pill, the low banner and "No network" are in the column. When the server
+is out of reach and while an alarm is snoozed, the Clock shows its square composition centered on the
+width. At night it is the square's too.
+
+Its limits:
+
+- The background image of the Clock is that of the square, stretched over the width: it is blurred, so
+  this does not show. But it is scaled where the square copies it, at each full redraw: at every frame
+  of a slide and of a cover fade. This cost is not measured on a board with a wide screen.
+- The change between the off view and the Clock is immediate: the
+  [movement](#from-the-off-view-to-the-clock-and-back) is drawn on the geometry of the square.
+- A swipe between the Clock and Now playing may start beside the square of Now playing. Only taps do
+  nothing there.
+- On a height of 600 px the texts take the nearest embedded size below: the time is drawn from the
+  glyphs of 480, a fifth smaller than specified ([glyphs](#host-results-indicative)).
 
 ## GPU-less rendering rules
 
@@ -573,7 +627,8 @@ Adding a screen:
    thick when the scale goes below 1. The back key raises `back`, whatever
    opened the page, and the menu key `open-menu`;
 2. place it in `app.slint` with the others, under `root.holds(Page.<page>)` and at
-   `root.x-of(Page.<page>)`, with `visible: root.seen(Page.<page>)` and its `Shield`:
+   `root.x-of(Page.<page>)`, of width `root.side` (or `root.w-of(Page.<page>)` with a
+   [wide form](#wide-layout)), with `visible: root.seen(Page.<page>)` and its `Shield`:
    opaque, and drawn under the menu and the volume banner, which stay on top of every page at
    rest;
 3. add its menu subtitle, if any, beside `Model::menu_queue_sub`;
@@ -584,7 +639,7 @@ Adding a screen:
 `MenuScreen` (`ui/menu.slint`) shows six tiles, each a component over `MenuTile`: `ClockTile`,
 `NowTile`, and `KeyTile` for the four keys (icon, name, subtitle). The whole tile takes the tap.
 It is drawn in a square of the short side, centered on every screen, as the other pages: there is
-no other layout of the menu, so a strip or wide screen shows the tiles too, at the scale of that
+no other layout of the menu yet, so a strip or wide screen shows the tiles too, at the scale of that
 square.
 
 What the tiles say comes from five functions of `Model`, one or two properties of the window each. Slint
@@ -1806,10 +1861,13 @@ Behind them: [Time settings and time zone](architecture.md#time-settings-and-tim
   tells it has none while one of them shows, it gives way to Settings. Date and time keeps its two
   rows of formats, which are settings of the app.
 - **The device is read as long as one of them shows** (`clock-watch` of `AppWindow`), and no more
-  once left, by a key, a ring, the standby or the menu. Going from one to the next stops nothing.
+  once left, by a key, a ring or the standby. Going from one to the next stops nothing.
 - **Retries**: the start and the end of the reading, the zone and the switch are offered to the
-  queue of commands until it takes them. A step of the clock is dropped when the queue is full: one
-  that comes late would move a time nobody looks at any more.
+  queue of commands until it takes them. A step of the clock is dropped when the queue is full, and
+  one still waiting behind a slow command when the pages are left: it would move a time nobody
+  looks at any more. A zone or a switch already asked stays.
+- **A failure** of a change is said until another change is asked, so that the same one a second
+  time shows as new, or until a page of the clock opens again.
 - **Regions and cities** come from the names of the zone database (`ZoneList`, `melosik-core`):
   the eight regions, "UTC" apart. The groups of links (`US`, `Etc`, `SystemV`…), the names in one
   word, `Arctic` and `Antarctica` are left out. A device set to such a zone shows it on the page,
@@ -2085,8 +2143,9 @@ Its limits:
   of the way back.
 - The date crosses the place of the battery pill and of the low banner from the start of the way back:
   both are shown in the first frame only.
-- At 1024×600 the movement is that of the centered square. The sizes of the time are embedded for
-  the four sides of the [glyph subsets](#glyph-subsets): on a side of 600 px each step takes the
+- There is none in the [wide layout](#wide-layout): each view shows at once, and a movement on its way
+  when the window becomes wide ends there. On other screens that are not square it is that of the
+  centered square. The sizes of the time are embedded for the four sides of the [glyph subsets](#glyph-subsets): on a side of 600 px each step takes the
   nearest size below.
 - Its smoothness is not measured on the board. About 16 frames are expected in a wake: the bench
   scene `power` counts them. If they are too long, the SPEC gives the order in which to simplify.
@@ -2137,7 +2196,8 @@ Drawn only on a device with `[battery]`. The state, the charge and `low` come fr
   then narrower. Every `Header` reads the global `BatteryLook`, so no page carries the battery in its
   data. The Clock and Now playing have no `Header` and place `BatteryCorner` themselves.
 - **On the Clock** the line and a banner have the same place. Under "No network" or the banner of the
-  server, the icon goes alone to the top right. A low battery takes the place of either banner.
+  server, the icon goes alone to the top right. A low battery takes the place of either banner. In the
+  [wide layout](#wide-layout) the line and the banners are in the column of the time.
 
 **Low banner**: "Battery low", with "Plug in, or the 06:45 alarm may not ring" when the next alarm is
 due within 24 hours, "Plug in the device" otherwise.
@@ -2339,6 +2399,10 @@ Scenes (`--scene`, default `all`, one after the other):
 | `sheet` | the sheet of an item at its full height, three keys and more rows than it shows, rises and falls over a page of rows under its veil, with the animation of the app | menu of an item |
 | `power` | the off view turns into the Clock, with its cards and a cover, then back; the views at rest last one frame each | wake and turn off |
 | `spinner` | the spinner alone on a plain ground, a new step at every frame | a list, a cover or a network on its way; only the CPU counts |
+
+At a size of the [wide layout](#wide-layout), two scenes show the wide Clock of the app, and the
+others stay in their square: `slide` moves it to Now playing in its square and back, by the width of
+the screen, and `tick` changes its time at every frame, where the app does it once a minute.
 
 The app draws about 11 steps of `spinner` a second: its cost on the board is its frame time
 times 11, not the CPU figure of the run.

@@ -6,26 +6,7 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use melosik_ui::scenes::{self, Scene, transition::Midway};
-use melosik_ui::{Capture, capture_scene, offscreen_window};
-
-/// 720 is compared to the mockups; 480 and 1080 must not overflow; the two wide screens must
-/// not crash.
-const SIZES: [(u32, u32); 5] = [
-    (720, 720),
-    (480, 480),
-    (1080, 1080),
-    (1280, 400),
-    (800, 480),
-];
-
-/// The movement between the off view and the Clock is also drawn at the size of the wide screens.
-const POWER_SIZE: (u32, u32) = (1024, 600);
-
-fn sizes(scene: &Scene) -> impl Iterator<Item = (u32, u32)> {
-    let power = matches!(scene.midway, Some(Midway::Power(..)));
-    SIZES.into_iter().chain(power.then_some(POWER_SIZE))
-}
+use melosik_ui::{Capture, capture_scene, offscreen_window, scenes};
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -44,7 +25,7 @@ fn run(out: &Path) -> Res<usize> {
     let ui = offscreen_window()?;
     let mut count = 0;
     for scene in scenes::all() {
-        for (w, h) in sizes(&scene) {
+        for (w, h) in scene.sizes(&ui) {
             let cap = capture_scene(&ui, &scene, w, h)?;
             write_png(&out.join(format!("{}-{w}x{h}.png", scene.name)), &cap)?;
             count += 1;
@@ -53,18 +34,24 @@ fn run(out: &Path) -> Res<usize> {
     Ok(count)
 }
 
+fn count() -> Res<usize> {
+    let ui = offscreen_window()?;
+    Ok(scenes::all().iter().map(|s| s.sizes(&ui).len()).sum())
+}
+
 fn main() -> ExitCode {
     let Some(out) = std::env::args_os().nth(1).map(PathBuf::from) else {
         eprintln!("usage: melosik-capture <output folder> | --count");
         return ExitCode::from(2);
     };
-    if out == Path::new("--count") {
-        println!("{}", scenes::all().iter().flat_map(sizes).count());
-        return ExitCode::SUCCESS;
-    }
-    match run(&out) {
-        Ok(n) => {
-            println!("{n} screenshots in {}", out.display());
+    let told = if out == Path::new("--count") {
+        count().map(|n| n.to_string())
+    } else {
+        run(&out).map(|n| format!("{n} screenshots in {}", out.display()))
+    };
+    match told {
+        Ok(told) => {
+            println!("{told}");
             ExitCode::SUCCESS
         }
         Err(e) => {

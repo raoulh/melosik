@@ -655,7 +655,8 @@ then touches no network.
   verb and the value as arguments, never through a shell. Without this key no process is ever
   started and `UiUpdate::Clock(None)` tells the screens that there is nothing to set.
 - **Changes** (`UiCommand::Clock`) run one after the other on the io thread. During a call, of two
-  zones or two switches the last one asked stays, and steps in a row add up into one `set`. The
+  zones or two switches the last one asked stays, and steps in a row add up into one `set`. Steps
+  still waiting when the pages of the clock are left are dropped. The
   steps are computed on the local date and time (`melosik_alarm::stepped`): the day stays in the
   month, and an hour skipped by daylight saving moves on. After each change the settings are read
   again: the screens show what the device says, not what was asked.
@@ -669,9 +670,10 @@ then touches no network.
   (`ClockCommand::Watch`), and posted as `UiUpdate::Zones`. It joins the names of the system's
   database and those of `/usr/share/zoneinfo/posix`, each once, and keeps those of the table
   `zone.tab` of the folder above when it is there. The rules of the zones listed are
-  kept, so that the time of a city in sight costs no disk access.
+  kept, so that the time of a city in sight costs no disk access. A reading that failed is tried
+  again the next time a page asks.
 - **Failures.** A call is given up and killed after 8 s. A failed change is logged and told in
-  `ClockSettings::failed` until a change succeeds or the device shows it was made after all. A change
+  `ClockSettings::failed` until another change is asked or the device shows it was made after all. A change
   taken whose reading failed is told the same way, until the next good reading. The settings already
   read stay. `ClockSettings::changes` counts the changes of zone and of network time that have
   ended, taken or not: a page waits for its own by it. A page that opens does not tell the failure
@@ -833,8 +835,12 @@ What the screen makes of it: [ui.md](ui.md#battery).
   10.0 px/mm.
 - **Layout** from the ratio r = width / height:
   - 0.8 ≤ r ≤ 1.25: `Square` (the SPEC layout);
+  - 1.3 ≤ r ≤ 1.8: `Wide` ([SPEC-wide](../design/ui/SPEC-wide.md)), from 4:3 to 16:9 with a small
+    margin, since 1366×768 is a hair wider than 16:9. One unit is height / 720. A page without
+    a wide form is drawn in the centered square: [ui.md](ui.md#wide-layout);
   - r ≥ 2.5: `Strip`, once mocked up and specified (enclosure B); until then `CenteredSquare`;
-  - otherwise: `CenteredSquare`, a square of side min(width, height), centered.
+  - otherwise (portrait, or between two of the ranges above): `CenteredSquare`, a square of side
+    min(width, height), centered.
 - On a desktop, resizing the window picks the layout again; the scale is computed again only
   without `diagonal_mm` and without a forced scale.
 - A new layout starts with a round of mockups (ui-designer) and a SPEC section, then is

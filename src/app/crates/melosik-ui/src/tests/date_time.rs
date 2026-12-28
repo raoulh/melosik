@@ -5,6 +5,8 @@ use melosik_core::{
     AmbientView, ClockChange, ClockCommand, ClockField, ClockSettings, ClockStep, RingSound,
     Ringing, UTC_ZONE,
 };
+use slint::LogicalPosition;
+use slint::platform::WindowEvent;
 use swash::FontRef;
 
 use super::keyboard::{Shown, apply};
@@ -262,11 +264,15 @@ fn the_regions_open_on_utc_when_the_device_is_there() {
 
 #[test]
 fn a_list_of_cities_opens_on_the_one_of_the_device() {
-    for (settings, region, centred) in [
-        ("Europe/Paris", EUROPE, true),
-        ("America/New_York", 1, true),
+    // Whether the city is far enough from both ends of its list to stand in the middle.
+    for (settings, region, centred, middle) in [
+        ("America/New_York", 1, true, true),
+        ("Europe/Kaliningrad", EUROPE, true, true),
+        ("Europe/Paris", EUROPE, true, false),
+        ("America/Adak", 1, true, false),
+        ("America/Vancouver", 1, true, false),
         // A region the device is not in opens at its top.
-        ("Europe/Paris", 1, false),
+        ("Europe/Paris", 1, false, false),
     ] {
         let shown = page("time-zone", Page::TimeZone);
         let (ui, _, _) = &shown;
@@ -279,6 +285,10 @@ fn a_list_of_cities_opens_on_the_one_of_the_device() {
         if centred {
             let y = 96.0 * city as f32 + ui.get_cities_scroll();
             assert!((0.0..=620.0 - 96.0).contains(&y), "{settings}: {y}");
+            if middle {
+                let centre = (620.0 - 96.0) / 2.0;
+                assert!((y - centre).abs() <= 96.0, "{settings}: {y}");
+            }
         } else {
             assert_eq!(ui.get_cities_scroll(), 0.0);
         }
@@ -416,9 +426,21 @@ fn the_banner_of_a_failure_covers_no_row() {
             ..clock_in("America/New_York")
         },
     );
-    ui.set_cities_scroll(510.0 - rows);
     rest(ui);
-    assert_eq!(ui.get_cities_scroll(), 510.0 - rows);
+    // As far as a finger can take the list.
+    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: LogicalPosition::new(360.0, 300.0),
+        delta_x: 0.0,
+        delta_y: -10_000.0,
+    });
+    rest(ui);
+    let theme = ui.global::<Theme>();
+    let banner = theme.get_ed_banner_y();
+    let bottom = theme.get_dt_list_y() + rows + ui.get_cities_scroll();
+    assert!(
+        bottom <= banner && bottom > banner - 96.0,
+        "{bottom} {banner}"
+    );
     assert_ne!(ui.get_date_time().failure, "");
 }
 
@@ -446,6 +468,12 @@ fn no_text_is_wider_than_its_box() {
         widest.set(widest.get().max(w));
         assert!(w <= room, "{text:?}: {w} > {room}");
     };
+    let shown = page("date-time", Page::DateTime);
+    let theme = shown.0.global::<Theme>();
+    // The label of a row with a mark or a switch at its end, of a row without, the title of a
+    // header, and the text of a banner.
+    let (short, row) = (theme.get_dt_zone_lbl_w(), theme.get_dt_row_lbl_w());
+    let (title, banner) = (theme.get_hdr_t_w(), theme.get_banner_text_w());
     // Every city of the time zone database whose label is long, and both languages.
     let cities = [
         "ComodRivadavia, Argentina",
@@ -455,28 +483,28 @@ fn no_text_is_wider_than_its_box() {
         "DumontDUrville",
     ];
     for city in cities {
-        fits(city, 28.0, 600.0, 420.0);
+        fits(city, 28.0, 600.0, short);
     }
     for scene in scenes::date_time::all() {
         let view = scene.model.date_time_view();
-        fits(&view.title, 36.0, 600.0, 480.0);
-        fits(&view.set, 36.0, 600.0, 480.0);
-        fits(&view.zone, 28.0, 600.0, 580.0);
-        fits(&view.zone_sub, 28.0, 300.0, 580.0);
-        fits(&view.network, 28.0, 600.0, 420.0);
-        fits(&view.network_sub, 28.0, 300.0, 420.0);
-        fits(&view.failure, 28.0, 600.0, 480.0);
+        fits(&view.title, 36.0, 600.0, title);
+        fits(&view.set, 36.0, 600.0, title);
+        fits(&view.zone, 28.0, 600.0, row);
+        fits(&view.zone_sub, 28.0, 300.0, row);
+        fits(&view.network, 28.0, 600.0, short);
+        fits(&view.network_sub, 28.0, 300.0, short);
+        fits(&view.failure, 28.0, 600.0, banner);
         let zones = scene.model.zones_view();
-        fits(&zones.title, 36.0, 600.0, 480.0);
+        fits(&zones.title, 36.0, 600.0, title);
         for region in zones.regions.iter() {
-            fits(&region, 28.0, 600.0, 420.0);
-            fits(&region, 36.0, 600.0, 480.0);
+            fits(&region, 28.0, 600.0, short);
+            fits(&region, 36.0, 600.0, title);
         }
         for label in scene.model.cities_view().labels.iter() {
-            fits(&label, 28.0, 600.0, 420.0);
+            fits(&label, 28.0, 600.0, short);
         }
         let line = scene.model.device_time(&scene.wall).line;
-        fits(&line, 28.0, 300.0, 580.0);
+        fits(&line, 28.0, 300.0, row);
     }
     assert!(widest.get() > 300.0);
 }

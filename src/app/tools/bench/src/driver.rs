@@ -166,6 +166,7 @@ struct Geometry {
     fade: Pace,
     rise: Pace,
     slide_seconds: f32,
+    menu_seconds: f32,
     tracks: [Track; 2],
     /// Half way between the page without a background and that of the first track.
     half_page: Image,
@@ -214,6 +215,7 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
         fade,
         rise,
         slide_seconds: ui.global::<UiTheme>().get_slide_time() as f32 / 1000.0,
+        menu_seconds: theme.get_menu_fade_time() as f32 / 1000.0,
         half_page: half_page(&tracks[0].backdrops[1]),
         wake_seconds: theme.get_wake_time() as f32 / 1000.0,
         turn_off_seconds: theme.get_turn_off_time() as f32 / 1000.0,
@@ -414,6 +416,9 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32
             show_backdrop(ui, &geo.tracks[0], step);
             ui.set_fade(step);
             ui.set_rise(step);
+        }
+        Scene::Open => {
+            ui.set_menu_shown(ping_pong(t.as_secs_f32(), 1.0 / geo.menu_seconds, 1.0));
         }
         Scene::Bars => {
             ui.set_fade(1.0);

@@ -279,11 +279,16 @@ fn the_knob_goes_back_to_the_volume_whatever_closes_the_page() {
         id: "a".into(),
         sound: RingSound::Server,
     }));
-    let ways: [Way; 3] = [
+    let ways: [Way; 4] = [
         ("back", &|page| tap(&page.ui, BACK.0, BACK.1)),
         ("alarm", &|page| refresh(&page.ui, &page.model, &ring)),
         ("night", &|page| {
             shows(&page.ui, &page.model, AmbientView::NightClock);
+        }),
+        ("menu", &|page| {
+            page.ui.invoke_open_menu();
+            page.settle();
+            page.ui.invoke_choose(Page::NowPlaying);
         }),
     ];
     for (name, leave) in ways {
@@ -296,6 +301,18 @@ fn the_knob_goes_back_to_the_volume_whatever_closes_the_page() {
         page.turn(1);
         assert!(!page.sent().contains(&day(85)), "{name}");
     }
+}
+
+#[test]
+fn the_knob_is_on_the_volume_while_the_menu_is_over_the_page() {
+    let page = opened(true);
+    page.ui.invoke_open_menu();
+    page.settle();
+    assert_eq!(page.ui.get_page(), Page::Brightness);
+    assert_eq!(knob_uses(&page.sink), [true, false]);
+    page.ui.invoke_close_menu();
+    page.settle();
+    assert_eq!(knob_uses(&page.sink), [true, false, true]);
 }
 
 #[test]

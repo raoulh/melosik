@@ -310,7 +310,7 @@ export component AppWindow inherits Window {
         || (root.page == Page.night-preview && !root.ringing && !root.covered)
         || root.brightness-knob;
     property <bool> brightness-knob: root.page == Page.brightness && root.brightness.knob
-        && !root.ringing && !root.covered;
+        && !root.ringing && !root.covered && !root.menu-open;
     // The preview is looked at without being touched: for this long after the last use it must
     // neither dim nor give way to the night clock. The night policy sees these as touches.
     property <int> preview-hold-s: 300;
@@ -996,6 +996,7 @@ export component AppWindow inherits Window {
                 width: root.side;
                 height: root.side;
                 data: root.night-page;
+                banner-up: root.battery-banner.open;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }

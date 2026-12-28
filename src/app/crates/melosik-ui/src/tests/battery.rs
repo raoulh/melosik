@@ -148,6 +148,28 @@ fn the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung() {
 }
 
 #[test]
+fn no_piece_of_the_note_at_the_foot_of_a_page_sticks_out_of_the_low_banner() {
+    let ui = offscreen_window().unwrap();
+    let mut all = scenes::all();
+    for name in ["night-page", "night-page-fr", "brightness", "brightness-fr"] {
+        let scene = all.iter_mut().find(|scene| scene.name == name).unwrap();
+        scene.model.apply(&UiUpdate::Battery(Some(LOW)), S(1));
+        for (width, height) in SIZES {
+            show_scene(&ui, scene, width, height).unwrap();
+            let shown = render_capture(&ui, width, height).unwrap().pixels;
+            let (mut night, mut light) = (ui.get_night_page(), ui.get_brightness());
+            assert!(!night.tip.is_empty() || !light.hint.is_empty(), "{name}");
+            night.tip = "".into();
+            light.hint = "".into();
+            ui.set_night_page(night);
+            ui.set_brightness(light);
+            let bare = render_capture(&ui, width, height).unwrap().pixels;
+            assert!(shown == bare, "{name} at {width}x{height}");
+        }
+    }
+}
+
+#[test]
 fn a_touch_closes_the_banner_and_the_page_under_it_answers_again() {
     let (ui, model, sink) = alarms_with_sink("alarms-six");
     let wall = scene_named("alarms-six").wall;

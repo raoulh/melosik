@@ -1721,7 +1721,8 @@ page is there only when `SettingsView::light` is given.
 - **Knob**: on a device that has one (`SettingsView::knob`), it moves the circled slider by 5 % per
   notch, each notch being kept at once. Touching the other slider circles it. The page takes the
   knob with `UiCommand::TakeKnob`, like [Alarm volume](#alarm-volume), and gives it back when it
-  closes and while an alarm or the night Clock covers it. The click of the knob keeps its action.
+  closes and while the menu, an alarm or the night Clock covers it. The click of the knob keeps its
+  action.
 - A level just chosen stays shown until the settings that hold it come back: the slider does not
   jump back in between.
 
@@ -1742,7 +1743,7 @@ When the night starts, and what it looks like. The model is `view/night.rs`.
   queue, the sheet stays with its time. A touch outside, back or the night Clock closes it and changes
   nothing.
 - **Tip**: after how long without a touch the night shows, the key `idle_s` of the
-  [config](config.md).
+  [config](config.md). The low battery banner, which would cover only a part of it, hides it.
 
 ### Date and time
 

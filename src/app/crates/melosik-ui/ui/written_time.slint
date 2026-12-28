@@ -120,6 +120,11 @@ export component BigTime inherits Rectangle {
     in property <TextHorizontalAlignment> align: center;
     // The column of the hours: no minute.
     in property <bool> hour-only;
+    // The Slint compiler embeds the weights it reads on an element, not those of a state: without
+    // this one the large digits are drawn in the next weight, thicker.
+    if root.time.hour == "": Text {
+        font-weight: 200;
+    }
     if root.time.suffix == "" && root.time.hour != "": Figures {
         width: parent.width;
         height: parent.height;

@@ -75,8 +75,8 @@ component ClockTile inherits MenuTile {
             height: Theme.mn-lh-line;
             // "Wednesday, September 30" takes the padding too.
             Text {
-                x: -Theme.mn-pad;
-                width: parent.width + 2 * Theme.mn-pad;
+                x: (parent.width - self.width) / 2;
+                width: clamp(self.preferred-width, parent.width, parent.width + 2 * Theme.mn-pad);
                 height: parent.height;
                 text: root.data.date;
                 color: Theme.fg-dim;

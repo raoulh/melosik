@@ -214,6 +214,15 @@ fn a_low_battery_is_told_in_the_header_of_set_date_and_time() {
     assert!(changed.iter().all(|i| *i < header), "clear of the keys");
 }
 
+/// Across the stem of the "4" of 06:42: a bolder weight, taken for want of the thin one, is 7 px.
+#[test]
+fn the_large_digits_of_a_clock_are_thin() {
+    let (ui, _model, _sink) = alarms_with_sink("night-white");
+    let shot = render_capture(&ui, 720, 720).unwrap();
+    let lit = (440..500).filter(|x| shot.pixel(*x, 314).r > 100).count();
+    assert_eq!(lit, 5);
+}
+
 #[test]
 fn the_suffix_has_its_glyphs_where_it_is_drawn_from_a_subset() {
     for font in [&crate::fonts::SUFFIX, &crate::fonts::LABEL] {

@@ -15,6 +15,7 @@ use crate::text::Lang;
 use crate::view::Model;
 use crate::{
     ClockData, Page, ServerData, ServerIcon, ServerRow, ServerRowKind, ServerStage, SettingsData,
+    WrittenTime,
 };
 
 const LIVING: &str = "192.168.1.20";
@@ -347,7 +348,10 @@ fn long() -> Vec<Scene> {
         },
         Scene {
             clock_text: Some(ClockData {
-                time: h24(6, 42),
+                time: WrittenTime {
+                    hour: "6".into(),
+                    ..h24(6, 42)
+                },
                 date: "Wednesday, September 30".into(),
                 no_server: true,
                 banner_title: "No server found on this network · searching again in 30 s".into(),

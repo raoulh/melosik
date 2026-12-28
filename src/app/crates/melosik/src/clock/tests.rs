@@ -651,6 +651,14 @@ zone) echo "$3" > zone ;;
 *) exit 3 ;;
 esac"#;
 
+/// Ends the limit of a command that hangs at once. The clock must not stay paused: the command
+/// is killed and reaped in real time, and an idle runtime jumps past every deadline until then.
+async fn end_the_limit() {
+    tokio::time::pause();
+    tokio::time::advance(RUN_LIMIT).await;
+    tokio::time::resume();
+}
+
 async fn reaches(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = tokio::time::Instant::now() + S(20);
     while !done() {
@@ -702,14 +710,17 @@ async fn an_absent_command_or_one_that_hangs_fails_the_change() {
         .await
         .unwrap();
     reaches("absent", failed(ClockChange::NetworkTime(true))).await;
-    script(&folder, "touch hangs; exec tail -f /dev/null");
+    script(&folder, r#"touch "hangs-$2"; exec tail -f /dev/null"#);
     commands
         .send(ClockCommand::Zone("Asia/Tokyo".into()))
         .await
         .unwrap();
-    reaches("hangs", || folder.path().join("hangs").exists()).await;
-    // From here on time only passes when nothing else happens: the limit comes at once.
-    tokio::time::pause();
+    // The change hangs, then the reading that follows it.
+    for call in ["zone", "status"] {
+        let hangs = folder.path().join(format!("hangs-{call}"));
+        reaches("hangs", || hangs.exists()).await;
+        end_the_limit().await;
+    }
     reaches("given up", failed(ClockChange::Zone("Asia/Tokyo".into()))).await;
     drop(commands);
     task.await.unwrap();
@@ -815,6 +826,7 @@ async fn a_zone_asked_by_the_screen_moves_the_clock_the_night_and_the_alarm() {
         ringing: handle.ringing.clone(),
         standby: watch::channel(false).1,
         snoozed: handle.snoozed.clone(),
+        battery: watch::channel(None).1,
         activity: Arc::default(),
         power: mpsc::channel(1).0,
     };

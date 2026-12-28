@@ -646,7 +646,8 @@ rings only when both are on.
   The app turns its readings into a state, a charge while on battery and a low mark
   ([architecture.md](architecture.md#battery)), sent to the UI; the local alarm does not
   depend on them and keeps working. Without a gauge in the config, nothing is read.
-- On battery, proposed: reduced backlight, Wi-Fi kept to try the LMS alarm.
+- On a low battery the light of the day goes down ([ui.md](ui.md#battery)), never that of a ring.
+  Proposed: Wi-Fi kept to try the LMS alarm.
 - Low battery before an alarm: the local alarm sound keeps priority over everything else.
 
 ## Screen during the night

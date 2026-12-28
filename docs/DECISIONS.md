@@ -4,6 +4,20 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-57 — The board image carries the firmware of the bridge (2026-12-27): decided
+The firmware of the RP2040 travels in the board image with its version, and the Luckfox flashes it
+over USB when the bridge does not run that one, a way back by RAUC included. Reason: asked by the
+human, since flashing by hand means taking the amp and the bridge out of the radio.
+
+## D-58 — The PC verifies before the merge, GitHub after it (2026-12-27): decided
+Amends D-32 (P-13). `main` still moves only through a PR, but what makes a PR green is one result,
+given either by `bin/verify` run on its exact commit on the PC of the human, or by the full CI
+when the PC is off or the PR comes from someone else. The CI of GitHub runs everything on `main`
+after each merge; red there, nothing is merged until it is fixed. The LMS bench runs before the
+merge only when the PR can change what it checks. No self-hosted runner: the repository is public,
+and nothing that comes from GitHub may run on the PC. The rest of D-32 stands. Reason: the human's
+choice; the runner of GitHub has 4 cores, the PC 64, and each merge makes every open PR run again.
+
 ## D-56 — Buttons and encoder on the RP2040 of the bridge (2026-12-27): decided
 The encoder, the snooze pad and the standby button are wired to the RP2040-Zero of the bridge, with
 its internal pull-ups, through a header that unplugs; the board sees them as a USB HID device.
@@ -110,8 +124,8 @@ Amended by the Hublot form (D-45) and this decision:
 - D-41: the window of the light sensor at (136, 90) becomes a Ø3.5 mm hole at (117, 102), the sensor
   3.0 mm under the surface. The place of the chip on its module and the lux test stay open.
 
-Still open: the way up of the face, the body and the rear cap on the bed (after the test pieces), and
-the length of the screen ribbon.
+Still open at that date: the way up of the parts on the bed and the length of the screen ribbon, both
+decided since: [enclosure-a.md](hardware/enclosure-a.md).
 
 ## D-46 — Enclosure A: finish, rear cap and printer (2026-12-23): decided
 Chosen by the human on the round 2 page of SQ-99:
@@ -242,7 +256,7 @@ VID:PID `1209:0001` is the pid.codes test pair, not for a product. Reason: the h
 found no blocker, and one language keeps one toolchain and one CI for the app and the bridge.
 C stays the fallback if the bench shows a blocker.
 
-## D-32 — `main` moves only through a PR with a green CI (2026-12-19): decided
+## D-32 — `main` moves only through a PR with a green CI (2026-12-19): decided, amended by D-58
 Amends D-31. Nothing is pushed directly to `main`, board commits included: every change
 reaches it through a PR whose CI (`bin/verify`) is green on its head, and the session merges
 it with `gh pr merge --merge` once the review approves. A merge commit rather than a squash:

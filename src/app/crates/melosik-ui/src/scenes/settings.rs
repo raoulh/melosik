@@ -16,6 +16,7 @@ use crate::{IdleData, LanguageData, Page, SettingsData};
 pub(crate) enum Setting {
     Night,
     Idle,
+    Battery,
     Volume,
     Waveform,
     Network,
@@ -27,7 +28,7 @@ pub(crate) enum Setting {
 
 /// The rows of each title, from top to bottom. Every place of a row is computed from it.
 pub(crate) const GROUPS: [&[Setting]; 4] = [
-    &[Setting::Night, Setting::Idle],
+    &[Setting::Night, Setting::Idle, Setting::Battery],
     &[Setting::Volume, Setting::Waveform],
     &[Setting::Network, Setting::Server, Setting::Player],
     &[Setting::Language, Setting::About],
@@ -39,17 +40,14 @@ pub(crate) const VIEW_H: f32 = 632.0;
 pub(crate) const TITLE_H: f32 = 56.0;
 pub(crate) const ROW_H: f32 = 90.0;
 
-/// Top of `row` in the content, and the height of the whole content. The Network row is only
-/// there with a `network`.
-pub(crate) fn placed(row: Setting, network: bool) -> (Option<f32>, f32) {
+/// Top of `row` in the content, and the height of the whole content, of the rows that are
+/// `there`.
+pub(crate) fn placed(row: Setting, there: impl Fn(Setting) -> bool) -> (Option<f32>, f32) {
     let mut top = None;
     let mut y = 0.0;
     for group in GROUPS {
         y += TITLE_H;
-        for &other in group
-            .iter()
-            .filter(|other| network || **other != Setting::Network)
-        {
+        for &other in group.iter().filter(|other| there(**other)) {
             if other == row {
                 top = Some(y);
             }
@@ -60,9 +58,14 @@ pub(crate) fn placed(row: Setting, network: bool) -> (Option<f32>, f32) {
 }
 
 /// Height of the middle of `row` on the screen, without the banner, the list being at its top
-/// or `at_end`.
+/// or `at_end`. The Network row is only there with a `network`, and there is no battery.
 pub(crate) fn middle(row: Setting, network: bool, at_end: bool) -> f32 {
-    let (top, content) = placed(row, network);
+    let there = |other| match other {
+        Setting::Network => network,
+        Setting::Battery => false,
+        _ => true,
+    };
+    let (top, content) = placed(row, there);
     let top = top.unwrap_or_else(|| panic!("no {row:?} row"));
     let above = if at_end { content - VIEW_H } else { 0.0 };
     VIEW_TOP + top - above + ROW_H / 2.0

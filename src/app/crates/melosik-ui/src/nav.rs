@@ -143,7 +143,7 @@ fn is_root(page: Page) -> bool {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 20] = [
+    const ALL: [Page; 21] = [
         Page::Clock,
         Page::NowPlaying,
         Page::Queue,
@@ -164,6 +164,7 @@ mod tests {
         Page::Licences,
         Page::LicenceText,
         Page::IdleDelay,
+        Page::BatteryLevel,
     ];
 
     fn seen(nav: &Navigator) -> (Page, bool) {

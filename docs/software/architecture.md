@@ -677,7 +677,8 @@ then touches no network.
 `battery::start` follows the gauge of `[battery]` from an io task, one reading every
 `battery.poll_s`. Without that section nothing runs and nothing is told. The latest
 `BatteryView` is kept in a `tokio::sync::watch` channel for the rest of the app; each change
-goes to the UI as `UiUpdate::Battery`.
+goes to the UI as `UiUpdate::Battery`, and `low` to the night task, which limits the day level.
+What the screen makes of it: [ui.md](ui.md#battery).
 
 | State | When | Percent |
 |---|---|---|
@@ -702,9 +703,13 @@ goes to the UI as `UiUpdate::Battery`.
   current at every reading, and the percent and `low` must still follow the battery. A change of
   state empties the mean and starts that count again.
 - `low` is only judged when there is a percent, from three readings on: it starts at or below
-  `low_percent` and ends more than 3 points above it, or when the state changes. The mean is
+  `low_percent` and ends more than 3 points above it, or on `Mains` or `Charging`. The mean is
   then taken without the reading most in favour of the change, so one bad reading never moves
   `low`.
+- A lost gauge does not end `low`: it says nothing of the charge, and the light would go up and
+  down with a bad contact. `low` then stays true in `NotResponding`, and in `OnBattery` or
+  `Unknown` after it, until three readings can judge it again. The same goes for a gauge which
+  stops or starts giving a current.
 - A failed reading drops the gauge, and the next period looks for its device again: a driver
   bound after the start is picked up without a restart. One or two failures in a row change
   nothing.
@@ -739,7 +744,8 @@ goes to the UI as `UiUpdate::Battery`.
   `"fr"`, default English), `network_chosen` (true once a network was joined from the screen, or
   the choice skipped, at the first start), `night_theme` (`"amber"`, `"white"` or `"red"`,
   default amber), `waveform` (boolean, over `ui.waveform`), `turn_off_when_idle` (minutes `1`,
-  `5`, `15`, `30` or `60`, or `"never"`, default 5: [ui.md](ui.md#turn-off-when-idle)), and those
+  `5`, `15`, `30` or `60`, or `"never"`, default 5: [ui.md](ui.md#turn-off-when-idle)),
+  `battery_level` (`"bar"` or `"percent"`, default the bar: [ui.md](ui.md#battery)), and those
   of the light and of the night, `day_percent`, `night_percent`, `follow_room`, `night_mode`,
   `night_from` and `night_to` ([config.md](config.md#what-the-user-chooses)).
   - A known key with an unusable value counts as never changed, with a warning in the log.

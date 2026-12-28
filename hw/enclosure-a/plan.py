@@ -698,6 +698,7 @@ def rear_view(v):
          *feet(v, 0),
          shape(v, form.section_y(SPLIT), "case"),
          shape(v, form.section_y(FORM["rear"]), "ring"),
+         shape(v, form.rear_face(), "ring"),
          holes(v)]
     o.append(box(v, n["x1"], n["z1"], n["x0"], n["z0"], "void", n["r"] * v.k))
     o.append(box(v, n["x1"], n["z1"], n["x0"], n["z0"], "ring", n["r"] * v.k))

@@ -133,6 +133,18 @@ impl Partial {
         });
         area
     }
+
+    /// All the pixels once settled, drawn from nothing. The next frame paints everything again.
+    pub fn settled(&self) -> Vec<Rgb8Pixel> {
+        advance_clock(SETTLE);
+        let mut pixels = vec![Rgb8Pixel::default(); self.pixels.len()];
+        self.window.request_redraw();
+        self.window.draw_if_needed(|r| {
+            r.set_repaint_buffer_type(RepaintBufferType::NewBuffer);
+            r.render(&mut pixels, self.width);
+        });
+        pixels
+    }
 }
 
 /// The areas (x, y, width, height) of the last window created on this thread that `act` makes

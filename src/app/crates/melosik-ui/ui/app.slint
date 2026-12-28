@@ -10,7 +10,7 @@ import {
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import {
-    BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState, ListAct, ListHead,
+    BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState, ListAct, ListHead, SearchIconKind, SearchRow,
 } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
@@ -42,7 +42,7 @@ import { ModeData, ModesLabels, ModesSheet, PillData } from "modes.slint";
 export {
     FieldData, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
     Theme, ClockData, PlayCard, NowData, NowState, MenuClock, MenuData, MenuNow, Page, RingingData, BrowseData,
-    BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
+    BrowseHome, BrowseIcon, BrowseRow, BrowseState, SearchIconKind, SearchRow, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData, IdleData, OffData,
     NightData, NightThemeData, NightPreviewData, NightTint,
     VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, ToastData, ServerData,
@@ -115,6 +115,7 @@ export component AppWindow inherits Window {
     callback sheet-close;
     callback sheet-retry;
     callback sheet-more;
+    callback sheet-slow;
     // What the last action of a sheet came to. Its text stays while it fades.
     in property <ToastData> toast;
     out property <float> toast-shade: root.toast.shown ? 1 : 0;
@@ -247,8 +248,8 @@ export component AppWindow inherits Window {
     in property <FieldData> keyboard-field;
     in property <[KeyData]> keyboard-keys;
     // The room for a line of text in the field of the keyboard.
-    out property <length> keyboard-line-w: (root.keyboard.eye ? Theme.kb-field-eye-w
-        : Theme.kb-field-w) - 2 * Theme.kb-field-pad - Theme.kb-caret-w;
+    out property <length> keyboard-line-w: (root.keyboard.eye || root.keyboard.search
+        ? Theme.kb-field-eye-w : Theme.kb-field-w) - 2 * Theme.kb-field-pad - Theme.kb-caret-w;
     in property <ServerData> server;
     in property <NameData> player-name;
     property <bool> name-done: root.page == Page.player-name && root.player-name.done;
@@ -371,6 +372,7 @@ export component AppWindow inherits Window {
     in property <ListHead> browse-head;
     in property <[BrowseHome]> browse-home;
     in property <[BrowseRow]> browse-rows;
+    in property <[SearchRow]> browse-searches;
     in property <int> browse-first;
     // Height above the view when a row was last tapped.
     out property <length> browse-above;
@@ -552,6 +554,11 @@ export component AppWindow inherits Window {
     }
     callback browse-open-home(int);
     callback browse-open(int);
+    callback browse-field;
+    callback browse-open-search(int);
+    // The words the field holds, what it says when empty, and the fewest letters it takes.
+    callback search-open(string, string, int);
+    callback search-sent(string);
     callback browse-item-menu(int);
     callback now-menu;
     // What the header of an opened list does with the whole of it.
@@ -753,6 +760,7 @@ export component AppWindow inherits Window {
                 list-head: root.browse-head;
                 home-rows: root.browse-home;
                 rows: root.browse-rows;
+                search-rows: root.browse-searches;
                 first: root.browse-first;
                 menu => { root.open-menu(); }
                 over: root.over-of(Page.browse);
@@ -773,6 +781,14 @@ export component AppWindow inherits Window {
                 item-menu(i) => {
                     root.browse-above = self.above;
                     root.browse-item-menu(i);
+                }
+                open-field => {
+                    root.browse-above = self.above;
+                    root.browse-field();
+                }
+                open-search(i) => {
+                    root.browse-above = self.above;
+                    root.browse-open-search(i);
                 }
                 whole(act) => { root.browse-whole(act); }
                 scrolled(first, count) => { root.browse-scrolled(first, count); }

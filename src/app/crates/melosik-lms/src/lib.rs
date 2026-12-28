@@ -10,6 +10,7 @@ pub mod cometd;
 pub mod cover;
 pub mod discovery;
 pub mod durations;
+mod found;
 pub mod item_menu;
 pub mod json;
 pub mod slimbrowse;

@@ -89,7 +89,7 @@ task file goes to `archive/tasks/`.
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
 | [SQ-119](tasks/SQ-119.md) | Image: what the first boot on the board showed | merged (PR #90) | SQ-4, SQ-5, SQ-9, SQ-77 | implementer | reviewer, embedded-reviewer | ⏸ | human: with the bridge unplugged (3.3), and `aplay` on the default device (3.2) with the kernel of SQ-129, now on the board; the rest of `scratch/SQ-119/notes.md` passed, the cold starts included (2026-12-26); the `rauc install` is with SQ-130 |
 | [SQ-120](tasks/SQ-120.md) | Mockup rounds 9 and 10: volume, repeat and shuffle, play a whole list, search | merged (PR #91) | SQ-90, SQ-103, SQ-114 | ui-designer | the human's choices | ✅ | rounds 9 and 10 chosen and in the reference mockup; the code is SQ-123, SQ-124, SQ-125, then SQ-121, one after the other (same files) |
-| [SQ-121](tasks/SQ-121.md) | UI: search in Browse | sq-121-search | SQ-90, SQ-104, SQ-120, SQ-125 | implementer | reviewer, ui-reviewer | 📋 | the Search rows have been inert since the Browse screen, and no task said so; R1-B |
+| [SQ-121](tasks/SQ-121.md) | UI: search in Browse | merged (PR #131) | SQ-131, SQ-132 | implementer | reviewer, ui-reviewer | ⏸ | human: the checks of `scratch/SQ-121/notes.md` on the board, TuneIn and the services included |
 | [SQ-123](tasks/SQ-123.md) | UI: the volume banner between the two keys of the header | merged (PR #99) | SQ-115, SQ-120, SQ-122 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the banner on the board, `scratch/SQ-123/notes.md`, with the next image |
 | [SQ-124](tasks/SQ-124.md) | Repeat and shuffle, on Now playing and on the Queue | merged (PR #100) | SQ-104, SQ-120, SQ-122, SQ-123 | implementer | reviewer, ui-reviewer | ⏸ | human: repeat, shuffle and "Playlist saved" on the board (`scratch/SQ-124/notes.md`) |
 | [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | merged (PR #102) | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | ⏸ | human: play all, shuffle and add to end on the board (`scratch/SQ-125/notes.md`) |
@@ -1096,9 +1096,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     cap;
   - `docs_links` does not check the anchors: two dead ones were found by hand.
 - A slow LMS, left out of SQ-131 (reviews in `scratch/SQ-131/`):
-  - taken by SQ-121: "More…" touched again after the sheet was closed asks LMS a second time, a
-    freeze more; the held "More…" row is hardly dimmed; a new wait started when another list is
-    shown while the first was slow has no test of its own (`BrowseScreen::watch`);
   - not checked on a real server: whether LMS performs later a command that ran out of time;
   - smoothness of the slide of the sheet, now at its full height from the start, to judge on the
     board.
@@ -1161,6 +1158,19 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     satisfy its wait, so it may prove nothing;
   - the scoped log captures of `melosik-alarm/tests/clock_set.rs` and
     `melosik-net/tests/slimproto.rs`.
+- Search (SQ-121): the last searches cannot be erased from the screen; the source picker of an alarm
+  has no search. Left by the reviews:
+  - `Searched` goes through `send`: with a read waiting and the queue full, "Busy" shows for nothing
+    (`melosik-ui/src/browse_screen.rs:711`);
+  - the count of Favorites is dropped when the keyboard opens and is only asked again on the next
+    visit of Browse (`melosik-ui/src/browse.rs:423`);
+  - a `searches.toml` edited by hand can show fewer than five searches: `take(5)` comes before the
+    filter (`melosik/src/searches.rs`);
+  - a row of a plugin that says `action: none` and carries its own actions would do nothing: no such
+    row seen;
+  - on the screen: a last search on two lines is tight in its row, a long entry is cut in the middle
+    of a word, the magnifier of the keyboard field does nothing; no capture of a search of today nor
+    of a dimmed "More…" row; SPEC lines 133 and 134 still speak of a clear key and of a day.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -1306,3 +1316,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     columns);
   - `bin/README.md` does not list the audio image checks (tooling: through PROPOSALS);
   - a click when pausing, before the output closes: a fade-out in the app if check 5 hears it.
+- Start of a group on the bench (SQ-163), left by the review, all in
+  `melosik/tests/lms_player.rs`: windows read late still mark the run `[bench-load]` when Melosik
+  restarted too, so a defect of Melosik that comes and goes could end green on the second run; the
+  wiring of its restarts from the group has no host test.

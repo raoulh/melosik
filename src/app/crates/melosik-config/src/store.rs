@@ -2,7 +2,7 @@
 //! leaves either the old file or the new one.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -20,10 +20,17 @@ pub struct Loaded<T> {
 /// Missing file: defaults. Unreadable or unparsable file: defaults, and the file is kept aside
 /// as `<name>.bad` so that the next save does not erase what a human may want to look at.
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> Loaded<T> {
+    load_within(path, u64::MAX)
+}
+
+/// As [`load`], for a file whose size is known to be bounded: one longer than `max` bytes is
+/// damaged, and is not read into memory.
+pub fn load_within<T: DeserializeOwned + Default>(path: &Path, max: u64) -> Loaded<T> {
     // A leftover from a save cut short: the real file is still the old one.
     let _ = fs::remove_file(tmp_path(path));
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
+    let text = match read(path, max) {
+        Ok(Some(text)) => text,
+        Ok(None) => return set_aside(path, format!("longer than {max} bytes")),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             return Loaded {
                 value: T::default(),
@@ -39,6 +46,16 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> Loaded<T> {
         },
         Err(e) => set_aside(path, format!("cannot parse: {}", e.message())),
     }
+}
+
+fn read(path: &Path, max: u64) -> io::Result<Option<String>> {
+    let mut text = String::new();
+    let file = File::open(path)?;
+    if file.metadata()?.len() > max {
+        return Ok(None);
+    }
+    file.take(max).read_to_string(&mut text)?;
+    Ok(Some(text))
 }
 
 fn set_aside<T: Default>(path: &Path, why: String) -> Loaded<T> {
@@ -118,8 +135,6 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
-
     use serde::Deserialize;
 
     use super::*;
@@ -174,6 +189,19 @@ mod tests {
         reader.read_to_string(&mut seen).unwrap();
         assert_eq!(seen, before);
         assert_eq!(load::<Settings>(&path).value, new());
+    }
+
+    #[test]
+    fn a_file_longer_than_its_bound_is_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        save(&path, &new()).unwrap();
+        let size = fs::metadata(&path).unwrap().len();
+        assert_eq!(load_within::<Settings>(&path, size).value, new());
+        let loaded = load_within::<Settings>(&path, size - 1);
+        assert_eq!(loaded.value, Settings::default());
+        assert!(loaded.problem.unwrap().contains("longer than"));
+        assert!(with_suffix(&path, ".bad").exists());
     }
 
     #[test]

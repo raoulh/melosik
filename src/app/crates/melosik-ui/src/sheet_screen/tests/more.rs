@@ -137,3 +137,64 @@ fn a_menu_that_does_not_come_leaves_the_keys_and_is_asked_again_by_a_touch() {
         assert_eq!(rig.rows().len(), 2);
     }
 }
+
+#[test]
+fn a_slow_menu_says_so_in_its_row_until_it_comes() {
+    for (lang, more, slow) in [
+        (Lang::En, "Loading…", "The server is slow to answer"),
+        (
+            Lang::Fr,
+            "Chargement…",
+            "Le serveur met du temps à répondre",
+        ),
+    ] {
+        let rig = opened(lang);
+        rig.up();
+        rig.wait(Duration::from_secs(4));
+        assert_ne!(rig.ui.get_sheet().more_text, slow, "nothing is awaited");
+        rig.ui.invoke_sheet_more();
+        rig.wait(Duration::from_secs(2));
+        assert_eq!(rig.ui.get_sheet().more_text, more);
+        rig.wait(Duration::from_secs(2));
+        let data = rig.ui.get_sheet();
+        assert_eq!((data.more, &*data.more_text), (SheetMore::Waiting, slow));
+        assert_eq!(rig.keys().len(), 3);
+        rig.answer(&rig.last(), Err(LmsFailure::TimedOut));
+        rig.ui.invoke_sheet_more();
+        assert_eq!(rig.ui.get_sheet().more_text, more, "a wait of its own");
+        rig.wait(Duration::from_secs(4));
+        rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
+        assert_eq!(rig.rows().len(), 2);
+    }
+}
+
+#[test]
+fn a_slow_menu_left_leaves_nothing_to_the_next_one() {
+    let rig = opened(Lang::En);
+    rig.up();
+    rig.ui.invoke_sheet_more();
+    rig.wait(Duration::from_secs(2));
+    rig.down();
+    rig.ui.invoke_browse_item_menu(2);
+    rig.up();
+    rig.ui.invoke_sheet_more();
+    rig.wait(Duration::from_secs(2));
+    assert_eq!(rig.ui.get_sheet().more_text, "Loading…");
+    rig.wait(Duration::from_secs(2));
+    assert_eq!(rig.ui.get_sheet().more_text, "The server is slow to answer");
+}
+
+#[test]
+fn a_sheet_that_awaits_its_whole_menu_says_it_is_slow() {
+    let rig = Rig::new();
+    rig.albums();
+    rig.ui.invoke_browse_item_menu(1);
+    rig.up();
+    assert_eq!(rig.ui.get_sheet().state_title, "Loading…");
+    rig.wait(Duration::from_secs(4));
+    let data = rig.ui.get_sheet();
+    assert_eq!(data.state, SheetState::Waiting);
+    assert_eq!(data.state_title, "The server is slow to answer");
+    rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(menu())));
+    assert_eq!(rig.ui.get_sheet().state, SheetState::Ready);
+}

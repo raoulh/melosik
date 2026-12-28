@@ -90,6 +90,7 @@ fn key_view(spot: &KeySpot, keyboard: &Keyboard, lang: Lang) -> KeyData {
             lang.label(match keyboard.kind() {
                 FieldKind::Name | FieldKind::Playlist => Label::Save,
                 FieldKind::Password | FieldKind::Address => Label::Connect,
+                FieldKind::Search { .. } => Label::Search,
             })
             .to_owned(),
             KeyIcon::None,
@@ -165,6 +166,7 @@ pub(crate) fn show_keyboard(
         },
         placeholder: placeholder.into(),
         eye: keyboard.kind() == FieldKind::Password,
+        search: matches!(keyboard.kind(), FieldKind::Search { .. }),
     });
     let error = reason(keyboard, lang);
     let lines = keyboard.lines(line_room(ui, &error), &|text| width_of(ui, text));
@@ -195,7 +197,7 @@ pub(crate) fn show_keyboard(
 pub(crate) fn dropped(page: Page) -> bool {
     matches!(
         page,
-        Page::PlayerName | Page::Server | Page::Network | Page::PlaylistName
+        Page::PlayerName | Page::Server | Page::Network | Page::PlaylistName | Page::Search
     )
 }
 
@@ -290,8 +292,12 @@ pub(crate) fn wire(
             model.keyboard_refused();
         }
         show(&ui, &model, now());
+        let search = model.search_taken();
         drop(model);
         network.flush();
+        if let Some(words) = search {
+            ui.invoke_search_sent(words.into_inner().into());
+        }
     });
     let (weak, shared, now) = (ui.as_weak(), model.clone(), clock.clone());
     ui.on_keyboard_reveal(move || {
@@ -301,6 +307,13 @@ pub(crate) fn wire(
             keyboard.toggle_reveal();
         }
         show(&ui, &model, now());
+    });
+    let (weak, shared) = (ui.as_weak(), model.clone());
+    ui.on_search_open(move |words, hint, min_len| {
+        let Some(ui) = weak.upgrade() else { return };
+        let min_len = u32::try_from(min_len).unwrap_or(0);
+        shared.borrow_mut().search_open(&words, &hint, min_len);
+        ui.invoke_open(Page::Search);
     });
     let (weak, shared) = (ui.as_weak(), model);
     ui.on_keyboard_place(move |line, x| {

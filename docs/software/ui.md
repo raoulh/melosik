@@ -643,11 +643,12 @@ The home is mapped from the LMS root menu by node id, not by label, so it does n
 the server language: Library `myMusic`, Radios `radios`, Favorites `favorites`, Services
 `opmlmyapps`, Search `globalSearch`. An entry the server does not offer is hidden. Each has
 its subtitle from `text.rs`; Favorites shows `{n} items`, read with a one-entry page of the
-favorites level once the root is read. Search is listed but inert: it has no input yet.
+favorites level once the root is read. Search opens the search of the library ([Search](#search)).
 
 Opening an entry, in this order:
 
-- an entry with an input (a search field) does nothing yet;
+- an entry with a search field opens the page of its [search](#search); one with an input of
+  another form does nothing;
 - a track (`type: audio`) with a `play` action plays: LMS 9.1.2 gives a track a `go` that
   opens its context menu or its track info (`goAction: playControl`) or repeats `play`, and a
   tap plays it, as on the Squeezebox Radio. Recorded: `browse_tracks.json` (album),
@@ -842,6 +843,42 @@ Memory: the rows of the window (three screens of rows) and their images, shared 
 8 MiB thumbnail cache. The worst case of the cover paths together is summed under
 [Thumbnails](#worst-case-of-the-cover-paths).
 
+### Search
+
+The home row Search looks through the library; a row of an LMS menu that takes a text runs its own
+command ([lms.md](lms.md#search)). Both use the same pages, which are levels of `Browse`
+(`browse/search.rs`), so Back goes from the results to the search page, then to the list the search
+was started from.
+
+- **Search page**: the field, then the last five searches with their day: nothing for today,
+  "Yesterday", the weekday under seven days, then the date. A search dated after today, made before
+  the clock went back, shows its date. A touch on one runs it again in the search of this page.
+  The first use shows no list.
+- **Field**: it stays at the top of the page and of the results, and does not scroll. The list of a
+  category has its name there instead, with the list / grid key, and opens as a list. A touch on
+  the field opens the [keyboard](#keyboard) with the text in it. Before a text, it reads "Search…"
+  for the home and the name of the row for an LMS entry.
+- **Results of the library**: the four categories are counted one after the other, and each row
+  shows as its count comes. One without a result is not listed. A row says how many it holds, and
+  the name when it holds one. "No result" shows once the four are counted. Opening a
+  row, going back or touching the field asks no more; back on the results, the count goes on where it
+  stopped.
+- **Results of an LMS row**: the level its command gives, like any other. In a search of the library, the
+  row "Empty" that LMS puts in an empty list becomes "No result"; a lone row from a service is shown,
+  since it may be a message.
+- **Two searches in a row**: a new search closes the results of the one before and gives up
+  its request. An answer is taken only for the latest ticket and for the level it was asked for, so a
+  late one never shows under other words.
+- **Failures**: the text is never lost. The states are those of a list ([Browse screen](#browse-screen)),
+  under the field: "Searching…", the slow line, "Couldn’t load this list", "Server unreachable", which
+  starts again by itself when the server is back. A failure once rows are shown keeps them, under
+  the banner. A change of server leaves the search, since the row it came from is gone.
+
+The last searches are one list for the player, latest first, kept by the io thread in
+`searches.toml` ([architecture.md](architecture.md#persistent-data)). The same words are listed once,
+whatever their case. `Words` holds a text typed: its `Debug` gives only its length, so that no log
+carries it.
+
 ### Menu of an item
 
 The sheet over the page (SPEC, "Context menu") is `Sheet` in `ui/sheet.slint`, with its banner
@@ -869,11 +906,13 @@ during a page slide, even for a press begun before.
 
 - the sheet opens complete with its known keys, and nothing is sent
   ([lms.md](lms.md#menu-of-an-item)). Under them, the row "More…" asks LMS for the rest; while it
-  waits it carries a spinner and "Loading…", the keys work and the sheet closes. A failure turns
+  waits it carries a spinner and "Loading…", then "The server is slow to answer" after 3 s, as the
+  lists do; the keys work and the sheet closes. The row takes the pressed colour of any other. A failure turns
   it into "Couldn’t load · Retry". If the answer brings nothing more, the row goes; an answer
   after the close changes nothing. When the queue changes, the keys are held back while the place
   of the track is not known again; the menu is not asked again and a "More…" under way goes on;
-- a row with unknown actions opens on a spinner and waits for its whole menu;
+- a row with unknown actions opens on a spinner and waits for its whole menu, with the same line
+  after 3 s;
 - an answer that comes while the sheet slides in shows at the end of the slide, since laying the
   menu out takes a long frame and the sheet would jump;
 - what follows an action waits in the same way for the sheet to be gone: reading the list again,
@@ -1126,7 +1165,8 @@ In the session ([lms.md](lms.md#expected-behavior)):
 - LMS commands run through `Client::perform`, one at a time, in the order they were sent. The
   durations of a list and the menu of an item are the exceptions: they leave in their turn, then are
   awaited beside the commands that follow, so a key pressed meanwhile is sent at once. A new request
-  of either kind gives up the one under way; a menu given up is answered `Expired`.
+  for durations gives up the one under way. A menu waits for the one out
+  ([lms.md](lms.md#menu-of-an-item)).
   The Cometd stream, the volume of the knob and the cover fetches are other arms of the same
   `select!`: a slow command delays none of them.
 - While the connection is not `Connected`, a command is answered `NotConnected` at once, so
@@ -1191,8 +1231,9 @@ screen or another page, this banner arms nothing.
 `UiCommand::Drop(ticket)` withdraws the requests of the ticket's lane, up to its number. It does
 not go through the command queue, where it would wait behind the request it drops, but through a
 `watch` channel that holds one number per lane. It applies only to what reads for a screen:
-`ItemMenu`, `RootMenu`, `QueuePage` and a paged `Menu`. The controller stops waiting for a menu of
-an item under way, or does not send a request still queued, and posts no answer. A play, an edit or
+`ItemMenu`, `RootMenu`, `QueuePage`, `Found` (a count of a search) and a paged `Menu`. The controller
+posts no answer for a menu of an item under way, and does not send a request still queued or a menu
+waiting its turn. A play, an edit or
 any other command asked before the screen was left always goes.
 
 What still works while LMS is frozen: the sheet, opening and closing it, moving between pages, what
@@ -1205,7 +1246,8 @@ by themselves within the limits above; while the app reconnects they are refused
 and asked again once it is connected.
 
 Closing the sheet, or the 90 s limit, frees only the app: LMS goes on with a `trackinfo` already
-sent. Opening the sheet again and touching "More…" therefore adds one more wait each time.
+sent. Opening the sheet again on the same item and touching "More…" waits for that one, and adds no
+wait; on another item its request leaves once that one is answered or has failed.
 
 ### Alarms screen
 
@@ -1521,7 +1563,7 @@ after each change; the file and its rules are in
 ### Keyboard
 
 The keyboard of the SPEC (K1-C) is one component for every text field of the app: the player
-name, the server address and the Wi-Fi password. The text model is pure Rust
+name, the server address, the Wi-Fi password, the name of a playlist and a [search](#search). The text model is pure Rust
 (`melosik-ui/src/keyboard.rs` and `keyboard/`), `keyboard_screen.rs` puts it on the window and
 `ui/keyboard.slint` draws it.
 
@@ -1531,6 +1573,7 @@ name, the server address and the Wi-Fi password. The text model is pure Rust
 | `Password` | 63 bytes, with "n/63": an accented letter counts for two or more | letters | Connect | greyed under 8 bytes |
 | `Playlist` | 63 characters | letters | Save | greyed while LMS would keep no name; the reason of a failed save, for as long as the text does not change |
 | `Address` | 259 characters (host of 253, `:` and port) | numeric pad | Connect | greyed while empty; "Not a valid address" when pressed, until the next key |
+| `Search` | 256 bytes | letters | Search | greyed under the length its entry asks for, spaces around it aside |
 
 - **Key maps are data** (`keyboard/keys.rs`): QWERTY in English, AZERTY in French, pages
   "123" and "#+=", the numeric pad. A test types every printable ASCII character in both

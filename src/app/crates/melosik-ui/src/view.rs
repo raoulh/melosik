@@ -31,6 +31,7 @@ mod night;
 mod player_name;
 mod playlist;
 mod preview;
+mod search;
 mod server;
 mod transition;
 mod typing;
@@ -40,6 +41,7 @@ pub(crate) use light::{PREVIEW_GAP, Slider};
 use network::NetworkState;
 use player_name::NameState;
 use playlist::PlaylistState;
+use search::SearchState;
 use server::ServerState;
 pub use volume::VOLUME_STEP;
 use volume::VolumeState;
@@ -137,6 +139,7 @@ pub struct Model {
     alarm_volume: VolumeState,
     name: NameState,
     playlist: PlaylistState,
+    search: SearchState,
     server: ServerState,
     network: NetworkState,
     light: light::LightState,
@@ -218,6 +221,7 @@ impl Model {
             alarm_volume: VolumeState::new(),
             name: NameState::new(),
             playlist: PlaylistState::new(),
+            search: SearchState::default(),
             server: ServerState::default(),
             network: NetworkState::default(),
             light: light::LightState::default(),

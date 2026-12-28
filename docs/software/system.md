@@ -195,15 +195,20 @@ Ethernet and 2.4 GHz Wi-Fi. Wi-Fi setup from the UI, stored on /data. Time from 
 network is there, RTC otherwise ([Time](#time)). SSH access only in development images.
 
 - `S40network` leaves `/usr/libexec/melosik/cable-watch` in the background for `eth0`. It reads
-  `carrier` once a second: BusyBox has neither `ifplugd` nor `ip monitor`.
-  - with a cable it starts `udhcpc`; without one nothing is asked nor logged;
+  `carrier` once a second: the image has neither `ifplugd` nor `ip monitor`.
+  - when it starts, it releases the address, routes and DNS servers of `eth0`: after a stop or a
+    killed watcher, nothing says whether the cable stayed;
+  - with a cable it starts `udhcpc`, once the link has stayed one look without moving; without one
+    nothing is asked nor logged. A cable that keeps bouncing is released once and asks nothing
+    until it holds;
   - when the cable is pulled it ends the client and runs the `deconfig` of its script, since
     `udhcpc` killed leaves the address, the routes and the DNS servers. Those of `wlan0` stay;
   - a cable pulled and plugged back between two looks shows in `carrier_changes`, and the
     address is asked again: the cable may have moved to another network;
   - each change is one line in the log, under `melosik-net`.
 
-  A client that ends by itself is not started again before the cable is pulled.
+  A `udhcpc` that dies by itself is an accepted limit: it is not started again before the cable is
+  pulled, and its address stays until then.
 
 - The app joins and forgets networks through the control socket of `wpa_supplicant`,
   `/run/wpa_supplicant/wlan0`, set as `network.wpa_socket` in the board config
@@ -304,7 +309,8 @@ after one, so `/usr/libexec/melosik/log-keep` (started by `S03logs`) copies it c
 - `log.gz` is the copy of the current start, `log.1.gz` to `log.3.gz` those of the three before
   it. A start that saved nothing drops none;
 - at most 192 KiB of ring per file before compression, so under 1 MB in all;
-- a file is written aside, synced, then moved over the old one;
+- a file is written aside, synced, then moved over the old one. `gzip` runs at the lowest
+  priority, and a copy waits 30 s at most for one in progress, so a stop cannot hang on it;
 - nothing is written when `/data` is not mounted, is read-only or is the tmpfs stand-in. On a
   full `/data` the previous copy stays.
 

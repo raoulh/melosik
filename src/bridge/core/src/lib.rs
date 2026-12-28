@@ -16,7 +16,9 @@ pub mod lines;
 pub mod panel;
 pub mod ring;
 pub mod scan;
+pub mod start;
 pub mod uac;
+pub mod version;
 pub mod volume;
 pub mod watch;
 

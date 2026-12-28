@@ -1,0 +1,20 @@
+[package]
+name = "melosik-bridge-update"
+description = "Flashes the USB to I2S bridge over USB, from the board it is plugged into"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "melosik-bridge"
+path = "src/main.rs"
+
+[dependencies]
+melosik-bridge-core = { path = "../core" }
+nusb = "0.2"
+rustix = { version = "1", features = ["fs", "termios"] }
+sha2 = "0.10"
+
+[lints]
+workspace = true

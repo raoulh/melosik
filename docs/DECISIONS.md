@@ -4,6 +4,11 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-57 — The board image carries the firmware of the bridge (2026-12-27): decided
+The firmware of the RP2040 travels in the board image with its version, and the Luckfox flashes it
+over USB when the bridge does not run that one, a way back by RAUC included. Reason: asked by the
+human, since flashing by hand means taking the amp and the bridge out of the radio.
+
 ## D-58 — The PC verifies before the merge, GitHub after it (2026-12-27): decided
 Amends D-32 (P-13). `main` still moves only through a PR, but what makes a PR green is one result,
 given either by `bin/verify` run on its exact commit on the PC of the human, or by the full CI

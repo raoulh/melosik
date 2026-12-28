@@ -59,11 +59,25 @@ if [ -n "${cad:-}" ] && [ ! -f "$WT/hw/cad/Dockerfile" ]; then
 fi
 
 wtname=$(basename "$WT")
-# The licence notices of the crates linked into one binary, written next to it.
+# The licence notices of the crates linked into one binary, written next to it. Follows
+# SQ_RUST_DIR, as sq_rust does.
 notices() {
+    local dir=$wtname
+    [ -z "${SQ_RUST_DIR:-}" ] || dir=$wtname-$SQ_RUST_DIR
     sq_rust "$WT" python3 -I notices/notices.py --target "$1" \
-        --out "/cache/target/$wtname/$1/$2/NOTICES.txt" | sed "s#/cache/#$SCRATCH/cache/#g"
+        --out "/cache/target/$dir/$1/$2/NOTICES.txt" | sed "s#/cache/#$SCRATCH/cache/#g"
     [ "${PIPESTATUS[0]}" -eq 0 ]
+}
+
+check_glibc() {  # check_glibc <name> <armv7 binary in the container>
+    local glibc
+    glibc=$(sq_glibc_max "$WT" "$2") || return 2
+    [ -n "$glibc" ] || { echo "FAILED: no GLIBC_ symbol version found in the $1 binary"; return 2; }
+    echo "summary: $1 needs glibc $glibc, board has $SQ_ARMV7_GLIBC_MAX"
+    if [ "$(printf '%s\n' "$glibc" "$SQ_ARMV7_GLIBC_MAX" | sort -V | tail -1)" != "$SQ_ARMV7_GLIBC_MAX" ]; then
+        echo "FAILED: $1 binary needs glibc $glibc, above the board's $SQ_ARMV7_GLIBC_MAX"
+        return 2
+    fi
 }
 
 build() {
@@ -78,30 +92,27 @@ build() {
     sq_rust "$WT" file -E "${bins[@]}" | sed "s#^/cache/#summary: $SCRATCH/cache/#"
     [ "${PIPESTATUS[0]}" -eq 0 ] || return 2
     [[ " ${triples[*]} " == *" armv7-unknown-linux-gnueabihf "* ]] || return 0
-    local arm=/cache/target/$wtname/armv7-unknown-linux-gnueabihf/release/melosik attrs vfp glibc
+    local arm=/cache/target/$wtname/armv7-unknown-linux-gnueabihf/release/melosik attrs vfp
     # file does not tell soft-float from hard-float; the ELF attributes do.
     attrs=$(sq_rust "$WT" readelf -A "$arm") || return 2
     vfp=$(sed -n 's/^ *Tag_ABI_VFP_args: *//p' <<<"$attrs")
     [ -n "$vfp" ] || { echo "FAILED: no Tag_ABI_VFP_args in the armv7 binary"; return 2; }
     echo "summary: armv7 float arguments: $vfp"
-    glibc=$(sq_glibc_max "$WT" "$arm") || return 2
-    [ -n "$glibc" ] || { echo "FAILED: no GLIBC_ symbol version found in the armv7 binary"; return 2; }
-    echo "summary: armv7 needs glibc $glibc, board has $SQ_ARMV7_GLIBC_MAX"
-    if [ "$(printf '%s\n' "$glibc" "$SQ_ARMV7_GLIBC_MAX" | sort -V | tail -1)" != "$SQ_ARMV7_GLIBC_MAX" ]; then
-        echo "FAILED: armv7 binary needs glibc $glibc, above the board's $SQ_ARMV7_GLIBC_MAX"
-        return 2
-    fi
+    check_glibc armv7 "$arm"
 }
 
 # One UF2 per LED colour order, for the bridge and the bench scan tool: the Pico-sized boards
 # wire their WS2812 as GRB, some RP2040-Zero clones as RGB.
 build_bridge() {
-    local dir=/cache/target/$wtname-bridge/thumbv6m-none-eabi/release order feat uf2
+    local dir=/cache/target/$wtname-bridge/thumbv6m-none-eabi/release order feat uf2 bin version
+    version=$(sh "$WT/src/bridge/version.sh") || return 2
+    echo "summary: bridge firmware $version"
     for order in grb rgb; do
         feat=()
         [ $order = grb ] || feat=(--features led-rgb)
-        SQ_RUST_DIR=bridge sq_rust "$WT" cargo build --release --locked -p melosik-bridge \
-            --target thumbv6m-none-eabi "${feat[@]}" || return 2
+        SQ_RUST_DIR=bridge sq_rust "$WT" env "MELOSIK_BRIDGE_VERSION=$version" \
+            cargo build --release --locked -p melosik-bridge --target thumbv6m-none-eabi \
+            "${feat[@]}" || return 2
         for bin in melosik-bridge melosik-i2c-scan; do
             SQ_RUST_DIR=bridge sq_rust "$WT" elf2uf2-rs "$dir/$bin" "$dir/$bin-$order.uf2" ||
                 return 2
@@ -109,6 +120,28 @@ build_bridge() {
             echo "summary: $uf2: $(stat -c %s "$uf2") bytes"
         done
     done
+}
+
+# What the image takes from src/bridge, in the bridge/ folder of its output: both firmware
+# builds with their version and checksums, the update tool, the notices of each.
+stage_bridge() {
+    local arm=armv7-unknown-linux-gnueabihf fw=thumbv6m-none-eabi out=$1 order
+    local target=$SCRATCH/cache/target/$wtname-bridge
+    local SQ_RUST_DIR=bridge
+    build_bridge || return 2
+    notices $fw release || return 2
+    sq_rust "$WT" cargo build --profile tool --locked -p melosik-bridge-update --target=$arm || return 2
+    notices $arm tool || return 2
+    check_glibc melosik-bridge "/cache/target/$wtname-bridge/$arm/tool/melosik-bridge" || return 2
+    rm -rf "$out" && mkdir -p "$out" || return 2
+    for order in grb rgb; do
+        cp "$target/$fw/release/melosik-bridge-$order.uf2" "$out/" || return 2
+    done
+    sh "$WT/src/bridge/version.sh" >"$out/version" || return 2
+    (cd "$out" && sha256sum melosik-bridge-grb.uf2 melosik-bridge-rgb.uf2 >SHA256SUMS) || return 2
+    cp "$target/$arm/tool/melosik-bridge" "$out/" &&
+        cp "$target/$fw/release/NOTICES.txt" "$out/NOTICES-firmware.txt" &&
+        cp "$target/$arm/tool/NOTICES.txt" "$out/NOTICES-tool.txt" || return 2
 }
 
 # The image profile strips and links with LTO: the release one stays fast for tests.
@@ -123,6 +156,9 @@ image() {
     git -C "$WT" diff --quiet HEAD -- || version=$version.dirty
     sq_rust "$WT" cargo build --profile image --locked --target=$arm || return 2
     notices $arm image || return 2
+    if [ -f "$WT/src/bridge/Cargo.toml" ]; then
+        stage_bridge "$SCRATCH$out/bridge" || return 2
+    fi
     sq_rauc_keys "$WT" "$SCRATCH$out/keyring.pem" || return 2
     sq_sdk "$WT" bash board/pico-ultra-w/build-image.sh \
         "/cache/target/$wtname/$arm/image/melosik" "$out/keyring.pem" "$version" |

@@ -661,7 +661,7 @@ impl Model {
                 }
             }
             UiUpdate::NowPlaying(now) => {
-                let played = self.bars_played(at);
+                let played = self.played(at);
                 let old = self.now.as_ref().and_then(|n| n.track.as_ref());
                 self.transition.change(old, played, now.track.as_ref(), at);
                 self.now = Some(now.clone());
@@ -1501,7 +1501,7 @@ impl Model {
 mod tests {
     use super::*;
     use crate::transition::WaveView;
-    use crate::waveform;
+    use crate::waveform::Span;
     use melosik_core::{AlarmDay, Language, LmsReply, RingSound, Ticket, Waveform, WaveformKey};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
@@ -1632,11 +1632,11 @@ mod tests {
             heights,
             played,
             ..
-        } = m.wave_view(at)
+        } = m.wave_view(Span::of(496.0 / 9.0), at)
         else {
             return None;
         };
-        assert_eq!(heights.row_count(), waveform::BARS);
+        assert_eq!(heights.row_count(), 55);
         Some((heights.row_data(0)?, played))
     }
 

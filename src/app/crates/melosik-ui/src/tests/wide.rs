@@ -5,12 +5,13 @@ use super::date_time::width;
 use super::slide::slide_time;
 use super::*;
 use crate::scenes::date_time::by_hand;
+use crate::scenes::settings::{OPTIONAL, Setting, middle};
 use slint::Rgb8Pixel;
+
+mod playing;
 
 const WIDE: [(u32, u32); 3] = [(1280, 720), (1024, 600), (800, 480)];
 const MENU: (f32, f32) = (60.0, 44.0);
-/// Of Now Playing, in its square.
-const PLAY: (f32, f32) = (360.0, 620.0);
 /// Pixels of a sharp corner that may round further than their neighbours. One column of a page
 /// out of its place has hundreds.
 const STRAY: usize = 10;
@@ -109,29 +110,30 @@ impl Screen {
         (self.ui.get_page(), self.ui.get_menu_open(), sent)
     }
 
-    /// How many pixels are not those of `left` then `right`, whole and side by side, where
+    /// Where the pixels are not those of `left` then `right`, whole and side by side, where
     /// `front` says. Each text and picture is put on a whole pixel by itself, and its edges
-    /// with it: a pixel may take any shade between those around its place.
+    /// with it: a pixel may take any shade between those around its place, the ones just out of
+    /// the window included.
     fn stray(
         &self,
         front: f32,
         shot: &[Rgb8Pixel],
         left: &[Rgb8Pixel],
         right: &[Rgb8Pixel],
-    ) -> usize {
+    ) -> Vec<(usize, usize)> {
         const SHADES: u8 = 16;
         const CHANNELS: [fn(&Rgb8Pixel) -> u8; 3] = [|p| p.r, |p| p.g, |p| p.b];
         let width = self.size.0 as usize;
         assert!((0.2..0.8).contains(&front), "{front}");
         let edge = (width as f32 * (1.0 - front)).round() as usize;
-        let expected: Vec<_> = left
+        let gone = width - edge;
+        let rows: Vec<_> = left
             .chunks(width)
             .zip(right.chunks(width))
-            .flat_map(|(left, right)| [&left[width - edge..], &right[..width - edge]].concat())
+            .map(|(left, right)| [left, right].concat())
             .collect();
-        let rows: Vec<_> = expected.chunks(width).collect();
         let is_near = |x: usize, y: usize, pixel: Rgb8Pixel| {
-            let columns = x.saturating_sub(1)..(x + 2).min(width);
+            let columns = (gone + x).saturating_sub(1)..(gone + x + 2).min(2 * width);
             let around = &rows[y.saturating_sub(1)..(y + 2).min(rows.len())];
             let near = || around.iter().flat_map(|row| &row[columns.clone()]);
             CHANNELS.iter().all(|of| {
@@ -141,9 +143,10 @@ impl Screen {
             })
         };
         (0..shot.len())
-            .filter(|at| shot[*at] != expected[*at])
-            .filter(|at| !is_near(at % width, at / width, shot[*at]))
-            .count()
+            .map(|at| (at % width, at / width))
+            .filter(|(x, y)| shot[y * width + x] != rows[*y][gone + x])
+            .filter(|(x, y)| !is_near(*x, *y, shot[y * width + x]))
+            .collect()
     }
 
     /// Between the two pages of the first level there is no way back, only to the other.
@@ -177,13 +180,13 @@ impl Screen {
         assert!(self.later(Duration::ZERO) == left, "{what}: start");
         let shot = self.later(part);
         let stray = self.stray(ui.get_front(), &shot, &left, &right);
-        assert!(stray < STRAY, "{what}: {stray} on the way");
+        assert!(stray.len() < STRAY, "{what} on the way: {stray:?}");
         assert!(self.rest() == right, "{what}: end");
         self.leave_for(from);
         assert!(self.later(Duration::ZERO) == right, "{what}: start back");
         let shot = self.later(part);
         let stray = self.stray(ui.get_front(), &shot, &left, &right);
-        assert!(stray < STRAY, "{what}: {stray} on the way back");
+        assert!(stray.len() < STRAY, "{what} on the way back: {stray:?}");
         assert!(self.rest() == left, "{what}: end back");
     }
 }
@@ -209,8 +212,10 @@ fn every_page_in_its_square_slides_beside_the_wide_clock() {
 fn a_page_slides_by_the_width_of_the_window_at_every_wide_size() {
     for size in WIDE {
         Screen::named("clock-day", size).there_and_back(Page::Settings);
-        // Both in their square.
+        Screen::named("clock-day", size).there_and_back(Page::NowPlaying);
         Screen::named("now-playing", size).there_and_back(Page::Queue);
+        // Both in their square.
+        Screen::named("settings", size).there_and_back(Page::Language);
     }
 }
 
@@ -218,7 +223,7 @@ fn a_page_slides_by_the_width_of_the_window_at_every_wide_size() {
 fn the_menu_leaves_whole_beside_the_wide_clock() {
     for size in WIDE {
         let screen = Screen::named("now-playing", size);
-        screen.tap_in_square(MENU);
+        screen.tap(MENU);
         assert!(screen.ui.get_menu_open());
         let menu = screen.rest();
         screen.ui.invoke_open(Page::Clock);
@@ -228,7 +233,7 @@ fn the_menu_leaves_whole_beside_the_wide_clock() {
         let clock = screen.rest();
         assert_eq!(screen.found(), (Page::Clock, false, 0), "{size:?}");
         let stray = screen.stray(front, &shot, &clock, &menu);
-        assert!(stray < STRAY, "{size:?}: {stray}");
+        assert!(stray.len() < STRAY, "{size:?}: {stray:?}");
     }
 }
 
@@ -306,7 +311,6 @@ fn the_banner_of_the_wide_clock_opens_the_network() {
 fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
     for size in WIDE {
         for (name, page, menu) in [
-            ("now-playing", Page::NowPlaying, false),
             ("queue", Page::Queue, false),
             ("settings", Page::Settings, false),
             ("menu", Page::NowPlaying, true),
@@ -354,16 +358,15 @@ fn a_tap_beside_a_ringing_alarm_reaches_nothing() {
 #[test]
 fn a_page_in_its_square_answers_where_it_is_drawn() {
     for size in WIDE {
-        let screen = Screen::named("now-playing", size);
-        screen.tap_in_square(PLAY);
-        assert_eq!(screen.found(), (Page::NowPlaying, false, 1), "{size:?}");
-        screen.tap_in_square(MENU);
-        assert_eq!(screen.found(), (Page::NowPlaying, true, 1), "{size:?}");
+        let screen = Screen::named("settings", size);
+        screen.tap_in_square((360.0, middle(Setting::Idle, OPTIONAL, false)));
+        assert_eq!(screen.found(), (Page::IdleDelay, false, 0), "{size:?}");
+        let screen = Screen::named("menu", size);
         // The tile of the Clock, which then takes the whole width.
         screen.tap_in_square((184.0, 242.0));
-        assert_eq!(screen.found(), (Page::Clock, false, 1), "{size:?}");
+        assert_eq!(screen.found(), (Page::Clock, false, 0), "{size:?}");
         screen.tap(MENU);
-        assert_eq!(screen.found(), (Page::Clock, true, 1), "{size:?}");
+        assert_eq!(screen.found(), (Page::Clock, true, 0), "{size:?}");
     }
 }
 

@@ -1113,7 +1113,11 @@ pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
     let theme = ui.global::<Theme>();
     let px = |l: f32| l.round().max(1.0) as u32;
     CoverSides {
-        cover: px(theme.get_pl_cover()),
+        cover: px(if ui.get_wide() {
+            theme.get_pl_wide_cover()
+        } else {
+            theme.get_pl_cover()
+        }),
         card: px(theme.get_card_cover()),
         tile: px(theme.get_mn_cover()),
         viewport: scale::viewport_side(width, height),
@@ -1198,12 +1202,16 @@ pub fn show_scene(
     width: u32,
     height: u32,
 ) -> Result<(), String> {
+    use slint::ComponentHandle;
     let screen = ScreenInfo {
         width_px: width,
         height_px: height,
         diagonal_mm: None,
     };
     set_screen(ui, screen, None);
+    // The bars of the waveform and the ends of the lists follow the size of the window.
+    ui.window()
+        .set_size(slint::PhysicalSize::new(width, height));
     discard_page(ui);
     ui.invoke_end_power();
     // No list is shown under a sheet that moves, the one left by the scene before included.
@@ -1303,10 +1311,6 @@ pub fn show_scene(
         ui.set_date_time(date_time.clone());
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
-    use slint::ComponentHandle;
-    // A scene that scrolls its list needs the layout of this size already.
-    ui.window()
-        .set_size(slint::PhysicalSize::new(width, height));
     ui.set_settings_scroll(0.0);
     ui.set_licences_scroll(0.0);
     ui.set_licence_scroll(0.0);
@@ -1637,6 +1641,28 @@ mod tests {
         let set = art::derive(&scenes::Art::Dark.render(64), sides).unwrap();
         assert_eq!(set.backdrop.width, 1080);
         assert_eq!(scenes::Art::Light.render(0).width, 1);
+    }
+
+    /// As it is drawn: a cover of any other side would be scaled at each frame.
+    #[test]
+    fn the_cover_follows_the_shape_of_the_window() {
+        let ui = offscreen_window().unwrap();
+        for ((w, h), cover) in [
+            ((720, 720), 300),
+            ((1280, 720), 592),
+            ((1024, 600), 493),
+            ((1280, 400), 167),
+            ((800, 480), 395),
+            ((720, 720), 300),
+        ] {
+            let screen = ScreenInfo {
+                width_px: w,
+                height_px: h,
+                diagonal_mm: None,
+            };
+            set_screen(&ui, screen, None);
+            assert_eq!(cover_sizes(&ui, w, h).cover, cover, "{w}x{h}");
+        }
     }
 
     /// The page slides: the playing screen and the clock do not draw the same pixels.
@@ -3112,6 +3138,48 @@ mod tests {
     /// Left, top, width and height of the waveform, at scale 1.
     const WAVE: (f32, f32, f32, f32) = (112.0, 456.0, 496.0, 64.0);
 
+    /// The waveform of a page in a `w`×`h` window.
+    struct Wave {
+        /// As `WAVE`, from the corner of the page.
+        area: (f32, f32, f32, f32),
+        bars: usize,
+        low: f32,
+        high: f32,
+        /// The corner of the page and its size, in pixels.
+        page: (u32, u32, u32, u32),
+        scale: f32,
+    }
+
+    impl Wave {
+        fn at(w: u32, h: u32) -> Self {
+            let side = w.min(h);
+            let scale = side as f32 / 720.0;
+            let bars = match (w, h) {
+                (1280, 720) => 48,
+                (1024, 600) => 42,
+                (800, 480) => 39,
+                _ => {
+                    return Self {
+                        area: WAVE,
+                        bars: 55,
+                        low: 10.0,
+                        high: 56.0,
+                        page: ((w - side) / 2, (h - side) / 2, side, side),
+                        scale,
+                    };
+                }
+            };
+            Self {
+                area: (736.0, 456.0, w as f32 / scale - 848.0, 64.0),
+                bars,
+                low: 14.0,
+                high: 52.0,
+                page: (0, 0, w, h),
+                scale,
+            }
+        }
+    }
+
     fn waveform_of(ui: &AppWindow, heights: &[f32], w: u32, h: u32) -> render::Capture {
         ui.set_wave_heights(ModelRc::from(heights));
         render_capture(ui, w, h).unwrap()
@@ -3133,38 +3201,39 @@ mod tests {
     fn the_waveform_has_all_its_bars_at_every_size() {
         let ui = offscreen_window().unwrap();
         let scene = scene_named("now-waveform-light");
-        for (w, h) in SIZES {
+        for (w, h) in every_size() {
             show_scene(&ui, &scene, w, h).unwrap();
-            let side = w.min(h);
-            let scale = side as f32 / 720.0;
+            let wave = Wave::at(w, h);
+            let (scale, area) = (wave.scale, wave.area);
             let near = |found: u32, expected: f32| (found as f32 - expected).abs() <= 1.0;
-            let (left, top) = ((w - side) / 2, (h - side) / 2);
-            let middle = top + ((WAVE.1 + WAVE.3 / 2.0) * scale) as u32;
+            let (left, top, width, height) = wave.page;
+            let axis = top as f32 + (area.1 + area.3 / 2.0) * scale;
+            let middle = axis as u32;
 
             let none = waveform_of(&ui, &[], w, h);
-            let full = waveform_of(&ui, &[1.0; waveform::BARS], w, h);
-            let silent = waveform_of(&ui, &[0.0; waveform::BARS], w, h);
+            let full = waveform_of(&ui, &vec![1.0; wave.bars], w, h);
+            let silent = waveform_of(&ui, &vec![0.0; wave.bars], w, h);
             // Above the line, and above a silent bar.
             let row = middle - (12.0 * scale) as u32;
-            let bars = runs(left..left + side, |x| {
+            let bars = runs(left..left + width, |x| {
                 none.pixel(x, row) != full.pixel(x, row)
             });
-            assert_eq!(bars.len(), waveform::BARS, "{w}x{h}: {bars:?}");
+            assert_eq!(bars.len(), wave.bars, "{w}x{h}: {bars:?}");
             for (bar, (start, length)) in bars.iter().enumerate() {
-                assert!(near(start - left, (WAVE.0 + 9.0 * bar as f32) * scale));
+                assert!(near(start - left, (area.0 + 9.0 * bar as f32) * scale));
                 assert!(near(*length, 6.0 * scale), "{w}x{h}: {length}");
             }
-            for (capture, height) in [(&full, 56.0), (&silent, 10.0)] {
+            for (capture, tall) in [(&full, wave.high), (&silent, wave.low)] {
                 let column = bars[0].0 + bars[0].1 / 2;
-                let bar = runs(top..top + side, |y| {
+                let bar = runs(top..top + height, |y| {
                     none.pixel(column, y) != capture.pixel(column, y)
                 });
                 let [(start, length)] = bar[..] else {
                     panic!("{w}x{h}: {bar:?}");
                 };
-                assert!(near(length, height * scale), "{w}x{h}: {length}");
-                let below = start + length - middle;
-                assert!(below.abs_diff(middle - start) <= 1, "{w}x{h}: {bar:?}");
+                assert!(near(length, tall * scale), "{w}x{h}: {length}");
+                let centre = start as f32 + length as f32 / 2.0;
+                assert!((centre - axis).abs() < 1.0, "{w}x{h}: {bar:?}");
             }
         }
     }
@@ -3173,13 +3242,13 @@ mod tests {
     fn the_waveform_line_is_drawn_at_every_size() {
         let ui = offscreen_window().unwrap();
         let scene = scene_named("now-waveform-dark");
-        for (w, h) in SIZES {
+        for (w, h) in every_size() {
             show_scene(&ui, &scene, w, h).unwrap();
             let line = waveform_of(&ui, &[], w, h);
-            let side = w.min(h);
-            let scale = side as f32 / 720.0;
-            let x = (w - side) / 2 + ((WAVE.0 + WAVE.2 - 2.0) * scale) as u32;
-            let top = (h - side) / 2 + ((WAVE.1 + 2.0) * scale) as u32;
+            let wave = Wave::at(w, h);
+            let (scale, area) = (wave.scale, wave.area);
+            let x = wave.page.0 + ((area.0 + area.2 - 2.0) * scale) as u32;
+            let top = wave.page.1 + ((area.1 + 2.0) * scale) as u32;
             let ground = luma(line.pixel(x, top));
             let lit = (top..top + (60.0 * scale) as u32)
                 .filter(|&y| luma(line.pixel(x, y)) > ground + 150)
@@ -3192,22 +3261,22 @@ mod tests {
     fn the_waveform_and_the_bar_take_the_same_place() {
         let ui = offscreen_window().unwrap();
         let scene = scene_named("now-waveform-light");
-        for (w, h) in SIZES {
+        for (w, h) in every_size() {
             show_scene(&ui, &scene, w, h).unwrap();
             assert!(ui.get_wave_shown());
             let waveform = render_capture(&ui, w, h).unwrap();
             ui.set_wave_shown(false);
             let bar = render_capture(&ui, w, h).unwrap();
-            let side = w.min(h);
-            let scale = side as f32 / 720.0;
-            let (left, top) = ((w - side) / 2, (h - side) / 2);
+            let wave = Wave::at(w, h);
+            let (scale, area) = (wave.scale, wave.area);
+            let (left, top, ..) = wave.page;
             let across = |x: u32| {
                 let x = (x as f32 - left as f32) / scale;
-                (WAVE.0 - 1.0..=WAVE.0 + WAVE.2 + 1.0).contains(&x)
+                (area.0 - 1.0..=area.0 + area.2 + 1.0).contains(&x)
             };
             let down = |y: u32| {
                 let y = (y as f32 - top as f32) / scale;
-                (WAVE.1 - 1.0..=WAVE.1 + WAVE.3 + 1.0).contains(&y)
+                (area.1 - 1.0..=area.1 + area.3 + 1.0).contains(&y)
             };
             let changed: Vec<_> = (0..h)
                 .flat_map(|y| (0..w).map(move |x| (x, y)))

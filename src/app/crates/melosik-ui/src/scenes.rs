@@ -157,7 +157,7 @@ pub const SIZES: [(u32, u32); 5] = [
 pub const WIDE_SIZES: [(u32, u32); 2] = [(1280, 720), (1024, 600)];
 
 /// The page drawn in its square at the wide sizes too, for all those without a wide form.
-const IN_ITS_SQUARE: &str = "now-playing";
+const IN_ITS_SQUARE: &str = "queue";
 
 #[derive(Clone)]
 pub struct Scene {

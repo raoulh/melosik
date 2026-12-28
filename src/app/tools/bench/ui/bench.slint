@@ -277,6 +277,9 @@ export component Bench inherits Window {
     in property <TrackData> now-track;
     in property <TimeData> now-time;
     in property <image> old-cover;
+    // Those of the wide form, larger and fewer: a cover is never scaled at a frame.
+    in property <image> wide-cover;
+    in property <[float]> wide-heights;
     in property <MenuData> menu;
     in property <string> menu-queue-sub;
     in property <string> menu-alarms-sub;
@@ -340,18 +343,18 @@ export component Bench inherits Window {
             has-backdrop: true;
         }
         if root.scene == 0: NowPlayingPage {
-            x: root.width - root.offset + (root.width - root.side) / 2;
-            width: root.side;
+            x: root.width - root.offset;
+            width: root.width;
             data: root.now;
             track: root.now-track;
             time: root.now-time;
-            cover: root.cover;
+            cover: root.wide-cover;
             has-cover: true;
             backdrop: root.backdrop;
             has-backdrop: true;
             wave-shown: true;
-            wave-heights: root.heights;
-            wave-played: root.played;
+            wave-heights: root.wide-heights;
+            wave-played: root.wide-heights.length / 2;
         }
     }
 

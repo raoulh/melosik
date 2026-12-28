@@ -98,17 +98,41 @@ component ClockTile inherits MenuTile {
     }
 }
 
-// The name of a tile, on two lines at most.
-component TileName inherits Text {
-    height: self.preferred-height > Theme.mn-lh-name * 1.5 ? 2 * Theme.mn-lh-name : Theme.mn-lh-name;
-    color: Theme.fg;
+// On two lines at most. The line is lower than the letters, and an elided text is cut at its
+// height: the text overflows its box, which alone counts in the layout. It is raised a little, as
+// a tail would leave a tile full of text.
+component TileText inherits Rectangle {
+    in property <string> text;
+    in property <color> ink;
+    in property <length> font-size;
+    in property <int> font-weight;
+    in property <length> line;
+    in property <float> factor;
+    in property <TextHorizontalAlignment> align;
+    height: label.preferred-height > root.line * 1.5 ? 2 * root.line : root.line;
+    label := Text {
+        y: -Theme.mn-bleed - Theme.mn-rise;
+        width: parent.width;
+        height: parent.height + 2 * Theme.mn-bleed;
+        text: root.text;
+        color: root.ink;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        wrap: word-wrap;
+        max-lines: 2;
+        line-height-factor: root.factor;
+        overflow: elide;
+        horizontal-alignment: root.align;
+        vertical-alignment: center;
+    }
+}
+
+component TileName inherits TileText {
+    ink: Theme.fg;
     font-size: Theme.mn-fs-name;
     font-weight: 600;
-    wrap: word-wrap;
-    max-lines: 2;
-    line-height-factor: Theme.mn-lhf-name;
-    overflow: elide;
-    vertical-alignment: center;
+    line: Theme.mn-lh-name;
+    factor: Theme.mn-lhf-name;
 }
 
 component NowTile inherits MenuTile {
@@ -149,7 +173,7 @@ component NowTile inherits MenuTile {
         }
         TileName {
             text: root.data.title;
-            horizontal-alignment: center;
+            align: center;
         }
         if root.data.artist != "": Text {
             height: Theme.mn-lh-line;
@@ -182,17 +206,13 @@ component KeyTile inherits MenuTile {
         TileName {
             text: root.name;
         }
-        if root.sub != "": Text {
-            height: self.preferred-height > Theme.mn-lh-sub * 1.5 ? 2 * Theme.mn-lh-sub : Theme.mn-lh-sub;
+        if root.sub != "": TileText {
             text: root.sub;
-            color: Theme.fg-dim;
+            ink: Theme.fg-dim;
             font-size: Theme.fs-body;
             font-weight: 300;
-            wrap: word-wrap;
-            max-lines: 2;
-            line-height-factor: Theme.mn-lhf-sub;
-            overflow: elide;
-            vertical-alignment: center;
+            line: Theme.mn-lh-sub;
+            factor: Theme.mn-lhf-sub;
         }
     }
 }

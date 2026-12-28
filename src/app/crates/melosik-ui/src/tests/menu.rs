@@ -279,6 +279,17 @@ fn only_the_text_that_changes_is_drawn_again() {
     assert!(within(&title, (384, 100, 304, 292)), "{title:?}");
 }
 
+/// The line of a name is lower than its letters: "Settings" goes below 652, the bottom of its box.
+#[test]
+fn the_tail_of_a_letter_is_whole() {
+    let ui = offscreen_window().unwrap();
+    show_scene(&ui, &scene_named("menu"), 720, 720).unwrap();
+    let cap = render_capture(&ui, 720, 720).unwrap();
+    let lit = |y| (476..690).any(|x| cap.pixel(x, y).r > 120);
+    assert!(lit(651) && lit(652));
+    assert!(!lit(655));
+}
+
 #[test]
 fn a_closed_menu_draws_nothing() {
     let ui = offscreen_window().unwrap();

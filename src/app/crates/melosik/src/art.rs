@@ -415,7 +415,7 @@ pub fn prepare(
     let source = decode(bytes)
         .inspect_err(|e| tracing::warn!("cover art: {e}"))
         .ok()?;
-    let set = derive_owned(source, sides.cover, sides.card, sides.viewport)?;
+    let set = derive_owned(source, sides)?;
     Some(CoverPixels::from(&set))
 }
 

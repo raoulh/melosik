@@ -3,7 +3,7 @@ import { BatteryLine, BatteryLook, BatteryMark } from "battery.slint";
 import { BatteryBanner, BatteryPageBanner } from "battery_banner.slint";
 import { ClockData, ClockPage, PlayCard, PlayData } from "clock.slint";
 import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_playing.slint";
-import { MenuData, MenuScreen } from "menu.slint";
+import { MenuClock, MenuData, MenuNow, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import {
     ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WheelArea,
@@ -38,7 +38,7 @@ import { ModeData, ModesLabels, ModesSheet, PillData } from "modes.slint";
 
 export {
     FieldData, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
-    Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
+    Theme, ClockData, PlayCard, NowData, NowState, MenuClock, MenuData, MenuNow, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData, IdleData, OffData,
     NightData, NightThemeData, NightPreviewData, NightTint,
@@ -140,6 +140,7 @@ export component AppWindow inherits Window {
     in property <float> wave-rise: 1;
     in property <image> cover;
     in property <image> clock-cover;
+    in property <image> menu-cover;
     in property <bool> has-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
@@ -148,6 +149,11 @@ export component AppWindow inherits Window {
     in property <bool> had-cover;
     in property <float> fade: 1;
     in property <MenuData> menu;
+    in property <string> menu-queue-sub;
+    in property <string> menu-alarms-sub;
+    in property <MenuClock> menu-clock;
+    in property <PlayCard> menu-card;
+    in property <MenuNow> menu-now;
     in property <AlarmsData> alarms;
     in property <SettingsData> settings;
     // Position of the list, kept here: the page is dropped while one of its rows is open.
@@ -1048,6 +1054,13 @@ export component AppWindow inherits Window {
                 width: root.side;
                 height: root.side;
                 data: root.menu;
+                queue-sub: root.menu-queue-sub;
+                alarms-sub: root.menu-alarms-sub;
+                clock: root.menu-clock;
+                card: root.menu-card;
+                now: root.menu-now;
+                cover: root.menu-cover;
+                has-cover: root.has-cover;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 close => { root.close-menu(); }

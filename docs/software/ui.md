@@ -71,14 +71,14 @@ is the only thing the window is told: the models do not know it.
 - **The viewport** is the whole window. A page with a wide form fills it. Any other is drawn in the
   square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
   A slide goes by the width of the viewport for both kinds, so neither shows over the other.
-- **Over the pages**: the alarm editor, the dialogs, the sheets and the toast have no wide form yet and
-  stay in the square, but for the toast [on Now playing](#track-error) and the time sheet of the Night
-  page. The editor lays a plain ground over the whole viewport first, otherwise the sides of a wide
-  page would show, and take touches, beside it. The menu, the off view and the ringing screen have a
-  wide form, whatever the page under them.
-  Under a dialog or a sheet, the scrim lies over the wide page itself, which stays in sight. A
-  full-page question takes the whole window, in its own colour. So does the keyboard: its page is
-  hidden under it, and it is on the plain background of the theme.
+- **Over the pages**: the alarm editor, the dialogs, the sheets and the toast have no wide form yet
+  and stay in the square, but for the toast [on Now playing](#track-error) and the time sheet of the
+  Night page. The editor lays a plain ground over the whole viewport first, otherwise the sides of a
+  wide page would show, and take touches, beside it. The menu, the off view and the ringing screen
+  have a wide form, whatever the page under them. Under a dialog or a sheet, the scrim lies over the
+  wide page itself, which stays in sight. A full-page question takes the whole window, in its own
+  colour. So does the keyboard: its page is hidden under it, and it is on the plain background of
+  the theme.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
 The pages with a wide form:
@@ -108,26 +108,27 @@ wide form gives its place with `wide_at`. A view that hides a page of the list a
 form itself needs the plain ground of the editor.
 
 **The Clock**. By day: the time and the date in a column at the left, the two cards at the right, one
-over the other. The battery pill, the low banner and "No network" are in the column. While an alarm is
-snoozed by day, the time, the date and the Stop key take the whole width. When the server is out of
-reach, the Clock shows its square composition centered on the width. At night it is the square's too,
-Stop key of a snooze included.
+over the other. The battery pill, the low banner and "No network" are in the column. While an alarm
+is snoozed by day, the time, the date and the Stop key take the whole width. When the server is out
+of reach, the Clock shows its square composition centered on the width. At night it is the square's
+too, Stop key of a snooze included.
 
-**Now playing**. The cover at the left, asked at the size at which it is drawn: 592, 493 and 395 px on
-heights of 720, 600 and 480. The column at its right holds the texts, the times with the waveform or
-the plain bar between them, and the keys. Only the column and the waveform grow with W. A drag that
-starts on the bar seeks to where the finger lifts, both ends included, and gives up when it lifts above
-or below the bar, or when the track changes meanwhile; one that starts anywhere else slides the page.
-So does one from the bar of a radio, which has no length to seek in. In the square a drag slides the
-page from the bar too, and only a tap seeks, in the track it was pressed on. The banner of a track error and the toast, which leave by
-themselves or at a touch, cover the keys of the column alone. "No network" and the low battery, which
-last, take the whole width as on every wide page.
+**Now playing**. The cover at the left, asked at the size at which it is drawn: 592, 493 and 395 px
+on heights of 720, 600 and 480. The column at its right holds the texts, the times with the waveform
+or the plain bar between them, and the keys. Only the column and the waveform grow with W. A drag
+that starts on the bar seeks to where the finger lifts, both ends included, and gives up when it
+lifts above or below the bar, or when the track changes meanwhile; one that starts anywhere else
+slides the page. So does one from the bar of a radio, which has no length to seek in. In the square
+a drag slides the page from the bar too, and only a tap seeks, in the track it was pressed on. The
+banner of a track error and the toast, which leave by themselves or at a touch, cover the keys of
+the column alone. "No network" and the low battery, which last, take the whole width as on every
+wide page.
 
-**The Settings and their pages**. The two columns of the Settings are one list: they scroll together,
-and the place kept on return is that of the list. The pages under it have one column of rows, which
-keeps the heights and the places from the top of the square and takes the whole width: `OverPage`
-gives them `inset` and `row-w`, and `extra`, the width beyond the square, moves what is placed from
-the right edge. A sheet or a dialog of these pages lays its veil over the whole page.
+**The Settings and their pages**. The two columns of the Settings are one list: they scroll
+together, and the place kept on return is that of the list. The pages under it have one column of
+rows, which keeps the heights and the places from the top of the square and takes the whole width:
+`OverPage` gives them `inset` and `row-w`, and `extra`, the width beyond the square, moves what is
+placed from the right edge. A sheet or a dialog of these pages lays its veil over the whole page.
 
 Its limits:
 
@@ -138,13 +139,13 @@ Its limits:
   smaller than specified. Only the large digits of the time have their own size there
   ([glyph subsets](#glyph-subsets)).
 - The cover of Now playing is copied, never scaled, but it has 3.9 times the pixels of the square's:
-  each frame of its fade and of the light under a held cover paints them all. This cost is not measured
-  on a board with a wide screen either.
+  each frame of its fade and of the light under a held cover paints them all. This cost is not
+  measured on a board with a wide screen either.
 - A licence is cut into lines by the model for the width of the square: in the wide form they end at
   about half the page.
-- A list of the Settings keeps its position, counted in rows, when the window changes shape while it is
-  shown: between one column and two, the rows in sight are not the same. Under another page, it comes
-  back at the nearest place it can.
+- A list of the Settings keeps its position, counted in rows, when the window changes shape while it
+  is shown: between one column and two, the rows in sight are not the same. Under another page, it
+  comes back at the nearest place it can.
 
 **The menu**. Clock and Now playing in two large tiles, over the four keys. It fills the screen over
 every page, those drawn in their square included, so it needs no plain ground and is not in
@@ -153,11 +154,11 @@ side of the cover. The banner of the low battery takes the width of the menu whi
 
 Its limits:
 
-- The background image is stretched over the width, as that of the Clock, and scaled at every frame of
-  the opening. The scene `open` of the [bench](#measurements) measures it.
+- The background image is stretched over the width, as that of the Clock, and scaled at every frame
+  of the opening. The scene `open` of the [bench](#measurements) measures it.
 - On a height of 600 px the time is drawn at 96 px, for 107 specified.
-- A name and a subtitle on two lines each would take 246 units in a tile of 244: the two gaps of 2 are
-  then left out.
+- A name and a subtitle on two lines each would take 246 units in a tile of 244: the two gaps of 2
+  are then left out.
 
 ## GPU-less rendering rules
 
@@ -462,10 +463,11 @@ evenly over the track, with the URL and the duration of that track. They come fr
   without a duration, and always when the Playback waveform [setting](#settings-screen) is
   off. It takes the same place and the same touch: a tap seeks to the touched fraction on
   either.
-- 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. In the [wide layout](#wide-layout), as many
-  as the width holds, 48 on 1280×720, 42 on 1024×600 and 39 on 800×480, 14 to 52 high. A bar shows
-  the mean of the levels from its left edge to the next one, the last bar to the end of the track.
-  They are computed once, when the levels come, and again when a change of size changes their number.
+- 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. In the [wide layout](#wide-layout), as
+  many as the width holds, 48 on 1280×720, 42 on 1024×600 and 39 on 800×480, 14 to 52 high. A bar
+  shows the mean of the levels from its left edge to the next one, the last bar to the end of the
+  track. They are computed once, when the levels come, and again when a change of size changes their
+  number.
 - A bar is played once the progress reaches its left edge: the first one is lit from the start.
 - The waveform takes the number of played bars, not the progress, apart from the texts of the
   page: between two bars, a progress update changes none of its properties.
@@ -2195,10 +2197,10 @@ Its limits:
   of the way back.
 - The date crosses the place of the battery pill and of the low banner from the start of the way back:
   both are shown in the first frame only.
-- In the [wide layout](#wide-layout) it ends on the wide Clock: the time and the date go to its column,
-  the cards come from their side. On other screens that are not square it is that of the centered
-  square. The sizes of the time are embedded for the sides of the [glyph subsets](#glyph-subsets):
-  between two of them each step takes the nearest size below.
+- In the [wide layout](#wide-layout) it ends on the wide Clock: the time and the date go to its
+  column, the cards come from their side. On other screens that are not square it is that of the
+  centered square. The sizes of the time are embedded for the sides of the
+  [glyph subsets](#glyph-subsets): between two of them each step takes the nearest size below.
 - Its smoothness is not measured on the board. About 16 frames are expected in a wake: the bench
   scene `power` counts them. If they are too long, the SPEC gives the order in which to simplify.
 
@@ -2294,10 +2296,10 @@ the music stops, if it stops at all. The model keeps it, and what played when it
 - The banner is a `Banner` on a `Tap`, at the place of a toast and of `BatteryPageBanner`. It waits
   for the toast to leave, and hides the low battery meanwhile. Unlike that one it shows on the Clock
   and on Set date and time.
-- In the wide layout it stays in the square, as the toast does, but for the wide form of two pages. On
-  the Clock it has the place of "No network", in the column of the time, clear of the cards, and covers
-  that banner whole until it closes. On Now playing the banner and the toast are in the column beside
-  the cover, over the keys alone.
+- In the wide layout it stays in the square, as the toast does, but for the wide form of two pages.
+  On the Clock it has the place of "No network", in the column of the time, clear of the cards, and
+  covers that banner whole until it closes. On Now playing the banner and the toast are in the
+  column beside the cover, over the keys alone.
 - The timer that turns an idle screen off does not know the banner. The model keeps the error
   behind the off view, which draws none of it.
 
@@ -2394,7 +2396,8 @@ by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSE
 Cantarell file at each screen side, and writes a `BitmapFont` per subset under its own family
 (`Cantarell Label` for the 48 px Snooze and Stop labels, `Cantarell Time` for the 56 px list
 times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
-editor, `Cantarell Volume` for the 128 px volume and the time of the wide menu, `Cantarell Key` for its 72 px − and +, the hours
+editor, `Cantarell Volume` for the 128 px volume and the time of the wide menu, `Cantarell Key` for
+its 72 px − and +, the hours
 of the Night sheet and the time set by hand, `Cantarell Date` for the 40 px date and signs of that
 last page,
 `Cantarell Keyboard` for the 40 px keys, `Cantarell Pad` for the 48 px numeric pad,
@@ -2403,8 +2406,9 @@ last page,
 `Cantarell Off` for the 240 px time of the off view, digits and colon only). On a side of 600 px the
 off view needs 200 px: `Theme.off-family` takes them from the main family, which has them for the
 night Clock, where the subset would only give its 160 px digits. `Theme.mn-time-family` does the same
-for the 80 px the menu needs there, and `Theme.mn-wide-time-family` takes the wide menu of that height
-from `Cantarell Menu`, whose 96 px are nearer than the 85 px of the volume. The three sizes between the off view and the Clock
+for the 80 px the menu needs there, and `Theme.mn-wide-time-family` takes the wide menu of that
+height from `Cantarell Menu`, whose 96 px are nearer than the 85 px of the volume. The three sizes
+between the off view and the Clock
 (`Cantarell Off 230`, `220` and `210`) have a family each: in a single one, they would all take the same
 nearest size between two embedded sides. They have a fifth side, 600 px, and so has the time of the
 Clock: `Theme.clock-family` takes its 166 px from `Cantarell Clock`, digits and colon only, in the
@@ -2494,9 +2498,9 @@ Scenes (`--scene`, default `all`, one after the other):
 | `spinner` | the spinner alone on a plain ground, a new step at every frame | a list, a cover or a network on its way; only the CPU counts |
 
 At a size of the [wide layout](#wide-layout), three scenes show the wide pages of the app, and the
-others stay in their square: `slide` goes from the Clock to Now playing and back, by the width of the
-screen, `tick` changes its time at every frame, where the app does it once a minute, and `open` opens
-the wide menu over the Clock.
+others stay in their square: `slide` goes from the Clock to Now playing and back, by the width of
+the screen, `tick` changes its time at every frame, where the app does it once a minute, and `open`
+opens the wide menu over the Clock.
 
 The app draws about 11 steps of `spinner` a second: its cost on the board is its frame time
 times 11, not the CPU figure of the run.

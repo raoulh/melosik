@@ -108,6 +108,8 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-172](tasks/SQ-172.md) | Light sensor: the real board in the printed slot, and its wiring | in progress | — | hw-designer | hw-reviewer | 🔨 | board measured by the human on 2026-12-28; its whole thickness is asked (2.6 mm at most) |
+| [SQ-167](tasks/SQ-167.md) | A Wi-Fi that no longer sends recovers by itself | merged (PR #139) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-167/notes.md` on the board, from the serial console |
+| [SQ-151](tasks/SQ-151.md) | The wide layout, first page: the Clock | merged (PR #138) | SQ-136, SQ-145 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the app in a 1024×600 window on a PC, short version of `scratch/SQ-151/notes.md` |
 | [SQ-170](tasks/SQ-170.md) | Speaker ring: a whole wall around the screw heads | merged (PR #136) | — | hw-designer | hw-reviewer | ⏸ | human: print the ring, white dot under the magnets, judge the wall and the marks (`scratch/SQ-170/notes.md`) |
 | [SQ-145](tasks/SQ-145.md) | The off view turns into the Clock, and back | merged (PR #134) | SQ-144, SQ-136, SQ-148 | implementer | reviewer, embedded-reviewer | ⏸ | human: smoothness of the wake on the board, steps of `scratch/SQ-145/notes.md` |
 | [SQ-142](tasks/SQ-142.md) | The Date and time pages: zone, network time, setting the clock | merged (PR #133) | SQ-139, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: the pages on the board with the real clock command, steps of `scratch/SQ-142/notes.md` |
@@ -1174,6 +1176,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   and `bin/test` cannot run a single `lms_bench` test (`scratch/SQ-166/progress.md`).
 - Queue test of the LMS bench, nits of SQ-166 (`scratch/SQ-166/review-code-1-a2ce776.md`): a replay
   that succeeds stays unseen, the loop can last two minutes, the failure stays unexplained.
+- Wi-Fi recovery, left out of SQ-167: no host test of the `ignore_routes_with_linkdown` line of
+  `S40network`; the row "Wi-Fi connected, signal good" of the settings says nothing of whether data
+  passes; a router off behind a separate access point is taken for a silent chip.
+- Date and time pages, nits of SQ-165 (`scratch/SQ-165/review-code-1-e45845c.md`): unreadable zone folders
+  keep an empty list until a restart, no test closes then reopens a page during a slow command, nor
+  presses a key under the open menu.
+- Wide layout: the background of the Clock is the image of the square stretched at every frame of a
+  slide and of a cover fade; its cost is to be measured on a board with a wide screen.
+- `bin/README.md:64`: the list of the sizes of the captures does not name the wide ones.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

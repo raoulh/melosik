@@ -925,10 +925,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     passes once before the thumbnails; a resize and `Drop` do not call it, the cover is only later;
   - `a_cover_asked_behind_a_next_one…` (`art/tests.rs`) shares the global `TURN` with the tests that run
     beside it: a false red after 10 s is possible, read in the code, never seen;
-- LMS bench, seen once on 2026-12-26 and green at the next run: in
-  `queue_indexes_follow_a_shuffled_order_and_survive_removals`, removing the current track in pause left
-  LMS in `pause` for 30 s instead of `stop`, its queue being right. Cause not known: read the log before
-  running it again (`scratch/SQ-122/ci/`).
 - Display path, left out of SQ-128 (reviews in `scratch/SQ-128/`):
   - the opening of an item sheet (p95 55 ms) and of the menu (40 ms per frame on the bench, about
     67 in the app and under load) stay slow;
@@ -1172,6 +1168,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   told by a thin second line of the header, easy to miss; the SPEC lines go with SQ-150.
 - Wake movement (SQ-145): at 1024×600 the time jumps near the off view, no digits are embedded for a
   side of 600; `bin/README.md` does not name the 1024×600 captures.
+- LMS bench: its logs have no `player.source` lines, which would tell a late start from a real one,
+  and `bin/test` cannot run a single `lms_bench` test (`scratch/SQ-166/progress.md`).
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

@@ -322,6 +322,19 @@ pub struct MenuItem {
     pub url: Option<String>,
 }
 
+impl MenuItem {
+    /// What an entry that searches asks, and the command the text goes to. Another entry with
+    /// an input (a time, an address, a name) has no such command.
+    pub fn search(&self) -> Option<(&MenuInput, &MenuCommand)> {
+        let input = self.input.as_ref()?;
+        let (_, go) = self.actions.iter().find(|(k, _)| *k == ActionKind::Go)?;
+        let typed = |(key, value): &(String, String)| {
+            key == "search" && (value == INPUT || value == TAGGED_INPUT)
+        };
+        (go.paged && go.params.iter().any(typed)).then_some((input, go))
+    }
+}
+
 /// Entries asked per SlimBrowse page: sized against the JSON-RPC reply bound in
 /// docs/software/lms.md, "Page size".
 pub const MENU_PAGE: u32 = 100;

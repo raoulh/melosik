@@ -200,7 +200,7 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     killed watcher, nothing says whether the cable stayed;
   - with a cable it starts `udhcpc`, once the link has stayed one look without moving; without one
     nothing is asked nor logged. A cable that keeps bouncing is released once and asks nothing
-    until it holds;
+    until it has held for one look;
   - when the cable is pulled it ends the client and runs the `deconfig` of its script, since
     `udhcpc` killed leaves the address, the routes and the DNS servers. Those of `wlan0` stay;
   - a cable pulled and plugged back between two looks shows in `carrier_changes`, and the

@@ -104,19 +104,28 @@ END
 stub "$base/bin/settle" <<'END'
 #!/bin/sh
 main=$(cat "$T/run/melosik-supervise.pid" 2>/dev/null)
-for c in $(grep -lzx -e melosik-supervise -e '.*/supervise' /proc/[0-9]*/cmdline 2>/dev/null); do
-	c=${c#/proc/}
-	c=${c%/cmdline}
-	while [ $c != $1 ] && [ $c != $2 ] && [ $c != "$main" ] && [ ! -e "$T/logger_hangs" ] &&
-		grep -qzx "T=$T" /proc/$c/environ 2>/dev/null &&
-		grep -qzx -e melosik-supervise -e '.*/supervise' /proc/$c/cmdline 2>/dev/null; do
-		"$REAL_SLEEP" 0.01
+# Listed again after a wait: a subshell may have forked its logger after the list was taken.
+passes=0
+waited=1
+while [ -n "$waited" ] && [ $passes -lt 100 ]; do
+	waited=
+	passes=$((passes + 1))
+	for c in $(grep -lzx -e melosik-supervise -e '.*/supervise' /proc/[0-9]*/cmdline 2>/dev/null); do
+		c=${c#/proc/}
+		c=${c%/cmdline}
+		while [ $c != $1 ] && [ $c != $2 ] && [ $c != "$main" ] && [ ! -e "$T/logger_hangs" ] &&
+			grep -qzx "T=$T" /proc/$c/environ 2>/dev/null &&
+			grep -qzx -e melosik-supervise -e '.*/supervise' /proc/$c/cmdline 2>/dev/null; do
+			waited=1
+			"$REAL_SLEEP" 0.01
+		done
 	done
-done
-for c in $(cat "/proc/$1/task/$1/children" 2>/dev/null); do
-	while [ $c != $2 ] && [ ! -e "$T/reader_hangs" ] && [ -s "$T/app.pid" ] &&
-		[ ! -e "/proc/$(cat "$T/app.pid")" ] && grep -qzx melosik /proc/$c/cmdline 2>/dev/null; do
-		"$REAL_SLEEP" 0.01
+	for c in $(cat "/proc/$1/task/$1/children" 2>/dev/null); do
+		while [ $c != $2 ] && [ ! -e "$T/reader_hangs" ] && [ -s "$T/app.pid" ] &&
+			[ ! -e "/proc/$(cat "$T/app.pid")" ] && grep -qzx melosik /proc/$c/cmdline 2>/dev/null; do
+			waited=1
+			"$REAL_SLEEP" 0.01
+		done
 	done
 done
 END

@@ -107,8 +107,9 @@ END
 # Stands for BusyBox's script: it drops the DNS servers of the interface it is given.
 stub "$t/usr/share/udhcpc/default.script" <<'END'
 #!/bin/sh
-echo "$1 $interface" >>"$T/calls"
 sed -i "/# $interface\$/d" "$T/etc/resolv.conf"
+# Last: a test that sees the line reads resolv.conf.
+echo "$1 $interface" >>"$T/calls"
 END
 # Run by their first line, as on the board: the watcher is known by the name this gives.
 args=

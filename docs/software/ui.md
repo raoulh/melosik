@@ -800,8 +800,9 @@ was started from.
   the clock went back, shows its date. A touch on one runs it again in the search of this page.
   The first use shows no list.
 - **Field**: it stays at the top of the page and of the results, and does not scroll. The list of a
-  category has its name there instead, with the list / grid key, and opens as a list. A touch opens the [keyboard](#keyboard) with the text in it. Before a text, it reads
-  "Search…" for the home and the name of the row for an LMS entry.
+  category has its name there instead, with the list / grid key, and opens as a list. A touch on
+  the field opens the [keyboard](#keyboard) with the text in it. Before a text, it reads "Search…"
+  for the home and the name of the row for an LMS entry.
 - **Results of the library**: the four categories are counted one after the other, and each row
   shows as its count comes. One without a result is not listed. A row says how many it holds, and
   the name when it holds one. "No result" shows once the four are counted. Opening a

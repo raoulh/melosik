@@ -107,6 +107,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
+| [SQ-166](tasks/SQ-166.md) | The queue bench test no longer trips on a late start | in progress | — | implementer-light | reviewer | 🔨 | red twice on GitHub, cause read in LMS |
 | [SQ-142](tasks/SQ-142.md) | The Date and time pages: zone, network time, setting the clock | merged (PR #133) | SQ-139, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: the pages on the board with the real clock command, steps of `scratch/SQ-142/notes.md` |
 | [SQ-148](tasks/SQ-148.md) | The battery on the screen | merged (PR #127) | SQ-137, SQ-144, SQ-146 | implementer | reviewer, ui-reviewer | ⏸ | human: low battery banner, seen at the end of the discharge that SQ-164 needs; icon and setting: seen on 2026-12-28 |
 | [SQ-161](tasks/SQ-161.md) | An input that comes back is heard at once | merged (PR #126) | — | implementer-light | reviewer | ⏸ | human: the checks of `scratch/SQ-161/notes.md`, with the buttons wired to the bridge |
@@ -924,10 +925,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     passes once before the thumbnails; a resize and `Drop` do not call it, the cover is only later;
   - `a_cover_asked_behind_a_next_one…` (`art/tests.rs`) shares the global `TURN` with the tests that run
     beside it: a false red after 10 s is possible, read in the code, never seen;
-- LMS bench, seen once on 2026-12-26 and green at the next run: in
-  `queue_indexes_follow_a_shuffled_order_and_survive_removals`, removing the current track in pause left
-  LMS in `pause` for 30 s instead of `stop`, its queue being right. Cause not known: read the log before
-  running it again (`scratch/SQ-122/ci/`).
 - Display path, left out of SQ-128 (reviews in `scratch/SQ-128/`):
   - the opening of an item sheet (p95 55 ms) and of the menu (40 ms per frame on the bench, about
     67 in the app and under load) stay slow;

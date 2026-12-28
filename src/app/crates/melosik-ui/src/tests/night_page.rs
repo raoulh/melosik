@@ -4,6 +4,7 @@ use super::night::shows;
 use super::settings::{Setting, settings_row};
 use super::slide::{refresh, rest, slide_time};
 use super::*;
+use crate::scenes::battery::LOW;
 use crate::scenes::settings::posted;
 use melosik_core::{Language, NightMode, NightView, SettingsView, UiUpdate};
 
@@ -104,6 +105,27 @@ fn the_keys_of_the_sheet_wrap_and_done_keeps_the_time() {
     tap(&ui, DONE.0, DONE.1);
     assert!(!ui.get_night_page().sheet);
     assert_eq!(changes(&sink), [SettingChange::NightFrom(23 * 60 + 5)]);
+}
+
+#[test]
+fn the_low_banner_leaves_the_sheet_its_keys_and_the_last_row_after_a_touch() {
+    let (ui, model, sink) = alarms_with_sink("night-page");
+    refresh(&ui, &model, &UiUpdate::Battery(Some(LOW)));
+    rest(&ui);
+    let banner = (360.0, 664.0);
+    tap(&ui, FROM.0, FROM.1);
+    tap(&ui, HOUR_X, PLUS_Y);
+    tap(&ui, DONE.0, DONE.1);
+    assert!(!ui.get_night_page().sheet);
+    assert_eq!(changes(&sink), [SettingChange::NightFrom(23 * 60)]);
+    assert!(ui.get_battery_banner().open, "it was only out of sight");
+    // It covers the foot of the row of the theme.
+    for page in [Page::Night, Page::NightTheme] {
+        tap(&ui, banner.0, banner.1);
+        settle(&ui);
+        assert_eq!(ui.get_page(), page);
+        assert!(!ui.get_battery_banner().open);
+    }
 }
 
 #[test]

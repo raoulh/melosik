@@ -7,6 +7,7 @@ use super::press::move_to;
 use super::settings::{Setting, settings_row};
 use super::slide::{refresh, rest, slide_time};
 use super::*;
+use crate::scenes::battery::LOW;
 use crate::scenes::settings::lit;
 use crate::view::PREVIEW_GAP;
 use melosik_core::{Language, RingSound, Ringing, SettingsView, UiUpdate};
@@ -114,6 +115,31 @@ fn the_screen_follows_the_finger_and_the_release_keeps_the_level() {
     page.settle();
     assert_eq!(page.sent(), []);
     assert_eq!(page.levels(), (52, 15));
+}
+
+#[test]
+fn a_low_battery_leaves_both_sliders_to_the_finger() {
+    let page = Shown::new("brightness");
+    refresh(&page.ui, &page.model, &UiUpdate::Battery(Some(LOW)));
+    rest(&page.ui);
+    assert!(page.ui.get_battery_banner().open);
+    for (percent, y, kept) in [
+        (90, DAY_Y, day(90)),
+        (
+            10,
+            NIGHT_Y,
+            UiCommand::Setting(SettingChange::NightPercent(10)),
+        ),
+    ] {
+        let finger = at(f32::from(percent), y);
+        press(&page.ui, finger);
+        assert_eq!(page.sent(), [preview(percent)], "the level chosen");
+        release(&page.ui, finger);
+        assert_eq!(page.sent(), [kept, END]);
+        page.wait(PREVIEW_GAP);
+    }
+    assert_eq!(page.levels(), (90, 10), "what is kept, not what is lit");
+    assert!(page.ui.get_battery_banner().open, "no touch was for it");
 }
 
 #[test]

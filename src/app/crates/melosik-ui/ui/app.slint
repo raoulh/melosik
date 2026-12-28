@@ -1129,6 +1129,7 @@ export component AppWindow inherits Window {
             if root.battery-banner.open && (root.page != Page.clock || root.menu-open)
                 && !root.covered && !root.ringing && !root.keyboard.open && !root.confirm.open
                 && !root.queue-confirm.open && !root.playlist-confirm.open
+                && !root.night-page.sheet
                 && root.page != Page.night-preview: BatteryPageBanner {
                 width: root.side - 2 * Theme.gap;
                 data: root.battery-banner;

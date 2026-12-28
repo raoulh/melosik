@@ -1661,6 +1661,9 @@ page is there only when `SettingsView::light` is given.
   other way (a swipe, back, an alarm, the night Clock, the screen turned off) ends the
   preview and changes nothing. A change or an end refused by a full queue is sent again until it is
   taken; a preview refused is not, the next one says more.
+- **On a low battery** the finger still shows the level it chooses, even above the limit of
+  [Night mode](#night-mode), because that is the level kept. Once the finger is lifted, the screen
+  goes down to that limit; the slider keeps the level chosen, which comes back with the mains.
 - **Knob**: on a device that has one (`SettingsView::knob`), it moves the circled slider by 5 % per
   notch, each notch being kept at once. Touching the other slider circles it. The page takes the
   knob with `UiCommand::TakeKnob`, like [Alarm volume](#alarm-volume), and gives it back when it
@@ -1949,8 +1952,9 @@ due within 24 hours, "Plug in the device" otherwise.
   longer low. Until then it covers the bottom of the page.
 - While a low battery does not respond, the screen says only that, without the banner. The light
   stays down, and a banner closed before stays closed when the gauge answers again.
-- It does not show over a ringing alarm, the keyboard, a question, the night theme preview or the
-  night Clock. The off view shows it by day only: at night it would light the room.
+- It does not show over a ringing alarm, the keyboard, a question, the time sheet of
+  [Night](#night), whose "Done" is in its place, the night theme preview or the night Clock. The
+  off view shows it by day only: at night it would light the room.
 - On the off view it takes no touch of its own: a touch there turns the player on, as anywhere else.
 
 The light on a low battery is in [Night mode](#night-mode).

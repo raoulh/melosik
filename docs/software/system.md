@@ -234,6 +234,28 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     DHCP client is told of the network joined, changed or not;
   - a DHCP client gone while a network is joined is started again;
   - while the daemon keeps failing, the two clients are not looked at.
+- The link can stay joined while nothing sent leaves the chip any more, with no disconnect
+  event. So every other round the supervisor, while a network is joined, asks the Wi-Fi default
+  gateway with `arping` (2 s; each command of the probe is cut after 3 s):
+  - when the gateway is silent, the first other IPv4 neighbour of `wlan0` that the kernel holds
+    `REACHABLE` is asked too, and the probe fails unless it answers. The state alone is no
+    proof: a connection in another Wi-Fi traffic class can keep it while ordinary traffic is
+    mute. Three failures in a row ask `wpa_cli reassociate`, about 30 to 45 s after the link
+    falls silent;
+  - a gateway that never answered is no proof: some ignore such requests. The proof holds for
+    one address on one network. A new gateway protects nothing until it answers, normally at
+    the next probe;
+  - without a default route through `wlan0`, once a gateway has answered on the network joined,
+    the neighbour alone decides: the DHCP client drops the route with the address when a renewal
+    gets no reply, but a server of the network may still answer when no router is handed out any
+    more. Before any answer nothing is probed;
+  - the next attempt waits 1 min, then twice as long each time, 10 min at most; an answer of
+    the gateway starts over;
+  - the log tells the first attempt of a series, then the answer that ends it with how long the
+    silence lasted;
+  - a router that is off behind a separate access point cannot be told from a mute chip when no
+    other neighbour answers: the network is joined again, and the address can be lost until the
+    router is back.
 - Nothing restarts the supervisor. Without it Wi-Fi goes on, but a program that ends is not
   started again until the next boot or `/etc/init.d/S41wifi start`, which first stops what the
   dead supervisor left.
@@ -247,7 +269,9 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
   `/etc/init.d/S41wifi start`. Do not copy this output anywhere: it may show a password.
 - After a boot, or when several known networks are in range, `wpa_supplicant` picks one by its
   signal, not the last one joined. Forgetting the unwanted one is the only choice today.
-- Cable and Wi-Fi can be up together; nothing chooses between them.
+- Cable and Wi-Fi can be up together. Nothing chooses between two that work, but
+  `ignore_routes_with_linkdown` is set on `eth0`: with the cable unplugged, the kernel leaves
+  its route aside and the Wi-Fi one is used.
 
 ## Time
 

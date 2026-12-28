@@ -91,6 +91,24 @@ fn capture_writes_a_png_of_the_requested_size() {
 }
 
 #[test]
+fn tick_and_slide_run_to_their_end_at_a_wide_size() {
+    for scene in ["tick", "slide"] {
+        let csv = temp_path(&format!("wide-{scene}.csv"));
+        let status = Command::new(env!("CARGO_BIN_EXE_melosik-bench"))
+            .args(["--backend", "offscreen", "--scene", scene])
+            .args(["--frames", "12", "--size", "800x480"])
+            .arg("--csv")
+            .arg(&csv)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let text = std::fs::read_to_string(&csv).unwrap();
+        let row: Vec<&str> = text.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!((row[3], row[7]), (scene, "12"));
+    }
+}
+
+#[test]
 fn bad_option_exits_with_usage_error() {
     let output = Command::new(env!("CARGO_BIN_EXE_melosik-bench"))
         .arg("--nope")

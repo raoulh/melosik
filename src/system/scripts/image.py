@@ -782,7 +782,7 @@ def bin_exists(tree, name):
 
 # Run by the init and update scripts, and by RAUC's U-Boot backend.
 TOOLS = ("fw_printenv", "fw_setenv", "timeout", "logger", "reboot", "sync",
-         "start-stop-daemon", "pidof", "flock", "hwclock")
+         "start-stop-daemon", "pidof", "flock", "hwclock", "ip", "arping")
 
 
 # The board checks of the sound card (docs/software/audio.md#on-board-validation); a misspelt

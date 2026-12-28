@@ -26,7 +26,7 @@ import params as P
 from dims import (ADAPTER, AMP, AMP_HEADER, BLOCK, BRIDGE, BRIDGE_SOCKET, CHAMBER,
                   CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, FACE, FOOT, FORM, FRONT, GASKET, JACK, LF,
                   LF_RJ45, LF_USB_A, LIGHT_BOARD, PR, RING, RP2040, SCREEN, SHELF1, SHELF2, SIN, SPK, SWITCH,
-                  UPS, USB_C, VENTS, derived)
+                  UPS, USB_C, VENTS, derived, ring_section)
 
 PAGE = HERE.parents[1] / "docs" / "concept" / "index.html"
 
@@ -259,8 +259,6 @@ GLASS_S = SCREEN["z"] / COS
 SPK_S = SPK["z"] / COS
 KNOB_Z = CONTROL["dish"] + ENC["knob_gap"]
 RADIATOR_Y = SPLIT + GASKET
-# (radius, height in front of the seat of the speaker)
-RING_SECTION = ((41.5, 4.5), (52, 4.5), (52, 8.6), (50.1, 10.5), (48.5, 10.5), (42.3, 8.9), (41.5, 8.1))
 PAD_X = P.PAD["half_l"] + P.PAD["half_w"]
 
 
@@ -480,7 +478,7 @@ def speaker_section(v):
     o.append(shape(v, tilted(FRONT - .4, c["n0"] + .3, SPK_S - SPK["cut"] / 2 - 2, SPK_S + SPK["cut"] / 2 + 2), "void"))
     o.append(shape(v, tilted(RING["n1"], 0, SPK_S - RING["outer"] / 2, SPK_S + RING["outer"] / 2), "void"))
     for e in (-1, 1):
-        o.append(shape(v, [form.at_face(-n, SPK_S + e * r) for r, n in RING_SECTION], "part"))
+        o.append(shape(v, [form.at_face(-n, SPK_S + e * r) for r, n in ring_section()], "part"))
 
     n0 = -GASKET
     disc = lambda a, b, dia: tilted(a, b, SPK_S - dia / 2, SPK_S + dia / 2)
@@ -634,7 +632,7 @@ def top_section(v):
     o.append(shape(v, flat(x - half - 2, x + half + 2, FRONT - .4, c["n0"] + .3), "void"))
     o.append(shape(v, flat(x - RING["outer"] / 2, x + RING["outer"] / 2, RING["n1"], 0), "void"))
     for e in (-1, 1):
-        o.append(shape(v, [(x + e * r, form.face_y(CUT_Z, -m)) for r, m in RING_SECTION], "part"))
+        o.append(shape(v, [(x + e * r, form.face_y(CUT_Z, -m)) for r, m in ring_section()], "part"))
     n0 = -GASKET
     disc = lambda a, b, dia, cls: shape(v, flat(x - dia / 2, x + dia / 2, a, b), cls)
     o += [disc(n0 - SPK["flange_t"], n0, SPK["flange"], "pcb"), disc(n0, n0 + 27, SPK["cut"], "pcb"),

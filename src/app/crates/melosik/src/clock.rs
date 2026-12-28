@@ -280,10 +280,32 @@ where
                 if on && self.failed.take().is_some() {
                     self.show();
                 }
+                if !on {
+                    // One sent late would move a time nobody looks at any more.
+                    self.jobs.0.retain(|job| !matches!(job, Job::Steps(_)));
+                }
             }
-            ClockCommand::Zone(name) => self.jobs.zone(name),
-            ClockCommand::NetworkTime(on) => self.jobs.network_time(on),
-            ClockCommand::Step(step) => self.jobs.step(step),
+            ClockCommand::Zone(name) => {
+                self.forget_failure();
+                self.jobs.zone(name);
+            }
+            ClockCommand::NetworkTime(on) => {
+                self.forget_failure();
+                self.jobs.network_time(on);
+            }
+            ClockCommand::Step(step) => {
+                self.forget_failure();
+                self.jobs.step(step);
+            }
+        }
+    }
+
+    /// So that the same failure a second time is seen as new. Only one already told: the failure
+    /// of a change still being read back has yet to be.
+    fn forget_failure(&mut self) {
+        if self.posted.as_ref().is_some_and(|p| p.failed.is_some()) {
+            self.failed = None;
+            self.show();
         }
     }
 
@@ -313,6 +335,8 @@ where
             }
         };
         let done = self.call(args).await;
+        // A change asked during the reading below must not drop this one's failure untold.
+        self.posted = None;
         if let Err(why) = &done {
             tracing::warn!(?change, why, "clock command: change not taken");
         }

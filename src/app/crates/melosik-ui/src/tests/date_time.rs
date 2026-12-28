@@ -242,6 +242,19 @@ fn utc_applies_at_once() {
 }
 
 #[test]
+fn the_regions_open_on_utc_when_the_device_is_there() {
+    for (settings, scroll) in [(UTC_ZONE, 620.0 - 9.0 * 96.0), ("Europe/Paris", 0.0)] {
+        let shown = page("date-time", Page::DateTime);
+        let ui = &shown.0;
+        answer(&shown, clock_in(settings));
+        touch(ui, list_row(0));
+        rest(ui);
+        assert_eq!(ui.get_page(), Page::TimeZone);
+        assert_eq!(ui.get_zones_scroll(), scroll, "{settings}");
+    }
+}
+
+#[test]
 fn a_list_of_cities_opens_on_the_one_of_the_device() {
     for (settings, region, centred) in [
         ("Europe/Paris", EUROPE, true),

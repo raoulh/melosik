@@ -71,7 +71,10 @@ const EUROPE: usize = 5;
 
 /// The time of a zone while it is 06:42 in Paris.
 pub(crate) fn zone_time(zone: &str) -> Option<(u8, u8)> {
-    let (_, offset) = ZONES.iter().find(|(name, _)| *name == zone)?;
+    let offset = match zone {
+        UTC_ZONE => 0,
+        zone => ZONES.iter().find(|(name, _)| *name == zone)?.1,
+    };
     let wall = wall();
     let paris = i32::from(wall.hour) * 60 + i32::from(wall.minute);
     let there = u16::try_from((paris - 60 + offset).rem_euclid(24 * 60)).ok()?;
@@ -129,7 +132,12 @@ fn model_of(language: Language, settings: ClockSettings, region: Option<usize>) 
 pub(crate) fn show(ui: &AppWindow, model: &Model) {
     crate::clock_screen::wire_zone_times(ui, zone_time);
     ui.set_cities(model.cities_view());
-    ui.set_zones_scroll(0.0);
+    let zones = model.zones_view();
+    ui.set_zones_scroll(if zones.utc_on || zones.utc_asked {
+        ui.invoke_zones_end()
+    } else {
+        0.0
+    });
     ui.set_cities_scroll(ui.invoke_cities_start());
 }
 

@@ -577,6 +577,9 @@ export component AppWindow inherits Window {
     public function slide-front(to: float) {
         root.front = to;
     }
+    public function zones-end() -> length {
+        return min(0, root.side - Theme.dt-list-y - (root.zones.regions.length + 1) * Theme.dt-row-h);
+    }
     // Where the list of a region opens: the present city in the middle, or the top without one.
     public function cities-start() -> length {
         if (root.zones.city < 0) {
@@ -872,7 +875,8 @@ export component AppWindow inherits Window {
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
                 open-zone => {
-                    root.zones-scroll = 0;
+                    // UTC, the last row, is the only choice of this list that applies at once.
+                    root.zones-scroll = root.zones.utc-on ? root.zones-end() : 0;
                     root.open(Page.time-zone);
                 }
                 toggle-network => { root.toggle-network-time(); }

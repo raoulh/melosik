@@ -395,7 +395,8 @@ it carries the check icon of the cities when it is the zone of the device.
 Default zone: UTC. Label at left 32, 420 wide. Region rows: chevron at right 28. City rows:
 local time 28 dim at right 88, check icon on the current city. City names stay in English
 (proposed), sorted as they read: "New York", and "Buenos Aires, Argentina" for a name in three
-parts. The list opens on the current city. Scroll thumb 8 × 120, radius 4, white 60 %, at right 6,
+parts. The list opens on the current city, the list of regions on UTC when it is the
+current zone. Scroll thumb 8 × 120, radius 4, white 60 %, at right 6,
 y 104; its length follows the list, as on the other pages.
 
 **A change under way or failed** (time zone, time from network, date and time): the row keeps the

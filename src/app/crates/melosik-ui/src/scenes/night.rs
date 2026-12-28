@@ -119,7 +119,7 @@ fn long_choice() -> NightThemeData {
         white: "Softly dimmed white".into(),
         red: "Very dark red".into(),
         selected: NightTint::White,
-        sample: "06:45".into(),
+        sample: super::h24(6, 45),
         note: "Tap on a theme to see it on the full screen.".into(),
     }
 }

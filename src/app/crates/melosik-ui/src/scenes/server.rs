@@ -9,7 +9,7 @@ use melosik_core::{
 use slint::{ModelRc, VecModel};
 
 use super::keyboard::posted;
-use super::{Art, Scene, T, alarm, connected, model, now, scene, settings};
+use super::{Art, Scene, T, alarm, connected, h24, model, now, scene, settings};
 use crate::keyboard::keys::Key;
 use crate::text::Lang;
 use crate::view::Model;
@@ -347,7 +347,7 @@ fn long() -> Vec<Scene> {
         },
         Scene {
             clock_text: Some(ClockData {
-                time: "6:42".into(),
+                time: h24(6, 42),
                 date: "Wednesday, September 30".into(),
                 no_server: true,
                 banner_title: "No server found on this network · searching again in 30 s".into(),

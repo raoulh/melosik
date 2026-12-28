@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import { BatteryLine, BatteryMark, BatteryNote } from "battery.slint";
 import {
     AlarmIcon, CloseIcon, Lines, MoonIcon, RadioMark, Rule, StopIcon, Tap, WakeArea,
@@ -8,7 +9,7 @@ import { OverPage } from "settings.slint";
 export enum NightTint { amber, white, red }
 
 export struct NightData {
-    time: string,
+    time: WrittenTime,
     date: string,
     has-alarm: bool,
     alarm-time: string,
@@ -25,7 +26,7 @@ export struct NightThemeData {
     white: string,
     red: string,
     selected: NightTint,
-    sample: string,
+    sample: WrittenTime,
     note: string,
 }
 
@@ -90,17 +91,13 @@ export component NightClock inherits Rectangle {
             }
         }
     }
-    Text {
+    BigTime {
         y: root.asked ? Theme.sn-ask-time-top : Theme.ng-time-top;
         width: parent.width;
         height: Theme.ck-time-h;
-        text: root.data.time;
-        color: root.tint;
-        font-size: Theme.fs-clock;
-        font-weight: 200;
-        letter-spacing: Theme.clock-spacing;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        time: root.data.time;
+        size: TimeSize.clock;
+        ink: root.tint;
     }
     Text {
         y: root.asked ? Theme.sn-ask-date-top : Theme.ng-date-top;
@@ -192,7 +189,7 @@ export component NightClock inherits Rectangle {
 
 component ThemeRow inherits Tap {
     in property <string> label;
-    in property <string> sample;
+    in property <WrittenTime> sample;
     in property <NightTint> tint;
     in property <NightTint> selected;
     height: Theme.br-home-h;
@@ -204,16 +201,12 @@ component ThemeRow inherits Tap {
         border-width: Theme.nt-tile-ring;
         border-color: Theme.nt-tile-edge;
         background: Theme.bands;
-        Text {
+        BigTime {
             width: parent.width;
             height: parent.height;
-            text: root.sample;
-            color: NightColors.of(root.tint);
-            font-family: "Cantarell Preview";
-            font-size: Theme.fs-time;
-            font-weight: 200;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+            time: root.sample;
+            size: TimeSize.sample;
+            ink: NightColors.of(root.tint);
         }
     }
     Text {

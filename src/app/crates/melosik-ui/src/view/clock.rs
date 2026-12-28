@@ -5,18 +5,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use melosik_core::{
-    ClockChange, ClockCommand, ClockField, ClockSettings, ClockStep, UTC_ZONE, UiCommand, ZoneArea,
-    ZoneList, ZoneRegion, zone_area,
+    ClockChange, ClockCommand, ClockField, ClockSettings, ClockStep, DateFormat, TimeFormat,
+    UTC_ZONE, UiCommand, ZoneArea, ZoneList, ZoneRegion, zone_area,
 };
 use slint::{ModelRc, SharedString, VecModel};
 
 use super::{Model, WallClock};
-use crate::text::{Label, clock_time};
-use crate::{CitiesData, DateTimeData, DeviceTime, ZonesData};
+use crate::text::{self, Label};
+use crate::{CitiesData, DateFormatData, DateTimeData, DeviceTime, ZonesData, written};
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ClockPages {
-    /// None without a clock command: the pages do not exist.
+    /// None without a clock command: nothing of the device is offered, only the formats.
     settings: Option<ClockSettings>,
     /// None until the first page opens.
     zones: Option<Arc<ZoneList>>,
@@ -107,20 +107,31 @@ impl Model {
         self.clock_pages.zones = Some(zones);
     }
 
-    /// The zone on the settings list, or nothing when the device cannot set its clock.
-    pub(super) fn clock_zone(&self) -> Option<String> {
-        self.clock_pages.settings.as_ref().map(|s| plain(&s.zone))
+    /// The settings list: the zone of a device that can set its clock, and the time format.
+    pub(super) fn clock_summary(&self) -> String {
+        let format = text::time_format(self.settings.time_format);
+        match &self.clock_pages.settings {
+            Some(settings) => format!("{} · {format}", plain(&settings.zone)),
+            None => format.to_owned(),
+        }
     }
 
     pub fn date_time_view(&self) -> DateTimeData {
         let pages = &self.clock_pages;
-        let Some(settings) = &pages.settings else {
-            return DateTimeData {
-                due: self.clock_due(),
-                ..Default::default()
-            };
-        };
         let text = |label: Label| SharedString::from(self.lang.label(label));
+        let formats = DateTimeData {
+            title: text(Label::DateAndTime),
+            time_format: text(Label::TimeFormat),
+            h24: text::time_format(TimeFormat::H24).into(),
+            h12: text::time_format(TimeFormat::H12).into(),
+            twelve: self.settings.time_format == TimeFormat::H12,
+            date_format: text(Label::DateFormat),
+            due: self.clock_due(),
+            ..Default::default()
+        };
+        let Some(settings) = &pages.settings else {
+            return formats;
+        };
         let zone = match zone_area(&settings.zone).zip(settings.zone.split_once('/')) {
             Some((area, (_, city))) => format!("{} / {}", self.lang.label(area_label(area)), city),
             None => settings.zone.clone(),
@@ -132,7 +143,6 @@ impl Model {
         };
         DateTimeData {
             offered: true,
-            title: text(Label::DateAndTime),
             zone: text(Label::TimeZone),
             zone_sub: spaced(&plain(&zone)).into(),
             network: text(Label::TimeFromNetwork),
@@ -146,7 +156,22 @@ impl Model {
             } else {
                 SharedString::default()
             },
-            due: self.clock_due(),
+            ..formats
+        }
+    }
+
+    /// Today, written once in each format.
+    pub fn date_format_view(&self, wall: &WallClock) -> DateFormatData {
+        let rows: Vec<SharedString> = DateFormat::ALL
+            .iter()
+            .map(|format| written::date(*format, self.lang, wall).into())
+            .collect();
+        let on = self.date_format();
+        DateFormatData {
+            title: self.lang.label(Label::DateFormat).into(),
+            rows: ModelRc::from(Rc::new(VecModel::from(rows))),
+            selected: index_of(DateFormat::ALL.iter().position(|format| *format == on)),
+            note: self.lang.label(Label::DateFormatNote).into(),
         }
     }
 
@@ -190,12 +215,12 @@ impl Model {
     }
 
     pub fn device_time(&self, wall: &WallClock) -> DeviceTime {
-        let time = clock_time(wall.hour, wall.minute);
-        let date = self.lang.date(wall.weekday, wall.day, wall.month);
+        let time = self.written(wall.hour, wall.minute);
+        let date = self.date(wall);
         DeviceTime {
             line: format!("{date} · {time}").into(),
-            hour: format!("{:02}", wall.hour).into(),
-            minute: format!("{:02}", wall.minute).into(),
+            date: date.into(),
+            time,
             day: wall.day.to_string().into(),
             month: self.lang.month(wall.month).into(),
             year: wall.year.to_string().into(),

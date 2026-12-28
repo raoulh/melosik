@@ -141,6 +141,11 @@ pub(crate) fn show(ui: &AppWindow, model: &Model) {
     ui.set_cities_scroll(ui.invoke_cities_start());
 }
 
+/// A device that names no zone.
+fn unnamed() -> UiUpdate {
+    UiUpdate::Zones(Arc::new(ZoneList::new([""; 0])))
+}
+
 fn long_page() -> DateTimeData {
     DateTimeData {
         offered: true,
@@ -150,6 +155,10 @@ fn long_page() -> DateTimeData {
         network: "Time from the network".into(),
         network_sub: "Waiting for the home network".into(),
         set: "Set the date and the time".into(),
+        time_format: "Format of the time".into(),
+        h24: "24 h".into(),
+        h12: "12 h".into(),
+        date_format: "Format of the date".into(),
         failure: "Couldn’t do that just now".into(),
         ..DateTimeData::default()
     }
@@ -166,6 +175,14 @@ pub(crate) fn all() -> Vec<Scene> {
     };
     let page = |name, language, settings| shown(name, DateTime, model_of(language, settings, None));
     let list = |name, language, settings| shown(name, TimeZone, model_of(language, settings, None));
+    let none = |name, language, zones: &[UiUpdate]| {
+        let mut updates = vec![
+            UiUpdate::Settings(posted(language)),
+            UiUpdate::Clock(Some(paris())),
+        ];
+        updates.extend_from_slice(zones);
+        shown(name, TimeZone, model(Lang::En, &updates, true))
+    };
     let cities = |name, language, settings, region| {
         shown(name, ZoneCities, model_of(language, settings, Some(region)))
     };
@@ -212,6 +229,9 @@ pub(crate) fn all() -> Vec<Scene> {
             m.utc_choose()
         }),
         list("time-zone-failed", En, refused(paris())),
+        none("time-zone-unread", En, &[]),
+        none("time-zone-none", En, &[unnamed()]),
+        none("time-zone-none-fr", Fr, &[unnamed()]),
         list("time-zone-failed-fr", Fr, refused(paris())),
         cities("cities-europe", En, paris(), EUROPE),
         cities("cities-europe-fr", Fr, paris(), EUROPE),

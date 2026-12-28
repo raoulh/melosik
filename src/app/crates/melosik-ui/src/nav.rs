@@ -143,7 +143,7 @@ fn is_root(page: Page) -> bool {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 27] = [
+    const ALL: [Page; 28] = [
         Page::Clock,
         Page::NowPlaying,
         Page::Brightness,
@@ -168,6 +168,7 @@ mod tests {
         Page::IdleDelay,
         Page::BatteryLevel,
         Page::DateTime,
+        Page::DateFormat,
         Page::TimeZone,
         Page::ZoneCities,
         Page::SetClock,
@@ -240,6 +241,7 @@ mod tests {
             (Page::Settings, Page::AlarmVolume),
             (Page::Settings, Page::DateTime),
             (Page::DateTime, Page::TimeZone),
+            (Page::DateTime, Page::DateFormat),
             (Page::DateTime, Page::SetClock),
             (Page::TimeZone, Page::ZoneCities),
         ] {

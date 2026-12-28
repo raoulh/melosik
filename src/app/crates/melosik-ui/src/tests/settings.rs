@@ -17,7 +17,6 @@ fn absent(ui: &AppWindow) -> Vec<Setting> {
     absent.retain(|row| match row {
         Setting::Brightness => data.brightness.is_empty(),
         Setting::Battery => data.battery.is_empty(),
-        Setting::Clock => data.clock.is_empty(),
         _ => data.network.is_empty(),
     });
     absent
@@ -185,12 +184,13 @@ fn a_drag_moves_the_list_and_opens_nothing() {
     for from in [Setting::Waveform, Setting::Server, Setting::Player] {
         let (ui, _model, sink) = alarms_with_sink("settings");
         let y = settings_row(&ui, from).1;
+        let expected = (ui.get_settings_scroll() - 330.0).max(furthest(&ui));
         drag(&ui, y, y - 330.0);
         release(&ui, (ROW_X, y - 330.0));
         held_for(2000);
         assert_eq!(ui.get_page(), Page::Settings);
         assert!(sink.sent.borrow().is_empty());
-        assert_scroll(&ui, furthest(&ui));
+        assert_scroll(&ui, expected);
     }
 }
 

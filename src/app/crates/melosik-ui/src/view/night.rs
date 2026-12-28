@@ -4,8 +4,8 @@ use melosik_core::{NightMode, NightNow, NightSource, SettingChange, UiCommand};
 
 use super::{Model, theme_label};
 use crate::editor::Field;
-use crate::text::{Label, clock_time};
-use crate::{NightChoice, NightPageData};
+use crate::text::Label;
+use crate::{NightChoice, NightPageData, WrittenTime};
 
 /// Minutes per press of a key of the sheet.
 const MINUTE_STEP: i32 = 5;
@@ -57,12 +57,12 @@ fn split(minutes: u16) -> (u8, u8) {
     ((minutes / 60 % 24) as u8, (minutes % 60) as u8)
 }
 
-fn hour(minutes: u16) -> String {
-    let (hour, minute) = split(minutes);
-    clock_time(hour, minute)
-}
-
 impl Model {
+    fn night_hour(&self, minutes: u16) -> WrittenTime {
+        let (hour, minute) = split(minutes);
+        self.written(hour, minute)
+    }
+
     pub(super) fn night_told(&mut self, now: NightNow) {
         self.night.now = Some(now);
     }
@@ -153,7 +153,9 @@ impl Model {
         let theme = self.lang.label(theme_label(self.settings.night_theme));
         match night.mode {
             NightMode::Hours => {
-                let hours = self.lang.night_hours(&hour(night.from), &hour(night.to));
+                let hours = self
+                    .lang
+                    .night_hours(&self.night_hour(night.from), &self.night_hour(night.to));
                 format!("{hours} · {theme}")
             }
             mode => format!("{} · {theme}", self.mode_label(mode)),
@@ -173,12 +175,18 @@ impl Model {
             (NightSource::Mode, false) => (Label::NightOff, label(Label::KeepsDayTheme)),
             (NightSource::Room, true) => (Label::NightNow, label(Label::RoomDark)),
             (NightSource::Room, false) => (Label::DayNow, label(Label::RoomLit)),
-            (NightSource::Hours, true) => (Label::NightNow, lang.night_until(&hour(night.to))),
+            (NightSource::Hours, true) => (
+                Label::NightNow,
+                lang.night_until(&self.night_hour(night.to)),
+            ),
             // Two equal hours leave no night to announce.
             (NightSource::Hours, false) if night.from == night.to => {
                 (Label::DayNow, label(Label::KeepsDayTheme))
             }
-            (NightSource::Hours, false) => (Label::DayNow, lang.night_starts_at(&hour(night.from))),
+            (NightSource::Hours, false) => (
+                Label::DayNow,
+                lang.night_starts_at(&self.night_hour(night.from)),
+            ),
         };
         (lang.label(status), detail)
     }
@@ -195,8 +203,8 @@ impl Model {
             always: self.mode_label(NightMode::Always).into(),
             never: self.mode_label(NightMode::Never).into(),
             selected: night.mode.into(),
-            from: hour(night.from).into(),
-            to: hour(night.to).into(),
+            from: self.night_hour(night.from).to_string().into(),
+            to: self.night_hour(night.to).to_string().into(),
             theme: lang.label(Label::NightTheme).into(),
             theme_sub: lang.label(theme_label(self.settings.night_theme)).into(),
             tip: lang.night_tip(night.idle).into(),
@@ -215,8 +223,7 @@ impl Model {
                     Label::NightStarts
                 })
                 .into();
-            data.sheet_hour = format!("{:02}", sheet.hour).into();
-            data.sheet_minute = format!("{:02}", sheet.minute).into();
+            data.sheet_time = self.written(sheet.hour, sheet.minute);
         }
         data
     }

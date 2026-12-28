@@ -48,7 +48,7 @@ fn status(m: &mut Model, night: bool, said_by: NightSource) -> (String, String) 
 
 fn time(m: &Model) -> String {
     let view = m.night_page_view();
-    format!("{}:{}", view.sheet_hour, view.sheet_minute)
+    view.sheet_time.to_string()
 }
 
 #[test]

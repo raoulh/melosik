@@ -26,7 +26,7 @@ fn asleep(name: &'static str, theme: NightTheme, language: Language) -> Scene {
 fn long(name: &'static str, banner_title: &str, model: Model) -> Scene {
     Scene {
         clock_text: Some(ClockData {
-            time: "22:42".into(),
+            time: super::h24(22, 42),
             date: "Wednesday, September 30".into(),
             banner: !banner_title.is_empty(),
             banner_title: banner_title.into(),

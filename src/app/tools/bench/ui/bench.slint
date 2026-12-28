@@ -294,16 +294,16 @@ export component Bench inherits Window {
     in property <PowerFrame> power-frame;
     in property <image> card-cover;
     property <OffData> off-data: {
-        time: "07:30",
+        time: { hour: "07", minute: 30 },
         date: root.date,
         alarm: "Réveil demain à 7:30",
     };
     property <ClockData> clock-data: {
-        time: "07:30",
+        time: { hour: "07", minute: 30 },
         date: root.date,
         alarm-key: "Réveil",
         has-alarm: true,
-        alarm-time: "7:30",
+        alarm-time: { hour: "7", minute: 30 },
         alarm-label: "Demain",
         play-key: "Lecture",
     };

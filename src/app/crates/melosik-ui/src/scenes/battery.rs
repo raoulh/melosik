@@ -190,7 +190,7 @@ fn level_page(name: &'static str, language: Language, level: BatteryLevel) -> Sc
     scene(name, Page::BatteryLevel, model, Some(Art::Warm))
 }
 
-fn over(from: &[Scene], source: &str, name: &'static str) -> Option<Scene> {
+pub(super) fn over(from: &[Scene], source: &str, name: &'static str) -> Option<Scene> {
     let mut scene = from.iter().find(|scene| scene.name == source)?.clone();
     scene.name = name;
     Some(scene)

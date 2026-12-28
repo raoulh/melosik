@@ -1,7 +1,7 @@
 use melosik_core::{AlarmDay, BatteryLevel, BatteryState, BatteryView};
 
 use super::{Model, WallClock};
-use crate::text::{self, Label};
+use crate::text::Label;
 use crate::{BatteryBanner, BatteryLevelData, BatteryLine, BatteryMark, ClockData};
 
 /// To the nearest ten: the voltage of the cells gives no better.
@@ -88,7 +88,7 @@ impl Model {
             AlarmDay::Weekday(_) => false,
         });
         let sub = match soon {
-            Some(next) => lang.plug_in_or(&text::clock_time(next.hour, next.minute)),
+            Some(next) => lang.plug_in_or(&self.written(next.hour, next.minute)),
             None => lang.label(Label::PlugIn).to_owned(),
         };
         (lang.label(Label::BatteryLow), sub)

@@ -23,7 +23,7 @@ use slint::{
 
 use crate::ui::{
     Bench, MenuClock, MenuData, MenuNow, NowData, NowState, PlayCard, PowerFrame, Row, Spin, Theme,
-    TimeData, TrackData, UiTheme,
+    TimeData, TrackData, UiTheme, WrittenTime,
 };
 
 type Res<T> = Result<T, Box<dyn Error>>;
@@ -297,7 +297,11 @@ fn setup_menu(ui: &Bench) {
     ui.set_menu_queue_sub("12 titres".into());
     ui.set_menu_alarms_sub("Aujourd’hui 06:45".into());
     ui.set_menu_clock(MenuClock {
-        time: "07:42".into(),
+        time: WrittenTime {
+            hour: "07".into(),
+            minute: 42,
+            ..Default::default()
+        },
         date: "samedi 26 décembre".into(),
     });
     ui.set_menu_card(PlayCard::Track);

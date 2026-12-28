@@ -1,11 +1,12 @@
 import { Theme } from "theme.slint";
+import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import {
     AddButton, Banner, Button, CloudIcon, DragTap, DragWatch, Header, HeaderLeft, Lines, PressLayer,
     RevealedKey, Rule, StatePanel, Switch, Tap
 } from "components.slint";
 
 export struct AlarmRow {
-    time: string,
+    time: WrittenTime,
     label: string,
     enabled: bool,
 }
@@ -178,17 +179,14 @@ export component AlarmsPage inherits Rectangle {
                                 lit: drag.lit && !root.data.absent;
                                 background: Theme.disc;
                             }
-                            Text {
+                            BigTime {
                                 x: Theme.al-time-x;
                                 y: (parent.height - self.height) / 2;
                                 width: Theme.al-time-w;
                                 height: Theme.lh-time;
-                                text: row.time;
-                                color: Theme.fg;
-                                font-family: "Cantarell Time";
-                                font-size: Theme.fs-time;
-                                font-weight: 600;
-                                vertical-alignment: center;
+                                time: row.time;
+                                size: TimeSize.list;
+                                align: left;
                             }
                             Lines {
                                 x: Theme.al-lbl-x;

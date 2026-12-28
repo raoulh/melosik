@@ -27,9 +27,11 @@ fail() {
 }
 
 mkdir -p "$t/bin" "$t/run" "$t/proc"
+# A new file: rewriting a program another process is starting fails with "Text file busy".
 stub() {
-	cat >"$t/bin/$1"
-	chmod +x "$t/bin/$1"
+	cat >"$t/bin/$1.new"
+	chmod +x "$t/bin/$1.new"
+	mv "$t/bin/$1.new" "$t/bin/$1"
 }
 
 # Same answers as BusyBox: -K fails when nothing matches, -S when the client already runs.

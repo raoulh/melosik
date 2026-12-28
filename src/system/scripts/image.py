@@ -1250,7 +1250,8 @@ LIST_RE = re.compile(r"^([-dlcbps])([-rwxsStT]{9})\s+(\d+)/(\d+)\s+.*?squashfs-r
 EXECUTABLES = ("/usr/bin/melosik", BRIDGE_TOOL, BRIDGE_INIT, SUPERVISE, "/usr/libexec/melosik/ntp-rtc",
                "/usr/libexec/melosik/update", "/usr/libexec/melosik/migrate-data",
                "/usr/libexec/melosik/confirm-guard", "/usr/libexec/melosik/wifi-dhcp",
-               "/usr/libexec/melosik/wifi-supervise", "/usr/libexec/melosik/clock")
+               "/usr/libexec/melosik/wifi-supervise", "/usr/libexec/melosik/clock",
+               "/usr/libexec/melosik/cable-watch", "/usr/libexec/melosik/log-keep")
 
 
 # Buildroot's device table gives the web root to www-data; read-only, nothing runs as it.

@@ -1,2 +1,2 @@
-# In RAM only: the log ring is read with logread, nothing is written to the eMMC.
+# No log file: syslogd would write the eMMC at each line. log-keep copies the ring now and then.
 SYSLOGD_ARGS="-C128"

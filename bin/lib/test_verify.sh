@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # usage: test_verify.sh <worktree>
-# Checks bin/verify on a copy with stub steps, a stub docker, gh and lscpu, in its own
-# repository so that its scratch/ is not the real one. No container, no network.
+# Checks bin/verify on a copy with stub steps and stubs of docker, gh and of what reads or uses
+# the CPUs of the machine, in its own repository so that its scratch/ is not the real one.
+# No container, no network, the same result whatever the number of CPUs.
 # shellcheck source=common.sh
 . "$(dirname "$(readlink -f "$0")")/common.sh"
 # shellcheck source=tests.sh
@@ -18,6 +19,8 @@ WT=$(sq_worktree "${1:-}") || exit 2
 PV=$SCRATCH/tmp/verify-contract-$(basename "$WT")
 CTL=$PV/ctl
 RESULTS=$PV/scratch/verify
+# The git settings of the user (hooks, ignored files, rewritten addresses) are not under test.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
 check() {  # check <label> <cmd…>
     local label=$1
@@ -68,9 +71,15 @@ cp "$WT/src/container/Dockerfile" "$PV/src/container/"
 touch "$PV/src/app/Cargo.toml"
 printf '/scratch/\n/ctl/\n' >"$PV/.gitignore"
 
+# in_group <what>: notes the process group, which is the lane that runs it.
+cat >"$PV/fakebin/in_group" <<EOF
+#!/usr/bin/env bash
+read -r _ _ _ _ group _ </proc/self/stat
+echo "\$group \$1" >>"$CTL/groups.log"
+EOF
 cat >"$PV/bin/build" <<EOF
 #!/usr/bin/env bash
-echo build >>"$CTL/steps.log"
+in_group build
 [ ! -e "$CTL/fail-build" ] || exit 2
 EOF
 # fail-<test>, skip-<test>: this test fails, or leaves no line while the exit code stays 0.
@@ -78,6 +87,7 @@ cat >"$PV/bin/test" <<EOF
 #!/usr/bin/env bash
 . "$PV/bin/lib/tests.sh"
 shift
+in_group "\${1:-all}"
 echo "\$*" >>"$CTL/calls.log"
 echo "\${SQ_DOCKER_OPTS:-none} jobs=\${SQ_JOBS:-none}" >>"$CTL/opts.log"
 [ ! -e "$CTL/dirty" ] || touch "$PV/left-behind"
@@ -102,9 +112,14 @@ sys.exit(red)
 EOF
 cat >"$PV/fakebin/docker" <<EOF
 #!/usr/bin/env bash
+in_group docker
 echo "\$*" >>"$CTL/docker.log"
 [[ \$* != *"deny fetch"* ]] || [ ! -e "$CTL/fail-fetch" ]
 EOF
+# The CPUs of the fixture may not exist here, and the real taskset would then complain.
+for tool in taskset renice; do
+    printf '#!/usr/bin/env bash\necho "$*" >>"%s"\n' "$CTL/$tool.log" >"$PV/fakebin/$tool"
+done
 cat >"$PV/fakebin/lscpu" <<EOF
 #!/usr/bin/env bash
 n=\$(cat "$CTL/cpus")
@@ -186,6 +201,7 @@ check "a full run runs the bench" benched
 check "the bench is green in the summary" [ "$(row 'LMS bench')" = "| LMS bench | ok |" ]
 check "a small machine runs the tests in one call" grep -qx '' "$CTL/calls.log"
 check "a small machine sets no limit" lacks 'cpuset' "$CTL/opts.log"
+check "a small machine moves no process" absent "$CTL/taskset.log"
 expect 0 '^already verified' "a full result is reused" pv
 expect 0 '^already verified' "a full result serves --no-bench" pv --no-bench
 rm "$RESULTS"/*/sha
@@ -202,6 +218,24 @@ check "the bench has its share" grep -q 'cpuset-cpus 8,40,.*jobs=16$' "$CTL/opts
 check "the tests have theirs" grep -q 'cpuset-cpus 16,48,.*jobs=8$' "$CTL/opts.log"
 check "the containers of the runner itself too" \
     grep -q 'run .*--cpuset-cpus 16,48,.*cargo deny' "$CTL/docker.log"
+IFS='|' read -r bench_cpus steps_cpus < <(split 64 1)
+# "<what> <CPUs of its lane>", from the calls of taskset.
+lane_cpus() {
+    awk 'NR == FNR { if ($1 == "-pc") cpus[$3] = $2; next } { print $2, cpus[$1] }' \
+        "$CTL/taskset.log" "$CTL/groups.log" | sort -u
+}
+wanted_cpus() {
+    local what
+    echo "lms_bench $bench_cpus"
+    for what in build docker "${SQ_LANE_RELEASE[0]}" "${SQ_LANE_COVERAGE[0]}" "${SQ_LANE_DEBUG[0]}" \
+        "${SQ_LANE_CAD[0]}" "$(sq_lane_rest | cut -d ' ' -f 1)"; do
+        echo "$what $steps_cpus"
+    done
+}
+check "the processes of each lane are on its CPUs" [ "$(lane_cpus)" = "$(wanted_cpus | sort -u)" ]
+check "one call of taskset for each lane" [ "$(wc -l <"$CTL/taskset.log")" = 7 ]
+check "every lane but the bench gives way" [ "$(sort "$CTL/renice.log")" = \
+    "$(awk -v cpus="$steps_cpus" '$2 == cpus { print "-n 19 " $3 }' "$CTL/taskset.log" | sort)" ]
 check "lanes.log: start, end and exit code of each lane" [ \
     "$(lanes_log)" = "$(both_ends advisories bench cad coverage debug release rest)" ]
 check "lanes.log: nothing else" [ "$(wc -l < <(cat "$RESULTS"/*/lanes.log))" = 14 ]
@@ -252,9 +286,20 @@ expect 1 '^RED: ' "a lane killed from outside" pv
 check "its step did not finish" grep -q 'did not finish' <<<"$(row tests)"
 check "lanes.log: it has no end" [ "$(lanes_log | grep '^cad ')" = "cad start" ]
 
+# A process that ended but that nobody has waited for yet is not running.
+running() { grep -q '^State:[[:space:]]*[^ZX[:space:]]' "/proc/$1/status" 2>/dev/null; }
+# Whether every step has ended, within 10 s: a killed step is no child of the runner, which can
+# exit before it. Left alone they sleep for 90 s.
+steps_ended() {
+    local p i
+    while read -r p; do
+        for ((i = 0; i < 100; i++)); do running "$p" || continue 2; sleep 0.1; done
+        return 1
+    done <"$CTL/pids"
+}
 # An interrupted run stops its steps, keeps no result and gives the SHA back.
 interruption() {  # interruption <cpus> <calls of bin/test at once> [--report]
-    local pid p i rc left=0 start how="$1 threads${3:+, $3}"
+    local pid i rc start how="$1 threads${3:+, $3}"
     setup "$1" hang pushed
     env "${PVENV[@]}" "$PV/bin/verify" "$PV" ${3:+"$3"} >/dev/null 2>&1 &
     pid=$!
@@ -269,8 +314,7 @@ interruption() {  # interruption <cpus> <calls of bin/test at once> [--report]
     rc=$?
     check "$how: an interrupted run exits 130" [ $rc = 130 ]
     check "$how: at once, not after the step" [ $((SECONDS - start)) -lt 60 ]
-    while read -r p; do ! kill -0 "$p" 2>/dev/null || left=$((left + 1)); done <"$CTL/pids"
-    check "$how: its steps are stopped" [ $left = 0 ]
+    check "$how: its steps are stopped" steps_ended
     check "$how: its containers have the label" grep -q 'label melosik.verify=' "$CTL/opts.log"
     check "$how: they are looked for by it" \
         grep -q 'ps .*label=melosik.verify=' "$CTL/docker.log"
@@ -294,7 +338,9 @@ HEAD=$(git -C "$PV" rev-parse HEAD)
 check "report: this SHA, green" posted "repos/someone/thing/statuses/$HEAD .*state=success"
 check "report: its own name" posted 'context=pc/verify'
 check "report: the bench is included" posted 'LMS bench included'
-check "report: no local path" lacks "$HOME\|$(hostname)" "$CTL/gh.log"
+# The whole text, so that no path nor host name can be in it, whatever they are here.
+check "report: nothing else is told" [ "$(sed 's/ --jq .*//' "$CTL/gh.log")" = \
+    "api -X POST repos/someone/thing/statuses/$HEAD -f state=success -f context=pc/verify -f description=bin/verify is green, LMS bench included" ]
 : >"$CTL/calls.log"
 expect 0 'already verified' "report: a known result" pv --report
 check "report: a known result runs nothing" [ ! -s "$CTL/calls.log" ]

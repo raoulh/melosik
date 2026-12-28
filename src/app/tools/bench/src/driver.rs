@@ -349,7 +349,7 @@ fn show_power(ui: &Bench, geo: &Geometry, t: f32) {
             left: frame.left,
             right: frame.right,
             menu: frame.menu,
-            banner: frame.banner,
+            notice: frame.notice,
             line: frame.line,
         });
     }

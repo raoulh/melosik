@@ -32,7 +32,7 @@ pub fn frame(way: PowerWay, ms: f32) -> PowerFrame {
                 right: cards,
                 menu: 1.0 - part(ms, 0.0, 100.0),
                 // The date passes where it stands: it cannot fade there.
-                banner: if ms > 0.0 { 0.0 } else { 1.0 },
+                notice: if ms > 0.0 { 0.0 } else { 1.0 },
                 line: part(ms, 150.0, 100.0),
                 size_step: 0,
             }
@@ -44,7 +44,7 @@ pub fn frame(way: PowerWay, ms: f32) -> PowerFrame {
                 left: ease_out(part(ms, 120.0, 240.0)),
                 right: ease_out(part(ms, 160.0, 240.0)),
                 menu,
-                banner: menu,
+                notice: menu,
                 line: 1.0 - part(ms, 0.0, 120.0),
                 size_step: 0,
             }
@@ -225,16 +225,16 @@ mod tests {
         }
     }
 
-    /// The banner is opaque and the date passes where it stands.
+    /// The date passes where the battery pill and the banner stand.
     #[test]
-    fn the_low_banner_shows_only_while_the_date_is_at_rest() {
+    fn the_pill_and_the_banner_show_only_while_the_date_is_at_rest() {
         for ms in 0_u16..=400 {
             for way in [PowerWay::Wake, PowerWay::Off] {
                 let f = frame(way, f32::from(ms));
-                assert!(f.banner <= 0.0 || f.travel >= 0.999, "{way:?} {ms}");
+                assert!(f.notice <= 0.0 || f.travel >= 0.999, "{way:?} {ms}");
             }
         }
-        assert_eq!(frame(PowerWay::Wake, 400.0).banner, 1.0);
-        assert_eq!(frame(PowerWay::Off, 0.0).banner, 1.0);
+        assert_eq!(frame(PowerWay::Wake, 400.0).notice, 1.0);
+        assert_eq!(frame(PowerWay::Off, 0.0).notice, 1.0);
     }
 }

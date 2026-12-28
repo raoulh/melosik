@@ -228,6 +228,30 @@ fn each_way_starts_and_ends_on_the_views_with_a_gauge_in_doubt() {
     ends_on_battery("silent", SILENT);
 }
 
+/// The pill and the low banner lie on the way of the date.
+#[test]
+fn on_the_way_back_the_date_passes_over_no_word_of_the_battery() {
+    for (name, battery) in [
+        ("on battery", on_battery(60)),
+        ("silent", SILENT),
+        ("low", LOW),
+    ] {
+        let mut with = Stage::new(AmbientView::DayClock, &[UiUpdate::Battery(Some(battery))]);
+        let mut without = Stage::new(AmbientView::DayClock, &[]);
+        for stage in [&mut with, &mut without] {
+            stage.turn(AmbientView::OffDay);
+        }
+        assert!(with.pixels() != without.pixels(), "{name}: first frame");
+        for (step, at) in [(1, 1), (15, 16), (34, 50), (50, 100), (49, 149)] {
+            // One clock for both.
+            with.later(step);
+            without.later(0);
+            let (a, b) = (with.pixels(), without.pixels());
+            assert!(a == b, "{name}, {at} ms, {}", apart(&a, &b, 0, 720));
+        }
+    }
+}
+
 #[test]
 fn a_late_frame_is_the_one_of_its_time() {
     for (view, _) in WAYS {

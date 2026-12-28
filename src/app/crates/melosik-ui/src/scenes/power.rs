@@ -100,6 +100,7 @@ pub(super) fn all() -> Vec<Scene> {
         ("turn-off-night-250", Off, 250.0, night),
         ("wake-battery-60", Wake, 60.0, on(on_battery(60))),
         ("wake-battery-340", Wake, 340.0, on(on_battery(60))),
+        ("turn-off-battery-0", Off, 0.0, on(on_battery(60))),
         ("turn-off-battery-50", Off, 50.0, on(on_battery(60))),
         ("turn-off-battery-200", Off, 200.0, on(on_battery(60))),
         ("wake-low-60", Wake, 60.0, on(LOW)),

@@ -15,7 +15,8 @@ export struct PowerFrame {
     left: float,
     right: float,
     menu: float,
-    banner: float,
+    // The battery pill and the banner of the Clock.
+    notice: float,
     // What only the off view has.
     line: float,
 }
@@ -135,23 +136,23 @@ export component PowerMotion inherits Rectangle {
     if root.frame.menu > 0: MenuButton {
         opacity: root.frame.menu;
     }
-    if root.frame.menu > 0 && root.clock.battery.mark != BatteryMark.none && root.clock.battery.text != "": BatteryNote {
+    if root.frame.notice > 0 && root.clock.battery.mark != BatteryMark.none && root.clock.battery.text != "": BatteryNote {
         y: Theme.bt-ck-top;
         width: root.width;
         line: root.clock.battery;
-        opacity: root.frame.menu;
+        opacity: root.frame.notice;
     }
     if root.frame.menu > 0 && root.clock.battery.mark != BatteryMark.none && root.clock.battery.text == "": BatteryCorner {
         mark: root.clock.battery.mark;
         opacity: root.frame.menu;
     }
-    if root.frame.banner > 0 && root.clock.banner && !root.clock.no-server: ClockBanner {
+    if root.frame.notice > 0 && root.clock.banner && !root.clock.no-server: ClockBanner {
         x: Theme.gap;
         y: Theme.ck-banner-top;
         width: root.width - 2 * Theme.gap;
         title: root.clock.banner-title;
         subtitle: root.clock.banner-sub;
-        opacity: root.frame.banner;
+        opacity: root.frame.notice;
     }
     // Above the keys of the Clock: none of them acts before the end.
     WakeArea {

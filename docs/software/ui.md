@@ -1884,9 +1884,8 @@ Its limits:
 - The time, the date and the cards of the usual Clock move. What the Clock shows instead of the cards,
   the snooze or a server out of reach, comes with the last frame of the wake and goes with the first
   of the way back.
-- The low battery banner is opaque and the date crosses its place from the start of the way back: it is
-  shown in the first frame only. The pill of the Clock has no ground: the date passes over it while it
-  fades, until 100 ms.
+- The date crosses the place of the battery pill and of the low banner from the start of the way back:
+  both are shown in the first frame only.
 - At 1024×600 the movement is that of the centered square. The sizes of the time are embedded for
   the four sides of the [glyph subsets](#glyph-subsets): on a side of 600 px each step takes the
   nearest size below.

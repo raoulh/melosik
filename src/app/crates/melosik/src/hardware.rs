@@ -5,12 +5,14 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use melosik_config::{ButtonInput, Config, CurrentSign, DeviceRef, KnobInput, LineRef};
+use melosik_config::{
+    BatteryScale, ButtonInput, Config, CurrentSign, DeviceRef, KnobInput, LineRef,
+};
 use melosik_core::ButtonId;
 use melosik_hal::{Backlight, InputSource, LightSensor, Rtc};
 use melosik_linux::backlight::SysfsBacklight;
 use melosik_linux::evdev::{Binding, Device, EvdevInput};
-use melosik_linux::gauge::{GaugeSettings, HwmonGauge};
+use melosik_linux::gauge::{GaugeSettings, HwmonGauge, Scale};
 use melosik_linux::gpio::{self, GpioButton, GpioKnob, Line};
 use melosik_linux::keyboard::{self, KeyMap, KeyboardSink};
 use melosik_linux::light::IioLight;
@@ -168,8 +170,10 @@ pub fn open(config: &Config, roots: &Roots) -> Hardware {
                 voltage: b.voltage.clone(),
                 current: b.current.clone(),
                 discharge_positive: b.current_sign == CurrentSign::DischargePositive,
-                empty_mv: b.empty_mv,
-                full_mv: b.full_mv,
+                scale: match b.scale {
+                    BatteryScale::Line { empty_mv, full_mv } => Scale::Line { empty_mv, full_mv },
+                    BatteryScale::Curve(steps) => Scale::Curve(steps),
+                },
             };
             let hwmon = roots.hwmon.clone();
             hw.gauge = Some(Battery {

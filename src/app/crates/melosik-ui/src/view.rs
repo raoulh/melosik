@@ -34,6 +34,7 @@ mod playlist;
 mod preview;
 mod search;
 mod server;
+mod track_error;
 mod transition;
 mod typing;
 mod volume;
@@ -156,6 +157,8 @@ pub struct Model {
     /// The low banner was closed on a page, for as long as the battery stays low.
     battery_closed: bool,
     clock_pages: clock::ClockPages,
+    /// The last track LMS could not play.
+    failed: Option<track_error::Failed>,
 }
 
 fn theme_label(theme: NightTheme) -> Label {
@@ -235,6 +238,7 @@ impl Model {
             battery: None,
             battery_closed: false,
             clock_pages: clock::ClockPages::default(),
+            failed: None,
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -664,6 +668,7 @@ impl Model {
                 let played = self.bars_played(at);
                 let old = self.now.as_ref().and_then(|n| n.track.as_ref());
                 self.transition.change(old, played, now.track.as_ref(), at);
+                self.track_failure_follows(now, at);
                 self.now = Some(now.clone());
                 self.now_at = at;
             }
@@ -747,10 +752,12 @@ impl Model {
             UiUpdate::ServerChanged => {
                 self.waveform = None;
                 self.transport_failure = None;
+                self.track_error_close();
                 self.alarms_forget_server();
                 // The name was taken on the server left, not on the next one.
                 self.playlist_cancel();
             }
+            UiUpdate::TrackError { title } => self.track_failed(title.as_deref(), at),
             UiUpdate::AlarmsOf(owner) => self.alarms_owned(owner),
             // The knob belongs to one page at a time.
             UiUpdate::Knob(turns) if self.keyboard_knob() => {

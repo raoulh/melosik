@@ -24,6 +24,7 @@ mod server;
 pub(crate) mod settings;
 pub mod sheet;
 mod snooze;
+mod track_error;
 pub mod transition;
 mod volume;
 pub(crate) mod waveform;
@@ -398,9 +399,11 @@ pub fn all() -> Vec<Scene> {
     let mut scenes = at_rest();
     let banners = banner::all(&scenes);
     let batteries = battery::all(&scenes);
+    let track_errors = track_error::all(&scenes);
     let pressed = pressed::all(&scenes);
     scenes.extend(banners);
     scenes.extend(batteries);
+    scenes.extend(track_errors);
     scenes.extend(pressed);
     scenes.extend(menu::all());
     scenes

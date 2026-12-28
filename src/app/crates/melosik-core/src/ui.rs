@@ -3,7 +3,8 @@ use std::time::Duration;
 use crate::{
     About, ClockCommand, ClockSettings, ConnectionState, IdleDelay, LmsAlarm, LmsAnswer,
     LmsRequest, MenuPage, NetworkCommand, NetworkView, NextAlarm, NightMode, NightNow, NowPlaying,
-    QueuePage, ServerCommand, ServerView, SnoozeEnd, Ticket, Waveform, WaveformKey,
+    QueuePage, RecentSearch, ServerCommand, ServerView, SnoozeEnd, Ticket, Waveform, WaveformKey,
+    Words,
 };
 
 /// An alarm that rings, snoozes aside.
@@ -189,6 +190,8 @@ pub enum UiCommand {
     /// Someone uses the screen: it stays lit, or lights up at night.
     Touched,
     Setting(SettingChange),
+    /// A search was run: it joins the last ones.
+    Searched(Words),
     Network(NetworkCommand),
     /// Dropped by a device without time settings.
     Clock(ClockCommand),
@@ -230,6 +233,8 @@ pub enum UiUpdate {
     /// The player's switch for all its alarms.
     AlarmsOn(bool),
     Settings(SettingsView),
+    /// The last searches, latest first.
+    Searches(Vec<RecentSearch>),
     Battery(Option<BatteryView>),
     Ambient(AmbientView),
     /// Whether it is night, after each change, even while someone keeps a page lit.

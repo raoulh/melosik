@@ -93,8 +93,12 @@ fn item_from(item: &Value, base: Option<&Map<String, Value>>) -> Result<MenuItem
         .find_map(|k| field_str(item, k))
         .or_else(|| obj.get("window").and_then(|w| field_str(w, "icon-id")))
         .map(|s| cover_ref(&s));
+    // LMS still gives such a row the parameters of the base actions, with null ids: they would
+    // open or play something else.
+    let inert = obj.get("action").and_then(Value::as_str) == Some("none");
     let actions = KINDS
         .iter()
+        .filter(|_| !inert)
         .filter_map(|&(kind, name)| resolve(obj, base, name).map(|c| (kind, c)))
         .collect();
     Ok(MenuItem {
@@ -303,6 +307,28 @@ mod tests {
                 assert!(folder.play.params.iter().any(|(key, _)| key == "folder_id"));
             }
         }
+    }
+
+    #[test]
+    fn the_row_of_an_empty_list_does_nothing() {
+        let page = json!({
+            "count": 1,
+            "base": {"actions": {"go": {
+                "cmd": ["browselibrary", "items"],
+                "params": {"mode": "albums"},
+                "itemsParams": "commonParams"
+            }}},
+            "item_loop": [{
+                "text": "Empty",
+                "type": "text",
+                "style": "itemNoAction",
+                "action": "none",
+                "commonParams": {"artist_id": null}
+            }]
+        });
+        let page = menu_from_slimbrowse(&page, 0).unwrap();
+        assert!(page.says_empty());
+        assert_eq!(page.items[0].actions, []);
     }
 
     #[test]

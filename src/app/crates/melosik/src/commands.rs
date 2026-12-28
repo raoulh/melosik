@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use melosik_alarm::AlarmInput;
 use melosik_core::{
     Busy, ClockCommand, CommandSink, Lane, LmsAction, LmsRequest, NetworkCommand, ServerCommand,
-    SettingChange, UiCommand,
+    SettingChange, UiCommand, Words,
 };
 use tokio::sync::mpsc::{self, error::TrySendError};
 use tokio::sync::watch;
@@ -46,6 +46,7 @@ pub struct CommandQueue {
     preview: watch::Sender<Option<u8>>,
     server: Option<mpsc::Sender<ServerCommand>>,
     power: Option<mpsc::Sender<PowerPress>>,
+    searches: Option<mpsc::Sender<Words>>,
     knob: Arc<AtomicBool>,
     activity: Arc<Activity>,
 }
@@ -72,6 +73,7 @@ impl CommandQueue {
             preview: watch::Sender::default(),
             server: None,
             power: None,
+            searches: None,
             knob,
             activity,
         }
@@ -108,6 +110,14 @@ impl CommandQueue {
     pub fn with_power(self, power: mpsc::Sender<PowerPress>) -> Self {
         Self {
             power: Some(power),
+            ..self
+        }
+    }
+
+    /// Where the searches run on the screen are kept.
+    pub fn with_searches(self, searches: mpsc::Sender<Words>) -> Self {
+        Self {
+            searches: Some(searches),
             ..self
         }
     }
@@ -154,6 +164,10 @@ impl CommandSink for CommandQueue {
             },
             UiCommand::Standby(on) => match &self.power {
                 Some(power) => offer(power, PowerPress::On(!on)),
+                None => Ok(()),
+            },
+            UiCommand::Searched(words) => match &self.searches {
+                Some(searches) => offer(searches, words),
                 None => Ok(()),
             },
             UiCommand::TakeKnob(taken) => {
@@ -231,6 +245,17 @@ mod tests {
         );
         assert_eq!(servers.try_recv(), Ok(ServerCommand::Search));
         assert!(servers.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_search_goes_to_the_list_of_the_last_ones() {
+        let (none, _lms, _alarm) = queue(1);
+        let search = || UiCommand::Searched("jazz".into());
+        assert_eq!(none.send(search()), Ok(()));
+        let (to_searches, mut searches) = mpsc::channel(1);
+        let queue = none.with_searches(to_searches);
+        assert_eq!(queue.send(search()), Ok(()));
+        assert_eq!(searches.try_recv(), Ok("jazz".into()));
     }
 
     #[test]

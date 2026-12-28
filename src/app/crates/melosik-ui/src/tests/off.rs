@@ -149,6 +149,8 @@ fn what_was_open_is_closed_when_the_view_leaves() {
             "now-playing",
             "delete",
             "name",
+            "search",
+            "search-keyboard",
             "album-menu",
             "settings",
             "idle",

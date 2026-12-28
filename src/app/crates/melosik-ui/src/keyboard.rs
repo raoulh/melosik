@@ -8,7 +8,7 @@ pub mod lines;
 
 use field::Field;
 use keys::{Key, KeyPage, KeySpot};
-use melosik_core::{Password, playlist_file_name};
+use melosik_core::{MAX_SEARCH_WORDS, Password, playlist_file_name};
 
 use crate::text::{Label, Lang};
 
@@ -19,6 +19,7 @@ pub enum FieldKind {
     Password,
     Address,
     Playlist,
+    Search { min_len: u32 },
 }
 
 impl FieldKind {
@@ -29,12 +30,17 @@ impl FieldKind {
             FieldKind::Name | FieldKind::Playlist => 63,
             FieldKind::Password => Password::MAX_BYTES,
             FieldKind::Address => address::HOST_MAX + ":65535".len(),
+            // In bytes where it is kept: the same number, the keys being ASCII.
+            FieldKind::Search { .. } => MAX_SEARCH_WORDS,
         }
     }
 
     pub fn start_page(self) -> KeyPage {
         match self {
-            FieldKind::Name | FieldKind::Password | FieldKind::Playlist => KeyPage::Letters,
+            FieldKind::Name
+            | FieldKind::Password
+            | FieldKind::Playlist
+            | FieldKind::Search { .. } => KeyPage::Letters,
             FieldKind::Address => KeyPage::Pad,
         }
     }
@@ -44,6 +50,9 @@ impl FieldKind {
             FieldKind::Name | FieldKind::Address => !field.text().trim().is_empty(),
             FieldKind::Password => field.size() >= Password::MIN_BYTES,
             FieldKind::Playlist => !playlist_file_name(field.text().trim()).trim().is_empty(),
+            FieldKind::Search { min_len } => {
+                field.text().trim().chars().count() >= min_len.max(1) as usize
+            }
         }
     }
 }
@@ -167,7 +176,9 @@ impl Keyboard {
         let text = self.field.text();
         match self.kind {
             FieldKind::Password => Some(text.to_owned()),
-            FieldKind::Name | FieldKind::Playlist => Some(text.trim().to_owned()),
+            FieldKind::Name | FieldKind::Playlist | FieldKind::Search { .. } => {
+                Some(text.trim().to_owned())
+            }
             FieldKind::Address => {
                 self.refused = address::parse(text).is_err();
                 (!self.refused).then(|| text.trim().to_owned())

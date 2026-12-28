@@ -172,12 +172,14 @@ as high as its rows: past six it stops, and the right half scrolls alone. What t
 
 The sheet of the queue is the same component with a title alone, and takes this form too. Two others
 do not: the sheet of the playback modes has keys of its own, for which the SPEC draws no wide form,
-and stays in the square; the playlist to choose is a page, "Pick a source", not a sheet. Over a page
-that is itself in the square, a sheet stays in it.
+and stays in the square; the playlist to choose is a page, "Pick a source", not a sheet. The menu of
+a tile takes the whole width too: Browse is a wide page, even while its grid is drawn as in the
+square.
 
 Its limits:
 
 - A label has 300 units at 800×480, for 550 in the square: past two lines it is cut.
+- Past six rows nothing but the drag says that there are more: the sixth row is whole.
 - When the window changes shape while a menu is open, its rows may move: their place is kept in
   pixels.
 

@@ -172,13 +172,8 @@ def screen_clamp():
 
 # --- magnetic ring ------------------------------------------------------------------------------
 def speaker_ring():
-    """It bears on the flange of the speaker. Bevelled outside, hollowed towards the cone."""
-    outer, inner = d.RING["outer"] / 2, d.RING["inner"] / 2
-    back, front, proud = -d.RING["n1"], -d.FRONT + d.RING["proud"], d.RING["proud"]
-    # (radius, height forwards)
-    profile = Polygon((inner, back), (outer, back), (outer, front - proud + 0.6), (outer - proud + 0.6, front),
-                      (outer - proud - 1.0, front), (inner + 0.8, front - 1.6), (inner, front - 2.4), align=None)
-    s = revolve(Plane.XZ * profile, Axis.Z)
+    """It bears on the flange of the speaker. Bevelled outside and towards the cone."""
+    s = revolve(Plane.XZ * Polygon(*d.ring_section(), align=None), Axis.Z)
     s = Rot(-math.degrees(d.TILT), 0, 0) * Pos(SPK_AT[0], 0, SPK_AT[1]) * Rot(90, 0, 0) * s
     end = d.RING["n1"] + 1
     for at in around_speaker(RING_HEAD["bolt"], SPK_SCREWS):

@@ -64,7 +64,8 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
 - Only opaque surfaces move. No translucent panel in motion.
 - No animated zoom or rotation of the cover art.
 - Allowed animations: full-page slide, the slide of the [menu of an item](#menu-of-an-item),
-  short fades, small areas. The change of track is one of them: [below](#change-of-track).
+  short fades, small areas. The change of track is one of them: [below](#change-of-track). So is the
+  [movement of the off view](#from-the-off-view-to-the-clock-and-back).
 - A slide builds, decodes and asks nothing on its frames: see [Page slides](#page-slides).
 - Cover art resized once to the sizes used at the current scale, then cached: scrolling only
   does opaque copies.
@@ -261,6 +262,10 @@ background changes in one frame. A set ready for the next track and one the UI t
 taken do exist together, when a track is skipped before the next set is drawn, but no file of the
 art thread is waiting then: 4 MiB more, 8 less. `tests/art_memory.rs` holds the 12 MiB of a
 change at 1080 as well as the 32 of a preparation.
+
+The [wake from the off view](#from-the-off-view-to-the-clock-and-back) mixes a half-way image of its
+own, which the table does not count: a track that changes during its 100 ms holds two of them,
+3.3 MiB more.
 
 The Browse images are the thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the
 RV1106 this leaves room for the player's buffers and the system, but no second cover path may be
@@ -2002,14 +2007,14 @@ power key of the menu and any other controller put it on and off.
   covers everything but a ringing alarm: the
   volume banner does not show over it, only over the ring screen.
 - When the power goes off, the off view replaces the page in use at once, without waiting for
-  `idle_s` and without a transition. The pages under it go back to the Clock: the menu closes, an
+  `idle_s`; only the Clock [turns into it](#from-the-off-view-to-the-clock-and-back). The pages under it go back to the Clock: the menu closes, an
   alarm being edited is dropped, and the [night theme preview](#night-theme-preview) closes too,
   which stays under the night Clock. When the night starts or ends in standby, the colours follow.
 - The pages are hidden under it, and nothing is drawn while nothing changes: one frame a minute for
   the time.
 - By day as at night, the first touch or notch turns the player on without resuming the music
   ([lms.md](lms.md#power)) and does nothing else: no key acts under the finger, and the volume stays.
-  The day Clock and its level show at once, without waiting for LMS. A burst is one press. The click
+  The day Clock and its level come at once, without waiting for LMS. A burst is one press. The click
   of the knob keeps its action, which may start the music.
 - `AmbientView` tells standby (`OffDay`, `OffNight`) from the night Clock (`NightClock`) and from
   the day Clock of a snooze (`DayClock`).
@@ -2023,6 +2028,50 @@ power key of the menu and any other controller put it on and off.
 - An alarm rings over it as with the power on, and standby comes back after it. The touch that stops
   the ring or its snooze, and those of the second after it, do not turn the player on.
 - Without a screen, a notch of the knob in standby is a turn of the volume like the others.
+
+### From the off view to the Clock, and back
+
+The wake (400 ms) and the way back (250 ms) follow section 5 of the
+[SPEC](../design/ui/SPEC.md#5-rendering-rules-without-a-gpu). `melosik-ui/src/power_motion.rs` holds
+the movement, `ui/power_motion.slint` its frame.
+
+- **One progress.** `power-at` of `AppWindow` goes from 0 to 1 at an even pace; `power_motion::frame`
+  gives the place, size and opacity of every element from the milliseconds elapsed, with no state.
+  A late frame is the one of its own time, and the last one is always that of the view at rest.
+- **What it draws.** `PowerMotion` takes the place of both views. It shows the data they had when it
+  started: a cover, a title, a minute or a battery level that comes meanwhile shows with the view at
+  rest. The parts at zero opacity are not in the tree, otherwise the renderer paints them each time.
+- **The time** takes five sizes, each a font of its own: the renderer cannot scale a glyph. The text
+  keeps its centre and moves by whole pixels, so it does not shake; its width changes by steps, with its size.
+- **The background** of a cover is cut on the first frame. After the wake, the Clock at rest shows a
+  half-way image for 100 ms, then the full one. The half-way image is mixed once, on the UI thread, as
+  for the first and last covers of a [change of track](#change-of-track). A frame that comes after
+  these 100 ms goes straight to the full image. The Clock shows its background whether the music
+  plays or not, and the two steps apply to both.
+- **When it plays.** `power_motion::follow`, called before `present`, starts it when the power changes,
+  from this device or another controller, and only between the off view and the Clock alone: not from
+  another page, nor under or from the menu, a sheet, the alarm editor or a ring. The menu closes on
+  its own time: the power key of the menu shows the off view at once. There is none when the app starts.
+- **What ends it.** Up to the full background, a touch goes to the last frame and does nothing else:
+  it reaches no key and no page, and does not turn the player on again. The Clock, back under the finger, may count it as a
+  use, which only puts off its idle time. The touch that wakes the off view does not count, only a
+  press that starts during the movement. A ring, the night Clock, or the power changed again shows
+  its view at once; there is no movement back from the middle.
+- **At night** the wake has the day colours from its first frame, and the way back keeps them until
+  its last one.
+
+Its limits:
+
+- The time, the date and the cards of the usual Clock move. What the Clock shows instead of the cards,
+  the snooze or a server out of reach, comes with the last frame of the wake and goes with the first
+  of the way back.
+- The date crosses the place of the battery pill and of the low banner from the start of the way back:
+  both are shown in the first frame only.
+- At 1024×600 the movement is that of the centered square. The sizes of the time are embedded for
+  the four sides of the [glyph subsets](#glyph-subsets): on a side of 600 px each step takes the
+  nearest size below.
+- Its smoothness is not measured on the board. About 16 frames are expected in a wake: the bench
+  scene `power` counts them. If they are too long, the SPEC gives the order in which to simplify.
 
 ### Turn off when idle
 
@@ -2188,7 +2237,9 @@ last page,
 `Cantarell Off` for the 240 px time of the off view, digits and colon only). On a side of 600 px the
 off view needs 200 px: `Theme.off-family` takes them from the main family, which has them for the
 night Clock, where the subset would only give its 160 px digits. `Theme.mn-time-family` does the same
-for the 80 px the menu needs there.
+for the 80 px the menu needs there. The three sizes between the off view and the Clock
+(`Cantarell Off 230`, `220` and `210`) have a family each: in a single one, they would all take the same
+nearest size on a side of 600 px.
 `melosik_ui::new_window` registers them with the software renderer just after the window is
 created: its generated code registers
 the compiler's fonts first, so a text whose family matches no font falls back on a full font
@@ -2268,6 +2319,7 @@ Scenes (`--scene`, default `all`, one after the other):
 | `tick` | the same page, its elapsed time and its played part | each second of playback |
 | `uncover` | the same page, from a track to one without a cover, then back; the background is mixed by the code of the app | a track without a cover |
 | `sheet` | the sheet of an item at its full height, three keys and more rows than it shows, rises and falls over a page of rows under its veil, with the animation of the app | menu of an item |
+| `power` | the off view turns into the Clock, with its cards and a cover, then back; the views at rest last one frame each | wake and turn off |
 | `spinner` | the spinner alone on a plain ground, a new step at every frame | a list, a cover or a network on its way; only the CPU counts |
 
 The app draws about 11 steps of `spinner` a second: its cost on the board is its frame time
@@ -2279,6 +2331,10 @@ app asks for. `sheet` must hold 40 fps on the board, with a 95th percentile unde
 while a FLAC plays, and is compared with `menu` in the same run. If it does not, the veil is painted
 in a frame of its own, before or after the slide; if that is not enough, the sheet shows without a
 slide.
+
+`power` follows the time, as the app does: a slow frame skips ahead. The number of frames of a wake
+is 400 divided by the mean frame time in ms. Its maximum is likely to be the frame that mixes the
+half-way background, which comes after the movement.
 
 In `uncover`, one frame in 32 mixes a background on the UI thread: read its maximum, not its mean.
 Off-screen, the time of that frame counts the mixing.

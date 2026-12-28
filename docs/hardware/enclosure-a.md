@@ -276,7 +276,7 @@ room of these wires, which starts at Z 96. Above the housing they keep 9.1 mm of
 |---|---|---|
 | Lead of the sensor | its board to the plug, about 15 mm of it before the tape | 150 |
 | Tail | the plug to the housing on the Luckfox | 80 |
-| Gauge, SCL and SDA only | the 2×4 connector of the UPS module to the joint on the tail, 30 mm from the Luckfox | its own wires, cut there |
+| Gauge: SCL, SDA, and GND if it has its own (**to be checked**) | the 2×4 connector of the UPS module to the joints on the tail, 30, 40 and 50 mm from the housing on the Luckfox | its own wires, cut there |
 
 The lead takes 78 mm drawer home and 123 mm with the drawer pulled out by 56 mm, by square corners. The plug is then
 11 mm behind the body.
@@ -294,14 +294,19 @@ to the USB-C.
 | GPIO1_A0 (I2C2_SCL) | SCL of the sensor **and** of the gauge |
 | GPIO1_A1 (I2C2_SDA) | SDA of the sensor **and** of the gauge |
 | GPIO1_B0 | empty |
-| GND | GND of the sensor, and of the gauge if it is there |
+| GND | GND of the sensor; that of the gauge, if it has its own, joins it on the tail |
 
 - This column is on the header where GPIO1_A0 and GPIO1_A1 are printed: the other header of the board also has a
   column along an edge. A dot of paint marks the 3V3 end of the housing too: turned round, it puts VCC of the sensor on
   the GND pin and its GND on 3V3.
-- The Y is made of two joints, SCL and SDA: strip 5 mm of the tail 30 mm from the housing, wrap the wire of the
-  gauge around, solder, one heat-shrink sleeve each, the two joints 10 mm apart. The sleeves go on the two wires
-  of the tail **before** the contacts of the second end are crimped: no sleeve passes a contact.
+- The gauge is already wired to this column. Everything off and the 2×4 connector unplugged, mark its wires, then take
+  their contacts off before the housing goes on. Tape each free end at once: no loose contact stays next to 5V.
+- The Y is made of one joint per wire of the gauge, SCL, SDA, and GND if it has its own: strip 5 mm of the tail 30 mm
+  from the housing, wrap the wire of the gauge around, solder, one heat-shrink sleeve each, the joints 10 mm apart. No
+  contact takes two wires: one alone is easier to crimp. The sleeves go on the wires of the tail **before** the
+  contacts of the second end are crimped: no sleeve passes a contact.
+- If that GND wire is the only one between the module and the Luckfox, it also carries the return of the 5 V: it does
+  not go on the thin tail, and its place is to be settled first.
 - The **5V** pins of the other column are 2.54 mm from 3V3 and SCL. Before the first power-up, with an ohmmeter
   and nothing powered, one probe on the plug of the sensor, the other on the **solder joint of the pin under the
   Luckfox**, which proves the row of the housing: VCC to 3V3, GND to GND, SCL to GPIO1_A0, SDA to GPIO1_A1 beep;
@@ -682,7 +687,7 @@ Parameters are in `hw/cad/params.py`.
    | | same module and tail of the screen as `a-face` | they touch the edge of the window of the body, 1.5 mm around the module |
    | | B3F and D2F: height once soldered; thickness of the strip boards (1.6 mm) | standby cap and snooze pad stand proud, sink or do not click: correct them on `a-standby-cap` and `a-snooze-stop` |
    | | knob: depth of its recess over the encoder nut, and its bore | the knob rubs on its dish or stands high |
-   | | light sensor: height of its slot, 2.6 mm in the first body, sanded by hand to 2.8; 2.95 proposed for the next one, not in the model | the board, 2.62 mm, does not go in its seat |
+   | | light sensor: height of its slot, drawn at 2.6 mm in the first body, sanded by hand to 2.8; 2.95 proposed for the next one, not in the model | the board, 2.62 mm, does not go in its seat |
    | `a-chamber-back` | radiator: its holes (Ø128.7 mm) and its opening (99 mm), from the datasheet: lay the part on them. Nothing else is assumed: any gasket up to 3 mm is covered | the screws miss their inserts, the surround rubs |
    | `a-speaker-ring` | tightened gasket of the speaker (1.5 mm) | the ring stands out more or less than its 2.5 mm, by the difference |
    | | angle of the six holes, once the speaker is screwed down | the screw heads miss their pockets, the ring does not sit flat |

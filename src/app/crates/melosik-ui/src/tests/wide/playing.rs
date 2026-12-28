@@ -253,6 +253,32 @@ fn a_drag_that_ends_on_another_track_seeks_nothing() {
 }
 
 #[test]
+fn a_tap_on_the_bar_of_the_square_seeks_only_in_the_track_it_was_pressed_on() {
+    let tapped = |title: Option<&str>| {
+        let (ui, _, sink) = alarms_with_sink(PLAYING);
+        let size = (720, 720);
+        let screen = Screen { ui, sink, size };
+        assert!(!screen.ui.get_wide());
+        let at = (360.0, WAVE_Y);
+        press(&screen.ui, at);
+        // The bar is told of the finger only 100 ms after it lands.
+        screen.later(Duration::from_millis(200));
+        if let Some(title) = title {
+            let mut track = screen.ui.get_track();
+            track.title = title.into();
+            screen.ui.set_track(track);
+            screen.later(Duration::ZERO);
+        }
+        release(&screen.ui, at);
+        screen.rest();
+        screen
+    };
+    let same = tapped(None);
+    assert!(seeks_to(&same, SECONDS / 2.0), "{:?}", same.asked());
+    assert_eq!(tapped(Some("Next")).asked(), []);
+}
+
+#[test]
 fn a_drag_from_the_bar_of_a_radio_slides_to_the_clock() {
     for size in WIDE {
         let screen = Screen::named("now-radio", size);

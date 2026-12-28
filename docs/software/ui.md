@@ -57,7 +57,7 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   and leads to the same headless run. Stop the app with Ctrl+C.
 - **Screenshots in CI** at several sizes (D-18): 720×720 compared with the reference, 480×480
   and 1080×1080 without overflow, 1280×400 and 800×480 without crashing. 1280×720, 1024×600 and
-  800×480 show the wide form of the pages that have one, and Now playing in its square.
+  800×480 show the wide form of the pages that have one, and the queue in its square.
 
 ### Wide layout
 
@@ -79,9 +79,9 @@ is the only thing the window is told: the models do not know it.
   full-page question takes the whole window, in its own colour.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
-The pages with a wide form: the Clock, Queue, Browse with its lists and "Pick a source", and Alarms.
-Over the pages: the off view, the ringing screen. The grid of Browse stays in its square. The rows
-have one component for both forms and take their width from the page.
+The pages with a wide form: the Clock, Now playing, Queue, Browse with its lists and "Pick a source",
+and Alarms. Over the pages: the off view, the ringing screen. The grid of Browse stays in its square.
+The rows have one component for both forms and take their width from the page.
 
 **Giving a page its wide form**:
 
@@ -103,18 +103,26 @@ snoozed by day, the time, the date and the Stop key take the whole width. When t
 reach, the Clock shows its square composition centered on the width. At night it is the square's too,
 Stop key of a snooze included.
 
+**Now playing**. The cover at the left, asked at the size at which it is drawn: 592, 493 and 395 px on
+heights of 720, 600 and 480. The column at its right holds the texts, the times with the waveform or
+the plain bar between them, and the keys. Only the column and the waveform grow with W. A drag that
+starts on the bar seeks to where the finger lifts, both ends included, and gives up when it lifts above
+or below the bar; one that starts anywhere else slides the page. In the square a drag slides the page
+from the bar too, and only a tap seeks.
+
 Its limits:
 
 - The background image of the Clock is that of the square, stretched over the width: it is blurred, so
   this does not show. But it is scaled where the square copies it, at each full redraw: at every frame
   of a slide and of a cover fade. This cost is not measured on a board with a wide screen.
-- A swipe between the Clock and Now playing may start beside the square of Now playing. Only taps do
-  nothing there.
 - On a height of 600 px the texts take the nearest embedded size below, that of 480, up to a fifth
   smaller than specified. Only the large digits of the time have their own size there
   ([glyph subsets](#glyph-subsets)).
 - The time of the ringing screen keeps the 200 px of the square where SPEC-wide gives 190: no glyphs
   of 190 px are embedded.
+- The cover of Now playing is copied, never scaled, but it has 3.9 times the pixels of the square's:
+  each frame of its fade and of the light under a held cover paints them all. This cost is not measured
+  on a board with a wide screen either.
 
 ## GPU-less rendering rules
 
@@ -322,6 +330,10 @@ taken do exist together, when a track is skipped before the next set is drawn, b
 art thread is waiting then: 4 MiB more, 8 less. `tests/art_memory.rs` holds the 12 MiB of a
 change at 1080 as well as the 32 of a preparation.
 
+These figures are those of a square. On a wide screen 1080 high the cover of Now playing is 888² in
+place of 450²: 1.7 MiB more in each set, 5 MiB more during a change. On one 720 high a set takes
+2.5 MiB, less than that of a square of 1080.
+
 The [wake from the off view](#from-the-off-view-to-the-clock-and-back) mixes a half-way image of its
 own, which the table does not count: a track that changes during its 100 ms holds two of them,
 3.3 MiB more.
@@ -415,9 +427,10 @@ evenly over the track, with the URL and the duration of that track. They come fr
   without a duration, and always when the Playback waveform [setting](#settings-screen) is
   off. It takes the same place and the same touch: a tap seeks to the touched fraction on
   either.
-- 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. A bar shows the mean of the levels
-  from its left edge to the next one, the last bar to the end of the track. They are computed
-  once, when the levels come.
+- 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. In the [wide layout](#wide-layout), as many
+  as the width holds, 48 on 1280×720, 42 on 1024×600 and 39 on 800×480, 14 to 52 high. A bar shows
+  the mean of the levels from its left edge to the next one, the last bar to the end of the track.
+  They are computed once, when the levels come, and again when a change of size changes their number.
 - A bar is played once the progress reaches its left edge: the first one is lit from the start.
 - The waveform takes the number of played bars, not the progress, apart from the texts of the
   page: between two bars, a progress update changes none of its properties.
@@ -2442,9 +2455,9 @@ Scenes (`--scene`, default `all`, one after the other):
 | `power` | the off view turns into the Clock, with its cards and a cover, then back; the views at rest last one frame each | wake and turn off |
 | `spinner` | the spinner alone on a plain ground, a new step at every frame | a list, a cover or a network on its way; only the CPU counts |
 
-At a size of the [wide layout](#wide-layout), two scenes show the wide Clock of the app, and the
-others stay in their square: `slide` moves it to Now playing in its square and back, by the width of
-the screen, and `tick` changes its time at every frame, where the app does it once a minute.
+At a size of the [wide layout](#wide-layout), two scenes show the wide pages of the app, and the
+others stay in their square: `slide` goes from the Clock to Now playing and back, by the width of the
+screen, and `tick` changes its time at every frame, where the app does it once a minute.
 
 The app draws about 11 steps of `spinner` a second: its cost on the board is its frame time
 times 11, not the CPU figure of the run.

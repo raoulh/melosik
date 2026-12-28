@@ -75,9 +75,21 @@ const fn tapped_then_held(x: f32, y: f32) -> Finger {
 }
 
 const PRESSED: &[(&str, &str, Finger)] = &[
-    ("pressed-header", "now-playing", held(660.0, 44.0)),
-    ("pressed-play", "now-playing", held(360.0, 620.0)),
-    ("pressed-skip-key", "now-playing", held(508.0, 650.0)),
+    (
+        "pressed-header",
+        "now-playing",
+        held_wide((660.0, 44.0), (-60.0, 44.0)),
+    ),
+    (
+        "pressed-play",
+        "now-playing",
+        held_wide((360.0, 620.0), (930.0, 620.0)),
+    ),
+    (
+        "pressed-skip-key",
+        "now-playing",
+        held_wide((508.0, 650.0), (1080.0, 620.0)),
+    ),
     (
         "pressed-card",
         "clock-day",
@@ -109,7 +121,11 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         "sheet-unreachable",
         held(360.0, 636.0),
     ),
-    ("pressed-now-block", "now-playing", held(360.0, 250.0)),
+    (
+        "pressed-now-block",
+        "now-playing",
+        held_wide((360.0, 250.0), (320.0, 400.0)),
+    ),
     ("pressed-pick-row", "pick-favorites", held(360.0, 459.0)),
     ("pressed-queue-row", "queue", held(360.0, 355.0)),
     ("pressed-alarm-row", "alarms-six", held(360.0, 285.0)),
@@ -201,7 +217,11 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         held(648.0, 496.0),
     ),
     ("pressed-keyboard-eye", "password-masked", held(660.0, 44.0)),
-    ("pressed-pill", "now-playing", held(360.0, 44.0)),
+    (
+        "pressed-pill",
+        "now-playing",
+        held_wide((360.0, 44.0), (620.0, 44.0)),
+    ),
     ("pressed-mode", "playback-sheet", held(360.0, 528.0)),
     ("pressed-queue-mode", "queue", held(188.0, 144.0)),
     ("pressed-queue-mode-on", "queue-modes", held(188.0, 144.0)),

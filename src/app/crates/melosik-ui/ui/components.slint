@@ -1453,9 +1453,11 @@ component WaveBar inherits Rectangle {
     in property <float> level;
     in property <float> from;
     in property <float> rise;
+    in property <length> low;
+    in property <length> high;
     width: Theme.pl-wave-bar;
-    height: Theme.pl-wave-min
-        + (root.from + (root.level - root.from) * root.rise) * (Theme.pl-wave-max - Theme.pl-wave-min);
+    height: root.low
+        + (root.from + (root.level - root.from) * root.rise) * (root.high - root.low);
     border-radius: self.width / 2;
 }
 
@@ -1472,6 +1474,8 @@ component Waveform inherits Rectangle {
     in property <bool> shown;
     in property <float> rise;
     in property <int> played;
+    in property <length> low;
+    in property <length> high;
     property <int> count: root.shown ? root.heights.length : root.from.length;
     property <int> reached: clamp(root.played, 0, root.count);
     Hairline {
@@ -1484,6 +1488,8 @@ component Waveform inherits Rectangle {
         level: root.shown ? root.heights[index] : 0;
         from: root.from[index];
         rise: root.rise;
+        low: root.low;
+        high: root.high;
         background: Theme.wave-on;
     }
     for left in root.count - root.reached: WaveBar {
@@ -1493,6 +1499,8 @@ component Waveform inherits Rectangle {
         level: root.shown ? root.heights[self.index] : 0;
         from: root.from[self.index];
         rise: root.rise;
+        low: root.low;
+        high: root.high;
         background: Theme.wave-off;
     }
 }
@@ -1534,6 +1542,11 @@ export component SeekBar inherits Rectangle {
     in property <bool> wave-was-shown;
     in property <[float]> from;
     in property <float> rise: 1;
+    // The heights of the shortest and of the tallest bar.
+    in property <length> low: Theme.pl-wave-min;
+    in property <length> high: Theme.pl-wave-max;
+    // A drag seeks to where the finger lifts, past the ends too; otherwise only a tap seeks.
+    in property <bool> drags;
     callback seek(float);
     property <float> bars: (root.wave-was-shown ? 1 - root.rise : 0)
         + (root.wave-shown ? root.rise : 0);
@@ -1541,7 +1554,16 @@ export component SeekBar inherits Rectangle {
     min-height: Theme.touch;
     TouchArea {
         clicked => {
-            root.seek(self.pressed-x / self.width);
+            if (!root.drags) {
+                root.seek(self.pressed-x / self.width);
+            }
+        }
+        pointer-event(event) => {
+            if (root.drags && event.kind == PointerEventKind.up
+                    && event.button == PointerEventButton.left
+                    && self.mouse-y >= 0 && self.mouse-y <= self.height) {
+                root.seek(clamp(self.mouse-x / self.width, 0, 1));
+            }
         }
     }
     if root.wave-shown || root.wave-was-shown: Waveform {
@@ -1553,6 +1575,8 @@ export component SeekBar inherits Rectangle {
         shown: root.wave-shown;
         rise: root.rise;
         played: root.played;
+        low: root.low;
+        high: root.high;
     }
     if root.bars < 1: PlainBar {
         width: parent.width;

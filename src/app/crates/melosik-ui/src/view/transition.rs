@@ -2,9 +2,11 @@
 
 use std::time::Duration;
 
+use melosik_core::NowPlaying;
+
 use super::Model;
 use crate::transition::{Motion, WaveView};
-use crate::waveform::{self, Bars};
+use crate::waveform::{Bars, Played, Span};
 
 impl Model {
     /// Without it every change of track is immediate.
@@ -25,19 +27,19 @@ impl Model {
         self.waveform.as_ref().filter(|bars| bars.key.is_of(track))
     }
 
-    pub(super) fn bars_played(&self, at: Duration) -> i32 {
-        let Some(now) = &self.now else { return 0 };
-        let Some(track) = &now.track else { return 0 };
-        track
-            .duration
-            .filter(|total| !total.is_zero())
-            .map_or(0, |total| {
-                waveform::played(self.elapsed(now, track, at), total)
+    pub(super) fn played(&self, at: Duration) -> Played {
+        let track = |now: &NowPlaying| {
+            let track = now.track.as_ref()?;
+            Some(Played {
+                elapsed: self.elapsed(now, track, at),
+                total: track.duration?,
             })
+        };
+        self.now.as_ref().and_then(track).unwrap_or_default()
     }
 
-    pub(crate) fn wave_view(&self, at: Duration) -> WaveView {
+    pub(crate) fn wave_view(&self, span: Span, at: Duration) -> WaveView {
         self.transition
-            .wave(self.current_bars(), self.bars_played(at), at)
+            .wave(self.current_bars(), self.played(at), span, at)
     }
 }

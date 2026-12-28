@@ -713,8 +713,11 @@ export component AppWindow inherits Window {
     }
     // The pages that have a wide form. The others are drawn in the square.
     public pure function has-wide(page: Page) -> bool {
-        page == Page.clock || page == Page.browse || page == Page.queue || page == Page.alarms
+        page == Page.clock || page == Page.now-playing || page == Page.browse
+            || page == Page.queue || page == Page.alarms
     }
+    // How many bars of the waveform would start in its width.
+    out property <float> wave-pitches: playing-page.bar-w / Theme.pl-wave-pitch;
     pure function w-of(page: Page) -> length {
         root.wide && root.has-wide(page) ? root.view-w : root.side
     }
@@ -769,7 +772,8 @@ export component AppWindow inherits Window {
             // Page slide: both pages are opaque, only whole pages move.
             SwipeGestureHandler {
                 handle-swipe-left: root.page == Page.clock;
-                handle-swipe-right: root.page == Page.now-playing && !root.sheet-open;
+                handle-swipe-right: root.page == Page.now-playing && !root.sheet-open
+                    && !playing-page.seeks-at(self.pressed-position.x, self.pressed-position.y);
                 swiped => {
                     root.slide(self.current-position.x < self.pressed-position.x
                         ? Page.now-playing : Page.clock);
@@ -809,10 +813,10 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    NowPlayingPage {
+                    playing-page := NowPlayingPage {
                         visible: root.seen(Page.now-playing);
                         x: root.x-of(Page.now-playing);
-                        width: root.side;
+                        width: root.w-of(Page.now-playing);
                         height: root.side;
                         data: root.now;
                         track: root.track;

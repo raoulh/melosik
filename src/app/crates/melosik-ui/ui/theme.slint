@@ -166,7 +166,7 @@ export global Theme {
     out property <length> pl-bar-w: 496px * scale;
     out property <length> pl-track-h: 8px * scale;
     out property <length> pl-knob: 28px * scale;
-    // waveform.rs counts the bars from the ratio of the pitch to pl-bar-w.
+    // waveform.rs counts the bars from the ratio of the bar to the pitch.
     out property <length> pl-wave-pitch: 9px * scale;
     out property <length> pl-wave-bar: 6px * scale;
     out property <length> pl-wave-min: 10px * scale;
@@ -176,6 +176,14 @@ export global Theme {
     out property <length> pl-ctl-y: 576px * scale;
     out property <length> pl-disc-x: 300px * scale;
     out property <length> pl-disc-y: 560px * scale;
+    // Now playing on a wide screen: the cover on the left, a column with the rest on its right.
+    out property <length> pl-wide-cover: 592px * scale;
+    out property <length> pl-wide-x: 648px * scale;
+    out property <length> pl-wide-title-y: 128px * scale;
+    out property <length> pl-wide-artist-y: 220px * scale;
+    out property <length> pl-wide-album-y: 304px * scale;
+    out property <length> pl-wide-wave-min: 14px * scale;
+    out property <length> pl-wide-wave-max: 52px * scale;
     out property <length> ovl-y: 548px * scale;
     out property <length> ovl-w: 672px * scale;
     out property <length> vol-y: 4px * scale;

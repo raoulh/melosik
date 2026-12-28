@@ -160,9 +160,8 @@ pub const SIZES: [(u32, u32); 5] = [
 /// Added for the pages that have a wide form.
 pub const WIDE_SIZES: [(u32, u32); 2] = [(1280, 720), (1024, 600)];
 
-/// The page drawn in its square at the wide sizes too, for all those without a wide form, and
-/// a banner over it.
-const IN_ITS_SQUARE: [&str; 2] = ["now-playing", "track-error-now"];
+/// The page drawn in its square at the wide sizes too, for all those without a wide form.
+const IN_ITS_SQUARE: &str = "settings";
 
 #[derive(Clone)]
 pub struct Scene {
@@ -238,7 +237,7 @@ impl Scene {
             // Whatever its page, a ringing alarm takes the whole screen.
             _ if ui.invoke_has_wide(page)
                 || self.name.starts_with("ringing")
-                || IN_ITS_SQUARE.contains(&self.name) =>
+                || self.name == IN_ITS_SQUARE =>
             {
                 every.collect()
             }

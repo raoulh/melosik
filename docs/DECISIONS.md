@@ -4,6 +4,15 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-60 — A missing sound card holds the music, ten seconds at most (2026-12-29): decided
+When the audio device cannot be opened or goes away, the player keeps the track and tells LMS nothing,
+as squeezelite does. After ten seconds the app asks LMS to pause, and says on the screen that the
+sound output is not found. In a sync group there is no pause, and a ring is never paused.
+
+Reason: until now the player answered that it could not play, so LMS skipped through the whole queue,
+the one of the other rooms of the group included. The limit is there so that a card plugged back
+hours later does not start the music by itself. Task: SQ-185.
+
 ## D-57 — The board image carries the firmware of the bridge (2026-12-27): decided
 The firmware of the RP2040 travels in the board image with its version, and the Luckfox flashes it
 over USB when the bridge does not run that one, a way back by RAUC included. Reason: asked by the

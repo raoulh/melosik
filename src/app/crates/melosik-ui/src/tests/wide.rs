@@ -559,6 +559,20 @@ fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
     }
 }
 
+#[test]
+fn the_keyboard_hides_the_wide_page_it_is_opened_for() {
+    for size in WIDE {
+        for name in ["name-fr", "server-entry", "network-password"] {
+            let screen = Screen::named(name, size);
+            assert!(screen.ui.get_keyboard().open, "{name}");
+            let base = screen.ui.global::<Theme>().get_base().to_argb_u8();
+            let base = Rgb8Pixel::new(base.red, base.green, base.blue);
+            let beside = screen.beside(&screen.rest());
+            assert!(beside.iter().all(|p| *p == base), "{name} {size:?}");
+        }
+    }
+}
+
 /// Snooze then Stop: the left and the top, the width of both being that of the screen less 48,
 /// and the height.
 const RING_KEYS: [(f32, f32, UiCommand); 2] = [
@@ -791,6 +805,23 @@ fn the_low_battery_keeps_the_whole_width_while_the_menu_closes() {
         ] {
             let found = changed(&low.3, &below(size, a), &below(size, b));
             assert_place(found, place, &format!("{what} {size:?}"));
+        }
+    }
+}
+
+#[test]
+fn the_low_battery_is_as_wide_as_the_page_it_covers() {
+    for size in WIDE {
+        for name in ["pick-source", "settings"] {
+            let [low, bare] = [Some(crate::scenes::battery::LOW), None].map(|battery| {
+                let mut scene = scene_named(name);
+                scene.model.apply(&UiUpdate::Battery(battery), scene.at);
+                let screen = Screen::on(scene, size);
+                (screen.rest(), screen)
+            });
+            let place = [24.0, 624.0, low.1.width() - 24.0, 704.0];
+            let found = changed(&low.1, &below(size, &bare.0), &below(size, &low.0));
+            assert_place(found, place, &format!("{name} {size:?}"));
         }
     }
 }

@@ -5,6 +5,7 @@ mod banner;
 pub(crate) mod battery;
 mod brightness;
 pub mod browse;
+pub(crate) mod date_time;
 mod keyboard;
 mod menu;
 pub mod modes;
@@ -193,6 +194,7 @@ pub struct Scene {
     pub server_text: Option<crate::ServerData>,
     pub network_text: Option<crate::NetworkData>,
     pub clock_text: Option<crate::ClockData>,
+    pub date_time_text: Option<crate::DateTimeData>,
     /// A frame of a change of track, over the final state of the model.
     pub midway: Option<transition::Midway>,
     pub finger: Option<pressed::Finger>,
@@ -232,6 +234,7 @@ fn wall() -> WallClock {
         weekday: 0,
         day: 30,
         month: 11,
+        year: 2026,
         hour: 6,
         minute: 42,
     }
@@ -375,6 +378,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         server_text: None,
         network_text: None,
         clock_text: None,
+        date_time_text: None,
         midway: None,
         finger: None,
         modes: None,
@@ -1113,6 +1117,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(playlist::all());
     scenes.extend(server::all());
     scenes.extend(network::all());
+    scenes.extend(date_time::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(search::all(playing));
     scenes.extend(pick_scenes(&|lang| editing(lang, connected())));

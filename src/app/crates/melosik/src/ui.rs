@@ -111,6 +111,7 @@ pub fn wall_clock(now: &jiff::Zoned) -> WallClock {
         weekday: now.weekday().to_monday_zero_offset() as u8,
         day: now.day() as u8,
         month: now.month() as u8,
+        year: now.year(),
         hour: now.hour() as u8,
         minute: now.minute() as u8,
     }

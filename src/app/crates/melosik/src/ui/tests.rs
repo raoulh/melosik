@@ -124,8 +124,8 @@ fn wall_clock_counts_weekdays_from_monday() {
     let monday: jiff::Zoned = "2026-11-30T06:42:00[UTC]".parse().unwrap();
     let w = wall_clock(&monday);
     assert_eq!(
-        (w.weekday, w.day, w.month, w.hour, w.minute),
-        (0, 30, 11, 6, 42)
+        (w.weekday, w.day, w.month, w.year, w.hour, w.minute),
+        (0, 30, 11, 2026, 6, 42)
     );
     let sunday: jiff::Zoned = "2026-12-06T23:05:00[UTC]".parse().unwrap();
     assert_eq!(wall_clock(&sunday).weekday, 6);

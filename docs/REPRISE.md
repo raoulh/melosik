@@ -18,11 +18,11 @@ State as of 2026-12-28.
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on the battery module since 2026-12-27, its PoE module removed: a powered
   USB-C takes the only USB controller from the bridge.
-  It runs a bench image with the works of PR #120, `0.1906.0`, on slot A; slot B keeps `0.1850.0`
-  (main after SQ-118), as a way back. Several starts from power off by the human with
-  `0.1640.0`: the screen lights up and the touch works each time. The input of the two top buttons
-  is not wired there and sends presses by itself: a bench image leaves `[inputs.snooze]` and
-  `[inputs.standby]` out of the config, until the buttons are wired to the bridge.
+  It runs `0.2085.0` (main after the search, SQ-121) on slot B since 2026-12-28, confirmed; slot A
+  keeps `0.1906.0` as a way back. The human validated on it the menu of six tiles, the brightness,
+  the night, the search with TuneIn, the off view and the sound. Its first start wrote the firmware of the
+  bridge over USB, at the first try and in half a second. Two defects of the battery, for SQ-164: 90 %
+  shown right after a full charge, and the icon for eleven seconds at each start on mains.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -257,7 +257,7 @@ State as of 2026-12-28.
   on `main` (SQ-160, D-58): 8 minutes on the PC, 28 with the LMS bench:
   [rules/merge.md](rules/merge.md).
   The board image carries the firmware of the bridge and writes it at the start when it differs
-  (SQ-158, D-57); never run on a board yet:
+  (SQ-158, D-57), proven on the board except a power cut during the writing:
   [software/system.md](software/system.md#bridge-firmware).
   An input unplugged and plugged back is heard again within about 2 s (SQ-161):
   [software/config.md](software/config.md).
@@ -269,6 +269,8 @@ State as of 2026-12-28.
   sensor, the hours or the mode, the theme: [software/ui.md](software/ui.md).
   Browse searches the library and the menus of LMS (SQ-121): a page with the last five searches, one
   row per category as its count comes: [software/ui.md](software/ui.md).
+  The time zone, the network time and the clock are set from the screen (SQ-142), when the config
+  gives a clock command: [software/ui.md](software/ui.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -467,7 +469,7 @@ State as of 2026-12-28.
   loud music on battery.
 - SQ-141: the steps of `scratch/SQ-141/notes.md`: About, QR code, long licence texts.
 - SQ-143: the steps of `scratch/SQ-143/notes.md`: touch while off, turn-off after the delay, alarm.
-- SQ-144: the steps of `scratch/SQ-144/notes.md`, with a test LMS.
+- SQ-144: the off view at night and the delay (`scratch/SQ-144/notes.md`).
 - SQ-139: the steps of `scratch/SQ-139/notes.md`: zone, clock moved past an alarm and back.
 - SQ-154: flash the bridge, then "Supplies in any order" of
   [src/bridge/README.md](../src/bridge/README.md), before the radio is closed.
@@ -479,12 +481,10 @@ State as of 2026-12-28.
   minute.
 - SQ-157: solder the header (`scratch/SQ-157/header.md`), then the PC protocol of
   [src/bridge/README.md](../src/bridge/README.md) and the board steps of `scratch/SQ-157/notes.md`.
-- SQ-158: the bench protocol of `scratch/SQ-158/notes.md`, before the drawer is closed for good.
-- SQ-148: the checks of `scratch/SQ-148/notes.md`, on the battery module.
-- SQ-149: the checks of `scratch/SQ-149/notes.md`, the time of the opening of the menu first.
-- SQ-147: the checks of `scratch/SQ-147/notes.md`, the light under the finger first.
-- SQ-121: the checks of `scratch/SQ-121/notes.md`, TuneIn and the services first: the bench has no
-  internet.
+- SQ-158: the power cut during the writing and the bridge unplugged at start, before the drawer is
+  closed for good.
+- SQ-148: the low battery banner, at the end of the discharge that SQ-164 needs.
+- SQ-142: zone, network time and clock set from the screen, steps of `scratch/SQ-142/notes.md`.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -633,7 +633,8 @@ State as of 2026-12-28.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: date and time (SQ-142), the off view that turns into the Clock (SQ-145).
+- Code, in progress: the off view that turns into the Clock (SQ-145), the scale of the battery
+  (SQ-164).
 - Code of the rounds 11 to 14, still to start: the time formats.
 - Code of the rounds 12 to 18: the wide layouts, in the order of the last table of
   [SPEC-wide.md](design/ui/SPEC-wide.md).

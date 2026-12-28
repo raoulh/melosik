@@ -38,6 +38,7 @@ pub mod ui;
 pub mod watchdog;
 pub mod waveforms;
 pub mod zone;
+pub mod zone_list;
 
 use std::fmt::Debug;
 use std::io;

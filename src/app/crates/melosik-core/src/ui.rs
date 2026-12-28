@@ -1,10 +1,11 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::{
     About, ClockCommand, ClockSettings, ConnectionState, IdleDelay, LmsAlarm, LmsAnswer,
     LmsRequest, MenuPage, NetworkCommand, NetworkView, NextAlarm, NightMode, NightNow, NowPlaying,
     QueuePage, RecentSearch, ServerCommand, ServerView, SnoozeEnd, Ticket, Waveform, WaveformKey,
-    Words,
+    Words, ZoneList,
 };
 
 /// An alarm that rings, snoozes aside.
@@ -257,6 +258,8 @@ pub enum UiUpdate {
     Networks(NetworkView),
     /// The time settings of the device; `None` when it has none to change.
     Clock(Option<ClockSettings>),
+    /// Posted once, when a page first needs it.
+    Zones(Arc<ZoneList>),
     Server(ServerView),
     /// The player moves to another server: what the last one gave is not valid any more. State
     /// with an update of its own is posted apart.

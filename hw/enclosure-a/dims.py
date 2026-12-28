@@ -61,9 +61,9 @@ CHAMBER = dict(x0=E, x1=DIV_X[0], y1=122.0, z0=E, z1=117.0, n0=E)
 # Steel button head screws, ISO 7380-1 M3: largest head. They hold the ring by its magnets, so they
 # must be magnetic: not stainless A2.
 SPK_HEAD = dict(d=5.7, k=1.65)
-# n1: back, on the flange of the speaker. inner: 1 mm around a surround of 79, which holds the real one,
-# confirmed to fit in it; its exact diameter is not known. flat: the front stays flat down to
-# there, over the whole of the magnets, which show through a thinner cover.
+# n1: back, on the flange of the speaker. inner: 1 mm around a surround of 79, see "Clearances read by plan.py" of
+# docs/hardware/enclosure-a.md. flat: inner edge of the magnet holes, MAGNET_BOLT - MAGNET_HOLE["d"] of
+# hw/cad/params.py, which imports this file; the magnets show through a thinner cover.
 RING = dict(outer=104.0, inner=81.0, flat=86.8, proud=2.5, n1=-4.5)
 MAGNET = dict(d=6.0, t=2.0)
 

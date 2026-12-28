@@ -84,11 +84,12 @@ height, less air would pass there than through the slots.
 Two gaps are under 1 mm on purpose, where the drawer holds a board: 0.40 mm in height in the slit of the
 UPS module, 0.40 mm between the lip of tray 1 and the board of the amp.
 
-Surround of the speaker / opening of the ring (Ø81): at least 1 mm all around, not checked by plan.py. The
-surround fits within **Ø79**, the largest that keeps 1 mm (confirmed by the human, 2026-12-28). Its exact
+Surround of the speaker / opening of the ring (Ø81): 1 mm all around with the ring centred, 0.6 mm on one side
+at worst, since only its magnets hold it and it has 0.4 mm of play in the face. Not checked by plan.py. This
+is for a surround of **Ø79**: the real one fits within it (confirmed by the human, 2026-12-28). Its exact
 diameter was not given and is not in the datasheet: about Ø75.4, and about 2.9 mm in front of the
-flange, are read on its drawing scaled on the Ø98 flange, which would leave about 2.8 mm. The cone moves
-along its axis, so 4 mm out it keeps this distance.
+flange, are read on its drawing scaled on the Ø98 flange, which would leave about 2.8 mm, centred. The cone
+moves along its axis, so 4 mm out it keeps this distance.
 
 The USB-A and RJ45 ports of the Luckfox stop 0.2 to 0.4 mm in front of the drawer plate. This is not
 one of the clearances above. The RJ45 faces its opening, 1 mm larger all around. The USB-A faces a
@@ -612,12 +613,10 @@ Parameters are in `hw/cad/params.py`.
    | `a-chamber-back` | radiator: its holes (Ø128.7 mm) and its opening (99 mm), from the datasheet: lay the part on them. Nothing else is assumed: any gasket up to 3 mm is covered | the screws miss their inserts, the surround rubs |
    | `a-speaker-ring` | tightened gasket of the speaker (1.5 mm) | the ring stands out more or less than its 2.5 mm, by the difference |
    | | angle of the six holes, once the speaker is screwed down | the screw heads miss their pockets, the ring does not sit flat |
-   | | rest position of the cone | the cone, 4 mm out, comes nearer the ring |
+   | | rest position of the cone | 4 mm out, the surround stands more or less in front of the ring, about 0.9 mm from the drawing of the datasheet: harmless, it keeps its distance to the ring |
    | `a-snooze-stop` | D2F: height once soldered (7.0 mm, ±0.3 in its datasheet) | beyond that tolerance: 0.10 mm higher, a switch stays pressed; 0.18 mm lower, the pad stops before the click |
    | `a-snooze-pad` | same D2F height; strength of the flexed leaves, on the test piece | the pad does not come back, or a leaf cracks |
-   | `a-standby-cap` | B3F: height once soldered (7.3 mm, datasheet), total travel (1.0 mm, not published) |
-   the cap stands proud or sinks by as much, to be corrected on the cap; a longer travel uses up its 2.00 mm
-   to the case of the switch |
+   | `a-standby-cap` | B3F: height once soldered (7.3 mm, datasheet), total travel (1.0 mm, not published) | the cap stands proud or sinks by as much, to be corrected on the cap; a longer travel uses up its 2.00 mm to the case of the switch |
    | `a-plinth` | nothing assumed in its shape. The feet set the air under it: height (5 mm, 4.6 at least), diameter (20.6 mm) | lower, less air than through the slots; wider, they pass the edge, 1.04 mm away |
    | `a-rear-cap` | radiator: depth, height of its surround (1 mm); its tightened gasket (1.5 mm) | the radiator hits the cap: 1.50 mm left at full travel |
    | | thickness of its flange, its real travel | the same 1.50 mm |
@@ -649,7 +648,7 @@ Parameters are in `hw/cad/params.py`.
 | Plug of the buttons and of the encoder, drawer fully out | goes on with a finger under the bridge board, the wires do not pull |
 | Wires of the buttons, drawer in, seen from the rear opening | right of the snooze circuit, above the Luckfox; none under a screw head, none on the edge of the drawer |
 | Radiator pushed by hand to 9 mm, both ways | touches nothing, 1.50 mm left to the rear cap |
-| Speaker cone pushed out 4 mm | stays inside the ring, the surround touches nothing: at least 1 mm all around |
+| Speaker cone pushed out 4 mm, the ring pushed to each side of its play | the surround touches nothing: 1 mm all around with the ring centred, 0.6 mm at worst. It may stand about 0.9 mm in front of the ring, which is harmless |
 | Snooze pad pressed at its centre and at both ends | both switches click before the stop |
 | Ribbon path, drawer in | no crease, no pull on the connectors, its loop does not touch the amp |
 | RJ45 plug through its opening | goes fully in and locks |
@@ -794,7 +793,7 @@ Drawn on 2026-12-28 from the first print of the speaker ring:
 
 - **Opening of the ring**: Ø81 instead of Ø83. The wall in front of each screw head goes from 0.4 to
   1.4 mm. A wall of one line tore and left a notch on the inner edge. `hw_cad` now fails under
-  1.2 mm around these pockets.
+  1.2 mm around these pockets, and under 2.0 mm in front of the magnets.
 - **Front of the ring**: flat down to Ø86.8, then a chamfer of 2.9 × 2.4 mm to the opening. The former
   hollow started over the magnets and left 0.7 to 2.0 mm of plastic in front of them, so they showed as
   grey marks. They now have 2.0 mm everywhere, for the same thickness and the same pull. More plastic
@@ -806,8 +805,8 @@ Drawn on 2026-12-28 from the first print of the speaker ring:
   (Bambu Studio, 0.20 mm, H2D, read 2026-12-28).
 - **Magnets of the ring**: 2.0 mm of white PLA may still let a dark magnet show. Before gluing, put a
   white dot at the bottom of each hole: two thin coats of white paint, or a disc of white paper of
-  Ø6 mm, 0.1 mm thick at most. The magnet is 2.0 mm thick in a hole of 2.05 mm, and 0.3 mm
-  from the head of its screw: with the paper it stands out by 0.05 mm and keeps 0.25 mm. Neither is tried yet.
+  Ø6 mm, 0.1 mm thick at most. The magnet is 2.0 mm thick in a hole of 2.05 mm. At the
+  bottom of it, it is 0.35 mm from the head of its screw: with the paper it stands out by 0.05 mm and keeps 0.25 mm. Neither is tried yet.
 
 Decided (D-47), and drawn:
 

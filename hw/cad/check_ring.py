@@ -4,6 +4,7 @@ from front import SPK_AT
 from shapes import *  # noqa: F403
 
 RING_WALL = 1.2  # three lines of a 0.4 mm nozzle: with fewer the pockets print open
+RING_COVER = 2.0  # a dark magnet shows through a thinner front
 
 
 def check_ring(report, parts):
@@ -24,3 +25,9 @@ def check_ring(report, parts):
         wall = min(pocket.distance_to(space) for pocket in pockets)
         report.add(wall >= RING_WALL - 1e-6,
                    f"ring, wall between its pockets and its {label}: {wall:.2f} mm (minimum {RING_WALL:g})")
+    covers = []
+    for at in around_speaker(MAGNET_BOLT, SPK_SCREWS):
+        space = outside & face_cyl(*at, MAGNET_HOLE["d"], front - 10, back)
+        covers.append(min(pocket.distance_to(space) for pocket in pockets))
+    report.add(min(covers) >= RING_COVER - 1e-6,
+               f"ring, front over its magnets: {min(covers):.2f} mm (minimum {RING_COVER:g})")

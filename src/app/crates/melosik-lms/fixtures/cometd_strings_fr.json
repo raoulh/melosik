@@ -1,0 +1,15 @@
+[
+ {
+  "channel": "/b4cd6ad8/slim/strings",
+  "id": 3,
+  "data": {
+   "PROBLEM_OPENING": "Problème : impossible d'ouvrir le fichier :",
+   "PROBLEM_CONVERT_FILE": "Problème : impossible de lire le type de fichier pour :",
+   "PROBLEM_DRM": "",
+   "PROBLEM_OPENING_REMOTE_URL": "Erreur : impossible d'ouvrir l'URL distante",
+   "RETRY_LIMIT_EXCEEDED": "Echec des tentatives de connexion",
+   "PROBLEM_CONVERT_STREAM": "Problème : impossible de convertir le flux :",
+   "PROBLEM_CONNECTING": "Problème : impossible de joindre le serveur :"
+  }
+ }
+]

@@ -1,0 +1,21 @@
+[
+ {
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01",
+  "data": {
+   "display": {
+    "icon-id": 0,
+    "text": [
+     "Problem: Unable to play file type for:",
+     "Track 2"
+    ],
+    "duration": 5000,
+    "type": "popupplay"
+   },
+   "type": "showbriefly"
+  },
+  "id": "4",
+  "ext": {
+   "priority": ""
+  }
+ }
+]

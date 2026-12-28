@@ -4,6 +4,15 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-61 — The knob sets the volume of a ring, never under 10 % (2026-12-29): decided
+While an alarm rings, the knob moves the volume of what is heard, the stream of LMS or the built-in
+sound, and works without a server. The choice holds for this ring and the ones after its snoozes; the
+volume saved in the alarm stays. It never goes under 10 %, like the volume set on the screen (D-48).
+
+Reason: the built-in sound covers a silent server at the volume of the alarm, and nothing on the
+device could change it. A knob turned to zero by a sleeper would be a missed alarm (D-55). Task:
+SQ-186.
+
 ## D-57 — The board image carries the firmware of the bridge (2026-12-27): decided
 The firmware of the RP2040 travels in the board image with its version, and the Luckfox flashes it
 over USB when the bridge does not run that one, a way back by RAUC included. Reason: asked by the

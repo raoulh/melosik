@@ -1,11 +1,32 @@
 #!/bin/sh
-# Ethernet over DHCP; udhcpc keeps retrying in the background until a cable is plugged.
+# Ethernet over DHCP, while a cable is plugged.
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+WATCH=$ROOT/usr/libexec/melosik/cable-watch
+WATCHER=$ROOT/run/cable-watch.eth0.pid
+
+watching() { start-stop-daemon -K -q -t -p "$WATCHER" -n cable-watch; }
+watch() {
+	watching && return
+	"$WATCH" eth0 </dev/null >/dev/null 2>&1 &
+	echo $! >"$WATCHER"
+}
+
 case "$1" in
 	start)
 		ip link set lo up
 		ip link set eth0 up 2>/dev/null &&
-			start-stop-daemon -S -q -b -m -p /run/udhcpc.eth0.pid -x /sbin/udhcpc -- -f -S -i eth0
+			watch
 		;;
-	stop) start-stop-daemon -K -q -p /run/udhcpc.eth0.pid ;;
+	stop)
+		# First, and gone: it would start the client again.
+		start-stop-daemon -K -q -p "$WATCHER" -n cable-watch
+		i=0
+		while watching && [ $i -lt 25 ]; do
+			sleep 0.2
+			i=$((i + 1))
+		done
+		start-stop-daemon -K -q -p "$ROOT/run/udhcpc.eth0.pid" -x /sbin/udhcpc
+		;;
 	*) echo "usage: $0 start|stop"; exit 1 ;;
 esac

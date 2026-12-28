@@ -91,7 +91,7 @@ fn capture_writes_a_png_of_the_requested_size() {
 }
 
 #[test]
-fn the_wide_clock_is_redrawn_at_every_frame() {
+fn tick_and_slide_run_to_their_end_at_a_wide_size() {
     for scene in ["tick", "slide"] {
         let csv = temp_path(&format!("wide-{scene}.csv"));
         let status = Command::new(env!("CARGO_BIN_EXE_melosik-bench"))

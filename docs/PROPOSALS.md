@@ -3,6 +3,21 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-14 — Stale instructions after D-56 and D-58, hook false positives    state: proposed
+- Repository: melosik (`CLAUDE.md`, `.claude/skills/luckfox-bsp/SKILL.md`, `bin/verify`),
+  claude-config (hook `subagent_sandbox`)
+- Revealed by: SQ-157, SQ-158 and SQ-160, orchestrator, 2026-12-28
+- Gap: the skill `luckfox-bsp` still describes the buttons and the encoder on the Luckfox
+  (`gpio-keys`, `rotary-encoder`, 3.3 kΩ pull-ups); they are on the RP2040 of the bridge (D-56).
+  `CLAUDE.md` asks for "a green CI" where the rule is a green `merge-gate`, given by the PC or by
+  GitHub (D-58). The hook takes a read-only command that names `bin/verify` (`git diff`, `grep`)
+  for a launch and refuses it: seen in five tasks. `bin/verify` killed hard leaves its lock folder,
+  and the next run says "already running".
+- Proposal: bring the skill and the line of `CLAUDE.md` to the decisions; let the hook pass a
+  command that only reads; `bin/verify` writes its process id in the lock and takes over a lock
+  whose process is gone.
+- Impact: no task blocked. An agent on the board config could wire the buttons to the wrong board.
+
 ## P-13 — The PC of the human verifies, GitHub accepts its result    state: approved 2026-12-27
 - Repository: melosik (`bin/verify`, `.github/workflows/verify.yml`, `docs/rules/`), and the
   protection of `main` on GitHub

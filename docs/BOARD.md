@@ -108,7 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-161](tasks/SQ-161.md) | An input that comes back is heard at once | in progress | — | implementer-light | reviewer | 🔨 | the Snooze button may stay deaf up to 30 s after the bridge came back |
+| [SQ-161](tasks/SQ-161.md) | An input that comes back is heard at once | merged (PR #126) | — | implementer-light | reviewer | ⏸ | human: the checks of `scratch/SQ-161/notes.md`, with the buttons wired to the bridge |
 | [SQ-158](tasks/SQ-158.md) | The board image carries and flashes the bridge firmware | merged (PR #122) | SQ-154 | implementer | reviewer, embedded-reviewer | ⏸ | human: the bench protocol of `scratch/SQ-158/notes.md` with the amp on its lab supply, before the drawer is closed for good; the driving session prepares its files |
 | [SQ-156](tasks/SQ-156.md) | Rear cap: a rounded edge that prints flat, without supports | merged (PR #121) | — | hw-designer | hw-reviewer | ⏸ | human: judge `scratch/SQ-156/capot-avant-apres.png`, print `scratch/SQ-111/print-1/4-capot-arriere-v2.3mf` flat without supports, look at the edge and at the joint |
 | [SQ-154](tasks/SQ-154.md) | The bridge drives no line into an amp that has no supply | merged (PR #118) | - | implementer | embedded-reviewer, reviewer | ⏸ | human: bench protocol "Supplies in any order" of `src/bridge/README.md`, with the amp (`scratch/SQ-154/notes.md`) |
@@ -1126,6 +1126,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `S98bridge` stops the tool after 75 s, 3.5 s above its longest run: 85 s would leave a margin,
     to decide with the write time measured on the board;
   - the version of the bridge firmware on the About page.
+- Inputs that come back, left out of SQ-161 (`scratch/SQ-161/review-code-1-8918413.md`):
+  - a device back without the key of the config is tried again for ever and says so at debug only:
+    log it once at warn (`melosik/src/reopen.rs`);
+  - a device that lives a little over 2 s logs a `lost`/`back` pair each time: rate-limit it if logs
+    ever go to `/data`.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -1194,8 +1199,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the glyph test rebuilds its `distinct` set on every pass of its loop (`text.rs`).
   - the binary pushes one UI update a second even when nothing changed, and sees a resize up
     to a second later: measure the idle CPU on the board (`scratch/SQ-47/notes.md`);
-  - `reopen.rs` logs a warn on every loss of a device: rate-limit it if logs ever go to
-    `/data`.
 - Bridge firmware, after the bench run (`src/bridge/README.md`): TAS5756M standby around 0x0D
   and 0x28 and in `power_down` once step 17 settles the bit; a persistent MA fault re-enables
   the amp every 8 s; a retime whose mute failed and whose divider then timed out returns

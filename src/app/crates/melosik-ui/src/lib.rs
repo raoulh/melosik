@@ -100,7 +100,9 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_menu_queue_sub(model.menu_queue_sub(at).into());
     ui.set_menu_alarms_sub(model.menu_alarms_sub().into());
     ui.set_menu_clock(model.menu_clock_view(wall));
-    ui.set_menu_now(model.menu_now_view(at));
+    let (card, now) = model.menu_now_view(at);
+    ui.set_menu_card(card);
+    ui.set_menu_now(now);
     show_alarms(ui, model, at);
     ui.set_settings(model.settings_view(at));
     keyboard_screen::show(ui, model, at);

@@ -376,8 +376,8 @@ fn missing(next: NextSearch) -> ServerView {
 fn the_menu_says_that_no_server_was_found() {
     let mut m = model();
     let tile = |m: &Model| {
-        let now = m.menu_now_view(NOW);
-        (now.card, now.title.to_string(), now.artist.to_string())
+        let (card, now) = m.menu_now_view(NOW);
+        (card, now.title.to_string(), now.artist.to_string())
     };
     let warns = |label| (PlayCard::Warn, Lang::En.label(label).into(), String::new());
     let at = Instant::now() + Duration::from_secs(20);

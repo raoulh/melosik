@@ -37,7 +37,6 @@ export struct MenuClock {
 }
 
 export struct MenuNow {
-    card: PlayCard,
     // A stream without an end: a radio stands in for its missing cover, not a note.
     live: bool,
     title: string,
@@ -113,6 +112,7 @@ component TileName inherits Text {
 }
 
 component NowTile inherits MenuTile {
+    in property <PlayCard> card;
     in property <MenuNow> data;
     // Of the exact size of its box: the renderer copies it, and scales nothing.
     in property <image> cover;
@@ -141,9 +141,9 @@ component NowTile inherits MenuTile {
                     width: Theme.mn-note;
                     height: Theme.mn-note;
                     opacity: Theme.icon-cover-none;
-                    if root.data.card == PlayCard.warn: WarnIcon { }
-                    if root.data.card != PlayCard.warn && root.data.live: RadioIcon { }
-                    if root.data.card != PlayCard.warn && !root.data.live: NoteIcon { }
+                    if root.card == PlayCard.warn: WarnIcon { }
+                    if root.card != PlayCard.warn && root.data.live: RadioIcon { }
+                    if root.card != PlayCard.warn && !root.data.live: NoteIcon { }
                 }
             }
         }
@@ -204,6 +204,8 @@ export component MenuScreen inherits Rectangle {
     in property <string> queue-sub;
     in property <string> alarms-sub;
     in property <MenuClock> clock;
+    // Not in `now`: the background depends on it, and a new title would draw the whole menu.
+    in property <PlayCard> card;
     in property <MenuNow> now;
     in property <image> cover;
     in property <bool> has-cover;
@@ -212,7 +214,7 @@ export component MenuScreen inherits Rectangle {
     callback close;
     callback turn-off;
     callback choose(Page);
-    property <bool> of-track: root.now.card == PlayCard.track;
+    property <bool> of-track: root.card == PlayCard.track;
     background: root.of-track ? Theme.base : Theme.mn-plain;
     clip: true;
     if root.of-track && root.has-backdrop: Image {
@@ -251,6 +253,7 @@ export component MenuScreen inherits Rectangle {
         x: Theme.mn-right;
         y: Theme.mn-top;
         name: root.data.now;
+        card: root.card;
         data: root.now;
         cover: root.cover;
         has-cover: root.of-track && root.has-cover;

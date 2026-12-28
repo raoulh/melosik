@@ -280,8 +280,8 @@ fn setup_menu(ui: &Bench) {
         time: "07:42".into(),
         date: "samedi 26 décembre".into(),
     });
+    ui.set_menu_card(PlayCard::Track);
     ui.set_menu_now(MenuNow {
-        card: PlayCard::Track,
         live: false,
         title: "Un morceau au titre assez long".into(),
         artist: "Artiste".into(),

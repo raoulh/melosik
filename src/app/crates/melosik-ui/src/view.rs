@@ -1060,23 +1060,25 @@ impl Model {
     }
 
     /// The tile of the track in the menu.
-    pub fn menu_now_view(&self, at: Duration) -> MenuNow {
-        let state = |card, label| MenuNow {
-            card,
-            title: self.lang.label(label).into(),
-            ..Default::default()
+    pub fn menu_now_view(&self, at: Duration) -> (PlayCard, MenuNow) {
+        let state = |card, label| {
+            let now = MenuNow {
+                title: self.lang.label(label).into(),
+                ..Default::default()
+            };
+            (card, now)
         };
         if let Some(cause) = self.cut_off(at) {
             return state(PlayCard::Warn, cause);
         }
         if let Some(track) = self.track() {
             let track = self.transition.texts(track, at);
-            return MenuNow {
-                card: PlayCard::Track,
+            let now = MenuNow {
                 live: track.is_live(),
                 title: track.title.as_str().into(),
                 artist: track.artist.as_str().into(),
             };
+            return (PlayCard::Track, now);
         }
         match self.no_server(at) {
             Some(Some(_)) => state(PlayCard::Warn, Label::NoServer),
@@ -2407,7 +2409,7 @@ mod tests {
         assert_eq!(d.alarms, "Réveils");
         assert_eq!(d.settings, "Réglages");
         assert_eq!(m.menu_alarms_sub(), "Aucun réveil");
-        assert_eq!(m.menu_now_view(S(0)).title, "Rien en lecture");
+        assert_eq!(m.menu_now_view(S(0)).1.title, "Rien en lecture");
         m.apply(&queued(3, Some(track("Massive Attack", None))), S(0));
         assert_eq!(m.menu_queue_sub(S(0)), "3 titres");
         let clock = m.menu_clock_view(&wall());
@@ -2418,8 +2420,8 @@ mod tests {
     #[test]
     fn the_menu_tile_of_the_track_in_each_state() {
         let tile = |m: &Model| {
-            let now = m.menu_now_view(S(1));
-            (now.card, now.title.to_string(), now.artist.to_string())
+            let (card, now) = m.menu_now_view(S(1));
+            (card, now.title.to_string(), now.artist.to_string())
         };
         let state = |card, title: &str| (card, title.to_owned(), String::new());
         let queue = |m: &Model| m.menu_queue_sub(S(1));
@@ -2436,7 +2438,7 @@ mod tests {
             "Massive Attack".to_owned(),
         );
         assert_eq!(tile(&m), playing);
-        assert!(!m.menu_now_view(S(1)).live);
+        assert!(!m.menu_now_view(S(1)).1.live);
         assert_eq!(queue(&m), "12 tracks");
 
         // The track is still known: the tile says why it may not be true any more.
@@ -2459,10 +2461,10 @@ mod tests {
             ..track("FIP", None)
         };
         m.apply(&queued(1, Some(radio)), S(0));
-        assert!(m.menu_now_view(S(1)).live, "a stream without an end");
+        assert!(m.menu_now_view(S(1)).1.live, "a stream without an end");
         m.apply(&queued(12, None), S(0));
         assert_eq!(tile(&m), state(PlayCard::Nothing, "Nothing playing"));
-        assert!(!m.menu_now_view(S(1)).live);
+        assert!(!m.menu_now_view(S(1)).1.live);
     }
 
     #[test]

@@ -271,6 +271,7 @@ export component Bench inherits Window {
     in property <string> menu-queue-sub;
     in property <string> menu-alarms-sub;
     in property <MenuClock> menu-clock;
+    in property <PlayCard> menu-card;
     in property <MenuNow> menu-now;
     in property <image> menu-cover;
     in property <bool> has-cover: true;
@@ -422,6 +423,7 @@ export component Bench inherits Window {
                 queue-sub: root.menu-queue-sub;
                 alarms-sub: root.menu-alarms-sub;
                 clock: root.menu-clock;
+                card: root.menu-card;
                 now: root.menu-now;
                 cover: root.menu-cover;
                 has-cover: true;

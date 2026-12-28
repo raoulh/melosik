@@ -581,7 +581,7 @@ It is drawn in a square of the short side, centered on every screen, as the othe
 no other layout of the menu, so a strip or wide screen shows the tiles too, at the scale of that
 square.
 
-What the tiles say comes from five functions of `Model`, one property of the window each. Slint
+What the tiles say comes from five functions of `Model`, one or two properties of the window each. Slint
 draws again every text read from a struct that changes, so what changes apart is kept apart:
 
 | Property | Content | Changes |
@@ -590,7 +590,8 @@ draws again every text read from a struct that changes, so what changes apart is
 | `menu-queue-sub` (`menu_queue_sub`) | subtitle of Queue | with the queue or the server |
 | `menu-alarms-sub` (`menu_alarms_sub`) | subtitle of Alarms | with the next alarm |
 | `menu-clock` (`menu_clock_view`) | time and date | every minute |
-| `menu-now` (`menu_now_view`) | track, or what stands in for it | with the track or the state |
+| `menu-card` (`menu_now_view`) | track, nothing or warning: the ground, the icon | with the state |
+| `menu-now` (`menu_now_view`) | texts of the track, or what stands in for it | with the track or the state |
 
 `present` sets them on every tick; one that is equal to the last draws nothing. The Queue
 subtitle is the LMS track count (`{n} tracks`), and stays empty without a track, with an empty

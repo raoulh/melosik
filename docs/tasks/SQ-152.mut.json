@@ -39,8 +39,8 @@
       "file": "src/app/crates/melosik-ui/ui/app.slint",
       "old": "                if !root.sheet-open: Shield { }\n",
       "new": "",
-      "why": "A second tap while the sheet goes down acts on the page under it.",
-      "expect": ["a_tap_beside_a_sheet_closes_it_and_reaches_nothing_else"]
+      "why": "A tap on a key of the playback sheet while it goes down still changes the repeat mode.",
+      "expect": ["a_repeat_key_on_a_sheet_going_down_asks_for_nothing"]
     }
   ]
 }

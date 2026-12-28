@@ -275,6 +275,41 @@ fn a_tap_beside_a_sheet_closes_it_and_reaches_nothing_else() {
 }
 
 #[test]
+fn a_repeat_key_on_a_sheet_going_down_asks_for_nothing() {
+    for size in WIDE.into_iter().chain([SQUARE]) {
+        let opened = || {
+            let queue = Queue::with_modes(size);
+            queue.rig.playing(Some(0));
+            queue.rig.ui.invoke_now_modes();
+            assert!(queue.rig.ui.get_sheet().modes, "{size:?}");
+            queue.rig.up();
+            queue.draw();
+            queue
+        };
+        // Taps "All" where the sheet is, and tells what was asked.
+        let tapped = |queue: &Queue| {
+            let sent = queue.rig.sent();
+            let width = size.0 as f32 * 720.0 / size.1 as f32;
+            let sheet_top = 720.0 - 376.0 * queue.rig.ui.get_sheet_rise();
+            let key = ((width - 720.0) / 2.0 + 588.0, sheet_top + 184.0);
+            finger(&queue.rig.ui, 0, &[queue.at(key)]);
+            queue.since(sent)
+        };
+        let asked = LmsAction::SetRepeat(Repeat::All);
+        assert_eq!(tapped(&opened()), Some(asked), "{size:?}");
+
+        let queue = opened();
+        let after = |by| render_after(&queue.rig.ui, size.0, size.1, by).unwrap();
+        queue.rig.ui.invoke_sheet_close();
+        after(Duration::ZERO);
+        after(Duration::from_millis(40));
+        assert_eq!(tapped(&queue), None, "{size:?}");
+        let risen = queue.rig.ui.get_sheet_rise();
+        assert!((0.1..1.0).contains(&risen), "{size:?} {risen}");
+    }
+}
+
+#[test]
 fn a_sheet_going_down_keeps_its_width_when_the_page_changes() {
     for size in WIDE {
         let queue = Queue::of(20, size);

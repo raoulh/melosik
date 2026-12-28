@@ -301,12 +301,12 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 |---|---|---|---|---|
 | `a-body` | 244.5 × 159.8 × 132.9 | 936 | front | yes, see below |
 | `a-face` | 230.5 × 129.8 × 4.0 | 58 | back | the lip over the tail of the screen (55 × 5 mm), hidden |
-| `a-rear-cap` | 244.5 × 142.0 × 31.6 | 127 | outer face in the STL, see below | first 4.5 mm of the rounded edge, **visible** |
+| `a-rear-cap` | 244.5 × 142.0 × 31.6 | 130 | outer face | none, the rounded edge ends in a 45° facet |
 | `a-drawer` | 113.7 × 133.8 × 106.0 | 161 | rear plate | none |
 | `a-amp-spacer` | 8.0 × 8.0 × 12.0 | 0.5 | end | none |
 | `a-jack-clamp` | 13.2 × 24.1 × 6.0 | 1.4 | face that touches the plate | none |
 | `a-chamber-back` | 123.1 × 138.6 × 9.5 | 34 | rear face | none |
-| `a-plinth` | 136.0 × 110.0 × 5.0 | 68 | underside | none |
+| `a-plinth` | 136.0 × 110.0 × 5.0 | 69 | underside | none |
 | `a-speaker-ring` | 104.0 × 104.0 × 6.0 | 20 | back | none, 6.2 mm bridges over the screw heads |
 | `a-snooze-pad` | 69.6 × 43.6 × 11.2 | 18 | underside | none, two 7.8 mm bridges |
 | `a-snooze-stop` | 70.0 × 46.0 × 8.2 | 19 | underside | none |
@@ -315,11 +315,15 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 
 The slicer gives 144 g and 3 h 21 min for the drawer, 2 g and 12 min for its spacer and its clamp together
 (read 2026-12-27). **A printed part does not change any more**: one that does not fit is corrected by hand, or by
-one of the small loose parts.
+one of the small loose parts. **The rear cap is the exception**, redrawn and to be printed again: no position of the
+bed gave a good one with its former edge, a full 14 mm rounding.
 
-The rear cap is in matt white. It was printed standing, not outer face down: read on the photos, whose
-layer lines cross the joint with the body at a right angle. Without the drawer, its top edge stands 0.5 to
-1.1 mm off the body (measured, 2026-12-27).
+| Former rear cap, printed | Edge | Joint with the body (seen on the parts, 2026-12-27) |
+|---|---|---|
+| outer face down | ruined, the filament does not hold on the first layers of the rounding | closed |
+| standing, with supports | clean | bent: its top edge stands 0.5 to 1.1 mm off the body, measured without the drawer |
+
+The new edge is described [below](#choices-of-the-print).
 
 About 1.46 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
 because its top follows the rounded underside.
@@ -506,6 +510,10 @@ clamp.
    - Switch off, wait for under 1 V between pins 1 and 2, then plug the wires of the Luckfox on the 2×4
      connector. It is reached from the front, on the right of the module, between the floor and tray 1, with
      the amp in place.
+   - **From this moment, never a PoE network cable nor a powered USB-C cable on the Luckfox again**, the bench
+     habits included: the UPS module feeds it, and two 5 V sources would push into each other. An
+     ordinary network cable, from a port without PoE, stays allowed. To go back to one of them, first
+     switch off and unplug the 2×4 connector.
 
    **To take the bridge board out**, mains adapter unplugged, switch of the UPS module off, the drawer out of
    the enclosure:
@@ -677,7 +685,8 @@ wires of the amp (1.05 mm each), the standby circuit beside the body (1.06 mm).
 - **Supply of the amp**: length, insulation (Ø1.9 mm taken, the largest of the contact), gauge and colours of
   the lead; wire that the crimp contacts of the fuse holder take (not published), holder closed on
   its fuse (Ø9 × 57 mm, collar 14 mm taken, from its datasheet); hold of the adhesive base on matt PLA;
-  capacitance of the amp, read on its large capacitors ([inrush](power.md#fuse)); time to fall under
+  whether the UPS module cuts when the capacitors of the amp charge, 880 µF read on 2026-12-27
+  ([inrush](power.md#fuse)); time to fall under
   1 V between pins 1 and 2 once the switch is off; sleeve: whether it slides over the insulation and is tight
   once shrunk (Ø2.7 mm taken over it).
 - **Jack and switch**: [the sizes below](#jack-and-switch).
@@ -757,12 +766,21 @@ for another print.
 | Choice | Drawn | Other options |
 |---|---|---|
 | Face on the bed | visible side up, support hidden under a lip | visible side down: finish of the plate, but the ledge of the glass needs supports |
-| Rear cap on the bed | outer face down, supports on a visible rounded edge | rim down, supports inside; standing, as [this prototype seems to be](#printed-parts) |
 | Length and plugging of the screen ribbon | 200 mm, plugged with the drawer pulled out by 56 mm | 250 mm: the drawer comes almost fully out, but 107 mm of ribbon to store once it is in |
 
 Decided, and in print since 2026-12-24:
 
 - **Body on the bed**: front down, tree supports at 30°, most of them hidden by the face.
+
+Decided on 2026-12-27 from the first prints, and drawn:
+
+- **Rear cap on the bed**: outer face down, without supports. Printed on its side with supports it bends,
+  its top edge stands 0.5 to 1.1 mm off the body; rim down, it would stand on its pegs. A full rounding
+  hangs over the bed and prints badly: the 14 mm arc stops at 45°, 4.1 mm from the outer face, and a
+  straight facet goes on to that face, 8.2 mm from the side. It adds 1.15 mm at most outside, nothing
+  inside. The edge on the bed stays visible: set the first layer so that it is not squashed, or deburr it
+  lightly. To be confirmed by the print: a clean edge all around above the bed, and the gap at the joint
+  with the body, mainly along the top edge, against the 0.5 to 1.1 mm of the former cap.
 
 Decided (D-47), and drawn:
 

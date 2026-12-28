@@ -1,107 +1,335 @@
 #!/usr/bin/env bash
-# usage: bin/verify <worktree> [--no-bench]
+# usage: bin/verify [--report] <worktree> [--no-bench]
 # Build and tests once per commit; result in scratch/verify/melosik-<sha>/summary.md,
 # UI captures in scratch/verify/melosik-<sha>/captures/.
 # A SHA already verified is not run again: its summary and exit code are returned.
-# --no-bench leaves the LMS bench to another run: a partial result, never reused.
+# --no-bench leaves the LMS bench out: a partial result, reused only by another --no-bench.
+# --report verifies the commit if needed, then tells GitHub the result as a commit status.
+caller_jobs=${SQ_JOBS:-}
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
 # shellcheck source=lib/rust.sh
 . "$SQ_LIB/rust.sh"
+# shellcheck source=lib/tests.sh
+. "$SQ_LIB/tests.sh"
 # shellcheck source=lib/mutants.sh
 . "$SQ_LIB/mutants.sh"
-WT=$(sq_worktree "${1:-}") || exit 2
-shift
+# shellcheck source=lib/lanes.sh
+. "$SQ_LIB/lanes.sh"
+# shellcheck source=lib/bench_rule.sh
+. "$SQ_LIB/bench_rule.sh"
+# shellcheck source=lib/report.sh
+. "$SQ_LIB/report.sh"
+USAGE="usage: verify [--report] <worktree> [--no-bench]"
+wt=
 nobench=
-case "$*" in
-    '') ;;
-    --no-bench) nobench=1 ;;
-    *) die "usage: verify <worktree> [--no-bench]" ;;
-esac
-SHA=$(git -C "$WT" rev-parse --short=12 HEAD 2>/dev/null) || die "not a git repository: $WT"
-# Uncommitted changes would be verified under a SHA that does not contain them.
-[ -z "$(git -C "$WT" status --porcelain --untracked-files=no)" ] ||
-    die "uncommitted changes in $WT: commit before verify"
-
+report=
+for a in "$@"; do
+    case $a in
+        --no-bench) nobench=1 ;;
+        --report) report=1 ;;
+        -*) die "$USAGE" ;;
+        *) [ -z "$wt" ] || die "$USAGE"; wt=$a ;;
+    esac
+done
+[ -z "$report" ] || [ -z "$nobench" ] || die "$USAGE: --report decides by itself whether the bench runs"
+[ -n "$wt" ] || die "$USAGE"
+WT=$(sq_worktree "$wt") || exit 2
+FULL=$(git -C "$WT" rev-parse HEAD 2>/dev/null) || die "not a git repository: $WT"
+SHA=$(git -C "$WT" rev-parse --short=12 HEAD)
 OUT=$SCRATCH/verify/melosik-$SHA
-if [ -f "$OUT/summary.md" ] && [ -f "$OUT/rc" ]; then
+
+# Files outside the commit would be verified under a SHA that does not contain them.
+changed=$(git -C "$WT" status --porcelain --untracked-files=all) || die "git status failed in $WT"
+if [ -n "$changed" ]; then
+    head -5 <<<"$changed" >&2
+    die "uncommitted changes in $WT: commit or remove them before verify"
+fi
+# The list of steps is part of the commit: another copy of bin/ could miss a test it adds.
+if [ "$SQ_BIN" != "$WT/bin" ] && ! diff -r -q -x __pycache__ "$SQ_BIN" "$WT/bin" >/dev/null 2>&1; then
+    die "this bin/ is not the one of the commit: run $WT/bin/verify"
+fi
+
+# recorded <1 if a run without the bench is enough>: exit code of the complete run of this SHA.
+recorded() {
+    [ -f "$OUT/summary.md" ] && [ "$(cat "$OUT/sha" 2>/dev/null)" = "$FULL" ] || return 1
+    if [ -f "$OUT/rc" ]; then cat "$OUT/rc"
+    elif [ -n "$1" ] && [ -f "$OUT/rc.nobench" ]; then cat "$OUT/rc.nobench"
+    else return 1; fi
+}
+
+if [ -n "$report" ]; then
+    sq_check_gate_untouched "$WT" "$FULL" || exit 2
+    command -v gh >/dev/null || die "gh is not installed: GitHub cannot be told"
+    slug=$(sq_github_slug "$WT") || die "the remote origin of $WT is not on GitHub"
+    sq_check_pushed "$slug" "$FULL" || exit 2
+    args=()
+    recorded '' >/dev/null || sq_bench_needed "$WT" || args=(--no-bench)
+    # In the background, so that the trap runs at once. bash makes a background command ignore
+    # SIGINT, and so would every step of the run.
+    trap 'trap "" INT TERM HUP; kill -TERM $! 2>/dev/null; wait; exit 130' INT TERM HUP
+    env --default-signal=INT "$SQ_BIN/verify" "$WT" "${args[@]}" &
+    wait $!
+    rc=$?
+    trap - INT TERM HUP
+    known=$(recorded "${args[*]}")
+    if [ "$known" != "$rc" ]; then
+        echo "no complete result for $SHA (exit $rc): GitHub is told nothing" >&2
+        [ $rc -ne 0 ] || rc=2
+        exit $rc
+    fi
+    sq_post_status "$slug" "$FULL" "$rc" "$([ ${#args[@]} -eq 0 ] && echo 1 || echo 0)" ||
+        die "GitHub did not take the status of $SHA"
+    exit "$rc"
+fi
+
+if known=$(recorded "$nobench"); then
     echo "already verified: $OUT/summary.md"
-    exit "$(cat "$OUT/rc")"
+    exit "$known"
 fi
 mkdir -p "$SCRATCH/verify"
 mkdir "$OUT.lock" 2>/dev/null || die "verify already running for $SHA ($OUT.lock)"
 trap 'rmdir "$OUT.lock"' EXIT
-mkdir -p "$OUT"
+rm -rf "$OUT" && mkdir "$OUT" || die "cannot empty $OUT"
+
+app=
+[ ! -f "$WT/src/app/Cargo.toml" ] || app=1
+total=$SECONDS
+
+# step <name> <cmd…>: output to <name>.txt, then exit code and seconds to <name>.st. A step
+# without a .st file did not finish.
+step() {
+    local name=$1 rc start=$SECONDS
+    shift
+    "$@" >"$OUT/$name.txt" 2>&1
+    rc=$?
+    echo "$rc $((SECONDS - start))" >"$OUT/$name.st"
+    return $rc
+}
+
+rc_of() {
+    local rc
+    { read -r rc _ <"$OUT/$1.st"; } 2>/dev/null || rc=125
+    echo "$rc"
+}
+
+failure() { if [ "$1" -eq 125 ]; then echo "FAILED (did not finish)"; else echo "FAILED (rc=$1)"; fi; }
+
+do_build() {
+    local rc
+    step build "$SQ_BIN/build" "$WT"
+    rc=$?
+    # Removed first: what is found afterwards was rendered by this run.
+    rm -rf "$SCRATCH/cache/target/$(basename "$WT")/captures"
+    return $rc
+}
+
+do_tests() {  # do_tests <log name> [test…]
+    local name=$1
+    shift
+    step "$name" "$SQ_BIN/test" "$WT" "$@"
+}
+
+# Two benches at once would each measure the load of the other. The control loop of the bench
+# outlives the step: it must not inherit the lock.
+do_bench() (
+    exec 9>"$SCRATCH/verify/bench.lock" || exit 2
+    flock -n 9 || { echo "waiting for the LMS bench of another run"; flock 9; }
+    step bench "$SQ_BIN/test" "$WT" lms_bench lms_long 9>&-
+)
+
+# Prints the summary cell. 3: the database could not be fetched, which says nothing about this
+# SHA; the fetch is the only network step.
+advisories() {
+    local arc barc adv badv
+    if ! sq_rust "$WT" cargo deny fetch db >"$OUT/advisories.log" 2>&1; then
+        echo "unavailable: advisory database fetch failed, log: $OUT/advisories.log"
+        return 3
+    fi
+    run_step advisories "$OUT/advisories-check.log" \
+        sq_rust "$WT" cargo deny --frozen check advisories >/dev/null
+    arc=$?
+    [ $arc -eq 0 ] && adv="ok" || adv="FAILED (rc=$arc), log: $OUT/advisories-check.log"
+    if [ -f "$WT/src/bridge/Cargo.toml" ]; then
+        SQ_RUST_DIR=bridge run_step advisories-bridge "$OUT/advisories-bridge.log" \
+            sq_rust "$WT" cargo deny --frozen check advisories >/dev/null
+        barc=$?
+        [ $barc -eq 0 ] && badv="ok" || badv="FAILED (rc=$barc), log: $OUT/advisories-bridge.log"
+        [ $barc -eq 0 ] || arc=$barc
+        adv="app: $adv; bridge: $badv"
+    fi
+    echo "$adv"
+    # 3 is kept for the fetch.
+    [ $arc -ne 3 ] || arc=1
+    return $arc
+}
+
+runners=$(sq_mutant_runners "$WT")
+do_mutants() {
+    local rc=0
+    [[ $runners != *json* ]] || step mutants sq_mutants_json "$WT" || rc=$?
+    [[ $runners != *diff* ]] || step cargo-mutants sq_mutants_diff "$WT" || rc=$?
+    return $rc
+}
+
+benched=
+[ -z "$app" ] || [ -n "$nobench" ] || benched=1
+sq_split_cpus "${benched:-0}" < <(sq_cpu_list)
+
+lanes=()
+label=melosik.verify=$SHA-$$
+# lane <name> <cpus> <cpu shares> <cmd…>: in the background, its processes and containers on
+# these CPUs. The shares only rank our containers between themselves: what keeps the machine
+# usable is the quarter of the CPUs no lane may use. A start without an end in lanes.log is a
+# lane that was killed.
+lane() {
+    local name=$1 cpus=$2 shares=$3 rc
+    shift 3
+    # Its own process group, so that an interrupted run stops everything the lane started.
+    set -m
+    (
+        set +m
+        printf '%(%T)T %s: start, CPUs %s\n' -1 "$name" "$cpus"
+        taskset -pc "$cpus" "$BASHPID" >/dev/null
+        [ "$cpus" = "$SQ_CPUS_BENCH" ] || renice -n 19 "$BASHPID" >/dev/null
+        export SQ_JOBS=$caller_jobs
+        [ -n "$SQ_JOBS" ] || SQ_JOBS=$(($(sq_count_cpus "$cpus") / 4))
+        [ -n "$caller_jobs" ] || [ "$cpus" != "$SQ_CPUS_BENCH" ] || SQ_JOBS=$(sq_count_cpus "$cpus")
+        export SQ_DOCKER_OPTS="--cpuset-cpus $cpus --cpu-shares $shares --label $label"
+        read -r -a SQ_DOCKER_ARGS <<<"$SQ_DOCKER_OPTS"
+        "$@"
+        rc=$?
+        printf '%(%T)T %s: end, rc=%s\n' -1 "$name" "$rc"
+    ) </dev/null >>"$OUT/lanes.log" 2>&1 &
+    lanes+=($!)
+    set +m
+}
+
+stop_containers() {
+    docker ps -q --filter "label=$label" | xargs -r docker kill >/dev/null 2>&1
+}
+
+# shellcheck disable=SC2317  # called by the trap
+interrupted() {
+    local p
+    trap '' INT TERM HUP
+    echo "interrupted: stopping the steps" >&2
+    for p in "${lanes[@]}"; do kill -TERM -- "-$p" 2>/dev/null; done
+    # The first process of a container ignores SIGTERM unless it asks for it.
+    stop_containers
+    wait
+    stop_containers
+    exit 130
+}
+
+release_lane() {
+    local rc=0
+    do_build || rc=$?
+    do_tests test-release "${SQ_LANE_RELEASE[@]}" || rc=$?
+    return $rc
+}
+
+logs=()
+trap interrupted INT TERM HUP
+if [ -n "$SQ_CPUS_STEPS" ]; then
+    logs=(release coverage debug cad rest)
+    [ -z "$benched" ] || lane bench "$SQ_CPUS_BENCH" 1024 do_bench
+    # More shares than the tests: the mutants have time limits.
+    [ -z "$runners" ] || lane mutants "$SQ_CPUS_STEPS" 512 do_mutants
+    lane release "$SQ_CPUS_STEPS" 128 release_lane
+    lane coverage "$SQ_CPUS_STEPS" 128 do_tests test-coverage "${SQ_LANE_COVERAGE[@]}"
+    lane debug "$SQ_CPUS_STEPS" 128 do_tests test-debug "${SQ_LANE_DEBUG[@]}"
+    lane cad "$SQ_CPUS_STEPS" 128 do_tests test-cad "${SQ_LANE_CAD[@]}"
+    read -r -a rest <<<"$(sq_lane_rest)"
+    lane rest "$SQ_CPUS_STEPS" 128 do_tests test-rest "${rest[@]}"
+    [ -z "$app" ] || lane advisories "$SQ_CPUS_STEPS" 128 step advisories advisories
+else
+    logs=(all)
+    export SQ_DOCKER_OPTS="${SQ_DOCKER_OPTS:-} --label $label"
+    read -r -a SQ_DOCKER_ARGS <<<"$SQ_DOCKER_OPTS"
+    # In the background: bash runs a trap only once the command in the foreground has ended.
+    set -m
+    (
+        set +m
+        do_build
+        do_tests test-all
+        [ -z "$benched" ] || do_bench
+        [ -z "$app" ] || step advisories advisories
+        do_mutants
+    ) </dev/null &
+    lanes=($!)
+    set +m
+fi
+wait "${lanes[@]}"
+trap - INT TERM HUP
+caps=$(sq_keep_captures "$WT" "$OUT")
 
 durations=()
-# took <step> <SECONDS at its start>
-took() { durations+=("| $1 | $(sq_duration $((SECONDS - $2))) |"); }
-
-start=$SECONDS
-"$SQ_BIN/build" "$WT" >"$OUT/build.txt" 2>&1
-brc=$?
-took build "$start"
-# Removed first: what is found afterwards was rendered by this run.
-rm -rf "$SCRATCH/cache/target/$(basename "$WT")/captures"
-start=$SECONDS
-"$SQ_BIN/test" "$WT" >"$OUT/test.txt" 2>&1
-trc=$?
-took tests "$start"
-caps=$(sq_keep_captures "$WT" "$OUT")
+# took <summary row> <step>
+took() {
+    local s
+    { read -r _ s <"$OUT/$2.st"; } 2>/dev/null || return 0
+    durations+=("| $1 | $(sq_duration "$s") |")
+}
 
 # summary: lines of a step output, without their prefix.
 summary_of() { sed -n 's/^summary: //p' "$1" | paste -s -d ';' | sed 's/;/; /g'; }
 
-case $brc in 0) b="ok" ;; 3) b="nothing to build" ;; *) b="FAILED (rc=$brc)" ;; esac
-[ $trc -eq 0 ] && t="ok" || t="FAILED (rc=$trc)"
+brc=$(rc_of build)
+case $brc in 0) b="ok" ;; 3) b="nothing to build" ;; *) b=$(failure "$brc") ;; esac
+took build build
 bins=$(grep -E 'release/melosik:|\.uf2:|float arguments|needs glibc' "$OUT/build.txt" |
     sed -E 's#^ *.*/([^/]+)/release/melosik: +#\1: #; s#^ *.*/(melosik-bridge-[a-z]+\.uf2): +#\1: #
         s/^ +//; s/, (BuildID|interpreter).*//' |
     paste -s -d ';' | sed 's/;/; /g')
 
-if [ -f "$WT/src/app/Cargo.toml" ]; then
-    cov=$(grep -o -E '(bridge core )?coverage [0-9.]+% of lines.*' "$OUT/test.txt" |
+trc=0
+for l in "${logs[@]}"; do
+    r=$(rc_of "test-$l")
+    [ "$r" -eq 0 ] || [ $trc -ne 0 ] || trc=$r
+    if [ "$l" = all ]; then took tests test-all; else took "tests, $l" "test-$l"; fi
+    grep -v '^tests: [0-9]*/[0-9]* ok$' "$OUT/test-$l.txt"
+done >"$OUT/test.txt" 2>/dev/null
+# An exit code of 0 is not enough: every test of the list left its own line.
+missing=
+passed=0
+for l in $SQ_TESTS; do
+    if grep -q -x "ok     $l" "$OUT/test.txt"; then passed=$((passed + 1))
+    elif ! grep -q "^FAILED $l (" "$OUT/test.txt"; then missing="$missing $l"; fi
+done
+echo "tests: $passed/$(wc -w <<<"$SQ_TESTS") ok" >>"$OUT/test.txt"
+if [ $trc -ne 0 ]; then t=$(failure "$trc"); else t="ok"; fi
+if [ -n "$missing" ]; then
+    [ $trc -ne 0 ] || trc=1
+    t="FAILED, not run:$missing"
+elif [ $trc -eq 0 ] && [ "$passed" -ne "$(wc -w <<<"$SQ_TESTS")" ]; then
+    trc=1
+    t=$(failure 1)
+fi
+
+arc=0
+lrc=0
+if [ -n "$app" ]; then
+    cov=$(grep -o -E '(bridge )?coverage [0-9.]+% of lines.*' "$OUT/test.txt" |
         paste -s -d ';' | sed 's/;/; /g')
     grep -q -E '^FAILED (rust|bridge)_test' "$OUT/test.txt" && cov="FAILED: ${cov:-not measured}"
     if [ -n "$nobench" ]; then
-        lrc=0
         bench="not run here (--no-bench); the CI runs it in job lms-bench"
     else
-        # Outside the default bin/test list: Docker images and minutes of run.
-        start=$SECONDS
-        "$SQ_BIN/test" "$WT" lms_bench lms_long >"$OUT/bench.txt" 2>&1
-        lrc=$?
-        took "LMS bench" "$start"
-        [ $lrc -eq 0 ] && bench="ok" || bench="FAILED (rc=$lrc), log: $OUT/bench.txt"
+        lrc=$(rc_of bench)
+        [ "$lrc" -eq 0 ] && bench="ok" || bench="$(failure "$lrc"), log: $OUT/bench.txt"
         retries=$(summary_of "$OUT/bench.txt")
         [ -z "$retries" ] || bench="$bench; $retries"
+        took "LMS bench" bench
     fi
-    start=$SECONDS
-    # The fetch is the only network step: its failure says nothing about this SHA.
-    if ! sq_rust "$WT" cargo deny fetch db >"$OUT/advisories.log" 2>&1; then
-        arc=3
-        adv="unavailable: advisory database fetch failed, log: $OUT/advisories.log"
-    else
-        run_step advisories "$OUT/advisories-check.log" \
-            sq_rust "$WT" cargo deny --frozen check advisories >/dev/null
-        arc=$?
-        [ $arc -eq 0 ] && adv="ok" || adv="FAILED (rc=$arc), log: $OUT/advisories-check.log"
-        if [ -f "$WT/src/bridge/Cargo.toml" ]; then
-            SQ_RUST_DIR=bridge run_step advisories-bridge "$OUT/advisories-bridge.log" \
-                sq_rust "$WT" cargo deny --frozen check advisories >/dev/null
-            barc=$?
-            [ $barc -eq 0 ] && badv="ok" || badv="FAILED (rc=$barc), log: $OUT/advisories-bridge.log"
-            [ $barc -eq 0 ] || arc=$barc
-            adv="app: $adv; bridge: $badv"
-        fi
-    fi
-    took advisories "$start"
+    arc=$(rc_of advisories)
+    adv=$(tail -1 "$OUT/advisories.txt")
+    [ "$arc" -ne 125 ] || adv=$(failure 125)
+    took advisories advisories
 else
     cov="nothing to measure: no src/app"
     adv="nothing to check: no src/app"
     bench="nothing to run: no src/app"
-    arc=0
-    lrc=0
 fi
 
 mrc=0
@@ -115,32 +343,33 @@ if [[ ! $task =~ ^(SQ|P)-[0-9]+$ ]]; then
     why="no task id"
     absent=$why
 fi
-runners=$(sq_mutant_runners "$WT")
 if [[ $runners == *json* ]]; then
-    start=$SECONDS
-    sq_mutants_json "$WT" >"$OUT/mutants.txt" 2>&1
-    mrc=$?
-    took mutants "$start"
+    mrc=$(rc_of mutants)
+    took mutants mutants
     mut="$(summary_of "$OUT/mutants.txt") (log: $OUT/mutants.txt)"
-    [ $mrc -eq 0 ] || mut="FAILED: $mut"
+    [ "$mrc" -eq 0 ] || mut="FAILED: $mut"
 else
     mut="not run: $absent"
 fi
 if [[ $runners == *diff* ]]; then
     # Survivors here are not blocking by themselves: the review judges them (review.md).
-    start=$SECONDS
-    sq_mutants_diff "$WT" >"$OUT/cargo-mutants.txt" 2>&1
-    took cargo-mutants "$start"
+    took cargo-mutants cargo-mutants
     cm=$(grep -E 'mutants tested|^summary:' "$OUT/cargo-mutants.txt" | sed 's/^summary: //' |
         paste -s -d ';' | sed 's/;/; /g')
     [ -n "$cm" ] || cm="failed, see log: $OUT/cargo-mutants.txt"
 else
     cm="not run: needs mutation: true, $why"
 fi
+durations+=("| total | $(sq_duration $((SECONDS - total))) |")
 
-if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then rc=2
-elif [ $trc -ne 0 ] || [ $lrc -ne 0 ] || { [ $arc -ne 0 ] && [ $arc -ne 3 ]; } || [ $mrc -ne 0 ]; then rc=1
-elif [ $arc -eq 3 ]; then rc=3
+if [ "$(git -C "$WT" rev-parse HEAD)" != "$FULL" ] ||
+    ! changed=$(git -C "$WT" status --porcelain --untracked-files=all) || [ -n "$changed" ]; then
+    die "$WT changed during the run: no result for $SHA, logs in $OUT"
+fi
+
+if [ "$brc" -ne 0 ] && [ "$brc" -ne 3 ]; then rc=2
+elif [ "$trc" -ne 0 ] || [ "$lrc" -ne 0 ] || { [ "$arc" -ne 0 ] && [ "$arc" -ne 3 ]; } || [ "$mrc" -ne 0 ]; then rc=1
+elif [ "$arc" -eq 3 ]; then rc=3
 else rc=0; fi
 case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;; esac
 [ -z "$nobench" ] || verdict="$verdict (partial: LMS bench not run)"
@@ -164,6 +393,12 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
     echo
     echo "## Durations"
     echo
+    if [ -n "$SQ_CPUS_STEPS" ]; then
+        echo "Side by side: $(sq_count_cpus "$SQ_CPUS_STEPS") CPUs for the steps, $(sq_count_cpus "$SQ_CPUS_BENCH") for the LMS bench."
+    else
+        echo "One step after the other."
+    fi
+    echo
     echo "| Step | Duration |"
     echo "|---|---|"
     printf '%s\n' "${durations[@]}"
@@ -172,24 +407,24 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
     echo '```'
     cat "$OUT/test.txt"
     echo '```'
-    if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then
+    if [ "$brc" -ne 0 ] && [ "$brc" -ne 3 ]; then
         echo "## Build"
         echo '```'
         tail -60 "$OUT/build.txt"
         echo '```'
     fi
-    if [ $lrc -ne 0 ]; then
+    if [ "$lrc" -ne 0 ]; then
         echo "## LMS bench"
         echo '```'
         tail -60 "$OUT/bench.txt"
         echo '```'
     fi
-    if [ $arc -eq 3 ] && [ -f "$OUT/advisories.log" ]; then
+    if [ "$arc" -eq 3 ] && [ -f "$OUT/advisories.log" ]; then
         echo "## Advisories (database fetch)"
         echo '```'
         tail -60 "$OUT/advisories.log"
         echo '```'
-    elif [ $arc -ne 0 ] && [ $arc -ne 3 ]; then
+    elif [ "$arc" -ne 0 ] && [ "$arc" -ne 3 ]; then
         echo "## Advisories"
         echo '```'
         tail -60 "$OUT/advisories-check.log"
@@ -216,6 +451,9 @@ fi
 # carries the tail of every red step, bounded.
 [ -z "${GITHUB_ACTIONS:-}" ] || emit_bounded "$OUT/summary.md" 200000
 # Not cached while advisories were unavailable: the next run retries the whole SHA.
-[ $arc -eq 3 ] || [ -n "$nobench" ] || echo $rc >"$OUT/rc"
+if [ "$arc" -ne 3 ]; then
+    echo $rc >"$OUT/rc${nobench:+.nobench}"
+    echo "$FULL" >"$OUT/sha"
+fi
 echo "$verdict: $OUT/summary.md"
 exit $rc

@@ -1,6 +1,8 @@
 use std::io;
 use std::path::PathBuf;
 use std::str::FromStr;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use evdev::{EventSummary, KeyCode, RelativeAxisCode};
 use futures_util::stream;
@@ -60,6 +62,63 @@ fn unknown(what: &str, name: &str) -> io::Error {
     )
 }
 
+/// Inputs lost together look for their device within a few milliseconds of each other, and
+/// listing opens every input device: one listing serves them all.
+const LISTING_AGE: Duration = Duration::from_millis(100);
+
+static LISTING: Mutex<Listing> = Mutex::new(Listing {
+    taken: None,
+    devices: Vec::new(),
+});
+
+struct Listing {
+    taken: Option<Instant>,
+    devices: Vec<(PathBuf, String)>,
+}
+
+impl Listing {
+    fn find(
+        &mut self,
+        name: &str,
+        now: impl Fn() -> Instant,
+        list: impl FnOnce() -> Vec<(PathBuf, String)>,
+    ) -> Option<PathBuf> {
+        // Dated after the listing, which may itself outlast the age.
+        if self.taken.is_none_or(|t| now() - t >= LISTING_AGE) {
+            self.devices = list();
+            self.taken = Some(now());
+        }
+        self.devices
+            .iter()
+            .find(|(_, n)| n == name)
+            .map(|(path, _)| path.clone())
+    }
+}
+
+fn open_named(name: &str) -> io::Result<evdev::Device> {
+    let missing = || {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("no input device named {name:?}"),
+        )
+    };
+    let path = LISTING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .find(name, Instant::now, || {
+            evdev::enumerate()
+                .filter_map(|(path, d)| Some((path, d.name()?.to_owned())))
+                .collect()
+        })
+        .ok_or_else(missing)?;
+    let device = evdev::Device::open(path)?;
+    // Event numbers are reused: the path may be another device's by now.
+    if device.name() != Some(name) {
+        return Err(missing());
+    }
+    Ok(device)
+}
+
 pub struct EvdevInput {
     device: evdev::Device,
     binding: Binding,
@@ -71,15 +130,7 @@ impl EvdevInput {
     pub fn open(device: &Device, binding: Binding) -> io::Result<Self> {
         let device = match device {
             Device::Path(path) => evdev::Device::open(path)?,
-            Device::Name(name) => evdev::enumerate()
-                .map(|(_, d)| d)
-                .find(|d| d.name() == Some(name.as_str()))
-                .ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::NotFound,
-                        format!("no input device named {name:?}"),
-                    )
-                })?,
+            Device::Name(name) => open_named(name)?,
         };
         let reported = match binding {
             Binding::Key { code, .. } => device.supported_keys().is_some_and(|k| k.contains(code)),
@@ -181,6 +232,25 @@ mod tests {
             Binding::axis("REL_NOPE").unwrap_err().to_string(),
             "unknown axis \"REL_NOPE\""
         );
+    }
+
+    #[test]
+    fn one_listing_serves_the_lookups_that_come_together() {
+        let mut listing = Listing {
+            taken: None,
+            devices: Vec::new(),
+        };
+        let start = Instant::now();
+        let pad = || vec![(PathBuf::from("event3"), "pad".to_owned())];
+        assert_eq!(listing.find("pad", || start, Vec::new), None);
+        let soon = start + LISTING_AGE / 2;
+        assert_eq!(listing.find("pad", || soon, pad), None);
+        let later = start + LISTING_AGE;
+        assert_eq!(
+            listing.find("pad", || later, pad),
+            Some(PathBuf::from("event3"))
+        );
+        assert_eq!(listing.find("other", || later, Vec::new), None);
     }
 
     #[test]

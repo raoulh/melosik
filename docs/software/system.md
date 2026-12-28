@@ -643,7 +643,8 @@ The kernel makes one evdev device of the bridge's HID function, named after its 
 - Debounce, quadrature and the keys held at start or at unplug are handled by the bridge:
   [bridge README](../../src/bridge/README.md#front-panel).
 - Without the bridge, or while USB-C is powered, there is neither sound nor button: the touch
-  screen stays. The app opens the device again when it comes back.
+  screen stays. The app tries the device again every 2 s: a bridge that comes back is read within
+  about 2 s. The inputs that read it share one listing of `/dev/input`.
 - `image.py check` fails when one of the four controls is missing from the config, when an input
   reads another device than the bridge, a code or an axis the bridge does not send (name and usages
   are read from its firmware), when one of the three kernel options is off, and when an `adc-keys`

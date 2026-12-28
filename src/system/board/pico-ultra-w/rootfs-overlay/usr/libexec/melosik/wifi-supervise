@@ -1,12 +1,16 @@
 #!/bin/sh
 # Keeps wpa_supplicant and its event client running on the interface $1, and a DHCP client
-# while a network is joined. Run by S41wifi.
+# while a network is joined, and joins it again when its gateway falls silent. Run by S41wifi.
 # MELOSIK_ROOT prefixes the files, for the host tests.
 ROOT=${MELOSIK_ROOT:-}
 IF=$1
 DHCP=$ROOT/usr/libexec/melosik/wifi-dhcp
 # Also the delay between two starts of a program that cannot start.
 TICK=5
+# Seconds between two attempts to join again: doubled before each use, up to the bound.
+PAUSE=30
+PAUSE_MAX=600
+ANSWER=$ROOT/run/wifi-probe.$IF
 
 log() { logger -t melosik-wifi "$1"; }
 alive() { kill -0 "$1" 2>/dev/null; }
@@ -27,6 +31,89 @@ start_events() {
 	echo "$events" >"$ROOT/run/wpa_cli.$IF.pid"
 }
 
+# In the background: a signal ends the wait at once, not only when the program has.
+ask() {
+	"$@" >"$ANSWER" 2>/dev/null &
+	asking=$!
+	wait $asking
+	rc=$?
+	[ -z "$stopping" ] || kill "$asking" 2>/dev/null
+	return $rc
+}
+uptime_now() {
+	read -r now _ <"$ROOT/proc/uptime"
+	now=${now%%.*}
+}
+forget() {
+	answered=
+	fails=0
+	since=
+	asked=
+	pause=$PAUSE
+	next=0
+}
+
+# A link can stay joined while nothing sent leaves the chip any more. Only a gateway that has
+# answered on this network counts as proof, and any reachable neighbour as the link working.
+probe() {
+	ask timeout 3 wpa_cli -i "$IF" status || return
+	state=
+	ssid=
+	while IFS= read -r line; do
+		case $line in
+			wpa_state=*) state=${line#*=} ;;
+			ssid=*) ssid=${line#*=} ;;
+		esac
+	done <"$ANSWER"
+	if [ "$state" != COMPLETED ]; then
+		fails=0
+		return
+	fi
+	if [ "$ssid" != "$network" ]; then
+		network=$ssid
+		forget
+	fi
+
+	ask ip route show || return
+	gateway=
+	while read -r to via address dev name _; do
+		[ "$to $via $dev $name" != "default via dev $IF" ] || gateway=$address
+	done <"$ANSWER"
+	[ -n "$gateway" ] || return
+	if ask timeout 3 arping -q -f -c 2 -w 2 -I "$IF" "$gateway"; then
+		if [ -n "$asked" ]; then
+			uptime_now
+			log "the gateway answers again after $((now - since)) s"
+		fi
+		forget
+		answered=1
+		return
+	fi
+	[ -z "$stopping" ] && [ -n "$answered" ] || return
+
+	ask ip neigh show dev "$IF" || return
+	while read -r line; do
+		case $line in
+			*" REACHABLE"*)
+				fails=0
+				[ -n "$asked" ] || since=
+				return
+				;;
+		esac
+	done <"$ANSWER"
+	fails=$((fails + 1))
+	uptime_now
+	[ -n "$since" ] || since=$now
+	[ $fails -ge 3 ] && [ "$now" -ge "$next" ] || return
+	[ -n "$asked" ] || log "the gateway is silent, joining the network again"
+	asked=1
+	fails=0
+	pause=$((pause * 2))
+	[ $pause -le $PAUSE_MAX ] || pause=$PAUSE_MAX
+	next=$((now + pause))
+	ask timeout 3 wpa_cli -i "$IF" reassociate
+}
+
 # Only noted: a signal must not come between a start and the write of its pid file.
 stopping=
 trap 'stopping=1' TERM INT
@@ -39,6 +126,10 @@ tell=
 # A program that ends again before it was seen running is not logged twice.
 daemon_logged=
 events_logged=
+# The link is probed every other tick.
+skip=1
+network=
+forget
 while [ -z "$stopping" ]; do
 	sleep $TICK &
 	nap=$!
@@ -73,5 +164,12 @@ while [ -z "$stopping" ]; do
 		wait $!
 		tell=
 	fi
+	if [ -n "$skip" ]; then
+		skip=
+	else
+		skip=1
+		probe
+	fi
 done
 kill "$nap" 2>/dev/null
+rm -f "$ANSWER"

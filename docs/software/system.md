@@ -218,6 +218,18 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     DHCP client is told of the network joined, changed or not;
   - a DHCP client gone while a network is joined is started again;
   - while the daemon keeps failing, the two clients are not looked at.
+- The link can stay joined while nothing sent leaves the chip any more, with no disconnect
+  event. So every other round the supervisor, while a network is joined, asks the Wi-Fi default
+  gateway with `arping` (2 s; each command of the probe is cut after 3 s):
+  - a probe fails when the gateway is silent and no neighbour of `wlan0` is `REACHABLE`; three
+    failures in a row, about 30 s, ask `wpa_cli reassociate`;
+  - a gateway that never answered on the network joined is no proof: some ignore such requests;
+    what was learned goes with another network;
+  - the next attempt waits 1 min, then twice as long each time, 10 min at most; an answer of
+    the gateway starts over;
+  - without a default route through `wlan0` nothing is probed;
+  - the log tells the first attempt of a series, then the answer that ends it with how long the
+    silence lasted.
 - Nothing restarts the supervisor. Without it Wi-Fi goes on, but a program that ends is not
   started again until the next boot or `/etc/init.d/S41wifi start`, which first stops what the
   dead supervisor left.
@@ -231,7 +243,9 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
   `/etc/init.d/S41wifi start`. Do not copy this output anywhere: it may show a password.
 - After a boot, or when several known networks are in range, `wpa_supplicant` picks one by its
   signal, not the last one joined. Forgetting the unwanted one is the only choice today.
-- Cable and Wi-Fi can be up together; nothing chooses between them.
+- Cable and Wi-Fi can be up together. Nothing chooses between two that work, but
+  `ignore_routes_with_linkdown` is set on `eth0`: with the cable unplugged, the kernel leaves
+  its route aside and the Wi-Fi one is used.
 
 ## Time
 

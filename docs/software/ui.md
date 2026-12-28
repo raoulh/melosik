@@ -76,9 +76,12 @@ is the only thing the window is told: the models do not know it.
   ringing screen lay a plain ground over the whole viewport first, otherwise the sides of a wide
   page would show, and take touches, beside them. The off view does too, in black at night, and a
   touch beside its square turns the player on, as on it.
+  The dialogs and the sheets do over a page in its wide form, under their scrim.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
-The pages with a wide form: the Clock.
+The pages with a wide form: the Clock, Queue, Browse with its lists and "Pick a source", and Alarms.
+The grid of Browse stays in its square. The rows have one component for both forms and take their
+width from the page.
 
 **Giving a page its wide form**:
 

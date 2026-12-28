@@ -2105,7 +2105,8 @@ by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSE
 Cantarell file at each screen side, and writes a `BitmapFont` per subset under its own family
 (`Cantarell Label` for the 48 px Snooze and Stop labels, `Cantarell Time` for the 56 px list
 times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
-editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +,
+editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +
+and the hours of the Night sheet,
 `Cantarell Keyboard` for the 40 px keys, `Cantarell Pad` for the 48 px numeric pad,
 `Cantarell Name` for the 56 px name of the app, `Cantarell Licence` for the 30 px licence texts,
 `Cantarell Menu` for the 96 px time of the menu, digits and colon only, and

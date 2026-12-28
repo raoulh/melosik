@@ -24,7 +24,22 @@ base=$(mktemp -d)
 t=$base
 cases=0
 sup=0
-trap '[ $sup -eq 0 ] || kill $sup 2>/dev/null || :; reap; rm -rf "$base"' EXIT
+# A stub can outlive the supervisor and write in $base while it is removed. Nothing here may
+# fail: under `set -e` it would become the status of the script.
+cleanup() {
+	[ $sup -eq 0 ] || kill $sup 2>/dev/null || :
+	reap || :
+	tries=0
+	until rm -rf "$base" 2>/dev/null; do
+		tries=$((tries + 1))
+		if [ $tries -ge 50 ]; then
+			echo "left behind: $base" >&2
+			break
+		fi
+		command -p sleep 0.1 || :
+	done
+}
+trap cleanup EXIT
 
 fail() {
 	echo "FAILED: $1" >&2

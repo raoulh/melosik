@@ -195,8 +195,9 @@ LMS searches its full-text index, which it fills at a scan. A playlist saved fro
 (`playlist save`) is in the list of playlists at once, but a search finds it only after the next
 scan, or once it is renamed.
 
-LMS never sends an empty list: a search that finds nothing gives one row without an action,
-"Empty" in the language of the server. In a search of the library that row counts as "No result".
+LMS never sends an empty list: a search that finds nothing gives one row, "Empty" in the language
+of the server, with `action: none` and the parameters of the base actions set to null. A row with
+`action: none` has no action, whatever the base says. In a search of the library that row counts as "No result".
 A service is left as it is, since its lone row may be a message, such as an account to sign in to.
 
 LMS copies the text searched into the commands of the rows it gives. So the log keeps only the

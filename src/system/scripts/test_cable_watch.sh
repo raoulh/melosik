@@ -36,7 +36,8 @@ fail() {
 
 net=$t/sys/class/net/eth0
 mkdir -p "$t/bin" "$t/names" "$t/all" "$t/run" "$t/etc/init.d" "$t/usr/libexec/melosik" \
-	"$t/usr/share/udhcpc" "$net"
+	"$t/usr/share/udhcpc" "$net" \
+	"$t/proc/sys/net/ipv4/conf/eth0"
 stub() {
 	cat >"$1"
 	chmod +x "$1"
@@ -159,6 +160,8 @@ resolv
 put carrier 0
 put carrier_changes 1
 network start
+[ "$(cat "$t/proc/sys/net/ipv4/conf/eth0/ignore_routes_with_linkdown" 2>/dev/null)" = 1 ] ||
+	fail "the route of a pulled cable is not set aside"
 looked
 is calls '^deconfig eth0$' 1 && is calls . 1 || fail "eth0 is not released at start, or a client is run without a cable"
 [ ! -s "$t/log" ] || fail "something was logged without a cable"

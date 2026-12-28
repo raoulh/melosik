@@ -15,7 +15,8 @@ watch() {
 case "$1" in
 	start)
 		ip link set lo up
-		# Else the route through an unplugged cable stays preferred to the Wi-Fi one.
+		# Until the watcher removes it, the route through a pulled cable would else stay
+		# preferred to the Wi-Fi one.
 		echo 1 2>/dev/null >"$ROOT/proc/sys/net/ipv4/conf/eth0/ignore_routes_with_linkdown"
 		ip link set eth0 up 2>/dev/null &&
 			watch

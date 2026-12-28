@@ -250,6 +250,8 @@ State as of 2026-12-27.
   [software/lms.md](software/lms.md#menu-of-an-item).
   The user's levels, the four modes of the night and the light that follows the room are in the
   engine (SQ-146), without a page yet: [software/config.md](software/config.md).
+  The buttons and the encoder are read by the bridge and reach the app as a USB HID device
+  (SQ-157, D-56); not run on a board yet: [hardware/controls.md](hardware/controls.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -332,8 +334,8 @@ State as of 2026-12-27.
   before any repair, and a signature it knows (FAT, exFAT, NTFS, swap, LUKS…) puts a tmpfs
   on `/data` until the partition is reformatted by hand; unknown bytes and the head of an
   interrupted first format are formatted.
-  The board controls and sensors are merged (SQ-17): buttons on two ADC inputs, the encoder
-  read by the app, the INA219 gauge and the BH1750 light sensor on I2C, the RTC set from NTP,
+  The board controls and sensors are merged (SQ-17): buttons and encoder on the board, moved to the
+  bridge since (SQ-157), the INA219 gauge and the BH1750 light sensor on I2C, the RTC set from NTP,
   and a U-Boot patch so a held knob click no longer stops the boot in download mode. Built
   and checked on the host only: [hardware/controls.md](hardware/controls.md).
   The app confirms its slot (SQ-53): once it is running and healthy (io, alarm, first frame
@@ -456,6 +458,8 @@ State as of 2026-12-27.
   BOOT pressed before the UPS module goes in.
 - SQ-131: the steps of `scratch/SQ-131/notes.md`; "More…" once only, it may freeze LMS for a
   minute.
+- SQ-157: solder the header (`scratch/SQ-157/header.md`), then the PC protocol of
+  [src/bridge/README.md](../src/bridge/README.md) and the board steps of `scratch/SQ-157/notes.md`.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains

@@ -720,8 +720,10 @@ def output_card(cfg):
     return m[1] if m else None
 
 
-BRIDGE_MAIN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))), "bridge/firmware/src/main.rs")
+BRIDGE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__)))), "bridge")
+BRIDGE_MAIN = os.path.join(BRIDGE, "firmware/src/main.rs")
+BRIDGE_HID = os.path.join(BRIDGE, "core/src/hid.rs")
 
 
 def bridge_ids():
@@ -978,22 +980,53 @@ def parse_codes(text):
     return codes
 
 
-KEY_DRIVERS = ("adc-keys", "gpio-keys", "gpio-keys-polled", "rotary-encoder")
 # Kernel options behind each compatible the board config relies on.
-DRIVERS = {"adc-keys": "KEYBOARD_ADC", "gpio-keys": "KEYBOARD_GPIO",
-           "gpio-keys-polled": "KEYBOARD_GPIO_POLLED",
-           "rotary-encoder": "INPUT_GPIO_ROTARY_ENCODER", "ti,ina219": "SENSORS_INA2XX",
+DRIVERS = {"ti,ina219": "SENSORS_INA2XX",
            "rohm,bh1750": "BH1750", "snps,dw-wdt": "DW_WATCHDOG",
            "simple-panel": "DRM_PANEL_SIMPLE", "pwm-backlight": "BACKLIGHT_PWM",
            "goodix,gt911": "TOUCHSCREEN_GOODIX"}
 
 
-def evdev_name(node):
-    # adc-keys and rotary-encoder take the platform device name, which is the node name here.
-    label = strings(node.props.get("label"))
-    if {"gpio-keys", "gpio-keys-polled"} & set(strings(node.props.get("compatible"))) and label:
-        return label[0]
-    return node.name
+# What drivers/hid/hid-input.c makes of the usages of the bridge's report.
+HID_EVDEV = {0x30: "KEY_POWER", 0x32: "KEY_SLEEP", 0xcd: "KEY_PLAYPAUSE", 0x37: "REL_DIAL"}
+
+
+def bridge_controls():
+    """(evdev name, codes and axes) of the bridge's HID device, as its firmware declares them."""
+    main = read_text(BRIDGE_MAIN)
+    names = [re.search(rf'config\.{k} = Some\("([^"]+)"\);', main)
+             for k in ("manufacturer", "product")]
+    usages = re.findall(r"^pub const USAGE_\w+: u8 = (0x[0-9a-f]+);", read_text(BRIDGE_HID), re.M)
+    if not (all(names) and usages):
+        return None, set()
+    return " ".join(m[1] for m in names), {HID_EVDEV.get(int(u, 16)) for u in usages}
+
+
+CONTROLS = ("snooze", "standby", "knob", "knob_button")
+
+
+def check_inputs(inputs, codes, options, p):
+    """The buttons and the encoder are wired to the bridge alone, which shows them as one HID
+    device: no other input of the board carries them."""
+    for key in CONTROLS:
+        if key not in inputs:
+            p.error(f"config: inputs.{key} is missing, the enclosure has this control")
+    device, sent = bridge_controls()
+    if device is None:
+        p.error("config: no USB strings or HID usages found in the bridge firmware")
+        return
+    for key, inp in inputs.items():
+        if inp.get("source") != "evdev" or inp.get("device_name") != device:
+            p.error(f"config: inputs.{key} does not read the bridge, the evdev device {device}")
+            continue
+        for want in (inp[k] for k in ("code", "axis") if k in inp):
+            if want.startswith(("KEY_", "BTN_")) and codes.get(want) is None:
+                p.error(f"config: inputs.{key}: unknown code {want}")
+            elif want not in sent:
+                p.error(f"config: inputs.{key}: the bridge never sends {want}")
+    for opt in ("HID", "HID_GENERIC", "USB_HID"):
+        if options is not None and options.get(opt) not in ("y", "m"):
+            p.error(f"kernel: the controls are a USB HID device but CONFIG_{opt} is not set")
 
 
 def check_dts(text, codes_text, kconfig_text, tree, p):
@@ -1037,24 +1070,10 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
         if "goodix,gt911" in compat(n):
             check_gt911(n, p)
 
-    channels = {}
     for n in enabled:
+        # No ADC input is wired: a floating one sends presses by itself.
         if "adc-keys" in compat(n):
-            ch = tuple(cells(n.props.get("io-channels")))
-            if ch in channels:
-                p.error(f"dts: {n.path} and {channels[ch]} read the same ADC channel")
-            channels[ch] = n.path
-            adc = by_phandle.get(ch[0]) if ch else None
-            if adc is None or not by_path[adc.path][1]:
-                p.error(f"dts: {n.path} reads an ADC that is missing or disabled")
-            check_ladder(n, codes.get("KEY_POWER"), p)
-
-    inputs = cfg.get("inputs", {})
-    for key, inp in inputs.items():
-        if inp.get("source") == "evdev" and "device_name" in inp:
-            check_evdev(key, inp, enabled, codes, p)
-        elif inp.get("source") == "gpio" and "chip" in inp:
-            check_gpio(key, inp, root, nodes, by_phandle, by_path, p)
+            p.error(f"dts: {n.path} reads keys on an ADC input that is not wired")
 
     sensors = {}
     for n in enabled:
@@ -1088,6 +1107,7 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
                     seen[reg[0]] = child.path
 
     options = dict(re.findall(r"^CONFIG_(\w+)=(\S+)", kconfig_text or "", re.M))
+    check_inputs(cfg.get("inputs", {}), codes, options if kconfig_text is not None else None, p)
     card = output_card(cfg)
     kind = udev_card_ids(tree, bridge_ids()).get(card)
     if kind in ("bridge", "usb"):
@@ -1132,84 +1152,6 @@ def check_gt911(node, p):
         p.error(f"dts: {node.path} reset-gpios is the pin of irq-gpios")
     if cells(node.props.get("reg"))[:1] not in ([0x14], [0x5d]):
         p.error(f"dts: {node.path} reg is neither 0x14 nor 0x5d, the chip answers at no other")
-
-
-def check_ladder(node, power, p):
-    """adc-keys reports the key whose threshold is nearest each sample, without debounce: a
-    sample taken while the level moves to a far key reads as the keys in between, so KEY_POWER
-    must be the farthest from rest."""
-    rest = cells(node.props.get("keyup-threshold-microvolt"))
-    keys = [(cells(c.props.get("press-threshold-microvolt")), cells(c.props.get("linux,code")), c)
-            for c in node.children.values()]
-    if not rest:
-        p.error(f"dts: {node.path} has no keyup-threshold-microvolt")
-        return
-    seen = {}
-    for level, _, c in keys:
-        if not level:
-            p.error(f"dts: {c.path} has no press-threshold-microvolt")
-        if level and level[0] >= rest[0]:
-            p.error(f"dts: {c.path} threshold is not below the rest level")
-        if level and level[0] in seen:
-            p.error(f"dts: {c.path} and {seen[level[0]]} share a threshold")
-        if level:
-            seen[level[0]] = c.path
-    far = min((level[0] for level, _, _ in keys if level), default=None)
-    for level, code, c in keys:
-        if power is not None and code == [power] and level and level[0] != far:
-            p.error(f"dts: {c.path} is KEY_POWER but another key sits farther from rest")
-
-
-def check_evdev(key, inp, enabled, codes, p):
-    name = inp["device_name"]
-    found = [n for n in enabled if set(strings(n.props.get("compatible"))) & set(KEY_DRIVERS)
-             and evdev_name(n) == name]
-    if len(found) != 1:
-        p.error(f"dts: inputs.{key}: {len(found)} input nodes named {name}")
-        return
-    if "code" in inp:
-        code = codes.get(inp["code"])
-        if code is None:
-            p.error(f"dts: inputs.{key}: unknown code {inp['code']}")
-        elif all(cells(c.props.get("linux,code")) != [code] for c in found[0].children.values()):
-            p.error(f"dts: inputs.{key}: {name} has no key with {inp['code']}")
-
-
-def check_gpio(key, inp, root, nodes, by_phandle, by_path, p):
-    """Each line must be muxed as a GPIO by an enabled node, by none to another function, and
-    not pulled down: the board pulls its inputs up."""
-    aliases = root.children.get("aliases")
-    bank = None
-    for alias, value in (aliases.props.items() if aliases else []):
-        if alias == inp["chip"] and (m := re.fullmatch(r"gpio(\d+)", alias)):
-            target = by_path.get(strings(value)[0])
-            bank = int(m[1]) if target and target[1] else None
-    if bank is None:
-        p.error(f"dts: inputs.{key}: no enabled GPIO bank behind the alias {inp['chip']}")
-        return
-    lines = [inp[k] for k in ("line", "line_a", "line_b") if isinstance(inp.get(k), int)]
-    muxes = {}
-    for n, on in nodes:
-        if not on:
-            continue
-        for prop, value in n.props.items():
-            if not re.fullmatch(r"pinctrl-\d+", prop):
-                continue
-            for ph in cells(value):
-                group = by_phandle.get(ph)
-                c = cells(group.props.get("rockchip,pins")) if group else []
-                for b, pin, func, conf in zip(c[0::4], c[1::4], c[2::4], c[3::4]):
-                    muxes.setdefault((b, pin), []).append((n.path, func, by_phandle.get(conf)))
-    for line in lines:
-        users = muxes.get((bank, line), [])
-        where = f"inputs.{key}: {inp['chip']} line {line}"
-        if not any(func == 0 for _, func, _ in users):
-            p.error(f"dts: {where} is not muxed as a GPIO")
-        for path, func, conf in users:
-            if func != 0:
-                p.error(f"dts: {where} is taken by {path}")
-            elif conf is not None and "bias-pull-down" in conf.props:
-                p.error(f"dts: {where} is pulled down")
 
 
 def udev_links(tree):

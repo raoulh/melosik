@@ -15,8 +15,8 @@ from build123d import export_stl
 
 from check_assembly import check_assembly
 from check_controls import check_controls
-from check_drawer import (check_amp_holes, check_amp_supply, check_drawer, check_luckfox_nuts, check_ribbon,
-                          check_usb_link, check_vendor)
+from check_drawer import (check_amp_holes, check_amp_supply, check_button_wires, check_drawer, check_luckfox_nuts,
+                          check_ribbon, check_usb_link, check_vendor)
 from check_form import check_form
 from envelopes import ENVELOPES
 from fixings import DRAWER_Y, FLOOR, light_roof
@@ -58,6 +58,8 @@ CONTACTS = {
     ("screen-ribbon", "luckfox"): "ribbon in its connector",
     ("amp", "bridge"): "socket on the header of the amp",
     ("bridge", "rp2040"): "module soldered under the board",
+    ("bridge", "button-plug"): "header soldered on the board",
+    ("button-plug", "button-wires"): "wires of the housing",
     ("rp2040", "usb-plug"): "plug in its connector",
     ("usb-plug", "usb-cable"): "cable of the plug",
     ("usb-joints", "usb-cable"): "wires out of the jacket",
@@ -343,6 +345,7 @@ def run(parts, folder):
     check_luckfox_nuts(report)
     check_usb_link(report, parts, bought)
     check_ribbon(report, parts, bought)
+    check_button_wires(report, bought)
     check_amp_supply(report, parts, bought)
     check_vendor(report, parts, bought)
     check_controls(report, parts, bought)

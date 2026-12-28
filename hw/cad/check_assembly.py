@@ -31,7 +31,7 @@ SCREEN = ("screen", "screen-adapter", "screen-tail", "screen-tail-deep")
 SNOOZE = ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-switches", "snooze-screws")
 STANDBY_GROUP = ("standby-circuit", "standby-switch", "standby-screws", "standby-cap")
 CLAMP_GROUP = ("screen-clamp", "clamp-foam", "clamp-heads")
-BRIDGE = ("bridge", "rp2040")
+BRIDGE = ("bridge", "button-plug", "rp2040")
 USB_LINK = ("usb-joints", "usb-cable", "usb-plug")
 AMP_SUPPLY = ("amp-fuse", "amp-wires")
 AMP_FRONT = ("amp-spacer", "amp-screw-front")
@@ -39,7 +39,7 @@ AMP_FIXING = (*AMP_FRONT, "amp-screw-rear")
 LF_FIXING = tuple(f"luckfox-screw-{name}" for name in LF_HOLES)
 DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", *AMP_FIXING, *AMP_SUPPLY, "luckfox", *LF_FIXING, "jack",
           "jack-clamp", "jack-screw", "switch")
-FLEXIBLE = ("screen-ribbon",)
+FLEXIBLE = ("screen-ribbon", "button-wires")
 
 # Blades of the drivers. No driver is chosen yet: sizes assumed, a longer blade only helps.
 BLADE = 6.0  # mm, 2 or 2.5 mm hexagon key with its shank

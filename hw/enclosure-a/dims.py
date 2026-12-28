@@ -102,6 +102,11 @@ RP2040 = dict(x0=179.0, x1=197.0, y0=90.7, y1=114.2, z0=57.47)
 # Largest plug of the USB Type-C specification; the plug in hand is not larger, measured 2026-12-27.
 USB_C = dict(w=9.0, z0=54.22, z=55.84)
 USB_PLUG = dict(w=12.8, h=7.0, length=30.0)
+# Header of the buttons on that board, pins up, and the housing of the wires on it: hw/bridge-board/README.md.
+# x, y: its first pin, on the side of the USB cable, deduced from a photo of the board. joint: longest lead
+# left under it, the USB plug passes there. Place and housing: to be measured.
+BUTTON_HEADER = dict(x=183.73, y=56.79, pins=6, pitch=2.54, base=2.54, pin=6.1, joint=0.7)
+BUTTON_PLUG = dict(w=15.24, t=5.0, h=14.2)
 # BH1750 board, docs/hardware/controls.md. The place of the sensor on it is to be measured.
 # Long side along Y, between the material above the chamber and the knob; y0 keeps it off the drawer.
 LIGHT_BOARD = dict(x=117.0, y=102.0, w=13.5, l=18.5, t=2.3, y0=91.0)

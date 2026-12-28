@@ -582,12 +582,14 @@ fn snooze_and_stop_answer_up_to_their_corners_and_nothing_between_them() {
                     assert_eq!(sent(), [], "{name} {size:?} {x}: beside");
                 }
             }
+            let shown = screen.rest();
             for x in [28.0, screen.width() / 2.0, right - 4.0] {
                 for y in [30.0, 150.0, 251.0, 472.0, 701.0] {
                     screen.tap((x, y));
                     assert_eq!(sent(), [], "{name} {size:?} {x},{y}");
                 }
             }
+            assert!(screen.rest() == shown, "{name} {size:?}");
             assert_eq!(screen.found(), before, "{name} {size:?}");
             assert!(screen.ui.get_ringing(), "{name} {size:?}");
         }
@@ -696,12 +698,97 @@ fn a_full_page_question_takes_the_whole_window() {
             assert_eq!(shown[w * (h / 20) + w / 2], ground, "{name} {size:?}");
 
             let before = screen.found();
+            let reached = reached_under(&screen.ui);
             screen.tap_beside();
+            // Between its texts and its keys, over the rows of the page.
+            for y in [44.0, 150.0, 254.0, 440.0, 480.0, 650.0] {
+                for x in [120.0, screen.width() / 2.0, screen.width() - 72.0] {
+                    screen.tap((x, y));
+                }
+            }
+            assert_eq!(reached.take(), [""; 0], "{name} {size:?}");
             assert!(open(), "{name} {size:?}");
             assert_eq!(screen.found(), before, "{name} {size:?}");
             assert!(screen.rest() == shown, "{name} {size:?}");
         }
     }
+}
+
+/// What touches ask of the queue and of the library from now on. A scene answers them itself:
+/// the sink of the screen sees nothing of them.
+fn reached_under(ui: &AppWindow) -> Rc<RefCell<Vec<&'static str>>> {
+    let reached = Rc::new(RefCell::new(Vec::new()));
+    let say = |what: &'static str| {
+        let reached = reached.clone();
+        move || reached.borrow_mut().push(what)
+    };
+    let said = say("a row of the queue");
+    ui.on_queue_tapped(move |_, _, _| {
+        said();
+        false
+    });
+    let said = say("a track to play");
+    ui.on_queue_play(move |_| said());
+    let said = say("the menu of a track");
+    ui.on_queue_item_menu(move |_| said());
+    ui.on_queue_menu(say("the menu of the queue"));
+    let said = say("a row of the library");
+    ui.on_browse_open(move |_| said());
+    let said = say("the menu of a row");
+    ui.on_browse_item_menu(move |_| said());
+    ui.on_browse_back(say("back"));
+    reached
+}
+
+#[test]
+fn a_row_of_the_queue_is_reached_when_no_question_covers_it() {
+    for size in WIDE {
+        let screen = Screen::named("queue-long", size);
+        let reached = reached_under(&screen.ui);
+        screen.tap((screen.width() / 2.0, 254.0));
+        assert!(!reached.take().is_empty(), "{size:?}");
+    }
+}
+
+/// On its way out the menu leaves the banner where it was over the page.
+#[test]
+fn the_low_battery_keeps_the_whole_width_while_the_menu_closes() {
+    for size in WIDE {
+        let shown = |battery| {
+            let mut scene = scene_named("now-playing");
+            scene.model.apply(&UiUpdate::Battery(battery), scene.at);
+            let screen = Screen::on(scene, size);
+            screen.tap(MENU);
+            assert!(screen.ui.get_menu_open());
+            screen
+        };
+        let ways = [Some(crate::scenes::battery::LOW), None].map(|battery| {
+            let screen = shown(battery);
+            let open = screen.rest();
+            screen.ui.invoke_close_menu();
+            let closing = screen.later(Duration::from_millis(30));
+            assert!(screen.ui.get_menu_shade() > 0.0, "{size:?}");
+            (open, closing, screen.rest(), screen)
+        });
+        let [low, bare] = &ways;
+        let place = [24.0, 624.0, low.3.width() - 24.0, 704.0];
+        for (what, a, b) in [
+            ("open", &bare.0, &low.0),
+            ("closing", &bare.1, &low.1),
+            ("closed", &bare.2, &low.2),
+        ] {
+            let found = changed(&low.3, &below(size, a), &below(size, b));
+            assert_place(found, place, &format!("{what} {size:?}"));
+        }
+    }
+}
+
+/// The part of a picture under the pill of the battery, the rest black.
+fn below(size: (u32, u32), shot: &[Rgb8Pixel]) -> Vec<Rgb8Pixel> {
+    let mut shot = shot.to_vec();
+    let header = size.0 as usize * (size.1 as usize * 600 / 720);
+    shot[..header].fill(Rgb8Pixel::default());
+    shot
 }
 
 #[test]
@@ -750,6 +837,10 @@ fn the_window_changes_shape_and_back() {
         "queue-long",
         "browse-albums-list",
         "alarms-six",
+        "menu",
+        "clock-snooze",
+        "off-day",
+        "ringing",
     ] {
         let plain = |ui: &AppWindow, (w, h): (u32, u32)| {
             // The first drawing makes a list ask its covers again, at the new size.

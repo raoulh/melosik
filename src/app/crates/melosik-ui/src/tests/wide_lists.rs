@@ -149,6 +149,38 @@ fn the_alarms_stay_in_place_when_the_window_changes_size() {
     }
 }
 
+/// Scrolled to its end, the list has less than it showed, then nothing.
+#[test]
+fn alarms_deleted_with_a_change_of_size_leave_a_list_that_answers() {
+    for size in WIDE {
+        let (ui, model, sink) = alarms_with_sink("alarms-six");
+        finger(&ui, 100, &[(300.0, 500.0), (300.0, 350.0), (300.0, 350.0)]);
+        render::advance_clock(Duration::from_secs(2));
+        render_capture(&ui, 720, 720).unwrap();
+        let turn = |alarms, (width_px, height_px)| {
+            let mut told = model.borrow_mut();
+            told.apply(&UiUpdate::Alarms(alarms), Duration::ZERO);
+            present(&ui, &told, &scene_named("alarms-six").wall, Duration::ZERO);
+            let screen = ScreenInfo {
+                width_px,
+                height_px,
+                diagonal_mm: None,
+            };
+            set_screen(&ui, screen, None);
+            render_capture(&ui, width_px, height_px).unwrap();
+        };
+        turn(scenes::alarm_list("Radio Nova", "Morning playlist"), size);
+        for (at, id) in [(0, "1"), (2, "2")] {
+            let opened = opened_at(&ui, &model, &sink, size, row(at));
+            assert_eq!(opened.as_deref(), Some(id), "{size:?}");
+        }
+        turn(Vec::new(), (720, 720));
+        tap(&ui, 360.0, row(1));
+        assert!(!ui.get_editor().open, "{size:?}");
+        assert!(sink.sent.borrow().is_empty(), "{size:?}");
+    }
+}
+
 /// Guards the length of the strings, in both languages, not the drawing: the widths of the boxes
 /// are written here. The titles of the tracks are cut where they end; these are read whole.
 #[test]

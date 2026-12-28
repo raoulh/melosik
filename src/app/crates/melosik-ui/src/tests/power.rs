@@ -634,11 +634,45 @@ fn from_another_page_the_off_view_shows_at_once() {
     stage.turn(AmbientView::OffDay);
     assert!(stage.ui.get_off() && !stage.ui.get_powering());
 
-    let mut stage = Stage::new(AmbientView::DayClock, &[]);
-    stage.ui.set_menu_open(true);
-    stage.later(1000);
-    stage.turn(AmbientView::OffDay);
-    assert!(stage.ui.get_off() && !stage.ui.get_powering());
+    for size in [(720, 720), (800, 480)] {
+        for view in [AmbientView::OffDay, AmbientView::OffNight] {
+            let mut stage = Stage::sized(AmbientView::DayClock, &[], None, size);
+            stage.ui.set_menu_open(true);
+            stage.later(1000);
+            stage.turn(view);
+            assert!(stage.ui.get_off() && !stage.ui.get_powering(), "{view:?}");
+            let alone = Stage::sized(view, &[], None, size);
+            assert!(stage.rest() == alone.rest(), "{size:?} {view:?}");
+        }
+    }
+}
+
+/// A window made square on the way, then left to its end.
+#[test]
+fn a_change_of_shape_during_a_movement_ends_on_the_view_of_the_new_one() {
+    const TO: (u32, u32) = (600, 600);
+    for (view, len) in WAYS {
+        let shown = |ui: &AppWindow| {
+            ui.set_has_backdrop(false);
+            render_capture(ui, TO.0, TO.1).unwrap().pixels
+        };
+        let mut stage = Stage::sized(other(view), &[], None, (1024, 600));
+        stage.turn(view);
+        stage.later(len / 2);
+        assert!(stage.ui.get_power_moves(), "{view:?}");
+        let screen = ScreenInfo {
+            width_px: TO.0,
+            height_px: TO.1,
+            diagonal_mm: None,
+        };
+        set_screen(&stage.ui, screen, None);
+        render_capture(&stage.ui, TO.0, TO.1).unwrap();
+        render::advance_clock(ms(2000));
+        let turned = shown(&stage.ui);
+        assert!(!stage.ui.get_powering(), "{view:?}");
+        let alone = Stage::sized(view, &[], None, TO);
+        assert_eq!(apart(&turned, &shown(&alone.ui), 0, TO.0), "", "{view:?}");
+    }
 }
 
 #[test]
@@ -746,10 +780,21 @@ fn each_way_starts_and_ends_on_the_wide_views_whatever_the_clock_shows() {
     }
     // Without its cards the Clock has nothing to bring in beside the time: only its other end
     // is that of a view, the rest of a snooze coming with the page.
-    let mut stage = Stage::sized(AmbientView::OffDay, &[snoozed()], None, (800, 480));
+    let size = (800, 480);
+    let mut stage = Stage::sized(AmbientView::OffDay, &[snoozed()], None, size);
+    let before = stage.rest();
+    stage.later(0);
     stage.turn(AmbientView::DayClock);
-    stage.later(WAYS[0].1);
+    assert_eq!(apart(&stage.pixels(), &before, 0, size.0), "", "start");
+    stage.later(WAYS[0].1 - 1);
+    assert!(stage.ui.get_power_moves());
+    let last = time_columns(&stage.pixels(), size);
+    stage.later(1);
     assert!(!stage.ui.get_power_moves());
+    stage.later(1000);
+    let rest = time_columns(&stage.rest(), size);
+    let near = last.0.abs_diff(rest.0) <= 2 && last.1.abs_diff(rest.1) <= 2;
+    assert!(near, "{last:?} and {rest:?}");
 }
 
 /// The lit columns of a band of rows that the time crosses all along, and no text of the cards.

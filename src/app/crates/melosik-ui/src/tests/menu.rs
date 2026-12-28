@@ -443,29 +443,33 @@ fn the_tail_of_a_letter_is_whole() {
 
 #[test]
 fn a_closed_menu_draws_nothing() {
-    let ui = offscreen_window().unwrap();
-    show_scene(&ui, &scene_named("settings"), 720, 720).unwrap();
-    render_capture(&ui, 720, 720).unwrap();
-    render_capture(&ui, 720, 720).unwrap();
-    ui.set_menu_clock(MenuClock {
-        time: crate::written::clock_time(melosik_core::TimeFormat::H24, 23, 59),
-        ..Default::default()
-    });
-    ui.set_menu_now(MenuNow {
-        title: "Pasilda".into(),
-        ..Default::default()
-    });
-    assert!(!redrawn(Duration::from_secs(1)));
+    for (w, h) in SHAPES {
+        let ui = offscreen_window().unwrap();
+        show_scene(&ui, &scene_named("settings"), w, h).unwrap();
+        render_capture(&ui, w, h).unwrap();
+        render_capture(&ui, w, h).unwrap();
+        ui.set_menu_clock(MenuClock {
+            time: crate::written::clock_time(melosik_core::TimeFormat::H24, 23, 59),
+            ..Default::default()
+        });
+        ui.set_menu_now(MenuNow {
+            title: "Pasilda".into(),
+            ..Default::default()
+        });
+        assert!(!redrawn(Duration::from_secs(1)), "{w}x{h}");
+    }
 }
 
 #[test]
 fn an_open_menu_at_rest_draws_nothing() {
-    let ui = offscreen_window().unwrap();
-    show_scene(&ui, &scene_named("menu"), 720, 720).unwrap();
-    render_capture(&ui, 720, 720).unwrap();
-    render_capture(&ui, 720, 720).unwrap();
-    for _ in 0..5 {
-        assert!(!redrawn(Duration::from_millis(400)));
+    for (w, h) in SHAPES {
+        let ui = offscreen_window().unwrap();
+        show_scene(&ui, &scene_named("menu"), w, h).unwrap();
+        render_capture(&ui, w, h).unwrap();
+        render_capture(&ui, w, h).unwrap();
+        for _ in 0..5 {
+            assert!(!redrawn(Duration::from_millis(400)), "{w}x{h}");
+        }
     }
 }
 

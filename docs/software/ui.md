@@ -71,14 +71,14 @@ is the only thing the window is told: the models do not know it.
 - **The viewport** is the whole window. A page with a wide form fills it. Any other is drawn in the
   square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
   A slide goes by the width of the viewport for both kinds, so neither shows over the other.
-- **Over the pages**: the alarm editor, the dialogs, the sheets and the toast have no wide form yet
-  and stay in the square, but for the toast [on Now playing](#track-error) and the time sheet of the
-  Night page. The editor lays a plain ground over the whole viewport first, otherwise the sides of a
-  wide page would show, and take touches, beside it. The menu, the off view and the ringing screen
-  have a wide form, whatever the page under them. Under a dialog or a sheet, the scrim lies over the
-  wide page itself, which stays in sight. A full-page question takes the whole window, in its own
-  colour. So does the keyboard: its page is hidden under it, and it is on the plain background of
-  the theme.
+- **Over the pages**: the alarm editor, the dialogs, the sheet of the playback modes and the toast
+  have no wide form yet and stay in the square, but for the toast [on Now playing](#track-error). The
+  editor lays a plain ground over the whole viewport first, otherwise the sides of a wide page would
+  show, and take touches, beside it. The menu, the off view and the ringing screen have a wide form,
+  whatever the page under them; the other sheets take that of the page they open over. Under a
+  dialog or a sheet, the scrim lies over the wide page itself, which stays in sight. A full-page
+  question takes the whole window, in its own colour. So does the keyboard: its page is hidden
+  under it, and it is on the plain background of the theme.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
 The pages with a wide form:
@@ -88,10 +88,11 @@ The pages with a wide form:
   level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
   and its lists, LMS server, About, its Network page, Licences and their text.
 
-Over the pages: the menu, the off view, the ringing screen. Still in the square: the grid of Browse,
-the player name and the keyboard, whose wide form of the SPEC is not drawn yet, and Alarm volume and
-Night theme with its preview, to which the SPEC gives none. The rows have one component for both
-forms and take their width from the page.
+Over the pages: the menu, the off view, the ringing screen, the menu of an item, the sheet of the
+queue and the time sheet of the Night page. Still in the square: the grid of Browse, the player name
+and the keyboard, whose wide form of the SPEC is not drawn yet, and Alarm volume and Night theme
+with its preview, to which the SPEC gives none. The rows have one component for both forms and take
+their width from the page.
 
 **Giving a page its wide form**:
 
@@ -159,6 +160,26 @@ Its limits:
 - On a height of 600 px the time is drawn at 96 px, for 107 specified.
 - A name and a subtitle on two lines each would take 246 units in a tile of 244: the two gaps of 2
   are then left out.
+
+**The menu of an item**. The head and the three keys at the left, the rows at the right, on a sheet
+as high as its rows: past six it stops, and the right half scrolls alone. What the SPEC leaves open:
+
+- the left half sets a least height: 280 units with the keys, 120 without. One or two rows are at
+  the top of the right half;
+- waiting, without an entry or in error, the sheet has the 360 units of the square, its words
+  centred on the whole width;
+- the labels of the rows keep the weight of the square, in the smaller size of the wide form.
+
+The sheet of the queue is the same component with a title alone, and takes this form too. Two others
+do not: the sheet of the playback modes has keys of its own, for which the SPEC draws no wide form,
+and stays in the square; the playlist to choose is a page, "Pick a source", not a sheet. Over a page
+that is itself in the square, a sheet stays in it.
+
+Its limits:
+
+- A label has 300 units at 800×480, for 550 in the square: past two lines it is cut.
+- When the window changes shape while a menu is open, its rows may move: their place is kept in
+  pixels.
 
 ## GPU-less rendering rules
 

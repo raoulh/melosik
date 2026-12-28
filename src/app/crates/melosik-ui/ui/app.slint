@@ -1455,7 +1455,8 @@ export component AppWindow inherits Window {
                     set-shuffle(value) => { root.set-shuffle(value); }
                 }
                 if !root.sheet.modes: Sheet {
-                    width: root.side;
+                    wide: parent.width > root.side;
+                    width: parent.width;
                     y: root.side - self.height * root.sheet-rise;
                     room: root.side - Theme.sh-top-min;
                     data: root.sheet;

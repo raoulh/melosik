@@ -20,6 +20,8 @@ const PLUGGED: BatteryView = BatteryView {
 /// Middle of the banner over a page, and of the back key, at 720×720.
 const BANNER: (f32, f32) = (360.0, 664.0);
 const BACK: (f32, f32) = (60.0, 44.0);
+/// Middle of the banner of the clock.
+const CLOCK_BANNER: (f32, f32) = (360.0, 355.0);
 
 /// The pixels of a part of the screen: left, top, right, bottom.
 fn part(pixels: &[Rgb8Pixel], area: (usize, usize, usize, usize)) -> Vec<Rgb8Pixel> {
@@ -172,14 +174,14 @@ fn a_banner_closed_on_a_page_is_still_on_the_clock_and_a_touch_leaves_it() {
         assert!(ui.get_clock().banner);
         assert_eq!(ui.get_clock().banner_title, "Battery low");
         // It is in the place of "No network", which opens the network page.
-        tap(&ui, 360.0, 400.0);
+        tap(&ui, CLOCK_BANNER.0, CLOCK_BANNER.1);
         ui.invoke_end_slide();
         render_capture(&ui, 720, 720).unwrap();
         assert_eq!(ui.get_page(), Page::Clock);
     }
     told(&ui, &model, &wall, &UiUpdate::Battery(Some(PLUGGED)));
     assert_eq!(ui.get_clock().banner_title, "No network");
-    tap(&ui, 360.0, 400.0);
+    tap(&ui, CLOCK_BANNER.0, CLOCK_BANNER.1);
     ui.invoke_end_slide();
     assert_eq!(ui.get_page(), Page::Network);
 }

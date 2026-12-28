@@ -792,8 +792,8 @@ Parameters are in `hw/cad/params.py`.
 | Under the Luckfox | 1.04 mm above its tray |
 | Jack in its clamp | pulled and pushed as with the plug of the charger, it does not move; 1.40 mm between the clamp and the UPS module |
 | UPS module, pushed into the slit of the plate | lies flat on its rails, its two front holes over those of the floor; 3.9 mm between its rear edge and the cap |
-| Pad of the cells, module screwed, its cells in for this check alone, nothing plugged on it | the carrier goes in without crushing its foam, then the loose cards go in by hand. Seen from the front with a lamp, both bars touch the three cells; the carrier pulled by a finger does not slide; the drawer turned over above a cushion, no cell moves |
-| Pad of the cells pushed in, amp and bridge board in place | seen from the front with a lamp, a sheet of paper passes between the header pins and the cards: 1.00 mm with the tray unloaded, about 0.5 mm expected here. It does not pass: a sheet of cardboard thinner than a card in place of one loose card |
+| Pad of the cells, module screwed, its cells in for the checks of the pad (this line, the next one and the slide of the amp), nothing plugged on it | the carrier goes in without crushing its foam, then the loose cards go in by hand. Seen from the front with a lamp, both bars touch the three cells; the carrier pulled by a finger does not slide; the drawer turned over above a cushion, no cell moves |
+| Pad of the cells pushed in, amp and bridge board in place | seen from the front with a lamp, a sheet of paper passes between the header pins and the cards: 1.00 mm with the tray unloaded, about 0.5 mm expected here. It does not pass: a cardboard of 0.4 to 0.7 mm in place of one loose card, against the carrier, then check again that the carrier does not slide |
 | Wires on the 2×4 connector of the UPS module | they leave to the front, below the cards: 8 mm above the pins |
 | Switch, rear cap off | a finger reaches it, 10 mm between its axis and the wall of the body |
 | Drawer stopped 56 mm before the end | the ribbon reaches its connector without pulling, fingers close the latch |

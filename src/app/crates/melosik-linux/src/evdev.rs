@@ -95,13 +95,23 @@ impl Listing {
     }
 }
 
+fn not_there(name: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::NotFound,
+        format!("no input device named {name:?}"),
+    )
+}
+
+/// Event numbers are reused: a listed path may be another device's by the time it is open.
+fn check_name(found: Option<&str>, name: &str) -> io::Result<()> {
+    if found == Some(name) {
+        Ok(())
+    } else {
+        Err(not_there(name))
+    }
+}
+
 fn open_named(name: &str) -> io::Result<evdev::Device> {
-    let missing = || {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("no input device named {name:?}"),
-        )
-    };
     let path = LISTING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -110,12 +120,9 @@ fn open_named(name: &str) -> io::Result<evdev::Device> {
                 .filter_map(|(path, d)| Some((path, d.name()?.to_owned())))
                 .collect()
         })
-        .ok_or_else(missing)?;
+        .ok_or_else(|| not_there(name))?;
     let device = evdev::Device::open(path)?;
-    // Event numbers are reused: the path may be another device's by now.
-    if device.name() != Some(name) {
-        return Err(missing());
-    }
+    check_name(device.name(), name)?;
     Ok(device)
 }
 
@@ -250,7 +257,17 @@ mod tests {
             listing.find("pad", || later, pad),
             Some(PathBuf::from("event3"))
         );
-        assert_eq!(listing.find("other", || later, Vec::new), None);
+        let other = || vec![(PathBuf::from("event4"), "other".to_owned())];
+        assert_eq!(listing.find("other", || later, other), None);
+    }
+
+    #[test]
+    fn a_path_taken_by_another_device_counts_as_missing() {
+        assert!(check_name(Some("pad"), "pad").is_ok());
+        for found in [Some("other"), None] {
+            let e = check_name(found, "pad").unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::NotFound);
+        }
     }
 
     #[test]

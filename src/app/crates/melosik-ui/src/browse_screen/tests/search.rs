@@ -262,6 +262,22 @@ fn the_keyboard_closed_gives_the_results_back() {
 }
 
 #[test]
+fn a_long_search_is_split_before_the_icon_of_its_field() {
+    let s = Search::new();
+    s.field();
+    while s.ui.get_keyboard_field().lines == 1 {
+        for key in [Key::Char('a'), Key::Char('b'), Key::Char(' ')] {
+            s.press(key);
+        }
+    }
+    let first = s.ui.get_keyboard_field().first;
+    let drawn = s.ui.invoke_text_width(first.clone());
+    let theme = s.ui.global::<Theme>();
+    let room = theme.get_kb_field_eye_w() - 2.0 * theme.get_kb_field_pad();
+    assert!(drawn <= room, "{first:?} is {drawn} wide in {room}");
+}
+
+#[test]
 fn the_second_of_two_searches_is_the_one_shown() {
     let s = Search::new();
     s.field();

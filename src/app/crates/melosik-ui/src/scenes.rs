@@ -160,8 +160,9 @@ pub const SIZES: [(u32, u32); 5] = [
 /// Added for the pages that have a wide form.
 pub const WIDE_SIZES: [(u32, u32); 2] = [(1280, 720), (1024, 600)];
 
-/// The page drawn in its square at the wide sizes too, for all those without a wide form.
-const IN_ITS_SQUARE: &str = "settings";
+/// A page without a wide form, rendered at the wide sizes too: it stands for all the others
+/// that stay in their square there.
+const IN_ITS_SQUARE: &str = "night-theme";
 
 #[derive(Clone)]
 pub struct Scene {

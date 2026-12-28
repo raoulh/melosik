@@ -89,7 +89,6 @@ task file goes to `archive/tasks/`.
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
 | [SQ-119](tasks/SQ-119.md) | Image: what the first boot on the board showed | merged (PR #90) | SQ-4, SQ-5, SQ-9, SQ-77 | implementer | reviewer, embedded-reviewer | ⏸ | human: with the bridge unplugged (3.3), and `aplay` on the default device (3.2) with the kernel of SQ-129, now on the board; the rest of `scratch/SQ-119/notes.md` passed, the cold starts included (2026-12-26); the `rauc install` is with SQ-130 |
 | [SQ-120](tasks/SQ-120.md) | Mockup rounds 9 and 10: volume, repeat and shuffle, play a whole list, search | merged (PR #91) | SQ-90, SQ-103, SQ-114 | ui-designer | the human's choices | ✅ | rounds 9 and 10 chosen and in the reference mockup; the code is SQ-123, SQ-124, SQ-125, then SQ-121, one after the other (same files) |
-| [SQ-121](tasks/SQ-121.md) | UI: search in Browse | merged (PR #131) | SQ-131, SQ-132 | implementer | reviewer, ui-reviewer | ⏸ | human: the checks of `scratch/SQ-121/notes.md` on the board, TuneIn and the services included |
 | [SQ-123](tasks/SQ-123.md) | UI: the volume banner between the two keys of the header | merged (PR #99) | SQ-115, SQ-120, SQ-122 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the banner on the board, `scratch/SQ-123/notes.md`, with the next image |
 | [SQ-124](tasks/SQ-124.md) | Repeat and shuffle, on Now playing and on the Queue | merged (PR #100) | SQ-104, SQ-120, SQ-122, SQ-123 | implementer | reviewer, ui-reviewer | ⏸ | human: repeat, shuffle and "Playlist saved" on the board (`scratch/SQ-124/notes.md`) |
 | [SQ-125](tasks/SQ-125.md) | UI: play a whole album, playlist or folder from its own page | merged (PR #102) | SQ-104, SQ-120, SQ-124 | implementer | reviewer, ui-reviewer | ⏸ | human: play all, shuffle and add to end on the board (`scratch/SQ-125/notes.md`) |
@@ -108,19 +107,16 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-142](tasks/SQ-142.md) | The Date and time pages: zone, network time, setting the clock | in progress | SQ-139, SQ-140 | implementer | reviewer, ui-reviewer | 🔨 | round 11, D1-A |
-| [SQ-147](tasks/SQ-147.md) | The Brightness and Night pages in Settings | merged (PR #130) | SQ-146, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: the 25 checks of `scratch/SQ-147/notes.md` on the board, the light under the finger first |
-| [SQ-149](tasks/SQ-149.md) | The square menu as six tiles | merged (PR #128) | SQ-136, SQ-144 | implementer | reviewer, ui-reviewer | ⏸ | human: the checks of `scratch/SQ-149/notes.md` on the board, the time of the opening first |
-| [SQ-148](tasks/SQ-148.md) | The battery on the screen | merged (PR #127) | SQ-137, SQ-144, SQ-146 | implementer | reviewer, ui-reviewer | ⏸ | human: the checks of `scratch/SQ-148/notes.md` on the board, on the battery module |
+| [SQ-142](tasks/SQ-142.md) | The Date and time pages: zone, network time, setting the clock | merged (PR #133) | SQ-139, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: the pages on the board with the real clock command, steps of `scratch/SQ-142/notes.md` |
+| [SQ-148](tasks/SQ-148.md) | The battery on the screen | merged (PR #127) | SQ-137, SQ-144, SQ-146 | implementer | reviewer, ui-reviewer | ⏸ | human: low battery banner, seen at the end of the discharge that SQ-164 needs; icon and setting: seen on 2026-12-28 |
 | [SQ-161](tasks/SQ-161.md) | An input that comes back is heard at once | merged (PR #126) | — | implementer-light | reviewer | ⏸ | human: the checks of `scratch/SQ-161/notes.md`, with the buttons wired to the bridge |
-| [SQ-158](tasks/SQ-158.md) | The board image carries and flashes the bridge firmware | merged (PR #122) | SQ-154 | implementer | reviewer, embedded-reviewer | ⏸ | human: the bench protocol of `scratch/SQ-158/notes.md` with the amp on its lab supply, before the drawer is closed for good; the driving session prepares its files |
+| [SQ-158](tasks/SQ-158.md) | The board image carries and flashes the bridge firmware | merged (PR #122) | SQ-154 | implementer | reviewer, embedded-reviewer | ⏸ | human: power cut during the writing and bridge unplugged at start (`scratch/SQ-158/notes.md`), before the drawer is closed for good; the first real update passed on 2026-12-28 |
 | [SQ-156](tasks/SQ-156.md) | Rear cap: a rounded edge that prints flat, without supports | merged (PR #121) | — | hw-designer | hw-reviewer | ⏸ | human: judge `scratch/SQ-156/capot-avant-apres.png`, print `scratch/SQ-111/print-1/4-capot-arriere-v2.3mf` flat without supports, look at the edge and at the joint |
 | [SQ-154](tasks/SQ-154.md) | The bridge drives no line into an amp that has no supply | merged (PR #118) | - | implementer | embedded-reviewer, reviewer | ⏸ | human: bench protocol "Supplies in any order" of `src/bridge/README.md`, with the amp (`scratch/SQ-154/notes.md`) |
 | [SQ-118](tasks/SQ-118.md) | The drawer, from the measurements of its parts | merged (PR #115) | SQ-116 | hw-designer | hw-reviewer | ⏸ | human: buy the M2.5 screws, dry fit then assembly (`scratch/SQ-118/montage-tiroir.md`); depth of the passive radiator |
 | [SQ-157](tasks/SQ-157.md) | Buttons and encoder on the RP2040 bridge | merged (PR #123) | SQ-154 | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: tell the reference of the encoder, solder the header (`scratch/SQ-157/header.md`), then the PC protocol and the board protocol (`scratch/SQ-157/notes.md`) |
-| [SQ-144](tasks/SQ-144.md) | The off view, the power key of the menu and the delay in Settings | merged (PR #120) | SQ-143, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: off view by day and at night, key of the menu, delay (`scratch/SQ-144/notes.md`) |
+| [SQ-144](tasks/SQ-144.md) | The off view, the power key of the menu and the delay in Settings | merged (PR #120) | SQ-143, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: off view at night and the delay (`scratch/SQ-144/notes.md`); by day and the key: seen on 2026-12-28 |
 | [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #120) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
-| [SQ-146](tasks/SQ-146.md) | The user sets the light of the screen and when the night shows | merged (PR #120) | SQ-143 | implementer | reviewer, embedded-reviewer | ⏸ | human: levels and modes on the board, after SQ-147 (`scratch/SQ-146/notes.md`) |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -1121,8 +1117,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     to propose with P-14.
 - Update of the bridge from the board, left out of SQ-158 (reviews in `scratch/SQ-158/`):
   - a new image is confirmed even when its bridge firmware does not work: no way back by itself;
-  - `S98bridge` stops the tool after 75 s, 3.5 s above its longest run: 85 s would leave a margin,
-    to decide with the write time measured on the board;
   - the version of the bridge firmware on the About page.
 - Inputs that come back, left out of SQ-161 (`scratch/SQ-161/review-code-1-8918413.md`):
   - a device back without the key of the config is tried again for ever and says so at debug only:
@@ -1171,6 +1165,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - on the screen: a last search on two lines is tight in its row, a long entry is cut in the middle
     of a word, the magnifier of the keyboard field does nothing; no capture of a search of today nor
     of a dimmed "More…" row; SPEC lines 133 and 134 still speak of a clear key and of a day.
+- Date and time (SQ-142): the parsed zones stay in memory, 1 to 3 MB by estimate, to be measured on
+  the board with the time the list of cities takes to open.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

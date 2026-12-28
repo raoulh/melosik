@@ -11,7 +11,7 @@ if [ $# -eq 0 ]; then
 		echo "update scripts under $s"
 		sh "$0" "$s" || exit 1
 	done
-	for s in asound backlight bootcmd bridge clock supervise wifi_dhcp wifi_supervise; do sh "$here/test_$s.sh" || exit 1; done
+	for s in asound backlight bootcmd bridge clock supervise wifi_dhcp wifi_supervise cable_watch log_keep; do sh "$here/test_$s.sh" || exit 1; done
 	exit 0
 fi
 shell=$1

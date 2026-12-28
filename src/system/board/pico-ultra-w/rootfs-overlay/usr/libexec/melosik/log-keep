@@ -1,0 +1,65 @@
+#!/bin/sh
+# Keeps the last logs on /data, so that what led to a restart or an empty battery can be read:
+# `rotate` opens a new file, `save` copies the log ring into it, `run` saves every ten minutes.
+# See docs/software/system.md, "Logs". Run by S03logs.
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+DIR=$ROOT/data/log
+# What the current file holds, to write nothing when the ring has not changed.
+LAST=$ROOT/run/log-keep.last
+NEW=$ROOT/run/log-keep.new
+# Four files and the one being written stay under 1 MB, even if nothing compresses.
+MAX=196608
+PERIOD=600
+
+# Not on the RAM stand-in or the read-only /data that S00data falls back to.
+usable() { [ ! -e "$ROOT/run/data-unavailable" ] && mountpoint -q "$ROOT/data"; }
+
+rotate() {
+	rm -f "$LAST"
+	usable || return 0
+	rm -f "$DIR/log.tmp"
+	# Without a current file nothing is shifted: a start that saved nothing costs no old file.
+	[ -f "$DIR/log.gz" ] || return 0
+	[ ! -f "$DIR/log.2.gz" ] || mv -f "$DIR/log.2.gz" "$DIR/log.3.gz"
+	[ ! -f "$DIR/log.1.gz" ] || mv -f "$DIR/log.1.gz" "$DIR/log.2.gz"
+	mv -f "$DIR/log.gz" "$DIR/log.1.gz"
+}
+
+save() {
+	usable || return 0
+	(
+		flock 9 || exit 1
+		umask 077
+		logread | tail -c $MAX >"$NEW"
+		[ -s "$NEW" ] || exit 1
+		! cmp -s "$NEW" "$LAST" || exit 0
+		mkdir -p "$DIR" || exit 1
+		# A full /data fails here, and the file of the previous copy stays.
+		gzip -c "$NEW" >"$DIR/log.tmp" && sync -f "$DIR/log.tmp" &&
+			mv -f "$DIR/log.tmp" "$DIR/log.gz" || {
+			rm -f "$DIR/log.tmp"
+			exit 1
+		}
+		mv -f "$NEW" "$LAST"
+	) 9>"$ROOT/run/log-keep.lock"
+}
+
+run() {
+	stopping=
+	trap 'stopping=1' TERM INT
+	while [ -z "$stopping" ]; do
+		sleep $PERIOD &
+		nap=$!
+		wait $nap
+		[ -n "$stopping" ] || save
+	done
+	kill "$nap" 2>/dev/null
+}
+
+case "$1" in
+	rotate) rotate ;;
+	save) save ;;
+	run) run ;;
+	*) echo "usage: $0 rotate|save|run"; exit 1 ;;
+esac

@@ -330,6 +330,11 @@ fn the_words_of_a_state_stay_in_its_panel() {
             "now-network-down",
             "now-network-down-unreachable-fr",
             "now-error-banner",
+            "now-key-refused",
+            "now-key-refused-fr",
+            "now-key-refused-long",
+            "now-key-unreachable",
+            "now-key-unreachable-fr",
         ] {
             let screen = Screen::named(name, size);
             let now = screen.ui.get_now();

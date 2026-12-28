@@ -57,6 +57,9 @@ impl Screen {
         let ui = offscreen_window().unwrap();
         show_scene(&ui, &scene, size.0, size.1).unwrap();
         assert!(ui.get_wide(), "{size:?}");
+        // The page counts as changed at its first drawing: once wired, that would drop the
+        // message of a refused key.
+        render_capture(&ui, size.0, size.1).unwrap();
         let sink = Rc::new(Sink::default());
         let at = scene.at;
         let model = Rc::new(RefCell::new(scene.model));

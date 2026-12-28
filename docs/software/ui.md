@@ -27,7 +27,7 @@ sizes.
 | Alarm edit (Édition d'un réveil) | ▲▼, long press to scroll fast, days as 88 px pills | D7-B |
 | Pick a source (Choisir une source) | what the alarm plays: built-in sound, current playlist or an LMS entry | D14-C |
 | Alarm ringing (Réveil qui sonne) | Répéter (amber) at the top, Arrêter (white) at the bottom | D8-A |
-| Settings (Réglages) | night theme, waveform, server, player, alarm volume, language, [About](#about) | — |
+| Settings (Réglages) | [brightness](#brightness), [night](#night), waveform, server, player, alarm volume, language, [About](#about) | — |
 
 Navigation: menu from every header, back `<` on the left, contextual action on the right
 (model: [Navigation](#navigation)). The left key follows how the page was opened (D-40): Queue
@@ -489,7 +489,7 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme, its preview, Turn off when idle, Player name, Network, About and
+Settings, Language, Brightness, Night, Night theme, its preview, Turn off when idle, Player name, Network, About and
 the pages under it), each with whether the menu or a link opened it, and whether the full-screen menu is open; the window only reads `page` (top of the
 stack), `page-over` (opened by a link) and `menu-open` back from it. `wire_navigation` connects
 the window callbacks to it on the UI thread; every step is a few vector operations, nothing waits.
@@ -1401,15 +1401,17 @@ the press, so a Stop refused by a full queue leaves the block to be held again.
 ### Settings screen
 
 Opened from the menu, its header shows back, which leads to the menu. Its pages: `SettingsPage`,
-`LanguagePage` and `IdlePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `NightPreviewPage`
-(`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
+`LanguagePage` and `IdlePage` (`melosik-ui/ui/settings.slint`), `BrightnessPage`
+(`melosik-ui/ui/brightness.slint`), `NightPage` (`melosik-ui/ui/night_page.slint`), `NightThemePage`
+and `NightPreviewPage` (`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
 (`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
 after each change; the file and its rules are in
 [architecture.md](architecture.md#persistent-data).
 
 | Title | Row | Value shown | Tap |
 |---|---|---|---|
-| Screen | Night theme | the theme chosen | opens the Night theme page |
+| Screen | Brightness | the day level then the night level; no row without a backlight set from here | opens the [Brightness](#brightness) page |
+| | Night | the hours or the mode, then the theme | opens the [Night](#night) page |
 | | Turn off when idle | the delay chosen, "Never" included | opens the page of the same name |
 | Sound and alarm | Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
 | | Playback waveform | switch, with its note | `SettingChange::Waveform` |
@@ -1449,8 +1451,8 @@ after each change; the file and its rules are in
 - **Language**: applied on the UI thread to the player model, Browse and Queue at once, dates
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
-- **Night theme**: amber, dimmed white or dark red, each row with a sample of the time in its
-  color. A row opens the [preview](#night-theme-preview) of its theme and changes nothing by
+- **Night theme**: opened from the [Night](#night) page, where back returns. Amber, dimmed white or
+  dark red, each row with a sample of the time in its color. A row opens the [preview](#night-theme-preview) of its theme and changes nothing by
   itself. The choice is kept in `settings.toml`, used the next time the night Clock shows.
 - **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
   says so at the bottom of the Settings page. The list ends above it, with a shorter scroll mark,
@@ -1635,6 +1637,51 @@ which leads to the network in use and to the licences.
   size, and is never drawn with an ellipsis.
   The page has an element only for the lines in sight; scrolling changes their text and their place.
   A rule of dashes or stars wider than the page is shortened to it.
+
+### Brightness
+
+The two levels of the backlight, day and night, on two sliders. The model is `view/light.rs`; the
+page is there only when `SettingsView::light` is given.
+
+- **Following the room light**: the switch shows only on a device with a light sensor; without it
+  the sliders are higher on the page. Following, the sliders are the levels of a bright and of a
+  dark room, and are named so.
+- **Bounds**: they come from the settings, the page reads no config. Both sliders start at the
+  lowest level where the page can still be read, which the device gives and which is never under
+  5 %; a level set lower by the config shows at that floor and is not changed by opening the page.
+- **Dragging**: the screen takes the level under the finger with `UiCommand::PreviewLight`, at each
+  step of 1 % and at most every 100 ms. A finger that rests repeats it every 5 s, because the
+  device drops a preview it has not heard of for [10 s](#night-mode).
+- **Where the preview stops**: lifting the finger sends the change, then ends the preview, in that
+  order: the screen goes from the level tried to the level kept. A finger that leaves the page any
+  other way (a swipe, back, an alarm, the night Clock, the screen turned off) ends the
+  preview and changes nothing. A change or an end refused by a full queue is sent again until it is
+  taken; a preview refused is not, the next one says more.
+- **Knob**: on a device that has one (`SettingsView::knob`), it moves the circled slider by 5 % per
+  notch, each notch being kept at once. Touching the other slider circles it. The page takes the
+  knob with `UiCommand::TakeKnob`, like [Alarm volume](#alarm-volume), and gives it back when it
+  closes and while an alarm or the night Clock covers it. The click of the knob keeps its action.
+- A level just chosen stays shown until the settings that hold it come back: the slider does not
+  jump back in between.
+
+### Night
+
+When the night starts, and what it looks like. The model is `view/night.rs`.
+
+- **Status**: what the screen shows now, day or night, and why, from the last `UiUpdate::Night`.
+  The page does not compute it. Until the first one, the two lines stay empty.
+- **Modes**: with the light of the room (only on a device with a sensor), between set hours, always,
+  never. The mode in force always has its row, even when the device lost its sensor; that row then
+  stays as long as the page is open.
+- **Hours**: two keys, which open the time sheet only in the mode "Between set hours". Equal hours
+  make no night: the status says that the screen keeps the day theme.
+- **Time sheet**: hours and minutes wrap on their own, minutes go by 5. A minute between two steps
+  shows as it is and goes to the next step. A held key repeats like in the
+  [alarm editor](#alarms-screen). "Done" sends the time when it changed; refused by a full
+  queue, the sheet stays with its time. A touch outside, back or the night Clock closes it and changes
+  nothing.
+- **Tip**: after how long without a touch the night shows, the key `idle_s` of the
+  [config](config.md).
 
 ### Night theme preview
 

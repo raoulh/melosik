@@ -8,11 +8,12 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use melosik_bench::{
-    Change, Command, FrameStats, Options, Pace, Record, Scene, USAGE, change_at, clock_text,
-    compute_scale, elapsed_text, frame_stats, parse_proc_cpu_ticks, parse_status_kib,
-    parse_system_ticks, picture_rgb, ping_pong, proc_cpu_percent, scene_offset, sheet_open,
-    square_side, system_cpu_percent,
+    Change, Command, FrameStats, Options, Pace, PowerLoop, PowerStep, Record, Scene, USAGE,
+    change_at, clock_text, compute_scale, elapsed_text, frame_stats, parse_proc_cpu_ticks,
+    parse_status_kib, parse_system_ticks, picture_rgb, ping_pong, proc_cpu_percent, scene_offset,
+    sheet_open, square_side, system_cpu_percent,
 };
+use melosik_ui::PowerWay;
 use melosik_ui::transition::half_to_page;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
@@ -21,8 +22,8 @@ use slint::{
 };
 
 use crate::ui::{
-    Bench, MenuClock, MenuData, MenuNow, NowData, NowState, PlayCard, Row, Spin, Theme, TimeData,
-    TrackData, UiTheme,
+    Bench, MenuClock, MenuData, MenuNow, NowData, NowState, PlayCard, PowerFrame, Row, Spin, Theme,
+    TimeData, TrackData, UiTheme,
 };
 
 type Res<T> = Result<T, Box<dyn Error>>;
@@ -165,6 +166,10 @@ struct Geometry {
     tracks: [Track; 2],
     /// Half way between the page without a background and that of the first track.
     half_page: Image,
+    /// The two ways of the power scene, in seconds, and where it is.
+    wake_seconds: f32,
+    turn_off_seconds: f32,
+    power: Cell<PowerLoop>,
 }
 
 /// Sizes the UI for a `width`×`height` window and loads the pictures, decoded once at their
@@ -191,6 +196,8 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
     let covers: Vec<Image> = (0..GRID_COVERS).map(|i| image(100 + i, cell)).collect();
     ui.set_covers(ModelRc::new(VecModel::from(covers)));
     let (fade, rise, tracks) = setup_now_playing(ui, scale, side);
+    let theme = ui.global::<UiTheme>();
+    ui.set_card_cover(image(98, theme.get_card_cover().round() as u32));
     setup_menu(ui);
     Geometry {
         side: side as f32,
@@ -201,6 +208,9 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
         rise,
         slide_seconds: ui.global::<UiTheme>().get_slide_time() as f32 / 1000.0,
         half_page: half_page(&tracks[0].backdrops[1]),
+        wake_seconds: theme.get_wake_time() as f32 / 1000.0,
+        turn_off_seconds: theme.get_turn_off_time() as f32 / 1000.0,
+        power: Cell::default(),
         tracks,
     }
 }
@@ -211,6 +221,16 @@ fn half_page(background: &Image) -> Image {
         .to_rgb8()
         .map(|background| Image::from_rgb8(half_to_page(&background)))
         .unwrap_or_default()
+}
+
+/// The sizes of the time between the off view and the Clock are fonts of their own in the app.
+/// Not for the other variant: with no other embedded font, they would serve every text.
+fn new_bench(variant: &str) -> Res<Bench> {
+    let ui = Bench::new()?;
+    if variant == "embedded" {
+        melosik_ui::fonts::register();
+    }
+    Ok(ui)
 }
 
 /// Loads the app's Now playing page with two tracks. Returns the pace the app gives to a fade
@@ -330,6 +350,43 @@ fn show_uncover(ui: &Bench, geo: &Geometry, change: Change) {
     ui.set_rise(change.rise);
 }
 
+/// As in the app, the half-way background is mixed in the frame that shows it.
+fn show_power(ui: &Bench, geo: &Geometry, t: f32) {
+    let power = geo
+        .power
+        .get()
+        .next(t, geo.wake_seconds, geo.turn_off_seconds);
+    geo.power.set(power);
+    let background = &geo.tracks[0].backdrops[1];
+    let moving = match power.step() {
+        PowerStep::Wake(passed) => Some((PowerWay::Wake, passed)),
+        PowerStep::TurnOff(passed) => Some((PowerWay::Off, passed)),
+        PowerStep::Half => {
+            ui.set_backdrop(half_page(background));
+            None
+        }
+        PowerStep::Clock => {
+            ui.set_backdrop(background.clone());
+            None
+        }
+        PowerStep::Off => None,
+    };
+    if let Some((way, passed)) = moving {
+        let frame = melosik_ui::power_motion::frame(way, passed * 1000.0);
+        ui.set_power_frame(PowerFrame {
+            travel: frame.travel,
+            size_step: frame.size_step,
+            left: frame.left,
+            right: frame.right,
+            menu: frame.menu,
+            notice: frame.notice,
+            line: frame.line,
+        });
+    }
+    ui.set_power_moves(moving.is_some());
+    ui.set_power_off(power.step() == PowerStep::Off);
+}
+
 /// `frame` counts the frames of the scene from 0, for the scenes whose frames are the steps the
 /// app draws, whatever time they take.
 fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32) {
@@ -378,6 +435,7 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32
             let spin = ui.global::<Spin>();
             spin.set_step((frame % spin.get_steps() as u32) as i32);
         }
+        Scene::Power => show_power(ui, geo, t.as_secs_f32()),
         Scene::Sheet => ui.set_sheet_open(sheet_open(t.as_secs_f32(), geo.slide_seconds)),
         _ => {}
     }
@@ -437,7 +495,7 @@ fn run_offscreen(opts: &Options, variant: &str) -> Res<Vec<Record>> {
     }))
     .map_err(|e| e.to_string())?;
     window.set_size(slint::PhysicalSize::new(w, h));
-    let ui = Bench::new()?;
+    let ui = new_bench(variant)?;
     ui.show()?;
     let geo = setup(&ui, opts, w, h);
     let mut buffer = vec![Rgb8Pixel::default(); (w * h) as usize];
@@ -467,7 +525,7 @@ fn run_offscreen(opts: &Options, variant: &str) -> Res<Vec<Record>> {
             apply_frame(&ui, &geo, scene, t, i);
             slint::platform::update_timers_and_animations();
             // Mixing the background is part of the frame there.
-            let start = if scene == Scene::Uncover {
+            let start = if matches!(scene, Scene::Uncover | Scene::Power) {
                 applied
             } else {
                 Instant::now()
@@ -521,7 +579,7 @@ fn run_display(opts: &Options, variant: &str) -> Res<Vec<Record>> {
         selector = selector.backend_name(backend.clone());
     }
     selector.select()?;
-    let ui = Bench::new()?;
+    let ui = new_bench(variant)?;
     ui.window()
         .set_size(slint::PhysicalSize::new(opts.width, opts.height));
     ui.show()?;

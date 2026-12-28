@@ -69,6 +69,104 @@ component Card inherits Tap {
     @children
 }
 
+export component AlarmCard inherits Card {
+    in property <ClockData> data;
+    callback add;
+    x: Theme.gap;
+    key: root.data.alarm-key;
+    if root.data.has-alarm: Text {
+        y: Theme.card-big-top;
+        width: parent.width;
+        height: Theme.card-big-h;
+        text: root.data.alarm-time;
+        color: Theme.fg;
+        font-size: Theme.fs-big;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.data.has-alarm: Lines {
+        x: Theme.card-text-pad;
+        y: Theme.card-v-top;
+        width: parent.width - 2 * Theme.card-text-pad;
+        height: Theme.card-v-h;
+        text: root.data.alarm-label;
+    }
+    if !root.data.has-alarm: Text {
+        x: Theme.card-pad;
+        y: Theme.card-none-top;
+        width: parent.width - 2 * Theme.card-pad;
+        height: Theme.lh-state;
+        text: root.data.no-alarm;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if !root.data.has-alarm: Button {
+        x: Theme.card-add-x;
+        y: Theme.card-add-top;
+        width: Theme.card-add-w;
+        icon-plus: true;
+        clicked => {
+            root.add();
+        }
+    }
+}
+
+export component PlayingCard inherits Card {
+    in property <PlayData> play;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <image> old-cover;
+    in property <bool> had-cover;
+    in property <float> fade: 1;
+    x: Theme.card-r-x;
+    if root.play.card == PlayCard.track: Cover {
+        x: Theme.card-cover-x;
+        y: Theme.card-cover-top;
+        width: Theme.card-cover;
+        height: Theme.card-cover;
+        source: root.cover;
+        present: root.has-cover;
+        old-source: root.old-cover;
+        was-present: root.had-cover;
+        fade: root.fade;
+    }
+    if root.play.card == PlayCard.nothing: NoteIcon {
+        x: Theme.card-icon-x;
+        y: Theme.card-icon-top;
+        width: Theme.ic-l;
+        height: Theme.ic-l;
+        opacity: Theme.icon-cover-none;
+    }
+    if root.play.card == PlayCard.warn: WarnIcon {
+        x: Theme.card-icon-x;
+        y: Theme.card-icon-top;
+        width: Theme.ic-l;
+        height: Theme.ic-l;
+    }
+    Lines {
+        x: Theme.card-text-pad;
+        y: Theme.card-vt-top;
+        width: parent.width - 2 * Theme.card-text-pad;
+        height: Theme.card-vt-h;
+        text: root.play.text;
+        color: root.play.card == PlayCard.nothing ? Theme.fg-dim : Theme.fg;
+    }
+}
+
+// `keyed`: the banner may be a key, or lie where nothing acts.
+export component ClockBanner inherits Banner {
+    height: Theme.ck-banner-h;
+    icon-y: Theme.ck-banner-icon-top;
+    text-y: Theme.ck-banner-text-top;
+    text-h: Theme.ck-banner-text-h;
+    keyed: true;
+}
+
 export component ClockPage inherits Rectangle {
     in property <ClockData> data;
     in property <PlayData> play;
@@ -138,90 +236,25 @@ export component ClockPage inherits Rectangle {
     if root.data.battery.mark != BatteryMark.none && root.data.battery.text == "": BatteryCorner {
         mark: root.data.battery.mark;
     }
-    if !root.data.no-server && !root.data.snoozed: Card {
-        x: Theme.gap;
-        key: root.data.alarm-key;
+    if !root.data.no-server && !root.data.snoozed: AlarmCard {
+        data: root.data;
         clicked => {
             root.open-alarms();
         }
-        if root.data.has-alarm: Text {
-            y: Theme.card-big-top;
-            width: parent.width;
-            height: Theme.card-big-h;
-            text: root.data.alarm-time;
-            color: Theme.fg;
-            font-size: Theme.fs-big;
-            font-weight: 300;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        if root.data.has-alarm: Lines {
-            x: Theme.card-text-pad;
-            y: Theme.card-v-top;
-            width: parent.width - 2 * Theme.card-text-pad;
-            height: Theme.card-v-h;
-            text: root.data.alarm-label;
-        }
-        if !root.data.has-alarm: Text {
-            x: Theme.card-pad;
-            y: Theme.card-none-top;
-            width: parent.width - 2 * Theme.card-pad;
-            height: Theme.lh-state;
-            text: root.data.no-alarm;
-            color: Theme.fg;
-            font-size: Theme.fs-title;
-            font-weight: 600;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        if !root.data.has-alarm: Button {
-            x: Theme.card-add-x;
-            y: Theme.card-add-top;
-            width: Theme.card-add-w;
-            icon-plus: true;
-            clicked => {
-                root.add-alarm();
-            }
+        add => {
+            root.add-alarm();
         }
     }
-    if !root.data.no-server && !root.data.snoozed: Card {
-        x: Theme.card-r-x;
+    if !root.data.no-server && !root.data.snoozed: PlayingCard {
         key: root.data.play-key;
+        play: root.play;
+        cover: root.cover;
+        has-cover: root.has-cover;
+        old-cover: root.old-cover;
+        had-cover: root.had-cover;
+        fade: root.fade;
         clicked => {
             root.open-playing();
-        }
-        if root.play.card == PlayCard.track: Cover {
-            x: Theme.card-cover-x;
-            y: Theme.card-cover-top;
-            width: Theme.card-cover;
-            height: Theme.card-cover;
-            source: root.cover;
-            present: root.has-cover;
-            old-source: root.old-cover;
-            was-present: root.had-cover;
-            fade: root.fade;
-        }
-        if root.play.card == PlayCard.nothing: NoteIcon {
-            x: Theme.card-icon-x;
-            y: Theme.card-icon-top;
-            width: Theme.ic-l;
-            height: Theme.ic-l;
-            opacity: Theme.icon-cover-none;
-        }
-        if root.play.card == PlayCard.warn: WarnIcon {
-            x: Theme.card-icon-x;
-            y: Theme.card-icon-top;
-            width: Theme.ic-l;
-            height: Theme.ic-l;
-        }
-        Lines {
-            x: Theme.card-text-pad;
-            y: Theme.card-vt-top;
-            width: parent.width - 2 * Theme.card-text-pad;
-            height: Theme.card-vt-h;
-            text: root.play.text;
-            color: root.play.card == PlayCard.nothing ? Theme.fg-dim : Theme.fg;
         }
     }
     if root.data.no-server && root.data.alarm-line != "": Text {
@@ -340,15 +373,10 @@ export component ClockPage inherits Rectangle {
                 root.open-network();
             }
         }
-        Banner {
+        ClockBanner {
             y: (Theme.touch - Theme.ck-banner-h) / 2;
-            height: Theme.ck-banner-h;
-            icon-y: Theme.ck-banner-icon-top;
-            text-y: Theme.ck-banner-text-top;
-            text-h: Theme.ck-banner-text-h;
             title: root.data.banner-title;
             subtitle: root.data.banner-sub;
-            keyed: true;
             lit: key.lit;
         }
     }

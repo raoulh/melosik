@@ -781,6 +781,7 @@ fn show(
         let now = jiff::Timestamp::now().to_zoned(zone.borrow().clone());
         screens.set_today(&ui, ui::day_number(&now));
         let wall = ui::wall_clock(&now);
+        melosik_ui::power_motion::follow(&ui, model, &wall, at);
         melosik_ui::present(&ui, model, &wall, at);
         melosik_ui::arm_hide(&hide, model, at, refresh);
     });

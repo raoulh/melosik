@@ -7,7 +7,7 @@ use std::time::Duration;
 pub const USAGE: &str = "\
 usage: melosik-bench [options]
   --scene NAME         slide, list, grid, clock, queue, menu, fade, bars, sheet, change, tick,
-                       uncover, spinner or all (default: all)
+                       uncover, spinner, power or all (default: all)
   --backend NAME       offscreen (bench platform, no display), linuxkms, winit…
                        (default: Slint's choice)
   --size WxH           window size, offscreen and winit (default: 720x720)
@@ -40,10 +40,11 @@ pub enum Scene {
     Tick,
     Uncover,
     Spinner,
+    Power,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 13] = [
+    pub const ALL: [Scene; 14] = [
         Scene::Slide,
         Scene::List,
         Scene::Grid,
@@ -57,6 +58,7 @@ impl Scene {
         Scene::Tick,
         Scene::Uncover,
         Scene::Spinner,
+        Scene::Power,
     ];
 
     pub fn name(self) -> &'static str {
@@ -74,6 +76,7 @@ impl Scene {
             Scene::Tick => "tick",
             Scene::Uncover => "uncover",
             Scene::Spinner => "spinner",
+            Scene::Power => "power",
         }
     }
 
@@ -93,6 +96,7 @@ impl Scene {
             Scene::Tick => 10,
             Scene::Uncover => 11,
             Scene::Spinner => 12,
+            Scene::Power => 13,
         }
     }
 
@@ -300,7 +304,8 @@ pub fn scene_offset(scene: Scene, t: f32, side: f32, content: f32) -> f32 {
         | Scene::Change
         | Scene::Tick
         | Scene::Uncover
-        | Scene::Spinner => 0.0,
+        | Scene::Spinner
+        | Scene::Power => 0.0,
     }
 }
 
@@ -340,6 +345,62 @@ pub fn change_at(frame: u32, fade: Pace, rise: Pace) -> Change {
         track: frame / steps,
         fade: faded.min(fade_steps) / fade_steps,
         rise: (step + 1) as f32 / steps as f32,
+    }
+}
+
+/// What one frame of the power scene shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PowerStep {
+    Off,
+    /// Seconds since the start of the wake.
+    Wake(f32),
+    /// The Clock with the half-way background, then with its own.
+    Half,
+    Clock,
+    /// Seconds since the start of the way back.
+    TurnOff(f32),
+}
+
+/// The off view that turns into the Clock and back, without a rest. The movements follow the
+/// time; what stands still lasts one frame, so that each frame has something to draw.
+#[derive(Clone, Copy, Debug)]
+pub struct PowerLoop {
+    step: PowerStep,
+    since: f32,
+}
+
+impl Default for PowerLoop {
+    fn default() -> Self {
+        PowerLoop {
+            step: PowerStep::Off,
+            since: 0.0,
+        }
+    }
+}
+
+impl PowerLoop {
+    /// The frame after this one, at `t` seconds, for ways of `wake` and `off` seconds.
+    #[must_use]
+    pub fn next(self, t: f32, wake: f32, off: f32) -> PowerLoop {
+        let passed = t - self.since;
+        let step = match self.step {
+            PowerStep::Off => PowerStep::Wake(0.0),
+            PowerStep::Wake(_) if passed < wake => PowerStep::Wake(passed),
+            PowerStep::Wake(_) => PowerStep::Half,
+            PowerStep::Half => PowerStep::Clock,
+            PowerStep::Clock => PowerStep::TurnOff(0.0),
+            PowerStep::TurnOff(_) if passed < off => PowerStep::TurnOff(passed),
+            PowerStep::TurnOff(_) => PowerStep::Off,
+        };
+        let starts = matches!(self.step, PowerStep::Off | PowerStep::Clock);
+        PowerLoop {
+            step,
+            since: if starts { t } else { self.since },
+        }
+    }
+
+    pub fn step(self) -> PowerStep {
+        self.step
     }
 }
 
@@ -677,11 +738,28 @@ mod tests {
             names,
             [
                 "slide", "list", "grid", "clock", "queue", "menu", "fade", "bars", "sheet",
-                "change", "tick", "uncover", "spinner"
+                "change", "tick", "uncover", "spinner", "power"
             ]
         );
         let indices: Vec<_> = Scene::ALL.iter().map(|s| s.index()).collect();
-        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    }
+
+    #[test]
+    fn the_power_scene_follows_the_time_and_never_rests() {
+        let mut power = PowerLoop::default();
+        let mut seen = |t| {
+            power = power.next(t, 0.5, 0.25);
+            power.step()
+        };
+        assert_eq!(seen(1.0), PowerStep::Wake(0.0));
+        assert_eq!(seen(1.25), PowerStep::Wake(0.25));
+        assert_eq!(seen(1.5), PowerStep::Half);
+        assert_eq!(seen(1.625), PowerStep::Clock);
+        assert_eq!(seen(1.75), PowerStep::TurnOff(0.0));
+        assert_eq!(seen(1.875), PowerStep::TurnOff(0.125));
+        assert_eq!(seen(3.0), PowerStep::Off);
+        assert_eq!(seen(3.5), PowerStep::Wake(0.0));
     }
 
     #[test]

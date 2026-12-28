@@ -8,10 +8,11 @@
 . "$SQ_LIB/rust.sh"
 # shellcheck source=mutants.sh
 . "$SQ_LIB/mutants.sh"
+# shellcheck source=expect.sh
+. "$SQ_LIB/expect.sh"
 SQ_BASE=main
 WT=$(sq_worktree "${1:-}") || exit 2
 FX=$SCRATCH/tmp/bin-contract-$(basename "$WT")
-failed=0
 
 mkdir -p "$FX/src/container" "$FX/src/app/src"
 cp "$WT/src/container/Dockerfile" "$FX/src/container/Dockerfile"
@@ -70,21 +71,6 @@ pub fn unused() {
 '
 
 lib() { printf '%s' "$@" >"$FX/src/app/src/lib.rs"; }
-
-# expect <rc> <pattern or ''> <label> <cmd…>: the pattern must appear in the output.
-expect() {
-    local want=$1 pattern=$2 label=$3 out rc
-    shift 3
-    out=$("$@" 2>&1)
-    rc=$?
-    if [ "$rc" -eq "$want" ] && { [ -z "$pattern" ] || grep -q -E "$pattern" <<<"$out"; }; then
-        echo "ok   $label (rc=$rc)"
-    else
-        echo "FAIL $label: rc=$rc, expected $want${pattern:+ and /$pattern/}"
-        tail -20 <<<"$out"
-        failed=1
-    fi
-}
 
 # The whole output is the refusal: nothing was run after it.
 refused() {  # refused <message> <label> <cmd…>
@@ -517,46 +503,4 @@ expect 0 'dropping the cached' "stamp: changed lock file" stamp "$ST/wt"
 cached "stamp: a changed lock file drops the folders again" 0
 rm -rf "$ST" "$CIF"
 
-# A partial run leaves no result a full one reuses. A copy of the runner with a stub build and
-# test, in its own repository so that its scratch/ is not the real one.
-PV=$SCRATCH/tmp/bin-contract-partial-$(basename "$WT")
-rm -rf "$PV" && mkdir -p "$PV/bin"
-cp -r "$SQ_BIN/verify" "$SQ_LIB" "$PV/bin/"
-printf '#!/bin/sh\nexit 0\n' >"$PV/bin/build"
-printf '#!/bin/sh\necho "$*" >>"%s"\n' "$PV/test.log" >"$PV/bin/test"
-chmod +x "$PV/bin/build" "$PV/bin/test"
-# A workspace, so that the runner reaches the bench; docker is a stub.
-mkdir -p "$PV/src/app" "$PV/src/container" "$PV/fakebin"
-touch "$PV/src/app/Cargo.toml"
-cp "$WT/src/container/Dockerfile" "$PV/src/container/"
-cp "$PV/bin/build" "$PV/fakebin/docker"
-git -C "$PV" init -q -b main &&
-    git -C "$PV" -c user.name=fixture -c user.email=fixture@invalid commit -q --allow-empty -m one
-pv() {
-    env -u GITHUB_ACTIONS -u GITHUB_STEP_SUMMARY -u GITHUB_HEAD_REF -u SQ_TASK_ID \
-        PATH="$PV/fakebin:$PATH" "$PV/bin/verify" "$PV" "$@"
-}
-# bench_row <label> <summary cell> <yes|no>: the summary line, and whether the bench ran.
-bench_row() {
-    local ran=no
-    grep -q 'lms_bench lms_long' "$PV/test.log" && ran=yes
-    if [ "$ran" = "$3" ] && grep -qF "| LMS bench | $2" "$PV"/scratch/verify/*/summary.md; then
-        echo "ok   $1"
-    else
-        echo "FAIL $1: bench ran: $ran"
-        grep -h 'LMS bench' "$PV"/scratch/verify/*/summary.md
-        failed=1
-    fi
-}
-expect 2 'usage: verify' "verify: unknown option" pv --bogus
-expect 0 'GREEN \(partial: LMS bench not run\)' "verify: --no-bench" pv --no-bench
-if compgen -G "$PV/scratch/verify/*/rc" >/dev/null; then
-    echo "FAIL verify: a partial run left a reusable result"
-    failed=1
-fi
-bench_row "verify: --no-bench does not run the LMS bench" 'not run here (--no-bench)' no
-expect 0 '^GREEN: ' "verify: a full run after a partial one runs again" pv
-bench_row "verify: a full run runs the LMS bench" 'ok |' yes
-expect 0 '^already verified' "verify: a full result is reused" pv
-rm -rf "$PV"
 [ $failed -eq 0 ] || exit 1

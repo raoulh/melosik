@@ -5,8 +5,8 @@ import controls
 import form
 import params
 import snooze
-from build123d import Plane, Rectangle
-from front import hull
+from build123d import Axis, Plane, Rectangle
+from front import before_split, cap_hull, hull
 from shapes import *  # noqa: F403
 
 # mm, under the thickness of a line. form.py rounds the edges in the plane of the section, the solid
@@ -28,13 +28,22 @@ def outline_gap(cut, points, axes):
     return max(*gaps, abs(area - cut.area) / sum(dist(p, q) for p, q in pairs))
 
 
+def flat_gap(cut, points, axes):
+    """Difference between the ends of the flat outer face: the shape of the edge that leads to it is too
+    small a part of the area above to show there."""
+    y, at = axes.index("Y"), axes.replace("Y", "")
+    solid = cut.edges().sort_by(Axis.Y)[-1].bounding_box()
+    last = max(p[y] for p in points)
+    drawn = [p[1 - y] for p in points if p[y] > last - 1e-6]
+    return max(abs(getattr(solid.min, at) - min(drawn)), abs(getattr(solid.max, at) - max(drawn)))
+
+
 def check_form(report):
     def add(what, gap):
         report.add(gap <= FORM_TOL, f"form.py, {what}: {gap:.3f} mm from the solid (maximum {FORM_TOL:g})")
 
     window = Rectangle(FAR, FAR)
-    for where, inset in (("outside", 0), ("inside", d.E)):
-        solid = hull(inset)
+    for where, inset, solid in (("outside", 0, cap_hull() + (hull() & before_split())), ("inside", d.E, hull(d.E))):
         add(f"top, {where}", max(abs(form.surface(x, y, inset) - controls.surface(solid, x, y)) for x, y in TOP))
         for x in SIDES:
             cut = solid & Plane.YZ.offset(x) * window
@@ -42,6 +51,11 @@ def check_form(report):
         for z in PLANS:
             cut = solid & Plane.XY.offset(z) * window
             add(f"section at z = {z:g}, {where}", outline_gap(cut, form.plan(z, inset), "XY"))
+        # Only where the section crosses the edge squarely.
+        x, z = SIDES[0], PLANS[0]
+        add(f"rear edge at x = {x:g}, {where}", flat_gap(solid & Plane.YZ.offset(x) * window, form.side(x, inset), "YZ"))
+        add(f"rear edge at z = {z:g}, {where}", flat_gap(solid & Plane.XY.offset(z) * window, form.plan(z, inset), "XY"))
+    add("outer face", outline_gap(cap_hull().faces().sort_by(Axis.Y)[-1], form.rear_face(), "XZ"))
 
     outer = hull()
     heights = controls.heights(outer)

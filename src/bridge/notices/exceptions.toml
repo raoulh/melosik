@@ -1,0 +1,171 @@
+# Crates that ship no licence text. Each entry holds for one version: an update of the crate
+# is checked again. The source is pinned at the commit the crate was published from, or for
+# void, which does not give it, at the commit that added the file.
+
+[[crate]]
+name = "cortex-m"
+version = "0.7.10"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/rust-embedded/cortex-m/blob/b79801ce4884fe46105b562f701a7d2fd5c586c7/LICENSE-MIT"
+text = "texts/cortex-m-MIT.txt"
+
+[[crate]]
+name = "cortex-m-rt"
+version = "0.7.7"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/rust-embedded/cortex-m/blob/f259e379457008329659c3b1207f61316c35b6f0/LICENSE-MIT"
+text = "texts/cortex-m-MIT.txt"
+
+[[crate]]
+name = "embassy-embedded-hal"
+version = "0.6.0"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/50c6aac5b9b3b0af18f5a7d61725cc8e4d1f7acb/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-executor"
+version = "0.10.0"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/ca966f8ff4ee81c14bccade56b7a52c1fc154e26/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-executor-timer-queue"
+version = "0.1.0"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/a416aac9c25c6aad226d8b7bdaefaab0015c5718/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-futures"
+version = "0.1.2"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/3e8d8fec15286eb25b8bba7d103c8fc279544551/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-hal-internal"
+version = "0.4.0"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/f242d794e3325bc9b3559e50d2ea7fc293e1d574/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-hal-internal"
+version = "0.5.0"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/84444a19eb57d978e3c09fcdc8e60cdd7278eb03/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-net-driver"
+version = "0.2.0"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/35ffdf2143991422c67f4b3517303a0b8f7a3bbe/LICENSE-MIT"
+text = "texts/embassy-2022-MIT.txt"
+
+[[crate]]
+name = "embassy-net-driver-channel"
+version = "0.4.0"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/50c6aac5b9b3b0af18f5a7d61725cc8e4d1f7acb/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-sync"
+version = "0.8.0"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/ca966f8ff4ee81c14bccade56b7a52c1fc154e26/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-time"
+version = "0.5.2"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/5b9fb268e6ca989ca1698063a970134f4b7a9a4c/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-time-driver"
+version = "0.2.3"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/5b9fb268e6ca989ca1698063a970134f4b7a9a4c/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-time-queue-utils"
+version = "0.3.2"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/58979cacefa1c1c7088cb8d2412c0d52f44f75f4/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-usb"
+version = "0.6.0"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/50c6aac5b9b3b0af18f5a7d61725cc8e4d1f7acb/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embassy-usb-driver"
+version = "0.2.2"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/embassy-rs/embassy/blob/664d4ead36bb24a63955ca649bcec66c6e70bf6d/LICENSE-MIT"
+text = "texts/embassy-MIT.txt"
+
+[[crate]]
+name = "embedded-storage"
+version = "0.3.2"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/rust-embedded-community/embedded-storage/blob/e1dc3560e8890e6e70d726572fad5d8effb8e8ab/LICENSE-MIT"
+text = "texts/embedded-storage-MIT.txt"
+
+[[crate]]
+name = "rp-pac"
+version = "7.0.0"
+licence = "BSD-3-Clause"
+reason = "Neither the crate nor its repository has a licence file, its README gives the licence and Raspberry Pi as the holder: standard BSD-3-Clause text."
+source = "https://github.com/embassy-rs/rp-pac/tree/2d88a4388c28101b5a8d6def1567d86b6ffc00b3"
+text = "texts/raspberry-pi-BSD-3-Clause.txt"
+
+[[crate]]
+name = "rp2040-boot2"
+version = "0.3.0"
+licence = "BSD-3-Clause"
+reason = "Neither the crate nor its repository has a licence file, the headers of its sources give the licence and Raspberry Pi as the holder: standard BSD-3-Clause text."
+source = "https://github.com/rp-rs/rp2040-boot2-rs/tree/b46a77eb4406c4d06837345bdad2f906d483b73f"
+text = "texts/raspberry-pi-BSD-3-Clause.txt"
+
+[[crate]]
+name = "sha2-const-stable"
+version = "0.1.0"
+licence = "MIT"
+reason = "The LICENSE.md of the crate is empty and the repository has none: standard MIT text, no holder nor year published."
+source = "https://github.com/saleemrashid/sha2-const/tree/ca853c8124b8bf648f0c4fca121416402434951b"
+text = "texts/sha2-const-stable-MIT.txt"
+
+[[crate]]
+name = "void"
+version = "1.0.2"
+licence = "MIT"
+reason = "The published crate leaves out the licence files of its repository."
+source = "https://github.com/reem/rust-void/blob/ea5a2526d7a81ff45960525b62a3dbfd34c1703c/LICENSE-MIT"
+text = "texts/void-MIT.txt"

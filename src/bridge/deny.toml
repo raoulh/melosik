@@ -3,6 +3,7 @@
 [graph]
 targets = [
     "thumbv6m-none-eabi",
+    "armv7-unknown-linux-gnueabihf",
     "x86_64-unknown-linux-gnu",
 ]
 

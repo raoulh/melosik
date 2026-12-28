@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan hw_acoustics hw_cad docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps rust_notices app_config image_check update_scripts rauc_bundle ui_slint ui_captures bridge_fmt bridge_lint bridge_test bridge_licenses bin_contract lms_ctl"
+SQ_TESTS="hw_plan hw_acoustics hw_cad docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps rust_notices app_config image_check update_scripts rauc_bundle ui_slint ui_captures bridge_fmt bridge_lint bridge_test bridge_licenses bridge_notices bridge_version bin_contract lms_ctl verify_contract ci_gate bin_shellcheck"
 
 t_hw_plan()    { python3 -I "$1/hw/enclosure-a/plan.py" --check; }
 t_hw_acoustics() { python3 -I "$1/hw/acoustics/speaker_box.py" --check; }
@@ -121,35 +121,67 @@ sq_bridge() { SQ_RUST_DIR=bridge sq_rust "$@"; }
 t_bridge_fmt() { sq_bridge "$1" cargo fmt --all --check; }
 t_bridge_lint() {
     local wt=$1
-    sq_bridge "$wt" cargo clippy -p melosik-bridge-core --all-targets --locked -- -D warnings || return 1
+    sq_bridge "$wt" cargo clippy --all-targets --locked -- -D warnings || return 1
     sq_bridge "$wt" cargo clippy --release -p melosik-bridge --target thumbv6m-none-eabi --locked \
         -- -D warnings || return 1
     sq_bridge "$wt" cargo clippy --release -p melosik-bridge --target thumbv6m-none-eabi --locked \
         --features led-rgb -- -D warnings
 }
 # The firmware is hardware glue, validated by the protocol of src/bridge/README.md; the
-# logic it runs lives in the core crate, held to the same threshold as src/app.
+# logic it runs lives in the core crate, held to the same threshold as src/app. So is the update
+# tool, but for its two files that open the USB bus and the serial port, replaced by a fake.
 t_bridge_test() {
-    local wt=$1 rc name json
+    local wt=$1 rc name json glue='update/src/(main|usb)\.rs$'
+    local pkgs=(-p melosik-bridge-core -p melosik-bridge-update)
     name=$(basename "$wt")-bridge
     json=$SCRATCH/cache/target/$name/coverage.json
     rm -f "$json"
-    sq_bridge "$wt" cargo llvm-cov clean -p melosik-bridge-core || return 1
-    sq_bridge "$wt" cargo llvm-cov -p melosik-bridge-core --locked --show-missing-lines \
-        --fail-under-lines "$SQ_COVERAGE_MIN"
+    sq_bridge "$wt" cargo llvm-cov clean --workspace || return 1
+    sq_bridge "$wt" cargo llvm-cov "${pkgs[@]}" --locked --show-missing-lines \
+        --ignore-filename-regex "$glue" --fail-under-lines "$SQ_COVERAGE_MIN"
     rc=$?
-    sq_bridge "$wt" cargo llvm-cov report -p melosik-bridge-core --json --summary-only \
+    sq_bridge "$wt" cargo llvm-cov report "${pkgs[@]}" --json --summary-only \
+        --ignore-filename-regex "$glue" \
         --output-path "/cache/target/$name/coverage.json" >/dev/null
     [ -f "$json" ] && python3 -I "$SQ_LIB/coverage_summary.py" "$json" "$SQ_COVERAGE_MIN" |
-        sed 's/^summary: coverage/summary: bridge core coverage/'
-    [ $rc -eq 0 ] || { echo "FAILED: bridge core tests or coverage below ${SQ_COVERAGE_MIN}% of lines (rc=$rc)"; return 1; }
+        sed 's/^summary: coverage/summary: bridge coverage/'
+    [ $rc -eq 0 ] || { echo "FAILED: bridge tests or coverage below ${SQ_COVERAGE_MIN}% of lines (rc=$rc)"; return 1; }
 }
 t_bridge_licenses() { sq_bridge "$1" cargo deny --locked check licenses bans sources; }
+t_bridge_notices() {
+    local wt=$1 t out
+    for t in thumbv6m-none-eabi armv7-unknown-linux-gnueabihf; do
+        out=/cache/target/$(basename "$wt")-bridge/notices-check/$t.txt
+        sq_bridge "$wt" python3 -I notices/notices.py --target "$t" --out "$out" || return 1
+        sq_bridge "$wt" python3 -I notices/notices.py --target "$t" --check "$out" || return 1
+    done
+}
+t_bridge_version() { sh "$1/src/bridge/test_version.sh"; }
 
 t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }
 
 # The bench control loop against a fake docker: offline.
 t_lms_ctl() { bash "$SQ_LIB/test_lms_bench.sh" "$1"; }
+
+# bin/verify on stub steps, and the decision of the pull request workflow: offline.
+t_verify_contract() { bash "$SQ_LIB/test_verify.sh" "$1"; }
+t_ci_gate() { python3 -I "$SQ_LIB/test_pr_gate.py"; }
+
+# The Alpine variant, for its shell.
+SQ_SHELLCHECK_IMAGE=koalaman/shellcheck-alpine:v0.11.0@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002
+
+# One file at a time, or the files given together are read as sourced by each other. SC2034 is a
+# variable the sourcing script reads.
+t_bin_shellcheck() {
+    docker run --rm "${SQ_DOCKER_ARGS[@]}" -u "$(id -u):$(id -g)" --network none \
+        --label "melosik.task=$(basename "$1")" -v "$1:/work:ro" -w /work/bin \
+        "$SQ_SHELLCHECK_IMAGE" sh -c '
+            rc=0
+            for f in build test verify fmt lib/*.sh; do
+                shellcheck -S warning -e SC2034 "$f" || rc=1
+            done
+            exit $rc'
+}
 
 # Not in SQ_TESTS: needs Docker images and runs for minutes; bin/verify runs it, and in CI the
 # job lms-bench. The tests are built first on the default network, the bench network has no way out.

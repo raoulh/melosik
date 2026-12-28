@@ -748,6 +748,8 @@ export component SliderArea inherits Rectangle {
     callback move(float);
     callback release;
     callback cancel;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
     TouchArea {
         pure function along() -> float {
             (self.mouse-x - root.margin) / (self.width - 2 * root.margin)

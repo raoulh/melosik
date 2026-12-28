@@ -2162,7 +2162,18 @@ longest of `change` and `fade`. The board figures are in [Board results](#board-
 ratio between mean, p95 and max seen on the host does not hold there.
 
 The `menu` scene drew six rows with icons until 2026-12-28, and draws the tiles of the app since: the
-figures of `menu` below are those of the rows.
+figures of `menu` below are those of the rows. The two binaries in turn on a loaded host, 720×720,
+every frame a full redraw, 300 frames, medians of 3 runs, in ms:
+
+| Menu | Mean | p95 | Max | Frames/s | Peak RSS |
+|---|---|---|---|---|---|
+| rows | 1.80 | 2.33 | 2.98 | 555 | 33.0 MiB |
+| tiles | 2.48 | 3.43 | 4.62 | 404 | 37.1 MiB |
+
+The tiles cover more of the screen with a translucent fill, and add a cover and larger digits. A
+second series of three runs gave 1.71 and 2.16: a full redraw costs 26 to 38 % more than the rows. If
+the ratio holds on the board, the 67 ms per frame of the rows become 85 to 92 ms: not yet measured.
+Only the opening and the closing draw every tile; the bench does not play that fade.
 
 The slides of a full list, measured later (2026-12-23) on a loaded host, medians of 5 runs of
 300 frames, pre-rendered font, so to compare within this table only:

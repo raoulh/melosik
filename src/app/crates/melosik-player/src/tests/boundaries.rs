@@ -70,11 +70,11 @@ impl Subscriber for Capture {
 
 /// Runs `f` with a subscriber local to this thread, so parallel tests do not see each other.
 pub(super) fn logged<T>(f: impl FnOnce() -> T) -> (T, Vec<Line>) {
-    // While a single subscriber is registered, tracing asks the thread that first reaches a log
-    // line whether anyone wants it and keeps the answer: a test running beside this one, without
-    // a subscriber, would silence the line here too. A second one, never used, prevents that.
-    static SECOND: OnceLock<Dispatch> = OnceLock::new();
-    SECOND.get_or_init(|| Dispatch::new(NoSubscriber::default()));
+    // With a single subscriber registered, tracing lets the first thread to reach a log line
+    // decide for all, and one without a subscriber would silence it here. Two unused ones,
+    // registered before any capture, prevent that.
+    static UNUSED: OnceLock<[Dispatch; 2]> = OnceLock::new();
+    UNUSED.get_or_init(|| std::array::from_fn(|_| Dispatch::new(NoSubscriber::default())));
     let cap = Capture::default();
     let out = tracing::subscriber::with_default(cap.clone(), f);
     let lines = std::mem::take(&mut *cap.0.lock().unwrap());

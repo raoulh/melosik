@@ -179,7 +179,8 @@ terminal of the amp. "No reading" is what the meter shows with its probes in the
    - the cells are in the module and none of its WARNING LEDs is lit. One lit: a cell is the wrong way
      round, take it out;
    - the strap or the tape of the [table](enclosure-a.md#pad-of-the-cells) is around the three cells: **a cell pulled by a finger does not
-     move**. A cell that leaves its contacts cuts everything at once, and no signal of the module announces it;
+     move**. The middle one still does: thicken the strip laid on it, under the strap. A cell that leaves its
+     contacts cuts everything at once, and no signal of the module announces it;
    - then press **BOOT** once, on the long edge of the module: in the drawer it is out of reach;
    - the cable of the push-button is on the connector marked **SWITCH**, and the switch is **off**;
    - red lead of the meter in the socket marked **V/Ω**, never in the 10 A one: there the meter is a short

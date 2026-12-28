@@ -163,6 +163,40 @@ read and parse a page on the single board core grows with it; nor smaller, becau
 is one round trip and a fast scroll would wait on more of them. Not yet measured on the
 board, nor on a plugin level (Qobuz, radios) of a real server.
 
+## Search
+
+An entry whose `input` has a `len` and whose command carries `__TAGGEDINPUT__` is a search field:
+the text typed takes the place of that marker, wherever it stands in the parameters. `len` is the
+shortest text it takes. An entry with an input of any other form stays inert.
+
+| Entry | Node | What it is |
+|---|---|---|
+| Search | `globalSearch` | the services and apps: the app does not run it, its home row searches the library instead |
+| My Music, Search | `myMusicSearch` in `myMusic` | no input: it opens a level of rows that have one, Artists, Albums, Works, Songs, Playlists |
+| Search TuneIn | `opmlsearch` in `radios` | an input |
+
+**Search of the library.** LMS 9.1.2 has no single command for it. Two are used per category:
+
+| Category | Count and first name | List opened |
+|---|---|---|
+| Artists | `artists 0 1 search:<text>` | `browselibrary items <start> <n> mode:artists search:<text> menu:1` |
+| Albums | `albums 0 1 search:<text>` | the same, `mode:albums` |
+| Songs | `titles 0 1 search:<text>` | the same, `mode:tracks` |
+| Playlists | `playlists 0 1 search:<text>` | the same, `mode:playlists` |
+
+The `count` of `browselibrary items` is not used: it includes the row "All Songs" that LMS adds
+to a list of songs or albums. The counts are asked one after the other on the Browse lane, since
+LMS answers one request at a time and a tap must not wait behind four of them. On the bench,
+`a_home_search_counts_what_its_lists_hold` compares each count with the list it opens, with
+accents, spaces, quotes and a text that finds nothing.
+
+LMS searches its full-text index, which it fills at a scan. A playlist saved from the queue
+(`playlist save`) is in the list of playlists at once, but a search finds it only after the next
+scan, or once it is renamed.
+
+LMS copies the text searched into the commands of the rows it gives. So the log keeps only the
+name of a request that carries parameters.
+
 ## Menu of an item
 
 What LMS offers for one track, album, artist, playlist, favourite or radio: play it, play it
@@ -236,9 +270,11 @@ answered as a success with nothing loaded; it is not told apart.
 
 **Late answers.** `ItemMenuRequests` holds the menu open, one at a time for the whole app.
 Opening another one or closing it makes the answer still in flight stale, and `answer` gives
-None for it. The request runs beside the queue of commands, and a new one takes the place of the
-one under way, which is answered `Expired`. Closing the menu also drops the request:
-[Dropped requests](ui.md#dropped-requests). The entries run have
+None for it. The request runs beside the queue of commands. One is out at a time (`ItemMenus`):
+LMS works on a menu to its end even when nobody waits for it any more, and does nothing else
+meanwhile. The same item asked again waits for the request already out. Another item waits its
+turn, and its 90 s start once it is sent; the one that loses its place is answered `Expired`.
+Closing the menu takes its turn away: [Dropped requests](ui.md#dropped-requests). The entries run have
 their own lane, so that closing the menu does not hide the
 failure of the entry just pressed. The last 10 runs are awaited, so that a second one does not
 hide the failure of the first; a run the command queue refuses is taken back with `refused`.
@@ -373,7 +409,7 @@ message on the player. LMS says little of what it did, so `QueueSave` surrounds 
 | Standby button | `power 0`, `power 1` ([power](#power)) |
 | Standby, first touch | `power 1 1`, without resuming ([power](#power)) |
 | Volume | `mixer volume <0–100>`, the value shown ([knob](#knob-volume)); value received through the subscription |
-| Browse | `menu`, then the actions of the SlimBrowse entries |
+| Browse | `menu`, then the actions of the SlimBrowse entries; the counts and the lists of a [search](#search) |
 | Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>`; `playlist move`, `playlist delete`, `playlist clear` ([indexes](#menu-of-an-item)); `playlist repeat <n>`, `playlist shuffle <n>` ([modes](#repeat-and-shuffle)); `playlist save` ([above](#saving-the-queue-as-a-playlist)) |
 | Menu of an item | the `more` action of the row, or `trackinfo items` in the queue ([Menu of an item](#menu-of-an-item)) |
 | Alarms | `alarms`, `alarm add`, `alarm update id:<id>`, `alarm delete id:<id>`; player alarm preferences |

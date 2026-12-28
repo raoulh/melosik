@@ -108,7 +108,6 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-162](tasks/SQ-162.md) | The tests that fail on a loaded machine wait for events | in progress | — | implementer-light | reviewer | 🔨 | four tests of the default list |
 | [SQ-148](tasks/SQ-148.md) | The battery on the screen | merged (PR #127) | SQ-137, SQ-144, SQ-146 | implementer | reviewer, ui-reviewer | ⏸ | human: the checks of `scratch/SQ-148/notes.md` on the board, on the battery module |
 | [SQ-161](tasks/SQ-161.md) | An input that comes back is heard at once | merged (PR #126) | — | implementer-light | reviewer | ⏸ | human: the checks of `scratch/SQ-161/notes.md`, with the buttons wired to the bridge |
 | [SQ-158](tasks/SQ-158.md) | The board image carries and flashes the bridge firmware | merged (PR #122) | SQ-154 | implementer | reviewer, embedded-reviewer | ⏸ | human: the bench protocol of `scratch/SQ-158/notes.md` with the amp on its lab supply, before the drawer is closed for good; the driving session prepares its files |
@@ -1105,8 +1104,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     of a page touched in the dark (8 % here, the least the panel lights at);
   - with `light_sensor.in_settings = false` the mode may be "room" while "room" is not offered:
     SQ-147 has to show something;
-  - `update_scripts`: "a deaf app is not killed 10 s after TERM" measures a duration and failed once
-    on a loaded computer.
 - Screen tests, left out of SQ-159: the guard on the list of sizes compares indices, not names
   (`every_scene_at_480x480` would run another size after a reorder of `SIZES`, green): give the
   width and the height to the macro (`melosik-ui/src/lib.rs`).
@@ -1140,6 +1137,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the low banner hides the "server unreachable" words; slivers of what it covers show above it;
   - the start-level file is not checked in the test when `low` goes on and off;
   - during a snooze the banner names the alarm by its own time, not by the end of the snooze.
+- Tests that may still fail or prove nothing on a loaded machine, read and not changed by SQ-162
+  (`scratch/SQ-162/notes.md`):
+  - `melosik-linux/src/gpio.rs` `a_kernel_timestamp_maps_to_the_past`: two real clocks, 10 ms apart;
+  - `melosik/src/clock/tests.rs` `an_alarm_rings_while_the_command_does_not_answer`: the real 8 s
+    limit of the command;
+  - `melosik/src/thumbs/tests.rs` `a_thumbnail_and_a_cover_wait_for_the_same_turn`: another test can
+    satisfy its wait, so it may prove nothing;
+  - the scoped log captures of `melosik-alarm/tests/clock_set.rs` and
+    `melosik-net/tests/slimproto.rs`.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

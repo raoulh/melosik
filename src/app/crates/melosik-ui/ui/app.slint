@@ -330,7 +330,7 @@ export component AppWindow inherits Window {
     }
     // The network sets the clock again: nothing is left to set by hand.
     property <bool> clock-taken: root.page == Page.set-clock && root.date-time.offered
-        && root.date-time.network-on;
+        && root.date-time.network-on && !root.menu-open;
     changed clock-taken => {
         if (self.clock-taken) {
             root.back();

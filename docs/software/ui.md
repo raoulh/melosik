@@ -1805,10 +1805,13 @@ Set date and time. The model is `view/clock.rs`, the wiring `clock_screen.rs`. B
 - **They exist only with a clock command.** When the device tells it has none while a page shows,
   the page gives way to Settings.
 - **The device is read as long as one of them shows** (`clock-watch` of `AppWindow`), and no more
-  once left, by a key, a ring, the standby or the menu. Going from one to the next stops nothing.
+  once left, by a key, a ring or the standby. Going from one to the next stops nothing.
 - **Retries**: the start and the end of the reading, the zone and the switch are offered to the
-  queue of commands until it takes them. A step of the clock is dropped when the queue is full: one
-  that comes late would move a time nobody looks at any more.
+  queue of commands until it takes them. A step of the clock is dropped when the queue is full, and
+  one still waiting behind a slow command when the pages are left: it would move a time nobody
+  looks at any more. A zone or a switch already asked stays.
+- **A failure** of a change is said until another change is asked, so that the same one a second
+  time shows as new, or until a page of the clock opens again.
 - **Regions and cities** come from the names of the zone database (`ZoneList`, `melosik-core`):
   the eight regions, "UTC" apart. The groups of links (`US`, `Etc`, `SystemV`…), the names in one
   word, `Arctic` and `Antarctica` are left out. A device set to such a zone shows it on the page,

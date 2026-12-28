@@ -1173,6 +1173,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   and `bin/test` cannot run a single `lms_bench` test (`scratch/SQ-166/progress.md`).
 - Queue test of the LMS bench, nits of SQ-166 (`scratch/SQ-166/review-code-1-a2ce776.md`): a replay
   that succeeds stays unseen, the loop can last two minutes, the failure stays unexplained.
+- Date and time pages, nits of SQ-165 (`scratch/SQ-165/review-code-1-e45845c.md`): unreadable zone folders
+  keep an empty list until a restart, no test closes then reopens a page during a slow command, nor
+  presses a key under the open menu.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

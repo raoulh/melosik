@@ -645,11 +645,13 @@ State as of 2026-12-28.
 
 ## Next launchable tasks
 - Code, in progress: the scale of the battery (SQ-164), the time formats (SQ-150), a track LMS
-  cannot open (SQ-171), the wired link and the kept logs (SQ-173). Hardware, in progress: the light
-  sensor (SQ-172).
-- Wide screens: the Clock is done (SQ-151); in progress: the off view and the ringing (SQ-152), Now
-  playing (SQ-174), the lists (SQ-175) and the menu (SQ-177), then the other pages, in the order of
-  the last table of [SPEC-wide.md](design/ui/SPEC-wide.md).
+  cannot open (SQ-171), the wired link and the kept logs (SQ-173). The light sensor received is
+  checked against its printed slot and its wiring is written (SQ-172): a dry fit comes first.
+- Wide screens: the Clock is done (SQ-151) and validated by the human on the PC on 2026-12-28. In
+  progress: the off view and the ringing (SQ-152), Now playing (SQ-174), the lists (SQ-175) and the
+  menu (SQ-177), then the other pages, in the order of the last table of
+  [SPEC-wide.md](design/ui/SPEC-wide.md). They are developed and reviewed apart, then gathered in
+  one PR, as the human chose, to spend one verification on all.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

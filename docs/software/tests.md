@@ -25,6 +25,9 @@ green in CI.
   cannot make a regression pass, it can only make the check fail spuriously. A bound on the host's own timing (such as the sync control's lateness) is
   never loosened for a slow host: the test measures again and fails saying the host is too
   loaded.
+- A paused tokio clock does not know that a child process or a thread is still working: resume
+  it before waiting for one. A test that depends on state shared by the process (a global lock,
+  the `tracing` callsite cache) shields itself from the tests beside it.
 - Large audio, such as the LMS bench library, is generated at test time in the bench image,
   so no large binary sits in git. Decoder fixtures are a quarter second of sine wave, under
   50 KB each: encoded once in the bench image (`sox`, `flac`, `lame`), or with ffmpeg from a

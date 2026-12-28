@@ -676,6 +676,7 @@ fn a_thumbnail_and_a_cover_wait_for_the_same_turn() {
     let sides = melosik_ui::CoverSides {
         cover: 8,
         card: 8,
+        tile: 8,
         viewport: 8,
     };
     let (done, finished) = mpsc::channel();

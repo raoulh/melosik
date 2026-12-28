@@ -3,7 +3,7 @@ import { BatteryLine, BatteryLook, BatteryMark } from "battery.slint";
 import { BatteryBanner, BatteryPageBanner } from "battery_banner.slint";
 import { ClockData, ClockPage, PlayCard, PlayData } from "clock.slint";
 import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_playing.slint";
-import { MenuData, MenuScreen } from "menu.slint";
+import { MenuClock, MenuData, MenuNow, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import {
     ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WheelArea,
@@ -21,6 +21,8 @@ import { PowerCurve, PowerFrame, PowerMotion, PowerWay } from "power_motion.slin
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 import { VolumeData, VolumePage } from "volume.slint";
+import { BrightnessData, BrightnessPage, LevelData } from "brightness.slint";
+import { NightChoice, NightPage, NightPageData } from "night_page.slint";
 
 import {
     FieldData, KeyboardData, KeyboardPage, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, TextProbe,
@@ -39,7 +41,7 @@ import { ModeData, ModesLabels, ModesSheet, PillData } from "modes.slint";
 
 export {
     FieldData, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
-    Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
+    Theme, ClockData, PlayCard, NowData, NowState, MenuClock, MenuData, MenuNow, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData, IdleData, OffData,
     NightData, NightThemeData, NightPreviewData, NightTint,
@@ -47,6 +49,7 @@ export {
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
     NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
     AboutData, AboutLine, InfoData, InfoPair, LicenceRow, LicencesData, LicenceText,
+    BrightnessData, LevelData, NightChoice, NightPageData,
     PowerCurve, PowerFrame, PowerWay,
     Spin, BatteryBanner, BatteryLevelData, BatteryLine, BatteryLook, BatteryMark,
 }
@@ -142,6 +145,7 @@ export component AppWindow inherits Window {
     in property <float> wave-rise: 1;
     in property <image> cover;
     in property <image> clock-cover;
+    in property <image> menu-cover;
     in property <bool> has-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
@@ -150,6 +154,11 @@ export component AppWindow inherits Window {
     in property <bool> had-cover;
     in property <float> fade: 1;
     in property <MenuData> menu;
+    in property <string> menu-queue-sub;
+    in property <string> menu-alarms-sub;
+    in property <MenuClock> menu-clock;
+    in property <PlayCard> menu-card;
+    in property <MenuNow> menu-now;
     in property <AlarmsData> alarms;
     in property <SettingsData> settings;
     // Position of the list, kept here: the page is dropped while one of its rows is open.
@@ -230,6 +239,8 @@ export component AppWindow inherits Window {
     in property <RowSwipeData> alarm-swipe;
     in property <ConfirmData> confirm;
     in property <VolumeData> alarm-volume;
+    in property <BrightnessData> brightness;
+    in property <NightPageData> night-page;
     in property <KeyboardData> keyboard;
     // The page the keyboard is open for.
     in property <Page> keyboard-page: Page.player-name;
@@ -297,10 +308,15 @@ export component AppWindow inherits Window {
             root.network-flush();
         }
     }
+    property <int> brightness-asks: root.brightness.asks;
+    changed brightness-asks => { root.brightness-flush(); }
     // Whether the keyboard moves its cursor with the knob.
     in property <bool> keyboard-knob;
     property <bool> knob-taken: root.alarm-volume.knob || root.keyboard-knob
-        || (root.page == Page.night-preview && !root.ringing && !root.covered);
+        || (root.page == Page.night-preview && !root.ringing && !root.covered)
+        || root.brightness-knob;
+    property <bool> brightness-knob: root.page == Page.brightness && root.brightness.knob
+        && !root.ringing && !root.covered;
     // The preview is looked at without being touched: for this long after the last use it must
     // neither dim nor give way to the night clock. The night policy sees these as touches.
     property <int> preview-hold-s: 300;
@@ -418,6 +434,20 @@ export component AppWindow inherits Window {
     // 0 English, 1 French.
     callback choose-language(int);
     callback choose-idle(int);
+    // A finger on a slider, the night one when true: how far along it, then as it moves.
+    callback brightness-press(bool, float);
+    callback brightness-move(float);
+    callback brightness-release;
+    callback brightness-cancel;
+    callback brightness-follow;
+    callback brightness-flush;
+    callback choose-night-mode(NightChoice);
+    // The sheet of one end of the night hours, the last one when true.
+    callback night-sheet-open(bool);
+    callback night-sheet-close;
+    callback night-sheet-done;
+    // As `editor-press`; `editor-release` lets the key go.
+    callback night-press(int, int);
     callback choose-battery-level(int);
     callback close-battery-banner;
     callback open-licence(int);
@@ -820,7 +850,8 @@ export component AppWindow inherits Window {
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
-                open-night => { root.open(Page.night-theme); }
+                open-brightness => { root.open(Page.brightness); }
+                open-night => { root.open(Page.night); }
                 open-idle => { root.open(Page.idle-delay); }
                 open-battery => { root.open(Page.battery-level); }
                 open-language => { root.open(Page.language); }
@@ -855,6 +886,38 @@ export component AppWindow inherits Window {
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
                 choose(i) => { root.choose-idle(i); }
+            }
+            if root.holds(Page.brightness): BrightnessPage {
+                visible: root.seen(Page.brightness);
+                x: root.x-of(Page.brightness);
+                width: root.side;
+                height: root.side;
+                data: root.brightness;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                follow => { root.brightness-follow(); }
+                press(night, at) => { root.brightness-press(night, at); }
+                move(at) => { root.brightness-move(at); }
+                release => { root.brightness-release(); }
+                cancel => { root.brightness-cancel(); }
+            }
+            if root.holds(Page.night): NightPage {
+                visible: root.seen(Page.night);
+                x: root.x-of(Page.night);
+                width: root.side;
+                height: root.side;
+                data: root.night-page;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose(mode) => { root.choose-night-mode(mode); }
+                open-theme => { root.open(Page.night-theme); }
+                open-sheet(end) => { root.night-sheet-open(end); }
+                close-sheet => { root.night-sheet-close(); }
+                done => { root.night-sheet-done(); }
+                press(field, delta) => { root.night-press(field, delta); }
+                release => { root.editor-release(); }
             }
             if root.holds(Page.battery-level): BatteryLevelPage {
                 visible: root.seen(Page.battery-level);
@@ -1099,6 +1162,13 @@ export component AppWindow inherits Window {
                 width: root.side;
                 height: root.side;
                 data: root.menu;
+                queue-sub: root.menu-queue-sub;
+                alarms-sub: root.menu-alarms-sub;
+                clock: root.menu-clock;
+                card: root.menu-card;
+                now: root.menu-now;
+                cover: root.menu-cover;
+                has-cover: root.has-cover;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 close => { root.close-menu(); }
@@ -1123,6 +1193,7 @@ export component AppWindow inherits Window {
             if root.battery-banner.open && (root.page != Page.clock || root.menu-open)
                 && !root.covered && !root.ringing && !root.keyboard.open && !root.confirm.open
                 && !root.queue-confirm.open && !root.playlist-confirm.open
+                && !root.night-page.sheet
                 && root.page != Page.night-preview: BatteryPageBanner {
                 width: root.side - 2 * Theme.gap;
                 data: root.battery-banner;

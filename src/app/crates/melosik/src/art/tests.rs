@@ -15,6 +15,7 @@ use super::*;
 const SIDES: CoverSides = CoverSides {
     cover: 450,
     card: 180,
+    tile: 240,
     viewport: 720,
 };
 
@@ -149,6 +150,7 @@ fn a_cover_is_prepared_at_the_sides_asked() {
     let pixels = prepare(&jpeg(600, 500), SIDES, Rank::Cover, &|| true).unwrap();
     assert_eq!(pixels.cover.size(), (450, 450).into());
     assert_eq!(pixels.card.size(), (180, 180).into());
+    assert_eq!(pixels.tile.size(), (240, 240).into());
     assert_eq!(pixels.backdrop.size(), (720, 720).into());
 }
 
@@ -604,6 +606,7 @@ fn pixels(side: u32) -> CoverPixels {
     CoverPixels {
         cover: buffer(),
         card: buffer(),
+        tile: buffer(),
         backdrop: buffer(),
         blend: None,
         of: None,
@@ -624,6 +627,21 @@ fn thread_name() -> String {
 
 /// A missing message fails the test instead of hanging it, even on a loaded runner.
 const WAIT: Duration = Duration::from_secs(10);
+
+/// Set in the child that runs a single test.
+const ALONE: &str = "MELOSIK_ART_TEST_ALONE";
+
+fn run_alone(name: &str) {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name, "--exact", "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{text}{errors}");
+    assert!(text.contains("1 passed"), "{name} did not run: {text}");
+}
 
 /// An art thread whose preparation reports what it got, then waits for `gate`; the cover it
 /// returns is as wide as its key is long.
@@ -1161,6 +1179,14 @@ fn a_next_cover_that_waits_for_its_turn_is_not_prepared_once_the_worker_stops() 
 
 #[test]
 fn a_cover_asked_behind_a_next_one_takes_it_along_before_the_thumbnails() {
+    // A request made by any test while its next cover is prepared hurries the shared turn, and
+    // ours would then never wait as the next one: this needs a process of its own.
+    if std::env::var_os(ALONE).is_none() {
+        run_alone(
+            "art::tests::a_cover_asked_behind_a_next_one_takes_it_along_before_the_thumbnails",
+        );
+        return;
+    }
     let (delivered_tx, delivered) = channel();
     let thread = ArtThread::spawn(
         Box::new(prepare),

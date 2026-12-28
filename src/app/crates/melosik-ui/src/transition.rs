@@ -409,6 +409,7 @@ fn same_cover(ui: &AppWindow, new: &CoverPixels) -> bool {
     // The background follows the window, whose size can change alone.
     let sizes = same_size(&ui.get_backdrop(), &new.backdrop)
         && same_size(&ui.get_clock_cover(), &new.card)
+        && same_size(&ui.get_menu_cover(), &new.tile)
         && same_size(&ui.get_cover(), &new.cover);
     sizes
         && ui

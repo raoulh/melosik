@@ -9,7 +9,7 @@ use swash::zeno::Format;
 // Font sizes of the SPEC tokens (px at 720×720) and the planned scales: 400 px (centered
 // square of 1280×400), 480 px (480×480 and 800×480), 720 and 1080 px. A size computed at run
 // time outside this list is drawn from the nearest embedded size.
-const BASE_SIZES: [f32; 6] = [28.0, 32.0, 36.0, 40.0, 80.0, 200.0];
+const BASE_SIZES: [f32; 7] = [28.0, 32.0, 34.0, 36.0, 40.0, 80.0, 200.0];
 const SIDES: [f32; 4] = [400.0, 480.0, 720.0, 1080.0];
 
 const FONT: &str = "fonts/Cantarell-VF.otf";
@@ -62,6 +62,13 @@ const SUBSETS: &[Subset] = &[
         texts: &[":"],
     },
     Subset {
+        name: "MENU",
+        family: "Cantarell Menu",
+        size: 96.0,
+        weight: 600,
+        texts: &["0123456789:"],
+    },
+    Subset {
         name: "VOLUME",
         family: "Cantarell Volume",
         size: 128.0,
@@ -73,7 +80,7 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Key",
         size: 72.0,
         weight: 600,
-        texts: &["\u{2212}+"],
+        texts: &["\u{2212}+0123456789:"],
     },
     Subset {
         name: "KEYBOARD",

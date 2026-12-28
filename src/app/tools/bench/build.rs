@@ -3,7 +3,7 @@ use std::path::PathBuf;
 // Font sizes of the SPEC tokens (px at 720×720) and the scales planned for the square layout
 // (480, 720 and 1080 px wide). A size computed at run time outside this list is drawn from the
 // nearest embedded size, so every planned scale must be declared here.
-const BASE_SIZES: [f32; 5] = [28.0, 32.0, 36.0, 80.0, 200.0];
+const BASE_SIZES: [f32; 7] = [28.0, 32.0, 34.0, 36.0, 80.0, 96.0, 200.0];
 const SCALES: [f32; 3] = [480.0 / 720.0, 1.0, 1080.0 / 720.0];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

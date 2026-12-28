@@ -1,6 +1,7 @@
 import "../../../crates/melosik-ui/fonts/Cantarell-VF.otf";
 import { BatteryLine } from "../../../crates/melosik-ui/ui/battery.slint";
 import { ClockData, ClockPage, PlayCard, PlayData } from "../../../crates/melosik-ui/ui/clock.slint";
+import { MenuClock, MenuData, MenuNow, MenuScreen } from "../../../crates/melosik-ui/ui/menu.slint";
 import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "../../../crates/melosik-ui/ui/now_playing.slint";
 import { OffClock, OffData } from "../../../crates/melosik-ui/ui/off.slint";
 import { PowerFrame, PowerMotion } from "../../../crates/melosik-ui/ui/power_motion.slint";
@@ -8,7 +9,9 @@ import { Sheet, SheetChoice, SheetIcon, SheetState } from "../../../crates/melos
 import { Spin, Spinner } from "../../../crates/melosik-ui/ui/components.slint";
 import { Theme as UiTheme } from "../../../crates/melosik-ui/ui/theme.slint";
 
-export { NowData, NowState, PowerFrame, TimeData, TrackData, UiTheme, Spin }
+export {
+    MenuClock, MenuData, MenuNow, NowData, NowState, PlayCard, PowerFrame, TimeData, TrackData, UiTheme, Spin,
+}
 
 // SPEC tokens, defined for 720×720 on 4", multiplied by the scale computed at launch.
 export global Theme {
@@ -43,7 +46,6 @@ export global Theme {
     out property <length> wave-bar: 6px * scale;
     out property <length> wave-min: 10px * scale;
     out property <length> wave-max: 56px * scale;
-    out property <length> icon: 48px * scale;
     out property <length> hairline: 1px * scale;
     out property <color> base: #1a1214;
     out property <color> card: #1f1618;
@@ -52,7 +54,6 @@ export global Theme {
     out property <color> wave-on: #ffffffeb;
     out property <color> wave-off: #ffffff59;
     out property <color> shadow: #0000008c;
-    out property <color> menu-shade: #0000004d;
     out property <color> rule: #ffffff2e;
 }
 
@@ -166,7 +167,7 @@ component RowItem inherits Rectangle {
 }
 
 // The scenes below copy what the app's pages cost to draw: transparent rows over the backdrop,
-// rounded covers, a shadow, icons drawn as paths.
+// rounded covers, a shadow.
 component Backdrop inherits Rectangle {
     in property <image> source;
     background: Theme.base;
@@ -192,14 +193,6 @@ component Header inherits Text {
     font-weight: 400;
     horizontal-alignment: center;
     vertical-alignment: center;
-}
-
-component Icon inherits Path {
-    width: Theme.icon;
-    height: self.width;
-    viewbox-width: 24;
-    viewbox-height: 24;
-    fill: Theme.fg;
 }
 
 component QueueRow inherits Rectangle {
@@ -258,39 +251,6 @@ component QueuePage inherits Backdrop {
     }
 }
 
-component MenuPage inherits Backdrop {
-    in property <image> backdrop <=> self.source;
-    Rectangle {
-        background: Theme.menu-shade;
-    }
-    Header {
-        text: "Menu";
-    }
-    for label[i] in ["Horloge", "Écoute en cours", "File d'attente", "Musique", "Réveils", "Réglages"]: Rectangle {
-        y: Theme.row-m + i * Theme.row-m;
-        height: Theme.row-m;
-        Icon {
-            x: Theme.gap;
-            commands: "M12 3v10.6A4 4 0 1 0 14 17V7h5V3z";
-        }
-        Text {
-            x: 2 * Theme.gap + Theme.thumb;
-            height: parent.height;
-            text: label;
-            color: Theme.fg;
-            font-size: Theme.body;
-            vertical-alignment: center;
-        }
-        Icon {
-            x: parent.width - Theme.gap - self.width;
-            commands: "M8.5 3.5L7 5.3 13.4 12 7 18.7l1.5 1.8L17 12z";
-        }
-        Rule {
-            y: parent.height - self.height;
-        }
-    }
-}
-
 export component Bench inherits Window {
     // 0 page slide, 1 list, 2 grid, 3 clock, 4 slide from the playing page to the queue,
     // 5 slide back from the queue to the menu, 6 change of track, 7 rise of the waveform,
@@ -313,6 +273,13 @@ export component Bench inherits Window {
     in property <TrackData> now-track;
     in property <TimeData> now-time;
     in property <image> old-cover;
+    in property <MenuData> menu;
+    in property <string> menu-queue-sub;
+    in property <string> menu-alarms-sub;
+    in property <MenuClock> menu-clock;
+    in property <PlayCard> menu-card;
+    in property <MenuNow> menu-now;
+    in property <image> menu-cover;
     in property <bool> has-cover: true;
     in property <bool> had-cover: true;
     in property <bool> has-backdrop: true;
@@ -473,11 +440,21 @@ export component Bench inherits Window {
         if root.scene == 5: Rectangle {
             x: root.offset - root.side;
             width: 2 * root.side;
-            MenuPage {
+            // The page of the app itself, so that the bench cannot drift from it.
+            MenuScreen {
                 x: 0;
                 width: root.side;
                 height: root.side;
+                data: root.menu;
+                queue-sub: root.menu-queue-sub;
+                alarms-sub: root.menu-alarms-sub;
+                clock: root.menu-clock;
+                card: root.menu-card;
+                now: root.menu-now;
+                cover: root.menu-cover;
+                has-cover: true;
                 backdrop: root.backdrop;
+                has-backdrop: true;
             }
             QueuePage {
                 x: root.side;

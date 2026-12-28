@@ -3,11 +3,14 @@
 pub mod about;
 mod banner;
 pub(crate) mod battery;
+mod brightness;
 pub mod browse;
 mod keyboard;
+mod menu;
 pub mod modes;
 mod network;
 mod night;
+mod night_page;
 mod off;
 pub mod opened;
 pub mod pick;
@@ -97,9 +100,7 @@ impl Art {
     pub fn covers(self, sides: crate::CoverSides) -> Option<crate::CoverPixels> {
         static READY: Ready<(Art, crate::CoverSides), Option<Derived>> =
             Ready(Mutex::new(Vec::new()));
-        let derived = READY.get((self, sides), || {
-            art::derive(&self.render(600), sides.cover, sides.card, sides.viewport)
-        });
+        let derived = READY.get((self, sides), || art::derive(&self.render(600), sides));
         Some(crate::CoverPixels::from(derived.get()?.as_ref()?))
     }
 
@@ -155,7 +156,8 @@ pub struct Scene {
     /// Replaces the title, text and key of a Now Playing without a track.
     pub now_state: Option<[&'static str; 3]>,
     /// Replaces the menu strings of the model, to check longer labels.
-    pub menu_text: Option<MenuData>,
+    /// With the subtitles of Queue and Alarms.
+    pub menu_text: Option<(MenuData, [&'static str; 2])>,
     /// Replaces the ring screen strings of the model, to check longer texts.
     pub ring_text: Option<RingingData>,
     /// The Browse screen state, reached by driving the screen.
@@ -181,6 +183,8 @@ pub struct Scene {
     pub night_theme_text: Option<NightThemeData>,
     pub night_preview_text: Option<NightPreviewData>,
     pub volume_text: Option<VolumeData>,
+    pub brightness_text: Option<crate::BrightnessData>,
+    pub night_page_text: Option<crate::NightPageData>,
     pub keyboard: Option<keyboard::KeyboardScene>,
     /// The player name page with the widest words of +30 %.
     pub name_text: Option<crate::NameData>,
@@ -361,6 +365,8 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         night_theme_text: None,
         night_preview_text: None,
         volume_text: None,
+        brightness_text: None,
+        night_page_text: None,
         keyboard: None,
         name_text: None,
         server_text: None,
@@ -389,6 +395,7 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(banners);
     scenes.extend(batteries);
     scenes.extend(pressed);
+    scenes.extend(menu::all());
     scenes
 }
 
@@ -699,16 +706,13 @@ fn at_rest() -> Vec<Scene> {
         },
         Scene {
             menu: true,
-            ..scene(
-                "menu-no-alarm",
-                Clock,
-                model(Lang::En, &[now(None, 35)], false),
-                None,
-            )
-        },
-        Scene {
-            menu: true,
-            menu_text: Some(long_menu()),
+            menu_text: Some((
+                long_menu(),
+                [
+                    "12 tracks waiting",
+                    "Tomorrow morning at a quarter to seven, 06:45",
+                ],
+            )),
             ..scene("menu-long", Now, playing(Lang::En), Some(Art::Warm))
         },
         scene("ringing", Clock, ring(playing(Lang::En)), Some(Art::Warm)),
@@ -1100,6 +1104,8 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(power::all());
     scenes.extend(snooze::all(playing));
     scenes.extend(volume::all());
+    scenes.extend(brightness::all());
+    scenes.extend(night_page::all());
     scenes.extend(keyboard::all());
     scenes.extend(playlist::all());
     scenes.extend(server::all());
@@ -1628,12 +1634,9 @@ fn long_menu() -> MenuData {
         title: "Main menu".into(),
         clock: "Clock and standby".into(),
         now: "Playing right now".into(),
-        now_sub: "Teardrop".into(),
         queue: "Playback queue".into(),
-        queue_sub: "12 tracks waiting".into(),
         browse: "Browse music".into(),
         alarms: "Scheduled alarms".into(),
-        alarms_sub: "Tomorrow morning 06:45".into(),
         settings: "Alarm clock settings".into(),
         turn_off: "Turn the player off".into(),
     }

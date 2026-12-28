@@ -427,6 +427,15 @@ term() {
 	supervisor_ends "$1"
 }
 
+# A tick already started outlives the nap that TERM kills: none is left once a nap begun
+# under the hold is seen.
+hold_clock() {
+	wait_for '[ ! -e "$t/hold" ]' "the app never lets the clock run"
+	: >"$t/hold"
+	held=$(($(count ' sleep 5$') + 1))
+	wait_for '[ $(count " sleep 5$") -ge $held ]' "the clock is never held"
+}
+
 dies() {
 	kill -9 $sup
 	wait $sup 2>/dev/null || :
@@ -524,8 +533,7 @@ echo "ok: an app that ends 8 s after its ready file went is left alone"
 start_supervisor 1000 'slow_term'
 app_is slow_term
 # The app drives the clock once it has the TERM: a loaded host must not tick before that.
-wait_for '[ ! -e "$t/hold" ]' "the app never lets the clock run"
-: >"$t/hold"
+hold_clock
 term "with a slow app"
 [ -e "$t/stopped" ] || fail "the supervisor ends before the app it stops"
 [ "$(count ' kill -9 ')" -eq 0 ] || fail "an app that takes 8 s to stop is killed"
@@ -534,7 +542,13 @@ echo "ok: a stop that takes 8 s is waited for, without a kill"
 start_supervisor 1000 'deaf'
 app_is deaf
 app=$(cat "$t/app.pid")
-term "with a deaf app"
+hold_clock
+waits=$(count ' sleep 1$')
+kill -TERM $sup
+# Its wait says the supervisor has read the clock: nothing may move it before.
+wait_for '[ $(count " sleep 1$") -gt $waits ]' "a deaf app is not waited for"
+rm "$t/hold"
+supervisor_ends "with a deaf app"
 wait_for '! running $app' "an app deaf to TERM survives the supervisor"
 [ $(($(at ' kill -9 ') - $(at " kill $app"))) -eq 10 ] || fail "a deaf app is not killed 10 s after TERM"
 echo "ok: a stop kills after 10 s an app deaf to TERM"
@@ -721,6 +735,7 @@ echo "ok: a clock unreadable up to the ready file still brings the delay back to
 
 start_supervisor 1000 'slow_term' noclock
 app_is slow_term
+hold_clock
 term "without a clock"
 [ -e "$t/stopped" ] || fail "an app is not given its time to stop because the clock cannot be read"
 [ "$(count ' kill -9 ')" -eq 0 ] || fail "an app stopped without a clock is killed"

@@ -135,6 +135,8 @@ pub struct SettingsView {
     /// `None` when the levels of the screen are no choice of the user here.
     pub light: Option<LightView>,
     pub night: NightView,
+    /// The device has a knob, which can move the levels on their page.
+    pub knob: bool,
     /// Why a change applies but is lost at the next restart, when it is.
     pub not_kept: Option<NotKept>,
 }

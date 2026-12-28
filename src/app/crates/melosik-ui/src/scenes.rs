@@ -230,7 +230,9 @@ impl Scene {
             // The wide Clock comes and goes at once.
             Some(transition::Midway::Power(..)) => every.filter(|s| !wide(s)).collect(),
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
-            _ if ui.invoke_has_wide(self.page) || self.name == IN_ITS_SQUARE => every.collect(),
+            _ if self.menu || ui.invoke_has_wide(self.page) || self.name == IN_ITS_SQUARE => {
+                every.collect()
+            }
             _ => SIZES.to_vec(),
         }
     }

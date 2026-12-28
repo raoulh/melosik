@@ -10,6 +10,7 @@ export struct BatteryBanner {
 // Over the bottom of a page; a touch closes it.
 export component BatteryPageBanner inherits Tap {
     in property <BatteryBanner> data;
+    in property <length> text-w: Theme.banner-text-w;
     x: Theme.gap;
     y: Theme.bt-page-top - (self.height - Theme.bt-page-h) / 2;
     height: Theme.touch;
@@ -20,6 +21,7 @@ export component BatteryPageBanner inherits Tap {
         height: Theme.bt-page-h;
         icon-y: Theme.bt-page-icon-top;
         text-y: Theme.bt-page-text-top;
+        text-w: root.text-w;
         text-h: Theme.bt-page-text-h;
         title: root.data.title;
         subtitle: root.data.sub;

@@ -1464,6 +1464,7 @@ mod tests {
     mod spinner;
     mod volume;
     mod wide;
+    mod wide_menu;
 
     use settings::{Setting, choice_row, settings_row, settings_row_as_is};
 
@@ -1520,8 +1521,9 @@ mod tests {
 
     /// What is beside the square of a wide screen; `None` when the page fills it.
     fn beside_the_square(ui: &AppWindow) -> Option<u32> {
-        let in_square = ui.get_ringing() || ui.get_off() || ui.get_menu_open();
-        if ui.get_sliding() || (ui.invoke_has_wide(ui.get_page()) && !in_square) {
+        let in_square = ui.get_ringing() || ui.get_off();
+        let fills = ui.get_menu_open() || ui.invoke_has_wide(ui.get_page());
+        if ui.get_sliding() || (fills && !in_square) {
             return None;
         }
         let dark = ui.get_asleep() || (ui.get_off() && ui.get_off_data().night);
@@ -1637,6 +1639,28 @@ mod tests {
         let set = art::derive(&scenes::Art::Dark.render(64), sides).unwrap();
         assert_eq!(set.backdrop.width, 1080);
         assert_eq!(scenes::Art::Light.render(0).width, 1);
+    }
+
+    #[test]
+    fn the_cover_of_the_menu_has_the_side_it_is_drawn_at() {
+        let ui = offscreen_window().unwrap();
+        for (width_px, height_px, tile) in [
+            (720, 720, 160),
+            (1280, 720, 160),
+            (1024, 600, 133),
+            (800, 480, 107),
+        ] {
+            let screen = ScreenInfo {
+                width_px,
+                height_px,
+                diagonal_mm: None,
+            };
+            set_screen(&ui, screen, None);
+            let asked = cover_sizes(&ui, width_px, height_px).tile;
+            assert_eq!(asked, tile, "{width_px}x{height_px}");
+            let drawn = ui.global::<Theme>().get_mn_cover();
+            assert!((drawn - asked as f32).abs() < 0.5, "{drawn} {asked}");
+        }
     }
 
     /// The page slides: the playing screen and the clock do not draw the same pixels.

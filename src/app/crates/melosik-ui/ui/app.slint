@@ -1337,17 +1337,10 @@ export component AppWindow inherits Window {
                 cancel => { root.playlist-replace-cancel(); }
                 ok => { root.playlist-replace-ok(); }
             }
-            if root.wide && (root.menu-open || root.menu-left || root.menu-shade > 0): Shield {
-                x: root.place(root.menu-left);
-                width: root.view-w;
-                height: root.side;
-                opacity: root.menu-left ? 1 : root.menu-shade;
-                background: Theme.base;
-            }
             if root.menu-open || root.menu-left || root.menu-shade > 0: MenuScreen {
-                x: root.place(root.menu-left) + root.pad;
+                x: root.place(root.menu-left);
                 opacity: root.menu-left ? 1 : root.menu-shade;
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.menu;
                 queue-sub: root.menu-queue-sub;
@@ -1383,8 +1376,9 @@ export component AppWindow inherits Window {
                 && !root.queue-confirm.open && !root.playlist-confirm.open
                 && !root.night-page.sheet
                 && root.page != Page.night-preview: BatteryPageBanner {
-                x: root.pad + Theme.gap;
-                width: root.side - 2 * Theme.gap;
+                x: (root.menu-open ? 0 : root.pad) + Theme.gap;
+                width: (root.menu-open ? root.view-w : root.side) - 2 * Theme.gap;
+                text-w: Theme.banner-text-w + (root.menu-open ? 2 * root.pad : 0);
                 data: root.battery-banner;
                 clicked => { root.close-battery-banner(); }
             }

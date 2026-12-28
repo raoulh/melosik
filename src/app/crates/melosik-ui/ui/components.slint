@@ -844,7 +844,7 @@ export component Header inherits Rectangle {
         ? (root.narrow
             ? root.width - Theme.hdr-side - root.key-w - 2 * Theme.bt-key-gap - Theme.bt-near-w - root.title-x
             : Theme.hdr-t-text-w)
-        : root.narrow ? Theme.bt-t-w : Theme.hdr-t-w;
+        : root.width - 2 * root.title-x;
     y: 0;
     height: Theme.touch;
     if root.left-button != HeaderLeft.none: Tap {

@@ -211,7 +211,6 @@ export global Theme {
     out property <float> chev-opacity: 0.7;
     out property <length> hairline: 1px * scale;
     out property <length> hdr-t-x: 120px * scale;
-    out property <length> hdr-t-w: 480px * scale;
     // The title moves up for a second line.
     out property <length> hdr-t-up-y: 6px * scale;
     out property <length> hdr-sub-y: 48px * scale;
@@ -258,6 +257,27 @@ export global Theme {
     out property <float> mn-lhf-sub: 0.952;
     out property <length> mn-bleed: 6px * scale;
     out property <length> mn-rise: 1.4px * scale;
+    // The menu of a wide screen: two large tiles over four small ones. The widths of the tiles
+    // share what the gaps leave of the screen.
+    out property <length> mn-wide-gap: 16px * scale;
+    out property <length> mn-wide-top-h: 344px * scale;
+    out property <length> mn-wide-keys-y: 460px * scale;
+    out property <length> mn-wide-key-h: 244px * scale;
+    out property <length> mn-wide-now-pad: 32px * scale;
+    out property <length> mn-wide-now-gap: 28px * scale;
+    out property <length> mn-wide-icon: 96px * scale;
+    out property <length> mn-wide-icon-gap: 2px * scale;
+    out property <length> fs-mn-wide-time: 128px * scale;
+    // A size is drawn from the nearest embedded one below: from 96 to 128 px, the digits of the
+    // square menu are nearer than the 85 px of the volume.
+    out property <string> mn-wide-time-family: fs-mn-wide-time >= 95.99px && fs-mn-wide-time < 127.99px
+        ? "Cantarell Menu" : "Cantarell Volume";
+    out property <length> mn-wide-lh-time: 156px * scale;
+    out property <length> fs-mn-wide-title: 40px * scale;
+    out property <length> mn-wide-lh-title: 46px * scale;
+    out property <float> mn-wide-lhf-title: 0.958;
+    out property <length> mn-wide-lh-name: 41px * scale;
+    out property <float> mn-wide-lhf-name: 1.005;
 
     out property <length> row-top: 100px * scale;
     out property <length> row-pitch: 103px * scale;
@@ -947,7 +967,6 @@ export global Theme {
     out property <length> bt-near-w: 48px * scale;
     out property <length> bt-key-gap: 8px * scale;
     out property <length> bt-t-x: 168px * scale;
-    out property <length> bt-t-w: 384px * scale;
     out property <length> bt-ck-top: 340px * scale;
     out property <length> bt-ng-top: 440px * scale;
     out property <length> bt-off-top: 520px * scale;

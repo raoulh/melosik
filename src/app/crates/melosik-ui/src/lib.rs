@@ -1506,6 +1506,7 @@ mod tests {
     pub(crate) mod wide;
     mod wide_lists;
     mod wide_menu;
+    mod wide_settings;
 
     use settings::{Setting, choice_row, settings_row, settings_row_as_is};
 

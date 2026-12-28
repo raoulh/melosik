@@ -63,7 +63,7 @@ fn both_keys_of_the_header_answer_up_to_their_corners() {
 #[test]
 fn the_menu_is_the_same_over_a_wide_page_and_over_one_in_its_square() {
     for size in WIDE {
-        let menus = ["clock-day", "settings"].map(|name| {
+        let menus = ["clock-day", "night-theme"].map(|name| {
             let screen = Screen::named(name, size);
             let page = screen.ui.get_page();
             let before = screen.rest();

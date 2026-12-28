@@ -978,6 +978,7 @@ export component MenuRow inherits Tap {
     in property <string> sub;
     in property <length> label-x: Theme.row-lbl-x;
     in property <length> label-w: max(Theme.row-lbl-w, root.width - Theme.row-lbl-x - Theme.row-lbl-r);
+    in property <length> icon-x: Theme.row-ic-x;
     in property <bool> chevron: true;
     // A lock in place of the chevron: the row shows a value that cannot be changed.
     in property <bool> locked;
@@ -988,7 +989,7 @@ export component MenuRow inherits Tap {
     in property <bool> on;
     height: Theme.row-h;
     Rectangle {
-        x: Theme.row-ic-x;
+        x: root.icon-x;
         y: (root.height - self.height) / 2;
         width: Theme.ic;
         height: Theme.ic;
@@ -1131,7 +1132,9 @@ export component RadioRow inherits Tap {
     in property <string> sub;
     in property <bool> on;
     in property <bool> mark-left;
-    in property <length> label-w: root.mark-left ? Theme.sel-left-lbl-w : Theme.sel-lbl-w;
+    in property <length> label-w: root.mark-left
+        ? max(Theme.sel-left-lbl-w, root.width - Theme.sel-left-lbl-x - Theme.sel-left-lbl-r)
+        : max(Theme.sel-lbl-w, root.width - Theme.sel-r - Theme.sel-lbl-r);
     height: Theme.row-h;
     Text {
         x: root.mark-left ? Theme.sel-left-lbl-x : Theme.sel-r;
@@ -1183,6 +1186,47 @@ export component Switch inherits Tap {
             border-radius: self.height / 2;
             background: root.on ? Theme.base : Theme.fg;
         }
+    }
+}
+
+// A list of rows whose position is owned by the window: the content may shorten or the view
+// grow, also while a sub-page has replaced the list.
+export component RowList inherits Flickable {
+    // Any length that follows the scale: a list keeps its rows in view when the window grows.
+    property <length> pitch: Theme.row-h;
+    property <length> scroll-end: min(0, root.height - root.viewport-height);
+    // Rows scrolled past at the pitch `placed`.
+    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    property <float> passed;
+    property <length> placed;
+    function keep() {
+        root.passed = -root.viewport-y / root.pitch;
+        root.placed = root.pitch;
+    }
+    function keep-within() {
+        if root.placed != root.pitch {
+            root.viewport-y = -root.passed * root.pitch;
+        }
+        // A list left at its end is there but for a rounding: writing it again moves its icons.
+        if root.viewport-y < root.scroll-end - Theme.line / 2 {
+            root.viewport-y = root.scroll-end;
+        }
+        root.keep();
+    }
+    init => {
+        root.keep();
+        root.keep-within();
+    }
+    changed viewport-y => {
+        if root.placed == root.pitch {
+            root.keep();
+        }
+    }
+    changed scroll-end => {
+        root.keep-within();
+    }
+    changed pitch => {
+        root.keep-within();
     }
 }
 

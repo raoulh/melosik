@@ -6,7 +6,6 @@ use super::delete::finger;
 use super::slide::slide_time;
 use super::*;
 use crate::scenes::date_time::by_hand;
-use crate::scenes::settings::{OPTIONAL, Setting, middle};
 use melosik_core::{RingSound, Ringing};
 use slint::Rgb8Pixel;
 
@@ -19,7 +18,7 @@ const MENU: (f32, f32) = (60.0, 44.0);
 /// out of its place has hundreds.
 const STRAY: usize = 10;
 
-const PAGES: [Page; 27] = [
+const PAGES: [Page; 28] = [
     Page::Clock,
     Page::NowPlaying,
     Page::Queue,
@@ -44,6 +43,7 @@ const PAGES: [Page; 27] = [
     Page::Night,
     Page::BatteryLevel,
     Page::DateTime,
+    Page::DateFormat,
     Page::TimeZone,
     Page::ZoneCities,
     Page::SetClock,
@@ -173,6 +173,8 @@ impl Screen {
         (0..shot.len())
             .map(|at| (at % width, at / width))
             .filter(|(x, y)| shot[y * width + x] != rows[*y][gone + x])
+            // A letter cut by the edge of the window may come from the column beyond.
+            .filter(|(x, _)| (1..width - 1).contains(x))
             .filter(|(x, y)| !is_near(*x, *y, shot[y * width + x]))
             .collect()
     }
@@ -234,13 +236,16 @@ fn every_page_slides_beside_the_wide_clock() {
 #[test]
 fn a_page_slides_by_the_width_of_the_window_at_every_wide_size() {
     for size in WIDE {
-        Screen::named("clock-day", size).there_and_back(Page::Settings);
-        // Both in their square.
-        Screen::named("settings", size).there_and_back(Page::Language);
         // Both over the whole width.
+        Screen::named("clock-day", size).there_and_back(Page::Settings);
+        Screen::named("settings", size).there_and_back(Page::Language);
         Screen::named("clock-day", size).there_and_back(Page::Alarms);
         Screen::named("clock-day", size).there_and_back(Page::NowPlaying);
+        Screen::named("now-playing", size).there_and_back(Page::Settings);
         Screen::named("now-playing", size).there_and_back(Page::Queue);
+        // One of them, then none.
+        Screen::named("settings", size).there_and_back(Page::AlarmVolume);
+        Screen::named("night-theme", size).there_and_back(Page::NightPreview);
     }
 }
 
@@ -537,7 +542,14 @@ fn a_track_error_and_a_toast_on_the_wide_now_playing_cover_its_keys_alone() {
 #[test]
 fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
     for size in WIDE {
-        for (name, page) in [("settings", Page::Settings), ("idle", Page::IdleDelay)] {
+        for (name, page) in [
+            ("alarm-volume-own", Page::Alarms),
+            ("alarm-volume-settings", Page::AlarmVolume),
+            ("night-theme", Page::NightTheme),
+            ("name-local", Page::PlayerName),
+            ("server-entry", Page::Server),
+            ("network-password", Page::Network),
+        ] {
             let screen = Screen::named(name, size);
             let shown = screen.rest();
             screen.tap_beside();
@@ -794,9 +806,12 @@ fn below(size: (u32, u32), shot: &[Rgb8Pixel]) -> Vec<Rgb8Pixel> {
 #[test]
 fn a_page_in_its_square_answers_where_it_is_drawn() {
     for size in WIDE {
-        let screen = Screen::named("settings", size);
-        screen.tap_in_square((360.0, middle(Setting::Idle, OPTIONAL, false)));
-        assert_eq!(screen.found(), (Page::IdleDelay, false, 0), "{size:?}");
+        let screen = Screen::named("alarm-volume-own", size);
+        let volume = || screen.ui.get_alarm_volume().value;
+        for (key, value) in [((504.0, 386.0), "47%"), ((216.0, 386.0), "45%")] {
+            screen.tap_in_square(key);
+            assert_eq!(volume(), value, "{size:?}");
+        }
         let screen = Screen::named("menu", size);
         // The menu takes the whole width, and so does the Clock its first tile leads to.
         screen.tap((184.0, 242.0));
@@ -841,6 +856,12 @@ fn the_window_changes_shape_and_back() {
         "clock-snooze",
         "off-day",
         "ringing",
+        "settings-network",
+        "brightness",
+        "night-page",
+        "set-clock",
+        "time-zone",
+        "about",
     ] {
         let plain = |ui: &AppWindow, (w, h): (u32, u32)| {
             // The first drawing makes a list ask its covers again, at the new size.

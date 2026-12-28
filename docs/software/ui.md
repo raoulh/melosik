@@ -57,7 +57,7 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   and leads to the same headless run. Stop the app with Ctrl+C.
 - **Screenshots in CI** at several sizes (D-18): 720×720 compared with the reference, 480×480
   and 1080×1080 without overflow, 1280×400 and 800×480 without crashing. 1280×720, 1024×600 and
-  800×480 show the wide form of the pages that have one, and the queue in its square.
+  800×480 show the wide form of the pages that have one.
 
 ### Wide layout
 
@@ -72,17 +72,25 @@ is the only thing the window is told: the models do not know it.
   square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
   A slide goes by the width of the viewport for both kinds, so neither shows over the other.
 - **Over the pages**: the alarm editor, the dialogs, the sheets and the toast have no wide form yet and
-  stay in the square, but for the toast [on Now playing](#track-error). The editor lays a plain ground
-  over the whole viewport first, otherwise the sides of a wide page would show, and take touches,
-  beside it. The menu, the off view and the ringing screen have a wide form, whatever the page under
-  them.
+  stay in the square, but for the toast [on Now playing](#track-error) and the time sheet of the Night
+  page. The editor lays a plain ground over the whole viewport first, otherwise the sides of a wide
+  page would show, and take touches, beside it. The menu, the off view and the ringing screen have a
+  wide form, whatever the page under them.
   Under a dialog or a sheet, the scrim lies over the wide page itself, which stays in sight. A
-  full-page question takes the whole window, in its own colour.
+  full-page question takes the whole window, in its own colour. So does the keyboard: its page is
+  hidden under it, and it is on the plain background of the theme.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
-The pages with a wide form: the Clock, Now playing, Queue, Browse with its lists and "Pick a source",
-and Alarms. Over the pages: the menu, the off view, the ringing screen. The grid of Browse stays in its
-square. The rows have one component for both forms and take their width from the page.
+The pages with a wide form:
+
+- the Clock, Now playing, Queue, Browse with its lists and "Pick a source", and Alarms;
+- the Settings and their pages: Brightness, Night with its time sheet, Turn off when idle, Battery
+  level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
+  and its lists, LMS server, About, its Network page, Licences and their text.
+
+Over the pages: the menu, the off view, the ringing screen. The grid of Browse, Alarm volume, Night
+theme with its preview, the player name and the keyboard stay in the square: the SPEC gives the last
+four no wide form. The rows have one component for both forms and take their width from the page.
 
 **Giving a page its wide form**:
 
@@ -114,6 +122,12 @@ page from the bar too, and only a tap seeks. The banner of a track error and the
 themselves or at a touch, cover the keys of the column alone. "No network" and the low battery, which
 last, take the whole width as on every wide page.
 
+**The Settings and their pages**. The two columns of the Settings are one list: they scroll together,
+and the place kept on return is that of the list. The pages under it have one column of rows, which
+keeps the heights and the places from the top of the square and takes the whole width: `OverPage`
+gives them `inset` and `row-w`, and `extra`, the width beyond the square, moves what is placed from
+the right edge. A sheet or a dialog of these pages lays its veil over the whole page.
+
 Its limits:
 
 - The background image of the Clock is that of the square, stretched over the width: it is blurred, so
@@ -125,6 +139,10 @@ Its limits:
 - The cover of Now playing is copied, never scaled, but it has 3.9 times the pixels of the square's:
   each frame of its fade and of the light under a held cover paints them all. This cost is not measured
   on a board with a wide screen either.
+- A licence is cut into lines by the model for the width of the square: in the wide form they end at
+  about half the page.
+- A list of the Settings keeps its row in sight when the window changes shape while it is shown. Under
+  another page, it comes back at the nearest place it can.
 
 **The menu**. Clock and Now playing in two large tiles, over the four keys. It fills the screen over
 every page, those drawn in their square included, so it needs no plain ground and is not in

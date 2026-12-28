@@ -18,6 +18,7 @@ pub mod modes_screen;
 pub mod nav;
 mod network_screen;
 mod night_screen;
+pub mod power_motion;
 pub mod queue;
 pub mod queue_screen;
 pub mod render;
@@ -80,6 +81,7 @@ pub fn new_window() -> Result<AppWindow, slint::PlatformError> {
     // that matches no family never falls back on a subset (first font wins a weight tie).
     let ui = AppWindow::new()?;
     fonts::register();
+    power_motion::wire(&ui);
     Ok(ui)
 }
 
@@ -1201,6 +1203,7 @@ pub fn show_scene(
     };
     set_screen(ui, screen, None);
     discard_page(ui);
+    ui.invoke_end_power();
     // No list is shown under a sheet that moves, the one left by the scene before included.
     ui.set_sheet_open(false);
     if ui.get_sheet_rise() > 0.0 {
@@ -1211,7 +1214,7 @@ pub fn show_scene(
     present(ui, &scene.model, &scene.wall, scene.at);
     scenes::modes::rest(ui, &scene.model);
     if let Some(midway) = scene.midway {
-        midway.show(ui, sides);
+        midway.show(ui, scene, sides);
     }
     if let Some((title, subtitle)) = scene.now_banner {
         let mut now = ui.get_now();
@@ -1447,6 +1450,7 @@ mod tests {
     mod off;
     mod pick;
     mod playlist;
+    mod power;
     mod preview;
     mod server;
     mod settings;

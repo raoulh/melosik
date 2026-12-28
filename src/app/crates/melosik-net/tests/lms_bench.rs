@@ -11,7 +11,8 @@ use std::time::Duration;
 use melosik_core::{
     ActionKind, AlarmSpec, BUILT_IN_SOUND, ConnectionState, Durations, Found, ItemMenu,
     ItemMenuRequests, KnownAction, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuCommand, MenuItem,
-    MenuOf, MenuPage, PlayMode, QueuePage, Repeat, SearchCategory, Shuffle, TAGGED_INPUT,
+    MenuOf, MenuPage, NowPlaying, PlayMode, QueuePage, Repeat, SearchCategory, Shuffle,
+    TAGGED_INPUT,
 };
 use melosik_lms::client::Reply;
 use melosik_lms::status::STATUS_TAGS;
@@ -816,6 +817,27 @@ const C: &str = "日の出";
 const D: &str = "Clicks";
 const ARTIST: &str = "Ørjan Núñez";
 
+/// Plays the album and pauses on its first track. The removal of that track stops the player only
+/// if LMS counts it as the playing one, so this is checked first; the album is played again if not.
+async fn pause_in_the_first_track(c: &Client<HyperTransport>, play: &MenuCommand) -> NowPlaying {
+    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+    loop {
+        run(c, play).await;
+        queue_is(c, "play again", &[A, B, C, D], Some(0)).await;
+        mode_is(c, "play again", PlayMode::Play).await;
+        pause(c).await;
+        let np = c.now_playing().await.unwrap();
+        if np.mode == PlayMode::Pause && np.index == Some(0) {
+            return np;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "not paused on the first track: {np:?}"
+        );
+        eprintln!("not paused on the first track, playing again: {np:?}");
+    }
+}
+
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn the_menu_of_a_row_plays_plays_next_and_adds() {
@@ -965,9 +987,8 @@ async fn queue_indexes_follow_a_shuffled_order_and_survive_removals() {
     shuffle_off.cmd[2] = "0".to_string();
     run(&c, &shuffle_off).await;
 
-    run(&c, &play).await;
-    queue_is(&c, "play again", &[A, B, C, D], Some(0)).await;
-    pause(&c).await;
+    let paused = pause_in_the_first_track(&c, &play).await;
+    eprintln!("removing the first track, LMS at {paused:?}");
     done(&c, LmsAction::QueueRemove(0)).await;
     queue_is(&c, "remove the current in pause", &[B, C, D], Some(0)).await;
     mode_is(&c, "remove the current in pause", PlayMode::Stop).await;

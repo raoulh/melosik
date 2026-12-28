@@ -1,7 +1,7 @@
 """Checks of the drawer: its supports, the ribbon, and the manufacturer models."""
 
 import math
-from itertools import pairwise
+from itertools import pairwise, product
 
 from build123d import FilletPolyline, GeomType
 
@@ -103,6 +103,19 @@ def check_usb_link(report, parts, bought):
     for name in ("amp", "bridge", "rp2040", "luckfox"):
         report.gap(f"cable tie / {name}", tie, bought[name])
     report.gap("cable tie / loop of the ribbon", tie, ribbon_loop())
+
+
+def check_button_wires(report, bought):
+    """Plugged with the drawer out, they still reach each part, and the housing is then behind the body."""
+    w, plug = BUTTON_WIRES, bought["button-plug"].bounding_box()
+    past = plug.min.Y + w["out"] - d.FORM["split"]
+    report.add(past >= GAP, f"plug of the buttons, drawer pulled by {w['out']:g} mm: {past:.1f} mm behind the body")
+    start = plug.center().X, plug.center().Y + w["out"], plug.max.Z
+    for name in ("encoder", "snooze-circuit", "standby-circuit"):
+        b = bought[name].bounding_box()
+        far = max(math.dist(start, at) for at in product((b.min.X, b.max.X), (b.min.Y, b.max.Y), (b.min.Z, b.max.Z)))
+        report.add(far <= w["length"], f"wires of the {name}, drawer pulled: {far:.0f} mm at most, straight, for "
+                                       f"{w['length']:g} mm")
 
 
 def check_amp_supply(report, parts, bought):

@@ -41,13 +41,6 @@
 		};
 	};
 
-	serial@ff4e0000 {
-		compatible = "rockchip,rv1106-uart\0snps,dw-apb-uart";
-		pinctrl-names = "default";
-		pinctrl-0 = <0x50>;
-		status = "disabled";
-	};
-
 	watchdog@ff5a0000 {
 		compatible = "rockchip,rv1106-wdt\0snps,dw-wdt";
 		reg = <0xff5a0000 0x100>;
@@ -67,8 +60,6 @@
 
 	pinctrl {
 		compatible = "rockchip,rv1106-pinctrl";
-		pinctrl-names = "default";
-		pinctrl-0 = <0x90>;
 
 		gpio@ff530000 {
 			compatible = "rockchip,gpio-bank";
@@ -80,29 +71,10 @@
 			phandle = <0x71>;
 		};
 
-		pcfg-pull-down {
-			bias-pull-down;
-			phandle = <0x72>;
-		};
-
 		i2c2 {
 			i2c2m0-xfer {
 				rockchip,pins = <0x01 0x00 0x03 0x71 0x01 0x01 0x03 0x71>;
 				phandle = <0x40>;
-			};
-		};
-
-		uart4 {
-			uart4m0-xfer {
-				rockchip,pins = <0x01 0x08 0x02 0x71 0x01 0x09 0x02 0x71>;
-				phandle = <0x50>;
-			};
-		};
-
-		melosik {
-			melosik-knob {
-				rockchip,pins = <0x01 0x08 0x00 0x71 0x01 0x09 0x00 0x71>;
-				phandle = <0x90>;
 			};
 		};
 	};
@@ -120,39 +92,5 @@
 		status = "okay";
 		backlight = <0x91>;
 		phandle = <0x92>;
-	};
-
-	knob-keys {
-		compatible = "adc-keys";
-		io-channels = <0x7a 0x00>;
-		io-channel-names = "buttons";
-		keyup-threshold-microvolt = <0x1b7740>;
-		poll-interval = <0x28>;
-
-		knob-click {
-			label = "knob-click";
-			linux,code = <0xa4>;
-			press-threshold-microvolt = <0x00>;
-		};
-	};
-
-	panel-keys {
-		compatible = "adc-keys";
-		io-channels = <0x7a 0x01>;
-		io-channel-names = "buttons";
-		keyup-threshold-microvolt = <0x1b7740>;
-		poll-interval = <0x28>;
-
-		standby {
-			label = "standby";
-			linux,code = <0x74>;
-			press-threshold-microvolt = <0x00>;
-		};
-
-		snooze {
-			label = "snooze";
-			linux,code = <0x8e>;
-			press-threshold-microvolt = <0xdbba0>;
-		};
 	};
 };

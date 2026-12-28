@@ -109,6 +109,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-148](tasks/SQ-148.md) | The battery on the screen | in progress | SQ-137, SQ-144, SQ-146 | implementer | reviewer, ui-reviewer | 🔨 | D-53, rounds 13 and 14 |
+| [SQ-157](tasks/SQ-157.md) | Buttons and encoder on the RP2040 bridge | merged (PR #123) | SQ-154 | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: tell the reference of the encoder, solder the header (`scratch/SQ-157/header.md`), then the PC protocol and the board protocol (`scratch/SQ-157/notes.md`) |
 | [SQ-144](tasks/SQ-144.md) | The off view, the power key of the menu and the delay in Settings | merged (PR #120) | SQ-143, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: off view by day and at night, key of the menu, delay (`scratch/SQ-144/notes.md`) |
 | [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #120) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
 | [SQ-154](tasks/SQ-154.md) | The bridge drives no line into an amp that has no supply | merged (PR #118) | - | implementer | embedded-reviewer, reviewer | ⏸ | human: bench protocol "Supplies in any order" of `src/bridge/README.md`, with the amp (`scratch/SQ-154/notes.md`) |
@@ -992,11 +993,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     reached while the app starts 2 s after the end of the rise, margin to measure on the board;
   - `bin/README.md`: `image_check` and `update_scripts` do not name the backlight checks (needs a
     proposal).
-- Buttons on the SARADC: with nothing wired to header 2 pin 8 the input floats and reads as presses
-  (36 of snooze in 20 s on the bench, some of standby at the start). The night Clock never shows and
-  an alarm would snooze itself. A lead that comes loose in the radio would do the same:
-  - `hardware/controls.md`, "Buttons": say it, with the resistor to fit before any trial at night;
-  - to decide: whether the app ignores a key pressed again and again without a pause.
 - Standby, left out of SQ-134 (reviews in `scratch/SQ-134/`):
   - `UiCommand::Standby` has no screen that sends it yet: the menu key of D-54 will;
   - a power off from another controller ends a snooze: ask the human whether they accept it;
@@ -1112,6 +1108,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Screen tests, left out of SQ-159: the guard on the list of sizes compares indices, not names
   (`every_scene_at_480x480` would run another size after a reorder of `SIZES`, green): give the
   width and the height to the macro (`melosik-ui/src/lib.rs`).
+- Buttons and encoder on the bridge, left out of SQ-157:
+  - an encoder with 24 pulses gives two steps per detent: `STEPS_PER_DETENT` to change;
+  - snooze contacts are rated for 1 mA at least, the pull-ups give 41 to 66 uA: judge on the bench;
+  - to measure at the first assembly: housing of the lead, height of the header, insulation of the
+    wires, room for the fingers under the bridge.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

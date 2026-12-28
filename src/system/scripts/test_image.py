@@ -27,7 +27,8 @@ CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
 #define KEY_MUTE\t\t113
 #define KEY_MIN_INTERESTING\tKEY_MUTE
 """
-KCONFIG = ("CONFIG_KEYBOARD_ADC=y\nCONFIG_SENSORS_INA2XX=y\nCONFIG_BH1750=y\nCONFIG_DW_WATCHDOG=y\n"
+KCONFIG = ("CONFIG_HID=y\nCONFIG_HID_GENERIC=y\nCONFIG_USB_HID=y\nCONFIG_SENSORS_INA2XX=y\n"
+           "CONFIG_BH1750=y\nCONFIG_DW_WATCHDOG=y\n"
            "CONFIG_SND_USB_AUDIO=y\nCONFIG_USB_ACM=y\nCONFIG_DRM_PANEL_SIMPLE=y\n"
            "CONFIG_BACKLIGHT_PWM=y\nCONFIG_SND_PCM_TIMER=y\nCONFIG_TOUCHSCREEN_GOODIX=y\n"
            "CONFIG_MD=y\nCONFIG_BLK_DEV_DM=y\nCONFIG_DM_VERITY=y\nCONFIG_BLK_DEV_LOOP=y\n"
@@ -790,26 +791,9 @@ def main():
 
         nothing = lambda t: None
         for case, expect, dts in [
-            ("sdk-adc-keys", "read the same ADC channel",
-             dts_sub("\tpanel-keys {", "\tadc-keys {\n\t\tcompatible = \"adc-keys\";\n"
-                     "\t\tio-channels = <0x7a 0x00>;\n\t};\n\n\tpanel-keys {")),
-            ("adc-disabled", "reads an ADC that is missing or disabled",
-             dts_sub("#io-channel-cells = <0x01>;", "#io-channel-cells = <0x01>;\n"
-                     "\t\tstatus = \"disabled\";")),
-            ("no-panel-keys", "inputs.snooze: 0 input nodes named panel-keys",
-             dts_sub("\tpanel-keys {", "\tother-keys {")),
-            ("panel-keys-disabled", "inputs.standby: 0 input nodes named panel-keys",
-             dts_sub("<0x7a 0x01>;", "<0x7a 0x01>;\n\t\tstatus = \"disabled\";")),
-            ("wrong-code", "inputs.knob_button: knob-keys has no key with KEY_PLAYPAUSE",
-             dts_sub("<0xa4>", "<0xa5>")),
-            ("knob-not-muxed", "inputs.knob: gpio1 line 9 is not muxed as a GPIO",
-             dts_sub("0x01 0x09 0x00 0x71>", "0x01 0x0a 0x00 0x71>")),
-            ("knob-taken", "inputs.knob: gpio1 line 8 is taken by /serial@ff4e0000",
-             dts_sub('pinctrl-0 = <0x50>;\n\t\tstatus = "disabled";', "pinctrl-0 = <0x50>;")),
-            ("knob-pulled-down", "inputs.knob: gpio1 line 8 is pulled down",
-             dts_sub("<0x01 0x08 0x00 0x71", "<0x01 0x08 0x00 0x72")),
-            ("no-bank", "inputs.knob: no enabled GPIO bank behind the alias gpio1",
-             dts_sub('gpio1 = "/pinctrl/gpio@ff530000";', 'gpio0 = "/pinctrl/gpio@ff530000";')),
+            ("sdk-adc-keys", "dts: /adc-keys reads keys on an ADC input that is not wired",
+             dts_sub("\tpanel {", "\tadc-keys {\n\t\tcompatible = \"adc-keys\";\n"
+                     "\t\tio-channels = <0x7a 0x00>;\n\t};\n\n\tpanel {")),
             ("no-ina219", "battery.hwmon_name = ina219: no enabled node",
              dts_sub('"ti,ina219"', '"ti,ina226"')),
             ("bus-disabled", "battery.hwmon_name = ina219: no enabled node",
@@ -874,30 +858,6 @@ def main():
             ("watchdog-disabled", "dts: no enabled snps,dw-wdt watchdog node",
              dts_sub('reg = <0xff5a0000 0x100>;\n\t\tstatus = "okay";',
                      'reg = <0xff5a0000 0x100>;\n\t\tstatus = "disabled";')),
-            ("power-not-farthest", "standby is KEY_POWER but another key sits farther from rest",
-             dts_sub("press-threshold-microvolt = <0xdbba0>;", "press-threshold-microvolt = <0x00>;")
-             .replace("label = \"standby\";\n\t\t\tlinux,code = <0x74>;\n"
-                      "\t\t\tpress-threshold-microvolt = <0x00>;",
-                      "label = \"standby\";\n\t\t\tlinux,code = <0x74>;\n"
-                      "\t\t\tpress-threshold-microvolt = <0xdbba0>;")),
-            ("shared-threshold", "share a threshold",
-             dts_sub("press-threshold-microvolt = <0xdbba0>;", "press-threshold-microvolt = <0x00>;")),
-            ("threshold-above-rest", "snooze threshold is not below the rest level",
-             dts_sub("press-threshold-microvolt = <0xdbba0>;",
-                     "press-threshold-microvolt = <0x1b7740>;")),
-            ("no-press-threshold", "snooze has no press-threshold-microvolt",
-             dts_sub("\t\t\tlinux,code = <0x8e>;\n\t\t\tpress-threshold-microvolt = <0xdbba0>;\n",
-                     "\t\t\tlinux,code = <0x8e>;\n")),
-            ("no-keyup", "panel-keys has no keyup-threshold-microvolt",
-             dts_sub("\t\tkeyup-threshold-microvolt = <0x1b7740>;\n\t\tpoll-interval = <0x28>;"
-                     "\n\n\t\tstandby", "\t\tpoll-interval = <0x28>;\n\n\t\tstandby")),
-            ("gpio-keys-label", "inputs.snooze: 0 input nodes named panel-keys",
-             dts_sub("\tpanel-keys {\n\t\tcompatible = \"adc-keys\";",
-                     "\tpanel-keys {\n\t\tcompatible = \"gpio-keys\";\n\t\tlabel = \"buttons\";")),
-            ("gpio-keys-polled-label", "inputs.snooze: 0 input nodes named panel-keys",
-             dts_sub("\tpanel-keys {\n\t\tcompatible = \"adc-keys\";",
-                     "\tpanel-keys {\n\t\tcompatible = \"gpio-keys-polled\";\n"
-                     "\t\tlabel = \"buttons\";")),
         ]:
             broken(f"dts-{case}", expect, nothing, dts=dts)
         broken("dts-no-driver", "kernel: /i2c@ff450000/light-sensor@23 is rohm,bh1750 but CONFIG_BH1750",
@@ -962,8 +922,57 @@ def main():
                    kconfig=KCONFIG.replace(f"CONFIG_{name}=y\n", ""))
         broken("dts-no-udev-rule", "light_sensor.path = /run/sensors/light: no udev rule creates it",
                lambda t: os.remove(os.path.join(t, "etc/udev/rules.d/60-melosik-sensors.rules")))
-        broken("dts-unknown-code", "inputs.snooze: unknown code KEY_SNOOZE",
-               sub("etc/melosik/melosik.toml", '"KEY_SLEEP"', '"KEY_SNOOZE"'))
+        board_config = "etc/melosik/melosik.toml"
+        broken("inputs-unknown-code", "inputs.snooze: unknown code KEY_SNOOZE",
+               sub(board_config, '"KEY_SLEEP"', '"KEY_SNOOZE"'))
+        broken("inputs-code-not-sent", "inputs.snooze: the bridge never sends KEY_MUTE",
+               sub(board_config, '"KEY_SLEEP"', '"KEY_MUTE"'))
+        broken("inputs-axis-not-sent", "inputs.knob: the bridge never sends REL_WHEEL",
+               sub(board_config, '"REL_DIAL"', '"REL_WHEEL"'))
+        broken("inputs-other-device", "inputs.standby does not read the bridge",
+               sub(board_config, 'device_name = "Melosik Melosik USB-I2S bridge"\ncode = "KEY_POWER"',
+                   'device_name = "panel-keys"\ncode = "KEY_POWER"'))
+        broken("inputs-gpio", "inputs.knob does not read the bridge",
+               sub(board_config, '[inputs.knob]\nsource = "evdev"', '[inputs.knob]\nsource = "gpio"'))
+
+        def without_inputs(*names):
+            def f(tree):
+                path = os.path.join(tree, board_config)
+                with open(path) as fh:
+                    text = fh.read()
+                for name in names:
+                    text, n = re.subn(rf"^\[inputs\.{name}\]\n(?:\w.*\n)+", "", text, flags=re.M)
+                    assert n == 1, name
+                write(path, text)
+            return f
+        controls = ("snooze", "standby", "knob", "knob_button")
+        for name in controls:
+            broken(f"inputs-no-{name}", f"config: inputs.{name} is missing", without_inputs(name))
+            # No [inputs] table at all.
+            broken(f"inputs-none-{name}", f"config: inputs.{name} is missing",
+                   without_inputs(*controls))
+        broken("inputs-empty", "config: inputs.snooze is missing",
+               lambda t: (without_inputs(*controls)(t),
+                          write(os.path.join(t, board_config), "\n[inputs]\n", "a")))
+        # The image check reads the firmware sources: a text it no longer finds must not pass.
+        for name, const, pattern in (
+                ("manufacturer", "BRIDGE_MAIN", r"config\.manufacturer = .*\n"),
+                ("product", "BRIDGE_MAIN", r"config\.product = .*\n"),
+                ("usages", "BRIDGE_HID", r"pub const USAGE_.*\n")):
+            source = getattr(image, const)
+            with open(source) as f:
+                text, n = re.subn(pattern, "", f.read())
+            assert n, name
+            copy = os.path.join(root, f"bridge-no-{name}.rs")
+            write(copy, text)
+            setattr(image, const, copy)
+            broken(f"bridge-no-{name}",
+                   "config: no USB strings or HID usages found in the bridge firmware", nothing)
+            setattr(image, const, source)
+        for name in ("HID", "HID_GENERIC", "USB_HID"):
+            broken(f"inputs-no-{name}",
+                   f"kernel: the controls are a USB HID device but CONFIG_{name} is not set", nothing,
+                   kconfig=KCONFIG.replace(f"CONFIG_{name}=y\n", ""))
         broken("dts-bad-toml", "config: /etc/melosik/melosik.toml: Expected", sub("etc/melosik/melosik.toml", "[inputs.snooze]",
                                                  "[inputs.snooze"))
 
@@ -983,15 +992,6 @@ def main():
                             args_edit=swap("--kernel-config", None))
         if rc != 0 or "image check: ok" not in out:
             print(f"FAILED: check without --kernel-config\n{out}")
-            failures += 1
-        named = os.path.join(root, "named")
-        rc, out = run_check(named, make_tree(named), env_img, listing_of(good), flash,
-                            dts=DTS.replace("\tpanel-keys {\n\t\tcompatible = \"adc-keys\";",
-                                            "\tbuttons {\n\t\tcompatible = \"gpio-keys\";\n"
-                                            "\t\tlabel = \"panel-keys\";", 1),
-                            kconfig=KCONFIG + "CONFIG_KEYBOARD_GPIO=y\n")
-        if rc != 0 or "image check: ok" not in out:
-            print(f"FAILED: gpio-keys named by its label\n{out}")
             failures += 1
         for img in ("rootfs.img", "download.bin"):
             partial = os.path.join(root, f"no-{img}")

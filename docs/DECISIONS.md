@@ -4,6 +4,13 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-56 — Buttons and encoder on the RP2040 of the bridge (2026-12-27): decided
+The encoder, the snooze pad and the standby button are wired to the RP2040-Zero of the bridge, with
+its internal pull-ups, through a header that unplugs; the board sees them as a USB HID device.
+Reason: the human wants no resistor and a simple connector. On the Luckfox the two top buttons share
+an analog input that needs one and sends presses by itself while nothing is wired. In return, no
+bridge means no buttons: the touch screen still does everything.
+
 ## D-55 — An alarm may ring once too often, never be missed (2026-12-27): decided
 The time can now be set by hand, one step at a time. Moved past an alarm, the clock rings it by
 catch-up; moved back, the alarm was taken as already rung and stayed silent at its real time, while

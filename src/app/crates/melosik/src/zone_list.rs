@@ -26,22 +26,35 @@ impl ZoneTimes {
     }
 }
 
+type Zones = (ZoneList, HashMap<String, TimeZone>);
+
 /// Reads the zones the first time a clock page opens: hundreds of files, for a page few open.
+/// A reading that failed is tried again the next time one opens.
 pub async fn offer(watched: Arc<Notify>, times: ZoneTimes, post: impl FnOnce(Arc<ZoneList>)) {
-    watched.notified().await;
-    let read = tokio::task::spawn_blocking(|| read(jiff::tz::db(), Path::new(POSIX_ZONES))).await;
-    match read {
-        Ok((list, zones)) => {
-            // Before the list: a row in sight asks for its time at once.
-            let _ = times.0.set(zones);
-            post(Arc::new(list));
+    let read = || read(jiff::tz::db(), Path::new(POSIX_ZONES));
+    offer_from(watched, times, post, read).await;
+}
+
+async fn offer_from(
+    watched: Arc<Notify>,
+    times: ZoneTimes,
+    post: impl FnOnce(Arc<ZoneList>),
+    read: impl Fn() -> Zones + Clone + Send + 'static,
+) {
+    let (list, zones) = loop {
+        watched.notified().await;
+        match tokio::task::spawn_blocking(read.clone()).await {
+            Ok(read) => break read,
+            Err(error) => tracing::error!(%error, "time zones not listed"),
         }
-        Err(error) => tracing::error!(%error, "time zones not listed"),
-    }
+    };
+    // Before the list: a row in sight asks for its time at once.
+    let _ = times.0.set(zones);
+    post(Arc::new(list));
 }
 
 /// The `posix` folder holds what the links above it hide, see `clock::find_zone`.
-fn read(system: &TimeZoneDatabase, posix: &Path) -> (ZoneList, HashMap<String, TimeZone>) {
+fn read(system: &TimeZoneDatabase, posix: &Path) -> Zones {
     let started = Instant::now();
     // It lies above the folder; without it every name is listed.
     let table = posix.parent().map(|folder| folder.join("zone.tab"));
@@ -72,6 +85,7 @@ fn read(system: &TimeZoneDatabase, posix: &Path) -> (ZoneList, HashMap<String, T
 mod tests {
     use std::os::unix::fs::symlink;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
     use crate::clock::tests::tzif;
@@ -157,5 +171,33 @@ mod tests {
         task.await.unwrap();
         assert_eq!(posted.lock().unwrap().len(), 1);
         assert_eq!(times.at("UTC", Timestamp::UNIX_EPOCH), Some((0, 0)));
+    }
+
+    #[tokio::test]
+    async fn a_reading_that_failed_is_tried_again_when_a_page_opens() {
+        let (watched, times) = (Arc::new(Notify::new()), ZoneTimes::default());
+        let posted = Arc::new(Mutex::new(Vec::new()));
+        let posts = posted.clone();
+        let post = move |list| posts.lock().unwrap().push(list);
+        let tries = Arc::new(AtomicUsize::new(0));
+        let count = tries.clone();
+        let fake = move || {
+            assert!(count.fetch_add(1, Ordering::SeqCst) > 0, "first reading");
+            read(
+                &TimeZoneDatabase::none(),
+                Path::new("/nonexistent/zoneinfo"),
+            )
+        };
+        let task = tokio::spawn(offer_from(watched.clone(), times, post, fake));
+
+        watched.notify_one();
+        while tries.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+        assert!(posted.lock().unwrap().is_empty() && !task.is_finished());
+        watched.notify_one();
+        task.await.unwrap();
+        assert_eq!(tries.load(Ordering::SeqCst), 2);
+        assert_eq!(posted.lock().unwrap().len(), 1);
     }
 }

@@ -61,8 +61,19 @@ CHAMBER = dict(x0=E, x1=DIV_X[0], y1=122.0, z0=E, z1=117.0, n0=E)
 # Steel button head screws, ISO 7380-1 M3: largest head. They hold the ring by its magnets, so they
 # must be magnetic: not stainless A2.
 SPK_HEAD = dict(d=5.7, k=1.65)
-RING = dict(outer=104.0, inner=83.0, proud=2.5, n1=-4.5)  # n1: back, on the flange of the speaker
+# n1: back, on the flange of the speaker. inner: 1 mm around a surround of 79, see "Clearances read by plan.py" of
+# docs/hardware/enclosure-a.md. flat: inner edge of the magnet holes, MAGNET_BOLT - MAGNET_HOLE["d"] of
+# hw/cad/params.py, which imports this file; the magnets show through a thinner cover.
+RING = dict(outer=104.0, inner=81.0, flat=86.8, proud=2.5, n1=-4.5)
 MAGNET = dict(d=6.0, t=2.0)
+
+
+def ring_section():
+    """Profile of the ring: (radius, height in front of the seat of the speaker)."""
+    outer, inner, back, front = RING["outer"] / 2, RING["inner"] / 2, -RING["n1"], RING["proud"] - FRONT
+    bevel = RING["proud"] - 0.6
+    return ((inner, back), (outer, back), (outer, front - bevel), (outer - bevel, front),
+            (RING["flat"] / 2, front), (inner, front - 2.4))
 
 # 3S module in hand, not the one of the Waveshare STEP file: board of 107.5 x 60 mm, 24 mm high with its
 # cells and the parts under it, nothing on its last 7.3 mm, which go to the rear: measured on the part,

@@ -465,6 +465,10 @@ fn a_forced_scale_keeps_the_page_in_the_window() {
 #[test]
 fn no_text_of_the_wide_clock_is_wider_than_its_box() {
     use crate::text::Lang;
+    use crate::view::WallClock;
+    use crate::written::{clock_time, date};
+    use melosik_core::{DateFormat, TimeFormat};
+    let suffix = width("PM", 48.0, 200.0).max(width("AM", 48.0, 200.0)) + 48.0 / 4.0;
     let mut told = 0;
     for (w, h) in WIDE {
         let column = 720.0 * w as f32 / h as f32 - 372.0;
@@ -477,12 +481,25 @@ fn no_text_of_the_wide_clock_is_wider_than_its_box() {
             let time = format!("{figure}{figure}:{figure}{figure}");
             fits(&time, 200.0, 200.0, column);
         }
+        for hour in 0..24 {
+            // A minute takes two cells as wide as a "0".
+            let digits = format!("{}:00", clock_time(TimeFormat::H12, hour, 0).hour);
+            fits(&digits, 200.0, 200.0, column - suffix);
+        }
         for lang in [Lang::En, Lang::Fr] {
             for day in 0..7 * 31 * 12_u16 {
                 let (month, day) = (day / 217, day % 217);
                 let of = |n: u16| u8::try_from(n).unwrap();
-                let date = lang.date(of(day % 7), of(day / 7 + 1), of(month + 1));
-                fits(&date, 36.0, 300.0, column);
+                let wall = WallClock {
+                    weekday: of(day % 7),
+                    day: of(day / 7 + 1),
+                    month: of(month + 1),
+                    year: 2026,
+                    ..WallClock::default()
+                };
+                for format in DateFormat::ALL {
+                    fits(&date(format, lang, &wall), 36.0, 300.0, column);
+                }
             }
         }
         for scene in scenes::all().iter().filter(|s| s.page == Page::Clock) {
@@ -495,5 +512,5 @@ fn no_text_of_the_wide_clock_is_wider_than_its_box() {
             fits(&view.banner_sub, 28.0, 300.0, column - 48.0 - 96.0 - 24.0);
         }
     }
-    assert!(told > 3 * 2 * 7 * 31 * 12);
+    assert!(told > 3 * 2 * 4 * 7 * 31 * 12);
 }

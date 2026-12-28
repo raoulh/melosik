@@ -218,6 +218,8 @@ never chosen.
 | `night_mode` | `"hours"`, `"room"`, `"always"`, `"never"` | `"room"` with a light sensor, otherwise `"hours"` |
 | `night_from`, `night_to` | string `HH:MM` | `from` and `to` of `[night]` |
 | `battery_level` | `"bar"`, `"percent"`: how the charge shows on battery | `"bar"` |
+| `time_format` | `"24h"`, `"12h"`: how every page writes a time | `"24h"` |
+| `date_format` | `"long-month-first"`, `"long-day-first"`, `"day-month-year"`, `"iso"`: how every page writes the date | the long date in the order of the language |
 
 - A level out of its bounds is brought back to the nearest one, never refused.
 - A value that cannot be read counts as never chosen, and the log says so once.

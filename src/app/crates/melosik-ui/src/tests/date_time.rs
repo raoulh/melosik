@@ -151,6 +151,7 @@ fn a_reading_that_ends_during_a_slide_ends_once() {
 
 #[test]
 fn a_page_whose_device_no_longer_sets_its_clock_gives_way() {
+    // The formats are left without a clock to set, so the page of the rows stays.
     for (name, expected) in [
         ("date-time", Page::DateTime),
         ("time-zone", Page::TimeZone),
@@ -160,7 +161,12 @@ fn a_page_whose_device_no_longer_sets_its_clock_gives_way() {
         let (ui, model, sink) = page(name, expected);
         apply(&ui, &model, &UiUpdate::Clock(None), at());
         rest(&ui);
-        assert_eq!(ui.get_page(), Page::Settings, "{name}");
+        let left = match expected {
+            Page::DateTime => Page::DateTime,
+            _ => Page::Settings,
+        };
+        assert_eq!(ui.get_page(), left, "{name}");
+        assert!(!ui.get_date_time().offered, "{name}");
         assert_eq!(asked(&sink), [ClockCommand::Watch(false)], "{name}");
     }
 }

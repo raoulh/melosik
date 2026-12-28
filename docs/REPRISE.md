@@ -279,6 +279,7 @@ State as of 2026-12-28.
   four times on 2026-12-28, is not known yet.
   The board lets the address of a pulled cable go within five seconds, and keeps the logs of its
   last starts in `/data/log/` (SQ-173).
+  Times are written in 24 h or in 12 h, and dates in four ways, at the choice of the user (SQ-150).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -499,6 +500,8 @@ State as of 2026-12-28.
   minutes, the cable unplugged with a radio playing, the CPU taken by the supervisor.
 - SQ-173: the steps of `scratch/SQ-173/notes.md`: the cable pulled and plugged with a radio
   playing, the logs read after a restart and after a power cut.
+- SQ-150: the short protocol of `scratch/SQ-150/notes.md`: 12 h then 24 h, one date format, an alarm
+  set in 12 h, the settings kept across a restart.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -648,10 +651,10 @@ State as of 2026-12-28.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the scale of the battery (SQ-164), the time formats (SQ-150), a track LMS
-  cannot open (SQ-171). The light sensor received is checked against its printed slot and its wiring
-  is written (SQ-172): a dry fit comes first. The cells of the battery module are not held: one came
-  out on the bench and cut everything, SQ-178 looks for a retention.
+- Code, in progress: the scale of the battery (SQ-164), a track LMS cannot open (SQ-171). The light
+  sensor received is checked against its printed slot and its wiring is written (SQ-172): a dry fit
+  comes first. The cells of the battery module are not held: one came out on the bench and cut
+  everything, SQ-178 looks for a retention.
 - Wide screens: the Clock is done (SQ-151) and validated by the human on the PC on 2026-12-28. In
   progress: the off view and the ringing (SQ-152), Now playing (SQ-174), the lists (SQ-175) and the
   menu (SQ-177), then the other pages, in the order of the last table of

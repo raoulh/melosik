@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use melosik_bench::{
     Change, Command, FrameStats, Options, Pace, PowerLoop, PowerStep, Record, Scene, USAGE,
-    change_at, clock_text, compute_scale, elapsed_text, frame_stats, is_wide, parse_proc_cpu_ticks,
-    parse_status_kib, parse_system_ticks, picture_rgb, ping_pong, proc_cpu_percent, scene_offset,
-    sheet_open, square_side, system_cpu_percent,
+    change_at, clock_digits, clock_text, compute_scale, elapsed_text, frame_stats, is_wide,
+    parse_proc_cpu_ticks, parse_status_kib, parse_system_ticks, picture_rgb, ping_pong,
+    proc_cpu_percent, scene_offset, sheet_open, square_side, system_cpu_percent,
 };
 use melosik_ui::PowerWay;
 use melosik_ui::transition::half_to_page;
@@ -23,7 +23,7 @@ use slint::{
 
 use crate::ui::{
     Bench, MenuClock, MenuData, MenuNow, NowData, NowState, PlayCard, PowerFrame, Row, Spin, Theme,
-    TimeData, TrackData, UiTheme,
+    TimeData, TrackData, UiTheme, WrittenTime,
 };
 
 type Res<T> = Result<T, Box<dyn Error>>;
@@ -304,7 +304,11 @@ fn setup_menu(ui: &Bench) {
     ui.set_menu_queue_sub("12 titres".into());
     ui.set_menu_alarms_sub("Aujourd’hui 06:45".into());
     ui.set_menu_clock(MenuClock {
-        time: "07:42".into(),
+        time: WrittenTime {
+            hour: "07".into(),
+            minute: 42,
+            ..Default::default()
+        },
         date: "samedi 26 décembre".into(),
     });
     ui.set_menu_card(PlayCard::Track);
@@ -433,7 +437,12 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32
         }
         Scene::Tick if geo.wide => {
             let minutes = Duration::from_secs(60 * u64::from(frame));
-            ui.set_tick_time(clock_text(minutes).into());
+            let (hour, minute) = clock_digits(minutes);
+            ui.set_tick_time(WrittenTime {
+                hour: hour.into(),
+                minute,
+                suffix: "".into(),
+            });
         }
         Scene::Tick => {
             let elapsed = frame % TRACK_SECONDS;

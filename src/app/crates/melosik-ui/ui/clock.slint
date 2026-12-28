@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import { BatteryCorner, BatteryLine, BatteryMark, BatteryNote } from "battery.slint";
 import {
     Backdrop, Banner, Button, Cover, GearIcon, HoldBlock, Lines, MenuButton, MenuRow, NoteIcon,
@@ -8,11 +9,11 @@ import {
 export enum PlayCard { track, nothing, warn }
 
 export struct ClockData {
-    time: string,
+    time: WrittenTime,
     date: string,
     alarm-key: string,
     has-alarm: bool,
-    alarm-time: string,
+    alarm-time: WrittenTime,
     alarm-label: string,
     no-alarm: string,
     play-key: string,
@@ -74,16 +75,12 @@ export component AlarmCard inherits Card {
     callback add;
     x: Theme.gap;
     key: root.data.alarm-key;
-    if root.data.has-alarm: Text {
+    if root.data.has-alarm: BigTime {
         y: Theme.card-big-top;
         width: parent.width;
         height: Theme.card-big-h;
-        text: root.data.alarm-time;
-        color: Theme.fg;
-        font-size: Theme.fs-big;
-        font-weight: 300;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        time: root.data.alarm-time;
+        size: TimeSize.card;
     }
     if root.data.has-alarm: Lines {
         x: Theme.card-text-pad;
@@ -211,18 +208,13 @@ export component ClockPage inherits Rectangle {
             root.menu();
         }
     }
-    Text {
+    BigTime {
         x: 0;
         y: root.wide ? Theme.ck-wide-time-top : Theme.ck-time-top;
         width: root.clock-w;
         height: Theme.ck-time-h;
-        text: root.data.time;
-        color: Theme.fg;
-        font-size: Theme.fs-clock;
-        font-weight: 200;
-        letter-spacing: Theme.clock-spacing;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        time: root.data.time;
+        size: TimeSize.clock;
     }
     Text {
         x: 0;

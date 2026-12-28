@@ -1,0 +1,38 @@
+{
+  "task": "SQ-150",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "noon-is-pm",
+      "file": "src/app/crates/melosik-ui/src/written.rs",
+      "old": "let suffix = if hour < 12 { \"AM\" } else { \"PM\" };",
+      "new": "let suffix = if hour <= 12 { \"AM\" } else { \"PM\" };",
+      "why": "Noon would read 12:00 AM: an alarm at noon shown as an alarm at midnight.",
+      "expect": ["midnight_and_noon_are_twelve_and_no_hour_has_a_leading_zero"]
+    },
+    {
+      "id": "no-clock-no-watch",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "root.clock-page && root.date-time.offered;",
+      "new": "root.clock-page;",
+      "why": "Without a clock command the page of the formats would ask for the clock of the device to be read.",
+      "expect": ["without_a_clock_command_settings_leads_to_the_formats_and_reads_no_clock"]
+    },
+    {
+      "id": "formats-stay-without-a-clock",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "root.clock-page && root.page != Page.date-time",
+      "new": "root.clock-page",
+      "why": "The page of the formats would close at once on a device that cannot set its clock.",
+      "expect": ["the_pages_that_set_the_clock_give_way_when_it_no_longer_can_be_and_the_formats_stay"]
+    },
+    {
+      "id": "no-banner-over-set-clock",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "!root.night-page.sheet && root.page != Page.set-clock",
+      "new": "!root.night-page.sheet",
+      "why": "The low battery banner would cover the page that sets the date and the time.",
+      "expect": ["the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung"]
+    }
+  ]
+}

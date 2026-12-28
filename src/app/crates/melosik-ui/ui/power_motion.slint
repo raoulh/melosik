@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BigTime, TimeSize } from "written_time.slint";
 import { BatteryCorner, BatteryMark, BatteryNote } from "battery.slint";
 import { AlarmCard, ClockBanner, ClockData, PlayData, PlayingCard } from "clock.slint";
 import { MenuButton } from "components.slint";
@@ -55,38 +56,17 @@ export component PowerMotion inherits Rectangle {
     background: Theme.base;
     clip: true;
 
-    Text {
+    BigTime {
         y: root.frame.travel >= 1 ? Theme.ck-time-top
             : root.between(Theme.off-time-top + Theme.off-time-h / 2,
                 Theme.ck-time-top + Theme.ck-time-h / 2) - self.height / 2;
         width: parent.width;
         height: root.frame.travel >= 1 ? Theme.ck-time-h : Theme.off-time-h;
-        text: root.clock.time;
-        color: Theme.fg;
-        font-family: Theme.off-family;
-        font-size: Theme.fs-off;
-        font-weight: 200;
-        letter-spacing: Theme.clock-spacing;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        states [
-            first when root.frame.size-step == 1: {
-                font-family: "Cantarell Off 230";
-                font-size: Theme.fs-off-230;
-            }
-            second when root.frame.size-step == 2: {
-                font-family: "Cantarell Off 220";
-                font-size: Theme.fs-off-220;
-            }
-            third when root.frame.size-step == 3: {
-                font-family: "Cantarell Off 210";
-                font-size: Theme.fs-off-210;
-            }
-            clock when root.frame.size-step >= 4: {
-                font-family: "";
-                font-size: Theme.fs-clock;
-            }
-        ]
+        time: root.clock.time;
+        size: root.frame.size-step <= 0 ? TimeSize.off
+            : root.frame.size-step == 1 ? TimeSize.off-230
+            : root.frame.size-step == 2 ? TimeSize.off-220
+            : root.frame.size-step == 3 ? TimeSize.off-210 : TimeSize.clock;
     }
     Text {
         y: root.between(Theme.off-date-top, Theme.ck-date-top);

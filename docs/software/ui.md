@@ -88,9 +88,10 @@ The pages with a wide form:
   level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
   and its lists, LMS server, About, its Network page, Licences and their text.
 
-Over the pages: the menu, the off view, the ringing screen. The grid of Browse, Alarm volume, Night
-theme with its preview, the player name and the keyboard stay in the square: the SPEC gives the last
-four no wide form. The rows have one component for both forms and take their width from the page.
+Over the pages: the menu, the off view, the ringing screen. Still in the square: the grid of Browse,
+the player name and the keyboard, whose wide form of the SPEC is not drawn yet, and Alarm volume and
+Night theme with its preview, to which the SPEC gives none. The rows have one component for both
+forms and take their width from the page.
 
 **Giving a page its wide form**:
 

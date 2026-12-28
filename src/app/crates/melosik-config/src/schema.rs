@@ -381,6 +381,7 @@ pub(crate) struct RawInput {
     pub line_a: Option<LineSpec>,
     pub line_b: Option<LineSpec>,
     pub steps_per_notch: Option<u32>,
+    pub reversed: Option<bool>,
     pub key: Option<String>,
     pub keys: Option<Vec<String>>,
 }

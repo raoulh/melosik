@@ -8,6 +8,7 @@ pub mod fake;
 pub mod gauge;
 pub mod input;
 pub mod light;
+pub mod notch;
 pub mod quadrature;
 pub mod rtc;
 
@@ -17,5 +18,6 @@ pub use debounce::Debouncer;
 pub use gauge::*;
 pub use input::*;
 pub use light::*;
+pub use notch::NotchCounter;
 pub use quadrature::QuadratureDecoder;
 pub use rtc::*;

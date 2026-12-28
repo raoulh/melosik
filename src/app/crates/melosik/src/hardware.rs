@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use melosik_config::{ButtonInput, Config, CurrentSign, DeviceRef, KnobInput, LineRef};
 use melosik_core::ButtonId;
-use melosik_hal::{Backlight, InputSource, LightSensor, Rtc};
+use melosik_hal::{Backlight, InputSource, LightSensor, NotchCounter, Rtc};
 use melosik_linux::backlight::SysfsBacklight;
 use melosik_linux::evdev::{Binding, Device, EvdevInput};
 use melosik_linux::gauge::{GaugeSettings, HwmonGauge};
@@ -250,7 +250,9 @@ fn button_setting(f: &str, input: &ButtonInput) -> String {
 fn knob_setting(f: &str, input: &KnobInput) -> String {
     match input {
         KnobInput::Keyboard { up, down } => format!("{f}.keys = [{up:?}, {down:?}]"),
-        KnobInput::Evdev { device: d, axis } => {
+        KnobInput::Evdev {
+            device: d, axis, ..
+        } => {
             format!("{}, {f}.axis = {axis:?}", device_setting(f, d))
         }
         KnobInput::Gpio {
@@ -321,9 +323,14 @@ fn open_knob(input: &KnobInput, keymap: &mut KeyMap) -> Opened {
             keymap.bind_knob(&key(up)?, &key(down)?);
             Ok(None)
         }
-        KnobInput::Evdev { device: d, axis } => Ok(Some(Box::new(EvdevInput::open(
+        KnobInput::Evdev {
+            device: d,
+            axis,
+            steps_per_notch,
+            reversed,
+        } => Ok(Some(Box::new(EvdevInput::open(
             &device(d),
-            Binding::axis(axis)?,
+            Binding::axis(axis, NotchCounter::new(*steps_per_notch, *reversed))?,
         )?))),
         KnobInput::Gpio {
             chip,

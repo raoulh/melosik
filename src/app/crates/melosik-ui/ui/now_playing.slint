@@ -79,6 +79,33 @@ export component NowPlayingPage inherits Rectangle {
     callback item-menu;
     callback playback-modes;
 
+    out property <bool> wide: self.width > self.height;
+    // The right column of the wide form.
+    out property <length> side-w: root.width - Theme.pl-wide-x - Theme.gap;
+    property <length> text-x: root.wide ? Theme.pl-wide-x : Theme.pl-text-x;
+    property <length> text-w: root.wide ? root.side-w : Theme.pl-text-w;
+    property <TextHorizontalAlignment> text-align: root.wide ? left : center;
+    property <TextVerticalAlignment> text-valign: root.wide ? top : center;
+    // In whole pixels, as the picture is: a side of 493.33 takes 493 or 494 of them depending on
+    // where a slide has it, and the picture would be scaled to fit.
+    property <length> cover-side: root.wide ? Theme.whole-pixels(Theme.pl-wide-cover)
+        : Theme.pl-cover;
+    property <length> bar-x: root.wide ? Theme.pl-wide-x + Theme.touch : Theme.pl-bar-x;
+    out property <length> bar-w: root.wide ? root.side-w - 2 * Theme.touch : Theme.pl-bar-w;
+    // From the keys centred on the square to those centred on the column.
+    property <length> keys-dx: root.wide
+        ? Theme.pl-wide-x + (root.side-w - Theme.disc-size) / 2 - Theme.pl-disc-x : 0;
+    // The skeletons go down as the title does.
+    property <length> bones-dy: root.wide ? Theme.pl-wide-title-y - Theme.pl-cover-y : 0;
+    // A radio has no length to seek in.
+    property <bool> drags: root.wide && root.track.total != "";
+    // Whether a drag that starts there seeks, instead of sliding the page.
+    public pure function seeks-at(x: length, y: length) -> bool {
+        root.drags && root.data.state == NowState.playing
+            && x >= root.bar-x && x <= root.bar-x + root.bar-w
+            && y >= Theme.pl-bar-y && y <= Theme.pl-bar-y + Theme.touch
+    }
+
     background: Theme.base;
     clip: true;
 
@@ -116,7 +143,7 @@ export component NowPlayingPage inherits Rectangle {
         }
     }
     if root.data.state == NowState.playing && root.pill.shown: ModesPill {
-        x: Theme.mo-pill-x;
+        x: root.wide ? (root.width - self.width) / 2 : Theme.mo-pill-x;
         y: 0;
         data: root.pill;
         repeat: root.repeat-mode;
@@ -130,8 +157,8 @@ export component NowPlayingPage inherits Rectangle {
         block := HoldTap {
             x: Theme.pl-hold-x;
             y: Theme.pl-hold-y;
-            width: Theme.pl-hold-w;
-            height: Theme.pl-hold-h;
+            width: root.wide ? root.cover-side + 2 * (Theme.gap - Theme.pl-hold-x) : Theme.pl-hold-w;
+            height: root.wide ? self.width : Theme.pl-hold-h;
             border-radius: Theme.radius;
             inert: true;
             holds: root.data.menu;
@@ -139,40 +166,62 @@ export component NowPlayingPage inherits Rectangle {
             delayed: true;
             held => { root.item-menu(); }
         }
+        // The texts have their own: one plate for both would go round the keys as well.
+        if root.wide: HoldTap {
+            x: Theme.pl-wide-x - (Theme.gap - Theme.pl-hold-x);
+            y: Theme.pl-hold-y;
+            width: root.side-w + 2 * (Theme.gap - Theme.pl-hold-x);
+            height: Theme.pl-hold-h;
+            border-radius: Theme.radius;
+            inert: true;
+            holds: root.data.menu;
+            delayed: true;
+            held => { root.item-menu(); }
+        }
         // Before the texts: Slint redraws three rectangles at most and merges the next ones in
         // the order of the tree. The texts then merge with the length of the track, below them;
         // after them, the elapsed time would take the cover with it.
+        // From an hour on the wide times outgrow their box, away from the bar: a centred text
+        // wider than its box runs over on its right.
         TimeLabel {
-            x: Theme.gap;
+            x: root.wide ? Theme.pl-wide-x + Theme.pl-time-w - self.width : Theme.gap;
+            width: root.wide ? max(Theme.pl-time-w, self.preferred-width) : Theme.pl-time-w;
             text: root.time.elapsed;
-            horizontal-alignment: left;
+            horizontal-alignment: root.wide ? center : left;
         }
         TimeLabel {
-            x: Theme.pl-time-r-x;
+            x: root.wide ? root.width - Theme.gap - Theme.pl-time-w : Theme.pl-time-r-x;
+            width: root.wide ? max(Theme.pl-time-w, self.preferred-width) : Theme.pl-time-w;
             text: root.track.total;
-            horizontal-alignment: right;
+            horizontal-alignment: root.wide ? center : right;
         }
-        SeekBar {
-            x: Theme.pl-bar-x;
+        Rectangle {
+            x: root.bar-x;
             y: Theme.pl-bar-y;
-            width: Theme.pl-bar-w;
+            width: root.bar-w;
             height: Theme.touch;
-            progress: root.time.progress;
-            wave-shown: root.wave-shown;
-            heights: root.wave-heights;
-            played: root.wave-played;
-            wave-was-shown: root.wave-was-shown;
-            from: root.wave-from;
-            rise: root.wave-rise;
-            seek(f) => {
-                root.seek(f);
+            SeekBar {
+                progress: root.time.progress;
+                wave-shown: root.wave-shown;
+                heights: root.wave-heights;
+                played: root.wave-played;
+                wave-was-shown: root.wave-was-shown;
+                from: root.wave-from;
+                rise: root.wave-rise;
+                low: root.wide ? Theme.pl-wide-wave-min : Theme.pl-wave-min;
+                high: root.wide ? Theme.pl-wide-wave-max : Theme.pl-wave-max;
+                drags: root.drags;
+                track: root.track.title + root.track.artist + root.track.album + root.track.total;
+                seek(f) => {
+                    root.seek(f);
+                }
             }
         }
         Cover {
             x: Theme.gap;
             y: Theme.pl-cover-y;
-            width: Theme.pl-cover;
-            height: Theme.pl-cover;
+            width: root.cover-side;
+            height: root.cover-side;
             source: root.cover;
             present: root.has-cover;
             old-source: root.old-cover;
@@ -180,27 +229,33 @@ export component NowPlayingPage inherits Rectangle {
             fade: root.fade;
         }
         Lines {
-            x: Theme.pl-text-x;
-            y: Theme.pl-cover-y;
-            width: Theme.pl-text-w;
+            x: root.text-x;
+            y: root.wide ? Theme.pl-wide-title-y : Theme.pl-cover-y;
+            width: root.text-w;
             height: Theme.pl-title-h;
+            horizontal-alignment: root.text-align;
+            vertical-alignment: root.text-valign;
             text: root.track.title;
             font-size: Theme.fs-title;
             font-weight: 600;
         }
         Lines {
-            x: Theme.pl-text-x;
-            y: Theme.pl-artist-y;
-            width: Theme.pl-text-w;
+            x: root.text-x;
+            y: root.wide ? Theme.pl-wide-artist-y : Theme.pl-artist-y;
+            width: root.text-w;
             height: Theme.pl-artist-h;
+            horizontal-alignment: root.text-align;
+            vertical-alignment: root.text-valign;
             text: root.track.artist;
             font-size: Theme.fs-artist;
         }
         Lines {
-            x: Theme.pl-text-x;
-            y: Theme.pl-album-y;
-            width: Theme.pl-text-w;
+            x: root.text-x;
+            y: root.wide ? Theme.pl-wide-album-y : Theme.pl-album-y;
+            width: root.text-w;
             height: Theme.pl-album-h;
+            horizontal-alignment: root.text-align;
+            vertical-alignment: root.text-valign;
             text: root.track.album;
             color: Theme.fg-dim;
         }
@@ -216,7 +271,7 @@ export component NowPlayingPage inherits Rectangle {
             lit: block.lit;
         }
         prev-key := Tap {
-            x: Theme.pl-prev-x;
+            x: Theme.pl-prev-x + root.keys-dx;
             y: Theme.pl-ctl-y;
             width: Theme.touch;
             height: Theme.touch;
@@ -237,7 +292,7 @@ export component NowPlayingPage inherits Rectangle {
             }
         }
         play-key := Tap {
-            x: Theme.pl-disc-x;
+            x: Theme.pl-disc-x + root.keys-dx;
             y: Theme.pl-disc-y;
             width: Theme.disc-size;
             height: Theme.disc-size;
@@ -269,7 +324,7 @@ export component NowPlayingPage inherits Rectangle {
             }
         }
         next-key := Tap {
-            x: Theme.pl-next-x;
+            x: Theme.pl-next-x + root.keys-dx;
             y: Theme.pl-ctl-y;
             width: Theme.touch;
             height: Theme.touch;
@@ -295,32 +350,33 @@ export component NowPlayingPage inherits Rectangle {
         Skeleton {
             x: Theme.gap;
             y: Theme.pl-cover-y;
-            width: Theme.pl-cover;
-            height: Theme.pl-cover;
+            width: root.cover-side;
+            height: root.cover-side;
             border-radius: Theme.cover-radius;
         }
         Skeleton {
-            x: Theme.pl-text-x;
-            y: Theme.sk-title-y;
+            x: root.text-x;
+            y: Theme.sk-title-y + root.bones-dy;
             width: Theme.sk-title-w;
             height: Theme.sk-title-h;
         }
         Skeleton {
-            x: Theme.pl-text-x;
-            y: Theme.sk-artist-y;
+            x: root.text-x;
+            y: Theme.sk-artist-y + root.bones-dy;
             width: Theme.sk-artist-w;
             height: Theme.sk-artist-h;
         }
         Skeleton {
-            x: Theme.pl-text-x;
-            y: Theme.sk-album-y;
+            x: root.text-x;
+            y: Theme.sk-album-y + root.bones-dy;
             width: Theme.sk-album-w;
             height: Theme.sk-album-h;
         }
         // The banner takes the spinner's place: nothing loads while the network is down.
         if !root.data.error-shown: StatePanel {
+            x: root.wide ? Theme.pl-wide-x : 0;
             y: Theme.pl-loading-top;
-            width: parent.width;
+            width: root.wide ? root.side-w : parent.width;
             spinner: true;
             subtitle: root.data.state-sub;
         }

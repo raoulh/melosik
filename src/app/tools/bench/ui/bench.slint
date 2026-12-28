@@ -257,9 +257,10 @@ export component Bench inherits Window {
     // 5 slide back from the queue to the menu, 6 change of track, 7 rise of the waveform,
     // 8 rise of the menu of an item, 9 whole change of track, 10 a second of playback,
     // 11 change to a track without a cover, then back, 12 the turning spinner,
-    // 13 the off view that turns into the Clock, then back.
-    // In the wide layout, 0 is the slide of the wide Clock to Now playing in its square, and 10 a
-    // minute of that Clock.
+    // 13 the off view that turns into the Clock, then back, 14 the menu that opens over the Clock,
+    // then closes.
+    // In the wide layout, 0 is the slide of the wide Clock to Now playing in its square, 10 a
+    // minute of that Clock, and 14 has both pages in their wide form.
     in property <int> scene: 3;
     // Horizontal offset of the slide, or vertical offset of the list and the grid.
     in property <length> offset: 0px;
@@ -278,6 +279,9 @@ export component Bench inherits Window {
     in property <TrackData> now-track;
     in property <TimeData> now-time;
     in property <image> old-cover;
+    // Those of the wide form, larger and fewer: a cover is never scaled at a frame.
+    in property <image> wide-cover;
+    in property <[float]> wide-heights;
     in property <MenuData> menu;
     in property <string> menu-queue-sub;
     in property <string> menu-alarms-sub;
@@ -285,6 +289,7 @@ export component Bench inherits Window {
     in property <PlayCard> menu-card;
     in property <MenuNow> menu-now;
     in property <image> menu-cover;
+    in property <float> menu-shown;
     in property <bool> has-cover: true;
     in property <bool> had-cover: true;
     in property <bool> has-backdrop: true;
@@ -327,7 +332,7 @@ export component Bench inherits Window {
     background: Theme.base;
     default-font-family: "Cantarell";
 
-    if root.wide && (root.scene == 0 || root.scene == 10): Rectangle {
+    if root.wide && (root.scene == 0 || root.scene == 10 || root.scene == 14): Rectangle {
         clip: true;
 
         ClockPage {
@@ -341,18 +346,33 @@ export component Bench inherits Window {
             has-backdrop: true;
         }
         if root.scene == 0: NowPlayingPage {
-            x: root.width - root.offset + (root.width - root.side) / 2;
-            width: root.side;
+            x: root.width - root.offset;
+            width: root.width;
             data: root.now;
             track: root.now-track;
             time: root.now-time;
-            cover: root.cover;
+            cover: root.wide-cover;
             has-cover: true;
             backdrop: root.backdrop;
             has-backdrop: true;
             wave-shown: true;
-            wave-heights: root.heights;
-            wave-played: root.played;
+            wave-heights: root.wide-heights;
+            wave-played: root.wide-heights.length / 2;
+        }
+        if root.scene == 14: MenuScreen {
+            opacity: root.menu-shown;
+            width: root.width;
+            height: root.side;
+            data: root.menu;
+            queue-sub: root.menu-queue-sub;
+            alarms-sub: root.menu-alarms-sub;
+            clock: root.menu-clock;
+            card: root.menu-card;
+            now: root.menu-now;
+            cover: root.menu-cover;
+            has-cover: true;
+            backdrop: root.backdrop;
+            has-backdrop: true;
         }
     }
 
@@ -536,6 +556,30 @@ export component Bench inherits Window {
             data: root.clock-data;
             play: root.play-data;
             cover: root.card-cover;
+            has-cover: true;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+        }
+
+        if root.scene == 14 && !root.wide: ClockPage {
+            data: root.clock-data;
+            play: root.play-data;
+            cover: root.card-cover;
+            has-cover: true;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+        }
+        if root.scene == 14 && !root.wide: MenuScreen {
+            opacity: root.menu-shown;
+            width: root.side;
+            height: root.side;
+            data: root.menu;
+            queue-sub: root.menu-queue-sub;
+            alarms-sub: root.menu-alarms-sub;
+            clock: root.menu-clock;
+            card: root.menu-card;
+            now: root.menu-now;
+            cover: root.menu-cover;
             has-cover: true;
             backdrop: root.backdrop;
             has-backdrop: true;

@@ -75,8 +75,6 @@ pub(crate) fn wire(ui: &AppWindow) {
 /// one that no longer leads to what `model` shows. To be called before [`present`]: it reads on
 /// the window what was shown until now.
 ///
-/// The movement is drawn on the geometry of the square: a wide Clock comes and goes at once.
-///
 /// [`present`]: crate::present
 pub fn follow(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     let way = if model.off() {
@@ -87,10 +85,10 @@ pub fn follow(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
         PowerWay::Wake
     };
     if ui.get_powering() {
-        if ui.get_wide() || model.ringing() || way != ui.get_power_way() {
+        if model.ringing() || way != ui.get_power_way() {
             ui.invoke_end_power();
         }
-    } else if !ui.get_wide() && !model.ringing() && clock_alone(ui) {
+    } else if !model.ringing() && clock_alone(ui) {
         match way {
             PowerWay::Wake if ui.get_off() => {
                 let clock = (model.clock_view(wall, at), model.play_view(at));

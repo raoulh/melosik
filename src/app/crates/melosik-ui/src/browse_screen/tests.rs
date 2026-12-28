@@ -1117,12 +1117,14 @@ fn numbered(start: u32, total: u32) -> MenuPage {
     level
 }
 
-pub(crate) const SIZES: [(u32, u32); 5] = [
+pub(crate) const SIZES: [(u32, u32); 7] = [
     (720, 720),
     (480, 480),
     (1080, 1080),
     (1280, 400),
     (800, 480),
+    (1024, 600),
+    (1280, 720),
 ];
 // SPEC values at 720×720: the banner's top, the gap, the bottom of the screen.
 pub(crate) const BANNER: f32 = 548.0;
@@ -1720,4 +1722,80 @@ fn a_list_whose_reading_is_refused_stays_under_the_banner() {
     assert_eq!((data.state, data.total), (BrowseState::Ready, 30));
     assert!(data.banner);
     assert_eq!(screen.sent(), sent, "not asked in a loop");
+}
+
+/// The square is centered in a wide window: its coordinates go on to both edges.
+fn margin(size: (u32, u32)) -> f32 {
+    (720.0 * size.0 as f32 / size.1 as f32 - 720.0) / 2.0
+}
+
+#[test]
+fn a_row_of_the_wide_list_answers_from_edge_to_edge() {
+    for size in crate::scenes::WIDE_SIZES {
+        let ends = [4.0 - margin(size), LEFT, 716.0 + margin(size)];
+        for x in ends {
+            let screen = Sized::new(size.0, size.1);
+            screen.list(300, false);
+            for line in [0_u8, 4] {
+                let y = 150.0 + 103.0 * f32::from(line);
+                let row = screen.station_at(x, y);
+                assert_eq!(row, Some(line.into()), "{size:?} {x}");
+                let between = screen.station_at(x, y + 51.5);
+                assert_eq!(between, None, "{size:?} {x}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_grid_stays_in_its_square_and_the_toggle_moves_nothing_else() {
+    for size in crate::scenes::WIDE_SIZES {
+        let screen = Sized::new(size.0, size.1);
+        let header = || -> Vec<slint::Rgb8Pixel> {
+            let shown = screen.draw();
+            let right = screen.at(616.0 + margin(size), 0.0).x as u32;
+            let bottom = screen.at(0.0, 88.0).y as u32;
+            (0..bottom)
+                .flat_map(|y| (0..right).map(move |x| (x, y)))
+                .map(|(x, y)| shown.pixel(x, y))
+                .collect()
+        };
+        screen.list(300, false);
+        let list = header();
+        screen.tap(660.0 + margin(size), 44.0);
+        assert!(screen.rig.data().grid, "{size:?}");
+        assert!(header() == list, "{size:?}");
+        for x in [-10.0, 730.0] {
+            assert_eq!(screen.station_at(x, 200.0), None, "{size:?} {x}");
+        }
+        assert_eq!(screen.station_at(LEFT, 200.0), Some(0), "{size:?}");
+        screen.tap(660.0 + margin(size), 44.0);
+        assert!(!screen.rig.data().grid, "{size:?}");
+        assert!(header() == list, "{size:?}");
+    }
+}
+
+#[test]
+fn a_list_keeps_its_rows_when_the_window_changes_size() {
+    for grid in [false, true] {
+        let mut screen = Sized::new(720, 720);
+        screen.list(300, grid);
+        screen.scroll(50.3 * screen.pitch(grid));
+        screen.rig.settle(3, &|start| numbered(start, 300));
+        screen.draw();
+        let first = screen.first_line(grid);
+        let row = screen.station_at(LEFT, first);
+        assert_eq!(row, Some(if grid { 153 } else { 51 }));
+        for size in SIZES.into_iter().chain([(720, 720)]) {
+            let info = crate::ScreenInfo {
+                width_px: size.0,
+                height_px: size.1,
+                diagonal_mm: None,
+            };
+            crate::set_screen(&screen.rig.ui, info, None);
+            screen.size = size;
+            screen.draw();
+            assert_eq!(screen.station_at(LEFT, first), row, "{size:?} grid {grid}");
+        }
+    }
 }

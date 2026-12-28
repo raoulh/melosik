@@ -283,6 +283,10 @@ State as of 2026-12-28.
   A track that LMS cannot open is told on the screen, with its title (SQ-171).
   The volume knob turns the right way, one step a detent, by two keys of the config (SQ-179); its
   encoder and its push switch were checked on a PC.
+  Wide screens are merged for the pages in use every day: ringing, snooze and off view (SQ-152),
+  Now playing (SQ-174), lists, queue, alarms and sources (SQ-175), settings (SQ-176) and menu
+  (SQ-177). A page not yet adapted stays in the centred square:
+  [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -661,11 +665,11 @@ State as of 2026-12-28.
   its printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the
   battery module are not held: one came out on the bench and cut everything, SQ-178 proposes a pad,
   for the human to approve.
-- Wide screens: the Clock is done (SQ-151) and validated by the human on the PC on 2026-12-28. In
-  progress: the off view and the ringing (SQ-152), Now playing (SQ-174), the lists (SQ-175), the
-  menu (SQ-177) and the settings (SQ-176), then the other pages, in the order of the last table of
-  [SPEC-wide.md](design/ui/SPEC-wide.md). They are developed and reviewed apart, then gathered in
-  one PR, as the human chose, to spend one verification on all.
+- Wide screens: the main pages are done and gathered in one PR, as the human chose, to spend one
+  verification on all; the Clock (SQ-151) was validated by the human on the PC on 2026-12-28, the
+  others are to be seen there. Left, in the order of the last table of
+  [SPEC-wide.md](design/ui/SPEC-wide.md): the alarm editor, the grid of albums, the menu of an item
+  and the keyboard, still in the centred square.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

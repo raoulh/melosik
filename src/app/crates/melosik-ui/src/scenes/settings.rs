@@ -76,6 +76,30 @@ pub(crate) fn middle(row: Setting, absent: &[Setting], at_end: bool) -> f32 {
     VIEW_TOP + top - above + ROW_H / 2.0
 }
 
+// Of the wide form, at scale 1.
+pub(crate) const WIDE_TOP: f32 = 96.0;
+pub(crate) const WIDE_TITLE_H: f32 = 44.0;
+pub(crate) const WIDE_ROW_H: f32 = 88.0;
+
+/// Middle of `row` in the wide form, the list being at its top. A place in the right column
+/// counts from the right edge, below zero.
+pub(crate) fn wide_middle(row: Setting, absent: &[Setting]) -> (f32, f32) {
+    let columns = [(300.0, &GROUPS[..2]), (-300.0, &GROUPS[2..])];
+    for (x, groups) in columns {
+        let mut y = WIDE_TOP;
+        for group in groups {
+            y += WIDE_TITLE_H;
+            for &other in group.iter().filter(|other| !absent.contains(other)) {
+                if other == row {
+                    return (x, y + WIDE_ROW_H / 2.0);
+                }
+                y += WIDE_ROW_H;
+            }
+        }
+    }
+    panic!("no {row:?} row");
+}
+
 /// What the settings task posts for a player that follows a server.
 pub(crate) fn posted(language: Language) -> SettingsView {
     let player = match language {
@@ -274,6 +298,8 @@ pub(super) fn long_settings() -> SettingsData {
         player_sub: "Kitchen".into(),
         volume: "Alarm start volume".into(),
         volume_sub: "35%".into(),
+        clock: "Date and local time".into(),
+        clock_sub: "Europe/Isle of Man · 24 h".into(),
         language: "Interface language".into(),
         language_sub: "English".into(),
         about: "About this alarm clock".into(),

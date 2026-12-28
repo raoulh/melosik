@@ -53,7 +53,7 @@ component AbsentBanner inherits Rectangle {
     Text {
         x: Theme.gone-title-x;
         y: Theme.gone-title-y;
-        width: Theme.gone-title-w;
+        width: root.width - self.x - Theme.gone-title-r;
         height: Theme.gone-title-h;
         text: root.data.banner-title;
         color: Theme.fg;
@@ -65,7 +65,7 @@ component AbsentBanner inherits Rectangle {
     Lines {
         x: Theme.gone-icon-x;
         y: Theme.gone-sub-y;
-        width: Theme.gone-sub-w;
+        width: root.width - self.x - Theme.gone-sub-r;
         height: Theme.gone-sub-h;
         text: root.data.banner-sub;
         color: Theme.fg-dim;
@@ -74,7 +74,7 @@ component AbsentBanner inherits Rectangle {
     key := Button {
         x: Theme.gone-btn-x;
         y: Theme.gone-btn-y;
-        width: Theme.gone-btn-w;
+        width: root.width - 2 * self.x;
         text: root.data.choose;
         strong: true;
     }
@@ -102,7 +102,10 @@ export component AlarmsPage inherits Rectangle {
     callback delete(int);
     // The key holds one word whole, longer in some languages.
     property <length> key-w: max(Theme.al-del-w, key-word.preferred-width + Theme.gap);
-    property <length> row-pitch: root.data.absent ? Theme.gone-row-pitch : Theme.al-row-pitch;
+    property <bool> wide: self.width > self.height;
+    property <length> row-h: root.wide ? Theme.al-wide-row-h : Theme.al-row-h;
+    property <length> row-pitch: root.data.absent ? Theme.gone-row-pitch
+        : root.wide ? Theme.al-wide-row-pitch : Theme.al-row-pitch;
     background: Theme.base;
     clip: true;
     key-word := Text {
@@ -132,9 +135,11 @@ export component AlarmsPage inherits Rectangle {
         }
     }
     if root.data.rows.length > 0: Rectangle {
+        x: root.wide ? Theme.gap : 0;
         y: root.data.absent ? Theme.gone-list-y : Theme.row-top;
         height: root.data.absent ? Theme.gone-list-h
             : root.data.banner ? Theme.al-list-banner-h : Theme.al-list-h;
+        width: parent.width - 2 * self.x;
         watch := DragWatch {
             scroll: list.viewport-y;
             clicked => {
@@ -142,6 +147,31 @@ export component AlarmsPage inherits Rectangle {
             }
             list := Flickable {
                 viewport-height: root.data.rows.length * root.row-pitch;
+                // Rows scrolled past at the pitch `placed`: at another size, the same rows stay
+                // in view. Kept, as Slint clamps the old scroll to the new list before any
+                // handler runs.
+                property <float> passed;
+                property <length> placed;
+                property <bool> placed-absent;
+                property <length> pitch: root.row-pitch;
+                init => {
+                    self.placed = self.pitch;
+                    self.placed-absent = root.data.absent;
+                }
+                changed viewport-y => {
+                    if self.placed == self.pitch {
+                        self.passed = -self.viewport-y / self.pitch;
+                    }
+                }
+                changed pitch => {
+                    if self.placed-absent == root.data.absent {
+                        self.viewport-y = max(-self.passed * self.pitch,
+                            min(0, self.height - self.viewport-height));
+                    }
+                    self.placed = self.pitch;
+                    self.placed-absent = root.data.absent;
+                    self.passed = -self.viewport-y / self.pitch;
+                }
                 interactive: !rows.swiping && !watch.sideways;
                 flicked => {
                     root.elsewhere();
@@ -169,7 +199,7 @@ export component AlarmsPage inherits Rectangle {
                         property <length> shown: root.swipe.row == i
                             ? root.swipe.shown * root.key-w : 0;
                         y: i * root.row-pitch;
-                        height: root.data.absent ? root.row-pitch : Theme.al-row-h;
+                        height: root.data.absent ? root.row-pitch : root.row-h;
                         Rectangle {
                             x: -parent.shown;
                             width: parent.width;
@@ -189,15 +219,15 @@ export component AlarmsPage inherits Rectangle {
                                 align: left;
                             }
                             Lines {
-                                x: Theme.al-lbl-x;
+                                x: root.wide ? Theme.al-wide-lbl-x : Theme.al-lbl-x;
                                 y: (parent.height - self.height) / 2;
-                                width: Theme.al-lbl-w;
+                                width: root.wide ? parent.width - self.x - Theme.al-wide-lbl-r : Theme.al-lbl-w;
                                 height: Theme.al-lbl-h;
                                 text: row.label;
                                 horizontal-alignment: left;
                             }
                             switch := Switch {
-                                x: Theme.al-sw-x;
+                                x: parent.width - self.width - Theme.al-sw-r;
                                 y: (parent.height - self.height) / 2;
                                 on: row.enabled;
                             }
@@ -238,7 +268,7 @@ export component AlarmsPage inherits Rectangle {
     if root.data.rows.length > 0 && !root.data.absent: AddButton {
         x: Theme.gap;
         y: Theme.al-btn-y;
-        width: Theme.ovl-w;
+        width: root.width - 2 * Theme.gap;
         text: root.data.add;
         clicked => {
             root.add();
@@ -248,7 +278,7 @@ export component AlarmsPage inherits Rectangle {
     if root.data.absent && root.data.notice == "": AddButton {
         x: Theme.gap;
         y: Theme.gone-add-y;
-        width: Theme.ovl-w;
+        width: root.width - 2 * Theme.gap;
         text: root.data.add;
         opacity: Theme.al-locked-key;
         clicked => {
@@ -258,7 +288,7 @@ export component AlarmsPage inherits Rectangle {
     if root.data.absent && root.data.notice != "": Rectangle {
         x: Theme.gap;
         y: Theme.gone-add-y;
-        width: Theme.ovl-w;
+        width: root.width - 2 * Theme.gap;
         height: Theme.touch;
         border-radius: Theme.radius;
         background: Theme.card-solid;
@@ -286,7 +316,7 @@ export component AlarmsPage inherits Rectangle {
     if root.data.absent: AbsentBanner {
         x: Theme.gap;
         y: Theme.gone-y;
-        width: Theme.ovl-w;
+        width: root.width - 2 * Theme.gap;
         data: root.data;
         choose => {
             root.choose-server();
@@ -295,7 +325,7 @@ export component AlarmsPage inherits Rectangle {
     if root.data.banner: Banner {
         x: Theme.gap;
         y: root.data.rows.length > 0 ? Theme.al-banner-y : Theme.row-top;
-        width: Theme.ovl-w;
+        width: root.width - 2 * Theme.gap;
         height: Theme.err-h;
         icon-y: Theme.err-icon-y;
         text-y: Theme.err-text-y;

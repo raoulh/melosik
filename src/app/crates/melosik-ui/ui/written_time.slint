@@ -9,7 +9,7 @@ export struct WrittenTime {
 
 // The places a time is drawn at another size than the text around it.
 export enum TimeSize {
-    clock, ringing, off, off-230, off-220, off-210, card, list, menu, editor, sheet, sample,
+    clock, ringing, off, off-230, off-220, off-210, card, list, menu, menu-wide, editor, sheet, sample,
 }
 
 export global Digits {
@@ -21,7 +21,7 @@ export global Digits {
 component Figures inherits Text {
     in property <TimeSize> size;
     vertical-alignment: center;
-    font-family: "";
+    font-family: Theme.clock-family;
     font-size: Theme.fs-clock;
     font-weight: 200;
     letter-spacing: Theme.clock-spacing;
@@ -46,6 +46,7 @@ component Figures inherits Text {
             font-size: Theme.fs-off-210;
         }
         card when root.size == TimeSize.card: {
+            font-family: "";
             font-size: Theme.fs-big;
             font-weight: 300;
             letter-spacing: 0;
@@ -59,6 +60,12 @@ component Figures inherits Text {
         menu when root.size == TimeSize.menu: {
             font-family: Theme.mn-time-family;
             font-size: Theme.fs-mn-time;
+            font-weight: 600;
+            letter-spacing: 0;
+        }
+        menu-wide when root.size == TimeSize.menu-wide: {
+            font-family: Theme.mn-wide-time-family;
+            font-size: Theme.fs-mn-wide-time;
             font-weight: 600;
             letter-spacing: 0;
         }
@@ -98,6 +105,11 @@ component Suffix inherits Text {
             font-family: "";
             font-size: Theme.fs-title;
             font-weight: 300;
+        }
+        menu-wide when root.size == TimeSize.menu-wide: {
+            font-family: "";
+            font-size: Theme.fs-title;
+            font-weight: 600;
         }
         row when root.size == TimeSize.menu || root.size == TimeSize.list
             || root.size == TimeSize.editor || root.size == TimeSize.sheet: {

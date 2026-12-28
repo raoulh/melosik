@@ -843,8 +843,8 @@ export component Header inherits Rectangle {
     property <length> title-w: root.right-button == HeaderRight.text
         ? (root.narrow
             ? root.width - Theme.hdr-side - root.key-w - 2 * Theme.bt-key-gap - Theme.bt-near-w - root.title-x
-            : Theme.hdr-t-text-w)
-        : root.narrow ? Theme.bt-t-w : Theme.hdr-t-w;
+            : max(Theme.hdr-t-text-w, root.width - 2 * Theme.hdr-t-text-x))
+        : root.width - 2 * root.title-x;
     y: 0;
     height: Theme.touch;
     if root.left-button != HeaderLeft.none: Tap {
@@ -977,7 +977,8 @@ export component MenuRow inherits Tap {
     in property <string> label;
     in property <string> sub;
     in property <length> label-x: Theme.row-lbl-x;
-    in property <length> label-w: Theme.row-lbl-w;
+    in property <length> label-w: max(Theme.row-lbl-w, root.width - Theme.row-lbl-x - Theme.row-lbl-r);
+    in property <length> icon-x: Theme.row-ic-x;
     in property <bool> chevron: true;
     // A lock in place of the chevron: the row shows a value that cannot be changed.
     in property <bool> locked;
@@ -988,7 +989,7 @@ export component MenuRow inherits Tap {
     in property <bool> on;
     height: Theme.row-h;
     Rectangle {
-        x: Theme.row-ic-x;
+        x: root.icon-x;
         y: (root.height - self.height) / 2;
         width: Theme.ic;
         height: Theme.ic;
@@ -1131,7 +1132,9 @@ export component RadioRow inherits Tap {
     in property <string> sub;
     in property <bool> on;
     in property <bool> mark-left;
-    in property <length> label-w: root.mark-left ? Theme.sel-left-lbl-w : Theme.sel-lbl-w;
+    in property <length> label-w: root.mark-left
+        ? max(Theme.sel-left-lbl-w, root.width - Theme.sel-left-lbl-x - Theme.sel-left-lbl-r)
+        : max(Theme.sel-lbl-w, root.width - Theme.sel-r - Theme.sel-lbl-r);
     height: Theme.row-h;
     Text {
         x: root.mark-left ? Theme.sel-left-lbl-x : Theme.sel-r;
@@ -1183,6 +1186,47 @@ export component Switch inherits Tap {
             border-radius: self.height / 2;
             background: root.on ? Theme.base : Theme.fg;
         }
+    }
+}
+
+// A list of rows whose position is owned by the window: the content may shorten or the view
+// grow, also while a sub-page has replaced the list.
+export component RowList inherits Flickable {
+    // Any length that follows the scale: a list keeps its rows in view when the window grows.
+    property <length> pitch: Theme.row-h;
+    property <length> scroll-end: min(0, root.height - root.viewport-height);
+    // Rows scrolled past at the scale `placed`: a stored pitch may differ from the computed one.
+    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    property <float> passed;
+    property <float> placed;
+    function keep() {
+        root.passed = -root.viewport-y / root.pitch;
+        root.placed = Theme.scale;
+    }
+    function keep-within() {
+        if root.placed != Theme.scale {
+            root.viewport-y = -root.passed * root.pitch;
+        }
+        // A list left at its end is there but for a rounding: writing it again moves its icons.
+        if root.viewport-y < root.scroll-end - Theme.line / 2 {
+            root.viewport-y = root.scroll-end;
+        }
+        root.keep();
+    }
+    init => {
+        root.keep();
+        root.keep-within();
+    }
+    changed viewport-y => {
+        if root.placed == Theme.scale {
+            root.keep();
+        }
+    }
+    changed scroll-end => {
+        root.keep-within();
+    }
+    changed pitch => {
+        root.keep-within();
     }
 }
 
@@ -1318,7 +1362,7 @@ export component Banner inherits Rectangle {
     in property <string> subtitle;
     in property <length> icon-y;
     in property <length> text-y;
-    in property <length> text-w: Theme.banner-text-w;
+    in property <length> text-w: max(Theme.banner-text-w, root.width - Theme.banner-text-x - Theme.banner-text-r);
     in property <length> text-h;
     // A long title on two lines, in a banner without a subtitle.
     in property <bool> wrap;
@@ -1452,9 +1496,11 @@ component WaveBar inherits Rectangle {
     in property <float> level;
     in property <float> from;
     in property <float> rise;
+    in property <length> low;
+    in property <length> high;
     width: Theme.pl-wave-bar;
-    height: Theme.pl-wave-min
-        + (root.from + (root.level - root.from) * root.rise) * (Theme.pl-wave-max - Theme.pl-wave-min);
+    height: root.low
+        + (root.from + (root.level - root.from) * root.rise) * (root.high - root.low);
     border-radius: self.width / 2;
 }
 
@@ -1471,6 +1517,8 @@ component Waveform inherits Rectangle {
     in property <bool> shown;
     in property <float> rise;
     in property <int> played;
+    in property <length> low;
+    in property <length> high;
     property <int> count: root.shown ? root.heights.length : root.from.length;
     property <int> reached: clamp(root.played, 0, root.count);
     Hairline {
@@ -1483,6 +1531,8 @@ component Waveform inherits Rectangle {
         level: root.shown ? root.heights[index] : 0;
         from: root.from[index];
         rise: root.rise;
+        low: root.low;
+        high: root.high;
         background: Theme.wave-on;
     }
     for left in root.count - root.reached: WaveBar {
@@ -1492,6 +1542,8 @@ component Waveform inherits Rectangle {
         level: root.shown ? root.heights[self.index] : 0;
         from: root.from[self.index];
         rise: root.rise;
+        low: root.low;
+        high: root.high;
         background: Theme.wave-off;
     }
 }
@@ -1533,14 +1585,41 @@ export component SeekBar inherits Rectangle {
     in property <bool> wave-was-shown;
     in property <[float]> from;
     in property <float> rise: 1;
+    // The heights of the shortest and of the tallest bar.
+    in property <length> low: Theme.pl-wave-min;
+    in property <length> high: Theme.pl-wave-max;
+    // A drag seeks to where the finger lifts, past the ends too; otherwise only a tap seeks.
+    in property <bool> drags;
+    // What the bar measures: a touch that ends on another track than it began seeks nothing.
+    in property <string> track;
     callback seek(float);
+    property <bool> held;
+    property <string> held-track;
     property <float> bars: (root.wave-was-shown ? 1 - root.rise : 0)
         + (root.wave-shown ? root.rise : 0);
     min-width: Theme.touch;
     min-height: Theme.touch;
     TouchArea {
         clicked => {
-            root.seek(self.pressed-x / self.width);
+            if (!root.drags && root.held-track == root.track) {
+                root.seek(self.pressed-x / self.width);
+            }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.cancel) {
+                root.held = false;
+            } else if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) {
+                    root.held = root.drags;
+                    root.held-track = root.track;
+                } else if (event.kind == PointerEventKind.up) {
+                    if (root.held && root.held-track == root.track
+                            && self.mouse-y >= 0 && self.mouse-y <= self.height) {
+                        root.seek(clamp(self.mouse-x / self.width, 0, 1));
+                    }
+                    root.held = false;
+                }
+            }
         }
     }
     if root.wave-shown || root.wave-was-shown: Waveform {
@@ -1552,6 +1631,8 @@ export component SeekBar inherits Rectangle {
         shown: root.wave-shown;
         rise: root.rise;
         played: root.played;
+        low: root.low;
+        high: root.high;
     }
     if root.bars < 1: PlainBar {
         width: parent.width;

@@ -29,19 +29,24 @@ export struct BrightnessData {
 component Level inherits Rectangle {
     in property <LevelData> data;
     in property <bool> circled;
+    in property <bool> wide;
     // How far along the slider the finger is; out of 0 to 1 past its ends.
     callback press(float);
     callback move(float);
     callback release;
     callback cancel;
-    property <length> handle-x: Theme.lt-margin
-        + (area.width - 2 * Theme.lt-margin) * clamp(root.data.percent, 0, 100) / 100;
-    height: Theme.lt-bar-y + Theme.lt-bar-h;
+    property <length> side: root.wide ? Theme.lt-wide-side : Theme.lt-side;
+    property <length> label-h: root.wide ? Theme.lt-wide-lbl-h : Theme.lt-lbl-h;
+    property <length> handle: root.wide ? Theme.lt-wide-handle : Theme.lt-handle;
+    property <length> margin: root.wide ? 0 : Theme.lt-margin;
+    property <length> handle-x: root.margin
+        + (area.width - 2 * root.margin) * clamp(root.data.percent, 0, 100) / 100;
+    height: area.y + area.height;
     Text {
-        x: Theme.lt-side;
+        x: root.side;
         y: 0;
-        width: Theme.lt-lbl-w;
-        height: Theme.lt-lbl-h;
+        width: area.width - Theme.lt-value-w;
+        height: root.label-h;
         text: root.data.label;
         color: Theme.fg;
         font-size: Theme.fs-artist;
@@ -50,10 +55,10 @@ component Level inherits Rectangle {
         vertical-alignment: center;
     }
     Text {
-        x: Theme.lt-side + Theme.lt-lbl-w;
+        x: root.width - root.side - self.width;
         y: 0;
         width: Theme.lt-value-w;
-        height: Theme.lt-lbl-h;
+        height: root.label-h;
         text: root.data.value;
         color: Theme.fg;
         font-size: Theme.fs-artist;
@@ -62,12 +67,12 @@ component Level inherits Rectangle {
         vertical-alignment: center;
     }
     area := Rectangle {
-        x: Theme.lt-side;
-        y: Theme.lt-bar-y;
-        width: Theme.lt-bar-w;
-        height: Theme.lt-bar-h;
+        x: root.side;
+        y: root.wide ? Theme.lt-wide-bar-y : Theme.lt-bar-y;
+        width: root.width - 2 * self.x;
+        height: root.wide ? Theme.lt-wide-bar-h : Theme.lt-bar-h;
         Rectangle {
-            height: Theme.lt-track-h;
+            height: root.wide ? Theme.lt-wide-track-h : Theme.lt-track-h;
             border-radius: self.height / 2;
             background: Theme.lt-track;
             Rectangle {
@@ -79,31 +84,37 @@ component Level inherits Rectangle {
         }
         if root.circled: Rectangle {
             x: root.handle-x - self.width / 2;
-            width: Theme.lt-ring;
-            height: Theme.lt-ring;
+            width: root.wide ? Theme.lt-wide-ring : Theme.lt-ring;
+            height: self.width;
             border-radius: self.height / 2;
             background: Theme.track-off;
         }
         Rectangle {
             x: root.handle-x - self.width / 2;
-            width: Theme.lt-handle;
-            height: Theme.lt-handle;
+            width: root.handle;
+            height: self.width;
             border-radius: self.height / 2;
             background: Theme.fg;
         }
-        SliderArea {
-            margin: Theme.lt-margin;
-            press(at) => {
-                root.press(at);
-            }
-            move(at) => {
-                root.move(at);
-            }
-            release => {
-                root.release();
-            }
-            cancel => {
-                root.cancel();
+        Rectangle {
+            // Half of the handle at an end of the wide track is outside of it.
+            property <length> past: root.wide ? root.handle / 2 : 0;
+            x: -self.past;
+            width: parent.width + 2 * self.past;
+            SliderArea {
+                margin: root.margin + parent.past;
+                press(at) => {
+                    root.press(at);
+                }
+                move(at) => {
+                    root.move(at);
+                }
+                release => {
+                    root.release();
+                }
+                cancel => {
+                    root.cancel();
+                }
             }
         }
     }
@@ -120,14 +131,16 @@ export component BrightnessPage inherits OverPage {
     property <length> day-y: root.data.follow != "" ? Theme.lt-day-y : Theme.lt-day-alone-y;
     title: root.data.title;
     if root.data.follow != "": Rectangle {
+        x: root.inset;
         y: Theme.lt-row-y;
+        width: root.row-w;
         height: Theme.lt-row-h;
         MenuRow {
             height: parent.height;
             label: root.data.follow;
             strong: true;
             sub: root.data.follow-sub;
-            label-w: Theme.lt-row-lbl-w;
+            label-w: Theme.lt-row-lbl-w + self.width - root.height;
             chevron: false;
             clicked => {
                 root.follow();
@@ -145,6 +158,7 @@ export component BrightnessPage inherits OverPage {
     }
     Level {
         y: root.day-y;
+        wide: root.wide;
         data: root.data.day;
         circled: root.data.knob && !root.data.night-circled;
         press(at) => {
@@ -161,7 +175,9 @@ export component BrightnessPage inherits OverPage {
         }
     }
     Level {
-        y: root.day-y + Theme.lt-step;
+        // The two blocks are closer under the row of the sensor.
+        y: root.day-y + (root.wide && root.data.follow == "" ? Theme.lt-wide-step : Theme.lt-step);
+        wide: root.wide;
         data: root.data.night;
         circled: root.data.knob && root.data.night-circled;
         press(at) => {
@@ -180,7 +196,7 @@ export component BrightnessPage inherits OverPage {
     Lines {
         x: Theme.lt-side;
         y: Theme.lt-hint-y;
-        width: Theme.lt-bar-w;
+        width: root.width - 2 * self.x;
         height: Theme.lt-hint-h;
         text: root.data.hint;
         color: root.data.night-shown ? Theme.fg : Theme.fg-dim;

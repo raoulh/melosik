@@ -42,6 +42,7 @@ fn it_is_over_every_page_but_not_over_what_rings_sleeps_is_asked_or_typed() {
         ("night-page", true),
         ("browse-albums-list", true),
         ("search-found", true),
+        ("set-clock", true),
         ("ringing", false),
         ("night-amber", false),
         ("night-red-ringing", false),
@@ -183,12 +184,12 @@ fn a_long_title_stays_in_the_banner_at_every_size() {
             let after = render_capture(&ui, width, height).unwrap().pixels;
             let side = width.min(height) as usize;
             let pad = (width as usize - side) / 2;
-            let is_column = name == "clock-day" && ui.get_wide();
-            // On the wide Clock, up to the cards.
-            let (left, right) = if is_column {
-                (0, width as usize - side * 372 / 720)
-            } else {
-                (pad, pad + side - 1)
+            let units = |units: usize| side * units / 720;
+            // On the wide Clock, up to the cards; on the wide Now playing, past the cover.
+            let (left, right) = match (ui.get_wide(), name) {
+                (false, _) => (pad, pad + side - 1),
+                (true, "clock-day") => (0, width as usize - units(372)),
+                (true, _) => (units(648) - 2, width as usize - units(24) + 1),
             };
             let changed: Vec<_> = (0..before.len())
                 .filter(|i| before[*i] != after[*i])

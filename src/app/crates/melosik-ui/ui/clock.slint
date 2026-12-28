@@ -157,10 +157,13 @@ export component PlayingCard inherits Card {
 
 // `keyed`: the banner may be a key, or lie where nothing acts.
 export component ClockBanner inherits Banner {
-    height: Theme.ck-banner-h;
-    icon-y: Theme.ck-banner-icon-top;
-    text-y: Theme.ck-banner-text-top;
-    text-h: Theme.ck-banner-text-h;
+    // The banner of a wide screen, higher and as long as its place allows.
+    in property <bool> wide;
+    height: root.wide ? Theme.bt-page-h : Theme.ck-banner-h;
+    icon-y: root.wide ? Theme.bt-page-icon-top : Theme.ck-banner-icon-top;
+    text-y: root.wide ? Theme.bt-page-text-top : Theme.ck-banner-text-top;
+    text-h: root.wide ? Theme.bt-page-text-h : Theme.ck-banner-text-h;
+    text-w: root.wide ? root.width - Theme.banner-text-x - Theme.gap : Theme.banner-text-w;
     keyed: true;
 }
 
@@ -187,9 +190,11 @@ export component ClockPage inherits Rectangle {
     callback stop-snooze;
     // Something stands between the date and what a snooze shows.
     property <bool> under: root.data.banner || root.data.battery.text != "";
-    // The wide form is that of the cards. What takes their place has none: it keeps the
-    // composition of the square, centered.
+    // The wide form of the cards, in a column beside the time. A snooze has another one, over
+    // the whole width; the rows of an absent server have none and keep the square, centered.
     out property <bool> wide: self.width > self.height && !root.data.no-server && !root.data.snoozed;
+    property <bool> wide-snooze: self.width > self.height && root.data.snoozed;
+    property <length> snooze-w: root.wide-snooze ? self.width - 2 * Theme.gap : Theme.ovl-w;
     property <length> square-w: min(self.width, self.height);
     property <length> pad: (self.width - root.square-w) / 2;
     out property <length> clock-w: root.wide ? self.width - Theme.ck-wide-cards-w : self.width;
@@ -276,9 +281,10 @@ export component ClockPage inherits Rectangle {
         overflow: elide;
     }
     if root.data.no-server: Banner {
-        x: root.pad + Theme.gap;
+        x: root.wide-snooze ? Theme.gap : root.pad + Theme.gap;
         y: root.data.snoozed ? Theme.ck-banner-top : Theme.ck-none-y;
-        width: root.square-w - 2 * Theme.gap;
+        width: (root.wide-snooze ? root.width : root.square-w) - 2 * Theme.gap;
+        text-w: root.wide-snooze ? self.width - Theme.banner-text-x - Theme.gap : Theme.banner-text-w;
         height: root.data.snoozed ? Theme.ck-banner-h : Theme.ck-none-h;
         icon-y: (self.height - Theme.ic) / 2;
         text-h: self.height;
@@ -311,9 +317,9 @@ export component ClockPage inherits Rectangle {
         GearIcon { }
     }
     if root.data.snoozed: Text {
-        x: root.pad + Theme.gap;
+        x: Theme.gap;
         y: root.under ? Theme.sn-under-line-y : Theme.sn-line-y;
-        width: Theme.ovl-w;
+        width: root.snooze-w;
         height: Theme.sn-line-h;
         text: root.data.snooze-line;
         color: Theme.fg;
@@ -324,9 +330,9 @@ export component ClockPage inherits Rectangle {
         overflow: elide;
     }
     if root.data.snoozed: HoldBlock {
-        x: root.pad + Theme.gap;
+        x: Theme.gap;
         y: root.under ? Theme.sn-under-block-y : Theme.sn-block-y;
-        width: Theme.ovl-w;
+        width: root.snooze-w;
         height: Theme.rg-stop-h;
         border-radius: Theme.rg-radius;
         background: Theme.rg-stop;
@@ -370,8 +376,8 @@ export component ClockPage inherits Rectangle {
         }
     }
     if root.data.banner && !root.data.no-server: key := Tap {
-        x: root.wide ? Theme.gap : root.pad + Theme.gap;
-        width: (root.wide ? root.clock-w : root.square-w) - 2 * Theme.gap;
+        x: Theme.gap;
+        width: root.clock-w - 2 * Theme.gap;
         y: (root.wide ? Theme.ck-wide-note-top : Theme.ck-banner-top) - (Theme.touch - line.height) / 2;
         height: Theme.touch;
         // The banner is shorter than the touch area and lights itself.
@@ -384,11 +390,7 @@ export component ClockPage inherits Rectangle {
         }
         line := ClockBanner {
             y: (Theme.touch - self.height) / 2;
-            height: root.wide ? Theme.bt-page-h : Theme.ck-banner-h;
-            icon-y: root.wide ? Theme.bt-page-icon-top : Theme.ck-banner-icon-top;
-            text-y: root.wide ? Theme.bt-page-text-top : Theme.ck-banner-text-top;
-            text-h: root.wide ? Theme.bt-page-text-h : Theme.ck-banner-text-h;
-            text-w: root.wide ? key.width - Theme.banner-text-x - Theme.gap : Theme.banner-text-w;
+            wide: root.wide || root.wide-snooze;
             title: root.data.banner-title;
             subtitle: root.data.banner-sub;
             lit: key.lit;

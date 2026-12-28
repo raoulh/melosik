@@ -2275,17 +2275,17 @@ pub(crate) mod tests {
             (
                 &crate::fonts::OFF_230,
                 "Cantarell Off 230",
-                [127, 153, 230, 345],
+                [127, 153, 191, 230, 345],
             ),
             (
                 &crate::fonts::OFF_220,
                 "Cantarell Off 220",
-                [122, 146, 220, 330],
+                [122, 146, 183, 220, 330],
             ),
             (
                 &crate::fonts::OFF_210,
                 "Cantarell Off 210",
-                [116, 140, 210, 315],
+                [116, 140, 175, 210, 315],
             ),
         ] {
             let map = font.character_map.as_slice();
@@ -2293,6 +2293,21 @@ pub(crate) mod tests {
             assert_eq!(font.family_name.as_slice(), family.as_bytes());
             let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
             assert_eq!(sizes, expected);
+        }
+    }
+
+    #[test]
+    fn the_clock_of_a_side_of_600_has_its_glyphs() {
+        for (font, weight) in [
+            (&crate::fonts::CLOCK, 600),
+            (&crate::fonts::CLOCK_LIGHT, 200),
+        ] {
+            let map = font.character_map.as_slice();
+            assert_eq!(map.iter().collect::<String>(), "0123456789:\u{2026}");
+            assert_eq!(font.family_name.as_slice(), b"Cantarell Clock");
+            assert_eq!(font.weight, weight);
+            let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+            assert_eq!(sizes, [166]);
         }
     }
 
@@ -2393,8 +2408,9 @@ pub(crate) mod tests {
             .collect();
         // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w,
         // ed-colon-w, av-w, av-key-w, ts-col-w, ts-colon-w, dt-col-w, dt-colon-w, dt-month-w, the
-        // whole width and mn-tile-w less its padding), at the sizes of scale 1 (fs-time, fs-label,
-        // fs-digits, fs-colon, fs-volume, fs-key, fs-date-set, fs-off, fs-mn-time).
+        // whole width, mn-tile-w less its padding, and the same of the wide menu where it is the
+        // narrowest), at the sizes of scale 1 (fs-time, fs-label, fs-digits, fs-colon, fs-volume,
+        // fs-key, fs-date-set, fs-off, fs-mn-time, fs-mn-wide-time).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
             (&crate::fonts::PREVIEW, &times, 200.0, 56),
@@ -2409,6 +2425,7 @@ pub(crate) mod tests {
             (&crate::fonts::DATE, &months, 240.0, 40),
             (&crate::fonts::OFF, &times, 720.0, 240),
             (&crate::fonts::MENU, &times, 304.0, 96),
+            (&crate::fonts::VOLUME, &times, 536.0, 128),
         ] {
             assert!(
                 font.glyphs.iter().any(|g| g.pixel_size == base),

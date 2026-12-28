@@ -22,7 +22,7 @@ export component TrackErrorBanner inherits Tap {
         height: root.column ? Theme.bt-page-h : parent.height;
         icon-y: root.column ? Theme.bt-page-icon-top : Theme.err-icon-y;
         text-y: root.column ? Theme.bt-page-text-top : Theme.err-text-y;
-        text-w: root.column ? root.width - Theme.banner-text-x - Theme.gap : Theme.banner-text-w;
+        text-w: root.width - Theme.banner-text-x - (root.column ? Theme.gap : Theme.banner-text-r);
         text-h: root.column ? Theme.bt-page-text-h : Theme.err-text-h;
         title: root.data.title;
         subtitle: root.data.sub;

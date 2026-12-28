@@ -107,8 +107,13 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
+| [SQ-152](tasks/SQ-152.md) | The wide layout: off view, ringing alarm and snooze | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
+| [SQ-175](tasks/SQ-175.md) | The wide layout: queue, lists, alarms and sources | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
+| [SQ-174](tasks/SQ-174.md) | The wide layout: Now playing | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
+| [SQ-177](tasks/SQ-177.md) | The wide layout: full-screen menu | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-179](tasks/SQ-179.md) | The knob: direction and steps per detent set by the config | merged (PR #144) | — | implementer-light | reviewer | ⏸ | human: with the next board image, the steps of `scratch/SQ-179/notes.md` |
 | [SQ-171](tasks/SQ-171.md) | A track that LMS cannot open is told on the screen | merged (PR #143) | — | implementer | reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-171/notes.md` on the board, eleven steps, with a deleted file in a queue |
+| [SQ-176](tasks/SQ-176.md) | The wide layout: settings in two columns and their pages | merged (PR #145) | SQ-150, SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-150](tasks/SQ-150.md) | 24 h or 12 h, and four ways to write the date | merged (PR #142) | — | implementer | reviewer, ui-reviewer | ⏸ | human: the short protocol of `scratch/SQ-150/notes.md` on the board |
 | [SQ-173](tasks/SQ-173.md) | The board follows its cable and keeps its last logs | merged (PR #141) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-173/notes.md` on the board, from the serial console |
 | [SQ-172](tasks/SQ-172.md) | Light sensor: the real board in the printed slot, and its wiring | merged (PR #140) | — | hw-designer | hw-reviewer | ⏸ | human: dry fit of the bare board, then `scratch/SQ-172/montage-capteur.md` once the discharge is over; then the light read on the board |
@@ -1210,6 +1215,26 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Knob, left out of SQ-179: the bridge samples its contacts every millisecond and misses a step
   when both changed in between; its status line does not show their raw levels. The exact reference
   of the encoder fitted is still to be told.
+- Wide screens, ringing and off view: at a height of 600 the texts other than the time take the
+  embedded size below; the banner is tight between the date and the end of the snooze at 800×480;
+  the wake animation with a cover is not measured on a board.
+- `docs/hardware/controls.md:134-135`, limits of the knob: "A step lost in a fast turn, or a turn
+  back between two detents, shifts the step of the pair that gives the notch, until the next change
+  of direction at a detent" (with SQ-178).
+- `src/bridge/core/src/panel.rs:14,72`: the comments on the steps of one detent do not match the
+  encoder fitted.
+- Knob: no test for the passage of its two settings to the counter, nor for its reset at a reopening
+  (`src/app/crates/melosik/src/hardware.rs:333`).
+- Wide Now playing: the cover has 3.9 times the pixels of the square one, its cost and the slide are
+  not measured on a wide board; album and time texts are weak on a light cover at 800×480.
+- `melosik-capture` keeps one window for all scenes: the step of a spinner in a capture changes when
+  a scene is added before it.
+- Wide lists: Browse home and the results of a search do not put their scroll back after a change of
+  size; the place kept for the level above is in pixels; the network banner covers the last rows.
+- Wide settings: the low battery banner covers the last row at the left until it is touched, and the
+  theme row of Night; the text of a licence stops at half the width; a change of size under a
+  sub-page does not convert the place kept for Settings.
+- Wide menu: its opening is not measured on a wide board, the target is 100 ms per frame at most.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

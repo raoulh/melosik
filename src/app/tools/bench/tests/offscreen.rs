@@ -91,8 +91,8 @@ fn capture_writes_a_png_of_the_requested_size() {
 }
 
 #[test]
-fn tick_and_slide_run_to_their_end_at_a_wide_size() {
-    for scene in ["tick", "slide"] {
+fn the_scenes_with_a_wide_form_run_to_their_end_at_a_wide_size() {
+    for scene in ["tick", "slide", "open"] {
         let csv = temp_path(&format!("wide-{scene}.csv"));
         let status = Command::new(env!("CARGO_BIN_EXE_melosik-bench"))
             .args(["--backend", "offscreen", "--scene", scene])

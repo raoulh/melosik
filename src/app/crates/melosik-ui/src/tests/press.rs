@@ -183,15 +183,23 @@ const SLIDING: &[&str] = &[
 ];
 
 pub(super) fn shown(name: &str) -> (AppWindow, Partial) {
+    shown_at(name, (SIDE, SIDE))
+}
+
+pub(super) fn shown_at(name: &str, (w, h): (u32, u32)) -> (AppWindow, Partial) {
     let ui = offscreen_window().unwrap();
-    show_scene(&ui, &scene_named(name), SIDE, SIDE).unwrap();
-    let screen = settled(&ui);
+    show_scene(&ui, &scene_named(name), w, h).unwrap();
+    let screen = settled_at(&ui, (w, h));
     (ui, screen)
 }
 
-/// Past the animations a screen starts when it is first drawn.
 fn settled(ui: &AppWindow) -> Partial {
-    let mut screen = Partial::new(ui, SIDE, SIDE);
+    settled_at(ui, (SIDE, SIDE))
+}
+
+/// Past the animations a screen starts when it is first drawn.
+fn settled_at(ui: &AppWindow, (w, h): (u32, u32)) -> Partial {
+    let mut screen = Partial::new(ui, w, h);
     rest_again(&mut screen);
     screen
 }

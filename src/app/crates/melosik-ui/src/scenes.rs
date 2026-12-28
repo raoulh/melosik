@@ -160,9 +160,9 @@ pub const SIZES: [(u32, u32); 5] = [
 /// Added for the pages that have a wide form.
 pub const WIDE_SIZES: [(u32, u32); 2] = [(1280, 720), (1024, 600)];
 
-/// The page drawn in its square at the wide sizes too, for all those without a wide form, and
-/// a banner over it.
-const IN_ITS_SQUARE: [&str; 2] = ["now-playing", "track-error-now"];
+/// A page without a wide form, rendered at the wide sizes too: it stands for all the others
+/// that stay in their square there.
+const IN_ITS_SQUARE: &str = "night-theme";
 
 #[derive(Clone)]
 pub struct Scene {
@@ -231,11 +231,17 @@ impl Scene {
     pub fn sizes(&self, ui: &AppWindow) -> Vec<(u32, u32)> {
         let wide = |size: &(u32, u32)| layout_for(size.0, size.1) == Layout::Wide;
         let every = SIZES.into_iter().chain(WIDE_SIZES);
+        // Its scenes start from the page the queue opens over.
+        let page = self.queue.map_or(self.page, |_| Page::Queue);
         match self.midway {
-            // The wide Clock comes and goes at once.
-            Some(transition::Midway::Power(..)) => every.filter(|s| !wide(s)).collect(),
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
-            _ if ui.invoke_has_wide(self.page) || IN_ITS_SQUARE.contains(&self.name) => {
+            // Whatever their page, a ringing alarm and a full page question take the whole screen.
+            _ if self.menu
+                || ui.invoke_has_wide(page)
+                || self.model.ringing()
+                || self.model.playlist_confirm().open
+                || self.name == IN_ITS_SQUARE =>
+            {
                 every.collect()
             }
             _ => SIZES.to_vec(),

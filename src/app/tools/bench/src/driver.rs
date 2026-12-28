@@ -15,6 +15,7 @@ use melosik_bench::{
 };
 use melosik_ui::PowerWay;
 use melosik_ui::transition::half_to_page;
+use melosik_ui::waveform::Span;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
 use slint::{
@@ -166,6 +167,7 @@ struct Geometry {
     fade: Pace,
     rise: Pace,
     slide_seconds: f32,
+    menu_seconds: f32,
     tracks: [Track; 2],
     /// Half way between the page without a background and that of the first track.
     half_page: Image,
@@ -203,6 +205,12 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
     let (fade, rise, tracks) = setup_now_playing(ui, scale, side);
     let theme = ui.global::<UiTheme>();
     ui.set_card_cover(image(98, theme.get_card_cover().round() as u32));
+    if wide {
+        ui.set_wide_cover(image(200, theme.get_pl_wide_cover().round() as u32));
+        let around = theme.get_pl_wide_x() + theme.get_gap() + 2.0 * theme.get_touch();
+        let bars = Span::of((width as f32 - around) / theme.get_pl_wave_pitch()).bars();
+        ui.set_wide_heights(levels(bars as u16, 17));
+    }
     setup_menu(ui);
     Geometry {
         side: side as f32,
@@ -214,6 +222,7 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
         fade,
         rise,
         slide_seconds: ui.global::<UiTheme>().get_slide_time() as f32 / 1000.0,
+        menu_seconds: theme.get_menu_fade_time() as f32 / 1000.0,
         half_page: half_page(&tracks[0].backdrops[1]),
         wake_seconds: theme.get_wake_time() as f32 / 1000.0,
         turn_off_seconds: theme.get_turn_off_time() as f32 / 1000.0,
@@ -240,23 +249,24 @@ fn new_bench(variant: &str) -> Res<Bench> {
     Ok(ui)
 }
 
+fn levels(bars: u16, step: u16) -> ModelRc<f32> {
+    let levels: Vec<f32> = (0..bars)
+        .map(|i| f32::from(i * step % bars) / f32::from(bars))
+        .collect();
+    ModelRc::new(VecModel::from(levels))
+}
+
 /// Loads the app's Now playing page with two tracks. Returns the pace the app gives to a fade
 /// and to a rise of the bars, and the tracks.
 fn setup_now_playing(ui: &Bench, scale: f32, side: u32) -> (Pace, Pace, [Track; 2]) {
     let theme = ui.global::<UiTheme>();
     theme.set_scale(scale);
     let cover = theme.get_pl_cover().round() as u32;
-    let heights = |step: u16| {
-        let bars: Vec<f32> = (0..WAVE_BARS)
-            .map(|i| f32::from(i * step % WAVE_BARS) / f32::from(WAVE_BARS))
-            .collect();
-        ModelRc::new(VecModel::from(bars))
-    };
     let track = |title, seed, step| Track {
         title,
         cover: image(200 + seed, cover),
         backdrops: backdrops(1 - seed, seed, side),
-        heights: heights(step),
+        heights: levels(WAVE_BARS, step),
     };
     let tracks = [
         track("Écoute en cours", 0, 17),
@@ -418,6 +428,9 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration, frame: u32
             show_backdrop(ui, &geo.tracks[0], step);
             ui.set_fade(step);
             ui.set_rise(step);
+        }
+        Scene::Open => {
+            ui.set_menu_shown(ping_pong(t.as_secs_f32(), 1.0 / geo.menu_seconds, 1.0));
         }
         Scene::Bars => {
             ui.set_fade(1.0);

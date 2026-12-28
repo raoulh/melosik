@@ -23,7 +23,12 @@ trap 'rm -rf "$t"' EXIT
 fail() { echo "FAILED: $*"; exit 1; }
 
 mkdir -p "$t/bin"
-stub() { printf '#!/bin/sh\n%s\n' "$2" >"$t/bin/$1"; chmod 755 "$t/bin/$1"; }
+# A new file: rewriting a program another process is starting fails with "Text file busy".
+stub() {
+	printf '#!/bin/sh\n%s\n' "$2" >"$t/bin/$1.new"
+	chmod 755 "$t/bin/$1.new"
+	mv "$t/bin/$1.new" "$t/bin/$1"
+}
 stub fw_printenv '[ "$1" = -n ] && cat "$STUB/env/$2" 2>/dev/null'
 stub logger 'shift 3; echo "$*" >>"$STUB/log"'
 stub sleep ':'

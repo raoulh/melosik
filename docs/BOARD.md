@@ -1105,8 +1105,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     of a page touched in the dark (8 % here, the least the panel lights at);
   - with `light_sensor.in_settings = false` the mode may be "room" while "room" is not offered:
     SQ-147 has to show something;
-  - `update_scripts`: "a deaf app is not killed 10 s after TERM" measures a duration and failed once
-    on a loaded computer.
 - Screen tests, left out of SQ-159: the guard on the list of sizes compares indices, not names
   (`every_scene_at_480x480` would run another size after a reorder of `SIZES`, green): give the
   width and the height to the macro (`melosik-ui/src/lib.rs`).
@@ -1152,6 +1150,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - at 1280×400 the keys of the header are about 49 px: the wide menu settles it;
   - the line under a row is lower than its letters in `browse.slint`; the hour of the bench is drawn
     with the fallback font.
+- Tests that may still fail or prove nothing on a loaded machine, read and not changed by SQ-162
+  (`scratch/SQ-162/notes.md`):
+  - `melosik-linux/src/gpio.rs` `a_kernel_timestamp_maps_to_the_past`: two real clocks, 10 ms apart;
+  - `melosik/src/clock/tests.rs` `an_alarm_rings_while_the_command_does_not_answer`: the real 8 s
+    limit of the command;
+  - `melosik/src/thumbs/tests.rs` `a_thumbnail_and_a_cover_wait_for_the_same_turn`: another test can
+    satisfy its wait, so it may prove nothing;
+  - the scoped log captures of `melosik-alarm/tests/clock_set.rs` and
+    `melosik-net/tests/slimproto.rs`.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

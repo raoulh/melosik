@@ -303,6 +303,27 @@ fn the_banner_of_the_wide_clock_opens_the_network() {
 }
 
 #[test]
+fn the_banner_of_a_track_error_closes_where_it_is_drawn() {
+    for size in WIDE {
+        for name in ["track-error-clock", "track-error-now"] {
+            for x in [28.0, 692.0] {
+                let screen = Screen::named(name, size);
+                assert!(screen.ui.get_track_error().open, "{name} {size:?}");
+                let before = screen.found();
+                screen.tap_in_square((x, 616.0));
+                assert!(!screen.ui.get_track_error().open, "{name} {size:?} {x}");
+                assert_eq!(screen.found(), before, "{name} {size:?} {x}");
+            }
+            for x in [16.0, 704.0] {
+                let screen = Screen::named(name, size);
+                screen.tap_in_square((x, 616.0));
+                assert!(screen.ui.get_track_error().open, "{name} {size:?} {x}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
     for size in WIDE {
         for (name, page, menu) in [

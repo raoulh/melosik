@@ -310,6 +310,20 @@ mod tests {
     }
 
     #[test]
+    fn it_stays_when_the_track_starts_then_stops_within_its_time() {
+        let model = model(
+            Lang::En,
+            &[
+                (0, told(Stop, 0, "Teardrop")),
+                (10, error("Angel")),
+                (11, told(Play, 1, "Angel")),
+                (12, told(Stop, 1, "Angel")),
+            ],
+        );
+        assert_eq!(shown(&model, S(7200)), angel());
+    }
+
+    #[test]
     fn a_stream_that_changes_its_title_is_still_the_same_track() {
         let mut model = model(
             Lang::En,

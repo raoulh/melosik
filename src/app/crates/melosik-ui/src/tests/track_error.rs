@@ -172,11 +172,11 @@ fn it_goes_at_its_deadline_while_the_music_goes_on() {
 #[test]
 fn a_long_title_stays_in_the_banner_at_every_size() {
     let ui = offscreen_window().unwrap();
-    for name in ["now-playing", "now-playing-fr"] {
+    for name in ["now-playing", "now-playing-fr", "clock-day"] {
         let bare = scene_named(name);
         let mut long = scene_named(name);
         long.model.apply(&error(&"Larghetto ".repeat(20)), long.at);
-        for (width, height) in SIZES {
+        for (width, height) in SIZES.into_iter().chain(scenes::WIDE_SIZES) {
             show_scene(&ui, &bare, width, height).unwrap();
             let before = render_capture(&ui, width, height).unwrap().pixels;
             show_scene(&ui, &long, width, height).unwrap();

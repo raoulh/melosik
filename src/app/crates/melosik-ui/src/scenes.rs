@@ -157,8 +157,9 @@ pub const SIZES: [(u32, u32); 5] = [
 /// Added for the pages that have a wide form.
 pub const WIDE_SIZES: [(u32, u32); 2] = [(1280, 720), (1024, 600)];
 
-/// The page drawn in its square at the wide sizes too, for all those without a wide form.
-const IN_ITS_SQUARE: &str = "now-playing";
+/// The page drawn in its square at the wide sizes too, for all those without a wide form, and
+/// a banner over it.
+const IN_ITS_SQUARE: [&str; 2] = ["now-playing", "track-error-now"];
 
 #[derive(Clone)]
 pub struct Scene {
@@ -231,7 +232,9 @@ impl Scene {
             // The wide Clock comes and goes at once.
             Some(transition::Midway::Power(..)) => every.filter(|s| !wide(s)).collect(),
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
-            _ if ui.invoke_has_wide(self.page) || self.name == IN_ITS_SQUARE => every.collect(),
+            _ if ui.invoke_has_wide(self.page) || IN_ITS_SQUARE.contains(&self.name) => {
+                every.collect()
+            }
             _ => SIZES.to_vec(),
         }
     }

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::{MenuOf, OpenedKind};
+use crate::{MenuOf, OpenedKind, SearchCategory, Words};
 
 /// What the UI asks of LMS. Every command targets the local player: none carries a player id.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,9 +39,14 @@ pub enum LmsAction {
     /// Runs an action of a menu entry; `input` fills the entry's text input, if any.
     Menu {
         command: MenuCommand,
-        input: Option<String>,
+        input: Option<Words>,
         start: u32,
         count: u32,
+    },
+    /// How many entries of the library match.
+    Found {
+        category: SearchCategory,
+        words: Words,
     },
     /// The menu of an item, bounded to its first page.
     ItemMenu(MenuOf),

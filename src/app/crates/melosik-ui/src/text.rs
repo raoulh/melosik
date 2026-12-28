@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use melosik_core::{AlarmDay, IdleDelay, Language, RingSound, ServerAddress};
+use melosik_core::{AlarmDay, IdleDelay, Language, RingSound, SearchDay, ServerAddress};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
@@ -1079,6 +1079,22 @@ impl Lang {
         }
     }
 
+    /// Beside a recent search. Nothing for today: no screen shows a word for it.
+    pub fn search_day(self, day: SearchDay) -> String {
+        match day {
+            SearchDay::Today => String::new(),
+            SearchDay::Yesterday => match self {
+                Lang::En => "Yesterday".into(),
+                Lang::Fr => "Hier".into(),
+            },
+            SearchDay::Weekday(weekday) => self.weekday(weekday).into(),
+            SearchDay::Date { day, month } => match self {
+                Lang::En => format!("{day} {}", self.month(month)),
+                Lang::Fr => format!("{day} {}", self.month(month).to_lowercase()),
+            },
+        }
+    }
+
     fn weekday(self, weekday: u8) -> &'static str {
         const EN: [&str; 7] = [
             "Monday",
@@ -1253,6 +1269,29 @@ mod tests {
         assert_eq!(Lang::En.tracks_playing(13, hour), "13 tracks · 1 h 14");
         assert_eq!(Lang::Fr.tracks_playing(13, hour), "13 titres · 1 h 14");
         assert_eq!(Lang::En.tracks_playing(1, None), "1 track");
+    }
+
+    #[test]
+    fn a_past_search_says_its_day_unless_it_is_today() {
+        for (day, en, fr) in [
+            (SearchDay::Today, "", ""),
+            (SearchDay::Yesterday, "Yesterday", "Hier"),
+            (SearchDay::Weekday(0), "Monday", "Lundi"),
+            (SearchDay::Weekday(6), "Sunday", "Dimanche"),
+            (
+                SearchDay::Date { day: 2, month: 11 },
+                "2 November",
+                "2 novembre",
+            ),
+            (
+                SearchDay::Date { day: 1, month: 1 },
+                "1 January",
+                "1 janvier",
+            ),
+        ] {
+            assert_eq!(Lang::En.search_day(day), en);
+            assert_eq!(Lang::Fr.search_day(day), fr);
+        }
     }
 
     const LABELS: &[Label] = &[

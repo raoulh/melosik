@@ -7,7 +7,7 @@ use std::time::Duration;
 use melosik_alarm::{Accepted, AlarmInput, LocalAlarm};
 use melosik_core::{
     ActionKind, AlarmSpec, HalEvent, ItemEntry, ItemMenuRequests, Lane, MENU_PAGE, MenuCommand,
-    MenuItem, MenuOf, MenuPage, OpenedKind, Track, UiCommand, WaveformKey,
+    MenuItem, MenuOf, MenuPage, OpenedKind, SearchCategory, Track, UiCommand, WaveformKey, Words,
 };
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, WaveformCache};
@@ -2343,12 +2343,16 @@ async fn a_request_that_waited_past_the_timeout_is_answered_expired_unsent() {
 }
 
 fn item_menu(seq: u64) -> ToLms {
+    menu_of(seq, 7)
+}
+
+fn menu_of(seq: u64, track: i64) -> ToLms {
     let request = LmsRequest {
         ticket: Ticket {
             lane: Lane::ItemMenu,
             seq,
         },
-        action: LmsAction::ItemMenu(MenuOf::Queued { track: 7, index: 0 }),
+        action: LmsAction::ItemMenu(MenuOf::Queued { track, index: 0 }),
     };
     ToLms::Perform(request, tokio::time::Instant::now())
 }
@@ -2385,6 +2389,7 @@ async fn a_menu_holds_up_no_key_and_dropped_takes_no_other_command_with_it() {
             lms.gate.add_permits(100);
             settle().await;
             assert_eq!(answered(&posted)[1..], [(Lane::Transport, 1, true)]);
+            assert_eq!(lms.commands("trackinfo").len(), 1, "the same item");
 
             // One that LMS refuses is answered, one the session leaves behind too.
             lms.refuse(Some("trackinfo"));
@@ -2399,6 +2404,91 @@ async fn a_menu_holds_up_no_key_and_dropped_takes_no_other_command_with_it() {
             assert_eq!(answered(&posted)[3..], [(Lane::ItemMenu, 4, false)]);
         })
         .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_item_menus_are_never_asked_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (tell, dropped) = watch::channel(Dropped::default());
+    screen.commands = screen.commands.dropping(dropped);
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            tokio::task::spawn_local(async move { session(rpc, state, &mut screen).await });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            lms.hold("trackinfo");
+            commands.send(menu_of(1, 7)).await.unwrap();
+            commands.send(menu_of(2, 8)).await.unwrap();
+            settle().await;
+            assert_eq!(answered(&posted), [(Lane::ItemMenu, 1, false)]);
+            // Longer than a command waits to be sent: its turn comes all the same.
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            assert_eq!(lms.commands("trackinfo").len(), 1);
+            lms.release();
+            settle().await;
+            assert_eq!(answered(&posted)[1..], [(Lane::ItemMenu, 2, true)]);
+            let sent = lms.commands("trackinfo");
+            assert_eq!(sent.len(), 2);
+            assert!(sent[1].contains(&"track_id:8".to_owned()), "{sent:?}");
+
+            // The sheet of a waiting item is left: LMS is never asked for it.
+            lms.hold("trackinfo");
+            commands.send(menu_of(3, 7)).await.unwrap();
+            commands.send(menu_of(4, 8)).await.unwrap();
+            settle().await;
+            tell.send_replace(Dropped::from([(Lane::ItemMenu, 4)]));
+            settle().await;
+            lms.release();
+            settle().await;
+            assert_eq!(answered(&posted)[2..], [(Lane::ItemMenu, 3, false)]);
+            assert_eq!(lms.commands("trackinfo").len(), 3);
+        })
+        .await;
+}
+
+#[test]
+fn what_a_person_typed_is_not_in_the_log() {
+    let typed = "zyx";
+    let command = MenuCommand {
+        cmd: vec!["browselibrary".into(), "items".into()],
+        params: vec![("search".into(), typed.into())],
+        paged: true,
+        next_window: None,
+    };
+    let menu = |input: Option<Words>| LmsAction::Menu {
+        command: command.clone(),
+        input,
+        start: 0,
+        count: 1,
+    };
+    for (action, expected) in [
+        (menu(Some(typed.into())), "Menu browselibrary"),
+        (LmsAction::PlayShuffled(command.clone()), "PlayShuffled"),
+        (
+            LmsAction::QueueSave {
+                name: typed.into(),
+                replace: false,
+            },
+            "QueueSave",
+        ),
+        (LmsAction::Rename(typed.into()), "Rename"),
+        (LmsAction::Pause, "Pause"),
+    ] {
+        assert_eq!(logged(&action), expected);
+    }
+    let found = LmsAction::Found {
+        category: SearchCategory::Albums,
+        words: typed.into(),
+    };
+    let found = logged(&found);
+    assert!(
+        found.starts_with("Found") && !found.contains(typed),
+        "{found}"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -2541,6 +2631,14 @@ async fn a_page_left_before_it_is_sent_never_is_and_a_command_of_its_screen_stay
             for asked in [
                 ask(1, LmsAction::Pause),
                 page(Lane::Browse, 1, menu(false)),
+                page(
+                    Lane::Browse,
+                    2,
+                    LmsAction::Found {
+                        category: SearchCategory::Albums,
+                        words: "jazz".into(),
+                    },
+                ),
                 page(Lane::Browse, 2, menu(true)),
                 page(Lane::Pick, 1, root.clone()),
                 page(Lane::Queue, 1, queue),

@@ -1913,6 +1913,33 @@ mod tests {
     }
 
     #[test]
+    fn sizes_between_the_off_view_and_the_clock_have_their_glyphs() {
+        for (font, family, expected) in [
+            (
+                &crate::fonts::OFF_230,
+                "Cantarell Off 230",
+                [127, 153, 230, 345],
+            ),
+            (
+                &crate::fonts::OFF_220,
+                "Cantarell Off 220",
+                [122, 146, 220, 330],
+            ),
+            (
+                &crate::fonts::OFF_210,
+                "Cantarell Off 210",
+                [116, 140, 210, 315],
+            ),
+        ] {
+            let map = font.character_map.as_slice();
+            assert_eq!(map.iter().collect::<String>(), "0123456789:\u{2026}");
+            assert_eq!(font.family_name.as_slice(), family.as_bytes());
+            let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+            assert_eq!(sizes, expected);
+        }
+    }
+
+    #[test]
     fn digits_and_colon_sizes_have_their_glyphs() {
         for (font, family, chars, expected) in [
             (

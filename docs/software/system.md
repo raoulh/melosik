@@ -222,14 +222,19 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
   event. So every other round the supervisor, while a network is joined, asks the Wi-Fi default
   gateway with `arping` (2 s; each command of the probe is cut after 3 s):
   - a probe fails when the gateway is silent and no neighbour of `wlan0` is `REACHABLE`; three
-    failures in a row, about 30 s, ask `wpa_cli reassociate`;
-  - a gateway that never answered on the network joined is no proof: some ignore such requests;
-    what was learned goes with another network;
+    failures in a row ask `wpa_cli reassociate`. That takes 30 to 90 s: a neighbour, the gateway
+    included, stays `REACHABLE` for a while after its last exchange;
+  - a gateway that never answered is no proof: some ignore such requests. The proof holds for
+    one address on one network;
+  - without a default route through `wlan0`, the probe fails once a gateway has answered on the
+    network joined: the DHCP client drops the route with the address when a renewal gets no
+    reply. Before any answer nothing is probed;
   - the next attempt waits 1 min, then twice as long each time, 10 min at most; an answer of
     the gateway starts over;
-  - without a default route through `wlan0` nothing is probed;
   - the log tells the first attempt of a series, then the answer that ends it with how long the
-    silence lasted.
+    silence lasted;
+  - a router that is off behind a separate access point cannot be told from a mute chip: the
+    network is joined again, and the address can be lost until the router is back.
 - Nothing restarts the supervisor. Without it Wi-Fi goes on, but a program that ends is not
   started again until the next boot or `/etc/init.d/S41wifi start`, which first stops what the
   dead supervisor left.

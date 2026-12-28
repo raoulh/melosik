@@ -33,6 +33,7 @@ start_events() {
 
 # In the background: a signal ends the wait at once, not only when the program has.
 ask() {
+	[ -z "$stopping" ] || return 1
 	"$@" >"$ANSWER" 2>/dev/null &
 	asking=$!
 	wait $asking
@@ -53,9 +54,7 @@ forget() {
 	next=0
 }
 
-# A link can stay joined while nothing sent leaves the chip any more. Only a gateway that has
-# answered on this network counts as proof, and any reachable neighbour as the link working.
-probe() {
+read_status() {
 	ask timeout 3 wpa_cli -i "$IF" status || return
 	state=
 	ssid=
@@ -65,8 +64,20 @@ probe() {
 			ssid=*) ssid=${line#*=} ;;
 		esac
 	done <"$ANSWER"
+}
+# The link did not fail this time. A series of attempts keeps its start, for the log.
+lull() {
+	fails=0
+	[ -n "$asked" ] || since=
+}
+
+# A link can stay joined while nothing sent leaves the chip any more. Only a gateway that has
+# answered on this network counts as proof, and any reachable neighbour as the link working.
+# The DHCP client drops the default route once its lease fails: after a proof, that is a failure.
+probe() {
+	read_status || return
 	if [ "$state" != COMPLETED ]; then
-		fails=0
+		lull
 		return
 	fi
 	if [ "$ssid" != "$network" ]; then
@@ -74,37 +85,45 @@ probe() {
 		forget
 	fi
 
-	ask ip route show || return
+	ask timeout 3 ip route show || return
 	gateway=
 	while read -r to via address dev name _; do
 		[ "$to $via $dev $name" != "default via dev $IF" ] || gateway=$address
 	done <"$ANSWER"
-	[ -n "$gateway" ] || return
-	if ask timeout 3 arping -q -f -c 2 -w 2 -I "$IF" "$gateway"; then
-		if [ -n "$asked" ]; then
-			uptime_now
-			log "the gateway answers again after $((now - since)) s"
+	if [ -n "$gateway" ]; then
+		if ask timeout 3 arping -q -f -c 2 -w 2 -I "$IF" "$gateway"; then
+			if [ -n "$asked" ]; then
+				uptime_now
+				log "the gateway answers again after $((now - since)) s"
+			fi
+			forget
+			answered=$gateway
+			return
 		fi
-		forget
-		answered=1
-		return
-	fi
-	[ -z "$stopping" ] && [ -n "$answered" ] || return
+		[ -z "$stopping" ] || return
+		# Another gateway is no proof of anything until it answers.
+		if [ "$gateway" != "$answered" ]; then
+			forget
+			return
+		fi
 
-	ask ip neigh show dev "$IF" || return
-	while read -r line; do
-		case $line in
-			*" REACHABLE"*)
-				fails=0
-				[ -n "$asked" ] || since=
-				return
-				;;
-		esac
-	done <"$ANSWER"
+		ask timeout 3 ip neigh show dev "$IF" || return
+		while read -r line; do
+			case $line in
+				*" REACHABLE"*)
+					lull
+					return
+					;;
+			esac
+		done <"$ANSWER"
+	fi
+	[ -n "$answered" ] || return
 	fails=$((fails + 1))
 	uptime_now
 	[ -n "$since" ] || since=$now
 	[ $fails -ge 3 ] && [ "$now" -ge "$next" ] || return
+	# The network may have been changed while the gateway was asked.
+	read_status && [ "$state" = COMPLETED ] && [ "$ssid" = "$network" ] || return
 	[ -n "$asked" ] || log "the gateway is silent, joining the network again"
 	asked=1
 	fails=0

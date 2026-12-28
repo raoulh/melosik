@@ -13,6 +13,13 @@ if [ $# -eq 0 ]; then
 	exit 0
 fi
 shell=$1
+# The first lines written below would name nothing, and another shell would run the scripts.
+command -v "${shell%% *}" >/dev/null || { echo "no $shell to test under" >&2; exit 1; }
+# One run at a time: S41wifi kills every process named wifi-dhcp, another run's included.
+if command -v flock >/dev/null; then
+	exec 9>"${TMPDIR:-/tmp}/test_wifi_supervise.lock"
+	flock 9
+fi
 
 here=$(cd "$(dirname "$0")" && pwd)
 overlay=$here/../board/pico-ultra-w/rootfs-overlay
@@ -104,6 +111,16 @@ END
 stub "$t/usr/libexec/melosik/wifi-dhcp" <<'END'
 #!/bin/sh
 echo "$2" >>"$T/dhcp"
+# No client is left running, so that each round calls; the second call for a network hangs.
+if [ -e "$T/dhcp-second" ]; then
+	if [ "$2" = CONNECTED ] && [ -e "$T/called" ]; then
+		: >"$T/all/$$"
+		: >"$T/hang-begin"
+		while [ -e "$T/dhcp-second" ]; do /bin/sleep 0.05; done
+	fi
+	[ "$2" != CONNECTED ] || : >"$T/called"
+	exit 0
+fi
 if [ -e "$T/dhcp-slow" ] && [ "$2" = CONNECTED ]; then
 	: >"$T/slow-begin"
 	/bin/sleep 1
@@ -131,18 +148,29 @@ END
 stub "$t/bin/ip" <<'END'
 #!/bin/sh
 case $* in
-	'route show') cat "$T/routes" ;;
+	# Once per probe of a network joined.
+	'route show')
+		echo >>"$T/looks"
+		cat "$T/routes"
+		;;
 	'neigh show dev wlan0') cat "$T/neigh" ;;
 	*) echo "unexpected: ip $*" >>"$T/log" ;;
 esac
 END
-# The gateway: silent while `silent` exists, or for as many probes as `failing` says.
+# The gateway: 192.0.2.2 never answers; 192.0.2.1 is silent while `silent` exists, or for as many probes as `failing` says.
 stub "$t/bin/arping" <<'END'
 #!/bin/sh
-[ "$*" = "-q -f -c 2 -w 2 -I wlan0 192.0.2.1" ] || {
-	echo "unexpected: arping $*" >>"$T/log"
-	exit 1
-}
+case $* in
+	'-q -f -c 2 -w 2 -I wlan0 192.0.2.1') ;;
+	'-q -f -c 2 -w 2 -I wlan0 192.0.2.2')
+		echo silent >>"$T/probes"
+		exit 1
+		;;
+	*)
+		echo "unexpected: arping $*" >>"$T/log"
+		exit 1
+		;;
+esac
 if [ -e "$T/arping-hangs" ]; then
 	: >"$T/all/$$"
 	echo hang >>"$T/probes"
@@ -152,6 +180,15 @@ left=$(cat "$T/failing" 2>/dev/null || echo 0)
 if [ -e "$T/silent" ] || [ "$left" -gt 0 ]; then
 	[ "$left" -eq 0 ] || echo $((left - 1)) >"$T/failing"
 	echo silent >>"$T/probes"
+	# The app changes network while the gateway is being asked, at the probe counted down to.
+	if [ -e "$T/change" ]; then
+		change=$(($(cat "$T/change") - 1))
+		echo $change >"$T/change"
+		if [ $change -eq 0 ]; then
+			printf 'wpa_state=COMPLETED\nssid=Changed\n' >"$T/status.change"
+			mv "$T/status.change" "$T/status"
+		fi
+	fi
 	exit 1
 fi
 echo answered >>"$T/probes"
@@ -160,6 +197,7 @@ END
 : >"$t/neigh"
 : >"$t/probes"
 : >"$t/asks"
+: >"$t/looks"
 # Run by their first line, as on the board: S41wifi knows them by the name this gives. The line
 # has to name the shell under test.
 args=
@@ -170,7 +208,8 @@ for f in etc/init.d/S41wifi usr/libexec/melosik/wifi-supervise; do
 done
 
 export T="$t" MELOSIK_ROOT="$t" PATH="$t/bin:$PATH"
-wifi() { "$t/etc/init.d/S41wifi" "$1"; }
+# Without the lock: a program left behind would hold it for good.
+wifi() { "$t/etc/init.d/S41wifi" "$1" 9>&-; }
 await() {
 	i=0
 	while ! "$@"; do
@@ -278,7 +317,9 @@ reset
 other=$!
 : >"$t/all/$other"
 for p in $running; do echo "$other" >"$t/run/$p.pid"; done
+: >"$t/run/wifi-probe.wlan0"
 wifi stop
+[ ! -e "$t/run/wifi-probe.wlan0" ] || fail "answer of a dead supervisor left"
 ! dead "$other" || fail "stop killed another program"
 for p in $running; do [ ! -e "$t/run/$p.pid" ] || fail "$p.pid of another program left"; done
 echo "$other" >"$t/run/melosik-wifi.pid"
@@ -409,7 +450,7 @@ put() {
 at_uptime() { put proc/uptime "$1.00 0.00"; }
 join() { put status "$(printf 'wpa_state=%s\nssid=%s' "$1" "$2")"; }
 # Waits until $1 more probes have been made and acted on.
-rounds() { await at_least probes . $(($(count probes .) + $1 + 1)) || fail "no more probes"; }
+rounds() { await at_least looks '' $(($(count looks '') + $1 + 1)) || fail "no more probes"; }
 asked() { [ "$(count asks .)" = "$1" ] || fail "$2: $(count asks .) attempts, not $1"; }
 # The attempt number $2 comes at the uptime $1, not a second earlier.
 attempt_at() {
@@ -450,8 +491,11 @@ await at_least asks . 1 || fail "no attempt after failures"
 rounds 5
 asked 1 "uptime standing"
 [ "$(cat "$t/asks")" = 3 ] || fail "asked after $(cat "$t/asks") failures"
+# The DHCP client gave up its lease: no route left, and the same delays.
+put routes "$wired_route"
 attempt_at 160 2
 attempt_at 280 3
+put routes "$(printf '%s\n%s' "$wired_route" "$wlan_route")"
 attempt_at 520 4
 attempt_at 1000 5
 attempt_at 1600 6
@@ -495,13 +539,35 @@ join COMPLETED Elsewhere
 rounds 6
 asked 11 "another network"
 [ "$(count log Home)$(count log Elsewhere)" = 00 ] || fail "a network name in the log"
+link_only="192.0.2.0/24 dev wlan0 scope link src 192.0.2.7"
+put routes "$(printf '%s\n%s' "$wired_route" "$link_only")"
+quiet "no gateway on wlan0"
+rounds 6
+asked 11 "no route and no proof"
+put routes "$wlan_route"
 
+# The same network name with another gateway, which never answered.
 rm "$t/silent"
 join COMPLETED Home
 rounds 1
-put routes "$(printf '%s\n%s' "$wired_route" "192.0.2.0/24 dev wlan0 scope link src 192.0.2.7")"
-quiet "no gateway on wlan0"
+put routes "default via 192.0.2.2 dev wlan0"
+rounds 6
+asked 11 "another gateway"
+put routes "$link_only"
+rounds 6
+asked 11 "proof of another gateway kept"
 put routes "$wlan_route"
+rounds 1
+
+# The third failure in a row finds the network changed: nothing is asked of the new one.
+put change 3
+: >"$t/silent"
+await grep -qx 0 "$t/change" || fail "network not changed during a probe"
+rounds 3
+asked 11 "network changed during a probe"
+rm "$t/silent" "$t/change"
+join COMPLETED Home
+rounds 1
 
 : >"$t/arping-hangs"
 await at_least probes hang 1 || fail "no probe"
@@ -522,6 +588,21 @@ none_left
 rm "$t/arping-hangs" "$t/uncut"
 : >"$t/routes"
 join COMPLETED Home
+
+# A stop while the supervisor waits for wifi-dhcp, at a round that probes: no probe follows.
+put routes "$wlan_route"
+: >"$t/probes"
+: >"$t/looks"
+: >"$t/dhcp-second"
+rm -f "$t/called" "$t/hang-begin"
+: >"$t/quick"
+wifi start
+await test -e "$t/hang-begin" || fail "wifi-dhcp not called twice"
+wifi stop
+[ "$(count probes .)$(count looks '')" = 00 ] || fail "probed after stop"
+rm "$t/dhcp-second" "$t/quick"
+none_left
+: >"$t/routes"
 echo 0.1 >"$t/tick"
 
 # With the real wifi-dhcp: a daemon that ends just after a renewal, then the network again.

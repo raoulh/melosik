@@ -1,0 +1,28 @@
+#!/bin/sh
+# Keeps the last logs on /data: a new file at each start, the log ring copied into it every ten
+# minutes and at a clean stop. Numbered to stop before the log daemons and before /data goes.
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+KEEP=$ROOT/usr/libexec/melosik/log-keep
+PID=$ROOT/run/log-keep.pid
+
+running() { start-stop-daemon -K -q -t -p "$PID" -n log-keep; }
+
+case "$1" in
+	start)
+		if running; then
+			echo "S03logs: already running"
+			exit 0
+		fi
+		"$KEEP" rotate
+		"$KEEP" run </dev/null >/dev/null 2>&1 &
+		echo $! >"$PID"
+		;;
+	stop)
+		start-stop-daemon -K -q -p "$PID" -n log-keep
+		rm -f "$PID"
+		# Waits, on the lock, for a copy in progress.
+		"$KEEP" save
+		;;
+	*) echo "usage: $0 start|stop"; exit 1 ;;
+esac

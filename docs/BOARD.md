@@ -39,7 +39,7 @@ task file goes to `archive/tasks/`.
 | [SQ-66](tasks/SQ-66.md) | UI: ringing alarm screen | merged (PR #32) | SQ-61 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-66/notes.md` (steps 1 to 16) |
 | [SQ-67](tasks/SQ-67.md) | UI: Alarms list | merged (PR #33) | SQ-61, SQ-66 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: steps 1 to 12 in `scratch/SQ-67/notes.md` and the 11 board checks in the task file |
 | [SQ-68](tasks/SQ-68.md) | UI: alarm editor | merged (PR #35) | SQ-67 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: steps 1 to 8 in `scratch/SQ-68/notes.md` and the 9 board checks in the task file |
-| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
+| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell); the light sensor is wired as in SQ-172 |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | merged (PR #37) | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-5/notes.md`; USB-C unplugged, board on its 5 V pins |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: the board of SQ-100 plays at 48 and 44.1 kHz (2026-12-24, SQ-117); left: the listening and latency steps of `src/bridge/README.md` and the board checks in the task file |
 | [SQ-101](tasks/SQ-101.md) | Bridge: booster, enable and mute lines driven as the Linux driver does | merged (PR #61) | SQ-71 | implementer | reviewer, embedded-reviewer | ⏸ | human: first power-up done on 2026-12-24; left: the levels of the lines on the header, steps 5 to 11 of `scratch/SQ-101/notes.md` |
@@ -55,7 +55,7 @@ task file goes to `archive/tasks/`.
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: these parts are replaced by the Hublot form (SQ-110); measurements only, `docs/hardware/enclosure-a.md` (To be measured on receipt) |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 12 W with the filter running, 3.8 W without it |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
-| [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; BH1750 light sensor boards received on 2026-12-28 (VCC, GND, SCL, SDA, ADDR), their size asked for the enclosure |
+| [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; BH1750 light sensor boards received on 2026-12-28 and measured (SQ-172) |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
 | [SQ-82](tasks/SQ-82.md) | UI: Settings screen, settings file, language | merged (PR #53) | SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 17 steps of `scratch/SQ-82/notes.md` on the board |
 | [SQ-83](tasks/SQ-83.md) | Alarm volume: one alarm and the default | merged (PR #57) | SQ-78, SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-83/notes.md` on the board |
@@ -107,7 +107,9 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-151](tasks/SQ-151.md) | The wide layout, first page: the Clock | merged (PR #138) | SQ-136, SQ-145 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the app in a 1024×600 window on a PC, short version of `scratch/SQ-151/notes.md` |
+| [SQ-173](tasks/SQ-173.md) | The board follows its cable and keeps its last logs | merged (PR #141) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-173/notes.md` on the board, from the serial console |
+| [SQ-172](tasks/SQ-172.md) | Light sensor: the real board in the printed slot, and its wiring | merged (PR #140) | — | hw-designer | hw-reviewer | ⏸ | human: dry fit of the bare board, then `scratch/SQ-172/montage-capteur.md` once the discharge is over; then the light read on the board |
+| [SQ-167](tasks/SQ-167.md) | A Wi-Fi that no longer sends recovers by itself | merged (PR #139) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-167/notes.md` on the board, from the serial console |
 | [SQ-170](tasks/SQ-170.md) | Speaker ring: a whole wall around the screw heads | merged (PR #136) | — | hw-designer | hw-reviewer | ⏸ | human: print the ring, white dot under the magnets, judge the wall and the marks (`scratch/SQ-170/notes.md`) |
 | [SQ-145](tasks/SQ-145.md) | The off view turns into the Clock, and back | merged (PR #134) | SQ-144, SQ-136, SQ-148 | implementer | reviewer, embedded-reviewer | ⏸ | human: smoothness of the wake on the board, steps of `scratch/SQ-145/notes.md` |
 | [SQ-142](tasks/SQ-142.md) | The Date and time pages: zone, network time, setting the clock | merged (PR #133) | SQ-139, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: the pages on the board with the real clock command, steps of `scratch/SQ-142/notes.md` |
@@ -171,7 +173,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 
 - Enclosure model, left out of SQ-10 (reviews in `scratch/SQ-10/`):
   - no air outlet at the top of the electronics compartment;
-  - the fixing of the light sensor and the cover of its window are still to design;
   - `check_screws` misses a sideways shift of 1.5 mm or less and a hole that is too deep;
     `check_seats` only checks minimum plays (`hw/cad/check.py`);
   - the heights of the 40-wire ribbon are typed in `plan.py`, not computed from `dims.py`;
@@ -1174,12 +1175,27 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   and `bin/test` cannot run a single `lms_bench` test (`scratch/SQ-166/progress.md`).
 - Queue test of the LMS bench, nits of SQ-166 (`scratch/SQ-166/review-code-1-a2ce776.md`): a replay
   that succeeds stays unseen, the loop can last two minutes, the failure stays unexplained.
+- Wi-Fi recovery, left out of SQ-167: no host test of the `ignore_routes_with_linkdown` line of
+  `S40network`; the row "Wi-Fi connected, signal good" of the settings says nothing of whether data
+  passes; a router off behind a separate access point is taken for a silent chip.
 - Date and time pages, nits of SQ-165 (`scratch/SQ-165/review-code-1-e45845c.md`): unreadable zone folders
   keep an empty list until a restart, no test closes then reopens a page during a slow command, nor
   presses a key under the open menu.
 - Wide layout: the background of the Clock is the image of the square stretched at every frame of a
   slide and of a cover fade; its cost is to be measured on a board with a wide screen.
 - `bin/README.md:64`: the list of the sizes of the captures does not name the wide ones.
+- Light sensor: `dark_lux` 2.0 and `bright_lux` 200 are starting values, to be set from readings on
+  the board; the thickness of the bare board and the diameter of its wires are to be measured.
+- Light sensor: no check keeps the sanding strip clear of the stop, the lips and the walls
+  (`hw/cad/check_controls.py`).
+- Light sensor: whether the gauge has its own GND wire on the header is to be read on a photo; no
+  answer is written for a gauge wire on 3V3 nor for a lone GND shared with the 5 V return.
+- Light sensor: a slot 2.95 mm high for the next print of the body waits for the human's choice.
+- Wired link and kept logs, left out of SQ-173: `resolv.conf` is written by the `default.script` of
+  Buildroot in place and without a lock, by two DHCP clients; a DHCP client that ends by itself
+  waits for the next plug; `bin/README.md:72` does not list the two new tests;
+  `test_supervise.sh:111-121` may miss a subshell that ends before its environment is read (rare
+  random red). To see on the board: `deconfig` leaves `eth0` up.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

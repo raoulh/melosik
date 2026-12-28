@@ -35,9 +35,11 @@ ok() { echo "ok: $1"; }
 
 mkdir -p "$t/bin" "$t/bb" "$t/run" "$t/sbin" "$t/etc/init.d" "$etc" "$zones/Europe" "$zones/Etc" \
 	"$zones/America/Argentina" "$zones/posix"
+# A new file: rewriting a program another process is starting fails with "Text file busy".
 stub() {
-	cat >"$t/$1"
-	chmod +x "$t/$1"
+	cat >"$t/$1.new"
+	chmod +x "$t/$1.new"
+	mv "$t/$1.new" "$t/$1"
 }
 
 for z in Europe/Paris Etc/UTC Etc/GMT+1 Etc/GMT-14 America/Argentina/Buenos_Aires posix/Rome; do

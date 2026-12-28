@@ -1,7 +1,7 @@
 """Space taken by the bought parts, at full travel, from the dimensions of dims.py.
 
-The jack and the panel switch have no published size: theirs are assumed. The light sensor board is
-drawn without the place of its chip on it, not published either.
+The jack and the panel switch have no published size: theirs are assumed. The places of the parts on
+the light sensor board come from photos.
 """
 
 from functools import partial
@@ -11,7 +11,7 @@ from build123d import Axis, Circle, FilletPolyline, Part, Plane, Pos, Rectangle,
 import controls
 import front
 import snooze
-from fixings import FLOOR, light_roof
+from fixings import FLOOR, light_seat
 from params import *
 from shapes import (around_speaker, box, cyl_x, cyl_y, cyl_z, face_box, face_cyl, in_block, panel, panel_box,
                     panel_cyl)
@@ -263,7 +263,27 @@ def button_wires():
     path = FilletPolyline((x, y, plug.max.Z), (x, y, z), (x, w["y0"], z), radius=w["bend"])
     # Six wires fit in a circle three wires across, as seven would.
     bundle = sweep(Plane(path @ 0, z_dir=path % 0) * Circle(1.5 * w["d"]), path)
-    return bundle + box(*(w[k] for k in ("x0", "x1", "y0", "y1", "z0", "z1")))
+    # Their room is cut around the plug of the I2C wires: their gap to it is given, not measured.
+    b = luckfox_plug().bounding_box()
+    return bundle + (box(*(w[k] for k in ("x0", "x1", "y0", "y1", "z0", "z1")))
+                     - box(b.min.X - GAP, b.max.X + GAP, b.min.Y - GAP, b.max.Y + GAP,
+                           b.min.Z, b.max.Z + GAP))
+
+
+def luckfox_housing(z0=0.0, z1=None, x0=None):
+    """Housing of the I2C wires on the header of the Luckfox, coordinates of the boards; z0, z1:
+    above its bottom."""
+    c, half = LF_I2C, LF_I2C["pitch"] / 2
+    z = d.derived()["lf_face"] + c["base"]
+    return box(c["x"] - half if x0 is None else x0, c["x"] + half,
+               c["y"] - half, c["y"] + (c["pins"] - 1) * c["pitch"] + half,
+               z + z0, z + (c["h"] if z1 is None else z1))
+
+
+def luckfox_plug():
+    """With its wires as far as the room of those of the sensor."""
+    c = LF_I2C
+    return in_block(luckfox_housing() + luckfox_housing(c["h"], c["h"] + c["bend"], c["x0"]))
 
 
 def rp2040():
@@ -343,6 +363,8 @@ def luckfox():
     for at in (*LF_HOLES.values(), LF_EMPTY_HOLE):
         above -= (square(*at, LF_SCREW["nut"], v["lf_face"], v["lf_top"] + 1)
                   + cyl_z(*at, LF_HOLE_D, v["lf_pcb"] - 1, v["lf_face"] + 1))
+    # The pins go into this housing.
+    above -= luckfox_housing()
     ports = Part() + [box(a["x0"] + p["x0"], a["x0"] + p["x1"], a["y1"] - 1, a["y1"] + p["out"],
                           v["lf_face"], v["lf_face"] + p["z1"]) for p in (d.LF_RJ45, d.LF_USB_A)]
     return in_block(above + ports + luckfox_under())
@@ -407,10 +429,47 @@ def screen_ribbon(end=0.0, out=0.0):
     return s
 
 
+def light_at(u, v):
+    """(x, y) of a point of the light sensor board: pins to the front, VCC on the right."""
+    b = d.LIGHT_BOARD
+    return b["x"] + b["w"] / 2 - v, b["y0"] + u
+
+
 def light_board():
-    b, roof = d.LIGHT_BOARD, light_roof(front.hull())
-    x0 = b["x"] - b["w"] / 2
-    return box(x0, x0 + b["w"], b["y0"], b["y0"] + b["l"], roof - b["t"], roof)
+    """On its two lips, chip up."""
+    b, back = d.LIGHT_BOARD, light_seat(front.hull())[1].bounding_box().min.Z
+    face = back + b["pcb"]
+
+    def part(u0, u1, v0, v1, top):
+        (x1, y0), (x0, y1) = light_at(u0, v0), light_at(u1, v1)
+        return box(x0, x1, y0, y1, back, top)
+
+    s = part(0, b["l"], 0, b["w"], face) + part(*b["regulator"], back + b["t"])
+    s += part(*b["cap"][:4], face + b["cap"][4])
+    u, v, (across, along, high) = b["chip_u"], b["w"] / 2, b["chip"]
+    s += part(u - along / 2, u + along / 2, v - across / 2, v + across / 2, face + high)
+    for i in range(b["pins"]):
+        at = light_at(b["pin"][0], b["pin"][1] + i * b["pitch"])
+        s -= cyl_z(*at, b["pin_d"], back - 1, face + 1)
+    for side in (-1, 1):
+        at = light_at(b["holes_u"], b["w"] / 2 + side * (b["gap"] + b["hole"]) / 2)
+        s -= cyl_z(*at, b["hole"], back - 1, face + 1)
+    return s
+
+
+def light_wires(out=0):
+    """Lead of the sensor: under the board, then to the right to its plug on the line, and its
+    slack. Pulled out with the drawer, it is drawn without this slack."""
+    w, p, b = LIGHT_WIRES, LIGHT_PLUG, d.LIGHT_BOARD
+    x, y = light_at(b["pin"][0], b["pin"][1] + 1.5 * b["pitch"])
+    end = (w["x0"] + 1, p["y"], w["drop"])
+    if out:
+        end = (p["x"] - d.BUTTON_PLUG["h"], p["y"] + out, p["z"])
+    top = light_seat(front.hull())[1].bounding_box().min.Z
+    path = FilletPolyline((x, y, top), (x, y, w["drop"]), end, radius=w["bend"] if out else 3)
+    # Four round wires fit in a circle of 1 + sqrt(2) times their diameter.
+    bundle = sweep(Plane(path @ 0, z_dir=path % 0) * Circle((1 + 2 ** 0.5) / 2 * w["d"]), path)
+    return bundle if out else bundle + box(*(w[k] for k in ("x0", "x1", "y0", "y1", "z0", "z1")))
 
 
 def encoder():
@@ -521,11 +580,13 @@ ENVELOPES = {
     "usb-joints": usb_joints,
     "usb-cable": usb_cable,
     "luckfox": luckfox,
+    "luckfox-plug": luckfox_plug,
     **{f"luckfox-screw-{name}": partial(luckfox_screw, at) for name, at in LF_HOLES.items()},
     "jack": jack,
     "jack-screw": jack_screw,
     "switch": switch,
     "light-board": light_board,
+    "light-wires": light_wires,
     "encoder": encoder,
     "knob": knob,
     "snooze-circuit": snooze_circuit,

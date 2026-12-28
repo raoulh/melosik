@@ -94,8 +94,10 @@ pub use view::{Model, TransportKey, VOLUME_STEP, WallClock};
 /// Sets the theme scale for a screen; returns the layout and the scale.
 pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (Layout, f32) {
     let scale = scale_for(screen, forced);
+    let layout = layout_for(screen.width_px, screen.height_px);
     ui.global::<Theme>().set_scale(scale);
-    (layout_for(screen.width_px, screen.height_px), scale)
+    ui.set_wide(layout == Layout::Wide);
+    (layout, scale)
 }
 
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
@@ -1353,6 +1355,9 @@ pub fn show_scene(
     if let Some(modes) = scene.modes {
         scenes::modes::show(ui, modes, &scene.model).map_err(|e| format!("{}: {e}", scene.name))?;
     }
+    if let Some(scenes::transition::Midway::Slide(to)) = scene.midway {
+        ui.invoke_open(to);
+    }
     // Read here so that their animations start before a capture moves the clock.
     ui.get_sheet_rise();
     ui.get_toast_shade();
@@ -1468,16 +1473,15 @@ mod tests {
     mod spinner;
     mod track_error;
     mod volume;
+    mod wide;
 
     use settings::{Setting, choice_row, settings_row, settings_row_as_is};
 
-    const SIZES: [(u32, u32); 5] = [
-        (720, 720),
-        (480, 480),
-        (1080, 1080),
-        (1280, 400),
-        (800, 480),
-    ];
+    use scenes::{SIZES, WIDE_SIZES};
+
+    fn every_size() -> Vec<(u32, u32)> {
+        SIZES.into_iter().chain(WIDE_SIZES).collect()
+    }
 
     #[test]
     fn an_answer_goes_to_those_who_read_its_lane() {
@@ -1524,12 +1528,27 @@ mod tests {
         }
     }
 
-    /// Every scene renders at `SIZES[size]`; the square viewport is centered and the bands
-    /// around it stay black. `part`: which quarter of the scenes.
+    /// What is beside the square of a wide screen; `None` when the page fills it.
+    fn beside_the_square(ui: &AppWindow) -> Option<u32> {
+        let in_square = ui.get_ringing() || ui.get_off() || ui.get_menu_open();
+        if ui.get_sliding() || (ui.invoke_has_wide(ui.get_page()) && !in_square) {
+            return None;
+        }
+        let dark = ui.get_asleep() || (ui.get_off() && ui.get_off_data().night);
+        let base = ui.global::<Theme>().get_base().to_argb_u8();
+        let base = slint::Rgb8Pixel::new(base.red, base.green, base.blue);
+        Some(if dark { 0 } else { luma(base) })
+    }
+
+    /// Every scene drawn on the screen `size` renders there; the square is centered, with
+    /// nothing around it. `part`: which quarter of the scenes.
     fn every_scene_renders(size: usize, part: usize) {
-        let (w, h) = SIZES[size];
+        let (w, h) = every_size()[size];
         let ui = offscreen_window().unwrap();
         for scene in scenes::all().iter().skip(part).step_by(4) {
+            if !scene.sizes(&ui).contains(&(w, h)) {
+                continue;
+            }
             let cap = capture_scene(&ui, scene, w, h).unwrap();
             assert_eq!(cap.pixels.len(), (w * h) as usize);
             let side = w.min(h);
@@ -1538,8 +1557,16 @@ mod tests {
             let night =
                 !ui.get_ringing() && (ui.get_asleep() || ui.get_page() == Page::NightPreview);
             let least = (side * side / if night { 100 } else { 4 }) as usize;
-            if x0 > 0 {
-                assert_eq!(luma(cap.pixel(x0 / 2, h / 2)), 0, "{} {w}x{h}", scene.name);
+            let beside = if ui.get_wide() {
+                beside_the_square(&ui)
+            } else {
+                Some(0)
+            };
+            if let Some(expected) = beside.filter(|_| x0 > 0) {
+                for x in [x0 / 2, w - 1 - x0 / 2] {
+                    let found = luma(cap.pixel(x, h / 2));
+                    assert_eq!(found, expected, "{} {w}x{h}", scene.name);
+                }
             }
             if y0 > 0 {
                 assert_eq!(luma(cap.pixel(w / 2, y0 / 2)), 0, "{} {w}x{h}", scene.name);
@@ -1577,7 +1604,7 @@ mod tests {
 
             #[test]
             fn every_scene_renders_at_every_size() {
-                assert!([$($size),*].into_iter().eq(0..SIZES.len()));
+                assert!([$($size),*].into_iter().eq(0..every_size().len()));
             }
         };
     }
@@ -1588,6 +1615,8 @@ mod tests {
         every_scene_at_1080x1080: 2,
         every_scene_at_1280x400: 3,
         every_scene_at_800x480: 4,
+        every_scene_at_1280x720: 5,
+        every_scene_at_1024x600: 6,
     }
 
     #[test]

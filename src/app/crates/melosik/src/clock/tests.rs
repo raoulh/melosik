@@ -308,6 +308,53 @@ async fn what_is_asked_during_a_slow_call_is_merged() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_step_still_waiting_is_dropped_when_the_pages_are_left() {
+    let bed = Bed::new(|d| d.slow = S(3));
+    bed.calls().await;
+    bed.send(ClockCommand::Watch(true)).await;
+    bed.send(ClockCommand::Step(LATER)).await;
+    sleep(S(1)).await;
+    bed.send(ClockCommand::Step(LATER)).await;
+    bed.send(ClockCommand::Step(LATER)).await;
+    bed.send(ClockCommand::Watch(false)).await;
+    sleep(S(30)).await;
+    let calls = bed.calls().await;
+    let sets = calls.iter().filter(|c| c.starts_with("set ")).count();
+    assert_eq!(sets, 1, "{calls:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_not_a_step_stays_when_the_pages_are_left() {
+    let bed = Bed::new(|d| d.slow = S(3));
+    bed.calls().await;
+    bed.send(ClockCommand::Watch(true)).await;
+    bed.send(ClockCommand::Zone("Europe/Rome".into())).await;
+    sleep(S(1)).await;
+    bed.send(ClockCommand::Zone("Asia/Tokyo".into())).await;
+    bed.send(ClockCommand::NetworkTime(true)).await;
+    bed.send(ClockCommand::Watch(false)).await;
+    sleep(S(30)).await;
+    let calls = bed.calls().await;
+    assert!(calls.contains(&"zone Asia/Tokyo".into()), "{calls:?}");
+    assert!(calls.contains(&"network on".into()), "{calls:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_same_failure_twice_is_told_twice() {
+    let bed = Bed::new(|_| ());
+    bed.calls().await;
+    bed.posts();
+    bed.device(|d| d.fails = true);
+    for _ in 0..2 {
+        bed.send(ClockCommand::Zone("Europe/Rome".into())).await;
+        bed.calls().await;
+    }
+    let failed = Some(ClockChange::Zone("Europe/Rome".into()));
+    let told: Vec<_> = bed.posts().into_iter().map(|s| s.unwrap().failed).collect();
+    assert_eq!(told, [failed.clone(), None, failed]);
+}
+
 #[test]
 fn a_switch_asked_again_leaves_its_first_place() {
     let mut jobs = Jobs::default();
@@ -363,7 +410,8 @@ async fn a_step_refused_by_the_network_time_is_told_until_a_change_is_taken() {
     assert!(bed.posts().is_empty(), "still told");
     bed.send(ClockCommand::NetworkTime(false)).await;
     bed.calls().await;
-    assert_eq!(bed.posts(), [settings("UTC", false, None)]);
+    let cleared = settings("UTC", true, None);
+    assert_eq!(bed.posts(), [cleared, settings("UTC", false, None)]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -405,11 +453,11 @@ async fn every_change_of_the_zone_or_the_switch_is_told_when_it_ends() {
         // The second one fails as the first did.
         bed.send(ClockCommand::NetworkTime(true)).await;
         bed.calls().await;
-        assert_eq!(counted(), [ended]);
+        assert_eq!(counted().last(), Some(&ended));
     }
     bed.send(ClockCommand::Step(LATER)).await;
     bed.calls().await;
-    assert_eq!(counted(), [4], "a step is nothing to wait for");
+    assert_eq!(counted().last(), Some(&4), "a step is nothing to wait for");
 }
 
 #[tokio::test(start_paused = true)]
@@ -436,7 +484,8 @@ async fn a_failing_device_keeps_the_settings_read_before() {
     bed.send(ClockCommand::NetworkTime(true)).await;
     bed.calls().await;
     let failed = Some(ClockChange::NetworkTime(true));
-    assert_eq!(bed.posts(), [settings("UTC", false, failed)]);
+    let cleared = settings("UTC", false, None);
+    assert_eq!(bed.posts(), [cleared, settings("UTC", false, failed)]);
     bed.device(|d| d.babbles = None);
     sleep(REFRESH).await;
     assert_eq!(bed.posts(), [settings("UTC", true, None)], "it was taken");

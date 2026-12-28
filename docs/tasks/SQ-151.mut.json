@@ -1,0 +1,44 @@
+{
+  "task": "SQ-151",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "wide-off-animated",
+      "file": "src/app/crates/melosik-ui/src/power_motion.rs",
+      "old": "} else if !ui.get_wide() && !model.ringing() && clock_alone(ui) {",
+      "new": "} else if !model.ringing() && clock_alone(ui) {",
+      "why": "In the wide layout the change between the Clock and the off view is immediate.",
+      "expect": ["a_wide_clock_goes_off_and_comes_back_at_once"]
+    },
+    {
+      "id": "slide-by-the-square",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": ": left != root.forward ? root.view-w * (1 - root.front)",
+      "new": ": left != root.forward ? root.side * (1 - root.front)",
+      "why": "A page slides by the width of the viewport, not by the side of the square.",
+      "expect": [
+        "a_page_slides_by_the_width_of_the_window_at_every_wide_size",
+        "every_page_in_its_square_slides_beside_the_wide_clock"
+      ]
+    },
+    {
+      "id": "off-margins-dead",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "if root.wide && root.off: WakeArea {",
+      "new": "if false && root.wide && root.off: WakeArea {",
+      "why": "A touch beside the square of the off view wakes the screen.",
+      "expect": ["a_touch_wakes_the_off_view_of_a_wide_screen"]
+    },
+    {
+      "id": "menu-margins-open",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "if root.wide && (root.menu-open || root.menu-left || root.menu-shade > 0): Shield {",
+      "new": "if false && root.wide && (root.menu-open || root.menu-left || root.menu-shade > 0): Shield {",
+      "why": "The wide Clock must not show beside the square of the menu.",
+      "expect": [
+        "a_tap_in_the_margins_of_a_square_page_does_nothing",
+        "the_menu_leaves_whole_beside_the_wide_clock"
+      ]
+    }
+  ]
+}

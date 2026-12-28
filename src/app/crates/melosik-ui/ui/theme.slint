@@ -7,7 +7,7 @@ export global Theme {
 
     // Colors (kit.css).
     out property <color> base: #1a1214;
-    // Bands around the square viewport on a non-square screen.
+    // Bands around the square viewport, on a screen no other layout is for.
     out property <color> bands: #000000;
     out property <color> fg: #ffffff;
     out property <color> fg-dim: #ffffffeb;
@@ -122,6 +122,14 @@ export global Theme {
     out property <length> card-add-x: 42px * scale;
     out property <length> card-add-top: 150px * scale;
     out property <length> card-add-w: 240px * scale;
+    // The Clock of a wide screen: the time on the left, a column of two cards on the right.
+    out property <length> ck-wide-cards-w: 372px * scale;
+    out property <length> ck-wide-card-right: 348px * scale;
+    out property <length> ck-wide-alarm-top: 104px * scale;
+    out property <length> ck-wide-playing-top: 408px * scale;
+    out property <length> ck-wide-time-top: 200px * scale;
+    out property <length> ck-wide-date-top: 408px * scale;
+    out property <length> ck-wide-note-top: 500px * scale;
     out property <length> ck-banner-top: 316px * scale;
     out property <length> ck-banner-h: 78px * scale;
     out property <length> ck-banner-icon-top: 15px * scale;
@@ -168,6 +176,9 @@ export global Theme {
     out property <length> vol-radius: 20px * scale;
     out property <length> vol-icon: 40px * scale;
     out property <length> vol-icon-x: 24px * scale;
+    out property <length> vol-wide-icon: 48px * scale;
+    out property <length> vol-wide-icon-x: 20px * scale;
+    out property <length> vol-wide-icon-y: 12px * scale;
     out property <length> vol-icon-y: 16px * scale;
     out property <length> vol-track-x: 84px * scale;
     out property <length> vol-track-y: 31px * scale;

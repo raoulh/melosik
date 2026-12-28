@@ -605,10 +605,16 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
     to 120 ms. With no alarm there is no line and nothing else changes.
   - Cover background (paused only): never during the movement. A half-way image at 400 ms, the
     full one at 500 ms, as on a cover change; while playing, Now Playing rules are unchanged.
+  - Battery: the line of the Off screen, or its low banner, leaves with the next alarm line, from
+    0 to 120 ms; the pill of the Clock, or its low banner, comes in with the menu key, from 280 to
+    400 ms. Both stay where they are at rest. The low banner is opaque and only fades while
+    nothing moves under it.
 - From the Clock to the Off screen (by hand or by itself): the same in reverse, 250 ms. The cover
   background is cut to plain in the first frame; cards leave in 150 ms, the menu key in 100 ms;
   the time and date take 250 ms, sizes stepping back up; the alarm line fades in from 150 to
-  250 ms. At night the night colours apply at the end.
+  250 ms. At night the night colours apply at the end. The pill of the battery leaves with the menu
+  key; the low banner is there in the first frame and gone in the next one, since the date passes
+  under it; the battery line of the Off screen comes in with the alarm line.
 - Sizes of the time: 240, 230, 220, 210, 200 px at 720×720; 160, 153, 147, 140, 133 px at
   480×480 (positions and travel × 2/3); 200, 192, 183, 175, 167 px at 1024×600 (times × 5/6, end
   positions are those of the Clock of the [wide layout](SPEC-wide.md)). Durations do not change.

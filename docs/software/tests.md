@@ -415,6 +415,7 @@ Rendered headless by the software renderer, with the same fonts as the board
 | 1080×1080 | `Square` | no overflow |
 | 1280×400 | `CenteredSquare` until the strip exists | no crash |
 | 800×480 | `CenteredSquare` | no crash |
+| 1024×600 | `CenteredSquare` | only the frames of the [movement of the off view](ui.md#from-the-off-view-to-the-clock-and-back) |
 
 No reference capture is committed until a pixel comparison with a tolerance is decided.
 ui-reviewer reads the captures of a commit in `scratch/verify/melosik-<sha>/captures/`, written

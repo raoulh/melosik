@@ -228,14 +228,14 @@ export global Theme {
     out property <length> mn-icon: 80px * scale;
     out property <length> mn-key-text-x: 108px * scale;
     out property <length> mn-key-pad-r: 12px * scale;
-    out property <length> mn-fs-time: 96px * scale;
+    out property <length> fs-mn-time: 96px * scale;
     // Digits of a family of their own, as `off-family`: between 80 and 96 px, whose nearest
     // embedded size is 80 px, the common family is nearer.
-    out property <string> mn-time-family: mn-fs-time >= 79.99px && mn-fs-time < 96px ? "Cantarell"
+    out property <string> mn-time-family: fs-mn-time >= 79.99px && fs-mn-time < 96px ? "Cantarell"
         : "Cantarell Menu";
     out property <length> mn-lh-time: 116px * scale;
     out property <length> mn-lh-line: 36px * scale;
-    out property <length> mn-fs-name: 34px * scale;
+    out property <length> fs-mn-name: 34px * scale;
     // The factor brings the natural line of the font, 1.2 times its size, to the line height.
     out property <length> mn-lh-name: 40px * scale;
     out property <float> mn-lhf-name: 0.98;

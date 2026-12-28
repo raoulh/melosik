@@ -1957,7 +1957,7 @@ mod tests {
         // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w,
         // ed-colon-w, av-w, av-key-w, the whole width and mn-tile-w less its padding), at the
         // sizes of scale 1 (fs-time, fs-label, fs-digits, fs-colon, fs-volume, fs-key, fs-off,
-        // mn-fs-time).
+        // fs-mn-time).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
             (&crate::fonts::PREVIEW, &times, 200.0, 56),

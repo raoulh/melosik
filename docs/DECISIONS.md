@@ -124,8 +124,8 @@ Amended by the Hublot form (D-45) and this decision:
 - D-41: the window of the light sensor at (136, 90) becomes a Ø3.5 mm hole at (117, 102), the sensor
   3.0 mm under the surface. The place of the chip on its module and the lux test stay open.
 
-Still open: the way up of the face, the body and the rear cap on the bed (after the test pieces), and
-the length of the screen ribbon.
+Still open at that date: the way up of the parts on the bed and the length of the screen ribbon, both
+decided since: [enclosure-a.md](hardware/enclosure-a.md).
 
 ## D-46 — Enclosure A: finish, rear cap and printer (2026-12-23): decided
 Chosen by the human on the round 2 page of SQ-99:

@@ -2,7 +2,9 @@
 
 from functools import cache
 
-from build123d import Axis, Plane, Polygon, Pos, RectangleRounded, Rot, fillet, loft, revolve
+from build123d import (
+    Axis, Edge, Face, Plane, Polygon, Pos, PositionMode, RectangleRounded, Rot, Vector, Wire, fillet, loft, revolve,
+)
 
 import controls
 import fixings
@@ -38,6 +40,28 @@ def hull(inset=0.0):
     s = loft([front, rear], ruled=True) & slab(start, FAR)
     s = fillet(s.faces().sort_by(Axis.Y)[0].edges(), F["edge_front"] - inset)
     return fillet(s.faces().sort_by(Axis.Y)[-1].edges(), F["edge_rear"] - inset)
+
+
+@cache
+def cap_hull():
+    """hull() behind the split, its rear edge finished by a 45 degree facet from the point where the
+    rounding reaches that slope: the cap prints on its outer face, where the end of the rounding
+    would hang over the bed."""
+    drop = F["edge_rear"] * (1 - math.sqrt(0.5))
+    s = hull() & box(-FAR, FAR, F["split"], F["rear"] - drop, -FAR, FAR)
+    base = s.faces().sort_by(Axis.Y)[-1]
+
+    def inwards(edge, t):
+        at, along = edge.position_at(t, PositionMode.PARAMETER), edge.tangent_at(t, PositionMode.PARAMETER)
+        across = Vector(along.Z, 0, -along.X)
+        return at + across * math.copysign(drop, across.dot(base.center() - at)) + Vector(0, drop, 0)
+
+    # Ruled along the normals of the outline. extrude(taper=45) rules the corners askew, and leaves
+    # slopes from 42 to 47 degrees there.
+    steps = [i / 24 for i in range(25)]
+    end = [Edge.make_spline([inwards(edge, t) for t in steps], tangents=(edge % 0, edge % 1), parameters=steps)
+           for edge in base.outer_wire().order_edges()]
+    return s + loft([base, Face(Wire(end))], ruled=True)
 
 
 def before_split():

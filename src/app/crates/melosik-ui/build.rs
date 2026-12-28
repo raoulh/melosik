@@ -80,7 +80,7 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Key",
         size: 72.0,
         weight: 600,
-        texts: &["\u{2212}+"],
+        texts: &["\u{2212}+0123456789:"],
     },
     Subset {
         name: "KEYBOARD",

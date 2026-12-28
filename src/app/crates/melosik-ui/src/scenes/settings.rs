@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use melosik_core::{
-    ConnectionState, IdleDelay, Language, NightTheme, NotKept, ServerAddress, SettingsView,
-    UiUpdate,
+    ConnectionState, IdleDelay, Language, LevelView, LightView, NightMode, NightTheme, NightView,
+    NotKept, ServerAddress, SettingsView, UiUpdate,
 };
 
 use super::{Art, Scene, connected, model, now, scene, track, waveform};
@@ -14,6 +14,7 @@ use crate::{IdleData, LanguageData, Page, SettingsData};
 /// A row of the page, by its name: its place depends on the rows above it and on the scroll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Setting {
+    Brightness,
     Night,
     Idle,
     Battery,
@@ -28,7 +29,12 @@ pub(crate) enum Setting {
 
 /// The rows of each title, from top to bottom. Every place of a row is computed from it.
 pub(crate) const GROUPS: [&[Setting]; 4] = [
-    &[Setting::Night, Setting::Idle, Setting::Battery],
+    &[
+        Setting::Brightness,
+        Setting::Night,
+        Setting::Idle,
+        Setting::Battery,
+    ],
     &[Setting::Volume, Setting::Waveform],
     &[Setting::Network, Setting::Server, Setting::Player],
     &[Setting::Language, Setting::About],
@@ -40,14 +46,17 @@ pub(crate) const VIEW_H: f32 = 632.0;
 pub(crate) const TITLE_H: f32 = 56.0;
 pub(crate) const ROW_H: f32 = 90.0;
 
-/// Top of `row` in the content, and the height of the whole content, of the rows that are
-/// `there`.
-pub(crate) fn placed(row: Setting, there: impl Fn(Setting) -> bool) -> (Option<f32>, f32) {
+/// The rows that a device without a set backlight, a battery nor a network of its own does not
+/// have.
+pub(crate) const OPTIONAL: &[Setting] = &[Setting::Brightness, Setting::Battery, Setting::Network];
+
+/// Top of `row` in the content, and the height of the whole content, without the `absent` rows.
+pub(crate) fn placed(row: Setting, absent: &[Setting]) -> (Option<f32>, f32) {
     let mut top = None;
     let mut y = 0.0;
     for group in GROUPS {
         y += TITLE_H;
-        for &other in group.iter().filter(|other| there(**other)) {
+        for &other in group.iter().filter(|other| !absent.contains(other)) {
             if other == row {
                 top = Some(y);
             }
@@ -58,21 +67,16 @@ pub(crate) fn placed(row: Setting, there: impl Fn(Setting) -> bool) -> (Option<f
 }
 
 /// Height of the middle of `row` on the screen, without the banner, the list being at its top
-/// or `at_end`. The Network row is only there with a `network`, and there is no battery.
-pub(crate) fn middle(row: Setting, network: bool, at_end: bool) -> f32 {
-    let there = |other| match other {
-        Setting::Network => network,
-        Setting::Battery => false,
-        _ => true,
-    };
-    let (top, content) = placed(row, there);
+/// or `at_end`.
+pub(crate) fn middle(row: Setting, absent: &[Setting], at_end: bool) -> f32 {
+    let (top, content) = placed(row, absent);
     let top = top.unwrap_or_else(|| panic!("no {row:?} row"));
     let above = if at_end { content - VIEW_H } else { 0.0 };
     VIEW_TOP + top - above + ROW_H / 2.0
 }
 
 /// What the settings task posts for a player that follows a server.
-pub(super) fn posted(language: Language) -> SettingsView {
+pub(crate) fn posted(language: Language) -> SettingsView {
     let player = match language {
         Language::English => "Kitchen",
         Language::French => "Cuisine",
@@ -91,7 +95,31 @@ pub(super) fn posted(language: Language) -> SettingsView {
         not_kept: None,
         night_theme: NightTheme::Amber,
         turn_off_when_idle: IdleDelay::default(),
+        night: NightView {
+            mode: NightMode::Hours,
+            from: 22 * 60,
+            to: 7 * 60,
+            room_offered: false,
+            idle: Duration::from_secs(60),
+        },
         ..SettingsView::default()
+    }
+}
+
+/// The same on a device whose panel is black below 8 %.
+pub(crate) fn lit(language: Language) -> SettingsView {
+    let level = |percent, max| LevelView {
+        percent,
+        min: 8,
+        max,
+    };
+    SettingsView {
+        light: Some(LightView {
+            day: level(80, 100),
+            night: level(15, 20),
+            follow: None,
+        }),
+        ..posted(language)
     }
 }
 
@@ -133,8 +161,9 @@ pub(super) fn end(scene: Scene) -> Scene {
 }
 
 pub(super) fn all() -> Vec<Scene> {
-    let en = || posted(Language::English);
-    let fr = || posted(Language::French);
+    use Language::{English, French};
+    let en = || posted(English);
+    let fr = || posted(French);
     let not_kept = |view| SettingsView {
         not_kept: Some(NotKept::Storage),
         ..view
@@ -163,6 +192,14 @@ pub(super) fn all() -> Vec<Scene> {
             settings_text: Some(long_settings()),
             ..end(shown("settings-30-end", Page::Settings, en(), warm))
         },
+        shown("settings-light", Page::Settings, lit(English), warm),
+        shown("settings-light-fr", Page::Settings, lit(French), warm),
+        end(shown(
+            "settings-light-end",
+            Page::Settings,
+            lit(English),
+            warm,
+        )),
         end(shown("settings-end", Page::Settings, en(), warm)),
         end(shown("settings-end-fr", Page::Settings, fr(), warm)),
         end(shown(
@@ -221,8 +258,10 @@ pub(super) fn long_settings() -> SettingsData {
         sound_group: "Sound and alarm clock".into(),
         network_group: "Network and music server".into(),
         device_group: "This device".into(),
-        night: "Night display theme".into(),
-        night_sub: "Softly dimmed white".into(),
+        brightness: "Screen brightness level".into(),
+        brightness_sub: "By day 100% · during the night 20%".into(),
+        night: "Night display".into(),
+        night_sub: "From 22:00 to 07:00 · Softly dimmed white".into(),
         idle: "Turn off when nothing plays".into(),
         idle_sub: "15 minutes".into(),
         waveform: "Playback progress waveform".into(),

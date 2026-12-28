@@ -12,7 +12,8 @@ use jiff::Zoned;
 use melosik_config::{Config, store};
 use melosik_core::alarm::SnoozeEnd;
 use melosik_core::{
-    AmbientView, FULL_PERCENT, Glow, Night, NightMode, NightRules, Ringing, UiUpdate, fade,
+    AmbientView, BatteryView, FULL_PERCENT, Glow, Night, NightMode, NightRules, Ringing, UiUpdate,
+    fade,
 };
 use melosik_hal::Backlight;
 use tokio::sync::{Notify, mpsc, watch};
@@ -125,6 +126,10 @@ pub fn rules(config: &Config) -> NightRules {
         min_percent,
         max_percent: night.max_percent,
         follow: sensor,
+        low_battery_percent: config
+            .battery
+            .as_ref()
+            .map_or(FULL_PERCENT, |b| b.low_light_percent),
     }
 }
 
@@ -161,9 +166,14 @@ pub struct Senses {
     /// True in standby.
     pub standby: watch::Receiver<bool>,
     pub snoozed: watch::Receiver<Option<SnoozeEnd>>,
+    pub battery: watch::Receiver<Option<BatteryView>>,
     pub activity: Arc<Activity>,
     /// For the touch that turns the player on.
     pub power: mpsc::Sender<PowerPress>,
+}
+
+fn is_low(battery: Option<BatteryView>) -> bool {
+    battery.is_some_and(|b| b.low)
 }
 
 /// `keep` gets the level the next start should light: once a change between day and night is
@@ -182,6 +192,7 @@ pub async fn run(
         mut ringing,
         mut standby,
         mut snoozed,
+        mut battery,
         activity,
         power,
     } = senses;
@@ -193,8 +204,10 @@ pub async fn run(
     let (mut lux_open, mut ringing_open) = (true, true);
     let (mut standby_open, mut snoozed_open) = (true, true);
     let (mut rules_open, mut preview_open) = (true, true);
+    let mut battery_open = true;
     night.standby(*standby.borrow_and_update());
     night.snooze(start.elapsed(), snoozed.borrow_and_update().is_some());
+    night.battery(is_low(*battery.borrow_and_update()));
     let mut shown = None;
     let mut told = None;
     let mut kept = None;
@@ -229,6 +242,10 @@ pub async fn run(
             changed = standby.changed(), if standby_open => match changed {
                 Ok(()) => night.standby(*standby.borrow_and_update()),
                 Err(_) => standby_open = false,
+            },
+            changed = battery.changed(), if battery_open => match changed {
+                Ok(()) => night.battery(is_low(*battery.borrow_and_update())),
+                Err(_) => battery_open = false,
             },
             () = activity.seen.notified() => {
                 let button = activity.by_button.swap(false, Relaxed);

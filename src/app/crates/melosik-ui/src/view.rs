@@ -4,10 +4,10 @@
 use std::time::Duration;
 
 use melosik_core::{
-    About, AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, IdleDelay, ItemMenu, Lane,
-    LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept,
-    NowPlaying, PlayMode, QueueSpot, Ringing, SettingChange, SettingsView, SnoozeEnd, Tickets,
-    Track, UiCommand, UiUpdate,
+    About, AlarmsOwner, AmbientView, BUILT_IN_SOUND, BatteryLevel, BatteryView, ConnectionState,
+    IdleDelay, ItemMenu, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, MenuOf,
+    NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, QueueSpot, Ringing, SettingChange,
+    SettingsView, SnoozeEnd, Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -23,6 +23,7 @@ use crate::{
 };
 
 mod about;
+mod battery;
 mod delete;
 mod network;
 mod player_name;
@@ -140,6 +141,9 @@ pub struct Model {
     settings: SettingsView,
     /// None until the device was read.
     about: Option<About>,
+    battery: Option<BatteryView>,
+    /// The low banner was closed on a page, for as long as the battery stays low.
+    battery_closed: bool,
 }
 
 fn theme_label(theme: NightTheme) -> Label {
@@ -213,6 +217,8 @@ impl Model {
             preview: None,
             preview_turns: 0,
             about: None,
+            battery: None,
+            battery_closed: false,
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -733,6 +739,7 @@ impl Model {
                     self.volume_step(turns.saturating_mul(VOLUME_STEP))
                 };
             }
+            UiUpdate::Battery(view) => return self.battery_apply(*view),
             _ => return false,
         }
         true
@@ -844,6 +851,7 @@ impl Model {
             data.banner_sub = lang.label(Label::WifiLost).into();
             data.banner_opens = self.network_there();
         }
+        self.battery_on_clock(&mut data, wall);
         data
     }
 
@@ -1137,6 +1145,15 @@ impl Model {
             about_sub: lang.label(Label::AboutHint).into(),
             ..Default::default()
         };
+        if self.settings.battery_offered {
+            data.battery = lang.label(Label::BatteryLevel).into();
+            data.battery_sub = lang
+                .label(match self.settings.battery_level {
+                    BatteryLevel::Bar => Label::BatteryBar,
+                    BatteryLevel::Percent => Label::BatteryPercent,
+                })
+                .into();
+        }
         if self.network_there() {
             let (sub, icon) = self.network_summary();
             data.network = lang.label(Label::Network).into();
@@ -1227,10 +1244,12 @@ impl Model {
                 .unwrap_or_default()
                 .into(),
             stop: self.lang.label(Label::Stop).into(),
+            battery: self.battery_line(),
         }
     }
 
     pub fn off_view(&self, wall: &WallClock) -> OffData {
+        let low = self.battery_off_banner(wall);
         OffData {
             night: self.asleep(),
             tint: self.settings.night_theme.into(),
@@ -1245,6 +1264,10 @@ impl Model {
                 })
                 .unwrap_or_default()
                 .into(),
+            battery: self.battery_line(),
+            banner: low.open,
+            banner_title: low.title,
+            banner_sub: low.sub,
         }
     }
 

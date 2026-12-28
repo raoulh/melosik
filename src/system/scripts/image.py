@@ -14,6 +14,7 @@ import argparse
 import configparser
 import fnmatch
 import gzip
+import hashlib
 import os
 import re
 import struct
@@ -589,6 +590,10 @@ def elf_needed(path):
     return machine, names
 
 
+def lib_exists(tree, lib):
+    return any(os.path.exists(target_path(tree, f"{d}/{lib}")) for d in ("/lib", "/usr/lib"))
+
+
 def check_app(tree, p):
     binary = target_path(tree, "/usr/bin/melosik")
     if not os.path.isfile(binary):
@@ -604,25 +609,101 @@ def check_app(tree, p):
     if "libasound.so.2" not in needed:
         p.error("app: /usr/bin/melosik does not link libasound.so.2")
     for lib in needed + ["libasound.so.2"]:
-        if not any(os.path.exists(target_path(tree, f"{d}/{lib}")) for d in ("/lib", "/usr/lib")):
+        if not lib_exists(tree, lib):
             p.error(f"app: {lib} not in /lib or /usr/lib")
 
 
 NOTICES = "/usr/share/doc/melosik/NOTICES.txt.gz"
 
 
+BRIDGE_NOTICES = "/usr/share/doc/melosik/NOTICES-bridge-{}.txt.gz"
+BOARD_TARGET = "armv7-unknown-linux-gnueabihf"
+
+
 def check_notices(tree, p):
-    path = target_path(tree, NOTICES)
-    try:
-        with gzip.open(path) as f:
-            text = f.read()
-    except (OSError, EOFError, zlib.error) as e:
-        p.error(f"notices: {NOTICES}: {e}")
+    for path, target in ((NOTICES, BOARD_TARGET), (BRIDGE_NOTICES.format("tool"), BOARD_TARGET),
+                         (BRIDGE_NOTICES.format("firmware"), "thumbv6m-none-eabi")):
+        try:
+            with gzip.open(target_path(tree, path)) as f:
+                text = f.read()
+        except (OSError, EOFError, zlib.error) as e:
+            p.error(f"notices: {path}: {e}")
+            continue
+        if b"\nCRATES\n" not in text or b"Text of: " not in text:
+            p.error(f"notices: {path} holds no licence text")
+        elif f"({target})".encode() not in text.split(b"\n", 1)[0]:
+            p.error(f"notices: {path} is not for {target}")
+
+
+BRIDGE_DIR = "/usr/lib/melosik/bridge"
+BRIDGE_CONF = "/etc/melosik/bridge.conf"
+BRIDGE_INIT = "/etc/init.d/S98bridge"
+BRIDGE_TOOL = "/usr/bin/melosik-bridge"
+BRIDGE_LEDS = ("grb", "rgb")
+UF2_BLOCK = 512
+
+
+def uf2_payload(data):
+    """What a UF2 file writes to the flash, its blocks taken as contiguous."""
+    if not data or len(data) % UF2_BLOCK:
+        raise ValueError("not whole UF2 blocks")
+    out = bytearray()
+    for at in range(0, len(data), UF2_BLOCK):
+        magic0, magic1, _, _, size = struct.unpack_from("<5I", data, at)
+        if (magic0, magic1) != (0x0A324655, 0x9E5D5157) or size > 476:
+            raise ValueError(f"no UF2 block at {at}")
+        out += data[at + 32:at + 32 + size]
+    return bytes(out)
+
+
+def check_bridge_files(tree, p):
+    """The tool of the board refuses the files of an image that do not agree: found here, before
+    the image reaches a board."""
+    version = script_text(tree, f"{BRIDGE_DIR}/version").strip()
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+){2}\+[0-9a-f]{12}", version):
+        p.error(f"bridge: no version in {BRIDGE_DIR}/version")
         return
-    if b"\nCRATES\n" not in text or b"Text of: " not in text:
-        p.error(f"notices: {NOTICES} holds no licence text")
-    elif b"(armv7-unknown-linux-gnueabihf)" not in text.split(b"\n", 1)[0]:
-        p.error(f"notices: {NOTICES} is not for armv7-unknown-linux-gnueabihf")
+    sums = {name: digest for digest, name in
+            re.findall(r"^([0-9a-f]{64})  (\S+)$", script_text(tree, f"{BRIDGE_DIR}/SHA256SUMS"), re.M)}
+    for led in BRIDGE_LEDS:
+        name = f"melosik-bridge-{led}.uf2"
+        try:
+            with open(target_path(tree, f"{BRIDGE_DIR}/{name}"), "rb") as f:
+                data = f.read()
+            payload = uf2_payload(data)
+        except (OSError, ValueError) as e:
+            p.error(f"bridge: {name}: {e}")
+            continue
+        if hashlib.sha256(data).hexdigest() != sums.get(name):
+            p.error(f"bridge: {name} does not match its line of SHA256SUMS")
+        if f"melosik-bridge-version={version}.{led}\0".encode() not in payload:
+            p.error(f"bridge: {name} does not carry the version {version}.{led}")
+
+
+def check_bridge(tree, p):
+    check_bridge_files(tree, p)
+    led = re.findall(r"^led=(.*)$", script_text(tree, BRIDGE_CONF), re.M)
+    if len(led) != 1 or led[0] not in BRIDGE_LEDS:
+        p.error(f"bridge: {BRIDGE_CONF} must set led to one of {', '.join(BRIDGE_LEDS)}")
+    try:
+        machine, needed = elf_needed(target_path(tree, BRIDGE_TOOL))
+        if machine != 40:
+            p.error(f"bridge: {BRIDGE_TOOL} is not an ARM binary (e_machine {machine})")
+        for lib in needed:
+            if not lib_exists(tree, lib):
+                p.error(f"bridge: {lib} not in /lib or /usr/lib")
+    except (OSError, ValueError, struct.error, IndexError) as e:
+        p.error(f"bridge: {BRIDGE_TOOL}: unreadable ELF ({e})")
+    init = script_text(tree, BRIDGE_INIT)
+    if not init:
+        p.error(f"bridge: {BRIDGE_INIT} missing")
+        return
+    limit = re.search(r"^LIMIT=(\d+)$", init, re.M)
+    delay = re.search(r"^DELAY=(\d+)$", script_text(tree, CONFIRM_GUARD), re.M)
+    if not (limit and delay) or not re.search(r'^\s*timeout -k \d+ "\$LIMIT" melosik-bridge update$', init, re.M):
+        p.error(f"bridge: {BRIDGE_INIT} does not bound the update")
+    elif int(limit[1]) * 3 > int(delay[1]):
+        p.error(f"bridge: the update may take {limit[1]} s of the {delay[1]} s a new slot has to confirm")
 
 
 SUPERVISE = "/usr/libexec/melosik/supervise"
@@ -1166,7 +1247,7 @@ def udev_links(tree):
 
 
 LIST_RE = re.compile(r"^([-dlcbps])([-rwxsStT]{9})\s+(\d+)/(\d+)\s+.*?squashfs-root(/\S*)?")
-EXECUTABLES = ("/usr/bin/melosik", SUPERVISE, "/usr/libexec/melosik/ntp-rtc",
+EXECUTABLES = ("/usr/bin/melosik", BRIDGE_TOOL, BRIDGE_INIT, SUPERVISE, "/usr/libexec/melosik/ntp-rtc",
                "/usr/libexec/melosik/update", "/usr/libexec/melosik/migrate-data",
                "/usr/libexec/melosik/confirm-guard", "/usr/libexec/melosik/wifi-dhcp",
                "/usr/libexec/melosik/wifi-supervise", "/usr/libexec/melosik/clock")
@@ -1255,6 +1336,7 @@ def cmd_check(args):
     check_writes(args.tree, p)
     check_app(args.tree, p)
     check_notices(args.tree, p)
+    check_bridge(args.tree, p)
     check_supervise(args.tree, p)
     check_tools(args.tree, p)
     check_watchdog(args.tree, p)

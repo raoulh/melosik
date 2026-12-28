@@ -146,14 +146,16 @@ Littelfuse 215, 3.15 A, 5 × 20 mm, ceramic, time-lag (IEC 60127-2, sheet 5), co
 - **Ceramic, not glass**: a glass fuse of this size breaks 35 A. Three 18650 cells in a dead short can
   give more; their current is not measured. The missing DC figure is accepted: 12.6 V is far under
   the 72 V of the neighbouring ratings of the same series.
-- **Inrush**: the capacitors of the amp charge when the switch of the module closes. The capacitance of
-  the AMP Pro is not published: **to be measured** (read the marking of the large capacitors, add them
-  up). The energy they put in the fuse is C·V² / 2R, all of it if the fuse is alone in the circuit with
-  a resistance R. With R = 0.1 Ω (wires and fuse, without the cells) the fuse melts from about
-  54 000 µF at 12.6 V. Up to 10 000 µF it sees less than a fifth of its melting I²t. Beyond,
-  do not switch on, report it first. The module may cut on the inrush well before that: its overcurrent levels
-  2 and 3 trip in 0.1 to 1.6 ms, so a charge shorter than 1 ms or a capacitance under 10 000 µF does not
-  rule it out. Such a cut harms nothing; step 9 below says how to release it.
+- **Inrush**: the capacitors of the amp charge when the switch of the module closes. The AMP Pro carries
+  4 × 220 µF, **880 µF** in all (marking read on the board, 2026-12-27; its small ceramic capacitors are not
+  counted). The I²t they put through the fuse is C·V² / 2R, with R the resistance of the circuit. With
+  R = 0.1 Ω (wires and fuse, without the cells) and 12.6 V, that is about **0.7 A²s**, under 2 % of the
+  43 A²s that melt the fuse. The limit is a fifth of the melting I²t, about 10 000 µF. For a fuse whose
+  melting I²t is not published it is 4 000 µF, taken from a fast glass one (Littelfuse 217, 3.15 A,
+  18.2 A²s): 880 µF is under both.
+- **The module may still cut on the inrush**: its overcurrent levels 2 and 3 trip in 0.1 to 1.6 ms, and the
+  charge lasts a few tenths of a millisecond, so the calculation does not settle it. **To be seen** at the
+  first voltage. Such a cut harms nothing; step 9 below says how to release it.
 
 ### Checks before the first power-up on battery
 
@@ -224,8 +226,9 @@ terminal of the amp. "No reading" is what the meter shows with its probes in the
      under 10 Ω: short circuit, stop. No source gives this limit of 10 Ω, it is a choice.
    - No reading at all from the start: the probes do not touch the metal. Tighten the two screws and measure
      again. The same again: stop, report it.
-   - Read the µF printed on the large capacitors and add them up. Over **10 000 µF**: go no further and
-     report it.
+   - Count the large capacitors and read the µF printed on them: 4 × 220 µF, **880 µF** in all, was read on
+     2026-12-27. Another count or another value: add them up, and over **4 000 µF** go no further and report
+     it ([inrush](#fuse)).
 7. **The two wires on the amp.** In this order:
    - switch off, DC volts between the two labelled ends, fuse still in: under 1 V. Otherwise wait, as in step 5;
    - then **take the fuse out**. It stays out to step 9: if the switch is touched, the amp gets nothing;
@@ -374,6 +377,8 @@ PoE or battery choice: open.
 - AWG 22 wire: Belden 9921, https://catalog.belden.com/techdata/EN/9921_techdata.pdf (read 2026-12-24)
 - Fuse: Littelfuse 215, https://elog.ph.ed.ac.uk/AIDA/180623_023435/2290195.pdf (copy of the datasheet,
   marked "Revised: 01/12/17", read 2026-12-24)
+- Fast glass fuse taken for the lower limit: Littelfuse 217, 3.15 A, 18.2 A²s,
+  https://mouser.com/datasheet/2/240/227-1317328.pdf (read through a search result, 2026-12-27)
 - Holder: ESKA 121710,
   https://cdn-reichelt.de/documents/datenblatt/C400/ESKA-SICHERUNGSHALTER.pdf (read 2026-12-24)
 - Glass fuses that break 35 A: ESKA 522.022, Schurter 0001.2509, Reichelt pages (read 2026-12-24)

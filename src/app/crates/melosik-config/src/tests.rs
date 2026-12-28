@@ -192,7 +192,8 @@ limiter.threshold_db = -3.0
         (b.voltage.as_str(), b.current, b.current_sign, b.poll_s),
         ("in1_input", None, CurrentSign::ChargePositive, 10)
     );
-    assert_eq!(b.low_percent, 20);
+    assert_eq!((b.low_percent, b.low_light_percent), (20, 50));
+    assert!(b.in_settings);
     assert!(c.rtc.unwrap().wake);
     let eq = c.eq.unwrap();
     assert_eq!((eq.preamp_db, eq.filters[0].gain_db), (0.0, 0.0));
@@ -346,6 +347,14 @@ fn values_out_of_range_are_refused() {
             "[battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\nlow_percent = 51",
             "battery.low_percent",
         ),
+        (
+            "[battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\nlow_light_percent = 4",
+            "battery.low_light_percent",
+        ),
+        (
+            "[battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\nlow_light_percent = 101",
+            "battery.low_light_percent",
+        ),
         ("[rtc]\ndevice = \"rtc0\"", "rtc.device"),
         ("[network]\nwpa_socket = \"wlan0\"", "network.wpa_socket"),
         ("[network]\nwired = \"\"", "network.wired"),
@@ -392,6 +401,14 @@ fn values_out_of_range_are_refused() {
              low_percent = {low}\n"
         ));
         assert_eq!(c.battery.unwrap().low_percent, low);
+    }
+    for light in [5, 100] {
+        let c = ok(&format!(
+            "version = 1\n[battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\n\
+             low_light_percent = {light}\nin_settings = false\n"
+        ));
+        let b = c.battery.unwrap();
+        assert_eq!((b.low_light_percent, b.in_settings), (light, false));
     }
 }
 

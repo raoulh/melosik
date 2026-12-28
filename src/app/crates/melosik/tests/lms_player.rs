@@ -2845,6 +2845,7 @@ async fn a_player_at_rest_turns_itself_off_and_a_touch_turns_it_on_without_music
     let parts = melosik::standby::Parts {
         inputs: Vec::new(),
         backlight: None,
+        battery: watch::channel(None).1,
         lux: watch::channel(None).1,
         ringing: watch::channel(None).1,
         snoozed: watch::channel(None).1,

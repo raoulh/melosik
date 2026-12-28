@@ -146,7 +146,7 @@ act_start_player() {
     [ -d "$CAP" ] && [ ! -L "$CAP" ] || { echo "no capture folder $CAP" >&2; return 1; }
     act_stop_player "$mac" || return 1
     rm -f -- "${CAP:?}/$pcm" "${CAP:?}/${pcm%.pcm}.rec"
-    "$DOCKER" run -d -u "$(id -u):$(id -g)" --name "$(player_name "$mac")" \
+    "$DOCKER" run -d "${SQ_DOCKER_ARGS[@]}" -u "$(id -u):$(id -g)" --name "$(player_name "$mac")" \
         --label "$LABEL" --label "$RUN_LABEL" --label melosik.bench=player \
         --label "melosik.bench.mac=$mac" --network "$NET" -v "$CAP:/cap" "$tag" \
         bench-player "$mac" "bench-${mac//:/}" "/cap/$pcm" "$@" >/dev/null || return 1
@@ -310,7 +310,7 @@ up() {
         --label melosik.bench=network "$NET" >/dev/null || return 2
     bench_image || { echo "FAILED: bench image" >&2; return 2; }
     tag=$(bench_tag) || return 2
-    "$DOCKER" run --rm -u "$(id -u):$(id -g)" --label "$LABEL" --label "$RUN_LABEL" \
+    "$DOCKER" run --rm "${SQ_DOCKER_ARGS[@]}" -u "$(id -u):$(id -g)" --label "$LABEL" --label "$RUN_LABEL" \
         --label melosik.bench=library --network none -v "$BENCH/music:/out" "$tag" \
         make-library /out || { echo "FAILED: library generation" >&2; return 2; }
     # The bench image has no AAC, Vorbis or Opus encoder: these formats come from the
@@ -324,7 +324,7 @@ up() {
         cp -- "$WT/src/app/crates/melosik-player/tests/fixtures/$f" "$BENCH/music/codecs/" ||
             return 2
     done
-    "$DOCKER" run -d -u "$(id -u):$(id -g)" --name "$LMS" \
+    "$DOCKER" run -d "${SQ_DOCKER_ARGS[@]}" -u "$(id -u):$(id -g)" --name "$LMS" \
         --label "$LABEL" --label "$RUN_LABEL" --label melosik.bench=lms \
         --network "$NET" --network-alias lms \
         -e HOME=/config -v "$BENCH/config:/config" -v "$BENCH/music:/music:ro" \

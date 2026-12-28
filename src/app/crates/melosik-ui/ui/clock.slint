@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BatteryCorner, BatteryLine, BatteryMark, BatteryNote } from "battery.slint";
 import {
     Backdrop, Banner, Button, Cover, GearIcon, HoldBlock, Lines, MenuButton, MenuRow, NoteIcon,
     SearchIcon, StopIcon, Tap, WarnIcon,
@@ -35,6 +36,8 @@ export struct ClockData {
     snooze-line: string,
     stop: string,
     stop-hold: string,
+    // With words, a line under the date; without, the icon alone at the top right.
+    battery: BatteryLine,
 }
 
 // Apart from `ClockData`: a change of track draws again only the card of the track.
@@ -87,6 +90,8 @@ export component ClockPage inherits Rectangle {
     // The alarm rings: the Stop block of the snooze must not reach it.
     in property <bool> ringing;
     callback stop-snooze;
+    // Something stands between the date and what a snooze shows.
+    property <bool> under: root.data.banner || root.data.battery.text != "";
 
     background: Theme.base;
     clip: true;
@@ -124,6 +129,14 @@ export component ClockPage inherits Rectangle {
         font-weight: 300;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+    if root.data.battery.mark != BatteryMark.none && root.data.battery.text != "": BatteryNote {
+        y: Theme.bt-ck-top;
+        width: root.width;
+        line: root.data.battery;
+    }
+    if root.data.battery.mark != BatteryMark.none && root.data.battery.text == "": BatteryCorner {
+        mark: root.data.battery.mark;
     }
     if !root.data.no-server && !root.data.snoozed: Card {
         x: Theme.gap;
@@ -231,8 +244,9 @@ export component ClockPage inherits Rectangle {
         height: root.data.snoozed ? Theme.ck-banner-h : Theme.ck-none-h;
         icon-y: (self.height - Theme.ic) / 2;
         text-h: self.height;
-        wrap: true;
+        wrap: root.data.banner-sub == "";
         title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
     }
     if root.data.no-server && !root.data.snoozed: MenuRow {
         y: Theme.ck-search-y;
@@ -256,7 +270,7 @@ export component ClockPage inherits Rectangle {
     }
     if root.data.snoozed: Text {
         x: Theme.gap;
-        y: root.data.banner ? Theme.sn-under-line-y : Theme.sn-line-y;
+        y: root.under ? Theme.sn-under-line-y : Theme.sn-line-y;
         width: Theme.ovl-w;
         height: Theme.sn-line-h;
         text: root.data.snooze-line;
@@ -269,7 +283,7 @@ export component ClockPage inherits Rectangle {
     }
     if root.data.snoozed: HoldBlock {
         x: Theme.gap;
-        y: root.data.banner ? Theme.sn-under-block-y : Theme.sn-block-y;
+        y: root.under ? Theme.sn-under-block-y : Theme.sn-block-y;
         width: Theme.ovl-w;
         height: Theme.rg-stop-h;
         border-radius: Theme.rg-radius;

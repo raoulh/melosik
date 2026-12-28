@@ -2,12 +2,16 @@
 
 use super::Scene;
 use super::settings::{OPTIONAL, Setting, middle};
+use crate::scale::{Layout, layout_for};
 use std::time::Duration;
 
 /// Where the finger is, in the 720 square the screens are drawn in.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Finger {
     pub at: (f32, f32),
+    /// Where the wide form of the page has moved what is under it, from the left edge of the
+    /// screen, or from the right one when negative.
+    pub wide_at: Option<(f32, f32)>,
     /// The finger has left after a tap: what is left is the mark of an unanswered action.
     pub lifted: bool,
     /// After a whole tap at the same place, which only shows the key.
@@ -20,6 +24,11 @@ impl Finger {
     /// The position in a `width`×`height` window, the square being centered in it.
     pub fn on(self, width: u32, height: u32) -> (f32, f32) {
         let side = width.min(height);
+        if let (Layout::Wide, Some((x, y))) = (layout_for(width, height), self.wide_at) {
+            let unit = side as f32 / 720.0;
+            let edge = if x < 0.0 { width as f32 } else { 0.0 };
+            return (edge + x * unit, y * unit);
+        }
         let place = |p: f32, whole: u32| (whole - side) as f32 / 2.0 + p * side as f32 / 720.0;
         (place(self.at.0, width), place(self.at.1, height))
     }
@@ -28,10 +37,18 @@ impl Finger {
 const fn held(x: f32, y: f32) -> Finger {
     Finger {
         at: (x, y),
+        wide_at: None,
         lifted: false,
         again: false,
         // Past the delay of a scrolling list.
         since: Duration::from_millis(200),
+    }
+}
+
+const fn held_wide(at: (f32, f32), wide_at: (f32, f32)) -> Finger {
+    Finger {
+        wide_at: Some(wide_at),
+        ..held(at.0, at.1)
     }
 }
 
@@ -61,7 +78,11 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-header", "now-playing", held(660.0, 44.0)),
     ("pressed-play", "now-playing", held(360.0, 620.0)),
     ("pressed-skip-key", "now-playing", held(508.0, 650.0)),
-    ("pressed-card", "clock-day", held(180.0, 540.0)),
+    (
+        "pressed-card",
+        "clock-day",
+        held_wide((180.0, 540.0), (-186.0, 244.0)),
+    ),
     ("pressed-menu-power", "menu", held(60.0, 44.0)),
     ("pressed-menu-clock", "menu", held(184.0, 242.0)),
     ("pressed-menu-now", "menu", held(536.0, 246.0)),
@@ -159,7 +180,7 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     (
         "pressed-network-banner",
         "clock-network-down-fr",
-        held(360.0, 355.0),
+        held_wide((360.0, 355.0), (300.0, 540.0)),
     ),
     (
         "pressed-search-again",

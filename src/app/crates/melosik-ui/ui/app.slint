@@ -57,8 +57,13 @@ export {
 }
 
 export component AppWindow inherits Window {
-    // The square viewport: the whole window on a square screen, centered otherwise.
+    // The square: the whole window on a square screen, centered otherwise.
     in property <length> side: min(self.width, self.height);
+    // The wide layout: the viewport is the whole window.
+    in property <bool> wide;
+    out property <length> view-w: root.wide ? root.width : root.side;
+    // From the left of the viewport to the square.
+    property <length> pad: (root.view-w - root.side) / 2;
     // Set by the app's navigator, which the navigation callbacks below drive.
     in property <Page> page: Page.clock;
     // The page was opened by a link, not in the menu: its header has back.
@@ -679,8 +684,8 @@ export component AppWindow inherits Window {
     }
     pure function place(left: bool) -> length {
         !root.sliding ? 0
-            : left != root.forward ? root.side * (1 - root.front)
-            : -root.side * root.front
+            : left != root.forward ? root.view-w * (1 - root.front)
+            : -root.view-w * root.front
     }
     // Whether the page exists: one that leaves is kept until the slide ends, so that a slide
     // turned round finds it where it was scrolled.
@@ -693,8 +698,15 @@ export component AppWindow inherits Window {
         root.holds(page)
             && !(root.sliding && (page == root.page ? root.menu-open : root.menu-left))
     }
+    // The pages that have a wide form. The others are drawn in the square.
+    public pure function has-wide(page: Page) -> bool {
+        page == Page.clock
+    }
+    pure function w-of(page: Page) -> length {
+        root.wide && root.has-wide(page) ? root.view-w : root.side
+    }
     pure function x-of(page: Page) -> length {
-        root.place(page != root.page)
+        root.place(page != root.page) + (root.view-w - root.w-of(page)) / 2
     }
     pure function over-of(page: Page) -> bool {
         page == root.page ? root.page-over : root.page-left-over
@@ -723,11 +735,14 @@ export component AppWindow inherits Window {
     }
 
     Rectangle {
-        x: (root.width - root.side) / 2;
+        x: (root.width - root.view-w) / 2;
         y: (root.height - root.side) / 2;
-        width: root.side;
+        width: root.view-w;
         height: root.side;
         clip: true;
+        // Beside a page in its square. The night view and the off view are black at night.
+        background: !root.wide ? transparent
+            : root.asleep || (root.off && root.off-data.night) ? Theme.bands : Theme.base;
 
         // Hidden at night: what changes on the pages, a track or its time, redraws nothing.
         ActivityArea {
@@ -751,7 +766,7 @@ export component AppWindow inherits Window {
                     ClockPage {
                         visible: root.seen(Page.clock);
                         x: root.x-of(Page.clock);
-                        width: root.side;
+                        width: root.w-of(Page.clock);
                         height: root.side;
                         data: root.clock;
                         play: root.play;
@@ -1227,7 +1242,12 @@ export component AppWindow inherits Window {
                 other => { root.network-other(); }
                 hold(on) => { root.network-hold(on); }
             }
+            // What opens in its square over a wide page hides the whole of it.
+            if root.wide && root.editor.open: Shield {
+                background: Theme.base;
+            }
             if root.editor.open: EditorScreen {
+                x: root.pad;
                 width: root.side;
                 height: root.side;
                 data: root.editor;
@@ -1242,6 +1262,7 @@ export component AppWindow inherits Window {
                 open-source => { root.open-source(); }
             }
             if root.picker-on: BrowsePage {
+                x: root.pad;
                 width: root.side;
                 height: root.side;
                 data: root.pick-data;
@@ -1260,6 +1281,7 @@ export component AppWindow inherits Window {
                 scrolled(first, count) => { root.pick-scrolled(first, count); }
             }
             if root.alarm-volume.for-alarm: VolumePage {
+                x: root.pad;
                 width: root.side;
                 height: root.side;
                 data: root.alarm-volume;
@@ -1292,6 +1314,7 @@ export component AppWindow inherits Window {
                 place(line, x) => { root.keyboard-place(line, x); }
             }
             if root.confirm.open: ConfirmDialog {
+                x: root.pad;
                 width: root.side;
                 height: root.side;
                 data: root.confirm;
@@ -1299,6 +1322,7 @@ export component AppWindow inherits Window {
                 ok => { root.confirm-ok(); }
             }
             if root.queue-confirm.open: ConfirmPage {
+                x: root.pad;
                 width: root.side;
                 height: root.side;
                 data: root.queue-confirm;
@@ -1306,14 +1330,22 @@ export component AppWindow inherits Window {
                 ok => { root.queue-clear-ok(); }
             }
             if root.playlist-confirm.open: ConfirmPage {
+                x: root.pad;
                 width: root.side;
                 height: root.side;
                 data: root.playlist-confirm;
                 cancel => { root.playlist-replace-cancel(); }
                 ok => { root.playlist-replace-ok(); }
             }
-            if root.menu-open || root.menu-left || root.menu-shade > 0: MenuScreen {
+            if root.wide && (root.menu-open || root.menu-left || root.menu-shade > 0): Shield {
                 x: root.place(root.menu-left);
+                width: root.view-w;
+                height: root.side;
+                opacity: root.menu-left ? 1 : root.menu-shade;
+                background: Theme.base;
+            }
+            if root.menu-open || root.menu-left || root.menu-shade > 0: MenuScreen {
+                x: root.place(root.menu-left) + root.pad;
                 opacity: root.menu-left ? 1 : root.menu-shade;
                 width: root.side;
                 height: root.side;
@@ -1342,7 +1374,7 @@ export component AppWindow inherits Window {
             // What leaves takes no touch.
             if root.sliding || (!root.menu-open && root.menu-shade > 0): Shield {
                 x: root.place(true);
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
             }
             // The Clock has its own. Nor over what is being asked, typed or previewed.
@@ -1351,12 +1383,14 @@ export component AppWindow inherits Window {
                 && !root.queue-confirm.open && !root.playlist-confirm.open
                 && !root.night-page.sheet
                 && root.page != Page.night-preview: BatteryPageBanner {
+                x: root.pad + Theme.gap;
                 width: root.side - 2 * Theme.gap;
                 data: root.battery-banner;
                 clicked => { root.close-battery-banner(); }
             }
             // The veil stands still, only the opaque sheet moves.
             if root.sheet-open || root.sheet-rise > 0: Rectangle {
+                x: root.pad;
                 width: root.side;
                 height: root.side;
                 Veil {
@@ -1392,6 +1426,7 @@ export component AppWindow inherits Window {
                 if !root.sheet-open: Shield { }
             }
             if root.toast-shade > 0: Toast {
+                x: root.pad + Theme.gap;
                 width: root.side - 2 * Theme.gap;
                 opacity: root.toast-shade;
                 data: root.toast;
@@ -1407,7 +1442,12 @@ export component AppWindow inherits Window {
                 }
             }
         }
+        if root.wide && root.off: WakeArea {
+            touched => { root.wake(); }
+        }
         if root.off && !root.power-moves: OffClock {
+            x: root.pad;
+            width: root.side;
             data: root.off-data;
             touched => { root.wake(); }
         }
@@ -1425,7 +1465,11 @@ export component AppWindow inherits Window {
             touched => { root.end-power(); }
         }
         // Above everything else: the alarm is answered before anything on the page.
+        if root.wide && root.ringing: Shield {
+            background: root.asleep ? Theme.bands : Theme.base;
+        }
         if root.ringing: RingingScreen {
+            x: root.pad;
             width: root.side;
             height: root.side;
             data: root.ring;
@@ -1440,6 +1484,7 @@ export component AppWindow inherits Window {
     if root.volume-shown: VolumeBanner {
         x: (root.width - self.width) / 2;
         y: (root.height - root.side) / 2 + Theme.vol-y;
+        wide: root.wide;
         volume: root.now.volume;
         label: root.now.volume-text;
         figure: root.night-colors ? NightColors.of(root.shown-tint) : Theme.fg;

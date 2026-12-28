@@ -40,11 +40,12 @@ use slint::{ModelRc, VecModel};
 
 use crate::art::{self, Derived, RgbImage};
 use crate::browse_screen::ThumbPixels;
+use crate::scale::{Layout, layout_for};
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
-    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, IdleData, LanguageData, MenuData,
-    NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
+    AlarmRow, AlarmsData, AppWindow, ConfirmData, DayPill, EditorData, IdleData, LanguageData,
+    MenuData, NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -142,6 +143,22 @@ impl<K: PartialEq, V> Ready<K, V> {
     }
 }
 
+/// 720 is compared to the mockups; 480 and 1080 must not overflow; on the strip and on a wide
+/// screen every page must at least show whole.
+pub const SIZES: [(u32, u32); 5] = [
+    (720, 720),
+    (480, 480),
+    (1080, 1080),
+    (1280, 400),
+    (800, 480),
+];
+
+/// Added for the pages that have a wide form.
+pub const WIDE_SIZES: [(u32, u32); 2] = [(1280, 720), (1024, 600)];
+
+/// The page drawn in its square at the wide sizes too, for all those without a wide form.
+const IN_ITS_SQUARE: &str = "now-playing";
+
 #[derive(Clone)]
 pub struct Scene {
     /// Named after the screen of `current.html` it reproduces.
@@ -202,6 +219,21 @@ pub struct Scene {
     pub modes: Option<modes::ModesScene>,
     /// The list of the licences or the text of one, scrolled.
     pub about: Option<about::AboutScene>,
+}
+
+impl Scene {
+    /// The screens it is drawn on.
+    pub fn sizes(&self, ui: &AppWindow) -> Vec<(u32, u32)> {
+        let wide = |size: &(u32, u32)| layout_for(size.0, size.1) == Layout::Wide;
+        let every = SIZES.into_iter().chain(WIDE_SIZES);
+        match self.midway {
+            // The wide Clock comes and goes at once.
+            Some(transition::Midway::Power(..)) => every.filter(|s| !wide(s)).collect(),
+            Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
+            _ if ui.invoke_has_wide(self.page) || self.name == IN_ITS_SQUARE => every.collect(),
+            _ => SIZES.to_vec(),
+        }
+    }
 }
 
 /// A wheel turn longer than any list here, in the middle of the window, `down` of its height

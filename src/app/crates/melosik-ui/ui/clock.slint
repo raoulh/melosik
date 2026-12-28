@@ -190,6 +190,12 @@ export component ClockPage inherits Rectangle {
     callback stop-snooze;
     // Something stands between the date and what a snooze shows.
     property <bool> under: root.data.banner || root.data.battery.text != "";
+    // The wide form is that of the cards. What takes their place has none: it keeps the
+    // composition of the square, centered.
+    property <bool> wide: self.width > self.height && !root.data.no-server && !root.data.snoozed;
+    property <length> square-w: min(self.width, self.height);
+    property <length> pad: (self.width - root.square-w) / 2;
+    property <length> clock-w: root.wide ? self.width - Theme.ck-wide-cards-w : self.width;
 
     background: Theme.base;
     clip: true;
@@ -206,8 +212,9 @@ export component ClockPage inherits Rectangle {
         }
     }
     Text {
-        y: Theme.ck-time-top;
-        width: parent.width;
+        x: 0;
+        y: root.wide ? Theme.ck-wide-time-top : Theme.ck-time-top;
+        width: root.clock-w;
         height: Theme.ck-time-h;
         text: root.data.time;
         color: Theme.fg;
@@ -218,8 +225,9 @@ export component ClockPage inherits Rectangle {
         vertical-alignment: center;
     }
     Text {
-        y: Theme.ck-date-top;
-        width: parent.width;
+        x: 0;
+        y: root.wide ? Theme.ck-wide-date-top : Theme.ck-date-top;
+        width: root.clock-w;
         height: Theme.ck-date-h;
         text: root.data.date;
         color: Theme.fg;
@@ -229,14 +237,17 @@ export component ClockPage inherits Rectangle {
         vertical-alignment: center;
     }
     if root.data.battery.mark != BatteryMark.none && root.data.battery.text != "": BatteryNote {
-        y: Theme.bt-ck-top;
-        width: root.width;
+        x: 0;
+        y: root.wide ? Theme.ck-wide-note-top : Theme.bt-ck-top;
+        width: root.clock-w;
         line: root.data.battery;
     }
     if root.data.battery.mark != BatteryMark.none && root.data.battery.text == "": BatteryCorner {
         mark: root.data.battery.mark;
     }
     if !root.data.no-server && !root.data.snoozed: AlarmCard {
+        x: root.wide ? root.width - Theme.ck-wide-card-right : Theme.gap;
+        y: root.wide ? Theme.ck-wide-alarm-top : Theme.card-top;
         data: root.data;
         clicked => {
             root.open-alarms();
@@ -246,6 +257,8 @@ export component ClockPage inherits Rectangle {
         }
     }
     if !root.data.no-server && !root.data.snoozed: PlayingCard {
+        x: root.wide ? root.width - Theme.ck-wide-card-right : Theme.card-r-x;
+        y: root.wide ? Theme.ck-wide-playing-top : Theme.card-top;
         key: root.data.play-key;
         play: root.play;
         cover: root.cover;
@@ -258,9 +271,9 @@ export component ClockPage inherits Rectangle {
         }
     }
     if root.data.no-server && root.data.alarm-line != "": Text {
-        x: Theme.gap;
+        x: root.pad + Theme.gap;
         y: Theme.ck-line-y;
-        width: root.width - 2 * Theme.gap;
+        width: root.square-w - 2 * Theme.gap;
         height: Theme.lh-body;
         text: root.data.alarm-line;
         color: Theme.fg-dim;
@@ -271,9 +284,9 @@ export component ClockPage inherits Rectangle {
         overflow: elide;
     }
     if root.data.no-server: Banner {
-        x: Theme.gap;
+        x: root.pad + Theme.gap;
         y: root.data.snoozed ? Theme.ck-banner-top : Theme.ck-none-y;
-        width: root.width - 2 * Theme.gap;
+        width: root.square-w - 2 * Theme.gap;
         height: root.data.snoozed ? Theme.ck-banner-h : Theme.ck-none-h;
         icon-y: (self.height - Theme.ic) / 2;
         text-h: self.height;
@@ -282,7 +295,9 @@ export component ClockPage inherits Rectangle {
         subtitle: root.data.banner-sub;
     }
     if root.data.no-server && !root.data.snoozed: MenuRow {
+        x: root.pad;
         y: Theme.ck-search-y;
+        width: root.square-w;
         label: root.data.search;
         strong: true;
         sub: root.data.search-sub;
@@ -293,7 +308,9 @@ export component ClockPage inherits Rectangle {
         SearchIcon { }
     }
     if root.data.no-server && !root.data.snoozed: MenuRow {
+        x: root.pad;
         y: Theme.ck-enter-y;
+        width: root.square-w;
         label: root.data.enter;
         sub: root.data.enter-sub;
         clicked => {
@@ -302,7 +319,7 @@ export component ClockPage inherits Rectangle {
         GearIcon { }
     }
     if root.data.snoozed: Text {
-        x: Theme.gap;
+        x: root.pad + Theme.gap;
         y: root.under ? Theme.sn-under-line-y : Theme.sn-line-y;
         width: Theme.ovl-w;
         height: Theme.sn-line-h;
@@ -315,7 +332,7 @@ export component ClockPage inherits Rectangle {
         overflow: elide;
     }
     if root.data.snoozed: HoldBlock {
-        x: Theme.gap;
+        x: root.pad + Theme.gap;
         y: root.under ? Theme.sn-under-block-y : Theme.sn-block-y;
         width: Theme.ovl-w;
         height: Theme.rg-stop-h;
@@ -361,9 +378,9 @@ export component ClockPage inherits Rectangle {
         }
     }
     if root.data.banner && !root.data.no-server: key := Tap {
-        x: Theme.gap;
-        width: root.width - 2 * Theme.gap;
-        y: Theme.ck-banner-top - (Theme.touch - Theme.ck-banner-h) / 2;
+        x: root.wide ? Theme.gap : root.pad + Theme.gap;
+        width: (root.wide ? root.clock-w : root.square-w) - 2 * Theme.gap;
+        y: (root.wide ? Theme.ck-wide-note-top : Theme.ck-banner-top) - (Theme.touch - line.height) / 2;
         height: Theme.touch;
         // The banner is shorter than the touch area and lights itself.
         press-fill: transparent;
@@ -373,8 +390,10 @@ export component ClockPage inherits Rectangle {
                 root.open-network();
             }
         }
-        ClockBanner {
-            y: (Theme.touch - Theme.ck-banner-h) / 2;
+        line := ClockBanner {
+            y: (Theme.touch - self.height) / 2;
+            height: root.wide ? Theme.bt-page-h : Theme.ck-banner-h;
+            text-w: root.wide ? key.width - Theme.banner-text-x - Theme.gap : Theme.banner-text-w;
             title: root.data.banner-title;
             subtitle: root.data.banner-sub;
             lit: key.lit;

@@ -214,7 +214,7 @@ fn each_way_starts_and_ends_on_the_views_at_rest() {
 
 #[test]
 fn each_way_starts_and_ends_on_the_views_of_a_wider_screen() {
-    ends_on_the_views("1024", &[], None, (1024, 600));
+    ends_on_the_views("1280", &[], None, (1280, 400));
 }
 
 #[test]

@@ -238,6 +238,29 @@ pub enum Label {
     AlsaLibrary,
     CantarellFont,
     GnuCLibrary,
+    Brightness,
+    FollowRoomLight,
+    UsesLightSensor,
+    Day,
+    Night,
+    BrightRoom,
+    DarkRoom,
+    KnobHint,
+    NightLevelShown,
+    BetweenSetHours,
+    WhenDark,
+    Always,
+    Never,
+    DayNow,
+    NightNow,
+    RoomDark,
+    RoomLit,
+    NightAnyHour,
+    NightOff,
+    KeepsDayTheme,
+    NightStarts,
+    NightEnds,
+    Done,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -702,6 +725,52 @@ impl Lang {
             (Lang::Fr, CantarellFont) => "Police Cantarell",
             (Lang::En, GnuCLibrary) => "GNU C library",
             (Lang::Fr, GnuCLibrary) => "Bibliothèque C GNU",
+            (Lang::En, Brightness) => "Brightness",
+            (Lang::Fr, Brightness) => "Luminosité",
+            (Lang::En, FollowRoomLight) => "Follow room light",
+            (Lang::Fr, FollowRoomLight) => "Selon la pièce",
+            (Lang::En, UsesLightSensor) => "Uses the light sensor",
+            (Lang::Fr, UsesLightSensor) => "Capteur de lumière",
+            (Lang::En, Day) => "Day",
+            (Lang::Fr, Day) => "Jour",
+            (Lang::En, Night) => "Night",
+            (Lang::Fr, Night) => "Nuit",
+            (Lang::En, BrightRoom) => "In a bright room",
+            (Lang::Fr, BrightRoom) => "Pièce claire",
+            (Lang::En, DarkRoom) => "In a dark room",
+            (Lang::Fr, DarkRoom) => "Pièce sombre",
+            (Lang::En, KnobHint) => "The knob moves the circled slider.",
+            (Lang::Fr, KnobHint) => "Le bouton règle la barre entourée.",
+            (Lang::En, NightLevelShown) => "Screen shows the night level",
+            (Lang::Fr, NightLevelShown) => "L’écran montre le niveau de nuit",
+            (Lang::En, BetweenSetHours) => "Between set hours",
+            (Lang::Fr, BetweenSetHours) => "Aux heures choisies",
+            (Lang::En, WhenDark) => "When the room is dark",
+            (Lang::Fr, WhenDark) => "Quand la pièce est sombre",
+            (Lang::En, Always) => "Always",
+            (Lang::Fr, Always) => "Toujours",
+            (Lang::En, Never) => "Never",
+            (Lang::Fr, Never) => "Jamais",
+            (Lang::En, DayNow) => "Day now",
+            (Lang::Fr, DayNow) => "C’est le jour",
+            (Lang::En, NightNow) => "Night now",
+            (Lang::Fr, NightNow) => "C’est la nuit",
+            (Lang::En, RoomDark) => "The room is dark",
+            (Lang::Fr, RoomDark) => "La pièce est sombre",
+            (Lang::En, RoomLit) => "The room is lit",
+            (Lang::Fr, RoomLit) => "La pièce est éclairée",
+            (Lang::En, NightAnyHour) => "Night at any hour",
+            (Lang::Fr, NightAnyHour) => "La nuit à toute heure",
+            (Lang::En, NightOff) => "Night is off",
+            (Lang::Fr, NightOff) => "La nuit est désactivée",
+            (Lang::En, KeepsDayTheme) => "The screen keeps the day theme",
+            (Lang::Fr, KeepsDayTheme) => "L’écran garde le thème de jour",
+            (Lang::En, NightStarts) => "Night starts at",
+            (Lang::Fr, NightStarts) => "La nuit commence à",
+            (Lang::En, NightEnds) => "Night ends at",
+            (Lang::Fr, NightEnds) => "La nuit finit à",
+            (Lang::En, Done) => "Done",
+            (Lang::Fr, Done) => "Terminé",
         }
     }
 
@@ -1099,6 +1168,63 @@ impl Lang {
             Lang::En => format!("{value}%"),
             Lang::Fr => format!("{value}\u{a0}%"),
         }
+    }
+
+    /// The Brightness row of Settings.
+    pub fn light_levels(self, day: u8, night: u8) -> String {
+        let (day, night) = (self.percent(day), self.percent(night));
+        match self {
+            Lang::En => format!("Day {day} · night {night}"),
+            Lang::Fr => format!("Jour {day} · nuit {night}"),
+        }
+    }
+
+    /// When the night starts and ends.
+    pub fn night_hours(self, from: &str, to: &str) -> String {
+        match self {
+            Lang::En => format!("{from} to {to}"),
+            Lang::Fr => format!("{from} à {to}"),
+        }
+    }
+
+    pub fn night_starts_at(self, time: &str) -> String {
+        format!("{} {time}", self.label(Label::NightStarts))
+    }
+
+    pub fn night_until(self, time: &str) -> String {
+        match self {
+            Lang::En => format!("Until {time}"),
+            Lang::Fr => format!("Jusqu’à {time}"),
+        }
+    }
+
+    /// Under a night that shows at any hour.
+    pub fn night_shows_after(self, delay: Duration) -> String {
+        let delay = self.wait(delay);
+        match self {
+            Lang::En => format!("Shows after {delay} without a touch"),
+            Lang::Fr => format!("Vient après {delay} sans toucher"),
+        }
+    }
+
+    /// At the bottom of the Night page.
+    pub fn night_tip(self, delay: Duration) -> String {
+        let delay = self.wait(delay);
+        match self {
+            Lang::En => format!("Night shows after {delay} without a touch."),
+            Lang::Fr => format!("Le thème de nuit vient après {delay} sans toucher."),
+        }
+    }
+
+    /// In minutes when they are whole, otherwise in seconds.
+    fn wait(self, delay: Duration) -> String {
+        let secs = delay.as_secs();
+        let (n, unit) = match (secs % 60, self) {
+            (0, _) => (secs / 60, "minute"),
+            (_, Lang::En) => (secs, "second"),
+            (_, Lang::Fr) => (secs, "seconde"),
+        };
+        format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
     }
 
     /// The Volume row of an alarm that follows the default volume.
@@ -1584,6 +1710,29 @@ mod tests {
         Label::AlsaLibrary,
         Label::CantarellFont,
         Label::GnuCLibrary,
+        Label::Brightness,
+        Label::FollowRoomLight,
+        Label::UsesLightSensor,
+        Label::Day,
+        Label::Night,
+        Label::BrightRoom,
+        Label::DarkRoom,
+        Label::KnobHint,
+        Label::NightLevelShown,
+        Label::BetweenSetHours,
+        Label::WhenDark,
+        Label::Always,
+        Label::Never,
+        Label::DayNow,
+        Label::NightNow,
+        Label::RoomDark,
+        Label::RoomLit,
+        Label::NightAnyHour,
+        Label::NightOff,
+        Label::KeepsDayTheme,
+        Label::NightStarts,
+        Label::NightEnds,
+        Label::Done,
     ];
 
     #[test]
@@ -1627,6 +1776,40 @@ mod tests {
         for lang in [Lang::En, Lang::Fr] {
             assert_eq!(lang.place_in_queue(7, 1000), "7/1000");
         }
+    }
+
+    #[test]
+    fn the_levels_and_the_night_are_told_in_both_languages() {
+        let (en, fr) = (Lang::En, Lang::Fr);
+        assert_eq!(en.light_levels(80, 15), "Day 80% · night 15%");
+        assert_eq!(fr.light_levels(80, 15), "Jour 80\u{a0}% · nuit 15\u{a0}%");
+        assert_eq!(en.night_hours("22:00", "07:00"), "22:00 to 07:00");
+        assert_eq!(fr.night_hours("22:00", "07:00"), "22:00 à 07:00");
+        assert_eq!(en.night_starts_at("22:00"), "Night starts at 22:00");
+        assert_eq!(fr.night_starts_at("22:00"), "La nuit commence à 22:00");
+        assert_eq!(en.night_until("07:00"), "Until 07:00");
+        assert_eq!(fr.night_until("07:00"), "Jusqu’à 07:00");
+        let wait = Duration::from_secs;
+        assert_eq!(
+            en.night_shows_after(wait(60)),
+            "Shows after 1 minute without a touch"
+        );
+        assert_eq!(
+            fr.night_shows_after(wait(120)),
+            "Vient après 2 minutes sans toucher"
+        );
+        assert_eq!(
+            en.night_tip(wait(90)),
+            "Night shows after 90 seconds without a touch."
+        );
+        assert_eq!(
+            fr.night_tip(wait(5)),
+            "Le thème de nuit vient après 5 secondes sans toucher."
+        );
+        assert_eq!(
+            fr.night_tip(wait(60)),
+            "Le thème de nuit vient après 1 minute sans toucher."
+        );
     }
 
     #[test]
@@ -1834,6 +2017,14 @@ mod tests {
         for lang in Lang::ALL {
             let mut all: Vec<String> = LABELS.iter().map(|l| lang.label(*l).into()).collect();
             all.push(lang.percent(35));
+            all.push(lang.light_levels(80, 15));
+            all.push(lang.night_hours("x", "y"));
+            all.push(lang.night_starts_at("x"));
+            all.push(lang.night_until("x"));
+            for secs in [60, 90] {
+                all.push(lang.night_shows_after(Duration::from_secs(secs)));
+                all.push(lang.night_tip(Duration::from_secs(secs)));
+            }
             all.push(lang.default_volume(35));
             all.push(lang.same_as_settings(35));
             all.push(lang.unreachable_host("lms", 5));
@@ -2082,9 +2273,9 @@ mod tests {
             .collect();
         let keys = vec!["\u{2212}".to_owned(), "+".to_owned()];
         // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w,
-        // ed-colon-w, av-w, av-key-w, the whole width and mn-tile-w less its padding), at the
-        // sizes of scale 1 (fs-time, fs-label, fs-digits, fs-colon, fs-volume, fs-key, fs-off,
-        // fs-mn-time).
+        // ed-colon-w, av-w, av-key-w, ts-col-w, ts-colon-w, the whole width and mn-tile-w less its
+        // padding), at the sizes of scale 1 (fs-time, fs-label, fs-digits, fs-colon, fs-volume,
+        // fs-key, fs-off, fs-mn-time).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
             (&crate::fonts::PREVIEW, &times, 200.0, 56),
@@ -2092,7 +2283,9 @@ mod tests {
             (&crate::fonts::DIGITS, &two_digits, 200.0, 80),
             (&crate::fonts::COLON, &colon, 60.0, 96),
             (&crate::fonts::VOLUME, &volumes, 528.0, 128),
-            (&crate::fonts::KEY, &keys, 240.0, 72),
+            (&crate::fonts::KEY, &keys, 160.0, 72),
+            (&crate::fonts::KEY, &two_digits, 160.0, 72),
+            (&crate::fonts::KEY, &colon, 80.0, 72),
             (&crate::fonts::OFF, &times, 720.0, 240),
             (&crate::fonts::MENU, &times, 304.0, 96),
         ] {

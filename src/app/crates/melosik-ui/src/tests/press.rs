@@ -36,6 +36,11 @@ const SCREENS: &[(&str, usize)] = &[
     ("night-amber", 0),
     ("night-amber-ringing", 2),
     ("night-theme", 4),
+    // The mode in force answers nothing, its two time keys do.
+    ("night-page", 8),
+    ("night-page-no-sensor", 7),
+    ("night-page-always", 6),
+    ("night-sheet", 5),
     ("night-preview-amber", 2),
     ("alarms-six", 6),
     ("alarms-empty", 2),
@@ -48,10 +53,14 @@ const SCREENS: &[(&str, usize)] = &[
     ("alarm-volume-default", 5),
     ("delete", 2),
     ("settings", 7),
+    ("settings-light", 7),
     ("settings-unreachable", 7),
     ("battery-settings", 7),
     ("battery-level", 3),
     ("battery-alarms-low", 7),
+    ("battery-brightness-low", 4),
+    ("battery-night-page-low", 9),
+    ("battery-night-sheet-low", 5),
     ("language", 3),
     ("browse", 5),
     ("search", 7),
@@ -669,6 +678,10 @@ const NOT_KEYS: &[(&str, &str)] = &[
     (
         "WheelArea",
         "a number turned by dragging, it moves under the finger",
+    ),
+    (
+        "SliderArea",
+        "a level, not a key: its handle moves under the finger",
     ),
     (
         "NearArea",

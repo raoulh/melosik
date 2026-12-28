@@ -143,9 +143,11 @@ fn is_root(page: Page) -> bool {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 21] = [
+    const ALL: [Page; 23] = [
         Page::Clock,
         Page::NowPlaying,
+        Page::Brightness,
+        Page::Night,
         Page::Queue,
         Page::Browse,
         Page::Alarms,
@@ -229,7 +231,8 @@ mod tests {
             (Page::NowPlaying, Page::Browse),
             (Page::Queue, Page::Browse),
             (Page::Settings, Page::Language),
-            (Page::Settings, Page::NightTheme),
+            (Page::Settings, Page::Night),
+            (Page::Night, Page::NightTheme),
             (Page::Settings, Page::AlarmVolume),
         ] {
             let mut nav = Navigator::at(from, false);

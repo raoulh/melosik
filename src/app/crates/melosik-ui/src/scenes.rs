@@ -3,12 +3,14 @@
 pub mod about;
 mod banner;
 pub(crate) mod battery;
+mod brightness;
 pub mod browse;
 mod keyboard;
 mod menu;
 pub mod modes;
 mod network;
 mod night;
+mod night_page;
 mod off;
 pub mod opened;
 pub mod pick;
@@ -182,6 +184,8 @@ pub struct Scene {
     pub night_theme_text: Option<NightThemeData>,
     pub night_preview_text: Option<NightPreviewData>,
     pub volume_text: Option<VolumeData>,
+    pub brightness_text: Option<crate::BrightnessData>,
+    pub night_page_text: Option<crate::NightPageData>,
     pub keyboard: Option<keyboard::KeyboardScene>,
     /// The player name page with the widest words of +30 %.
     pub name_text: Option<crate::NameData>,
@@ -363,6 +367,8 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         night_theme_text: None,
         night_preview_text: None,
         volume_text: None,
+        brightness_text: None,
+        night_page_text: None,
         keyboard: None,
         name_text: None,
         server_text: None,
@@ -1099,6 +1105,8 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(off::all());
     scenes.extend(snooze::all(playing));
     scenes.extend(volume::all());
+    scenes.extend(brightness::all());
+    scenes.extend(night_page::all());
     scenes.extend(keyboard::all());
     scenes.extend(playlist::all());
     scenes.extend(server::all());

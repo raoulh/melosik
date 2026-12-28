@@ -61,6 +61,8 @@ fn every_header_shows_the_icon_on_battery_and_nothing_when_plugged_in() {
         "language",
         "idle",
         "night-theme",
+        "brightness",
+        "night-page",
         "server-list",
     ];
     // Right half of the header, where the icon and the right key are.
@@ -127,6 +129,8 @@ fn the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung() {
         ("alarms-six", true),
         ("alarm-edit", true),
         ("settings", true),
+        ("brightness", true),
+        ("night-page", true),
         ("browse-albums-list", true),
         ("search", true),
         ("search-found", true),
@@ -140,6 +144,7 @@ fn the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung() {
         ("name", false),
         ("playlist-empty", false),
         ("search-keyboard", false),
+        ("night-sheet", false),
     ];
     let band = (60, 630, 660, 698);
     for (name, shown) in expected {

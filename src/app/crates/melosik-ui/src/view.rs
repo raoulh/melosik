@@ -25,7 +25,9 @@ use crate::{
 mod about;
 mod battery;
 mod delete;
+mod light;
 mod network;
+mod night;
 mod player_name;
 mod playlist;
 mod preview;
@@ -34,6 +36,8 @@ mod server;
 mod transition;
 mod typing;
 mod volume;
+pub use light::LIGHT_STEP;
+pub(crate) use light::{PREVIEW_GAP, Slider};
 use network::NetworkState;
 use player_name::NameState;
 use playlist::PlaylistState;
@@ -138,6 +142,8 @@ pub struct Model {
     search: SearchState,
     server: ServerState,
     network: NetworkState,
+    light: light::LightState,
+    night: night::NightState,
     /// The theme on the preview page, while it is open.
     preview: Option<NightTheme>,
     preview_turns: i32,
@@ -218,6 +224,8 @@ impl Model {
             search: SearchState::default(),
             server: ServerState::default(),
             network: NetworkState::default(),
+            light: light::LightState::default(),
+            night: night::NightState::default(),
             preview: None,
             preview_turns: 0,
             about: None,
@@ -672,14 +680,24 @@ impl Model {
                 if let Some(keyboard) = self.keyboard_mut().filter(|_| ring.is_some()) {
                     keyboard.hide();
                 }
+                if ring.is_some() {
+                    self.light_let_go();
+                }
             }
             UiUpdate::About(about) => self.about = Some(about.clone()),
             UiUpdate::Settings(settings) => {
                 self.lang = settings.language.into();
                 self.settings = settings.clone();
                 self.network_told(at);
+                self.light_told();
             }
-            UiUpdate::Ambient(ambient) => self.ambient = *ambient,
+            UiUpdate::Ambient(ambient) => {
+                self.ambient = *ambient;
+                if *ambient != AmbientView::Awake {
+                    self.light_let_go();
+                }
+            }
+            UiUpdate::Night(now) => self.night_told(*now),
             UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
             UiUpdate::Snoozed(end) => self.snoozed = *end,
             UiUpdate::Alarms(list) => {
@@ -736,6 +754,7 @@ impl Model {
                     keyboard.move_cursor(*turns);
                 }
             }
+            UiUpdate::Knob(turns) if self.light_knob() => return self.light_turn(*turns),
             UiUpdate::Knob(turns) => {
                 return if self.preview.is_some() {
                     self.preview_step(*turns)
@@ -1115,8 +1134,8 @@ impl Model {
             sound_group: lang.label(Label::SoundGroup).into(),
             network_group: lang.label(Label::NetworkGroup).into(),
             device_group: lang.label(Label::DeviceGroup).into(),
-            night: lang.label(Label::NightTheme).into(),
-            night_sub: lang.label(theme_label(self.settings.night_theme)).into(),
+            night: lang.label(Label::Night).into(),
+            night_sub: self.night_row().into(),
             idle: lang.label(Label::TurnOffWhenIdle).into(),
             idle_sub: lang.idle_delay(self.settings.turn_off_when_idle).into(),
             waveform: lang.label(Label::PlaybackWaveform).into(),
@@ -1149,6 +1168,10 @@ impl Model {
             about_sub: lang.label(Label::AboutHint).into(),
             ..Default::default()
         };
+        if let Some(levels) = self.light_row() {
+            data.brightness = lang.label(Label::Brightness).into();
+            data.brightness_sub = levels.into();
+        }
         if self.settings.battery_offered {
             data.battery = lang.label(Label::BatteryLevel).into();
             data.battery_sub = lang
@@ -1792,7 +1815,8 @@ mod tests {
                 }),
                 S(1),
             );
-            assert_eq!(m.settings_view(Duration::ZERO).night_sub, label);
+            let row = m.settings_view(Duration::ZERO).night_sub;
+            assert_eq!(row, format!("00:00 to 00:00 · {label}"));
             assert_eq!(NightTheme::from(m.night_theme_view().selected), theme);
         }
         let page = m.night_theme_view();
@@ -1959,7 +1983,7 @@ mod tests {
         );
         assert_eq!(
             (view.night_sub.as_str(), view.volume_sub.as_str()),
-            ("Amber", "")
+            ("00:00 to 00:00 · Amber", "")
         );
         assert!(!view.banner);
         m.apply(

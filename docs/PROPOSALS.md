@@ -10,11 +10,11 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Gap: a green CI run went from 28 to about 50 minutes in a week (median of the day), 90 at worst,
   and a task needs about three, because each merge makes every other PR run again. The runner has 4
   cores; the PC has 64 and runs the same scripts, one step after the other.
-- Proposal: the PC verifies the exact commit of the PR, steps in parallel, and tells GitHub; `main`
-  requires one result, given by the PC or by the full CI. GitHub runs everything on `main` after each
-  merge; red there stops the merges. A PR from someone else gets the full CI, as today. No
-  self-hosted runner: the repository is public. The LMS bench, real time, runs before the merge only
-  when the PR can change it.
+- Proposal: the PC verifies the exact commit of the PR, steps in parallel, and tells GitHub;
+  `main` requires one result, given by the PC or by the full CI. GitHub runs everything on `main`
+  after each merge; red there stops the merges. A PR from someone else gets the full CI, as today.
+  No self-hosted runner: the repository is public. The LMS bench, real time, runs before the merge
+  only when the PR can change it.
 - Impact: the check by a neutral machine comes after the merge instead of before. One GitHub setting
   changes.
 - Decision of the human: yes, 2026-12-27. Task SQ-160.

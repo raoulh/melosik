@@ -2,6 +2,8 @@
 # usage: test_lms_bench.sh <worktree>
 # Offline tests of lms_bench.sh: up, down and the control loop run against a fake docker that
 # records its arguments, in scratch/tmp/. No container, no network.
+# The checks below read the whole command line of docker.
+unset SQ_DOCKER_OPTS
 # shellcheck source=common.sh
 . "$(dirname "$(readlink -f "$0")")/common.sh"
 WT=$(sq_worktree "${1:-}") || exit 2

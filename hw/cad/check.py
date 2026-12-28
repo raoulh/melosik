@@ -30,6 +30,7 @@ INSIDE = (56, 60, 60)  # a point of the acoustic chamber
 SKIN = 0.05  # mm, cut away so that two faces that touch are not measured
 DEPTH_TOL = 0.01  # mm, noise of the boolean operations on a depth deduced from a volume
 STEEP = np.sin(np.radians(46))  # 45 degrees, plus the facets of the curved faces
+NO_SUPPORT = {"rear-cap"}  # its edge above the bed is visible: supports would mark it
 
 # Pairs that touch or fit by design. They may be closer than GAP, never overlap.
 CONTACTS = {
@@ -300,7 +301,12 @@ def check_mesh(report, name, shape, path):
     report.add(bad == 0, f"{name}: closed and manifold mesh ({bad} faulty edges)")
     report.add(abs(volume / shape.volume - 1) < 0.005,
                f"{name}: mesh of {volume / 1000:.1f} cm3, solid of {shape.volume / 1000:.1f} cm3")
-    report.info(f"{name}: {overhang(triangles):.0f} mm2 of bridges and overhangs beyond 45 degrees")
+    over = overhang(triangles)
+    text = f"{name}: {over:.0f} mm2 of bridges and overhangs beyond 45 degrees"
+    if name in NO_SUPPORT:
+        report.add(over < 1, f"{text} (none allowed)")
+    else:
+        report.info(text)
 
 
 def write_stl(folder, name, shape):

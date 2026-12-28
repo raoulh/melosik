@@ -11,7 +11,8 @@ State as of 2026-12-28.
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
   2026-12-25, in matt white for this prototype, and every other part since 2026-12-27, the
   drawer included, redrawn on the measured boards (SQ-118); it is to be assembled. The rear cap is
-  to be printed again: its edge now prints flat without supports (SQ-156).
+  to be printed again: its edge now prints flat without supports (SQ-156). So is the speaker ring:
+  the first one tore in front of the screw heads, its wall there is 1.4 mm now (SQ-170).
   The first printed face did not take the glass: its corners are square, the model follows (SQ-126).
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - On the bench since 2026-12-25, the Luckfox runs the board image and plays through the bridge and the
@@ -488,6 +489,7 @@ State as of 2026-12-28.
 - SQ-148: the low battery banner, at the end of the discharge that SQ-164 needs.
 - SQ-142: zone, network time and clock set from the screen, steps of `scratch/SQ-142/notes.md`.
 - SQ-145: the wake by eye and by the bench scene `power`, steps of `scratch/SQ-145/notes.md`.
+- SQ-170: the new speaker ring printed and put on the speaker, steps of `scratch/SQ-170/notes.md`.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -617,8 +619,9 @@ State as of 2026-12-28.
   Opus play natively; LMS fades and crossfades are played; the rates the output lacks are
   converted; a sync group's timed commands are played, its reported elapsed never goes back
   and follows a drifting output; the bench captures are stamped on one clock and the group
-  offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
-  pause accounting at a group resume, after board measurements.
+  offset is measured; LMS takes a play point from each STAT (SQ-46). On 2026-12-28 the human heard
+  the board, on Wi-Fi and battery, in sync with a squeezelite zone. SQ-49 follows: the pause
+  accounting at a group resume, after board measurements.
 - The remaining UI screens are mocked up (SQ-16): no server found, alarm volume, deletion and
   source, language. Their code is split in SQ-82 to SQ-88. Round 6 (SQ-86) drew the on-screen
   keyboard, the server, the player name, the network and the night theme preview: SQ-85 and
@@ -636,8 +639,9 @@ State as of 2026-12-28.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the scale of the battery (SQ-164), a late step of the clock (SQ-165).
-- Code of the rounds 11 to 14, still to start: the time formats.
+- Code, in progress: the scale of the battery (SQ-164), a late step of the clock (SQ-165), the wide
+  Clock (SQ-151), the time formats (SQ-150), a track LMS cannot open (SQ-171), the Wi-Fi that comes
+  back by itself (SQ-167), the wired link and the kept logs (SQ-173).
 - Code of the rounds 12 to 18: the wide layouts, in the order of the last table of
   [SPEC-wide.md](design/ui/SPEC-wide.md).
   SQ-49 and the SQ-5 follow-ups wait for board measurements.

@@ -107,6 +107,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
+| [SQ-173](tasks/SQ-173.md) | The board follows its cable and keeps its last logs | merged (PR #141) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-173/notes.md` on the board, from the serial console |
 | [SQ-172](tasks/SQ-172.md) | Light sensor: the real board in the printed slot, and its wiring | merged (PR #140) | — | hw-designer | hw-reviewer | ⏸ | human: dry fit of the bare board, then `scratch/SQ-172/montage-capteur.md` once the discharge is over; then the light read on the board |
 | [SQ-167](tasks/SQ-167.md) | A Wi-Fi that no longer sends recovers by itself | merged (PR #139) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-167/notes.md` on the board, from the serial console |
 | [SQ-170](tasks/SQ-170.md) | Speaker ring: a whole wall around the screw heads | merged (PR #136) | — | hw-designer | hw-reviewer | ⏸ | human: print the ring, white dot under the magnets, judge the wall and the marks (`scratch/SQ-170/notes.md`) |
@@ -1190,6 +1191,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Light sensor: whether the gauge has its own GND wire on the header is to be read on a photo; no
   answer is written for a gauge wire on 3V3 nor for a lone GND shared with the 5 V return.
 - Light sensor: a slot 2.95 mm high for the next print of the body waits for the human's choice.
+- Wired link and kept logs, left out of SQ-173: `resolv.conf` is written by the `default.script` of
+  Buildroot in place and without a lock, by two DHCP clients; a DHCP client that ends by itself
+  waits for the next plug; `bin/README.md:72` does not list the two new tests;
+  `test_supervise.sh:111-121` may miss a subshell that ends before its environment is read (rare
+  random red). To see on the board: `deconfig` leaves `eth0` up.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

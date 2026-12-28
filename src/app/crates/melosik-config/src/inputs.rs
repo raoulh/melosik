@@ -45,6 +45,8 @@ pub enum KnobInput {
     Evdev {
         device: DeviceRef,
         axis: String,
+        steps_per_notch: u32,
+        reversed: bool,
     },
     Gpio {
         chip: Option<String>,
@@ -109,7 +111,7 @@ pub(crate) fn resolve(raw: RawInputs, file: &Option<PathBuf>) -> Result<Inputs, 
     })
 }
 
-fn set_keys(r: &RawInput) -> [(&'static str, bool); 14] {
+fn set_keys(r: &RawInput) -> [(&'static str, bool); 15] {
     [
         ("device", r.device.is_some()),
         ("device_name", r.device_name.is_some()),
@@ -123,6 +125,7 @@ fn set_keys(r: &RawInput) -> [(&'static str, bool); 14] {
         ("line_a", r.line_a.is_some()),
         ("line_b", r.line_b.is_some()),
         ("steps_per_notch", r.steps_per_notch.is_some()),
+        ("reversed", r.reversed.is_some()),
         ("key", r.key.is_some()),
         ("keys", r.keys.is_some()),
     ]
@@ -224,15 +227,35 @@ fn line_spec(spec: LineSpec) -> LineRef {
     }
 }
 
+fn steps_per_notch(set: Option<u32>, default: u32, ctx: &Ctx) -> Result<u32, ConfigError> {
+    match set.unwrap_or(default) {
+        0 => Err(ctx.err("steps_per_notch", "must be at least 1")),
+        n => Ok(n),
+    }
+}
+
 fn knob(mut r: RawInput, ctx: &Ctx) -> Result<KnobInput, ConfigError> {
     match r.source {
         Source::Evdev => {
-            only(&r, ctx, "evdev", &["device", "device_name", "axis"])?;
+            only(
+                &r,
+                ctx,
+                "evdev",
+                &[
+                    "device",
+                    "device_name",
+                    "axis",
+                    "steps_per_notch",
+                    "reversed",
+                ],
+            )?;
             let device = device(&mut r, ctx)?;
             let axis = ctx.required("axis", r.axis, "evdev")?;
             Ok(KnobInput::Evdev {
                 device,
                 axis: prefixed(ctx, "axis", axis, &["REL_"])?,
+                steps_per_notch: steps_per_notch(r.steps_per_notch, 1, ctx)?,
+                reversed: r.reversed.unwrap_or(false),
             })
         }
         Source::Gpio => {
@@ -245,10 +268,7 @@ fn knob(mut r: RawInput, ctx: &Ctx) -> Result<KnobInput, ConfigError> {
             let line_a = line_spec(ctx.required("line_a", r.line_a, "gpio")?);
             let line_b = line_spec(ctx.required("line_b", r.line_b, "gpio")?);
             let chip = gpio_chip(r.chip, &[&line_a, &line_b], ctx)?;
-            let steps_per_notch = r.steps_per_notch.unwrap_or(4);
-            if steps_per_notch == 0 {
-                return Err(ctx.err("steps_per_notch", "must be at least 1"));
-            }
+            let steps_per_notch = steps_per_notch(r.steps_per_notch, 4, ctx)?;
             Ok(KnobInput::Gpio {
                 chip,
                 line_a,

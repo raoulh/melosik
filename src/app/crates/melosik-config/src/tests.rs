@@ -99,7 +99,9 @@ fn a_board_config_is_valid() {
         c.inputs.knob,
         Some(KnobInput::Evdev {
             device: DeviceRef::Name("rotary@0".into()),
-            axis: "REL_X".into()
+            axis: "REL_X".into(),
+            steps_per_notch: 1,
+            reversed: false,
         })
     );
     assert_eq!(c.paths.data_dir, PathBuf::from("/data/melosik"));
@@ -645,9 +647,33 @@ mod inputs {
             knob("source = \"evdev\"\ndevice_name = \"rotary\"\naxis = \"REL_DIAL\""),
             KnobInput::Evdev {
                 device: DeviceRef::Name("rotary".into()),
-                axis: "REL_DIAL".into()
+                axis: "REL_DIAL".into(),
+                steps_per_notch: 1,
+                reversed: false,
             }
         );
+    }
+
+    #[test]
+    fn an_evdev_knob_takes_its_steps_and_direction() {
+        let base = "source = \"evdev\"\ndevice = \"/d\"\naxis = \"REL_DIAL\"";
+        for (keys, steps, reverse) in [
+            ("", 1, false),
+            ("\nreversed = true", 1, true),
+            ("\nsteps_per_notch = 2", 2, false),
+            ("\nsteps_per_notch = 2\nreversed = true", 2, true),
+        ] {
+            assert_eq!(
+                knob(&format!("{base}{keys}")),
+                KnobInput::Evdev {
+                    device: DeviceRef::Path("/d".into()),
+                    axis: "REL_DIAL".into(),
+                    steps_per_notch: steps,
+                    reversed: reverse,
+                },
+                "{keys}"
+            );
+        }
     }
 
     #[test]
@@ -751,9 +777,49 @@ mod inputs {
             ),
             ("snooze", "source = \"keyboard\"", "inputs.snooze.key"),
             (
+                "snooze",
+                "source = \"evdev\"\ndevice = \"/d\"\ncode = \"KEY_A\"\nsteps_per_notch = 2",
+                "inputs.snooze.steps_per_notch",
+            ),
+            (
+                "snooze",
+                "source = \"evdev\"\ndevice = \"/d\"\ncode = \"KEY_A\"\nreversed = true",
+                "inputs.snooze.reversed",
+            ),
+            (
+                "snooze",
+                "source = \"gpio\"\nchip = \"c\"\nline = 1\nreversed = false",
+                "inputs.snooze.reversed",
+            ),
+            (
+                "snooze",
+                "source = \"keyboard\"\nkey = \"S\"\nreversed = true",
+                "inputs.snooze.reversed",
+            ),
+            (
                 "knob",
                 "source = \"evdev\"\ndevice = \"/d\"",
                 "inputs.knob.axis",
+            ),
+            (
+                "knob",
+                "source = \"evdev\"\ndevice = \"/d\"\naxis = \"REL_DIAL\"\nsteps_per_notch = 0",
+                "inputs.knob.steps_per_notch",
+            ),
+            (
+                "knob",
+                "source = \"gpio\"\nline_a = 1\nline_b = 2\nchip = \"c\"\nreversed = true",
+                "inputs.knob.reversed",
+            ),
+            (
+                "knob",
+                "source = \"keyboard\"\nkeys = [\"Up\", \"Down\"]\nreversed = true",
+                "inputs.knob.reversed",
+            ),
+            (
+                "knob",
+                "source = \"keyboard\"\nkeys = [\"Up\", \"Down\"]\nsteps_per_notch = 2",
+                "inputs.knob.steps_per_notch",
             ),
             (
                 "knob",
@@ -812,6 +878,14 @@ mod inputs {
             )
             .1,
             "not used by source \"gpio\" here"
+        );
+        assert_eq!(
+            problem(
+                "knob",
+                "source = \"evdev\"\ndevice = \"/d\"\naxis = \"REL_DIAL\"\nsteps_per_notch = 0"
+            )
+            .1,
+            "must be at least 1"
         );
     }
 

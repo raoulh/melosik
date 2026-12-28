@@ -41,7 +41,7 @@ Notes:
 |---|---|---|---|
 | Omron D2F-01F | snooze pad micro switch | 2 | €1.53 (TME), €1.84 (DigiKey) |
 | Omron B3F-4055 | 12 × 12 tactile button, standby | 1 | €0.48 (DigiKey) |
-| Bourns PEC11R-4215F-S0012 | spare encoder, 12 pulses per turn: [not the S0024](controls.md#volume-bourns-pec11r-encoder) | option | £1.47 excl. VAT ([Farnell UK](https://uk.farnell.com/bourns/pec11r-4215f-s0012/incremental-encoder-2ch-12pulse/dp/2474845), seen in a search result of 2026-12-27, page not opened) |
+| Bourns PEC11R-4215F-S0012 | spare encoder, 12 pulses per turn: it takes [`steps_per_notch = 1`](controls.md#volume-bourns-pec11r-encoder), the part bought 2 | option | £1.47 excl. VAT ([Farnell UK](https://uk.farnell.com/bourns/pec11r-4215f-s0012/incremental-encoder-2ch-12pulse/dp/2474845), seen in a search result of 2026-12-27, page not opened) |
 
 €3.5 to 4.2 for the three switches, excl. shipping. The standby cap is printed.
 

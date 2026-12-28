@@ -344,8 +344,18 @@ def eq_of(path):
         return tomllib.load(f).get("eq")
 
 
+def knob_of(path):
+    with open(path, "rb") as f:
+        knob = tomllib.load(f)["inputs"]["knob"]
+    return knob.get("steps_per_notch"), knob.get("reversed")
+
+
 def main():
     failures = 0
+    # A property of the encoder fitted, which nothing else on the host can tell.
+    if knob_of(CONFIG) != (2, True):
+        print(f"FAILED: [inputs.knob] of {CONFIG} needs steps_per_notch = 2 and reversed = true")
+        failures += 1
     # The response of the speaker filter is tested in the app, on its own copy of the section.
     if eq_of(CONFIG) is None or eq_of(CONFIG) != eq_of(APP_EQ):
         print(f"FAILED: [eq] of {CONFIG} and {APP_EQ} differ: change both")

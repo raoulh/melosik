@@ -308,6 +308,13 @@ component StepKey inherits RepeatTap {
     }
 }
 
+component StepValue inherits Text {
+    color: Theme.fg;
+    font-weight: 600;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
 // A value between its two keys.
 component StepColumn inherits Rectangle {
     in property <string> value;
@@ -326,17 +333,21 @@ component StepColumn inherits Rectangle {
             root.release();
         }
     }
-    Text {
-        y: root.big ? Theme.dt-time-value-y : Theme.dt-date-value-y;
+    if root.big: StepValue {
+        y: Theme.dt-time-value-y;
         width: parent.width;
-        height: root.big ? Theme.dt-time-value-h : Theme.dt-date-value-h;
+        height: Theme.dt-time-value-h;
         text: root.value;
-        color: Theme.fg;
-        font-family: root.big ? "Cantarell Key" : "Cantarell Date";
-        font-size: root.big ? Theme.fs-key : Theme.fs-date-set;
-        font-weight: 600;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        font-family: "Cantarell Key";
+        font-size: Theme.fs-key;
+    }
+    if !root.big: StepValue {
+        y: Theme.dt-date-value-y;
+        width: parent.width;
+        height: Theme.dt-date-value-h;
+        text: root.value;
+        font-family: "Cantarell Date";
+        font-size: Theme.fs-date-set;
     }
     StepKey {
         y: parent.height - self.height;

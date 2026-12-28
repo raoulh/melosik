@@ -92,8 +92,8 @@ thread:
 - **Failure**: a panic in the preparation is caught; the cover shows the missing state, a
   warning is logged, and the thread takes the next cover. If the thread cannot start, the app
   runs without covers, like a headless display.
-- **Work**: decode to RGB, shrink, then cover, card and blurred, darkened backdrop at the
-  current scale's sizes, once per track; then the half-way mix of the background handed over
+- **Work**: decode to RGB, shrink, then cover, card, [menu tile](#menu-tiles) and blurred,
+  darkened backdrop at the current scale's sizes, once per track; then the half-way mix of the background handed over
   last and the new one, for the [change of track](#change-of-track).
 - **Next cover.** The cover of the next track of the queue is asked 3 s after its predecessor
   started (`AHEAD_AFTER`) and prepared at the lowest priority. The thread keeps the set and hands
@@ -103,7 +103,7 @@ thread:
   cover that fails, or whose set a resize dropped, is not asked again before the change of track.
   None is asked while the current cover is read, prepared or late, nor while another next one is
   prepared: the memory bound counts one file of each.
-- **Hand-over**: the three pixel buffers go through the UI bridge, which keeps only the latest
+- **Hand-over**: the four pixel buffers go through the UI bridge, which keeps only the latest
   and shares the wake of the other updates. The UI thread only swaps the images; the old cover
   stays shown until the new one is ready, then the new one
   [fades in over it](#change-of-track).
@@ -571,13 +571,66 @@ Adding a screen:
    `root.x-of(Page.<page>)`, with `visible: root.seen(Page.<page>)` and its `Shield`:
    opaque, and drawn under the menu and the volume banner, which stay on top of every page at
    rest;
-3. add its menu subtitle, if any, to `Model::menu_view`;
+3. add its menu subtitle, if any, beside `Model::menu_queue_sub`;
 4. add its scenes to `scenes.rs`: the captures and the render test pick them up.
 
-The menu strings come from `Model::menu_view`: the Now playing subtitle is the current track,
-the Queue one the LMS track count (`{n} tracks`, nothing when the queue is empty), the Alarms
-one the next local alarm as on the Clock card (`Today`, `Tomorrow` or the weekday, then the
-time), or "No alarm".
+### Menu tiles
+
+`MenuScreen` (`ui/menu.slint`) shows six tiles, each a component over `MenuTile`: `ClockTile`,
+`NowTile`, and `KeyTile` for the four keys (icon, name, subtitle). The whole tile takes the tap.
+It is drawn in a square of the short side, centered on every screen, as the other pages: there is
+no other layout of the menu, so a strip or wide screen shows the tiles too, at the scale of that
+square.
+
+What the tiles say comes from five functions of `Model`, one or two properties of the window each. Slint
+draws again every text read from a struct that changes, so what changes apart is kept apart:
+
+| Property | Content | Changes |
+|---|---|---|
+| `menu` (`menu_view`) | title of the header, names of the tiles | with the language |
+| `menu-queue-sub` (`menu_queue_sub`) | subtitle of Queue | with the queue or the server |
+| `menu-alarms-sub` (`menu_alarms_sub`) | subtitle of Alarms | with the next alarm |
+| `menu-clock` (`menu_clock_view`) | time and date | every minute |
+| `menu-card` (`menu_now_view`) | track, nothing or warning: the ground, the icon | with the state |
+| `menu-now` (`menu_now_view`) | texts of the track, or what stands in for it | with the track or the state |
+
+`present` sets them on every tick; one that is equal to the last draws nothing. The Queue
+subtitle is the LMS track count (`{n} tracks`), and stays empty without a track, with an empty
+queue or with a server that does not answer. The Alarms one is the next local alarm as on the Clock
+card (`Today`, `Tomorrow` or the weekday, then the time), or "No alarm".
+
+The tile of the track shows, the first that applies:
+
+| State | Icon | Text | Ground |
+|---|---|---|---|
+| no network, or the server does not answer | warning | "No network" or "Server unreachable" | plain |
+| a track, its cover ready | cover | title on two lines at most, artist | background of the track |
+| a track without its cover | note, or radio for a stream without an end | same | background of the track if there is one |
+| no server found, or still searching | warning | as on the Clock | plain |
+| nothing playing | note | "Nothing playing" | plain |
+
+**Cover of the tile.** The [art thread](#art-thread) makes it with the others, at the exact size of
+its box (160 px at 720×720): the UI thread copies it and never decodes nor scales. The box has its
+size before the cover comes, so the tile does not move. It costs one RGB buffer per set of images:
+
+| Side of the square | Cover | Memory |
+|---|---|---|
+| 480 | 107 px | 34 KB |
+| 720 | 160 px | 77 KB |
+| 1080 | 240 px | 173 KB |
+
+Two sets are held once the next track is prepared, three for the time of a change: 154 to 230 KB at
+720×720, against 1.6 MB for one background of that size.
+
+**Change of track with the menu open.** The tile follows the rule of
+[Now Playing](#change-of-track): title, artist and cover of the last track stay together until the
+new cover is ready, 2 s at most. The fade between the two covers is not played: it would draw the
+whole menu again at each frame, for a tile.
+
+**Cost.** The menu exists only while it is shown: closed, a minute or a track that changes builds
+and draws nothing. Open and at rest it runs no timer and no animation; a minute draws the time
+and the date again, a new title its text. A pressed tile is opaque, so its content is drawn over
+one color. The opening is a fade in place, without zoom.
 
 ### Browse model
 
@@ -2054,10 +2107,12 @@ Cantarell file at each screen side, and writes a `BitmapFont` per subset under i
 times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
 editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +,
 `Cantarell Keyboard` for the 40 px keys, `Cantarell Pad` for the 48 px numeric pad,
-`Cantarell Name` for the 56 px name of the app, `Cantarell Licence` for the 30 px licence texts and
+`Cantarell Name` for the 56 px name of the app, `Cantarell Licence` for the 30 px licence texts,
+`Cantarell Menu` for the 96 px time of the menu, digits and colon only, and
 `Cantarell Off` for the 240 px time of the off view, digits and colon only). On a side of 600 px the
 off view needs 200 px: `Theme.off-family` takes them from the main family, which has them for the
-night Clock, where the subset would only give its 160 px digits.
+night Clock, where the subset would only give its 160 px digits. `Theme.mn-time-family` does the same
+for the 80 px the menu needs there.
 `melosik_ui::new_window` registers them with the software renderer just after the window is
 created: its generated code registers
 the compiler's fonts first, so a text whose family matches no font falls back on a full font
@@ -2127,7 +2182,7 @@ Scenes (`--scene`, default `all`, one after the other):
 |---|---|---|
 | `slide` | two full pages (fixed image background, texts) slide back and forth | page swipe |
 | `queue` | a Now playing page (cover with its shadow, waveform, keys) and a page of transparent rows with rounded covers slide back and forth, each over its backdrop image | Now playing to a full Queue |
-| `menu` | the same page of rows slides back and forth over the menu page: backdrop image, shade, rows with icons | back from a list page to the menu |
+| `menu` | the same page of rows slides back and forth over the menu of the app: backdrop image, shade, six translucent tiles, the cover of the track | back from a list page to the menu |
 | `list` | 50 rows of 100 px with 76 px covers, scrolled back and forth | queue, menus |
 | `grid` | 3-column cover grid, scrolled back and forth | album browsing |
 | `clock` | the time text, woken once a second; the text changes once a minute | screen at rest |
@@ -2203,6 +2258,20 @@ The two frames that replace the background, the half-way image and the last one,
 longest of `change` and `fade`. The board figures are in [Board results](#board-results); the
 ratio between mean, p95 and max seen on the host does not hold there.
 
+The `menu` scene drew six rows with icons until 2026-12-28, and draws the tiles of the app since: the
+figures of `menu` below are those of the rows. The two binaries in turn on a loaded host, 720×720,
+every frame a full redraw, 300 frames, medians of 3 runs, in ms:
+
+| Menu | Mean | p95 | Max | Frames/s | Peak RSS |
+|---|---|---|---|---|---|
+| rows | 1.80 | 2.33 | 2.98 | 555 | 33.0 MiB |
+| tiles | 2.48 | 3.43 | 4.62 | 404 | 37.1 MiB |
+
+The tiles cover more of the screen with a translucent fill, and add a cover and larger digits. A
+second series of three runs gave 1.71 and 2.16: a full redraw costs 26 to 38 % more than the rows. If
+the ratio holds on the board, the 67 ms per frame of the rows become 85 to 92 ms: not yet measured.
+Only the opening and the closing draw every tile; the bench does not play that fade.
+
 The slides of a full list, measured later (2026-12-23) on a loaded host, medians of 5 runs of
 300 frames, pre-rendered font, so to compare within this table only:
 
@@ -2276,7 +2345,10 @@ with the square of the size):
 
 Since then the titles of the [Network](#network) page add the size 40 (22, 27, 40 and 60 px
 on the four sides), with every glyph because "Forget …?" holds the name of a network. That is
-about 6 MB more of glyphs, estimated from the pixel areas above and not measured.
+about 6 MB more of glyphs, estimated from the pixel areas above and not measured. The names of the
+[menu tiles](#menu-tiles) add the size 34 (19, 23, 34 and 51 px), with every glyph because the tile
+of the track holds its title:
+about 4.3 MB more, 0.25 MB in the squashfs, estimated the same way.
 
 The new ranges are about 135 MB of the 174.6. The four clock-digit sizes (111, 133, 200,
 300) are 140 MB, 80 % of the glyphs, and they carry the whole set although the clock shows
@@ -2306,8 +2378,8 @@ coverage build, other tests running, so the anonymous figure is not usable), the
 resident memory goes from 18.9 MB at start to 27.5 MB, then 29.2 MB, for a 250 MB binary:
 the glyphs stay demand-paged `.rodata`, only the pages drawn are loaded.
 
-The glyphs are embedded at the five SPEC font sizes times four short screen sides (400, 480,
-720 and 1080 px), 20 sizes plus the 12 px of the compiler, up to 300 px for the clock digits
+The glyphs are embedded at the seven sizes of `BASE_SIZES` times four short screen sides (400, 480,
+720 and 1080 px), 28 sizes less those that coincide, plus the 12 px of the compiler, up to 300 px for the clock digits
 at 1080 px. They cover the capture sizes 480×480, 720×720, 800×480 (480 px short side),
 1280×400 (400 px) and 1080×1080. Dropping the sides a product does not ship is the lever if
 the flash or the page cache gets tight; not yet measured on the board.

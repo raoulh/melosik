@@ -1,9 +1,10 @@
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use melosik_core::LocalSound;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
-use tracing::{Event, Level, Metadata, Subscriber};
+use tracing::subscriber::NoSubscriber;
+use tracing::{Dispatch, Event, Level, Metadata, Subscriber};
 
 use super::gapless::{DOUBLE, HALF, halved, mono, s16, started, with_gain};
 use super::*;
@@ -69,6 +70,11 @@ impl Subscriber for Capture {
 
 /// Runs `f` with a subscriber local to this thread, so parallel tests do not see each other.
 pub(super) fn logged<T>(f: impl FnOnce() -> T) -> (T, Vec<Line>) {
+    // With a single subscriber registered, tracing lets the first thread to reach a log line
+    // decide for all, and one without a subscriber would silence it here. Two unused ones,
+    // registered before any capture, prevent that.
+    static UNUSED: OnceLock<[Dispatch; 2]> = OnceLock::new();
+    UNUSED.get_or_init(|| std::array::from_fn(|_| Dispatch::new(NoSubscriber::default())));
     let cap = Capture::default();
     let out = tracing::subscriber::with_default(cap.clone(), f);
     let lines = std::mem::take(&mut *cap.0.lock().unwrap());

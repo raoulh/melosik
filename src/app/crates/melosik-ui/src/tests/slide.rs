@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) const SIDE: f32 = 720.0;
-const SETTINGS_IN_MENU: (f32, f32) = (360.0, 620.0);
+const SETTINGS_IN_MENU: (f32, f32) = (536.0, 632.0);
 const HEADER_KEY: (f32, f32) = (60.0, 44.0);
 
 pub(super) fn slide_time(ui: &AppWindow) -> Duration {

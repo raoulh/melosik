@@ -6,6 +6,7 @@ pub(crate) mod battery;
 mod brightness;
 pub mod browse;
 mod keyboard;
+mod menu;
 pub mod modes;
 mod network;
 mod night;
@@ -98,9 +99,7 @@ impl Art {
     pub fn covers(self, sides: crate::CoverSides) -> Option<crate::CoverPixels> {
         static READY: Ready<(Art, crate::CoverSides), Option<Derived>> =
             Ready(Mutex::new(Vec::new()));
-        let derived = READY.get((self, sides), || {
-            art::derive(&self.render(600), sides.cover, sides.card, sides.viewport)
-        });
+        let derived = READY.get((self, sides), || art::derive(&self.render(600), sides));
         Some(crate::CoverPixels::from(derived.get()?.as_ref()?))
     }
 
@@ -156,7 +155,8 @@ pub struct Scene {
     /// Replaces the title, text and key of a Now Playing without a track.
     pub now_state: Option<[&'static str; 3]>,
     /// Replaces the menu strings of the model, to check longer labels.
-    pub menu_text: Option<MenuData>,
+    /// With the subtitles of Queue and Alarms.
+    pub menu_text: Option<(MenuData, [&'static str; 2])>,
     /// Replaces the ring screen strings of the model, to check longer texts.
     pub ring_text: Option<RingingData>,
     /// The Browse screen state, reached by driving the screen.
@@ -394,6 +394,7 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(banners);
     scenes.extend(batteries);
     scenes.extend(pressed);
+    scenes.extend(menu::all());
     scenes
 }
 
@@ -704,16 +705,13 @@ fn at_rest() -> Vec<Scene> {
         },
         Scene {
             menu: true,
-            ..scene(
-                "menu-no-alarm",
-                Clock,
-                model(Lang::En, &[now(None, 35)], false),
-                None,
-            )
-        },
-        Scene {
-            menu: true,
-            menu_text: Some(long_menu()),
+            menu_text: Some((
+                long_menu(),
+                [
+                    "12 tracks waiting",
+                    "Tomorrow morning at a quarter to seven, 06:45",
+                ],
+            )),
             ..scene("menu-long", Now, playing(Lang::En), Some(Art::Warm))
         },
         scene("ringing", Clock, ring(playing(Lang::En)), Some(Art::Warm)),
@@ -1634,12 +1632,9 @@ fn long_menu() -> MenuData {
         title: "Main menu".into(),
         clock: "Clock and standby".into(),
         now: "Playing right now".into(),
-        now_sub: "Teardrop".into(),
         queue: "Playback queue".into(),
-        queue_sub: "12 tracks waiting".into(),
         browse: "Browse music".into(),
         alarms: "Scheduled alarms".into(),
-        alarms_sub: "Tomorrow morning 06:45".into(),
         settings: "Alarm clock settings".into(),
         turn_off: "Turn the player off".into(),
     }

@@ -57,6 +57,7 @@ fn pixels(name: &str, gray: u8) -> CoverPixels {
     CoverPixels {
         cover: plain(320, gray),
         card: plain(96, gray),
+        tile: plain(160, gray),
         backdrop: plain(720, gray),
         blend: None,
         of: Some(cover(name)),
@@ -832,6 +833,39 @@ fn a_page_left_to_the_menu_and_back_ends_the_fade_and_shows_none_under_the_menu(
         rig.step(Some(Some(pixels("four", 90))), at + MS(1300));
         assert!(rig.ui.get_fade() < 1.0, "seen again, {root:?}");
     }
+}
+
+/// As on Now Playing: the old set stays whole, for the wait at most.
+#[test]
+fn the_tile_of_the_menu_changes_its_cover_with_its_title() {
+    let mut rig = Rig::new();
+    let at = START + MS(1000);
+    rig.ui.invoke_open_menu();
+    render_capture(&rig.ui, 720, 720).unwrap();
+    let tile = |rig: &Rig| {
+        let cover = rig.ui.get_has_cover().then(|| rig.ui.get_menu_cover());
+        let title = String::from(rig.ui.get_menu_now().title);
+        (title, cover.and_then(|image| gray_of(&image)))
+    };
+    assert_eq!(tile(&rig), ("one".into(), Some(255)));
+
+    rig.play(&song("two", Some("two")), at);
+    rig.step(None, at);
+    assert_eq!(tile(&rig), ("one".into(), Some(255)));
+    rig.step(Some(Some(pixels("two", 55))), at + MS(300));
+    assert_eq!(tile(&rig), ("two".into(), Some(55)));
+    assert_eq!(rig.ui.get_fade(), 1.0);
+
+    let at = at + MS(5000);
+    rig.play(&song("three", Some("three")), at);
+    rig.step(None, at + COVER_WAIT - MS(1));
+    assert_eq!(tile(&rig), ("two".into(), Some(55)));
+    rig.step(None, at + COVER_WAIT);
+    assert_eq!(tile(&rig), ("three".into(), None));
+
+    rig.play(&song("four", None), at + MS(9000));
+    rig.step(None, at + MS(9000));
+    assert_eq!(tile(&rig), ("four".into(), None));
 }
 
 #[test]

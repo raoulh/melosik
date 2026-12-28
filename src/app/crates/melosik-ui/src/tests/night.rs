@@ -310,6 +310,7 @@ fn plain_cover(secs: u64) -> CoverPixels {
     CoverPixels {
         cover: side(320),
         card: side(96),
+        tile: side(160),
         backdrop: side(720),
         blend: None,
         of: None,

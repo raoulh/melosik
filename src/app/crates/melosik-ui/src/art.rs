@@ -5,6 +5,8 @@ use std::borrow::Cow;
 
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
+use crate::CoverSides;
+
 /// Largest source side accepted. LMS scales a cover to the size asked for; a 2048 px source
 /// already takes 12 MB as RGB, on a board with 256 MB.
 pub const MAX_SOURCE_SIDE: u32 = 2048;
@@ -249,11 +251,12 @@ fn backdrop(small: &RgbImage, side: u32) -> RgbImage {
     out
 }
 
-/// One source sized for the screen: the cover and card squares, and the backdrop.
+/// One source sized for the screen: the cover, card and menu tile squares, and the backdrop.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Derived {
     pub cover: RgbImage,
     pub card: RgbImage,
+    pub tile: RgbImage,
     pub backdrop: RgbImage,
 }
 
@@ -261,37 +264,40 @@ fn too_large(source: &RgbImage) -> bool {
     source.width > MAX_SOURCE_SIDE || source.height > MAX_SOURCE_SIDE
 }
 
-fn work_side(cover: u32, card: u32) -> u32 {
-    cover.max(card).max(BLUR_SIDE)
+fn work_side(sides: CoverSides) -> u32 {
+    sides.cover.max(sides.card).max(sides.tile).max(BLUR_SIDE)
 }
 
 /// Expensive: call it off the UI thread. None for a source over MAX_SOURCE_SIDE.
-pub fn derive(source: &RgbImage, cover: u32, card: u32, viewport: u32) -> Option<Derived> {
+pub fn derive(source: &RgbImage, sides: CoverSides) -> Option<Derived> {
     if too_large(source) {
         return None;
     }
-    let (cover, card) = (cover.max(1), card.max(1));
-    let small = shrink(source, work_side(cover, card));
+    let small = shrink(source, work_side(sides));
     let linear = to_f32(&small);
-    let resized = |side| resize_linear(&linear, small.width, small.height, side, side);
+    let resized = |side: u32| {
+        let side = side.max(1);
+        resize_linear(&linear, small.width, small.height, side, side)
+    };
     Some(Derived {
-        cover: resized(cover),
-        card: resized(card),
-        backdrop: backdrop(&resized(BLUR_SIDE), viewport),
+        cover: resized(sides.cover),
+        card: resized(sides.card),
+        tile: resized(sides.tile),
+        backdrop: backdrop(&resized(BLUR_SIDE), sides.viewport),
     })
 }
 
 /// [`derive`] that frees the source once it is reduced, so that a full-size decode is not
 /// held through the resizes and the blur.
-pub fn derive_owned(source: RgbImage, cover: u32, card: u32, viewport: u32) -> Option<Derived> {
+pub fn derive_owned(source: RgbImage, sides: CoverSides) -> Option<Derived> {
     if too_large(&source) {
         return None;
     }
-    let reduced = match shrink(&source, work_side(cover.max(1), card.max(1))) {
+    let reduced = match shrink(&source, work_side(sides)) {
         Cow::Owned(small) => Some(small),
         Cow::Borrowed(_) => None,
     };
-    derive(&reduced.unwrap_or(source), cover, card, viewport)
+    derive(&reduced.unwrap_or(source), sides)
 }
 
 /// A list thumbnail: the source squared to `side` as the cover is, without blur, and freed
@@ -387,10 +393,19 @@ mod tests {
         assert_eq!((one.width, one.height), (1, 1));
     }
 
+    fn sides(cover: u32, card: u32, viewport: u32) -> CoverSides {
+        CoverSides {
+            cover,
+            card,
+            tile: card * 4 / 3,
+            viewport,
+        }
+    }
+
     #[test]
     fn backdrop_is_darkened_more_at_the_edges() {
         for side in [400, 480, 720] {
-            let out = derive(&solid(300, 300, [250, 250, 250]), 300, 120, side)
+            let out = derive(&solid(300, 300, [250, 250, 250]), sides(300, 120, side))
                 .unwrap()
                 .backdrop;
             assert_eq!((out.width, out.height), (side, side));
@@ -436,15 +451,30 @@ mod tests {
     fn a_large_source_is_shrunk_first_and_an_oversized_one_refused() {
         let big = halves(MAX_SOURCE_SIDE, 300);
         assert_eq!(shrink(&big, 450).width, 512);
-        let out = derive(&big, 450, 180, 1080).unwrap();
+        let out = derive(&big, sides(450, 180, 1080)).unwrap();
         assert_eq!((out.cover.width, out.cover.height), (450, 450));
         assert_eq!((out.card.width, out.card.height), (180, 180));
+        assert_eq!((out.tile.width, out.tile.height), (240, 240));
+        assert_eq!(out.tile.pixel(0, 0)[0], 0);
+        assert_eq!(out.tile.pixel(239, 239)[0], 255);
         assert_eq!((out.backdrop.width, out.backdrop.height), (1080, 1080));
         assert_eq!(out.cover.pixel(0, 0)[0], 0);
         assert_eq!(out.cover.pixel(449, 449)[0], 255);
-        assert!(derive(&solid(MAX_SOURCE_SIDE + 1, 1, [1, 2, 3]), 300, 120, 720).is_none());
-        assert!(derive(&solid(1, MAX_SOURCE_SIDE + 1, [1, 2, 3]), 300, 120, 720).is_none());
-        let tiny = derive(&solid(1, 1, [7, 8, 9]), 0, 0, 1).unwrap();
+        assert!(
+            derive(
+                &solid(MAX_SOURCE_SIDE + 1, 1, [1, 2, 3]),
+                sides(300, 120, 720)
+            )
+            .is_none()
+        );
+        assert!(
+            derive(
+                &solid(1, MAX_SOURCE_SIDE + 1, [1, 2, 3]),
+                sides(300, 120, 720)
+            )
+            .is_none()
+        );
+        let tiny = derive(&solid(1, 1, [7, 8, 9]), sides(0, 0, 1)).unwrap();
         assert_eq!(tiny.cover.pixel(0, 0), [7, 8, 9]);
     }
 
@@ -452,23 +482,33 @@ mod tests {
     fn an_owned_source_gives_the_same_covers() {
         let big = halves(MAX_SOURCE_SIDE, 300);
         assert_eq!(
-            derive_owned(big.clone(), 450, 180, 720),
-            derive(&big, 450, 180, 720)
+            derive_owned(big.clone(), sides(450, 180, 720)),
+            derive(&big, sides(450, 180, 720))
         );
         let small = solid(64, 64, [9, 8, 7]);
         assert_eq!(
-            derive_owned(small.clone(), 0, 0, 90),
-            derive(&small, 0, 0, 90)
+            derive_owned(small.clone(), sides(0, 0, 90)),
+            derive(&small, sides(0, 0, 90))
         );
-        assert!(derive_owned(solid(MAX_SOURCE_SIDE + 1, 1, [1, 2, 3]), 300, 120, 720).is_none());
+        assert!(
+            derive_owned(
+                solid(MAX_SOURCE_SIDE + 1, 1, [1, 2, 3]),
+                sides(300, 120, 720)
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn a_thumbnail_is_the_cover_at_its_side() {
         let big = halves(MAX_SOURCE_SIDE, 300);
+        let same = CoverSides {
+            tile: 208,
+            ..sides(208, 208, 1)
+        };
         assert_eq!(
             thumbnail(big.clone(), 208),
-            Some(derive(&big, 208, 208, 1).unwrap().cover)
+            Some(derive(&big, same).unwrap().cover)
         );
         let small = solid(40, 30, [9, 8, 7]);
         let up = thumbnail(small, 72).unwrap();

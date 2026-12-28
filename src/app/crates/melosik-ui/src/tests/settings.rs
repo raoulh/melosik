@@ -9,7 +9,7 @@ use slint::platform::WindowEvent;
 const VIEW_BANNER_H: f32 = 510.0;
 /// Between the text of a row and its switch or chevron.
 const ROW_X: f32 = 300.0;
-const MENU_ENTRY: (f32, f32) = (360.0, 620.0);
+const MENU_ENTRY: (f32, f32) = (536.0, 632.0);
 
 fn absent(ui: &AppWindow) -> Vec<Setting> {
     let data = ui.get_settings();

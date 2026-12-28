@@ -59,10 +59,20 @@ fn texts(rows: &ModelRc<SharedString>) -> Vec<String> {
 }
 
 #[test]
-fn without_a_clock_to_set_nothing_is_offered() {
+fn without_a_clock_to_set_only_the_formats_are_offered() {
     let mut model = Model::new(Lang::En, "lms");
-    assert_eq!(model.clock_zone(), None);
-    assert_eq!(model.date_time_view(), DateTimeData::default());
+    assert_eq!(model.clock_summary(), "24 h");
+    assert_eq!(
+        model.date_time_view(),
+        DateTimeData {
+            title: "Date and time".into(),
+            time_format: "Time format".into(),
+            h24: "24 h".into(),
+            h12: "12 h".into(),
+            date_format: "Date format".into(),
+            ..Default::default()
+        }
+    );
     assert!(!model.network_time_toggle());
     assert!(!model.utc_choose());
     let up = model.clock_step(ClockField::Hour, true);
@@ -73,7 +83,7 @@ fn without_a_clock_to_set_nothing_is_offered() {
 #[test]
 fn the_zone_reads_as_words_with_the_region_in_the_language_shown() {
     let mut model = model_with(settings("America/New_York", true));
-    assert_eq!(model.clock_zone().as_deref(), Some("America/New York"));
+    assert_eq!(model.clock_summary(), "America/New York · 24 h");
     assert_eq!(model.date_time_view().zone_sub, "America / New York");
     in_french(&mut model);
     assert_eq!(model.date_time_view().zone_sub, "Amérique / New York");
@@ -87,7 +97,7 @@ fn the_zone_reads_as_words_with_the_region_in_the_language_shown() {
 #[test]
 fn a_zone_the_list_leaves_out_is_still_named() {
     let mut model = model_with(settings("Cuba", true));
-    assert_eq!(model.clock_zone().as_deref(), Some("Cuba"));
+    assert_eq!(model.clock_summary(), "Cuba · 24 h");
     for (zone, shown) in [
         ("Cuba", "Cuba"),
         ("UTC", "UTC"),
@@ -278,10 +288,10 @@ fn the_device_clock_is_read_field_by_field() {
         minute: 5,
     };
     let time = model.device_time(&wall);
-    let fields = [time.hour, time.minute, time.day, time.month, time.year];
-    assert_eq!(fields, ["07", "05", "1", "August", "2028"]);
+    assert_eq!((&*time.time.hour, time.time.minute), ("07", 5));
+    assert_eq!([time.day, time.month, time.year], ["1", "August", "2028"]);
     in_french(&mut model);
     let time = model.device_time(&wall);
     assert_eq!(time.month, "Août");
-    assert!(time.line.ends_with(" · 7:05") || time.line.ends_with(" · 07:05"));
+    assert!(time.line.ends_with(" · 07:05"));
 }

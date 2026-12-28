@@ -314,7 +314,7 @@ fn a_closed_menu_draws_nothing() {
     render_capture(&ui, 720, 720).unwrap();
     render_capture(&ui, 720, 720).unwrap();
     ui.set_menu_clock(MenuClock {
-        time: "23:59".into(),
+        time: crate::written::clock_time(melosik_core::TimeFormat::H24, 23, 59),
         ..Default::default()
     });
     ui.set_menu_now(MenuNow {

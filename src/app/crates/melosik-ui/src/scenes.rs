@@ -6,6 +6,7 @@ pub(crate) mod battery;
 mod brightness;
 pub mod browse;
 pub(crate) mod date_time;
+mod formats;
 mod keyboard;
 mod menu;
 pub mod modes;
@@ -34,8 +35,8 @@ use std::time::Duration;
 
 use melosik_core::{
     AlarmDay, AlarmSpec, AlarmsOwner, BUILT_IN_SOUND, ConnectionState, LmsAlarm, LmsAnswer,
-    LmsFailure, NextAlarm, NowPlaying, PlayMode, Repeat, RingSound, Ringing, Shuffle, Track,
-    UiCommand, UiUpdate,
+    LmsFailure, NextAlarm, NowPlaying, PlayMode, Repeat, RingSound, Ringing, Shuffle, TimeFormat,
+    Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -44,9 +45,11 @@ use crate::browse_screen::ThumbPixels;
 use crate::scale::{Layout, layout_for};
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
+use crate::written::clock_time;
 use crate::{
     AlarmRow, AlarmsData, AppWindow, ConfirmData, DayPill, EditorData, IdleData, LanguageData,
     MenuData, NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
+    WrittenTime,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -439,6 +442,8 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(banners);
     scenes.extend(batteries);
     scenes.extend(track_errors);
+    let formats = formats::all(&scenes);
+    scenes.extend(formats);
     scenes.extend(pressed);
     scenes.extend(menu::all());
     scenes
@@ -839,8 +844,8 @@ fn at_rest() -> Vec<Scene> {
         ),
         Scene {
             alarms_text: Some(long_alarms(&[
-                ("06:45", "Mon–Fri · Radio Nova · volume 35%", true),
-                ("07:15", "Just once · Radio Nova", false),
+                (h24(6, 45), "Mon–Fri · Radio Nova · volume 35%", true),
+                (h24(7, 15), "Just once · Radio Nova", false),
             ])),
             ..scene(
                 "alarms-swipe-30",
@@ -908,9 +913,9 @@ fn at_rest() -> Vec<Scene> {
         ),
         Scene {
             alarms_text: Some(long_alarms(&[
-                ("06:45", "Mon–Fri · Radio Nova · volume 35%", true),
-                ("07:15", "Just once · Radio Nova", false),
-                ("08:30", "Sat–Sun · Weekend morning playlist", true),
+                (h24(6, 45), "Mon–Fri · Radio Nova · volume 35%", true),
+                (h24(7, 15), "Just once · Radio Nova", false),
+                (h24(8, 30), "Sat–Sun · Weekend morning playlist", true),
             ])),
             ..scene(
                 "alarms-30",
@@ -961,9 +966,9 @@ fn at_rest() -> Vec<Scene> {
             alarms_text: Some(AlarmsData {
                 banner: true,
                 ..long_alarms(&[
-                    ("06:45", "Mon–Fri · Radio Nova", true),
-                    ("07:15", "Just once · Radio Nova", false),
-                    ("08:30", "Sat–Sun · Morning playlist", true),
+                    (h24(6, 45), "Mon–Fri · Radio Nova", true),
+                    (h24(7, 15), "Just once · Radio Nova", false),
+                    (h24(8, 30), "Sat–Sun · Morning playlist", true),
                 ])
             }),
             ..scene(
@@ -991,8 +996,8 @@ fn at_rest() -> Vec<Scene> {
                 banner_title: "No network found".into(),
                 banner_sub: "Wi-Fi connection lost · the list stays on display".into(),
                 ..long_alarms(&[
-                    ("06:50", "Mon, Tue, Wed, Thu, Fri · FIP Radio", true),
-                    ("08:30", "Sat–Sun · Birdsong of the forest", false),
+                    (h24(6, 50), "Mon, Tue, Wed, Thu, Fri · FIP Radio", true),
+                    (h24(8, 30), "Sat–Sun · Birdsong of the forest", false),
                 ])
             }),
             ..scene(
@@ -1024,9 +1029,9 @@ fn at_rest() -> Vec<Scene> {
                     .into(),
                 choose: "Choose another server".into(),
                 ..long_alarms(&[
-                    ("06:45", "Monday to Friday · Radio Nova", true),
-                    ("08:30", "Weekend · Morning playlist", true),
-                    ("09:15", "One time · Radio Nova", false),
+                    (h24(6, 45), "Monday to Friday · Radio Nova", true),
+                    (h24(8, 30), "Weekend · Morning playlist", true),
+                    (h24(9, 15), "One time · Radio Nova", false),
                 ])
             }),
             ..scene("alarms-absent-30", Alarms, absent(Lang::En, list()), None)
@@ -1643,8 +1648,7 @@ fn long_editor() -> EditorData {
         ok: "Confirm".into(),
         ok_enabled: true,
         editable: true,
-        hour: "06".into(),
-        minute: "45".into(),
+        time: h24(6, 45),
         days_label: "Repeat days".into(),
         days: ModelRc::new(VecModel::from(days)),
         source: "Alarm source".into(),
@@ -1657,13 +1661,18 @@ fn long_editor() -> EditorData {
     }
 }
 
+/// A time as it is written without a choice.
+pub(super) fn h24(hour: u8, minute: u8) -> WrittenTime {
+    clock_time(TimeFormat::H24, hour, minute)
+}
+
 /// The labels of the mockup's +30 % Alarms screens. The times keep their digits: the 56 px
 /// size carries only those.
-fn long_alarms(rows: &[(&str, &str, bool)]) -> AlarmsData {
+fn long_alarms(rows: &[(WrittenTime, &str, bool)]) -> AlarmsData {
     let rows: Vec<AlarmRow> = rows
         .iter()
         .map(|(time, label, enabled)| AlarmRow {
-            time: (*time).into(),
+            time: time.clone(),
             label: (*label).into(),
             enabled: *enabled,
         })
@@ -1716,7 +1725,7 @@ fn long_question() -> ConfirmData {
 fn long_ring(header: &str) -> RingingData {
     RingingData {
         header: header.into(),
-        time: "06:42".into(),
+        time: h24(6, 42),
         snooze: "Snooze".into(),
         snooze_detail: "9 min · resumes at 06:51 on Radio Nova".into(),
         stop: "Stop".into(),

@@ -39,9 +39,9 @@ def cut_snooze(name, shape):
 SCREEN = ("screen", "screen-tail", "screen-adapter", "clamp-foam", "clamp-heads")
 SPEAKER = ("speaker", "speaker-heads", "magnets", "radiator")
 BOARDS = ("ups", "amp", "amp-fuse", "amp-wires", "bridge", "button-plug", "button-wires",
-          "rp2040", "usb-plug", "usb-joints", "usb-cable", "luckfox")
+          "rp2040", "usb-plug", "usb-joints", "usb-cable", "luckfox", "luckfox-plug")
 CONTROLS = ("encoder", "knob", "snooze-circuit", "snooze-switches", "snooze-screws",
-            "standby-circuit", "standby-switch", "standby-screws", "light-board")
+            "standby-circuit", "standby-switch", "standby-screws", "light-board", "light-wires")
 CLOSED = (*PARTS, *CONTROLS, "screen", "speaker", "feet")
 OPENED = tuple(name for name in PARTS if name != "rear-cap")
 # How far each part stands from its place in the exploded view.

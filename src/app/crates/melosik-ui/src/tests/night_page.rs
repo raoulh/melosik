@@ -45,7 +45,7 @@ fn changes(sink: &Sink) -> Vec<SettingChange> {
 fn time(ui: &AppWindow) -> String {
     let page = ui.get_night_page();
     assert!(page.sheet);
-    format!("{}:{}", page.sheet_hour, page.sheet_minute)
+    page.sheet_time.to_string()
 }
 
 #[test]

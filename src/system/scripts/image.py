@@ -782,7 +782,7 @@ def bin_exists(tree, name):
 
 # Run by the init and update scripts, and by RAUC's U-Boot backend.
 TOOLS = ("fw_printenv", "fw_setenv", "timeout", "logger", "reboot", "sync",
-         "start-stop-daemon", "pidof", "flock", "hwclock")
+         "start-stop-daemon", "pidof", "flock", "hwclock", "ip", "arping")
 
 
 # The board checks of the sound card (docs/software/audio.md#on-board-validation); a misspelt
@@ -1250,7 +1250,8 @@ LIST_RE = re.compile(r"^([-dlcbps])([-rwxsStT]{9})\s+(\d+)/(\d+)\s+.*?squashfs-r
 EXECUTABLES = ("/usr/bin/melosik", BRIDGE_TOOL, BRIDGE_INIT, SUPERVISE, "/usr/libexec/melosik/ntp-rtc",
                "/usr/libexec/melosik/update", "/usr/libexec/melosik/migrate-data",
                "/usr/libexec/melosik/confirm-guard", "/usr/libexec/melosik/wifi-dhcp",
-               "/usr/libexec/melosik/wifi-supervise", "/usr/libexec/melosik/clock")
+               "/usr/libexec/melosik/wifi-supervise", "/usr/libexec/melosik/clock",
+               "/usr/libexec/melosik/cable-watch", "/usr/libexec/melosik/log-keep")
 
 
 # Buildroot's device table gives the web root to www-data; read-only, nothing runs as it.

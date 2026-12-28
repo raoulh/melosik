@@ -31,7 +31,14 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Label",
         size: 48.0,
         weight: 600,
-        texts: &["Snooze", "Répéter", "Stop", "Arrêter"],
+        texts: &["Snooze", "Répéter", "Stop", "Arrêter", "AM", "PM"],
+    },
+    Subset {
+        name: "SUFFIX",
+        family: "Cantarell Suffix",
+        size: 48.0,
+        weight: 200,
+        texts: &["AM", "PM"],
     },
     Subset {
         name: "TIME",

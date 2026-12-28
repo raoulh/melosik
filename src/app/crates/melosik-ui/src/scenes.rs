@@ -234,10 +234,11 @@ impl Scene {
         let page = self.queue.map_or(self.page, |_| Page::Queue);
         match self.midway {
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
-            // Whatever its page, a ringing alarm takes the whole screen.
+            // Whatever their page, a ringing alarm and a full page question take the whole screen.
             _ if self.menu
                 || ui.invoke_has_wide(page)
-                || self.name.starts_with("ringing")
+                || self.model.ringing()
+                || self.model.playlist_confirm().open
                 || self.name == IN_ITS_SQUARE =>
             {
                 every.collect()

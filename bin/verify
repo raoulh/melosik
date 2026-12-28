@@ -59,14 +59,19 @@ recorded() {
 }
 
 if [ -n "$report" ]; then
-    sq_check_gate_untouched "$WT" || exit 2
+    sq_check_gate_untouched "$WT" "$FULL" || exit 2
     command -v gh >/dev/null || die "gh is not installed: GitHub cannot be told"
     slug=$(sq_github_slug "$WT") || die "the remote origin of $WT is not on GitHub"
     sq_check_pushed "$slug" "$FULL" || exit 2
     args=()
     recorded '' >/dev/null || sq_bench_needed "$WT" || args=(--no-bench)
-    "$SQ_BIN/verify" "$WT" "${args[@]}"
+    # In the background, so that the trap runs at once. bash makes a background command ignore
+    # SIGINT, and so would every step of the run.
+    trap 'trap "" INT TERM HUP; kill -TERM $! 2>/dev/null; wait; exit 130' INT TERM HUP
+    env --default-signal=INT "$SQ_BIN/verify" "$WT" "${args[@]}" &
+    wait $!
     rc=$?
+    trap - INT TERM HUP
     known=$(recorded "${args[*]}")
     if [ "$known" != "$rc" ]; then
         echo "no complete result for $SHA (exit $rc): GitHub is told nothing" >&2

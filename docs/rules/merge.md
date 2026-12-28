@@ -24,7 +24,7 @@ session merges. After each merge the CI runs everything on `main`.
 | `sq-*` branch, PC on | the PC: the orchestrator runs `bin/verify`, then `--report` |
 | `sq-*` branch, PC off | the full CI, which starts by itself |
 | from someone else | the full CI only; its branch never runs on the PC, since `bin/` runs on the host |
-| changes the workflow or the gate: `.github/workflows/`, `bin/lib/ci.sh`, `bin/lib/pr_gate.py` | the full CI only, never told from the PC: `bin/verify` without `--report`, which refuses |
+| changes the workflow or the gate: `.github/workflows/`, `bin/lib/ci.sh`, `bin/lib/pr_gate.py`, `bin/lib/bench_rule.sh`, `bin/lib/report.sh` | the full CI only, never told from the PC: `bin/verify` without `--report`, which refuses |
 
 The last row is the whole list, `SQ_GATE_PATHS` in `bin/lib/report.sh`. A PR that changes another
 script of `bin/` may be told from the PC.

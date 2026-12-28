@@ -253,32 +253,35 @@ check "its step did not finish" grep -q 'did not finish' <<<"$(row tests)"
 check "lanes.log: it has no end" [ "$(lanes_log | grep '^cad ')" = "cad start" ]
 
 # An interrupted run stops its steps, keeps no result and gives the SHA back.
-interruption() {  # interruption <cpus> <calls of bin/test at once>
-    local pid p i rc left=0 start
-    setup "$1" hang
-    env "${PVENV[@]}" "$PV/bin/verify" "$PV" >/dev/null 2>&1 &
+interruption() {  # interruption <cpus> <calls of bin/test at once> [--report]
+    local pid p i rc left=0 start how="$1 threads${3:+, $3}"
+    setup "$1" hang pushed
+    env "${PVENV[@]}" "$PV/bin/verify" "$PV" ${3:+"$3"} >/dev/null 2>&1 &
     pid=$!
     for ((i = 0; i < 300; i++)); do
         [ "$(wc -l 2>/dev/null <"$CTL/pids")" = "$2" ] && break
         sleep 0.1
     done
-    check "$1 threads: calls of bin/test at once: $2" [ "$(wc -l <"$CTL/pids")" = "$2" ]
+    check "$how: calls of bin/test at once: $2" [ "$(wc -l <"$CTL/pids")" = "$2" ]
     start=$SECONDS
     kill -TERM "$pid"
     wait "$pid"
     rc=$?
-    check "$1 threads: an interrupted run exits 130" [ $rc = 130 ]
-    check "$1 threads: at once, not after the step" [ $((SECONDS - start)) -lt 60 ]
+    check "$how: an interrupted run exits 130" [ $rc = 130 ]
+    check "$how: at once, not after the step" [ $((SECONDS - start)) -lt 60 ]
     while read -r p; do ! kill -0 "$p" 2>/dev/null || left=$((left + 1)); done <"$CTL/pids"
-    check "$1 threads: its steps are stopped" [ $left = 0 ]
-    check "$1 threads: its containers have the label" grep -q 'label melosik.verify=' "$CTL/opts.log"
-    check "$1 threads: they are looked for by it" \
+    check "$how: its steps are stopped" [ $left = 0 ]
+    check "$how: its containers have the label" grep -q 'label melosik.verify=' "$CTL/opts.log"
+    check "$how: they are looked for by it" \
         grep -q 'ps .*label=melosik.verify=' "$CTL/docker.log"
-    check "$1 threads: no result" absent "$RESULTS/*/rc*"
-    check "$1 threads: no lock left" absent "$RESULTS/melosik-*.lock"
+    check "$how: no result" absent "$RESULTS/*/rc*"
+    check "$how: no lock left" absent "$RESULTS/melosik-*.lock"
+    check "$how: GitHub is told nothing" absent "$CTL/gh.log"
 }
 interruption 4 1
 interruption 64 6
+interruption 4 1 --report
+interruption 64 6 --report
 
 # The report. A green result is told only for a pushed commit, and only when it is complete.
 setup 64
@@ -313,12 +316,16 @@ refused() {  # refused <label>: the commit of the moment, then back to main
     check "report: $1: nothing ran, nothing told" absent "$CTL/*.log"
     git -C "$PV" checkout -q main
 }
-for p in .github/workflows/verify.yml .github/workflows/other.yml bin/lib/ci.sh bin/lib/pr_gate.py; do
+for p in .github/workflows/verify.yml .github/workflows/other.yml bin/lib/ci.sh bin/lib/pr_gate.py \
+    bin/lib/bench_rule.sh bin/lib/report.sh; do
     git -C "$PV" checkout -q --detach
     echo '# changed' >>"$PV/$p"
     commit gate
+    sha=$(git -C "$PV" rev-parse HEAD)
     refused "$p changed"
 done
+expect 1 'only the full CI may verify it' "report: the SHA to tell is compared, not HEAD" \
+    sq_check_gate_untouched "$PV" "$sha"
 git -C "$PV" checkout -q --detach
 git -C "$PV" mv .github/workflows/verify.yml docs/verify.yml
 commit gate

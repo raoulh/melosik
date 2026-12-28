@@ -6,14 +6,16 @@
 SQ_STATUS_CONTEXT=pc/verify
 # What decides that the result of the PC is enough: a branch that changes it cannot rely on that
 # result. The only list of the rule, given in docs/rules/merge.md.
-SQ_GATE_PATHS=('.github/workflows/' 'bin/lib/ci.sh' 'bin/lib/pr_gate.py')
+SQ_GATE_PATHS=('.github/workflows/' 'bin/lib/ci.sh' 'bin/lib/pr_gate.py' 'bin/lib/bench_rule.sh'
+    'bin/lib/report.sh')
 
-# sq_check_gate_untouched <worktree> [base]. No base or a git error is a refusal.
+# sq_check_gate_untouched <worktree> <full sha>. No origin/main or a git error is a refusal.
+# The SHA that will be told, not HEAD, which can move meanwhile.
 sq_check_gate_untouched() {
     local base touched
-    if ! base=$(git -C "$1" merge-base "${2:-origin/main}" HEAD 2>/dev/null) ||
-        ! touched=$(git -C "$1" diff --name-only --no-renames "$base" HEAD -- "${SQ_GATE_PATHS[@]}"); then
-        echo "cannot compare this branch with ${2:-origin/main}: nothing is reported" >&2
+    if ! base=$(git -C "$1" merge-base origin/main "$2" 2>/dev/null) ||
+        ! touched=$(git -C "$1" diff --name-only --no-renames "$base" "$2" -- "${SQ_GATE_PATHS[@]}"); then
+        echo "cannot compare this branch with origin/main: nothing is reported" >&2
         return 1
     fi
     [ -n "$touched" ] || return 0

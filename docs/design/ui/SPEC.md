@@ -303,7 +303,10 @@ A setting the device does not have is absent: no greyed row, no gap, no message.
 
 The player is off in the LMS sense (player power). The screen shows the Off clock, not a black screen.
 
-- At 720×720: time at top 170, box 260 high, 240 px weight 200, letter spacing -2; date at top 444, title size, weight 300; next alarm line at top 652, 48 high, body size, opacity .85, alarm icon 32 and "Tomorrow 06:45". No next alarm, no line. In 12-hour form, "AM"/"PM" follows the time at 48 px (see "Formats").
+- At 720×720: time at top 170, box 260 high, 240 px weight 200, letter spacing -2; date at top 444,
+  title size, weight 300; next alarm line at top 652, 48 high, body size, opacity .85, alarm icon 32
+  and "Tomorrow 06:45". No next alarm, no line. In 12-hour form, "AM"/"PM" follows the time at 48 px
+  (see "Formats").
 - The 240 px size is new: the embedded font needs only the digits and ":" at that size.
 - No button, no menu key, no other information except the battery (below).
 - Day and night follow the same rule as the Clock: by day white on the dark plain background, at night the theme colour on #000.

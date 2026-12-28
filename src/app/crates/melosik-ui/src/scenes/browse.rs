@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use melosik_core::{
     ActionKind, Busy, CommandSink, CoverRef, LmsAction, LmsAnswer, LmsFailure, LmsReply, MENU_PAGE,
-    MenuCommand, MenuItem, MenuPage, UiCommand, UiUpdate,
+    MenuCommand, MenuInput, MenuItem, MenuPage, UiCommand, UiUpdate,
 };
 use slint::{Model as _, ModelRc, VecModel};
 
@@ -124,6 +124,10 @@ pub(super) fn root() -> MenuPage {
         ),
         entry("radios", "Radios", "home", Some("radios")),
         entry("favorites", "Favorites", "home", Some("favorites items")),
+        MenuItem {
+            input: Some(MenuInput::default()),
+            ..entry("globalSearch", "Search", "home", Some("globalsearch items"))
+        },
     ];
     MenuPage {
         title: None,

@@ -7,7 +7,7 @@ use melosik_core::{
     RecentSearch, SearchCategory, UiUpdate, Words, day_number,
 };
 
-use super::browse::{Covers, Sink, albums, command, reply, root};
+use super::browse::{Covers, Sink, albums, command, entry, reply, root};
 use super::{Model, Scene, scene};
 use crate::browse_screen::{BrowseScreen, wire_browse};
 use crate::keyboard::keys::{Key, KeyPage};
@@ -62,6 +62,19 @@ fn recent(long: bool) -> Vec<RecentSearch> {
     .to_vec()
 }
 
+/// The menu of the server with the row "Search" in its library.
+fn library(lang: Lang) -> MenuPage {
+    let title = match lang {
+        Lang::En => "Search",
+        Lang::Fr => "Rechercher",
+    };
+    let mut menu = root();
+    menu.items
+        .push(entry("myMusicSearch", title, "myMusic", Some("mymusic")));
+    menu.total += 1;
+    menu
+}
+
 /// The rows of "Search" in the library of the server.
 fn inputs(lang: Lang) -> MenuPage {
     let titles = match lang {
@@ -90,7 +103,7 @@ fn inputs(lang: Lang) -> MenuPage {
 impl SearchScene {
     fn answer(self, action: &LmsAction) -> Option<Result<LmsReply, LmsFailure>> {
         match (action, self.state) {
-            (LmsAction::RootMenu { .. }, _) => Some(Ok(LmsReply::Menu(root()))),
+            (LmsAction::RootMenu { .. }, _) => Some(Ok(LmsReply::Menu(library(self.lang)))),
             (LmsAction::Found { category, .. }, state) => match state {
                 State::Searching | State::Slow => None,
                 State::ServerLost => Some(Err(LmsFailure::NotConnected)),
@@ -145,13 +158,13 @@ pub fn show(ui: &AppWindow, scene: SearchScene) {
         .set_server(ui, scene.lang.unreachable_host("lms.local", 5));
     screens.set_today(ui, day_number(2026, 11, 19));
     settle();
-    // Menus stop at the first row of the library, the field of the home at its last one.
+    // The menu that takes searches is the last row of the library, the field of the home at its last one.
     if matches!(
         scene.state,
         State::Menu | State::MenuField | State::MenuResults
     ) {
         ui.invoke_browse_open_home(0);
-        ui.invoke_browse_open(0);
+        ui.invoke_browse_open(1);
         settle();
         if scene.state != State::Menu {
             ui.invoke_browse_open(1);
@@ -251,6 +264,9 @@ fn typing() -> Vec<Scene> {
         ("search-keyboard-long", En, words(LONG)),
     ]
     .into_iter()
-    .map(|(name, lang, keyboard)| super::keyboard::field(name, lang, keyboard))
+    .map(|(name, lang, keyboard)| Scene {
+        page: Page::Search,
+        ..super::keyboard::field(name, lang, keyboard)
+    })
     .collect()
 }

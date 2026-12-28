@@ -162,6 +162,27 @@ fn a_touch_closes_the_banner_and_the_page_under_it_answers_again() {
 }
 
 #[test]
+fn a_touch_closes_the_banner_over_the_menu_and_leaves_the_tile_under_it_for_the_next() {
+    let wall = scene_named("menu").wall;
+    // Of the banner over each of the last two tiles.
+    for (x, under) in [(184.0, Page::Alarms), (536.0, Page::Settings)] {
+        let (ui, model, sink) = alarms_with_sink("menu");
+        let page = ui.get_page();
+        told(&ui, &model, &wall, &UiUpdate::Battery(Some(LOW)));
+        assert!(ui.get_battery_banner().open);
+        tap(&ui, x, BANNER.1);
+        assert!(!ui.get_battery_banner().open);
+        assert!(ui.get_menu_open(), "{under:?}");
+        assert_eq!(ui.get_page(), page);
+        assert!(sink.sent.borrow().is_empty());
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, x, BANNER.1);
+        assert!(!ui.get_menu_open(), "{under:?}");
+        assert_eq!(ui.get_page(), under);
+    }
+}
+
+#[test]
 fn a_banner_closed_on_a_page_is_still_on_the_clock_and_a_touch_leaves_it() {
     let (ui, model, _sink) = alarms_with_sink("clock-network-down");
     let wall = scene_named("clock-network-down").wall;

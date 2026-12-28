@@ -154,6 +154,7 @@ mod tests {
         CoverPixels {
             cover: plain(2, gray),
             card: plain(1, gray),
+            tile: plain(1, gray),
             backdrop: plain(4, gray),
             blend: None,
             of: None,

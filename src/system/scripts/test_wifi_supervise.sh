@@ -568,8 +568,8 @@ rounds 3
 at_uptime 2360
 : >"$t/second-answers"
 await at_least log 'answers again after 70 s' 1 || fail "end lost with the change of gateway"
-rm "$t/second-answers" "$t/silent"
 put routes "$(printf '%s\n%s' "$wired_route" "$wlan_route")"
+rm "$t/second-answers" "$t/silent"
 rounds 1
 
 join SCANNING Home

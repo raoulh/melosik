@@ -74,7 +74,8 @@ lull() {
 # A link can stay joined while nothing sent leaves the chip any more. Only a gateway that has
 # answered on this network counts as proof. A neighbour that answers shows the link working; its
 # REACHABLE state alone does not, as traffic of another class can keep it while the rest is mute.
-# The DHCP client drops the default route once its lease fails: after a proof, that is a failure.
+# The DHCP client drops the default route once its lease fails: after a proof, a missing route
+# does not excuse the probe.
 probe() {
 	read_status || return
 	if [ "$state" != COMPLETED ]; then

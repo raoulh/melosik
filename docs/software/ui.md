@@ -71,14 +71,13 @@ is the only thing the window is told: the models do not know it.
 - **The viewport** is the whole window. A page with a wide form fills it. Any other is drawn in the
   square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
   A slide goes by the width of the viewport for both kinds, so neither shows over the other.
-- **Over the pages**: the menu, the alarm editor, the dialogs, the sheets, the toast, the off view
-  and the ringing screen have no wide form yet and stay in the square. The menu, the editor and the
-  ringing screen lay a plain ground over the whole viewport first, otherwise the sides of a wide
-  page would show, and take touches, beside them. The off view does too, in black at night, and a
-  touch beside its square turns the player on, as on it.
+- **Over the pages**: the menu, the alarm editor, the dialogs, the sheets and the toast have no wide
+  form yet and stay in the square. The menu and the editor lay a plain ground over the whole viewport
+  first, otherwise the sides of a wide page would show, and take touches, beside them. The off view
+  and the ringing screen have a wide form, whatever the page under them.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
-The pages with a wide form: the Clock.
+The pages with a wide form: the Clock. Over the pages: the off view, the ringing screen.
 
 **Giving a page its wide form**:
 
@@ -95,21 +94,23 @@ wide form gives its place with `wide_at`. A view that can open over a page of th
 wide form itself needs the plain ground of the menu and the editor.
 
 **The Clock**. By day: the time and the date in a column at the left, the two cards at the right, one
-over the other. The battery pill, the low banner and "No network" are in the column. When the server
-is out of reach and while an alarm is snoozed, the Clock shows its square composition centered on the
-width. At night it is the square's too.
+over the other. The battery pill, the low banner and "No network" are in the column. While an alarm is
+snoozed by day, the time, the date and the Stop key take the whole width. When the server is out of
+reach, the Clock shows its square composition centered on the width. At night it is the square's too,
+Stop key of a snooze included.
 
 Its limits:
 
 - The background image of the Clock is that of the square, stretched over the width: it is blurred, so
   this does not show. But it is scaled where the square copies it, at each full redraw: at every frame
   of a slide and of a cover fade. This cost is not measured on a board with a wide screen.
-- The change between the off view and the Clock is immediate: the
-  [movement](#from-the-off-view-to-the-clock-and-back) is drawn on the geometry of the square.
 - A swipe between the Clock and Now playing may start beside the square of Now playing. Only taps do
   nothing there.
-- On a height of 600 px the texts take the nearest embedded size below: the time is drawn from the
-  glyphs of 480, a fifth smaller than specified ([glyphs](#host-results-indicative)).
+- On a height of 600 px the texts take the nearest embedded size below, that of 480, up to a fifth
+  smaller than specified. Only the large digits of the time have their own size there
+  ([glyph subsets](#glyph-subsets)).
+- The time of the ringing screen keeps the 200 px of the square where SPEC-wide gives 190: no glyphs
+  of 190 px are embedded.
 
 ## GPU-less rendering rules
 
@@ -2125,10 +2126,10 @@ Its limits:
   of the way back.
 - The date crosses the place of the battery pill and of the low banner from the start of the way back:
   both are shown in the first frame only.
-- There is none in the [wide layout](#wide-layout): each view shows at once, and a movement on its way
-  when the window becomes wide ends there. On other screens that are not square it is that of the
-  centered square. The sizes of the time are embedded for the four sides of the [glyph subsets](#glyph-subsets): on a side of 600 px each step takes the
-  nearest size below.
+- In the [wide layout](#wide-layout) it ends on the wide Clock: the time and the date go to its column,
+  the cards come from their side. On other screens that are not square it is that of the centered
+  square. The sizes of the time are embedded for the sides of the [glyph subsets](#glyph-subsets):
+  between two of them each step takes the nearest size below.
 - Its smoothness is not measured on the board. About 16 frames are expected in a wake: the bench
   scene `power` counts them. If they are too long, the SPEC gives the order in which to simplify.
 
@@ -2299,7 +2300,10 @@ off view needs 200 px: `Theme.off-family` takes them from the main family, which
 night Clock, where the subset would only give its 160 px digits. `Theme.mn-time-family` does the same
 for the 80 px the menu needs there. The three sizes between the off view and the Clock
 (`Cantarell Off 230`, `220` and `210`) have a family each: in a single one, they would all take the same
-nearest size on a side of 600 px.
+nearest size between two embedded sides. They have a fifth side, 600 px, and so has the time of the
+Clock: `Theme.clock-family` takes its 166 px from `Cantarell Clock`, digits and colon only, in the
+weights of the day and of the night. This side adds 505 KB to the armv7 binary (258.2 MB, not
+stripped, 2026-12-28); for every text it would add about 30 MB, estimated from the pixel areas.
 `melosik_ui::new_window` registers them with the software renderer just after the window is
 created: its generated code registers
 the compiler's fonts first, so a text whose family matches no font falls back on a full font

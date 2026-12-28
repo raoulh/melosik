@@ -24,10 +24,8 @@ export struct MenuData {
     clock: string,
     now: string,
     queue: string,
-    queue-sub: string,
     browse: string,
     alarms: string,
-    alarms-sub: string,
     settings: string,
 }
 
@@ -202,6 +200,9 @@ component KeyTile inherits MenuTile {
 // Opaque, so that it covers the page it was opened from without blending over it.
 export component MenuScreen inherits Rectangle {
     in property <MenuData> data;
+    // Not in `data`: a subtitle that changes would draw every name again.
+    in property <string> queue-sub;
+    in property <string> alarms-sub;
     in property <MenuClock> clock;
     in property <MenuNow> now;
     in property <image> cover;
@@ -261,7 +262,7 @@ export component MenuScreen inherits Rectangle {
         x: Theme.mn-left;
         y: Theme.mn-keys-y;
         name: root.data.queue;
-        sub: root.data.queue-sub;
+        sub: root.queue-sub;
         clicked => {
             root.choose(Page.queue);
         }
@@ -280,7 +281,7 @@ export component MenuScreen inherits Rectangle {
         x: Theme.mn-left;
         y: Theme.mn-keys-y2;
         name: root.data.alarms;
-        sub: root.data.alarms-sub;
+        sub: root.alarms-sub;
         clicked => {
             root.choose(Page.alarms);
         }

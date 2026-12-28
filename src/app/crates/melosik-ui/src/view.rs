@@ -1016,32 +1016,39 @@ impl Model {
         track.duration.map_or(elapsed, |total| elapsed.min(total))
     }
 
-    pub fn menu_view(&self, at: Duration) -> MenuData {
-        let lang = self.lang;
-        // Of a server that does not answer, the queue is not known any more.
+    pub fn menu_view(&self) -> MenuData {
+        let name = |label| self.lang.label(label).into();
+        MenuData {
+            title: name(Label::Menu),
+            turn_off: name(Label::TurnOff),
+            clock: name(Label::Clock),
+            now: name(Label::NowPlaying),
+            queue: name(Label::Queue),
+            browse: name(Label::Browse),
+            alarms: name(Label::Alarms),
+            settings: name(Label::Settings),
+        }
+    }
+
+    /// Of a server that does not answer, the queue is not known any more.
+    pub fn menu_queue_sub(&self, at: Duration) -> String {
         let tracks = match self.track() {
             Some(_) if self.cut_off(at).is_none() => self.now.as_ref().map_or(0, |n| n.tracks),
             _ => 0,
         };
-        let alarms_sub = match &self.next_alarm {
-            Some(next) => lang.alarm_when(next.day, &text::clock_time(next.hour, next.minute)),
-            None => lang.label(Label::NoAlarm).to_owned(),
-        };
-        MenuData {
-            title: lang.label(Label::Menu).into(),
-            turn_off: lang.label(Label::TurnOff).into(),
-            clock: lang.label(Label::Clock).into(),
-            now: lang.label(Label::NowPlaying).into(),
-            queue: lang.label(Label::Queue).into(),
-            queue_sub: if tracks == 0 {
-                Default::default()
-            } else {
-                lang.tracks(tracks).into()
-            },
-            browse: lang.label(Label::Browse).into(),
-            alarms: lang.label(Label::Alarms).into(),
-            alarms_sub: alarms_sub.into(),
-            settings: lang.label(Label::Settings).into(),
+        if tracks == 0 {
+            return String::new();
+        }
+        self.lang.tracks(tracks)
+    }
+
+    pub fn menu_alarms_sub(&self) -> String {
+        match &self.next_alarm {
+            Some(next) => {
+                let time = text::clock_time(next.hour, next.minute);
+                self.lang.alarm_when(next.day, &time)
+            }
+            None => self.lang.label(Label::NoAlarm).to_owned(),
         }
     }
 
@@ -2352,7 +2359,7 @@ mod tests {
     #[test]
     fn menu_entries_and_subtitles() {
         let mut m = Model::new(Lang::En, "lms");
-        let d = m.menu_view(S(0));
+        let d = m.menu_view();
         assert_eq!(d.title, "Menu");
         assert_eq!(d.clock, "Clock");
         assert_eq!(d.now, "Now playing");
@@ -2361,8 +2368,8 @@ mod tests {
         assert_eq!(d.alarms, "Alarms");
         assert_eq!(d.settings, "Settings");
         assert_eq!(d.turn_off, "Turn off");
-        assert_eq!(d.queue_sub, "");
-        assert_eq!(d.alarms_sub, "No alarm");
+        assert_eq!(m.menu_queue_sub(S(0)), "");
+        assert_eq!(m.menu_alarms_sub(), "No alarm");
 
         let next = |day| NextAlarm {
             hour: 7,
@@ -2377,32 +2384,32 @@ mod tests {
             (AlarmDay::Weekday(3), "Thursday 07:00"),
         ] {
             m.apply(&UiUpdate::NextAlarm(Some(next(day))), S(0));
-            assert_eq!(m.menu_view(S(0)).alarms_sub, text);
+            assert_eq!(m.menu_alarms_sub(), text);
         }
 
         let song = || Some(track("Massive Attack", Some(S(300))));
         for (tracks, text) in [(0, ""), (1, "1 track"), (2, "2 tracks"), (12, "12 tracks")] {
             m.apply(&queued(tracks, song()), S(0));
-            assert_eq!(m.menu_view(S(0)).queue_sub, text);
+            assert_eq!(m.menu_queue_sub(S(0)), text);
         }
         m.apply(&queued(12, None), S(0));
-        assert_eq!(m.menu_view(S(0)).queue_sub, "", "nothing plays");
+        assert_eq!(m.menu_queue_sub(S(0)), "", "nothing plays");
     }
 
     #[test]
     fn menu_in_french() {
         let mut m = Model::new(Lang::Fr, "lms");
-        let d = m.menu_view(S(0));
+        let d = m.menu_view();
         assert_eq!(d.clock, "Horloge");
         assert_eq!(d.now, "Lecture en cours");
         assert_eq!(d.queue, "File d’attente");
         assert_eq!(d.browse, "Parcourir");
         assert_eq!(d.alarms, "Réveils");
         assert_eq!(d.settings, "Réglages");
-        assert_eq!(d.alarms_sub, "Aucun réveil");
+        assert_eq!(m.menu_alarms_sub(), "Aucun réveil");
         assert_eq!(m.menu_now_view(S(0)).title, "Rien en lecture");
         m.apply(&queued(3, Some(track("Massive Attack", None))), S(0));
-        assert_eq!(m.menu_view(S(0)).queue_sub, "3 titres");
+        assert_eq!(m.menu_queue_sub(S(0)), "3 titres");
         let clock = m.menu_clock_view(&wall());
         assert_eq!(clock.time, "06:42");
         assert_eq!(clock.date, m.clock_view(&wall(), S(0)).date);
@@ -2415,7 +2422,7 @@ mod tests {
             (now.card, now.title.to_string(), now.artist.to_string())
         };
         let state = |card, title: &str| (card, title.to_owned(), String::new());
-        let queue = |m: &Model| m.menu_view(S(1)).queue_sub.to_string();
+        let queue = |m: &Model| m.menu_queue_sub(S(1));
         let mut m = Model::new(Lang::En, "lms");
         assert_eq!(tile(&m), state(PlayCard::Nothing, "Nothing playing"));
 

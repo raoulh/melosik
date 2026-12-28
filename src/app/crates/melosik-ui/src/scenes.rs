@@ -152,7 +152,8 @@ pub struct Scene {
     /// Replaces the title, text and key of a Now Playing without a track.
     pub now_state: Option<[&'static str; 3]>,
     /// Replaces the menu strings of the model, to check longer labels.
-    pub menu_text: Option<MenuData>,
+    /// With the subtitles of Queue and Alarms.
+    pub menu_text: Option<(MenuData, [&'static str; 2])>,
     /// Replaces the ring screen strings of the model, to check longer texts.
     pub ring_text: Option<RingingData>,
     /// The Browse screen state, reached by driving the screen.
@@ -695,7 +696,13 @@ fn at_rest() -> Vec<Scene> {
         },
         Scene {
             menu: true,
-            menu_text: Some(long_menu()),
+            menu_text: Some((
+                long_menu(),
+                [
+                    "12 tracks waiting",
+                    "Tomorrow morning at a quarter to seven, 06:45",
+                ],
+            )),
             ..scene("menu-long", Now, playing(Lang::En), Some(Art::Warm))
         },
         scene("ringing", Clock, ring(playing(Lang::En)), Some(Art::Warm)),
@@ -1615,10 +1622,8 @@ fn long_menu() -> MenuData {
         clock: "Clock and standby".into(),
         now: "Playing right now".into(),
         queue: "Playback queue".into(),
-        queue_sub: "12 tracks waiting".into(),
         browse: "Browse music".into(),
         alarms: "Scheduled alarms".into(),
-        alarms_sub: "Tomorrow morning at a quarter to seven, 06:45".into(),
         settings: "Alarm clock settings".into(),
         turn_off: "Turn the player off".into(),
     }

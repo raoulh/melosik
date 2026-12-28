@@ -268,6 +268,8 @@ export component Bench inherits Window {
     in property <TimeData> now-time;
     in property <image> old-cover;
     in property <MenuData> menu;
+    in property <string> menu-queue-sub;
+    in property <string> menu-alarms-sub;
     in property <MenuClock> menu-clock;
     in property <MenuNow> menu-now;
     in property <image> menu-cover;
@@ -417,6 +419,8 @@ export component Bench inherits Window {
                 width: root.side;
                 height: root.side;
                 data: root.menu;
+                queue-sub: root.menu-queue-sub;
+                alarms-sub: root.menu-alarms-sub;
                 clock: root.menu-clock;
                 now: root.menu-now;
                 cover: root.menu-cover;

@@ -270,12 +270,12 @@ fn setup_menu(ui: &Bench) {
         clock: "Horloge".into(),
         now: "Lecture en cours".into(),
         queue: "File d’attente".into(),
-        queue_sub: "12 titres".into(),
         browse: "Parcourir".into(),
         alarms: "Réveils".into(),
-        alarms_sub: "Aujourd’hui 06:45".into(),
         settings: "Réglages".into(),
     });
+    ui.set_menu_queue_sub("12 titres".into());
+    ui.set_menu_alarms_sub("Aujourd’hui 06:45".into());
     ui.set_menu_clock(MenuClock {
         time: "07:42".into(),
         date: "samedi 26 décembre".into(),

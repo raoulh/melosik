@@ -147,6 +147,8 @@ export component AppWindow inherits Window {
     in property <bool> had-cover;
     in property <float> fade: 1;
     in property <MenuData> menu;
+    in property <string> menu-queue-sub;
+    in property <string> menu-alarms-sub;
     in property <MenuClock> menu-clock;
     in property <MenuNow> menu-now;
     in property <AlarmsData> alarms;
@@ -1033,6 +1035,8 @@ export component AppWindow inherits Window {
                 width: root.side;
                 height: root.side;
                 data: root.menu;
+                queue-sub: root.menu-queue-sub;
+                alarms-sub: root.menu-alarms-sub;
                 clock: root.menu-clock;
                 now: root.menu-now;
                 cover: root.menu-cover;

@@ -96,7 +96,9 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     show_now(ui, model, at);
     transition::show(ui, model, at);
-    ui.set_menu(model.menu_view(at));
+    ui.set_menu(model.menu_view());
+    ui.set_menu_queue_sub(model.menu_queue_sub(at).into());
+    ui.set_menu_alarms_sub(model.menu_alarms_sub().into());
     ui.set_menu_clock(model.menu_clock_view(wall));
     ui.set_menu_now(model.menu_now_view(at));
     show_alarms(ui, model, at);
@@ -1152,8 +1154,10 @@ pub fn show_scene(
         now.state_action = action.into();
         ui.set_now(now);
     }
-    if let Some(menu) = &scene.menu_text {
+    if let Some((menu, [queue, alarms])) = &scene.menu_text {
         ui.set_menu(menu.clone());
+        ui.set_menu_queue_sub((*queue).into());
+        ui.set_menu_alarms_sub((*alarms).into());
     }
     if let Some(ring) = &scene.ring_text {
         ui.set_ring(ring.clone());

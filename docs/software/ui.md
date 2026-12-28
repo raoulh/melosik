@@ -570,7 +570,7 @@ Adding a screen:
    `root.x-of(Page.<page>)`, with `visible: root.seen(Page.<page>)` and its `Shield`:
    opaque, and drawn under the menu and the volume banner, which stay on top of every page at
    rest;
-3. add its menu subtitle, if any, to `Model::menu_view`;
+3. add its menu subtitle, if any, beside `Model::menu_queue_sub`;
 4. add its scenes to `scenes.rs`: the captures and the render test pick them up.
 
 ### Menu tiles
@@ -581,16 +581,18 @@ It is drawn in a square of the short side, centered on every screen, as the othe
 no other layout of the menu, so a strip or wide screen shows the tiles too, at the scale of that
 square.
 
-What the tiles say comes from three functions of `Model`, one struct each. Slint draws again every
-text read from a struct that changes, so what changes apart is kept apart:
+What the tiles say comes from five functions of `Model`, one property of the window each. Slint
+draws again every text read from a struct that changes, so what changes apart is kept apart:
 
-| Struct | Content | Changes |
+| Property | Content | Changes |
 |---|---|---|
-| `MenuData` (`menu_view`) | names of the tiles, subtitles of Queue and Alarms | with the queue, the next alarm or the language |
-| `MenuClock` (`menu_clock_view`) | time and date | every minute |
-| `MenuNow` (`menu_now_view`) | track, or what stands in for it | with the track or the state |
+| `menu` (`menu_view`) | title of the header, names of the tiles | with the language |
+| `menu-queue-sub` (`menu_queue_sub`) | subtitle of Queue | with the queue or the server |
+| `menu-alarms-sub` (`menu_alarms_sub`) | subtitle of Alarms | with the next alarm |
+| `menu-clock` (`menu_clock_view`) | time and date | every minute |
+| `menu-now` (`menu_now_view`) | track, or what stands in for it | with the track or the state |
 
-`present` sets the three on every tick; one that is equal to the last draws nothing. The Queue
+`present` sets them on every tick; one that is equal to the last draws nothing. The Queue
 subtitle is the LMS track count (`{n} tracks`), and stays empty without a track, with an empty
 queue or with a server that does not answer. The Alarms one is the next local alarm as on the Clock
 card (`Today`, `Tomorrow` or the weekday, then the time), or "No alarm".
@@ -625,8 +627,8 @@ whole menu again at each frame, for a tile.
 
 **Cost.** The menu exists only while it is shown: closed, a minute or a track that changes builds
 and draws nothing. Open and at rest it runs no timer and no animation; a minute draws the time
-and the date again, a new title its text. A pressed tile is opaque, so its content is drawn over one color. The
-opening is a fade in place, without zoom.
+and the date again, a new title its text. A pressed tile is opaque, so its content is drawn over
+one color. The opening is a fade in place, without zoom.
 
 ### Browse model
 

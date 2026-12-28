@@ -24,7 +24,7 @@ Positions of bought parts are in [dims.py](../../hw/enclosure-a/dims.py), those 
 
 | Zone | Place | Content |
 |---|---|---|
-| Speaker | front left, centre X 56, Z 62 | on its gasket, behind a printed ring, Ø104 outside and Ø83 inside, held by 6 magnets; the cone is visible |
+| Speaker | front left, centre X 56, Z 62 | on its gasket, behind a printed ring, Ø104 outside and Ø81 inside, held by 6 magnets; the cone is visible |
 | Chamber | left, X up to the partition at 109 to 112 | 1.31 L gross, 1.11 L net once the envelope of the speaker is taken out (0.20 L, an upper bound read on its STEP file) |
 | Passive radiator | on the chamber back, centre X 56, Z 60 | faces the rear cap |
 | Screen | front right, centre X 159.5, Z 62 | 84 mm glass in the face, 74 mm window |
@@ -83,6 +83,13 @@ height, less air would pass there than through the slots.
 
 Two gaps are under 1 mm on purpose, where the drawer holds a board: 0.40 mm in height in the slit of the
 UPS module, 0.40 mm between the lip of tray 1 and the board of the amp.
+
+Surround of the speaker / opening of the ring (Ø81): 1 mm all around with the ring centred, 0.6 mm on one side
+at worst, since only its magnets hold it and it has 0.4 mm of play in the face. Not checked by plan.py. This
+is for a surround of **Ø79**: the real one fits within it (confirmed by the human, 2026-12-28). Its exact
+diameter was not given and is not in the datasheet: about Ø75.4, and about 2.9 mm in front of the
+flange, are read on its drawing scaled on the Ø98 flange, which would leave about 2.8 mm, centred. The cone
+moves along its axis, so 4 mm out it keeps this distance.
 
 The USB-A and RJ45 ports of the Luckfox stop 0.2 to 0.4 mm in front of the drawer plate. This is not
 one of the clearances above. The RJ45 faces its opening, 1 mm larger all around. The USB-A faces a
@@ -307,7 +314,7 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 | `a-jack-clamp` | 13.2 × 24.1 × 6.0 | 1.4 | face that touches the plate | none |
 | `a-chamber-back` | 123.1 × 138.6 × 9.5 | 34 | rear face | none |
 | `a-plinth` | 136.0 × 110.0 × 5.0 | 69 | underside | none |
-| `a-speaker-ring` | 104.0 × 104.0 × 6.0 | 20 | back | none, 6.2 mm bridges over the screw heads |
+| `a-speaker-ring` | 104.0 × 104.0 × 6.0 | 23 | back | none, 6.2 mm bridges over the screw heads |
 | `a-snooze-pad` | 69.6 × 43.6 × 11.2 | 18 | underside | none, two 7.8 mm bridges |
 | `a-snooze-stop` | 70.0 × 46.0 × 8.2 | 19 | underside | none |
 | `a-screen-clamp` | 75.0 × 111.4 × 5.8 | 17 | rear face | none |
@@ -315,7 +322,8 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 
 The slicer gives 144 g and 3 h 21 min for the drawer, 2 g and 12 min for its spacer and its clamp together
 (read 2026-12-27). **A printed part does not change any more**: one that does not fit is corrected by hand, or by
-one of the small loose parts. **The rear cap is the exception**, redrawn and to be printed again: no position of the
+one of the small loose parts. **The rear cap and the speaker ring are the exceptions**, redrawn and to be printed
+again. The [ring](#choices-of-the-print) tore in front of the screw heads. For the cap, no position of the
 bed gave a good one with its former edge, a full 14 mm rounding.
 
 | Former rear cap, printed | Edge | Joint with the body (seen on the parts, 2026-12-27) |
@@ -323,9 +331,9 @@ bed gave a good one with its former edge, a full 14 mm rounding.
 | outer face down | ruined, the filament does not hold on the first layers of the rounding | closed |
 | standing, with supports | clean | bent: its top edge stands 0.5 to 1.1 mm off the body, measured without the drawer |
 
-The new edge is described [below](#choices-of-the-print).
+The new edge of the cap is described [below](#choices-of-the-print).
 
-About 1.46 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
+About 1.47 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
 because its top follows the rounded underside.
 
 Supports of the body, read as the surfaces past 45°. Sliced on 2026-12-24 with tree supports at 30°:
@@ -342,8 +350,8 @@ Supports of the body, read as the surfaces past 45°. Sliced on 2026-12-24 with 
 
 The body touches the bed by its rim only, about 12 cm².
 
-Weak points to look at on the first prints: about 0.4 mm of wall left in the speaker ring at the
-pockets of the screw heads; the screen clamp held by 2 mm of thread in the face; the glass kept on its
+Weak points to look at on the first prints: 1.4 mm of wall, three lines, between the opening of the
+speaker ring and the pockets of the screw heads; the screen clamp held by 2 mm of thread in the face; the glass kept on its
 ledge by its own tape only; the leaves of the snooze pad, preloaded by 0.3 mm, which may creep.
 
 ## Screws and inserts
@@ -577,7 +585,7 @@ Parameters are in `hw/cad/params.py`.
 | Peg and magnet | `a-rear-cap`, one peg, and `a-drawer`, one of its sockets | goes in without forcing, magnet flush, the pull is enough | `CAP_PEG`, `MAGNET_SEAT` |
 | Luckfox standoff Ø5.2 | `a-drawer`, one standoff with its tray and its piece of plate | wall complete, the M2.5 screw passes, no break when tightened | `LF_STANDOFF`, `M25` |
 | UPS rails and slit | `a-drawer`, the slit with 20 mm of plate and of rails | the rear edge of the board enters the slit and lies flat | `UPS_RAILS`, `UPS_SLOT` |
-| Wall of 0.4 mm at the screw heads of the ring | `a-speaker-ring`, one pocket of a screw head with 15 mm of ring on each side | the wall is there and closed, no hole; it does not show through on the front; the head goes in without pushing on it | `RING_HEAD` |
+| Wall of 1.4 mm at the screw heads of the ring, front over the magnets | `a-speaker-ring`, one pocket of a screw head with 15 mm of ring on each side, printed solid | the wall is closed, no notch on the inner edge; the head goes in without pushing on it; with the magnet in place on its white dot, nothing shows on the front | `RING`, `RING_HEAD`; a grey mark: another coat of white, or the paper instead of the paint |
 | Standby cap | `a-standby-cap`, whole, and `a-body`, 30 × 30 mm of the top around its hole | it slides without rubbing and comes back by itself; it is flush; the finger makes the switch click | `STANDBY_CAP` |
 | Thread of 2 mm of the clamp | `a-face`, one hole of the clamp with 10 mm around it | the M3 screw cuts its thread and holds at hand torque, after 5 screwings; the front of the face shows nothing | `CLAMP` |
 
@@ -605,12 +613,10 @@ Parameters are in `hw/cad/params.py`.
    | `a-chamber-back` | radiator: its holes (Ø128.7 mm) and its opening (99 mm), from the datasheet: lay the part on them. Nothing else is assumed: any gasket up to 3 mm is covered | the screws miss their inserts, the surround rubs |
    | `a-speaker-ring` | tightened gasket of the speaker (1.5 mm) | the ring stands out more or less than its 2.5 mm, by the difference |
    | | angle of the six holes, once the speaker is screwed down | the screw heads miss their pockets, the ring does not sit flat |
-   | | rest position of the cone | the cone, 4 mm out, comes nearer the ring |
+   | | rest position of the cone | 4 mm out, the surround stands more or less in front of the ring, about 0.9 mm from the drawing of the datasheet: harmless, it keeps its distance to the ring |
    | `a-snooze-stop` | D2F: height once soldered (7.0 mm, ±0.3 in its datasheet) | beyond that tolerance: 0.10 mm higher, a switch stays pressed; 0.18 mm lower, the pad stops before the click |
    | `a-snooze-pad` | same D2F height; strength of the flexed leaves, on the test piece | the pad does not come back, or a leaf cracks |
-   | `a-standby-cap` | B3F: height once soldered (7.3 mm, datasheet), total travel (1.0 mm, not published) |
-   the cap stands proud or sinks by as much, to be corrected on the cap; a longer travel uses up its 2.00 mm
-   to the case of the switch |
+   | `a-standby-cap` | B3F: height once soldered (7.3 mm, datasheet), total travel (1.0 mm, not published) | the cap stands proud or sinks by as much, to be corrected on the cap; a longer travel uses up its 2.00 mm to the case of the switch |
    | `a-plinth` | nothing assumed in its shape. The feet set the air under it: height (5 mm, 4.6 at least), diameter (20.6 mm) | lower, less air than through the slots; wider, they pass the edge, 1.04 mm away |
    | `a-rear-cap` | radiator: depth, height of its surround (1 mm); its tightened gasket (1.5 mm) | the radiator hits the cap: 1.50 mm left at full travel |
    | | thickness of its flange, its real travel | the same 1.50 mm |
@@ -642,7 +648,7 @@ Parameters are in `hw/cad/params.py`.
 | Plug of the buttons and of the encoder, drawer fully out | goes on with a finger under the bridge board, the wires do not pull |
 | Wires of the buttons, drawer in, seen from the rear opening | right of the snooze circuit, above the Luckfox; none under a screw head, none on the edge of the drawer |
 | Radiator pushed by hand to 9 mm, both ways | touches nothing, 1.50 mm left to the rear cap |
-| Speaker cone pushed out 4 mm | stays inside the ring |
+| Speaker cone pushed out 4 mm, the ring pushed to each side of its play | the surround touches nothing: 1 mm all around with the ring centred, 0.6 mm at worst. It may stand about 0.9 mm in front of the ring, which is harmless |
 | Snooze pad pressed at its centre and at both ends | both switches click before the stop |
 | Ribbon path, drawer in | no crease, no pull on the connectors, its loop does not touch the amp |
 | RJ45 plug through its opening | goes fully in and locks |
@@ -704,7 +710,8 @@ wires of the amp (1.05 mm each), the standby circuit beside the body (1.06 mm).
   board, two over the amp.
 - **Speaker**: basket, 84 mm in its STEP file for a 77.2 mm cutout in its datasheet, which no check can
   settle (the opening of the body is 78.2 mm and can be filed); angle of its six
-  holes; rest position of the cone.
+  holes; rest position of the cone. The surround fits within Ø79, which the ring needs; its exact diameter and its
+  height in front of the flange (about 75.4 and 2.9 mm) are only read on the drawing of the datasheet.
 - **Radiator**: real depth, height of its surround at rest.
 - **Gasket** once tightened, on the speaker and on the radiator (1.5 mm assumed).
 - **Plug of the buttons and of the encoder**: its housing (14.2 mm long and 5 mm thick taken, TE 926475-6; the
@@ -781,6 +788,25 @@ Decided on 2026-12-27 from the first prints, and drawn:
   inside. The edge on the bed stays visible: set the first layer so that it is not squashed, or deburr it
   lightly. To be confirmed by the print: a clean edge all around above the bed, and the gap at the joint
   with the body, mainly along the top edge, against the 0.5 to 1.1 mm of the former cap.
+
+Drawn on 2026-12-28 from the first print of the speaker ring:
+
+- **Opening of the ring**: Ø81 instead of Ø83. The wall in front of each screw head goes from 0.4 to
+  1.4 mm. A wall of one line tore and left a notch on the inner edge. `hw_cad` now fails under
+  1.2 mm around these pockets, and under 2.0 mm in front of the magnets.
+- **Front of the ring**: flat down to Ø86.8, then a chamfer of 2.9 × 2.4 mm to the opening. The former
+  hollow started over the magnets and left 0.7 to 2.0 mm of plastic in front of them, so they showed as
+  grey marks. They now have 2.0 mm everywhere, for the same thickness and the same pull. More plastic
+  would need a thicker ring, or magnets further from the heads.
+- **Print of the ring**: matt white, back on the bed, no supports, three walls, **100 % infill**. A
+  sparse infill beside a pocket can change the shade of the front. Wall generator **Arachne**: with the
+  classic one, the slicer leaves a hole of 0.6 mm between two single lines in front of each screw head;
+  Arachne lays three or four lines there, two wide ones on the first layer. 23 g, 39 min
+  (Bambu Studio, 0.20 mm, H2D, read 2026-12-28).
+- **Magnets of the ring**: 2.0 mm of white PLA may still let a dark magnet show. Before gluing, put a
+  white dot at the bottom of each hole: two thin coats of white paint, or a disc of white paper of
+  Ø6 mm, 0.1 mm thick at most. The magnet is 2.0 mm thick in a hole of 2.05 mm. At the
+  bottom of it, it is 0.35 mm from the head of its screw: with the paper it stands out by 0.05 mm and keeps 0.25 mm. Neither is tried yet.
 
 Decided (D-47), and drawn:
 

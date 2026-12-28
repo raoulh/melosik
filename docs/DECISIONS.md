@@ -4,6 +4,14 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-59 — A version that worked once is judged on the app alone (2026-12-29): decided
+A slot is confirmed when the app runs with its sound and its screen (D-37). Once a version has been
+confirmed on a device, its next starts only ask that the app runs: a missing sound card or screen
+is told in the log and does not lead to a reboot any more. Reason: the rollback protects against a
+bad release, and going back repairs no hardware. Without its bridge the radio restarted every five
+minutes for ever, on two versions known to be good. A version never confirmed still needs
+everything.
+
 ## D-57 — The board image carries the firmware of the bridge (2026-12-27): decided
 The firmware of the RP2040 travels in the board image with its version, and the Luckfox flashes it
 over USB when the bridge does not run that one, a way back by RAUC included. Reason: asked by the

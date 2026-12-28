@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-27.
+State as of 2026-12-28.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -10,7 +10,8 @@ State as of 2026-12-27.
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
   2026-12-25, in matt white for this prototype, and every other part since 2026-12-27, the
-  drawer included, redrawn on the measured boards (SQ-118); it is to be assembled.
+  drawer included, redrawn on the measured boards (SQ-118); it is to be assembled. The rear cap is
+  to be printed again: its edge now prints flat without supports (SQ-156).
   The first printed face did not take the glass: its corners are square, the model follows (SQ-126).
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - On the bench since 2026-12-25, the Luckfox runs the board image and plays through the bridge and the
@@ -78,9 +79,9 @@ State as of 2026-12-27.
   (SQ-46): after a group pause and resume it restarts 22 to 48 ms ahead and LMS corrects it
   at its first check, about 2 s later; why it restarts ahead waits for board measurements
   (SQ-49): [software/lms.md](software/lms.md#group-sync).
-  The CI is merged (SQ-23): two GitHub Actions jobs run on the head of every PR and on `main`
-  (P-12), `bin/verify --no-bench` (about 65 minutes cold, 40 with the cache and 65 with a
-  `mut.json`) and the LMS bench (24). The tests that failed on its 2-core runner wait on a deadline
+  The CI is merged (SQ-23): two GitHub Actions jobs, `bin/verify --no-bench` (about 40 minutes)
+  and the LMS bench (29), run on `main` after each merge and on a PR that the PC of the human has
+  not verified (P-12, D-58). The tests that failed on its 2-core runner wait on a deadline
   or measure again (SQ-45); a bench test that finds the host too loaded is run again alone, twice at
   most, and a sync defect stays red on the first try (SQ-50):
   [software/tests.md](software/tests.md). `bin/verify` keeps the UI captures of its SHA in its
@@ -252,6 +253,9 @@ State as of 2026-12-27.
   engine (SQ-146), without a page yet: [software/config.md](software/config.md).
   The buttons and the encoder are read by the bridge and reach the app as a USB HID device
   (SQ-157, D-56); not run on a board yet: [hardware/controls.md](hardware/controls.md).
+  The PC of the human verifies a pull request before the merge and GitHub runs the whole CI again
+  on `main` (SQ-160, D-58): 8 minutes on the PC, 28 with the LMS bench:
+  [rules/merge.md](rules/merge.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -456,6 +460,8 @@ State as of 2026-12-27.
   [src/bridge/README.md](../src/bridge/README.md), before the radio is closed.
 - SQ-118: the drawer: dry fit, then the assembly of `scratch/SQ-118/montage-tiroir.md`; cells in and
   BOOT pressed before the UPS module goes in.
+- SQ-156: print the new rear cap flat, without supports
+  (`scratch/SQ-111/print-1/4-capot-arriere-v2.3mf`).
 - SQ-131: the steps of `scratch/SQ-131/notes.md`; "More…" once only, it may freeze LMS for a
   minute.
 - SQ-157: solder the header (`scratch/SQ-157/header.md`), then the PC protocol of
@@ -608,9 +614,11 @@ State as of 2026-12-27.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, next: SQ-121 (search).
-- Code of the rounds 11 to 14, one task each, to write from the SPEC: brightness and night, date and
-  time, the battery on screen, the off view.
+- Code, in progress: the bridge firmware in the image (SQ-158), the battery on screen (SQ-148), the
+  menu tiles (SQ-149), the inputs that come back at once (SQ-161), the pages of the light (SQ-147),
+  the search (SQ-121), the tests that fail on a loaded machine (SQ-162).
+- Code of the rounds 11 to 14, still to start: date and time, the time formats, the off view that
+  turns into the Clock.
 - Code of the rounds 12 to 18: the square menu, then the wide layouts, in the order of the last
   table of [SPEC-wide.md](design/ui/SPEC-wide.md); the item menu and the search come first.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.

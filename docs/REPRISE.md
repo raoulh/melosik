@@ -259,6 +259,8 @@ State as of 2026-12-28.
   The board image carries the firmware of the bridge and writes it at the start when it differs
   (SQ-158, D-57); never run on a board yet:
   [software/system.md](software/system.md#bridge-firmware).
+  An input unplugged and plugged back is heard again within about 2 s (SQ-161):
+  [software/config.md](software/config.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -618,9 +620,8 @@ State as of 2026-12-28.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the battery on screen (SQ-148), the menu tiles (SQ-149), the inputs that come
-  back at once (SQ-161), the pages of the light (SQ-147), the search (SQ-121), the tests that fail
-  on a loaded machine (SQ-162).
+- Code, in progress: the battery on screen (SQ-148), the menu tiles (SQ-149), the pages of the light
+  (SQ-147), the search (SQ-121), the tests that fail on a loaded machine (SQ-162).
 - Code of the rounds 11 to 14, still to start: date and time, the time formats, the off view that
   turns into the Clock.
 - Code of the rounds 12 to 18: the square menu, then the wide layouts, in the order of the last

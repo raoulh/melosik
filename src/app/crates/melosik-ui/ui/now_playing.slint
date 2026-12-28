@@ -97,9 +97,11 @@ export component NowPlayingPage inherits Rectangle {
         ? Theme.pl-wide-x + (root.side-w - Theme.disc-size) / 2 - Theme.pl-disc-x : 0;
     // The skeletons go down as the title does.
     property <length> bones-dy: root.wide ? Theme.pl-wide-title-y - Theme.pl-cover-y : 0;
+    // A radio has no length to seek in.
+    property <bool> drags: root.wide && root.track.total != "";
     // Whether a drag that starts there seeks, instead of sliding the page.
     public pure function seeks-at(x: length, y: length) -> bool {
-        root.wide && root.data.state == NowState.playing
+        root.drags && root.data.state == NowState.playing
             && x >= root.bar-x && x <= root.bar-x + root.bar-w
             && y >= Theme.pl-bar-y && y <= Theme.pl-bar-y + Theme.touch
     }
@@ -208,7 +210,8 @@ export component NowPlayingPage inherits Rectangle {
                 rise: root.wave-rise;
                 low: root.wide ? Theme.pl-wide-wave-min : Theme.pl-wave-min;
                 high: root.wide ? Theme.pl-wide-wave-max : Theme.pl-wave-max;
-                drags: root.wide;
+                drags: root.drags;
+                track: root.track.title + root.track.artist + root.track.album + root.track.total;
                 seek(f) => {
                     root.seek(f);
                 }

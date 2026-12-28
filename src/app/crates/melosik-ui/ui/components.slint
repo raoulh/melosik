@@ -1546,7 +1546,11 @@ export component SeekBar inherits Rectangle {
     in property <length> high: Theme.pl-wave-max;
     // A drag seeks to where the finger lifts, past the ends too; otherwise only a tap seeks.
     in property <bool> drags;
+    // What the bar measures: a drag that ends on another track than it began seeks nothing.
+    in property <string> track;
     callback seek(float);
+    property <bool> held;
+    property <string> held-track;
     property <float> bars: (root.wave-was-shown ? 1 - root.rise : 0)
         + (root.wave-shown ? root.rise : 0);
     min-width: Theme.touch;
@@ -1558,10 +1562,19 @@ export component SeekBar inherits Rectangle {
             }
         }
         pointer-event(event) => {
-            if (root.drags && event.kind == PointerEventKind.up
-                    && event.button == PointerEventButton.left
-                    && self.mouse-y >= 0 && self.mouse-y <= self.height) {
-                root.seek(clamp(self.mouse-x / self.width, 0, 1));
+            if (event.kind == PointerEventKind.cancel) {
+                root.held = false;
+            } else if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) {
+                    root.held = root.drags;
+                    root.held-track = root.track;
+                } else if (event.kind == PointerEventKind.up) {
+                    if (root.held && root.held-track == root.track
+                            && self.mouse-y >= 0 && self.mouse-y <= self.height) {
+                        root.seek(clamp(self.mouse-x / self.width, 0, 1));
+                    }
+                    root.held = false;
+                }
             }
         }
     }

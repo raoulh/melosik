@@ -42,6 +42,11 @@ impl Screen {
     }
 
     fn drag(&self, from: (f32, f32), to: (f32, f32)) {
+        self.drag_with(from, to, || ());
+    }
+
+    /// Calls `each` after each step of the finger.
+    fn drag_with(&self, from: (f32, f32), to: (f32, f32), each: impl Fn()) {
         const STEPS: u8 = 8;
         let unit = self.unit();
         let at = |part: f32| {
@@ -51,6 +56,7 @@ impl Screen {
         press(&self.ui, at(0.0));
         for step in 1..=STEPS {
             move_to(&self.ui, at(f32::from(step) / f32::from(STEPS)));
+            each();
         }
         release(&self.ui, at(1.0));
         self.ui.invoke_end_slide();
@@ -222,6 +228,41 @@ fn a_drag_from_the_waveform_seeks_where_it_ends_and_leaves_the_page_still() {
 }
 
 #[test]
+fn a_drag_that_ends_on_another_track_seeks_nothing() {
+    for size in WIDE {
+        let dragged = |title: Option<&str>| {
+            let screen = Screen::named(PLAYING, size);
+            let at = |part: f32| (BARS + part * screen.bars(), WAVE_Y);
+            let steps = Cell::new(0);
+            screen.drag_with(at(0.2), at(0.7), || {
+                screen.later(Duration::from_millis(40));
+                steps.set(steps.get() + 1);
+                // The bar is told of the finger only 100 ms after it lands.
+                if let (5, Some(title)) = (steps.get(), title) {
+                    let mut track = screen.ui.get_track();
+                    track.title = title.into();
+                    screen.ui.set_track(track);
+                }
+            });
+            assert_eq!(screen.ui.get_page(), Page::NowPlaying, "{size:?}");
+            screen.asked()
+        };
+        assert_eq!(dragged(None).len(), 1, "{size:?}");
+        assert_eq!(dragged(Some("Next")), [], "{size:?}");
+    }
+}
+
+#[test]
+fn a_drag_from_the_bar_of_a_radio_slides_to_the_clock() {
+    for size in WIDE {
+        let screen = Screen::named("now-radio", size);
+        let at = |part: f32| (BARS + part * screen.bars(), WAVE_Y);
+        screen.drag(at(0.1), at(0.9));
+        assert_eq!(screen.found(), (Page::Clock, false, 0), "{size:?}");
+    }
+}
+
+#[test]
 fn a_drag_from_beside_the_waveform_slides_to_the_clock() {
     for size in WIDE {
         let width = size.0 as f32 * 720.0 / size.1 as f32;
@@ -235,6 +276,17 @@ fn a_drag_from_beside_the_waveform_slides_to_the_clock() {
             let screen = Screen::named(PLAYING, size);
             screen.drag(from, (from.0 + 400.0, from.1));
             assert_eq!(screen.found(), (Page::Clock, false, 0), "{size:?} {from:?}");
+        }
+        // The finger comes to the bar and leaves the glass there: it seeks nothing.
+        for (from, to) in [
+            ((BARS - 20.0, WAVE_Y), (BARS + 90.0, WAVE_Y)),
+            ((BARS + 40.0, 400.0), (BARS + 40.0, WAVE_Y)),
+        ] {
+            let screen = Screen::named(PLAYING, size);
+            screen.drag_with(from, to, || {
+                screen.later(Duration::from_millis(40));
+            });
+            assert_eq!(screen.asked(), [], "{size:?} {from:?}");
         }
         let screen = Screen::named(PLAYING, size);
         screen.drag((width - 60.0, WAVE_Y), (width - 460.0, WAVE_Y));

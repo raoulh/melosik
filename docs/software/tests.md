@@ -273,7 +273,8 @@ the reference player's group on the click track and measures the corrected offse
 
 - at the start, within 6 ms of 0; a click heard after the reference's schedule restarted since
   the play command gets 13 ms (below), here and in the long run, whose minutes then keep 13 ms.
-  A restart of Melosik widens nothing. With no click before that restart: `[bench-load]`;
+  At the start, a restart of Melosik keeps 6 ms for every click. With no click before the
+  reference's restart: `[bench-load]`, or a plain failure if Melosik restarted too;
 - `DELAY_CHECK_NS` (3 s) after a play delay of 50 ms is set on Melosik, and 2 s after LMS's
   last move: within 13 ms of -50 ms, Melosik ahead by the delay; set back to 0, within 13 ms
   of 0;

@@ -1709,8 +1709,8 @@ async fn grouped(bench: &LmsBench, last: u8) -> Group {
 async fn melosik_and_the_reference_play_together_in_one_sync_group() {
     let bench = bench();
     let g = grouped(&bench, 18).await;
-    let (start, restart_ns) = start_offsets(&g).await;
-    start_in_sync(&start, restart_ns);
+    let (start, restart_ns, own_restart_ns) = start_offsets(&g).await;
+    start_in_sync(&start, restart_ns, own_restart_ns);
     let ahead = timed_unpauses(&g.own.log());
     assert!(
         ahead.iter().any(|&ms| ms > 0),
@@ -1760,8 +1760,8 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
 async fn melosik_holds_its_group_offset_over_minutes() {
     let bench = bench();
     let mut g = grouped(&bench, 25).await;
-    let (start, restart_ns) = start_offsets(&g).await;
-    start_in_sync(&start, restart_ns);
+    let (start, restart_ns, own_restart_ns) = start_offsets(&g).await;
+    start_in_sync(&start, restart_ns, own_restart_ns);
     // Per side, the last click counted: the next minute starts right after it.
     let mut since = [now_ns(); 2];
     let mut disturbed = restart_ns.is_some();
@@ -2217,15 +2217,17 @@ fn measure(own: &Side, reference: &Side, after_ns: i64) -> (Vec<(i64, StampedOff
 }
 
 /// Polls both captures until `MEASURED` clicks are measured. Returns them, and when the
-/// reference's schedule first restarted since the group was told to play.
-async fn start_offsets(g: &Group) -> (Vec<(i64, StampedOffset)>, Option<i64>) {
+/// schedule of the reference, then of Melosik, first restarted since the group was told to
+/// play.
+async fn start_offsets(g: &Group) -> (Vec<(i64, StampedOffset)>, Option<i64>, Option<i64>) {
     let deadline = Instant::now() + MEASURE_TIMEOUT;
     loop {
         let (own, reference) = g.sides(Tail::Whole);
         let (mut offsets, late) = measure(&own, &reference, 0);
         if offsets.len() >= MEASURED {
             offsets.truncate(MEASURED);
-            return (offsets, first_restart(&reference, g.played_ns));
+            let restarted = |side| first_restart(side, g.played_ns);
+            return (offsets, restarted(&reference), restarted(&own));
         }
         assert!(
             Instant::now() < deadline,
@@ -2260,16 +2262,29 @@ fn start_bounds(heard_ns: &[i64], restart_ns: Option<i64>) -> Option<Vec<i64>> {
         .then(|| heard_ns.iter().map(|&t| bound(t)).collect())
 }
 
-fn start_in_sync(measured: &[(i64, StampedOffset)], restart_ns: Option<i64>) {
+/// A restart of Melosik may be the very defect looked for: it takes no wider bound and is
+/// never blamed on the load.
+fn start_in_sync(
+    measured: &[(i64, StampedOffset)],
+    restart_ns: Option<i64>,
+    own_restart_ns: Option<i64>,
+) {
     let (heard, offsets): (Vec<i64>, Vec<StampedOffset>) = measured.iter().copied().unzip();
     let Some(bounds) = start_bounds(&heard, restart_ns) else {
-        panic!(
-            "{LOAD_VERDICT} start: the reference restarted its schedule before every click \
-             measured"
-        );
+        let lost = "the reference restarted its schedule before every click measured";
+        match own_restart_ns {
+            Some(t) => panic!("start: {lost}, and melosik restarted its own at {t} ns"),
+            None => panic!("{LOAD_VERDICT} start: {lost}"),
+        }
     };
     for (o, bound_ns) in offsets.chunks(1).zip(bounds) {
-        in_sync("start", o, 0, bound_ns);
+        match own_restart_ns {
+            Some(t) => {
+                let what = format!("start, melosik restarted its schedule at {t} ns");
+                in_sync(&what, o, 0, SYNC_THRESHOLD_NS);
+            }
+            None => in_sync("start", o, 0, bound_ns),
+        }
     }
 }
 
@@ -2430,7 +2445,7 @@ mod load_verdict {
     fn start(own: &Side, reference: &Side) -> Vec<i64> {
         let (mut offsets, _) = measure(own, reference, 0);
         offsets.truncate(MEASURED);
-        start_in_sync(&offsets, first_restart(reference, 0));
+        start_in_sync(&offsets, first_restart(reference, 0), first_restart(own, 0));
         offsets.iter().map(|(_, o)| o.corrected_ns).collect()
     }
 
@@ -2457,6 +2472,30 @@ mod load_verdict {
     #[should_panic(expected = "within 6000000 ns")]
     fn a_restart_of_melosik_widens_nothing() {
         start(&stalled(3 * P + 5000), &shifted(0));
+    }
+
+    /// A reference whose schedule restarts 2 ms later at `frame`.
+    fn nudged(frame: usize) -> Side {
+        side(6 * P, &CLICKED, 0, (frame, 2_000_000))
+    }
+
+    #[test]
+    #[should_panic(expected = "within 6000000 ns")]
+    fn a_restart_of_both_sides_keeps_the_narrow_bound() {
+        start(&stalled(2 * P + 8000), &nudged(2 * P + 5000));
+    }
+
+    #[test]
+    #[should_panic(expected = "melosik restarted its own at")]
+    fn a_restart_of_both_sides_before_the_first_click_is_not_load() {
+        start(&stalled(P - 8000), &nudged(P - 5000));
+    }
+
+    #[test]
+    #[should_panic(expected = "within 13000000 ns")]
+    fn a_click_after_a_restart_of_the_reference_is_still_bounded() {
+        let reference = side(6 * P, &CLICKED, 0, (3 * P + 5000, 14_000_000));
+        start(&shifted(0), &reference);
     }
 
     #[test]

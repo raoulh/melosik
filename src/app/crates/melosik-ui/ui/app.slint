@@ -770,7 +770,7 @@ export component AppWindow inherits Window {
                         ? Page.now-playing : Page.clock);
                 }
                 Rectangle {
-                    ClockPage {
+                    clock-view := ClockPage {
                         visible: root.seen(Page.clock);
                         x: root.x-of(Page.clock);
                         width: root.w-of(Page.clock);
@@ -1394,8 +1394,11 @@ export component AppWindow inherits Window {
             }
             // The toast goes in the same place, and answers what was just touched.
             if root.track-error.open && root.banner-fits && root.toast-shade <= 0: TrackErrorBanner {
-                x: root.pad + Theme.gap;
-                width: root.side - 2 * Theme.gap;
+                // The menu and the editor are squares over the Clock.
+                column: clock-view.wide && root.page == Page.clock && !root.menu-open
+                    && !root.editor.open;
+                x: self.column ? Theme.gap : root.pad + Theme.gap;
+                width: (self.column ? clock-view.clock-w : root.side) - 2 * Theme.gap;
                 data: root.track-error;
                 clicked => { root.close-track-error(); }
             }

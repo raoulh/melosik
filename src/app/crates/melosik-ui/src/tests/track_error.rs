@@ -182,7 +182,14 @@ fn a_long_title_stays_in_the_banner_at_every_size() {
             show_scene(&ui, &long, width, height).unwrap();
             let after = render_capture(&ui, width, height).unwrap().pixels;
             let side = width.min(height) as usize;
-            let left = (width as usize - side) / 2;
+            let pad = (width as usize - side) / 2;
+            let is_column = name == "clock-day" && ui.get_wide();
+            // On the wide Clock, up to the cards.
+            let (left, right) = if is_column {
+                (0, width as usize - side * 372 / 720)
+            } else {
+                (pad, pad + side - 1)
+            };
             let changed: Vec<_> = (0..before.len())
                 .filter(|i| before[*i] != after[*i])
                 .map(|i| i % width as usize)
@@ -190,7 +197,7 @@ fn a_long_title_stays_in_the_banner_at_every_size() {
             assert!(!changed.is_empty(), "{name} {width}×{height}");
             let (min, max) = (changed.iter().min(), changed.iter().max());
             assert!(
-                *min.unwrap() > left && *max.unwrap() < left + side - 1,
+                *min.unwrap() > left && *max.unwrap() < right,
                 "{name} {width}×{height}: {min:?} {max:?}"
             );
         }

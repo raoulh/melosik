@@ -2223,7 +2223,9 @@ the music stops, if it stops at all. The model keeps it, and what played when it
   come back at the stop.
 - The banner is a `Banner` on a `Tap`, at the place of a toast and of `BatteryPageBanner`. It waits
   for the toast to leave, and hides the low battery meanwhile. Unlike that one it shows on the Clock.
-  In the wide layout it stays in the square, over the wide Clock too.
+  In the wide layout it stays in the square. The wide form of the Clock is the exception: there it has
+  the place of "No network", in the column of the time, clear of the cards. It covers that banner whole
+  until it closes.
 - The timer that turns an idle screen off does not know the banner. The model keeps the error
   behind the off view, which draws none of it.
 

@@ -305,21 +305,146 @@ fn the_banner_of_the_wide_clock_opens_the_network() {
 #[test]
 fn the_banner_of_a_track_error_closes_where_it_is_drawn() {
     for size in WIDE {
-        for name in ["track-error-clock", "track-error-now"] {
-            for x in [28.0, 692.0] {
+        for (name, in_column) in [
+            ("track-error-clock", true),
+            ("track-error-clock-network", true),
+            ("track-error-now", false),
+        ] {
+            let screen = Screen::named(name, size);
+            let (left, right, y) = if in_column {
+                (24.0, screen.width() - 396.0, 540.0)
+            } else {
+                (screen.margin() + 24.0, screen.margin() + 696.0, 616.0)
+            };
+            for x in [left + 4.0, right - 4.0] {
                 let screen = Screen::named(name, size);
                 assert!(screen.ui.get_track_error().open, "{name} {size:?}");
                 let before = screen.found();
-                screen.tap_in_square((x, 616.0));
+                screen.tap((x, y));
                 assert!(!screen.ui.get_track_error().open, "{name} {size:?} {x}");
                 assert_eq!(screen.found(), before, "{name} {size:?} {x}");
             }
-            for x in [16.0, 704.0] {
+            for x in [left - 8.0, right + 8.0] {
                 let screen = Screen::named(name, size);
-                screen.tap_in_square((x, 616.0));
+                screen.tap((x, y));
                 assert!(screen.ui.get_track_error().open, "{name} {size:?} {x}");
             }
         }
+    }
+}
+
+/// Bounds of the pixels that differ, in the units of a height of 720: left, top, right, bottom.
+fn changed(screen: &Screen, before: &[Rgb8Pixel], after: &[Rgb8Pixel]) -> [f32; 4] {
+    let width = screen.size.0 as usize;
+    let spots: Vec<_> = (0..before.len())
+        .filter(|i| before[*i] != after[*i])
+        .map(|i| (i % width, i / width))
+        .collect();
+    assert!(!spots.is_empty(), "{:?}: nothing changed", screen.size);
+    let across = spots.iter().map(|spot| spot.0);
+    let down = spots.iter().map(|spot| spot.1);
+    [
+        across.clone().min().unwrap(),
+        down.clone().min().unwrap(),
+        across.max().unwrap() + 1,
+        down.max().unwrap() + 1,
+    ]
+    .map(|at| at as f32 / screen.unit())
+}
+
+fn failed(name: &str) -> scenes::Scene {
+    let mut scene = scene_named(name);
+    let title = Some("Angel".into());
+    scene.model.apply(&UiUpdate::TrackError { title }, scene.at);
+    scene
+}
+
+/// Where the second scene differs from the first. One screen after the other: only the last
+/// window created is drawn.
+fn difference(before: scenes::Scene, after: scenes::Scene, size: (u32, u32)) -> [f32; 4] {
+    let before = Screen::on(before, size).rest();
+    let screen = Screen::on(after, size);
+    changed(&screen, &before, &screen.rest())
+}
+
+/// Where the banner of an error is drawn over a scene.
+fn error_place(name: &str, size: (u32, u32)) -> [f32; 4] {
+    difference(scene_named(name), failed(name), size)
+}
+
+fn assert_place(place: [f32; 4], expected: [f32; 4], what: &str) {
+    let near = place
+        .iter()
+        .zip(expected)
+        .all(|(a, b)| (a - b).abs() <= 2.0);
+    assert!(near, "{what}: {place:?}, not {expected:?}");
+}
+
+#[test]
+fn a_track_error_on_the_wide_clock_covers_no_network_and_no_card() {
+    for size in WIDE {
+        let screen = Screen::on(failed("clock-network-down"), size);
+        let both = screen.rest();
+        screen.tap((60.0, 540.0));
+        let network = screen.rest();
+        assert!(network == Screen::named("clock-network-down", size).rest());
+
+        let column = [24.0, 500.0, screen.width() - 396.0, 580.0];
+        assert_place(error_place("clock-day", size), column, "over the Clock");
+
+        // Without any banner, on the same background.
+        let mut plain = scene_named("clock-network-down");
+        plain.model.apply(&UiUpdate::Network(true), plain.at);
+        let mut alone = failed("clock-network-down");
+        alone.model.apply(&UiUpdate::Network(true), alone.at);
+        let plain = Screen::on(plain, size).rest();
+        let alone = Screen::on(alone, size).rest();
+        assert_place(
+            changed(&screen, &plain, &alone),
+            column,
+            "over the plain Clock",
+        );
+        // The Playing card says it too, and keeps it.
+        let cards = ((screen.width() - 372.0) * screen.unit()) as usize;
+        let width = size.0 as usize;
+        let hidden = (0..both.len()).filter(|i| i % width < cards && network[*i] != plain[*i]);
+        assert!(
+            hidden.clone().count() > 1000,
+            "{size:?}: No network is not drawn"
+        );
+        // The smooth edge of the rounded corners lets a shade of what is under it through.
+        const RADIUS: f32 = 20.0;
+        let [left, top, right, bottom] = column;
+        let seen = hidden.filter(|i| both[*i] != alone[*i]).find(|i| {
+            let [x, y] = [i % width, i / width].map(|at| at as f32 / screen.unit());
+            let is_corner = (x < left + RADIUS || x > right - RADIUS)
+                && (y < top + RADIUS || y > bottom - RADIUS);
+            !is_corner
+        });
+        assert_eq!(seen, None, "{size:?}: a pixel of No network");
+    }
+}
+
+#[test]
+fn a_track_error_stays_in_the_square_over_what_is_in_the_square() {
+    for size in WIDE {
+        for name in [
+            "clock-snooze",
+            "clock-no-server",
+            "menu-clock",
+            "now-playing",
+        ] {
+            let left = Screen::named(name, size).margin() + 24.0;
+            let square = [left, 548.0, left + 672.0, 684.0];
+            assert_place(error_place(name, size), square, &format!("{name} {size:?}"));
+        }
+        let [bare, with] = [scene_named("clock-day"), failed("clock-day")].map(|mut scene| {
+            scene.model.editor_new();
+            scene
+        });
+        let left = Screen::named("clock-day", size).margin() + 24.0;
+        let square = [left, 548.0, left + 672.0, 684.0];
+        assert_place(difference(bare, with, size), square, "editor");
     }
 }
 

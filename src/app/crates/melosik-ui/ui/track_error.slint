@@ -10,15 +10,20 @@ export struct TrackErrorData {
 // Over the bottom of a page; a touch closes it.
 export component TrackErrorBanner inherits Tap {
     in property <TrackErrorData> data;
+    // In the time column of the wide Clock: the place of "No network", which it covers whole.
+    in property <bool> column;
     x: Theme.gap;
-    y: Theme.ovl-y;
-    height: Theme.err-h;
+    y: root.column ? Theme.ck-wide-note-top - (self.height - Theme.bt-page-h) / 2 : Theme.ovl-y;
+    height: root.column ? Theme.touch : Theme.err-h;
     // The banner lights itself.
     press-fill: transparent;
     Banner {
-        icon-y: Theme.err-icon-y;
-        text-y: Theme.err-text-y;
-        text-h: Theme.err-text-h;
+        y: (parent.height - self.height) / 2;
+        height: root.column ? Theme.bt-page-h : parent.height;
+        icon-y: root.column ? Theme.bt-page-icon-top : Theme.err-icon-y;
+        text-y: root.column ? Theme.bt-page-text-top : Theme.err-text-y;
+        text-w: root.column ? root.width - Theme.banner-text-x - Theme.gap : Theme.banner-text-w;
+        text-h: root.column ? Theme.bt-page-text-h : Theme.err-text-h;
         title: root.data.title;
         subtitle: root.data.sub;
         keyed: true;

@@ -1,9 +1,10 @@
-//! Fingers and texts of the Alarms page in the wide layout.
+//! The wide layout of the lists: fingers on the Alarms page, texts of Alarms, Browse and the queue.
 
 use super::date_time::width;
 use super::delete::finger;
 use super::wide::{Screen, WIDE};
 use super::*;
+use melosik_core::{LmsAction, LmsRequest};
 
 const PITCH: f32 = 104.0;
 /// Middle of the first row.
@@ -65,7 +66,7 @@ fn nothing_answers_between_two_alarms_nor_beside_them() {
 #[test]
 fn an_alarm_swiped_far_enough_asks_before_it_is_deleted() {
     for size in WIDE {
-        for list in ["alarms", "alarms-six"] {
+        for (list, second) in [("alarms", "3"), ("alarms-six", "1")] {
             let screen = Screen::named(list, size);
             let right = screen.width() - 24.0;
             for x in [300.0, right - 200.0] {
@@ -82,16 +83,76 @@ fn an_alarm_swiped_far_enough_asks_before_it_is_deleted() {
             assert!(screen.ui.get_confirm().open, "{size:?} {list}");
             assert!(asked(&screen.sink).is_empty(), "{size:?} {list}");
             screen.tap_in_square(DELETE);
-            let sent = asked(&screen.sink);
-            let deleted = matches!(sent[..], [melosik_core::LmsAction::AlarmDelete { .. }]);
-            assert!(deleted, "{size:?} {list}: {sent:?}");
+            let id = second.to_owned();
+            let deleted = [LmsAction::AlarmDelete { id }];
+            assert_eq!(asked(&screen.sink), deleted, "{size:?} {list}");
         }
     }
 }
 
-/// The titles of the tracks are cut where they end; these texts have to be read whole.
+/// The id of the alarm a finger opens at `y` on a canvas 720 high, read from what OK sends:
+/// nothing for an alarm without a day.
+fn opened_at(
+    ui: &AppWindow,
+    model: &RefCell<Model>,
+    sink: &Sink,
+    (w, h): (u32, u32),
+    y: f32,
+) -> Option<String> {
+    let unit = h as f32 / 720.0;
+    tap(ui, w as f32 / 2.0, y * unit);
+    assert!(ui.get_editor().open, "{w}x{h}");
+    ui.invoke_editor_ok();
+    let sent = sink.sent.borrow_mut().pop();
+    let id = sent.map(|command| {
+        let UiCommand::Lms(LmsRequest { ticket, action }) = command else {
+            panic!("{w}x{h}: {command:?}");
+        };
+        let LmsAction::AlarmUpdate { id, .. } = action else {
+            panic!("{w}x{h}: {action:?}");
+        };
+        let result = Ok(LmsReply::Done);
+        let update = UiUpdate::Answer(LmsAnswer { ticket, result });
+        model.borrow_mut().apply(&update, Duration::ZERO);
+        id
+    });
+    ui.invoke_editor_back();
+    assert!(!ui.get_editor().open, "{w}x{h}");
+    render_capture(ui, w, h).unwrap();
+    id
+}
+
 #[test]
-fn no_text_of_the_wide_lists_is_wider_than_its_box() {
+fn the_alarms_stay_in_place_when_the_window_changes_size() {
+    const SQUARE: (u32, u32) = (720, 720);
+    // The third row before the scroll and the fourth after it, at the pitch of both forms.
+    const AT: f32 = 355.0;
+    let (ui, model, sink) = alarms_with_sink("alarms-six");
+    let opened = |size| opened_at(&ui, &model, &sink, size, AT);
+    assert_eq!(opened(SQUARE), None);
+    // Held at its end, or the list would run on.
+    finger(&ui, 100, &[(300.0, 500.0), (300.0, 350.0), (300.0, 350.0)]);
+    render::advance_clock(Duration::from_secs(2));
+    render_capture(&ui, SQUARE.0, SQUARE.1).unwrap();
+    let fourth = Some("2".to_owned());
+    assert_eq!(opened(SQUARE), fourth);
+    for size in WIDE.into_iter().chain([SQUARE]) {
+        let screen = ScreenInfo {
+            width_px: size.0,
+            height_px: size.1,
+            diagonal_mm: None,
+        };
+        set_screen(&ui, screen, None);
+        render_capture(&ui, size.0, size.1).unwrap();
+        assert_eq!(ui.get_wide(), size != SQUARE);
+        assert_eq!(opened(size), fourth, "{size:?}");
+    }
+}
+
+/// Guards the length of the strings, in both languages, not the drawing: the widths of the boxes
+/// are written here. The titles of the tracks are cut where they end; these are read whole.
+#[test]
+fn no_string_of_the_wide_lists_is_too_long_for_its_place() {
     let mut told = 0;
     for size in WIDE {
         let canvas = 720.0 * size.0 as f32 / size.1 as f32;

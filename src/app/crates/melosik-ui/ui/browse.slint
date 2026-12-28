@@ -666,7 +666,8 @@ export component BrowsePage inherits Rectangle {
     // before, which is neither reported nor clamped to the new one.
     property <int> placed;
     // Lines scrolled past at the scale `placed-scale`: at another one, the same rows stay in view.
-    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    // Kept, as Slint clamps the old scroll before any handler runs when the view itself changes
+    // size.
     property <float> passed;
     property <float> placed-scale;
     function keep() {
@@ -690,7 +691,7 @@ export component BrowsePage inherits Rectangle {
                 (ceil((list.height - root.head) / root.pitch) + 1) * root.per-line);
         }
     }
-    // Slint leaves a view beyond the end where it is when its content shrinks.
+    // When only the content shrinks, Slint leaves a view beyond its end where it is.
     function clamp-view() {
         if root.placed == root.data.level {
             if root.placed-scale != Theme.scale {

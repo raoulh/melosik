@@ -1,0 +1,149 @@
+import { Theme } from "theme.slint";
+import { BatteryCorner, BatteryMark, BatteryNote } from "battery.slint";
+import { AlarmCard, ClockBanner, ClockData, PlayData, PlayingCard } from "clock.slint";
+import { MenuButton, WakeArea } from "components.slint";
+import { OffAlarm, OffBanner, OffData } from "off.slint";
+
+export enum PowerWay { none, wake, off }
+
+// What one moment of the movement shows, each value from 0 to 1.
+export struct PowerFrame {
+    // From the off view to the Clock, for the time and the date.
+    travel: float,
+    // The size of the time: 0 that of the off view, 4 that of the Clock.
+    size-step: int,
+    left: float,
+    right: float,
+    menu: float,
+    banner: float,
+    // What only the off view has.
+    line: float,
+}
+
+export global PowerCurve {
+    // The time is in milliseconds since the start.
+    pure callback frame(PowerWay, float) -> PowerFrame;
+}
+
+// The off view on its way to the Clock, or back. It draws what both showed at the start: the
+// two views keep following the player under it.
+export component PowerMotion inherits Rectangle {
+    in property <PowerFrame> frame;
+    in property <ClockData> clock;
+    in property <PlayData> play;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <OffData> off;
+    callback touched;
+    property <bool> cards: !root.clock.no-server && !root.clock.snoozed;
+
+    // Whole pixels away from the nearer end: a text placed between two pixels shakes, and an end
+    // that is not on a whole pixel at this scale is met without a last small jump.
+    pure function between(from: length, to: length) -> length {
+        root.frame.travel < 0.5 ? from + root.whole((to - from) * root.frame.travel)
+            : to - root.whole((to - from) * (1 - root.frame.travel))
+    }
+    pure function whole(away: length) -> length {
+        round(away / 1px) * 1px
+    }
+    pure function card-top(shown: float) -> length {
+        Theme.card-top + root.whole(Theme.card-rise * (1 - shown))
+    }
+    // Opaque while something passes under it. In place, that of the Clock: the renderer rounds the
+    // blend one level away from the plain color.
+    pure function card-ground(shown: float) -> color {
+        shown >= 1 ? Theme.card : Theme.card-plain
+    }
+
+    background: Theme.base;
+    clip: true;
+
+    Text {
+        y: root.frame.travel >= 1 ? Theme.ck-time-top
+            : root.between(Theme.off-time-top + Theme.off-time-h / 2,
+                Theme.ck-time-top + Theme.ck-time-h / 2) - self.height / 2;
+        width: parent.width;
+        height: root.frame.travel >= 1 ? Theme.ck-time-h : Theme.off-time-h;
+        text: root.clock.time;
+        color: Theme.fg;
+        font-family: Theme.power-family(root.frame.size-step);
+        font-size: Theme.power-size(root.frame.size-step);
+        font-weight: 200;
+        letter-spacing: Theme.clock-spacing;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        y: root.between(Theme.off-date-top, Theme.ck-date-top);
+        width: parent.width;
+        height: Theme.ck-date-h;
+        text: root.clock.date;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.frame.line > 0 && root.off.alarm != "": OffAlarm {
+        width: root.width;
+        text: root.off.alarm;
+        ink: Theme.fg;
+        opacity: root.frame.line;
+    }
+    if root.frame.line > 0 && root.off.battery.mark != BatteryMark.none && !root.off.banner: BatteryNote {
+        y: Theme.bt-off-top;
+        width: root.width;
+        line: root.off.battery;
+        opacity: root.frame.line;
+    }
+    if root.frame.line > 0 && root.off.banner: OffBanner {
+        width: root.width - 2 * Theme.gap;
+        title: root.off.banner-title;
+        subtitle: root.off.banner-sub;
+        opacity: root.frame.line;
+    }
+    if root.cards && root.frame.left > 0: AlarmCard {
+        y: root.card-top(root.frame.left);
+        background: root.card-ground(root.frame.left);
+        data: root.clock;
+        opacity: root.frame.left;
+    }
+    if root.cards && root.frame.right > 0: PlayingCard {
+        y: root.card-top(root.frame.right);
+        background: root.card-ground(root.frame.right);
+        key: root.clock.play-key;
+        play: root.play;
+        cover: root.cover;
+        has-cover: root.has-cover;
+        opacity: root.frame.right;
+    }
+    if root.frame.menu > 0: MenuButton {
+        opacity: root.frame.menu;
+    }
+    if root.frame.menu > 0 && root.clock.battery.mark != BatteryMark.none && root.clock.battery.text != "": BatteryNote {
+        y: Theme.bt-ck-top;
+        width: root.width;
+        line: root.clock.battery;
+        opacity: root.frame.menu;
+    }
+    if root.frame.menu > 0 && root.clock.battery.mark != BatteryMark.none && root.clock.battery.text == "": BatteryCorner {
+        mark: root.clock.battery.mark;
+        opacity: root.frame.menu;
+    }
+    if root.frame.banner > 0 && root.clock.banner && !root.clock.no-server: ClockBanner {
+        x: Theme.gap;
+        y: Theme.ck-banner-top;
+        width: root.width - 2 * Theme.gap;
+        title: root.clock.banner-title;
+        subtitle: root.clock.banner-sub;
+        opacity: root.frame.banner;
+    }
+    // Above the keys of the Clock: none of them acts before the end.
+    WakeArea {
+        width: parent.width;
+        height: parent.height;
+        touched => {
+            root.touched();
+        }
+    }
+}

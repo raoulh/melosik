@@ -47,6 +47,10 @@ export global Theme {
     out property <easing> slide-easing: ease-out;
     // The menu opens and closes in place.
     out property <duration> menu-fade-time: 150ms;
+    // The off view turns into the Clock, then the background of its cover comes; and back.
+    out property <duration> wake-time: 400ms;
+    out property <duration> wake-cover-time: 100ms;
+    out property <duration> turn-off-time: 250ms;
     // Change of track. A step is a frame, of the whole screen for the fade: fewer steps for a
     // slower board, one for no animation.
     out property <duration> fade-time: 300ms;
@@ -493,6 +497,20 @@ export global Theme {
     // little lower: at a side of 600 px the product with the scale falls just under 200.
     out property <string> off-family: fs-off >= 199.99px && fs-off < 240px ? "Cantarell"
         : "Cantarell Off";
+    // The sizes of the time between the off view and the Clock. Those between the two are
+    // families of their own too.
+    public pure function power-size(step: int) -> length {
+        step <= 0 ? fs-off : step == 1 ? 230px * scale : step == 2 ? 220px * scale
+            : step == 3 ? 210px * scale : fs-clock
+    }
+    public pure function power-family(step: int) -> string {
+        step <= 0 ? off-family : step == 1 ? "Cantarell Off 230" : step == 2 ? "Cantarell Off 220"
+            : step == 3 ? "Cantarell Off 210" : ""
+    }
+    // How far below its place a card of the Clock appears.
+    out property <length> card-rise: 80px * scale;
+    // `card` over `base`, opaque.
+    out property <color> card-plain: #120d0e;
     out property <length> off-time-top: 170px * scale;
     out property <length> off-time-h: 260px * scale;
     out property <length> off-date-top: 444px * scale;

@@ -12,6 +12,7 @@ mod off;
 pub mod opened;
 pub mod pick;
 mod playlist;
+mod power;
 pub mod pressed;
 pub mod queue;
 mod server;
@@ -1096,6 +1097,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(about::all());
     scenes.extend(night::all());
     scenes.extend(off::all());
+    scenes.extend(power::all());
     scenes.extend(snooze::all(playing));
     scenes.extend(volume::all());
     scenes.extend(keyboard::all());

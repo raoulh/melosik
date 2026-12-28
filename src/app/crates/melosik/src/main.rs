@@ -759,6 +759,7 @@ fn show(
         }
         transition::follow(&ui, model, cover, at);
         let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.borrow().clone()));
+        melosik_ui::power_motion::follow(&ui, model, &wall, at);
         melosik_ui::present(&ui, model, &wall, at);
         melosik_ui::arm_hide(&hide, model, at, refresh);
     });

@@ -17,6 +17,7 @@ import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
 import { BatteryLevelData, BatteryLevelPage, IdleData, IdlePage, LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
 import { NightClock, NightColors, NightData, NightPreviewData, NightPreviewPage, NightThemeData, NightThemePage, NightTint } from "night.slint";
 import { OffClock, OffData } from "off.slint";
+import { PowerCurve, PowerFrame, PowerMotion, PowerWay } from "power_motion.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 import { VolumeData, VolumePage } from "volume.slint";
@@ -46,6 +47,7 @@ export {
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
     NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
     AboutData, AboutLine, InfoData, InfoPair, LicenceRow, LicencesData, LicenceText,
+    PowerCurve, PowerFrame, PowerWay,
     Spin, BatteryBanner, BatteryLevelData, BatteryLine, BatteryLook, BatteryMark,
 }
 
@@ -173,7 +175,56 @@ export component AppWindow inherits Window {
     in property <bool> off;
     in property <OffData> off-data;
     // A Clock covers the pages: that of the night, or that of the player turned off.
-    out property <bool> covered: root.asleep || root.off;
+    out property <bool> covered: root.asleep || root.off || root.power-moves;
+    // The off view turns into the Clock, or back: `power-at` goes from 0 to 1 at an even pace.
+    // It stands for the time, so that a late frame skips what it missed.
+    out property <PowerWay> power-way;
+    out property <float> power-at: 1;
+    property <bool> power-jumps;
+    // The Clock has the background of a cover, which comes in two steps after the wake.
+    property <bool> power-cover;
+    out property <duration> power-time: root.power-way == PowerWay.off ? Theme.turn-off-time
+        : Theme.wake-time + (root.power-cover ? Theme.wake-cover-time : 0ms);
+    animate power-at { duration: root.power-jumps ? 0ms : root.power-time; easing: linear; }
+    property <float> power-ms: root.power-at * root.power-time / 1ms;
+    out property <bool> powering: root.power-way != PowerWay.none && root.power-at < 1;
+    // The two views are covered.
+    out property <bool> power-moves: root.powering
+        && (root.power-way == PowerWay.off || root.power-ms < Theme.wake-time / 1ms);
+    // The Clock is back, with a mix of its background and the plain one.
+    out property <bool> power-half: root.powering && !root.power-moves;
+    changed power-half => { root.mix-backdrop(self.power-half); }
+    // Asks for `mixed-backdrop`, or tells that it is no longer shown.
+    callback mix-backdrop(bool);
+    in property <image> mixed-backdrop;
+    in property <bool> mixed-ready;
+    // What both views showed at the start.
+    in property <ClockData> power-clock;
+    in property <PlayData> power-play;
+    in property <image> power-card-cover;
+    in property <bool> power-has-cover;
+    in property <OffData> power-off;
+    // The player has been on since the app started: turning it off is a change.
+    in-out property <bool> power-known;
+    // Jumps to a moment, without playing what leads there.
+    public function power-to(at: float) {
+        root.power-jumps = true;
+        root.power-at = at;
+        root.power-jumps = false;
+    }
+    public function start-power(way: PowerWay, cover: bool) {
+        root.power-way = way;
+        root.power-cover = cover;
+        root.power-to(0);
+        // Read for the animation to start from there.
+        if root.power-at == 0 {
+            root.power-at = 1;
+        }
+    }
+    public function end-power() {
+        root.power-to(1);
+        root.power-way = PowerWay.none;
+    }
     in property <NightData> night;
     in property <EditorData> editor;
     in property <RowSwipeData> alarm-swipe;
@@ -257,7 +308,7 @@ export component AppWindow inherits Window {
     property <bool> preview-up: root.page == Page.night-preview && !root.covered;
     // Apart from `now`: any change to that struct would ask for a frame, even at night.
     in property <bool> volume-shown;
-    property <bool> night-colors: root.asleep || (root.preview-up && !root.ringing);
+    property <bool> night-colors: (root.asleep && !root.power-moves) || (root.preview-up && !root.ringing);
     property <NightTint> shown-tint: root.preview-up ? root.night-preview.theme : root.night.tint;
     property <int> preview-turns: root.night-preview.turns;
     changed preview-up => { root.preview-unused-s = 0; }
@@ -600,8 +651,8 @@ export component AppWindow inherits Window {
                         play: root.play;
                         cover: root.clock-cover;
                         has-cover: root.has-cover;
-                        backdrop: root.backdrop;
-                        has-backdrop: root.has-backdrop;
+                        backdrop: root.power-half ? root.mixed-backdrop : root.backdrop;
+                        has-backdrop: root.has-backdrop && (!root.power-half || root.mixed-ready);
                         old-cover: root.old-clock-cover;
                         had-cover: root.had-cover;
                         fade: root.fade;
@@ -1129,9 +1180,19 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        if root.off: OffClock {
+        if root.off && !root.power-moves: OffClock {
             data: root.off-data;
             touched => { root.wake(); }
+        }
+        // The touch is told to nobody: it only skips to the end.
+        if root.power-moves: PowerMotion {
+            frame: PowerCurve.frame(root.power-way, root.power-ms);
+            clock: root.power-clock;
+            play: root.power-play;
+            cover: root.power-card-cover;
+            has-cover: root.power-has-cover;
+            off: root.power-off;
+            touched => { root.end-power(); }
         }
         // Above everything else: the alarm is answered before anything on the page.
         if root.ringing: RingingScreen {

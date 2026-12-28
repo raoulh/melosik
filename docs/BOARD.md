@@ -108,6 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-166](tasks/SQ-166.md) | The queue bench test no longer trips on a late start | in progress | — | implementer-light | reviewer | 🔨 | red twice on GitHub, cause read in LMS |
+| [SQ-145](tasks/SQ-145.md) | The off view turns into the Clock, and back | merged (PR #134) | SQ-144, SQ-136, SQ-148 | implementer | reviewer, embedded-reviewer | ⏸ | human: smoothness of the wake on the board, steps of `scratch/SQ-145/notes.md` |
 | [SQ-142](tasks/SQ-142.md) | The Date and time pages: zone, network time, setting the clock | merged (PR #133) | SQ-139, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: the pages on the board with the real clock command, steps of `scratch/SQ-142/notes.md` |
 | [SQ-148](tasks/SQ-148.md) | The battery on the screen | merged (PR #127) | SQ-137, SQ-144, SQ-146 | implementer | reviewer, ui-reviewer | ⏸ | human: low battery banner, seen at the end of the discharge that SQ-164 needs; icon and setting: seen on 2026-12-28 |
 | [SQ-161](tasks/SQ-161.md) | An input that comes back is heard at once | merged (PR #126) | — | implementer-light | reviewer | ⏸ | human: the checks of `scratch/SQ-161/notes.md`, with the buttons wired to the bridge |
@@ -1164,6 +1165,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     of a dimmed "More…" row; SPEC lines 133 and 134 still speak of a clear key and of a day.
 - Date and time (SQ-142): the parsed zones stay in memory, 1 to 3 MB by estimate, to be measured on
   the board with the time the list of cities takes to open.
+- Date and time, left out of SQ-142 (`scratch/SQ-142/review-ui-1-3fc6275.md`): a change that failed is
+  told by a thin second line of the header, easy to miss; the SPEC lines go with SQ-150.
+- Wake movement (SQ-145): at 1024×600 the time jumps near the off view, no digits are embedded for a
+  side of 600; `bin/README.md` does not name the 1024×600 captures.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

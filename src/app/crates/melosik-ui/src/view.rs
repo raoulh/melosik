@@ -1253,6 +1253,11 @@ impl Model {
         matches!(self.ambient, AmbientView::OffDay | AmbientView::OffNight)
     }
 
+    /// LMS tells that the player is on.
+    pub(crate) fn powered(&self) -> bool {
+        self.now.as_ref().and_then(|now| now.power) == Some(true)
+    }
+
     /// The Clock of the night or of the player turned off covers the pages.
     pub fn covered(&self) -> bool {
         self.asleep() || self.off()

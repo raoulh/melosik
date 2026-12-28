@@ -126,6 +126,28 @@ const SUBSETS: &[Subset] = &[
         weight: 200,
         texts: &["0123456789:"],
     },
+    // The sizes the time takes between the off view and the Clock.
+    Subset {
+        name: "OFF_230",
+        family: "Cantarell Off 230",
+        size: 230.0,
+        weight: 200,
+        texts: &["0123456789:"],
+    },
+    Subset {
+        name: "OFF_220",
+        family: "Cantarell Off 220",
+        size: 220.0,
+        weight: 200,
+        texts: &["0123456789:"],
+    },
+    Subset {
+        name: "OFF_210",
+        family: "Cantarell Off 210",
+        size: 210.0,
+        weight: 200,
+        texts: &["0123456789:"],
+    },
     // The texts of the licences are in English, whatever the language of the screens.
     Subset {
         name: "LICENCE",

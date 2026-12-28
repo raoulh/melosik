@@ -81,6 +81,9 @@ fn the_night_finds_the_clock_whatever_was_open() {
     for name in [
         "settings",
         "language",
+        "brightness",
+        "night-page",
+        "night-sheet",
         "night-theme",
         "menu",
         "alarms",
@@ -101,7 +104,11 @@ fn the_night_finds_the_clock_whatever_was_open() {
         assert!(!ui.get_confirm().open, "{name}");
         assert!(!ui.get_alarm_swipe().open, "{name}");
         assert!(!model.borrow().delete_is_asked(), "{name}");
-        assert!(sink.sent.borrow().is_empty(), "{name}: nothing is saved");
+        let saved = |c: &UiCommand| !matches!(c, UiCommand::TakeKnob(_));
+        assert!(
+            !sink.sent.borrow().iter().any(saved),
+            "{name}: nothing is saved"
+        );
         ui.invoke_back();
         ui.invoke_end_slide();
         assert_eq!(ui.get_page(), Page::Clock, "{name}: nothing is left below");

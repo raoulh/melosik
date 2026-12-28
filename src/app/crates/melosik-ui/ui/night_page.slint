@@ -1,0 +1,286 @@
+import { Theme } from "theme.slint";
+import { Button, Lines, MenuRow, MoonIcon, RadioRow, RepeatTap, Rule, Shield, Veil } from "components.slint";
+import { OverPage } from "settings.slint";
+
+export enum NightChoice { hours, room, always, never }
+
+export struct NightPageData {
+    title: string,
+    status: string,
+    detail: string,
+    hours: string,
+    // Empty on a device without a light sensor: no row.
+    room: string,
+    always: string,
+    never: string,
+    selected: NightChoice,
+    from: string,
+    to: string,
+    theme: string,
+    theme-sub: string,
+    tip: string,
+    sheet: bool,
+    sheet-title: string,
+    sheet-hour: string,
+    sheet-minute: string,
+    done: string,
+}
+
+component StepKey inherits RepeatTap {
+    in property <string> sign;
+    width: Theme.ts-col-w;
+    height: Theme.touch;
+    border-radius: Theme.radius;
+    background: Theme.card-solid;
+    border-width: Theme.line;
+    border-color: Theme.inset;
+    Text {
+        text: root.sign;
+        color: Theme.fg;
+        font-size: Theme.fs-body;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Digits inherits Text {
+    y: Theme.ts-value-y;
+    height: Theme.ts-value-h;
+    color: Theme.fg;
+    font-family: "Cantarell Key";
+    font-size: Theme.fs-key;
+    font-weight: 600;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+component Column inherits Rectangle {
+    in property <string> value;
+    callback press(int);
+    callback release;
+    y: 0;
+    width: Theme.ts-col-w;
+    height: Theme.ts-h;
+    StepKey {
+        y: Theme.ts-more-y;
+        sign: "+";
+        pressed => {
+            root.press(1);
+        }
+        released => {
+            root.release();
+        }
+    }
+    Digits {
+        x: 0;
+        width: parent.width;
+        text: root.value;
+    }
+    StepKey {
+        y: Theme.ts-less-y;
+        sign: "\u{2212}";
+        pressed => {
+            root.press(-1);
+        }
+        released => {
+            root.release();
+        }
+    }
+}
+
+export component NightPage inherits OverPage {
+    in property <NightPageData> data;
+    callback choose(NightChoice);
+    callback open-theme;
+    // The end of the night when true, or its start.
+    callback open-sheet(bool);
+    callback close-sheet;
+    callback done;
+    // Field 0 the hour, 1 the minute; delta ±1.
+    callback press(int, int);
+    callback release;
+    property <bool> by-hours: root.data.selected == NightChoice.hours;
+    title: root.data.title;
+    Text {
+        x: Theme.ni-side;
+        y: Theme.ni-status-y;
+        width: Theme.ni-w;
+        height: Theme.ni-status-h;
+        text: root.data.status;
+        color: Theme.fg;
+        font-size: Theme.fs-artist;
+        font-weight: 600;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Lines {
+        x: Theme.ni-side;
+        y: Theme.ni-detail-y;
+        width: Theme.ni-w;
+        height: Theme.ni-detail-h;
+        text: root.data.detail;
+        color: Theme.fg-dim;
+    }
+    Rule {
+        y: Theme.ni-rule-y;
+        height: Theme.hairline;
+    }
+    VerticalLayout {
+        x: 0;
+        y: Theme.ni-rows-y;
+        width: parent.width;
+        alignment: start;
+        RadioRow {
+            height: Theme.ni-row-h;
+            mark-left: true;
+            label: root.data.hours;
+            label-w: Theme.ni-hours-lbl-w;
+            on: root.by-hours;
+            clicked => {
+                root.choose(NightChoice.hours);
+            }
+            Button {
+                x: Theme.ni-from-x;
+                y: Theme.ni-time-y;
+                width: Theme.ni-time-w;
+                text: root.data.from;
+                inert: !root.by-hours;
+                clicked => {
+                    root.open-sheet(false);
+                }
+            }
+            Text {
+                x: Theme.ni-dash-x;
+                y: 0;
+                width: Theme.ni-dash-w;
+                height: parent.height;
+                text: "–";
+                color: Theme.fg;
+                font-size: Theme.fs-body;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Button {
+                x: Theme.ni-to-x;
+                y: Theme.ni-time-y;
+                width: Theme.ni-time-w;
+                text: root.data.to;
+                inert: !root.by-hours;
+                clicked => {
+                    root.open-sheet(true);
+                }
+            }
+        }
+        if root.data.room != "": RadioRow {
+            height: Theme.ni-row-h;
+            mark-left: true;
+            label: root.data.room;
+            on: root.data.selected == NightChoice.room;
+            clicked => {
+                root.choose(NightChoice.room);
+            }
+        }
+        RadioRow {
+            height: Theme.ni-row-h;
+            mark-left: true;
+            label: root.data.always;
+            on: root.data.selected == NightChoice.always;
+            clicked => {
+                root.choose(NightChoice.always);
+            }
+        }
+        RadioRow {
+            height: Theme.ni-row-h;
+            mark-left: true;
+            label: root.data.never;
+            on: root.data.selected == NightChoice.never;
+            clicked => {
+                root.choose(NightChoice.never);
+            }
+        }
+        MenuRow {
+            height: Theme.ni-row-h;
+            label: root.data.theme;
+            strong: true;
+            sub: root.data.theme-sub;
+            clicked => {
+                root.open-theme();
+            }
+            MoonIcon { }
+        }
+    }
+    Lines {
+        x: Theme.ni-side;
+        y: root.data.room != "" ? Theme.ni-tip-y : Theme.ni-tip-short-y;
+        width: Theme.ni-w;
+        height: Theme.ni-detail-h;
+        text: root.data.tip;
+        color: Theme.fg-dim;
+    }
+    if root.data.sheet: Rectangle {
+        Veil {
+            background: Theme.cf-scrim;
+            clicked => {
+                root.close-sheet();
+            }
+        }
+        Rectangle {
+            y: Theme.ts-y;
+            height: Theme.ts-h;
+            background: Theme.ts-bg;
+            border-top-left-radius: Theme.ts-radius;
+            border-top-right-radius: Theme.ts-radius;
+            Shield { }
+            Text {
+                x: Theme.ni-side;
+                y: Theme.ts-title-y;
+                width: Theme.ni-w;
+                height: Theme.ts-title-h;
+                text: root.data.sheet-title;
+                color: Theme.fg;
+                font-size: Theme.fs-artist;
+                font-weight: 600;
+                overflow: elide;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Column {
+                x: Theme.ts-hour-x;
+                value: root.data.sheet-hour;
+                press(delta) => {
+                    root.press(0, delta);
+                }
+                release => {
+                    root.release();
+                }
+            }
+            Digits {
+                x: Theme.ts-colon-x;
+                width: Theme.ts-colon-w;
+                text: ":";
+            }
+            Column {
+                x: Theme.ts-minute-x;
+                value: root.data.sheet-minute;
+                press(delta) => {
+                    root.press(1, delta);
+                }
+                release => {
+                    root.release();
+                }
+            }
+            Button {
+                x: Theme.ts-done-x;
+                y: Theme.ts-done-y;
+                width: Theme.ts-done-w;
+                strong: true;
+                text: root.data.done;
+                clicked => {
+                    root.done();
+                }
+            }
+        }
+    }
+}

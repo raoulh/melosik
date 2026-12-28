@@ -70,6 +70,8 @@ The dimensions taken from them are copied, with their source, into
 | onsemi P2N2222A datasheet, P2N2222A/D (read 2026-12-23) | https://www.onsemi.com/download/data-sheet/pdf/p2n2222a-d.pdf |
 | KEMET radial X7R capacitors, C1050 (read 2026-12-23) | https://content.kemet.com/datasheets/KEM_C1050_GOLDMAX_X7R.pdf |
 | Harwin M20-999 male pin strip, drawing DRG-00479 (read 2026-12-23) | https://content.harwin.com/m/0df15f6e0f9f48e2/original/DRG-00479-Technical-Drawing-Datasheet-M20-999-pdf.pdf |
+| Harwin M20-9990646, 1×6 male header (seen in a search result of 2026-12-27, page not opened) | https://www.digikey.co.uk/en/products/detail/harwin-inc/M20-9990646/3728234 |
+| TE 926475-6, 1×6 female housing (read 2026-12-27) | https://www.te.com/en/product-926475-6.html |
 | USB Type-C specification R2.5, plug dimensions (read 2026-12-23) | https://www.usb.org/sites/default/files/USB%20Type-C%202.5%20Release%20202603.zip |
 | PLA Matte data sheet, density and heat deflection (read 2026-12-24) | https://www.additive-x.com/shop/mpattachments/file/viewonline/id/513/product_id/2261 |
 

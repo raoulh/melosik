@@ -2,11 +2,13 @@
 
 Board that carries the RP2040-Zero of the [USB to I2S bridge](../../docs/hardware/audio.md#usb-to-i2s-bridge)
 and plugs onto the 40-pin header of the Innomaker AMP Pro, in place of the Dupont wires. It
-takes its power from the USB of the RP2040-Zero only; the amp keeps its own supply.
+takes its power from the USB of the RP2040-Zero only; the amp keeps its own supply. The buttons and
+the encoder of the enclosure plug onto it too, on [J2](#j2-buttons-and-encoder).
 
 The KiCad 10 project is the source: `bridge-board.kicad_pro`, one sheet, with the RP2040-Zero
 symbol and footprint in the local libraries `bridge-board.kicad_sym` and `bridge-board.pretty`.
-[bridge-board.pdf](bridge-board.pdf) is its export. There is no PCB layout.
+[bridge-board.pdf](bridge-board.pdf) is its export, made again after each change with
+`kicad-cli sch export pdf -o bridge-board.pdf bridge-board.kicad_sch`. There is no PCB layout.
 
 The board is built by hand on a prototyping board, from this schematic: no PCB is ordered. The
 positions below hold for both. What names KiCad, layers or copper serves only if a PCB is drawn
@@ -32,11 +34,15 @@ In the frame of [Constraints for the PCB](#constraints-for-the-pcb):
 | RP2040-Zero | X 179 to 197, Y 90.7 to 114.2 | read on a photo, one hole of the board either way (2.5 mm) |
 | Lying capacitor, solder side up | X 182.5 to 194, Y 94 to 102, 6.0 mm high reserved | photo, height **to be measured** |
 | Two solder joints under a Luckfox screw | X 190.5 to 193, Y 115.2, 3.8 mm high at most | photo, height **to be measured** |
+| J2, not soldered yet | pins at X 183.73 to 196.43, Y 56.79, holes A6 to A1 | hole grid read on the same photo |
 
 The enclosure model has this board, 1.0 mm from the drawer plate at the back and 1.00 mm from the amp under the
 RP2040-Zero. It goes in and out of the drawer on the amp, under the rear right screw of the Luckfox. Its lying
 capacitor keeps the front right hole of the Luckfox empty, see
 [the two zones](#two-zones-under-the-luckfox-screws).
+
+J2 stands in front of tray 2, where nothing is above the board: with its plug it rises 16.7 mm, against 7.3 mm
+free under the tray.
 
 ## Nets
 
@@ -64,6 +70,31 @@ Header pins use the Raspberry Pi numbering, as printed in the AMP Pro manual.
 - Test points: TP1 DATA, TP2 BCLK, TP3 LRCLK, TP4 SDA, TP5 SCL, TP6 3V3, TP7 and TP8 GND,
   TP9 pin 8, TP10 pin 10, TP11 pin 11, TP12 pin 16, TP13 pin 24.
 - The R4, R6 and R7 named in the bench log are 22 Ω resistors of the **amp**, not these.
+
+### J2, buttons and encoder
+
+Straight 1×6 male header, pins up, on the solder side of the board in hand. The plug on the wires is a
+female 1×6 housing. Holes are named as on that board: letter from the front to the back, row from the
+right to the left.
+
+| J2 pin | Signal | RP2040-Zero pin | J2 hole | Wire on the board, from |
+|---|---|---|---|---|
+| 1, wall side | GP14, encoder A | 15 | A1 | W7 |
+| 2 | GP15, encoder B | 16 | A2 | V7 |
+| 3 | GP26, encoder click | 17 | A3 | U7 |
+| 4 | GP27, snooze | 18 | A4 | T7 |
+| 5 | GP28, standby | 19 | A5 | S7 |
+| 6, USB cable side | GND | 22 | A6 | P7 |
+
+- Every contact closes to GND, on the internal pull-ups of the RP2040: no resistor on the board nor in
+  the wiring. GP29 (pin 20, hole R7) stays free.
+- **No 3V3 nor 5V on J2**: plugged the wrong way round, the controls do not work and nothing is damaged.
+  Mark GND on the board and on the plug.
+- **Q7 (3V3) and O7 (5V) are on each side of P7**: a wire one hole off puts a supply on the plug. The
+  holes are deduced from the photo and from the pin order of the Waveshare drawing: check each one
+  with an ohmmeter against the marking of the module before soldering.
+- Six insulated wires of 50 to 60 mm, flat on top of the board, under 6 mm high.
+- **Under the board, cut the six joints to 0.7 mm at most**: the USB plug passes 1.76 mm under it.
 
 ## Q1: check the pinout of the part
 
@@ -172,6 +203,12 @@ current is chosen for the smallest pull-up Q1 can hold low.
 100 nF next to pin 21 and 10 µF for the pull-ups and the wiring. The regulator and its own
 capacitors are on the RP2040-Zero. The load of this board on 3V3 is 3 mA (R4 and R5 low).
 
+### J2: no resistor
+
+The internal pull-ups are 50 to 80 kΩ (Table 646): 41 to 66 µA in a closed contact, 0.4 mA at most
+with the five closed. What that current means for each contact is in
+[controls.md](../../docs/hardware/controls.md#pins).
+
 ## State of the lines
 
 | State | Pin 8 /ENABLE | Pin 10 /MUTE | Pin 11 booster | I2S, I2C | Amp |
@@ -208,7 +245,8 @@ capacitors are on the RP2040-Zero. The load of this board on 3V3 is 3 mA (R4 and
 
 ## Bill of materials
 
-Prices: none was read; about €5 in all without the prototyping board (estimated). "Not noted": the
+Prices: about €5 in all without the prototyping board nor J2 (estimated); those of J2 are in
+[bom.md](../../docs/hardware/bom.md#bridge-board). "Not noted": the
 hand-built board exists, but the exact part soldered on it was not recorded.
 
 | Reference | Value | Footprint | Qty | Part | In hand |
@@ -223,6 +261,8 @@ hand-built board exists, but the exact part soldered on it was not recorded.
 | R9, R11 | 10 kΩ | same | 2 | same | yes, not noted |
 | C1 | 100 nF | `C_Disc_D3.8mm_W2.6mm_P2.50mm` | 1 | KEMET C315C104K5R5TA (X7R), upright | yes, not noted |
 | C2 | 10 µF, 25 V | `C_Disc_D5.0mm_W2.5mm_P2.50mm`, mounted **lying** | 1 | KEMET C320C106K3R5TA class (X7R) | yes, not noted |
+| J2 | 1×6 male, 2.54 mm, straight | `PinHeader_1x06_P2.54mm_Vertical` | 1 | pin strip cut to 6; plastic 2.54 mm, pins 6.10 mm, as Harwin M20-999 | **to be confirmed** |
+| for J2 | 1×6 female housing and 6 crimp contacts, 2.54 mm | - | 1 | as TE 926475-6, 15.24 × 14.2 × 5 mm | **to be confirmed** |
 | JP1, JP2 | 1×2, 2.54 mm, right angle | `PinHeader_1x02_P2.54mm_Horizontal` | 2 | pin header and jumper cap | yes, not noted |
 | TP1 to TP13 | pad, hole Ø1.0 mm | `TestPoint_THTPad_D2.0mm_Drill1.0mm` | 13 | none, bare pads | - |
 | for U1 | male strip, 1 row, 2.54 mm | - | 1 | 23 pins, cut in 9 + 5 + 9; plastic 2.54 mm high, as Harwin M20-999 | yes, not noted |
@@ -313,6 +353,8 @@ Height of the parts above the board:
 | Q1, lying | **to be measured**, 6 mm at most | **no** |
 | JP1, JP2 with the cap on its side | **to be measured**, 6 mm at most | **no** |
 | J1, solder tails | **to be measured** on the socket bought, 6 mm at most | outside both zones |
+| J2 with its plug | 16.7 mm (plastic 2.54 mm, housing 14.2 mm) | outside both zones, and in front of tray 2 on the board in hand; on this outline, **to be placed** |
+| Wires from U1 to J2 | 6 mm at most | keep them out of both zones |
 
 ### C2 lies on the board
 
@@ -413,7 +455,7 @@ Checked by computation on the footprints, seen from above:
 - U1: orientation 0° once on B.Cu. The parts of the module face down and its USB-C faces the
   front. Row **15 to 23 is on the side of J1**, row **1 to 9 on the side of the drawer wall**,
   10 to 14 at the back; pins 1 and 23 are the nearest to the front.
-- For the routing: on the side of J1 there are only 3V3 (21) and GND (22). DATA, BCLK, LRCLK
+- For the routing: on the side of J1 there are 3V3 (21), GND (22) and the five lines of J2 (15 to 19). DATA, BCLK, LRCLK
   (2 to 4), SDA, SCL (7, 8) and AMP_EN (9) start from the far row and have to cross or go around
   the module.
 
@@ -460,7 +502,9 @@ the board and 6.1 mm from the amp and from the drawer. Its position along Y is a
   put no through-hole part, or cut its leads to 0.7 mm.
 
 The path of the USB cable is in the enclosure model:
-[its route](../../docs/hardware/enclosure-a.md#route-of-the-usb-cable-of-the-bridge). The other wires
+[its route](../../docs/hardware/enclosure-a.md#route-of-the-usb-cable-of-the-bridge). So is the room of
+the wires plugged on J2:
+[their route](../../docs/hardware/enclosure-a.md#wires-of-the-buttons-and-of-the-encoder). The other wires
 are not.
 
 #### Soldering order
@@ -523,6 +567,7 @@ through the list before a PCB is drawn or another board is built.
 | Length of the pins above the amp | sets the socket | J1, board plane, every height |
 | Capacitors of the amp to the pins of its header | estimated: the envelope taken overlaps J1 by 1 mm | left edge of the board; under 2.4 mm from the inner row, the board does not fit |
 | Socket bought: height, length of its solder tails | 8.5 mm assumed; tails not published | board plane; tails cut above 6 mm |
+| Housing of J2 in hand: length, thickness; plastic and pins of its header | taken from the TE and Harwin parts | clearance of the plug to the USB cable and to the drawer |
 | Pin 8 to GND through an ammeter, amp on | pull-up unknown | R6 1 kΩ above 6 mA |
 | Pins 10 and 11 to GND, ohmmeter, amp off | pull-downs unknown | R8, R10 if under 4.8 kΩ |
 | Level of GP10 with the amp on and the firmware running | pull-up of /ERROR unknown, against the pull-down of the RP2040 | under 2.0 V: the firmware cannot see that the amp is supplied |
@@ -549,6 +594,8 @@ steps are for a board just built or rewired.
    module links 5V to 3V3 and GND through its regulator and capacitors: there the reading may
    drift or show some kΩ. If TP7 or TP6 does not read 0 Ω, or if the 5V pin does, the module is
    mirrored: stop.
+   **J2**: pin 6 to TP7, 0 Ω; pins 1 to 5 each to its pin of the module, 0 Ω, and to its neighbours,
+   to GND, to TP6 and to the 5V pin, no short.
 3. **Bridge alone, USB in BOOTSEL, not on the amp** (board turned over, hold BOOT while plugging
    USB). TP6: 3.3 V. TP10 and TP11: 0 V. Then Q1, with 10 kΩ from TP9 (header pin 8) to TP6, in
    place of the pull-up of the amp: TP9 at 3.3 V. Join TP6 to the GP8 leg of R6 through 1 kΩ: TP9
@@ -561,7 +608,9 @@ steps are for a board just built or rewired.
    3 V. TP6: under 1.2 V. GP8, on its leg of R6: 0 V. Amp supply current: about 0 A.
 6. **Amp on, then USB with the RP2040 in BOOTSEL.** Same values, except TP12, loaded by the
    RP2040: 2.0 V at least. TP6 at 3.3 V, TP4 and TP5 at about 3.2 V. The amp stays at 0 A.
-7. **Amp on, then USB with the firmware**, on a PC, speaker unplugged: TP12 stays above
+7. **Amp on, then USB with the firmware**, on a PC, speaker unplugged, J2 empty: its buttons are the
+   power and sleep keys of the PC
+   ([bridge README](../../src/bridge/README.md#buttons-and-encoder)). TP12 stays above
    2.0 V, TP11 then TP9 change in that order, TP9 falls under 0.2 V, the amp answers at 0x20.
 
 With a build that leaves GP8, GP9 and GP11 alone, the amp stays disabled.
@@ -592,6 +641,8 @@ Datasheets and drawings are not in the repository; URLs in
   2026-12-23. The pages themselves could not be opened: to be measured.
 - Male strip: Harwin drawing DRG-00479 (M20-999, issue 23), read 2026-12-23: plastic
   2.54 ± 0.10 mm, pins 0.64 mm square, 6.10 and 3.00 mm long.
+- Plug of J2: TE 926475-6, 6 positions at 2.54 mm, 15.24 × 14.2 × 5 mm, read 2026-12-27,
+  https://www.te.com/en/product-926475-6.html.
 - USB-C plug: USB Type-C specification R2.5 (March 2026), figure 3-4 p.56, read 2026-12-23. It
   gives no section for the body of a straight plug, only a length of 35 mm (figure 3-3 p.53).
 - Order of the lines: `ma120x0p.c` of the Raspberry Pi Linux kernel.

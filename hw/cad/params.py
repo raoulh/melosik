@@ -247,6 +247,12 @@ USB_JOINTS = dict(y0=100.0, y1=111.0)
 # cable and the strip between the hole and the slot.
 USB_TIE = dict(x0=155.5, y0=58.0, hole=(158.5, 161.0, 61.0, 65.0), w=2.5, t=1.3)
 
+# Wires of the buttons, coordinates of the enclosure. d: insulation, assumed, to be measured. x0 to z1: room
+# kept for them and their slack over the Luckfox, drawer home, under the screws of the snooze board. length:
+# of the longest wire as cut; out: drawer pulled by this much to plug them.
+BUTTON_WIRES = dict(d=1.5, bend=8.0, x0=184.0, x1=200.0, y0=60.0, y1=108.0, z0=96.0, z1=108.5,
+                    length=250.0, out=112.0)
+
 # --- under the top -------------------------------------------------------------------------------
 ENC_BODY = (12.5, d.ENC["body_w"])  # Bourns PEC11R datasheet
 ENC_FIT = 0.5

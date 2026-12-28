@@ -42,11 +42,13 @@ release() {
 stopping=
 trap 'stopping=1' TERM INT
 
-# A client left by a watcher that was killed would never be released.
-! signal -t || release
+# After a stop or a killed watcher, nobody has seen whether the cable stayed: with or without a
+# client left, the address and routes may still be there.
+release
 
 running=
 seen=
+last=
 while [ -z "$stopping" ]; do
 	carrier= changes=
 	# Not readable while the interface is down.
@@ -58,11 +60,13 @@ while [ -z "$stopping" ]; do
 		running=
 		[ "$carrier" = 1 ] || log "cable out, address dropped"
 	fi
-	if [ -z "$running" ] && [ "$carrier" = 1 ] && start; then
+	# Not while the link still moves: each move would cost a request and two lines.
+	if [ -z "$running" ] && [ "$carrier" = 1 ] && [ "$changes" = "$last" ] && start; then
 		running=1
 		seen=$changes
 		log "cable in, asking for an address"
 	fi
+	last=$changes
 	sleep $TICK &
 	nap=$!
 	wait $nap

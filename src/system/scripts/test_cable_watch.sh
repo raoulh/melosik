@@ -48,7 +48,14 @@ ln -s /bin/sleep "$t/names/udhcpc"
 stub "$t/bin/sleep" <<'END'
 #!/bin/sh
 case $1 in
-	1) echo tick >>"$T/ticks"; set -- 0.05 ;;
+	1)
+		echo tick >>"$T/ticks"
+		# A link that moves between every two looks.
+		if [ -e "$T/bounce" ]; then
+			read -r n <"$T/sys/class/net/eth0/carrier_changes"
+			echo $((n + 2)) >"$T/sys/class/net/eth0/carrier_changes"
+		fi
+		set -- 0.05 ;;
 	0.2) set -- 0.02 ;;
 esac
 exec /bin/sleep "$1"
@@ -86,11 +93,12 @@ if [ -n "$pid" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "$name" ] &&
 fi
 if [ "$mode" = -S ]; then
 	[ -z "$alive" ] || exit 1
-	echo "start $*" >>"$T/calls"
 	[ ! -e "$T/deaf" ] || trap '' TERM
 	"$T/names/$name" 60 </dev/null >/dev/null 2>&1 &
 	echo $! >"$pidfile"
 	: >"$T/all/$!"
+	# Last: a test that sees the line reads the pid file.
+	echo "start $*" >>"$T/calls"
 	exit 0
 fi
 [ -n "$alive" ] || exit 1
@@ -151,8 +159,9 @@ put carrier 0
 put carrier_changes 1
 network start
 looked
-[ ! -s "$t/calls" ] || fail "something was run without a cable"
+is calls '^deconfig eth0$' 1 && is calls . 1 || fail "eth0 is not released at start, or a client is run without a cable"
 [ ! -s "$t/log" ] || fail "something was logged without a cable"
+reset
 
 watcher=$(pid_of cable-watch.eth0)
 network start
@@ -167,9 +176,9 @@ is log . 1 || fail "plugging is not one line"
 client=$(pid_of udhcpc.eth0)
 
 resolv
-put carrier_changes 3
 put carrier 0
 await is calls '^deconfig eth0$' 1 || fail "the address was not dropped when the cable was pulled"
+put carrier_changes 3
 looked
 dead "$client" || fail "client alive without a cable"
 wifi_dns_kept
@@ -207,14 +216,39 @@ client=$(pid_of udhcpc.eth0)
 reset
 network stop
 dead "$watcher" || fail "watcher alive after stop"
-dead "$client" || fail "client alive after stop"
+await dead "$client" || fail "client alive after stop"
 /bin/sleep 0.3
 [ ! -s "$t/calls" ] || fail "something was run at stop or after it"
 
+# Stopped, the cable pulled, started: nobody saw the link go.
+put carrier 0
+resolv
+network start
+await is calls '^deconfig eth0$' 1 || fail "the address left by a stop is kept without a cable"
+wifi_dns_kept
+looked
+is calls . 1 || fail "something else was run at a start without a cable"
+
+# A cable that does not stay: no request until it does.
+reset
+: >"$t/bounce"
+looked
+put carrier 1
+looked
+looked
+[ ! -s "$t/calls" ] && [ ! -s "$t/log" ] || fail "a request on a link that keeps moving"
+rm "$t/bounce"
+await is calls "$started" 1 || fail "no request once the link stays"
+looked
+is calls . 1 || fail "the client was started more than once after a bouncing link"
+network stop
+
 # A client that ignores the signal.
+reset
 : >"$t/deaf"
 network start
 await is calls "$started" 1 || fail "no request at a start with a cable"
+reset
 client=$(pid_of udhcpc.eth0)
 put carrier 0
 await is calls '^deconfig eth0$' 1 || fail "address kept with a deaf client"
@@ -223,7 +257,7 @@ rm "$t/deaf"
 
 # A watcher killed leaves its client: the next one releases it.
 put carrier 1
-await is calls "$started" 2 || fail "no request after the deaf client"
+await is calls "$started" 1 || fail "no request after the deaf client"
 client=$(pid_of udhcpc.eth0)
 watcher=$(pid_of cable-watch.eth0)
 kill -9 "$watcher"

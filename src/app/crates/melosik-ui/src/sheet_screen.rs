@@ -13,7 +13,7 @@ use slint::{ComponentHandle, Image, ModelRc, SharedPixelBuffer, VecModel};
 
 use crate::art::{self, RgbImage};
 use crate::browse::{Said, Whole};
-use crate::browse_screen::{BrowseScreen, Then};
+use crate::browse_screen::{BrowseScreen, SLOW_AFTER, Then};
 use crate::queue::HeldChange;
 use crate::queue_screen::QueueScreen;
 use crate::sheet::{
@@ -80,6 +80,10 @@ pub struct SheetScreen {
     /// or changes page, too long for a frame of the slide. Kept until the sheet is gone.
     plays: Option<u64>,
     changed: bool,
+    /// The sheet waits for a menu; `slow` once it did for longer than `SLOW_AFTER`.
+    waits: bool,
+    slow: bool,
+    overdue: slint::Timer,
     /// Runs while a banner shows, and only then.
     pub(crate) hide: slint::Timer,
     me: Weak<RefCell<Self>>,
@@ -106,6 +110,9 @@ impl SheetScreen {
                 held: false,
                 plays: None,
                 changed: false,
+                waits: false,
+                slow: false,
+                overdue: slint::Timer::default(),
                 hide: slint::Timer::default(),
                 me: me.clone(),
             })
@@ -154,6 +161,7 @@ impl SheetScreen {
 
     fn rises(&mut self, ui: &AppWindow) {
         self.held = false;
+        self.watch(ui, false);
         self.show(ui);
         self.show_banner(ui);
         ui.set_sheet_open(true);
@@ -165,6 +173,7 @@ impl SheetScreen {
         let asked = self.sheet.close();
         self.drop_menu(asked);
         self.held = false;
+        self.watch(ui, false);
         ui.set_sheet_open(false);
     }
 
@@ -399,16 +408,46 @@ impl SheetScreen {
         }
     }
 
-    fn show(&self, ui: &AppWindow) {
+    /// The time a menu is waited for counts from its request, its turn behind another included.
+    fn watch(&mut self, ui: &AppWindow, waits: bool) {
+        if waits == self.waits {
+            return;
+        }
+        self.waits = waits;
+        self.slow = false;
+        if !waits {
+            self.overdue.stop();
+            return;
+        }
+        let (me, weak) = (self.me.clone(), ui.as_weak());
+        self.overdue
+            .start(slint::TimerMode::SingleShot, SLOW_AFTER, move || {
+                if let (Some(me), Some(ui)) = (me.upgrade(), weak.upgrade()) {
+                    let mut me = me.borrow_mut();
+                    me.slow = true;
+                    me.show_once_up(&ui);
+                }
+            });
+    }
+
+    fn show(&mut self, ui: &AppWindow) {
+        let waits = matches!(self.sheet.content(), Content::Waiting)
+            || matches!(self.sheet.more(), More::Waiting);
+        self.watch(ui, waits);
+        let loading = if self.slow {
+            Label::SlowServer
+        } else {
+            Label::Loading
+        };
         let mut data = ui.get_sheet();
         let (more, more_text) = match self.sheet.more() {
             More::None => (SheetMore::None, None),
             More::Offered => (SheetMore::Offered, Some(Label::More)),
-            More::Waiting => (SheetMore::Waiting, Some(Label::Loading)),
+            More::Waiting => (SheetMore::Waiting, Some(loading)),
             More::Failed(_) => (SheetMore::Failed, Some(Label::MoreFailed)),
         };
         let (state, title) = match self.sheet.content() {
-            Content::Waiting => (SheetState::Waiting, Some(Label::Loading)),
+            Content::Waiting => (SheetState::Waiting, Some(loading)),
             Content::Ready { keys, rows } => {
                 self.keys.set_vec(choices(keys, self.busy));
                 self.rows.set_vec(choices(rows, self.busy));

@@ -832,8 +832,12 @@ What the screen makes of it: [ui.md](ui.md#battery).
   10.0 px/mm.
 - **Layout** from the ratio r = width / height:
   - 0.8 ≤ r ≤ 1.25: `Square` (the SPEC layout);
+  - 1.3 ≤ r ≤ 1.8: `Wide` ([SPEC-wide](../design/ui/SPEC-wide.md)), from 4:3 to 16:9 with a small
+    margin, since 1366×768 is a hair wider than 16:9. One unit is height / 720. A page without
+    a wide form is drawn in the centered square: [ui.md](ui.md#wide-layout);
   - r ≥ 2.5: `Strip`, once mocked up and specified (enclosure B); until then `CenteredSquare`;
-  - otherwise: `CenteredSquare`, a square of side min(width, height), centered.
+  - otherwise (portrait, or between two of the ranges above): `CenteredSquare`, a square of side
+    min(width, height), centered.
 - On a desktop, resizing the window picks the layout again; the scale is computed again only
   without `diagonal_mm` and without a forced scale.
 - A new layout starts with a round of mockups (ui-designer) and a SPEC section, then is

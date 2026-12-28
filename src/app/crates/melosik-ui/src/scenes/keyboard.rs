@@ -33,6 +33,9 @@ pub struct KeyboardScene {
 impl KeyboardScene {
     pub(crate) fn apply(&self, ui: &AppWindow, lang: Lang) {
         crate::keyboard_screen::show_keyboard(ui, Some(&self.keyboard), &self.placeholder, lang);
+        if matches!(self.keyboard.kind(), FieldKind::Search { .. }) {
+            ui.set_keyboard_page(Page::Search);
+        }
         let Some((send, error)) = self.long else {
             return;
         };

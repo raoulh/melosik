@@ -1537,6 +1537,11 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
             "album-menu-more-waiting-fr",
             fr(of(Of::Known, State::MoreWaiting)),
         ),
+        ("album-menu-more-slow", of(Of::Known, State::MoreSlow)),
+        (
+            "album-menu-more-slow-fr",
+            fr(of(Of::Known, State::MoreSlow)),
+        ),
         ("album-menu-more-failed", of(Of::Known, State::MoreFailed)),
         (
             "album-menu-more-failed-fr",
@@ -1544,6 +1549,8 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ),
         ("now-menu-more", of(Of::Playing, State::Offered)),
         ("sheet-waiting", of(Of::Row, State::Waiting)),
+        ("sheet-slow", of(Of::Row, State::Slow)),
+        ("sheet-slow-fr", fr(of(Of::Row, State::Slow))),
         ("sheet-unreachable", of(Of::Row, State::NoServer)),
         ("sheet-unreachable-fr", fr(of(Of::Row, State::NoServer))),
         ("sheet-unreachable-long", long(State::NoServer)),

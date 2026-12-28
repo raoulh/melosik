@@ -108,6 +108,7 @@ export component AppWindow inherits Window {
     callback sheet-close;
     callback sheet-retry;
     callback sheet-more;
+    callback sheet-slow;
     // What the last action of a sheet came to. Its text stays while it fades.
     in property <ToastData> toast;
     out property <float> toast-shade: root.toast.shown ? 1 : 0;

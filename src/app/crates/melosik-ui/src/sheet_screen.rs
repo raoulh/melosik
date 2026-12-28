@@ -419,15 +419,18 @@ impl SheetScreen {
             self.overdue.stop();
             return;
         }
-        let (me, weak) = (self.me.clone(), ui.as_weak());
+        let weak = ui.as_weak();
         self.overdue
             .start(slint::TimerMode::SingleShot, SLOW_AFTER, move || {
-                if let (Some(me), Some(ui)) = (me.upgrade(), weak.upgrade()) {
-                    let mut me = me.borrow_mut();
-                    me.slow = true;
-                    me.show_once_up(&ui);
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_sheet_slow();
                 }
             });
+    }
+
+    fn slow(&mut self, ui: &AppWindow) {
+        self.slow = self.waits;
+        self.show_once_up(ui);
     }
 
     fn show(&mut self, ui: &AppWindow) {
@@ -718,6 +721,13 @@ pub fn wire_sheet(
     ui.on_sheet_more(move || {
         w(&|s, ui| {
             s.more(ui);
+            None
+        });
+    });
+    let w = with.clone();
+    ui.on_sheet_slow(move || {
+        w(&|s, ui| {
+            s.slow(ui);
             None
         });
     });

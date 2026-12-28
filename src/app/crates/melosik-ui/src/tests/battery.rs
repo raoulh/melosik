@@ -63,6 +63,10 @@ fn every_header_shows_the_icon_on_battery_and_nothing_when_plugged_in() {
         "night-theme",
         "brightness",
         "night-page",
+        "date-time",
+        "time-zone",
+        "cities-europe",
+        "set-clock",
         "server-list",
     ];
     // Right half of the header, where the icon and the right key are.
@@ -116,6 +120,10 @@ fn the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung() {
         ("settings", true),
         ("brightness", true),
         ("night-page", true),
+        ("date-time", true),
+        ("time-zone", true),
+        ("cities-europe", true),
+        ("set-clock", true),
         ("browse-albums-list", true),
         ("ringing", false),
         ("night-amber", false),

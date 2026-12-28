@@ -4,6 +4,32 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-58 — The PC verifies before the merge, GitHub after it (2026-12-27): decided
+Amends D-32 (P-13). `main` still moves only through a PR, but what makes a PR green is one result,
+given either by `bin/verify` run on its exact commit on the PC of the human, or by the full CI
+when the PC is off or the PR comes from someone else. The CI of GitHub runs everything on `main`
+after each merge; red there, nothing is merged until it is fixed. The LMS bench runs before the
+merge only when the PR can change what it checks. No self-hosted runner: the repository is public,
+and nothing that comes from GitHub may run on the PC. The rest of D-32 stands. Reason: the human's
+choice; the runner of GitHub has 4 cores, the PC 64, and each merge makes every open PR run again.
+
+## D-56 — Buttons and encoder on the RP2040 of the bridge (2026-12-27): decided
+The encoder, the snooze pad and the standby button are wired to the RP2040-Zero of the bridge, with
+its internal pull-ups, through a header that unplugs; the board sees them as a USB HID device.
+Reason: the human wants no resistor and a simple connector. On the Luckfox the two top buttons share
+an analog input that needs one and sends presses by itself while nothing is wired. In return, no
+bridge means no buttons: the touch screen still does everything.
+
+## D-55 — An alarm may ring once too often, never be missed (2026-12-27): decided
+The time can now be set by hand, one step at a time. Moved past an alarm, the clock rings it by
+catch-up; moved back, the alarm was taken as already rung and stayed silent at its real time, while
+the screen and the RTC still announced it. From now on a clock set by hand to before the last ring
+forgets that ring. Set back otherwise, it no longer counts the last ring once that ring is more than
+the catch-up window (10 minutes) ahead. A smaller correction, that of the network time, does not
+ring an answered alarm again. The first network time after its switch on the screen counts as set by
+hand. Reason: between a ring too many and a morning without an alarm, the first is
+the lesser harm. Decided by the session during the review of SQ-139; the human may change it.
+
 ## D-54 — The off view, and the player that turns itself off (2026-12-26): decided
 Off, the Clock grows, the next alarm goes small at the very bottom and the menu key disappears. A
 touch turns the player on and shows the normal Clock. When nothing plays for a while, the player
@@ -225,7 +251,7 @@ VID:PID `1209:0001` is the pid.codes test pair, not for a product. Reason: the h
 found no blocker, and one language keeps one toolchain and one CI for the app and the bridge.
 C stays the fallback if the bench shows a blocker.
 
-## D-32 — `main` moves only through a PR with a green CI (2026-12-19): decided
+## D-32 — `main` moves only through a PR with a green CI (2026-12-19): decided, amended by D-58
 Amends D-31. Nothing is pushed directly to `main`, board commits included: every change
 reaches it through a PR whose CI (`bin/verify`) is green on its head, and the session merges
 it with `gh pr merge --merge` once the review approves. A merge commit rather than a squash:

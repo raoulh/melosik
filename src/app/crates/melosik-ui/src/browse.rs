@@ -4,9 +4,9 @@
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuOf, MenuPage,
-    Opened, OpenedKind, Ticket, Tickets, UiCommand, UiUpdate,
+    ActionKind, ConnectionState, CoverRef, ItemMenu, Lane, LmsAction, LmsAnswer, LmsFailure,
+    LmsReply, LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuOf,
+    MenuPage, Opened, OpenedKind, Ticket, Tickets, UiCommand, UiUpdate,
 };
 
 use crate::text::{Label, Lang};
@@ -186,6 +186,7 @@ struct Level {
     covers: bool,
     rows: Paged<MenuItem>,
     failure: Option<LmsFailure>,
+    retries: u32,
     /// Opened by an entry of an item's menu, which the server counts as a window of its own.
     from_menu: bool,
     /// The album, playlist or folder the level shows, whose header it starts with.
@@ -193,6 +194,13 @@ struct Level {
     /// What the first page of a folder said: only tracks in it, or folders too.
     only_tracks: bool,
     length: Length,
+}
+
+/// How many times a page the server was too slow to give is asked again by itself.
+pub(crate) const RETRIES: u32 = 2;
+
+pub(crate) fn too_slow(failure: &LmsFailure) -> bool {
+    matches!(failure, LmsFailure::TimedOut | LmsFailure::Expired)
 }
 
 /// How long an opened list plays, added up page after page.
@@ -265,6 +273,9 @@ pub struct Browse {
     /// Offset of the next root page to ask; None once the root menu is whole.
     root_next: Option<u32>,
     root_failure: Option<LmsFailure>,
+    root_retries: u32,
+    /// A page nobody waits for any more, which may not have left yet.
+    left: Option<Ticket>,
     favorites: Option<u32>,
     count_due: bool,
     levels: Vec<Level>,
@@ -296,6 +307,8 @@ impl Browse {
             root: Vec::new(),
             root_next: Some(0),
             root_failure: None,
+            root_retries: 0,
+            left: None,
             favorites: None,
             count_due: true,
             levels: Vec::new(),
@@ -334,6 +347,7 @@ impl Browse {
         self.levels.clear();
         self.root_next = Some(0);
         self.root_failure = None;
+        self.root_retries = 0;
         self.count_due = true;
         self.entered = false;
     }
@@ -345,6 +359,7 @@ impl Browse {
         self.levels.clear();
         self.root_next = None;
         self.root_failure = None;
+        self.root_retries = 0;
         self.count_due = false;
         self.entered = true;
         self.push_list(title, command);
@@ -361,6 +376,7 @@ impl Browse {
         self.forget_requests();
         self.levels.clear();
         self.root_failure = None;
+        self.root_retries = 0;
     }
 
     /// The entries read so far lead nowhere on another server.
@@ -370,16 +386,28 @@ impl Browse {
         self.root.clear();
         self.root_next = Some(0);
         self.root_failure = None;
+        self.root_retries = 0;
         self.favorites = None;
         self.count_due = true;
     }
 
     /// Without `pending`, the answer of a request sent before is not the latest any more.
     fn forget_requests(&mut self) {
-        self.pending = None;
+        self.abandon();
         self.timing = None;
         self.outcome = None;
         self.run_window = None;
+    }
+
+    fn abandon(&mut self) {
+        if let Some((ticket, Want::Fetch(_))) = self.pending.take() {
+            self.left = Some(ticket);
+        }
+    }
+
+    /// Takes back the page nobody waits for any more, unless it left already.
+    pub fn take_left(&mut self) -> Option<UiCommand> {
+        self.left.take().map(UiCommand::Drop)
     }
 
     pub fn depth(&self) -> usize {
@@ -632,6 +660,7 @@ impl Browse {
             covers: false,
             rows,
             failure: None,
+            retries: 0,
             from_menu: false,
             opened: None,
             only_tracks: false,
@@ -665,6 +694,11 @@ impl Browse {
     /// The menu of the item at `index`. Choosing what an alarm plays has none.
     pub fn menu(&self, index: u32) -> Option<MenuOf> {
         self.item(index).filter(|_| !self.picks)?.menu()
+    }
+
+    /// What the row at `index` says of its menu without asking for it.
+    pub fn known_menu(&self, index: u32) -> Option<ItemMenu> {
+        self.item(index)?.known_menu()
     }
 
     /// The row of the level shown whose action the server has not answered yet.
@@ -752,7 +786,7 @@ impl Browse {
         if let Some((_, Want::Fetch(Fetch::Page { level, .. }))) = self.pending
             && level == left.id
         {
-            self.pending = None;
+            self.abandon();
         }
         true
     }
@@ -798,11 +832,12 @@ impl Browse {
         };
         level.rows.reread();
         level.failure = None;
+        level.retries = 0;
         // The page on its way was read before the change.
         if let Some((_, Want::Fetch(Fetch::Page { level: id, .. }))) = self.pending
             && id == level.id
         {
-            self.pending = None;
+            self.abandon();
         }
     }
 
@@ -928,6 +963,7 @@ impl Browse {
     }
 
     fn send(&mut self, want: Want, action: LmsAction) -> UiCommand {
+        self.abandon();
         let ticket = self.tickets.issue();
         self.pending = Some((ticket, want));
         UiCommand::Lms(LmsRequest { ticket, action })
@@ -943,8 +979,10 @@ impl Browse {
     /// Asks again what failed.
     pub fn retry(&mut self) {
         self.root_failure = None;
+        self.root_retries = 0;
         for level in &mut self.levels {
             level.failure = None;
+            level.retries = 0;
             if level.length == Length::Unknown {
                 level.length = Length::UNREAD;
             }
@@ -1044,10 +1082,23 @@ impl Browse {
     fn fail(&mut self, want: Want, failure: LmsFailure) {
         // The server's text stays in the log: the screen shows catalogue strings only.
         tracing::warn!(?want, %failure, "browse request failed");
+        // Without a failure, `next_command` asks the page again.
+        let again = |shown: bool, retries: &mut u32| {
+            let again = shown && too_slow(&failure) && *retries < RETRIES;
+            *retries += u32::from(again);
+            again
+        };
+        let shown = self.shown_level();
         match want {
-            Want::Fetch(Fetch::Root(_)) => self.root_failure = Some(failure),
+            Want::Fetch(Fetch::Root(_)) => {
+                if !again(shown.is_none(), &mut self.root_retries) {
+                    self.root_failure = Some(failure);
+                }
+            }
             Want::Fetch(Fetch::Page { level, .. }) => {
-                if let Some(level) = self.levels.iter_mut().find(|l| l.id == level) {
+                if let Some(level) = self.levels.iter_mut().find(|l| l.id == level)
+                    && !again(shown == Some(level.id), &mut level.retries)
+                {
                     level.failure = Some(failure);
                 }
             }
@@ -1062,6 +1113,7 @@ impl Browse {
         if self.root_next != Some(start) {
             return false;
         }
+        self.root_retries = 0;
         if start == 0 {
             self.root.clear();
         }
@@ -1085,6 +1137,7 @@ impl Browse {
             return false;
         };
         level.failure = None;
+        level.retries = 0;
         let before = level.rows.total();
         // An entry the parser could not read is in the page, so the next ones keep theirs.
         if let Some(at) = level.rows.file(index, page.offset, page.total, page.items) {
@@ -1097,12 +1150,18 @@ impl Browse {
                 level.only_tracks = !first.is_empty() && first.iter().all(|i| i.track);
             }
         }
-        // Read again, the list has other tracks: what is known of them is not theirs.
+        // Only the count tells that a list read again has other tracks: one replaced by another
+        // keeps the length of the first.
         if before != level.rows.total() {
             level.length = Length::UNREAD;
             self.timing = self.timing.filter(|(_, at)| *at != id);
         }
         level.id == self.levels.last().map_or(0, |l| l.id)
+    }
+
+    /// Whether the list shown has nothing yet and asks for it.
+    pub fn waits(&self) -> bool {
+        self.network_up && self.status() == Status::Loading
     }
 
     pub fn status(&self) -> Status {

@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-27.
+State as of 2026-12-28.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -16,13 +16,13 @@ State as of 2026-12-27.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - On the bench since 2026-12-25, the Luckfox runs the board image and plays through the bridge and the
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
-  amp error. The board is on PoE: a powered USB-C takes the only USB controller from the bridge.
-  Since 2026-12-27 it runs the image `0.1767.0` (main after SQ-134) on slot A; slot B keeps
-  `0.1640.0` (main after SQ-124), as a way back. Several starts from power off by the human with
+  amp error. The board is on the battery module since 2026-12-27, its PoE module removed: a powered
+  USB-C takes the only USB controller from the bridge.
+  It runs a bench image with the works of PR #120, `0.1906.0`, on slot A; slot B keeps `0.1850.0`
+  (main after SQ-118), as a way back. Several starts from power off by the human with
   `0.1640.0`: the screen lights up and the touch works each time. The input of the two top buttons
-  is not wired there and sends presses by itself: until its 820 Ω resistor is fitted, leave
-  `[inputs.snooze]` and `[inputs.standby]` out of the config
-  (`scratch/IMG-main-6c5739d/no-buttons.sh`, lost at each start), or the night Clock never shows.
+  is not wired there and sends presses by itself: a bench image leaves `[inputs.snooze]` and
+  `[inputs.standby]` out of the config, until the buttons are wired to the bridge.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -79,9 +79,9 @@ State as of 2026-12-27.
   (SQ-46): after a group pause and resume it restarts 22 to 48 ms ahead and LMS corrects it
   at its first check, about 2 s later; why it restarts ahead waits for board measurements
   (SQ-49): [software/lms.md](software/lms.md#group-sync).
-  The CI is merged (SQ-23): two GitHub Actions jobs run on the head of every PR and on `main`
-  (P-12), `bin/verify --no-bench` (about 65 minutes cold, 40 with the cache and 65 with a
-  `mut.json`) and the LMS bench (24). The tests that failed on its 2-core runner wait on a deadline
+  The CI is merged (SQ-23): two GitHub Actions jobs, `bin/verify --no-bench` (about 40 minutes)
+  and the LMS bench (29), run on `main` after each merge and on a PR that the PC of the human has
+  not verified (P-12, D-58). The tests that failed on its 2-core runner wait on a deadline
   or measure again (SQ-45); a bench test that finds the host too loaded is run again alone, twice at
   most, and a sync defect stays red on the first try (SQ-50):
   [software/tests.md](software/tests.md). `bin/verify` keeps the UI captures of its SHA in its
@@ -235,11 +235,27 @@ State as of 2026-12-27.
   Settings has its About page, with the licences of what the app contains (SQ-141):
   [software/ui.md](software/ui.md#about).
   Off, a touch turns the player on; it turns itself off when nothing plays for 5 minutes (SQ-143).
-  Its own view comes with SQ-144: [software/ui.md](software/ui.md#turn-off-when-idle).
+  [software/ui.md](software/ui.md#turn-off-when-idle).
+  A player that is off shows its own view, the menu turns it off and Settings holds the delay before
+  it turns itself off (SQ-144): [software/ui.md](software/ui.md).
+  The app reads and changes the zone, the network time and the clock of its device, and an alarm on
+  the screen rings after such a change, but for the two rare cases named in
+  [software/alarm.md](software/alarm.md#time-and-rtc) (SQ-139); its pages come with SQ-142:
+  [software/architecture.md](software/architecture.md).
   The bridge drives no line into an amp without a supply (SQ-154), to prove on the bench:
   [src/bridge/README.md](../src/bridge/README.md).
   Each binary comes with the licence notices of its Rust libraries, made from `Cargo.lock` (SQ-153):
   [software/system.md](software/system.md).
+  The menu of an item opens at once and asks LMS for the rest on "More…" only; a slow server is said
+  and a list that ran out of time is asked again (SQ-131):
+  [software/lms.md](software/lms.md#menu-of-an-item).
+  The user's levels, the four modes of the night and the light that follows the room are in the
+  engine (SQ-146), without a page yet: [software/config.md](software/config.md).
+  The buttons and the encoder are read by the bridge and reach the app as a USB HID device
+  (SQ-157, D-56); not run on a board yet: [hardware/controls.md](hardware/controls.md).
+  The PC of the human verifies a pull request before the merge and GitHub runs the whole CI again
+  on `main` (SQ-160, D-58): 8 minutes on the PC, 28 with the LMS bench:
+  [rules/merge.md](rules/merge.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -322,8 +338,8 @@ State as of 2026-12-27.
   before any repair, and a signature it knows (FAT, exFAT, NTFS, swap, LUKS…) puts a tmpfs
   on `/data` until the partition is reformatted by hand; unknown bytes and the head of an
   interrupted first format are formatted.
-  The board controls and sensors are merged (SQ-17): buttons on two ADC inputs, the encoder
-  read by the app, the INA219 gauge and the BH1750 light sensor on I2C, the RTC set from NTP,
+  The board controls and sensors are merged (SQ-17): buttons and encoder on the board, moved to the
+  bridge since (SQ-157), the INA219 gauge and the BH1750 light sensor on I2C, the RTC set from NTP,
   and a U-Boot patch so a held knob click no longer stops the boot in download mode. Built
   and checked on the host only: [hardware/controls.md](hardware/controls.md).
   The app confirms its slot (SQ-53): once it is running and healthy (io, alarm, first frame
@@ -438,12 +454,18 @@ State as of 2026-12-27.
   loud music on battery.
 - SQ-141: the steps of `scratch/SQ-141/notes.md`: About, QR code, long licence texts.
 - SQ-143: the steps of `scratch/SQ-143/notes.md`: touch while off, turn-off after the delay, alarm.
+- SQ-144: the steps of `scratch/SQ-144/notes.md`, with a test LMS.
+- SQ-139: the steps of `scratch/SQ-139/notes.md`: zone, clock moved past an alarm and back.
 - SQ-154: flash the bridge, then "Supplies in any order" of
   [src/bridge/README.md](../src/bridge/README.md), before the radio is closed.
 - SQ-118: the drawer: dry fit, then the assembly of `scratch/SQ-118/montage-tiroir.md`; cells in and
   BOOT pressed before the UPS module goes in.
 - SQ-156: print the new rear cap flat, without supports
   (`scratch/SQ-111/print-1/4-capot-arriere-v2.3mf`).
+- SQ-131: the steps of `scratch/SQ-131/notes.md`; "More…" once only, it may freeze LMS for a
+  minute.
+- SQ-157: solder the header (`scratch/SQ-157/header.md`), then the PC protocol of
+  [src/bridge/README.md](../src/bridge/README.md) and the board steps of `scratch/SQ-157/notes.md`.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -592,9 +614,11 @@ State as of 2026-12-27.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: SQ-131 (menu of an item), then SQ-121 (search): they change the same files.
-- Code of the rounds 11 to 14, one task each, to write from the SPEC: brightness and night, date and
-  time, the battery on screen, the off view.
+- Code, in progress: the bridge firmware in the image (SQ-158), the battery on screen (SQ-148), the
+  menu tiles (SQ-149), the inputs that come back at once (SQ-161), the pages of the light (SQ-147),
+  the search (SQ-121), the tests that fail on a loaded machine (SQ-162).
+- Code of the rounds 11 to 14, still to start: date and time, the time formats, the off view that
+  turns into the Clock.
 - Code of the rounds 12 to 18: the square menu, then the wide layouts, in the order of the last
   table of [SPEC-wide.md](design/ui/SPEC-wide.md); the item menu and the search come first.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.

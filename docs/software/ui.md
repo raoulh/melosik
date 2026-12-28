@@ -19,8 +19,8 @@ sizes.
 |---|---|---|
 | Clock (Horloge) | time and date centered, next alarm, now playing | D3-B |
 | Now playing (Lecture en cours) | cover art on the left, text on the right, [waveform](#waveform) or plain bar, three buttons; the [playback modes](#playback-modes) in the header | D1-B, D5-A, D5-B |
-| Volume | opaque banner between the two header keys when the knob turns or LMS changes the volume set, on every screen, the menu and the ring screen included | V1-B |
-| Menu | full screen, opened from the header of each view | D2-C |
+| Volume | opaque banner between the two header keys when the knob turns or LMS changes the volume set, on every screen, the menu and the ring screen included; not on the [off view](#standby) | V1-B |
+| Menu | full screen, opened from the header of each view; the power key at the left of its header turns the player off | D2-C |
 | Browse (Parcourir) | LMS menus as a list at the first level, cover art grid after that | D4-C |
 | Queue (File d'attente) | thumbnail, title, artist, current track marked; two [playback mode](#playback-modes) keys above the list | — |
 | Alarms (Réveils) | time, days, source, one-gesture activation | — |
@@ -489,8 +489,8 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme, its preview, Player name, Network, About and the pages under it),
-each with whether the menu or a link opened it, and whether the full-screen menu is open; the window only reads `page` (top of the
+Settings, Language, Night theme, its preview, Turn off when idle, Player name, Network, About and
+the pages under it), each with whether the menu or a link opened it, and whether the full-screen menu is open; the window only reads `page` (top of the
 stack), `page-over` (opened by a link) and `menu-open` back from it. `wire_navigation` connects
 the window callbacks to it on the UI thread; every step is a few vector operations, nothing waits.
 
@@ -502,6 +502,7 @@ the window callbacks to it on the UI thread; every step is a few vector operatio
 | `open(page)` | a link inside a page (the queue key of Now playing): the page goes over the one holding the link |
 | `back` | closes the menu if open, else leaves the page: to the menu, over the page that was under it, when the menu opened it, to the page holding the link otherwise; the root page is never left |
 | `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
+| `turn-off` | the power key of the menu: closes the menu and sends `UiCommand::Standby(true)`; the [off view](#standby) comes with the state posted back |
 
 Back undoes the last step (D-42), with this one rule and no case per page. A page is in the
 stack once at most, which bounds it: opened again, it moves to the top and the pages linked
@@ -640,15 +641,20 @@ was opened from, with neither another sheet nor the full-screen menu over it.
 A level is read by pages of `MENU_PAGE` entries ([lms.md](lms.md#page-size)). The window
 reports the rows it shows with `set_window(first, count)`; the pages under them, plus half a
 page on each side, are read, and pages more than one page beyond those are dropped, so a long list
-keeps a bounded number of entries in memory. A row not read yet is `None`. A failed page is
-not asked again in a loop: it is asked again when the user scrolls on, presses Retry, or the
-network comes back. `status()` gives `Loading`, `Ready`, `Empty` or `Error` for a level with
+keeps a bounded number of entries in memory. A row not read yet is `None`. A page that failed
+because time ran out (`TimedOut`, `Expired`) is asked again by itself, twice at most (`RETRIES`),
+only while its level is the one shown; any other failure shows at once. "Try again" or a page that
+comes gives the two tries back. So a server frozen for 25 s is asked at 0, 10 and 20 s and the list
+comes without a touch; frozen longer, the error shows after 30 s. A failed page is otherwise asked
+again when the user scrolls on, presses Retry, or the network comes back.
+`status()` gives `Loading`, `Ready`, `Empty` or `Error` for a level with
 no rows to show.
 
 **One request at a time on the Browse lane.** The model takes only the answer to its latest
 ticket ([Tickets and answers](#tickets-and-answers)): two pages asked together would lose one of
 them. Giving each page its own lane would need a lane per page in flight, for no gain, since the
-io thread performs LMS commands one at a time anyway. So:
+io thread performs the Browse commands one at a time anyway (the durations of a list and the menu
+of an item run beside them, [Command path](#command-path)). So:
 
 - the prefetches (root pages, level pages, the favorites count) come from `next_command()`,
   which gives one only when nothing is pending; the window calls it after each change and
@@ -681,7 +687,8 @@ that row said of it: name, artist, cover, and its `play` and `add` commands (`Me
 the alarms. `top()` is the header to show, `whole(what)` sends one of its three actions. They are
 `Run`s of the Browse lane: they replace a page being read, which is asked again after, and a row tapped
 while one is under way makes its answer stale. They change the queue, so the queue holds its own edits
-back as for a `play` ([Editing the queue](#editing-the-queue)).
+back as for a `play` ([Editing the queue](#editing-the-queue)). A page being read is withdrawn when
+one of them is touched, if it is not sent yet ([Dropped requests](#dropped-requests)).
 
 **How long it plays.** `next_durations()` asks for it once the first rows are there, on a lane of its
 own, one page of `MENU_PAGE` at a time and 10 pages at most: a longer list shows its number of tracks
@@ -690,6 +697,9 @@ the one of the rows: a part would be taken for the whole. An answer counts for t
 for and only while it is the one shown. What failed is asked again when the server is back, and all of
 it when the list read again has another number of tracks. A folder shows a number of tracks only when
 every row is one; past its first page, only once the durations have found nothing else in it.
+
+Giving up the request for durations frees the client only. LMS still serves it: a tap made right
+after a large folder was opened waits behind one page of durations.
 
 A refused request (`Busy` from a full queue) is reported with `refused()` and handled as a
 failure of what it asked. A failure is logged with the server's text; the screen never shows
@@ -743,7 +753,11 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   does not scroll. The home rows scroll the same way when the banner covers one. The volume
   banner leaves by itself and no room is kept for it.
 - **States**: a level with no rows shows skeletons and the spinner while loading (the
-  skeletons alone under a banner or under the header of an opened list), "No favorites" (Favorites)
+  skeletons alone under a banner). After 3 s without a first row (`SLOW_AFTER`) the spinner carries
+  "The server is slow to answer" in place of "Loading…"; asking the page again does not restart the
+  3 s, opening another list does. Under the header of an opened album or playlist, the skeleton rows
+  are alone for those 3 s, then the spinner and the line take the place of all the rows. The source
+  picker is the same component. "No favorites" (Favorites)
   or "Nothing here" when empty, and on error a panel with Retry. "Server unreachable" is kept
   for no server answering (`NotConnected`), with the host and the retry countdown of Now
   Playing (`Model::unreachable_detail`, pushed each tick with `set_server`). A server that
@@ -760,9 +774,12 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   between two steps nothing is drawn and the event loop sleeps, and a step repaints the square
   of the spinner alone. The timer stops when no spinner is seen: another page, a page sliding,
   the menu, a sheet, a confirmation page, the keyboard over its field, the ring screen, the
-  screen asleep. A spinner still in sight there stands still.
+  screen asleep, the alarm editor. A spinner still in sight there stands still. Queue and an
+  opened list have one only once the server is slow.
 - **Leaving**: at the end of the slide to another page, `Browse::leave` drops the pending
-  request and the last failure, so the server coming back asks nothing for a hidden page; the
+  request and the last failure, so the server coming back asks nothing for a hidden page. A page
+  left (back, home, another list, another page of the app) is withdrawn if it is not sent yet; one
+  already sent is not cancelled in LMS. The
   rows, the images and the wanted covers are released; nothing is prefetched outside Browse.
   Coming back reads the current level again.
 
@@ -795,17 +812,23 @@ during a page slide, even for a press begun before.
 **Requests.** The menu has its lane and the entries run from it have another
 ([Tickets and answers](#tickets-and-answers)):
 
-- the sheet shows at once with the title and the cover of the item, then waits; an answer that
-  comes while it slides in shows at the end of the slide, since laying the menu out takes a long
-  frame and the sheet would jump;
+- the sheet opens complete with its known keys, and nothing is sent
+  ([lms.md](lms.md#menu-of-an-item)). Under them, the row "More…" asks LMS for the rest; while it
+  waits it carries a spinner and "Loading…", the keys work and the sheet closes. A failure turns
+  it into "Couldn’t load · Retry". If the answer brings nothing more, the row goes; an answer
+  after the close changes nothing. When the queue changes, the keys are held back while the place
+  of the track is not known again; the menu is not asked again and a "More…" under way goes on;
+- a row with unknown actions opens on a spinner and waits for its whole menu;
+- an answer that comes while the sheet slides in shows at the end of the slide, since laying the
+  menu out takes a long frame and the sheet would jump;
 - what follows an action waits in the same way for the sheet to be gone: reading the list again,
   or "Play" opening Now playing. Its banner shows at once. Several actions make one reading. With
   another sheet opened meanwhile, "Play" leads nowhere and the reading waits for that sheet to be
   gone too. Whether "Play" may still change the page is judged at that moment. A sheet that leaves
   without a slide (page change, alarm, night mode) keeps nothing back;
-- closing it while the menu is awaited drops the request in the controller too
-  ([Dropped menu](#dropped-menu)), and a late answer changes nothing; a transport key closes the
-  sheet, so it does not wait behind the menu;
+- closing it while a menu is awaited drops the request in the controller too
+  ([Dropped requests](#dropped-requests)), and a late answer changes nothing; a transport key
+  closes the sheet;
 - an action already sent is never dropped: it runs, and its banner shows even if the sheet is gone;
 - a menu that fails shows "Server unreachable" and Retry when no server answered in time, else
   "Couldn’t load this list" and Retry, an answer that is not a menu included;
@@ -885,6 +908,13 @@ of that lane, the player state, the network and server updates, and its thumbnai
   banner, and the "No network" banner covers the list with Browse's wording. No error text
   from LMS reaches the screen. A failed page is asked again on Retry, on a scroll, or when
   the server connects again.
+- **Slow server**: as Browse, a page that ran out of time is asked again twice, after 3 s without
+  a first row the server is said slow, and a page left is withdrawn. Here the first 3 s show six
+  skeleton rows without spinner or text, then three rows, the spinner and the line. A page read
+  ahead while Now playing is shown is not asked again by itself, and is kept when Now playing is
+  left. A touch that plays or edits takes back the page being read, so as not to wait behind it,
+  and the page is asked again after; a play or an edit is never taken back. No line under
+  "No network" nor while the server is unreachable: the banner or the error says it.
 - **Banner**: the list keeps clear of the bottom banner as Browse's does.
 - **Sheet over the page**: while a sheet slides over Queue or Browse, the page takes answers into its
   model and draws them once the sheet is still, as for a page slide.
@@ -1018,6 +1048,7 @@ the key gets `Busy` back at once, and the UI thread never waits.
 | `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8); the name of a `Rename` goes first to the player, which keeps it even when the queue is full |
 | `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
 | `Setting` | the settings task (`melosik/src/settings.rs`), queue of `CHANGE_QUEUE` (8) |
+| `PreviewLight` | [night mode](#night-mode), without a queue: the last one wins |
 | `Touched` | [night mode](#night-mode) and the [idle count](#turn-off-when-idle), without a queue: a burst is one touch |
 | `Standby` | the controller session, on its own queue: [Standby](#standby) |
 | `Backlight` | dropped with a debug log, no consumer yet |
@@ -1026,8 +1057,8 @@ The routing is done in the sink rather than on the io thread, so that one queue 
 is enough: a backlog of LMS commands (a server slow to answer) never holds Snooze or Stop.
 
 The bound of 8: the controller performs one LMS command at a time, and a request is answered
-or failed within the 10 s command timeout. A server that answers keeps the queue nearly
-empty; eight taps waiting means LMS stopped answering, and a full queue gets `Busy`, logged
+or failed within the 10 s command timeout (the menu of an item runs beside, and waits 90 s). A
+server that answers keeps the queue nearly empty; eight taps waiting means LMS stopped answering, and a full queue gets `Busy`, logged
 at debug. A Snooze or Stop refused by a full alarm queue is logged as a warning: a lost one
 leaves the alarm ringing.
 
@@ -1038,9 +1069,9 @@ would all be replayed once it answers again, a Next skipping several tracks.
 In the session ([lms.md](lms.md#expected-behavior)):
 
 - LMS commands run through `Client::perform`, one at a time, in the order they were sent. The
-  durations of a list are the exception: they leave in their turn, then are awaited beside the commands
-  that follow, so a key pressed meanwhile is sent at once. A new request for durations gives up the one
-  under way.
+  durations of a list and the menu of an item are the exceptions: they leave in their turn, then are
+  awaited beside the commands that follow, so a key pressed meanwhile is sent at once. A new request
+  of either kind gives up the one under way; a menu given up is answered `Expired`.
   The Cometd stream, the volume of the knob and the cover fetches are other arms of the same
   `select!`: a slow command delays none of them.
 - While the connection is not `Connected`, a command is answered `NotConnected` at once, so
@@ -1082,7 +1113,9 @@ makes the answer still awaited stale, and gives its ticket for the drop below.
 
 `result` is `Ok(LmsReply)` (`Done`, `Menu`, `Queue`, `Alarms`, `AlarmId`, `ItemMenu`,
 `QueueSaved`, the same type as `Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`,
-`Busy`, `Expired`, `Failed(text)`). A new screen that asks LMS gets its own lane, issues its
+`Busy`, `Expired`, `TimedOut`, `Failed(text)`). `TimedOut` is a request sent that got no answer
+in time, `Expired` one that waited too long in the app. A
+new screen that asks LMS gets its own lane, issues its
 tickets with `Tickets`, sends `UiCommand::Lms`, and reads only the answers that are `is_latest`.
 
 Browse keeps a single request in flight on its lane, so that no answer it still needs is stale:
@@ -1098,15 +1131,26 @@ binary the one instant its hide timer waits for, the end of the volume banner or
 banner; it is None, and the timer stopped, when neither is shown. Under the menu, the ring
 screen or another page, this banner arms nothing.
 
-#### Dropped menu
+#### Dropped requests
 
-LMS can take 10 s to give the menu of an item, and it performs one command at a time: Pause would
-wait behind a menu nobody looks at any more. `UiCommand::DropItemMenu(ticket)` tells the
-controller that this menu is closed. It does not go through the command queue, where it would
-wait behind the request it drops, but through a `watch` channel that holds the last menu dropped.
-The controller stops waiting for that menu, or does not send it when it is still queued, and
-performs the next command. No answer is posted. Only the `ItemMenu` lane can be dropped: any
-other command may already have changed something in LMS.
+`UiCommand::Drop(ticket)` withdraws the requests of the ticket's lane, up to its number. It does
+not go through the command queue, where it would wait behind the request it drops, but through a
+`watch` channel that holds one number per lane. It applies only to what reads for a screen:
+`ItemMenu`, `RootMenu`, `QueuePage` and a paged `Menu`. The controller stops waiting for a menu of
+an item under way, or does not send a request still queued, and posts no answer. A play, an edit or
+any other command asked before the screen was left always goes.
+
+What still works while LMS is frozen: the sheet, opening and closing it, moving between pages, what
+is already on screen, the sound already buffered and the local alarm. In the app nothing waits
+behind "More…": pause, play and skip leave by the command queue, volume and power by their own
+requests, the status by its own. LMS answers none of them before it is free: a command fails after
+10 s, and LMS may still perform it later, which has not been checked on a real server. A player key
+then shows "Couldn’t do that", an action of a sheet or a queue edit "No response". Lists come back
+by themselves within the limits above; while the app reconnects they are refused `NotConnected`,
+and asked again once it is connected.
+
+Closing the sheet, or the 90 s limit, frees only the app: LMS goes on with a `trackinfo` already
+sent. Opening the sheet again and touching "More…" therefore adds one more wait each time.
 
 ### Alarms screen
 
@@ -1356,8 +1400,8 @@ the press, so a Stop refused by a full queue leaves the block to be held again.
 
 ### Settings screen
 
-Opened from the menu, its header shows back, which leads to the menu. Its pages: `SettingsPage`
-and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `NightPreviewPage`
+Opened from the menu, its header shows back, which leads to the menu. Its pages: `SettingsPage`,
+`LanguagePage` and `IdlePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `NightPreviewPage`
 (`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
 (`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
 after each change; the file and its rules are in
@@ -1366,6 +1410,7 @@ after each change; the file and its rules are in
 | Title | Row | Value shown | Tap |
 |---|---|---|---|
 | Screen | Night theme | the theme chosen | opens the Night theme page |
+| | Turn off when idle | the delay chosen, "Never" included | opens the page of the same name |
 | Sound and alarm | Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
 | | Playback waveform | switch, with its note | `SettingChange::Waveform` |
 | Network and server | Network | name of the Wi-Fi network with its level, "Wired" with a cable, "Not connected" otherwise; no row when the config describes no network | opens the [Network](#network) page |
@@ -1397,6 +1442,10 @@ after each change; the file and its rules are in
 - **Playback waveform** off: Now Playing shows the plain bar even when the levels are there, and
   [nothing is computed](#waveform-levels). It wins over `ui.waveform` of the config
   ([config.md](config.md#ui)).
+- **Turn off when idle**: six choices, from one minute to never, as `IdleDelay::ALL` lists them. A
+  tap sends `SettingChange::TurnOffWhenIdle` and the page stays, as for the language. The mark is
+  at the left of the row, as drawn; that of the language stays at the right (`mark-left` of
+  `RadioRow`). What the delay does is in [Turn off when idle](#turn-off-when-idle).
 - **Language**: applied on the UI thread to the player model, Browse and Queue at once, dates
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
@@ -1660,16 +1709,33 @@ The policy is `Night` (`melosik-core/src/night.rs`): no clock, sensor or screen 
 night task (`melosik/src/night.rs`), on the io thread, feeds it, posts `UiUpdate::Ambient` and
 drives the backlight. Keys: [config.md](config.md#night).
 
-**Night or day**
+**When it is night** is a choice of the user, `night_mode` in
+[`settings.toml`](config.md#what-the-user-chooses):
+
+| Mode | Night | Offered |
+|---|---|---|
+| hours | between two local times, whatever the sensor reads; two equal times are an empty night | always; the default without a sensor |
+| room | when the room is dark, by the rules below | with a light sensor, then the default |
+| always, never | always or never | always |
+
+In every mode the night Clock waits for `idle_s` without a touch. A new choice counts at once: it
+forgets neither the last touch, nor a ring, nor standby, so a page in use stays under the finger
+when the mode becomes "always". A change to "room" takes the last reading at once, without
+`hold_s`: the question changed, not the room.
+
+**Dark or lit room**, in the "room" mode
 - With a light sensor: night at or below `dark_lux`, day at or above `light_lux`. Between the
   two the last state stays, and a change needs every reading of `hold_s` past the threshold:
   a hand over the sensor, or a lamp close to a threshold, does not make the screen blink.
-- Without a sensor (D-15), or when it has not answered for `hold_s` (three reads at least), the
-  local time decides, between `from` and `to`. The sensor takes over again when it answers.
+- When the sensor has not answered for `hold_s` (three reads at least), the local time decides,
+  between the two hours. The sensor takes over again when it answers.
+- While the hours decide, a reading between the two thresholds changes nothing: the night
+  still begins and ends at its hours. The first reading that agrees with them takes over at once,
+  one that contradicts them after `hold_s`; from then on the hours no longer count.
 - Something laid on the sensor reads as the dark: the night Clock then shows by day, until a
   touch.
-- Without a sensor and with the time not set yet, the night Clock may show in daylight until the
-  time is set.
+- When the hours decide and the time is not set yet, the night Clock may show in daylight until
+  the time is set.
 - At start the first reading decides at once: `hold_s` is for the changes. A first reading between
   the two thresholds leaves it to the local time, and so does a sensor silent for 3 s.
 
@@ -1680,7 +1746,7 @@ drives the backlight. Keys: [config.md](config.md#night).
   replaces the page in use: the app goes back to the Clock, the menu closes and **an alarm
   being edited is dropped without being saved**. The one exception is the
   [theme preview](#night-theme-preview), found again on waking.
-- The first touch, or the first notch of the knob, lights the day Clock at full brightness and
+- The first touch, or the first notch of the knob, lights the day Clock at the level of a page and
   does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
   that a page is in use, once a second at most; on a desktop, moving the mouse counts.
 - During a snooze, a first touch shows the Stop key instead: [Snooze on the Clock](#snooze-on-the-clock).
@@ -1693,11 +1759,28 @@ drives the backlight. Keys: [config.md](config.md#night).
   change.
 
 **Backlight**
-- 100 % by day, after a touch and while an alarm rings. On the night Clock, from
-  `backlight.min_percent` in the dark to `night.max_percent` at `light_lux`; without a reading,
-  `min_percent`. A change under 2 points is ignored.
-- A touch, the knob and an alarm act at once. Any other change goes by steps every 100 ms: 4 points
-  down, 5 points up, so 0 to 100 % takes 2 s.
+- **A ringing alarm is at 100 %**, whatever the levels chosen.
+- The user chooses two levels: day for the pages and the day Clock, night for the night Clock. Their
+  bounds and defaults are in [config.md](config.md#what-the-user-chooses). `Night::page_level` is
+  the one place every day level goes through: a limit on it, on a low battery for instance, goes
+  there.
+- With `follow_room` and a light sensor, the level goes from the night one, at `dark_lux`, to the
+  day one, at `bright_lux`. The share between them grows with the logarithm of the light, as the eye
+  compares lights by their ratio. A page never goes under 5 %, nor under `backlight.min_percent`;
+  the night Clock never goes above `night.max_percent`. A page touched in a dark room is therefore
+  dim. A night level chosen above the day one stops at the day one.
+- The level moves once the readings have gone the same way for 3 s: a hand over the sensor or a
+  lamp just switched on does not make the page blink. A change under 2 % of the way between the two
+  levels is ignored. Only a first reading in the 3 s after the start sets the level directly; a later
+  one is held, then fades, like any other.
+- Without following, without a sensor, or while it is silent: the two levels as they are.
+- A touch, the knob, an alarm and a level chosen act at once. Any other change goes by steps every
+  100 ms: 4 points down, 5 points up, so 0 to 100 % takes 2 s.
+- **Preview**: `UiCommand::PreviewLight(Some(percent))` shows a level while its slider is dragged,
+  and nothing is kept. In a burst only the last one counts. It ends with `PreviewLight(None)`, when
+  an alarm rings, when the night Clock or standby shows, and by itself 10 s after the last one
+  received: the screen never keeps the level of a page that is gone. The page takes its level back at
+  once, even if the light of the room changed meanwhile.
 - The app starts from the level it reads on the backlight, and leaves it alone as long as neither
   the sensor nor the time has decided. A level that cannot be read is logged once, and the first
   level is then written in one go.
@@ -1707,30 +1790,45 @@ drives the backlight. Keys: [config.md](config.md#night).
   by another program stays, as long as the app has nothing to write.
 - The level reached is kept in the file `backlight` of `data_dir`, for the boot script that lights
   the screen before the app runs: one line, a percent from 0 to 100. It is written when the fade of
-  a change between day and night ends, never for a touch, an alarm or a change of the light within
-  the night. A file that cannot be written is logged once.
+  a change between day and night ends and when the user changes a level or `follow_room`, never for
+  a touch, an alarm, a preview or a change of the light of the room. It is the level of the Clock of
+  the hour, even when chosen from a page. A file that cannot be written is logged once.
 - One write at a time, off the UI and io threads. A write refused, or blocked for more than 2 s,
   is logged once and tried again: every 500 ms after a touch or for an alarm, every 5 s otherwise.
 - Without `[backlight]` in the config, only the colors change.
 
+**What the screen is told**, so that no page reads the config:
+- `SettingsView.light`: the two levels, their bounds, and `follow`, `None` when following is not
+  offered. The whole is `None` when the levels are not offered.
+- `SettingsView.night`: the mode, the two hours, whether "room" is offered, and `idle_s`. With a
+  sensor used but [hidden](config.md#what-the-screen-offers), the mode may be "room" although it is
+  not offered.
+- `UiUpdate::Night`, at each change: whether it is night now, and what said so, the light, the hours
+  or the mode ("always", "never"). Nothing is posted before the first decision.
+
 ### Standby
 
-Standby is the power of the player in LMS ([lms.md](lms.md#power)): the button of the enclosure and
-any other controller put it on and off.
+Standby is the power of the player in LMS ([lms.md](lms.md#power)): the button of the enclosure, the
+power key of the menu and any other controller put it on and off.
 
-- It shows the Clock of the hour: the day Clock by day, the night Clock at night. Day and night are
-  those of `Night`, and so is the backlight: standby adds no level of its own.
-- When the power goes off, that Clock replaces the page in use at once, without waiting for
-  `idle_s`; an alarm being edited is dropped as when the night Clock shows. When the night starts
-  or ends in standby, the Clock follows.
-- One page stays: the [night theme preview](#night-theme-preview), at night. The night Clock covers
-  it, and the first touch lights the preview, not the day Clock.
+- It shows the off view (`OffClock`, `melosik-ui/ui/off.slint`): the time in digits of 240 px, the
+  date, and the next alarm with the text of the card of the Clock. No alarm, no line. By day it is
+  white on the plain dark ground, at night in the colour of the night theme on `#000`. Day and night
+  are those of `Night`, and so is the backlight: standby adds no level of its own.
+- The off view has no key, no cover and no other word. It covers everything but a ringing alarm: the
+  volume banner does not show over it, only over the ring screen.
+- When the power goes off, the off view replaces the page in use at once, without waiting for
+  `idle_s` and without a transition. The pages under it go back to the Clock: the menu closes, an
+  alarm being edited is dropped, and the [night theme preview](#night-theme-preview) closes too,
+  which stays under the night Clock. When the night starts or ends in standby, the colours follow.
+- The pages are hidden under it, and nothing is drawn while nothing changes: one frame a minute for
+  the time.
 - By day as at night, the first touch or notch turns the player on without resuming the music
   ([lms.md](lms.md#power)) and does nothing else: no key acts under the finger, and the volume stays.
   The day Clock and its level show at once, without waiting for LMS. A burst is one press. The click
   of the knob keeps its action, which may start the music.
 - `AmbientView` tells standby (`OffDay`, `OffNight`) from the night Clock (`NightClock`) and from
-  the day Clock of a snooze (`DayClock`). Both states of standby are drawn as the Clock of the hour.
+  the day Clock of a snooze (`DayClock`).
 - During a snooze the player stays off whatever is touched: the power would end the alarm in LMS. The
   Clock shows its Arrêter key, by day a touch acts at once, at night the first one lights the day
   Clock, and after `idle_s` the Clock comes back from any page. Standby itself shows once the snooze
@@ -1746,7 +1844,8 @@ any other controller put it on and off.
 
 The player turns itself off when nothing has played and nobody has used it for a while: 1, 5, 15 or
 30 minutes, 1 hour, or never. The delay is `turn_off_when_idle` in `settings.toml`
-([architecture.md](architecture.md#persistent-data)), 5 minutes when it was never changed.
+([architecture.md](architecture.md#persistent-data)), 5 minutes when it was never changed. It is
+chosen in the [settings](#settings-screen).
 
 - `IdleCount` (`melosik-core`) counts while the power is on, nothing plays and no alarm rings or is
   snoozed. The count starts from zero when one of these ends, and again at each touch, notch or
@@ -1858,7 +1957,10 @@ Cantarell file at each screen side, and writes a `BitmapFont` per subset under i
 times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
 editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +,
 `Cantarell Keyboard` for the 40 px keys, `Cantarell Pad` for the 48 px numeric pad,
-`Cantarell Name` for the 56 px name of the app and `Cantarell Licence` for the 30 px licence texts).
+`Cantarell Name` for the 56 px name of the app, `Cantarell Licence` for the 30 px licence texts and
+`Cantarell Off` for the 240 px time of the off view, digits and colon only). On a side of 600 px the
+off view needs 200 px: `Theme.off-family` takes them from the main family, which has them for the
+night Clock, where the subset would only give its 160 px digits.
 `melosik_ui::new_window` registers them with the software renderer just after the window is
 created: its generated code registers
 the compiler's fonts first, so a text whose family matches no font falls back on a full font

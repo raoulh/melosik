@@ -7,6 +7,7 @@ mod keyboard;
 pub mod modes;
 mod network;
 mod night;
+mod off;
 pub mod opened;
 pub mod pick;
 mod playlist;
@@ -20,6 +21,7 @@ pub mod transition;
 mod volume;
 pub(crate) mod waveform;
 
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use melosik_core::{
@@ -29,11 +31,12 @@ use melosik_core::{
 };
 use slint::{ModelRc, VecModel};
 
-use crate::art::RgbImage;
+use crate::art::{self, Derived, RgbImage};
+use crate::browse_screen::ThumbPixels;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
-    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData,
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, IdleData, LanguageData, MenuData,
     NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
 };
 
@@ -87,8 +90,54 @@ impl Art {
             pixels,
         }
     }
+
+    /// The cover as the art thread hands it over.
+    pub fn covers(self, sides: crate::CoverSides) -> Option<crate::CoverPixels> {
+        static READY: Ready<(Art, crate::CoverSides), Option<Derived>> =
+            Ready(Mutex::new(Vec::new()));
+        let derived = READY.get((self, sides), || {
+            art::derive(&self.render(600), sides.cover, sides.card, sides.viewport)
+        });
+        Some(crate::CoverPixels::from(derived.get()?.as_ref()?))
+    }
+
+    /// The same picture in a row or a cell of a list.
+    pub fn thumb(self, side: u32) -> Option<ThumbPixels> {
+        static READY: Ready<(Art, u32), RgbImage> = Ready(Mutex::new(Vec::new()));
+        let image = READY.get((self, side), || self.render(side));
+        let image = image.get()?;
+        Some(ThumbPixels::clone_from_slice(
+            &image.pixels,
+            image.width,
+            image.height,
+        ))
+    }
 }
 
+/// Pictures computed once for the whole process: they cost more than the screens drawn with
+/// them, and hundreds of scenes show the same three. Each caller still makes its own buffer:
+/// Slint takes the same buffer for an image that did not change, and draws nothing again.
+struct Ready<K, V>(Mutex<Vec<(K, Arc<OnceLock<V>>)>>);
+
+impl<K: PartialEq, V> Ready<K, V> {
+    fn get(&self, key: K, make: impl FnOnce() -> V) -> Arc<OnceLock<V>> {
+        // Made with the list unlocked: a thread only waits for the picture it asks for.
+        let picture = {
+            let mut list = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((_, known)) = list.iter().find(|(k, _)| *k == key) {
+                known.clone()
+            } else {
+                let new = Arc::default();
+                list.push((key, Arc::clone(&new)));
+                new
+            }
+        };
+        picture.get_or_init(make);
+        picture
+    }
+}
+
+#[derive(Clone)]
 pub struct Scene {
     /// Named after the screen of `current.html` it reproduces.
     pub name: &'static str,
@@ -126,6 +175,7 @@ pub struct Scene {
     /// The Settings list scrolled to its end.
     pub settings_end: bool,
     pub language_text: Option<LanguageData>,
+    pub idle_text: Option<IdleData>,
     pub night_theme_text: Option<NightThemeData>,
     pub night_preview_text: Option<NightPreviewData>,
     pub volume_text: Option<VolumeData>,
@@ -305,6 +355,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         settings_text: None,
         settings_end: false,
         language_text: None,
+        idle_text: None,
         night_theme_text: None,
         night_preview_text: None,
         volume_text: None,
@@ -330,8 +381,10 @@ fn long_track() -> Track {
 
 pub fn all() -> Vec<Scene> {
     let mut scenes = at_rest();
-    scenes.extend(banner::all(at_rest()));
-    scenes.extend(pressed::all());
+    let banners = banner::all(&scenes);
+    let pressed = pressed::all(&scenes);
+    scenes.extend(banners);
+    scenes.extend(pressed);
     scenes
 }
 
@@ -1039,6 +1092,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(settings::all());
     scenes.extend(about::all());
     scenes.extend(night::all());
+    scenes.extend(off::all());
     scenes.extend(snooze::all(playing));
     scenes.extend(volume::all());
     scenes.extend(keyboard::all());
@@ -1096,6 +1150,8 @@ fn opened_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("opened-long-scrolled", en(Of::LongAlbum, State::Scrolled)),
         ("opened-loading", en(Of::Album, State::Loading)),
         ("opened-loading-fr", fr(Of::Album, State::Loading)),
+        ("opened-slow", en(Of::Album, State::Slow)),
+        ("opened-slow-fr", fr(Of::Album, State::Slow)),
         ("opened-waiting", en(Of::Album, State::Waiting)),
         ("opened-waiting-fr", fr(Of::Album, State::Waiting)),
         ("opened-network-down", en(Of::Album, State::NetworkDown)),
@@ -1195,6 +1251,8 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         ("queue-loading", QueueScene::new(Kind::Loading)),
         ("queue-loading-fr", fr_of(Kind::Loading)),
         ("queue-loading-long", long(Kind::Loading)),
+        ("queue-slow", QueueScene::new(Kind::Slow)),
+        ("queue-slow-fr", fr_of(Kind::Slow)),
         ("queue-refused", QueueScene::new(Kind::Refused)),
         ("queue-refused-fr", fr_of(Kind::Refused)),
         ("queue-error", QueueScene::new(Kind::ServerDown)),
@@ -1292,6 +1350,8 @@ fn pick_scenes(editing: &dyn Fn(Lang) -> Model) -> Vec<Scene> {
         ("pick-favorites-30", long(Level::Favorites)),
         ("pick-loading", PickScene::new(Level::Loading, Lang::En)),
         ("pick-loading-fr", PickScene::new(Level::Loading, Lang::Fr)),
+        ("pick-slow", PickScene::new(Level::Slow, Lang::En)),
+        ("pick-slow-fr", PickScene::new(Level::Slow, Lang::Fr)),
         (
             "pick-favorites-network-down",
             PickScene {
@@ -1419,6 +1479,8 @@ fn browse_scenes(model: Model) -> Vec<Scene> {
         ("browse-loading", BrowseScene::new(Level::Loading)),
         ("browse-loading-fr", fr_of(Level::Loading)),
         ("browse-loading-long", loading_long),
+        ("browse-slow", BrowseScene::new(Level::Slow)),
+        ("browse-slow-fr", fr_of(Level::Slow)),
         (
             "browse-empty-favorites",
             BrowseScene::new(Level::EmptyFavorites),
@@ -1464,6 +1526,19 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("tile-menu", of(Of::Tile, State::Short)),
         ("now-menu", of(Of::Playing, State::Many)),
         ("now-menu-fr", fr(of(Of::Playing, State::Many))),
+        ("album-menu-more", of(Of::Known, State::Offered)),
+        ("album-menu-more-fr", fr(of(Of::Known, State::Offered))),
+        ("album-menu-more-waiting", of(Of::Known, State::MoreWaiting)),
+        (
+            "album-menu-more-waiting-fr",
+            fr(of(Of::Known, State::MoreWaiting)),
+        ),
+        ("album-menu-more-failed", of(Of::Known, State::MoreFailed)),
+        (
+            "album-menu-more-failed-fr",
+            fr(of(Of::Known, State::MoreFailed)),
+        ),
+        ("now-menu-more", of(Of::Playing, State::Offered)),
         ("sheet-waiting", of(Of::Row, State::Waiting)),
         ("sheet-unreachable", of(Of::Row, State::NoServer)),
         ("sheet-unreachable-fr", fr(of(Of::Row, State::NoServer))),
@@ -1477,7 +1552,7 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
     .map(|(name, s)| {
         let page = match s.of {
             Of::Playing => Page::NowPlaying,
-            Of::Row | Of::Tile => Page::Browse,
+            Of::Row | Of::Tile | Of::Known => Page::Browse,
         };
         Scene {
             sheet: Some(s),
@@ -1555,6 +1630,7 @@ fn long_menu() -> MenuData {
         alarms: "Scheduled alarms".into(),
         alarms_sub: "Tomorrow morning 06:45".into(),
         settings: "Alarm clock settings".into(),
+        turn_off: "Turn the player off".into(),
     }
 }
 

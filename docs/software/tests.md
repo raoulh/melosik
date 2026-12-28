@@ -46,13 +46,14 @@ order are in `bin/lib/tests.sh` (contract: `bin/README.md`):
 5. `cargo deny check licenses bans sources` with `src/app/deny.toml`: licenses compatible
    with GPL-3.0-or-later, crates.io only, no wildcard version. Duplicate versions are
    reported as warnings (`multiple-versions = "warn"`), not failures.
-6. the exit codes of the `bin/` commands themselves
+6. the `bin/` commands themselves: exit codes, how `bin/verify` shares the machine and tells its
+   result, the decisions of the CI workflow, shellcheck
 
 `bin/test` runs every step and reports each one; it does not stop at the first failure.
 Its exit code is red if any step is red.
 
-`bin/verify` (complete, on the committed SHA, run by the orchestrator; the remote CI runs it
-without the bench, which a second job runs, see [bin/README.md](../../bin/README.md)):
+`bin/verify` (complete, on the committed SHA; on the PC before a merge, or in the CI, which runs
+it without the bench and the bench in a second job, see [bin/README.md](../../bin/README.md)):
 
 - the build of the three targets: host, `aarch64-unknown-linux-gnu`,
   `armv7-unknown-linux-gnueabihf`
@@ -81,6 +82,10 @@ A real LMS and reference players in containers, for the `#[ignore]` integration 
 `bin/test` never starts it; `bin/test <worktree> lms_bench` does, and `bin/verify` runs that
 step as its "LMS bench" row. In CI, the job `lms-bench` runs `lms_bench` and `lms_long`, in
 parallel with `bin/verify --no-bench` in the job `verify`.
+
+`bin/verify --report` leaves the bench out when every path the branch changes is in the list of
+`bin/lib/bench_rule.sh`: files that cannot change what the bench measures. Any other path runs it.
+`main` runs it after every merge.
 
 - `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
   `flac` and `sox`, pinned by version from a dated `snapshot.debian.org`, base pinned by
@@ -351,6 +356,20 @@ lost and that the schedule did not restart; it says nothing of a real device clo
 - Left uncovered without an exclusion: the success branch of `set_realtime`
   (`melosik-linux/src/system.rs`) and the `spin-audio` test fault, which need `SCHED_FIFO`
   and so a privilege the CI does not have. The board protocol checks both.
+
+## Cheap screen tests
+
+A line of our crates counts its executions under coverage, and all the test threads share the
+counters: a loop over pixels costs far more there than the drawing itself. A new screen test:
+
+- takes its screens from `scenes` and its pictures from `Art::covers` and `Art::thumb`, which
+  compute each picture once for the whole process; it never derives a cover or fills a picture
+  by itself;
+- loops over pixels only where it looks: some rows, one zone, and stops as soon as it knows;
+- walks many screens or many sizes as several tests, one per size or per part of the list, each
+  under 20 s under coverage while the whole binary runs;
+- keeps no state from one test to the next: only pictures are shared, and each test gets its
+  own buffer. Slint takes the same buffer for an unchanged image and does not draw it again.
 
 ## Mutants
 

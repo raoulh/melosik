@@ -21,11 +21,12 @@ pub enum ModelError {
     Refused(String),
 }
 
-const KINDS: [(ActionKind, &str); 5] = [
+const KINDS: [(ActionKind, &str); 6] = [
     (ActionKind::Go, "go"),
     (ActionKind::Do, "do"),
     (ActionKind::Play, "play"),
     (ActionKind::Add, "add"),
+    (ActionKind::Insert, "add-hold"),
     (ActionKind::More, "more"),
 ];
 

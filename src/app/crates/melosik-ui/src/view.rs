@@ -4,9 +4,10 @@
 use std::time::Duration;
 
 use melosik_core::{
-    About, AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm,
-    LmsAnswer, LmsFailure, LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept, NowPlaying,
-    PlayMode, Ringing, SettingChange, SettingsView, SnoozeEnd, Tickets, Track, UiCommand, UiUpdate,
+    About, AlarmsOwner, AmbientView, BUILT_IN_SOUND, ConnectionState, IdleDelay, ItemMenu, Lane,
+    LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, MenuOf, NextAlarm, NightTheme, NotKept,
+    NowPlaying, PlayMode, QueueSpot, Ringing, SettingChange, SettingsView, SnoozeEnd, Tickets,
+    Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -16,9 +17,9 @@ use crate::text::{self, Label, Lang};
 use crate::transition::Transition;
 use crate::waveform::Bars;
 use crate::{
-    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NightData,
-    NightThemeData, NightTint, NowData, NowState, PlayCard, PlayData, RingingData, SettingsData,
-    TimeData, TrackData,
+    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, IdleData, LanguageData, MenuData,
+    NightData, NightThemeData, NightTint, NowData, NowState, OffData, PlayCard, PlayData,
+    RingingData, SettingsData, TimeData, TrackData,
 };
 
 mod about;
@@ -746,8 +747,9 @@ impl Model {
         self.volume_at.map(|t| t + VOLUME_HIDE_AFTER)
     }
 
+    /// Nothing but a ringing alarm shows over the player turned off.
     pub fn volume_shown(&self, at: Duration) -> bool {
-        self.volume_hide_at().is_some_and(|end| at < end)
+        (!self.off() || self.ringing()) && self.volume_hide_at().is_some_and(|end| at < end)
     }
 
     pub(crate) fn track(&self) -> Option<&Track> {
@@ -875,11 +877,13 @@ impl Model {
         }
     }
 
-    /// The track playing, and where its menu is asked.
-    pub fn now_item(&self) -> Option<(&Track, MenuOf)> {
+    /// The track playing, where its menu is asked, and what the app knows of it.
+    pub fn now_item(&self) -> Option<(&Track, MenuOf, ItemMenu)> {
         let track = self.track()?;
-        let of = track.menu(self.now.as_ref()?.index?)?;
-        Some((track, of))
+        let now = self.now.as_ref()?;
+        let index = now.index?;
+        let menu = ItemMenu::queued(index, QueueSpot::of(now));
+        Some((track, track.menu(index)?, menu))
     }
 
     /// What the simulated scenes tell the playback modes, which the app feeds apart.
@@ -1015,6 +1019,7 @@ impl Model {
         };
         MenuData {
             title: lang.label(Label::Menu).into(),
+            turn_off: lang.label(Label::TurnOff).into(),
             clock: lang.label(Label::Clock).into(),
             now: lang.label(Label::NowPlaying).into(),
             now_sub: self.track().map(|t| t.title.as_str()).unwrap_or("").into(),
@@ -1049,6 +1054,8 @@ impl Model {
             device_group: lang.label(Label::DeviceGroup).into(),
             night: lang.label(Label::NightTheme).into(),
             night_sub: lang.label(theme_label(self.settings.night_theme)).into(),
+            idle: lang.label(Label::TurnOffWhenIdle).into(),
+            idle_sub: lang.idle_delay(self.settings.turn_off_when_idle).into(),
             waveform: lang.label(Label::PlaybackWaveform).into(),
             waveform_sub: lang.label(Label::WaveformHint).into(),
             waveform_on: self.settings.waveform,
@@ -1111,6 +1118,24 @@ impl Model {
         }
     }
 
+    pub fn idle_view(&self) -> IdleData {
+        let lang = self.lang;
+        let on = self.settings.turn_off_when_idle;
+        IdleData {
+            title: lang.label(Label::TurnOffWhenIdle).into(),
+            one_minute: lang.idle_delay(IdleDelay::OneMinute).into(),
+            five_minutes: lang.idle_delay(IdleDelay::FiveMinutes).into(),
+            quarter_hour: lang.idle_delay(IdleDelay::QuarterHour).into(),
+            half_hour: lang.idle_delay(IdleDelay::HalfHour).into(),
+            one_hour: lang.idle_delay(IdleDelay::OneHour).into(),
+            never: lang.idle_delay(IdleDelay::Never).into(),
+            selected: IdleDelay::ALL
+                .iter()
+                .position(|delay| *delay == on)
+                .map_or(-1, |row| row as i32),
+        }
+    }
+
     pub fn asleep(&self) -> bool {
         matches!(
             self.ambient,
@@ -1118,9 +1143,14 @@ impl Model {
         )
     }
 
-    /// The player is off, and the day Clock takes the first touch as the night one does.
-    pub fn off_by_day(&self) -> bool {
-        self.ambient == AmbientView::OffDay
+    /// The player is off, by day or at night.
+    pub fn off(&self) -> bool {
+        matches!(self.ambient, AmbientView::OffDay | AmbientView::OffNight)
+    }
+
+    /// The Clock of the night or of the player turned off covers the pages.
+    pub fn covered(&self) -> bool {
+        self.asleep() || self.off()
     }
 
     /// Nothing but a Clock is shown.
@@ -1146,6 +1176,24 @@ impl Model {
                 .unwrap_or_default()
                 .into(),
             stop: self.lang.label(Label::Stop).into(),
+        }
+    }
+
+    pub fn off_view(&self, wall: &WallClock) -> OffData {
+        OffData {
+            night: self.asleep(),
+            tint: self.settings.night_theme.into(),
+            time: text::clock_time(wall.hour, wall.minute).into(),
+            date: self.lang.date(wall.weekday, wall.day, wall.month).into(),
+            alarm: self
+                .next_alarm
+                .as_ref()
+                .map(|next| {
+                    let time = text::clock_time(next.hour, next.minute);
+                    self.lang.alarm_when(next.day, &time)
+                })
+                .unwrap_or_default()
+                .into(),
         }
     }
 
@@ -1338,7 +1386,7 @@ mod tests {
     use super::*;
     use crate::transition::WaveView;
     use crate::waveform;
-    use melosik_core::{AlarmDay, LmsReply, RingSound, Ticket, Waveform, WaveformKey};
+    use melosik_core::{AlarmDay, Language, LmsReply, RingSound, Ticket, Waveform, WaveformKey};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
 
@@ -1367,7 +1415,7 @@ mod tests {
         assert_eq!(english.stop, "Stop");
         m.apply(
             &UiUpdate::Settings(SettingsView {
-                language: melosik_core::Language::French,
+                language: Language::French,
                 ..Default::default()
             }),
             S(1),
@@ -1523,7 +1571,7 @@ mod tests {
         assert_eq!(m.night_view(&wall()).snooze_line, "Rings at 06:54");
         m.apply(
             &settings(SettingsView {
-                language: melosik_core::Language::French,
+                language: Language::French,
                 ..Default::default()
             }),
             S(0),
@@ -1634,7 +1682,7 @@ mod tests {
         );
         m.apply(
             &settings(SettingsView {
-                language: melosik_core::Language::French,
+                language: Language::French,
                 night_theme: NightTheme::Red,
                 ..Default::default()
             }),
@@ -1687,6 +1735,116 @@ mod tests {
         ] {
             m.apply(&UiUpdate::Ambient(ambient), S(1));
             assert_eq!((m.asleep(), m.at_rest()), (asleep, at_rest));
+            let off = matches!(ambient, AmbientView::OffDay | AmbientView::OffNight);
+            assert_eq!((m.off(), m.covered()), (off, off || asleep), "{ambient:?}");
+        }
+    }
+
+    #[test]
+    fn the_off_view_follows_the_state() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&UiUpdate::Ambient(AmbientView::OffDay), S(1));
+        let d = m.off_view(&wall());
+        assert!(!d.night);
+        assert_eq!((d.time.as_str(), d.alarm.as_str()), ("06:42", ""));
+        assert_eq!(d.date, Lang::En.date(0, 30, 11));
+
+        for (day, en, fr) in [
+            (AlarmDay::Today, "Today 07:00", "Aujourd\u{2019}hui 07:00"),
+            (AlarmDay::Tomorrow, "Tomorrow 07:00", "Demain 07:00"),
+            (AlarmDay::Weekday(3), "Thursday 07:00", "Jeudi 07:00"),
+        ] {
+            let next = NextAlarm {
+                hour: 7,
+                minute: 0,
+                day,
+                source: "Radio Nova".into(),
+                built_in: false,
+            };
+            m.apply(&UiUpdate::NextAlarm(Some(next)), S(1));
+            for (language, line) in [(Language::English, en), (Language::French, fr)] {
+                m.apply(
+                    &settings(SettingsView {
+                        language,
+                        ..Default::default()
+                    }),
+                    S(1),
+                );
+                assert_eq!(m.off_view(&wall()).alarm, line);
+            }
+        }
+        assert_eq!(m.off_view(&wall()).date, Lang::Fr.date(0, 30, 11));
+        m.apply(&UiUpdate::NextAlarm(None), S(1));
+        assert_eq!(m.off_view(&wall()).alarm, "");
+
+        m.apply(&UiUpdate::Ambient(AmbientView::OffNight), S(1));
+        for theme in [NightTheme::Amber, NightTheme::White, NightTheme::Red] {
+            m.apply(
+                &settings(SettingsView {
+                    night_theme: theme,
+                    ..Default::default()
+                }),
+                S(1),
+            );
+            let d = m.off_view(&wall());
+            assert!(d.night);
+            assert_eq!(NightTheme::from(d.tint), theme);
+        }
+    }
+
+    #[test]
+    fn the_idle_page_and_its_row_follow_the_settings() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert_eq!(m.settings_view(Duration::ZERO).idle_sub, "5 minutes");
+        for (language, title, labels) in [
+            (
+                Language::English,
+                "Turn off when idle",
+                [
+                    "1 minute",
+                    "5 minutes",
+                    "15 minutes",
+                    "30 minutes",
+                    "1 hour",
+                    "Never",
+                ],
+            ),
+            (
+                Language::French,
+                "\u{c9}teindre au repos",
+                [
+                    "1 minute",
+                    "5 minutes",
+                    "15 minutes",
+                    "30 minutes",
+                    "1 heure",
+                    "Jamais",
+                ],
+            ),
+        ] {
+            for (row, delay) in IdleDelay::ALL.into_iter().enumerate() {
+                m.apply(
+                    &settings(SettingsView {
+                        language,
+                        turn_off_when_idle: delay,
+                        ..Default::default()
+                    }),
+                    S(1),
+                );
+                let d = m.idle_view();
+                assert_eq!(d.selected, row as i32);
+                assert_eq!(d.title, title);
+                let shown = [
+                    &d.one_minute,
+                    &d.five_minutes,
+                    &d.quarter_hour,
+                    &d.half_hour,
+                    &d.one_hour,
+                    &d.never,
+                ];
+                assert_eq!(shown.map(|l| l.as_str()), labels);
+                assert_eq!(m.settings_view(Duration::ZERO).idle_sub, labels[row]);
+            }
         }
     }
 
@@ -1728,7 +1886,7 @@ mod tests {
         assert!(!view.banner);
         m.apply(
             &settings(SettingsView {
-                language: melosik_core::Language::French,
+                language: Language::French,
                 player_name: "Cuisine".into(),
                 not_kept: Some(NotKept::Storage),
                 ..Default::default()
@@ -2152,6 +2310,7 @@ mod tests {
         assert_eq!(d.browse, "Browse");
         assert_eq!(d.alarms, "Alarms");
         assert_eq!(d.settings, "Settings");
+        assert_eq!(d.turn_off, "Turn off");
         assert_eq!(d.now_sub, "");
         assert_eq!(d.queue_sub, "");
         assert_eq!(d.alarms_sub, "No alarm");

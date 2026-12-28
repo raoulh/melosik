@@ -535,12 +535,12 @@ fn another_server_closes_the_picker_and_its_editor() {
     let source = rig.source();
     rig.open();
     rig.tap(home_row(ALBUMS));
-    let sent = rig.sink.sent.borrow().len();
+    let sent = asked(&rig.sink).len();
     change_server(&rig);
     assert!(!rig.ui.get_editor().open);
     assert!(!rig.ui.get_picking());
     assert_eq!(rig.ui.get_pick_rows().row_count(), 0);
-    assert_eq!(rig.sink.sent.borrow().len(), sent, "nothing is read for it");
+    assert_eq!(asked(&rig.sink).len(), sent, "nothing is read for it");
     // The list the old server was asked for.
     rig.settle();
     assert_eq!(rig.ui.get_pick_rows().row_count(), 0);
@@ -600,4 +600,18 @@ fn a_default_volume_moved_for_the_server_left_is_not_sent_to_the_next_one() {
     rig.tap(BACK);
     assert_ne!(rig.ui.get_page(), Page::AlarmVolume);
     assert!(asked(&rig.sink).is_empty());
+}
+
+#[test]
+fn a_source_list_slow_to_come_says_so() {
+    let rig = Rig::new("alarm-edit");
+    rig.open();
+    let (x, y) = home_row(ALBUMS);
+    tap(&rig.ui, x, y);
+    let state = || rig.ui.get_pick_data().state_sub;
+    assert_eq!(state(), "Loading…");
+    crate::render::advance_clock(Duration::from_secs(4));
+    assert_eq!(state(), "The server is slow to answer");
+    rig.settle();
+    assert_eq!(rig.ui.get_pick_data().state, BrowseState::Ready);
 }

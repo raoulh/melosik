@@ -41,7 +41,7 @@ Notes:
 |---|---|---|---|
 | Omron D2F-01F | snooze pad micro switch | 2 | €1.53 (TME), €1.84 (DigiKey) |
 | Omron B3F-4055 | 12 × 12 tactile button, standby | 1 | €0.48 (DigiKey) |
-| Bourns PEC11R-4215F-S0024 | spare encoder (24 pulses per turn) | option | €2.71 (DigiKey) |
+| Bourns PEC11R-4215F-S0012 | spare encoder, 12 pulses per turn: [not the S0024](controls.md#volume-bourns-pec11r-encoder) | option | £1.47 excl. VAT ([Farnell UK](https://uk.farnell.com/bourns/pec11r-4215f-s0012/incremental-encoder-2ch-12pulse/dp/2474845), seen in a search result of 2026-12-27, page not opened) |
 
 €3.5 to 4.2 for the three switches, excl. shipping. The standby cap is printed.
 
@@ -102,6 +102,14 @@ inside the wiring line of the budget; the prototyping board itself is not priced
 | male strip 2.54 mm, 23 pins cut in 9 + 5 + 9, for the RP2040-Zero | 1 | in hand, fitted part not noted |
 | USB cable that ends in USB-C, other end cut and [soldered under the Luckfox](enclosure-a.md#route-of-the-usb-cable-of-the-bridge) | 1 | to buy: with data wires, thin and supple, short or right-angle USB-C plug; about 100 mm are used, plus slack; price not read |
 | cable tie, 2.5 × 1.3 mm at most, holds that cable on tray 2 | 1 | to buy, price not read |
+| J2: straight male header 1×6, 2.54 mm, cut from a strip | 1 | in hand or to buy: [Pololu 965](https://www.pololu.com/product/965), 1×40, US$0.95 (read 2026-12-27) |
+| female housing 1×6, 2.54 mm, "Dupont" type, for the buttons and the encoder | 1 | in hand or to buy: [Pololu 1905](https://www.pololu.com/product/1905), 10 for US$2.54 (read 2026-12-27) |
+| female crimp contacts for it, 22 to 28 AWG | 6 | in hand or to buy: [Pololu 1930](https://www.pololu.com/product/1930), 100 for US$11.95 (read 2026-12-27); they need a crimping tool |
+| supple wire, 26 to 28 AWG, six colours, 25 cm each, plus two bridges of 10 cm | 6 + 2 | in hand or to buy, not priced |
+
+Without a crimping tool: six ready-made female Dupont wires, 25 cm at least from the contact to the cut, their
+contacts moved into the 1×6 housing. Not priced. The bill of the project keeps one line for all of this,
+"Encoder, volume knob, switches, sensor, wiring".
 
 ## Battery to amp
 
@@ -194,7 +202,7 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | 12.6 V 2 A mains adapter, 5.5 × 2.1 plug | €10 (estimated) | model not chosen |
 | 40-pin 0.5 mm pitch FFC ribbon, **200 mm**, not bought yet | estimated in the wiring line, price not read | for example [LCSC C6936368](https://www.lcsc.com/product-detail/C6936368.html), contacts on the same side (page read 2026-12-24, no price shown). Contact direction to be checked on the two connectors first. 250 mm if the connector cannot be reached: [enclosure-a.md](enclosure-a.md#choices-of-the-print) |
 | Ambient light sensor: BH1750 on a GY-302 module (purchase accepted on 2026-12-19, not ordered yet) | €2.40 incl. VAT (BerryBase, read 2026-12-19) | I2C 0x23, [controls.md](controls.md#light-sensor); alternatives Adafruit 4681 €4.50, M5Stack U136 €6.50 (BerryBase, same day) |
-| 3.3 kΩ (×2) and 820 Ω (×2) resistors, wires, Dupont connectors | estimated in the wiring line | [controls.md](controls.md#pins) |
+| Wires and connectors of the buttons and of the encoder | in the wiring line | parts and prices under [Bridge board](#bridge-board); no resistor, [controls.md](controls.md#pins) |
 | 2 × 2.2 kΩ I2C pull-ups, a jumper and a wire for the AMP Pro /ENABLE and booster | estimated in the wiring line | bench wiring, replaced by the [bridge board](#bridge-board); mandatory: the AMP-PRO V3.2 has no I2C pull-ups and stays off without /ENABLE low and the booster high; no level shifter ([audio.md](audio.md#usb-to-i2s-bridge)) |
 | Matt PLA filament, 2 spools of 1 kg: sand and black | €60 (estimated) | from Spectrum PLA Matte at €29.99 a spool, 3DJake, read 2026-12-24; brand and sand colour not chosen. The parts weigh 1.46 kg if printed solid, less with infill; supports are not counted. The material of the final enclosure (PETG or ASA) is still open. No fabric: the grille is printed |
 

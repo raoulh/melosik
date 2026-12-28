@@ -4,7 +4,7 @@ use std::sync::{Mutex, mpsc as sync_mpsc};
 
 use jiff::civil::date;
 use jiff::tz::TimeZone;
-use melosik_core::RingSound;
+use melosik_core::{NightNow, NightSource, RingSound};
 use melosik_testkit::fake::FakeBacklight;
 use tokio::task::{JoinHandle, yield_now};
 use tokio::time::{advance, sleep};
@@ -101,6 +101,8 @@ async fn full_after_a_hung_write(light: impl FnOnce(&Bed)) {
 }
 
 struct Bed {
+    rules: watch::Sender<NightRules>,
+    preview: watch::Sender<Option<u8>>,
     lux: Option<watch::Sender<Option<f32>>>,
     ringing: watch::Sender<Option<Ringing>>,
     standby: watch::Sender<bool>,
@@ -108,6 +110,7 @@ struct Bed {
     presses: mpsc::Receiver<PowerPress>,
     activity: Arc<Activity>,
     posts: Arc<Mutex<Vec<(u64, AmbientView)>>>,
+    told: Arc<Mutex<Vec<(u64, NightNow)>>>,
     kept: Arc<Mutex<Vec<u8>>>,
     task: JoinHandle<()>,
     start: Instant,
@@ -119,6 +122,8 @@ impl Bed {
     }
 
     fn with(toml: &str, from: Zoned, backlight: Option<Box<dyn Backlight>>) -> Self {
+        let (user, rules_rx) = watch::channel(rules(&config(toml)));
+        let (preview, preview_rx) = watch::channel(None);
         let (lux, lux_rx) = watch::channel(None);
         let (ringing, ringing_rx) = watch::channel(None);
         let (standby, standby_rx) = watch::channel(false);
@@ -128,11 +133,14 @@ impl Bed {
         let posts = Arc::new(Mutex::new(Vec::new()));
         let start = Instant::now();
         let seen = posts.clone();
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let heard = told.clone();
         let kept = Arc::new(Mutex::new(Vec::new()));
         let keep = kept.clone();
         let task = tokio::spawn(run(
-            rules(&config(toml)),
             Senses {
+                rules: rules_rx,
+                preview: preview_rx,
                 lux: lux_rx,
                 ringing: ringing_rx,
                 standby: standby_rx,
@@ -143,15 +151,18 @@ impl Bed {
             backlight,
             move || &from + jiff::SignedDuration::try_from(start.elapsed()).unwrap(),
             move |update| {
-                let UiUpdate::Ambient(view) = update else {
-                    panic!("{update:?}");
-                };
                 let at = start.elapsed().as_secs();
-                seen.lock().unwrap().push((at, view));
+                match update {
+                    UiUpdate::Ambient(view) => seen.lock().unwrap().push((at, view)),
+                    UiUpdate::Night(now) => heard.lock().unwrap().push((at, now)),
+                    other => panic!("{other:?}"),
+                }
             },
             move |percent| keep.lock().unwrap().push(percent),
         ));
         Self {
+            rules: user,
+            preview,
             lux: Some(lux),
             ringing,
             standby,
@@ -159,10 +170,24 @@ impl Bed {
             presses,
             activity,
             posts,
+            told,
             kept,
             task,
             start,
         }
+    }
+
+    /// What the settings do of a choice of the user.
+    fn choose(&self, change: impl FnOnce(&mut NightRules)) {
+        self.rules.send_modify(change);
+    }
+
+    /// Whether it was told to be night, and by what.
+    fn told(&self) -> Vec<(u64, bool, NightSource)> {
+        let told = self.told.lock().unwrap();
+        told.iter()
+            .map(|(at, n)| (*at, n.night, n.said_by))
+            .collect()
     }
 
     fn views(&self) -> Vec<(u64, AmbientView)> {
@@ -247,6 +272,9 @@ fn the_rules_come_from_the_config() {
     assert_eq!(rules(&config(&slow)).silence, S(180));
     let bare = rules(&config("version = 1\n"));
     assert_eq!((bare.min_percent, bare.silence), (0, S(30)));
+    assert_eq!((r.mode, bare.mode), (NightMode::Room, NightMode::Hours));
+    assert_eq!((r.follow, bare.follow), (true, false));
+    assert_eq!((r.day(), r.night(), r.bright_lux), (100, 5, 200.0));
     assert_eq!(bare.first_wait, Duration::ZERO);
 }
 
@@ -491,27 +519,34 @@ async fn the_light_wins_over_the_time_until_the_sensor_stops() {
     let light = FakeBacklight::new(100);
     let mut bed = Bed::new(at(12, 1, 23, 0), Some(Box::new(light.clone())));
     bed.lit(120, 80.0).await;
+    assert_eq!(light.levels().last(), Some(&81), "not a bright room");
     assert_eq!(bed.posts().last(), Some(&(0, false)), "a lit room at 23:00");
     assert!(bed.later().is_empty());
     bed.lit(60, 0.0).await;
     assert_eq!(bed.later(), [(150, true)], "dark for the hold time");
-    bed.lit(20, 2.0).await;
-    assert_eq!(light.levels().last(), Some(&10), "a little more light");
+    bed.lit(20, 4.0).await;
+    assert_eq!(light.levels().last(), Some(&19), "a little more light");
     let dark = light.levels().len();
     bed.lit(60, 80.0).await;
     assert_eq!(bed.later(), [(150, true), (230, false)]);
     let up = &light.levels()[dark..];
-    assert_eq!(up.last(), Some(&100));
+    assert_eq!(up[0], 20, "the night Clock stops there");
+    assert_eq!(up.last(), Some(&81));
     assert!(up.windows(2).all(|w| w[1] - w[0] <= 5), "{up:?}");
     bed.lux = None;
     sleep(S(60)).await;
     assert_eq!(bed.posts().last(), Some(&(289, true)), "the time decides");
     assert!(!bed.task.is_finished());
     assert_eq!(
-        bed.kept(),
-        [100, 5, 100, 5],
-        "not the level of each reading"
+        bed.told(),
+        [
+            (0, false, NightSource::Room),
+            (150, true, NightSource::Room),
+            (230, false, NightSource::Room),
+            (289, true, NightSource::Hours),
+        ]
     );
+    assert_eq!(bed.kept(), [81, 5, 81, 5], "not the level of each reading");
 }
 
 #[tokio::test(start_paused = true)]
@@ -748,5 +783,136 @@ async fn a_controller_gone_leaves_standby_as_it_was() {
     sleep(S(5)).await;
     let last = *posts.lock().unwrap().last().unwrap();
     assert_eq!(last, (0, AmbientView::OffDay));
+    assert!(!task.is_finished());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_levels_of_the_user_count_at_once_and_are_kept() {
+    let light = FakeBacklight::new(100).at(5);
+    let bed = Bed::with(BY_TIME, at(12, 1, 23, 0), Some(Box::new(light.clone())));
+    sleep(S(5)).await;
+    bed.choose(|r| r.night_percent = 12);
+    sleep(S(5)).await;
+    assert_eq!(light.levels(), [10, 12]);
+    assert_eq!(bed.kept(), [5, 12]);
+    bed.activity.touched();
+    sleep(S(1)).await;
+    bed.choose(|r| r.day_percent = 60);
+    sleep(S(1)).await;
+    assert_eq!(light.level().unwrap(), 60, "the page in use");
+    bed.choose(|r| r.night_percent = 8);
+    sleep(S(1)).await;
+    assert_eq!(light.level().unwrap(), 60);
+    assert_eq!(
+        bed.kept(),
+        [5, 12, 12, 8],
+        "a start at night lights the night level, whatever page is in use now"
+    );
+    sleep(S(70)).await;
+    assert_eq!(light.level().unwrap(), 8);
+    bed.choose(|r| r.idle = S(90));
+    sleep(S(5)).await;
+    assert_eq!(bed.kept().len(), 4, "no level was chosen");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_mode_of_the_user_counts_at_once_and_spares_the_page_in_use() {
+    use AmbientView::{Awake, NightClock};
+    let light = FakeBacklight::new(100).at(100);
+    let bed = Bed::with(BY_TIME, at(12, 1, 12, 0), Some(Box::new(light.clone())));
+    sleep(S(5)).await;
+    bed.activity.touched();
+    sleep(S(1)).await;
+    bed.choose(|r| r.mode = NightMode::Always);
+    sleep(S(50)).await;
+    assert_eq!(bed.views(), [(0, Awake)]);
+    assert_eq!(light.level().unwrap(), 100);
+    assert_eq!(bed.kept(), [100]);
+    sleep(S(20)).await;
+    assert_eq!(bed.views()[1..], [(65, NightClock)]);
+    assert_eq!(light.level().unwrap(), 5);
+    bed.choose(|r| r.mode = NightMode::Never);
+    sleep(S(5)).await;
+    assert_eq!(bed.views()[2..], [(76, Awake)]);
+    assert_eq!(bed.kept(), [100, 5, 100]);
+    assert_eq!(
+        bed.told(),
+        [
+            (0, false, NightSource::Hours),
+            (6, true, NightSource::Mode),
+            (76, false, NightSource::Mode),
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_preview_shows_at_once_and_is_never_kept() {
+    let light = FakeBacklight::new(100).at(100);
+    let bed = Bed::with(BY_TIME, at(12, 1, 12, 0), Some(Box::new(light.clone())));
+    sleep(S(5)).await;
+    for percent in [50, 40, 7] {
+        bed.preview.send_replace(Some(percent));
+    }
+    sleep(MS(1)).await;
+    assert_eq!(light.levels(), [7], "the last one of a burst");
+    bed.preview.send_replace(None);
+    sleep(S(3)).await;
+    assert_eq!(light.level().unwrap(), 100);
+    bed.preview.send_replace(Some(7));
+    sleep(S(9)).await;
+    assert_eq!(light.level().unwrap(), 7);
+    sleep(S(5)).await;
+    assert_eq!(light.level().unwrap(), 100, "its end was lost");
+    assert_eq!(bed.kept(), [100]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_ends_a_preview_for_good() {
+    let light = FakeBacklight::new(100).at(100);
+    let bed = Bed::with(BY_TIME, at(12, 1, 12, 0), Some(Box::new(light.clone())));
+    bed.choose(|r| r.day_percent = 60);
+    sleep(S(5)).await;
+    bed.preview.send_replace(Some(7));
+    sleep(MS(1)).await;
+    bed.ring(true);
+    sleep(MS(1)).await;
+    assert_eq!(light.level().unwrap(), 100);
+    bed.preview.send_replace(Some(7));
+    sleep(S(1)).await;
+    assert_eq!(light.level().unwrap(), 100, "nor one that comes later");
+    bed.ring(false);
+    sleep(S(3)).await;
+    assert_eq!(light.level().unwrap(), 60);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_light_of_the_room_moves_the_level_and_not_the_one_kept() {
+    let light = FakeBacklight::new(100).at(100);
+    let bed = Bed::new(at(12, 1, 12, 0), Some(Box::new(light.clone())));
+    bed.lit(10, 200.0).await;
+    assert!(light.levels().is_empty());
+    bed.lit(20, 20.0).await;
+    assert_eq!(light.level().unwrap(), 53);
+    assert_eq!(bed.kept(), [100]);
+    bed.choose(|r| r.day_percent = 90);
+    bed.lit(5, 20.0).await;
+    assert_eq!(light.level().unwrap(), 48);
+    assert_eq!(bed.kept(), [100, 48], "chosen by the user");
+}
+
+#[tokio::test(start_paused = true)]
+async fn settings_that_are_gone_leave_their_last_rules() {
+    let bed = Bed::with(BY_TIME, at(12, 1, 21, 59), None);
+    let Bed {
+        rules,
+        preview,
+        posts,
+        task,
+        ..
+    } = bed;
+    drop((rules, preview));
+    sleep(S(70)).await;
+    let last = *posts.lock().unwrap().last().unwrap();
+    assert_eq!(last, (60, AmbientView::NightClock));
     assert!(!task.is_finished());
 }

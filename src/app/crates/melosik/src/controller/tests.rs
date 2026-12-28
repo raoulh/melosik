@@ -6,11 +6,12 @@ use std::time::Duration;
 
 use melosik_alarm::{Accepted, AlarmInput, LocalAlarm};
 use melosik_core::{
-    AlarmSpec, HalEvent, ItemEntry, ItemMenuRequests, Lane, MENU_PAGE, MenuCommand, MenuItem,
-    MenuOf, MenuPage, OpenedKind, Track, WaveformKey,
+    ActionKind, AlarmSpec, HalEvent, ItemEntry, ItemMenuRequests, Lane, MENU_PAGE, MenuCommand,
+    MenuItem, MenuOf, MenuPage, OpenedKind, Track, UiCommand, WaveformKey,
 };
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, WaveformCache};
+use melosik_ui::browse::{Browse, HomeEntry, Status};
 use melosik_ui::{Lang, Model};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
@@ -163,7 +164,7 @@ impl Transport for Lms {
                     "alarms_loop": [{"id": "a", "time": 25200, "dow": "1"}],
                 }),
                 "status" => me.answer_status(),
-                "menu" => json!({
+                "menu" | "radios" => json!({
                     "count": 1,
                     "offset": 0,
                     "item_loop": [{
@@ -225,6 +226,28 @@ impl Download for Lms {
     async fn download(&self, path: &str) -> Result<File, TransportError> {
         self.gets.borrow_mut().push(path.to_owned());
         Ok(File(Some(STEPS.to_vec())))
+    }
+}
+
+/// LMS behind a transport that gives a request up, as the one of the app does.
+struct Patient(Lms);
+
+impl Transport for Patient {
+    async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError> {
+        let answer = tokio::time::timeout(EXPIRY, self.0.post(path, body)).await;
+        answer.unwrap_or(Err(TransportError::Timeout))
+    }
+
+    async fn get(&self, path: &str, limit: usize) -> Result<Vec<u8>, TransportError> {
+        self.0.get(path, limit).await
+    }
+}
+
+impl Download for Patient {
+    type Body = File;
+
+    async fn download(&self, path: &str) -> Result<File, TransportError> {
+        self.0.download(path).await
     }
 }
 
@@ -1589,7 +1612,7 @@ async fn an_item_menu_and_a_refusal_come_back_composed() {
     let rpc = Client::new(Lms::open(), MAC);
     let mut requests = ItemMenuRequests::default();
     let open = requests.open(MenuOf::Queued { track: 7, index: 0 });
-    let (_, _, result) = run(&rpc, open, Ok(())).await;
+    let (_, _, result) = run(&rpc, open, Instant::now(), Ok(())).await;
     let Ok(LmsReply::ItemMenu(menu)) = result else {
         panic!("{result:?}");
     };
@@ -1599,7 +1622,7 @@ async fn an_item_menu_and_a_refusal_come_back_composed() {
         cmd: vec!["playlist".into(), "delete".into(), "0".into()],
         ..MenuCommand::default()
     });
-    let (_, _, result) = run(&rpc, delete, Ok(())).await;
+    let (_, _, result) = run(&rpc, delete, Instant::now(), Ok(())).await;
     let Err(LmsFailure::Failed(why)) = result else {
         panic!("{result:?}");
     };
@@ -2331,12 +2354,167 @@ fn item_menu(seq: u64) -> ToLms {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_dropped_menu_holds_up_no_key_and_takes_no_other_command_with_it() {
+async fn a_menu_holds_up_no_key_and_dropped_takes_no_other_command_with_it() {
     let dir = tempfile::tempdir().unwrap();
     let lms = Lms::default();
     let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
-    let (drop_menu, dropped_menu) = watch::channel(0);
-    screen.commands = screen.commands.dropping(dropped_menu);
+    let (tell, dropped) = watch::channel(Dropped::default());
+    screen.commands = screen.commands.dropping(dropped);
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+                screen.commands.abandon(&screen.post)
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            // LMS answers nothing below but what a permit lets through.
+            commands.send(item_menu(1)).await.unwrap();
+            commands.send(item_menu(2)).await.unwrap();
+            commands.send(ask(1, LmsAction::Pause)).await.unwrap();
+            settle().await;
+            assert_eq!(lms.commands("pause").len(), 1, "beside the menu");
+            let given_up = [(Lane::ItemMenu, 1, false)];
+            assert_eq!(answered(&posted), given_up, "for the second");
+
+            // The menu closes while the command is performed: the command stays.
+            tell.send_replace(Dropped::from([(Lane::ItemMenu, 2)]));
+            settle().await;
+            lms.gate.add_permits(100);
+            settle().await;
+            assert_eq!(answered(&posted)[1..], [(Lane::Transport, 1, true)]);
+
+            // One that LMS refuses is answered, one the session leaves behind too.
+            lms.refuse(Some("trackinfo"));
+            commands.send(item_menu(3)).await.unwrap();
+            settle().await;
+            assert_eq!(answered(&posted)[2..], [(Lane::ItemMenu, 3, false)]);
+            lms.hold("trackinfo");
+            commands.send(item_menu(4)).await.unwrap();
+            settle().await;
+            drop(state_tx);
+            assert_eq!(task.await.unwrap(), None);
+            assert_eq!(answered(&posted)[3..], [(Lane::ItemMenu, 4, false)]);
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_menu_that_takes_a_minute_comes_across_a_lost_connection_and_holds_up_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            tokio::task::spawn_local(async move { session(rpc, state, &mut screen).await });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            lms.hold("trackinfo");
+            commands.send(item_menu(1)).await.unwrap();
+            settle().await;
+            commands.send(ask(1, LmsAction::Pause)).await.unwrap();
+            let root = LmsAction::RootMenu {
+                start: 0,
+                count: MENU_PAGE,
+            };
+            commands.send(page(Lane::Browse, 1, root)).await.unwrap();
+            settle().await;
+            let others = [(Lane::Transport, 1, true), (Lane::Browse, 1, true)];
+            assert_eq!(answered(&posted), others);
+
+            // Events are lost before a server that busy gives its menu.
+            state_tx.send_replace(retrying());
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            assert_eq!(answered(&posted), others, "still awaited");
+            lms.release();
+            settle().await;
+            assert_eq!(answered(&posted)[2..], [(Lane::ItemMenu, 1, true)]);
+        })
+        .await;
+}
+
+/// Sends `lms` one permit every 9 s, as a server that slow would answer.
+async fn nine_seconds_each(lms: Lms, requests: usize) {
+    for _ in 0..requests {
+        tokio::time::sleep(Duration::from_secs(9)).await;
+        lms.gate.add_permits(1);
+    }
+}
+
+fn shuffled(seq: u64) -> ToLms {
+    ask(
+        seq,
+        LmsAction::PlayShuffled(MenuCommand {
+            cmd: vec!["playlistcontrol".into()],
+            params: vec![("cmd".into(), "load".into())],
+            paged: false,
+            next_window: Some("nowPlaying".into()),
+        }),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_list_played_shuffled_is_answered_before_the_queue_gives_up_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::default();
+    // A status that cannot be read is asked again, and would take a permit of the list.
+    *lms.status.borrow_mut() = old_status();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            // What is read on connect is answered at once, nothing after it.
+            lms.gate.add_permits(100);
+            state_tx.send_replace(connected(None));
+            settle().await;
+            lms.gate.forget_permits(100);
+            commands.send(shuffled(1)).await.unwrap();
+            tokio::task::spawn_local(nine_seconds_each(lms.clone(), 2));
+            tokio::time::sleep(SHUFFLED_BY - Duration::from_secs(1)).await;
+            assert!(answers(&posted).is_empty());
+            assert_eq!(lms.commands("playlistcontrol").len(), 1);
+            tokio::time::sleep(ANSWER_LOST - SHUFFLED_BY).await;
+            settle().await;
+            // Loaded: only the order it plays in was not read.
+            assert_eq!(
+                answers(&posted),
+                [(1, Ok(LmsReply::Done))],
+                "{:?}",
+                lms.sent.borrow()
+            );
+
+            commands.send(shuffled(2)).await.unwrap();
+            tokio::time::sleep(ANSWER_LOST).await;
+            assert_eq!(answers(&posted)[1..], [(2, Err(LmsFailure::TimedOut))]);
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+}
+
+fn page(lane: Lane, seq: u64, action: LmsAction) -> ToLms {
+    let request = LmsRequest {
+        ticket: Ticket { lane, seq },
+        action,
+    };
+    ToLms::Perform(request, tokio::time::Instant::now())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_left_before_it_is_sent_never_is_and_a_command_of_its_screen_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (tell, dropped) = watch::channel(Dropped::default());
+    screen.commands = screen.commands.dropping(dropped);
     let (state_tx, state) = watch::channel(LmsState::default());
     let rpc = Client::new(lms.clone(), MAC);
     LocalSet::new()
@@ -2346,25 +2524,131 @@ async fn a_dropped_menu_holds_up_no_key_and_takes_no_other_command_with_it() {
             });
             state_tx.send_replace(connected(None));
             settle().await;
-            // LMS answers nothing below but what a permit lets through.
-            commands.send(item_menu(1)).await.unwrap();
-            commands.send(item_menu(2)).await.unwrap();
-            commands.send(ask(1, LmsAction::Pause)).await.unwrap();
+            lms.hold("pause");
+            let menu = |paged| LmsAction::Menu {
+                command: MenuCommand {
+                    cmd: vec![if paged { "albums" } else { "playlistcontrol" }.into()],
+                    params: vec![],
+                    paged,
+                    next_window: None,
+                },
+                input: None,
+                start: 0,
+                count: 1,
+            };
+            let root = LmsAction::RootMenu { start: 0, count: 1 };
+            let queue = LmsAction::QueuePage { start: 0, count: 1 };
+            for asked in [
+                ask(1, LmsAction::Pause),
+                page(Lane::Browse, 1, menu(false)),
+                page(Lane::Browse, 2, menu(true)),
+                page(Lane::Pick, 1, root.clone()),
+                page(Lane::Queue, 1, queue),
+                page(Lane::Pick, 2, root),
+            ] {
+                commands.send(asked).await.unwrap();
+            }
             settle().await;
-            assert!(lms.commands("pause").is_empty(), "behind the menu");
-            let menus = lms.sent.borrow().len();
-            drop_menu.send_replace(2);
+            tell.send_replace(Dropped::from([
+                (Lane::Browse, 2),
+                (Lane::Pick, 1),
+                (Lane::Queue, 1),
+            ]));
             settle().await;
-            assert_eq!(lms.commands("pause").len(), 1);
-            assert_eq!(lms.sent.borrow().len(), menus + 1, "the second is not sent");
-            assert!(answers(&posted).is_empty(), "a dropped menu has no answer");
+            lms.release();
+            settle().await;
+            assert_eq!(
+                answered(&posted),
+                [
+                    (Lane::Transport, 1, true),
+                    (Lane::Browse, 1, true),
+                    (Lane::Pick, 2, true),
+                ]
+            );
+            assert!(lms.commands("albums").is_empty());
+            assert_eq!(lms.commands("menu").len(), 1);
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+}
 
-            // Another menu is dropped while a command is performed: the command stays.
-            drop_menu.send_replace(9);
+/// The home of Browse, with the radios alone.
+fn browse_home() -> Browse {
+    let go = MenuCommand {
+        cmd: vec!["radios".into()],
+        paged: true,
+        ..MenuCommand::default()
+    };
+    let root = MenuPage {
+        total: 1,
+        items: vec![MenuItem {
+            id: Some("radios".into()),
+            node: Some("home".into()),
+            actions: vec![(ActionKind::Go, go)],
+            ..MenuItem::default()
+        }],
+        ..MenuPage::default()
+    };
+    let mut browse = Browse::new(Lang::En);
+    browse.enter();
+    let Some(UiCommand::Lms(asked)) = browse.next_command() else {
+        panic!("the home is not asked");
+    };
+    browse.answer(LmsAnswer {
+        ticket: asked.ticket,
+        result: Ok(LmsReply::Menu(root)),
+    });
+    browse
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_list_opened_on_a_frozen_server_comes_without_another_touch() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(Patient(lms.clone()), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
             settle().await;
-            lms.gate.add_permits(100);
-            settle().await;
-            assert_eq!(answers(&posted), [(1, Ok(LmsReply::Done))]);
+
+            let mut browse = browse_home();
+            let mut next = browse.open_home(HomeEntry::Radios);
+            lms.hold("radios");
+            let opened = tokio::time::Instant::now();
+            let frozen = lms.clone();
+            tokio::task::spawn_local(async move {
+                tokio::time::sleep(Duration::from_secs(25)).await;
+                frozen.release();
+            });
+            while let Some(UiCommand::Lms(request)) = next {
+                assert_eq!(browse.status(), Status::Loading);
+                let ticket = request.ticket;
+                let asked = ToLms::Perform(request, tokio::time::Instant::now());
+                commands.send(asked).await.unwrap();
+                let answer = loop {
+                    settle().await;
+                    let answer = posted.borrow().iter().find_map(|update| match update {
+                        UiUpdate::Answer(a) if a.ticket == ticket => Some(a.clone()),
+                        _ => None,
+                    });
+                    if let Some(answer) = answer {
+                        break answer;
+                    }
+                    assert!(opened.elapsed() < Duration::from_secs(60), "no answer");
+                };
+                browse.answer(answer);
+                next = browse.next_command();
+            }
+            assert_eq!(browse.status(), Status::Ready);
+            assert_eq!(lms.commands("radios").len(), 3);
+            let waited = opened.elapsed();
+            assert!(waited >= Duration::from_secs(25) && waited < Duration::from_secs(26));
             drop(state_tx);
             task.await.unwrap();
         })

@@ -94,7 +94,9 @@ impl Rig {
     /// The queue requests not looked at yet.
     fn fresh(&self) -> Vec<(Ticket, LmsAction)> {
         let sent = self.sink.sent.borrow();
-        let out = sent[self.seen.get()..].iter().map(request).collect();
+        let asked = |cmd: &&UiCommand| !matches!(cmd, UiCommand::Drop(_));
+        let fresh = sent[self.seen.get()..].iter().filter(asked);
+        let out = fresh.map(request).collect();
         self.seen.set(sent.len());
         out
     }
@@ -502,7 +504,7 @@ fn a_page_failing_under_the_rows_shows_the_banner() {
     rig.open(0, 1000);
     rig.ui.invoke_queue_scrolled(150, 8);
     let (t, _) = rig.fresh()[0].clone();
-    rig.reply(t, Err(LmsFailure::Expired));
+    rig.reply(t, Err(LmsFailure::Busy));
     let data = rig.data();
     assert_eq!(data.state, QueueState::Ready);
     assert!(data.banner);
@@ -517,6 +519,64 @@ fn a_page_failing_under_the_rows_shows_the_banner() {
     rig.sink.full.set(true);
     rig.ui.invoke_queue_scrolled(800, 8);
     assert!(rig.data().banner);
+}
+
+#[test]
+fn a_slow_queue_says_so_while_it_is_asked_again_and_comes() {
+    let rig = Rig::new();
+    let second = std::time::Duration::from_secs(1);
+    rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
+    let (first, _) = rig.fresh()[0].clone();
+    crate::render::advance_clock(second * 2);
+    assert!(!rig.data().slow);
+    rig.reply(first, Err(LmsFailure::TimedOut));
+    let (again, _) = rig.fresh()[0].clone();
+    assert_eq!(rig.data().state, QueueState::Loading);
+    crate::render::advance_clock(second * 2);
+    assert!(rig.data().slow);
+    assert_eq!(rig.data().state_sub, "The server is slow to answer");
+    rig.reply(again, Err(LmsFailure::TimedOut));
+    assert!(rig.data().slow, "the wait goes on");
+    rig.settle(6, None);
+    let data = rig.data();
+    assert_eq!(data.state, QueueState::Ready);
+    assert!(!data.slow);
+    assert_eq!(data.state_sub, "");
+}
+
+#[test]
+fn a_queue_left_before_it_came_is_taken_back() {
+    let rig = Rig::new();
+    let open = || {
+        rig.ui.invoke_choose(Page::Queue);
+        rig.ui.invoke_end_slide();
+        UiCommand::Drop(rig.fresh()[0].0)
+    };
+    let leave = || {
+        rig.ui.invoke_choose(Page::Clock);
+        rig.ui.invoke_end_slide();
+    };
+    let drop = open();
+    leave();
+    assert!(rig.sink.sent.borrow().contains(&drop));
+    crate::render::advance_clock(std::time::Duration::from_secs(4));
+    assert!(!rig.data().slow, "nobody waits any more");
+
+    let drop = open();
+    rig.sink.full.set(true);
+    leave();
+    assert!(!rig.sink.sent.borrow().contains(&drop));
+}
+
+#[test]
+fn a_tap_takes_back_the_page_being_read() {
+    let rig = Rig::new();
+    rig.open(0, 1000);
+    rig.ui.invoke_queue_scrolled(150, 8);
+    let (page, _) = rig.fresh()[0].clone();
+    rig.ui.invoke_queue_play(2);
+    assert!(rig.sink.sent.borrow().contains(&UiCommand::Drop(page)));
 }
 
 #[test]

@@ -103,7 +103,7 @@ task file goes to `archive/tasks/`.
 | [SQ-133](tasks/SQ-133.md) | Mockup round 11: settings of the device, night, standby, date and time, About | merged (PR #105) | SQ-84, SQ-93, SQ-120 | ui-designer | the human's choices | ⏸ | human: author name of About, scan of its QR code (point A1 of `docs/design/ui/round-11.html`) |
 | [SQ-135](tasks/SQ-135.md) | Image: Melosik's logo at boot, and a backlight that fades in | merged (PR #103) | SQ-119, SQ-127, SQ-129 | implementer | reviewer, embedded-reviewer | ⏸ | human: logo and rise of the light at a cold start (`scratch/SQ-135/notes.md`) |
 | [SQ-132](tasks/SQ-132.md) | UI: the spinners turn | merged (PR #106) | SQ-128 | implementer-light | reviewer, ui-reviewer | ⏸ | human: a spinner turns and the page stays smooth (`scratch/SQ-132/notes.md`) |
-| [SQ-131](tasks/SQ-131.md) | The menu of an item opens at once, a slow LMS no longer empties the lists | sq-131-item-menu | SQ-125, SQ-132 | implementer | reviewer, ui-reviewer | 📋 | before SQ-121, same files; never `trackinfo` on the human's server |
+| [SQ-131](tasks/SQ-131.md) | The menu of an item opens at once, a slow LMS no longer empties the lists | merged (PR #120) | SQ-125, SQ-132 | implementer | reviewer, ui-reviewer | ⏸ | human: sheet, one touch on "More…" and the slow line on the board (`scratch/SQ-131/notes.md`) |
 | [SQ-137](tasks/SQ-137.md) | The app knows the state of its battery, and tells its UI | merged (PR #108) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: states of the battery on the board, with loud music too (`scratch/SQ-137/notes.md`) |
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
@@ -111,6 +111,11 @@ task file goes to `archive/tasks/`.
 | [SQ-156](tasks/SQ-156.md) | Rear cap: a rounded edge that prints flat, without supports | merged (PR #121) | — | hw-designer | hw-reviewer | ⏸ | human: judge `scratch/SQ-156/capot-avant-apres.png`, print `scratch/SQ-111/print-1/4-capot-arriere-v2.3mf` flat without supports, look at the edge and at the joint |
 | [SQ-154](tasks/SQ-154.md) | The bridge drives no line into an amp that has no supply | merged (PR #118) | - | implementer | embedded-reviewer, reviewer | ⏸ | human: bench protocol "Supplies in any order" of `src/bridge/README.md`, with the amp (`scratch/SQ-154/notes.md`) |
 | [SQ-118](tasks/SQ-118.md) | The drawer, from the measurements of its parts | merged (PR #115) | SQ-116 | hw-designer | hw-reviewer | ⏸ | human: buy the M2.5 screws, dry fit then assembly (`scratch/SQ-118/montage-tiroir.md`); depth of the passive radiator |
+| [SQ-160](tasks/SQ-160.md) | Tools: the PC verifies a PR, GitHub accepts its result (P-13) | merged (PR #125) | — | implementer | reviewer, security-auditor | ⏸ | runs 7 and 8 of `scratch/SQ-160/runs.md` on the next pull request |
+| [SQ-157](tasks/SQ-157.md) | Buttons and encoder on the RP2040 bridge | merged (PR #123) | SQ-154 | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: tell the reference of the encoder, solder the header (`scratch/SQ-157/header.md`), then the PC protocol and the board protocol (`scratch/SQ-157/notes.md`) |
+| [SQ-144](tasks/SQ-144.md) | The off view, the power key of the menu and the delay in Settings | merged (PR #120) | SQ-143, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: off view by day and at night, key of the menu, delay (`scratch/SQ-144/notes.md`) |
+| [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #120) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
+| [SQ-146](tasks/SQ-146.md) | The user sets the light of the screen and when the night shows | merged (PR #120) | SQ-143 | implementer | reviewer, embedded-reviewer | ⏸ | human: levels and modes on the board, after SQ-147 (`scratch/SQ-146/notes.md`) |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -459,11 +464,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Local alarm, left out of SQ-8 (limits in `software/alarm.md`):
   - the knob does not change the alarm volume during a ring: it still sets the LMS volume,
     its banner hidden under the ring screen;
-    `zone_missing` has no reader and the SPEC has no state for it;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;
-  - zone files in the board image (SQ-4); a zone change reaches the alarm only after about
-    5 min (time zone cache of `jiff`): the settings screen should tell the alarm directly;
   - the fallback beeps are computed on the audio thread: measure the cost on the board;
   - `cargo-mutants` misses: the format dispatch and header arithmetic of `decode_sound` and
     the waveform of `beeps` (`melosik-player/src/sound.rs`, 23), `Scheduler::is_snoozed` and
@@ -991,11 +993,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     reached while the app starts 2 s after the end of the rise, margin to measure on the board;
   - `bin/README.md`: `image_check` and `update_scripts` do not name the backlight checks (needs a
     proposal).
-- Buttons on the SARADC: with nothing wired to header 2 pin 8 the input floats and reads as presses
-  (36 of snooze in 20 s on the bench, some of standby at the start). The night Clock never shows and
-  an alarm would snooze itself. A lead that comes loose in the radio would do the same:
-  - `hardware/controls.md`, "Buttons": say it, with the resistor to fit before any trial at night;
-  - to decide: whether the app ignores a key pressed again and again without a pause.
 - Standby, left out of SQ-134 (reviews in `scratch/SQ-134/`):
   - `UiCommand::Standby` has no screen that sends it yet: the menu key of D-54 will;
   - a power off from another controller ends a snooze: ask the human whether they accept it;
@@ -1039,13 +1036,31 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a player that turns itself off in a paused group takes with it the members whose "Synchronize
     Power" is on;
   - with LMS away, the end of the buffered music is looked for every 5 s only.
+- Off view, left out of SQ-144 (`scratch/SQ-144/pr.md`):
+  - readability at a distance and at night, redraw of the large digits: to judge on the board;
+  - AM/PM on it comes with SQ-150, the battery with SQ-148, the wide layout with SQ-152;
+  - some keys have no name for a screen reader (`ui/components.slint`);
+  - the red line of the next alarm at night has a contrast of about 2.6 to 1: to judge on the board.
+- Time settings, left out of SQ-139 (reviews in `scratch/SQ-139/`):
+  - `Zones.missing` has no reader: SQ-142 shows it or removes it;
+  - a zone changed over SSH is seen at the next reading of the command only;
+  - a switch asked again while a step waits can put the step before the switch-off it needs: the
+    step is then refused and told as failed;
+  - an alarm can still be missed, untold, in the two cases of
+    [software/alarm.md](software/alarm.md#time-and-rtc). The second one may be closed in the code:
+    `fire_due` moves `checked` before the app is told of the change, up to 1 min later when the
+    network set the clock;
+  - a hung clock command is killed, not the children it started (`network on` starts ntpd).
 - Bridge and supplies in any order, left out of SQ-154 (`scratch/SQ-154/pr.md`):
   - "amp first, USB next" stays the rule until the bench protocol is passed; its first step reads
     the level of /ERROR on GP10: under 2.0 V the bridge would stay silent;
   - R4 and R5 feed 1.2 mA each into a dead amp;
   - `i2c-scan` still needs the amp first, for good; so does the jumper wiring;
   - Amp4: whether it answers on I2C without clocks, and a new reference for its standby current;
-  - guards on the bridge code need a change of `bin/lib/mut_json.py`, limited to `src/app`.
+  - guards on the bridge code need a change of `bin/lib/mut_json.py`, limited to `src/app`;
+  - the "1.1 s" of the README for the jumpers and the Amp4 leaves out a refused rate change, 1.3 s;
+  - the bench protocol reads the lines at rest only: their edges at plug-in, in BOOTSEL and at a
+    forced reset, with the amp off, need an oscilloscope.
 - Drawer, left out of SQ-118 (`scratch/SQ-118/pr.md`, `notes.md`):
   - 1.00 mm between the amp and the RP2040-Zero, no margin for the print: to look at in the dry
     fit;
@@ -1075,6 +1090,36 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `bin/README.md` still says of `hw_cad` that overhangs "are reported, not blocking": false for the
     cap;
   - `docs_links` does not check the anchors: two dead ones were found by hand.
+- A slow LMS, left out of SQ-131 (reviews in `scratch/SQ-131/`):
+  - taken by SQ-121: "More…" touched again after the sheet was closed asks LMS a second time, a
+    freeze more; the held "More…" row is hardly dimmed; a new wait started when another list is
+    shown while the first was slow has no test of its own (`BrowseScreen::watch`);
+  - not checked on a real server: whether LMS performs later a command that ran out of time;
+  - smoothness of the slide of the sheet, now at its full height from the start, to judge on the
+    board.
+- Light and night, left out of SQ-146 (`scratch/SQ-146/pr.md`):
+  - `night.bright_lux` 200 is a starting value: to set with the sensor fitted, as well as the level
+    of a page touched in the dark (8 % here, the least the panel lights at);
+  - with `light_sensor.in_settings = false` the mode may be "room" while "room" is not offered:
+    SQ-147 has to show something;
+  - the cap for a low battery goes in `Night::page_level` (SQ-148);
+  - `update_scripts`: "a deaf app is not killed 10 s after TERM" measures a duration and failed once
+    on a loaded computer.
+- Screen tests, left out of SQ-159: the guard on the list of sizes compares indices, not names
+  (`every_scene_at_480x480` would run another size after a reorder of `SIZES`, green): give the
+  width and the height to the macro (`melosik-ui/src/lib.rs`).
+- Buttons and encoder on the bridge, left out of SQ-157:
+  - an encoder with 24 pulses gives two steps per detent: `STEPS_PER_DETENT` to change;
+  - snooze contacts are rated for 1 mA at least, the pull-ups give 41 to 66 uA: judge on the bench;
+  - to measure at the first assembly: housing of the lead, height of the header, insulation of the
+    wires, room for the fingers under the bridge.
+- Verification on the PC, left out of SQ-160 (reviews in `scratch/SQ-160/`):
+  - `sq_bench_needed` (`bin/verify`, `bin/lib/bench_rule.sh`) judges HEAD, not the commit verified:
+    give it the SHA;
+  - `bin/README.md` does not name the stubs of `taskset` and `renice` of the contract test, and
+    `bin/lib/test_verify.sh` does not check that `renice` is left alone on a small machine;
+  - CLAUDE.md says "a PR with a green CI (D-32)": now "with a green `merge-gate` (D-32, D-58)",
+    to propose with P-14.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

@@ -23,15 +23,14 @@ No part has been tried with the others yet. Whatever no manufacturer publishes i
           │                                                │
           │                                     ┌──────────┴───────────┐
           │                                     │ RP2040 bridge        │
-          │                                     │ USB audio to I2S     │
-          │                                     └──────────────────────┘
-          │                                                ▲ USB (audio + 5 V)
+          │                                     │ USB audio to I2S     │◀── PEC11R encoder (A, B, click)
+          │                                     │ USB keys, knob       │◀── snooze pad (2 × D2F-01F)
+          │                                     └──────────────────────┘◀── standby (B3F-4055)
+          │                                                ▲ USB (audio, keys, 5 V)
           ▼                                                │
  ┌──────────────────────────────────────────────────────────┴──┐
  │ Luckfox Pico Ultra W (RV1106G3), Ethernet, Wi-Fi 6, eMMC    │
  │  ├─ 40-pin RGB ribbon ──▶ LF40-720720-ARK screen + GT911    │
- │  ├─ GPIO ◀── PEC11R encoder (A, B, click)                   │
- │  ├─ GPIO ◀── snooze pad (2 × D2F-01F), standby (B3F-4055)   │
  │  ├─ I2C ◀── light sensor (BH1750), INA219 gauge             │
  │  └─ backed-up RTC (coin cell or supercap: to be checked)    │
  └─────────────────────────────────────────────────────────────┘
@@ -42,7 +41,8 @@ the screen. The RGB screen takes the I2S0 pins of the Pico Ultra W
 ([cpu-display.md](cpu-display.md#audio-output)), so the audio leaves the board over USB: an
 RP2040 seen as a standard USB sound card drives the amp in I2S and configures it over I2C
 (D-30). The bridge is powered from the USB port; the amp keeps its own supply and gets no 5 V
-from the bridge. Wiring and open points: [audio.md](audio.md#usb-to-i2s-bridge). Board that
+from the bridge. The buttons and the encoder plug onto the same board, which the Luckfox sees as a
+keyboard too: [controls.md](controls.md#pins). Wiring and open points: [audio.md](audio.md#usb-to-i2s-bridge). Board that
 replaces the wires, built by hand, no PCB: [hw/bridge-board](../../hw/bridge-board/README.md).
 
 ## Files

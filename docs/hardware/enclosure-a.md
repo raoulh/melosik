@@ -109,6 +109,22 @@ The soldered USB link is measured on the solids too, with the sizes of
 
 The first five have little margin and the cable is flexible: its real path is checked on the dry fit.
 
+Plug of the buttons and of the encoder on the bridge board, and its wires, checked on the 3D model, drawer in:
+
+| Between | Clearance (mm) |
+|---|---|
+| Plug / USB cable | 2.31 |
+| Plug / drawer | 5.30 |
+| Plug / screen ribbon | 13.50 |
+| Wires / Luckfox | 2.03 |
+| Wires / drawer | 3.00 |
+| Wires / screws of the snooze circuit, the circuit itself | 3.08 / 4.49 |
+| Wires / screen ribbon | 5.47 |
+| Wires / body | 8.70 |
+
+They hold for the wires on [their path](#wires-of-the-buttons-and-of-the-encoder), not elsewhere: further left,
+they come under the screws of the snooze circuit.
+
 Standby cap, feet and way out of the amp, checked on the 3D model:
 
 | Between | Clearance (mm) |
@@ -146,11 +162,12 @@ at the position where it is plugged, and that the cap covers no slot of the draw
 the soldered USB cable of the bridge, from its joints to its plug. It presses the standby cap to the end
 of its travel, takes the amp out of the drawer with the bridge board on its header and the two supply
 wires laid along the left wall, and compares the air that passes between the feet with the slots of
-the floor. On that way out the bridge board passes under the heads of the three screws of the Luckfox,
-and a fourth one would stop it. It does not see the other wires, the other plugged connectors, the
-barrel jack of the amp, the strength of the prints, nor the grip of the clamp of the 12.6 V jack. The
-UPS module leaves with the amp in place: 5 mm forward out of its slit, its front edge raised by about
-1.5 mm, then forward.
+the floor. It keeps the room of the wires of the buttons and of the encoder, checks that their plug is outside
+the body with the drawer out, and that they reach it. On that way out the bridge board passes under
+the heads of the three screws of the Luckfox, and a fourth one would stop it. It does not see the
+other wires, the other plugged connectors, the barrel jack of the amp, the strength of the prints,
+nor the grip of the clamp of the 12.6 V jack. The UPS module leaves with the amp in place: 5 mm
+forward out of its slit, its front edge raised by about 1.5 mm, then forward.
 
 ## Wiring
 
@@ -172,10 +189,12 @@ UPS module leaves with the amp in place: 5 mm forward out of its slit, its front
   and the amp.
 - 12.6 V jack and switch of the UPS module: on the drawer plate, on their 15 cm cables. The cable of
   the switch goes back to the module by a 16 × 14 mm opening in the right wall of the drawer.
-- **Wires between the body and the drawer** (snooze, standby, encoder, light sensor, speaker, Wi-Fi
-  antenna): each needs its path with the drawer in, plus 60 mm free, to be plugged with the drawer
-  pulled out by 56 mm. Glue or tie them beyond these 60 mm, and keep the spare length above the
-  Luckfox or beside the trays. Their paths are not modelled.
+- Buttons and encoder: one plug on the bridge board, plugged with the drawer **fully out**:
+  [their wires](#wires-of-the-buttons-and-of-the-encoder).
+- **Other wires between the body and the drawer** (light sensor, speaker, Wi-Fi antenna): each
+  needs its path with the drawer in, plus 60 mm free, to be plugged with the drawer pulled out by
+  56 mm. Glue or tie them beyond these 60 mm, and keep the spare length above the Luckfox or beside
+  the trays. Their paths are not modelled.
 - Wi-Fi antenna (IPEX): glued against the right wall, its last 60 mm left free.
 - Speaker: its two wires are the only thing that crosses the chamber, by a Ø5 hole sealed afterwards.
   They go to the **speaker output of the AMP Pro**, on the lower tray: the same green 6-pin screw terminal
@@ -185,6 +204,37 @@ UPS module leaves with the amp in place: 5 mm forward out of its slit, its front
   lead from the amp comes back to the rear opening.
 
 The temperature inside at full power is to be measured on the assembled radio.
+
+## Wires of the buttons and of the encoder
+
+Six wires end in one 1×6 plug, on header J2 of the
+[bridge board](../../hw/bridge-board/README.md#j2-buttons-and-encoder): its order, its GND mark and the
+signals are in [controls.md](controls.md#pins). The header stands on the board, pins up, in front of tray 2,
+on the right.
+
+The plug goes in and out **with the drawer fully out**: it is then 30 mm behind the body. At 56 mm, where the
+ribbon and the speaker are plugged, it is still inside, behind the Luckfox, out of reach.
+
+| Wire | Soldered on | Straight line at most, drawer 112 mm out (mm) | Cut at (cm) |
+|---|---|---|---|
+| Encoder A, B, click, GND | encoder | 92 | 25 |
+| Snooze | snooze circuit | 154 | 25 |
+| Standby | standby circuit | 86 | 25 |
+| GND bridges, encoder to standby and to snooze | in the top | | 10 each |
+
+Six equal wires are the simplest: trim them at the top, once the plug has been tried with the drawer out.
+
+**Path**: from the plug straight up in front of tray 2, then to the rear above the Luckfox, **right of the
+snooze circuit**, X 184 to 200, and about 8 mm above the Luckfox. The model keeps this room free, up to Z 108.5
+and Y 108.
+- Tie the six wires together, and fix the bundle under the top so that it comes down at X 190, not
+  under the snooze circuit: its four screw heads hang there, and a wire could be pinched.
+- The spare length stays in that room, in a flat loop. Not in front of the plug, not on the ribbon, not on the
+  top edge of the right wall of the drawer.
+- Keep them right of the USB cable of the bridge, away from the speaker wires.
+
+Nothing here has been tried on the parts: look at the path through the rear opening at the first closing,
+before the rear cap goes on.
 
 ## Wires and fuse of the amp
 
@@ -390,6 +440,9 @@ clamp.
 5. **Face** on the body, speaker ring on its magnets. The clamp from the rear opening: two upper
    screws straight, two lower ones with a ball-ended key, 9° off.
 6. **Light sensor** from the rear into its two grooves, a dot of glue.
+
+   Before steps 7 and 8, on the bench: solder [their wires](#wires-of-the-buttons-and-of-the-encoder) on the
+   standby and snooze circuits and on the encoder, and try them on the bridge board.
 7. **Standby** cap from below, its flange inside, then its circuit, 2 screws from below; then snooze pad,
    stop and circuit, 4 screws from below.
 8. **Encoder** from below, its nut on the floor of the dish, then the knob.
@@ -418,6 +471,9 @@ clamp.
      lead](#wires-and-fuse-of-the-amp) in the hand, plugged nowhere.
    - Tie the fuse holder on its base and through the two slots, lay the two wires on their route.
    - Checks 3, 4 and 5: the lead goes on BAT at check 3, not before.
+   - Header J2 is on the bridge board by now, its six wires soldered and
+     [checked with an ohmmeter](../../hw/bridge-board/README.md#test-before-plugging-the-amp): no short between
+     neighbours. The buttons and the encoder, plugged on it on the bench, have answered.
    - Plug the bridge board on the header of the amp, outside the drawer, then check 6: the marking to read is
      under the board of the amp.
 
@@ -480,6 +536,10 @@ clamp.
    - It goes back as in the list above, then the checks of power.md start again at step 3.
 10. **Plug the ribbon and the wires, then close the drawer.** The ribbon is already on the adapter of
     the screen.
+    - The drawer behind the body, on a support at its height, **fully out**, mains adapter unplugged, switch
+      off. Plug the buttons and the encoder on the bridge board, the GND mark on the side of the USB cable. A finger
+      under the board holds it: only its header on the amp does. Lay the wires on
+      [their path](#wires-of-the-buttons-and-of-the-encoder).
     - Slide the drawer in and stop **56 mm before the end**. The ribbon connector of the Luckfox then
       sits in the rear opening: 14 of its 21 mm are past the edge of the body, with 20 mm free above.
     - Mains adapter unplugged, switch off, DC volts between pins 1 and 2 of the green terminal: under 1 V.
@@ -491,7 +551,8 @@ clamp.
       the amp. Then the 4 screws.
     - To remove it: mains adapter unplugged, switch off, rear cap, 4 screws, pull the drawer out by 56 mm and
       no further, the ribbon has 1 mm left. DC volts between pins 1 and 2 of the green terminal: under 1 V.
-      Only then unscrew the speaker wires, unplug the rest and pull it out.
+      Only then unscrew the speaker wires, unplug the ribbon and the rest, and pull it out **gently**: the
+      buttons and the encoder are still plugged. Unplug them with the drawer out, a finger under the board.
 11. Plinth from below, 4 screws, then the feet. Rear cap last.
 
 The screen and the face come out only once the top controls are out. The tool room was checked with an
@@ -578,6 +639,8 @@ Parameters are in `hw/cad/params.py`.
 | UPS module, pushed into the slit of the plate | lies flat on its rails, its two front holes over those of the floor; 3.9 mm between its rear edge and the cap |
 | Switch, rear cap off | a finger reaches it, 10 mm between its axis and the wall of the body |
 | Drawer stopped 56 mm before the end | the ribbon reaches its connector without pulling, fingers close the latch |
+| Plug of the buttons and of the encoder, drawer fully out | goes on with a finger under the bridge board, the wires do not pull |
+| Wires of the buttons, drawer in, seen from the rear opening | right of the snooze circuit, above the Luckfox; none under a screw head, none on the edge of the drawer |
 | Radiator pushed by hand to 9 mm, both ways | touches nothing, 1.50 mm left to the rear cap |
 | Speaker cone pushed out 4 mm | stays inside the ring |
 | Snooze pad pressed at its centre and at both ends | both switches click before the stop |
@@ -644,6 +707,9 @@ wires of the amp (1.05 mm each), the standby circuit beside the body (1.06 mm).
   holes; rest position of the cone.
 - **Radiator**: real depth, height of its surround at rest.
 - **Gasket** once tightened, on the speaker and on the radiator (1.5 mm assumed).
+- **Plug of the buttons and of the encoder**: its housing (14.2 mm long and 5 mm thick taken, TE 926475-6; the
+  one in hand may be thicker), the height of its header (2.54 + 6.1 mm taken), the insulation of the wires
+  (Ø1.5 mm taken), the room for a finger under the bridge board.
 - **Controls**: height of the D2F and B3F once soldered, total travel of the B3F (not published, 1.0 mm
   taken), depth of the recess of the knob over the encoder nut and of its bore.
 - **Feet**: height, 5 mm taken. The [vendor page](bom.md#screws-inserts-and-small-hardware) gives 5 and 6 mm;
@@ -742,7 +808,8 @@ leave the enclosure. Its four pads are used from below instead, and the plate cl
 3. The cable comes forward under the Luckfox, is tied to tray 2, then goes round the loop of the screen
    ribbon and down in front of the amp and of the bridge board.
 4. It ends in the USB-C of the RP2040-Zero, by a normal plug: the bridge can be unplugged, and
-   flashed from a computer.
+   flashed from a computer. Unplug the buttons from J2 first: once flashed, they are the power and
+   sleep keys of that computer ([bridge README](../../src/bridge/README.md#buttons-and-encoder)).
 
 - **Tie**: an eyelet beside the slot, in the thickness of tray 2, for a cable tie of 2.5 × 1.3 mm at
   most. The tie takes the pull, not the pads. The pins pass 1.2 to 1.9 mm under the board (STEP of the

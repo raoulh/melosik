@@ -3,10 +3,12 @@
 
 use melosik_core::{
     ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest,
-    MENU_PAGE, NowPlaying, QueuePage, Shuffle, Ticket, Tickets, Track, UiCommand, UiUpdate,
+    MENU_PAGE, NowPlaying, QueuePage, QueueSpot, Shuffle, Ticket, Tickets, Track, UiCommand,
+    UiUpdate,
 };
 
 pub use crate::browse::Status;
+use crate::browse::{RETRIES, too_slow};
 use crate::queue::held::Held;
 pub use crate::queue::held::HeldChange;
 use crate::window::{FIRST_WINDOW, Paged};
@@ -102,7 +104,10 @@ struct Sent {
 
 /// Whether LMS may have performed the command: a request that timed out may have been.
 fn taken(result: &Result<LmsReply, LmsFailure>) -> bool {
-    matches!(result, Ok(_) | Err(LmsFailure::Failed(_)))
+    matches!(
+        result,
+        Ok(_) | Err(LmsFailure::Failed(_) | LmsFailure::TimedOut)
+    )
 }
 
 /// How far the queue is followed.
@@ -121,11 +126,17 @@ pub struct Queue {
     tickets: Tickets,
     /// The latest request on the lane, the only answer read.
     pending: Option<(Ticket, Want)>,
+    /// A page nobody waits for any more, which may not have left yet.
+    left: Option<Ticket>,
+    /// How many times the page the server was too slow to give was asked again by itself.
+    retries: u32,
     role: Role,
     network_up: bool,
     rows: Paged<Track>,
     failure: Option<LmsFailure>,
     current: Option<u32>,
+    /// False when paused or stopped.
+    playing: bool,
     /// The playlist as the player state or a page last gave it: its timestamp and its length.
     stamp: (Option<f64>, u32),
     /// The server has given its stamp.
@@ -161,11 +172,14 @@ impl Queue {
         Self {
             tickets: Tickets::new(Lane::Queue),
             pending: None,
+            left: None,
+            retries: 0,
             role: Role::Away,
             network_up: true,
             rows: Paged::bounded(),
             failure: None,
             current: None,
+            playing: false,
             stamp: (None, 0),
             known: false,
             ahead: false,
@@ -217,7 +231,7 @@ impl Queue {
         if self.role == Role::Away {
             self.generation += 1;
         }
-        self.failure = None;
+        self.retry();
         self.outcome = None;
         self.role = role;
         self.window_at_current();
@@ -240,9 +254,10 @@ impl Queue {
 
     /// Not the waits: they hold for the indexes known elsewhere too.
     fn forget(&mut self) {
+        self.abandon();
         self.pending = None;
         self.outcome = None;
-        self.failure = None;
+        self.retry();
         self.release();
         self.rows = Paged::bounded();
     }
@@ -280,6 +295,8 @@ impl Queue {
         let current = np.index.filter(|i| *i < np.tracks);
         let moved = current != self.current;
         self.current = current;
+        let playing = QueueSpot::of(np).playing;
+        let replayed = std::mem::replace(&mut self.playing, playing) != playing;
         let changed = self.restamp(stamp);
         if changed {
             self.one_took_effect(np.shuffle);
@@ -294,16 +311,21 @@ impl Queue {
             self.window_at_current();
         }
         if !changed {
-            if !moved {
-                return Change::None;
-            }
-            if self.held.as_ref().is_some_and(|held| !held.searching()) {
+            if (moved || replayed) && self.held.as_ref().is_some_and(|held| !held.searching()) {
                 self.held_change = Some(HeldChange::Marked);
             }
-            return Change::Mark;
+            return if moved { Change::Mark } else { Change::None };
         }
         self.reload(np.tracks);
         Change::Reload
+    }
+
+    /// What the menu of a track depends on.
+    pub fn spot(&self) -> QueueSpot {
+        QueueSpot {
+            current: self.current.unwrap_or(0),
+            playing: self.playing,
+        }
     }
 
     fn restamp(&mut self, stamp: (Option<f64>, u32)) -> bool {
@@ -341,15 +363,13 @@ impl Queue {
     /// The rows shown are those of an older playlist: they are read again.
     fn reload(&mut self, total: u32) {
         // A page in flight was read from the old playlist; a tap in flight still counts.
-        if matches!(self.pending, Some((_, Want::Page(_)))) {
-            self.pending = None;
-        }
+        self.abandon();
         // While loading, the first page asked again gives the total.
         if self.rows.total().is_some() {
             self.rows.clear();
             self.rows.set_total(total);
         }
-        self.failure = None;
+        self.retry();
         self.generation += 1;
         if let Some(held) = &mut self.held {
             let change = held.queue_changed(total);
@@ -613,7 +633,21 @@ impl Queue {
         Some(self.send(want, action))
     }
 
+    /// A command is never taken back: only a page can be asked again.
+    fn abandon(&mut self) {
+        if let Some((ticket, Want::Page(_))) = self.pending {
+            self.pending = None;
+            self.left = Some(ticket);
+        }
+    }
+
+    /// Takes back the page nobody waits for any more, unless it left already.
+    pub fn take_left(&mut self) -> Option<UiCommand> {
+        self.left.take().map(UiCommand::Drop)
+    }
+
     fn send(&mut self, want: Want, action: LmsAction) -> UiCommand {
+        self.abandon();
         let ticket = self.tickets.issue();
         self.pending = Some((ticket, want));
         UiCommand::Lms(LmsRequest { ticket, action })
@@ -634,6 +668,7 @@ impl Queue {
     /// Asks again what failed.
     pub fn retry(&mut self) {
         self.failure = None;
+        self.retries = 0;
     }
 
     /// Returns whether the update changes the screen; the player state goes to
@@ -685,7 +720,7 @@ impl Queue {
     }
 
     fn page(&mut self, index: u32, page: QueuePage) {
-        self.failure = None;
+        self.retry();
         // The first page may come before the player state, which then says the same playlist.
         let known = self.known;
         // An empty playlist has no timestamp.
@@ -729,6 +764,10 @@ impl Queue {
         // The server's text stays in the log: the screen shows catalogue strings only.
         tracing::warn!(?want, %failure, "queue request failed");
         match want {
+            // Ahead, nobody waits for it: a server that is slow is not asked more.
+            Want::Page(_) if self.shown() && too_slow(&failure) && self.retries < RETRIES => {
+                self.retries += 1;
+            }
             Want::Page(_) => {
                 self.failure = Some(failure);
                 if self.held.as_ref().is_some_and(Held::searching) {
@@ -738,6 +777,11 @@ impl Queue {
             Want::Play(_) => self.outcome = Some(Outcome::Failed(failure)),
             _ => self.outcome = Some(Outcome::EditFailed(failure)),
         }
+    }
+
+    /// Whether the page shown has nothing yet and asks for it.
+    pub fn waits(&self) -> bool {
+        self.network_up && self.shown() && self.status() == Status::Loading
     }
 
     pub fn status(&self) -> Status {

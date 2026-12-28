@@ -1,8 +1,7 @@
 # Enclosure A board, installed as /etc/melosik/melosik.toml.
-# The audio output and mixer, the rotation, the gauge current sign and the knob steps per notch
-# are expected values, not yet checked on the board. The input and sensor names come from the
-# board device tree; pins and wiring: docs/hardware/controls.md. docs/hardware/audio.md says
-# where the [eq] values come from.
+# The audio output and mixer, the rotation and the gauge current sign are expected values, not yet
+# checked on the board. The sensor names come from the board device tree; pins and wiring:
+# docs/hardware/controls.md. docs/hardware/audio.md says where the [eq] values come from.
 version = 1
 
 [player]
@@ -42,6 +41,8 @@ rotation = 0
 
 [backlight]
 path = "/sys/class/backlight/backlight"
+# The panel stays black under this.
+min_percent = 8
 
 [light_sensor]
 path = "/run/sensors/light"     # BH1750, linked by a udev rule: iio:deviceN follows probe order
@@ -51,6 +52,7 @@ path = "/run/sensors/light"     # BH1750, linked by a udev rule: iio:deviceN fol
 [night]
 dark_lux = 2.0
 light_lux = 6.0
+bright_lux = 200.0
 max_percent = 20
 
 [battery]
@@ -68,29 +70,26 @@ device = "/dev/rtc0"
 wpa_socket = "/run/wpa_supplicant/wlan0"
 wired = "eth0"
 
-# The three buttons are adc-keys nodes on the two SARADC inputs; the knob is read on GPIO1_B0
-# and GPIO1_B1, offsets 8 and 9 of the chip labelled gpio1.
+# The bridge reads the buttons and the encoder, and sends one step per detent. The kernel names
+# its input device after the USB manufacturer and product strings of the firmware.
 [inputs.snooze]
 source = "evdev"
-device_name = "panel-keys"
+device_name = "Melosik Melosik USB-I2S bridge"
 code = "KEY_SLEEP"
 
 [inputs.standby]
 source = "evdev"
-device_name = "panel-keys"
+device_name = "Melosik Melosik USB-I2S bridge"
 code = "KEY_POWER"
 
 [inputs.knob]
-source = "gpio"
-chip = "gpio1"
-line_a = 8
-line_b = 9
-active_low = true
-steps_per_notch = 2             # 12 pulses over 24 detents
+source = "evdev"
+device_name = "Melosik Melosik USB-I2S bridge"
+axis = "REL_DIAL"
 
 [inputs.knob_button]
 source = "evdev"
-device_name = "knob-keys"
+device_name = "Melosik Melosik USB-I2S bridge"
 code = "KEY_PLAYPAUSE"
 
 [paths]
@@ -103,4 +102,5 @@ level = "info"
 
 [system]
 healthy_command = ["/usr/bin/rauc", "status", "mark-good"]
+clock_command = ["/usr/libexec/melosik/clock"]
 version_file = "/etc/melosik/version"

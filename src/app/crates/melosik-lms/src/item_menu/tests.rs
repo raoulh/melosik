@@ -1,4 +1,4 @@
-use melosik_core::{ActionKind, INPUT, MenuPage};
+use melosik_core::{ActionKind, INPUT, MenuPage, QueueSpot};
 use serde_json::json;
 
 use super::*;
@@ -579,4 +579,127 @@ fn a_long_refusal_is_cut_on_a_character() {
         item_menu_from_slimbrowse(&json!({"networkerror": why}), None),
         Err(ModelError::Refused(why.chars().take(200).collect()))
     );
+}
+
+/// Each action, without the parameters that only name the menu a row comes from.
+fn bare(menu: &ItemMenu) -> Vec<(KnownAction, String)> {
+    let of = |action| {
+        let mut command = menu.known(action)?.clone();
+        command.params.retain(|(k, v)| {
+            !v.is_empty() && !matches!(&k[..], "menu" | "mode" | "isContextMenu" | "item_id")
+        });
+        Some((action, line(&command)))
+    };
+    let all = [Play, PlayNext, AddToEnd, Remove];
+    all.into_iter().filter_map(of).collect()
+}
+
+#[test]
+fn the_actions_known_from_a_row_are_those_of_its_menu() {
+    for (page, row, menu) in [
+        (
+            recorded!("browse_albums"),
+            "Bench Album",
+            recorded!("item_menu_album"),
+        ),
+        (
+            recorded!("browse_tracks"),
+            "Track 1 ",
+            recorded!("item_menu_track"),
+        ),
+        (
+            recorded!("browse_playlist_tracks"),
+            "Première lueur",
+            recorded!("item_menu_track"),
+        ),
+        (
+            recorded!("browse_playlists"),
+            "Morning mix",
+            recorded!("item_menu_playlist"),
+        ),
+        (
+            recorded!("browse_favorites"),
+            "Radio Été",
+            recorded!("item_menu_radio"),
+        ),
+        (
+            recorded!("favorites_track"),
+            "Clicks",
+            recorded!("item_menu_favorite"),
+        ),
+    ] {
+        let page = menu_from_slimbrowse(&page, 0).unwrap();
+        let known = page
+            .items
+            .iter()
+            .find(|i| i.text.contains(row))
+            .unwrap_or_else(|| panic!("{row} in {page:?}"))
+            .known_menu()
+            .unwrap();
+        // A playlist adds the address of the track, which LMS ignores beside its id.
+        let mine: Vec<_> = bare(&known)
+            .into_iter()
+            .map(|(k, l)| (k, l.split(" url:").next().unwrap_or_default().to_owned()))
+            .collect();
+        assert_eq!(mine, bare(&decode(&menu)), "{row}");
+        assert_eq!(
+            known.known(Play).unwrap().next_window.as_deref(),
+            Some("nowPlaying")
+        );
+    }
+}
+
+#[test]
+fn a_file_of_a_folder_is_acted_on_by_the_base_of_its_page() {
+    let page = menu_from_slimbrowse(&recorded!("browse_folder_mixed"), 0).unwrap();
+    let folder = page.items[0].known_menu().unwrap();
+    assert!(
+        line(folder.known(PlayNext).unwrap()).starts_with("playlistcontrol cmd:insert folder_id:")
+    );
+    let file = page.items[1].known_menu().unwrap();
+    let args = |verb: &str| {
+        format!(
+            "browselibrary playlist {verb} isContextMenu:1 item_id:1.1 \
+             menu:browselibrary mode:bmf"
+        )
+    };
+    assert_eq!(
+        known(&file),
+        [
+            (Play, args("play")),
+            (PlayNext, args("insert")),
+            (AddToEnd, args("add")),
+        ]
+    );
+}
+
+#[test]
+fn a_folder_of_favorites_and_a_source_of_radios_have_no_known_actions() {
+    let favorites = menu_from_slimbrowse(&recorded!("browse_favorites"), 0).unwrap();
+    assert_eq!(favorites.items[2].text, "Stations");
+    assert_eq!(favorites.items[2].known_menu(), None);
+    let radios = menu_from_slimbrowse(&recorded!("radios"), 0).unwrap();
+    assert_eq!(radios.items[0].known_menu(), None);
+}
+
+#[test]
+fn the_actions_known_in_the_queue_are_those_of_its_menu() {
+    for (result, index, playing) in [
+        (recorded!("item_menu_queue_first"), 0, true),
+        (recorded!("item_menu_queue_current"), 1, true),
+        (recorded!("item_menu_queue_last"), 3, true),
+        (recorded!("item_menu_queue_remote_first"), 0, false),
+        (recorded!("item_menu_queue_remote_current"), 1, false),
+        (recorded!("item_menu_queue_remote_last"), 2, false),
+    ] {
+        let spot = QueueSpot {
+            current: 1,
+            playing,
+        };
+        assert_eq!(
+            bare(&ItemMenu::queued(index, spot)),
+            bare(&decode_at(&result, index)),
+            "{index}"
+        );
+    }
 }

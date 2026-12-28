@@ -5,7 +5,7 @@ use slint::{Image, Model as _, ModelRc, VecModel};
 use super::{Art, Scene, connected, long_track, model, now, scene, track, waveform};
 use crate::text::Lang;
 use crate::transition::blend;
-use crate::{AppWindow, CoverPixels, CoverSides, Page, art};
+use crate::{AppWindow, CoverSides, Page};
 
 /// A frame between two tracks, set over the final state of the model.
 #[derive(Clone, Copy)]
@@ -20,11 +20,7 @@ impl Midway {
     pub(crate) fn show(self, ui: &AppWindow, sides: CoverSides) {
         match self {
             Midway::Fade(step, before) => {
-                let before = before
-                    .and_then(|a| {
-                        art::derive(&a.render(600), sides.cover, sides.card, sides.viewport)
-                    })
-                    .map(|set| CoverPixels::from(&set));
+                let before = before.and_then(|a| a.covers(sides));
                 ui.set_had_cover(before.is_some());
                 let from = before.as_ref().map(|set| &set.backdrop);
                 let to = ui.get_backdrop().to_rgb8();

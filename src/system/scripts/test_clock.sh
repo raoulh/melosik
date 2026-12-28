@@ -115,6 +115,12 @@ echo "hwclock $*" >>"$T/events"
 /bin/sleep 20
 : >"$T/lingered"
 END
+# Slow to end, as with a syslogd that does not read: nobody may wait for it.
+stub bin/logger <<'END'
+#!/bin/sh
+echo "$*" >>"$T/logged"
+while [ -e "$T/log-hangs" ]; do /bin/sleep 0.05; done
+END
 # $T/late may hold the number of the pause that ends with ntpd up.
 stub bin/sleep <<'END'
 #!/bin/sh
@@ -439,6 +445,7 @@ flock -n "$t/run/clock.lock" true || fail "set leaves the lock taken"
 events "date -u -s @1800000000" "hwclock -w -u"
 passes "the first time" set 1577836800
 passes "the last time" set 4102444799
+[ ! -e "$t/logged" ] || fail "a good set is logged"
 refused "a time too early" "outside" set 1577836799
 refused "a time too late" "outside" set 4102444800
 refused "a huge time" "bad time" set 99999999999999999999
@@ -459,6 +466,7 @@ events "date -u -s @1800000000"
 rm "$t/date-fails"
 for s in fails hangs; do
 	: >"$t/rtc-$s"
+	: >"$t/log-hangs"
 	clock set 1800000000
 	[ $rc = 0 ] || fail "an RTC that $s: code $rc"
 	[ "$(cat "$t/err")" = "clock: set, but not the RTC" ] || fail "an RTC that $s: message"
@@ -466,6 +474,10 @@ for s in fails hangs; do
 	[ ! -e "$t/lingered" ] || fail "an RTC that $s: waited for"
 	rm "$t/rtc-$s"
 	flock -n "$t/run/clock.lock" true || fail "an RTC that $s keeps the lock"
+	await '[ -s "$t/logged" ]'
+	[ "$(cat "$t/logged")" = "-t melosik-clock -- set, but not the RTC" ] ||
+		fail "an RTC that $s: log"
+	rm "$t/logged" "$t/log-hangs"
 	ok "an RTC that $s"
 done
 

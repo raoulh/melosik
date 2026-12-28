@@ -5,13 +5,18 @@ use std::time::{Duration, SystemTime};
 use jiff::tz::TimeZone;
 use melosik_alarm::{
     AlarmAction, AlarmConfig, AlarmInput, LocalAlarm, MAX_URL, POWER_ECHO, SAME_ALARM, Saved,
-    Scheduler,
+    Scheduler as Device,
 };
 use melosik_core::{SNOOZE_RANGE, ServerAlarm, ServerAlarmState};
 
 use AlarmAction::{Persist, PlayLocal, Ringing, SetRtcWake, StopLocal};
-use AlarmInput::{Boot, Player, PowerAsked, Server, ServerStop, Snooze, Stop, Synced, Tick};
+use AlarmInput::{
+    Boot, ClockSet, Player, PowerAsked, Server, ServerStop, Snooze, Stop, Synced, Tick,
+};
 use ServerAlarmState::{Idle, Snoozed};
+
+mod bench;
+use bench::Scheduler;
 
 const SEC: Duration = Duration::from_secs(1);
 const MIN: Duration = Duration::from_secs(60);
@@ -97,6 +102,10 @@ fn tell_next(
     s.on_input(AlarmInput::ServerAlarm(Some(alarm)), now)
 }
 
+fn ask_power(s: &mut Scheduler, now: SystemTime) {
+    s.on_input(PowerAsked, now);
+}
+
 fn tell_snooze(s: &mut Scheduler, snooze: Duration, now: SystemTime) -> Vec<AlarmAction> {
     let alarm = ServerAlarm {
         snooze: Some(snooze),
@@ -177,7 +186,7 @@ fn a_stop_on_the_server_ends_a_pending_snooze() {
 /// The stream it stops is seen stopped before or after that state.
 fn ring_ended_by_our_power(stream_first: bool) -> Scheduler {
     let mut s = ringing_both();
-    s.on_input(PowerAsked, at(7, 0, 2));
+    ask_power(&mut s, at(7, 0, 2));
     let stream_stops = |s: &mut Scheduler, now| {
         s.on_input(ServerStop, now);
         s.on_input(Player { playing: false }, now);
@@ -228,7 +237,7 @@ fn the_local_sound_already_playing_goes_on_when_our_power_ends_the_alarm_of_the_
     s.on_input(Player { playing: false }, at(7, 0, 5));
     let out = s.on_input(Tick, at(7, 0, 5) + DELAY);
     assert!(out.contains(&PlayLocal { volume: 70 }));
-    s.on_input(PowerAsked, at(7, 0, 36));
+    ask_power(&mut s, at(7, 0, 36));
     let out = tell(&mut s, Idle, at(7, 0, 37));
     assert!(!out.contains(&StopLocal) && s.is_ringing());
 }
@@ -247,12 +256,12 @@ fn music_after_the_ring_kept_from_our_power_holds_the_local_sound_and_its_stop_a
 #[test]
 fn one_power_command_keeps_one_ring_and_only_for_a_moment() {
     let mut s = ringing_both();
-    s.on_input(PowerAsked, at(7, 0, 2));
+    ask_power(&mut s, at(7, 0, 2));
     let out = tell(&mut s, Idle, at(7, 0, 2) + POWER_ECHO);
     assert!(out.contains(&Ringing(false)), "too old");
 
     let mut s = ringing_both();
-    s.on_input(PowerAsked, at(7, 0, 2));
+    ask_power(&mut s, at(7, 0, 2));
     tell(&mut s, Idle, at(7, 0, 3));
     tell(&mut s, ServerAlarmState::Ringing, at(7, 0, 4));
     let out = tell(&mut s, Idle, at(7, 0, 5));
@@ -264,12 +273,12 @@ fn one_power_command_keeps_one_ring_and_only_for_a_moment() {
 fn a_power_command_still_without_an_answer_counts_for_as_long_as_it_may_wait() {
     let answer_limit = 10 * SEC;
     let mut s = ringing_both();
-    s.on_input(PowerAsked, at(7, 0, 2));
+    ask_power(&mut s, at(7, 0, 2));
     tell(&mut s, Idle, at(7, 0, 3) + answer_limit);
     assert!(s.is_ringing());
 
     let mut s = snoozed_both();
-    s.on_input(PowerAsked, at(7, 1, 0));
+    ask_power(&mut s, at(7, 1, 0));
     tell(&mut s, Idle, at(7, 1, 1) + answer_limit);
     assert!(s.is_snoozed());
 }
@@ -286,22 +295,83 @@ fn snoozed_both() -> Scheduler {
 #[test]
 fn a_snooze_outlives_the_end_our_own_power_command_gives_it_on_the_server() {
     let mut s = snoozed_both();
-    s.on_input(PowerAsked, at(7, 1, 0));
+    ask_power(&mut s, at(7, 1, 0));
     tell(&mut s, Idle, at(7, 1, 2));
     assert!(s.is_snoozed());
     let again = at(7, 0, 10) + OURS;
     assert_eq!(next_ring(&mut s, at(7, 1, 2), 10 * MIN), Some(again));
 }
 
+/// The clock set between our power command and the end LMS tells, two seconds later: what it says
+/// at that end.
+const SET_CLOCKS: [(u64, u64, u64); 5] =
+    [(6, 0, 0), (6, 59, 40), (7, 0, 59), (7, 1, 20), (7, 9, 0)];
+
+fn end_on_the_server(s: &mut Scheduler, now: SystemTime) -> Vec<AlarmAction> {
+    let alarm = ServerAlarm {
+        state: Some(Idle),
+        ..ServerAlarm::default()
+    };
+    s.on_input(AlarmInput::ServerAlarm(Some(alarm)), now)
+}
+
+#[test]
+fn a_clock_set_during_a_snooze_does_not_make_a_stop_of_our_own_power_command() {
+    for (h, m, sec) in SET_CLOCKS {
+        let set = at(h, m, sec);
+        let mut s = snoozed_both();
+        ask_power(&mut s, at(7, 1, 0));
+        s.on_input(Tick, at(7, 1, 2));
+        s.jump(ClockSet { by_hand: false }, set);
+        end_on_the_server(&mut s, set);
+        assert!(s.is_snoozed(), "{h}:{m}:{sec}");
+        let again = (at(7, 0, 10) + OURS).min(set + OURS);
+        assert_eq!(next_ring(&mut s, set, 90 * MIN), Some(again));
+    }
+}
+
+#[test]
+fn a_clock_set_during_a_ring_does_not_make_a_stop_of_our_own_power_command() {
+    for (h, m, sec) in SET_CLOCKS {
+        let set = at(h, m, sec);
+        let mut s = ringing_both();
+        ask_power(&mut s, at(7, 1, 0));
+        s.on_input(Tick, at(7, 1, 2));
+        s.jump(ClockSet { by_hand: true }, set);
+        let out = end_on_the_server(&mut s, set);
+        assert!(!out.contains(&Ringing(false)), "{h}:{m}:{sec}");
+        s.on_input(ServerStop, set);
+        s.on_input(Player { playing: false }, set);
+        s.on_input(Tick, set);
+        assert!(s.is_ringing(), "{h}:{m}:{sec}");
+        let local = (0..=60).any(|t| {
+            s.on_input(Tick, set + t * SEC)
+                .contains(&PlayLocal { volume: 70 })
+        });
+        assert!(local, "{h}:{m}:{sec}");
+    }
+}
+
+/// A clock set back onto the moment of the command does not make it recent again.
+#[test]
+fn an_old_power_command_stays_old_whatever_the_clock_says() {
+    let mut s = snoozed_both();
+    ask_power(&mut s, at(7, 1, 0));
+    s.on_input(Tick, at(7, 1, 0) + POWER_ECHO);
+    s.jump(ClockSet { by_hand: true }, at(7, 1, 1));
+    end_on_the_server(&mut s, at(7, 1, 1));
+    assert!(!s.is_snoozed());
+}
+
 #[test]
 fn one_power_command_keeps_one_snooze_and_only_for_a_moment() {
     let mut s = snoozed_both();
-    s.on_input(PowerAsked, at(7, 1, 0));
+    ask_power(&mut s, at(7, 1, 0));
     tell(&mut s, Idle, at(7, 1, 0) + POWER_ECHO);
     assert!(!s.is_snoozed(), "too old");
 
     let mut s = snoozed_both();
-    s.on_input(PowerAsked, at(7, 1, 0));
+    ask_power(&mut s, at(7, 1, 0));
     tell(&mut s, Idle, at(7, 1, 1));
     tell(&mut s, Snoozed, at(7, 1, 2));
     tell(&mut s, Idle, at(7, 1, 3));

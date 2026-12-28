@@ -590,7 +590,12 @@ want='60 melosik-supervise: not ready after 40s, killing
 300 melosik-supervise: rebooting
 300 sync
 300 reboot'
-[ "$got" = "$want" ] || fail "the way to the reboot is wrong"
+# A logger is not waited for: its line and another of the same instant come in either order.
+echo "$got" | sort -n -c -s -k1,1 &&
+	[ "$(echo "$got" | sort)" = "$(echo "$want" | sort)" ] &&
+	[ "$(echo "$got" | sed -n -e '/ feeding stopped$/p' -e '/ sync$/p' -e '/ reboot$/p')" = '300 feeding stopped
+300 sync
+300 reboot' ] || fail "the way to the reboot is wrong"
 ! running "$(cat "$t/run/watchdog.pid")" || fail "the hardware watchdog is still fed"
 echo "ok: a start that cannot be killed reboots the board, no longer fed, synced, not before 300 s of uptime"
 reap_app

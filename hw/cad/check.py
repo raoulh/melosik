@@ -18,6 +18,7 @@ from check_controls import check_controls
 from check_drawer import (check_amp_holes, check_amp_supply, check_button_wires, check_drawer, check_luckfox_nuts,
                           check_ribbon, check_usb_link, check_vendor)
 from check_form import check_form
+from check_ring import check_ring
 from envelopes import ENVELOPES
 from fixings import DRAWER_Y, FLOOR, light_roof
 from front import SPK_AT, hull
@@ -342,6 +343,7 @@ def run(parts, folder):
     check_seats(report, parts, bought)
     check_rear_seats(report, parts, bought)
     check_screws(report, parts)
+    check_ring(report, parts)
     check_grille(report)
     check_feet(report, parts)
     # Drawn at full excursion.

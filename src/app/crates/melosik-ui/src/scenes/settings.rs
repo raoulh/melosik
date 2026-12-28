@@ -298,6 +298,8 @@ pub(super) fn long_settings() -> SettingsData {
         player_sub: "Kitchen".into(),
         volume: "Alarm start volume".into(),
         volume_sub: "35%".into(),
+        clock: "Date and local time".into(),
+        clock_sub: "Europe/Isle of Man · 24 h".into(),
         language: "Interface language".into(),
         language_sub: "English".into(),
         about: "About this alarm clock".into(),

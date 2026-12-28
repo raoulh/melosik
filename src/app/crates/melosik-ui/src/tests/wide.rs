@@ -56,7 +56,7 @@ pub(super) struct Screen {
 }
 
 impl Screen {
-    fn on(scene: scenes::Scene, size: (u32, u32)) -> Self {
+    pub(super) fn on(scene: scenes::Scene, size: (u32, u32)) -> Self {
         let ui = offscreen_window().unwrap();
         show_scene(&ui, &scene, size.0, size.1).unwrap();
         assert!(ui.get_wide(), "{size:?}");
@@ -106,7 +106,7 @@ impl Screen {
         render_capture(&self.ui, w, h).unwrap().pixels
     }
 
-    fn later(&self, by: Duration) -> Vec<Rgb8Pixel> {
+    pub(super) fn later(&self, by: Duration) -> Vec<Rgb8Pixel> {
         let (w, h) = self.size;
         render::render_after(&self.ui, w, h, by).unwrap().pixels
     }
@@ -487,19 +487,11 @@ fn a_track_error_stays_in_the_square_over_what_is_in_the_square() {
 #[test]
 fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
     for size in WIDE {
-        for (name, page, menu) in [
-            ("settings", Page::Settings, false),
-            ("menu", Page::NowPlaying, true),
-            // Over the wide Clock, whose cards reach into the margin.
-            ("menu-clock", Page::Clock, true),
-        ] {
+        for (name, page) in [("settings", Page::Settings), ("idle", Page::IdleDelay)] {
             let screen = Screen::named(name, size);
-            screen.ui.set_menu_open(menu);
             let shown = screen.rest();
-            let (page_at, _, _) = screen.found();
-            assert!(menu || page_at == page, "{name}");
             screen.tap_beside();
-            assert_eq!(screen.found(), (page_at, menu, 0), "{name} {size:?}");
+            assert_eq!(screen.found(), (page, false, 0), "{name} {size:?}");
             assert!(screen.rest() == shown, "{name} {size:?}");
         }
     }
@@ -669,8 +661,8 @@ fn a_page_in_its_square_answers_where_it_is_drawn() {
         screen.tap_in_square((360.0, middle(Setting::Idle, OPTIONAL, false)));
         assert_eq!(screen.found(), (Page::IdleDelay, false, 0), "{size:?}");
         let screen = Screen::named("menu", size);
-        // The tile of the Clock, which then takes the whole width.
-        screen.tap_in_square((184.0, 242.0));
+        // The menu takes the whole width, and so does the Clock its first tile leads to.
+        screen.tap((184.0, 242.0));
         assert_eq!(screen.found(), (Page::Clock, false, 0), "{size:?}");
         screen.tap(MENU);
         assert_eq!(screen.found(), (Page::Clock, true, 0), "{size:?}");

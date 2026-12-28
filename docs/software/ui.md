@@ -71,17 +71,17 @@ is the only thing the window is told: the models do not know it.
 - **The viewport** is the whole window. A page with a wide form fills it. Any other is drawn in the
   square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
   A slide goes by the width of the viewport for both kinds, so neither shows over the other.
-- **Over the pages**: the menu, the alarm editor, the dialogs, the sheets and the toast have no wide
-  form yet and stay in the square. The menu and the editor lay a plain ground over the whole viewport
-  first, otherwise the sides of a wide page would show, and take touches, beside them. The off view
-  and the ringing screen have a wide form, whatever the page under them.
+- **Over the pages**: the alarm editor, the dialogs, the sheets and the toast have no wide form yet and
+  stay in the square. The editor lays a plain ground over the whole viewport first, otherwise the sides
+  of a wide page would show, and take touches, beside it. The menu, the off view and the ringing screen
+  have a wide form, whatever the page under them.
   Under a dialog or a sheet, the scrim lies over the wide page itself, which stays in sight. A
   full-page question takes the whole window, in its own colour.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
 The pages with a wide form: the Clock, Now playing, Queue, Browse with its lists and "Pick a source",
-and Alarms. Over the pages: the off view, the ringing screen. The grid of Browse stays in its square.
-The rows have one component for both forms and take their width from the page.
+and Alarms. Over the pages: the menu, the off view, the ringing screen. The grid of Browse stays in its
+square. The rows have one component for both forms and take their width from the page.
 
 **Giving a page its wide form**:
 
@@ -95,7 +95,7 @@ The rows have one component for both forms and take their width from the page.
 Then its scenes are rendered at the three wide sizes and its fingers pressed there, with nothing to
 add: `Scene::sizes` asks `has-wide`. A finger of `scenes/pressed.rs` whose target is elsewhere in the
 wide form gives its place with `wide_at`. A view that hides a page of the list and has no wide
-form itself needs the plain ground of the menu and the editor.
+form itself needs the plain ground of the editor.
 
 **The Clock**. By day: the time and the date in a column at the left, the two cards at the right, one
 over the other. The battery pill, the low banner and "No network" are in the column. While an alarm is
@@ -123,6 +123,19 @@ Its limits:
 - The cover of Now playing is copied, never scaled, but it has 3.9 times the pixels of the square's:
   each frame of its fade and of the light under a held cover paints them all. This cost is not measured
   on a board with a wide screen either.
+
+**The menu**. Clock and Now playing in two large tiles, over the four keys. It fills the screen over
+every page, those drawn in their square included, so it needs no plain ground and is not in
+`has-wide`. The words, the states and the order of the knob are those of the square, and so is the
+side of the cover. The banner of the low battery takes the width of the menu while it is open.
+
+Its limits:
+
+- The background image is stretched over the width, as that of the Clock, and scaled at every frame of
+  the opening. The scene `open` of the [bench](#measurements) measures it.
+- On a height of 600 px the time is drawn at 96 px, for 107 specified.
+- A name and a subtitle on two lines each would take 246 units in a tile of 244: the two gaps of 2 are
+  then left out.
 
 ## GPU-less rendering rules
 
@@ -656,9 +669,8 @@ Adding a screen:
 
 `MenuScreen` (`ui/menu.slint`) shows six tiles, each a component over `MenuTile`: `ClockTile`,
 `NowTile`, and `KeyTile` for the four keys (icon, name, subtitle). The whole tile takes the tap.
-It is drawn in a square of the short side, centered on every screen, as the other pages: there is
-no other layout of the menu yet, so a strip or wide screen shows the tiles too, at the scale of that
-square.
+It is drawn in a square of the short side, centered, a strip included. A wide screen has its
+[own form](#wide-layout).
 
 What the tiles say comes from five functions of `Model`, one or two properties of the window each. Slint
 draws again every text read from a struct that changes, so what changes apart is kept apart:
@@ -2358,7 +2370,7 @@ by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSE
 Cantarell file at each screen side, and writes a `BitmapFont` per subset under its own family
 (`Cantarell Label` for the 48 px Snooze and Stop labels, `Cantarell Time` for the 56 px list
 times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
-editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +, the hours
+editor, `Cantarell Volume` for the 128 px volume and the time of the wide menu, `Cantarell Key` for its 72 px − and +, the hours
 of the Night sheet and the time set by hand, `Cantarell Date` for the 40 px date and signs of that
 last page,
 `Cantarell Keyboard` for the 40 px keys, `Cantarell Pad` for the 48 px numeric pad,
@@ -2367,7 +2379,8 @@ last page,
 `Cantarell Off` for the 240 px time of the off view, digits and colon only). On a side of 600 px the
 off view needs 200 px: `Theme.off-family` takes them from the main family, which has them for the
 night Clock, where the subset would only give its 160 px digits. `Theme.mn-time-family` does the same
-for the 80 px the menu needs there. The three sizes between the off view and the Clock
+for the 80 px the menu needs there, and `Theme.mn-wide-time-family` takes the wide menu of that height
+from `Cantarell Menu`, whose 96 px are nearer than the 85 px of the volume. The three sizes between the off view and the Clock
 (`Cantarell Off 230`, `220` and `210`) have a family each: in a single one, they would all take the same
 nearest size between two embedded sides. They have a fifth side, 600 px, and so has the time of the
 Clock: `Theme.clock-family` takes its 166 px from `Cantarell Clock`, digits and colon only, in the
@@ -2453,14 +2466,19 @@ Scenes (`--scene`, default `all`, one after the other):
 | `uncover` | the same page, from a track to one without a cover, then back; the background is mixed by the code of the app | a track without a cover |
 | `sheet` | the sheet of an item at its full height, three keys and more rows than it shows, rises and falls over a page of rows under its veil, with the animation of the app | menu of an item |
 | `power` | the off view turns into the Clock, with its cards and a cover, then back; the views at rest last one frame each | wake and turn off |
+| `open` | the menu of the app opens over the Clock, then closes, with the fade of the app | opening of the menu |
 | `spinner` | the spinner alone on a plain ground, a new step at every frame | a list, a cover or a network on its way; only the CPU counts |
 
-At a size of the [wide layout](#wide-layout), two scenes show the wide pages of the app, and the
+At a size of the [wide layout](#wide-layout), three scenes show the wide pages of the app, and the
 others stay in their square: `slide` goes from the Clock to Now playing and back, by the width of the
-screen, and `tick` changes its time at every frame, where the app does it once a minute.
+screen, `tick` changes its time at every frame, where the app does it once a minute, and `open` opens
+the wide menu over the Clock.
 
 The app draws about 11 steps of `spinner` a second: its cost on the board is its frame time
 times 11, not the CPU figure of the run.
+
+`open` draws a new step of the opacity at every frame. Its cost at 1280×720 is compared with that at
+720×720 in the same session.
 
 `fade` and `bars` go back and forth at the speed of the theme tokens but draw a new step at
 every frame, where the app draws only 8 and 16: their fps is what the board can do, not what the

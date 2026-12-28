@@ -2408,8 +2408,9 @@ pub(crate) mod tests {
             .collect();
         // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w,
         // ed-colon-w, av-w, av-key-w, ts-col-w, ts-colon-w, dt-col-w, dt-colon-w, dt-month-w, the
-        // whole width and mn-tile-w less its padding), at the sizes of scale 1 (fs-time, fs-label,
-        // fs-digits, fs-colon, fs-volume, fs-key, fs-date-set, fs-off, fs-mn-time).
+        // whole width, mn-tile-w less its padding, and the same of the wide menu where it is the
+        // narrowest), at the sizes of scale 1 (fs-time, fs-label, fs-digits, fs-colon, fs-volume,
+        // fs-key, fs-date-set, fs-off, fs-mn-time, fs-mn-wide-time).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
             (&crate::fonts::PREVIEW, &times, 200.0, 56),
@@ -2424,6 +2425,7 @@ pub(crate) mod tests {
             (&crate::fonts::DATE, &months, 240.0, 40),
             (&crate::fonts::OFF, &times, 720.0, 240),
             (&crate::fonts::MENU, &times, 304.0, 96),
+            (&crate::fonts::VOLUME, &times, 536.0, 128),
         ] {
             assert!(
                 font.glyphs.iter().any(|g| g.pixel_size == base),

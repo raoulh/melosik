@@ -51,6 +51,7 @@ pub(super) fn all() -> Vec<Scene> {
         down("menu-unreachable", En, retrying()),
         down("menu-unreachable-fr", Fr, retrying()),
         down("menu-network-down", En, UiUpdate::Network(false)),
+        down("menu-network-down-fr", Fr, UiUpdate::Network(false)),
         long("menu-long-title", En),
         long("menu-long-title-fr", Fr),
         no_alarm("menu-no-alarm", En),

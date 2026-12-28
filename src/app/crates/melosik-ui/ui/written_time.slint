@@ -9,7 +9,7 @@ export struct WrittenTime {
 
 // The places a time is drawn at another size than the text around it.
 export enum TimeSize {
-    clock, ringing, off, off-230, off-220, off-210, card, list, menu, editor, sheet, sample,
+    clock, ringing, off, off-230, off-220, off-210, card, list, menu, menu-wide, editor, sheet, sample,
 }
 
 export global Digits {
@@ -63,6 +63,12 @@ component Figures inherits Text {
             font-weight: 600;
             letter-spacing: 0;
         }
+        menu-wide when root.size == TimeSize.menu-wide: {
+            font-family: Theme.mn-wide-time-family;
+            font-size: Theme.fs-mn-wide-time;
+            font-weight: 600;
+            letter-spacing: 0;
+        }
         editor when root.size == TimeSize.editor: {
             font-family: "Cantarell Digits";
             font-size: Theme.fs-digits;
@@ -99,6 +105,11 @@ component Suffix inherits Text {
             font-family: "";
             font-size: Theme.fs-title;
             font-weight: 300;
+        }
+        menu-wide when root.size == TimeSize.menu-wide: {
+            font-family: "";
+            font-size: Theme.fs-title;
+            font-weight: 600;
         }
         row when root.size == TimeSize.menu || root.size == TimeSize.list
             || root.size == TimeSize.editor || root.size == TimeSize.sheet: {

@@ -92,7 +92,7 @@ const SUBSETS: &[Subset] = &[
         size: 128.0,
         weight: 600,
         sides: &SIDES,
-        texts: &["0123456789%\u{a0}"],
+        texts: &["0123456789%:\u{a0}"],
     },
     Subset {
         name: "KEY",

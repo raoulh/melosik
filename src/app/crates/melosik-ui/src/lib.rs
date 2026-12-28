@@ -1505,6 +1505,7 @@ mod tests {
     mod volume;
     pub(crate) mod wide;
     mod wide_lists;
+    mod wide_menu;
 
     use settings::{Setting, choice_row, settings_row, settings_row_as_is};
 
@@ -1563,8 +1564,8 @@ mod tests {
     fn beside_the_square(ui: &AppWindow) -> Option<u32> {
         let theme = ui.global::<Theme>();
         let asks = ui.get_queue_confirm().open || ui.get_playlist_confirm().open;
-        let page = ui.invoke_has_wide(ui.get_page()) && !asks && !ui.get_menu_open();
-        if ui.get_ringing() || ui.get_off() || ui.get_sliding() || page {
+        let fills = ui.get_menu_open() || (ui.invoke_has_wide(ui.get_page()) && !asks);
+        if ui.get_ringing() || ui.get_off() || ui.get_sliding() || fills {
             return None;
         }
         let dark = ui.get_asleep();
@@ -1706,6 +1707,28 @@ mod tests {
             };
             set_screen(&ui, screen, None);
             assert_eq!(cover_sizes(&ui, w, h).cover, cover, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn the_cover_of_the_menu_has_the_side_it_is_drawn_at() {
+        let ui = offscreen_window().unwrap();
+        for (width_px, height_px, tile) in [
+            (720, 720, 160),
+            (1280, 720, 160),
+            (1024, 600, 133),
+            (800, 480, 107),
+        ] {
+            let screen = ScreenInfo {
+                width_px,
+                height_px,
+                diagonal_mm: None,
+            };
+            set_screen(&ui, screen, None);
+            let asked = cover_sizes(&ui, width_px, height_px).tile;
+            assert_eq!(asked, tile, "{width_px}x{height_px}");
+            let drawn = ui.global::<Theme>().get_mn_cover();
+            assert!((drawn - asked as f32).abs() < 0.5, "{drawn} {asked}");
         }
     }
 

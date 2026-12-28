@@ -235,7 +235,8 @@ impl Scene {
         match self.midway {
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
             // Whatever its page, a ringing alarm takes the whole screen.
-            _ if ui.invoke_has_wide(page)
+            _ if self.menu
+                || ui.invoke_has_wide(page)
                 || self.name.starts_with("ringing")
                 || self.name == IN_ITS_SQUARE =>
             {

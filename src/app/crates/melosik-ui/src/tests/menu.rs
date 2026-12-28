@@ -4,46 +4,133 @@ use super::*;
 use crate::render::{Capture, damage, redrawn};
 use slint::Rgb8Pixel;
 
-/// The tiles at scale 1: x, y, width, height, the padding on the right, the page each leads to.
-const TILES: [(u32, u32, u32, u32, u32, Page); 6] = [
-    (16, 100, 336, 284, 16, Page::Clock),
-    (368, 100, 336, 292, 16, Page::NowPlaying),
-    (16, 400, 336, 144, 12, Page::Queue),
-    (368, 400, 336, 144, 12, Page::Browse),
-    (16, 560, 336, 144, 12, Page::Alarms),
-    (368, 560, 336, 144, 12, Page::Settings),
+/// Of an area at scale 1: x, y, width and height.
+type Area = (f32, f32, f32, f32);
+
+struct Tile {
+    area: Area,
+    /// On the left and on the right, where nothing is drawn.
+    padding: (f32, f32),
+    page: Page,
+}
+
+const PAGES: [Page; 6] = [
+    Page::Clock,
+    Page::NowPlaying,
+    Page::Queue,
+    Page::Browse,
+    Page::Alarms,
+    Page::Settings,
 ];
 const CLOCK: usize = 0;
 const NOW: usize = 1;
 const QUEUE: usize = 2;
-/// Of the cover in its tile, for a title on one line above an artist: x, y and side.
-const COVER: (u32, u32, u32) = (456, 124, 160);
-
-/// The low battery banner, which covers a part of the last tiles.
-const BANNER: (u32, u32, u32, u32) = (24, 624, 672, 80);
+const ALARMS: usize = 4;
 
 /// What is left of an area above the banner, all of it when the banner does not reach it.
-fn clear_of_banner((x, y, w, h): (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
-    let (left, top, width, height) = BANNER;
+fn clear_of((left, top, width, height): Area, (x, y, w, h): Area) -> Area {
     let covered = x < left + width && left < x + w && y < top + height && top < y + h;
     (x, y, w, if covered { top - y } else { h })
 }
 
-/// The centered square of a screen, in physical pixels.
-struct Square {
+/// Where the menu is drawn, in physical pixels: the whole wide screen, or its centered square.
+struct Canvas {
     x0: f32,
     y0: f32,
     scale: f32,
+    /// Its height being 720.
+    width: f32,
 }
 
-impl Square {
-    fn of(width: u32, height: u32) -> Self {
+impl Canvas {
+    fn of(ui: &AppWindow, width: u32, height: u32) -> Self {
         let side = width.min(height);
+        let scale = side as f32 / 720.0;
+        let drawn = if ui.get_wide() { width } else { side };
         Self {
-            x0: (width - side) as f32 / 2.0,
+            x0: (width - drawn) as f32 / 2.0,
             y0: (height - side) as f32 / 2.0,
-            scale: side as f32 / 720.0,
+            scale,
+            width: drawn as f32 / scale,
         }
+    }
+
+    fn is_wide(&self) -> bool {
+        self.width > 720.0
+    }
+
+    fn tiles(&self) -> [Tile; 6] {
+        let areas = if self.is_wide() {
+            let (large, small) = ((self.width - 64.0) / 2.0, (self.width - 96.0) / 4.0);
+            let under = |n: f32| (24.0 + n * (small + 16.0), 460.0, small, 244.0);
+            [
+                (24.0, 100.0, large, 344.0),
+                (40.0 + large, 100.0, large, 344.0),
+                under(0.0),
+                under(1.0),
+                under(2.0),
+                under(3.0),
+            ]
+        } else {
+            [
+                (16.0, 100.0, 336.0, 284.0),
+                (368.0, 100.0, 336.0, 292.0),
+                (16.0, 400.0, 336.0, 144.0),
+                (368.0, 400.0, 336.0, 144.0),
+                (16.0, 560.0, 336.0, 144.0),
+                (368.0, 560.0, 336.0, 144.0),
+            ]
+        };
+        std::array::from_fn(|n| Tile {
+            area: areas[n],
+            padding: match (self.is_wide(), n) {
+                (true, NOW) => (32.0, 32.0),
+                (false, QUEUE..) => (16.0, 12.0),
+                _ => (16.0, 16.0),
+            },
+            page: PAGES[n],
+        })
+    }
+
+    /// Of the cover in its tile, for a title on one line above an artist: x, y and side.
+    fn cover(&self) -> (f32, f32, f32) {
+        if self.is_wide() {
+            (self.width / 2.0 + 40.0, 192.0, 160.0)
+        } else {
+            (456.0, 124.0, 160.0)
+        }
+    }
+
+    /// The low battery banner, which covers a part of the last tiles.
+    fn banner(&self) -> Area {
+        (24.0, 624.0, self.width - 48.0, 80.0)
+    }
+
+    /// Around the tiles, where the ground shows.
+    fn gaps(&self) -> Vec<Area> {
+        if !self.is_wide() {
+            return vec![
+                (0.0, 96.0, 16.0, 624.0),
+                (352.0, 96.0, 16.0, 624.0),
+                (704.0, 96.0, 16.0, 624.0),
+                (0.0, 384.0, 368.0, 16.0),
+                (368.0, 392.0, 352.0, 8.0),
+                (0.0, 544.0, 720.0, 16.0),
+                (0.0, 704.0, 720.0, 16.0),
+            ];
+        }
+        let small = (self.width - 96.0) / 4.0;
+        let beside = |n: f32| (8.0 + n * (small + 16.0), 460.0, 16.0, 244.0);
+        vec![
+            (0.0, 96.0, 24.0, 624.0),
+            (self.width - 24.0, 96.0, 24.0, 624.0),
+            (self.width / 2.0 - 8.0, 96.0, 16.0, 364.0),
+            beside(1.0),
+            beside(2.0),
+            beside(3.0),
+            (0.0, 444.0, self.width, 16.0),
+            (0.0, 704.0, self.width, 16.0),
+        ]
     }
 
     fn at(&self, x: f32, y: f32) -> (f32, f32) {
@@ -56,10 +143,10 @@ impl Square {
         &self,
         color: Rgb8Pixel,
         cap: &Capture,
-        (x, y, w, h): (u32, u32, u32, u32),
+        (x, y, w, h): Area,
     ) -> Option<(u32, u32)> {
-        let (left, top) = self.at(x as f32, y as f32);
-        let (right, bottom) = self.at((x + w) as f32, (y + h) as f32);
+        let (left, top) = self.at(x, y);
+        let (right, bottom) = self.at(x + w, y + h);
         let columns = left.ceil() as u32 + 1..right.floor() as u32 - 1;
         (top.ceil() as u32 + 1..bottom.floor() as u32 - 1)
             .step_by(4)
@@ -72,6 +159,9 @@ impl Square {
         cap.pixel(x as u32, y as u32)
     }
 }
+
+/// The two shapes of the menu, at scale 1.
+const SHAPES: [(u32, u32); 2] = [(720, 720), (1280, 720)];
 
 /// The scenes of the menu alone, on a plain ground: what differs from it was drawn.
 fn plain_menus() -> Vec<scenes::Scene> {
@@ -87,9 +177,10 @@ fn plain_menus() -> Vec<scenes::Scene> {
 fn each_tile_leads_to_its_page((w, h): (u32, u32)) {
     let ui = offscreen_window().unwrap();
     let mut scene = scene_named("menu-nothing");
-    let square = Square::of(w, h);
-    for (x, y, tw, th, _, page) in TILES {
-        let (x, y, tw, th) = (x as f32, y as f32, tw as f32, th as f32);
+    show_scene(&ui, &scene, w, h).unwrap();
+    let canvas = Canvas::of(&ui, w, h);
+    for Tile { area, page, .. } in canvas.tiles() {
+        let (x, y, tw, th) = area;
         // Any page but the one of the tile.
         scene.page = if page == Page::Clock {
             Page::NowPlaying
@@ -106,7 +197,7 @@ fn each_tile_leads_to_its_page((w, h): (u32, u32)) {
             show_scene(&ui, &scene, w, h).unwrap();
             render_capture(&ui, w, h).unwrap();
             assert!(ui.get_menu_open());
-            let (px, py) = square.at(x + fx, y + fy);
+            let (px, py) = canvas.at(x + fx, y + fy);
             tap(&ui, px, py);
             assert!(!ui.get_menu_open(), "{page:?} {fx},{fy}");
             assert_eq!(ui.get_page(), page, "{fx},{fy}");
@@ -117,22 +208,39 @@ fn each_tile_leads_to_its_page((w, h): (u32, u32)) {
 fn a_tap_between_two_tiles_does_nothing((w, h): (u32, u32)) {
     let ui = offscreen_window().unwrap();
     let scene = scene_named("menu-nothing");
-    let square = Square::of(w, h);
     show_scene(&ui, &scene, w, h).unwrap();
     render_capture(&ui, w, h).unwrap();
-    for (x, y) in [
-        (360.0, 240.0),
-        (184.0, 392.0),
-        (536.0, 396.0),
-        (360.0, 472.0),
-        (360.0, 552.0),
-        (184.0, 552.0),
-        (536.0, 552.0),
-        (8.0, 240.0),
-        (712.0, 632.0),
-        (360.0, 712.0),
-    ] {
-        let (px, py) = square.at(x, y);
+    let canvas = Canvas::of(&ui, w, h);
+    let places = if canvas.is_wide() {
+        let small = (canvas.width - 96.0) / 4.0;
+        let beside = |n: f32| (16.0 + n * (small + 16.0), 580.0);
+        vec![
+            (canvas.width / 2.0, 270.0),
+            (canvas.width / 4.0, 452.0),
+            (canvas.width * 0.75, 452.0),
+            beside(1.0),
+            beside(2.0),
+            beside(3.0),
+            (12.0, 270.0),
+            (canvas.width - 12.0, 580.0),
+            (canvas.width / 2.0, 712.0),
+        ]
+    } else {
+        vec![
+            (360.0, 240.0),
+            (184.0, 392.0),
+            (536.0, 396.0),
+            (360.0, 472.0),
+            (360.0, 552.0),
+            (184.0, 552.0),
+            (536.0, 552.0),
+            (8.0, 240.0),
+            (712.0, 632.0),
+            (360.0, 712.0),
+        ]
+    };
+    for (x, y) in places {
+        let (px, py) = canvas.at(x, y);
         tap(&ui, px, py);
         assert!(ui.get_menu_open(), "{x},{y}");
         assert_eq!(ui.get_page(), scene.page, "{x},{y}");
@@ -142,7 +250,6 @@ fn a_tap_between_two_tiles_does_nothing((w, h): (u32, u32)) {
 /// Every state, both languages, labels 30 % longer included.
 fn nothing_is_drawn_between_the_tiles_nor_in_their_padding((w, h): (u32, u32)) {
     let ui = offscreen_window().unwrap();
-    let square = Square::of(w, h);
     let menus = plain_menus();
     assert!(menus.iter().any(|s| s.name == "menu-long"));
     assert!(menus.iter().any(|s| s.model.battery_banner(&s.wall).open));
@@ -150,30 +257,29 @@ fn nothing_is_drawn_between_the_tiles_nor_in_their_padding((w, h): (u32, u32)) {
         let name = scene.name;
         show_scene(&ui, scene, w, h).unwrap();
         let cap = render_capture(&ui, w, h).unwrap();
+        let canvas = Canvas::of(&ui, w, h);
         let banner = ui.get_battery_banner().open;
-        let seen = |area| if banner { clear_of_banner(area) } else { area };
-        let ground = square.color(&cap, 8.0, 480.0);
-        for gap in [
-            (0, 96, 16, 624),
-            (352, 96, 16, 624),
-            (704, 96, 16, 624),
-            (0, 384, 368, 16),
-            (368, 392, 352, 8),
-            (0, 544, 720, 16),
-            (0, 704, 720, 16),
-        ] {
-            assert_eq!(
-                square.other_than(ground, &cap, seen(gap)),
-                None,
-                "{name} {gap:?}"
-            );
+        let seen = |area| {
+            if banner {
+                clear_of(canvas.banner(), area)
+            } else {
+                area
+            }
+        };
+        let ground = canvas.color(&cap, 8.0, 480.0);
+        for gap in canvas.gaps() {
+            let drawn = canvas.other_than(ground, &cap, seen(gap));
+            assert_eq!(drawn, None, "{name} {gap:?}");
         }
-        for (x, y, tw, th, right, page) in TILES {
-            let fill = square.color(&cap, x as f32 + 6.0, (y + 40) as f32);
+        for tile in canvas.tiles() {
+            let ((x, y, tw, th), page) = (tile.area, tile.page);
+            let fill = canvas.color(&cap, x + 6.0, y + 40.0);
             assert_ne!(fill, ground, "{name} {page:?}");
-            let (y, th) = (y + 24, th - 48);
-            for side in [(x, y, 16, th), (x + tw - right, y, right, th)] {
-                let drawn = square.other_than(fill, &cap, seen(side));
+            let (left, right) = tile.padding;
+            // Clear of the rounded corners.
+            let (y, th) = (y + 24.0, th - 48.0);
+            for side in [(x, y, left, th), (x + tw - right, y, right, th)] {
+                let drawn = canvas.other_than(fill, &cap, seen(side));
                 assert_eq!(drawn, None, "{name} {page:?}");
             }
         }
@@ -183,27 +289,27 @@ fn nothing_is_drawn_between_the_tiles_nor_in_their_padding((w, h): (u32, u32)) {
 macro_rules! at_each_size {
     ($($name:ident: $size:literal),* $(,)?) => {
         $(mod $name {
-            use super::SIZES;
+            use super::every_size;
 
             #[test]
             fn each_tile_leads_to_its_page() {
-                super::each_tile_leads_to_its_page(SIZES[$size]);
+                super::each_tile_leads_to_its_page(every_size()[$size]);
             }
 
             #[test]
             fn a_tap_between_two_tiles_does_nothing() {
-                super::a_tap_between_two_tiles_does_nothing(SIZES[$size]);
+                super::a_tap_between_two_tiles_does_nothing(every_size()[$size]);
             }
 
             #[test]
             fn nothing_is_drawn_between_the_tiles_nor_in_their_padding() {
-                super::nothing_is_drawn_between_the_tiles_nor_in_their_padding(SIZES[$size]);
+                super::nothing_is_drawn_between_the_tiles_nor_in_their_padding(every_size()[$size]);
             }
         })*
 
         #[test]
         fn the_tiles_are_tried_at_every_size() {
-            assert!([$($size),*].into_iter().eq(0..SIZES.len()));
+            assert!([$($size),*].into_iter().eq(0..every_size().len()));
         }
     };
 }
@@ -214,24 +320,25 @@ at_each_size! {
     at_1080x1080: 2,
     at_1280x400: 3,
     at_800x480: 4,
+    at_1280x720: 5,
+    at_1024x600: 6,
 }
 
 #[test]
 fn without_a_track_or_a_server_the_art_does_not_show() {
     let ui = offscreen_window().unwrap();
-    let mut menus = scenes::all();
-    menus.retain(|s| s.menu);
-    let shown = |name: &str| {
-        let scene = menus.iter().find(|s| s.name == name).unwrap();
-        show_scene(&ui, scene, 720, 720).unwrap();
-        render_capture(&ui, 720, 720).unwrap()
-    };
-    let plain = shown("menu-nothing").pixel(8, 480);
-    let left_out = |cap: &Capture| (96..720).all(|y| cap.pixel(8, y) == plain);
-    for name in ["menu-unreachable", "menu-network-down"] {
-        assert!(left_out(&shown(name)), "{name}");
+    for (w, h) in SHAPES {
+        let shown = |name: &str| {
+            show_scene(&ui, &scene_named(name), w, h).unwrap();
+            render_capture(&ui, w, h).unwrap()
+        };
+        let plain = shown("menu-nothing").pixel(8, 480);
+        let left_out = |cap: &Capture| (96..720).all(|y| cap.pixel(8, y) == plain);
+        for name in ["menu-unreachable", "menu-network-down"] {
+            assert!(left_out(&shown(name)), "{name} {w}x{h}");
+        }
+        assert!(!left_out(&shown("menu-long-title")), "{w}x{h}");
     }
-    assert!(!left_out(&shown("menu-long-title")));
 }
 
 #[test]
@@ -239,61 +346,88 @@ fn a_pressed_tile_has_one_opaque_color() {
     let ui = offscreen_window().unwrap();
     let pressed = ui.global::<Theme>().get_mn_pressed();
     let pressed = Rgb8Pixel::new(pressed.red(), pressed.green(), pressed.blue());
-    let mut scenes = scenes::all();
-    scenes.retain(|s| s.name.starts_with("pressed-menu-"));
-    for (name, tile) in [
-        ("pressed-menu-clock", CLOCK),
-        ("pressed-menu-now", NOW),
-        ("pressed-menu-queue", QUEUE),
-    ] {
-        let scene = scenes.iter().find(|s| s.name == name).unwrap();
-        let cap = capture_scene(&ui, scene, 720, 720).unwrap();
-        for (i, (x, y, w, h, ..)) in TILES.into_iter().enumerate() {
-            let edge = [(x + 4, y + h / 2), (x + w - 5, y + h / 2)];
-            let on = edge.iter().all(|(x, y)| cap.pixel(*x, *y) == pressed);
-            assert_eq!(on, i == tile, "{name}, tile {i}");
+    for (w, h) in SHAPES {
+        for (name, held) in [
+            ("pressed-menu-clock", CLOCK),
+            ("pressed-menu-now", NOW),
+            ("pressed-menu-queue", QUEUE),
+        ] {
+            let cap = capture_scene(&ui, &scene_named(name), w, h).unwrap();
+            let canvas = Canvas::of(&ui, w, h);
+            for (i, tile) in canvas.tiles().into_iter().enumerate() {
+                let (x, y, tw, th) = tile.area;
+                let on = [x + 4.0, x + tw - 5.0]
+                    .iter()
+                    .all(|x| canvas.color(&cap, *x, y + th / 2.0) == pressed);
+                assert_eq!(on, i == held, "{name} {w}x{h}, tile {i}");
+            }
         }
     }
 }
 
 /// Whether each of `areas` lies in the area given at scale 1, a pixel of rounding allowed.
-fn within(areas: &[(i32, i32, i32, i32)], (x, y, w, h): (u32, u32, u32, u32)) -> bool {
-    let (x, y) = (x.cast_signed(), y.cast_signed());
-    let (right, bottom) = (x + w.cast_signed(), y + h.cast_signed());
+fn within(areas: &[(i32, i32, i32, i32)], (x, y, w, h): Area) -> bool {
     areas.iter().all(|(ax, ay, aw, ah)| {
-        *ax >= x - 1 && *ay >= y - 1 && ax + aw <= right + 1 && ay + ah <= bottom + 1
+        *ax as f32 >= x - 1.0
+            && *ay as f32 >= y - 1.0
+            && (ax + aw) as f32 <= x + w + 1.0
+            && (ay + ah) as f32 <= y + h + 1.0
     })
 }
 
 #[test]
 fn only_the_text_that_changes_is_drawn_again() {
-    let ui = offscreen_window().unwrap();
-    let scene = scene_named("menu");
-    show_scene(&ui, &scene, 720, 720).unwrap();
-    render_capture(&ui, 720, 720).unwrap();
-    let mut model = scene.model.clone();
-    let at = scene.at;
-    let same = damage(|| present(&ui, &model, &scene.wall, at));
-    assert_eq!(same, [], "a tick that changes nothing");
+    for (w, h) in SHAPES {
+        let ui = offscreen_window().unwrap();
+        let scene = scene_named("menu");
+        show_scene(&ui, &scene, w, h).unwrap();
+        render_capture(&ui, w, h).unwrap();
+        let canvas = Canvas::of(&ui, w, h);
+        let tiles = canvas.tiles();
+        let mut model = scene.model.clone();
+        let at = scene.at;
+        let same = damage(|| present(&ui, &model, &scene.wall, at));
+        assert_eq!(same, [], "a tick that changes nothing");
 
-    let mut wall = scene.wall;
-    wall.minute = (wall.minute + 1) % 60;
-    let minute = damage(|| present(&ui, &model, &wall, at));
-    assert!(!minute.is_empty());
-    assert!(within(&minute, (16, 136, 336, 160)), "{minute:?}");
+        let mut wall = scene.wall;
+        wall.minute = (wall.minute + 1) % 60;
+        let minute = damage(|| present(&ui, &model, &wall, at));
+        assert!(!minute.is_empty());
+        let (x, y, tw, _) = tiles[CLOCK].area;
+        // The time and the date.
+        let (top, both) = if canvas.is_wide() {
+            (45.0, 200.0)
+        } else {
+            (36.0, 160.0)
+        };
+        assert!(within(&minute, (x, y + top, tw, both)), "{minute:?}");
 
-    let alarm = damage(|| {
-        model.apply(&melosik_core::UiUpdate::NextAlarm(None), at);
-        present(&ui, &model, &wall, at);
-    });
-    assert!(!alarm.is_empty());
-    assert!(within(&alarm, (124, 560, 216, 144)), "{alarm:?}");
+        let alarm = damage(|| {
+            model.apply(&melosik_core::UiUpdate::NextAlarm(None), at);
+            present(&ui, &model, &wall, at);
+        });
+        assert!(!alarm.is_empty());
+        let (x, y, tw, th) = tiles[ALARMS].area;
+        // The icon is beside the text in the square, above it in the wide form.
+        let text = if canvas.is_wide() {
+            (x + 16.0, y + 96.0, tw - 32.0, th - 96.0)
+        } else {
+            (x + 108.0, y, tw - 120.0, th)
+        };
+        assert!(within(&alarm, text), "{alarm:?}");
 
-    let mut now = ui.get_menu_now();
-    now.title = "Pasilda".into();
-    let title = damage(|| ui.set_menu_now(now));
-    assert!(!title.is_empty());
-    assert!(within(&title, (384, 100, 304, 292)), "{title:?}");
+        let mut now = ui.get_menu_now();
+        now.title = "Pasilda".into();
+        let title = damage(|| ui.set_menu_now(now));
+        assert!(!title.is_empty());
+        let (x, y, tw, th) = tiles[NOW].area;
+        let text = if canvas.is_wide() {
+            (x + 220.0, y, tw - 252.0, th)
+        } else {
+            (x + 16.0, y, tw - 32.0, th)
+        };
+        assert!(within(&title, text), "{title:?}");
+    }
 }
 
 /// The line of a name is lower than its letters: "Settings" goes below 652, the bottom of its box.
@@ -337,21 +471,24 @@ fn an_open_menu_at_rest_draws_nothing() {
 
 #[test]
 fn a_cover_that_comes_moves_nothing_of_its_tile() {
-    let ui = offscreen_window().unwrap();
-    show_scene(&ui, &scene_named("menu"), 720, 720).unwrap();
-    let with = render_capture(&ui, 720, 720).unwrap();
-    ui.set_has_cover(false);
-    let without = render_capture(&ui, 720, 720).unwrap();
-    let (x, y, side) = COVER;
-    let mut drawn = 0;
-    for py in (0..720).step_by(4) {
-        for px in 0..720 {
-            if with.pixel(px, py) != without.pixel(px, py) {
-                let inside = (x..x + side).contains(&px) && (y..y + side).contains(&py);
-                assert!(inside, "{px},{py}");
-                drawn += 1;
+    for (w, h) in SHAPES {
+        let ui = offscreen_window().unwrap();
+        show_scene(&ui, &scene_named("menu"), w, h).unwrap();
+        let with = render_capture(&ui, w, h).unwrap();
+        ui.set_has_cover(false);
+        let without = render_capture(&ui, w, h).unwrap();
+        let (x, y, side) = Canvas::of(&ui, w, h).cover();
+        let mut drawn = 0;
+        for py in (0..h).step_by(4) {
+            for px in 0..w {
+                if with.pixel(px, py) != without.pixel(px, py) {
+                    let (left, top) = (px as f32 - x, py as f32 - y);
+                    let inside = (0.0..side).contains(&left) && (0.0..side).contains(&top);
+                    assert!(inside, "{px},{py} {w}x{h}");
+                    drawn += 1;
+                }
             }
         }
+        assert!(drawn as f32 > side * side / 8.0, "{drawn} pixels {w}x{h}");
     }
-    assert!(drawn > side * side / 8, "{drawn} pixels of the cover");
 }

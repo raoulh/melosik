@@ -473,7 +473,8 @@ fn no_text_is_wider_than_its_box() {
     // The label of a row with a mark or a switch at its end, of a row without, the title of a
     // header, and the text of a banner.
     let (short, row) = (theme.get_dt_zone_lbl_w(), theme.get_dt_row_lbl_w());
-    let (title, banner) = (theme.get_hdr_t_w(), theme.get_banner_text_w());
+    let title = 720.0 - 2.0 * theme.get_hdr_t_x();
+    let banner = theme.get_banner_text_w();
     // Every city of the time zone database whose label is long, and both languages.
     let cities = [
         "ComodRivadavia, Argentina",

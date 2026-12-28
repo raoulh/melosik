@@ -1158,7 +1158,18 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the scoped log captures of `melosik-alarm/tests/clock_set.rs` and
     `melosik-net/tests/slimproto.rs`.
 - Search (SQ-121): the last searches cannot be erased from the screen; the source picker of an alarm
-  has no search.
+  has no search. Left by the reviews:
+  - `Searched` goes through `send`: with a read waiting and the queue full, "Busy" shows for nothing
+    (`melosik-ui/src/browse_screen.rs:711`);
+  - the count of Favorites is dropped when the keyboard opens and is only asked again on the next
+    visit of Browse (`melosik-ui/src/browse.rs:423`);
+  - a `searches.toml` edited by hand can show fewer than five searches: `take(5)` comes before the
+    filter (`melosik/src/searches.rs`);
+  - a row of a plugin that says `action: none` and carries its own actions would do nothing: no such
+    row seen;
+  - on the screen: a last search on two lines is tight in its row, a long entry is cut in the middle
+    of a word, the magnifier of the keyboard field does nothing; no capture of a search of today nor
+    of a dimmed "More…" row; SPEC lines 133 and 134 still speak of a clear key and of a day.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -1304,3 +1315,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     columns);
   - `bin/README.md` does not list the audio image checks (tooling: through PROPOSALS);
   - a click when pausing, before the output closes: a fade-out in the app if check 5 hears it.
+- Start of a group on the bench (SQ-163), left by the review, all in
+  `melosik/tests/lms_player.rs`: windows read late still mark the run `[bench-load]` when Melosik
+  restarted too, so a defect of Melosik that comes and goes could end green on the second run; the
+  wiring of its restarts from the group has no host test.

@@ -1656,6 +1656,8 @@ struct Group {
     reference: ReferencePlayer,
     c_own: Client<HyperTransport>,
     c_ref: Client<HyperTransport>,
+    /// Just before the group was told to play.
+    played_ns: i64,
 }
 
 /// Groups Melosik with a reference and plays the click track on repeat: it lasts 30 s, a
@@ -1688,6 +1690,7 @@ async fn grouped(bench: &LmsBench, last: u8) -> Group {
 
     request(&c_ref, &["playlist", "repeat", "1"]).await;
     // LMS starts a group with a timed unpause once every member has buffered.
+    let played_ns = now_ns();
     request(&c_ref, &["playlist", "play", CLICKS]).await;
     until(&c_own, "melosik playback", EVENT_TIMEOUT, playing).await;
     until(&c_ref, "reference playback", EVENT_TIMEOUT, playing).await;
@@ -1697,6 +1700,7 @@ async fn grouped(bench: &LmsBench, last: u8) -> Group {
         reference,
         c_own,
         c_ref,
+        played_ns,
     }
 }
 
@@ -1705,8 +1709,8 @@ async fn grouped(bench: &LmsBench, last: u8) -> Group {
 async fn melosik_and_the_reference_play_together_in_one_sync_group() {
     let bench = bench();
     let g = grouped(&bench, 18).await;
-    let start = offsets_after(&g, 0, Tail::Whole).await;
-    in_sync("start", &start, 0, SYNC_THRESHOLD_NS);
+    let (start, restart_ns, own_restart_ns) = start_offsets(&g).await;
+    start_in_sync(&start, restart_ns, own_restart_ns);
     let ahead = timed_unpauses(&g.own.log());
     assert!(
         ahead.iter().any(|&ms| ms > 0),
@@ -1756,11 +1760,11 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
 async fn melosik_holds_its_group_offset_over_minutes() {
     let bench = bench();
     let mut g = grouped(&bench, 25).await;
-    let start = offsets_after(&g, 0, Tail::Whole).await;
-    in_sync("start", &start, 0, SYNC_THRESHOLD_NS);
+    let (start, restart_ns, own_restart_ns) = start_offsets(&g).await;
+    start_in_sync(&start, restart_ns, own_restart_ns);
     // Per side, the last click counted: the next minute starts right after it.
     let mut since = [now_ns(); 2];
-    let mut disturbed = false;
+    let mut disturbed = restart_ns.is_some();
     let mut slide = [0; 2];
     let mut own_moves = 0;
     let (mut kept, mut loaded) = (0, [0; 3]);
@@ -2175,8 +2179,9 @@ fn read_tail(path: &Path, format: RawFormat, frames: usize) -> (Capture, usize) 
 
 /// Offsets of the reference's clicks heard after `after_ns`, each against the Melosik click
 /// heard nearest to it: positive when Melosik is late. Clicks outside a valid window on either
-/// side are left out, and those whose window was read late are counted.
-fn measure(own: &Side, reference: &Side, after_ns: i64) -> (Vec<StampedOffset>, usize) {
+/// side are left out, and those whose window was read late are counted. Each offset comes with
+/// when the reference's click was heard.
+fn measure(own: &Side, reference: &Side, after_ns: i64) -> (Vec<(i64, StampedOffset)>, usize) {
     let search = Search {
         window: PERIOD as usize,
         max_shift: 240,
@@ -2206,20 +2211,23 @@ fn measure(own: &Side, reference: &Side, after_ns: i64) -> (Vec<StampedOffset>, 
             search,
         )
         .unwrap();
-        offsets.push(o);
+        offsets.push((tr, o));
     }
     (offsets, late)
 }
 
-/// Polls both captures until `MEASURED` clicks heard after `after_ns` are measured.
-async fn offsets_after(g: &Group, after_ns: i64, tail: Tail) -> Vec<StampedOffset> {
+/// Polls both captures until `MEASURED` clicks are measured. Returns them, and when the
+/// schedule of the reference, then of Melosik, first restarted since the group was told to
+/// play.
+async fn start_offsets(g: &Group) -> (Vec<(i64, StampedOffset)>, Option<i64>, Option<i64>) {
     let deadline = Instant::now() + MEASURE_TIMEOUT;
     loop {
-        let (own, reference) = g.sides(tail);
-        let (mut offsets, late) = measure(&own, &reference, after_ns);
+        let (own, reference) = g.sides(Tail::Whole);
+        let (mut offsets, late) = measure(&own, &reference, 0);
         if offsets.len() >= MEASURED {
             offsets.truncate(MEASURED);
-            return offsets;
+            let restarted = |side| first_restart(side, g.played_ns);
+            return (offsets, restarted(&reference), restarted(&own));
         }
         assert!(
             Instant::now() < deadline,
@@ -2229,6 +2237,54 @@ async fn offsets_after(g: &Group, after_ns: i64, tail: Tail) -> Vec<StampedOffse
             offsets.len()
         );
         tokio::time::sleep(MEASURE_POLL).await;
+    }
+}
+
+fn first_restart(side: &Side, since_ns: i64) -> Option<i64> {
+    side.restarts().map(|r| r.heard_ns).find(|&t| t > since_ns)
+}
+
+/// The bound of each start offset, from when its click was heard. A restart of the reference's
+/// schedule leaves the offset wherever LMS does not correct it, so a later click is judged as
+/// after a move. `None` when no click was heard before it: nothing is known of the start.
+fn start_bounds(heard_ns: &[i64], restart_ns: Option<i64>) -> Option<Vec<i64>> {
+    let before = |t: i64| restart_ns.is_none_or(|r| t < r);
+    let bound = |t| {
+        if before(t) {
+            SYNC_THRESHOLD_NS
+        } else {
+            CORRECTED_THRESHOLD_NS
+        }
+    };
+    heard_ns
+        .iter()
+        .any(|&t| before(t))
+        .then(|| heard_ns.iter().map(|&t| bound(t)).collect())
+}
+
+/// A restart of Melosik may be the very defect looked for: it takes no wider bound and is
+/// never blamed on the load.
+fn start_in_sync(
+    measured: &[(i64, StampedOffset)],
+    restart_ns: Option<i64>,
+    own_restart_ns: Option<i64>,
+) {
+    let (heard, offsets): (Vec<i64>, Vec<StampedOffset>) = measured.iter().copied().unzip();
+    let Some(bounds) = start_bounds(&heard, restart_ns) else {
+        let lost = "the reference restarted its schedule before every click measured";
+        match own_restart_ns {
+            Some(t) => panic!("start: {lost}, and melosik restarted its own at {t} ns"),
+            None => panic!("{LOAD_VERDICT} start: {lost}"),
+        }
+    };
+    for (o, bound_ns) in offsets.chunks(1).zip(bounds) {
+        match own_restart_ns {
+            Some(t) => {
+                let what = format!("start, melosik restarted its schedule at {t} ns");
+                in_sync(&what, o, 0, SYNC_THRESHOLD_NS);
+            }
+            None => in_sync("start", o, 0, bound_ns),
+        }
     }
 }
 
@@ -2248,10 +2304,9 @@ async fn settled_after(
             .iter()
             .map(|j| j.0 + SETTLE_NS)
             .fold(mark + quiet_ns, i64::max);
-        let (mut offsets, late) = measure(&own, &reference, from);
+        let (offsets, late) = measure(&own, &reference, from);
         if offsets.len() >= MEASURED {
-            offsets.truncate(MEASURED);
-            return (moves, offsets);
+            return (moves, offsets_of(&offsets));
         }
         let load = load_mark(offsets.len(), late);
         assert!(
@@ -2261,6 +2316,11 @@ async fn settled_after(
         );
         tokio::time::sleep(MEASURE_POLL).await;
     }
+}
+
+/// The first `MEASURED` offsets of `measure`, without when they were heard.
+fn offsets_of(measured: &[(i64, StampedOffset)]) -> Vec<StampedOffset> {
+    measured.iter().take(MEASURED).map(|&(_, o)| o).collect()
 }
 
 /// Whether the clicks still missing are late windows. A group LMS keeps moving breaks windows
@@ -2296,6 +2356,10 @@ mod load_verdict {
     /// A capture of `frames` frames stamped in blocks of 1000, the blocks from `restart_at`
     /// on stamped `restart_ns` later and every block read `late_ns` after its tick.
     fn side(frames: usize, clicks: &[usize], late_ns: i64, restart: (usize, i64)) -> Side {
+        let mut mono = vec![0; frames];
+        for &c in clicks {
+            mono[c] = CLICK_PEAK;
+        }
         let blocks = (0..frames / 1000)
             .map(|i| Block {
                 first: i * 1000,
@@ -2306,7 +2370,7 @@ mod load_verdict {
             })
             .collect();
         Side {
-            mono: vec![0; frames],
+            mono,
             blocks,
             lead_ns: 0,
             clicks: clicks.to_vec(),
@@ -2362,6 +2426,89 @@ mod load_verdict {
         assert_eq!(quiet_load_mark([1, 0, 0]), "");
         assert_eq!(quiet_load_mark([3, 2, 1]), "");
     }
+
+    const P: usize = PERIOD as usize;
+    const CLICKED: [usize; 4] = [P, 2 * P, 3 * P, 4 * P];
+    const AHEAD_NS: i64 = -476_000;
+    const STALL_NS: i64 = 8_304_000;
+
+    /// A side whose every block is stamped `shift_ns` later.
+    fn shifted(shift_ns: i64) -> Side {
+        side(6 * P, &CLICKED, 0, (0, shift_ns))
+    }
+
+    /// A side whose schedule restarts `STALL_NS` later at `frame`.
+    fn stalled(frame: usize) -> Side {
+        side(6 * P, &CLICKED, 0, (frame, STALL_NS))
+    }
+
+    fn start(own: &Side, reference: &Side) -> Vec<i64> {
+        let (mut offsets, _) = measure(own, reference, 0);
+        offsets.truncate(MEASURED);
+        start_in_sync(&offsets, first_restart(reference, 0), first_restart(own, 0));
+        offsets.iter().map(|(_, o)| o.corrected_ns).collect()
+    }
+
+    #[test]
+    fn a_click_after_a_restart_of_the_reference_takes_the_wider_bound() {
+        let measured = start(&shifted(AHEAD_NS), &stalled(3 * P + 5000));
+        assert_eq!(measured, [AHEAD_NS, AHEAD_NS, AHEAD_NS - STALL_NS]);
+    }
+
+    #[test]
+    #[should_panic(expected = "[bench-load] start")]
+    fn a_restart_before_the_first_click_says_nothing_of_the_start() {
+        start(&shifted(AHEAD_NS), &stalled(P - 5000));
+    }
+
+    #[test]
+    fn a_restart_from_before_the_group_played_is_not_counted() {
+        let reference = stalled(P - 5000);
+        let restart = first_restart(&reference, 0).unwrap();
+        assert_eq!(first_restart(&reference, restart), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "within 6000000 ns")]
+    fn a_restart_of_melosik_widens_nothing() {
+        start(&stalled(3 * P + 5000), &shifted(0));
+    }
+
+    /// A reference whose schedule restarts 2 ms later at `frame`.
+    fn nudged(frame: usize) -> Side {
+        side(6 * P, &CLICKED, 0, (frame, 2_000_000))
+    }
+
+    #[test]
+    #[should_panic(expected = "within 6000000 ns")]
+    fn a_restart_of_both_sides_keeps_the_narrow_bound() {
+        start(&stalled(2 * P + 8000), &nudged(2 * P + 5000));
+    }
+
+    #[test]
+    #[should_panic(expected = "melosik restarted its own at")]
+    fn a_restart_of_both_sides_before_the_first_click_is_not_load() {
+        start(&stalled(P - 8000), &nudged(P - 5000));
+    }
+
+    #[test]
+    #[should_panic(expected = "within 13000000 ns")]
+    fn a_click_after_a_restart_of_the_reference_is_still_bounded() {
+        let reference = side(6 * P, &CLICKED, 0, (3 * P + 5000, 14_000_000));
+        start(&shifted(0), &reference);
+    }
+
+    #[test]
+    #[should_panic(expected = "within 6000000 ns")]
+    fn a_start_eight_ms_off_is_red() {
+        start(&shifted(-8_000_000), &shifted(0));
+    }
+
+    #[test]
+    #[should_panic(expected = "within 6000000 ns")]
+    fn a_start_eight_ms_off_stays_red_when_the_reference_restarts_later() {
+        start(&shifted(-8_000_000), &stalled(3 * P + 5000));
+    }
 }
 
 /// Measures clicks heard after `from_ns` and `QUIET_NS` after the last move or schedule restart
@@ -2383,10 +2530,9 @@ async fn quiet_offsets(
             .max();
         seen |= last.is_some();
         let from = last.map_or(from_ns, |(t, _)| from_ns.max(t + QUIET_NS));
-        let (mut offsets, _) = measure(&own, &reference, from);
+        let (offsets, _) = measure(&own, &reference, from);
         if offsets.len() >= MEASURED {
-            offsets.truncate(MEASURED);
-            return (seen, Ok(offsets));
+            return (seen, Ok(offsets_of(&offsets)));
         }
         if Instant::now() >= deadline {
             return (seen, Err(last.map(|(_, i)| i)));

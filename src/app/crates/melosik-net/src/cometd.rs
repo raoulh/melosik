@@ -12,6 +12,15 @@ pub struct LmsState {
     pub now_playing: Option<NowPlaying>,
     /// The last failure was a missing route, not LMS: the UI shows the network banner.
     pub no_network: bool,
+    pub track_error: Option<TrackError>,
+}
+
+/// The last track LMS could not play.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrackError {
+    /// Tells two errors of the same track apart.
+    pub count: u64,
+    pub title: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -111,6 +120,10 @@ async fn keep_session<T: Transport>(
                         changed
                     });
                 }
+                CometdEvent::TrackError { title } => state.send_modify(|s| {
+                    let count = s.track_error.as_ref().map_or(0, |e| e.count) + 1;
+                    s.track_error = Some(TrackError { count, title });
+                }),
             }
         }
         rounds += 1;
@@ -184,6 +197,15 @@ mod tests {
     const VOLUME_37: &[u8] =
         include_bytes!("../../melosik-lms/fixtures/cometd_longpoll_volume.json");
     const ALARM_IDLE: &[u8] = include_bytes!("../../melosik-lms/fixtures/cometd_alarm_none.json");
+
+    const DISPLAYED: &[u8] =
+        include_bytes!("../../melosik-lms/fixtures/cometd_display_subscribe.json");
+    const NEXT_FAILS: &[u8] =
+        include_bytes!("../../melosik-lms/fixtures/cometd_display_next_fails.json");
+    const ALL_FAIL: &[u8] =
+        include_bytes!("../../melosik-lms/fixtures/cometd_display_all_fail.json");
+    const FIRST_POLL: &str =
+        "/meta/connect+/slim/subscribe+/slim/subscribe+/slim/request+/slim/subscribe";
 
     fn ok(b: &[u8]) -> Reply {
         Ok(b.to_vec())
@@ -277,11 +299,7 @@ mod tests {
         let sent = t.sent.borrow();
         assert_eq!(
             channels(&sent)[..3],
-            [
-                "/meta/handshake",
-                "/meta/connect+/slim/subscribe+/slim/subscribe",
-                "/meta/connect"
-            ]
+            ["/meta/handshake", FIRST_POLL, "/meta/connect"]
         );
     }
 
@@ -304,10 +322,45 @@ mod tests {
         ));
         let sent = channels(&t.sent.borrow());
         assert_eq!(sent[3], "/meta/handshake");
-        assert_eq!(
-            sent[4], "/meta/connect+/slim/subscribe+/slim/subscribe",
-            "resubscribed without the caller"
-        );
+        assert_eq!(sent[4], FIRST_POLL, "resubscribed without the caller");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn every_track_error_is_counted_and_the_last_title_kept() {
+        let script = vec![
+            ok(HANDSHAKE),
+            ok(DISPLAYED),
+            ok(NEXT_FAILS),
+            ok(NEXT_FAILS),
+            ok(ALL_FAIL),
+        ];
+        let (_, state) = run(script, |s| {
+            s.track_error.as_ref().is_some_and(|e| e.count >= 3)
+        })
+        .await;
+        let error = state.track_error.unwrap();
+        assert_eq!((error.count, error.title.as_deref()), (5, Some("Track 3")));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_errors_are_asked_once_per_session_and_the_last_one_outlives_a_cut() {
+        let script = vec![
+            ok(HANDSHAKE),
+            ok(DISPLAYED),
+            ok(NEXT_FAILS),
+            Err(TransportError::Connect("reset".into())),
+            ok(HANDSHAKE),
+            ok(DISPLAYED),
+            ok(VOLUME_37),
+        ];
+        let (t, state) = run(script, |s| {
+            s.now_playing.as_ref().is_some_and(|n| n.volume == Some(37))
+        })
+        .await;
+        assert_eq!(state.track_error.map(|e| e.count), Some(1));
+        let sent = channels(&t.sent.borrow());
+        let asked = sent.iter().filter(|s| *s == FIRST_POLL).count();
+        assert_eq!((asked, sent[5].as_str()), (2, FIRST_POLL), "{sent:?}");
     }
 
     #[tokio::test(start_paused = true)]

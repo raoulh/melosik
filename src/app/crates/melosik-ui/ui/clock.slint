@@ -189,10 +189,10 @@ export component ClockPage inherits Rectangle {
     property <bool> under: root.data.banner || root.data.battery.text != "";
     // The wide form is that of the cards. What takes their place has none: it keeps the
     // composition of the square, centered.
-    property <bool> wide: self.width > self.height && !root.data.no-server && !root.data.snoozed;
+    out property <bool> wide: self.width > self.height && !root.data.no-server && !root.data.snoozed;
     property <length> square-w: min(self.width, self.height);
     property <length> pad: (self.width - root.square-w) / 2;
-    property <length> clock-w: root.wide ? self.width - Theme.ck-wide-cards-w : self.width;
+    out property <length> clock-w: root.wide ? self.width - Theme.ck-wide-cards-w : self.width;
 
     background: Theme.base;
     clip: true;

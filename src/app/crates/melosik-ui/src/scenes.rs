@@ -25,6 +25,7 @@ mod server;
 pub(crate) mod settings;
 pub mod sheet;
 mod snooze;
+mod track_error;
 pub mod transition;
 mod volume;
 pub(crate) mod waveform;
@@ -159,8 +160,9 @@ pub const SIZES: [(u32, u32); 5] = [
 /// Added for the pages that have a wide form.
 pub const WIDE_SIZES: [(u32, u32); 2] = [(1280, 720), (1024, 600)];
 
-/// The page drawn in its square at the wide sizes too, for all those without a wide form.
-const IN_ITS_SQUARE: &str = "now-playing";
+/// The page drawn in its square at the wide sizes too, for all those without a wide form, and
+/// a banner over it.
+const IN_ITS_SQUARE: [&str; 2] = ["now-playing", "track-error-now"];
 
 #[derive(Clone)]
 pub struct Scene {
@@ -233,7 +235,9 @@ impl Scene {
             // The wide Clock comes and goes at once.
             Some(transition::Midway::Power(..)) => every.filter(|s| !wide(s)).collect(),
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
-            _ if ui.invoke_has_wide(self.page) || self.name == IN_ITS_SQUARE => every.collect(),
+            _ if ui.invoke_has_wide(self.page) || IN_ITS_SQUARE.contains(&self.name) => {
+                every.collect()
+            }
             _ => SIZES.to_vec(),
         }
     }
@@ -433,9 +437,11 @@ pub fn all() -> Vec<Scene> {
     let mut scenes = at_rest();
     let banners = banner::all(&scenes);
     let batteries = battery::all(&scenes);
+    let track_errors = track_error::all(&scenes);
     let pressed = pressed::all(&scenes);
     scenes.extend(banners);
     scenes.extend(batteries);
+    scenes.extend(track_errors);
     let formats = formats::all(&scenes);
     scenes.extend(formats);
     scenes.extend(pressed);

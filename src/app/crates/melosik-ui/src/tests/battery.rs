@@ -113,6 +113,8 @@ fn the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung() {
         ("alarm-edit", true),
         ("settings", true),
         ("browse-albums-list", true),
+        ("search", true),
+        ("search-found", true),
         ("ringing", false),
         ("night-amber", false),
         ("night-preview-amber", false),
@@ -122,6 +124,7 @@ fn the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung() {
         ("playlist-replace", false),
         ("name", false),
         ("playlist-empty", false),
+        ("search-keyboard", false),
     ];
     let band = (60, 630, 660, 698);
     for (name, shown) in expected {

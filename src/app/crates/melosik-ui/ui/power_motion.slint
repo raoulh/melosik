@@ -40,14 +40,11 @@ export component PowerMotion inherits Rectangle {
     // Whole pixels away from the nearer end: a text placed between two pixels shakes, and an end
     // that is not on a whole pixel at this scale is met without a last small jump.
     pure function between(from: length, to: length) -> length {
-        root.frame.travel < 0.5 ? from + root.whole((to - from) * root.frame.travel)
-            : to - root.whole((to - from) * (1 - root.frame.travel))
-    }
-    pure function whole(away: length) -> length {
-        round(away / 1px) * 1px
+        root.frame.travel < 0.5 ? from + Theme.whole-pixels((to - from) * root.frame.travel)
+            : to - Theme.whole-pixels((to - from) * (1 - root.frame.travel))
     }
     pure function card-top(shown: float) -> length {
-        Theme.card-top + root.whole(Theme.card-rise * (1 - shown))
+        Theme.card-top + Theme.whole-pixels(Theme.card-rise * (1 - shown))
     }
     // Opaque while something passes under it. In place, that of the Clock: the renderer rounds the
     // blend one level away from the plain color.
@@ -66,12 +63,30 @@ export component PowerMotion inherits Rectangle {
         height: root.frame.travel >= 1 ? Theme.ck-time-h : Theme.off-time-h;
         text: root.clock.time;
         color: Theme.fg;
-        font-family: Theme.power-family(root.frame.size-step);
-        font-size: Theme.power-size(root.frame.size-step);
+        font-family: Theme.off-family;
+        font-size: Theme.fs-off;
         font-weight: 200;
         letter-spacing: Theme.clock-spacing;
         horizontal-alignment: center;
         vertical-alignment: center;
+        states [
+            first when root.frame.size-step == 1: {
+                font-family: "Cantarell Off 230";
+                font-size: Theme.fs-off-230;
+            }
+            second when root.frame.size-step == 2: {
+                font-family: "Cantarell Off 220";
+                font-size: Theme.fs-off-220;
+            }
+            third when root.frame.size-step == 3: {
+                font-family: "Cantarell Off 210";
+                font-size: Theme.fs-off-210;
+            }
+            clock when root.frame.size-step >= 4: {
+                font-family: "";
+                font-size: Theme.fs-clock;
+            }
+        ]
     }
     Text {
         y: root.between(Theme.off-date-top, Theme.ck-date-top);
@@ -140,8 +155,6 @@ export component PowerMotion inherits Rectangle {
     }
     // Above the keys of the Clock: none of them acts before the end.
     WakeArea {
-        width: parent.width;
-        height: parent.height;
         touched => {
             root.touched();
         }

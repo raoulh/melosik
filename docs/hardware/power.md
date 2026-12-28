@@ -319,12 +319,16 @@ declared value.
 
 For the app (`[battery]` of the board config):
 
-- Charge: linear between 9.0 V (empty, 3.0 V per cell) and 12.6 V (full, 4.2 V per cell),
-  as in the Waveshare demo (`(V − 9) / 3.6`). Coarse under load: the amp's peaks pull the
+- Charge: the discharge curve `curve_mv`, eleven voltages under load from 0 to 100 %, and not
+  the line of the Waveshare demo (`(V − 9) / 3.6`). The charger stops at 12.51 V and a full pack
+  under load is at about 12.24 V, both read on the board: 12.6 V is never seen. The values are
+  provisional, not yet measured on the board:
+  [system.md](../software/system.md#discharge-curve-of-the-battery). The amp's peaks pull the
   voltage down.
 - Mains or battery: the module gives no mains signal. The app reads the current, its sign set
-  by `current_sign` (positive while charging, read on the board): a discharge beyond a small threshold means battery,
-  anything else (charging, or full and idle on mains) means mains.
+  by `current_sign` (positive while charging, read on the board): a discharge beyond 50 mA means battery,
+  anything else (charging, or full and idle on mains) means mains. Full on mains, the gauge was read
+  from −9 to +18 mA.
 
 ## Mains adapter
 

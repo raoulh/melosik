@@ -683,7 +683,7 @@ What the screen makes of it: [ui.md](ui.md#battery).
 | State | When | Percent |
 |---|---|---|
 | `Charging` | more than 50 mA into the battery | none |
-| `OnBattery` | more than 10 mA out of it | mean |
+| `OnBattery` | more than 50 mA out of it | mean |
 | `Mains` | in between | none |
 | `Unknown` | the gauge gives no current | mean |
 | `NotResponding` | three failed readings, none accepted in between | none |
@@ -693,8 +693,15 @@ What the screen makes of it: [ui.md](ui.md#battery).
   Otherwise both are ignored, for the state and for the mean: one wrong current neither ends
   `low` nor empties the mean. When the second reading fails, it counts as any failed reading.
   A reading not confirmed does not end a run of failures.
-  The first reading after the start or after `NotResponding` is accepted at once.
-- The percent is a straight line between `empty_mv` and `full_mv`. While charging, the charger
+  The first state after the start needs the same two readings: before that nothing is told, so
+  nothing shows. A start on battery shows about 1 s after the first reading.
+  The first reading after `NotResponding` is accepted at once.
+- The bound is 50 mA both ways because of the offset of the gauge: full on mains, the charger
+  stopped, the board read from −9 to +18 mA.
+- The percent follows the discharge curve `curve_mv`, or a straight line between `empty_mv` and
+  `full_mv`. A lithium-ion pack does not discharge in a straight line, and it never reads its
+  charging voltage under load: with the line a full pack read 90 % two minutes after the charger
+  was pulled. While charging, the charger
   raises the voltage: on the board the same battery read 81 % on the charger and 60 % just
   after it was unplugged. So no percent is given then.
 - The mean covers the last eight readings of the current state. A reading whose current moved by

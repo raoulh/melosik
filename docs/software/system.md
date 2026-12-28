@@ -769,6 +769,47 @@ The kernel makes one evdev device of the bridge's HID function, named after its 
   are read from its firmware), when one of the three kernel options is off, and when an `adc-keys`
   node is enabled.
 
+### Discharge curve of the battery
+
+`battery.curve_mv` ([config.md](config.md#battery-absent-no-battery-indicator)) belongs to one
+pack under one load. The values of enclosure A are not measured on the board yet. They come from
+the open circuit voltages of a Samsung 30T cell
+([Energies 2022, 15(23), 9142](https://mdpi.com/1996-1073/15/23/9142), table 4), whose full
+voltage, 4.171 V, is the one at which this charger stops: three cells, minus 273 mV so that 100 %
+is the 12.24 V read on the board under load, with 0 % put at 9.0 V. The cells of the pack are of
+another model, and the sag changes with the load.
+
+To record the curve of a pack, over one full discharge (several hours, the board goes off at the
+end):
+
+1. Charge the pack to the end, and leave the board on mains.
+2. Put this script on the board as `/data/bench/gauge-log.sh` and start it with
+   `nohup sh /data/bench/gauge-log.sh >/dev/null 2>&1 &`, so that it outlives the SSH session. It
+   writes a line every 30 s: time, mV, mA, backlight.
+
+   ```sh
+   #!/bin/sh
+   OUT=/data/bench/discharge.txt
+   h=$(dirname "$(grep -l ina219 /sys/class/hwmon/hwmon*/name)")
+   while :; do
+       echo "$(date +%s) $(cat "$h/in1_input") $(cat "$h/curr1_input") $(cat /sys/class/backlight/*/brightness)" >>"$OUT"
+       sync "$OUT"
+       sleep 30
+   done
+   ```
+
+3. Unplug the charger. Keep the load of ordinary use, as even as possible: music at the usual
+   volume, the screen lit. Do not plug the charger again before the module cuts the power.
+4. Plug the charger, start the board and copy the record to the PC before starting the script
+   again: `ssh root@<board> 'cat /data/bench/discharge.txt' > discharge.txt`.
+5. `python3 src/system/scripts/battery_curve.py discharge.txt` prints the `curve_mv` line to put
+   in the board config. It sums the current over time from 100 %, the first reading two minutes
+   after the charger is pulled, to 0 %, 9.0 V or the end of the record, whichever comes first. It
+   refuses, with the line at fault, a clock set during the record, a hole of more than five
+   minutes and a charger plugged in.
+
+The record must have the sign of the INA219 of this board: negative while discharging.
+
 ## A/B update
 
 RAUC 1.15 from Buildroot, without its D-Bus service: `rauc install` and `rauc status` run

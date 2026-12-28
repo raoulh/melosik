@@ -319,7 +319,7 @@ The player is off in the LMS sense (player power). The screen shows the Off cloc
 
 ### Battery
 
-Shown only when the battery module answers, or the device configuration says there is one. No remaining time is ever shown. 9.0 V reads as 0 %, 12.6 V as 100 %.
+Shown only when the battery module answers, or the device configuration says there is one. No remaining time is ever shown. The percentage follows the discharge curve of the pack, given by the device configuration.
 
 - On mains or charging, nothing on any screen.
 - On battery: on the Clock, a pill at top 340, 48 high, with icon and "On battery"; every other page shows the icon alone, 64×32, right 24, in the 88 px header band.

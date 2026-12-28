@@ -1806,6 +1806,9 @@ async fn results(c: &Client<HyperTransport>, command: &MenuCommand, words: &str)
             count: MENU_PAGE,
         };
         let page = menu_page(c, action).await;
+        if page.says_empty() {
+            break;
+        }
         let read = page.items.len();
         names.extend(page.items.into_iter().map(|item| item.text));
         if read == 0 || names.len() >= page.total as usize {
@@ -1939,10 +1942,7 @@ async fn the_search_rows_of_my_music_find_an_artist_an_album_a_song_and_a_playli
             "{name}: {names:?}"
         );
         let none = results(&c, command, "dfat").await;
-        assert!(
-            none.iter().all(|n| !n.contains(expected)),
-            "{name}: {none:?}"
-        );
+        assert!(none.is_empty(), "{name}: {none:?}");
     }
     let saved = found(&c, SearchCategory::Playlists, "whole list").await;
     assert_eq!((saved.count, saved.first.as_deref()), (1, Some(SAVED)));

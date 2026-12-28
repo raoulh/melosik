@@ -1185,10 +1185,18 @@ impl Browse {
         true
     }
 
-    fn level_page(&mut self, id: u64, index: u32, page: MenuPage) -> bool {
+    fn level_page(&mut self, id: u64, index: u32, mut page: MenuPage) -> bool {
         let Some(level) = self.levels.iter_mut().find(|l| l.id == id) else {
             return false;
         };
+        // The lone row of a service may be a message to read: only the library's is dropped.
+        if level.search.is_some()
+            && level.command.as_ref().is_some_and(of_library)
+            && page.says_empty()
+        {
+            page.items.clear();
+            page.total = 0;
+        }
         level.failure = None;
         level.retries = 0;
         let before = level.rows.total();
@@ -1370,6 +1378,10 @@ fn menu(command: &MenuCommand, words: &Words, start: u32, count: u32) -> LmsActi
         start,
         count,
     }
+}
+
+fn of_library(command: &MenuCommand) -> bool {
+    command.cmd.first().is_some_and(|c| c == "browselibrary")
 }
 
 fn first_line(text: &str) -> &str {

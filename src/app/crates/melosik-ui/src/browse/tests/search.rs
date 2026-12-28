@@ -310,3 +310,45 @@ fn a_search_of_a_menu_goes_to_its_own_results() {
     assert!(b.back());
     assert_eq!(b.search_field(), None);
 }
+
+/// What a search with this command shows once LMS has answered it with the page of an empty
+/// list.
+fn searched_in_vain(cmd: &str) -> Browse {
+    let mut b = at_home(3);
+    let open = b.open_home(HomeEntry::Radios).unwrap();
+    let mut answered = page(0, 1);
+    answered.items[0] = MenuItem {
+        text: "Albums".into(),
+        input: Some(MenuInput::default()),
+        actions: vec![(
+            ActionKind::Go,
+            command(cmd, &[("search", TAGGED_INPUT)], true),
+        )],
+        ..MenuItem::default()
+    };
+    menu_answer(&mut b, &open, answered);
+    assert_eq!(b.open(0), None);
+    assert!(b.search(&"dfat".into()));
+    let cmd = b.next_command().unwrap();
+    let mut empty = page(0, 1);
+    empty.items[0] = MenuItem {
+        text: "Empty".into(),
+        ..MenuItem::default()
+    };
+    menu_answer(&mut b, &cmd, empty);
+    b
+}
+
+#[test]
+fn the_row_lms_puts_in_an_empty_list_is_no_result() {
+    let b = searched_in_vain("browselibrary items");
+    assert_eq!((b.status(), b.total()), (Status::Empty, 0));
+    assert_eq!(words(&b), "dfat");
+}
+
+#[test]
+fn the_lone_row_of_a_service_is_shown() {
+    let b = searched_in_vain("search items");
+    assert_eq!((b.status(), b.total()), (Status::Ready, 1));
+    assert_eq!(b.row(0).unwrap().title, "Empty");
+}

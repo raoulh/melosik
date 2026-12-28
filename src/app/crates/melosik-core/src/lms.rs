@@ -347,6 +347,22 @@ pub struct MenuPage {
     pub items: Vec<MenuItem>,
 }
 
+impl MenuPage {
+    /// LMS never sends an empty list: it puts one row in it that says so, in the language of
+    /// the server, and that does nothing.
+    pub fn says_empty(&self) -> bool {
+        match self.items.as_slice() {
+            [only] => {
+                self.total == 1
+                    && !only.unreadable
+                    && only.input.is_none()
+                    && only.actions.is_empty()
+            }
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct QueuePage {
     pub offset: u32,

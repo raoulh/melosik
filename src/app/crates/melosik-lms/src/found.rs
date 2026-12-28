@@ -42,10 +42,13 @@ pub(crate) fn found_from_result(
         .get(format!("{}_loop", query(category)))
         .and_then(|rows| rows.get(0))
         .and_then(|row| field_str(row, name));
-    Ok(Found {
-        count: field_u32(result, "count").ok_or(ModelError::Malformed("count"))?,
-        first,
-    })
+    let count = match field_u32(result, "count") {
+        Some(count) => count,
+        // LMS leaves the count out when no playlist matches; the other queries always give it.
+        None if category == SearchCategory::Playlists && result.get("count").is_none() => 0,
+        None => return Err(ModelError::Malformed("count")),
+    };
+    Ok(Found { count, first })
 }
 
 #[cfg(test)]
@@ -111,6 +114,18 @@ mod tests {
         let of = |result: Value| found_from_result(SearchCategory::Artists, &result);
         assert_eq!(of(json!({"count": 0})), Ok(Found::default()));
         assert_eq!(of(json!({})), Err(ModelError::Malformed("count")));
+        assert_eq!(of(json!([])), Err(ModelError::NotAnObject));
+    }
+
+    #[test]
+    fn no_playlist_found_comes_without_a_count() {
+        let of = |result: Value| found_from_result(SearchCategory::Playlists, &result);
+        assert_eq!(of(json!({})), Ok(Found::default()));
+        assert_eq!(of(json!({"rescan": 1})), Ok(Found::default()));
+        assert_eq!(
+            of(json!({"count": "many"})),
+            Err(ModelError::Malformed("count"))
+        );
         assert_eq!(of(json!([])), Err(ModelError::NotAnObject));
     }
 }

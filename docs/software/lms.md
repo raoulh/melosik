@@ -186,13 +186,18 @@ shortest text it takes. An entry with an input of any other form stays inert.
 
 The `count` of `browselibrary items` is not used: it includes the row "All Songs" that LMS adds
 to a list of songs or albums. The counts are asked one after the other on the Browse lane, since
-LMS answers one request at a time and a tap must not wait behind four of them. On the bench,
+LMS answers one request at a time and a tap must not wait behind four of them. When no playlist
+matches, `playlists` answers without any `count`: that is none, where the other three send 0. On the bench,
 `a_home_search_counts_what_its_lists_hold` compares each count with the list it opens, with
 accents, spaces, quotes and a text that finds nothing.
 
 LMS searches its full-text index, which it fills at a scan. A playlist saved from the queue
 (`playlist save`) is in the list of playlists at once, but a search finds it only after the next
 scan, or once it is renamed.
+
+LMS never sends an empty list: a search that finds nothing gives one row without an action,
+"Empty" in the language of the server. In a search of the library that row counts as "No result".
+A service is left as it is, since its lone row may be a message, such as an account to sign in to.
 
 LMS copies the text searched into the commands of the rows it gives. So the log keeps only the
 name of a request that carries parameters.

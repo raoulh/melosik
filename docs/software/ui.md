@@ -799,15 +799,17 @@ was started from.
   "Yesterday", the weekday under seven days, then the date. A search dated after today, made before
   the clock went back, shows its date. A touch on one runs it again in the search of this page.
   The first use shows no list.
-- **Field**: it stays at the top of the page, of the results and of the lists they open, and does
-  not scroll. A touch opens the [keyboard](#keyboard) with the text in it. Before a text, it reads
+- **Field**: it stays at the top of the page and of the results, and does not scroll. The list of a
+  category has its name there instead, with the list / grid key, and opens as a list. A touch opens the [keyboard](#keyboard) with the text in it. Before a text, it reads
   "Search…" for the home and the name of the row for an LMS entry.
 - **Results of the library**: the four categories are counted one after the other, and each row
   shows as its count comes. One without a result is not listed. A row says how many it holds, and
   the name when it holds one. "No result" shows once the four are counted. Opening a
   row, going back or touching the field asks no more; back on the results, the count goes on where it
   stopped.
-- **Results of an LMS row**: the level its command gives, like any other.
+- **Results of an LMS row**: the level its command gives, like any other. In a search of the library, the
+  row "Empty" that LMS puts in an empty list becomes "No result"; a lone row from a service is shown,
+  since it may be a message.
 - **Two searches in a row**: a new search closes the results of the one before and gives up
   its request. An answer is taken only for the latest ticket and for the level it was asked for, so a
   late one never shows under other words.

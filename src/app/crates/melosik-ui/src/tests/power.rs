@@ -63,6 +63,22 @@ struct Stage {
 }
 
 impl Stage {
+    /// On the scene `name`, the player seen on.
+    fn on(name: &str) -> Self {
+        let (ui, model, sink) = alarms_with_sink(name);
+        let screen = Partial::new(&ui, 720, 720);
+        let mut stage = Self {
+            ui,
+            model,
+            sink,
+            wall: scene_named(name).wall,
+            screen,
+        };
+        stage.tell(&[plays("Teardrop", true)]);
+        stage.later(2000);
+        stage
+    }
+
     /// At rest on `view`, the player seen on before.
     fn new(view: AmbientView, more: &[UiUpdate]) -> Self {
         Self::sized(view, more, None, (720, 720))
@@ -534,6 +550,46 @@ fn from_another_page_the_off_view_shows_at_once() {
     stage.later(1000);
     stage.turn(AmbientView::OffDay);
     assert!(stage.ui.get_off() && !stage.ui.get_powering());
+}
+
+#[test]
+fn a_page_open_when_the_player_turns_off_leaves_the_wake_its_movement() {
+    for (name, typing) in [
+        ("search", false),
+        ("search", true),
+        ("brightness", false),
+        ("night-page", false),
+    ] {
+        let mut stage = Stage::on(name);
+        if typing {
+            stage.ui.invoke_search_open("daft".into(), "".into(), 0);
+            stage.tell(&[]);
+            stage.later(2000);
+        }
+        assert_ne!(stage.ui.get_page(), Page::Clock, "{name}");
+        assert_eq!(stage.ui.get_keyboard().open, typing, "{name}");
+        stage.turn(AmbientView::OffDay);
+        assert!(stage.ui.get_off() && !stage.ui.get_powering(), "{name}");
+        let at_once = stage.rest();
+
+        stage.turn(AmbientView::DayClock);
+        assert!(stage.ui.get_powering(), "{name}");
+        assert_eq!(apart(&stage.pixels(), &at_once, 0, 720), "", "{name}");
+        stage.later(2000);
+        assert_eq!(stage.ui.get_page(), Page::Clock, "{name}");
+        assert!(!stage.ui.get_keyboard().open, "{name}");
+        // The background of a cover is cut on the first frame.
+        let backdrop = stage.ui.get_has_backdrop();
+        stage.ui.set_has_backdrop(false);
+        let clock = stage.rest();
+        stage.ui.set_has_backdrop(backdrop);
+
+        stage.turn(AmbientView::OffDay);
+        assert!(stage.ui.get_powering(), "{name}");
+        assert_eq!(apart(&stage.pixels(), &clock, 0, 720), "", "{name}");
+        stage.later(2000);
+        assert_eq!(apart(&stage.rest(), &at_once, 0, 720), "", "{name}");
+    }
 }
 
 #[test]

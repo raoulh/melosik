@@ -111,7 +111,6 @@ task file goes to `archive/tasks/`.
 | [SQ-175](tasks/SQ-175.md) | The wide layout: queue, lists, alarms and sources | in progress | SQ-151 | implementer | reviewer, ui-reviewer | 🔨 | the grid of albums comes later |
 | [SQ-174](tasks/SQ-174.md) | The wide layout: Now playing | in progress | SQ-151 | implementer | reviewer, ui-reviewer | 🔨 | after the Clock |
 | [SQ-177](tasks/SQ-177.md) | The wide layout: full-screen menu | in progress | SQ-151 | implementer | reviewer, ui-reviewer | 🔨 | over the page, side by side |
-| [SQ-151](tasks/SQ-151.md) | The wide layout, first page: the Clock | merged (PR #138) | SQ-136, SQ-145 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the app in a 1024×600 window on a PC, short version of `scratch/SQ-151/notes.md` |
 | [SQ-171](tasks/SQ-171.md) | A track that LMS cannot open is told on the screen | merged (PR #143) | — | implementer | reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-171/notes.md` on the board, eleven steps, with a deleted file in a queue |
 | [SQ-176](tasks/SQ-176.md) | The wide layout: settings in two columns and their pages | in progress | SQ-150, SQ-151 | implementer | reviewer, ui-reviewer | 🔨 | merged with the other wide pages, in one PR |
 | [SQ-150](tasks/SQ-150.md) | 24 h or 12 h, and four ways to write the date | merged (PR #142) | — | implementer | reviewer, ui-reviewer | ⏸ | human: the short protocol of `scratch/SQ-150/notes.md` on the board |

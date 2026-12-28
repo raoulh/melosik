@@ -3,6 +3,8 @@
 case "$1" in
 	start)
 		ip link set lo up
+		# Else the route through an unplugged cable stays preferred to the Wi-Fi one.
+		echo 1 2>/dev/null >/proc/sys/net/ipv4/conf/eth0/ignore_routes_with_linkdown
 		ip link set eth0 up 2>/dev/null &&
 			start-stop-daemon -S -q -b -m -p /run/udhcpc.eth0.pid -x /sbin/udhcpc -- -f -S -i eth0
 		;;

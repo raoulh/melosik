@@ -1,12 +1,16 @@
 #!/bin/sh
 # Keeps wpa_supplicant and its event client running on the interface $1, and a DHCP client
-# while a network is joined. Run by S41wifi.
+# while a network is joined, and joins it again when its gateway falls silent. Run by S41wifi.
 # MELOSIK_ROOT prefixes the files, for the host tests.
 ROOT=${MELOSIK_ROOT:-}
 IF=$1
 DHCP=$ROOT/usr/libexec/melosik/wifi-dhcp
 # Also the delay between two starts of a program that cannot start.
 TICK=5
+# Seconds between two attempts to join again: doubled before each use, up to the bound.
+PAUSE=30
+PAUSE_MAX=600
+ANSWER=$ROOT/run/wifi-probe.$IF
 
 log() { logger -t melosik-wifi "$1"; }
 alive() { kill -0 "$1" 2>/dev/null; }
@@ -27,6 +31,118 @@ start_events() {
 	echo "$events" >"$ROOT/run/wpa_cli.$IF.pid"
 }
 
+# In the background: a signal ends the wait at once, not only when the program has.
+ask() {
+	[ -z "$stopping" ] || return 1
+	"$@" >"$ANSWER" 2>/dev/null &
+	asking=$!
+	wait $asking
+	rc=$?
+	[ -z "$stopping" ] || kill "$asking" 2>/dev/null
+	return $rc
+}
+uptime_now() {
+	read -r now _ <"$ROOT/proc/uptime"
+	now=${now%%.*}
+}
+forget() {
+	answered=
+	fails=0
+	since=
+	asked=
+	pause=$PAUSE
+	next=0
+}
+
+read_status() {
+	ask timeout 3 wpa_cli -i "$IF" status || return
+	state=
+	ssid=
+	while IFS= read -r line; do
+		case $line in
+			wpa_state=*) state=${line#*=} ;;
+			ssid=*) ssid=${line#*=} ;;
+		esac
+	done <"$ANSWER"
+}
+# The link did not fail this time. A series of attempts keeps its start, for the log.
+lull() {
+	fails=0
+	[ -n "$asked" ] || since=
+}
+
+# A link can stay joined while nothing sent leaves the chip any more. Only a gateway that has
+# answered on this network counts as proof. A neighbour that answers shows the link working; its
+# REACHABLE state alone does not, as traffic of another class can keep it while the rest is mute.
+# The DHCP client drops the default route once its lease fails: after a proof, a missing route
+# does not excuse the probe.
+probe() {
+	read_status || return
+	if [ "$state" != COMPLETED ]; then
+		lull
+		return
+	fi
+	if [ "$ssid" != "$network" ]; then
+		network=$ssid
+		forget
+	fi
+
+	ask timeout 3 ip route show || return
+	gateway=
+	while read -r to via address dev name _; do
+		[ "$to $via $dev $name" != "default via dev $IF" ] || gateway=$address
+	done <"$ANSWER"
+	if [ -n "$gateway" ]; then
+		if ask timeout 3 arping -q -f -c 2 -w 2 -I "$IF" "$gateway"; then
+			if [ -n "$asked" ]; then
+				uptime_now
+				log "the gateway answers again after $((now - since)) s"
+			fi
+			forget
+			answered=$gateway
+			return
+		fi
+		[ -z "$stopping" ] || return
+		# Another gateway is no proof of anything until it answers.
+		if [ "$gateway" != "$answered" ]; then
+			answered=
+			pause=$PAUSE
+			next=0
+			lull
+			return
+		fi
+	fi
+	[ -n "$answered" ] || return
+
+	ask timeout 3 ip -4 neigh show dev "$IF" || return
+	neighbour=
+	while read -r address line; do
+		case " $line " in
+			*" REACHABLE "*)
+				[ "$address" = "$gateway" ] || neighbour=${neighbour:-$address}
+				;;
+		esac
+	done <"$ANSWER"
+	if [ -n "$neighbour" ] && ask timeout 3 arping -q -f -c 2 -w 2 -I "$IF" "$neighbour"; then
+		lull
+		return
+	fi
+	[ -z "$stopping" ] || return
+	fails=$((fails + 1))
+	uptime_now
+	[ -n "$since" ] || since=$now
+	[ $fails -ge 3 ] && [ "$now" -ge "$next" ] || return
+	# The network may have been changed while the gateway was asked.
+	read_status && [ "$state" = COMPLETED ] && [ "$ssid" = "$network" ] || return
+	[ -n "$asked" ] || log "the gateway is silent, joining the network again"
+	asked=1
+	fails=0
+	pause=$((pause * 2))
+	[ $pause -le $PAUSE_MAX ] || pause=$PAUSE_MAX
+	next=$((now + pause))
+	ask timeout 3 wpa_cli -i "$IF" reassociate
+}
+
 # Only noted: a signal must not come between a start and the write of its pid file.
 stopping=
 trap 'stopping=1' TERM INT
@@ -39,6 +155,10 @@ tell=
 # A program that ends again before it was seen running is not logged twice.
 daemon_logged=
 events_logged=
+# The link is probed every other tick.
+skip=1
+network=
+forget
 while [ -z "$stopping" ]; do
 	sleep $TICK &
 	nap=$!
@@ -73,5 +193,12 @@ while [ -z "$stopping" ]; do
 		wait $!
 		tell=
 	fi
+	if [ -n "$skip" ]; then
+		skip=
+	else
+		skip=1
+		probe
+	fi
 done
 kill "$nap" 2>/dev/null
+rm -f "$ANSWER"

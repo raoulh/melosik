@@ -274,6 +274,9 @@ State as of 2026-12-28.
   gives a clock command: [software/ui.md](software/ui.md).
   The off view turns into the Clock and back (SQ-145): the time moves in five sizes, the cards rise,
   400 ms to wake and 250 ms to turn off: [software/ui.md](software/ui.md).
+  A Wi-Fi that stays joined but no longer carries anything is joined again by itself (SQ-167): the
+  gateway is asked every 10 s, and a silence of 30 to 45 s is enough. The cause of the silence, met
+  four times on 2026-12-28, is not known yet.
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -490,6 +493,8 @@ State as of 2026-12-28.
 - SQ-142: zone, network time and clock set from the screen, steps of `scratch/SQ-142/notes.md`.
 - SQ-145: the wake by eye and by the bench scene `power`, steps of `scratch/SQ-145/notes.md`.
 - SQ-170: the new speaker ring printed and put on the speaker, steps of `scratch/SQ-170/notes.md`.
+- SQ-167: the steps of `scratch/SQ-167/notes.md`: an artificial silence, the router off for five
+  minutes, the cable unplugged with a radio playing, the CPU taken by the supervisor.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -640,10 +645,11 @@ State as of 2026-12-28.
 
 ## Next launchable tasks
 - Code, in progress: the scale of the battery (SQ-164), the time formats (SQ-150), a track LMS
-  cannot open (SQ-171), the Wi-Fi that comes back by itself (SQ-167), the wired link and the kept
-  logs (SQ-173). Hardware, in progress: the light sensor (SQ-172).
-- Wide screens: the Clock is done (SQ-151); the off view and the ringing (SQ-152), then the other
-  pages, in the order of the last table of [SPEC-wide.md](design/ui/SPEC-wide.md).
+  cannot open (SQ-171), the wired link and the kept logs (SQ-173). Hardware, in progress: the light
+  sensor (SQ-172).
+- Wide screens: the Clock is done (SQ-151); in progress: the off view and the ringing (SQ-152), Now
+  playing (SQ-174), the lists (SQ-175) and the menu (SQ-177), then the other pages, in the order of
+  the last table of [SPEC-wide.md](design/ui/SPEC-wide.md).
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

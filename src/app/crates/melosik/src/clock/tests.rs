@@ -826,6 +826,7 @@ async fn a_zone_asked_by_the_screen_moves_the_clock_the_night_and_the_alarm() {
         ringing: handle.ringing.clone(),
         standby: watch::channel(false).1,
         snoozed: handle.snoozed.clone(),
+        battery: watch::channel(None).1,
         activity: Arc::default(),
         power: mpsc::channel(1).0,
     };

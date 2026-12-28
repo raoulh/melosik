@@ -1,4 +1,6 @@
 import { Theme } from "theme.slint";
+import { BatteryLine, BatteryLook, BatteryMark } from "battery.slint";
+import { BatteryBanner, BatteryPageBanner } from "battery_banner.slint";
 import { ClockData, ClockPage, PlayCard, PlayData } from "clock.slint";
 import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_playing.slint";
 import { MenuData, MenuScreen } from "menu.slint";
@@ -12,7 +14,7 @@ import {
 } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
-import { IdleData, IdlePage, LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
+import { BatteryLevelData, BatteryLevelPage, IdleData, IdlePage, LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
 import { NightClock, NightColors, NightData, NightPreviewData, NightPreviewPage, NightThemeData, NightThemePage, NightTint } from "night.slint";
 import { OffClock, OffData } from "off.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
@@ -44,7 +46,7 @@ export {
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
     NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
     AboutData, AboutLine, InfoData, InfoPair, LicenceRow, LicencesData, LicenceText,
-    Spin,
+    Spin, BatteryBanner, BatteryLevelData, BatteryLine, BatteryLook, BatteryMark,
 }
 
 export component AppWindow inherits Window {
@@ -159,6 +161,8 @@ export component AppWindow inherits Window {
     in-out property <length> licence-scroll;
     in property <LanguageData> language;
     in property <IdleData> idle;
+    in property <BatteryLevelData> battery-level;
+    in property <BatteryBanner> battery-banner;
     in property <NightThemeData> night-theme;
     in property <NightPreviewData> night-preview;
     // The night clock covers the pages.
@@ -363,6 +367,8 @@ export component AppWindow inherits Window {
     // 0 English, 1 French.
     callback choose-language(int);
     callback choose-idle(int);
+    callback choose-battery-level(int);
+    callback close-battery-banner;
     callback open-licence(int);
     callback choose-night-theme(NightTint);
     callback preview-night-theme(NightTint);
@@ -765,6 +771,7 @@ export component AppWindow inherits Window {
                 back => { root.back(); }
                 open-night => { root.open(Page.night-theme); }
                 open-idle => { root.open(Page.idle-delay); }
+                open-battery => { root.open(Page.battery-level); }
                 open-language => { root.open(Page.language); }
                 open-about => { root.open(Page.about); }
                 open-volume => {
@@ -797,6 +804,17 @@ export component AppWindow inherits Window {
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
                 choose(i) => { root.choose-idle(i); }
+            }
+            if root.holds(Page.battery-level): BatteryLevelPage {
+                visible: root.seen(Page.battery-level);
+                x: root.x-of(Page.battery-level);
+                width: root.side;
+                height: root.side;
+                data: root.battery-level;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose(i) => { root.choose-battery-level(i); }
             }
             if root.holds(Page.about): AboutPage {
                 visible: root.seen(Page.about);
@@ -1049,6 +1067,15 @@ export component AppWindow inherits Window {
                 x: root.place(true);
                 width: root.side;
                 height: root.side;
+            }
+            // The Clock has its own. Nor over what is being asked, typed or previewed.
+            if root.battery-banner.open && (root.page != Page.clock || root.menu-open)
+                && !root.covered && !root.ringing && !root.keyboard.open && !root.confirm.open
+                && !root.queue-confirm.open && !root.playlist-confirm.open
+                && root.page != Page.night-preview: BatteryPageBanner {
+                width: root.side - 2 * Theme.gap;
+                data: root.battery-banner;
+                clicked => { root.close-battery-banner(); }
             }
             // The veil stands still, only the opaque sheet moves.
             if root.sheet-open || root.sheet-rise > 0: Rectangle {

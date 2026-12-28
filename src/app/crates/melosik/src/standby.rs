@@ -7,7 +7,7 @@ use melosik_alarm::AlarmInput;
 use melosik_config::Config;
 use melosik_core::alarm::SnoozeEnd;
 use melosik_core::ui::Ringing;
-use melosik_core::{HalEvent, IdleDelay, NightRules, UiUpdate};
+use melosik_core::{BatteryView, HalEvent, IdleDelay, NightRules, UiUpdate};
 use melosik_hal::{Backlight, InputSource};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -31,6 +31,7 @@ pub struct Parts {
     pub idle_delay: watch::Receiver<IdleDelay>,
     pub night_rules: watch::Receiver<NightRules>,
     pub preview: watch::Receiver<Option<u8>>,
+    pub battery: watch::Receiver<Option<BatteryView>>,
     /// Whether some music comes out here, even with LMS away.
     pub streams: Box<dyn Fn() -> bool + Send>,
 }
@@ -58,6 +59,7 @@ pub fn spawn(
         ringing: parts.ringing.clone(),
         standby: standby.clone(),
         snoozed: parts.snoozed.clone(),
+        battery: parts.battery,
         activity: parts.activity.clone(),
         power: power.clone(),
     };

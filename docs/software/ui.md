@@ -489,7 +489,7 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme, its preview, Turn off when idle, Player name, Network, About and
+Settings, Language, Night theme, its preview, Turn off when idle, Battery level, Player name, Network, About and
 the pages under it), each with whether the menu or a link opened it, and whether the full-screen menu is open; the window only reads `page` (top of the
 stack), `page-over` (opened by a link) and `menu-open` back from it. `wire_navigation` connects
 the window callbacks to it on the UI thread; every step is a few vector operations, nothing waits.
@@ -1401,7 +1401,8 @@ the press, so a Stop refused by a full queue leaves the block to be held again.
 ### Settings screen
 
 Opened from the menu, its header shows back, which leads to the menu. Its pages: `SettingsPage`,
-`LanguagePage` and `IdlePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `NightPreviewPage`
+`LanguagePage`, `IdlePage` and `BatteryLevelPage` (`melosik-ui/ui/settings.slint`),
+`NightThemePage` and `NightPreviewPage`
 (`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
 (`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
 after each change; the file and its rules are in
@@ -1411,6 +1412,7 @@ after each change; the file and its rules are in
 |---|---|---|---|
 | Screen | Night theme | the theme chosen | opens the Night theme page |
 | | Turn off when idle | the delay chosen, "Never" included | opens the page of the same name |
+| | Battery level | "Bar" or "Percentage"; no row without `[battery]`, nor with `battery.in_settings = false` | opens the page of the same name |
 | Sound and alarm | Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
 | | Playback waveform | switch, with its note | `SettingChange::Waveform` |
 | Network and server | Network | name of the Wi-Fi network with its level, "Wired" with a cable, "Not connected" otherwise; no row when the config describes no network | opens the [Network](#network) page |
@@ -1446,6 +1448,8 @@ after each change; the file and its rules are in
   tap sends `SettingChange::TurnOffWhenIdle` and the page stays, as for the language. The mark is
   at the left of the row, as drawn; that of the language stays at the right (`mark-left` of
   `RadioRow`). What the delay does is in [Turn off when idle](#turn-off-when-idle).
+- **Battery level**: two choices, a bar or a percentage, by the same rules. A tap sends
+  `SettingChange::BatteryLevel`; what it changes is in [Battery](#battery).
 - **Language**: applied on the UI thread to the player model, Browse and Queue at once, dates
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
@@ -1762,8 +1766,10 @@ when the mode becomes "always". A change to "room" takes the last reading at onc
 - **A ringing alarm is at 100 %**, whatever the levels chosen.
 - The user chooses two levels: day for the pages and the day Clock, night for the night Clock. Their
   bounds and defaults are in [config.md](config.md#what-the-user-chooses). `Night::page_level` is
-  the one place every day level goes through: a limit on it, on a low battery for instance, goes
-  there.
+  the one place every day level goes through, and where a low battery limits it.
+- **While the battery is low**, no day level goes above `battery.low_light_percent`, wherever it comes
+  from; a lower one stays, and so does the lowest level of a page. The night Clock, a ringing alarm
+  and the preview of a level do not change. The change is a fade, even on a page in use.
 - With `follow_room` and a light sensor, the level goes from the night one, at `dark_lux`, to the
   day one, at `bright_lux`. The share between them grows with the logarithm of the light, as the eye
   compares lights by their ratio. A page never goes under 5 %, nor under `backlight.min_percent`;
@@ -1815,7 +1821,8 @@ power key of the menu and any other controller put it on and off.
   date, and the next alarm with the text of the card of the Clock. No alarm, no line. By day it is
   white on the plain dark ground, at night in the colour of the night theme on `#000`. Day and night
   are those of `Night`, and so is the backlight: standby adds no level of its own.
-- The off view has no key, no cover and no other word. It covers everything but a ringing alarm: the
+- The off view has no key and no cover, and no other word but those of the [battery](#battery). It
+  covers everything but a ringing alarm: the
   volume banner does not show over it, only over the ring screen.
 - When the power goes off, the off view replaces the page in use at once, without waiting for
   `idle_s` and without a transition. The pages under it go back to the Clock: the menu closes, an
@@ -1861,6 +1868,45 @@ chosen in the [settings](#settings-screen).
   ([lms.md](lms.md#power)). It is dropped when a touch, a notch or a button came while it waited its
   turn.
 - Without a screen there is no count: nothing would show that the player went off.
+
+### Battery
+
+Drawn only on a device with `[battery]`. The state, the charge and `low` come from `BatteryView`
+([architecture.md](architecture.md#battery)): the UI chooses the words and the drawing, nothing else
+(`melosik-ui/src/view/battery.rs`, `ui/battery.slint`, `ui/battery_banner.slint`).
+
+| State | Day Clock | Other pages | Night Clock, off view |
+|---|---|---|---|
+| mains or charging | nothing | nothing | nothing |
+| on battery | icon and "On battery" | icon | icon and "On battery" |
+| low | banner | icon with "!", and the banner | icon and "Battery low"; by day the off view has the banner |
+| unknown supply | icon | icon | icon |
+| not responding | icon with "?" and "Battery not responding" | icon with "?" | icon with "?" |
+
+- **Unknown supply** is a gauge without a current reading. The app cannot tell battery from mains, so
+  it shows the charge without a word. When it is also low, the banner shows.
+- **Icon** (`BatteryIcon`): one segment up to 20 %, two up to 60 %, three above; none before the first
+  charge is known. It is one path whatever the state, since the renderer blends each item apart.
+- **Percentage**: with that choice, the words are followed by the charge to the nearest ten. The
+  voltage of the cells gives no better. The icon alone never has it, nor the banner.
+- **In a header** the icon is at the right end, or left of the key which holds that end; the title is
+  then narrower. Every `Header` reads the global `BatteryLook`, so no page carries the battery in its
+  data. The Clock and Now playing have no `Header` and place `BatteryCorner` themselves.
+- **On the Clock** the line and a banner have the same place. Under "No network" or the banner of the
+  server, the icon goes alone to the top right. A low battery takes the place of either banner.
+
+**Low banner**: "Battery low", with "Plug in, or the 06:45 alarm may not ring" when the next alarm is
+due within 24 hours, "Plug in the device" otherwise.
+- On the Clock it stays as long as the battery is low.
+- On the other pages and the menu (`BatteryPageBanner`) a touch closes it until the battery is no
+  longer low. Until then it covers the bottom of the page.
+- While a low battery does not respond, the screen says only that, without the banner. The light
+  stays down, and a banner closed before stays closed when the gauge answers again.
+- It does not show over a ringing alarm, the keyboard, a question, the night theme preview or the
+  night Clock. The off view shows it by day only: at night it would light the room.
+- On the off view it takes no touch of its own: a touch there turns the player on, as anywhere else.
+
+The light on a low battery is in [Night mode](#night-mode).
 
 ## Planned SPEC to Slint mapping
 

@@ -304,6 +304,11 @@ pub struct Battery {
     pub poll_s: u32,
     #[serde(default = "default_low_percent")]
     pub low_percent: u8,
+    #[serde(default = "default_low_light_percent")]
+    pub low_light_percent: u8,
+    /// Off, the indicator still shows but the user is not offered its level.
+    #[serde(default = "default_true")]
+    pub in_settings: bool,
 }
 
 fn default_voltage() -> String {
@@ -316,6 +321,10 @@ fn default_poll_s() -> u32 {
 
 fn default_low_percent() -> u8 {
     20
+}
+
+fn default_low_light_percent() -> u8 {
+    50
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]

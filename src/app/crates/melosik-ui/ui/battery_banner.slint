@@ -1,0 +1,29 @@
+import { Theme } from "theme.slint";
+import { Banner, Tap } from "components.slint";
+
+export struct BatteryBanner {
+    open: bool,
+    title: string,
+    sub: string,
+}
+
+// Over the bottom of a page; a touch closes it.
+export component BatteryPageBanner inherits Tap {
+    in property <BatteryBanner> data;
+    x: Theme.gap;
+    y: Theme.bt-page-top - (self.height - Theme.bt-page-h) / 2;
+    height: Theme.touch;
+    // The banner is shorter than the touch area and lights itself.
+    press-fill: transparent;
+    Banner {
+        y: (parent.height - self.height) / 2;
+        height: Theme.bt-page-h;
+        icon-y: Theme.bt-page-icon-top;
+        text-y: Theme.bt-page-text-top;
+        text-h: Theme.bt-page-text-h;
+        title: root.data.title;
+        subtitle: root.data.sub;
+        keyed: true;
+        lit: root.lit;
+    }
+}

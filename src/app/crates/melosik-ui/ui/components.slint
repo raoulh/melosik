@@ -1318,6 +1318,7 @@ export component Banner inherits Rectangle {
     in property <string> subtitle;
     in property <length> icon-y;
     in property <length> text-y;
+    in property <length> text-w: Theme.banner-text-w;
     in property <length> text-h;
     // A long title on two lines, in a banner without a subtitle.
     in property <bool> wrap;
@@ -1342,7 +1343,7 @@ export component Banner inherits Rectangle {
     VerticalLayout {
         x: Theme.banner-text-x;
         y: root.text-y;
-        width: Theme.banner-text-w;
+        width: root.text-w;
         height: root.text-h;
         alignment: center;
         Text {
@@ -1567,22 +1568,26 @@ export component VolumeBanner inherits Rectangle {
     in property <color> figure;
     in property <color> ground;
     in property <color> rail;
+    in property <bool> wide;
+    property <length> icon: root.wide ? Theme.vol-wide-icon : Theme.vol-icon;
+    property <length> icon-x: root.wide ? Theme.vol-wide-icon-x : Theme.vol-icon-x;
+    property <length> icon-y: root.wide ? Theme.vol-wide-icon-y : Theme.vol-icon-y;
     width: Theme.vol-w;
     height: Theme.vol-h;
     border-radius: Theme.vol-radius;
     background: root.ground;
     if root.volume <= 0: MuteIcon {
-        x: Theme.vol-icon-x;
-        y: Theme.vol-icon-y;
-        width: Theme.vol-icon;
-        height: Theme.vol-icon;
+        x: root.icon-x;
+        y: root.icon-y;
+        width: root.icon;
+        height: root.icon;
         fill: root.figure;
     }
     if root.volume > 0: VolumeIcon {
-        x: Theme.vol-icon-x;
-        y: Theme.vol-icon-y;
-        width: Theme.vol-icon;
-        height: Theme.vol-icon;
+        x: root.icon-x;
+        y: root.icon-y;
+        width: root.icon;
+        height: root.icon;
         fill: root.figure;
     }
     Rectangle {

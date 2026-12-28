@@ -95,15 +95,15 @@ wide form gives its place with `wide_at`. A view that can open over a page of th
 wide form itself needs the plain ground of the menu and the editor.
 
 **The Clock**. By day: the time and the date in a column at the left, the two cards at the right, one
-over the other. The battery pill, the low banner and "No network" are in the column, the last at the
-place of the low banner: SPEC-wide does not say where it goes. When the server is out of reach and
-while an alarm is snoozed, the Clock shows its square composition centered on the width. At night it
-is the square's too.
+over the other. The battery pill, the low banner and "No network" are in the column. When the server
+is out of reach and while an alarm is snoozed, the Clock shows its square composition centered on the
+width. At night it is the square's too.
 
 Its limits:
 
 - The background image of the Clock is that of the square, stretched over the width: it is blurred, so
-  this does not show, but it is scaled at each full redraw, where the square copies it.
+  this does not show. But it is scaled where the square copies it, at each full redraw: at every frame
+  of a slide and of a cover fade. This cost is not measured on a board with a wide screen.
 - The change between the off view and the Clock is immediate: the
   [movement](#from-the-off-view-to-the-clock-and-back) is drawn on the geometry of the square.
 - A swipe between the Clock and Now playing may start beside the square of Now playing. Only taps do

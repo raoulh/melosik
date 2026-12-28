@@ -169,6 +169,7 @@ impl CometdSession {
         let msgs: Vec<Value> =
             serde_json::from_slice(body).map_err(|e| CometdError::Malformed(e.to_string()))?;
         let mut events = Vec::new();
+        let mut last_error = None;
         for msg in &msgs {
             let channel = msg
                 .get("channel")
@@ -205,7 +206,12 @@ impl CometdSession {
             match self.own_channel(channel) {
                 Some("/slim/strings") => self.keep_error_texts(data),
                 Some(rest) if rest == format!("/slim/displaystatus/{}", self.player) => {
-                    events.extend(self.track_error(data));
+                    let shown = data.and_then(|d| d.get("display"));
+                    // LMS shows the failure of a missing file twice at once.
+                    if let Some(event) = self.track_error(shown, last_error) {
+                        last_error = shown;
+                        events.push(event);
+                    }
                 }
                 _ => match self.data_event(channel, data) {
                     Some(ev) => events.push(ev),
@@ -239,8 +245,11 @@ impl CometdSession {
     }
 
     /// `None` for all else LMS shows on its players: what plays, what was added, the sleep.
-    fn track_error(&self, data: Option<&Value>) -> Option<CometdEvent> {
-        let display = data?.get("display")?;
+    fn track_error(&self, display: Option<&Value>, last: Option<&Value>) -> Option<CometdEvent> {
+        if display == last {
+            return None;
+        }
+        let display = display?;
         // Also the type of messages that are no errors.
         if display.get("type")?.as_str()? != "popupplay" {
             return None;
@@ -468,6 +477,7 @@ mod tests {
     const FAILS_FR: &[u8] = include_bytes!("../fixtures/cometd_display_fails_fr.json");
     const SKIPPED: &[u8] = include_bytes!("../fixtures/cometd_display_skipped.json");
     const ALL_FAIL: &[u8] = include_bytes!("../fixtures/cometd_display_all_fail.json");
+    const ABSENT: &[u8] = include_bytes!("../fixtures/cometd_display_absent.json");
     const OTHERS: &[u8] = include_bytes!("../fixtures/cometd_display_others.json");
 
     fn told(strings: &[u8]) -> CometdSession {
@@ -558,6 +568,28 @@ mod tests {
                 [CometdEvent::TrackError { title }]
             );
         }
+    }
+
+    #[test]
+    fn an_error_lms_shows_twice_at_once_is_told_once() {
+        use std::slice;
+        let untitled = CometdEvent::TrackError { title: None };
+        let mut s = told(SUBSCRIBED);
+        assert_eq!(s.on_response(ABSENT).unwrap(), slice::from_ref(&untitled));
+        // The next one is another failure, even of the same track.
+        assert_eq!(s.on_response(ABSENT).unwrap(), slice::from_ref(&untitled));
+
+        let words = "Problem: Can't open file for:";
+        let two = ["file:///music/a/01.mp3", "file:///music/a/02.mp3"].map(|url| {
+            let one = display("popupplay", json!([words, url]));
+            let one: Value = serde_json::from_slice(&one).unwrap();
+            one[0].clone()
+        });
+        let two = json!(two).to_string();
+        assert_eq!(
+            s.on_response(two.as_bytes()).unwrap(),
+            [untitled.clone(), untitled]
+        );
     }
 
     #[test]

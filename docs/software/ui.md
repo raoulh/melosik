@@ -141,8 +141,9 @@ Its limits:
   on a board with a wide screen either.
 - A licence is cut into lines by the model for the width of the square: in the wide form they end at
   about half the page.
-- A list of the Settings keeps its row in sight when the window changes shape while it is shown. Under
-  another page, it comes back at the nearest place it can.
+- A list of the Settings keeps its position, counted in rows, when the window changes shape while it is
+  shown: between one column and two, the rows in sight are not the same. Under another page, it comes
+  back at the nearest place it can.
 
 **The menu**. Clock and Now playing in two large tiles, over the four keys. It fills the screen over
 every page, those drawn in their square included, so it needs no plain ground and is not in

@@ -225,9 +225,8 @@ Header: back, "Alarm", "OK" (W−120,0) 104×88, 36px/600. Nothing scrolls.
 - Right column x=544, width cw=W−24−x: "Days", body dim, at (x,112); seven day pills 88 wide at
   x+k·(cw−88)/6, y=160; source row (x,296) cw×104 (radio icon, name, chevron); "Alarm volume"
   row (x,416) cw×104, "Default · 35%".
-- The banner of the editor (not saved, server lost) is under the rows, (x,532) cw×78, with the icon,
-  the texts and the button of the square. It hides no row, and the low battery banner has its place
-  below it.
+- The banner of the editor (not saved, server lost) is under the rows, (x,532) cw×78, with the icon
+  and the texts of the square. It hides no row, and the low battery banner has its place below it.
 
 ### Pick a source
 

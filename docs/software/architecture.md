@@ -667,7 +667,8 @@ then touches no network.
   seen at the next of these readings only.
 - **List of zones** (`zone_list.rs`): read once, off the UI thread, the first time a page asks
   (`ClockCommand::Watch`), and posted as `UiUpdate::Zones`. It joins the names of the system's
-  database and those of `/usr/share/zoneinfo/posix`, each once. The rules of the zones listed are
+  database and those of `/usr/share/zoneinfo/posix`, each once, and keeps those of the table
+  `zone.tab` of the folder above when it is there. The rules of the zones listed are
   kept, so that the time of a city in sight costs no disk access.
 - **Failures.** A call is given up and killed after 8 s. A failed change is logged and told in
   `ClockSettings::failed` until a change succeeds or the device shows it was made after all. A change

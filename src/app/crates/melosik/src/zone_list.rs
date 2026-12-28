@@ -43,13 +43,16 @@ pub async fn offer(watched: Arc<Notify>, times: ZoneTimes, post: impl FnOnce(Arc
 /// The `posix` folder holds what the links above it hide, see `clock::find_zone`.
 fn read(system: &TimeZoneDatabase, posix: &Path) -> (ZoneList, HashMap<String, TimeZone>) {
     let started = Instant::now();
+    // It lies above the folder; without it every name is listed.
+    let table = posix.parent().map(|folder| folder.join("zone.tab"));
+    let table = table.and_then(|path| std::fs::read_to_string(path).ok());
     let posix = TimeZoneDatabase::from_dir(posix).unwrap_or_else(|_| TimeZoneDatabase::none());
     let names: Vec<String> = system
         .available()
         .chain(posix.available())
         .map(|name| name.as_str().to_owned())
         .collect();
-    let list = ZoneList::new(&names);
+    let list = ZoneList::current(&names, &table.unwrap_or_default());
     let mut zones: HashMap<_, _> = list
         .0
         .iter()
@@ -105,6 +108,30 @@ mod tests {
         assert_eq!(times.at("Asia/Tokyo", noon), Some((13, 0)));
         assert_eq!(times.at("UTC", noon), Some((12, 0)));
         assert_eq!(times.at("Europe/Nowhere", noon), None);
+    }
+
+    #[test]
+    fn an_old_name_is_listed_only_without_a_table_to_tell_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let posix = folder.path().join("posix");
+        std::fs::create_dir_all(posix.join("Asia")).unwrap();
+        for zone in ["Asia/Calcutta", "Asia/Kolkata"] {
+            std::fs::write(posix.join(zone), tzif()).unwrap();
+        }
+        let zones = || {
+            let (list, zones) = read(&TimeZoneDatabase::none(), &posix);
+            assert_eq!(zones.len(), cities(&list).len() + 1, "UTC besides");
+            cities(&list).join(" ")
+        };
+        assert_eq!(zones(), "Asia/Calcutta Asia/Kolkata");
+
+        let table = folder.path().join("zone.tab");
+        let line = b"IN\t+2232+08822\tAsia/Kolkata\n";
+        std::fs::write(&table, line).unwrap();
+        assert_eq!(zones(), "Asia/Kolkata");
+
+        std::fs::write(&table, [line.as_slice(), b"\xff\n"].concat()).unwrap();
+        assert_eq!(zones(), "Asia/Calcutta Asia/Kolkata", "not a text");
     }
 
     #[test]

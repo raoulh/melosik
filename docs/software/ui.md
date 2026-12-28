@@ -1660,8 +1660,8 @@ Set date and time. The model is `view/clock.rs`, the wiring `clock_screen.rs`. B
 - **Regions and cities** come from the names of the zone database (`ZoneList`, `melosik-core`):
   the eight regions, "UTC" apart. The groups of links (`US`, `Etc`, `SystemV`…), the names in one
   word, `Arctic` and `Antarctica` are left out. A device set to such a zone shows it on the page,
-  and no row carries the mark. A name kept as a link is a city of its own: the database does not
-  tell which of two names is the good one.
+  and no row carries the mark. So does an old name (`Asia/Calcutta`): only the names of the table
+  `zone.tab` are listed. Without the table, or when it leaves no city, every name is.
 - **The list of cities is virtual**: the page has elements only for the rows in sight, and asks for
   the local time of those only (`zone-time`), again when the minute of the Clock changes. It opens
   with the city of the device in the middle.

@@ -1,5 +1,7 @@
 //! The time zones a screen offers, by region then by city.
 
+use std::collections::HashSet;
+
 /// In the order of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ZoneArea {
@@ -74,6 +76,21 @@ impl ZoneList {
                 .filter(|r| !r.cities.is_empty())
                 .collect(),
         )
+    }
+
+    /// The names that `table`, the text of `zone.tab`, holds too: the others are old names or
+    /// doubles. Every name when that leaves none.
+    pub fn current<S: AsRef<str>>(names: &[S], table: &str) -> Self {
+        let current: HashSet<&str> = table
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.split('\t').nth(2))
+            .collect();
+        let kept = Self::new(names.iter().filter(|n| current.contains(n.as_ref())));
+        if kept.0.is_empty() {
+            return Self::new(names);
+        }
+        kept
     }
 }
 
@@ -235,6 +252,41 @@ mod tests {
             labels(&["Asia/Tokyo", "Asia/Seoul", "Asia/Tokyo"]),
             ["Seoul", "Tokyo"]
         );
+    }
+
+    const TABLE: &str = "# tz zone descriptions\n\
+        #XX\t+0000+00000\tAsia/Calcutta\n\
+        IN\t+2232+08822\tAsia/Kolkata\n\
+        FR\t+4852+00220\tEurope/Paris\n\
+        NO\t+5955+01045\tEurope/Oslo\tmost areas\n\
+        AQ\t-720041+0023206\tAntarctica/Troll\n";
+
+    fn current(names: &[&str], table: &str) -> Vec<String> {
+        let regions = ZoneList::current(names, table).0.into_iter();
+        regions
+            .flat_map(|r| r.cities.into_iter().map(|c| c.zone))
+            .collect()
+    }
+
+    #[test]
+    fn only_the_names_of_the_table_stay() {
+        // Not Paris: the table alone does not make a zone known.
+        let names = ["Asia/Calcutta", "Asia/Kolkata", "Europe/Oslo"];
+        assert_eq!(current(&names, TABLE), ["Asia/Kolkata", "Europe/Oslo"]);
+    }
+
+    #[test]
+    fn a_table_that_leaves_no_city_is_not_followed() {
+        let names = ["Asia/Calcutta", "Antarctica/Troll"];
+        for table in [
+            "",
+            "# only a comment\n",
+            "IN +2232+08822 Asia/Calcutta\nIN\t+2232\n\t\t\n",
+            "FR\t+4852+00220\tEurope/Paris\n",
+            TABLE,
+        ] {
+            assert_eq!(current(&names, table), ["Asia/Calcutta"], "{table:?}");
+        }
     }
 
     #[test]

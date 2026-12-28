@@ -1214,7 +1214,7 @@ impl Browse {
 
     /// Whether the list shown has nothing yet and asks for it.
     pub fn waits(&self) -> bool {
-        self.network_up && self.status() == Status::Loading
+        self.network_up && !self.typing && self.status() == Status::Loading
     }
 
     pub fn status(&self) -> Status {

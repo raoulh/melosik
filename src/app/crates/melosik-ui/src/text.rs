@@ -1094,6 +1094,18 @@ impl Lang {
         }
     }
 
+    /// How many a search found, by its name when it is the only one.
+    pub fn found(self, count: u32, name: Option<&str>) -> String {
+        match (self, count, name) {
+            (Lang::En, 1, Some(name)) => format!("1 result: {name}"),
+            (Lang::En, 1, None) => "1 result".into(),
+            (Lang::En, n, _) => format!("{n} results"),
+            (Lang::Fr, 1, Some(name)) => format!("1 résultat\u{a0}: {name}"),
+            (Lang::Fr, 1, None) => "1 résultat".into(),
+            (Lang::Fr, n, _) => format!("{n} résultats"),
+        }
+    }
+
     /// Beside a recent search. Nothing for today: no screen shows a word for it.
     pub fn search_day(self, day: SearchDay) -> String {
         match day {

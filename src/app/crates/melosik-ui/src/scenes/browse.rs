@@ -110,7 +110,7 @@ pub(super) fn entry(id: &str, text: &str, node: &str, go: Option<&str>) -> MenuI
     }
 }
 
-fn root() -> MenuPage {
+pub(super) fn root() -> MenuPage {
     let items = vec![
         MenuItem {
             is_node: true,
@@ -192,14 +192,8 @@ pub(super) fn settle(
     sink: &Sink,
     level: &dyn Fn(u32) -> Option<Result<MenuPage, LmsFailure>>,
 ) {
-    let mut done = 0;
-    while sink.sent.borrow().len() > done {
-        let cmd = sink.sent.borrow()[done].clone();
-        done += 1;
-        let UiCommand::Lms(request) = &cmd else {
-            continue;
-        };
-        let result = match &request.action {
+    reply(screens, ui, sink, &|action| {
+        let result = match action {
             LmsAction::RootMenu { .. } => Ok(root()),
             LmsAction::Menu { command, start, .. } if command.cmd[0] == "favorites" => {
                 Ok(MenuPage {
@@ -207,15 +201,33 @@ pub(super) fn settle(
                     ..albums(0, 0, false)
                 })
             }
-            LmsAction::Menu { start, .. } => match level(*start) {
-                Some(result) => result,
-                None => continue,
-            },
-            _ => continue,
+            LmsAction::Menu { start, .. } => level(*start)?,
+            _ => return None,
+        };
+        Some(result.map(LmsReply::Menu))
+    });
+}
+
+/// Answers each request with what `result` gives, until the screen asks nothing more.
+pub(super) fn reply(
+    screens: &crate::Screens,
+    ui: &AppWindow,
+    sink: &Sink,
+    result: &dyn Fn(&LmsAction) -> Option<Result<LmsReply, LmsFailure>>,
+) {
+    let mut done = 0;
+    while sink.sent.borrow().len() > done {
+        let cmd = sink.sent.borrow()[done].clone();
+        done += 1;
+        let UiCommand::Lms(request) = &cmd else {
+            continue;
+        };
+        let Some(result) = result(&request.action) else {
+            continue;
         };
         let answer = LmsAnswer {
             ticket: request.ticket,
-            result: result.map(LmsReply::Menu),
+            result,
         };
         screens.answer(ui, answer);
     }

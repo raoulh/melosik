@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    AddEndIcon, AlarmIcon, Banner, ChevronIcon, CloudIcon, DiscIcon, DotsIcon, FolderIcon, Header, HeaderLeft,
-    HeaderRight, HoldTap, MenuRow, NoteIcon, PlayIcon, PressLayer, QueueIcon, RadioIcon, RadioMark, Rule, SearchIcon,
+    AddEndIcon, AlarmIcon, Banner, ChevronIcon, ClockIcon, CloudIcon, DiscIcon, DotsIcon, FolderIcon, Header, HeaderLeft,
+    HeaderRight, HoldTap, MenuRow, NoteIcon, PersonIcon, PlayIcon, PressLayer, QueueIcon, RadioIcon, RadioMark, Rule, SearchIcon,
     Shield, ShuffleIcon, Skeleton, StarIcon, StatePanel, Tap,
 } from "components.slint";
 
@@ -35,6 +35,16 @@ export struct BrowseRow {
     waiting: bool,
     picks: bool,
     picked: bool,
+}
+
+export enum SearchIconKind { clock, person, disc, note, queue }
+
+// A search done before, or a category that has results.
+export struct SearchRow {
+    title: string,
+    detail: string,
+    icon: SearchIconKind,
+    opens: bool,
 }
 
 export enum ListAct { play, shuffle, add }
@@ -79,6 +89,12 @@ export struct BrowseData {
     state-title: string,
     state-sub: string,
     state-action: string,
+    // The field of a search stands in place of the title.
+    field: bool,
+    field-words: string,
+    field-hint: string,
+    // The rows of the search page stand in place of the list.
+    search-rows: bool,
     // Loading, for so long that the server is said slow.
     slow: bool,
     banner: bool,
@@ -164,6 +180,92 @@ component HomeRow inherits Tap {
     ChevronIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;
         y: Theme.br-home-chev-y;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+        opacity: Theme.chev-opacity;
+    }
+    Rule { }
+}
+
+component SearchField inherits Tap {
+    in property <string> words;
+    in property <string> hint;
+    width: Theme.sf-w;
+    height: Theme.touch;
+    border-radius: Theme.sf-radius;
+    background: Theme.sf-bg;
+    press-fill: Theme.sf-press;
+    opacity: root.words == "" ? Theme.sf-hint : 1;
+    Rectangle {
+        opacity: root.glow;
+        border-width: Theme.sh-ring;
+        border-color: Theme.fg;
+        border-radius: Theme.sf-radius;
+    }
+    SearchIcon {
+        x: Theme.sf-ic-x;
+        y: (root.height - self.height) / 2;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+    }
+    Text {
+        x: Theme.sf-text-x;
+        width: Theme.sf-text-w;
+        height: root.height;
+        text: root.words == "" ? root.hint : root.words;
+        color: Theme.fg;
+        font-size: Theme.fs-artist;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+}
+
+component FoundRow inherits Tap {
+    in property <SearchRow> data;
+    height: Theme.row-h;
+    Rectangle {
+        x: Theme.sr-ic-x;
+        y: Theme.sr-ic-y;
+        width: Theme.sr-ic;
+        height: Theme.sr-ic;
+        Rectangle {
+            width: Theme.ic;
+            height: Theme.ic;
+            if root.data.icon == SearchIconKind.clock: ClockIcon { }
+            if root.data.icon == SearchIconKind.person: PersonIcon { }
+            if root.data.icon == SearchIconKind.disc: DiscIcon { }
+            if root.data.icon == SearchIconKind.note: NoteIcon { }
+            if root.data.icon == SearchIconKind.queue: QueueIcon { }
+        }
+    }
+    Rectangle {
+        x: Theme.sr-text-x;
+        y: (root.height - self.height) / 2;
+        width: root.width - self.x
+            - (root.data.opens ? Theme.row-chev-r + Theme.ic-s : Theme.sr-text-r);
+        height: title.height + (root.data.detail == "" ? 0 : Theme.lh-body);
+        title := RowTitle {
+            y: 0;
+            width: parent.width;
+            text: root.data.title;
+            color: Theme.fg;
+            vertical-alignment: center;
+        }
+        if root.data.detail != "": Text {
+            y: title.height;
+            width: parent.width;
+            height: Theme.lh-body;
+            text: root.data.detail;
+            color: Theme.fg-dim;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    if root.data.opens: ChevronIcon {
+        x: root.width - Theme.row-chev-r - Theme.ic-s;
+        y: Theme.row-chev-y;
         width: Theme.ic-s;
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;
@@ -510,6 +612,7 @@ export component BrowsePage inherits Rectangle {
     in property <ListHead> list-head;
     in property <[BrowseHome]> home-rows;
     in property <[BrowseRow]> rows;
+    in property <[SearchRow]> search-rows;
     // Index of `rows[0]`, apart from `data` so a scroll does not set the whole screen.
     in property <int> first;
     callback menu;
@@ -519,6 +622,8 @@ export component BrowsePage inherits Rectangle {
     callback open-home(int);
     callback open(int);
     callback item-menu(int);
+    callback open-field;
+    callback open-search(int);
     callback whole(ListAct);
     // The rows in view, for the pages to read and the covers to prepare.
     callback scrolled(int, int);
@@ -578,7 +683,7 @@ export component BrowsePage inherits Rectangle {
     property <int> level: root.data.level;
 
     Header {
-        title: root.list-head.shown && !root.name-gone ? root.list-head.kind : root.data.title;
+        title: root.data.field ? "" : root.list-head.shown && !root.name-gone ? root.list-head.kind : root.data.title;
         sub: root.data.current;
         left-button: root.data.home && !root.over ? HeaderLeft.menu : HeaderLeft.back;
         right-button: !root.data.can-toggle ? HeaderRight.none
@@ -591,6 +696,26 @@ export component BrowsePage inherits Rectangle {
             }
         }
         right-clicked => { root.toggle(); }
+    }
+
+    if root.data.field: SearchField {
+        x: Theme.sf-x;
+        y: 0;
+        words: root.data.field-words;
+        hint: root.data.field-hint;
+        clicked => { root.open-field(); }
+    }
+
+    if root.data.search-rows && root.data.state == BrowseState.ready: Flickable {
+        y: Theme.row-top;
+        height: root.height - self.y;
+        viewport-height: root.search-rows.length * Theme.row-pitch + root.reserve;
+        for r[i] in root.search-rows: FoundRow {
+            y: i * Theme.row-pitch;
+            width: root.width;
+            data: r;
+            clicked => { root.open-search(i); }
+        }
     }
 
     // Hidden rather than removed: it keeps its place while a level is open.
@@ -626,7 +751,7 @@ export component BrowsePage inherits Rectangle {
     list := Flickable {
         y: root.list-top - root.head;
         height: root.height - self.y;
-        visible: !root.data.home && (root.data.state == BrowseState.ready || root.list-head.shown);
+        visible: !root.data.home && !root.data.search-rows && (root.data.state == BrowseState.ready || root.list-head.shown);
         viewport-height: root.head + root.lead
             + ceil(root.data.total / root.per-line) * root.pitch + root.reserve;
         changed viewport-y => { root.report(); }
@@ -668,7 +793,7 @@ export component BrowsePage inherits Rectangle {
         background: root.background;
     }
 
-    if root.data.state == BrowseState.loading: Rectangle {
+    if root.data.state == BrowseState.loading && !root.data.field: Rectangle {
         y: root.list-top + root.lead;
         height: root.height - self.y;
         clip: true;
@@ -682,9 +807,10 @@ export component BrowsePage inherits Rectangle {
     }
     if root.spins && !root.still: StatePanel {
         y: root.list-head.shown ? root.list-top + root.lead + Theme.oh-empty-gap
-            : Theme.pl-loading-top;
+            : root.data.field ? Theme.br-state-top : Theme.pl-loading-top;
         width: parent.width;
         spinner: true;
+        title: root.data.field ? root.data.state-title : "";
         subtitle: root.data.state-sub;
     }
 
@@ -693,7 +819,8 @@ export component BrowsePage inherits Rectangle {
         width: parent.width;
         warn: root.data.state == BrowseState.error;
         star: root.data.state == BrowseState.empty && root.data.favorites;
-        note: root.data.state == BrowseState.empty && !root.data.favorites;
+        search: root.data.state == BrowseState.empty && root.data.field;
+        note: root.data.state == BrowseState.empty && !root.data.favorites && !root.data.field;
         title: root.data.state-title;
         subtitle: root.data.state-sub;
         action: root.data.state-action;

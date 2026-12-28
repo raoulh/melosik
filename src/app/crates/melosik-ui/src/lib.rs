@@ -332,6 +332,9 @@ pub fn wire_commands(
         } else {
             model.playlist_leave();
         }
+        if ui.get_page() != Page::Search {
+            model.search_leave();
+        }
         let asked = if ui.get_page() == Page::Server {
             model.server_open()
         } else {
@@ -949,6 +952,11 @@ impl Screens {
         self.tell_sheet(ui);
     }
 
+    /// Each tick, `today` counted in days like those of the past searches.
+    pub fn set_today(&self, ui: &AppWindow, today: i64) {
+        self.browse.borrow_mut().set_today(ui, today);
+    }
+
     pub fn thumbs(&self, ui: &AppWindow, arrived: Vec<Arrived>) {
         self.browse.borrow_mut().thumbs(ui, arrived.clone());
         if let Some(picker) = &self.picker {
@@ -1225,6 +1233,9 @@ pub fn show_scene(
     }
     if let Some(browse) = scene.browse {
         scenes::browse::show(ui, browse);
+    }
+    if let Some(search) = scene.search {
+        scenes::search::show(ui, search);
     }
     ui.set_picking(false);
     if let Some(pick) = scene.pick {

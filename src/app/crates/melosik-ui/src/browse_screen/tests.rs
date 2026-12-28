@@ -13,6 +13,7 @@ use crate::queue_screen::{QueueScreen, wire_queue};
 use crate::{Navigator, offscreen_window, wire_navigation};
 
 mod opened;
+mod search;
 
 #[derive(Default)]
 struct Sink {
@@ -273,7 +274,7 @@ fn the_home_shows_the_menu_key_and_its_entries() {
     assert_eq!(titles, ["Library", "Radios", "Favorites", "Search"]);
     assert_eq!(home[2].subtitle, "12 items");
     assert_eq!(home[2].icon, BrowseIcon::Favorites);
-    assert!(!home[3].enabled);
+    assert!(home[3].enabled);
 }
 
 #[test]

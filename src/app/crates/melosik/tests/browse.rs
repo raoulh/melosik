@@ -100,12 +100,7 @@ fn the_home_of_a_real_server() {
             (HomeEntry::Radios, "Radios", "Internet radios", true),
             (HomeEntry::Favorites, "Favorites", "4 items", true),
             (HomeEntry::Services, "Services", "Qobuz, Deezer…", true),
-            (
-                HomeEntry::Search,
-                "Search",
-                "Tracks, albums, artists",
-                false
-            ),
+            (HomeEntry::Search, "Search", "Tracks, albums, artists", true),
         ]
     );
 }

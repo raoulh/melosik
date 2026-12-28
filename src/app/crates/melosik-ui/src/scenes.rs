@@ -13,6 +13,7 @@ pub mod pick;
 mod playlist;
 pub mod pressed;
 pub mod queue;
+pub mod search;
 mod server;
 pub(crate) mod settings;
 pub mod sheet;
@@ -158,6 +159,7 @@ pub struct Scene {
     pub ring_text: Option<RingingData>,
     /// The Browse screen state, reached by driving the screen.
     pub browse: Option<browse::BrowseScene>,
+    pub search: Option<search::SearchScene>,
     /// "Pick a source" over the editor the model has open.
     pub pick: Option<pick::PickScene>,
     /// The Queue screen state, reached by driving the screen.
@@ -345,6 +347,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         menu_text: None,
         ring_text: None,
         browse: None,
+        search: None,
         pick: None,
         queue: None,
         sheet: None,
@@ -1100,6 +1103,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(server::all());
     scenes.extend(network::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
+    scenes.extend(search::all(&playing(Lang::En)));
     scenes.extend(pick_scenes(&|lang| editing(lang, connected())));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes.extend(queue_slides(playing));

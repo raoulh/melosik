@@ -467,6 +467,7 @@ The banner of section 3 appears on each volume change and leaves 2 s after the l
 The app shows a banner when LMS says that it cannot open a track: "Can’t play this track", with
 the title of the track under it, or nothing under it when LMS gives no title. It is opaque, 672×136
 at (24, 548), the place of the other bottom banners, on every page, the Clock and the menu included.
+On Now playing it covers the transport keys while it is there, and a touch closes it.
 
 - The music goes on with another track: the banner leaves by itself after 5 s.
 - The music stopped because of it: the banner stays until a touch on it, or until music plays. "Turn

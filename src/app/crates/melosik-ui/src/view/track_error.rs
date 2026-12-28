@@ -9,11 +9,11 @@ use crate::text::Label;
 /// The banner of a track LMS cannot play, while the music goes on.
 pub const TRACK_ERROR_HIDE_AFTER: Duration = Duration::from_secs(5);
 
+/// Without the title: a stream changes its own while it plays.
 #[derive(Clone, Debug, PartialEq)]
 struct Playing {
     id: Option<i64>,
     url: Option<String>,
-    title: String,
 }
 
 impl From<&Track> for Playing {
@@ -21,7 +21,6 @@ impl From<&Track> for Playing {
         Self {
             id: track.id,
             url: track.url.clone(),
-            title: track.title.clone(),
         }
     }
 }
@@ -34,8 +33,11 @@ pub(super) struct Failed {
     at: Duration,
     /// Nothing plays because of it.
     stuck: bool,
-    /// What played when it came, for as long as that is the latest track played.
+    /// What played when it came, unless somebody has stopped it since.
     during: Option<Playing>,
+    /// Another track has played since. LMS goes back to the first track of a queue that ends: a
+    /// stop there says nothing of the failure, even on its own track.
+    over: bool,
 }
 
 impl Failed {
@@ -63,6 +65,7 @@ impl Model {
             at,
             stuck: playing.is_none(),
             during: playing.map(Into::into),
+            over: false,
         });
     }
 
@@ -82,13 +85,14 @@ impl Model {
             .as_ref()
             .is_some_and(|playing| *playing != track.into());
         match now.mode {
+            PlayMode::Stop if failed.over => {}
             PlayMode::Stop if same || (other && failed.names(track)) => failed.stuck = true,
             PlayMode::Stop => failed.during = None,
             PlayMode::Play if same && at >= failed.hide_at() => self.failed = None,
             PlayMode::Play => {
                 failed.stuck = false;
-                if other && !same {
-                    failed.during = None;
+                if !same && (other || failed.during.is_none()) {
+                    failed.over = true;
                 }
             }
             PlayMode::Pause => {}
@@ -260,6 +264,70 @@ mod tests {
         let mut ended = model(Lang::En, &start);
         ended.apply(&told(Stop, 5, "Risingson"), S(60));
         assert_eq!(shown(&ended, S(60)), None);
+    }
+
+    #[test]
+    fn a_stop_that_is_not_its_doing_shows_nothing_without_a_title_either() {
+        let start = [
+            (0, told(Play, 0, "Teardrop")),
+            (10, UiUpdate::TrackError { title: None }),
+        ];
+        let mut stopped = model(Lang::En, &start);
+        stopped.apply(&told(Stop, 0, "Teardrop"), S(60));
+        stopped.apply(&told(Stop, 5, "Risingson"), S(90));
+        assert_eq!(shown(&stopped, S(90)), None);
+        let mut elsewhere = model(Lang::En, &start);
+        elsewhere.apply(&told(Play, 5, "Risingson"), S(60));
+        elsewhere.apply(&told(Stop, 6, "Exchange"), S(90));
+        assert_eq!(shown(&elsewhere, S(90)), None);
+    }
+
+    #[test]
+    fn a_queue_that_ends_back_on_the_track_shows_nothing() {
+        // The track is the first of the queue, or is opened while an earlier one plays.
+        for before in [told(Stop, 0, "Angel"), told(Play, 7, "Teardrop")] {
+            let mut model = model(Lang::En, &[(0, before), (10, error("Angel"))]);
+            model.apply(&told(Play, 1, "Risingson"), S(11));
+            assert_eq!(shown(&model, S(14)), angel());
+            assert_eq!(shown(&model, S(15)), None);
+            model.apply(&told(Play, 2, "Exchange"), S(300));
+            model.apply(&told(Stop, 0, "Angel"), S(600));
+            assert_eq!(shown(&model, S(600)), None);
+            assert_eq!(model.track_error_hide_at(S(600)), None);
+        }
+    }
+
+    #[test]
+    fn it_ends_its_time_when_the_music_stops_after_another_track() {
+        let mut model = model(
+            Lang::En,
+            &[(0, told(Stop, 0, "Angel")), (10, error("Angel"))],
+        );
+        model.apply(&told(Play, 1, "Risingson"), S(11));
+        model.apply(&told(Stop, 0, "Angel"), S(12));
+        assert_eq!(shown(&model, S(14)), angel());
+        assert_eq!(shown(&model, S(15)), None);
+    }
+
+    #[test]
+    fn a_stream_that_changes_its_title_is_still_the_same_track() {
+        let mut model = model(
+            Lang::En,
+            &[(0, told(Play, 0, "Teardrop")), (10, error("Angel"))],
+        );
+        model.apply(&told(Play, 0, "Teardrop (live)"), S(60));
+        model.apply(&told(Stop, 1, "Angel"), S(300));
+        assert_eq!(shown(&model, S(7200)), angel());
+    }
+
+    #[test]
+    fn it_stays_when_every_track_fails() {
+        let mut model = model(Lang::En, &[(0, told(Play, 9, "Teardrop"))]);
+        for (index, title) in [(0, "Risingson"), (1, "Exchange"), (2, "Angel")] {
+            model.apply(&error(title), S(10));
+            model.apply(&told(Stop, index, title), S(10));
+        }
+        assert_eq!(shown(&model, S(7200)), angel());
     }
 
     #[test]

@@ -458,6 +458,9 @@ the reference squeezelite.
 | tracks at the start of the queue | plays the first one that opens |
 | a track of a `.cue` file that LMS cannot convert ("cur"), in the middle | stops at the end of the current track |
 
+A queue that ends goes back to its first track, stopped (`playerStopped`), whether that track could be
+opened or not.
+
 ## Expected behavior
 
 - At start: show the clock without waiting for the server, then connect.

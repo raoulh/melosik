@@ -2150,9 +2150,11 @@ the music stops, if it stops at all. The model keeps it, and what played when it
 | still the track that played | 5 s |
 | stopped on the track of the error | shows again, and stays |
 | stopped on the track that played: somebody stopped it | 5 s, the error no longer counts |
-| another track plays | 5 s from the error, or gone if it stayed |
+| another track plays | 5 s from the error, or gone if it stayed; no later stop shows it again |
 | the queue is empty, or another server | gone |
 
+- A queue that ends goes back to its first track, stopped. That track may be the one that failed: the
+  stop is then no news of it, since other tracks have played.
 - LMS names the track in the title format of its settings, which may add the artist or the number.
   A stop on another track than the one that played counts when the text of the error holds the title
   of that track. A radio whose status shows its programme and not its name is not recognised: its

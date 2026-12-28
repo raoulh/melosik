@@ -655,7 +655,8 @@ then touches no network.
   verb and the value as arguments, never through a shell. Without this key no process is ever
   started and `UiUpdate::Clock(None)` tells the screens that there is nothing to set.
 - **Changes** (`UiCommand::Clock`) run one after the other on the io thread. During a call, of two
-  zones or two switches the last one asked stays, and steps in a row add up into one `set`. The
+  zones or two switches the last one asked stays, and steps in a row add up into one `set`. Steps
+  still waiting when the pages of the clock are left are dropped. The
   steps are computed on the local date and time (`melosik_alarm::stepped`): the day stays in the
   month, and an hour skipped by daylight saving moves on. After each change the settings are read
   again: the screens show what the device says, not what was asked.
@@ -669,9 +670,10 @@ then touches no network.
   (`ClockCommand::Watch`), and posted as `UiUpdate::Zones`. It joins the names of the system's
   database and those of `/usr/share/zoneinfo/posix`, each once, and keeps those of the table
   `zone.tab` of the folder above when it is there. The rules of the zones listed are
-  kept, so that the time of a city in sight costs no disk access.
+  kept, so that the time of a city in sight costs no disk access. A reading that failed is tried
+  again the next time a page asks.
 - **Failures.** A call is given up and killed after 8 s. A failed change is logged and told in
-  `ClockSettings::failed` until a change succeeds or the device shows it was made after all. A change
+  `ClockSettings::failed` until another change is asked or the device shows it was made after all. A change
   taken whose reading failed is told the same way, until the next good reading. The settings already
   read stay. `ClockSettings::changes` counts the changes of zone and of network time that have
   ended, taken or not: a page waits for its own by it. A page that opens does not tell the failure

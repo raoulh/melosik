@@ -338,6 +338,7 @@ export component Toast inherits Rectangle {
     if root.data.error: Banner {
         icon-y: Theme.err-icon-y;
         text-y: Theme.err-text-y;
+        text-w: root.width - Theme.banner-text-x - Theme.banner-text-r;
         text-h: Theme.err-text-h;
         title: root.data.title;
         subtitle: root.data.subtitle;

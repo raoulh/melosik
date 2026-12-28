@@ -344,7 +344,7 @@ fn the_banner_of_a_track_error_closes_where_it_is_drawn() {
             let (left, right, y) = if in_column {
                 (24.0, screen.width() - 396.0, 540.0)
             } else {
-                (screen.margin() + 24.0, screen.margin() + 696.0, 616.0)
+                (648.0, screen.width() - 24.0, 616.0)
             };
             for x in [left + 4.0, right - 4.0] {
                 let screen = Screen::named(name, size);
@@ -468,7 +468,8 @@ fn a_track_error_stays_in_the_square_over_what_is_in_the_square() {
             "clock-snooze",
             "clock-no-server",
             "menu-clock",
-            "now-playing",
+            "menu",
+            "queue",
         ] {
             let left = Screen::named(name, size).margin() + 24.0;
             let square = [left, 548.0, left + 672.0, 684.0];
@@ -481,6 +482,55 @@ fn a_track_error_stays_in_the_square_over_what_is_in_the_square() {
         let left = Screen::named("clock-day", size).margin() + 24.0;
         let square = [left, 548.0, left + 672.0, 684.0];
         assert_place(difference(bare, with, size), square, "editor");
+    }
+}
+
+/// Where a toast is drawn over a scene.
+fn toast_place(name: &str, toast: ToastData, size: (u32, u32)) -> [f32; 4] {
+    let screen = Screen::named(name, size);
+    let before = screen.rest();
+    screen.ui.set_toast(toast);
+    changed(&screen, &before, &screen.rest())
+}
+
+#[test]
+fn a_track_error_and_a_toast_on_the_wide_now_playing_cover_its_keys_alone() {
+    let refused = ToastData {
+        shown: true,
+        error: true,
+        title: "Couldn’t do that".into(),
+        subtitle: "The music server refused this action. Try again.".into(),
+        ..ToastData::default()
+    };
+    for size in WIDE {
+        let right = Screen::named("now-playing", size).width() - 24.0;
+        let column = [648.0, 548.0, right, 684.0];
+        for name in ["now-playing", "now-playing-fr", "now-waveform-light"] {
+            let what = format!("{name} {size:?}");
+            assert_place(error_place(name, size), column, &what);
+            assert_place(toast_place(name, refused.clone(), size), column, &what);
+        }
+        let done = ToastData {
+            error: false,
+            ..refused.clone()
+        };
+        let [left, _, end, _] = toast_place("now-playing", done, size);
+        // Its shadow is soft, and takes nothing of the cover.
+        assert!(left >= 616.0, "{size:?}: {left}");
+        assert!(end <= right + 24.0, "{size:?}: {end}");
+        // Over the modes of playback it is above their sheet, in the square with them.
+        let above = ToastData {
+            above: true,
+            ..refused.clone()
+        };
+        let left = Screen::named("now-playing", size).margin() + 24.0;
+        let [from, _, to, _] = toast_place("now-playing", above, size);
+        assert!((from - left).abs() <= 2.0, "{size:?}: {from}");
+        assert!((to - left - 672.0).abs() <= 2.0, "{size:?}: {to}");
+        // Over a page of rows, the square.
+        let [from, _, to, _] = toast_place("queue", refused.clone(), size);
+        assert!((from - left).abs() <= 2.0, "{size:?}: {from}");
+        assert!((to - left - 672.0).abs() <= 2.0, "{size:?}: {to}");
     }
 }
 

@@ -79,9 +79,9 @@ export component NowPlayingPage inherits Rectangle {
     callback item-menu;
     callback playback-modes;
 
-    property <bool> wide: self.width > self.height;
+    out property <bool> wide: self.width > self.height;
     // The right column of the wide form.
-    property <length> side-w: root.width - Theme.pl-wide-x - Theme.gap;
+    out property <length> side-w: root.width - Theme.pl-wide-x - Theme.gap;
     property <length> text-x: root.wide ? Theme.pl-wide-x : Theme.pl-text-x;
     property <length> text-w: root.wide ? root.side-w : Theme.pl-text-w;
     property <TextHorizontalAlignment> text-align: root.wide ? left : center;

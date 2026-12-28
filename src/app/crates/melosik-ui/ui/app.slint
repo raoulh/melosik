@@ -200,6 +200,11 @@ export component AppWindow inherits Window {
     property <bool> banner-fits: !root.covered && !root.ringing && !root.keyboard.open
         && !root.confirm.open && !root.queue-confirm.open && !root.playlist-confirm.open
         && !root.night-page.sheet && root.page != Page.night-preview;
+    // What shows for a moment over the wide Now playing covers the keys of its column, never the
+    // cover. What lasts, the network and the battery, takes the whole width.
+    property <bool> by-cover: playing-page.wide && root.page == Page.now-playing && !root.menu-open;
+    property <length> notice-x: root.by-cover ? Theme.pl-wide-x : root.pad + Theme.gap;
+    property <length> notice-w: root.by-cover ? playing-page.side-w : root.side - 2 * Theme.gap;
     // The off view turns into the Clock, or back: `power-at` goes from 0 to 1 at an even pace.
     // It stands for the time, so that a late frame skips what it missed.
     out property <PowerWay> power-way;
@@ -1412,11 +1417,11 @@ export component AppWindow inherits Window {
             }
             // The toast comes first: it answers what was just touched.
             if root.track-error.open && root.banner-fits && root.toast-shade <= 0: TrackErrorBanner {
-                // The menu and the editor are squares over the Clock.
+                // What lies over the Clock has no column.
                 column: clock-view.wide && root.page == Page.clock && !root.menu-open
                     && !root.editor.open;
-                x: self.column ? Theme.gap : root.pad + Theme.gap;
-                width: (self.column ? clock-view.clock-w : root.side) - 2 * Theme.gap;
+                x: self.column ? Theme.gap : root.notice-x;
+                width: self.column ? clock-view.clock-w - 2 * Theme.gap : root.notice-w;
                 data: root.track-error;
                 clicked => { root.close-track-error(); }
             }
@@ -1459,8 +1464,9 @@ export component AppWindow inherits Window {
                 if !root.sheet-open: Shield { }
             }
             if root.toast-shade > 0: Toast {
-                x: root.pad + Theme.gap;
-                width: root.side - 2 * Theme.gap;
+                // Over the modes, which are in the square, it stays there with them.
+                x: root.toast.above ? root.pad + Theme.gap : root.notice-x;
+                width: root.toast.above ? root.side - 2 * Theme.gap : root.notice-w;
                 opacity: root.toast-shade;
                 data: root.toast;
             }

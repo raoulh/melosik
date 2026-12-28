@@ -72,7 +72,7 @@ is the only thing the window is told: the models do not know it.
   square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
   A slide goes by the width of the viewport for both kinds, so neither shows over the other.
 - **Over the pages**: the alarm editor, the dialogs, the sheets and the toast have no wide form yet and
-  stay in the square. The editor lays a plain ground over the whole viewport first, otherwise the sides
+  stay in the square, but for the toast [on Now playing](#track-error). The editor lays a plain ground over the whole viewport first, otherwise the sides
   of a wide page would show, and take touches, beside it. The menu, the off view and the ringing screen
   have a wide form, whatever the page under them.
   Under a dialog or a sheet, the scrim lies over the wide page itself, which stays in sight. A
@@ -108,7 +108,9 @@ heights of 720, 600 and 480. The column at its right holds the texts, the times 
 the plain bar between them, and the keys. Only the column and the waveform grow with W. A drag that
 starts on the bar seeks to where the finger lifts, both ends included, and gives up when it lifts above
 or below the bar; one that starts anywhere else slides the page. In the square a drag slides the page
-from the bar too, and only a tap seeks.
+from the bar too, and only a tap seeks. The banner of a track error and the toast, which leave by
+themselves or at a touch, cover the keys of the column alone. "No network" and the low battery, which
+last, take the whole width as on every wide page.
 
 Its limits:
 
@@ -2270,10 +2272,12 @@ the music stops, if it stops at all. The model keeps it, and what played when it
 - A touch closes the banner and forgets the error: closed while the music still plays, it does not
   come back at the stop.
 - The banner is a `Banner` on a `Tap`, at the place of a toast and of `BatteryPageBanner`. It waits
-  for the toast to leave, and hides the low battery meanwhile. Unlike that one it shows on the Clock.
-  In the wide layout it stays in the square. The wide form of the Clock is the exception: there it has
-  the place of "No network", in the column of the time, clear of the cards. It covers that banner whole
-  until it closes.
+  for the toast to leave, and hides the low battery meanwhile. Unlike that one it shows on the Clock
+  and on Set date and time.
+- In the wide layout it stays in the square, as the toast does, but for the wide form of two pages. On
+  the Clock it has the place of "No network", in the column of the time, clear of the cards, and covers
+  that banner whole until it closes. On Now playing the banner and the toast are in the column beside
+  the cover, over the keys alone.
 - The timer that turns an idle screen off does not know the banner. The model keeps the error
   behind the off view, which draws none of it.
 

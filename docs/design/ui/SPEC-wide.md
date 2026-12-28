@@ -72,6 +72,12 @@ Header with the menu button, the queue button on the right, the playback pill ce
 
 The volume overlay is the common banner.
 
+The banner of a track LMS cannot play, and the toast of an action, are in the right column: x and w
+above, y and height of the square, that is (648,548) w×136 for the banner. They cover the transport
+alone, never the cover, the waveform nor the texts. The text takes the width of the banner, on two
+lines at most, then "…". "No network", an error of the server and the low battery stay at full
+width, (24,y) (W−48), as on every wide page.
+
 ### Alarm ringing
 
 | Element | Place |

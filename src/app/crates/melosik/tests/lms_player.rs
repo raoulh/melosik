@@ -24,7 +24,7 @@ use melosik_linux::file_output::{Monotonic, RealTime};
 use melosik_lms::client::Reply;
 use melosik_lms::discovery::DISCOVERY_PORT;
 use melosik_lms::{Client, RpcError, Transport};
-use melosik_net::{HyperTransport, LmsState, run_cometd};
+use melosik_net::{HyperTransport, LmsState, TrackError, run_cometd};
 use melosik_player::EngineCommand;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
@@ -403,6 +403,55 @@ async fn the_next_track_follows_the_end_of_the_first() {
     assert_eq!(np.next_cover, None, "the last track");
     assert_eq!(title(&np), "Grüße aus Köln");
     assert!(grows(&player).await, "the second track writes nothing");
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_track_lms_cannot_open_is_told_once_and_the_queue_goes_on() {
+    const LOGGED: &str = "LMS cannot play a track";
+    let bench = bench();
+    let player = Player::start(&bench, 80);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    let (lms, mut state) = watch::channel(LmsState::default());
+    let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+    let transport = HyperTransport::new(bench.host(), bench.http_port(), hold);
+    let backoff = melosik_lms::Backoff::new(Duration::from_millis(500), Duration::from_secs(5));
+    let mut tasks = JoinSet::new();
+    tasks.spawn(run_cometd(transport, player.mac, backoff, lms, |_| {}));
+    let subscribed = state.wait_for(|s| s.now_playing.is_some());
+    let subscribed = tokio::time::timeout(EVENT_TIMEOUT, subscribed).await;
+    drop(subscribed.expect("no status").unwrap());
+
+    request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/absent.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
+    let failed = state.wait_for(|s| s.track_error.is_some());
+    let failed = tokio::time::timeout(TRACK_TIMEOUT, failed).await;
+    let error = failed.expect("no error").unwrap().track_error.clone();
+    assert_eq!(
+        error,
+        Some(TrackError {
+            count: 1,
+            title: None
+        })
+    );
+
+    let deadline = Instant::now() + EVENT_TIMEOUT;
+    while !player.log().contains(LOGGED) {
+        assert!(Instant::now() < deadline, "the app logs no error");
+        tokio::time::sleep(POLL).await;
+    }
+    let log = player.log();
+    assert_eq!(log.matches(LOGGED).count(), 1);
+    assert!(!log.contains("absent"), "the log names the track");
+
+    request(&c, &["time", "26"]).await;
+    let np = until(&c, "the track after it", TRACK_TIMEOUT, |np| {
+        np.index == Some(2) && playing(np)
+    })
+    .await;
+    assert_eq!(title(&np), "Grüße aus Köln");
 }
 
 /// LMS sends the file from a byte offset and adds the seek point to the elapsed the player

@@ -1,0 +1,40 @@
+[
+ {
+  "ext": {
+   "priority": ""
+  },
+  "data": {
+   "display": {
+    "type": "popupplay",
+    "duration": 5000,
+    "text": [
+     "Problem: Can't open file for:",
+     "file:///music/good/absent.mp3"
+    ],
+    "icon-id": 0
+   },
+   "type": "showbriefly"
+  },
+  "id": "3",
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01"
+ },
+ {
+  "id": "3",
+  "data": {
+   "type": "showbriefly",
+   "display": {
+    "icon-id": 0,
+    "duration": 5000,
+    "text": [
+     "Problem: Can't open file for:",
+     "file:///music/good/absent.mp3"
+    ],
+    "type": "popupplay"
+   }
+  },
+  "ext": {
+   "priority": ""
+  },
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01"
+ }
+]

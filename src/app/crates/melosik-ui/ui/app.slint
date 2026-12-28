@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { BatteryLine, BatteryLook, BatteryMark } from "battery.slint";
 import { BatteryBanner, BatteryPageBanner } from "battery_banner.slint";
+import { TrackErrorBanner, TrackErrorData } from "track_error.slint";
 import { ClockData, ClockPage, PlayCard, PlayData } from "clock.slint";
 import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_playing.slint";
 import { MenuClock, MenuData, MenuNow, MenuScreen } from "menu.slint";
@@ -54,7 +55,7 @@ export {
     AboutData, AboutLine, InfoData, InfoPair, LicenceRow, LicencesData, LicenceText,
     BrightnessData, LevelData, NightChoice, NightPageData,
     PowerCurve, PowerFrame, PowerWay,
-    Spin, BatteryBanner, BatteryLevelData, BatteryLine, BatteryLook, BatteryMark,
+    Spin, TrackErrorData, BatteryBanner, BatteryLevelData, BatteryLine, BatteryLook, BatteryMark,
 }
 
 export component AppWindow inherits Window {
@@ -183,6 +184,7 @@ export component AppWindow inherits Window {
     in property <IdleData> idle;
     in property <BatteryLevelData> battery-level;
     in property <BatteryBanner> battery-banner;
+    in property <TrackErrorData> track-error;
     in property <NightThemeData> night-theme;
     in property <NightPreviewData> night-preview;
     // The night clock covers the pages.
@@ -194,6 +196,10 @@ export component AppWindow inherits Window {
     in property <OffData> off-data;
     // A Clock covers the pages: that of the night, or that of the player turned off.
     out property <bool> covered: root.asleep || root.off || root.power-moves;
+    // Not over what is being asked, typed or previewed.
+    property <bool> banner-fits: !root.covered && !root.ringing && !root.keyboard.open
+        && !root.confirm.open && !root.queue-confirm.open && !root.playlist-confirm.open
+        && !root.night-page.sheet && root.page != Page.night-preview;
     // The off view turns into the Clock, or back: `power-at` goes from 0 to 1 at an even pace.
     // It stands for the time, so that a late frame skips what it missed.
     out property <PowerWay> power-way;
@@ -508,6 +514,7 @@ export component AppWindow inherits Window {
     callback choose-time-format(bool);
     callback choose-date-format(int);
     callback close-battery-banner;
+    callback close-track-error;
     callback open-licence(int);
     callback choose-night-theme(NightTint);
     callback preview-night-theme(NightTint);
@@ -769,7 +776,7 @@ export component AppWindow inherits Window {
                         ? Page.now-playing : Page.clock);
                 }
                 Rectangle {
-                    ClockPage {
+                    clock-view := ClockPage {
                         visible: root.seen(Page.clock);
                         x: root.x-of(Page.clock);
                         width: root.w-of(Page.clock);
@@ -1399,17 +1406,24 @@ export component AppWindow inherits Window {
                 width: root.view-w;
                 height: root.side;
             }
-            // The Clock has its own, the header says it where the keys fill the page. Nor over
-            // what is being asked, typed or previewed.
+            // The Clock has its own, the header says it where the keys fill the page.
             if root.battery-banner.open && (root.page != Page.clock || root.menu-open)
-                && !root.covered && !root.ringing && !root.keyboard.open && !root.confirm.open
-                && !root.queue-confirm.open && !root.playlist-confirm.open
-                && !root.night-page.sheet && root.page != Page.set-clock
-                && root.page != Page.night-preview: BatteryPageBanner {
+                && root.banner-fits && root.page != Page.set-clock
+                && !root.track-error.open: BatteryPageBanner {
                 x: root.pad + Theme.gap;
                 width: root.side - 2 * Theme.gap;
                 data: root.battery-banner;
                 clicked => { root.close-battery-banner(); }
+            }
+            // The toast comes first: it answers what was just touched.
+            if root.track-error.open && root.banner-fits && root.toast-shade <= 0: TrackErrorBanner {
+                // The menu and the editor are squares over the Clock.
+                column: clock-view.wide && root.page == Page.clock && !root.menu-open
+                    && !root.editor.open;
+                x: self.column ? Theme.gap : root.pad + Theme.gap;
+                width: (self.column ? clock-view.clock-w : root.side) - 2 * Theme.gap;
+                data: root.track-error;
+                clicked => { root.close-track-error(); }
             }
             // The veil stands still, only the opaque sheet moves.
             if root.sheet-open || root.sheet-rise > 0: Rectangle {

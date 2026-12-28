@@ -108,6 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-179](tasks/SQ-179.md) | The knob: direction and steps per detent set by the config | in progress | — | implementer-light | reviewer | 🔨 | the encoder fitted turns the wrong way and counts double |
+| [SQ-171](tasks/SQ-171.md) | A track that LMS cannot open is told on the screen | merged (PR #143) | — | implementer | reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-171/notes.md` on the board, eleven steps, with a deleted file in a queue |
 | [SQ-150](tasks/SQ-150.md) | 24 h or 12 h, and four ways to write the date | merged (PR #142) | — | implementer | reviewer, ui-reviewer | ⏸ | human: the short protocol of `scratch/SQ-150/notes.md` on the board |
 | [SQ-173](tasks/SQ-173.md) | The board follows its cable and keeps its last logs | merged (PR #141) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-173/notes.md` on the board, from the serial console |
 | [SQ-172](tasks/SQ-172.md) | Light sensor: the real board in the printed slot, and its wiring | merged (PR #140) | — | hw-designer | hw-reviewer | ⏸ | human: dry fit of the bare board, then `scratch/SQ-172/montage-capteur.md` once the discharge is over; then the light read on the board |
@@ -1201,6 +1202,12 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Time and date formats, left out of SQ-150: in a header of two lines the bottom of the "g" of
   "Régler la date et l'heure" is cut (already so before); in English at 720 "Tomorrow 7:00 AM" takes
   two lines in the Alarms tile of the menu; on the Night page "10:00 PM" keeps 5 px on each side.
+- Track errors: when the language of the server changes, they are not recognised until the next
+  connection; a radio whose status shows its programme loses the message after 5 s even when the
+  music stopped; two neighbours with the same title cannot be told apart.
+  No test covers the line written to the log; `controller.rs` posts the error before the status read
+  in the same wake.
+- Alarms: a banner at the bottom covers the key that adds an alarm almost entirely.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

@@ -296,6 +296,11 @@ pub enum UiUpdate {
     /// The player moves to another server: what the last one gave is not valid any more. State
     /// with an update of its own is posted apart.
     ServerChanged,
+    /// LMS could not open or stream a track of the queue, which may be the next one. Posted
+    /// before the state that follows from it.
+    TrackError {
+        title: Option<String>,
+    },
     /// Whose the alarms posted last are: `Alarms` is not posted again when the next server
     /// has the same list, an empty one.
     AlarmsOf(AlarmsOwner),

@@ -1,0 +1,59 @@
+{
+  "task": "SQ-171",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "expired-session-taken-as-refusal",
+      "file": "src/app/crates/melosik-lms/src/cometd.rs",
+      "old": "if optional(msg) && !asks_handshake(msg) {",
+      "new": "if optional(msg) {",
+      "why": "A session LMS has dropped can be reported first on the reply of an optional message: swallowed, the client keeps polling a dead session.",
+      "expect": [
+        "a_server_that_refuses_the_messages_keeps_its_session"
+      ]
+    },
+    {
+      "id": "texts-survive-the-session",
+      "file": "src/app/crates/melosik-lms/src/cometd.rs",
+      "old": "self.error_texts.clear();",
+      "new": "",
+      "why": "The texts belong to the session that read them: the server or its language may be another one after a handshake.",
+      "expect": [
+        "no_error_is_told_without_the_texts_of_the_session"
+      ]
+    },
+    {
+      "id": "address-shown-as-title",
+      "file": "src/app/crates/melosik-lms/src/cometd.rs",
+      "old": " && !t.contains(\"://\")",
+      "new": "",
+      "why": "LMS gives the address of a track that has no title: it must reach neither the screen nor the model.",
+      "expect": [
+        "the_title_of_a_track_error_may_be_missing",
+        "an_error_lms_shows_twice_at_once_is_told_once"
+      ]
+    },
+    {
+      "id": "any-stop-elsewhere-counts",
+      "file": "src/app/crates/melosik-ui/src/view/track_error.rs",
+      "old": "(other && failed.names(track))",
+      "new": "other",
+      "why": "A stop on a track the error does not name has another cause: the banner must not stay for it.",
+      "expect": [
+        "a_stop_that_is_not_its_doing_shows_nothing"
+      ]
+    },
+    {
+      "id": "queue-end-brings-it-back",
+      "file": "src/app/crates/melosik-ui/src/view/track_error.rs",
+      "old": "failed.over = true;",
+      "new": "",
+      "why": "LMS goes back to the first track of a queue that ends: if that one had failed, the banner would come back and stay after an ordinary end.",
+      "expect": [
+        "a_queue_that_ends_back_on_the_track_shows_nothing",
+        "it_ends_its_time_when_the_music_stops_after_another_track",
+        "a_stop_that_is_not_its_doing_shows_nothing_without_a_title_either"
+      ]
+    }
+  ]
+}

@@ -490,6 +490,12 @@ where
                     post(UiUpdate::Network(!now.no_network));
                 }
                 first = false;
+                if now.track_error != last.track_error {
+                    let title = now.track_error.as_ref().and_then(|e| e.title.clone());
+                    post(UiUpdate::TrackError {
+                        title: title.map(|t| t.nfc().collect()),
+                    });
+                }
                 let fresh = now.now_playing.clone().filter(|np| last.now_playing.as_ref() != Some(np));
                 last = now;
                 fresh

@@ -77,7 +77,7 @@ impl Square {
 fn plain_menus() -> Vec<scenes::Scene> {
     let mut menus = scenes::all();
     menus.retain(|s| s.menu && s.finger.is_none() && !s.model.volume_shown(s.at));
-    menus.retain(|s| !s.model.ringing());
+    menus.retain(|s| !s.model.ringing() && !s.model.track_error_view(s.at).open);
     for scene in &mut menus {
         scene.art = None;
     }

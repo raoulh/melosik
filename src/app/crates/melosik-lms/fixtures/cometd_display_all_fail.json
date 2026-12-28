@@ -1,0 +1,137 @@
+[
+ {
+  "data": {
+   "display": {
+    "type": "song",
+    "text": [
+     "Now Playing",
+     "Track 1"
+    ],
+    "duration": 30000,
+    "icon-id": "html/images/cover.png"
+   },
+   "type": "showbriefly"
+  },
+  "id": "4",
+  "ext": {
+   "priority": ""
+  },
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01"
+ },
+ {
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01",
+  "data": {
+   "display": {
+    "icon-id": 0,
+    "type": "popupplay",
+    "duration": 5000,
+    "text": [
+     "Problem: Unable to play file type for:",
+     "Track 1"
+    ]
+   },
+   "type": "showbriefly"
+  },
+  "id": "4",
+  "ext": {
+   "priority": ""
+  }
+ },
+ {
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01",
+  "id": "4",
+  "data": {
+   "display": {
+    "icon-id": "html/images/cover.png",
+    "type": "song",
+    "duration": 30000,
+    "text": [
+     "Now Playing",
+     "Track 2"
+    ]
+   },
+   "type": "showbriefly"
+  },
+  "ext": {
+   "priority": ""
+  }
+ },
+ {
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01",
+  "ext": {
+   "priority": ""
+  },
+  "data": {
+   "display": {
+    "text": [
+     "Problem: Unable to play file type for:",
+     "Track 2"
+    ],
+    "duration": 5000,
+    "type": "popupplay",
+    "icon-id": 0
+   },
+   "type": "showbriefly"
+  },
+  "id": "4"
+ },
+ {
+  "data": {
+   "display": {
+    "icon-id": "html/images/cover.png",
+    "type": "song",
+    "duration": 30000,
+    "text": [
+     "Now Playing",
+     "Track 3"
+    ]
+   },
+   "type": "showbriefly"
+  },
+  "id": "4",
+  "ext": {
+   "priority": ""
+  },
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01"
+ },
+ {
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01",
+  "ext": {
+   "priority": ""
+  },
+  "id": "4",
+  "data": {
+   "display": {
+    "icon-id": 0,
+    "type": "popupplay",
+    "text": [
+     "Problem: Unable to play file type for:",
+     "Track 3"
+    ],
+    "duration": 5000
+   },
+   "type": "showbriefly"
+  }
+ },
+ {
+  "id": "4",
+  "data": {
+   "type": "showbriefly",
+   "display": {
+    "text": [
+     "Stopped",
+     "Track 3"
+    ],
+    "type": "icon",
+    "play-mode": "stop",
+    "style": "stop",
+    "icon-id": 0,
+    "is-remote": 0
+   }
+  },
+  "ext": {
+   "priority": ""
+  },
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01"
+ }
+]

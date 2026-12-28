@@ -297,6 +297,7 @@ On mains nothing is shown. On battery:
 | Off view | "On battery" line, 48 high, at y=520 | y=516, centred on W |
 
 "No network" on the Clock, day: the place of the low battery banner, (24,500) (W−420)×80.
+The banner of a track LMS cannot play has the same place there, and covers "No network" whole.
 
 Levels, thresholds and strings: SPEC.md, "Battery".
 

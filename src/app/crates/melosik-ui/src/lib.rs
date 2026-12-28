@@ -120,6 +120,7 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_idle(model.idle_view());
     ui.set_battery_level(model.battery_level_view());
     show_battery(ui, model, wall);
+    ui.set_track_error(model.track_error_view(at));
     clock_screen::show(ui, model);
     ui.set_device_time(model.device_time(wall));
     let dates = model.date_format_view(wall);
@@ -191,8 +192,8 @@ fn show_volume(ui: &AppWindow, model: &Model, at: Duration) {
 }
 
 /// When something shown now changes by itself: the volume banner or the banner of a failed
-/// transport key goes away, a change of track moves on. None when nothing does, so that the
-/// caller keeps no timer running.
+/// transport key or of a track goes away, a change of track moves on. None when nothing does,
+/// so that the caller keeps no timer running.
 fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     // Also under the menu or the ring screen: closing them must not bring back a banner
     // past its time.
@@ -208,6 +209,7 @@ fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
         .chain(named)
         .chain(server)
         .chain(model.network_hide_at(at))
+        .chain(model.track_error_hide_at(at))
         .min()
 }
 
@@ -511,6 +513,13 @@ pub fn wire_commands(
         battery_model.borrow_mut().battery_banner_close();
         if let Some(ui) = weak.upgrade() {
             ui.set_battery_banner(Default::default());
+        }
+    });
+    let (failed_model, weak) = (alarm_model.clone(), ui.as_weak());
+    ui.on_close_track_error(move || {
+        failed_model.borrow_mut().track_error_close();
+        if let Some(ui) = weak.upgrade() {
+            ui.set_track_error(Default::default());
         }
     });
     let s = sink.clone();
@@ -1488,6 +1497,7 @@ mod tests {
     mod slide;
     mod snooze;
     mod spinner;
+    mod track_error;
     mod volume;
     mod wide;
 

@@ -1,0 +1,21 @@
+[
+ {
+  "ext": {
+   "priority": ""
+  },
+  "id": "4",
+  "data": {
+   "type": "showbriefly",
+   "display": {
+    "icon-id": 0,
+    "type": "popupplay",
+    "duration": 5000,
+    "text": [
+     "Problème : impossible de lire le type de fichier pour :",
+     "Track 2"
+    ]
+   }
+  },
+  "channel": "/b4cd6ad8/slim/displaystatus/02:00:00:00:00:01"
+ }
+]

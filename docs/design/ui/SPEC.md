@@ -498,6 +498,22 @@ y 108, scroll thumb. Licence texts are in English, never translated.
 
 The banner of section 3 appears on each volume change and leaves 2 s after the last one. It takes no touch, so what it covers answers as before.
 
+### A track LMS cannot play
+
+The app shows a banner when LMS says that it cannot open a track: "Can’t play this track", with
+the title of the track under it, or nothing under it when LMS gives no title. It is opaque, 672×136
+at (24, 548), the place of the other bottom banners, on every page, the Clock and the menu included.
+On Now playing it covers the transport keys while it is there, and a touch closes it.
+
+- The music goes on with another track: the banner leaves by itself after 5 s.
+- The music stopped because of it: the banner stays until a touch on it, or until music plays. "Turn
+  off when idle" keeps its delay, and the banner is still there when the screen is turned on again.
+- Several errors in a row: one banner, with the title of the last one.
+- Nothing is drawn on a ringing alarm, the night Clock and the off view, and no light is raised. Nor
+  over the keyboard, a question, the time sheet of Night or the night theme preview.
+- The bottom of a page holds one banner: the answer to what was just touched comes first, then
+  this one, then the low battery.
+
 ### Playback modes
 
 - A choice in the "Playback" sheet applies at once; the sheet stays open.
@@ -793,6 +809,7 @@ which is the reference for the catalogue.
 | Error, button | Retry | Réessayer |
 | Error banner, text | Retrying in {n} s | Nouvelle tentative dans {n} s |
 | Now playing, transport key refused or failed, for 4 s (added 2026-12-22) | Couldn’t do that | Action impossible |
+| Track LMS cannot play, banner title (added 2026-12-28), title of the track under it | Can’t play this track | Impossible de lire ce morceau |
 | Queue, title | Queue | File d'attente |
 | Queue, empty title | Queue is empty | File vide |
 | Queue, empty text | Add tracks from Browse | Ajoutez des titres depuis Parcourir |

@@ -10,7 +10,7 @@ use melosik_core::{
     MenuItem, MenuOf, MenuPage, OpenedKind, SearchCategory, Track, UiCommand, WaveformKey, Words,
 };
 use melosik_lms::TransportError;
-use melosik_net::{Chunks, WaveformCache};
+use melosik_net::{Chunks, TrackError, WaveformCache};
 use melosik_ui::browse::{Browse, HomeEntry, Status};
 use melosik_ui::{Lang, Model};
 use serde_json::{Value, json};
@@ -359,6 +359,7 @@ fn connected(now_playing: Option<NowPlaying>) -> LmsState {
         },
         now_playing,
         no_network: false,
+        track_error: None,
     }
 }
 
@@ -461,6 +462,7 @@ async fn the_banner_follows_the_network_and_a_track_without_cover_clears_it() {
                 },
                 now_playing: None,
                 no_network: true,
+                track_error: None,
             };
             state_tx.send_replace(lost);
             settle().await;
@@ -482,6 +484,62 @@ async fn the_banner_follows_the_network_and_a_track_without_cover_clears_it() {
         [&UiUpdate::Network(false), &UiUpdate::Network(true)]
     );
     assert_eq!(*shown.0.borrow(), ["clear", "clear"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_track_error_is_posted_once_and_before_the_track_of_the_same_wake() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, _turns) = screen(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    let failed = |count, title: Option<&str>, track| LmsState {
+        track_error: Some(TrackError {
+            count,
+            title: title.map(Into::into),
+        }),
+        ..connected(Some(playing(track, None)))
+    };
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(Some(playing("A", None))));
+            settle().await;
+            for told in [
+                failed(1, Some("E\u{301}te\u{301}"), "B"),
+                failed(1, Some("E\u{301}te\u{301}"), "C"),
+                failed(2, Some("E\u{301}te\u{301}"), "C"),
+                failed(3, None, "C"),
+            ] {
+                state_tx.send_replace(told);
+                settle().await;
+            }
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    let told: Vec<String> = posted
+        .borrow()
+        .iter()
+        .filter_map(|u| match u {
+            UiUpdate::NowPlaying(np) => np.track.as_ref().map(|t| t.title.clone()),
+            UiUpdate::TrackError { title } => Some(format!("error {title:?}")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            "A",
+            "error Some(\"\u{c9}t\u{e9}\")",
+            "B",
+            "C",
+            "error Some(\"\u{c9}t\u{e9}\")",
+            "error None",
+        ]
+    );
 }
 
 /// A session joined to a player, its knob, and what the banner was asked to show.
@@ -1026,6 +1084,7 @@ async fn a_new_session_shows_its_own_network_state() {
         },
         now_playing: None,
         no_network: true,
+        track_error: None,
     };
     LocalSet::new()
         .run_until(async {

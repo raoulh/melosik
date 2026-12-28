@@ -238,10 +238,12 @@ impl CometdSession {
             .into_iter()
             .filter(|name| text(name).is_none())
             .collect();
-        if !unknown.is_empty() {
+        self.error_texts = ERROR_STRINGS.iter().filter_map(text).collect();
+        if self.error_texts.is_empty() {
+            tracing::warn!("LMS gives no error text: track errors will not be told");
+        } else if !unknown.is_empty() {
             tracing::debug!(?unknown, "LMS error strings missing");
         }
-        self.error_texts = ERROR_STRINGS.iter().filter_map(text).collect();
     }
 
     /// `None` for all else LMS shows on its players: what plays, what was added, the sleep.

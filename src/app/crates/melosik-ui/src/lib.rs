@@ -183,8 +183,8 @@ fn show_volume(ui: &AppWindow, model: &Model, at: Duration) {
 }
 
 /// When something shown now changes by itself: the volume banner or the banner of a failed
-/// transport key or of a track goes away, a change of track moves on. None when nothing does, so that the
-/// caller keeps no timer running.
+/// transport key or of a track goes away, a change of track moves on. None when nothing does,
+/// so that the caller keeps no timer running.
 fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     // Also under the menu or the ring screen: closing them must not bring back a banner
     // past its time.

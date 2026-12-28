@@ -21,7 +21,6 @@ export component ConfirmDialog inherits Rectangle {
     background: Theme.cf-scrim;
     Shield { }
     Rectangle {
-        x: Theme.cf-x;
         y: Theme.cf-y;
         width: Theme.cf-w;
         height: Theme.cf-h;
@@ -71,7 +70,7 @@ export component ConfirmDialog inherits Rectangle {
         }
     }
     if root.data.banner: Banner {
-        x: Theme.gap;
+        x: (root.width - root.height) / 2 + Theme.gap;
         y: Theme.cf-banner-y;
         width: Theme.ovl-w;
         height: Theme.err-h;

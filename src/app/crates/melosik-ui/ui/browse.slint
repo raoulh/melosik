@@ -158,7 +158,7 @@ component HomeRow inherits Tap {
     Rectangle {
         x: Theme.row-lbl-x;
         y: (root.height - self.height) / 2;
-        width: Theme.row-lbl-w;
+        width: root.width - self.x - Theme.row-lbl-r;
         height: title.height + Theme.lh-body;
         title := RowTitle {
             y: 0;
@@ -193,7 +193,8 @@ component SearchField inherits Tap {
     in property <string> hint;
     // The header draws the battery at its right end, where the field would otherwise be.
     property <length> kept: BatteryLook.mark != BatteryMark.none ? Theme.bt-corner-w + Theme.bt-key-gap : 0;
-    width: Theme.sf-w - root.kept;
+    in property <length> room;
+    width: root.room - root.kept;
     height: Theme.touch;
     border-radius: Theme.sf-radius;
     background: Theme.sf-bg;
@@ -213,7 +214,7 @@ component SearchField inherits Tap {
     }
     Text {
         x: Theme.sf-text-x;
-        width: Theme.sf-text-w - root.kept;
+        width: root.width - self.x - Theme.sf-text-r;
         height: root.height;
         text: root.words == "" ? root.hint : root.words;
         color: Theme.fg;
@@ -281,7 +282,8 @@ component SourceRow inherits MenuRow {
     label: root.data.title;
     sub: root.data.subtitle;
     height: Theme.src-pitch;
-    label-w: root.data.picked && !root.data.picks ? Theme.src-lbl-w : Theme.row-lbl-w;
+    label-w: root.width - root.label-x
+        - (root.data.picked && !root.data.picks ? Theme.src-lbl-r : Theme.row-lbl-r);
     strong: true;
     chevron: !root.data.picks && root.data.enabled;
     inert: !root.data.enabled;
@@ -321,9 +323,14 @@ component SkeletonRow inherits Rectangle {
 component ListRow inherits HoldTap {
     in property <BrowseRow> data;
     in property <int> index;
+    // Over the width of a wide page.
+    in property <bool> wide;
     // The menu key, as `held` does.
     callback menu;
-    property <length> lbl-w: root.data.menu ? Theme.dots-lbl-w
+    property <length> lbl-w: root.wide ? root.width - Theme.br-lbl-x
+            - (root.data.menu ? Theme.br-lbl-menu-r : root.data.picks ? Theme.br-lbl-sel-r
+                : root.data.opens ? Theme.br-lbl-chev-r : Theme.br-lbl-r)
+        : root.data.menu ? Theme.dots-lbl-w
         : Theme.br-lbl-w - (root.data.picks ? Theme.sel-side : Theme.ic-s);
     holds: root.data.menu;
     height: Theme.row-h;
@@ -630,6 +637,7 @@ export component BrowsePage inherits Rectangle {
     callback whole(ListAct);
     // The rows in view, for the pages to read and the covers to prepare.
     callback scrolled(int, int);
+    property <bool> wide: self.width > self.height;
     background: Theme.base;
     clip: true;
     Shield { }
@@ -641,6 +649,8 @@ export component BrowsePage inherits Rectangle {
     property <length> home-pitch: root.data.picker ? Theme.src-pitch : Theme.br-home-pitch;
     property <length> pitch: root.data.grid ? Theme.br-cell-pitch-y : Theme.row-pitch;
     property <int> per-line: root.data.grid ? 3 : 1;
+    // The covers keep the square of the page when it is wide.
+    property <length> grid-x: Theme.br-cell-x + (root.wide ? (root.width - root.height) / 2 : 0);
     // The list clips what it holds: room above the first line for the plate of a pressed cell,
     // which has it already under a header.
     property <length> head: root.data.grid && !root.list-head.shown ? Theme.press-grow : 0;
@@ -655,8 +665,18 @@ export component BrowsePage inherits Rectangle {
     // The level the view is placed for: until then it still holds the place of the level
     // before, which is neither reported nor clamped to the new one.
     property <int> placed;
+    // Lines scrolled past at the scale `placed-scale`: at another one, the same rows stay in view.
+    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    property <float> passed;
+    property <float> placed-scale;
+    function keep() {
+        if root.placed-scale == Theme.scale {
+            root.passed = -list.viewport-y / root.pitch;
+        }
+    }
     function put-view() {
         root.placed = root.data.level;
+        root.placed-scale = Theme.scale;
         list.viewport-y = -root.data.start;
         root.clamp-view();
     }
@@ -673,7 +693,12 @@ export component BrowsePage inherits Rectangle {
     // Slint leaves a view beyond the end where it is when its content shrinks.
     function clamp-view() {
         if root.placed == root.data.level {
+            if root.placed-scale != Theme.scale {
+                list.viewport-y = -root.passed * root.pitch;
+                root.placed-scale = Theme.scale;
+            }
             list.viewport-y = max(list.viewport-y, min(0, list.height - list.viewport-height));
+            root.keep();
             root.report();
         }
     }
@@ -704,6 +729,7 @@ export component BrowsePage inherits Rectangle {
     if root.data.field: SearchField {
         x: Theme.sf-x;
         y: 0;
+        room: root.width - self.x - Theme.sf-r;
         words: root.data.field-words;
         hint: root.data.field-hint;
         clicked => { root.open-field(); }
@@ -731,7 +757,9 @@ export component BrowsePage inherits Rectangle {
         property <length> scroll-end: min(0, self.height - self.viewport-height);
         changed scroll-end => { self.viewport-y = max(self.viewport-y, self.scroll-end); }
         for h[i] in root.home-rows: Rectangle {
+            x: root.wide && root.data.picker ? Theme.gap : 0;
             y: i * root.home-pitch;
+            width: parent.width - 2 * self.x;
             height: root.home-pitch;
             if !root.data.picker: HomeRow {
                 y: 0;
@@ -744,7 +772,7 @@ export component BrowsePage inherits Rectangle {
                 clicked => { root.open-home(i); }
             }
             if h.picked || (h.picks && h.enabled): RadioMark {
-                x: root.width - (h.picks ? Theme.sel-r : Theme.src-sel-r) - self.width;
+                x: parent.width - (h.picks ? Theme.sel-r : Theme.src-sel-r) - self.width;
                 y: (Theme.src-pitch - self.height) / 2;
                 on: h.picked;
             }
@@ -757,7 +785,10 @@ export component BrowsePage inherits Rectangle {
         visible: !root.data.home && !root.data.search-rows && (root.data.state == BrowseState.ready || root.list-head.shown);
         viewport-height: root.head + root.lead
             + ceil(root.data.total / root.per-line) * root.pitch + root.reserve;
-        changed viewport-y => { root.report(); }
+        changed viewport-y => {
+            root.keep();
+            root.report();
+        }
         changed viewport-height => { root.clamp-view(); }
         top := ListTop {
             y: 0;
@@ -768,13 +799,14 @@ export component BrowsePage inherits Rectangle {
         }
         for r[i] in root.rows: Rectangle {
             property <int> index: root.first + i;
-            x: root.data.grid ? Theme.br-cell-x + mod(self.index, root.per-line) * Theme.br-cell-pitch : 0;
+            x: root.data.grid ? root.grid-x + mod(self.index, root.per-line) * Theme.br-cell-pitch : 0;
             y: root.head + root.lead + floor(self.index / root.per-line) * root.pitch;
             width: root.data.grid ? Theme.br-cell : list.width;
             height: root.pitch;
             if !root.data.grid: ListRow {
                 data: r;
                 index: parent.index;
+                wide: root.wide;
                 delayed: list.viewport-height > list.height;
                 clicked => { root.open(parent.index); }
                 held => { root.item-menu(parent.index); }

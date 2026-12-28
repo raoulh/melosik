@@ -153,7 +153,9 @@ mod tests {
     use super::*;
     use crate::scenes::battery::{LOW, SILENT, UNSURE, offered, on_battery};
     use crate::text::Lang;
-    use melosik_core::{AmbientView, Language, NextAlarm, SettingsView, UiUpdate};
+    use melosik_core::{
+        AmbientView, Language, NetworkView, NextAlarm, SettingsView, UiUpdate, Wired,
+    };
     use std::time::Duration;
 
     const T: Duration = Duration::from_secs(1);
@@ -321,12 +323,22 @@ mod tests {
         assert!(!clock.banner);
     }
 
+    /// The network is down on a device whose network can be set: its banner opens the page.
+    fn no_network(model: &mut Model) {
+        let view = NetworkView {
+            wired: Some(Wired::NoCable),
+            ..NetworkView::default()
+        };
+        model.apply(&UiUpdate::Networks(view), T);
+        model.apply(&UiUpdate::Network(false), T);
+    }
+
     #[test]
     fn another_banner_of_the_clock_leaves_the_icon_alone() {
         for battery in [on_battery(60), SILENT] {
             let mut model = bar(battery);
             assert_ne!(model.clock_view(&WALL, T).battery.text, "");
-            model.apply(&UiUpdate::Network(false), T);
+            no_network(&mut model);
             let clock = model.clock_view(&WALL, T);
             assert!(clock.banner && clock.banner_opens);
             assert_eq!(clock.banner_title, "No network");
@@ -338,7 +350,7 @@ mod tests {
     #[test]
     fn the_low_banner_takes_the_place_of_the_network_one_and_opens_nothing() {
         let mut model = bar(LOW);
-        model.apply(&UiUpdate::Network(false), T);
+        no_network(&mut model);
         let clock = model.clock_view(&WALL, T);
         assert!(clock.banner && !clock.banner_opens);
         assert_eq!(clock.banner_title, "Battery low");

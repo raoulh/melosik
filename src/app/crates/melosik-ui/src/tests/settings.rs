@@ -12,7 +12,11 @@ const ROW_X: f32 = 300.0;
 const MENU_ENTRY: (f32, f32) = (360.0, 620.0);
 
 fn there(ui: &AppWindow, row: Setting) -> bool {
-    row != Setting::Network || !ui.get_settings().network.is_empty()
+    match row {
+        Setting::Network => !ui.get_settings().network.is_empty(),
+        Setting::Battery => !ui.get_settings().battery.is_empty(),
+        _ => true,
+    }
 }
 
 fn view_h(ui: &AppWindow) -> f32 {
@@ -25,7 +29,7 @@ fn view_h(ui: &AppWindow) -> f32 {
 
 /// Top of `row` in the content, and the height of the whole content.
 fn placed(ui: &AppWindow, row: Setting) -> (Option<f32>, f32) {
-    settings::placed(row, there(ui, Setting::Network))
+    settings::placed(row, |other| there(ui, other))
 }
 
 /// Middle of `row` where it is now, at scale 1, in sight or not.
@@ -93,6 +97,7 @@ fn page_of(row: Setting) -> Option<Page> {
     match row {
         Setting::Night => Some(Page::NightTheme),
         Setting::Idle => Some(Page::IdleDelay),
+        Setting::Battery => Some(Page::BatteryLevel),
         Setting::Volume => Some(Page::AlarmVolume),
         Setting::Waveform => None,
         Setting::Network => Some(Page::Network),
@@ -112,7 +117,12 @@ fn change(ui: &AppWindow, with: impl FnOnce(&mut SettingsData)) {
 
 #[test]
 fn each_row_opens_its_page_from_the_top_and_from_the_end() {
-    for scene in ["settings", "settings-network", "settings-not-kept"] {
+    for scene in [
+        "settings",
+        "settings-network",
+        "settings-not-kept",
+        "battery-settings",
+    ] {
         for scrolled in [false, true] {
             for row in GROUPS.concat() {
                 let (ui, _model, _sink) = alarms_with_sink(scene);

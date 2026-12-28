@@ -6,7 +6,8 @@ use super::*;
 use crate::render::advance_clock;
 use crate::scenes::battery::{LOW, UNSURE, alarm_in_three_minutes, offered, on_battery};
 use melosik_core::{
-    BatteryLevel, BatteryState, BatteryView, Language, RingSound, Ringing, UiUpdate,
+    BatteryLevel, BatteryState, BatteryView, Language, NetworkView, RingSound, Ringing, UiUpdate,
+    Wired,
 };
 use slint::Rgb8Pixel;
 
@@ -159,6 +160,11 @@ fn a_touch_closes_the_banner_and_the_page_under_it_answers_again() {
 fn a_banner_closed_on_a_page_is_still_on_the_clock_and_a_touch_leaves_it() {
     let (ui, model, _sink) = alarms_with_sink("clock-network-down");
     let wall = scene_named("clock-network-down").wall;
+    let cable = NetworkView {
+        wired: Some(Wired::NoCable),
+        ..NetworkView::default()
+    };
+    told(&ui, &model, &wall, &UiUpdate::Networks(cable));
     told(&ui, &model, &wall, &UiUpdate::Battery(Some(LOW)));
     ui.invoke_close_battery_banner();
     told(&ui, &model, &wall, &alarm_in_three_minutes());
@@ -216,10 +222,8 @@ fn an_alarm_that_rings_covers_the_banner_and_its_keys_answer() {
 fn the_level_setting_is_set_at_once_and_its_page_stays() {
     let (ui, model, sink) = alarms_with_sink("battery-settings");
     let wall = scene_named("battery-settings").wall;
-    let (x, y) = settings_row(&ui, Setting::Idle);
-    // Its row comes after the one that turns the player off when idle.
-    let below = 90.0;
-    tap(&ui, x, y + below);
+    let (x, y) = settings_row(&ui, Setting::Battery);
+    tap(&ui, x, y);
     ui.invoke_end_slide();
     render_capture(&ui, 720, 720).unwrap();
     assert_eq!(ui.get_page(), Page::BatteryLevel);

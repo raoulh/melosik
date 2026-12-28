@@ -51,7 +51,7 @@ const SCREENS: &[(&str, usize)] = &[
     ("settings-unreachable", 7),
     ("battery-settings", 7),
     ("battery-level", 3),
-    ("battery-alarms-low", 6),
+    ("battery-alarms-low", 7),
     ("language", 3),
     ("browse", 4),
     ("browse-albums-list", 14),

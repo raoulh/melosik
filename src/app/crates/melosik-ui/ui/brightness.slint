@@ -96,23 +96,25 @@ component Level inherits Rectangle {
             border-radius: self.height / 2;
             background: Theme.fg;
         }
-        SliderArea {
+        Rectangle {
             // Half of the handle at an end of the wide track is outside of it.
             property <length> past: root.wide ? root.handle / 2 : 0;
             x: -self.past;
             width: parent.width + 2 * self.past;
-            margin: root.margin + self.past;
-            press(at) => {
-                root.press(at);
-            }
-            move(at) => {
-                root.move(at);
-            }
-            release => {
-                root.release();
-            }
-            cancel => {
-                root.cancel();
+            SliderArea {
+                margin: root.margin + parent.past;
+                press(at) => {
+                    root.press(at);
+                }
+                move(at) => {
+                    root.move(at);
+                }
+                release => {
+                    root.release();
+                }
+                cancel => {
+                    root.cancel();
+                }
             }
         }
     }

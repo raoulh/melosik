@@ -72,13 +72,21 @@ is the only thing the window is told: the models do not know it.
   square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
   A slide goes by the width of the viewport for both kinds, so neither shows over the other.
 - **Over the pages**: the menu, the alarm editor, the dialogs, the sheets, the toast, the off view
-  and the ringing screen have no wide form yet and stay in the square. The menu, the editor and the
-  ringing screen lay a plain ground over the whole viewport first, otherwise the sides of a wide
+  and the ringing screen have no wide form yet and stay in the square, but for the sheet of the Night
+  page and the confirmations of the Settings. The menu, the editor and the ringing screen lay a plain ground over the whole viewport first, otherwise the sides of a wide
   page would show, and take touches, beside them. The off view does too, in black at night, and a
   touch beside its square turns the player on, as on it.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
-The pages with a wide form: the Clock.
+The pages with a wide form:
+
+- the Clock;
+- the Settings and their pages: Brightness, Night with its time sheet, Turn off when idle, Battery
+  level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
+  and its lists, LMS server, About, its Network page, Licences and their text.
+
+Alarm volume, Night theme with its preview, the player name and the keyboard stay in the square: the
+SPEC gives them no wide form.
 
 **Giving a page its wide form**:
 
@@ -99,6 +107,12 @@ over the other. The battery pill, the low banner and "No network" are in the col
 is out of reach and while an alarm is snoozed, the Clock shows its square composition centered on the
 width. At night it is the square's too.
 
+**The Settings and their pages**. The two columns of the Settings are one list: they scroll together,
+and the place kept on return is that of the list. The pages under it have one column of rows, which
+keeps the heights and the places from the top of the square and takes the whole width: `OverPage`
+gives them `inset` and `row-w`, and `extra`, the width beyond the square, moves what is placed from
+the right edge. A sheet or a dialog of these pages lays its veil over the whole page.
+
 Its limits:
 
 - The background image of the Clock is that of the square, stretched over the width: it is blurred, so
@@ -106,6 +120,10 @@ Its limits:
   of a slide and of a cover fade. This cost is not measured on a board with a wide screen.
 - The change between the off view and the Clock is immediate: the
   [movement](#from-the-off-view-to-the-clock-and-back) is drawn on the geometry of the square.
+- A licence is cut into lines by the model for the width of the square: in the wide form they end at
+  about half the page.
+- A list of the Settings keeps its row in sight when the window changes shape while it is shown. Under
+  another page, it comes back at the nearest place it can.
 - A swipe between the Clock and Now playing may start beside the square of Now playing. Only taps do
   nothing there.
 - On a height of 600 px the texts take the nearest embedded size below: the time is drawn from the

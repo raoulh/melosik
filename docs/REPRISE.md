@@ -639,11 +639,11 @@ State as of 2026-12-28.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the scale of the battery (SQ-164), the wide Clock (SQ-151), the time formats
-  (SQ-150), a track LMS cannot open (SQ-171), the Wi-Fi that comes back by itself (SQ-167), the wired
-  link and the kept logs (SQ-173). Hardware, in progress: the light sensor (SQ-172).
-- Code of the rounds 12 to 18: the wide layouts, in the order of the last table of
-  [SPEC-wide.md](design/ui/SPEC-wide.md).
+- Code, in progress: the scale of the battery (SQ-164), the time formats (SQ-150), a track LMS
+  cannot open (SQ-171), the Wi-Fi that comes back by itself (SQ-167), the wired link and the kept
+  logs (SQ-173). Hardware, in progress: the light sensor (SQ-172).
+- Wide screens: the Clock is done (SQ-151); the off view and the ringing (SQ-152), then the other
+  pages, in the order of the last table of [SPEC-wide.md](design/ui/SPEC-wide.md).
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

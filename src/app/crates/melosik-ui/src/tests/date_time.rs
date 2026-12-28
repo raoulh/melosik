@@ -439,7 +439,7 @@ fn the_banner_of_a_failure_covers_no_row() {
 }
 
 /// Width at scale 1 of a text of the general font, which has no kerning on screen.
-fn width(text: &str, size: f32, weight: f32) -> f32 {
+pub(super) fn width(text: &str, size: f32, weight: f32) -> f32 {
     let bytes = include_bytes!("../../fonts/Cantarell-VF.otf");
     let font = FontRef::from_index(bytes, 0).unwrap();
     let coords: Vec<_> = font

@@ -1,5 +1,5 @@
 //! Movements stopped part way: a change of track, the bars rising from the plain bar, the off
-//! view turning into the Clock.
+//! view turning into the Clock, one page sliding to the next.
 
 use slint::{Image, Model as _, ModelRc, VecModel};
 
@@ -17,6 +17,8 @@ pub enum Midway {
     Rise(f32),
     /// The way between the off view and the Clock, and the milliseconds since its start.
     Power(PowerWay, f32),
+    /// The slide to this page, which the capture stops half way.
+    Slide(Page),
 }
 
 impl Midway {
@@ -47,6 +49,8 @@ impl Midway {
                 ui.set_wave_rise(step);
             }
             Midway::Power(way, ms) => power_motion::stop_at(ui, scene, way, ms),
+            // Started once the navigation is in place.
+            Midway::Slide(_) => {}
         }
     }
 }
@@ -173,6 +177,14 @@ pub(super) fn all() -> Vec<Scene> {
             long_track(),
             Some(Art::Dark),
             Midway::Rise(0.5),
+        ),
+        of(
+            "clock-slide-now",
+            clock,
+            en,
+            song(),
+            Some(Art::Dark),
+            Midway::Slide(playing),
         ),
     ]
 }

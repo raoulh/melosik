@@ -286,12 +286,14 @@ On mains nothing is shown. On battery:
 |---|---|---|
 | Clock, day | pill 48 high, centred in the clock | replaces the pill, at y=500, inside the |
 | | column, at y=500 | clock column with margins of 24 |
-| Clock, night | between date and next alarm | (24,624) (W−48)×80 |
+| Clock, night | between date and next alarm | none: the indication only |
 | Menu | icon 48 at (W−160,20); title from x=168, | (24,624) (W−48)×80 |
 | | width W−336 | |
 | Other pages | icon 64×32 at right 24 in the header, | (24,624) (W−48)×80 |
 | | as on the square | |
 | Off view | "On battery" line, 48 high, at y=520 | y=516, centred on W |
+
+"No network" on the Clock, day: the place of the low battery banner, (24,500) (W−420)×80.
 
 Levels, thresholds and strings: SPEC.md, "Battery".
 

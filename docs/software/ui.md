@@ -71,11 +71,12 @@ is the only thing the window is told: the models do not know it.
 - **The viewport** is the whole window. A page with a wide form fills it. Any other is drawn in the
   square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
   A slide goes by the width of the viewport for both kinds, so neither shows over the other.
-- **Over the pages**: the alarm editor, the dialogs, the sheets and the toast have no wide form yet
-  and stay in the square, but for the toast [on Now playing](#track-error) and the time sheet of the
-  Night page. The editor lays a plain ground over the whole viewport first, otherwise the sides of a
-  wide page would show, and take touches, beside it. The menu, the off view and the ringing screen
-  have a wide form, whatever the page under them. Under a dialog or a sheet, the scrim lies over the
+- **Over the pages**: the dialogs, the sheets and the toast have no wide form yet and stay in the
+  square, but for the toast [on Now playing](#track-error) and the time sheet of the Night page. The
+  alarm editor, the menu, the off view and the ringing screen have a wide form, whatever the page
+  under them. Alarm volume, opened from the editor, stays in the square: it lays a plain ground over
+  the whole viewport first, otherwise the sides of the editor would show, and take touches, beside
+  it. Under a dialog or a sheet, the scrim lies over the
   wide page itself, which stays in sight. A full-page question takes the whole window, in its own
   colour. So does the keyboard: its page is hidden under it, and it is on the plain background of
   the theme.
@@ -88,7 +89,7 @@ The pages with a wide form:
   level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
   and its lists, LMS server, About, its Network page, Licences and their text.
 
-Over the pages: the menu, the off view, the ringing screen. Still in the square: the grid of Browse,
+Over the pages: the alarm editor, the menu, the off view, the ringing screen. Still in the square: the grid of Browse,
 the player name and the keyboard, whose wide form of the SPEC is not drawn yet, and Alarm volume and
 Night theme with its preview, to which the SPEC gives none. The rows have one component for both
 forms and take their width from the page.
@@ -105,7 +106,7 @@ forms and take their width from the page.
 Then its scenes are rendered at the three wide sizes and its fingers pressed there, with nothing to
 add: `Scene::sizes` asks `has-wide`. A finger of `scenes/pressed.rs` whose target is elsewhere in the
 wide form gives its place with `wide_at`. A view that hides a page of the list and has no wide
-form itself needs the plain ground of the editor.
+form itself needs a plain ground, as Alarm volume over the editor.
 
 **The Clock**. By day: the time and the date in a column at the left, the two cards at the right, one
 over the other. The battery pill, the low banner and "No network" are in the column. While an alarm
@@ -146,6 +147,10 @@ Its limits:
 - A list of the Settings keeps its position, counted in rows, when the window changes shape while it
   is shown: between one column and two, the rows in sight are not the same. Under another page, it
   comes back at the nearest place it can.
+
+**The alarm editor**. The time and its arrows at the left; the days, the source, the volume and the
+banner at the right. Only the right column grows with W. The banner takes no place from a row, so
+the volume stays in reach while it shows, unlike in the square.
 
 **The menu**. Clock and Now playing in two large tiles, over the four keys. It fills the screen over
 every page, those drawn in their square included, so it needs no plain ground and is not in
@@ -1458,7 +1463,8 @@ never carries: 59 + 1 gives 00 and leaves the hour alone. A held key steps once,
 repeats every 150 ms ten times and every 50 ms after that, on a 50 ms UI timer; the count of
 repeats follows the timer ticks, so a late tick slows the scroll down rather than making it
 jump. The repeat stops when the finger lifts, wherever it lifts, on Back, and when the editor
-closes under the finger, even if another editor opens before the next tick. The two time
+closes under the finger, even if another editor opens before the next tick, and when an alarm
+rings: the ringing screen takes the finger, and its lift would never reach the key. The two time
 columns are fixed instances, not a repeater over the editor's data: a repeater would rebuild
 its keys at every step and drop the touch the held key took.
 

@@ -220,10 +220,14 @@ Header: back, "Alarm", "OK" (W−120,0) 104×88, 36px/600. Nothing scrolls.
 
 - Left column, 544 wide: hours at x=48, minutes at x=312. Up arrow 200×88 at y=266 (card
   colour, radius 20, icon 36); value 80px/600 200×88 at y=354; down arrow at y=442. ":" 96px at
-  (248,346) 64×104.
+  (248,346) 64×104. In 12 h the "AM" or "PM" follows the hour as on the square, both centred in
+  the 200 of its column.
 - Right column x=544, width cw=W−24−x: "Days", body dim, at (x,112); seven day pills 88 wide at
   x+k·(cw−88)/6, y=160; source row (x,296) cw×104 (radio icon, name, chevron); "Alarm volume"
   row (x,416) cw×104, "Default · 35%".
+- The banner of the editor (not saved, server lost) is under the rows, (x,532) cw×78, with the icon,
+  the texts and the button of the square. It hides no row, and the low battery banner has its place
+  below it.
 
 ### Pick a source
 

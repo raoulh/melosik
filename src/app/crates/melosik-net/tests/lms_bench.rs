@@ -9,9 +9,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, AlarmSpec, BUILT_IN_SOUND, ConnectionState, Durations, ItemMenu, ItemMenuRequests,
-    KnownAction, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuCommand, MenuItem, MenuOf, MenuPage,
-    PlayMode, QueuePage, Repeat, Shuffle,
+    ActionKind, AlarmSpec, BUILT_IN_SOUND, ConnectionState, Durations, Found, ItemMenu,
+    ItemMenuRequests, KnownAction, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuCommand, MenuItem,
+    MenuOf, MenuPage, PlayMode, QueuePage, Repeat, SearchCategory, Shuffle, TAGGED_INPUT,
 };
 use melosik_lms::client::Reply;
 use melosik_lms::status::STATUS_TAGS;
@@ -814,6 +814,7 @@ const A: &str = "Première lueur";
 const B: &str = "Grüße aus Köln";
 const C: &str = "日の出";
 const D: &str = "Clicks";
+const ARTIST: &str = "Ørjan Núñez";
 
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
@@ -1783,4 +1784,167 @@ async fn an_lms_alarm_in_standby_gives_the_standby_back() {
     state_is(&c, "set", 0, 5).await;
     assert_ne!(c.now_playing().await.unwrap().mode, PlayMode::Play);
     done(&c, LmsAction::AlarmDelete { id }).await;
+}
+
+async fn found(c: &Client<HyperTransport>, category: SearchCategory, words: &str) -> Found {
+    let words = words.into();
+    let asked = c.perform(&LmsAction::Found { category, words }).await;
+    match asked {
+        Ok(Reply::Found(found)) => found,
+        other => panic!("{category:?} not counted: {other:?}"),
+    }
+}
+
+/// The names of the rows that `command` finds, the row that stands for them all aside.
+async fn results(c: &Client<HyperTransport>, command: &MenuCommand, words: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    loop {
+        let action = LmsAction::Menu {
+            command: command.clone(),
+            input: Some(words.into()),
+            start: u32::try_from(names.len()).unwrap(),
+            count: MENU_PAGE,
+        };
+        let page = menu_page(c, action).await;
+        let read = page.items.len();
+        names.extend(page.items.into_iter().map(|item| item.text));
+        if read == 0 || names.len() >= page.total as usize {
+            break;
+        }
+    }
+    names.retain(|name| name != "All Songs");
+    names
+}
+
+/// Waits for the search to find the saved playlist. LMS does not index a playlist when it is
+/// saved, only at a scan or when it is renamed, and then a second later.
+async fn saved_is_indexed(c: &Client<HyperTransport>) {
+    let args = ["playlists", "0", "50"].map(String::from).to_vec();
+    let answer = c.server_request(args).await.unwrap();
+    let mut lists = answer["playlists_loop"].as_array().into_iter().flatten();
+    let saved = lists.find(|p| p["playlist"] == SAVED).expect("not saved");
+    let id = format!("playlist_id:{}", saved["id"].to_string().replace('"', ""));
+    let name = format!("newname:{SAVED}");
+    let args = ["playlists", "rename", &id, &name].map(String::from);
+    c.server_request(args.to_vec()).await.unwrap();
+    for _ in 0..40 {
+        if found(c, SearchCategory::Playlists, SAVED).await.count == 1 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    panic!("{SAVED} is not found");
+}
+
+/// The list the home search opens for a category.
+fn category_list(category: SearchCategory) -> MenuCommand {
+    let mode = match category {
+        SearchCategory::Artists => "artists",
+        SearchCategory::Albums => "albums",
+        SearchCategory::Tracks => "tracks",
+        SearchCategory::Playlists => "playlists",
+    };
+    let params = [("mode", mode), ("search", TAGGED_INPUT), ("menu", "1")];
+    MenuCommand {
+        cmd: ["browselibrary", "items"].map(String::from).to_vec(),
+        params: params.map(|(k, v)| (k.into(), v.into())).to_vec(),
+        paged: true,
+        next_window: None,
+    }
+}
+
+const CATEGORIES: [SearchCategory; 4] = [
+    SearchCategory::Artists,
+    SearchCategory::Albums,
+    SearchCategory::Tracks,
+    SearchCategory::Playlists,
+];
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_home_search_counts_what_its_lists_hold() {
+    let bench = bench();
+    let player = player(&bench, 48);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let root = LmsAction::RootMenu {
+        start: 0,
+        count: MENU_PAGE,
+    };
+    let root = menu_page(&c, root).await;
+    let search = |i: &MenuItem| i.id.as_deref() == Some("globalSearch");
+    assert!(root.items.iter().any(search), "no search row in {root:?}");
+
+    for words in [
+        "Núñez",
+        "nunez",
+        "Été à Zürich",
+        "grüße aus köln",
+        "\"Grüße\" aus",
+        "Clicks",
+        "l'été",
+        "dfat",
+    ] {
+        for category in CATEGORIES {
+            let found = found(&c, category, words).await;
+            let rows = results(&c, &category_list(category), words).await;
+            assert_eq!(found.count as usize, rows.len(), "{category:?} {words}");
+        }
+    }
+
+    let artist = found(&c, SearchCategory::Artists, "ensemble nunez").await;
+    let ensemble = "Ensemble Ørjan Núñez";
+    assert_eq!((artist.count, artist.first.as_deref()), (1, Some(ensemble)));
+    assert_eq!(found(&c, SearchCategory::Tracks, B).await.count, 1);
+    let quoted = found(&c, SearchCategory::Tracks, "\"Grüße\" aus").await;
+    assert_eq!(quoted.count, 1, "spaces and quotes");
+    for category in CATEGORIES {
+        assert_eq!(found(&c, category, "dfat").await.count, 0, "{category:?}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_search_rows_of_my_music_find_an_artist_an_album_a_song_and_a_playlist() {
+    let bench = bench();
+    let player = player(&bench, 49);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let first = playlist_folder_set(&c).await;
+    whole_lists(&c).await;
+    saved_is_indexed(&c).await;
+
+    let rows = menu_page(
+        &c,
+        LmsAction::Menu {
+            command: root_list(&c, "myMusicSearch").await,
+            input: None,
+            start: 0,
+            count: MENU_PAGE,
+        },
+    )
+    .await;
+    for (name, words, expected) in [
+        ("Artists", "nunez", ARTIST),
+        ("Albums", "ete a zurich", "Été à Zürich"),
+        ("Songs", "koln", B),
+        ("Playlists", "whole", SAVED),
+    ] {
+        let row = rows.items.iter().find(|i| i.text == name);
+        let row = row.unwrap_or_else(|| panic!("no {name} in {rows:?}"));
+        let (_, command) = row.search().unwrap_or_else(|| panic!("no field: {row:?}"));
+        let names = results(&c, command, words).await;
+        assert!(
+            names.iter().any(|n| n.contains(expected)),
+            "{name}: {names:?}"
+        );
+        let none = results(&c, command, "dfat").await;
+        assert!(
+            none.iter().all(|n| !n.contains(expected)),
+            "{name}: {none:?}"
+        );
+    }
+    let saved = found(&c, SearchCategory::Playlists, "whole list").await;
+    assert_eq!((saved.count, saved.first.as_deref()), (1, Some(SAVED)));
+    delete_whole_lists(&c, &first).await;
 }

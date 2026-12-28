@@ -153,18 +153,29 @@ case $* in
 		echo >>"$T/looks"
 		cat "$T/routes"
 		;;
-	'neigh show dev wlan0') cat "$T/neigh" ;;
+	'-4 neigh show dev wlan0') cat "$T/neigh" ;;
 	*) echo "unexpected: ip $*" >>"$T/log" ;;
 esac
 END
-# The gateway: 192.0.2.2 never answers; 192.0.2.1 is silent while `silent` exists, or for as many probes as `failing` says.
+# The gateway 192.0.2.1 is silent while `silent` exists, or for as many probes as `failing` says;
+# 192.0.2.2 answers only once `second-answers` exists. The neighbour 192.0.2.7 answers while
+# `peer-answers` exists.
 stub "$t/bin/arping" <<'END'
 #!/bin/sh
 case $* in
 	'-q -f -c 2 -w 2 -I wlan0 192.0.2.1') ;;
 	'-q -f -c 2 -w 2 -I wlan0 192.0.2.2')
+		if [ -e "$T/second-answers" ]; then
+			echo answered >>"$T/probes"
+			exit 0
+		fi
 		echo silent >>"$T/probes"
 		exit 1
+		;;
+	'-q -f -c 2 -w 2 -I wlan0 192.0.2.7')
+		echo >>"$T/peers"
+		[ -e "$T/peer-answers" ]
+		exit
 		;;
 	*)
 		echo "unexpected: arping $*" >>"$T/log"
@@ -198,6 +209,7 @@ END
 : >"$t/probes"
 : >"$t/asks"
 : >"$t/looks"
+: >"$t/peers"
 # Run by their first line, as on the board: S41wifi knows them by the name this gives. The line
 # has to name the shell under test.
 args=
@@ -517,33 +529,67 @@ for _ in 1 2; do
 done
 asked 9 "two failures then an answer"
 
-put neigh "$peer REACHABLE"
+# The gateway, still in the table, is not the neighbour asked.
+gateway_entry="192.0.2.1 lladdr 02:00:00:00:00:01 ref 1 used 3/3/3 probes 4 REACHABLE"
+put neigh "$(printf '%s\n%s' "$gateway_entry" "$peer REACHABLE")"
+: >"$t/peer-answers"
 : >"$t/silent"
 rounds 5
-asked 9 "a neighbour reachable"
-put neigh "$peer STALE"
-await at_least asks . 10 || fail "a stale neighbour taken as a proof"
+asked 9 "a neighbour answering"
+at_least peers '' 1 || fail "the neighbour was not asked"
+rm "$t/peer-answers"
+await at_least asks . 10 || fail "a mute neighbour taken as a proof"
 rm "$t/silent"
+rounds 1
+
+put neigh "$peer STALE"
+: >"$t/peer-answers"
+: >"$t/silent"
+await at_least asks . 11 || fail "a stale neighbour taken as a proof"
+rm "$t/silent"
+rounds 1
+
+# No router handed out any more, with a server of the network still answering.
+put neigh "$peer REACHABLE"
+put routes "$wired_route"
+rounds 6
+asked 11 "no route, a neighbour answering"
+put neigh ""
+await at_least asks . 12 || fail "no route and no neighbour not counted"
+put routes "$(printf '%s\n%s' "$wired_route" "$wlan_route")"
+rm "$t/peer-answers"
+rounds 1
+
+# The gateway changes during a silence: its end is still told, with its whole length.
+: >"$t/silent"
+await at_least asks . 13 || fail "no attempt before the change of gateway"
+put routes "default via 192.0.2.2 dev wlan0"
+rounds 3
+at_uptime 2360
+: >"$t/second-answers"
+await at_least log 'answers again after 70 s' 1 || fail "end lost with the change of gateway"
+rm "$t/second-answers" "$t/silent"
+put routes "$(printf '%s\n%s' "$wired_route" "$wlan_route")"
 rounds 1
 
 join SCANNING Home
 quiet "network not joined"
 : >"$t/silent"
 join COMPLETED Home
-await at_least asks . 11 || fail "what was learned lost with the connection"
+await at_least asks . 14 || fail "what was learned lost with the connection"
 rm "$t/silent"
 rounds 1
 
 : >"$t/silent"
 join COMPLETED Elsewhere
 rounds 6
-asked 11 "another network"
+asked 14 "another network"
 [ "$(count log Home)$(count log Elsewhere)" = 00 ] || fail "a network name in the log"
 link_only="192.0.2.0/24 dev wlan0 scope link src 192.0.2.7"
 put routes "$(printf '%s\n%s' "$wired_route" "$link_only")"
 quiet "no gateway on wlan0"
 rounds 6
-asked 11 "no route and no proof"
+asked 14 "no route and no proof"
 put routes "$wlan_route"
 
 # The same network name with another gateway, which never answered.
@@ -552,10 +598,10 @@ join COMPLETED Home
 rounds 1
 put routes "default via 192.0.2.2 dev wlan0"
 rounds 6
-asked 11 "another gateway"
+asked 14 "another gateway"
 put routes "$link_only"
 rounds 6
-asked 11 "proof of another gateway kept"
+asked 14 "proof of another gateway kept"
 put routes "$wlan_route"
 rounds 1
 
@@ -564,7 +610,7 @@ put change 3
 : >"$t/silent"
 await grep -qx 0 "$t/change" || fail "network not changed during a probe"
 rounds 3
-asked 11 "network changed during a probe"
+asked 14 "network changed during a probe"
 rm "$t/silent" "$t/change"
 join COMPLETED Home
 rounds 1

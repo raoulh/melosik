@@ -72,7 +72,8 @@ lull() {
 }
 
 # A link can stay joined while nothing sent leaves the chip any more. Only a gateway that has
-# answered on this network counts as proof, and any reachable neighbour as the link working.
+# answered on this network counts as proof. A neighbour that answers shows the link working; its
+# REACHABLE state alone does not, as traffic of another class can keep it while the rest is mute.
 # The DHCP client drops the default route once its lease fails: after a proof, that is a failure.
 probe() {
 	read_status || return
@@ -103,21 +104,29 @@ probe() {
 		[ -z "$stopping" ] || return
 		# Another gateway is no proof of anything until it answers.
 		if [ "$gateway" != "$answered" ]; then
-			forget
+			answered=
+			pause=$PAUSE
+			next=0
+			lull
 			return
 		fi
-
-		ask timeout 3 ip neigh show dev "$IF" || return
-		while read -r line; do
-			case $line in
-				*" REACHABLE"*)
-					lull
-					return
-					;;
-			esac
-		done <"$ANSWER"
 	fi
 	[ -n "$answered" ] || return
+
+	ask timeout 3 ip -4 neigh show dev "$IF" || return
+	neighbour=
+	while read -r address line; do
+		case " $line " in
+			*" REACHABLE "*)
+				[ "$address" = "$gateway" ] || neighbour=${neighbour:-$address}
+				;;
+		esac
+	done <"$ANSWER"
+	if [ -n "$neighbour" ] && ask timeout 3 arping -q -f -c 2 -w 2 -I "$IF" "$neighbour"; then
+		lull
+		return
+	fi
+	[ -z "$stopping" ] || return
 	fails=$((fails + 1))
 	uptime_now
 	[ -n "$since" ] || since=$now

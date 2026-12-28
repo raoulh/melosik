@@ -221,20 +221,25 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
 - The link can stay joined while nothing sent leaves the chip any more, with no disconnect
   event. So every other round the supervisor, while a network is joined, asks the Wi-Fi default
   gateway with `arping` (2 s; each command of the probe is cut after 3 s):
-  - a probe fails when the gateway is silent and no neighbour of `wlan0` is `REACHABLE`; three
-    failures in a row ask `wpa_cli reassociate`. That takes 30 to 90 s: a neighbour, the gateway
-    included, stays `REACHABLE` for a while after its last exchange;
+  - when the gateway is silent, the first other IPv4 neighbour of `wlan0` that the kernel holds
+    `REACHABLE` is asked too, and the probe fails unless it answers. The state alone is no
+    proof: a connection in another Wi-Fi traffic class can keep it while ordinary traffic is
+    mute. Three failures in a row ask `wpa_cli reassociate`, about 30 to 45 s after the link
+    falls silent;
   - a gateway that never answered is no proof: some ignore such requests. The proof holds for
-    one address on one network;
-  - without a default route through `wlan0`, the probe fails once a gateway has answered on the
-    network joined: the DHCP client drops the route with the address when a renewal gets no
-    reply. Before any answer nothing is probed;
+    one address on one network. A new gateway protects nothing until it answers, normally at
+    the next probe;
+  - without a default route through `wlan0`, once a gateway has answered on the network joined,
+    the neighbour alone decides: the DHCP client drops the route with the address when a renewal
+    gets no reply, but a server of the network may still answer when no router is handed out any
+    more. Before any answer nothing is probed;
   - the next attempt waits 1 min, then twice as long each time, 10 min at most; an answer of
     the gateway starts over;
   - the log tells the first attempt of a series, then the answer that ends it with how long the
     silence lasted;
-  - a router that is off behind a separate access point cannot be told from a mute chip: the
-    network is joined again, and the address can be lost until the router is back.
+  - a router that is off behind a separate access point cannot be told from a mute chip when no
+    other neighbour answers: the network is joined again, and the address can be lost until the
+    router is back.
 - Nothing restarts the supervisor. Without it Wi-Fi goes on, but a program that ends is not
   started again until the next boot or `/etc/init.d/S41wifi start`, which first stops what the
   dead supervisor left.

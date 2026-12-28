@@ -59,7 +59,9 @@ height, less air would pass there than through the slots.
 | Between | Clearance (mm) |
 |---|---|
 | Screen clamp / UPS module | 1.24 |
-| Cells of the UPS module / amp tray | 7.00 |
+| Cells of the UPS module / amp tray, filled by the [pad of the cells](#pad-of-the-cells) | 7.00 |
+| Cards of that pad / pins of the header of the AMP Pro | 1.00, no margin |
+| Cards of that pad / nut under the front left hole of the amp | 1.50 |
 | Tall parts of the UPS module / drawer plate | 2.80 |
 | Rear edge of the UPS module, past the plate / wall of the niche | 3.90 |
 | Header of the AMP Pro, pins down / UPS module | 8.00 |
@@ -174,7 +176,8 @@ the body with the drawer out, and that they reach it. On that way out the bridge
 the heads of the three screws of the Luckfox, and a fourth one would stop it. It does not see the
 other wires, the other plugged connectors, the barrel jack of the amp, the strength of the prints,
 nor the grip of the clamp of the 12.6 V jack. The UPS module leaves with the amp in place: 5 mm
-forward out of its slit, its front edge raised by about 1.5 mm, then forward.
+forward out of its slit, its front edge raised by about 1.5 mm, then forward. The pad of its cells leaves
+before it, the amp in place: the loose cards, then the bars under their card.
 
 ## Wiring
 
@@ -350,7 +353,8 @@ connector to the mouth of the holder.
 
 - Lengths come from the 3D model, 10 mm of ends at each side included, up to the rear end of the green
   terminal, at Y 94. The second wire leaves only 19 mm in a lead sold as "about 30 cm". **Measure the lead
-  first**; if it is short, pass above the UPS module, between its cells and the tray of the amp.
+  first**; if it is short, pass above the front of the UPS module, once the pad of the cells is in: in front
+  of its first bar, under its cards, 4.7 mm high. Never under a bar.
 - The green terminal is on the edge of the amp opposite its header, on the left, the DC jack behind it.
   Pin 1 is next to the jack. The jack and the terminal are never used together.
 - The cable of the switch enters the bay above the holder, by its opening in the right wall. It must
@@ -486,6 +490,50 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 - The clamp taps the face only: a thread in the wall and in the face at once can hold a gap open
   between them.
 
+## Pad of the cells
+
+The three cells are in series: one that leaves its contacts cuts the whole radio at once, without any warning
+from the module. Its holder has a wall at each end and nothing above. On 2026-12-28 the middle cell came
+out on the table; whether it left alone is not known, so the pad is made as if it had.
+
+In the drawer, a pad fills the 7.00 mm between the cells and the tray of the amp. No printed part changes:
+
+| Part | Size (mm) | Place |
+|---|---|---|
+| Carrier: one plastic card | 54 × 85.6 × 0.76 | long side from front to back, X 130.5 to 184.5, Y 34.5 to 120.1 |
+| Two foam bars glued under it, each of two layers of the 10 × 3 EVA strip of the gaskets | 54 × 10 × 6 | across the three cells, front edges 20.5 and 60.5 mm behind the front edge of the card |
+| Two loose cards, slid in last between the carrier and the tray | 54 × 85.6 × 0.76 each | same place as the carrier |
+
+- **Sizes**: card of the ID-1 size, 85.60 × 53.98 mm, 0.76 ± 0.08 mm thick
+  ([ISO/IEC 7810, as summed up by Wikipedia](https://en.wikipedia.org/wiki/ISO/IEC_7810), read 2026-12-28; the
+  standard itself was not opened). Strip: [bill of materials](bom.md#audiophonics), 13006.
+- **Crush**: carrier and bars are 6.76 mm high and slide in freely, 0.24 mm of play on paper. The two loose
+  cards leave 4.72 mm to 6 mm of foam: crushed by 1.28 mm, **21 %** (17 to 25 % over the tolerance of the
+  cards). `hw/cad/params.py` refuses under 15 % and over 40 %.
+- **Force**, estimated with a published foam, [Evazote EV30](https://www.zotefoams.com/wp-content/uploads/2025/03/PIS-A034-Evazote-EV30.pdf)
+  (39 kPa at 25 %, 100 kPa at 50 %, read 2026-12-28): about 4.5 N on each cell, nine times its weight, and about
+  13 N in all. This bends the board of the module by less than 0.1 mm between its supports (1.6 mm of FR4
+  assumed). The tray of the amp may rise by about 0.5 mm: a loose card more makes up for it. The strip in hand has no
+  published density nor hardness: the number of cards is set by hand, not by this figure.
+- **Heat**: EV30 stands 65 °C. A rigid PVC sheet softens at 74 °C (Vicat B) and is given for 60 °C in service
+  ([SIMONA PVC-CAW](https://plasticker.de/docs/recybase/31599_1779970329.pdf), read 2026-12-28). Neither the
+  strip nor the cards in hand have a published limit. The bars cover 20 mm of the length of the cells,
+  the rest stays in the air.
+- **Cards without chip nor contactless antenna**, both hold metal. Cut-up stiff cardboard of the same size does
+  too, once its thickness is measured.
+- **Why cards above the foam**: the right cell is under the opening of tray 1. Foam alone would push into it,
+  towards the header pins of the amp, and hold that cell badly.
+- **No strap in the drawer**: the module lies on rails along both long edges and a strap would pass under it.
+  **No printed bar**: nothing to screw it on, and the matt PLA softens from 52 °C.
+- Foam settles with time: look at the pad each time the drawer is out, add a card if it slides.
+
+**On the table**, before the drawer: a hook-and-loop strap or a turn of adhesive tape around the module and the
+three cells, at mid-length of the cells or a little to the rear, no metal, BOOT and the WARNING LEDs left free.
+Under the board, the parts stand out by 2 mm and the coil of the regulator, a grey square about 44 mm behind the
+front edge (read on a photo), gets warm: keep the strap away from the coil, and lay a strip of foam or folded cardboard thicker
+than 2 mm along each long edge, where 5 mm on the left and 7 mm on the right carry no part. The strap then
+hangs clear of the parts. Tighten lightly. It comes off just before the module goes in the drawer.
+
 ## Screen tail
 
 The flat cable of the screen (its tail) leaves the bottom edge of the glass and folds back behind the
@@ -542,8 +590,16 @@ clamp.
    - The UPS module, its XH connectors to the front. **Before it goes in**: put the cells in, look at the
      WARNING LEDs, press BOOT once ([check 0](power.md#checks-before-the-first-power-up-on-battery)). In the
      drawer, BOOT is under the tray of the amp and out of reach.
+   - Take the strap or the tape of the cells off, nothing plugged on the module. The three cells lie at the bottom of
+     their holder.
    - Lower its board on the rails, its front edge slightly raised, push it 5 mm to the rear into the slit of
      the plate, then its two front screws, from below.
+   - The [pad of the cells](#pad-of-the-cells), before any wire passes in front of the module: the carrier from
+     the front, foam down, its front edge level with that of tray 1. Then a loose card between it and the
+     tray, then a second one. **It holds when the carrier, pulled by a finger, no longer slides.** A third
+     loose card if it still does; never force one in. A piece of tape across the front edges keeps the
+     cards together. A cell that rose while the module went in may have cut it: check 4 then
+     reads 0 V, and BOOT asks to take the module out again.
 
    **The first power-up of the amp on battery is done here**, on the table, the drawer outside the
    enclosure: the module, the fuse, the switch and the amp are all in the drawer, and the Luckfox with
@@ -615,6 +671,8 @@ clamp.
    **To take the UPS module out**, for its BOOT button or its cells, mains adapter unplugged, switch off:
    - Fuse out, then unplug the 2×4 connector and the XH leads, BAT first. Free the supply wires from the front
      edge of the module and the cable of the switch.
+   - Pull the loose cards of the [pad of the cells](#pad-of-the-cells) out to the front, one by one, then the
+     carrier with its foam. From here, nothing holds the cells.
    - Take its two front screws out. Slide it 5 mm forward out of the slit, raise its front edge by about
      1.5 mm, then pull it out to the front. The amp stays in place, with its screws.
    - It goes back as in the list above, then the checks of power.md start again at step 3.
@@ -721,6 +779,9 @@ Parameters are in `hw/cad/params.py`.
 | Under the Luckfox | 1.04 mm above its tray |
 | Jack in its clamp | pulled and pushed as with the plug of the charger, it does not move; 1.40 mm between the clamp and the UPS module |
 | UPS module, pushed into the slit of the plate | lies flat on its rails, its two front holes over those of the floor; 3.9 mm between its rear edge and the cap |
+| Pad of the cells, module screwed | the carrier goes in without crushing its foam, then the loose cards go in by hand. Seen from the front with a lamp, both bars touch the three cells; the carrier pulled by a finger does not slide; the drawer turned over above a cushion, no cell moves |
+| Pad of the cells, amp and bridge board in place | no header pin touches a card: 1.00 mm, no margin |
+| Wires on the 2×4 connector of the UPS module | they leave to the front, below the cards: 8 mm above the pins |
 | Switch, rear cap off | a finger reaches it, 10 mm between its axis and the wall of the body |
 | Drawer stopped 56 mm before the end | the ribbon reaches its connector without pulling, fingers close the latch |
 | Plug of the buttons and of the encoder, drawer fully out | goes on with a finger under the bridge board, the wires do not pull |
@@ -752,7 +813,8 @@ Parameters are in `hw/cad/params.py`.
 
 ## To be measured on receipt
 
-**Eight gaps are at the minimum, with no margin for the print**: the amp beside the RP2040-Zero (1.00 mm), the
+**Nine gaps are at the minimum, with no margin for the print**: the amp beside the RP2040-Zero (1.00 mm), the
+cards over the cells below the header pins of the amp (1.00 mm), the
 rear joints of the bridge board under the rear right screw of the Luckfox (1.0 mm, 0.8 mm while the amp slides),
 the body beside the fuse holder (1.02 mm), the underside of the Luckfox above its tray and the feet at the
 edges of the plinth (1.04 mm each), the UPS module beside the fuse holder and the screen clamp beside the
@@ -766,6 +828,12 @@ wires of the amp (1.05 mm each), the standby circuit beside the body (1.06 mm).
 - **UPS module**: measured on 2026-12-27, sizes in [power.md](power.md#ups-module-3s). Left: thickness of its
   board (1.6 mm taken, slit of 2.0), centring of its holes across its length (the slots of the floor take
   1 mm), place of BAT, BOOT and the 2×4 connector, read on photos to ±0.5 mm, polarity of BAT.
+- **Pad of the cells**: real gap between the cells and the tray; whether the top of the module (24 mm) is that of
+  the cells or of the ends of the holder; axes of the cells across the module (11.4, 30.1 and 48.7 mm from its
+  left edge, read on a photo to ±0.5 mm); thickness of the cards in hand; stiffness and heat limit of the EVA strip;
+  length of strip left (0.22 m needed). **Height a cell must rise to lose its contact**: not published. Everything
+  unplugged from the module, meter on BAT in DC volts, a wooden stick under the middle cell, raise it on
+  cards slid one by one: the height is that of the cards when the voltage falls.
 - **Supply of the amp**: length, insulation (Ø1.9 mm taken, the largest of the contact), gauge and colours of
   the lead; wire that the crimp contacts of the fuse holder take (not published), holder closed on
   its fuse (Ø9 × 57 mm, collar 14 mm taken, from its datasheet); hold of the adhesive base on matt PLA;

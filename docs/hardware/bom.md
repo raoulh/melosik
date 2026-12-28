@@ -33,6 +33,9 @@ Notes:
   (6208) do not fit it.
 - The 4.8 and 2.8 mm terminals are inferred from a photo of the RS100-4 terminals: to be
   checked.
+- 13006 also makes the [pad of the cells](enclosure-a.md#pad-of-the-cells): 0.22 m of it, from what the
+  gaskets leave of the two metres, to be checked. One metre more: €0.70, read again on 2026-12-28. With it, three
+  old plastic cards without chip nor antenna, not bought.
 - Adhesive EVA gasket possible instead of 13006: ref 14669, €9.90.
 
 ## DigiKey or TME

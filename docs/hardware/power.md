@@ -178,12 +178,15 @@ terminal of the amp. "No reading" is what the meter shows with its probes in the
    - mains adapter unplugged from the module, nothing on its 5V connector nor on its 2×4 connector;
    - the cells are in the module and none of its WARNING LEDs is lit. One lit: a cell is the wrong way
      round, take it out;
+   - the strap or the tape of the [table](enclosure-a.md#pad-of-the-cells) is around the three cells: **a cell pulled by a finger does not
+     move**. A cell that leaves its contacts cuts everything at once, and no signal of the module announces it;
    - then press **BOOT** once, on the long edge of the module: in the drawer it is out of reach;
    - the cable of the push-button is on the connector marked **SWITCH**, and the switch is **off**;
    - red lead of the meter in the socket marked **V/Ω**, never in the 10 A one: there the meter is a short
      circuit.
 
-   The module may now go in the drawer: [assembly order](enclosure-a.md#assembly-order), step 9.
+   The module may now go in the drawer: [assembly order](enclosure-a.md#assembly-order), step 9. The strap comes
+   off just before, the pad of the cells goes in just after.
 1. **The lead alone, plugged nowhere.** Ohms, from each metal contact in the white connector to the bare end
    of its wire: less than 1 Ω. From one bare end to the other: no reading.
    - The tip of a probe may be too thick for the contact: hold a needle against the tip.
@@ -294,7 +297,7 @@ that tray: no finger reaches it in the drawer.
 2. Take the module out of the drawer: [the gestures](enclosure-a.md#assembly-order), end of step 9. The amp
    stays in place. Lay the two supply wires aside, their ends still on the amp.
 3. No WARNING LED lit, then press BOOT once.
-4. Put the module back, the lead still off BAT, and start again at step 3. If the supply wires are already on
+4. Put the module back, then the [pad of its cells](enclosure-a.md#pad-of-the-cells), the lead still off BAT, and start again at step 3. If the supply wires are already on
    the amp, the fuse stays out: plug the lead on BAT, then steps 8 and 9.
 
 ## Gauge

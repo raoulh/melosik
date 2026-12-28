@@ -88,6 +88,7 @@ struct Rig {
     sink: Rc<Sink>,
     screens: Screens,
     answered: std::cell::Cell<usize>,
+    size: std::cell::Cell<(u32, u32)>,
 }
 
 impl Rig {
@@ -108,12 +109,29 @@ impl Rig {
             sink,
             screens,
             answered: std::cell::Cell::new(0),
+            size: std::cell::Cell::new((720, 720)),
         }
     }
 
     fn tap(&self, (x, y): (f32, f32)) {
         tap(&self.ui, x, y);
-        render_capture(&self.ui, 720, 720).unwrap();
+        self.draw();
+    }
+
+    fn draw(&self) {
+        let (width, height) = self.size.get();
+        render_capture(&self.ui, width, height).unwrap();
+    }
+
+    fn turn_to(&self, size: (u32, u32)) {
+        let info = ScreenInfo {
+            width_px: size.0,
+            height_px: size.1,
+            diagonal_mm: None,
+        };
+        set_screen(&self.ui, info, None);
+        self.size.set(size);
+        self.draw();
     }
 
     /// Answers what the picker asks, with `level` for anything but the root menu.
@@ -145,7 +163,7 @@ impl Rig {
                 },
             );
         }
-        render_capture(&self.ui, 720, 720).unwrap();
+        self.draw();
     }
 
     fn open(&self) {
@@ -614,4 +632,34 @@ fn a_source_list_slow_to_come_says_so() {
     assert_eq!(state(), "The server is slow to answer");
     rig.settle();
     assert_eq!(rig.ui.get_pick_data().state, BrowseState::Ready);
+}
+
+#[test]
+fn the_seven_sources_of_the_wide_picker_answer_over_its_whole_width() {
+    for size in scenes::WIDE_SIZES {
+        let unit = size.1 as f32 / 720.0;
+        let right = size.0 as f32 / unit;
+        // The albums are the last the server has: nothing answers for the row under them.
+        for (source, title) in [(FAVORITES, "Favorites"), (ALBUMS, "Albums")] {
+            for x in [28.0, right / 2.0, right - 28.0] {
+                let rig = Rig::new("alarm-edit");
+                rig.open();
+                rig.turn_to(size);
+                rig.tap((x * unit, home_row(source).1 * unit));
+                rig.settle();
+                assert_eq!(rig.ui.get_pick_data().title, title, "{size:?} {x}");
+            }
+        }
+        let rig = Rig::new("alarm-edit");
+        rig.open();
+        rig.turn_to(size);
+        for x in [12.0, right - 12.0] {
+            rig.tap((x * unit, home_row(ALBUMS).1 * unit));
+        }
+        rig.tap((300.0 * unit, home_row(6).1 * unit));
+        assert!(rig.ui.get_picking() && rig.ui.get_pick_data().home);
+        rig.tap(((right - 28.0) * unit, home_row(BUILT_IN).1 * unit));
+        assert!(!rig.ui.get_picking(), "{size:?}");
+        assert_eq!(rig.url().as_deref(), Some(BUILT_IN_SOUND));
+    }
 }

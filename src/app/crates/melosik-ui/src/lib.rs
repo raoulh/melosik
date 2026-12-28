@@ -1464,6 +1464,7 @@ mod tests {
     mod spinner;
     mod volume;
     mod wide;
+    mod wide_lists;
 
     use settings::{Setting, choice_row, settings_row, settings_row_as_is};
 

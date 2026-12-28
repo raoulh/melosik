@@ -38,7 +38,7 @@ def cut_snooze(name, shape):
 
 SCREEN = ("screen", "screen-tail", "screen-adapter", "clamp-foam", "clamp-heads")
 SPEAKER = ("speaker", "speaker-heads", "magnets", "radiator")
-BOARDS = ("ups", "amp", "amp-fuse", "amp-wires", "bridge", "button-plug", "button-wires",
+BOARDS = ("ups", "cell-plate", "cell-foam", "amp", "amp-fuse", "amp-wires", "bridge", "button-plug", "button-wires",
           "rp2040", "usb-plug", "usb-joints", "usb-cable", "luckfox", "luckfox-plug")
 CONTROLS = ("encoder", "knob", "snooze-circuit", "snooze-switches", "snooze-screws",
             "standby-circuit", "standby-switch", "standby-screws", "light-board", "light-wires")
@@ -77,6 +77,7 @@ VIEWS = {
     "drawer": (("drawer", "amp-spacer", "jack-clamp", *BOARDS), 150, 30, None),
     "drawer-front": (("drawer", "amp-spacer", "jack-clamp", *BOARDS), 30, 30, None),
     "amp-supply": (("drawer", "ups", "amp", "amp-fuse", "amp-wires"), 35, 25, None),
+    "cell-pad": (("drawer", "ups", "cell-plate", "cell-foam"), 40, 12, None),
     "rear-cap": (("rear-cap",), 20, 20, None),
     "plinth": (("plinth",), 30, 35, None),
     "body-inside": (("body",), 160, 40, None),

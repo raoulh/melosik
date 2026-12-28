@@ -120,6 +120,18 @@ def ups():
     return in_block(s)
 
 
+def cell_plate():
+    """Cards against the lower tray, over the cells."""
+    p, c, top = CELL_PAD, d.CARD, d.SHELF1["z0"]
+    return in_block(box(p["x0"], p["x0"] + c["w"], p["y0"], p["y0"] + c["l"], top - CELL_PLATE, top))
+
+
+def cell_foam():
+    """Bars between the cards and the cells, crushed."""
+    p, low, high = CELL_PAD, d.derived()["ups_top"], d.SHELF1["z0"] - CELL_PLATE
+    return in_block(Part() + [box(p["x0"], p["x0"] + d.CARD["w"], y, y + d.EVA_W, low, high) for y in p["bars"]])
+
+
 def fuse_axis():
     """Height of the holder, laid on the base stuck on the floor of the drawer."""
     return UPS_TRAY["z0"] + d.E + d.TIE_BASE["h"] + d.FUSE_HOLDER["d"] / 2
@@ -567,6 +579,8 @@ ENVELOPES = {
     "radiator": radiator,
     "screen-ribbon": screen_ribbon,
     "ups": ups,
+    "cell-plate": cell_plate,
+    "cell-foam": cell_foam,
     "amp": amp,
     "amp-screw-rear": lambda: amp_screw("rear"),
     "amp-screw-front": lambda: amp_screw("front"),

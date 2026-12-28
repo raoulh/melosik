@@ -23,8 +23,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "cad")]
 import form
 import params as P
-from dims import (ADAPTER, AMP, AMP_HEADER, BLOCK, BRIDGE, BRIDGE_SOCKET, CHAMBER,
-                  CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, FACE, FOOT, FORM, FRONT, GASKET, JACK, LF,
+from dims import (ADAPTER, AMP, AMP_HEADER, BLOCK, BRIDGE, BRIDGE_SOCKET, CARD, CHAMBER,
+                  CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, EVA_W, FACE, FOOT, FORM, FRONT, GASKET, JACK, LF,
                   LF_RJ45, LF_USB_A, LIGHT_BOARD, PR, RING, RP2040, SCREEN, SHELF1, SHELF2, SIN, SPK, SWITCH,
                   UPS, USB_C, VENTS, derived, ring_section)
 
@@ -86,6 +86,8 @@ def clearances(d):
     return {
         "Clamp of the screen / UPS module": UPS["y0"] - form.face_y(LEVEL["ups_top"], P.CLAMP["t"] - 1),
         "UPS module, cells included / amp shelf": SHELF1["z0"] - LEVEL["ups_top"],
+        "Cards over the cells / header of the AMP Pro": LEVEL["amp_pcb"] - AMP_HEADER["down"] - SHELF1["z0"],
+        "Cards over the cells / nut under the front of the amp": P.CELL_PAD["x0"] - P.AMP_PRO_HOLES["front"][0] - P.AMP_NUT["w"] / 2,
         "Tall parts of the UPS module / drawer plate": plate - UPS["y0"] - UPS["cells"][1],
         "Rear edge of the UPS module / wall of the niche": niche["z0"] - niche["t"] - UPS["z0"] - UPS["pcb"],
         "Header of the AMP Pro, downwards / UPS module": LEVEL["amp_pcb"] - AMP_HEADER["down"] - LEVEL["ups_top"],
@@ -437,6 +439,10 @@ def electronics_section(v):
     o.append(box(v, PLATE[0], UPS["z0"], PLATE[1], UPS["z0"] + UPS["pcb"] + P.UPS_SLOT["play"], "void"))
     o.append(box(v, UPS["y0"], UPS["z0"], UPS["y1"], UPS["z0"] + UPS["pcb"], "pcb"))
     o.append(box(v, UPS["y0"] + UPS["cells"][0], UPS["z0"] + UPS["pcb"], UPS["y0"] + UPS["cells"][1], LEVEL["ups_top"], "shelf", 2))
+    cards, front = SHELF1["z0"] - P.CELL_PLATE, P.CELL_PAD["y0"] + BLOCK[0]
+    o.append(box(v, front, cards, front + CARD["l"], SHELF1["z0"], "part"))
+    for y in P.CELL_PAD["bars"]:
+        o.append(box(v, y + BLOCK[0], LEVEL["ups_top"], y + BLOCK[0] + EVA_W, cards, "spacer"))
     o.append(box(v, AMP["y0"], LEVEL["amp_pcb"], AMP["y1"], LEVEL["amp_pcb"] + AMP["pcb"], "pcb"))
     o.append(box(v, AMP["y0"] + 3, LEVEL["amp_pcb"] + AMP["pcb"], AMP["y1"] - 3, LEVEL["amp_top"], "pcb"))
     for y in (AMP["y0"] + P.AMP_HOLE["inset"], AMP["y1"] - P.AMP_HOLE["inset"]):
@@ -519,7 +525,7 @@ def speaker_section(v):
 def plate_sections(d, c):
     a = side(150, 62)
     b = side(706, 62)
-    o = ['<svg viewBox="0 0 1130 446" role="img" aria-label="Enclosure A, two sections seen from the side, front on the left. Through the electronics: the screen in the tilted front and its clamp, the drawer with the UPS module, the amp and the Luckfox on two shelves, the snooze pad and the knob in the top, the rear cap with the niche of the connectors, and the air that comes in under the plinth and goes out at the rear. Through the speaker: the closed chamber with the speaker in front, the passive radiator on its back plate, and the holes of the rear cap.">']
+    o = ['<svg viewBox="0 0 1130 446" role="img" aria-label="Enclosure A, two sections seen from the side, front on the left. Through the electronics: the screen in the tilted front and its clamp, the drawer with the UPS module, the pad that holds its cells down, the amp and the Luckfox on two shelves, the snooze pad and the knob in the top, the rear cap with the niche of the connectors, and the air that comes in under the plinth and goes out at the rear. Through the speaker: the closed chamber with the speaker in front, the passive radiator on its back plate, and the holes of the rear cap.">']
     o.append(text(a.p(67, 0)[0], 20, f"THROUGH THE ELECTRONICS (x = {f(P.PAD['x'])})", "view", "middle"))
     o.append(text(b.p(67, 0)[0], 20, f"THROUGH THE SPEAKER (x = {f(SPK['x'])})", "view", "middle"))
     o += electronics_section(a)

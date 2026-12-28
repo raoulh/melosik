@@ -161,6 +161,20 @@ UPS_UNDER = ((13.0, 48.0, 4.0, 9.0), (5.0, 53.0, 12.5, 98.5), (50.0, 58.1, 13.5,
 UPS_ABOVE = ((10.0, 52.0, 3.0, 9.0, d.UPS["plug"]), (0.0, 60.0, 10.0, 22.0, d.UPS["plug"]),
              (50.0, 59.0, 13.0, 18.0, 17.0))
 UPS_SCREW = dict(d=2.5, length=12.0, nut=5.0, nut_h=2.0)
+# Pad that keeps the cells down: bars of EVA across the three of them, in layers, under a stack of
+# cards pushed against the lower tray. The lowest card carries the bars; the others slide in last and
+# crush them. The whole stack bridges the opening of the header of the amp, over the right cell.
+# bars: front edge of each, over the cells and clear of the ends of their holder.
+CELL_PAD = dict(x0=130.5, y0=34.5, cards=3, layers=2, bars=(55.0, 95.0))
+CELL_FOAM = CELL_PAD["layers"] * d.GASKET_FREE
+CELL_PLATE = CELL_PAD["cards"] * d.CARD["t"]
+CELL_CRUSH = 1 - (d.SHELF1["z0"] - CELL_PLATE - d.derived()["ups_top"]) / CELL_FOAM
+# Below, a bump lifts a cell; above, the force on the board of the module climbs fast.
+if not 0.15 < CELL_CRUSH < 0.4:
+    raise ValueError(f"foam over the cells crushed by {CELL_CRUSH:.0%}, out of 15 to 40 %")
+# The bars and their card alone go in without a crush.
+if CELL_FOAM + d.CARD["t"] >= d.SHELF1["z0"] - d.derived()["ups_top"]:
+    raise ValueError("the pad of the cells does not slide in under the tray")
 # Fuse of the amp, in the bay on the right of the UPS module, along Y: x of its axis, y0 its front
 # end, tie_y its cable tie, on the rear tube: the front half pulls out through the open front of the bay.
 AMP_FUSE = dict(x=193.05, y0=26.0, tie_y=77.0)

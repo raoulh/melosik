@@ -33,12 +33,13 @@ STANDBY_GROUP = ("standby-circuit", "standby-switch", "standby-screws", "standby
 CLAMP_GROUP = ("screen-clamp", "clamp-foam", "clamp-heads")
 BRIDGE = ("bridge", "button-plug", "rp2040")
 USB_LINK = ("usb-joints", "usb-cable", "usb-plug")
+CELL_HOLD = ("cell-plate", "cell-foam")
 AMP_SUPPLY = ("amp-fuse", "amp-wires")
 AMP_FRONT = ("amp-spacer", "amp-screw-front")
 AMP_FIXING = (*AMP_FRONT, "amp-screw-rear")
 LF_FIXING = tuple(f"luckfox-screw-{name}" for name in LF_HOLES)
-DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", *AMP_FIXING, *AMP_SUPPLY, "luckfox",
-          *LF_FIXING, "luckfox-plug", "jack", "jack-clamp", "jack-screw", "switch")
+DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", *CELL_HOLD, "amp", *AMP_FIXING, *AMP_SUPPLY,
+          "luckfox", *LF_FIXING, "luckfox-plug", "jack", "jack-clamp", "jack-screw", "switch")
 FLEXIBLE = ("screen-ribbon", "button-wires", "light-wires")
 
 # Blades of the drivers. No driver is chosen yet: sizes assumed, a longer blade only helps.
@@ -76,12 +77,16 @@ BENCH = (
 UPS_OUT = ("UPS", ("ups",), ("drawer", "amp-fuse", "amp", *AMP_FIXING, "jack", "jack-clamp", "jack-screw"),
            ((0, -4.7, 0), (0, 0, 0.8), (0, -60, 1.4), (0, -80, 0)))
 UPS_TILT = 1.6  # degrees, about its edge in the slit
+# The pad of the cells goes out before the module, the amp in place: its loose cards, then the bars
+# under their card, no longer crushed. The wires of the amp are flexible and laid aside.
+PAD_OUT = ("amp", *AMP_FIXING, "ups", "drawer", "bridge", "amp-fuse", "luckfox", *LF_FIXING)
 # The bridge board has no room above it to leave the pins of the amp: the two go out as one, with the
 # loose spacer. The rear screw is out, and the front one loose. The lip leaves less than 0.4 mm to lift.
 # Those of the Luckfox stay: lifted, the bridge board passes under their heads with less than GAP, but
 # more than PASSAGE.
 AMP_OUT = ("amp and its bridge board", ("amp", *BRIDGE),
-           ("drawer", "ups", *AMP_SUPPLY, "luckfox", *LF_FIXING, "usb-joints"), ((0, 0, 0.2), (0, -140, 0)))
+           ("drawer", "ups", *CELL_HOLD, *AMP_SUPPLY, "luckfox", *LF_FIXING, "usb-joints"),
+           ((0, 0, 0.2), (0, -140, 0)))
 
 
 def along(path):
@@ -196,6 +201,22 @@ def drivers(outer):
     }
 
 
+def check_cell_pad(report, every):
+    """The two moves of the pad, one after the other."""
+    fixed, card = {n: every[n] for n in PAD_OUT}, d.CARD["t"]
+    out = ((0, -(CELL_PAD["y0"] + d.CARD["l"]), 0),)
+    p, top = CELL_PAD, d.SHELF1["z0"]
+    loose = in_block(box(p["x0"], p["x0"] + d.CARD["w"], p["y0"], p["y0"] + d.CARD["l"],
+                         top - CELL_PLATE + card, top))
+    way_out(report, "bench, loose cards of the cell pad", {"cards": loose},
+            {**fixed, "carrier": every["cell-plate"] - loose}, out)
+    low = d.derived()["ups_top"] + (top - d.derived()["ups_top"] - CELL_FOAM - card) / 2
+    free = in_block(box(p["x0"], p["x0"] + d.CARD["w"], p["y0"], p["y0"] + d.CARD["l"],
+                        low + CELL_FOAM, low + CELL_FOAM + card)
+                    + [box(p["x0"], p["x0"] + d.CARD["w"], y, y + d.EVA_W, low, low + CELL_FOAM) for y in p["bars"]])
+    way_out(report, "bench, carrier of the cell pad", {"card and bars": free}, fixed, out)
+
+
 def check_assembly(report, parts, bought):
     solids = {**parts, **bought}
     for name in FLEXIBLE:
@@ -213,6 +234,7 @@ def check_assembly(report, parts, bought):
     for label, names, others, path in BENCH:
         way_out(report, f"bench, {label}", {n: every[n] for n in names},
                 {n: bare[n] for n in others if n not in names}, path)
+    check_cell_pad(report, every)
     label, names, others, path = UPS_OUT
     y, z = d.D - d.E + d.BLOCK[0], d.UPS["z0"] + d.BLOCK[1]
     raised = Pos(0, y, z + 0.2) * Rot(-UPS_TILT, 0, 0) * Pos(0, -y, -z) * every["ups"]

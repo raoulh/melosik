@@ -82,6 +82,10 @@ def ring_section():
 # be measured.
 UPS = dict(x0=125.0, x1=185.0, y0=19.0, y1=126.5, z0=7.0, pcb=1.6, holder=20.4, under=2.0,
            cells=(22.0, 100.2), plug=9.8)
+# Plastic card of the ID-1 size, ISO/IEC 7810, w along X and l along Y. Its thickness may be 0.08 off.
+CARD = dict(w=54.0, l=85.6, t=0.76)
+# EVA strip of the gaskets, GASKET_FREE thick, docs/hardware/enclosure-a.md.
+EVA_W = 10.0
 SHELF1 = dict(z0=36.0, z1=39.0, y0=34.0, x0=112.0)
 # AMP Pro: board, height of the capacitors and length of the header measured on the part
 # (docs/hardware/audio.md). under: parts under it, the header apart; tall_x1: right end of the

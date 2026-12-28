@@ -2135,6 +2135,35 @@ due within 24 hours, "Plug in the device" otherwise.
 
 The light on a low battery is in [Night mode](#night-mode).
 
+### Track error
+
+LMS says that it cannot open a track ([lms.md](lms.md#tracks-lms-cannot-open)), the UI shows it in its
+own words (`melosik-ui/src/view/track_error.rs`, `ui/track_error.slint`; SPEC, "A track LMS cannot
+play"). `UiUpdate::TrackError` holds the title, or none.
+
+LMS opens the next track while the current one still plays. The error therefore comes minutes before
+the music stops, if it stops at all. The model keeps it, and what played when it came:
+
+| What LMS reports then | Banner |
+|---|---|
+| nothing plays when the error comes | stays |
+| still the track that played | 5 s |
+| stopped on the track of the error | shows again, and stays |
+| stopped on the track that played: somebody stopped it | 5 s, the error no longer counts |
+| another track plays | 5 s from the error, or gone if it stayed |
+| the queue is empty, or another server | gone |
+
+- LMS names the track in the title format of its settings, which may add the artist or the number.
+  A stop on another track than the one that played counts when the text of the error holds the title
+  of that track. A radio whose status shows its programme and not its name is not recognised: its
+  banner leaves after 5 s.
+- A touch closes the banner and forgets the error: closed while the music still plays, it does not
+  come back at the stop.
+- The banner is a `Banner` on a `Tap`, at the place of a toast and of `BatteryPageBanner`. It waits
+  for the toast to leave, and hides the low battery meanwhile. Unlike that one it shows on the Clock.
+- The timer that turns an idle screen off does not know the banner. The model keeps the error
+  behind the off view, which draws none of it.
+
 ## Planned SPEC to Slint mapping
 
 | SPEC / kit.css | Slint (proposed) |

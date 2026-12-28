@@ -425,6 +425,39 @@ message on the player. LMS says little of what it did, so `QueueSave` surrounds 
 The tags requested in `status` must stay short: each useless field costs network and CPU in
 JSON decoding.
 
+## Tracks LMS cannot open
+
+LMS opens the file or the address of a track itself. When it cannot, no status says so: LMS shows a
+message on its players, and that is all. Read in `Slim/Player/StreamingController.pm` and recorded
+from LMS 9.1.2.
+
+- **Subscription**: `displaystatus subscribe:showbriefly` for the player, last in the batch of the
+  Cometd session, so again after each handshake. Without another argument it gives every message of
+  the player: what plays, "Adding to playlist", the errors. A server that refuses it costs a log line.
+- **An error** has `display.type` `popupplay`, and `display.text` holds the words of the error, then
+  the title. Other messages have this type too, "Adding to playlist" for one. Only the words tell.
+- **The words** are in the language of the server. `getstring` gives, in the same batch, the text of
+  `PROBLEM_OPENING`, `PROBLEM_CONVERT_FILE` and the other names LMS uses at this place
+  (`ERROR_STRINGS` in `melosik-lms/src/cometd.rs`). A message whose first line is not exactly one of
+  them is dropped. A name LMS does not know answers an empty text, and never matches: an error
+  missed is better than an ordinary message shown as one.
+- **The title** is in the title format of the LMS settings. A track without one has its address there:
+  it is dropped, and the error has no title.
+- LMS may show the same message twice at once, for a file that does not exist. The second is
+  dropped.
+- The log has one line per error, with the words of LMS and without the title.
+- **Limit**: the words are read once per session. When the language of the server changes, errors are
+  no longer recognised until the next connection.
+
+What the queue does then depends on the track, not on the player: recorded the same with Melosik and
+the reference squeezelite.
+
+| Track that fails | What LMS does |
+|---|---|
+| a file that does not exist, in the middle of the queue | plays the next one |
+| tracks at the start of the queue | plays the first one that opens |
+| a track of a `.cue` file that LMS cannot convert ("cur"), in the middle | stops at the end of the current track |
+
 ## Expected behavior
 
 - At start: show the clock without waiting for the server, then connect.

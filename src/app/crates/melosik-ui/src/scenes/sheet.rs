@@ -35,6 +35,8 @@ pub enum State {
     /// Still not answered when the server is said slow.
     Slow,
     NoServer,
+    /// An answer without an entry.
+    Empty,
     /// The three keys and one entry.
     Short,
     /// More entries than the screen holds.
@@ -254,10 +256,12 @@ pub fn show(ui: &AppWindow, scene: SheetScene, model: &Model) {
         State::Slow | State::MoreSlow => ui.invoke_sheet_slow(),
         State::MoreFailed => answer(Err(LmsFailure::TimedOut)),
         State::NoServer => answer(Err(LmsFailure::NotConnected)),
+        State::Empty => answer(Ok(LmsReply::ItemMenu(ItemMenu::default()))),
         _ => answer(Ok(LmsReply::ItemMenu(menu(scene)))),
     }
     match scene.state {
-        State::ManyEnd => super::scroll_to_end(ui, 0.8),
+        // Over the rows, which a wide sheet has in its right half.
+        State::ManyEnd => super::scroll_to_end_at(ui, 0.625, 0.8),
         State::Added => {
             ui.invoke_sheet_key(2);
             answer(Ok(LmsReply::Done));

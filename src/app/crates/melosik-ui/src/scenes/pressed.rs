@@ -129,13 +129,25 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         "browse-albums-list",
         held_wide((672.0, 250.0), (-48.0, 250.0)),
     ),
-    ("pressed-sheet-key", "album-menu", held(360.0, 540.0)),
-    ("pressed-sheet-row", "album-menu", held(360.0, 668.0)),
-    ("pressed-sheet-close", "album-menu", held(660.0, 412.0)),
+    (
+        "pressed-sheet-key",
+        "album-menu",
+        held_wide((360.0, 540.0), (360.0, 628.0)),
+    ),
+    (
+        "pressed-sheet-row",
+        "album-menu",
+        held_wide((360.0, 668.0), (-300.0, 506.0)),
+    ),
+    (
+        "pressed-sheet-close",
+        "album-menu",
+        held_wide((660.0, 412.0), (660.0, 500.0)),
+    ),
     (
         "pressed-sheet-retry",
         "sheet-unreachable",
-        held(360.0, 636.0),
+        held_wide((360.0, 636.0), (614.0, 636.0)),
     ),
     (
         "pressed-now-block",

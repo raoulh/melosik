@@ -10,6 +10,7 @@ use melosik_core::{RingSound, Ringing};
 use slint::Rgb8Pixel;
 
 mod playing;
+mod sheet;
 
 /// The third is one of `SIZES`.
 pub(crate) const WIDE: [(u32, u32); 3] = [WIDE_SIZES[0], WIDE_SIZES[1], (800, 480)];

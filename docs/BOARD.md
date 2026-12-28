@@ -109,6 +109,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-158](tasks/SQ-158.md) | The board image carries and flashes the bridge firmware | sq-158-bridge-update | SQ-154 | implementer | reviewer, embedded-reviewer | 🔨 | asked by the human before the drawer is closed for good; same firmware as SQ-157 |
+| [SQ-160](tasks/SQ-160.md) | Tools: the PC verifies a PR, GitHub accepts its result (P-13) | merged (PR #125) | — | implementer | reviewer, security-auditor | ⏸ | runs 7 and 8 of `scratch/SQ-160/runs.md` on the next pull request |
 | [SQ-157](tasks/SQ-157.md) | Buttons and encoder on the RP2040 bridge | merged (PR #123) | SQ-154 | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: tell the reference of the encoder, solder the header (`scratch/SQ-157/header.md`), then the PC protocol and the board protocol (`scratch/SQ-157/notes.md`) |
 | [SQ-144](tasks/SQ-144.md) | The off view, the power key of the menu and the delay in Settings | merged (PR #120) | SQ-143, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: off view by day and at night, key of the menu, delay (`scratch/SQ-144/notes.md`) |
 | [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #120) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
@@ -1113,6 +1114,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - snooze contacts are rated for 1 mA at least, the pull-ups give 41 to 66 uA: judge on the bench;
   - to measure at the first assembly: housing of the lead, height of the header, insulation of the
     wires, room for the fingers under the bridge.
+- Verification on the PC, left out of SQ-160 (reviews in `scratch/SQ-160/`):
+  - `sq_bench_needed` (`bin/verify`, `bin/lib/bench_rule.sh`) judges HEAD, not the commit verified:
+    give it the SHA;
+  - `bin/README.md` does not name the stubs of `taskset` and `renice` of the contract test, and
+    `bin/lib/test_verify.sh` does not check that `renice` is left alone on a small machine;
+  - CLAUDE.md says "a PR with a green CI (D-32)": now "with a green `merge-gate` (D-32, D-58)",
+    to propose with P-14.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

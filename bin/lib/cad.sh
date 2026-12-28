@@ -28,7 +28,7 @@ sq_cad() {  # sq_cad <worktree> <output folder> <command> [args…]; the folder 
     tag=$(sq_cad_image "$wt") || return 2
     name=$(basename "$wt")
     mkdir -p "$out"
-    docker run --rm -u "$(id -u):$(id -g)" --label "melosik.task=$name" \
+    docker run --rm "${SQ_DOCKER_ARGS[@]}" -u "$(id -u):$(id -g)" --label "melosik.task=$name" \
         --name "melosik-$name-cad-$$-${SRANDOM:-$RANDOM}" --network none --cpus 4 \
         -v "$wt:/work:ro" -v "$out:/out" -w /work/hw/cad \
         -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e OMP_NUM_THREADS=4 \

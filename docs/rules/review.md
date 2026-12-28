@@ -16,12 +16,12 @@ Never a worktree or a build for a review. The reviewer reads:
 2. the diff: `gh pr diff <n>` if a PR exists, otherwise `scratch/<ID>/diff.patch`, written by
    explorer with `git diff main...<branch>`;
 3. the pack prepared by explorer: `scratch/<ID>/pack.md`;
-4. the `bin/verify` summary printed in the log of the CI run of the PR head
-   (`gh run view <run> --log`); a local `summary.md` only when a red run was reproduced;
+4. the `bin/verify` summary of the PR head: `scratch/verify/melosik-<sha>/summary.md` when the PC
+   verified it, otherwise the one printed in the log of the CI run (`gh run view <run> --log`);
 5. for UI and hardware: the screenshots in the task's scratch.
 
-CI red or missing for this SHA: no review, the orchestrator first waits for it or launches
-ci-fixer.
+The review starts after a green verification of this SHA, by the PC or by the CI. Red or missing:
+no review, the orchestrator first waits for it or launches ci-fixer.
 
 ## Graded review
 The depth is decided at split time, in the task file, not by the reviewer.
@@ -44,16 +44,16 @@ explicit.
 - `scratch/<ID>/review.md` (or `hw-review.md`, `ui-review.md`, `security-review.md`): APPROVE
   or REQUEST CHANGES, SHA reviewed, `[blocking]` / `[nit]` findings with file:line.
 - With `mutation: true`, test-engineer writes `docs/tasks/<ID>.mut.json` before the review:
-  without the file the CI is red and nothing is reviewed.
+  without the file `bin/verify` is red and nothing is reviewed.
 - Otherwise, when the task has guards to prove, the reviewer writes it with its first review.
   The orchestrator commits it with the fixes or with the closing commit, so that it costs no
-  extra CI run.
+  extra verification.
 - REQUEST CHANGES: the orchestrator launches a **new** agent on the existing branch with the
   review file. The previous agent is never woken up. After three review cycles the
   orchestrator chooses between a short fourth round and a follow-up task, and tells the
   human (D-32).
 - Unfixed `[nit]` items become a "Noted follow-ups" line in the board.
-- After fixes: new CI run, then incremental re-review: the reviewer receives the SHA of its
+- After fixes: new verification, then incremental re-review: the reviewer receives the SHA of its
   review, the numbered list of its points and `scratch/<ID>/diff-<cycle>.patch`
   (`git diff <sha_review>..<branch>`); it checks each point without rereading all the work.
 

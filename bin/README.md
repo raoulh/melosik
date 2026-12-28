@@ -5,11 +5,17 @@
 | `bin/build <worktree> [-jN] [--target host\|aarch64\|armv7\|bridge\|image\|cad]…` | release build of `src/app` in the Rust container; without `--target`, the three Rust targets when `src/app/Cargo.toml` exists and `bridge` when `src/bridge/Cargo.toml` exists (rc 3 if neither does; never `image` nor `cad`): `host` (`<arch>-unknown-linux-gnu` of the machine), `aarch64` (`aarch64-unknown-linux-gnu`), `armv7` (`armv7-unknown-linux-gnueabihf`, hard-float), `bridge` (the RP2040 firmware of `src/bridge` for `thumbv6m-none-eabi`, its version from `src/bridge/version.sh`: the bridge and the bench tool `melosik-i2c-scan` converted by elf2uf2-rs into `melosik-bridge-grb.uf2`, `melosik-bridge-rgb.uf2`, `melosik-i2c-scan-grb.uf2` and `melosik-i2c-scan-rgb.uf2` (`-rgb`: feature `led-rgb`), one summary line per UF2 with its size). Next to each binary, `NOTICES.txt` holds the licence notices of the crates linked into it (`src/app/notices/notices.py`; rc 2 if it cannot be made). Full log in `scratch/logs/`; on screen: `file` of each binary, the float ABI of the armv7 one and the highest glibc symbol version it needs, the number of crates compiled, or the filtered errors (60 lines max) and the log path. Fails (rc 2) if the armv7 binary is not hard-float or needs a glibc above the board's (`SQ_ARMV7_GLIBC_MAX` in `bin/lib/rust.sh`, with its source). `image`, never by default, refused (rc 2, before any container) on a shallow clone, whose commit count would make a wrong version: the armv7 binary in the `image` profile (stripped, LTO), the bridge firmware as with `--target bridge` and its update tool `melosik-bridge` for armv7, both with their licence notices, then `src/system/board/pico-ultra-w/build-image.sh` in the SDK container (`src/system/container/Dockerfile`, tag from its hash, `bin/lib/image.sh`): kernel, U-Boot (with the patches of `board/pico-ultra-w/uboot/`, a patch that no longer applies fails the build) and Wi-Fi modules from the pinned Luckfox SDK, Buildroot rootfs, flash set in `scratch/cache/image/<worktree>/flash/`, the decompiled board device tree `board.dts` and the kernel's `input-event-codes.h` next to it; at most 16 jobs under `nice -n 19`; on screen the flash path and the boot and rootfs sizes. Then the RAUC bundle `scratch/cache/image/<worktree>/melosik.raucb` (verity, `boot.img` and `rootfs.img`, version `0.<commit count>.0+g<hash>`, `.dirty` with uncommitted changes, also written as the image's `min-bundle-version`), made by `src/system/scripts/bundle.sh` in the RAUC container and signed with the development key `scratch/keys/rauc-dev/` (created on first use, never versioned, `SQ_RAUC_KEYS` overrides the directory; its certificate is copied to `scratch/cache/image/<worktree>/keyring.pem` and goes in the image as the keyring); on screen the bundle path, size and version. `cad`, never by default (rc 3 without `hw/cad/Dockerfile`): `hw/cad/build.py` in the CAD container (`bin/lib/cad.sh`, tag `melosik-cad:<hash>` of its Dockerfile and `requirements.txt`, no network, worktree read-only): one STEP and one STL in print orientation per part, a STEP of the assembly and the PNG views, in `hw/cad/build/` (ignored by git); it runs the checks of `hw_cad`, and compares the envelopes with the manufacturer models found in `hw/vendor/` |
 | `bin/test <worktree> [test…]` | all tests, or the named ones; same display, the duration of each, plus the summary |
 | `bin/fmt <worktree>` | `cargo fmt` of `src/app` and `src/bridge`, in place; `bin/test` only checks them |
-| `bin/verify <worktree> [--no-bench]` | build, tests, advisories and mutants on the committed SHA; one-page `scratch/verify/melosik-<sha>/summary.md` whose rows are build, binaries, tests, UI captures (count and path, or why there are none; not a failure), coverage, LMS bench, advisories, mutants, cargo-mutants on the diff, then the duration of each step; `--no-bench` leaves the LMS bench out: the summary says so, the verdict is partial and the SHA is not marked verified, so a later full run redoes it; does nothing if this SHA is already verified; refuses a tree with uncommitted changes |
+| `bin/verify [--report] <worktree> [--no-bench]` | build, tests, advisories and mutants on the committed SHA; one-page `scratch/verify/melosik-<sha>/summary.md` whose rows are build, binaries, tests, UI captures (count and path, or why there are none; not a failure), coverage, LMS bench, advisories, mutants, cargo-mutants on the diff, then the duration of each step; `--no-bench` leaves the LMS bench out: the summary says so, the verdict is partial and the SHA is not marked verified, so a later full run redoes it; does nothing if this SHA is already verified; refuses a tree with uncommitted or untracked files, before the run and after it, a SHA being verified by another run, and a worktree whose `bin/` differs from its own. `--report` then tells GitHub the result ([Report](#report-to-github)) |
 
 Exit codes: 0 ok, 1 failing tests, 2 broken build or usage, 3 nothing to do locally. For
 `bin/verify`, 3 also means INCOMPLETE: everything else passed but the advisory database could
-not be fetched (network); that result is not cached, the next run redoes the SHA.
+not be fetched (network); that result is not cached, the next run redoes the SHA. 130:
+interrupted, its containers stopped, no result. With `--report`, 2 also means that GitHub was
+told nothing: commit not pushed, `gh` missing or refused, or a branch that changes the workflow
+or the gate.
+
+A power cut or a `kill -9` leaves the lock of the SHA, refused from then on with "verify already
+running": when no `bin/verify` runs, `rmdir` the folder that the message names.
 
 Binaries: `scratch/cache/target/<worktree>/<triple>/release/melosik`; bridge firmware:
 `scratch/cache/target/<worktree>-bridge/thumbv6m-none-eabi/release/melosik-{bridge,i2c-scan}-{grb,rgb}.uf2`.
@@ -33,7 +39,8 @@ next run overwrites them. `bin/verify` copies that folder to
 - Git runs on the host, never in the container: the worktree's `.git` is a file that points
   outside the mount, and the repository uses SHA-256 object IDs. The short SHA reaches the
   build through `MELOSIK_GIT_SHA` (`melosik --version`).
-- `-jN` or `SQ_JOBS` sets `CARGO_BUILD_JOBS` (default 16, see `docs/rules/build.md`).
+- `-jN` or `SQ_JOBS` sets `CARGO_BUILD_JOBS` (default 16, see `docs/rules/build.md`; a
+  `bin/verify` that runs its steps side by side sets it from the cores of the step).
 
 ## Current tests (`bin/lib/tests.sh`)
 
@@ -61,10 +68,13 @@ next run overwrites them. `bin/verify` copies that folder to
 | `bridge_licenses` | `cargo deny check licenses bans sources` with `src/bridge/deny.toml` |
 | `bridge_notices` | `src/bridge/notices/notices.py` for the firmware (`thumbv6m-none-eabi`) and the update tool (armv7): each file is made and held against what cargo links for that target |
 | `bridge_version` | `src/bridge/test_version.sh`: the text of `version.sh` in a small git repository: a source of the firmware, a dependency or the number changes it, a commit, the tool or a doc does not |
-| `bin_contract` | exit codes of `bin/build`, `bin/test` and the mut.json runner on a small crate in `scratch/tmp/bin-contract-<worktree>/`: missing or unknown worktree (rc 2, nothing run), bad option, `--target bridge` without `src/bridge` (rc 3), clean crate, syntax error, armv7 glibc above the limit, `--target image` on a fake docker (image profile, image script with the keyring, bundle signed with a fixture key directory), `--target cad` without a model (rc 3) and on the fake docker, lint warning, coverage under the threshold, exclusion without reason, killed, surviving, missing and hanging (timeout) mutants of mut.json, cargo-mutants `--in-diff` on a fixture repo with a surviving mutant, choice of the mutant runners from the flag and the file, in `docs/tasks/` and in `docs/archive/tasks/`, empty or unreadable mutant list refused, the CI cache pruning on a fixture (a dependency kept, a crate of the project removed), the stale cache folders (missing worktree or lock file refused with nothing dropped, dropped on the first run and on a changed lock file only), a `--no-bench` run that skips the LMS bench and leaves no result for a full one to reuse, a full run that calls it, unknown option of `bin/verify` (rc 2) |
+| `bin_contract` | exit codes of `bin/build`, `bin/test` and the mut.json runner on a small crate in `scratch/tmp/bin-contract-<worktree>/`: missing or unknown worktree (rc 2, nothing run), bad option, `--target bridge` without `src/bridge` (rc 3), clean crate, syntax error, armv7 glibc above the limit, `--target image` on a fake docker (image profile, image script with the keyring, bundle signed with a fixture key directory), `--target cad` without a model (rc 3) and on the fake docker, lint warning, coverage under the threshold, exclusion without reason, killed, surviving, missing and hanging (timeout) mutants of mut.json, cargo-mutants `--in-diff` on a fixture repo with a surviving mutant, choice of the mutant runners from the flag and the file, in `docs/tasks/` and in `docs/archive/tasks/`, empty or unreadable mutant list refused, the CI cache pruning on a fixture (a dependency kept, a crate of the project removed), the stale cache folders (missing worktree or lock file refused with nothing dropped, dropped on the first run and on a changed lock file only) |
 | `update_scripts` | `src/system/scripts/test_update.sh` in the RAUC container (dash, no network), with `rauc`, `fw_printenv`, `logger`, `sleep` and `reboot` stubbed on a fake root: `update` installs a newer bundle once, refuses an older, equal or malformed version, a non-https URL or one with a blank, and waits while the booted slot is not confirmed; `confirm-guard` reboots an unconfirmed slot only when another slot of `BOOT_ORDER` has tries left, the hardware watchdog no longer fed; `migrate-data`, killed during a migration, redoes only that step, ignores a stale `.format.tmp`, keeps a newer format and stops on a failed migration; then `test_supervise.sh`, run under dash and under BusyBox ash with fake apps: `supervise` learns from the ready file that the app runs, kills a start that never gets there, restarts an app that ends, and reboots the board when the app survives KILL, not before 5 minutes of uptime, the hardware watchdog no longer fed before a `sync` that may hang; a new `supervise` takes over the app left by the previous one; `S99melosik stop` keeps both stopped until `start`; then `test_bridge.sh`, under the same two shells with a fake tool: `S98bridge` ends with 0 whatever the tool answers, kills one that hangs, and does not wait for the log |
 | `rauc_bundle` | `src/system/scripts/test_bundle.sh` in the RAUC container (`src/system/container/rauc/Dockerfile`, RAUC built from its pinned release, tag `melosik-rauc:<hash>`, `bin/lib/rauc.sh`, no network): a bundle made by `bundle.sh` passes `rauc info` with its own certificate and carries the `compatible` of `system.conf`, the verity format, the version and both images; a bundle signed by another key, an unsigned squashfs and a truncated signature are refused, each on RAUC's own reason; a plain bundle, valid otherwise, is refused under the board's `system.conf`; a version with a shell character is refused |
 | `lms_ctl` | `bin/lib/test_lms_bench.sh`, offline with a fake `docker`: the bench control loop accepts only `restart-lms`, `start-player <mac> [-a 16|32] [-r <rate>]` and `stop-player <mac>`, refuses anything else (bad MAC, bad name, symlink, FIFO, directory, oversize, NUL, unknown verb), times out an action, stops on `down` (KILL if TERM is ignored) and after its TTL, cleans up this run only, by label, runs a private copy of itself, cuts LMS answers at 1 MiB, tags the bench image by file names and contents |
+| `verify_contract` | `bin/lib/test_verify.sh`: `bin/verify` on a copy with stub steps and a stub `docker`, `gh` and `lscpu`. The split of the cores; every test in one lane and one only; same table of results side by side and one after the other; a red, missing or killed step is red; partial and complete results, their reuse, the refusals, an interrupted run; what `--report` sends and when it sends nothing; the paths that need the LMS bench |
+| `ci_gate` | `bin/lib/test_pr_gate.py`, offline: the decisions of the CI workflow (`bin/lib/pr_gate.py`). Which status of the PC counts, how long it is waited for, and the verdict of `merge-gate` for each outcome of the jobs, for a PR of this repository, of a fork, and for `main` |
+| `bin_shellcheck` | shellcheck, warnings included, on every shell script of `bin/`, in its own container (pinned by digest, no network) |
 | `lms_bench` | not in the default list: `bin/lib/lms_bench.sh up`, the `#[ignore]` tests of `melosik-net/tests/lms_bench.rs` and `melosik/tests/lms_player.rs` with `--ignored` on the bench network, then `down` whatever the result, without the long group run ([LMS bench](../docs/software/tests.md#lms-bench)); red, never skipped, when the bench does not start. `SQ_BENCH_LMS_LOG` sets LMS's log levels in its `--logging` form (`player.sync=debug`), refused by `up` otherwise; `down` keeps LMS's `server.log` in `SQ_BENCH_LOGS` (default `scratch/logs`) and prints its path |
 | `image` | not in the default list: `src/system/scripts/image.py check` on the image of `bin/build --target image` (partitions, read-only fstab, no write outside `/data`, app and its libraries, board config, ownership and modes), and the board config against the image's `board.dts`, `input-event-codes.h` and kernel `.config`: input nodes and key codes, button ladders, encoder lines, I2C devices and their drivers, the lines, address and driver of the touch controller, the PCM timer behind a default sound card, the udev link of the light sensor; red when there is no image, or when the image predates these files (rebuild with `bin/build --target image`) |
 | `lms_long` | not in the default list: the long group run of `melosik/tests/lms_player.rs` alone on the LMS bench, Melosik and the reference squeezelite in one sync group for about six minutes, up to sixteen on a loaded host ([group offset](../docs/software/tests.md#group-offset)); run by `bin/verify` and the CI job `lms-bench` after `lms_bench` |
@@ -76,6 +86,32 @@ each right under a comment that gives its reason. The same files are excluded fr
 Security advisories need the network and change without any commit: `bin/verify` checks them
 (`cargo deny fetch db`, then the offline `cargo deny --frozen check advisories` in `src/app` and
 in `src/bridge`), `bin/test` does not. Duplicate crate versions are reported as warnings (`multiple-versions = "warn"`).
+
+## Steps side by side (`bin/verify`)
+
+- From 16 hardware threads (`SQ_PARALLEL_MIN` in `bin/lib/lanes.sh`), the tests run in lanes,
+  next to the mutants and the LMS bench. Below, one step after the other, without any limit.
+- A lane holds the tests that share a Cargo profile folder: Cargo locks it, two of them at once
+  would only wait. The bench still compiles in the folder of the debug lane, and either may wait
+  for the other then. A test of `SQ_TESTS` named in no lane goes to the last one.
+- Whole cores: a quarter is left to the other programs of the machine, a quarter goes to the
+  bench alone when it runs, since it plays in real time, and the rest to the other steps. These
+  run at the lowest priority, the tests before the build of the mutants.
+- The output folder keeps one log per lane (`test-<lane>.txt`), `build.txt`, `bench.txt`,
+  `mutants.txt` and `lanes.log`: the start, the end and the exit code of each lane, the bench
+  included. `summary.md` keeps its order of rows.
+
+## Report to GitHub
+
+- `bin/verify --report <worktree>` writes the commit status `pc/verify` on the pushed commit:
+  `success` or `failure`, and whether the LMS bench ran. The status is public: it holds a fixed
+  sentence, no path, no host name, no log.
+- It decides about the bench itself: left out only when every path changed since `origin/main`
+  is in `SQ_BENCH_EXEMPT` (`bin/lib/bench_rule.sh`). No `origin/main`, or any error: it runs.
+- Nothing is told for an incomplete, partial or interrupted run.
+- It refuses, before it runs or tells anything, a branch that changed one of `SQ_GATE_PATHS`
+  (`bin/lib/report.sh`) since `origin/main`: such a branch decides itself whether the result of
+  the PC is enough, so only the full CI verifies it.
 
 ## Mutants (`bin/verify`)
 
@@ -104,10 +140,20 @@ by image. The image carries `melosik.image=rust` (`cad` for the CAD one).
 
 ## CI (`.github/workflows/verify.yml`)
 
-- Two jobs in parallel on `ubuntu-24.04`, for PRs to `main` and pushes on `main`:
-  `verify` runs `bin/verify --no-bench` (limit 120 min), `lms-bench` runs
+- On `ubuntu-24.04`, for PRs to `main` and pushes on `main`: `pc-status` looks for the status
+  `pc/verify` of the head, for two minutes at most. Then two jobs in parallel, skipped when it
+  is green: `verify` runs `bin/verify --no-bench` (limit 120 min), `lms-bench` runs
   `bin/test <checkout> lms_bench lms_long` (limit 75 min). `contents: read`, no secret, actions
-  pinned by commit SHA.
+  pinned by commit SHA; `statuses: read` for the two small jobs.
+- `merge-gate` always runs and gives the only result a merge waits for: green when the PC is
+  green or when both jobs passed; red when either job failed, or when the PC is red even if both
+  passed. It reads the status again, so a result told during the run counts.
+- The status is neither looked for nor used on `main` and for a PR from a fork: both jobs run.
+  Only the latest status on this very SHA counts. One that no user account wrote is an error, and
+  the gate is red: read as absent, it would hide a red result of the PC.
+- A new push cancels the CI of its PR. Each commit of `main` has its own run, never cancelled.
+- A skipped job counts as passed for the branch protection of GitHub: `main` must require
+  `merge-gate`, not the two jobs.
 - Checkout by `git` in shell, not `actions/checkout`, which initialises a SHA-1 repository.
   A PR is checked out at its head (fetched by its SHA, checked against
   `pull_request.head.sha`), not at its merge with `main`.
@@ -134,6 +180,6 @@ by image. The image carries `melosik.image=rust` (`cad` for the CAD one).
   under Actions; it carries the tail of each red step. A failed or cancelled job uploads
   `scratch/verify` and `scratch/logs` (the full step logs, where a panic message or an
   assertion can be read) as an artifact, kept 7 days; `lms-bench` uploads its own.
-- Pushes: the session pushes `sq-*` branches, opens their PRs and merges them once the CI is
-  green; `main` is never pushed directly (D-32, `docs/rules/merge.md`). A branch behind
+- Pushes: the session pushes `sq-*` branches, opens their PRs and merges them once `merge-gate`
+  is green; `main` is never pushed directly (D-32, D-58, `docs/rules/merge.md`). A branch behind
   `main` is updated by a merge.

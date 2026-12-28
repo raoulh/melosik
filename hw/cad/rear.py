@@ -4,7 +4,7 @@ import math
 
 import controls
 from fixings import DRAWER_Y, FLOOR, light_seat
-from front import hull
+from front import cap_hull, hull
 from shapes import *  # noqa: F403
 
 REAR = d.D - d.E  # front face of the rear plate, in the coordinates of the boards
@@ -250,8 +250,7 @@ def grille_holes():
 
 
 def rear_cap():
-    behind = box(-FAR, FAR, SPLIT, FAR, -FAR, FAR)
-    s = (hull() - hull(CAP_T)) & behind
+    s = cap_hull() - hull(CAP_T)
     n, t = NICHE, NICHE["t"]
     room = rounded_y(n["x0"], n["x1"], 0, FAR, n["z0"], n["z1"], n["r"])
     around = rounded_y(n["x0"] - t, n["x1"] + t, PLATE + GAP, CAP_FLOOR + 1, n["z0"] - t, n["z1"] + t, n["r"] + t)

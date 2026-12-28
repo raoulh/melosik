@@ -48,7 +48,7 @@ sq_rauc() {
         ro|rw) mkdir -p "$SQ_RAUC_KEYS"; chmod 700 "$SQ_RAUC_KEYS"; mounts=(-v "$SQ_RAUC_KEYS:/keys:$keys") ;;
         *) echo "sq_rauc: bad keys mode $keys" >&2; return 2 ;;
     esac
-    docker run --rm -u "$(id -u):$(id -g)" --label "melosik.task=$name" \
+    docker run --rm "${SQ_DOCKER_ARGS[@]}" -u "$(id -u):$(id -g)" --label "melosik.task=$name" \
         --name "melosik-$name-rauc-$$-${SRANDOM:-$RANDOM}" --network none \
         -v "$wt:/work:ro" -v "$SCRATCH/cache:/cache" "${mounts[@]}" -e HOME=/tmp \
         "$tag" "$@"

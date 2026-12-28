@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BatteryIcon, BatteryMark } from "battery.slint";
 import {
     Banner,
     ClockIcon,
@@ -35,6 +36,9 @@ export struct SettingsData {
     night-sub: string,
     idle: string,
     idle-sub: string,
+    // Empty when the device has no battery to speak of: no row.
+    battery: string,
+    battery-sub: string,
     waveform: string,
     waveform-sub: string,
     waveform-on: bool,
@@ -139,6 +143,7 @@ export component SettingsPage inherits OverPage {
     callback open-brightness;
     callback open-night;
     callback open-idle;
+    callback open-battery;
     callback open-language;
     callback open-about;
     callback open-volume;
@@ -200,6 +205,22 @@ export component SettingsPage inherits OverPage {
                         root.open-idle();
                     }
                     ClockIcon { }
+                }
+                if root.data.battery != "": MenuRow {
+                    height: Theme.set-row-h;
+                    label: root.data.battery;
+                    strong: true;
+                    sub: root.data.battery-sub;
+                    clicked => {
+                        root.open-battery();
+                    }
+                    BatteryIcon {
+                        x: (Theme.ic - self.width) / 2;
+                        y: (Theme.ic - self.height) / 2;
+                        width: Theme.bt-w;
+                        height: Theme.bt-h;
+                        mark: BatteryMark.two;
+                    }
                 }
             }
             SettingsGroup {
@@ -346,6 +367,43 @@ export component LanguagePage inherits OverPage {
         height: Theme.set-note-h;
         text: root.data.note;
         color: Theme.fg-dim;
+    }
+}
+
+export struct BatteryLevelData {
+    title: string,
+    bar: string,
+    bar-sub: string,
+    percent: string,
+    percent-sub: string,
+    selected: int,
+}
+
+export component BatteryLevelPage inherits OverPage {
+    in property <BatteryLevelData> data;
+    callback choose(int);
+    title: root.data.title;
+    RadioRow {
+        y: Theme.bt-choice-y;
+        height: Theme.bt-choice-h;
+        mark-left: true;
+        label: root.data.bar;
+        sub: root.data.bar-sub;
+        on: root.data.selected == 0;
+        clicked => {
+            root.choose(0);
+        }
+    }
+    RadioRow {
+        y: Theme.bt-choice-y2;
+        height: Theme.bt-choice-h;
+        mark-left: true;
+        label: root.data.percent;
+        sub: root.data.percent-sub;
+        on: root.data.selected == 1;
+        clicked => {
+            root.choose(1);
+        }
     }
 }
 

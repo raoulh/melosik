@@ -141,6 +141,15 @@ pub enum Label {
     LanguageNote,
     TurnOff,
     TurnOffWhenIdle,
+    BatteryLevel,
+    BatteryBar,
+    BatteryBarHint,
+    BatteryPercent,
+    BatteryPercentHint,
+    OnBattery,
+    BatteryLow,
+    BatteryNotResponding,
+    PlugIn,
     NotKept,
     StorageUnavailable,
     SavedByNewer,
@@ -551,6 +560,24 @@ impl Lang {
             (Lang::Fr, TurnOff) => "Éteindre",
             (Lang::En, TurnOffWhenIdle) => "Turn off when idle",
             (Lang::Fr, TurnOffWhenIdle) => "Éteindre au repos",
+            (Lang::En, BatteryLevel) => "Battery level",
+            (Lang::Fr, BatteryLevel) => "Niveau de batterie",
+            (Lang::En, BatteryBar) => "Bar",
+            (Lang::Fr, BatteryBar) => "Barre",
+            (Lang::En, BatteryBarHint) => "Three segments",
+            (Lang::Fr, BatteryBarHint) => "Trois segments",
+            (Lang::En, BatteryPercent) => "Percentage",
+            (Lang::Fr, BatteryPercent) => "Pourcentage",
+            (Lang::En, BatteryPercentHint) => "Approximate, in steps of 10",
+            (Lang::Fr, BatteryPercentHint) => "Environ, par pas de 10",
+            (Lang::En, OnBattery) => "On battery",
+            (Lang::Fr, OnBattery) => "Sur batterie",
+            (Lang::En, BatteryLow) => "Battery low",
+            (Lang::Fr, BatteryLow) => "Batterie faible",
+            (Lang::En, BatteryNotResponding) => "Battery not responding",
+            (Lang::Fr, BatteryNotResponding) => "Batterie sans réponse",
+            (Lang::En, PlugIn) => "Plug in the device",
+            (Lang::Fr, PlugIn) => "Branchez l’appareil",
             (Lang::En, NotKept) => "Settings won't be kept",
             (Lang::Fr, NotKept) => "Réglages non conservés",
             (Lang::En, StorageUnavailable) => "Storage unavailable",
@@ -941,6 +968,14 @@ impl Lang {
         match minutes {
             Some(n) => format!("{rings} {time} · {within} {n} min"),
             None => format!("{rings} {time}"),
+        }
+    }
+
+    /// What the low banner says when an alarm is near.
+    pub fn plug_in_or(self, time: &str) -> String {
+        match self {
+            Lang::En => format!("Plug in, or the {time} alarm may not ring"),
+            Lang::Fr => format!("Branchez : le réveil de {time} est menacé"),
         }
     }
 
@@ -1500,6 +1535,15 @@ mod tests {
         Label::LanguageNote,
         Label::TurnOff,
         Label::TurnOffWhenIdle,
+        Label::BatteryLevel,
+        Label::BatteryBar,
+        Label::BatteryBarHint,
+        Label::BatteryPercent,
+        Label::BatteryPercentHint,
+        Label::OnBattery,
+        Label::BatteryLow,
+        Label::BatteryNotResponding,
+        Label::PlugIn,
         Label::NotKept,
         Label::StorageUnavailable,
         Label::SavedByNewer,

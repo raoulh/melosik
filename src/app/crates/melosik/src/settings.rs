@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use melosik_config::{Config, store};
 use melosik_core::{
-    IdleDelay, Language, NightRules, NightTheme, NotKept, ServerAddress, ServerTarget,
-    SettingChange, SettingsView, UiUpdate,
+    BatteryLevel, IdleDelay, Language, NightRules, NightTheme, NotKept, ServerAddress,
+    ServerTarget, SettingChange, SettingsView, UiUpdate,
 };
 use melosik_ui::keyboard::address;
 use tokio::sync::{mpsc, watch};
@@ -30,6 +30,7 @@ const WAVEFORM: &str = "waveform";
 const NIGHT_THEME: &str = "night_theme";
 const TURN_OFF_WHEN_IDLE: &str = "turn_off_when_idle";
 const NEVER: &str = "never";
+const BATTERY_LEVEL: &str = "battery_level";
 const NETWORK_CHOSEN: &str = "network_chosen";
 const SERVER: &str = "server";
 const SERVER_HOST: &str = "host";
@@ -105,6 +106,7 @@ impl Store {
             (WAVEFORM, waveform(&table).is_some()),
             (NIGHT_THEME, night_theme(&table).is_some()),
             (TURN_OFF_WHEN_IDLE, turn_off_when_idle(&table).is_some()),
+            (BATTERY_LEVEL, battery_level(&table).is_some()),
             (NETWORK_CHOSEN, network_chosen(&table).is_some()),
             (SERVER, server(&table).is_some()),
         ]
@@ -153,6 +155,10 @@ impl Store {
 
     pub fn night_theme(&self) -> NightTheme {
         night_theme(&lock(&self.state).table).unwrap_or_default()
+    }
+
+    fn battery_level(&self) -> BatteryLevel {
+        battery_level(&lock(&self.state).table).unwrap_or_default()
     }
 
     /// The delay in use, then each change of it.
@@ -220,6 +226,7 @@ impl Store {
             SettingChange::Waveform(on) => (WAVEFORM, Value::from(on)),
             SettingChange::NightTheme(t) => (NIGHT_THEME, Value::from(theme_code(t))),
             SettingChange::TurnOffWhenIdle(d) => (TURN_OFF_WHEN_IDLE, idle_code(d)),
+            SettingChange::BatteryLevel(l) => (BATTERY_LEVEL, Value::from(level_code(l))),
             SettingChange::NetworkChosen => (NETWORK_CHOSEN, Value::from(true)),
             SettingChange::DayPercent(p) => light::day_percent(p),
             SettingChange::NightPercent(p) => light::night_percent(p),
@@ -362,6 +369,20 @@ fn turn_off_when_idle(table: &Table) -> Option<IdleDelay> {
         .find(|d| idle_code(*d) == *written)
 }
 
+fn level_code(level: BatteryLevel) -> &'static str {
+    match level {
+        BatteryLevel::Bar => "bar",
+        BatteryLevel::Percent => "percent",
+    }
+}
+
+fn battery_level(table: &Table) -> Option<BatteryLevel> {
+    let written = table.get(BATTERY_LEVEL)?.as_str()?;
+    [BatteryLevel::Bar, BatteryLevel::Percent]
+        .into_iter()
+        .find(|l| level_code(*l) == written)
+}
+
 fn network_chosen(table: &Table) -> Option<bool> {
     table.get(NETWORK_CHOSEN)?.as_bool()
 }
@@ -381,6 +402,7 @@ pub struct Known {
     server_locked: bool,
     http_port: u16,
     joined: watch::Receiver<Option<Ipv4Addr>>,
+    battery_offered: bool,
     player: watch::Receiver<String>,
     /// The disk refuses the player name, kept apart from the settings.
     name_lost: watch::Receiver<bool>,
@@ -403,6 +425,7 @@ impl Known {
             server_locked: config.server.host.is_some(),
             http_port: config.server.http_port,
             joined,
+            battery_offered: config.battery.as_ref().is_some_and(|b| b.in_settings),
             player,
             name_lost,
             player_locked,
@@ -430,6 +453,12 @@ impl Known {
             waveform: store.waveform(),
             night_theme: store.night_theme(),
             turn_off_when_idle: *store.idle_delay.borrow(),
+            battery_level: if self.battery_offered {
+                store.battery_level()
+            } else {
+                BatteryLevel::default()
+            },
+            battery_offered: self.battery_offered,
             network_chosen: store.network_chosen(),
             light: store.light.light_view(&night),
             night: store.light.night_view(&night),
@@ -674,6 +703,61 @@ mod tests {
             let text = format!("turn_off_when_idle = {written}\nversion = 1\n");
             assert_eq!(file(dir.path()), text);
             assert_eq!(read(), delay);
+        }
+    }
+
+    #[test]
+    fn each_battery_level_is_read_back_and_the_bar_is_the_first() {
+        let dir = TempDir::new().unwrap();
+        assert_eq!(open(dir.path()).battery_level(), BatteryLevel::Bar);
+        for (level, written) in [
+            (BatteryLevel::Percent, "percent"),
+            (BatteryLevel::Bar, "bar"),
+        ] {
+            let store = open(dir.path());
+            store.apply(SettingChange::BatteryLevel(level));
+            store.flush();
+            let text = file(dir.path());
+            assert_eq!(
+                text,
+                format!("battery_level = \"{written}\"\nversion = 1\n")
+            );
+            assert_eq!(open(dir.path()).battery_level(), level);
+        }
+    }
+
+    #[test]
+    fn an_unknown_battery_level_is_the_bar_and_told_once() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join(FILE), "battery_level = 60\nversion = 1\n").unwrap();
+        let (store, log) = logged(|| open(dir.path()));
+        assert_eq!(store.battery_level(), BatteryLevel::Bar);
+        assert_eq!(log.matches("battery_level = 60 ignored").count(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_battery_level_is_offered_with_a_battery_the_platform_does_not_hide() {
+        let gauge = "[battery]\nhwmon_name = \"ina219\"\nempty_mv = 9000\nfull_mv = 12600\n";
+        for (more, offered) in [
+            (String::new(), false),
+            (gauge.to_owned(), true),
+            (format!("{gauge}in_settings = false\n"), false),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let config = settings(dir.path(), &more);
+            let mut task = start(&Store::open(&config), &config);
+            let first = task.posts.recv().await.unwrap();
+            assert_eq!(first.battery_offered, offered, "{more}");
+            assert_eq!(first.battery_level, BatteryLevel::Bar);
+            let changed = task
+                .change(SettingChange::BatteryLevel(BatteryLevel::Percent))
+                .await;
+            let shown = if offered {
+                BatteryLevel::Percent
+            } else {
+                BatteryLevel::Bar
+            };
+            assert_eq!(changed.battery_level, shown, "{more}");
         }
     }
 

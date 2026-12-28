@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["core", "firmware"]
-# The firmware only builds for thumbv6m-none-eabi: host commands default to the core crate.
-default-members = ["core"]
+members = ["core", "firmware", "update"]
+# The firmware only builds for thumbv6m-none-eabi: host commands leave it out.
+default-members = ["core", "update"]
 
 [workspace.package]
 edition = "2024"
@@ -22,6 +22,12 @@ debug = 2
 lto = "fat"
 opt-level = "s"
 incremental = false
+
+# The update tool of the board image: stripped, its panics end up in the log as text.
+[profile.tool]
+inherits = "release"
+debug = 0
+strip = true
 
 [profile.dev]
 opt-level = 1

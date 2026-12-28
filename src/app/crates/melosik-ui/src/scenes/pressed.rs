@@ -191,7 +191,14 @@ fn settings_rows() -> [(&'static str, &'static str, Finger); 3] {
         (
             "pressed-settings-row-end",
             "settings-network-end",
-            held(360.0, middle(Setting::About, &[Setting::Brightness], true)),
+            held(
+                360.0,
+                middle(
+                    Setting::About,
+                    &[Setting::Brightness, Setting::Battery],
+                    true,
+                ),
+            ),
         ),
         (
             "pressed-switch-row",

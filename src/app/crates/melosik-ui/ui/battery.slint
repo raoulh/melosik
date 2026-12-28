@@ -1,0 +1,79 @@
+import { Theme } from "theme.slint";
+
+// `low` is one segment with an exclamation mark, `unknown` an empty battery with a question mark.
+export enum BatteryMark { none, empty, one, two, three, low, unknown }
+
+// What the Clock, the night Clock and the off view say of the battery.
+export struct BatteryLine {
+    mark: BatteryMark,
+    // Empty: the icon alone.
+    text: string,
+}
+
+// Read by every header, so that no page has to carry the battery.
+export global BatteryLook {
+    in property <BatteryMark> mark;
+}
+
+export component BatteryIcon inherits Path {
+    in property <BatteryMark> mark;
+    // One path whatever the state: with one item per segment, the renderer would blend each of them.
+    property <string> body: "M6 1.5h36a5.5 5.5 0 015.5 5.5v18a5.5 5.5 0 01-5.5 5.5h-36a5.5 5.5 0 01-5.5-5.5v-18a5.5 5.5 0 015.5-5.5zM6 4.5a2.5 2.5 0 00-2.5 2.5v18a2.5 2.5 0 002.5 2.5h36a2.5 2.5 0 002.5-2.5v-18a2.5 2.5 0 00-2.5-2.5zM48 11h4v10h-4z";
+    property <string> first: "M7 8h7v16h-7z";
+    property <string> second: "M16 8h7v16h-7z";
+    property <string> third: "M25 8h7v16h-7z";
+    property <string> alert: "M31 8h5v10h-5zM31 20h5v4h-5z";
+    property <string> question: "M18 12.5a6 5.5 0 0112 0c0 3.5-4.5 4-4.5 7h-3c0-4.5 4.5-4.5 4.5-7a3 2.5 0 00-6 0zM22.5 21.5h3v3h-3z";
+    viewbox-width: 54;
+    viewbox-height: 32;
+    fill: Theme.fg;
+    fill-rule: evenodd;
+    commands: root.mark == BatteryMark.one ? root.body + root.first
+        : root.mark == BatteryMark.two ? root.body + root.first + root.second
+        : root.mark == BatteryMark.three ? root.body + root.first + root.second + root.third
+        : root.mark == BatteryMark.low ? root.body + root.first + root.alert
+        : root.mark == BatteryMark.unknown ? root.body + root.question
+        : root.body;
+}
+
+// The header band with the icon at its right end, or beside the key which holds that end.
+export component BatteryCorner inherits Rectangle {
+    // The width of the key on its right; none by default.
+    in property <length> key-w;
+    in property <BatteryMark> mark;
+    y: 0;
+    height: Theme.touch;
+    BatteryIcon {
+        x: root.key-w > 0 ? root.width - Theme.hdr-side - root.key-w - Theme.bt-key-gap - self.width
+            : root.width - Theme.gap - self.width;
+        y: (root.height - self.height) / 2;
+        width: root.key-w > 0 ? Theme.bt-near-w : Theme.bt-corner-w;
+        height: Theme.bt-corner-h;
+        mark: root.mark;
+    }
+}
+
+// The icon and its words, centred on one line.
+export component BatteryNote inherits HorizontalLayout {
+    in property <BatteryLine> line;
+    in property <color> ink: Theme.fg;
+    alignment: center;
+    spacing: Theme.bt-gap;
+    height: Theme.bt-line-h;
+    VerticalLayout {
+        alignment: center;
+        BatteryIcon {
+            width: Theme.bt-w;
+            height: Theme.bt-h;
+            mark: root.line.mark;
+            fill: root.ink;
+        }
+    }
+    if root.line.text != "": Text {
+        text: root.line.text;
+        color: root.ink;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        vertical-alignment: center;
+    }
+}

@@ -16,6 +16,7 @@ fn absent(ui: &AppWindow) -> Vec<Setting> {
     let mut absent = OPTIONAL.to_vec();
     absent.retain(|row| match row {
         Setting::Brightness => data.brightness.is_empty(),
+        Setting::Battery => data.battery.is_empty(),
         _ => data.network.is_empty(),
     });
     absent
@@ -100,6 +101,7 @@ fn page_of(row: Setting) -> Option<Page> {
         Setting::Brightness => Some(Page::Brightness),
         Setting::Night => Some(Page::Night),
         Setting::Idle => Some(Page::IdleDelay),
+        Setting::Battery => Some(Page::BatteryLevel),
         Setting::Volume => Some(Page::AlarmVolume),
         Setting::Waveform => None,
         Setting::Network => Some(Page::Network),
@@ -124,6 +126,7 @@ fn each_row_opens_its_page_from_the_top_and_from_the_end() {
         "settings-light",
         "settings-network",
         "settings-not-kept",
+        "battery-settings",
     ] {
         for scrolled in [false, true] {
             for row in GROUPS.concat() {

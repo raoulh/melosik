@@ -350,6 +350,7 @@ pub struct View {
     pub check_fails: u8,
     /// Lines lost since power-up because the host did not read them.
     pub dropped: u32,
+    pub version: &'static str,
 }
 
 /// The LED colour and why it has it.
@@ -499,7 +500,7 @@ pub fn write_line(v: &View, event: Option<Event>, out: &mut impl Write) -> fmt::
     writeln!(
         out,
         " mute={} underruns={} overruns={} resets={} i2c-failed={} i2c-recoveries={} \
-         failed-checks={} dropped={}",
+         failed-checks={} dropped={} version={}",
         if v.mute { "yes" } else { "no" },
         v.led.underruns,
         v.led.overruns,
@@ -508,6 +509,7 @@ pub fn write_line(v: &View, event: Option<Event>, out: &mut impl Write) -> fmt::
         v.recoveries,
         v.check_fails,
         v.dropped,
+        v.version,
     )
 }
 
@@ -995,6 +997,7 @@ mod tests {
             recoveries: 5,
             check_fails: 1,
             dropped: 6,
+            version: "0.1.0+0123456789ab.grb",
         }
     }
 
@@ -1012,7 +1015,8 @@ mod tests {
              accumulated=0x84 (bit 2 PLL error, bit 7 DC protection) \
              regs=[0x35=0x08 ok, 0x36=0x81 want 0x01] rate=48000 format=24-bit \
              volume=-20.25dB mute=no underruns=2 overruns=3 resets=1 i2c-failed=4 \
-             i2c-recoveries=5 failed-checks=1 dropped=6\n"
+             i2c-recoveries=5 failed-checks=1 dropped=6 \
+             version=0.1.0+0123456789ab.grb\n"
         );
     }
 
@@ -1073,9 +1077,9 @@ mod tests {
     fn the_dropped_count_is_shown() {
         let mut v = view();
         v.dropped = 0;
-        assert!(line(&v, None).ends_with(" dropped=0\n"));
+        assert!(line(&v, None).contains(" dropped=0 version="));
         v.dropped = u32::MAX;
-        assert!(line(&v, None).ends_with(" dropped=4294967295\n"));
+        assert!(line(&v, None).contains(" dropped=4294967295 version="));
     }
 
     #[test]

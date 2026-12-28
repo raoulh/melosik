@@ -950,6 +950,7 @@ async fn the_button_lms_the_screen_and_the_backlight_are_wired_together() {
             idle_delay: watch::channel(IdleDelay::default()).1,
             night_rules: watch::channel(crate::night::rules(&config)).1,
             preview: watch::channel(None).1,
+            battery: watch::channel(None).1,
             streams: Box::new(|| false),
         };
         let post = move |update| {
@@ -1035,6 +1036,7 @@ async fn a_touch_reaches_the_power_off_that_waits_for_the_controller() {
             idle_delay: watch::channel(IdleDelay::OneMinute).1,
             night_rules: watch::channel(crate::night::rules(&config)).1,
             preview: watch::channel(None).1,
+            battery: watch::channel(None).1,
             streams: Box::new(|| false),
         };
         let noon = date(2026, 6, 1).at(12, 0, 0, 0);

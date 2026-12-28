@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BatteryCorner, BatteryLook, BatteryMark } from "battery.slint";
 
 // Icons: the kit's 24×24 paths, drawn at the size of their parent.
 component Icon inherits Path {
@@ -828,6 +829,18 @@ export component Header inherits Rectangle {
     in property <bool> right-small;
     callback left-clicked;
     callback right-clicked;
+    property <length> key-w: root.right-button == HeaderRight.none ? 0
+        : root.right-button == HeaderRight.text ? root.right-w : Theme.touch;
+    // The battery stands between the title and the right key.
+    property <bool> narrow: BatteryLook.mark != BatteryMark.none && root.key-w > 0;
+    property <length> title-x: root.right-button == HeaderRight.text
+        ? (root.narrow ? Theme.hdr-t-x : Theme.hdr-t-text-x)
+        : root.narrow ? Theme.bt-t-x : Theme.hdr-t-x;
+    property <length> title-w: root.right-button == HeaderRight.text
+        ? (root.narrow
+            ? root.width - Theme.hdr-side - root.key-w - 2 * Theme.bt-key-gap - Theme.bt-near-w - root.title-x
+            : Theme.hdr-t-text-w)
+        : root.narrow ? Theme.bt-t-w : Theme.hdr-t-w;
     y: 0;
     height: Theme.touch;
     if root.left-button != HeaderLeft.none: Tap {
@@ -858,9 +871,9 @@ export component Header inherits Rectangle {
         }
     }
     Text {
-        x: root.right-button == HeaderRight.text ? Theme.hdr-t-text-x : Theme.hdr-t-x;
+        x: root.title-x;
         y: root.sub == "" ? 0 : Theme.hdr-t-up-y;
-        width: root.right-button == HeaderRight.text ? Theme.hdr-t-text-w : Theme.hdr-t-w;
+        width: root.title-w;
         height: root.sub == "" ? Theme.touch : Theme.lh-title;
         text: root.title;
         color: Theme.fg;
@@ -871,9 +884,9 @@ export component Header inherits Rectangle {
         vertical-alignment: center;
     }
     if root.sub != "": Text {
-        x: Theme.hdr-t-x;
+        x: root.title-x;
         y: Theme.hdr-sub-y;
-        width: Theme.hdr-t-w;
+        width: root.title-w;
         height: Theme.hdr-sub-h;
         text: root.sub;
         color: Theme.fg-dim;
@@ -882,6 +895,10 @@ export component Header inherits Rectangle {
         overflow: elide;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+    if BatteryLook.mark != BatteryMark.none: BatteryCorner {
+        mark: BatteryLook.mark;
+        key-w: root.key-w;
     }
     if root.right-button == HeaderRight.close || root.right-button == HeaderRight.grid
         || root.right-button == HeaderRight.list || root.right-button == HeaderRight.dots: Tap {
@@ -1106,18 +1123,33 @@ export component Toast inherits Rectangle {
 // One choice of a list where a single row is on.
 export component RadioRow inherits Tap {
     in property <string> label;
+    // A second line; empty, the label alone.
+    in property <string> sub;
     in property <bool> on;
     in property <bool> mark-left;
     in property <length> label-w: root.mark-left ? Theme.sel-left-lbl-w : Theme.sel-lbl-w;
     height: Theme.row-h;
     Text {
         x: root.mark-left ? Theme.sel-left-lbl-x : Theme.sel-r;
+        y: root.sub == "" ? 0 : root.height / 2 - Theme.lh-body;
         width: root.label-w;
-        height: root.height;
+        height: root.sub == "" ? root.height : Theme.lh-body;
         text: root.label;
         color: Theme.fg;
         font-size: Theme.fs-body;
         font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.sub != "": Text {
+        x: root.mark-left ? Theme.sel-left-lbl-x : Theme.sel-r;
+        y: root.height / 2;
+        width: root.label-w;
+        height: Theme.lh-body;
+        text: root.sub;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
         overflow: elide;
         vertical-alignment: center;
     }

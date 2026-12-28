@@ -389,8 +389,15 @@ await all_up || fail "start"
 : >"$t/dhcp-slow"
 kill "$(pid_of wpa_supplicant)"
 await test -e "$t/slow-begin" || fail "wifi-dhcp not called"
+rm -f "$t/waits"
 wifi stop
-[ -e "$t/slow-done" ] || fail "stop did not wait for wifi-dhcp"
+[ -e "$t/slow-done" ] || {
+	# Tells apart a wait that reached its bound, a wait that never ran and a killed wifi-dhcp.
+	echo "waits during stop: $(count waits wait)" >&2
+	/bin/sleep 2
+	[ ! -e "$t/slow-done" ] || echo "wifi-dhcp ended after stop returned" >&2
+	fail "stop did not wait for wifi-dhcp"
+}
 rm "$t/dhcp-slow"
 none_left
 

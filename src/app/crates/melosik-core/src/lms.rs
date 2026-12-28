@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::{MenuOf, OpenedKind};
+use crate::{MenuOf, OpenedKind, SearchCategory, Words};
 
 /// What the UI asks of LMS. Every command targets the local player: none carries a player id.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,9 +39,14 @@ pub enum LmsAction {
     /// Runs an action of a menu entry; `input` fills the entry's text input, if any.
     Menu {
         command: MenuCommand,
-        input: Option<String>,
+        input: Option<Words>,
         start: u32,
         count: u32,
+    },
+    /// How many entries of the library match.
+    Found {
+        category: SearchCategory,
+        words: Words,
     },
     /// The menu of an item, bounded to its first page.
     ItemMenu(MenuOf),
@@ -317,6 +322,19 @@ pub struct MenuItem {
     pub url: Option<String>,
 }
 
+impl MenuItem {
+    /// What an entry that searches asks, and the command the text goes to. Another entry with
+    /// an input (a time, an address, a name) has no such command.
+    pub fn search(&self) -> Option<(&MenuInput, &MenuCommand)> {
+        let input = self.input.as_ref()?;
+        let (_, go) = self.actions.iter().find(|(k, _)| *k == ActionKind::Go)?;
+        let typed = |(key, value): &(String, String)| {
+            key == "search" && (value == INPUT || value == TAGGED_INPUT)
+        };
+        (go.paged && go.params.iter().any(typed)).then_some((input, go))
+    }
+}
+
 /// Entries asked per SlimBrowse page: sized against the JSON-RPC reply bound in
 /// docs/software/lms.md, "Page size".
 pub const MENU_PAGE: u32 = 100;
@@ -327,6 +345,22 @@ pub struct MenuPage {
     pub offset: u32,
     pub total: u32,
     pub items: Vec<MenuItem>,
+}
+
+impl MenuPage {
+    /// LMS never sends an empty list: it puts one row in it that says so, in the language of
+    /// the server, and that does nothing.
+    pub fn says_empty(&self) -> bool {
+        match self.items.as_slice() {
+            [only] => {
+                self.total == 1
+                    && !only.unreadable
+                    && only.input.is_none()
+                    && only.actions.is_empty()
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]

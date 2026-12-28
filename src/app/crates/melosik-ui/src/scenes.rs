@@ -17,6 +17,7 @@ pub mod pick;
 mod playlist;
 pub mod pressed;
 pub mod queue;
+pub mod search;
 mod server;
 pub(crate) mod settings;
 pub mod sheet;
@@ -161,6 +162,7 @@ pub struct Scene {
     pub ring_text: Option<RingingData>,
     /// The Browse screen state, reached by driving the screen.
     pub browse: Option<browse::BrowseScene>,
+    pub search: Option<search::SearchScene>,
     /// "Pick a source" over the editor the model has open.
     pub pick: Option<pick::PickScene>,
     /// The Queue screen state, reached by driving the screen.
@@ -350,6 +352,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         menu_text: None,
         ring_text: None,
         browse: None,
+        search: None,
         pick: None,
         queue: None,
         sheet: None,
@@ -1109,6 +1112,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(server::all());
     scenes.extend(network::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
+    scenes.extend(search::all(playing));
     scenes.extend(pick_scenes(&|lang| editing(lang, connected())));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes.extend(queue_slides(playing));
@@ -1542,6 +1546,11 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
             "album-menu-more-waiting-fr",
             fr(of(Of::Known, State::MoreWaiting)),
         ),
+        ("album-menu-more-slow", of(Of::Known, State::MoreSlow)),
+        (
+            "album-menu-more-slow-fr",
+            fr(of(Of::Known, State::MoreSlow)),
+        ),
         ("album-menu-more-failed", of(Of::Known, State::MoreFailed)),
         (
             "album-menu-more-failed-fr",
@@ -1549,6 +1558,8 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ),
         ("now-menu-more", of(Of::Playing, State::Offered)),
         ("sheet-waiting", of(Of::Row, State::Waiting)),
+        ("sheet-slow", of(Of::Row, State::Slow)),
+        ("sheet-slow-fr", fr(of(Of::Row, State::Slow))),
         ("sheet-unreachable", of(Of::Row, State::NoServer)),
         ("sheet-unreachable-fr", fr(of(Of::Row, State::NoServer))),
         ("sheet-unreachable-long", long(State::NoServer)),

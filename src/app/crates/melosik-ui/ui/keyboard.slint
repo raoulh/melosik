@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { CloseIcon, DeleteIcon, EyeIcon, PressLayer, Shield, ShiftIcon, Tap, TouchPad } from "components.slint";
+import { CloseIcon, DeleteIcon, EyeIcon, PressLayer, SearchIcon, Shield, ShiftIcon, Tap, TouchPad } from "components.slint";
 
 export enum KeyGrid { letters, signs, pad }
 export enum KeyPlace { grid, first, second, space, delete, send }
@@ -28,6 +28,7 @@ export struct KeyboardData {
     placeholder: string,
     // Shows or hides the characters of a password.
     eye: bool,
+    search: bool,
 }
 
 export struct FieldData {
@@ -226,7 +227,7 @@ export component KeyboardPage inherits Rectangle {
     box := Rectangle {
         x: Theme.kb-field-x;
         y: Theme.kb-field-y;
-        width: root.data.eye ? Theme.kb-field-eye-w : Theme.kb-field-w;
+        width: root.data.eye || root.data.search ? Theme.kb-field-eye-w : Theme.kb-field-w;
         height: Theme.kb-field-h;
         border-radius: Theme.kb-radius;
         background: Theme.kb-field;
@@ -296,6 +297,12 @@ export component KeyboardPage inherits Rectangle {
         clicked(x, y) => {
             root.place(y >= box.y + box.line-y + Theme.lh-body ? 1 : 0, x - Theme.kb-field-pad);
         }
+    }
+    if root.data.search: SearchIcon {
+        x: Theme.kb-eye-x + (Theme.touch - self.width) / 2;
+        y: (Theme.touch - self.height) / 2;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
     }
     if root.data.eye: Tap {
         x: Theme.kb-eye-x;

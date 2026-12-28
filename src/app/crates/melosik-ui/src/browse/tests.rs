@@ -3,6 +3,8 @@
 use super::*;
 use melosik_core::{MenuInput, OpenedKind};
 
+mod search;
+
 fn command(cmd: &str, params: &[(&str, &str)], paged: bool) -> MenuCommand {
     MenuCommand {
         cmd: cmd.split(' ').map(String::from).collect(),
@@ -173,7 +175,7 @@ fn the_home_shows_what_the_server_offers() {
     assert_eq!(home[0].subtitle, "Albums, artists, genres");
     assert_eq!(home[2].subtitle, "12 items");
     assert!(home[2].enabled);
-    assert!(!home[3].enabled);
+    assert!(home[3].enabled);
     assert_eq!(b.status(), Status::Ready);
     assert_eq!(b.title(), "Browse");
     assert_eq!(b.depth(), 0);
@@ -444,9 +446,8 @@ fn an_empty_node_is_an_empty_level() {
 }
 
 #[test]
-fn search_and_entries_with_input_do_nothing() {
+fn an_input_that_is_no_search_does_nothing() {
     let mut b = at_home(3);
-    assert_eq!(b.open_home(HomeEntry::Search), None);
     assert_eq!(b.open_home(HomeEntry::Services), None);
     assert_eq!(b.depth(), 0);
     let cmd = b.open_home(HomeEntry::Radios).unwrap();
@@ -515,7 +516,7 @@ fn a_do_entry_is_run() {
     let run = b.open(0).unwrap();
     assert_eq!(
         action_of(&run),
-        &menu(&command("power 0", &[], false), 0, 0)
+        &menu(&command("power 0", &[], false), &Words::default(), 0, 0)
     );
 }
 

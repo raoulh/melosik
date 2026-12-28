@@ -11,7 +11,7 @@ use slint::platform::{PointerEventButton, WindowEvent};
 use super::{Art, Scene, T, connected, model, scene, settings};
 use crate::keyboard::keys::{Key, KeyPage};
 use crate::keyboard::{FieldKind, Keyboard};
-use crate::text::Lang;
+use crate::text::{Label, Lang};
 use crate::view::Model;
 use crate::{AppWindow, KeyTone, NameData, NameStage, Page};
 
@@ -33,6 +33,9 @@ pub struct KeyboardScene {
 impl KeyboardScene {
     pub(crate) fn apply(&self, ui: &AppWindow, lang: Lang) {
         crate::keyboard_screen::show_keyboard(ui, Some(&self.keyboard), &self.placeholder, lang);
+        if matches!(self.keyboard.kind(), FieldKind::Search { .. }) {
+            ui.set_keyboard_page(Page::Search);
+        }
         let Some((send, error)) = self.long else {
             return;
         };
@@ -95,10 +98,11 @@ fn named(name: &'static str, lang: Lang, player: &str) -> Scene {
     )
 }
 
-fn field(name: &'static str, lang: Lang, keyboard: Keyboard) -> Scene {
+pub(super) fn field(name: &'static str, lang: Lang, keyboard: Keyboard) -> Scene {
     let placeholder = match keyboard.kind() {
         FieldKind::Password => lang.password_for(NETWORK),
         FieldKind::Name | FieldKind::Address | FieldKind::Playlist => String::new(),
+        FieldKind::Search { .. } => lang.label(Label::SearchField).to_owned(),
     };
     let updates = [connected(), UiUpdate::Settings(posted(lang))];
     Scene {

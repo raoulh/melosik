@@ -116,6 +116,13 @@ pub fn wall_clock(now: &jiff::Zoned) -> WallClock {
     }
 }
 
+/// The local day, as the last searches are dated.
+pub fn day_number(now: &jiff::Zoned) -> i64 {
+    // Calendar fields of a valid date: all fit in a u8.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    melosik_core::day_number(now.year(), now.month() as u8, now.day() as u8)
+}
+
 /// The updates waiting for the UI thread, one per kind: a burst from the io thread costs one
 /// wake-up and the UI applies only the latest of each. The cover comes apart, already as
 /// pixels: the UI thread never sees encoded art.

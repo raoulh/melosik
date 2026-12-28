@@ -1,6 +1,6 @@
 //! Requests from the screens to LMS and their answers: docs/software/ui.md, "Command path".
 
-use crate::{Durations, ItemMenu, LmsAction, LmsAlarm, MenuPage, QueuePage, QueueSaved};
+use crate::{Durations, Found, ItemMenu, LmsAction, LmsAlarm, MenuPage, QueuePage, QueueSaved};
 
 /// Who asked: each lane has its own ticket sequence and keeps one pending answer at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -76,6 +76,7 @@ pub struct LmsRequest {
 pub enum LmsReply {
     Done,
     Menu(MenuPage),
+    Found(Found),
     Queue(QueuePage),
     /// The alarms read, then the ids of the entries that could not be.
     Alarms(Vec<LmsAlarm>, Vec<String>),

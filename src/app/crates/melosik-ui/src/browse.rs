@@ -6,11 +6,16 @@ use std::time::Duration;
 use melosik_core::{
     ActionKind, ConnectionState, CoverRef, ItemMenu, Lane, LmsAction, LmsAnswer, LmsFailure,
     LmsReply, LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuOf,
-    MenuPage, Opened, OpenedKind, Ticket, Tickets, UiCommand, UiUpdate,
+    MenuPage, Opened, OpenedKind, SearchCategory, Ticket, Tickets, UiCommand, UiUpdate, Words,
 };
 
 use crate::text::{Label, Lang};
 use crate::window::Paged;
+
+mod search;
+
+use search::Search;
+pub use search::{SearchField, category_label};
 
 /// The entries of the Browse home and of "Pick a source".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,8 +104,8 @@ pub struct HomeRow {
     pub entry: HomeEntry,
     pub title: &'static str,
     pub subtitle: String,
-    /// Search is shown but does nothing until it has its input screen; a source of the
-    /// server, while the server is out of reach or its menu does not have it.
+    /// False for a source of the server while the server is out of reach or its menu does not
+    /// have it.
     pub enabled: bool,
 }
 
@@ -172,6 +177,8 @@ pub struct Row<'a> {
     pub add: bool,
     /// Whether the item has a menu, opened by its key and by a long press.
     pub menu: bool,
+    /// A tap opens the page of a search.
+    pub search: bool,
 }
 
 struct Level {
@@ -194,6 +201,10 @@ struct Level {
     /// What the first page of a folder said: only tracks in it, or folders too.
     only_tracks: bool,
     length: Length,
+    /// A level of a search, with its field over it.
+    search: Option<Search>,
+    /// What was typed for this level, sent with its command; empty on any other.
+    words: Words,
 }
 
 /// How many times a page the server was too slow to give is asked again by itself.
@@ -241,7 +252,14 @@ const ROOT_PAGES: u32 = 10;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fetch {
     Root(u32),
-    Page { level: u64, page: u32 },
+    Page {
+        level: u64,
+        page: u32,
+    },
+    Found {
+        level: u64,
+        category: SearchCategory,
+    },
     Count,
 }
 
@@ -290,6 +308,8 @@ pub struct Browse {
     choice: Option<Style>,
     /// Entered on a list opened from another page: its first level closes on that page.
     entered: bool,
+    /// The keyboard of a search is over the level.
+    typing: bool,
 }
 
 impl Browse {
@@ -319,6 +339,7 @@ impl Browse {
             outcome: None,
             choice: None,
             entered: false,
+            typing: false,
         }
     }
 
@@ -503,7 +524,7 @@ impl Browse {
                         .map(|n| self.lang.items(n))
                         .unwrap_or_default(),
                 },
-                enabled: entry != HomeEntry::Search,
+                enabled: true,
             })
             .collect()
     }
@@ -516,6 +537,8 @@ impl Browse {
     /// Opens a home entry; the command, if any, is for the io thread.
     pub fn open_home(&mut self, entry: HomeEntry) -> Option<UiCommand> {
         if entry == HomeEntry::Search {
+            let title = self.lang.label(Label::Search).to_owned();
+            self.push_search(title, None, 1, None);
             return None;
         }
         let item = self.home_item(entry)?.clone();
@@ -554,7 +577,10 @@ impl Browse {
 
     /// Whether a tap on the item leads to another level.
     fn leads(&self, item: &MenuItem) -> bool {
-        if item.input.is_some() || (item.track && action(item, ActionKind::Play).is_some()) {
+        if item.input.is_some() {
+            return !self.picks && item.search().is_some();
+        }
+        if item.track && action(item, ActionKind::Play).is_some() {
             return false;
         }
         match action(item, ActionKind::Go) {
@@ -566,7 +592,17 @@ impl Browse {
     }
 
     fn open_item(&mut self, item: &MenuItem, title: String) -> Option<UiCommand> {
-        if item.input.is_some() || (self.picks && !self.leads(item)) {
+        if self.picks && !self.leads(item) {
+            return None;
+        }
+        if let Some(input) = &item.input {
+            let (_, command) = item.search()?;
+            self.push_search(
+                title.clone(),
+                Some(title),
+                input.min_len,
+                Some(command.clone()),
+            );
             return None;
         }
         if item.track
@@ -639,9 +675,10 @@ impl Browse {
 
     /// At once, whatever is in flight: the tap must not wait behind a prefetch.
     fn first_page(&mut self, level: u64, command: &MenuCommand) -> UiCommand {
+        let words = self.levels.last().map(|l| l.words.clone());
         self.send(
             Want::Fetch(Fetch::Page { level, page: 0 }),
-            menu(command, 0, MENU_PAGE),
+            menu(command, &words.unwrap_or_default(), 0, MENU_PAGE),
         )
     }
 
@@ -665,6 +702,8 @@ impl Browse {
             opened: None,
             only_tracks: false,
             length: Length::UNREAD,
+            search: None,
+            words: Words::default(),
         });
         self.next_id
     }
@@ -718,7 +757,7 @@ impl Browse {
             paged: false,
             ..command.clone()
         };
-        self.send(Want::Run(kind), menu(&command, 0, 0))
+        self.send(Want::Run(kind), menu(&command, &Words::default(), 0, 0))
     }
 
     /// Plays, shuffles or adds the list shown, with the commands of the row it was opened from.
@@ -738,7 +777,7 @@ impl Browse {
         };
         let action = match what {
             Whole::Shuffle => LmsAction::PlayShuffled(command),
-            Whole::Play | Whole::Add => menu(&command, 0, 0),
+            Whole::Play | Whole::Add => menu(&command, &Words::default(), 0, 0),
         };
         Some(self.send(Want::Whole(what), action))
     }
@@ -783,7 +822,8 @@ impl Browse {
             return false;
         };
         // The level shown again may miss pages of its own: they do not wait for this one.
-        if let Some((_, Want::Fetch(Fetch::Page { level, .. }))) = self.pending
+        if let Some((_, Want::Fetch(Fetch::Page { level, .. } | Fetch::Found { level, .. }))) =
+            self.pending
             && level == left.id
         {
             self.abandon();
@@ -858,7 +898,7 @@ impl Browse {
 
     /// The next page to read, if nothing is in flight. To call after each change.
     pub fn next_command(&mut self) -> Option<UiCommand> {
-        if !self.active || !self.network_up || self.pending.is_some() {
+        if !self.active || self.typing || !self.network_up || self.pending.is_some() {
             return None;
         }
         if self.root_failure.is_none()
@@ -875,12 +915,15 @@ impl Browse {
             && let Some(command) = &level.command
             && let Some(page) = level.rows.missing()
         {
-            let action = menu(command, page * MENU_PAGE, MENU_PAGE);
+            let action = menu(command, &level.words, page * MENU_PAGE, MENU_PAGE);
             let want = Want::Fetch(Fetch::Page {
                 level: level.id,
                 page,
             });
             return Some(self.send(want, action));
+        }
+        if let Some(count) = self.next_count() {
+            return Some(count);
         }
         if self.count_due && !self.picks && self.root_next.is_none() {
             self.count_due = false;
@@ -889,7 +932,10 @@ impl Browse {
                 .and_then(|i| action(i, ActionKind::Go))
                 .filter(|go| go.paged)?
                 .clone();
-            return Some(self.send(Want::Fetch(Fetch::Count), menu(&go, 0, 1)));
+            return Some(self.send(
+                Want::Fetch(Fetch::Count),
+                menu(&go, &Words::default(), 0, 1),
+            ));
         }
         None
     }
@@ -1058,13 +1104,16 @@ impl Browse {
                 return true;
             }
         };
-        let page = match answer.result {
-            Ok(LmsReply::Menu(page)) => page,
-            Ok(_) => {
+        let page = match (answer.result, fetch) {
+            (Ok(LmsReply::Menu(page)), _) => page,
+            (Ok(LmsReply::Found(found)), Fetch::Found { level, category }) => {
+                return self.counted(level, category, found);
+            }
+            (Ok(_), _) => {
                 self.fail(want, LmsFailure::Failed("not a menu".into()));
                 return true;
             }
-            Err(f) => {
+            (Err(f), _) => {
                 self.fail(want, f);
                 return true;
             }
@@ -1074,6 +1123,10 @@ impl Browse {
             Fetch::Page { level, page: index } => self.level_page(level, index, page),
             Fetch::Count => {
                 self.favorites = Some(page.total);
+                true
+            }
+            Fetch::Found { .. } => {
+                self.fail(want, LmsFailure::Failed("not a count".into()));
                 true
             }
         }
@@ -1095,7 +1148,7 @@ impl Browse {
                     self.root_failure = Some(failure);
                 }
             }
-            Want::Fetch(Fetch::Page { level, .. }) => {
+            Want::Fetch(Fetch::Page { level, .. } | Fetch::Found { level, .. }) => {
                 if let Some(level) = self.levels.iter_mut().find(|l| l.id == level)
                     && !again(shown == Some(level.id), &mut level.retries)
                 {
@@ -1132,10 +1185,18 @@ impl Browse {
         true
     }
 
-    fn level_page(&mut self, id: u64, index: u32, page: MenuPage) -> bool {
+    fn level_page(&mut self, id: u64, index: u32, mut page: MenuPage) -> bool {
         let Some(level) = self.levels.iter_mut().find(|l| l.id == id) else {
             return false;
         };
+        // The lone row of a service may be a message to read: only the library's is dropped.
+        if level.search.is_some()
+            && level.command.as_ref().is_some_and(of_library)
+            && page.says_empty()
+        {
+            page.items.clear();
+            page.total = 0;
+        }
         level.failure = None;
         level.retries = 0;
         let before = level.rows.total();
@@ -1161,7 +1222,7 @@ impl Browse {
 
     /// Whether the list shown has nothing yet and asks for it.
     pub fn waits(&self) -> bool {
-        self.network_up && self.status() == Status::Loading
+        self.network_up && !self.typing && self.status() == Status::Loading
     }
 
     pub fn status(&self) -> Status {
@@ -1176,6 +1237,11 @@ impl Browse {
                 Status::Empty
             };
         };
+        if let Some(search) = &level.search
+            && let Some(status) = search.status(level.failure.as_ref())
+        {
+            return status;
+        }
         match (level.rows.total(), &level.failure) {
             (Some(0), _) => Status::Empty,
             (Some(_), _) => Status::Ready,
@@ -1249,17 +1315,16 @@ impl Browse {
             opens: self.leads(item),
             acts: if self.picks {
                 self.source(item).is_some() || self.leads(item)
+            } else if item.input.is_some() {
+                self.leads(item)
             } else {
-                item.input.is_none()
-                    && (has(ActionKind::Play)
-                        || has(ActionKind::Go)
-                        || item.is_node
-                        || has(ActionKind::Do))
+                has(ActionKind::Play) || has(ActionKind::Go) || item.is_node || has(ActionKind::Do)
             },
             source: self.source(item),
             play: has(ActionKind::Play),
             add: has(ActionKind::Add),
             menu: self.menu(index).is_some(),
+            search: !self.picks && item.search().is_some(),
         })
     }
 
@@ -1277,6 +1342,7 @@ impl Browse {
             play: false,
             add: false,
             menu: false,
+            search: false,
         })
     }
 
@@ -1305,13 +1371,17 @@ fn closes(next_window: Option<&str>) -> Option<usize> {
     }
 }
 
-fn menu(command: &MenuCommand, start: u32, count: u32) -> LmsAction {
+fn menu(command: &MenuCommand, words: &Words, start: u32, count: u32) -> LmsAction {
     LmsAction::Menu {
         command: command.clone(),
-        input: None,
+        input: Some(words.clone()).filter(|w| !w.is_empty()),
         start,
         count,
     }
+}
+
+fn of_library(command: &MenuCommand) -> bool {
+    command.cmd.first().is_some_and(|c| c == "browselibrary")
 }
 
 fn first_line(text: &str) -> &str {

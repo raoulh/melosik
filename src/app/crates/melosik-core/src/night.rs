@@ -59,6 +59,8 @@ pub struct NightRules {
     pub max_percent: u8,
     /// The two levels are those of a bright and of a dark room, with the light in between.
     pub follow: bool,
+    /// The most a page is lit on a low battery.
+    pub low_battery_percent: u8,
 }
 
 impl NightRules {
@@ -176,8 +178,10 @@ pub struct Night {
     /// Since when the readings have contradicted `night`.
     opposed: Option<Duration>,
     room: Room,
-    /// The room moved the level since the screen was lit: nobody waits for that change.
+    /// The room or the battery moved the level since the screen was lit: nobody waits for that
+    /// change.
     gliding: bool,
+    battery_low: bool,
     preview: Option<(Duration, u8)>,
     touched: Option<Duration>,
     ringing: bool,
@@ -202,6 +206,7 @@ impl Night {
             opposed: None,
             room: Room::default(),
             gliding: false,
+            battery_low: false,
             preview: None,
             touched: None,
             ringing: false,
@@ -320,6 +325,11 @@ impl Night {
             self.answered = Some(at);
         }
         self.ringing = ringing;
+    }
+
+    pub fn battery(&mut self, low: bool) {
+        self.gliding |= low != self.battery_low;
+        self.battery_low = low;
     }
 
     /// The touches made before the power went off do not hold the Clock back.
@@ -448,10 +458,16 @@ impl Night {
     }
 
     /// The pages and the day Clock. Every day level goes through here: a limit on it has its
-    /// place here.
+    /// place here, under the floor that keeps a page readable.
     fn page_level(&self) -> u8 {
+        let most = if self.battery_low {
+            self.rules.low_battery_percent
+        } else {
+            FULL_PERCENT
+        };
         self.followed()
             .unwrap_or(self.rules.day())
+            .min(most)
             .max(self.rules.page_floor())
     }
 
@@ -512,6 +528,7 @@ mod tests {
         min_percent: 5,
         max_percent: 20,
         follow: false,
+        low_battery_percent: 50,
     };
     const FOLLOW: NightRules = NightRules {
         day_percent: 80,
@@ -1766,5 +1783,110 @@ mod tests {
         assert!(!sim.night.at_rest());
         sim.lux(30, 0.0);
         assert!(sim.night.asleep());
+    }
+
+    #[test]
+    fn a_low_battery_limits_the_day_level_and_keeps_a_lower_one() {
+        for (day, shown) in [(100, 50), (51, 50), (50, 50), (49, 49), (20, 20)] {
+            let rules = NightRules {
+                day_percent: day,
+                ..RULES
+            };
+            let mut sim = Sim::with(rules, NOON);
+            sim.lux(1, 80.0);
+            assert_eq!(sim.night.glow(), dim(day));
+            sim.night.battery(true);
+            assert_eq!(sim.night.glow(), dim(shown), "a level of {day}");
+            assert_eq!(sim.night.resting_level(), Some(shown));
+            sim.night.battery(false);
+            assert_eq!(sim.night.glow(), dim(day));
+        }
+    }
+
+    #[test]
+    fn the_limit_of_a_low_battery_stays_above_the_floor_of_a_page() {
+        for (limit, min, shown) in [(5, 0, PAGE_MIN_PERCENT), (5, 12, 12), (12, 5, 12)] {
+            let rules = NightRules {
+                low_battery_percent: limit,
+                min_percent: min,
+                ..RULES
+            };
+            let mut sim = Sim::with(rules, NOON);
+            sim.lux(1, 80.0);
+            sim.night.battery(true);
+            assert_eq!(sim.percent(), shown, "{limit} over {min}");
+        }
+    }
+
+    #[test]
+    fn a_low_battery_dims_a_page_in_use_by_a_fade() {
+        let mut sim = Sim::new(NOON);
+        sim.lux(1, 80.0);
+        sim.touch();
+        assert_eq!(sim.night.glow(), full(true));
+        for (low, percent) in [(true, 50), (false, FULL_PERCENT)] {
+            sim.night.battery(low);
+            sim.update();
+            assert_eq!(sim.night.glow(), dim(percent));
+        }
+        // Said again, it is no change: what comes next is still at once.
+        sim.set(|r| r.day_percent = 90);
+        sim.night.battery(false);
+        assert_eq!(
+            sim.night.glow(),
+            Some(Glow {
+                percent: 90,
+                at_once: true
+            })
+        );
+    }
+
+    #[test]
+    fn a_low_battery_changes_neither_the_night_nor_an_alarm_nor_a_preview() {
+        let mut night = Sim::asleep();
+        let before = night.night.glow();
+        night.night.battery(true);
+        night.update();
+        assert_eq!(night.night.glow(), before);
+        assert_eq!(night.night.resting_level(), Some(5));
+        night.ring(true);
+        assert_eq!(night.night.glow(), full(true));
+
+        let mut day = Sim::new(NOON);
+        day.lux(1, 80.0);
+        day.night.battery(true);
+        day.ring(true);
+        assert_eq!(day.night.glow(), full(true));
+        day.ring(false);
+        assert_eq!(day.percent(), 50);
+        day.lux(2, 80.0);
+        day.touch();
+        day.preview(Some(90));
+        assert_eq!(
+            day.night.glow(),
+            Some(Glow {
+                percent: 90,
+                at_once: true
+            })
+        );
+        day.preview(None);
+        assert_eq!(day.percent(), 50);
+    }
+
+    #[test]
+    fn a_low_battery_that_ends_gives_the_level_of_the_room_back() {
+        let mut sim = Sim::with(FOLLOW, NOON);
+        sim.lux(1, 300.0);
+        assert_eq!(sim.percent(), 80);
+        sim.night.battery(true);
+        assert_eq!(sim.percent(), 50);
+        // Darker, the room asks for less than the limit.
+        sim.lux(10, 8.0);
+        let room = sim.percent();
+        assert!((10..50).contains(&room), "{room} %");
+        sim.lux(10, 300.0);
+        assert_eq!(sim.percent(), 50);
+        sim.night.battery(false);
+        assert_eq!(sim.night.glow(), dim(80));
     }
 }

@@ -39,8 +39,8 @@ use browse_screen::Then;
 use covers::Arrived;
 use editor::{Field, REPEAT_TICK, Repeat};
 use melosik_core::{
-    CommandSink, CoverRef, IdleDelay, Lane, Language, LmsAnswer, LmsReply, NightTheme, QueueSaved,
-    ServerCommand, SettingChange, UiCommand, UiUpdate,
+    BatteryLevel, CommandSink, CoverRef, IdleDelay, Lane, Language, LmsAnswer, LmsReply,
+    NightTheme, QueueSaved, ServerCommand, SettingChange, UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
@@ -102,6 +102,8 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     keyboard_screen::show(ui, model, at);
     ui.set_language(model.language_view());
     ui.set_idle(model.idle_view());
+    ui.set_battery_level(model.battery_level_view());
+    show_battery(ui, model, wall);
     about_screen::show(ui, model);
     ui.set_night_theme(model.night_theme_view());
     show_preview(ui, model);
@@ -124,6 +126,11 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
         ui.set_ring(model.ringing_view(wall));
     }
     ui.set_ringing(ringing);
+}
+
+fn show_battery(ui: &AppWindow, model: &Model, wall: &WallClock) {
+    ui.global::<BatteryLook>().set_mark(model.battery_mark());
+    ui.set_battery_banner(model.battery_banner(wall));
 }
 
 /// What the pages say of the track.
@@ -427,6 +434,21 @@ pub fn wire_commands(
             .and_then(|i| IdleDelay::ALL.get(i));
         if let Some(delay) = delay {
             let _ = s.send(UiCommand::Setting(SettingChange::TurnOffWhenIdle(*delay)));
+        }
+    });
+    let s = sink.clone();
+    ui.on_choose_battery_level(move |row| {
+        let level = match row {
+            0 => BatteryLevel::Bar,
+            _ => BatteryLevel::Percent,
+        };
+        let _ = s.send(UiCommand::Setting(SettingChange::BatteryLevel(level)));
+    });
+    let (battery_model, weak) = (alarm_model.clone(), ui.as_weak());
+    ui.on_close_battery_banner(move || {
+        battery_model.borrow_mut().battery_banner_close();
+        if let Some(ui) = weak.upgrade() {
+            ui.set_battery_banner(Default::default());
         }
     });
     let s = sink.clone();
@@ -1341,6 +1363,7 @@ mod tests {
 
     mod about;
     mod banner;
+    mod battery;
     pub(crate) mod delete;
     mod hold;
     mod keyboard;

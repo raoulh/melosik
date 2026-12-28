@@ -261,6 +261,8 @@ State as of 2026-12-28.
   [software/system.md](software/system.md#bridge-firmware).
   An input unplugged and plugged back is heard again within about 2 s (SQ-161):
   [software/config.md](software/config.md).
+  The battery is on the screen (SQ-148, D-53): icon by tens, percent or bar, low battery banner, day
+  light capped at 50 % when it is low: [software/ui.md](software/ui.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -472,6 +474,7 @@ State as of 2026-12-28.
 - SQ-157: solder the header (`scratch/SQ-157/header.md`), then the PC protocol of
   [src/bridge/README.md](../src/bridge/README.md) and the board steps of `scratch/SQ-157/notes.md`.
 - SQ-158: the bench protocol of `scratch/SQ-158/notes.md`, before the drawer is closed for good.
+- SQ-148: the checks of `scratch/SQ-148/notes.md`, on the battery module.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -620,8 +623,8 @@ State as of 2026-12-28.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the battery on screen (SQ-148), the menu tiles (SQ-149), the pages of the light
-  (SQ-147), the search (SQ-121), the tests that fail on a loaded machine (SQ-162).
+- Code, in progress: the menu tiles (SQ-149), the pages of the light (SQ-147), the search (SQ-121),
+  the tests that fail on a loaded machine (SQ-162).
 - Code of the rounds 11 to 14, still to start: date and time, the time formats, the off view that
   turns into the Clock.
 - Code of the rounds 12 to 18: the square menu, then the wide layouts, in the order of the last

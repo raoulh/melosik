@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, mpsc};
 
 use melosik_testkit::fake::FakeGauge;
+use melosik_ui::{Lang, Model, WallClock};
 use tokio::time::{advance, sleep};
 
 use super::*;
@@ -40,6 +41,8 @@ const LOST: BatteryView = BatteryView {
     percent: None,
     low: false,
 };
+
+const LOST_WHILE_LOW: BatteryView = BatteryView { low: true, ..LOST };
 
 /// Feeds readings at an even load and returns the view after the last.
 fn feed(tracker: &mut Tracker, percents: &[u8], current_ma: Option<i32>) -> BatteryView {
@@ -372,6 +375,83 @@ mod low {
         assert_eq!(feed(&mut tracker, &[15; 3], Some(-178)), on_battery(15));
         assert!(feed(&mut tracker, &[15], Some(-178)).low);
     }
+
+    /// Low, then silent for longer than it takes to count as lost.
+    fn low_then_lost() -> Tracker {
+        let (mut tracker, was) = low(&[15; WINDOW], Some(-178));
+        assert!(was);
+        for _ in 0..LOST_AFTER + 2 {
+            tracker.failed();
+        }
+        tracker
+    }
+
+    #[test]
+    fn a_lost_gauge_does_not_end_it_nor_do_its_first_readings() {
+        let mut tracker = low_then_lost();
+        assert_eq!(tracker.view(), Some(LOST_WHILE_LOW));
+        for _ in 0..WINDOW {
+            let seen = feed(&mut tracker, &[15], Some(-178));
+            assert_eq!(seen, view(BatteryState::OnBattery, Some(15), true));
+        }
+    }
+
+    #[test]
+    fn after_a_lost_gauge_only_a_measure_ends_it() {
+        let mut tracker = low_then_lost();
+        let risen = view(BatteryState::OnBattery, Some(24), true);
+        assert_eq!(feed(&mut tracker, &[24; 2], Some(-178)), risen);
+        assert_eq!(feed(&mut tracker, &[24], Some(-178)), on_battery(24));
+
+        for (current, state) in [(0, BatteryState::Mains), (1600, BatteryState::Charging)] {
+            let mut tracker = low_then_lost();
+            let seen = feed(&mut tracker, &[15], Some(current));
+            assert_eq!(seen, view(state, None, false));
+        }
+    }
+
+    #[test]
+    fn a_gauge_that_stops_giving_the_current_does_not_end_it() {
+        let (mut tracker, _) = low(&[15; WINDOW], Some(-178));
+        for (current, state) in [
+            (None, BatteryState::Unknown),
+            (Some(-178), BatteryState::OnBattery),
+        ] {
+            let seen = feed(&mut tracker, &[15; 2], current);
+            assert_eq!(seen, view(state, Some(15), true));
+        }
+    }
+
+    #[test]
+    fn a_banner_closed_stays_closed_when_the_gauge_is_lost_and_back() {
+        let wall = WallClock {
+            weekday: 0,
+            day: 30,
+            month: 11,
+            hour: 6,
+            minute: 42,
+        };
+        let at = Duration::from_secs(1);
+        let mut model = Model::new(Lang::En, "lms");
+        let mut open = |tracker: &Tracker, close: bool| {
+            model.apply(&UiUpdate::Battery(tracker.view()), at);
+            let open = model.battery_banner(&wall).open;
+            if close {
+                model.battery_banner_close();
+            }
+            open
+        };
+        let (mut tracker, _) = low(&[15; WINDOW], Some(-178));
+        assert!(open(&tracker, true));
+        for _ in 0..LOST_AFTER {
+            tracker.failed();
+            assert!(!open(&tracker, false));
+        }
+        for _ in 0..WINDOW {
+            feed(&mut tracker, &[15], Some(-178));
+            assert!(!open(&tracker, false));
+        }
+    }
 }
 
 #[test]
@@ -394,8 +474,8 @@ fn a_gauge_is_lost_after_three_failures_in_a_row() {
     for _ in 0..4 {
         tracker.failed();
     }
-    assert_eq!(tracker.view(), Some(LOST));
-    assert_eq!(feed(&mut tracker, &[50], Some(-178)), on_battery(50));
+    assert_eq!(tracker.view(), Some(LOST_WHILE_LOW));
+    assert_eq!(feed(&mut tracker, &[50; 3], Some(-178)), on_battery(50));
 }
 
 /// The clock of the tests below is paused: readings fall on multiples of the period, and the

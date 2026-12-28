@@ -1900,6 +1900,8 @@ due within 24 hours, "Plug in the device" otherwise.
 - On the Clock it stays as long as the battery is low.
 - On the other pages and the menu (`BatteryPageBanner`) a touch closes it until the battery is no
   longer low. Until then it covers the bottom of the page.
+- While a low battery does not respond, the screen says only that, without the banner. The light
+  stays down, and a banner closed before stays closed when the gauge answers again.
 - It does not show over a ringing alarm, the keyboard, a question, the night theme preview or the
   night Clock. The off view shows it by day only: at night it would light the room.
 - On the off view it takes no touch of its own: a touch there turns the player on, as anywhere else.

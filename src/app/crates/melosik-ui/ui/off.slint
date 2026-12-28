@@ -18,7 +18,7 @@ export struct OffData {
     banner-sub: string,
 }
 
-// The player is off. No key and no other word: a touch only turns it on.
+// The player is off. No key, and no word but those of the battery: a touch only turns it on.
 export component OffClock inherits Rectangle {
     in property <OffData> data;
     callback touched;

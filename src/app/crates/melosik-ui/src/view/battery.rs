@@ -33,6 +33,14 @@ impl Model {
         self.battery.is_some_and(|battery| battery.low)
     }
 
+    /// A low battery that stops responding gives its place to the words that say so.
+    fn battery_low_shown(&self) -> bool {
+        self.battery_low()
+            && self
+                .battery
+                .is_some_and(|battery| battery.state != BatteryState::NotResponding)
+    }
+
     pub fn battery_mark(&self) -> BatteryMark {
         let Some(battery) = self.battery else {
             return BatteryMark::None;
@@ -88,7 +96,7 @@ impl Model {
 
     /// The low banner takes the place of any other one.
     pub(super) fn battery_on_clock(&self, data: &mut ClockData, wall: &WallClock) {
-        if self.battery_low() {
+        if self.battery_low_shown() {
             let (title, sub) = self.battery_words(wall);
             data.banner = true;
             data.banner_title = title.into();
@@ -117,7 +125,7 @@ impl Model {
     }
 
     fn battery_banner_if(&self, wanted: bool, wall: &WallClock) -> BatteryBanner {
-        if !wanted || !self.battery_low() {
+        if !wanted || !self.battery_low_shown() {
             return BatteryBanner::default();
         }
         let (title, sub) = self.battery_words(wall);
@@ -418,6 +426,30 @@ mod tests {
             tell(&mut model, LOW);
             assert!(model.battery_banner(&WALL).open);
             model.battery_banner_close();
+        }
+    }
+
+    #[test]
+    fn a_gauge_lost_while_low_says_so_and_leaves_the_banner_as_it_was() {
+        let lost = BatteryView {
+            low: true,
+            ..SILENT
+        };
+        for closed in [false, true] {
+            let mut model = bar(LOW);
+            if closed {
+                model.battery_banner_close();
+            }
+            tell(&mut model, lost);
+            let clock = model.clock_view(&WALL, T);
+            assert!(!clock.banner);
+            assert_eq!(clock.battery.text, "Battery not responding");
+            assert_eq!(line(&model), (BatteryMark::Unknown, String::new()));
+            assert!(!model.battery_banner(&WALL).open);
+            assert!(!model.off_view(&WALL).banner);
+            tell(&mut model, LOW);
+            assert_eq!(model.battery_banner(&WALL).open, !closed);
+            assert!(model.clock_view(&WALL, T).banner);
         }
     }
 

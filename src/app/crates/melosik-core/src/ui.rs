@@ -46,7 +46,7 @@ pub enum BatteryLevel {
     /// Three segments.
     #[default]
     Bar,
-    /// The segments, and the percent on the day Clock.
+    /// The segments, and the percent wherever the battery has words.
     Percent,
 }
 
@@ -155,6 +155,7 @@ pub struct BatteryView {
     /// Charge left. `None` while the charger is there: it raises the voltage the charge is
     /// read from.
     pub percent: Option<u8>,
+    /// Stays true while a battery that was low does not respond.
     pub low: bool,
 }
 

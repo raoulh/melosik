@@ -703,9 +703,13 @@ What the screen makes of it: [ui.md](ui.md#battery).
   current at every reading, and the percent and `low` must still follow the battery. A change of
   state empties the mean and starts that count again.
 - `low` is only judged when there is a percent, from three readings on: it starts at or below
-  `low_percent` and ends more than 3 points above it, or when the state changes. The mean is
+  `low_percent` and ends more than 3 points above it, or on `Mains` or `Charging`. The mean is
   then taken without the reading most in favour of the change, so one bad reading never moves
   `low`.
+- A lost gauge does not end `low`: it says nothing of the charge, and the light would go up and
+  down with a bad contact. `low` then stays true in `NotResponding`, and in `OnBattery` or
+  `Unknown` after it, until three readings can judge it again. The same goes for a gauge which
+  stops or starts giving a current.
 - A failed reading drops the gauge, and the next period looks for its device again: a driver
   bound after the start is picked up without a restart. One or two failures in a row change
   nothing.

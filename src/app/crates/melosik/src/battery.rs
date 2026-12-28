@@ -23,7 +23,7 @@ pub const STABLE_MA: i32 = 150;
 pub const LEFT_OUT_MAX: u32 = 2;
 /// A full battery kept on the charger still takes a small current.
 pub const CHARGING_MA: i32 = 50;
-/// Readings the mean must hold before the battery can be low.
+/// Readings the mean must hold before `low` can start or end.
 pub const LOW_READINGS: usize = 3;
 /// Percent above the low bound that ends it, so that it does not come and go around the bound.
 pub const LOW_MARGIN: u8 = 3;
@@ -145,6 +145,7 @@ impl Tracker {
     }
 
     /// A new state starts from nothing: the voltage of the previous one is not comparable.
+    /// Except for `low`, which only a charger or a measure ends: silence says nothing of the charge.
     fn enter(&mut self, state: BatteryState) {
         if self.view.is_some_and(|v| v.state == state) {
             return;
@@ -152,10 +153,11 @@ impl Tracker {
         self.percents.clear();
         self.last_ma = None;
         self.left_out = 0;
+        let powered = matches!(state, BatteryState::Mains | BatteryState::Charging);
         self.view = Some(BatteryView {
             state,
             percent: None,
-            low: false,
+            low: !powered && self.view.is_some_and(|v| v.low),
         });
     }
 
@@ -180,7 +182,7 @@ impl Tracker {
     /// never makes it, even without a current to leave it out by.
     fn low(&self, was_low: bool) -> bool {
         if self.percents.len() < LOW_READINGS {
-            return false;
+            return was_low;
         }
         if was_low {
             let highest = self.percents.iter().max().copied();

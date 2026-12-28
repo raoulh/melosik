@@ -4,12 +4,13 @@ use std::sync::{Mutex, mpsc as sync_mpsc};
 
 use jiff::civil::date;
 use jiff::tz::TimeZone;
-use melosik_core::{BatteryState, NightNow, NightSource, RingSound};
+use melosik_core::{BatteryReading, BatteryState, NightNow, NightSource, PowerSource, RingSound};
 use melosik_testkit::fake::FakeBacklight;
 use tokio::task::{JoinHandle, yield_now};
 use tokio::time::{advance, sleep};
 
 use super::*;
+use crate::battery::Tracker;
 use crate::tests::{config, logged};
 
 const S: fn(u64) -> Duration = Duration::from_secs;
@@ -940,6 +941,45 @@ async fn a_low_battery_dims_the_page_by_steps_until_it_is_over() {
     bed.low_battery(false);
     bed.lit(3, 200.0).await;
     assert_eq!(light.level().unwrap(), 100);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_gauge_lost_on_a_low_battery_neither_moves_the_light_nor_the_level_kept() {
+    let light = FakeBacklight::new(100).at(100);
+    let bed = Bed::new(at(12, 1, 12, 0), Some(Box::new(light.clone())));
+    bed.choose(|r| r.low_battery_percent = 50);
+    bed.lit(6, 200.0).await;
+    let low = BatteryReading {
+        voltage_mv: 9_600,
+        current_ma: Some(-178),
+        source: PowerSource::Battery,
+        percent: 15,
+    };
+    let mut gauge = Tracker::new(20);
+    for _ in 0..3 {
+        gauge.answered(&low);
+    }
+    bed.battery.send_replace(gauge.view());
+    bed.lit(3, 200.0).await;
+    assert_eq!(light.level().unwrap(), 50);
+    let (moves, kept) = (light.levels(), bed.kept());
+    assert_eq!(kept, [100]);
+
+    for _ in 0..3 {
+        gauge.failed();
+    }
+    assert_eq!(gauge.view().unwrap().state, BatteryState::NotResponding);
+    bed.battery.send_replace(gauge.view());
+    bed.lit(30, 200.0).await;
+    assert_eq!(light.levels(), moves, "lost");
+    assert_eq!(bed.kept(), kept, "lost");
+    for _ in 0..3 {
+        gauge.answered(&low);
+        bed.battery.send_replace(gauge.view());
+        bed.lit(10, 200.0).await;
+        assert_eq!(light.levels(), moves, "back");
+    }
+    assert_eq!(bed.kept(), kept, "back");
 }
 
 #[tokio::test(start_paused = true)]

@@ -64,7 +64,7 @@ impl Screen {
     }
 
     /// The columns and the rows, in the canvas, of all that `change` moves on the screen.
-    fn moved(&self, change: impl Fn(&AppWindow)) -> Option<(Range<f32>, Range<f32>)> {
+    pub(super) fn moved(&self, change: impl Fn(&AppWindow)) -> Option<(Range<f32>, Range<f32>)> {
         let before = self.rest();
         change(&self.ui);
         let after = self.rest();
@@ -83,7 +83,7 @@ impl Screen {
 }
 
 /// Whether `inner` lies in `outer`, the edge of a letter being shared by two pixels.
-fn holds(outer: &Range<f32>, inner: &Range<f32>) -> bool {
+pub(super) fn holds(outer: &Range<f32>, inner: &Range<f32>) -> bool {
     outer.start - 2.0 <= inner.start && inner.end <= outer.end + 2.0
 }
 

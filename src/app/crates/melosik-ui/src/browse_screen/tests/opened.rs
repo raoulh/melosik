@@ -5,9 +5,20 @@ use melosik_core::{ConnectionState, Durations, Lane, Language, OpenedKind, Setti
 use super::*;
 use crate::{ListAct, ListHead};
 
-/// SPEC heights at 720×720: the header and the row of keys over the first line.
+/// SPEC heights in the square: the header and the row of keys over the first line.
 const COVERED: f32 = 278.0;
 const LIST_TOP: f32 = 96.0;
+
+impl Sized {
+    /// Where the list starts, and how much of it scrolls over the first line.
+    fn list_top(&self) -> (f32, f32) {
+        if self.beside() {
+            (self.rows_top(), 0.0)
+        } else {
+            (LIST_TOP, COVERED)
+        }
+    }
+}
 
 fn cover() -> CoverRef {
     CoverRef::Artwork("head".into())
@@ -363,21 +374,22 @@ fn a_tap_opens_the_row_drawn_under_it() {
             let at = format!("{width}x{height} grid {grid}");
             let screen = Sized::new(width, height);
             screen.album(300, grid);
-            let (pitch, line) = (screen.pitch(grid), if grid { 3 } else { 1 });
+            let (pitch, line) = (screen.pitch(grid), screen.per_line(grid));
+            let (top, covered) = screen.list_top();
             let mut above = 0.0;
             // Whole, half scrolled, scrolled away with a third of the first line.
-            for to in [0.0, COVERED / 2.0, COVERED - 40.0, COVERED + 0.3 * pitch] {
+            for to in [0.0, covered / 2.0, covered * 0.86, covered + 0.3 * pitch] {
                 screen.scroll(to - above);
                 above = to;
-                let first = LIST_TOP + COVERED - above;
+                let first = top + covered - above;
                 for i in 0..2_u8 {
                     let y = first + (0.5 + f32::from(i)) * pitch;
                     // Under the header of the page.
-                    if y < LIST_TOP {
+                    if y < top {
                         continue;
                     }
                     if y < 700.0 {
-                        let hit = screen.station_at(LEFT, y);
+                        let hit = screen.station_at(screen.x_of(0, grid), y);
                         assert_eq!(hit, Some(u32::from(i) * line), "{at}, {to} up");
                     }
                 }
@@ -398,22 +410,25 @@ fn a_tap_opens_the_row_drawn_under_it() {
 #[test]
 fn the_pages_asked_are_those_of_the_rows_in_view() {
     for (width, height) in SIZES {
-        for (grid, per_line, line) in [(false, 1, 98.3), (true, 3, 32.3)] {
+        for grid in [false, true] {
             let at = format!("{width}x{height} grid {grid}");
             let screen = Sized::new(width, height);
             screen.album(1000, grid);
+            let per_line = screen.per_line(grid);
+            let line = (99 / per_line) as f32 - 0.7;
+            let (top, covered) = screen.list_top();
             let (sent, pitch) = (screen.sent(), screen.pitch(grid));
             // The second page is asked half a page ahead of the last row in view.
             let in_view = screen.rig.screen.borrow().visible.1;
             let ahead = (MENU_PAGE / 2 - in_view).div_ceil(per_line) as f32;
-            screen.scroll(COVERED + (ahead - 0.5) * pitch);
+            screen.scroll(covered + (ahead - 0.5) * pitch);
             assert_eq!(screen.starts(sent), [] as [u32; 0], "{at}");
             screen.scroll(pitch);
             assert_eq!(screen.starts(sent), [100], "{at}");
             screen.scroll((line - ahead - 0.5) * pitch);
             let list = |start| tracks(start, 1000);
             screen.serve_opened(&row(OpenedKind::Album, true), &list);
-            let hit = screen.station_at(LEFT, LIST_TOP + 0.8 * screen.pitch(grid));
+            let hit = screen.station_at(screen.x_of(99, grid), top + 0.8 * pitch);
             assert_eq!(hit, Some(99), "{at}");
         }
     }
@@ -425,16 +440,20 @@ fn back_puts_the_header_and_the_rows_where_they_were() {
     let list = |start| folders(start, 400);
     for (width, height) in SIZES {
         for grid in [false, true] {
-            for lines in [0.2, 50.3] {
+            for lines in [0.5, 50.3] {
                 let at = format!("{width}x{height} grid {grid} {lines} lines");
                 let screen = Sized::new(width, height);
                 screen.open_list(&folder, grid, &list);
                 let depth = screen.depth();
-                screen
-                    .scroll(190.0 * f32::from(u8::from(lines > 1.0)) + lines * screen.pitch(grid));
+                let header = if lines > 1.0 && !screen.beside() {
+                    190.0
+                } else {
+                    0.0
+                };
+                screen.scroll(header + lines * screen.pitch(grid));
                 screen.serve_opened(&folder, &list);
                 let (left, title) = (screen.above_banner(), screen.title());
-                screen.tap(LEFT, 500.0);
+                screen.tap(screen.x_of(0, grid), 500.0);
                 assert_eq!(screen.depth(), depth + 1, "{at}");
                 assert!(!head(&screen.rig).shown, "{at}");
                 assert!(screen.above_banner() != left, "{at}");
@@ -455,6 +474,11 @@ fn the_name_goes_in_the_header_of_the_page_once_off_screen() {
         let screen = Sized::new(width, height);
         screen.album(30, false);
         let word = screen.title();
+        if screen.beside() {
+            screen.scroll(1000.0);
+            assert!(screen.title() == word, "the name is still beside, {at}");
+            continue;
+        }
         screen.scroll(NAME_END - 4.0);
         assert!(screen.title() == word, "too early, {at}");
         screen.scroll(-1000.0);
@@ -557,8 +581,6 @@ fn a_full_queue_shows_the_list_without_how_long_it_plays() {
 
 #[test]
 fn nothing_moves_when_it_says_how_long_it_plays() {
-    // The line of the number of tracks, beside a cover.
-    const COUNT: std::ops::Range<f32> = 200.0..240.0;
     for (width, height) in SIZES {
         let at = format!("{width}x{height}");
         let screen = Sized::new(width, height);
@@ -567,14 +589,21 @@ fn nothing_moves_when_it_says_how_long_it_plays() {
         let last = timings(&screen.rig).pop().unwrap();
         screen.rig.reply(&last, minutes(30, 30));
         let after = screen.draw();
-        let (from, to) = (screen.at(0.0, COUNT.start).y, screen.at(0.0, COUNT.end).y);
+        // The line of the number of tracks, beside a cover or under it.
+        let (from, to, right) = if screen.beside() {
+            (556.0, 592.0, 324.0 - margin(screen.size))
+        } else {
+            (200.0, 240.0, 720.0 + margin(screen.size))
+        };
+        let (from, end) = (screen.at(0.0, from).y, screen.at(right, to));
         let mut changed = 0;
         for y in 0..height {
             for x in 0..width {
                 if before.pixel(x, y) != after.pixel(x, y) {
                     changed += 1;
-                    let y = y as f32;
-                    assert!(y >= from.floor() && y <= to.ceil(), "{at}, {x} {y}");
+                    let (x, y) = (x as f32, y as f32);
+                    let inside = y >= from.floor() && y <= end.y.ceil() && x <= end.x.ceil();
+                    assert!(inside, "{at}, {x} {y}");
                 }
             }
         }

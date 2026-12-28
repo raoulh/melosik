@@ -12,7 +12,7 @@ import {
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import {
-    BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState, ListAct, ListHead, SearchIconKind, SearchRow,
+    BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState, ListAct, ListHead, ListPlace, SearchIconKind, SearchRow,
 } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
@@ -438,15 +438,15 @@ export component AppWindow inherits Window {
     in property <[BrowseRow]> browse-rows;
     in property <[SearchRow]> browse-searches;
     in property <int> browse-first;
-    // Height above the view when a row was last tapped.
-    out property <length> browse-above;
+    // The place of the list when a row was last tapped.
+    out property <ListPlace> browse-place;
     // "Pick a source", over the alarm editor and gone with it.
     in-out property <bool> picking;
     in property <BrowseData> pick-data;
     in property <[BrowseHome]> pick-home;
     in property <[BrowseRow]> pick-rows;
     in property <int> pick-first;
-    out property <length> pick-above;
+    out property <ListPlace> pick-place;
     property <bool> picker-on: root.picking && root.editor.open;
     changed picker-on => { root.picker-shown(root.picker-on); }
     callback open-source;
@@ -886,19 +886,19 @@ export component AppWindow inherits Window {
                 retry => { root.browse-retry(); }
                 open-home(i) => { root.browse-open-home(i); }
                 open(i) => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-open(i);
                 }
                 item-menu(i) => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-item-menu(i);
                 }
                 open-field => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-field();
                 }
                 open-search(i) => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-open-search(i);
                 }
                 whole(act) => { root.browse-whole(act); }
@@ -1317,7 +1317,7 @@ export component AppWindow inherits Window {
                 retry => { root.pick-retry(); }
                 open-home(i) => { root.pick-open-home(i); }
                 open(i) => {
-                    root.pick-above = self.above;
+                    root.pick-place = self.place;
                     root.pick-open(i);
                 }
                 scrolled(first, count) => { root.pick-scrolled(first, count); }

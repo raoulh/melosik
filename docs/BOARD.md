@@ -107,7 +107,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-179](tasks/SQ-179.md) | The knob: direction and steps per detent set by the config | in progress | — | implementer-light | reviewer | 🔨 | the encoder fitted turns the wrong way and counts double |
+| [SQ-179](tasks/SQ-179.md) | The knob: direction and steps per detent set by the config | merged (PR #144) | — | implementer-light | reviewer | ⏸ | human: with the next board image, the steps of `scratch/SQ-179/notes.md` |
 | [SQ-171](tasks/SQ-171.md) | A track that LMS cannot open is told on the screen | merged (PR #143) | — | implementer | reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-171/notes.md` on the board, eleven steps, with a deleted file in a queue |
 | [SQ-150](tasks/SQ-150.md) | 24 h or 12 h, and four ways to write the date | merged (PR #142) | — | implementer | reviewer, ui-reviewer | ⏸ | human: the short protocol of `scratch/SQ-150/notes.md` on the board |
 | [SQ-173](tasks/SQ-173.md) | The board follows its cable and keeps its last logs | merged (PR #141) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-173/notes.md` on the board, from the serial console |
@@ -122,7 +122,7 @@ task file goes to `archive/tasks/`.
 | [SQ-156](tasks/SQ-156.md) | Rear cap: a rounded edge that prints flat, without supports | merged (PR #121) | — | hw-designer | hw-reviewer | ⏸ | human: judge `scratch/SQ-156/capot-avant-apres.png`, print `scratch/SQ-111/print-1/4-capot-arriere-v2.3mf` flat without supports, look at the edge and at the joint |
 | [SQ-154](tasks/SQ-154.md) | The bridge drives no line into an amp that has no supply | merged (PR #118) | - | implementer | embedded-reviewer, reviewer | ⏸ | human: bench protocol "Supplies in any order" of `src/bridge/README.md`, with the amp (`scratch/SQ-154/notes.md`) |
 | [SQ-118](tasks/SQ-118.md) | The drawer, from the measurements of its parts | merged (PR #115) | SQ-116 | hw-designer | hw-reviewer | ⏸ | human: buy the M2.5 screws, dry fit then assembly (`scratch/SQ-118/montage-tiroir.md`); depth of the passive radiator |
-| [SQ-157](tasks/SQ-157.md) | Buttons and encoder on the RP2040 bridge | merged (PR #123) | SQ-154 | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: tell the reference of the encoder, solder the header (`scratch/SQ-157/header.md`), then the PC protocol and the board protocol (`scratch/SQ-157/notes.md`) |
+| [SQ-157](tasks/SQ-157.md) | Buttons and encoder on the RP2040 bridge | merged (PR #123) | SQ-154 | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: solder the snooze and standby keys (the encoder and its push switch are checked on a PC), then the PC protocol and the board protocol (`scratch/SQ-157/notes.md`) |
 | [SQ-144](tasks/SQ-144.md) | The off view, the power key of the menu and the delay in Settings | merged (PR #120) | SQ-143, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: off view at night and the delay (`scratch/SQ-144/notes.md`); by day and the key: seen on 2026-12-28 |
 | [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #120) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
@@ -1107,7 +1107,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (`every_scene_at_480x480` would run another size after a reorder of `SIZES`, green): give the
   width and the height to the macro (`melosik-ui/src/lib.rs`).
 - Buttons and encoder on the bridge, left out of SQ-157:
-  - an encoder with 24 pulses gives two steps per detent: `STEPS_PER_DETENT` to change;
   - snooze contacts are rated for 1 mA at least, the pull-ups give 41 to 66 uA: judge on the bench;
   - to measure at the first assembly: housing of the lead, height of the header, insulation of the
     wires, room for the fingers under the bridge.
@@ -1208,6 +1207,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   No test covers the line written to the log; `controller.rs` posts the error before the status read
   in the same wake.
 - Alarms: a banner at the bottom covers the key that adds an alarm almost entirely.
+- Knob, left out of SQ-179: the bridge samples its contacts every millisecond and misses a step
+  when both changed in between; its status line does not show their raw levels. The exact reference
+  of the encoder fitted is still to be told.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

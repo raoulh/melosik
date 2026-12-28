@@ -96,7 +96,11 @@ const PRESSED: &[(&str, &str, Finger)] = &[
         "browse-albums-grid",
         held(126.0, 207.0),
     ),
-    ("pressed-dots", "browse-albums-list", held(672.0, 250.0)),
+    (
+        "pressed-dots",
+        "browse-albums-list",
+        held_wide((672.0, 250.0), (-48.0, 250.0)),
+    ),
     ("pressed-sheet-key", "album-menu", held(360.0, 540.0)),
     ("pressed-sheet-row", "album-menu", held(360.0, 668.0)),
     ("pressed-sheet-close", "album-menu", held(660.0, 412.0)),
@@ -202,7 +206,11 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-queue-mode", "queue", held(188.0, 144.0)),
     ("pressed-queue-mode-on", "queue-modes", held(188.0, 144.0)),
     ("pressed-play-all", "opened-album", held(300.0, 316.0)),
-    ("pressed-list-key", "opened-album", held(562.0, 316.0)),
+    (
+        "pressed-list-key",
+        "opened-album",
+        held_wide((562.0, 316.0), (562.0, 316.0)),
+    ),
 ];
 
 /// Their places follow the rows of the page.

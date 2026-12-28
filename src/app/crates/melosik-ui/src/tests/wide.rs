@@ -2,13 +2,15 @@
 //! the window that turns from one shape to the other.
 
 use super::date_time::width;
+use super::delete::finger;
 use super::slide::slide_time;
 use super::*;
 use crate::scenes::date_time::by_hand;
 use melosik_core::{RingSound, Ringing};
 use slint::Rgb8Pixel;
 
-const WIDE: [(u32, u32); 3] = [(1280, 720), (1024, 600), (800, 480)];
+/// The third is one of `SIZES`.
+pub(crate) const WIDE: [(u32, u32); 3] = [WIDE_SIZES[0], WIDE_SIZES[1], (800, 480)];
 const MENU: (f32, f32) = (60.0, 44.0);
 /// Of Now Playing, in its square.
 const PLAY: (f32, f32) = (360.0, 620.0);
@@ -46,9 +48,9 @@ const PAGES: [Page; 27] = [
     Page::SetClock,
 ];
 
-struct Screen {
-    ui: AppWindow,
-    sink: Rc<Sink>,
+pub(super) struct Screen {
+    pub(super) ui: AppWindow,
+    pub(super) sink: Rc<Sink>,
     size: (u32, u32),
 }
 
@@ -57,6 +59,8 @@ impl Screen {
         let ui = offscreen_window().unwrap();
         show_scene(&ui, &scene, size.0, size.1).unwrap();
         assert!(ui.get_wide(), "{size:?}");
+        // The page of the scene is told as a change once: wired, it would open that page anew.
+        render_capture(&ui, size.0, size.1).unwrap();
         let sink = Rc::new(Sink::default());
         let at = scene.at;
         let model = Rc::new(RefCell::new(scene.model));
@@ -66,16 +70,16 @@ impl Screen {
         screen
     }
 
-    fn named(name: &str, size: (u32, u32)) -> Self {
+    pub(super) fn named(name: &str, size: (u32, u32)) -> Self {
         Self::on(scene_named(name), size)
     }
 
-    fn unit(&self) -> f32 {
+    pub(super) fn unit(&self) -> f32 {
         self.size.1 as f32 / 720.0
     }
 
     /// Width of the window, its height being 720.
-    fn width(&self) -> f32 {
+    pub(super) fn width(&self) -> f32 {
         self.size.0 as f32 / self.unit()
     }
 
@@ -84,18 +88,18 @@ impl Screen {
     }
 
     /// A tap in the canvas of the wide layout.
-    fn tap(&self, (x, y): (f32, f32)) {
+    pub(super) fn tap(&self, (x, y): (f32, f32)) {
         tap(&self.ui, x * self.unit(), y * self.unit());
         self.ui.invoke_end_slide();
         self.rest();
     }
 
     /// A tap in the centered square, at scale 1.
-    fn tap_in_square(&self, (x, y): (f32, f32)) {
+    pub(super) fn tap_in_square(&self, (x, y): (f32, f32)) {
         self.tap((self.margin() + x, y));
     }
 
-    fn rest(&self) -> Vec<Rgb8Pixel> {
+    pub(super) fn rest(&self) -> Vec<Rgb8Pixel> {
         let (w, h) = self.size;
         render_capture(&self.ui, w, h).unwrap().pixels
     }
@@ -105,7 +109,29 @@ impl Screen {
         render::render_after(&self.ui, w, h, by).unwrap().pixels
     }
 
-    fn found(&self) -> (Page, bool, usize) {
+    /// Taps all over both margins of the square; tells how many.
+    pub(super) fn tap_beside(&self) -> usize {
+        let mut taps = 0;
+        for x in [4.0, 60.0, self.margin() - 4.0] {
+            for y in (4..720).step_by(89) {
+                self.tap((x, y as f32));
+                self.tap((self.width() - x, y as f32));
+                taps += 2;
+            }
+        }
+        taps
+    }
+
+    /// The pixels of `shot` in both margins of the square.
+    fn beside(&self, shot: &[Rgb8Pixel]) -> Vec<Rgb8Pixel> {
+        let (w, h) = self.size;
+        let margin = ((w - h) / 2) as usize;
+        shot.chunks(w as usize)
+            .flat_map(|row| [&row[..margin], &row[row.len() - margin..]].concat())
+            .collect()
+    }
+
+    pub(super) fn found(&self) -> (Page, bool, usize) {
         let sent = self.sink.sent.borrow().len();
         (self.ui.get_page(), self.ui.get_menu_open(), sent)
     }
@@ -190,18 +216,13 @@ impl Screen {
 }
 
 #[test]
-fn every_page_in_its_square_slides_beside_the_wide_clock() {
+fn every_page_slides_beside_the_wide_clock() {
     let mut scene = scene_named("clock-day");
     // Without it the pages of the clock give way to Settings.
     let clock = UiUpdate::Clock(Some(by_hand()));
     scene.model.apply(&clock, scene.at);
     let screen = Screen::on(scene, (800, 480));
-    let square: Vec<_> = PAGES
-        .into_iter()
-        .filter(|page| !screen.ui.invoke_has_wide(*page))
-        .collect();
-    assert!(!square.contains(&Page::Clock));
-    for page in square {
+    for page in PAGES.into_iter().filter(|page| *page != Page::Clock) {
         screen.there_and_back(page);
     }
 }
@@ -211,7 +232,9 @@ fn a_page_slides_by_the_width_of_the_window_at_every_wide_size() {
     for size in WIDE {
         Screen::named("clock-day", size).there_and_back(Page::Settings);
         // Both in their square.
-        Screen::named("now-playing", size).there_and_back(Page::Queue);
+        Screen::named("now-playing", size).there_and_back(Page::Settings);
+        // Both over the whole width.
+        Screen::named("clock-day", size).there_and_back(Page::Alarms);
     }
 }
 
@@ -460,7 +483,6 @@ fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
     for size in WIDE {
         for (name, page, menu) in [
             ("now-playing", Page::NowPlaying, false),
-            ("queue", Page::Queue, false),
             ("settings", Page::Settings, false),
             ("menu", Page::NowPlaying, true),
             // Over the wide Clock, whose cards reach into the margin.
@@ -471,12 +493,7 @@ fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
             let shown = screen.rest();
             let (page_at, _, _) = screen.found();
             assert!(menu || page_at == page, "{name}");
-            for x in [4.0, 60.0, screen.margin() - 4.0] {
-                for y in (4..720).step_by(89) {
-                    screen.tap((x, y as f32));
-                    screen.tap((screen.width() - x, y as f32));
-                }
-            }
+            screen.tap_beside();
             assert_eq!(screen.found(), (page_at, menu, 0), "{name} {size:?}");
             assert!(screen.rest() == shown, "{name} {size:?}");
         }
@@ -582,6 +599,65 @@ fn an_alarm_takes_the_whole_wide_screen_at_once_whatever_is_open() {
 }
 
 #[test]
+fn a_tap_beside_a_dialog_reaches_nothing_and_the_page_stays_in_sight() {
+    for size in WIDE {
+        let screen = Screen::named("alarms-six", size);
+        let list = screen.beside(&screen.rest());
+        let row = 150.0 + 104.0;
+        let from = (screen.width() - 224.0, row);
+        let points = [from, (from.0 - 200.0, row)];
+        let points = points.map(|(x, y)| (x * screen.unit(), y * screen.unit()));
+        finger(&screen.ui, 16, &points);
+        screen.rest();
+        screen.tap((screen.width() - 88.0, row));
+        assert!(screen.ui.get_confirm().open, "{size:?}");
+        let shown = screen.rest();
+        let veiled = screen.beside(&shown);
+        let darker = |of: fn(&Rgb8Pixel) -> u8| {
+            let brightest = |shot: &[Rgb8Pixel]| shot.iter().map(of).max().unwrap();
+            brightest(&veiled) < brightest(&list)
+        };
+        assert!(darker(|p| p.r) && darker(|p| p.g), "{size:?}: no veil");
+        let ground = veiled[0];
+        let drawn = veiled.iter().filter(|p| **p != ground).count();
+        assert!(drawn > veiled.len() / 100, "{size:?}: {drawn}");
+
+        let before = screen.found();
+        assert!(screen.tap_beside() > 0);
+        assert!(screen.ui.get_confirm().open, "{size:?}");
+        assert!(!screen.ui.get_editor().open, "{size:?}");
+        assert_eq!(screen.found(), before, "{size:?}");
+        assert!(screen.rest() == shown, "{size:?}");
+    }
+}
+
+#[test]
+fn a_full_page_question_takes_the_whole_window() {
+    for size in WIDE {
+        // Over a page in its wide form, then over one in its square.
+        for name in ["queue-clear", "playlist-replace"] {
+            let screen = Screen::named(name, size);
+            let open =
+                || screen.ui.get_queue_confirm().open || screen.ui.get_playlist_confirm().open;
+            assert!(open(), "{name} {size:?}");
+            let shown = screen.rest();
+            let ground = screen.ui.global::<Theme>().get_card_solid().to_argb_u8();
+            let ground = Rgb8Pixel::new(ground.red, ground.green, ground.blue);
+            let beside = screen.beside(&shown);
+            assert!(beside.iter().all(|p| *p == ground), "{name} {size:?}");
+            let (w, h) = (size.0 as usize, size.1 as usize);
+            assert_eq!(shown[w * (h / 20) + w / 2], ground, "{name} {size:?}");
+
+            let before = screen.found();
+            screen.tap_beside();
+            assert!(open(), "{name} {size:?}");
+            assert_eq!(screen.found(), before, "{name} {size:?}");
+            assert!(screen.rest() == shown, "{name} {size:?}");
+        }
+    }
+}
+
+#[test]
 fn a_page_in_its_square_answers_where_it_is_drawn() {
     for size in WIDE {
         let screen = Screen::named("now-playing", size);
@@ -622,11 +698,39 @@ fn the_window_changes_shape_and_back() {
         ((800, 480), Layout::Wide),
         ((720, 720), Layout::Square),
     ];
-    for name in ["clock-day", "now-playing"] {
+    for name in [
+        "clock-day",
+        "now-playing",
+        "queue-long",
+        "browse-albums-list",
+        "alarms-six",
+    ] {
         let plain = |ui: &AppWindow, (w, h): (u32, u32)| {
-            // Prepared for one size, which the app does again after a change.
+            // The first drawing makes a list ask its covers again, at the new size.
+            render_capture(ui, w, h).unwrap();
+            // Pictures are out of the comparison: those of a scene depend on what was asked before.
             ui.set_has_backdrop(false);
             ui.set_has_cover(false);
+            let rows = ui.get_queue_rows();
+            for (i, row) in rows.iter().enumerate() {
+                rows.set_row_data(
+                    i,
+                    QueueRow {
+                        has_cover: false,
+                        ..row
+                    },
+                );
+            }
+            let rows = ui.get_browse_rows();
+            for (i, row) in rows.iter().enumerate() {
+                rows.set_row_data(
+                    i,
+                    BrowseRow {
+                        has_cover: false,
+                        ..row
+                    },
+                );
+            }
             render_capture(ui, w, h).unwrap().pixels
         };
         let turned = offscreen_window().unwrap();
@@ -646,7 +750,13 @@ fn the_window_changes_shape_and_back() {
         for (((w, h), _), shown) in shapes.into_iter().zip(shown) {
             let ui = offscreen_window().unwrap();
             show_scene(&ui, &scene_named(name), w, h).unwrap();
-            assert!(shown == plain(&ui, (w, h)), "{name} {w}x{h}");
+            let fresh = plain(&ui, (w, h));
+            let off: Vec<_> = (0..fresh.len()).filter(|&i| fresh[i] != shown[i]).collect();
+            let lines = (
+                off.first().map(|i| i / w as usize),
+                off.last().map(|i| i / w as usize),
+            );
+            assert!(off.is_empty(), "{name} {w}x{h}: lines {lines:?} differ");
         }
     }
 }
@@ -745,17 +855,17 @@ fn no_text_of_the_wide_clock_is_wider_than_its_box() {
     assert!(told > 3 * 2 * 4 * 7 * 31 * 12);
 }
 
-/// Each block of the wide forms that has a box narrower than the screen, with the longest words
-/// of the scenes, those of a source of thirty characters among them.
 /// Of a time as it is drawn: in 12 hours each digit of the minute takes a cell as wide as a "0".
-fn time_width(time: &WrittenTime, size: f32, weight: f32) -> f32 {
+pub(super) fn time_width(time: &WrittenTime, size: f32, suffix: f32, weight: f32) -> f32 {
     if time.suffix.is_empty() {
         return width(&format!("{}:{:02}", time.hour, time.minute), size, weight);
     }
     let digits = width(&format!("{}:00", time.hour), size, weight);
-    digits + 48.0 / 4.0 + width(&time.suffix, 48.0, weight)
+    digits + suffix / 4.0 + width(&time.suffix, suffix, weight)
 }
 
+/// Each block of the wide forms that has a box narrower than the screen, with the longest words
+/// of the scenes, those of a source of thirty characters among them.
 #[test]
 fn no_text_of_the_wide_alarm_nor_of_the_off_view_is_wider_than_its_box() {
     let (mut rung, mut snoozed, mut off) = (0, 0, 0);
@@ -774,7 +884,7 @@ fn no_text_of_the_wide_alarm_nor_of_the_off_view_is_wider_than_its_box() {
                     .clone()
                     .unwrap_or_else(|| model.ringing_view(&scene.wall));
                 fits(&ring.header, 28.0, 400.0, screen - 48.0 - 40.0);
-                let told = time_width(&ring.time, 200.0, 600.0);
+                let told = time_width(&ring.time, 200.0, 48.0, 600.0);
                 assert!(told <= screen, "{w}x{h} {:?}: {told}", ring.time);
                 for label in [&ring.snooze, &ring.stop] {
                     fits(label, 48.0, 600.0, 520.0);
@@ -798,7 +908,7 @@ fn no_text_of_the_wide_alarm_nor_of_the_off_view_is_wider_than_its_box() {
             if model.off() {
                 off += 1;
                 let view = model.off_view(&scene.wall);
-                let told = time_width(&view.time, 240.0, 200.0);
+                let told = time_width(&view.time, 240.0, 48.0, 200.0);
                 assert!(told <= screen, "{w}x{h} {:?}: {told}", view.time);
                 fits(&view.date, 36.0, 300.0, screen);
                 fits(&view.alarm, 28.0, 300.0, screen - 48.0 - 40.0);

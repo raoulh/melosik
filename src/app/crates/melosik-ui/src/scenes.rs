@@ -231,10 +231,12 @@ impl Scene {
     pub fn sizes(&self, ui: &AppWindow) -> Vec<(u32, u32)> {
         let wide = |size: &(u32, u32)| layout_for(size.0, size.1) == Layout::Wide;
         let every = SIZES.into_iter().chain(WIDE_SIZES);
+        // Its scenes start from the page the queue opens over.
+        let page = self.queue.map_or(self.page, |_| Page::Queue);
         match self.midway {
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
             // Whatever its page, a ringing alarm takes the whole screen.
-            _ if ui.invoke_has_wide(self.page)
+            _ if ui.invoke_has_wide(page)
                 || self.name.starts_with("ringing")
                 || IN_ITS_SQUARE.contains(&self.name) =>
             {

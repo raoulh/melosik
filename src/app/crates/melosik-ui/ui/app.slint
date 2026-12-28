@@ -713,7 +713,7 @@ export component AppWindow inherits Window {
     }
     // The pages that have a wide form. The others are drawn in the square.
     public pure function has-wide(page: Page) -> bool {
-        page == Page.clock
+        page == Page.clock || page == Page.browse || page == Page.queue || page == Page.alarms
     }
     pure function w-of(page: Page) -> length {
         root.wide && root.has-wide(page) ? root.view-w : root.side
@@ -849,7 +849,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.browse): BrowsePage {
                 visible: root.seen(Page.browse);
                 x: root.x-of(Page.browse);
-                width: root.side;
+                width: root.w-of(Page.browse);
                 height: root.side;
                 data: root.browse-data;
                 still: root.menu-open || root.ringing || root.sliding || root.sheet-open;
@@ -892,7 +892,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.queue): QueuePage {
                 visible: root.seen(Page.queue);
                 x: root.x-of(Page.queue);
-                width: root.side;
+                width: root.w-of(Page.queue);
                 height: root.side;
                 data: root.queue-data;
                 still: root.menu-open || root.ringing || root.sliding || root.sheet-open;
@@ -934,7 +934,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.alarms): AlarmsPage {
                 visible: root.seen(Page.alarms);
                 x: root.x-of(Page.alarms);
-                width: root.side;
+                width: root.w-of(Page.alarms);
                 height: root.side;
                 data: root.alarms;
                 backdrop: root.backdrop;
@@ -1290,8 +1290,7 @@ export component AppWindow inherits Window {
                 open-source => { root.open-source(); }
             }
             if root.picker-on: BrowsePage {
-                x: root.pad;
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.pick-data;
                 still: root.ringing;
@@ -1342,24 +1341,22 @@ export component AppWindow inherits Window {
                 place(line, x) => { root.keyboard-place(line, x); }
             }
             if root.confirm.open: ConfirmDialog {
-                x: root.pad;
-                width: root.side;
+                x: (root.view-w - self.width) / 2;
+                width: root.w-of(root.page);
                 height: root.side;
                 data: root.confirm;
                 cancel => { root.confirm-cancel(); }
                 ok => { root.confirm-ok(); }
             }
             if root.queue-confirm.open: ConfirmPage {
-                x: root.pad;
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.queue-confirm;
                 cancel => { root.queue-clear-cancel(); }
                 ok => { root.queue-clear-ok(); }
             }
             if root.playlist-confirm.open: ConfirmPage {
-                x: root.pad;
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.playlist-confirm;
                 cancel => { root.playlist-replace-cancel(); }
@@ -1409,8 +1406,11 @@ export component AppWindow inherits Window {
             if root.battery-banner.open && (root.page != Page.clock || root.menu-open)
                 && root.banner-fits && root.page != Page.set-clock
                 && !root.track-error.open: BatteryPageBanner {
-                x: root.pad + Theme.gap;
-                width: root.side - 2 * Theme.gap;
+                property <length> room: root.picker-on ? root.view-w
+                    : root.menu-open || root.editor.open ? root.side
+                    : root.w-of(root.page);
+                x: (root.view-w - self.room) / 2 + Theme.gap;
+                width: self.room - 2 * Theme.gap;
                 data: root.battery-banner;
                 clicked => { root.close-battery-banner(); }
             }
@@ -1426,8 +1426,9 @@ export component AppWindow inherits Window {
             }
             // The veil stands still, only the opaque sheet moves.
             if root.sheet-open || root.sheet-rise > 0: Rectangle {
-                x: root.pad;
-                width: root.side;
+                x: (root.view-w - self.width) / 2;
+                // A sheet still going down goes with the page it was opened over.
+                width: root.w-of(root.sliding ? root.page-left : root.page);
                 height: root.side;
                 Veil {
                     background: root.sheet.modes ? Theme.mo-veil : Theme.sh-veil;

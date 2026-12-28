@@ -77,7 +77,9 @@ component SkeletonQueueRow inherits Rectangle {
 
 // Where the track being moved may go. A path, as a border cannot be dashed; a literal is read
 // once, at build time.
-component PlaceFrame inherits Path {
+component PlacePath inherits Path {
+    width: Theme.qu-place-w;
+    height: Theme.qu-place-h;
     // Of the middle of the line: half of its width is kept free on each side.
     viewbox-x: 1.5;
     viewbox-y: 1.5;
@@ -88,16 +90,49 @@ component PlaceFrame inherits Path {
     commands: "M20 1.5h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h9m7 0h8M692.7 3.7A18.5 18.5 0 0 1 700.3 11.3M702.5 20v8m0 12v8m0 12v8M700.3 76.7A18.5 18.5 0 0 1 692.7 84.3M684 86.5h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-9m-7 0h-8M11.3 84.3A18.5 18.5 0 0 1 3.7 76.7M1.5 68v-8m0 -12v-8m0 -12v-8M3.7 11.3A18.5 18.5 0 0 1 11.3 3.7";
 }
 
+// Stretched, the path would lengthen its dashes and flatten its corners: over a wide row, a left
+// end and a right end meet in a gap between two dashes.
+component PlaceFrame inherits Rectangle {
+    in property <length> room;
+    // Whole steps only, or the dashes of the two ends would not line up. The margin is for the
+    // rounding of a room that is just that wide.
+    property <length> more: max(0, floor((root.room - Theme.qu-place-w) / Theme.qu-place-dash + 0.01))
+        * Theme.qu-place-dash;
+    width: Theme.qu-place-w + root.more;
+    height: Theme.qu-place-h;
+    if root.more == 0: PlacePath { }
+    if root.more > 0: Rectangle {
+        x: 0;
+        width: Theme.qu-place-seam;
+        clip: true;
+        PlacePath {
+            x: 0;
+        }
+    }
+    if root.more > 0: Rectangle {
+        x: Theme.qu-place-seam;
+        width: root.width - self.x;
+        clip: true;
+        PlacePath {
+            x: parent.width - self.width;
+        }
+    }
+}
+
 component QueueRowView inherits HoldTap {
     in property <QueueRow> data;
     in property <int> index;
     in property <bool> moving;
+    // Over the width of a wide page.
+    in property <bool> wide;
     // The hint is over the place of the row, whose frame would show around it.
     in property <bool> covered;
     // The menu key, as `held` does.
     callback menu;
     property <bool> keyed: root.data.menu && !root.moving;
-    property <length> label-w: root.keyed
+    // The same for every row when wide: a title keeps its length when its row starts to play.
+    property <length> label-w: root.wide ? root.width - Theme.br-lbl-x - Theme.qu-wide-lbl-r
+        : root.keyed
         ? (root.data.current ? Theme.qu-lbl-menu-w : Theme.dots-lbl-w)
         : root.moving || root.data.current ? Theme.qu-lbl-cur-w : Theme.br-lbl-w;
     height: Theme.row-h;
@@ -151,10 +186,11 @@ component QueueRowView inherits HoldTap {
         vertical-alignment: center;
     }
     if root.data.current && !root.moving: PlayIcon {
-        x: root.width - (root.keyed ? Theme.qu-play-menu-r : Theme.qu-play-r) - Theme.ic-s;
-        y: Theme.row-chev-y;
-        width: Theme.ic-s;
-        height: Theme.ic-s;
+        x: root.width - self.width - (root.wide && root.keyed ? Theme.qu-wide-play-r
+            : root.keyed ? Theme.qu-play-menu-r : Theme.qu-play-r);
+        y: (root.height - self.height) / 2;
+        width: root.wide ? Theme.ic : Theme.ic-s;
+        height: self.width;
     }
     if root.keyed: Tap {
         x: root.width - Theme.dots-r - self.width;
@@ -171,10 +207,9 @@ component QueueRowView inherits HoldTap {
         }
     }
     if root.moving && !root.data.held && !root.covered: PlaceFrame {
-        x: Theme.qu-place-x;
+        x: root.wide ? (root.width - self.width) / 2 : Theme.qu-place-x;
         y: Theme.qu-place-y;
-        width: Theme.qu-place-w;
-        height: Theme.qu-place-h;
+        room: root.width - 2 * Theme.qu-place-x;
     }
     Rule { }
 }
@@ -223,6 +258,8 @@ export component QueuePage inherits Rectangle {
         && root.repeat-mode.shown && root.shuffle-mode.shown;
     property <length> list-y: root.modes ? Theme.mo-list-y : Theme.row-top;
     property <length> key-w: max(Theme.qu-del-w, key-word.preferred-width + Theme.gap);
+    property <bool> wide: self.width > self.height;
+    property <length> mode-w: (root.width - 2 * Theme.gap - Theme.qu-keys-gap) / 2;
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {
@@ -246,19 +283,35 @@ export component QueuePage inherits Rectangle {
     }
 
     property <length> pitch: Theme.row-pitch;
+    // Rows scrolled past at the scale `placed`: at another one, the same rows stay in view.
+    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    property <float> passed;
+    property <float> placed;
+    function keep() {
+        if root.placed == Theme.scale {
+            root.passed = -list.viewport-y / root.pitch;
+        }
+    }
     function report() {
         root.scrolled(floor(-list.viewport-y / root.pitch), ceil(list.height / root.pitch) + 1);
     }
     // Kept within the list when it shrinks under the finger.
     function clamp-view() {
+        if root.placed != Theme.scale {
+            list.viewport-y = -root.passed * root.pitch;
+            root.placed = Theme.scale;
+        }
         list.viewport-y = max(list.viewport-y, min(0, list.height - list.viewport-height));
+        root.keep();
         root.report();
     }
     property <int> jump: root.data.jump;
     property <int> total: root.data.total;
     function put-view() {
+        root.placed = Theme.scale;
         list.viewport-y = -clamp(root.data.start * root.pitch, 0,
             max(0, list.viewport-height - list.height));
+        root.keep();
         root.report();
     }
     // The page may be built with its rows there already.
@@ -299,6 +352,7 @@ export component QueuePage inherits Rectangle {
 
     if root.modes: QueueModeKey {
         x: Theme.gap;
+        width: root.mode-w;
         data: root.repeat-mode;
         held: root.data.moving;
         clicked => {
@@ -317,7 +371,8 @@ export component QueuePage inherits Rectangle {
         }
     }
     if root.modes: QueueModeKey {
-        x: Theme.mo-key-x2;
+        x: Theme.gap + root.mode-w + Theme.qu-keys-gap;
+        width: root.mode-w;
         data: root.shuffle-mode;
         held: root.data.moving || root.order-held;
         clicked => {
@@ -343,7 +398,10 @@ export component QueuePage inherits Rectangle {
             list := Flickable {
                 viewport-height: root.data.total * root.pitch + root.reserve;
                 interactive: !swipes.swiping && !watch.sideways;
-                changed viewport-y => { root.report(); }
+                changed viewport-y => {
+                    root.keep();
+                    root.report();
+                }
                 flicked => {
                     root.elsewhere();
                 }
@@ -383,6 +441,7 @@ export component QueuePage inherits Rectangle {
                             data: r;
                             index: parent.index;
                             moving: root.data.moving;
+                            wide: root.wide;
                             property <length> place: root.list-y + list.viewport-y
                                 + parent.y + Theme.qu-place-y;
                             covered: root.data.moving && !root.data.banner
@@ -420,7 +479,7 @@ export component QueuePage inherits Rectangle {
         property <length> start: (self.width - Theme.ic-s - Theme.qu-hint-gap - self.text-w) / 2;
         x: Theme.qu-hint-x;
         y: Theme.qu-hint-y;
-        width: Theme.qu-hint-w;
+        width: root.width - 2 * Theme.qu-hint-x;
         height: Theme.qu-hint-h;
         border-radius: Theme.radius;
         background: Theme.card-solid;

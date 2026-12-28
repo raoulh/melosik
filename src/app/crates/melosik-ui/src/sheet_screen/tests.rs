@@ -22,6 +22,7 @@ mod more;
 mod queue;
 mod stale;
 mod whole;
+mod wide;
 
 #[derive(Default)]
 struct Sink {

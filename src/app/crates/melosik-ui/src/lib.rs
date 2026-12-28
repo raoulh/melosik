@@ -1499,7 +1499,8 @@ mod tests {
     mod spinner;
     mod track_error;
     mod volume;
-    mod wide;
+    pub(crate) mod wide;
+    mod wide_lists;
 
     use settings::{Setting, choice_row, settings_row, settings_row_as_is};
 
@@ -1556,14 +1557,21 @@ mod tests {
 
     /// What is beside the square of a wide screen; `None` when the page fills it.
     fn beside_the_square(ui: &AppWindow) -> Option<u32> {
-        let page = ui.invoke_has_wide(ui.get_page()) && !ui.get_menu_open();
+        let theme = ui.global::<Theme>();
+        let asks = ui.get_queue_confirm().open || ui.get_playlist_confirm().open;
+        let page = ui.invoke_has_wide(ui.get_page()) && !asks && !ui.get_menu_open();
         if ui.get_ringing() || ui.get_off() || ui.get_sliding() || page {
             return None;
         }
         let dark = ui.get_asleep();
-        let base = ui.global::<Theme>().get_base().to_argb_u8();
-        let base = slint::Rgb8Pixel::new(base.red, base.green, base.blue);
-        Some(if dark { 0 } else { luma(base) })
+        let ground = if asks {
+            theme.get_card_solid()
+        } else {
+            theme.get_base()
+        };
+        let ground = ground.to_argb_u8();
+        let ground = slint::Rgb8Pixel::new(ground.red, ground.green, ground.blue);
+        Some(if dark { 0 } else { luma(ground) })
     }
 
     /// Every scene drawn on the screen `size` renders there; the square is centered, with

@@ -270,7 +270,9 @@ component NowTile inherits MenuTile {
 component KeyTile inherits MenuTile {
     in property <string> sub;
     // Two texts on two lines each leave no room for the gaps.
-    property <length> gap: !root.wide || icon.height + label.height + under.lines-h + 2 * Theme.mn-wide-icon-gap > root.height
+    property <length> texts-h: label.height + under.lines-h;
+    property <length> gap: !root.wide
+        || icon.height + root.texts-h + 2 * Theme.mn-wide-icon-gap > root.height
         ? 0 : Theme.mn-wide-icon-gap;
     height: root.wide ? Theme.mn-wide-key-h : Theme.mn-key-h;
     icon := Rectangle {

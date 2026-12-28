@@ -83,9 +83,12 @@ width, (24,y) (W−48), as on every wide page.
 | Element | Place |
 |---|---|
 | "Alarm · Radio Nova" | height 40 at y=20, centred on W |
-| Time | 190px/600, height 190 at y=50, centred on W |
+| Time | 200px/600, height 200 at y=50, centred on W |
 | Snooze block | (24,256) (W−48)×208, #f0a030, radius 28 |
 | Stop block | (24,480) (W−48)×216, white, radius 28 |
+
+The time has the size of the square: digits are drawn from glyphs embedded at fixed sizes, and none
+is embedded at 190 px. The Snooze block starts 6 units below.
 
 Block text is #1a1214. Snooze: icon 64 at x=40 centred vertically; title 48px/600 at (126,38)
 520×60; subtitle 28px at y=112, height 36, "9 min · resumes at 06:54". Stop: title at y=44,
@@ -116,7 +119,8 @@ Let w2=(W−64)/2 and w4=(W−96)/4.
   playing" 28px, title 40px on two lines at most, artist 28px. Gap 28, side padding 32. The
   cover is decoded at 160 units (133 px at 1024×600, 107 px at 800×480).
 - Small tiles, centred column, gap 2, side padding 16: icon 96; name 34px/600 on a 41 line;
-  subtitle 28px on a 32 line. Name and subtitle take two lines at most, cut with "…".
+  subtitle 28px on a 32 line. Name and subtitle take two lines at most, cut with "…". With two
+  lines each (Alarms) the gap goes to 0: the tile has no room for it.
 - Redraws only when the minute, the track or a subtitle changes.
 
 | State | Now playing tile and others |

@@ -72,9 +72,10 @@ is the only thing the window is told: the models do not know it.
   square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
   A slide goes by the width of the viewport for both kinds, so neither shows over the other.
 - **Over the pages**: the alarm editor, the dialogs, the sheets and the toast have no wide form yet and
-  stay in the square, but for the toast [on Now playing](#track-error). The editor lays a plain ground over the whole viewport first, otherwise the sides
-  of a wide page would show, and take touches, beside it. The menu, the off view and the ringing screen
-  have a wide form, whatever the page under them.
+  stay in the square, but for the toast [on Now playing](#track-error). The editor lays a plain ground
+  over the whole viewport first, otherwise the sides of a wide page would show, and take touches,
+  beside it. The menu, the off view and the ringing screen have a wide form, whatever the page under
+  them.
   Under a dialog or a sheet, the scrim lies over the wide page itself, which stays in sight. A
   full-page question takes the whole window, in its own colour.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
@@ -107,8 +108,9 @@ Stop key of a snooze included.
 heights of 720, 600 and 480. The column at its right holds the texts, the times with the waveform or
 the plain bar between them, and the keys. Only the column and the waveform grow with W. A drag that
 starts on the bar seeks to where the finger lifts, both ends included, and gives up when it lifts above
-or below the bar; one that starts anywhere else slides the page. In the square a drag slides the page
-from the bar too, and only a tap seeks. The banner of a track error and the toast, which leave by
+or below the bar, or when the track changes meanwhile; one that starts anywhere else slides the page.
+So does one from the bar of a radio, which has no length to seek in. In the square a drag slides the
+page from the bar too, and only a tap seeks. The banner of a track error and the toast, which leave by
 themselves or at a touch, cover the keys of the column alone. "No network" and the low battery, which
 last, take the whole width as on every wide page.
 
@@ -120,8 +122,6 @@ Its limits:
 - On a height of 600 px the texts take the nearest embedded size below, that of 480, up to a fifth
   smaller than specified. Only the large digits of the time have their own size there
   ([glyph subsets](#glyph-subsets)).
-- The time of the ringing screen keeps the 200 px of the square where SPEC-wide gives 190: no glyphs
-  of 190 px are embedded.
 - The cover of Now playing is copied, never scaled, but it has 3.9 times the pixels of the square's:
   each frame of its fade and of the light under a held cover paints them all. This cost is not measured
   on a board with a wide screen either.

@@ -286,7 +286,8 @@ export global Theme {
     out property <length> fs-mn-wide-time: 128px * scale;
     // A size is drawn from the nearest embedded one below: from 96 to 128 px, the digits of the
     // square menu are nearer than the 85 px of the volume.
-    out property <string> mn-wide-time-family: fs-mn-wide-time >= 95.99px && fs-mn-wide-time < 127.99px
+    out property <string> mn-wide-time-family:
+        fs-mn-wide-time >= 95.99px && fs-mn-wide-time < 127.99px
         ? "Cantarell Menu" : "Cantarell Volume";
     out property <length> mn-wide-lh-time: 156px * scale;
     out property <length> fs-mn-wide-title: 40px * scale;

@@ -383,6 +383,7 @@ pub fn alarms_changed(update: &UiUpdate) -> bool {
             result: Ok(LmsReply::Done | LmsReply::AlarmId(_))
                 | Err(
                     LmsFailure::Failed(_)
+                    | LmsFailure::TimedOut
                     | LmsFailure::AlarmLeft { .. }
                     | LmsFailure::AlarmsLeftOff(_),
                 ),

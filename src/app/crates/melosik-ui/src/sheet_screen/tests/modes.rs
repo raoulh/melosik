@@ -153,7 +153,7 @@ fn the_track_of_an_open_sheet_is_found_again_after_a_shuffle_made_elsewhere() {
 
     rig.reads(&MIXED);
     rig.gives_menu(3, 1);
-    assert_eq!(rig.dims(), [false; 3]);
+    assert_eq!(rig.dims(), [false, true, false], "it plays next already");
     rig.ui.invoke_sheet_row(0);
     assert_eq!(rig.last().action, LmsAction::QueueRemove(1));
 }
@@ -329,7 +329,7 @@ fn a_shuffle_from_now_playing_holds_the_menu_of_its_track() {
     rig.ui.invoke_now_menu();
     assert!(rig.ui.get_sheet_open());
     rig.up();
-    rig.answer(&rig.last(), Ok(LmsReply::ItemMenu(track_menu())));
+    rig.gives_more(track_menu());
     assert_eq!(rig.row_dims(), [true, false], "the one that names an index");
     let sent = rig.sent();
     rig.ui.invoke_sheet_row(0);

@@ -35,7 +35,7 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
   |---|---|
   | `[display]` | headless: player only, no UI |
   | `[backlight]` | no brightness control; night mode only darkens the colors |
-  | `[light_sensor]` | night mode follows the time (`from` and `to` of [`[night]`](#night)) |
+  | `[light_sensor]` | night mode follows the time, unless the user chose otherwise (`from` and `to` of [`[night]`](#night)) |
   | `[battery]` | no battery indicator, no low-battery behavior |
   | `[rtc]` | no wake by RTC; the local alarm sounds only if the app runs |
   | `network.wpa_socket` | no Wi-Fi: no list, no join |
@@ -124,7 +124,7 @@ kept is ignored but not erased, and the LMS server page says that it cannot be c
 |---|---|---|---|
 | `sound` | path | built-in sound | file played by the local alarm; unreadable: built-in sound, error logged |
 | `fallback_delay_s` | int | 30 | delay D after the alarm time before the local sound plays if no server stream is heard (a stream at volume 0 is not) |
-| `catch_up_max_min` | int | 10 | at start or after a clock jump, an alarm missed by less than this sounds |
+| `catch_up_max_min` | int | 10 | at start or after a clock jump, an alarm missed by less than this sounds; a last ring ahead of the clock by more than this no longer holds the next ones back, see [alarm.md](alarm.md) |
 | `snooze_min` | int ≥ 1 | 9 | snooze duration until the server has told its own (`alarmSnoozeSeconds`) |
 | `ring_max_min` | int ≥ 1 | 60 | an alarm nobody stops or snoozes ends by itself after this long |
 | `volume` | int 0–100 | 50 | local alarm sound volume of an alarm without its own, while no server ever gave a default alarm volume ([alarm.md](alarm.md#sources-of-truth)) |
@@ -165,7 +165,8 @@ RS100-4 speaker: [hardware/audio.md](../hardware/audio.md#high-pass-filter).
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `path` | path | required | sysfs backlight directory (`/sys/class/backlight/<name>`) |
-| `min_percent` | int | 5 | lowest level used by night mode, so the screen never goes fully dark by accident; at most `night.max_percent` |
+| `min_percent` | int | 5 | lowest level of the night Clock, so the screen never goes fully dark by accident, and its level until the user chooses one; also of the pages, the day level and the slider preview (a page never goes under 5 %); at most `night.max_percent` |
+| `in_settings` | bool | true | offers the two levels of the screen in the settings; see [what the screen offers](#what-the-screen-offers) |
 
 ### `[light_sensor]` (absent: night mode by the time)
 
@@ -174,6 +175,7 @@ RS100-4 speaker: [hardware/audio.md](../hardware/audio.md#high-pass-filter).
 | `path` | path | required | IIO device directory (`/sys/bus/iio/devices/iio:deviceN`) |
 | `channel` | string | `"in_illuminance"` | channel prefix; `_input` is used if present, otherwise `_raw`, `_offset` and `_scale`, read again at each poll |
 | `poll_ms` | int | 1000 | read interval, at least 100 |
+| `in_settings` | bool | true | offers what the sensor allows in the settings: following the light of the room, and the night when the room is dark; see [what the screen offers](#what-the-screen-offers) |
 
 ### `[night]`
 
@@ -183,21 +185,56 @@ When the night Clock shows, and how bright it is: [ui.md](ui.md#night-mode).
 |---|---|---|---|
 | `dark_lux` | float 0–120000 | 2.0 | it is night at or below this reading |
 | `light_lux` | float 0–120000 | 6.0 | it is day at or above this reading; above `dark_lux` |
+| `bright_lux` | float 0–120000 | 200.0 | the screen that follows the room reaches its day level at this reading; above `light_lux` |
 | `hold_s` | int 1–3600 | 30 | how long the readings must stay past a threshold before the screen follows |
-| `from` | string `HH:MM` | `"22:00"` | start of the night, local time, when no sensor answers |
+| `from` | string `HH:MM` | `"22:00"` | start of the night, local time, when the hours decide: without a sensor, while it is silent, or when the user chose the hours |
 | `to` | string `HH:MM` | `"07:00"` | end of the night; the window may cross midnight, and equal to `from` it is empty |
 | `idle_s` | int 5–3600 | 60 | without a touch for that long at night, the night Clock shows |
-| `max_percent` | int 1–100 | 20 | backlight of the night Clock when the reading reaches `light_lux`; it goes down to `backlight.min_percent` in the dark |
+| `max_percent` | int 1–100 | 20 | highest level of the night Clock, whatever the user chooses and whatever the light of the room |
 
-**`dark_lux`, `light_lux`, `max_percent` and `backlight.min_percent` are starting values**, not
-measurements. The sensor of enclosure A sits under its top, behind a window whose
-transmission is not known yet, so the light it reads is lower than that of the room. They are
-to be set from readings on the board. The night starts with the **day** Clock on, at 100 %, and
-ends with the **night** Clock on:
+**`dark_lux`, `light_lux`, `bright_lux` and `max_percent` are starting values**, not measurements
+(`backlight.min_percent` of enclosure A, 8, is measured: its panel is black below). The sensor of
+enclosure A sits under its top, behind a window whose transmission is not known yet, so the light
+it reads is lower than that of the room. They are to be set from readings on the board. The night starts with the **day** Clock on, at its day
+level, and ends with the **night** Clock on:
 - `dark_lux` above the reading in the darkest room with the day Clock on;
 - `light_lux` below the reading with a bedside lamp on and the night Clock showing.
 
 If the first reading exceeds the second, the screen lights its own sensor and no setting works.
+`bright_lux` is the reading in the room lit as for a normal evening or by daylight, from which the
+screen needs all its light.
+
+#### What the user chooses
+
+The screen changes the values below. They are kept in `settings.toml`
+([architecture.md](architecture.md#persistent-data)) and win over the config; a missing key was
+never chosen.
+
+| Key of `settings.toml` | Value | Never chosen |
+|---|---|---|
+| `day_percent` | int 5–100: the pages and the day Clock | 100 |
+| `night_percent` | int from `backlight.min_percent` to `night.max_percent`: the night Clock | `backlight.min_percent` |
+| `follow_room` | bool: the level goes from the night one to the day one with the light of the room | true with a light sensor |
+| `night_mode` | `"hours"`, `"room"`, `"always"`, `"never"` | `"room"` with a light sensor, otherwise `"hours"` |
+| `night_from`, `night_to` | string `HH:MM` | `from` and `to` of `[night]` |
+
+- A level out of its bounds is brought back to the nearest one, never refused.
+- A value that cannot be read counts as never chosen, and the log says so once.
+- `"room"` without a light sensor counts as never chosen.
+
+#### What the screen offers
+
+`in_settings = false` is for a platform whose backlight or sensor is there but must not be set by
+the user. The setting is not shown, a value saved before is ignored, and the config alone decides.
+
+| Hidden | Not offered, and ignored in `settings.toml` |
+|---|---|
+| `backlight.in_settings = false` | `day_percent`, `night_percent`, `follow_room` |
+| `light_sensor.in_settings = false` | `follow_room`, and `"room"` in `night_mode` |
+
+A hidden sensor is still used: the screen follows the room and the night shows when the room is
+dark, until the user chooses the hours, always or never. Without `[backlight]` or `[light_sensor]`
+nothing is offered for them either.
 
 ### `[battery]` (absent: no battery indicator)
 
@@ -241,7 +278,7 @@ missing at boot or goes away is opened again, every 1 s doubling up to 30 s; a w
 
 | `source` | Keys | Meaning |
 |---|---|---|
-| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder) or any input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
+| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder), a USB HID device or any other input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
 | `gpio` | `chip` (path or label); `line` (int) or `line_name` (string); `active_low` (bool, false); `debounce_ms` (int, 20); knob: `line_a`, `line_b`, `steps_per_notch` (int, 4) | GPIO lines read through the kernel character device, debounced and decoded in the app |
 | `keyboard` | `key` (string, Slint key name); knob: `keys = ["Up", "Down"]` | keys of the window, desktop only; needs `[display]` |
 
@@ -299,6 +336,7 @@ the player reports a failed track by itself. The records that the libraries writ
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `healthy_command` | list of string | absent | command run once the app is healthy and has stayed so for `max(60 s, 2 x watchdog_s)` after the start (board: `["/usr/bin/rauc", "status", "mark-good"]`); no shell, 3 attempts; see architecture, "Watchdog and app alive" |
+| `clock_command` | list of string | absent | command that reads and changes the time settings of the device (board: `["/usr/libexec/melosik/clock"]`). The app adds `status`, `zone <name>`, `network on` or `off`, or `set <Unix seconds>`; no shell, 8 s per call. `status` prints `zone=<name>`, `network_time=on` or `off`, `synced=yes` or `no`, one per line. Absent: no time settings; see architecture, "Time settings and time zone" |
 | `watchdog_s` | int ≥ 3 | 10 | internal watchdog, checked every second: a thread (audio, io, UI) stuck longer stops the app with code 70 |
 | `version_file` | path | absent | file whose one line is the version of the system, shown as "System" on the About page and read once at start. Absent key: no such line. A file that is missing, empty, longer than a line or than 32 characters, or not printable ASCII gives no line either, and one log line says why. The board image writes `/etc/melosik/version` |
 
@@ -449,6 +487,7 @@ rotation = 0                    # SQ-17: mounting orientation
 
 [backlight]
 path = "/sys/class/backlight/backlight"          # SQ-17
+min_percent = 8
 
 [light_sensor]
 path = "/sys/bus/iio/devices/iio:device0"        # SQ-17
@@ -456,6 +495,7 @@ path = "/sys/bus/iio/devices/iio:device0"        # SQ-17
 [night]                         # starting values, to be set from readings on the board
 dark_lux = 2.0
 light_lux = 6.0
+bright_lux = 200.0
 max_percent = 20
 
 [battery]
@@ -474,27 +514,24 @@ wpa_socket = "/run/wpa_supplicant/wlan0"
 wired = "eth0"
 
 [inputs.snooze]
-source = "gpio"
-chip = "gpiochip1"              # SQ-17
-line = 0                        # SQ-17
-active_low = true
+source = "evdev"
+device_name = "Melosik Melosik USB-I2S bridge"   # USB HID function of the bridge
+code = "KEY_SLEEP"
 
 [inputs.standby]
-source = "gpio"
-chip = "gpiochip1"              # SQ-17
-line = 1                        # SQ-17
-active_low = true
+source = "evdev"
+device_name = "Melosik Melosik USB-I2S bridge"   # USB HID function of the bridge
+code = "KEY_POWER"
 
 [inputs.knob]
 source = "evdev"
-device_name = "rotary@0"        # SQ-17: name of the rotary-encoder device
-axis = "REL_X"
+device_name = "Melosik Melosik USB-I2S bridge"   # USB HID function of the bridge
+axis = "REL_DIAL"
 
 [inputs.knob_button]
-source = "gpio"
-chip = "gpiochip1"              # SQ-17
-line = 2                        # SQ-17
-active_low = true
+source = "evdev"
+device_name = "Melosik Melosik USB-I2S bridge"   # USB HID function of the bridge
+code = "KEY_PLAYPAUSE"
 
 [paths]
 data_dir = "/data/melosik"
@@ -506,6 +543,7 @@ level = "info"
 
 [system]
 healthy_command = ["/usr/bin/rauc", "status", "mark-good"]
+clock_command = ["/usr/libexec/melosik/clock"]
 version_file = "/etc/melosik/version"
 ```
 

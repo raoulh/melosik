@@ -72,7 +72,7 @@ fn menu_answer(request: &LmsRequest, menu: ItemMenu) -> LmsAnswer {
 /// Open on the menu of an album.
 fn opened() -> Sheet {
     let mut sheet = Sheet::new(Lang::En);
-    let request = sheet.open(item(), LIBRARY);
+    let request = sheet.open(item(), None, LIBRARY).unwrap();
     let answer = menu_answer(&request, album_menu());
     assert_eq!(sheet.answer(&answer, NOW), Answered::Sheet);
     sheet
@@ -96,7 +96,7 @@ fn texts(sheet: &Sheet) -> (Vec<String>, Vec<String>) {
 #[test]
 fn the_sheet_waits_then_shows_the_keys_in_our_order_and_the_entries_in_that_of_lms() {
     let mut sheet = Sheet::new(Lang::En);
-    let request = sheet.open(item(), LIBRARY);
+    let request = sheet.open(item(), None, LIBRARY).unwrap();
     assert_eq!(request.ticket.lane, Lane::ItemMenu);
     assert_eq!(request.action, LmsAction::ItemMenu(item()));
     assert!(sheet.is_open());
@@ -119,7 +119,9 @@ fn the_sheet_waits_then_shows_the_keys_in_our_order_and_the_entries_in_that_of_l
 #[test]
 fn an_action_left_out_by_lms_is_not_drawn() {
     let mut sheet = Sheet::new(Lang::Fr);
-    let request = sheet.open(MenuOf::Queued { track: 3, index: 1 }, QUEUED);
+    let request = sheet
+        .open(MenuOf::Queued { track: 3, index: 1 }, None, QUEUED)
+        .unwrap();
     let menu = ItemMenu {
         known: vec![(KnownAction::Remove, command(&["playlist", "delete"], &[]))],
         ..ItemMenu::default()
@@ -134,7 +136,7 @@ fn an_action_left_out_by_lms_is_not_drawn() {
 fn labels_follow_the_language() {
     let mut sheet = Sheet::new(Lang::En);
     sheet.set_lang(Lang::Fr);
-    let request = sheet.open(item(), LIBRARY);
+    let request = sheet.open(item(), None, LIBRARY).unwrap();
     sheet.answer(&menu_answer(&request, album_menu()), NOW);
     assert_eq!(texts(&sheet).0[0], Lang::Fr.label(Label::PlayNow));
 }
@@ -142,7 +144,7 @@ fn labels_follow_the_language() {
 #[test]
 fn a_closed_sheet_ignores_the_answer_and_every_press() {
     let mut sheet = Sheet::new(Lang::En);
-    let request = sheet.open(item(), LIBRARY);
+    let request = sheet.open(item(), None, LIBRARY).unwrap();
     assert_eq!(sheet.close(), Some(request.ticket));
     assert_eq!(sheet.close(), None, "already closed");
     assert_eq!(
@@ -201,7 +203,7 @@ fn each_action_has_its_banner_and_play_has_none() {
     );
 
     let mut sheet = Sheet::new(Lang::En);
-    let request = sheet.open(item(), LIBRARY);
+    let request = sheet.open(item(), None, LIBRARY).unwrap();
     let menu = ItemMenu {
         entries: vec![entry_of("Scan", command(&["rescan"], &[]))],
         ..ItemMenu::default()
@@ -234,13 +236,14 @@ fn a_command_that_fails_says_why() {
     let cases = [
         (LmsFailure::NotConnected, Label::ServerUnreachable, true),
         (LmsFailure::Expired, Label::NoResponse, false),
+        (LmsFailure::TimedOut, Label::NoResponse, false),
         (LmsFailure::Failed("no".into()), Label::CouldntAct, false),
     ];
     for (why, title, server) in cases {
         let mut sheet = opened();
         let request = run(sheet.key(0, false));
         // Another menu opened meanwhile keeps the answer.
-        sheet.open(item(), LIBRARY);
+        sheet.open(item(), None, LIBRARY).unwrap();
         assert_eq!(
             sheet.answer(&answer_to(&request, Err(why.clone())), NOW),
             Answered::Banner
@@ -256,7 +259,7 @@ fn a_command_that_fails_says_why() {
 #[test]
 fn a_menu_that_fails_can_be_asked_again() {
     let mut sheet = Sheet::new(Lang::En);
-    let first = sheet.open(item(), LIBRARY);
+    let first = sheet.open(item(), None, LIBRARY).unwrap();
     assert_eq!(sheet.retry(), None, "still waiting");
     sheet.answer(&answer_to(&first, Err(LmsFailure::NotConnected)), NOW);
     assert_eq!(*sheet.content(), Content::Failed(LmsFailure::NotConnected));
@@ -278,7 +281,7 @@ fn a_menu_that_fails_can_be_asked_again() {
 #[test]
 fn a_full_queue_shows_at_once() {
     let mut sheet = Sheet::new(Lang::En);
-    let request = sheet.open(item(), LIBRARY);
+    let request = sheet.open(item(), None, LIBRARY).unwrap();
     sheet.refused(&request, NOW);
     assert_eq!(*sheet.content(), Content::Failed(LmsFailure::Busy));
     assert_eq!(sheet.banner(NOW), None);
@@ -297,7 +300,7 @@ fn only_the_last_runs_are_awaited() {
     let mut sheet = opened();
     let first = run(sheet.key(1, false));
     for _ in 0..MAX_RUNS {
-        let request = sheet.open(item(), LIBRARY);
+        let request = sheet.open(item(), None, LIBRARY).unwrap();
         sheet.answer(&menu_answer(&request, album_menu()), NOW);
         run(sheet.key(1, false));
     }
@@ -356,18 +359,17 @@ fn dims(sheet: &Sheet) -> Vec<bool> {
     keys.iter().chain(rows).map(Choice::dim).collect()
 }
 
-/// Open on the menu of a row of the queue, which LMS filled with `known`.
-fn queued(offer: Offer, known: &[KnownAction]) -> Sheet {
-    let mut sheet = Sheet::new(Lang::En);
-    let request = sheet.open(track(2), offer);
-    let menu = ItemMenu {
+fn able(known: &[KnownAction]) -> ItemMenu {
+    ItemMenu {
         known: known.iter().map(|k| (*k, load("any"))).collect(),
         ..ItemMenu::default()
-    };
-    assert_eq!(
-        sheet.answer(&menu_answer(&request, menu), NOW),
-        Answered::Sheet
-    );
+    }
+}
+
+/// Open on the menu of a row of the queue, where `known` can be done.
+fn queued(offer: Offer, known: &[KnownAction]) -> Sheet {
+    let mut sheet = Sheet::new(Lang::En);
+    assert_eq!(sheet.open(track(2), Some(able(known)), offer), None);
     sheet
 }
 
@@ -417,38 +419,118 @@ fn the_acts_of_the_queue_wait_while_it_is_busy() {
 fn nothing_is_asked_on_a_track_that_is_searched() {
     let known = [KnownAction::Play, KnownAction::PlayNext];
     let mut sheet = queued(QUEUE_ROW, &known);
-    assert_eq!(sheet.hold_back(), None, "its menu was answered");
+    sheet.hold_back();
+    assert!(sheet.held());
     assert_eq!(dims(&sheet), [true; 4]);
-    let (dropped, request) = sheet.reread(track(5), QUEUE_ROW);
-    assert_eq!(dropped, None);
-    assert_eq!(request.action, LmsAction::ItemMenu(track(5)));
-    assert_eq!(dims(&sheet), [true; 4], "the old menu stays, dimmed");
-    let menu = ItemMenu {
-        known: known.iter().map(|k| (*k, load("any"))).collect(),
-        ..ItemMenu::default()
-    };
-    sheet.answer(&menu_answer(&request, menu), NOW);
+    assert_eq!(sheet.ask_more(), None);
+    assert!(sheet.moved(track(5), able(&known), QUEUE_ROW));
+    assert!(!sheet.held());
     assert_eq!(dims(&sheet), [false; 4]);
+    let request = sheet.ask_more().unwrap();
+    assert_eq!(request.action, LmsAction::ItemMenu(track(5)));
 }
 
 #[test]
-fn a_menu_awaited_when_the_queue_changes_is_dropped() {
+fn a_track_that_moves_changes_the_menu_only_when_what_it_can_do_changes() {
+    use KnownAction::{Play, PlayNext, Remove};
+    let known = [Play, PlayNext, Remove];
+    let mut sheet = queued(QUEUED, &known);
+    assert!(!sheet.moved(track(2), able(&known), QUEUED));
+    assert!(sheet.moved(track(2), able(&[Remove]), QUEUED));
+    assert!(texts(&sheet).0.is_empty());
+    assert_eq!(sheet.of(), Some(&track(2)));
+}
+
+/// The library item, its three actions known.
+fn known() -> Sheet {
     let mut sheet = Sheet::new(Lang::En);
-    let first = sheet.open(track(2), QUEUE_ROW);
-    assert_eq!(sheet.hold_back(), Some(first.ticket));
-    assert_eq!(*sheet.content(), Content::Waiting);
-    let late = sheet.answer(&menu_answer(&first, album_menu()), NOW);
-    assert_eq!(late, Answered::Nothing);
-    let (_, second) = sheet.reread(track(3), QUEUE_ROW);
-    let (dropped, third) = sheet.reread(track(4), QUEUE_ROW);
-    assert_eq!(dropped, Some(second.ticket));
-    // The menu of the new place failed, then the queue changed again.
-    sheet.answer(&answer_to(&third, Err(LmsFailure::Expired)), NOW);
-    assert!(matches!(sheet.content(), Content::Failed(_)));
-    let (_, fourth) = sheet.reread(track(1), QUEUE_ROW);
-    assert_eq!(*sheet.content(), Content::Waiting);
-    sheet.answer(&menu_answer(&fourth, album_menu()), NOW);
-    assert!(matches!(sheet.content(), Content::Ready { .. }));
+    let menu = ItemMenu {
+        entries: Vec::new(),
+        ..album_menu()
+    };
+    assert_eq!(sheet.open(item(), Some(menu), LIBRARY), None);
+    sheet
+}
+
+#[test]
+fn a_known_menu_is_complete_without_a_request() {
+    let mut sheet = known();
+    assert_eq!(texts(&sheet).0, ["Play", "Play Next", "Add to End"]);
+    assert!(texts(&sheet).1.is_empty());
+    assert_eq!(*sheet.more(), More::Offered);
+    assert_eq!(sheet.retry(), None);
+    let request = run(sheet.key(2, false));
+    assert!(matches!(
+        &request.action,
+        LmsAction::Menu { command, .. } if *command == load("add")
+    ));
+    assert_eq!(sheet.close(), None, "nothing was asked");
+}
+
+#[test]
+fn the_rest_of_the_menu_comes_under_the_known_actions() {
+    let mut sheet = known();
+    let request = sheet.ask_more().unwrap();
+    assert_eq!(request.action, LmsAction::ItemMenu(item()));
+    assert_eq!(*sheet.more(), More::Waiting);
+    assert_eq!(sheet.ask_more(), None, "already asked");
+    assert_eq!(texts(&sheet).0.len(), 3, "the keys stay");
+    // LMS gives its own actions again, and one that names a place in the queue.
+    let mut menu = album_menu();
+    menu.entries.push(entry_of(
+        "Elsewhere",
+        command(&["playlist", "delete", "4"], &[]),
+    ));
+    assert!(menu.entries[2].command.names_an_index());
+    assert_eq!(
+        sheet.answer(&menu_answer(&request, menu), NOW),
+        Answered::Sheet
+    );
+    let (keys, rows) = texts(&sheet);
+    assert_eq!(keys, ["Play", "Play Next", "Add to End"]);
+    assert_eq!(rows, ["Save to Favorites", "On YouTube"]);
+    assert_eq!(*sheet.more(), More::None);
+    assert_eq!(sheet.ask_more(), None, "nothing more");
+}
+
+#[test]
+fn a_key_does_not_wait_for_the_rest_of_the_menu() {
+    let mut sheet = known();
+    let more = sheet.ask_more().unwrap();
+    run(sheet.key(0, false));
+    assert_eq!(sheet.close(), Some(more.ticket), "to be dropped");
+    let late = menu_answer(&more, album_menu());
+    assert_eq!(sheet.answer(&late, NOW), Answered::Nothing);
+    assert_eq!(sheet.ask_more(), None, "closed");
+}
+
+#[test]
+fn the_rest_of_the_menu_that_fails_can_be_asked_again() {
+    let mut sheet = known();
+    let request = sheet.ask_more().unwrap();
+    sheet.answer(&answer_to(&request, Err(LmsFailure::TimedOut)), NOW);
+    assert_eq!(*sheet.more(), More::Failed(LmsFailure::TimedOut));
+    assert_eq!(texts(&sheet).0.len(), 3, "the keys stay");
+    assert_eq!(sheet.retry(), None, "the menu itself did not fail");
+    let again = sheet.ask_more().unwrap();
+    sheet.refused(&again, NOW);
+    assert_eq!(*sheet.more(), More::Failed(LmsFailure::Busy));
+    assert_eq!(sheet.banner(NOW), None);
+}
+
+#[test]
+fn the_rest_of_the_menu_follows_a_track_that_moves() {
+    let known = [KnownAction::Play];
+    let mut sheet = queued(QUEUED, &known);
+    let request = sheet.ask_more().unwrap();
+    sheet.hold_back();
+    assert_eq!(*sheet.more(), More::Waiting, "it is about the track");
+    let answer = menu_answer(&request, album_menu());
+    assert_eq!(sheet.answer(&answer, NOW), Answered::Sheet);
+    assert_eq!(dims(&sheet), [true; 3]);
+    assert!(sheet.moved(track(1), able(&known), QUEUED));
+    assert_eq!(texts(&sheet).1, ["Save to Favorites", "On YouTube"]);
+    assert_eq!(dims(&sheet), [false; 3]);
 }
 
 #[test]

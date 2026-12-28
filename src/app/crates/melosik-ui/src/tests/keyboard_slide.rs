@@ -92,9 +92,11 @@ fn the_keyboard_slides_in_and_out_with_what_it_shows() {
     // Before the window under test: the last one created is the one drawn.
     let empty = rest(&opened().0);
     let (ui, model, sink) = alarms_with_sink("settings");
+    // Before the picture: the list scrolls to show the row.
+    let player = settings_row(&ui, Setting::Player);
     let settings = rest(&ui);
     let part = slide_time(&ui) / 5;
-    let pressed = tap_seen(&ui, settings_row(&ui, Setting::Player));
+    let pressed = tap_seen(&ui, player);
     assert!(pressed != settings);
     assert!(later(&ui, Duration::ZERO) == pressed, "nothing jumps");
     assert_eq!(knob_uses(&sink), [true], "from the start of the slide");

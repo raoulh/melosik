@@ -9,6 +9,23 @@ The firmware of the RP2040 travels in the board image with its version, and the 
 over USB when the bridge does not run that one, a way back by RAUC included. Reason: asked by the
 human, since flashing by hand means taking the amp and the bridge out of the radio.
 
+## D-56 — Buttons and encoder on the RP2040 of the bridge (2026-12-27): decided
+The encoder, the snooze pad and the standby button are wired to the RP2040-Zero of the bridge, with
+its internal pull-ups, through a header that unplugs; the board sees them as a USB HID device.
+Reason: the human wants no resistor and a simple connector. On the Luckfox the two top buttons share
+an analog input that needs one and sends presses by itself while nothing is wired. In return, no
+bridge means no buttons: the touch screen still does everything.
+
+## D-55 — An alarm may ring once too often, never be missed (2026-12-27): decided
+The time can now be set by hand, one step at a time. Moved past an alarm, the clock rings it by
+catch-up; moved back, the alarm was taken as already rung and stayed silent at its real time, while
+the screen and the RTC still announced it. From now on a clock set by hand to before the last ring
+forgets that ring. Set back otherwise, it no longer counts the last ring once that ring is more than
+the catch-up window (10 minutes) ahead. A smaller correction, that of the network time, does not
+ring an answered alarm again. The first network time after its switch on the screen counts as set by
+hand. Reason: between a ring too many and a morning without an alarm, the first is
+the lesser harm. Decided by the session during the review of SQ-139; the human may change it.
+
 ## D-54 — The off view, and the player that turns itself off (2026-12-26): decided
 Off, the Clock grows, the next alarm goes small at the very bottom and the menu key disappears. A
 touch turns the player on and shows the normal Clock. When nothing plays for a while, the player

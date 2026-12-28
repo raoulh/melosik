@@ -4,9 +4,13 @@ use jiff::civil::date;
 use jiff::tz::TimeZone;
 use melosik_core::{AlarmSpec, BUILT_IN_SOUND, LmsAlarm};
 
-use super::*;
+use super::{Scheduler as Device, *};
 use AlarmAction::{Ringing, *};
 use AlarmInput::*;
+
+#[path = "../tests/bench/mod.rs"]
+mod bench;
+use bench::Scheduler;
 
 const MIN: Duration = Duration::from_secs(60);
 const DELAY: Duration = Duration::from_secs(30);
@@ -810,7 +814,7 @@ fn a_ring_after_a_snooze_goes_on_after_a_restart() {
     );
     let (s, out) = restarted(&s, due + 68 * MIN);
     assert_eq!(rings(&out), 1);
-    assert_eq!(s.ring.unwrap().due, due);
+    assert_eq!(s.ring.as_ref().unwrap().due, due);
 }
 
 #[test]
@@ -1103,7 +1107,7 @@ fn an_alarm_rings_at_the_time_a_clock_days_ahead_already_rang_it() {
         assert_eq!(rings(&out), 0);
         assert_eq!(rings(&run(&mut s, monday, due - MIN, MIN)), 0);
         assert_eq!(rings(&run(&mut s, due - MIN, due + 30 * MIN, MIN)), 1);
-        assert_eq!(s.ring.unwrap().from, due);
+        assert_eq!(s.ring.as_ref().unwrap().from, due);
     }
 }
 
@@ -1181,6 +1185,27 @@ fn rtc_error_is_retried_after_a_minute_not_on_every_tick() {
         s.on_input(Tick, now + RTC_RETRY),
         vec![SetRtcWake(at(2026, 6, 1, 7, 0))]
     );
+}
+
+/// The board sets its RTC with its clock: the wake written before may be lost or wrong, and one
+/// that was refused is worth asking at once.
+#[test]
+fn a_set_clock_or_another_zone_arms_the_wake_again_at_once() {
+    let now = at(2026, 6, 1, 3, 0);
+    let wake = SetRtcWake(at(2026, 6, 1, 7, 0));
+    let mut s = booted(vec![alarm("a", 7, 0)], now);
+    assert_eq!(
+        s.on_input(ClockSet { by_hand: true }, now),
+        vec![wake.clone()]
+    );
+    assert!(s.on_input(Tick, now).is_empty());
+    for input in [ClockSet { by_hand: false }, Zone(paris())] {
+        s.on_input(RtcFailed, now);
+        assert_eq!(s.on_input(input, now), vec![wake.clone()]);
+    }
+    let back = at(2026, 5, 20, 3, 0);
+    let out = s.on_input(ClockSet { by_hand: true }, back);
+    assert_eq!(out, vec![SetRtcWake(at(2026, 5, 20, 7, 0))]);
 }
 
 #[test]
@@ -2083,15 +2108,19 @@ fn the_end_of_a_snooze_is_not_the_alarm_due_before_it() {
 }
 
 #[test]
-fn the_end_of_a_snooze_follows_the_zone_and_not_the_clock_put_right() {
+fn the_end_of_a_snooze_follows_the_zone_and_is_never_further_than_its_duration() {
     let due = at(2026, 6, 1, 7, 0);
     let mut s = snoozed_at(due, due + MIN);
     s.on_input(Zone(TimeZone::UTC), due + 2 * MIN);
     assert_eq!(s.snooze_end(), ends(5, 10));
-    for now in [due - 30 * MIN, due + 8 * MIN] {
+    for (now, end) in [
+        (due - 30 * MIN, ends(6, 39)),
+        (due, ends(7, 9)),
+        (due + 8 * MIN, ends(7, 10)),
+    ] {
         let mut s = snoozed_at(due, due + MIN);
         s.on_input(Tick, now);
-        assert_eq!(s.snooze_end(), ends(7, 10));
+        assert_eq!(s.snooze_end(), end);
     }
     let midnight = at(2026, 6, 1, 23, 55);
     let mut s = booted(vec![alarm("a", 23, 55)], midnight - MIN);

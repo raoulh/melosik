@@ -11,9 +11,10 @@ standby button, volume knob. Position and holes: "top" sheet of the
 | Item | Value | Source |
 |---|---|---|
 | Part bought | Audiophonics 12121, €3 (13 Dec 2026) | Audiophonics |
-| Exact Bourns reference | **to be checked** (Audiophonics does not give it) | |
+| Reference to order | **PEC11R-4215F-S0012**: rear pins, 24 detents, 15 mm flatted shaft, push switch, 12 pulses | Bourns datasheet, "How To Order" |
+| Exact reference of the part bought | **to be checked** (Audiophonics does not give it) | |
 | Detents | 24 detents, 12 pulses per turn, built-in push switch (click = pause) | Audiophonics |
-| DigiKey equivalent | PEC11R-4215F-S0024 (24 detents, 24 pulses), €2.71 | DigiKey |
+| Not to order | PEC11R-4215F-S0024 (24 detents, **24 pulses**): two steps per detent with the present bridge firmware | DigiKey |
 | Shaft | Ø6 flatted, 15 mm | Bourns datasheet |
 | Bushing | M7 × 0.75, 5 mm long | Bourns datasheet |
 | Body | 12.5 × 13.4 × 6.5 mm, 3.7 pins underneath | Bourns datasheet |
@@ -26,8 +27,7 @@ washer and the nut. A frame 1 mm high under it holds the encoder body on three s
 from turning; the fourth side would touch the drawer plate. The shaft sticks out 13 mm from the
 floor.
 
-The DigiKey equivalent gives 24 pulses per turn instead of 12: the software must know which
-part is fitted.
+Bourns does not recommend soldering it by hand: solder its wires fast, one lug at a time.
 
 ## Volume knob
 
@@ -48,7 +48,7 @@ Bore depth of the 18638 **to be measured**: it sets the knob height above the fl
 | Switches | 2 × Omron D2F-01F, 12.8 × 5.8 × 6.5 mm | Omron datasheet |
 | Force | 0.74 N each | Omron datasheet |
 | Overtravel | only 0.25 mm | Omron datasheet |
-| Contacts | gold; minimum load 1 mA at 5 VDC, nothing published below 5 V: at 1.8 V **to be checked** | Omron D2F datasheet |
+| Contacts | gold; minimum load 1 mA at 5 VDC, nothing published below 5 V: at 3.3 V and 41 to 66 µA **to be checked**, see [Pins](#pins) | Omron D2F datasheet |
 | Price | €1.53 (TME), €1.84 (DigiKey) | read in Dec 2026 |
 | Pad | 46 × 24 mm, centre X 148, Y 52, hollow 1.0 mm deep, 0.5 mm of play in its opening | `TOUCH` |
 | Plungers | 12 mm left and right of the centre of the pad | `TOUCH` |
@@ -68,9 +68,8 @@ Mechanical principle:
 - The stop (`a-snooze-stop`) is between the pad and the circuit: a hard push goes into the top,
   not into the switches.
 - Four M3 × 16 screws hold pad, stop and circuit together, from below.
-- The two switches are wired in parallel on a single input: the board has no second free
-  input for them (see "Pins"). A dead switch is not detected; the pad still works from the
-  other one.
+- The two switches are wired in parallel on a single line of the header (see [Pins](#pins)). A
+  dead switch is not detected; the pad still works from the other one.
 
 ## Standby
 
@@ -87,77 +86,58 @@ Mechanical principle:
 
 ## Pins
 
-With the RGB screen fitted (it takes I2S0, GPIO2_A0 to A7, and the LCD pins; see
-[cpu-display.md](cpu-display.md#audio-output)) and the debug
-console on UART2, the Luckfox Pico Ultra W leaves six usable lines: GPIO1_A0/A1, GPIO1_B0/B1
-and the two SARADC inputs. Three buttons and an encoder need five, plus an I2C bus for the
-gauge and the light sensor, so the three buttons share the two ADC inputs.
+The buttons and the encoder go to the RP2040 of the USB to I2S bridge, not to the Luckfox
+([D-56](../DECISIONS.md)). They plug onto header J2 of the
+[bridge board](../../hw/bridge-board/README.md#j2-buttons-and-encoder), a 1×6 at 2.54 mm. The bridge
+is then also a USB keyboard for the Luckfox, and for a PC: there, standby and snooze can switch it
+off ([Buttons and encoder](../../src/bridge/README.md#buttons-and-encoder)).
+
+| J2 pin | Signal | RP2040 | Key sent, evdev |
+|---|---|---|---|
+| 6, USB cable side | GND: encoder common, encoder click return, standby, snooze | GND | |
+| 5 | Standby | GP28 | `KEY_POWER` |
+| 4 | Snooze pad | GP27 | `KEY_SLEEP` |
+| 3 | Encoder click | GP26 | `KEY_PLAYPAUSE` |
+| 2 | Encoder B | GP15 | `REL_DIAL` |
+| 1, drawer wall side | Encoder A | GP14 | `REL_DIAL` |
+
+- **No resistor anywhere**: each contact closes to GND, on the internal pull-up of the RP2040, 50 to
+  80 kΩ (RP2040 datasheet, Table 646).
+- **No 3V3 nor 5V on the header**: plugged the wrong way round, the controls do not work and nothing is
+  damaged. Mark GND on the plug and on the board.
+- One GND wire comes up to the encoder: to the middle lug of its three (common) and to one lug of the
+  click. Two bridges of 10 cm go on to standby and to snooze.
+- Clockwise, A changes before B (Bourns datasheet). If the volume goes the wrong way, the wires of A and B
+  are swapped.
+- Without the bridge there is no button; the touchscreen still does everything.
+- GP29 of the RP2040 stays free, and so do the Luckfox lines not in the table below.
+
+Debounce, detents and what happens when the host sleeps are in the
+[bridge firmware](../../src/bridge/README.md#front-panel). To check on the parts fitted:
+
+- **Current in the contacts: 41 to 66 µA**, 3.3 V over 80 to 50 kΩ. The B3F of standby needs 10 µA. The
+  D2F-01F of the snooze pad is given for 1 mA at 5 VDC, with nothing published below: its gold contacts
+  are used under that figure, **to be checked** over many presses. If presses get lost, a resistor from
+  the snooze line to 3V3, on the bridge board, raises the current; 3.3 kΩ gives 1 mA.
+- **One step per detent.** With 24 detents and 12 pulses, A and B are equal at each detent, both open then
+  both closed in turn (Bourns datasheet, "Quadrature Output Table"). The firmware counts on it. **To be
+  checked** on the part bought, whose exact reference is not known: on an ohmmeter, A to common is open at one
+  detent and closed at the next.
+
+### I2C lines of the Luckfox
 
 | Signal | Board pin | SoC pin | Linux | Dir. | Level | Pull | Route | Source |
 |---|---|---|---|---|---|---|---|---|
 | Gauge, light sensor SCL | header 1 pin 3 | GPIO1_A0 (I2C2_SCL_M0) | `i2c-2` | out | 3.3 V | UPS pull-ups, 3.3 V only with JPAD3 on 3V3 ([power.md](power.md#gauge)) | kernel | P, S, D |
 | Gauge, light sensor SDA | header 1 pin 5 | GPIO1_A1 (I2C2_SDA_M0) | `i2c-2` | in/out | 3.3 V | same | kernel | P, S, D |
-| Encoder A | header 1 pin 7 | GPIO1_B0 (gpio 40) | chip `gpio1` line 8 | in | 3.3 V | 3.3 kΩ to 3.3 V, internal one off | app | P, S, D |
-| Encoder B | header 1 pin 11 | GPIO1_B1 (gpio 41) | chip `gpio1` line 9 | in | 3.3 V | 3.3 kΩ to 3.3 V, internal one off | app | P, S, D |
-| Encoder click | header 2 pin 6 | SARADC_IN0 | evdev `knob-keys`, `KEY_PLAYPAUSE` | in | 1.8 V | the board's RECOVERY pull-up, value **to be measured** | kernel | P, S |
-| Snooze pad, standby | header 2 pin 8 | SARADC_IN1 | evdev `panel-keys`, `KEY_SLEEP`, `KEY_POWER` | in | 1.8 V | 820 Ω to 1V8 (header 2 pin 2) | kernel | P, S |
-| Encoder common, switch commons | header 1 pin 9, header 2 pin 4 | GND | | | | | | P |
-| Encoder pull-ups | header 1 pin 1 | 3V3 | | | | | | P |
 
 Sources: P, the Luckfox pinout page (board pin); S, the Luckfox schematic (SoC function,
-on-board parts); D, the SDK's `rv1106.dtsi` (`gpio1` at `ff530000`, `i2c2` at `ff450000`).
-The evdev names and the pull-up values are this design's
-(`rv1106g-melosik-pico-ultra-w.dts`).
+on-board parts); D, the SDK's `rv1106.dtsi` (`i2c2` at `ff450000`). On the schematic the Wi-Fi module
+uses SDMMC (GPIO3_A*) and WL_EN (GPIO1_A2), not these lines.
 
-The other lines were checked free of the Wi-Fi module: on the schematic it uses SDMMC
-(GPIO3_A*) and WL_EN (GPIO1_A2), none of the lines above.
-
-The SARADC inputs take at most 1.8 V: nothing on them may be pulled to 3.3 V. Device tree:
-`src/system/board/pico-ultra-w/rv1106g-melosik-pico-ultra-w.dts`; board config:
-`src/system/melosik/enclosure-a.toml`; `bin/test <wt> image` checks that the two agree.
-
-### Encoder: GPIO lines read by the app
-
-- The SDK kernel does not build `rotary-encoder`, and that driver has no debounce.
-- The app reads both lines through the GPIO character device: the kernel stamps and queues
-  every edge, so a busy UI thread delays steps but does not lose them. Debounce and
-  quadrature decoding are in `melosik-hal`, tested on the host.
-- The PEC11R gives 12 pulses over 24 detents: `steps_per_notch = 2`, **to be checked** on the
-  part fitted (the DigiKey equivalent needs 4).
-- If the encoder rests with A or B closed at a detent, each 3.3 kΩ pull-up draws 1 mA
-  (6.6 mW for both): negligible, but the detent state is **to be checked** on the part.
-- Fallback if the edge interrupts misbehave: none on this board, both lines are the only free
-  GPIOs; the encoder would move to the RP2040 bridge.
-
-### Buttons: `adc-keys` on the SARADC
-
-- The kernel `adc-keys` driver polls the input every 40 ms and sends the key whose threshold
-  is closest to the reading, without debounce: a bounce shorter than the poll period is not
-  seen, a longer one can repeat a press. Bounce to be checked on the board with `evtest`.
-- SARADC_IN1 ladder, 820 Ω to 1V8: at rest 1.8 V; standby shorts the input to ground (0 V,
-  threshold 0, `KEY_POWER`); snooze pulls it down through 820 Ω (0.9 V, threshold 0.9 V,
-  `KEY_SLEEP`). If both are pressed, standby wins.
-  - A sample taken while the level moves from rest to 0.9 V can only read as snooze: a snooze
-    press never sends `KEY_POWER`. A standby press may send a stray `KEY_SLEEP` on its way down.
-    `bin/test <wt> image` checks that `KEY_POWER` has the threshold farthest from rest.
-  - With 5 % resistors snooze reads 0.855 to 0.945 V, far from both other levels. The ladder
-    is ratiometric only if 1V8 is the SARADC reference: **to be checked**.
-  - Contact currents: 2.2 mA through the B3F (standby, inside its rating, though at 1.8 V
-    below its 3 V rated range), 1.1 mA through the D2F (snooze, above the 1 mA it needs at
-    5 V; nothing is published at 1.8 V, **to be checked**). Readings to be measured.
-- SARADC_IN0 is also the board's RECOVERY key ("SARADC_IN0 must always be pulled-up" on the
-  schematic). The stock U-Boot reads it at every boot, RAUC and watchdog reboots included:
-  a held or stuck click would stop the board in the Rockchip download mode with no one
-  there. The board's U-Boot patch `0001-ignore-download-key.patch` makes
-  `rockchip_dnl_key_pressed()` (`arch/arm/mach-rockchip/boot_rkimg.c`) return false; the SDK's
-  `rv1106-evb.dts` binds that key to `<&saradc 0>`. Recovery still goes through the BOOT
-  button (maskrom) or `reboot loader`, which sets the boot mode register. The on-board
-  pull-up sets the click current, **to be measured**.
-- R10 sits on SARADC_IN1 on the Luckfox schematic, next to a "CDS+" mark (a light-dependent
-  resistor footprint): whether it is fitted is **to be checked** before wiring the ladder, and
-  a fitted part removed. A light-dependent resistor to ground drops to a few hundred ohms in
-  bright light: a snooze press then reads below the midpoint and sends `KEY_POWER`, and below
-  about 400 Ω IN1 stays on `KEY_POWER` at rest. `check_ladder` cannot see it.
+Device tree: `src/system/board/pico-ultra-w/rv1106g-melosik-pico-ultra-w.dts`; board config:
+`src/system/melosik/enclosure-a.toml`; `bin/test <wt> image` checks that the two agree, and that every
+input reads the HID device of the bridge with a code its firmware declares.
 
 ## Light sensor
 
@@ -188,7 +168,7 @@ side (D-30).
 
 ## Sources
 
-- Bourns PEC11R: https://www.bourns.com/docs/Product-Datasheets/PEC11R.pdf
+- Bourns PEC11R (rev. 04/26, read 2026-12-27): https://www.bourns.com/docs/Product-Datasheets/PEC11R.pdf
 - Audiophonics encoder: https://www.audiophonics.fr/fr/encodeurs-rotatifs/bourns-pec11r-encodeur-numerique-rotatif-24-positions-bouton-poussoir-axe-meplat-p-12121.html
 - Knob 18638: https://www.audiophonics.fr/fr/boutons-volume-6mm/bouton-aluminium-axe-meplat-40mm-o6mm-noir-p-18638.html
 - Omron D2F: https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf
@@ -201,8 +181,8 @@ side (D-30).
 - Luckfox Pico Ultra pinout (read 2026-12-19): https://wiki.luckfox.com/Luckfox-Pico-Ultra/GPIO
 - Luckfox Pico Ultra W schematic (PDF dated 2024-07-12):
   https://raw.githubusercontent.com/LuckfoxTECH/Luckfox-Pico-docs/main/Hardware/Schematic/Luckfox-Pico-Ultra-W.pdf
-- Luckfox SDK (U-Boot and kernel sources): `sysdrv/source/uboot/u-boot/arch/arm/mach-rockchip/boot_rkimg.c`
-  (`rockchip_dnl_key_pressed`, `setup_download_mode`), `.../u-boot/arch/arm/dts/rv1106-evb.dts`
-  (adc-keys on `<&saradc 0>`), kernel `arch/arm/boot/dts/rv1106.dtsi`; revision pinned in
+- Luckfox SDK, kernel `arch/arm/boot/dts/rv1106.dtsi`; revision pinned in
   [system.md](../software/system.md).
+- RP2040 datasheet, internal pull-ups (Table 646, read 2026-12-27):
+  https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf
 - BH1750 GY-302 module (read 2026-12-19): https://www.berrybase.de/en/bh1750-digital-light-sensor

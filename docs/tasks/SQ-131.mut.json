@@ -1,0 +1,56 @@
+{
+  "task": "SQ-131",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "menu-asked-in-the-command-queue",
+      "file": "src/app/crates/melosik/src/controller.rs",
+      "old": "else if request.ticket.lane == Lane::ItemMenu",
+      "new": "else if request.ticket.lane != request.ticket.lane",
+      "why": "The item menu is asked in the queue of commands again: a slow menu holds up every key behind it.",
+      "expect": [
+        "a_menu_holds_up_no_key_and_dropped_takes_no_other_command_with_it"
+      ]
+    },
+    {
+      "id": "command-withdrawn-with-its-screen",
+      "file": "src/app/crates/melosik/src/controller.rs",
+      "old": "reads && self.is_left(request.ticket)",
+      "new": "(reads || true) && self.is_left(request.ticket)",
+      "why": "A command asked before its screen was left is withdrawn like a read: a play or an edit is lost.",
+      "expect": [
+        "a_page_left_before_it_is_sent_never_is_and_a_command_of_its_screen_stays"
+      ]
+    },
+    {
+      "id": "shuffled-play-outlasts-the-queue",
+      "file": "src/app/crates/melosik/src/controller.rs",
+      "old": "let end = asked + SHUFFLED_BY;",
+      "new": "let end = asked + SHUFFLED_BY * 3;",
+      "why": "The shuffled play may answer after the queue stopped waiting for it.",
+      "expect": [
+        "a_list_played_shuffled_is_answered_before_the_queue_gives_up_waiting"
+      ]
+    },
+    {
+      "id": "slow-page-never-asked-again",
+      "file": "src/app/crates/melosik-ui/src/browse.rs",
+      "old": "let again = shown && too_slow(&failure) && *retries < RETRIES;",
+      "new": "let again = shown && too_slow(&failure) && *retries < RETRIES - RETRIES;",
+      "why": "A page the server is too slow to give fails at once: the list no longer comes back by itself.",
+      "expect": [
+        "a_page_the_server_is_too_slow_to_give_is_asked_twice_more"
+      ]
+    },
+    {
+      "id": "read-ahead-asked-again",
+      "file": "src/app/crates/melosik-ui/src/queue.rs",
+      "old": "Want::Page(_) if self.shown() && too_slow(&failure) && self.retries < RETRIES => {",
+      "new": "Want::Page(_) if too_slow(&failure) && self.retries < RETRIES => {",
+      "why": "A page read ahead, which nobody waits for, puts more requests on a slow server.",
+      "expect": [
+        "a_page_read_ahead_is_not_asked_more_of_a_slow_server"
+      ]
+    }
+  ]
+}

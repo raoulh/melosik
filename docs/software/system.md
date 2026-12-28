@@ -98,12 +98,9 @@ Nodes to write or enable, per board:
 - I2C2 (header 1, pins 3 and 5) for the INA219 gauge of the UPS module (0x41) and the BH1750
   light sensor (0x23): [power.md](../hardware/power.md#gauge) and
   [controls.md](../hardware/controls.md#light-sensor).
-- Inputs: the encoder A and B channels are GPIO lines read by the app (debounce and
-  quadrature in the app); the encoder click, the snooze bar and the standby button are
-  `adc-keys` on the SARADC, read by the app as evdev devices. Pins, levels and pull-ups:
-  [controls.md](../hardware/controls.md#pins).
-- U-Boot ignores its download key, which shares SARADC_IN0 with the knob click:
-  [controls.md](../hardware/controls.md#buttons-adc-keys-on-the-saradc).
+- Inputs: no node. The encoder, its push, the snooze pad and the standby button are wired to the
+  RP2040 bridge (D-56), which shows them as one USB HID device: [Controls](#controls). The SDK's
+  `adc-keys` node is deleted: nothing is wired to its ADC input.
 - RTC: the SoC's (`/dev/rtc0`), set from NTP: [cpu-display.md](../hardware/cpu-display.md#rtc).
   The UPS module keeps the board powered during a power cut, as long as the battery lasts.
 
@@ -170,9 +167,10 @@ board. The kernel times count from its first line.
   start hides that; if the logo still moves once lit, the hypothesis is wrong.
 - **Fade in.** `/etc/init.d/S00backlight` raises the backlight to the percentage in
   `/data/melosik/backlight` (one line, an integer from 0 to 100, written by the app), in 20 steps
-  over about 1 s. File absent, empty or damaged: 50 %. Below 5: 5 %. It never lowers the light, and
-  stops as soon as it reads a level it did not write: the app has taken over. The path of the
-  backlight is the variable `LIGHT` of the script; another board changes this line.
+  over about 1 s. File absent, empty or damaged: 50 %. Below 8: 8 %, under which the panel is
+  black. It rounds up to a raw level, as the app does. It never lowers the light, and stops as soon
+  as it reads a level it did not write: the app has taken over. The path of the backlight and the
+  lowest level are the variables `LIGHT` and `MIN` of the script; another board changes them.
 - **`/data` slow or lost.** The script sorts before `S00data`, which may repair for minutes, and
   runs in the background: neither the boot nor the light waits for the other. It waits for a mount on
   `/data`, partition, read-only or tmpfs, for 2 s at most, then lights at 50 % without the file: full light
@@ -248,9 +246,10 @@ One command of the image, run as root, reads and changes the time settings of th
 | `set <seconds>` | sets the clock to this Unix time (UTC, 2020 to 2099), then the RTC; refused while the network time is on |
 
 The exit code is 0 when the call is done. Otherwise it is not 0, one line on stderr says why, and
-nothing has changed. If only the RTC fails, `set` says so on stderr and still returns 0: the clock
-is right until the next power cut. A call ends within 5 s, with or without a network; a second call
-at the same time waits up to 1 s, then is refused. `status` never waits.
+nothing has changed. If only the RTC fails, `set` says so on stderr and in the system log
+(`melosik-clock`) and still returns 0: the clock is right until the next power cut. A call ends
+within 5 s, with or without a network; a second call at the same time waits up to 1 s, then is
+refused. `status` never waits.
 
 | File | Content |
 |---|---|
@@ -262,7 +261,8 @@ at the same time waits up to 1 s, then is refused. `status` never waits.
 - Zone: the two files are written under another name, flushed to the eMMC, then moved into place,
   the link first. A power cut leaves the old zone or the new one, at worst with the old name in
   `timezone`; the next boot makes both agree. If the second move fails, the old link is put back. A
-  program that is running may keep the old zone: the app reads it once, at its start.
+  program that is running may keep the old zone. The app does not: it takes the name that
+  `clock status` gives after each change ([architecture.md](architecture.md#time-settings-and-time-zone)).
 - Only `/data` is flushed (`sync -f`): during an update, a flush of everything could take longer
   than the call may last.
 - `/etc/localtime` is a link to this link: a program that follows only the first one gets the right
@@ -362,11 +362,9 @@ Sources, pinned:
 
 Patches: `board/pico-ultra-w/uboot/*.patch` are applied in order to a copy of the SDK U-Boot;
 a patch that no longer applies fails the build. `0001` makes U-Boot ignore its download key,
-which shares SARADC_IN0 with the knob click
-([controls.md](../hardware/controls.md#buttons-adc-keys-on-the-saradc)). `0002` makes it
-load the FIT from the partition named by `boot_part`, set by the A/B boot script. The kernel has no
-patch: the build copies the board DT, its config fragment and the [boot logo](#what-the-screen-shows)
-into its sources.
+read on SARADC_IN0, to which nothing is wired. `0002` makes it load the FIT from the partition
+named by `boot_part`, set by the A/B boot script. The kernel has no patch: the build copies the
+board DT, its config fragment and the [boot logo](#what-the-screen-shows) into its sources.
 
 `src/system/patches/<package>/*.patch` are applied by Buildroot (`BR2_GLOBAL_PATCH_DIR`).
 Buildroot patches a package only when it extracts it, so `build-image.sh` extracts BusyBox again at
@@ -745,6 +743,30 @@ in the image, `/usr/share/doc/melosik/NOTICES-bridge-firmware.txt.gz` and
 `image.py check` recomputes the checksums, checks that each UF2 carries the version of the
 `version` file with its own LED order, that `bridge.conf` names one of the two, and that the tool
 runs on the board's libraries.
+
+### Controls
+
+The kernel makes one evdev device of the bridge's HID function, named after its USB strings:
+`Melosik Melosik USB-I2S bridge`. `/etc/melosik/melosik.toml` reads it by that name, since
+`/dev/input/eventN` changes when the bridge is plugged back.
+
+| Control | HID usage | evdev |
+|---|---|---|
+| snooze pad | Consumer 0x32, Sleep | `KEY_SLEEP` |
+| standby button | Consumer 0x30, Power | `KEY_POWER` |
+| encoder push | Consumer 0xCD, Play/Pause | `KEY_PLAYPAUSE` |
+| encoder, one detent | Generic Desktop 0x37, Dial, relative | `REL_DIAL`, ±1 |
+
+- Kernel: `CONFIG_HID`, `CONFIG_HID_GENERIC` and `CONFIG_USB_HID`, all off in the SDK, are set in
+  `melosik.config`.
+- Debounce, quadrature and the keys held at start or at unplug are handled by the bridge:
+  [bridge README](../../src/bridge/README.md#front-panel).
+- Without the bridge, or while USB-C is powered, there is neither sound nor button: the touch
+  screen stays. The app opens the device again when it comes back.
+- `image.py check` fails when one of the four controls is missing from the config, when an input
+  reads another device than the bridge, a code or an axis the bridge does not send (name and usages
+  are read from its firmware), when one of the three kernel options is off, and when an `adc-keys`
+  node is enabled.
 
 ## A/B update
 

@@ -2,6 +2,7 @@
 //! menus, status decoding, discovery packets and cover URLs. The network lives in melosik-net.
 
 use std::future::Future;
+use std::time::Duration;
 
 pub mod backoff;
 pub mod client;
@@ -56,6 +57,17 @@ pub trait Transport {
         path: &str,
         body: Vec<u8>,
     ) -> impl Future<Output = Result<Vec<u8>, TransportError>>;
+    /// A post LMS may be long to answer: a transport that bounds its requests waits `wait` for
+    /// this one.
+    fn post_within(
+        &self,
+        path: &str,
+        body: Vec<u8>,
+        wait: Duration,
+    ) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+        let _ = wait;
+        self.post(path, body)
+    }
     /// A reply body over `limit` bytes is [`TransportError::TooLarge`].
     fn get(
         &self,

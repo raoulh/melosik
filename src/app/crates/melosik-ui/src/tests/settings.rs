@@ -92,6 +92,7 @@ fn drag(ui: &AppWindow, from: f32, to: f32) {
 fn page_of(row: Setting) -> Option<Page> {
     match row {
         Setting::Night => Some(Page::NightTheme),
+        Setting::Idle => Some(Page::IdleDelay),
         Setting::Volume => Some(Page::AlarmVolume),
         Setting::Waveform => None,
         Setting::Network => Some(Page::Network),
@@ -166,8 +167,8 @@ fn a_drag_moves_the_list_and_opens_nothing() {
     for from in [Setting::Waveform, Setting::Server, Setting::Player] {
         let (ui, _model, sink) = alarms_with_sink("settings");
         let y = settings_row(&ui, from).1;
-        drag(&ui, y, y - 300.0);
-        release(&ui, (ROW_X, y - 300.0));
+        drag(&ui, y, y - 330.0);
+        release(&ui, (ROW_X, y - 330.0));
         held_for(2000);
         assert_eq!(ui.get_page(), Page::Settings);
         assert!(sink.sent.borrow().is_empty());

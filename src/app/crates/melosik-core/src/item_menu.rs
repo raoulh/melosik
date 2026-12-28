@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 
 use crate::{
     ActionKind, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest, MENU_PAGE,
-    MenuCommand, MenuItem, Ticket, Tickets, Track,
+    MenuCommand, MenuItem, NowPlaying, PlayMode, Ticket, Tickets, Track,
 };
 
 /// Runs awaiting their answer. The app's command queue holds 8 and one more is in flight; the
@@ -51,6 +51,27 @@ impl MenuCommand {
             "add" => Some(KnownAction::AddToEnd),
             _ => None,
         }
+    }
+
+    /// This insert command, made to play or to add the same item.
+    fn turned(&self, action: KnownAction) -> Option<Self> {
+        let (load, play) = match action {
+            KnownAction::Play => ("load", "play"),
+            KnownAction::PlayNext => ("insert", "insert"),
+            KnownAction::AddToEnd => ("add", "add"),
+            KnownAction::Remove => return None,
+        };
+        let mut turned = Self {
+            paged: false,
+            next_window: (action == KnownAction::Play).then(|| "nowPlaying".to_owned()),
+            ..self.clone()
+        };
+        if self.cmd.len() == 1 {
+            turned.params.iter_mut().find(|(k, _)| k == "cmd")?.1 = load.to_owned();
+        } else {
+            *turned.cmd.last_mut()? = play.to_owned();
+        }
+        Some(turned)
     }
 
     /// Names a track of the queue by its index: on a queue that changed, it acts on another one.
@@ -106,6 +127,55 @@ impl ItemMenu {
     pub fn is_empty(&self) -> bool {
         self.known.is_empty() && self.entries.is_empty()
     }
+
+    /// The menu of the track at `index`, as LMS builds it, from what is known of the queue.
+    pub fn queued(index: u32, spot: QueueSpot) -> Self {
+        let command = |parts: &[&str]| MenuCommand {
+            cmd: parts.iter().map(|p| (*p).to_owned()).collect(),
+            ..MenuCommand::default()
+        };
+        let (at, current) = (index.to_string(), spot.current);
+        let mut known = Vec::with_capacity(3);
+        if index != current || !spot.playing {
+            known.push((KnownAction::Play, command(&["playlist", "jump", &at])));
+        }
+        if index != current && Some(index) != current.checked_add(1) {
+            // The place the track has once it is taken out of the queue.
+            let to = if index > current {
+                current + 1
+            } else {
+                current
+            };
+            let to = to.to_string();
+            known.push((
+                KnownAction::PlayNext,
+                command(&["playlist", "move", &at, &to]),
+            ));
+        }
+        known.push((KnownAction::Remove, command(&["playlist", "delete", &at])));
+        Self {
+            known,
+            ..Self::default()
+        }
+    }
+}
+
+/// What the menu of a queued track depends on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct QueueSpot {
+    pub current: u32,
+    /// False when paused or stopped.
+    pub playing: bool,
+}
+
+impl QueueSpot {
+    /// LMS takes a player that names no track to be at the first one.
+    pub fn of(np: &NowPlaying) -> Self {
+        Self {
+            current: np.index.unwrap_or(0),
+            playing: np.mode == PlayMode::Play,
+        }
+    }
 }
 
 impl MenuItem {
@@ -115,6 +185,36 @@ impl MenuItem {
             .iter()
             .find(|(kind, command)| *kind == ActionKind::More && !command.needs_input())
             .map(|(_, command)| MenuOf::Row(command.clone()))
+    }
+
+    /// The three actions on this item alone, without asking LMS. None: the row does not say, or
+    /// is not to be played.
+    ///
+    /// All come from the insert command. The play and add commands of a row may act on the whole
+    /// list it is in: LMS means them for a touch on the row, not for its menu.
+    pub fn known_menu(&self) -> Option<ItemMenu> {
+        use KnownAction::{AddToEnd, Play, PlayNext};
+        let of = |kind| {
+            self.actions
+                .iter()
+                .find(|(k, _)| *k == kind)
+                .map(|(_, c)| c)
+        };
+        let is = |kind, known| of(kind).is_none_or(|c| c.known_action() == Some(known));
+        let insert = of(ActionKind::Insert).filter(|c| !c.needs_input())?;
+        // LMS maps the add key of a row that only opens a list to that list.
+        if insert.known_action() != Some(PlayNext)
+            || !is(ActionKind::Add, AddToEnd)
+            || !is(ActionKind::Play, Play)
+        {
+            return None;
+        }
+        let known = [Play, PlayNext, AddToEnd]
+            .map(|action| insert.turned(action).map(|command| (action, command)));
+        Some(ItemMenu {
+            known: known.into_iter().flatten().collect(),
+            ..ItemMenu::default()
+        })
     }
 }
 
@@ -164,8 +264,7 @@ impl ItemMenuRequests {
         }
     }
 
-    /// The request still awaited, for [`crate::UiCommand::DropItemMenu`]: LMS performs one
-    /// command at a time, and the next key would wait for this one.
+    /// The request still awaited, for [`crate::UiCommand::Drop`].
     #[must_use]
     pub fn close(&mut self) -> Option<Ticket> {
         self.awaited.take()
@@ -275,6 +374,94 @@ mod tests {
             item.actions = vec![(ActionKind::More, asks)];
             assert_eq!(item.menu(), None, "{marker}");
         }
+    }
+
+    fn row(actions: &[(ActionKind, &str)]) -> MenuItem {
+        let command = |line: &str| {
+            let (params, cmd) = line
+                .split(' ')
+                .partition::<Vec<_>, _>(|word| word.contains(':'));
+            let pair = |p: &str| p.split_once(':').map(|(k, v)| (k.to_owned(), v.to_owned()));
+            MenuCommand {
+                cmd: cmd.into_iter().map(str::to_owned).collect(),
+                params: params.into_iter().filter_map(pair).collect(),
+                ..MenuCommand::default()
+            }
+        };
+        MenuItem {
+            actions: actions.iter().map(|(k, c)| (*k, command(c))).collect(),
+            ..MenuItem::default()
+        }
+    }
+
+    fn lines(menu: &ItemMenu) -> Vec<(KnownAction, String)> {
+        let line = |c: &MenuCommand| {
+            let params = c.params.iter().map(|(k, v)| format!("{k}:{v}"));
+            c.cmd.iter().cloned().chain(params).collect::<Vec<_>>()
+        };
+        let known = menu.known.iter();
+        known.map(|(k, c)| (*k, line(c).join(" "))).collect()
+    }
+
+    #[test]
+    fn the_three_actions_of_a_row_are_on_its_item_alone() {
+        use KnownAction::{AddToEnd, Play, PlayNext};
+        let whole = (ActionKind::Play, "playlistcontrol cmd:load album_id:3");
+        let track = (ActionKind::Insert, "playlistcontrol cmd:insert track_id:7");
+        let menu = row(&[whole, track]).known_menu().unwrap();
+        let expected = [
+            (Play, "playlistcontrol cmd:load track_id:7"),
+            (PlayNext, "playlistcontrol cmd:insert track_id:7"),
+            (AddToEnd, "playlistcontrol cmd:add track_id:7"),
+        ];
+        assert_eq!(lines(&menu), expected.map(|(k, l)| (k, l.to_owned())));
+        assert_eq!(
+            menu.known(Play).unwrap().next_window.as_deref(),
+            Some("nowPlaying")
+        );
+        assert_eq!(menu.known(PlayNext).unwrap().next_window, None);
+        assert_eq!(menu.known(AddToEnd).unwrap().next_window, None);
+
+        let radio = (ActionKind::Insert, "favorites playlist insert item_id:0.1");
+        let menu = row(&[radio]).known_menu().unwrap();
+        let expected = [
+            (Play, "favorites playlist play item_id:0.1"),
+            (PlayNext, "favorites playlist insert item_id:0.1"),
+            (AddToEnd, "favorites playlist add item_id:0.1"),
+        ];
+        assert_eq!(lines(&menu), expected.map(|(k, l)| (k, l.to_owned())));
+    }
+
+    #[test]
+    fn a_row_that_does_not_tell_its_actions_has_no_known_menu() {
+        let insert = (ActionKind::Insert, "favorites playlist insert item_id:0.1");
+        for actions in [
+            &[][..],
+            &[(ActionKind::Play, "playlistcontrol cmd:load album_id:3")],
+            &[(ActionKind::Insert, "favorites items item_id:0.1")],
+            &[(ActionKind::Insert, "playlistcontrol cmd:add album_id:3")],
+            &[insert, (ActionKind::Add, "favorites items item_id:0.1")],
+            &[insert, (ActionKind::Play, "favorites items item_id:0.1")],
+        ] {
+            assert_eq!(row(actions).known_menu(), None, "{actions:?}");
+        }
+        let mut asks = row(&[insert]);
+        asks.actions[0].1.params[0].1 = INPUT.into();
+        assert_eq!(asks.known_menu(), None);
+    }
+
+    #[test]
+    fn a_queued_track_is_played_and_moved_by_its_index() {
+        let of = |index, current, playing| {
+            let menu = ItemMenu::queued(index, QueueSpot { current, playing });
+            let known = menu.known.iter();
+            known.map(|(_, c)| c.cmd[1..].join(" ")).collect::<Vec<_>>()
+        };
+        assert_eq!(of(4, 1, true), ["jump 4", "move 4 2", "delete 4"]);
+        assert_eq!(of(0, 3, true), ["jump 0", "move 0 3", "delete 0"]);
+        assert_eq!(of(2, 1, true), ["jump 2", "delete 2"], "already next");
+        assert_eq!(of(1, 1, true), ["delete 1"]);
+        assert_eq!(of(1, 1, false), ["jump 1", "delete 1"], "paused");
     }
 
     #[test]

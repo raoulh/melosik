@@ -127,6 +127,7 @@ fn each_row_opens_its_page_from_the_top_and_from_the_end() {
         "settings-network",
         "settings-not-kept",
         "battery-settings",
+        "battery-settings-light",
     ] {
         for scrolled in [false, true] {
             for row in GROUPS.concat() {

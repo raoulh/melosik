@@ -4,7 +4,10 @@ use melosik_core::{
     AlarmDay, BatteryLevel, BatteryState, BatteryView, Language, NextAlarm, SettingsView, UiUpdate,
 };
 
-use super::{Art, Scene, T, model, scene, settings::posted};
+use super::{
+    Art, Scene, T, model, scene,
+    settings::{lit, posted},
+};
 use crate::Page;
 use crate::text::Lang;
 
@@ -84,7 +87,7 @@ const SHOWN: [(&str, &str, BatteryView); 40] = [
     ("battery-off-night-low-fr", "off-night-amber-fr", LOW),
 ];
 
-const SET: [(&str, &str, BatteryView, Language, BatteryLevel); 6] = [
+const SET: [(&str, &str, BatteryView, Language, BatteryLevel); 8] = [
     (
         "battery-clock-percent",
         "clock-day",
@@ -126,6 +129,20 @@ const SET: [(&str, &str, BatteryView, Language, BatteryLevel); 6] = [
         on_battery(60),
         Language::French,
         BatteryLevel::Percent,
+    ),
+    (
+        "battery-settings-light",
+        "settings-light",
+        on_battery(60),
+        Language::English,
+        BatteryLevel::Bar,
+    ),
+    (
+        "battery-settings-light-fr",
+        "settings-light-fr",
+        on_battery(60),
+        Language::French,
+        BatteryLevel::Bar,
     ),
 ];
 
@@ -182,7 +199,10 @@ pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
         SET.into_iter()
             .filter_map(|(name, source, battery, language, level)| {
                 let mut scene = over(from, source, name)?;
-                let settings = offered(language, level);
+                let mut settings = offered(language, level);
+                if source.starts_with("settings-light") {
+                    settings.light = lit(language).light;
+                }
                 scene.model.apply(&UiUpdate::Settings(settings), T);
                 told(&mut scene, battery, true);
                 Some(scene)

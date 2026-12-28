@@ -2,12 +2,14 @@
 //! the window that turns from one shape to the other.
 
 use super::date_time::width;
+use super::delete::finger;
 use super::slide::slide_time;
 use super::*;
 use crate::scenes::date_time::by_hand;
 use slint::Rgb8Pixel;
 
-pub(super) const WIDE: [(u32, u32); 3] = [(1280, 720), (1024, 600), (800, 480)];
+/// The third is one of `SIZES`.
+pub(crate) const WIDE: [(u32, u32); 3] = [WIDE_SIZES[0], WIDE_SIZES[1], (800, 480)];
 const MENU: (f32, f32) = (60.0, 44.0);
 /// Of Now Playing, in its square.
 const PLAY: (f32, f32) = (360.0, 620.0);
@@ -56,6 +58,8 @@ impl Screen {
         let ui = offscreen_window().unwrap();
         show_scene(&ui, &scene, size.0, size.1).unwrap();
         assert!(ui.get_wide(), "{size:?}");
+        // The page of the scene is told as a change once: wired, it would open that page anew.
+        render_capture(&ui, size.0, size.1).unwrap();
         let sink = Rc::new(Sink::default());
         let at = scene.at;
         let model = Rc::new(RefCell::new(scene.model));
@@ -102,6 +106,28 @@ impl Screen {
     fn later(&self, by: Duration) -> Vec<Rgb8Pixel> {
         let (w, h) = self.size;
         render::render_after(&self.ui, w, h, by).unwrap().pixels
+    }
+
+    /// Taps all over both margins of the square; tells how many.
+    pub(super) fn tap_beside(&self) -> usize {
+        let mut taps = 0;
+        for x in [4.0, 60.0, self.margin() - 4.0] {
+            for y in (4..720).step_by(89) {
+                self.tap((x, y as f32));
+                self.tap((self.width() - x, y as f32));
+                taps += 2;
+            }
+        }
+        taps
+    }
+
+    /// The pixels of `shot` in both margins of the square.
+    fn beside(&self, shot: &[Rgb8Pixel]) -> Vec<Rgb8Pixel> {
+        let (w, h) = self.size;
+        let margin = ((w - h) / 2) as usize;
+        shot.chunks(w as usize)
+            .flat_map(|row| [&row[..margin], &row[row.len() - margin..]].concat())
+            .collect()
     }
 
     pub(super) fn found(&self) -> (Page, bool, usize) {
@@ -314,12 +340,7 @@ fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
             let shown = screen.rest();
             let (page_at, _, _) = screen.found();
             assert!(menu || page_at == page, "{name}");
-            for x in [4.0, 60.0, screen.margin() - 4.0] {
-                for y in (4..720).step_by(89) {
-                    screen.tap((x, y as f32));
-                    screen.tap((screen.width() - x, y as f32));
-                }
-            }
+            screen.tap_beside();
             assert_eq!(screen.found(), (page_at, menu, 0), "{name} {size:?}");
             assert!(screen.rest() == shown, "{name} {size:?}");
         }
@@ -334,14 +355,68 @@ fn a_tap_beside_a_ringing_alarm_reaches_nothing() {
             let before = screen.found();
             let shown = screen.rest();
             assert!(screen.ui.get_ringing(), "{name} {size:?}");
-            for x in [4.0, 60.0, screen.margin() - 4.0] {
-                for y in (4..720).step_by(89) {
-                    screen.tap((x, y as f32));
-                    screen.tap((screen.width() - x, y as f32));
-                }
-            }
+            screen.tap_beside();
             assert_eq!(screen.found(), before, "{name} {size:?}");
             assert!(screen.ui.get_ringing(), "{name} {size:?}");
+            assert!(screen.rest() == shown, "{name} {size:?}");
+        }
+    }
+}
+
+#[test]
+fn a_tap_beside_a_dialog_reaches_nothing_and_the_page_stays_in_sight() {
+    for size in WIDE {
+        let screen = Screen::named("alarms-six", size);
+        let list = screen.beside(&screen.rest());
+        let row = 150.0 + 104.0;
+        let from = (screen.width() - 224.0, row);
+        let points = [from, (from.0 - 200.0, row)];
+        let points = points.map(|(x, y)| (x * screen.unit(), y * screen.unit()));
+        finger(&screen.ui, 16, &points);
+        screen.rest();
+        screen.tap((screen.width() - 88.0, row));
+        assert!(screen.ui.get_confirm().open, "{size:?}");
+        let shown = screen.rest();
+        let veiled = screen.beside(&shown);
+        let darker = |of: fn(&Rgb8Pixel) -> u8| {
+            let brightest = |shot: &[Rgb8Pixel]| shot.iter().map(of).max().unwrap();
+            brightest(&veiled) < brightest(&list)
+        };
+        assert!(darker(|p| p.r) && darker(|p| p.g), "{size:?}: no veil");
+        let ground = veiled[0];
+        let drawn = veiled.iter().filter(|p| **p != ground).count();
+        assert!(drawn > veiled.len() / 100, "{size:?}: {drawn}");
+
+        let before = screen.found();
+        assert!(screen.tap_beside() > 0);
+        assert!(screen.ui.get_confirm().open, "{size:?}");
+        assert!(!screen.ui.get_editor().open, "{size:?}");
+        assert_eq!(screen.found(), before, "{size:?}");
+        assert!(screen.rest() == shown, "{size:?}");
+    }
+}
+
+#[test]
+fn a_full_page_question_takes_the_whole_window() {
+    for size in WIDE {
+        // Over a page in its wide form, then over one in its square.
+        for name in ["queue-clear", "playlist-replace"] {
+            let screen = Screen::named(name, size);
+            let open =
+                || screen.ui.get_queue_confirm().open || screen.ui.get_playlist_confirm().open;
+            assert!(open(), "{name} {size:?}");
+            let shown = screen.rest();
+            let ground = screen.ui.global::<Theme>().get_card_solid().to_argb_u8();
+            let ground = Rgb8Pixel::new(ground.red, ground.green, ground.blue);
+            let beside = screen.beside(&shown);
+            assert!(beside.iter().all(|p| *p == ground), "{name} {size:?}");
+            let (w, h) = (size.0 as usize, size.1 as usize);
+            assert_eq!(shown[w * (h / 20) + w / 2], ground, "{name} {size:?}");
+
+            let before = screen.found();
+            screen.tap_beside();
+            assert!(open(), "{name} {size:?}");
+            assert_eq!(screen.found(), before, "{name} {size:?}");
             assert!(screen.rest() == shown, "{name} {size:?}");
         }
     }

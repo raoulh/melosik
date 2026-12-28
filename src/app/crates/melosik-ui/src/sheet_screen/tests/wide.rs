@@ -7,11 +7,12 @@ use super::queue::track_menu;
 use super::*;
 use crate::hold::wire_hold;
 use crate::queue::tests::playing;
+use crate::render::render_after;
 use crate::tests::delete::finger;
+use crate::tests::wide::WIDE;
 use crate::{ScreenInfo, render_capture, set_screen};
 
 const SQUARE: (u32, u32) = (720, 720);
-const WIDE: [(u32, u32); 3] = [(1280, 720), (1024, 600), (800, 480)];
 const PITCH: f32 = 103.0;
 /// Top of the rows under the header alone, and under the two mode keys.
 const TOP: f32 = 100.0;
@@ -241,6 +242,55 @@ fn both_ends_of_the_header_leave_a_move() {
         queue.tap(HEADER_RIGHT);
         let title = queue.rig.ui.get_sheet().title;
         assert_eq!(title, "Queue, 20 tracks", "{size:?}");
+    }
+}
+
+#[test]
+fn a_tap_beside_a_sheet_closes_it_and_reaches_nothing_else() {
+    for size in WIDE {
+        for x in [4.0, 100.0, -100.0, -4.0] {
+            for y in [44.0, middle(TOP, 2), 700.0] {
+                let queue = Queue::of(20, size);
+                queue.tap(HEADER_RIGHT);
+                queue.rig.wait(Duration::from_secs(1));
+                queue.draw();
+                let sent = queue.rig.sent();
+                assert!(queue.rig.ui.get_sheet_open(), "{size:?}");
+                let at = [queue.at((x, y))];
+                finger(&queue.rig.ui, 16, &at);
+                assert!(!queue.rig.ui.get_sheet_open(), "{size:?} {x},{y}");
+                render_after(&queue.rig.ui, size.0, size.1, Duration::ZERO).unwrap();
+                // On its way down, it still covers the queue.
+                finger(&queue.rig.ui, 16, &at);
+                let risen = queue.rig.ui.get_sheet_rise();
+                assert!((0.1..1.0).contains(&risen), "{size:?} {x},{y}: {risen}");
+                queue.draw();
+                assert_eq!(queue.since(sent), None, "{size:?} {x},{y}");
+                assert!(!queue.rig.ui.get_sheet_open(), "{size:?} {x},{y}");
+                assert!(!queue.rig.ui.get_menu_open(), "{size:?} {x},{y}");
+                assert_eq!(queue.rig.ui.get_page(), Page::Queue);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_sheet_going_down_keeps_its_width_when_the_page_changes() {
+    for size in WIDE {
+        let queue = Queue::of(20, size);
+        let ui = &queue.rig.ui;
+        let after = |by| render_after(ui, size.0, size.1, by).unwrap().pixels;
+        queue.tap(HEADER_RIGHT);
+        queue.rig.wait(Duration::from_secs(1));
+        queue.draw();
+        ui.invoke_sheet_close();
+        after(Duration::ZERO);
+        let going = after(Duration::from_millis(60));
+        let risen = ui.get_sheet_rise();
+        assert!((0.1..0.9).contains(&risen), "{size:?} {risen}");
+        ui.invoke_choose(Page::NowPlaying);
+        assert!(ui.get_sliding(), "{size:?}");
+        assert!(after(Duration::ZERO) == going, "{size:?}");
     }
 }
 

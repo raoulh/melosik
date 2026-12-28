@@ -76,7 +76,8 @@ is the only thing the window is told: the models do not know it.
   ringing screen lay a plain ground over the whole viewport first, otherwise the sides of a wide
   page would show, and take touches, beside them. The off view does too, in black at night, and a
   touch beside its square turns the player on, as on it.
-  The dialogs and the sheets do over a page in its wide form, under their scrim.
+  Under a dialog or a sheet, the scrim lies over the wide page itself, which stays in sight. A
+  full-page question takes the whole window, in its own colour.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
 The pages with a wide form: the Clock, Queue, Browse with its lists and "Pick a source", and Alarms.
@@ -94,8 +95,8 @@ width from the page.
 
 Then its scenes are rendered at the three wide sizes and its fingers pressed there, with nothing to
 add: `Scene::sizes` asks `has-wide`. A finger of `scenes/pressed.rs` whose target is elsewhere in the
-wide form gives its place with `wide_at`. A view that can open over a page of the list and has no
-wide form itself needs the plain ground of the menu and the editor.
+wide form gives its place with `wide_at`. A view that hides a page of the list and has no wide
+form itself needs the plain ground of the menu and the editor.
 
 **The Clock**. By day: the time and the date in a column at the left, the two cards at the right, one
 over the other. The battery pill, the low banner and "No network" are in the column. When the server

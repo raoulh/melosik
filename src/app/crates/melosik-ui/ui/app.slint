@@ -1312,10 +1312,6 @@ export component AppWindow inherits Window {
                 reveal => { root.keyboard-reveal(); }
                 place(line, x) => { root.keyboard-place(line, x); }
             }
-            if root.wide && root.has-wide(root.page) && (root.confirm.open
-                || root.queue-confirm.open || root.playlist-confirm.open): Shield {
-                background: Theme.base;
-            }
             if root.confirm.open: ConfirmDialog {
                 x: (root.view-w - self.width) / 2;
                 width: root.w-of(root.page);
@@ -1325,16 +1321,14 @@ export component AppWindow inherits Window {
                 ok => { root.confirm-ok(); }
             }
             if root.queue-confirm.open: ConfirmPage {
-                x: root.pad;
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.queue-confirm;
                 cancel => { root.queue-clear-cancel(); }
                 ok => { root.queue-clear-ok(); }
             }
             if root.playlist-confirm.open: ConfirmPage {
-                x: root.pad;
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.playlist-confirm;
                 cancel => { root.playlist-replace-cancel(); }
@@ -1397,11 +1391,9 @@ export component AppWindow inherits Window {
             // The veil stands still, only the opaque sheet moves.
             if root.sheet-open || root.sheet-rise > 0: Rectangle {
                 x: (root.view-w - self.width) / 2;
-                width: root.w-of(root.page);
+                // A sheet still going down goes with the page it was opened over.
+                width: root.w-of(root.sliding ? root.page-left : root.page);
                 height: root.side;
-                if root.wide && root.has-wide(root.page): Shield {
-                    background: Theme.base;
-                }
                 Veil {
                     background: root.sheet.modes ? Theme.mo-veil : Theme.sh-veil;
                     clicked => { root.sheet-close(); }

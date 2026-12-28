@@ -310,6 +310,8 @@ fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
             ("queue", Page::Queue, false),
             ("settings", Page::Settings, false),
             ("menu", Page::NowPlaying, true),
+            // Over the wide Clock, whose cards reach into the margin.
+            ("menu-clock", Page::Clock, true),
         ] {
             let screen = Screen::named(name, size);
             screen.ui.set_menu_open(menu);
@@ -323,6 +325,27 @@ fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
                 }
             }
             assert_eq!(screen.found(), (page_at, menu, 0), "{name} {size:?}");
+            assert!(screen.rest() == shown, "{name} {size:?}");
+        }
+    }
+}
+
+#[test]
+fn a_tap_beside_a_ringing_alarm_reaches_nothing() {
+    for size in WIDE {
+        for name in ["ringing", "ringing-over-menu"] {
+            let screen = Screen::named(name, size);
+            let before = screen.found();
+            let shown = screen.rest();
+            assert!(screen.ui.get_ringing(), "{name} {size:?}");
+            for x in [4.0, 60.0, screen.margin() - 4.0] {
+                for y in (4..720).step_by(89) {
+                    screen.tap((x, y as f32));
+                    screen.tap((screen.width() - x, y as f32));
+                }
+            }
+            assert_eq!(screen.found(), before, "{name} {size:?}");
+            assert!(screen.ui.get_ringing(), "{name} {size:?}");
             assert!(screen.rest() == shown, "{name} {size:?}");
         }
     }

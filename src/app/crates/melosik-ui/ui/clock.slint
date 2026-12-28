@@ -393,6 +393,9 @@ export component ClockPage inherits Rectangle {
         line := ClockBanner {
             y: (Theme.touch - self.height) / 2;
             height: root.wide ? Theme.bt-page-h : Theme.ck-banner-h;
+            icon-y: root.wide ? Theme.bt-page-icon-top : Theme.ck-banner-icon-top;
+            text-y: root.wide ? Theme.bt-page-text-top : Theme.ck-banner-text-top;
+            text-h: root.wide ? Theme.bt-page-text-h : Theme.ck-banner-text-h;
             text-w: root.wide ? key.width - Theme.banner-text-x - Theme.gap : Theme.banner-text-w;
             title: root.data.banner-title;
             subtitle: root.data.banner-sub;

@@ -601,7 +601,7 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
 
 ## 5. Rendering rules without a GPU
 - From the Off screen to the Clock (wake-up): 400 ms, plus 100 ms for the
-  background when paused. Nothing is scaled or rotated. Figures at 720×720, times from the touch,
+  background of a cover. Nothing is scaled or rotated. Figures at 720×720, times from the touch,
   "ease" = ease-out cubic.
   - At night the first frame switches to the day colours and the plain day background.
   - Time: its centre slides from y 300 to 156, ease over 0 to 300 ms. Its size steps down with the
@@ -613,8 +613,8 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
     background, their usual veil once it is shown.
   - Menu key: fades in from 280 to 400 ms. Next alarm line of the Off screen: fades out from 0
     to 120 ms. With no alarm there is no line and nothing else changes.
-  - Cover background (paused only): never during the movement. A half-way image at 400 ms, the
-    full one at 500 ms, as on a cover change; while playing, Now Playing rules are unchanged.
+  - Cover background, whether the music plays or not: never during the movement. A half-way image
+    at 400 ms, the full one at 500 ms, as on a cover change.
   - Battery: the line of the Off screen, or its low banner, leaves with the next alarm line, from
     0 to 120 ms; the pill of the Clock, or its low banner, comes in with the menu key, from 280 to
     400 ms. Both stay where they are at rest. The low banner is opaque and only fades while
@@ -628,6 +628,9 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
 - Sizes of the time: 240, 230, 220, 210, 200 px at 720×720; 160, 153, 147, 140, 133 px at
   480×480 (positions and travel × 2/3); 200, 192, 183, 175, 167 px at 1024×600 (times × 5/6, end
   positions are those of the Clock of the [wide layout](SPEC-wide.md)). Durations do not change.
+  - At 480×480 the third size is rounded down in the app: 146 px, not 147.
+  - At 1024×600 the app has no digits of these sizes: each step takes the nearest embedded size
+    below.
 - A touch during either animation ends it at once, on its end screen, and does nothing else. A
   knob turn on the Off screen starts the wake-up without changing the volume. A ringing alarm or
   the night Clock cuts it and shows at once, as for a page slide.

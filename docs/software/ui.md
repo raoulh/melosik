@@ -263,6 +263,10 @@ taken do exist together, when a track is skipped before the next set is drawn, b
 art thread is waiting then: 4 MiB more, 8 less. `tests/art_memory.rs` holds the 12 MiB of a
 change at 1080 as well as the 32 of a preparation.
 
+The [wake from the off view](#from-the-off-view-to-the-clock-and-back) mixes a half-way image of its
+own, which the table does not count: a track that changes during its 100 ms holds two of them,
+3.3 MiB more.
+
 The Browse images are the thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the
 RV1106 this leaves room for the player's buffers and the system, but no second cover path may be
 added beside these without taking from this sum.
@@ -2048,8 +2052,8 @@ the movement, `ui/power_motion.slint` its frame.
   from this device or another controller, and only between the off view and the Clock alone: not from
   another page, nor under or from the menu, a sheet, the alarm editor or a ring. The menu closes on
   its own time: the power key of the menu shows the off view at once. There is none when the app starts.
-- **What ends it.** A touch goes to the last frame and does nothing else: it reaches no key and
-  no page, and does not turn the player on again. The Clock, back under the finger, may count it as a
+- **What ends it.** Up to the full background, a touch goes to the last frame and does nothing else:
+  it reaches no key and no page, and does not turn the player on again. The Clock, back under the finger, may count it as a
   use, which only puts off its idle time. The touch that wakes the off view does not count, only a
   press that starts during the movement. A ring, the night Clock, or the power changed again shows
   its view at once; there is no movement back from the middle.

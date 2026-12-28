@@ -4,6 +4,8 @@
 use std::fmt;
 use std::time::Duration;
 
+use melosik_ui::scale::{Layout, layout_for};
+
 pub const USAGE: &str = "\
 usage: melosik-bench [options]
   --scene NAME         slide, list, grid, clock, queue, menu, fade, bars, sheet, change, tick,
@@ -262,22 +264,12 @@ pub fn compute_scale(
     scale.clamp(SCALE_MIN, SCALE_MAX)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Layout {
-    Square,
-    CenteredSquare,
+/// Whether the scenes that have a wide form draw it: the choice of the app.
+pub fn is_wide(width: u32, height: u32) -> bool {
+    layout_for(width, height) == Layout::Wide
 }
 
-pub fn layout_for(width: u32, height: u32) -> Layout {
-    let ratio = width as f32 / height.max(1) as f32;
-    if (0.8..=1.25).contains(&ratio) {
-        Layout::Square
-    } else {
-        Layout::CenteredSquare
-    }
-}
-
-/// Side of the square the SPEC layout is drawn in, for both layouts.
+/// Side of the square the other scenes are drawn in, whatever the layout.
 pub fn square_side(width: u32, height: u32) -> u32 {
     width.min(height)
 }
@@ -640,12 +632,12 @@ mod tests {
 
     #[test]
     fn layout_from_the_ratio() {
-        assert_eq!(layout_for(720, 720), Layout::Square);
-        assert_eq!(layout_for(800, 640), Layout::Square);
-        assert_eq!(layout_for(640, 800), Layout::Square);
-        assert_eq!(layout_for(801, 640), Layout::CenteredSquare);
-        assert_eq!(layout_for(800, 480), Layout::CenteredSquare);
-        assert_eq!(layout_for(1280, 400), Layout::CenteredSquare);
+        for (width, height) in [(1280, 720), (1024, 600), (800, 480)] {
+            assert!(is_wide(width, height), "{width}x{height}");
+        }
+        for (width, height) in [(720, 720), (801, 640), (640, 800), (1280, 400)] {
+            assert!(!is_wide(width, height), "{width}x{height}");
+        }
         assert_eq!(square_side(1280, 400), 400);
     }
 

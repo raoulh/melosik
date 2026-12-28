@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { BatteryCorner, BatteryMark, BatteryNote } from "battery.slint";
 import { AlarmCard, ClockBanner, ClockData, PlayData, PlayingCard } from "clock.slint";
-import { MenuButton, WakeArea } from "components.slint";
+import { MenuButton } from "components.slint";
 import { OffAlarm, OffBanner, OffData } from "off.slint";
 
 export enum PowerWay { none, wake, off }
@@ -35,7 +35,6 @@ export component PowerMotion inherits Rectangle {
     in property <image> cover;
     in property <bool> has-cover;
     in property <OffData> off;
-    callback touched;
     property <bool> cards: !root.clock.no-server && !root.clock.snoozed;
 
     // Whole pixels away from the nearer end: a text placed between two pixels shakes, and an end
@@ -153,11 +152,5 @@ export component PowerMotion inherits Rectangle {
         title: root.clock.banner-title;
         subtitle: root.clock.banner-sub;
         opacity: root.frame.notice;
-    }
-    // Above the keys of the Clock: none of them acts before the end.
-    WakeArea {
-        touched => {
-            root.touched();
-        }
     }
 }

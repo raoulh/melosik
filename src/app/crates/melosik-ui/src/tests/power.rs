@@ -23,9 +23,13 @@ const fn ms(ms: u64) -> Duration {
 }
 
 fn plays(title: &str, power: bool) -> UiUpdate {
+    in_mode(PlayMode::Pause, title, power)
+}
+
+fn in_mode(mode: PlayMode, title: &str, power: bool) -> UiUpdate {
     UiUpdate::NowPlaying(NowPlaying {
         power: Some(power),
-        mode: PlayMode::Pause,
+        mode,
         volume: Some(35),
         track: Some(Track {
             title: title.into(),
@@ -334,8 +338,18 @@ fn the_time_shrinks_around_its_centre_without_shaking() {
 
 #[test]
 fn the_background_of_a_cover_comes_in_two_steps_after_the_wake() {
+    background_in_two_steps(PlayMode::Pause);
+}
+
+#[test]
+fn the_background_of_a_cover_that_plays_comes_in_two_steps_too() {
+    background_in_two_steps(PlayMode::Play);
+}
+
+fn background_in_two_steps(mode: PlayMode) {
     let art = Some(scenes::Art::Warm);
-    let mut stage = Stage::sized(AmbientView::OffDay, &[], art, (720, 720));
+    let more = [in_mode(mode, "Teardrop", true)];
+    let mut stage = Stage::sized(AmbientView::OffDay, &more, art, (720, 720));
     // Under the header, between the two cards and below them.
     let ground =
         |stage: &Stage| [720 * 110 + 40, 720 * 710 + 360].map(|at| stage.screen.pixels[at]);
@@ -380,6 +394,71 @@ fn the_colors_of_the_night_come_at_the_end_of_the_way_back() {
     stage.later(1);
     let of_a_night = |tint: Rgb8Pixel| stage.pixels().iter().all(|p| shade_of(*p, tint));
     assert!(TINTS.into_iter().any(|(_, tint)| of_a_night(tint)));
+}
+
+/// All but the place of the low banner of the off view: at night a plain line stands there, since
+/// the banner would light the room.
+#[test]
+fn on_battery_at_night_each_way_has_the_frames_of_the_day() {
+    const BANNER: std::ops::Range<usize> = 516 * 720..594 * 720;
+    for (name, battery, apart_there) in [("on battery", on_battery(60), false), ("low", LOW, true)]
+    {
+        let more = [UiUpdate::Battery(Some(battery))];
+        let mut day = Stage::new(AmbientView::OffDay, &more);
+        let mut night = Stage::new(AmbientView::OffNight, &more);
+        let asleep = night.pixels();
+        assert!(asleep != day.pixels(), "{name}");
+        for (of_day, of_night, len) in [
+            (AmbientView::DayClock, AmbientView::DayClock, 400),
+            (AmbientView::OffDay, AmbientView::OffNight, 250),
+        ] {
+            day.turn(of_day);
+            night.turn(of_night);
+            for (step, at) in [(0, 0), (100, 100), (100, 200), (len - 201, len - 1)] {
+                // One clock for both.
+                day.later(step);
+                night.later(0);
+                assert!(night.ui.get_power_moves(), "{name}, {of_night:?}, {at} ms");
+                let (a, mut b) = (night.pixels(), day.pixels());
+                if apart_there {
+                    let line = a[BANNER].iter().any(|p| *p != a[BANNER.start]);
+                    let shown = [(true, 0), (true, 100), (false, 249)];
+                    let shown = shown.contains(&(of_night == AmbientView::DayClock, at));
+                    assert!(line || !shown, "{of_night:?}, {at} ms: no line");
+                    b[BANNER].copy_from_slice(&a[BANNER]);
+                }
+                let apart = apart(&a, &b, 0, 720);
+                assert_eq!(apart, "", "{name}, {of_night:?}, {at} ms");
+            }
+            day.later(1000);
+            night.later(0);
+        }
+        assert_eq!(apart(&night.pixels(), &asleep, 0, 720), "", "{name}: end");
+    }
+}
+
+/// The Clock is already drawn under the finger, before its whole background.
+#[test]
+fn a_touch_before_the_whole_background_only_brings_it() {
+    let mut acted = Vec::new();
+    for (key, place) in [("menu", MENU), ("alarm", CARDS[0]), ("play", CARDS[1])] {
+        let art = Some(scenes::Art::Warm);
+        let mut stage = Stage::sized(AmbientView::OffDay, &[], art, (720, 720));
+        stage.turn(AmbientView::DayClock);
+        stage.later(450);
+        assert!(stage.ui.get_power_half(), "{key}");
+        stage.touch(place);
+        let ended = !stage.ui.get_powering();
+        stage.later(1000);
+        let still = stage.later(1000).is_none() && stage.pixels() == stage.rest();
+        let nothing = stage.sink.sent.borrow().is_empty()
+            && !stage.ui.get_menu_open()
+            && stage.ui.get_page() == Page::Clock;
+        if !(ended && still && nothing) {
+            acted.push(key);
+        }
+    }
+    assert_eq!(acted, [""; 0]);
 }
 
 #[test]
@@ -428,19 +507,21 @@ fn the_touch_right_after_the_end_acts_as_usual() {
 /// The page does not follow a finger that landed before it was there.
 #[test]
 fn a_finger_that_ends_the_movement_slides_no_page() {
-    let mut stage = Stage::new(AmbientView::OffDay, &[]);
-    stage.turn(AmbientView::DayClock);
-    stage.later(100);
-    press(&stage.ui, CARDS[1]);
-    stage.later(20);
-    for x in [500.0, 300.0, 100.0] {
-        super::press::move_to(&stage.ui, (x, CARDS[1].1));
+    for (art, at) in [(None, 100), (Some(scenes::Art::Warm), 450)] {
+        let mut stage = Stage::sized(AmbientView::OffDay, &[], art, (720, 720));
+        stage.turn(AmbientView::DayClock);
+        stage.later(at);
+        press(&stage.ui, CARDS[1]);
         stage.later(20);
+        for x in [500.0, 300.0, 100.0] {
+            super::press::move_to(&stage.ui, (x, CARDS[1].1));
+            stage.later(20);
+        }
+        release(&stage.ui, (100.0, CARDS[1].1));
+        stage.later(1000);
+        assert_eq!(stage.ui.get_page(), Page::Clock, "at {at}");
+        assert_eq!(*stage.sink.sent.borrow(), [], "at {at}");
     }
-    release(&stage.ui, (100.0, CARDS[1].1));
-    stage.later(1000);
-    assert_eq!(stage.ui.get_page(), Page::Clock);
-    assert_eq!(*stage.sink.sent.borrow(), []);
 }
 
 /// The finger that asked for the wake lifts during it.
@@ -559,6 +640,8 @@ fn a_page_open_when_the_player_turns_off_leaves_the_wake_its_movement() {
         ("search", true),
         ("brightness", false),
         ("night-page", false),
+        ("date-time", false),
+        ("time-zone", false),
     ] {
         let mut stage = Stage::on(name);
         if typing {

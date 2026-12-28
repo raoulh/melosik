@@ -6,7 +6,7 @@ import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_play
 import { MenuClock, MenuData, MenuNow, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import {
-    ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WheelArea,
+    ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WakeArea, WheelArea,
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import {
@@ -1411,7 +1411,6 @@ export component AppWindow inherits Window {
             data: root.off-data;
             touched => { root.wake(); }
         }
-        // The touch is told to nobody: it only skips to the end.
         if root.power-moves: PowerMotion {
             frame: PowerCurve.frame(root.power-way, root.power-ms);
             clock: root.power-clock;
@@ -1419,6 +1418,10 @@ export component AppWindow inherits Window {
             cover: root.power-card-cover;
             has-cover: root.power-has-cover;
             off: root.power-off;
+        }
+        // Also over the Clock that waits for its whole background: none of its keys acts before the
+        // end. The touch is told to nobody, it only skips to that end.
+        if root.powering: WakeArea {
             touched => { root.end-power(); }
         }
         // Above everything else: the alarm is answered before anything on the page.

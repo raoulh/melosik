@@ -56,12 +56,12 @@ PLINTH_AIR = dict(x0=117.0, x1=157.0, y0=38.0, y1=98.0)
 FEET = ((52.0, 39.0), (52.0, 95.0), (152.0, 25.4), (152.0, 112.6))  # (x, y)
 
 # --- light sensor -------------------------------------------------------------------------------
-# Grooves holding the two long edges of the board, as printed: they were drawn on the 13.5 x 18.5 x 2.3 mm of
-# the shop, plus play, not on the board in hand. w, h: width and height of the slot; y0: its front stop.
+# Grooves holding the two long edges of the board. w, h: width and height of the slot; y0: its front
+# stop. The slot is lower than the board of dims.py: bodies are already printed with it.
 LIGHT_SEAT = dict(w=14.1, h=2.6, y0=90.7, y1=109.5, play=0.3, lip=1.5, lip_t=1.5, wall=2.0)
-# Sanded by hand in the printed body, over the path of the regulator of the board, from y0 to the rear: it is
-# never in the exported part. room: least height left over the board after it.
-LIGHT_RELIEF = dict(x0=117.5, x1=122.0, y0=93.5, depth=0.2, room=0.1)
+# Sanded by hand in the printed body, over the path of the regulator of the board, from y0 to the
+# rear: it is never in the exported part. room: least height left over the board after it.
+LIGHT_RELIEF = dict(x0=117.7, x1=121.7, y0=93.7, depth=0.2, room=0.1)
 # Clear tape over the chip, tesafilm 57315: docs/hardware/bom.md.
 LIGHT_TAPE = 0.055
 
@@ -259,15 +259,19 @@ USB_TIE = dict(x0=155.5, y0=58.0, hole=(158.5, 161.0, 61.0, 65.0), w=2.5, t=1.3)
 BUTTON_WIRES = dict(d=1.5, bend=8.0, x0=184.0, x1=200.0, y0=60.0, y1=108.0, z0=96.0, z1=108.5,
                     length=250.0, out=112.0)
 
-# Wires of the light sensor, coordinates of the enclosure. x0 to z1: room of their slack and of their plug, in
-# two halves on the line, drawer home. d: insulation, assumed. drop: height at which they turn to the right.
-# length: of the lead of the sensor; free: left loose once home; out: drawer pulled by this much to plug them.
-LIGHT_WIRES = dict(d=1.5, bend=6.0, x0=122.0, x1=183.0, y0=76.0, y1=94.0, z0=97.0, z1=112.0, drop=104.5,
-                   length=150.0, free=60.0, out=56.0)
-# Its two halves along X, in this room. w: across the four contacts; the housings are those of BUTTON_PLUG.
+# Wires of the light sensor, coordinates of the enclosure. x0 to z1: room of their slack and of
+# their plug, in two halves on the line, drawer home. d: insulation, assumed. drop: height at which
+# they turn to the right. length: of the lead of the sensor; free: left loose once home; out: drawer
+# pulled by this much to plug them.
+LIGHT_WIRES = dict(d=1.5, bend=6.0, x0=122.0, x1=183.0, y0=76.0, y1=94.0, z0=97.0, z1=112.0,
+                   drop=104.5, length=150.0, free=60.0, out=56.0)
+# Its two halves along X, in this room. w: across the four contacts; the housings are those of
+# BUTTON_PLUG.
 LIGHT_PLUG = dict(x=166.0, y=85.0, z=99.5, w=10.16, t=2.54)
-# Housing of five contacts on the Luckfox header, coordinates of the boards: 3V3, SCL, SDA, an empty place, GND.
-# base: of the header; bend: room of its wires, which leave to the left up to x0.
+# Housing of five contacts on the Luckfox header, coordinates of the boards: 3V3, SCL, SDA, an empty
+# place, GND. x, y: its first pin, from the Luckfox STEP file (hw/vendor/README.md); order of the
+# pins from the pinout of the Luckfox wiki. base and h: those of BUTTON_HEADER and BUTTON_PLUG, to
+# be measured. bend: room of its wires, assumed, to be measured; they leave to the left up to x0.
 LF_I2C = dict(x=193.5, y=77.0, pins=5, pitch=2.54, base=2.54, h=14.2, bend=3.6, x0=183.0)
 
 # --- under the top -------------------------------------------------------------------------------

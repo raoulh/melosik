@@ -118,14 +118,16 @@ USB_PLUG = dict(w=12.8, h=7.0, length=30.0)
 # left under it, the USB plug passes there. Place and housing: to be measured.
 BUTTON_HEADER = dict(x=183.73, y=56.79, pins=6, pitch=2.54, base=2.54, pin=6.1, joint=0.7)
 BUTTON_PLUG = dict(w=15.24, t=5.0, h=14.2)
-# BH1750 board, long side along Y, pins to the front, docs/hardware/controls.md. w, l, t (back of the board to
-# the top of its tallest part), hole and gap (between the edges of the two holes): caliper, 2026-12-28.
-# (u, v) and the ranges: from the pin edge and from the long edge next to VCC, read on photos, right within
-# photo. chip: BH1750FVI datasheet, leads included, height last. pcb and the height of cap (capacitor of the
-# edge): assumed, to be measured, only for the drawings.
-LIGHT_BOARD = dict(x=117.0, y0=90.7, w=13.85, l=18.25, t=2.62, pcb=1.6, hole=2.9, gap=5.9, holes_u=15.6,
-                   pins=5, pitch=2.54, pin=(1.2, 1.5), pin_d=1.0, pad=1.7, chip_u=11.5, chip=(3.0, 1.6, 0.75),
-                   regulator=(3.5, 6.7, 2.8, 5.5), cap=(3.6, 6.7, 0.15, 1.2, 0.9), photo=0.3)
+# BH1750 board, long side along Y, pins to the front, docs/hardware/controls.md. w, l, t (back of
+# the board to the top of its tallest part), hole and gap (between the edges of the two holes):
+# caliper, 2026-12-28. (u, v) and the ranges: from the pin edge and from the long edge next to VCC,
+# read on photos, right within photo. chip: BH1750FVI datasheet, leads included, height last. The
+# tallest part is taken to be the regulator; pcb and the height of cap (capacitor of the edge,
+# outside the sanded strip of the slot) are assumed: to be measured.
+LIGHT_BOARD = dict(x=117.0, y0=90.7, w=13.85, l=18.25, t=2.62, pcb=1.6, hole=2.9, gap=5.9,
+                   holes_u=15.6, pins=5, pitch=2.54, pin=(1.2, 1.5), pin_d=1.0, pad=1.7,
+                   chip_u=11.5, chip=(3.0, 1.6, 0.75), regulator=(3.5, 6.7, 2.8, 5.5),
+                   cap=(3.6, 6.7, 0.15, 1.2, 0.9), photo=0.3)
 # d: hole of the plate, measured on both parts, 2026-12-27; body: largest diameter behind the plate, over
 # the length back, wires included; flange: largest diameter of what stands out behind the plate, over the
 # length front. The nut of the switch, 14 across its flats, is taken across its corners. The jack has no

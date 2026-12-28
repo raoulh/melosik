@@ -1,7 +1,7 @@
 """Space taken by the bought parts, at full travel, from the dimensions of dims.py.
 
-The jack and the panel switch have no published size: theirs are assumed. The places of the parts on the
-light sensor board come from photos.
+The jack and the panel switch have no published size: theirs are assumed. The places of the parts on
+the light sensor board come from photos.
 """
 
 from functools import partial
@@ -263,17 +263,21 @@ def button_wires():
     path = FilletPolyline((x, y, plug.max.Z), (x, y, z), (x, w["y0"], z), radius=w["bend"])
     # Six wires fit in a circle three wires across, as seven would.
     bundle = sweep(Plane(path @ 0, z_dir=path % 0) * Circle(1.5 * w["d"]), path)
+    # Their room is cut around the plug of the I2C wires: their gap to it is given, not measured.
     b = luckfox_plug().bounding_box()
     return bundle + (box(*(w[k] for k in ("x0", "x1", "y0", "y1", "z0", "z1")))
-                     - box(b.min.X - GAP, b.max.X + GAP, b.min.Y - GAP, b.max.Y + GAP, b.min.Z, b.max.Z + GAP))
+                     - box(b.min.X - GAP, b.max.X + GAP, b.min.Y - GAP, b.max.Y + GAP,
+                           b.min.Z, b.max.Z + GAP))
 
 
 def luckfox_housing(z0=0.0, z1=None, x0=None):
-    """Housing of the I2C wires on the header of the Luckfox, coordinates of the boards; z0, z1: above its bottom."""
+    """Housing of the I2C wires on the header of the Luckfox, coordinates of the boards; z0, z1:
+    above its bottom."""
     c, half = LF_I2C, LF_I2C["pitch"] / 2
     z = d.derived()["lf_face"] + c["base"]
     return box(c["x"] - half if x0 is None else x0, c["x"] + half,
-               c["y"] - half, c["y"] + (c["pins"] - 1) * c["pitch"] + half, z + z0, z + (c["h"] if z1 is None else z1))
+               c["y"] - half, c["y"] + (c["pins"] - 1) * c["pitch"] + half,
+               z + z0, z + (c["h"] if z1 is None else z1))
 
 
 def luckfox_plug():
@@ -445,7 +449,8 @@ def light_board():
     u, v, (across, along, high) = b["chip_u"], b["w"] / 2, b["chip"]
     s += part(u - along / 2, u + along / 2, v - across / 2, v + across / 2, face + high)
     for i in range(b["pins"]):
-        s -= cyl_z(*light_at(b["pin"][0], b["pin"][1] + i * b["pitch"]), b["pin_d"], back - 1, face + 1)
+        at = light_at(b["pin"][0], b["pin"][1] + i * b["pitch"])
+        s -= cyl_z(*at, b["pin_d"], back - 1, face + 1)
     for side in (-1, 1):
         at = light_at(b["holes_u"], b["w"] / 2 + side * (b["gap"] + b["hole"]) / 2)
         s -= cyl_z(*at, b["hole"], back - 1, face + 1)
@@ -453,11 +458,13 @@ def light_board():
 
 
 def light_wires(out=0):
-    """Lead of the sensor: under the board, then to the right to its plug on the line, and its slack. Pulled out
-    with the drawer, it is drawn without this slack."""
+    """Lead of the sensor: under the board, then to the right to its plug on the line, and its
+    slack. Pulled out with the drawer, it is drawn without this slack."""
     w, p, b = LIGHT_WIRES, LIGHT_PLUG, d.LIGHT_BOARD
     x, y = light_at(b["pin"][0], b["pin"][1] + 1.5 * b["pitch"])
-    end = (w["x0"] + 1, p["y"], w["drop"]) if not out else (p["x"] - d.BUTTON_PLUG["h"], p["y"] + out, p["z"])
+    end = (w["x0"] + 1, p["y"], w["drop"])
+    if out:
+        end = (p["x"] - d.BUTTON_PLUG["h"], p["y"] + out, p["z"])
     top = light_seat(front.hull())[1].bounding_box().min.Z
     path = FilletPolyline((x, y, top), (x, y, w["drop"]), end, radius=w["bend"] if out else 3)
     # Four round wires fit in a circle of 1 + sqrt(2) times their diameter.

@@ -161,11 +161,11 @@ Module: BH1750 on a GY-302, in hand ([bom.md](bom.md)), on I2C2 at 0x23 (ADDR le
 | Board in hand | Value | Source |
 |---|---|---|
 | Length × width | 18.25 × 13.85 mm | caliper, 2026-12-28 |
-| Whole thickness, from its bare back to the top of the regulator | 2.62 mm at most | caliper, 2026-12-28 |
+| Whole thickness, from its bare back to the top of its tallest part | 2.62 mm at most | caliper, 2026-12-28 |
 | Two holes | Ø2.9, 5.90 mm between their edges, centres 15.6 mm from the pin edge | caliper; photo for the 15.6 |
 | Five pin holes, pitch 2.54, about 1.2 mm from the pin edge | VCC, GND, SCL, SDA, ADDR | read on the board |
 | Centre of the chip | 11.5 mm from the pin edge, in the middle of the width | photo, ±0.3 |
-| Regulator, the tallest part | 3.5 to 6.7 mm from the pin edge, 2.8 to 5.5 mm from the long edge of VCC | photo, ±0.3 |
+| Regulator, taken to be the tallest part (**to be checked**) | 3.5 to 6.7 mm from the pin edge, 2.8 to 5.5 mm from the long edge of VCC | photo, ±0.3 |
 | Thickness of the bare board | 1.6 mm, assumed | **to be measured** |
 
 - Chip, BH1750FVI in its WSOF6I package (ROHM datasheet): 3.0 × 1.6 mm, 0.75 mm high at most, 2.4 to 3.6 V. Its

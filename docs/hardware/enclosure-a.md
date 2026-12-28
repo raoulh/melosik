@@ -263,6 +263,15 @@ to 138, Y 90 to 100), before the encoder. From there it drops to its plug above 
 above the screen nor along the speaker wires. The model keeps the room X 122 to 183, Y 76 to 94, Z 97 to 112
 free for the plug and the slack.
 
+**Not in the model**, to be looked at during the dry fit: the four wires taped under the top, the single wires on
+the back of the board, the 80 mm tail, the wires of the gauge at the Y. The lead pulled out is compared with
+the body, the encoder and the knob (1.04 mm at least), not with the drawer nor with what it carries: watch
+that it catches nothing there while the drawer slides.
+
+**Room shared with the wires of the buttons**: the housing on the Luckfox and its wires stand up to Z 98.4, in the
+room of these wires, which starts at Z 96. Above the housing they keep 9.1 mm of height, Z 99.4 to 108.5, instead of
+12.5. Their room is drawn 1 mm around the housing: this gap is a choice of the drawing, not a result.
+
 | Branch | From, to | Length (mm) |
 |---|---|---|
 | Lead of the sensor | its board to the plug, about 15 mm of it before the tape | 150 |
@@ -287,10 +296,19 @@ to the USB-C.
 | GPIO1_B0 | empty |
 | GND | GND of the sensor, and of the gauge if it is there |
 
+- This column is on the header where GPIO1_A0 and GPIO1_A1 are printed: the other header of the board also has a
+  column along an edge. A dot of paint marks the 3V3 end of the housing too: turned round, it puts VCC of the sensor on
+  the GND pin and its GND on 3V3.
 - The Y is made of two joints, SCL and SDA: strip 5 mm of the tail 30 mm from the housing, wrap the wire of the
-  gauge around, solder, one heat-shrink sleeve each, the two joints 10 mm apart.
+  gauge around, solder, one heat-shrink sleeve each, the two joints 10 mm apart. The sleeves go on the two wires
+  of the tail **before** the contacts of the second end are crimped: no sleeve passes a contact.
 - The **5V** pins of the other column are 2.54 mm from 3V3 and SCL. Before the first power-up, with an ohmmeter
-  and nothing powered: no contact between 3V3 and 5V, 3V3 and GND, SCL and 5V, SDA and 5V.
+  and nothing powered, one probe on the plug of the sensor, the other on the **solder joint of the pin under the
+  Luckfox**, which proves the row of the housing: VCC to 3V3, GND to GND, SCL to GPIO1_A0, SDA to GPIO1_A1 beep;
+  VCC to 5V, VCC to GND, SCL to 5V, SDA to 5V do not. The joints are out of reach once the Luckfox is on its three
+  screws: do it before, or take the board off again.
+- Then, powered and without the sensor: +3.3 V between VCC (red) and GND (black) of the plug. 5 V or a negative
+  value: the housing is on the wrong column or turned round, the sensor stays unplugged.
 
 Nothing here has been tried on the parts.
 
@@ -664,7 +682,7 @@ Parameters are in `hw/cad/params.py`.
    | | same module and tail of the screen as `a-face` | they touch the edge of the window of the body, 1.5 mm around the module |
    | | B3F and D2F: height once soldered; thickness of the strip boards (1.6 mm) | standby cap and snooze pad stand proud, sink or do not click: correct them on `a-standby-cap` and `a-snooze-stop` |
    | | knob: depth of its recess over the encoder nut, and its bore | the knob rubs on its dish or stands high |
-   | | light sensor: height of its slot, 2.92 mm at least for the board in hand (2.6 in the first body) | the board does not go in its seat |
+   | | light sensor: height of its slot, 2.6 mm in the first body, sanded by hand to 2.8; 2.95 proposed for the next one, not in the model | the board, 2.62 mm, does not go in its seat |
    | `a-chamber-back` | radiator: its holes (Ø128.7 mm) and its opening (99 mm), from the datasheet: lay the part on them. Nothing else is assumed: any gasket up to 3 mm is covered | the screws miss their inserts, the surround rubs |
    | `a-speaker-ring` | tightened gasket of the speaker (1.5 mm) | the ring stands out more or less than its 2.5 mm, by the difference |
    | | angle of the six holes, once the speaker is screwed down | the screw heads miss their pockets, the ring does not sit flat |
@@ -776,8 +794,11 @@ wires of the amp (1.05 mm each), the standby circuit beside the body (1.06 mm).
   taken), depth of the recess of the knob over the encoder nut and of its bore.
 - **Feet**: height, 5 mm taken. The [vendor page](bom.md#screws-inserts-and-small-hardware) gives 5 and 6 mm;
   4.6 mm at least. Diameter, 20.6 mm taken, 1.04 mm to the edges of the plinth.
-- **Light sensor**: height of the printed slot, thickness of the bare board and height of its edge capacitor,
-  insulation of its wires, ADDR level and pull-ups ([controls.md](controls.md#light-sensor)).
+- **Light sensor**: height of the printed slot, thickness of the bare board (1.6 mm taken), which part is the
+  tallest, height of the edge capacitor (0.9 mm taken), insulation of its wires (Ø1.5 mm taken), ADDR level and
+  pull-ups ([controls.md](controls.md#light-sensor)).
+- **Housing of the I2C wires on the Luckfox**: 14.2 mm high taken, that of the plug of the buttons; room of its
+  wires above it, 3.6 mm taken. The place of its pins comes from the STEP file of the Luckfox.
 - **AMP Pro, electrical**: the V3.2 in hand has no I2C pull-ups (SDA and SCL float at about 1.15 V,
   header pin 1 at 0 V and not needed), so 2.2 kΩ pull-ups to the RP2040 3V3 are fitted; it stays off
   until /ENABLE is low and the booster high (bench log:
@@ -965,12 +986,18 @@ of the hole allowance and the doubt (0.3 mm of the photo along the board, 0.3 mm
   layers: the width of the line and the shrinkage decide, the layers add only a step of about 0.03 mm (0.20 mm
   layers, assumed). A printed gap is most often smaller than drawn: 2.4 to 2.6 mm is supposed.
 - So the bare board is tried first, by hand, without forcing. If it jams, **sand the top of the slot** between the
-  lips, body upside down: a strip 4 mm wide, X 117.7 to 121.7, from Y 93.7 to the rear opening, by 0.2 mm. The
-  aim is 2.8 mm there, 0.18 mm over the board; under 2.72 mm go on sanding. The wall above keeps at least 2.66 mm.
+  lips, body upside down: a strip 4 mm wide, X 117.7 to 121.7, its middle 2.7 mm from the axis of the hole towards
+  the volume knob, from Y 93.7 to the rear opening, by 0.2 mm. **2.8 mm is the target by hand**, 0.18 mm over the
+  board; under 2.72 mm go on sanding. The wall above keeps at least 2.66 mm.
+- This only helps if the regulator is the tallest part. The capacitor on the VCC edge stands at X 122.7 to 123.8,
+  outside the strip, over the right lip: 2.5 mm from the back of the board with the 1.6 and 0.9 mm taken, so 0.1 mm
+  under the roof as printed. If it is the tallest, or if the bare board is thicker, the board still jams once the strip
+  is sanded: stop there and measure both.
+- Brush the dust out of the slot and of the hole before the board, with its tape, goes in for good.
 - Do not touch the lips nor the front stop, do not widen the hole (the strip crosses its inner rim), and do not
   file the regulator.
-- For the next body: a slot 2.95 mm high (2.62 mm plus the play of 0.3 mm the others have, rounded up). Proposed,
-  not in the model: the printed body would no longer be the drawn one.
+- **2.95 mm is for the next body only**: 2.62 mm plus a play of 0.3 mm, rounded up. Proposed, not in the model:
+  the printed body would no longer be the drawn one.
 
 `hw_cad` checks the board on this slot: it states the missing 0.02 mm, counts the sanding for the
 clearance only, and fails if less than 0.1 mm is left over the board or if the hole misses the chip. No exported part

@@ -15,8 +15,9 @@ from build123d import export_stl
 
 from check_assembly import check_assembly
 from check_controls import check_controls
-from check_drawer import (check_amp_holes, check_amp_supply, check_button_wires, check_drawer, check_light_wires,
-                          check_luckfox_nuts, check_ribbon, check_usb_link, check_vendor)
+from check_drawer import (check_amp_holes, check_amp_supply, check_button_wires, check_drawer,
+                          check_light_wires, check_luckfox_nuts, check_ribbon, check_usb_link,
+                          check_vendor)
 from check_form import check_form
 from check_ring import check_ring
 from envelopes import ENVELOPES
@@ -338,7 +339,7 @@ def run(parts, folder):
     report = Report()
     check_chamber(report, parts)
     bought = {name: make() for name, make in ENVELOPES.items()}
-    # The sensor board only enters a body whose slot was sanded, which the exported part does not show.
+    # The sensor board only enters a body whose slot was sanded; the exported part does not show it.
     sanded = {**parts, "body": parts["body"] - light_relief(hull())}
     check_clearances(report, sanded, bought)
     check_seats(report, parts, bought)

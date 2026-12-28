@@ -37,8 +37,8 @@ AMP_SUPPLY = ("amp-fuse", "amp-wires")
 AMP_FRONT = ("amp-spacer", "amp-screw-front")
 AMP_FIXING = (*AMP_FRONT, "amp-screw-rear")
 LF_FIXING = tuple(f"luckfox-screw-{name}" for name in LF_HOLES)
-DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", *AMP_FIXING, *AMP_SUPPLY, "luckfox", *LF_FIXING,
-          "luckfox-plug", "jack", "jack-clamp", "jack-screw", "switch")
+DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", *AMP_FIXING, *AMP_SUPPLY, "luckfox",
+          *LF_FIXING, "luckfox-plug", "jack", "jack-clamp", "jack-screw", "switch")
 FLEXIBLE = ("screen-ribbon", "button-wires", "light-wires")
 
 # Blades of the drivers. No driver is chosen yet: sizes assumed, a longer blade only helps.

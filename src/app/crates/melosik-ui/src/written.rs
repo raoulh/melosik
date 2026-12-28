@@ -8,7 +8,7 @@ use crate::WrittenTime;
 use crate::text::Lang;
 use crate::view::WallClock;
 
-/// The only maker of a [`WrittenTime`]: "06:45", or "6:45" and its "AM".
+/// Every time the app shows is made here: "06:45", or "6:45" and its "AM".
 pub fn clock_time(format: TimeFormat, hour: u8, minute: u8) -> WrittenTime {
     let (hour, suffix) = match format {
         TimeFormat::H24 => (format!("{hour:02}"), ""),

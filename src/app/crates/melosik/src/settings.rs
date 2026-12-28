@@ -788,6 +788,12 @@ mod tests {
         assert_eq!(store.date_format(), None);
         assert_eq!(log.matches("time_format = 12 ignored").count(), 1);
         assert_eq!(log.matches("date_format = \"us\" ignored").count(), 1);
+        store.apply(FRENCH);
+        store.flush();
+        assert_eq!(
+            file(dir.path()),
+            "date_format = \"us\"\nlanguage = \"fr\"\ntime_format = 12\nversion = 1\n"
+        );
     }
 
     #[tokio::test(start_paused = true)]

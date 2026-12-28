@@ -51,6 +51,9 @@ Header with the menu button. Time and date form one column of width W−372 star
 time at y=200, date at y=408. Two cards 324×280 on the right at x=W−348: next alarm at y=104,
 playback at y=408.
 
+In 12 h the "AM" or "PM" is beside the digits as on the square (SPEC.md, "Formats"), the whole
+centred in the column; the four date formats fit in it.
+
 - Next alarm card: key line dim, time "06:45" big, "Tomorrow · Radio Nova".
 - Playback card: cover thumbnail, "Pasilda · Afro Medusa".
 

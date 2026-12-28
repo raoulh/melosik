@@ -47,7 +47,8 @@ pub(crate) const VIEW_H: f32 = 632.0;
 pub(crate) const TITLE_H: f32 = 56.0;
 pub(crate) const ROW_H: f32 = 90.0;
 
-/// The rows that a device without a set backlight, a battery nor a network of its own does not have.
+/// The rows that a device without a set backlight, a battery nor a network of its own does not
+/// have.
 pub(crate) const OPTIONAL: &[Setting] = &[Setting::Brightness, Setting::Battery, Setting::Network];
 
 /// Top of `row` in the content, and the height of the whole content, without the `absent` rows.

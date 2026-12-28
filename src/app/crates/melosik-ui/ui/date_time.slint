@@ -1,5 +1,8 @@
 import { Theme } from "theme.slint";
-import { Banner, CheckIcon, ChevronIcon, Header, HeaderLeft, Lines, MenuRow, RadioRow, RepeatTap, Rule, ScrollMark, Switch, Tap } from "components.slint";
+import {
+    Banner, CheckIcon, ChevronIcon, Header, HeaderLeft, Lines, MenuRow, RadioRow, RepeatTap, Rule,
+    ScrollMark, Switch, Tap,
+} from "components.slint";
 import { OverPage } from "settings.slint";
 import { BigTime, Digits, TimeSize, WrittenTime } from "written_time.slint";
 
@@ -395,7 +398,8 @@ export component CitiesPage inherits OverPage {
                 root.choose(self.index);
             }
             ZoneMark {
-                time: row.there ? root.zone-time(root.data.zones[row.index], root.minute, root.twelve) : "";
+                time: row.there
+                    ? root.zone-time(root.data.zones[row.index], root.minute, root.twelve) : "";
                 on: row.index == root.marks.city;
             }
         }

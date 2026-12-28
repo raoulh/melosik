@@ -76,6 +76,31 @@ fn the_format_keys_ask_and_every_page_follows_at_once() {
     }
 }
 
+/// The page open when the format changes is then the one that opens in that format.
+#[test]
+fn a_page_already_open_is_written_again_in_the_new_format() {
+    let shot = |ui: &AppWindow| render_capture(ui, 720, 720).unwrap().pixels;
+    for (name, twelve) in [
+        ("clock-day", "clock-12h"),
+        ("ringing", "ringing-12h"),
+        ("menu", "menu-12h"),
+        ("alarms-six", "alarms-12h"),
+        ("night-page", "night-page-12h"),
+        ("cities-europe", "cities-12h"),
+    ] {
+        // Drawn first: a capture is that of the last window made.
+        let in_12 = shot(&alarms_with_sink(twelve).0);
+        let (ui, model, _sink) = alarms_with_sink(name);
+        let wall = scene_named(name).wall;
+        let in_24 = shot(&ui);
+        for (format, expected) in [(TimeFormat::H12, in_12), (TimeFormat::H24, in_24)] {
+            assert!(shot(&ui) != expected, "{name} is already in {format:?}");
+            saved(&ui, &model, &wall, &SettingChange::TimeFormat(format));
+            assert!(shot(&ui) == expected, "{name} in {format:?}");
+        }
+    }
+}
+
 #[test]
 fn a_date_is_chosen_on_its_page_which_stays() {
     let (ui, model, sink) = alarms_with_sink("date-time-formats-only");
@@ -212,6 +237,18 @@ fn a_low_battery_is_told_in_the_header_of_set_date_and_time() {
     assert!(!changed.is_empty());
     let header = 88 * 720;
     assert!(changed.iter().all(|i| *i < header), "clear of the keys");
+
+    let (ui, model, _sink) = alarms_with_sink("set-clock-failed");
+    // The two lines of the header, without the battery at their right.
+    let lines = || -> Vec<_> {
+        let shot = dark(&ui);
+        let rows = shot.chunks(720).take(88);
+        rows.flat_map(|row| row[120..600].to_vec()).collect()
+    };
+    let failed = lines();
+    super::slide::refresh(&ui, &model, &update);
+    rest(&ui);
+    assert!(lines() == failed, "the failure stays");
 }
 
 /// Across the stem of the "4" of 06:42: a bolder weight, taken for want of the thin one, is 7 px.

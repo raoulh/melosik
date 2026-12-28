@@ -99,7 +99,8 @@ component Suffix inherits Text {
             font-size: Theme.fs-title;
             font-weight: 300;
         }
-        row when root.size == TimeSize.menu || root.size == TimeSize.list || root.size == TimeSize.editor || root.size == TimeSize.sheet: {
+        row when root.size == TimeSize.menu || root.size == TimeSize.list
+            || root.size == TimeSize.editor || root.size == TimeSize.sheet: {
             font-family: "";
             font-size: Theme.fs-body;
             font-weight: 600;
@@ -149,7 +150,8 @@ export component BigTime inherits Rectangle {
             }
             // The digits of the font are not all as wide as each other: a cell for each keeps
             // the rest in place when the minute turns.
-            for digit in root.hour-only ? [] : [floor(root.time.minute / 10), mod(root.time.minute, 10)]: Figures {
+            for digit in root.hour-only ? []
+                : [floor(root.time.minute / 10), mod(root.time.minute, 10)]: Figures {
                 width: zero.preferred-width;
                 size: root.size;
                 text: digit;

@@ -162,8 +162,11 @@ export component BigTime inherits Rectangle {
                 width: suffix.preferred-width + suffix.font-size * Theme.suffix-gap;
                 suffix := Suffix {
                     x: self.font-size * Theme.suffix-gap;
-                    // Both lines are centred on their own height: down to the same baseline.
-                    y: Theme.whole-pixels((figures.font-size - self.font-size) * Theme.baseline);
+                    // Both lines are centred on their own height: down to the same baseline. From
+                    // the metrics, as the glyphs drawn may be smaller than the size asked for.
+                    y: Theme.whole-pixels((figures.font-metrics.ascent
+                        + figures.font-metrics.descent
+                        - self.font-metrics.ascent - self.font-metrics.descent) / 2);
                     width: self.preferred-width;
                     height: parent.height;
                     size: root.size;

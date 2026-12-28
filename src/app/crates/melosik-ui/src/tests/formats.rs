@@ -260,6 +260,28 @@ fn the_large_digits_of_a_clock_are_thin() {
     assert_eq!(lit, 5);
 }
 
+/// At 1024×600 the digits are drawn from the embedded size below the one asked for.
+#[test]
+fn the_suffix_stands_on_the_baseline_of_the_digits() {
+    for (width, height, date, digit, suffix) in [
+        (720, 720, 260, 290..394, 530..600),
+        (1024, 600, 330, 309..378, 469..520),
+        (1280, 720, 396, 384..496, 615..690),
+    ] {
+        let (ui, _model, _sink) = alarms_with_sink("clock-12h");
+        let shot = render_capture(&ui, width, height).unwrap();
+        let foot = |columns: std::ops::Range<u32>| {
+            let lit = |y: &u32| columns.clone().any(|x| shot.pixel(x, *y).b > 160);
+            (0..date).rev().find(lit).unwrap()
+        };
+        let (digit, suffix) = (foot(digit), foot(suffix));
+        assert!(
+            digit.abs_diff(suffix) <= 1,
+            "{width}x{height}: {digit}, {suffix}"
+        );
+    }
+}
+
 #[test]
 fn the_suffix_has_its_glyphs_where_it_is_drawn_from_a_subset() {
     for font in [&crate::fonts::SUFFIX, &crate::fonts::LABEL] {

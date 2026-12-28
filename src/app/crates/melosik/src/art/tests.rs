@@ -625,6 +625,21 @@ fn thread_name() -> String {
 /// A missing message fails the test instead of hanging it, even on a loaded runner.
 const WAIT: Duration = Duration::from_secs(10);
 
+/// Set in the child that runs a single test.
+const ALONE: &str = "MELOSIK_ART_TEST_ALONE";
+
+fn run_alone(name: &str) {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name, "--exact", "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{text}{errors}");
+    assert!(text.contains("1 passed"), "{name} did not run: {text}");
+}
+
 /// An art thread whose preparation reports what it got, then waits for `gate`; the cover it
 /// returns is as wide as its key is long.
 struct Fixture {
@@ -1161,6 +1176,14 @@ fn a_next_cover_that_waits_for_its_turn_is_not_prepared_once_the_worker_stops() 
 
 #[test]
 fn a_cover_asked_behind_a_next_one_takes_it_along_before_the_thumbnails() {
+    // A request made by any test while its next cover is prepared hurries the shared turn, and
+    // ours would then never wait as the next one: this needs a process of its own.
+    if std::env::var_os(ALONE).is_none() {
+        run_alone(
+            "art::tests::a_cover_asked_behind_a_next_one_takes_it_along_before_the_thumbnails",
+        );
+        return;
+    }
     let (delivered_tx, delivered) = channel();
     let thread = ArtThread::spawn(
         Box::new(prepare),

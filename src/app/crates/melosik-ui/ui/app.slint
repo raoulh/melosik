@@ -15,6 +15,7 @@ import {
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
 import { BatteryLevelData, BatteryLevelPage, IdleData, IdlePage, LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
+import { CitiesData, CitiesPage, DateTimeData, DateTimePage, DeviceTime, SetClockPage, TimeField, TimeZonePage, ZonesData } from "date_time.slint";
 import { NightClock, NightColors, NightData, NightPreviewData, NightPreviewPage, NightThemeData, NightThemePage, NightTint } from "night.slint";
 import { OffClock, OffData } from "off.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
@@ -45,6 +46,7 @@ export {
     VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
     NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
+    CitiesData, DateTimeData, DeviceTime, TimeField, ZonesData,
     AboutData, AboutLine, InfoData, InfoPair, LicenceRow, LicencesData, LicenceText,
     Spin, BatteryBanner, BatteryLevelData, BatteryLine, BatteryLook, BatteryMark,
 }
@@ -246,6 +248,49 @@ export component AppWindow inherits Window {
             root.network-flush();
         }
     }
+    in property <DateTimeData> date-time;
+    in property <ZonesData> zones;
+    in property <CitiesData> cities;
+    in property <DeviceTime> device-time;
+    in-out property <length> zones-scroll;
+    in-out property <length> cities-scroll;
+    property <bool> clock-page: root.page == Page.date-time || root.page == Page.time-zone
+        || root.page == Page.zone-cities || root.page == Page.set-clock;
+    // The device can no longer set its clock: these pages are gone.
+    property <bool> clock-lost: root.clock-page && !root.date-time.offered;
+    changed clock-lost => {
+        if (self.clock-lost) {
+            root.open(Page.settings);
+        }
+    }
+    // The network sets the clock again: nothing is left to set by hand.
+    property <bool> clock-taken: root.page == Page.set-clock && root.date-time.offered
+        && root.date-time.network-on;
+    changed clock-taken => {
+        if (self.clock-taken) {
+            root.back();
+        }
+    }
+    // Whether the device is read for these pages. Kept on the frames of a slide.
+    property <bool> clock-asked;
+    property <bool> clock-watch: root.covered || root.ringing ? false
+        : root.sliding ? root.clock-asked : root.clock-page;
+    changed clock-watch => {
+        if (root.clock-watch != root.clock-asked) {
+            root.clock-asked = root.clock-watch;
+            root.watch-clock(root.clock-asked);
+        }
+    }
+    // A held key of the clock ends with what shows it.
+    out property <bool> clock-keys: root.page == Page.set-clock && !root.sliding
+        && !root.covered && !root.ringing && !root.menu-open;
+    // Deferred by Slint: the commands leave once the caller no longer holds its models.
+    property <bool> clock-due: root.date-time.due;
+    changed clock-due => {
+        if (self.clock-due) {
+            root.clock-flush();
+        }
+    }
     // Whether the keyboard moves its cursor with the knob.
     in property <bool> keyboard-knob;
     property <bool> knob-taken: root.alarm-volume.knob || root.keyboard-knob
@@ -420,6 +465,18 @@ export component AppWindow inherits Window {
     callback network-flush;
     callback network-entered;
     callback watch-networks(int);
+    callback watch-clock(bool);
+    callback clock-flush;
+    callback toggle-network-time;
+    callback choose-utc;
+    // Has `cities` filled before the page opens.
+    callback open-region(int);
+    callback choose-city(int);
+    callback clock-press(TimeField, bool);
+    callback clock-release;
+    // The local time of a zone by its name. The second text is the date and time shown: it only
+    // has the first one asked again when the minute turns.
+    pure callback zone-time(string, string) -> string;
     callback open-playing;
     callback toggle;
     callback previous;
@@ -519,6 +576,15 @@ export component AppWindow inherits Window {
     }
     public function slide-front(to: float) {
         root.front = to;
+    }
+    // Where the list of a region opens: the present city in the middle, or the top without one.
+    public function cities-start() -> length {
+        if (root.zones.city < 0) {
+            return 0;
+        }
+        let view = root.side - Theme.dt-list-y;
+        let end = min(0, view - root.cities.labels.length * Theme.dt-row-h);
+        return clamp((view - Theme.dt-row-h) / 2 - root.zones.city * Theme.dt-row-h, end, 0);
     }
     pure function place(left: bool) -> length {
         !root.sliding ? 0
@@ -774,6 +840,7 @@ export component AppWindow inherits Window {
                 open-battery => { root.open(Page.battery-level); }
                 open-language => { root.open(Page.language); }
                 open-about => { root.open(Page.about); }
+                open-clock => { root.open(Page.date-time); }
                 open-volume => {
                     root.volume-open(false);
                     root.open(Page.alarm-volume);
@@ -793,6 +860,74 @@ export component AppWindow inherits Window {
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
                 choose(i) => { root.choose-language(i); }
+            }
+            if root.holds(Page.date-time): DateTimePage {
+                visible: root.seen(Page.date-time);
+                x: root.x-of(Page.date-time);
+                width: root.side;
+                height: root.side;
+                data: root.date-time;
+                now: root.device-time;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                open-zone => {
+                    root.zones-scroll = 0;
+                    root.open(Page.time-zone);
+                }
+                toggle-network => { root.toggle-network-time(); }
+                open-set => { root.open(Page.set-clock); }
+            }
+            if root.holds(Page.time-zone): TimeZonePage {
+                visible: root.seen(Page.time-zone);
+                x: root.x-of(Page.time-zone);
+                width: root.side;
+                height: root.side;
+                data: root.zones;
+                failure: root.date-time.failure;
+                busy: root.date-time.busy;
+                minute: root.device-time.line;
+                scroll <=> root.zones-scroll;
+                zone-time(zone, minute) => { root.zone-time(zone, minute) }
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose-utc => { root.choose-utc(); }
+                choose-region(i) => {
+                    root.open-region(i);
+                    root.cities-scroll = root.cities-start();
+                    root.open(Page.zone-cities);
+                }
+            }
+            if root.holds(Page.zone-cities): CitiesPage {
+                visible: root.seen(Page.zone-cities);
+                x: root.x-of(Page.zone-cities);
+                width: root.side;
+                height: root.side;
+                data: root.cities;
+                marks: root.zones;
+                failure: root.date-time.failure;
+                busy: root.date-time.busy;
+                minute: root.device-time.line;
+                scroll <=> root.cities-scroll;
+                zone-time(zone, minute) => { root.zone-time(zone, minute) }
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose(i) => { root.choose-city(i); }
+            }
+            if root.holds(Page.set-clock): SetClockPage {
+                visible: root.seen(Page.set-clock);
+                x: root.x-of(Page.set-clock);
+                width: root.side;
+                height: root.side;
+                data: root.date-time;
+                now: root.device-time;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                press(field, up) => { root.clock-press(field, up); }
+                release => { root.clock-release(); }
             }
             if root.holds(Page.idle-delay): IdlePage {
                 visible: root.seen(Page.idle-delay);

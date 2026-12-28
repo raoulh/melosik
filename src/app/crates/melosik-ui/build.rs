@@ -73,7 +73,20 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Key",
         size: 72.0,
         weight: 600,
-        texts: &["\u{2212}+"],
+        texts: &["\u{2212}+0123456789:"],
+    },
+    Subset {
+        name: "DATE",
+        family: "Cantarell Date",
+        size: 40.0,
+        weight: 600,
+        texts: &[
+            "\u{2212}+0123456789",
+            "January February March April May June",
+            "July August September October November December",
+            "Janvier Février Mars Avril Mai Juin",
+            "Juillet Août Septembre Octobre Novembre Décembre",
+        ],
     },
     Subset {
         name: "KEYBOARD",

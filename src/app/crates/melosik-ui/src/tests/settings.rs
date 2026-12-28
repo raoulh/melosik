@@ -15,6 +15,7 @@ fn there(ui: &AppWindow, row: Setting) -> bool {
     match row {
         Setting::Network => !ui.get_settings().network.is_empty(),
         Setting::Battery => !ui.get_settings().battery.is_empty(),
+        Setting::Clock => !ui.get_settings().clock.is_empty(),
         _ => true,
     }
 }
@@ -103,6 +104,7 @@ fn page_of(row: Setting) -> Option<Page> {
         Setting::Network => Some(Page::Network),
         Setting::Server => Some(Page::Server),
         Setting::Player => Some(Page::PlayerName),
+        Setting::Clock => Some(Page::DateTime),
         Setting::Language => Some(Page::Language),
         Setting::About => Some(Page::About),
     }
@@ -349,7 +351,8 @@ fn the_four_titles_show_in_both_languages() {
             |data| &mut data.device_group,
         ];
         for ((title, field), group) in titles.into_iter().zip(blank).zip(GROUPS) {
-            let bottom = settings_row(&ui, group[0]).1 - ROW_H / 2.0;
+            let first = group.iter().find(|&&row| there(&ui, row)).unwrap();
+            let bottom = settings_row(&ui, *first).1 - ROW_H / 2.0;
             assert!(bottom - TITLE_H >= VIEW_TOP, "{title}");
             let (top, bottom) = ((bottom - TITLE_H) as usize, bottom as usize);
             let with = rest(&ui);

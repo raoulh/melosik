@@ -143,7 +143,7 @@ fn is_root(page: Page) -> bool {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 20] = [
+    const ALL: [Page; 24] = [
         Page::Clock,
         Page::NowPlaying,
         Page::Queue,
@@ -164,6 +164,10 @@ mod tests {
         Page::LicenceText,
         Page::IdleDelay,
         Page::BatteryLevel,
+        Page::DateTime,
+        Page::TimeZone,
+        Page::ZoneCities,
+        Page::SetClock,
     ];
 
     fn seen(nav: &Navigator) -> (Page, bool) {
@@ -230,6 +234,10 @@ mod tests {
             (Page::Settings, Page::Language),
             (Page::Settings, Page::NightTheme),
             (Page::Settings, Page::AlarmVolume),
+            (Page::Settings, Page::DateTime),
+            (Page::DateTime, Page::TimeZone),
+            (Page::DateTime, Page::SetClock),
+            (Page::TimeZone, Page::ZoneCities),
         ] {
             let mut nav = Navigator::at(from, false);
             assert!(nav.open(page));

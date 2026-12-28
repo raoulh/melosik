@@ -35,6 +35,9 @@ export struct SettingsData {
     // Empty when the device has no battery to speak of: no row.
     battery: string,
     battery-sub: string,
+    // Empty when the device cannot set its clock: no row.
+    clock: string,
+    clock-sub: string,
     waveform: string,
     waveform-sub: string,
     waveform-on: bool,
@@ -140,6 +143,7 @@ export component SettingsPage inherits OverPage {
     callback open-idle;
     callback open-battery;
     callback open-language;
+    callback open-clock;
     callback open-about;
     callback open-volume;
     callback open-player;
@@ -283,6 +287,16 @@ export component SettingsPage inherits OverPage {
             }
             SettingsGroup {
                 title: root.data.device-group;
+                if root.data.clock != "": MenuRow {
+                    height: Theme.set-row-h;
+                    label: root.data.clock;
+                    strong: true;
+                    sub: root.data.clock-sub;
+                    clicked => {
+                        root.open-clock();
+                    }
+                    ClockIcon { }
+                }
                 MenuRow {
                     height: Theme.set-row-h;
                     label: root.data.language;

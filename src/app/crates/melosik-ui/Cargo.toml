@@ -23,6 +23,8 @@ slint = { version = "=1.19.1", default-features = false, features = [
 [dev-dependencies]
 # Reads the code of the project page from the captures, as a phone does.
 rqrr = { version = "0.11.0", default-features = false }
+# Measures the texts of the general font; the one of build.rs.
+swash = "0.2.11"
 
 [build-dependencies]
 slint-build = "=1.19.1"

@@ -22,6 +22,7 @@ pub(crate) enum Setting {
     Network,
     Server,
     Player,
+    Clock,
     Language,
     About,
 }
@@ -31,7 +32,7 @@ pub(crate) const GROUPS: [&[Setting]; 4] = [
     &[Setting::Night, Setting::Idle, Setting::Battery],
     &[Setting::Volume, Setting::Waveform],
     &[Setting::Network, Setting::Server, Setting::Player],
-    &[Setting::Language, Setting::About],
+    &[Setting::Clock, Setting::Language, Setting::About],
 ];
 
 // At scale 1.
@@ -58,11 +59,12 @@ pub(crate) fn placed(row: Setting, there: impl Fn(Setting) -> bool) -> (Option<f
 }
 
 /// Height of the middle of `row` on the screen, without the banner, the list being at its top
-/// or `at_end`. The Network row is only there with a `network`, and there is no battery.
+/// or `at_end`. The Network row is only there with a `network`, and there is neither a battery nor a
+/// clock to set.
 pub(crate) fn middle(row: Setting, network: bool, at_end: bool) -> f32 {
     let there = |other| match other {
         Setting::Network => network,
-        Setting::Battery => false,
+        Setting::Battery | Setting::Clock => false,
         _ => true,
     };
     let (top, content) = placed(row, there);

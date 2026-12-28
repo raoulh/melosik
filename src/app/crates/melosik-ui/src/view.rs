@@ -24,6 +24,7 @@ use crate::{
 
 mod about;
 mod battery;
+mod clock;
 mod delete;
 mod network;
 mod player_name;
@@ -64,6 +65,7 @@ pub struct WallClock {
     pub day: u8,
     /// 1 is January.
     pub month: u8,
+    pub year: i16,
     pub hour: u8,
     pub minute: u8,
 }
@@ -144,6 +146,7 @@ pub struct Model {
     battery: Option<BatteryView>,
     /// The low banner was closed on a page, for as long as the battery stays low.
     battery_closed: bool,
+    clock_pages: clock::ClockPages,
 }
 
 fn theme_label(theme: NightTheme) -> Label {
@@ -219,6 +222,7 @@ impl Model {
             about: None,
             battery: None,
             battery_closed: false,
+            clock_pages: clock::ClockPages::default(),
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -740,6 +744,8 @@ impl Model {
                 };
             }
             UiUpdate::Battery(view) => return self.battery_apply(*view),
+            UiUpdate::Clock(settings) => self.clock_apply(settings.clone()),
+            UiUpdate::Zones(zones) => self.zones_apply(zones.clone()),
             _ => return false,
         }
         true
@@ -1094,6 +1100,10 @@ impl Model {
             about_sub: lang.label(Label::AboutHint).into(),
             ..Default::default()
         };
+        if let Some(zone) = self.clock_zone() {
+            data.clock = lang.label(Label::DateAndTime).into();
+            data.clock_sub = zone.into();
+        }
         if self.settings.battery_offered {
             data.battery = lang.label(Label::BatteryLevel).into();
             data.battery_sub = lang
@@ -1425,6 +1435,7 @@ mod tests {
             weekday: 0,
             day: 30,
             month: 11,
+            year: 2026,
             hour: 6,
             minute: 42,
         }

@@ -52,6 +52,7 @@ const PAGES: [Page; 28] = [
 pub(super) struct Screen {
     pub(super) ui: AppWindow,
     pub(super) sink: Rc<Sink>,
+    pub(super) model: Rc<RefCell<Model>>,
     size: (u32, u32),
 }
 
@@ -66,8 +67,13 @@ impl Screen {
         let sink = Rc::new(Sink::default());
         let at = scene.at;
         let model = Rc::new(RefCell::new(scene.model));
-        wire_commands(&ui, model, sink.clone(), move || at);
-        let screen = Self { ui, sink, size };
+        wire_commands(&ui, model.clone(), sink.clone(), move || at);
+        let screen = Self {
+            ui,
+            sink,
+            model,
+            size,
+        };
         screen.rest();
         screen
     }
@@ -306,10 +312,10 @@ fn the_wide_clock_without_an_alarm_adds_one() {
         assert!(!screen.ui.get_editor().open);
         screen.tap((screen.width() - 186.0, 298.0));
         assert!(screen.ui.get_editor().open, "{size:?}");
-        // The editor covers the cards on both sides of its square.
+        // Over the cards of the Clock, where the editor has nothing.
         let shown = screen.rest();
         for x in [20.0, screen.width() - 40.0] {
-            screen.tap((x, 500.0));
+            screen.tap((x, 560.0));
             assert!(screen.ui.get_editor().open, "{size:?} {x}");
             assert_eq!(screen.found(), (Page::Clock, false, 0), "{size:?} {x}");
         }
@@ -575,12 +581,12 @@ fn the_keyboard_hides_the_wide_page_it_is_opened_for() {
 
 /// Snooze then Stop: the left and the top, the width of both being that of the screen less 48,
 /// and the height.
-const RING_KEYS: [(f32, f32, UiCommand); 2] = [
+pub(super) const RING_KEYS: [(f32, f32, UiCommand); 2] = [
     (256.0, 208.0, UiCommand::Snooze),
     (480.0, 216.0, UiCommand::StopAlarm),
 ];
 
-fn rings() -> UiUpdate {
+pub(super) fn rings() -> UiUpdate {
     UiUpdate::AlarmRinging(Some(Ringing {
         id: "a".into(),
         sound: RingSound::Server,

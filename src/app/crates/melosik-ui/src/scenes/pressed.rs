@@ -146,8 +146,16 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-queue-row", "queue", held(360.0, 355.0)),
     ("pressed-alarm-row", "alarms-six", held(360.0, 285.0)),
     ("pressed-text-key", "alarms-six", held(360.0, 645.0)),
-    ("pressed-step-key", "alarm-edit", held(201.0, 130.0)),
-    ("pressed-day-key", "alarm-edit", held(76.0, 437.0)),
+    (
+        "pressed-step-key",
+        "alarm-edit",
+        held_wide((201.0, 130.0), (148.0, 310.0)),
+    ),
+    (
+        "pressed-day-key",
+        "alarm-edit",
+        held_wide((76.0, 437.0), (588.0, 204.0)),
+    ),
     ("pressed-volume-key", "alarm-volume-own", held(504.0, 385.0)),
     ("pressed-snooze", "ringing", held(360.0, 360.0)),
     ("pressed-stop", "ringing", held(360.0, 587.0)),

@@ -1504,6 +1504,7 @@ mod tests {
     mod track_error;
     mod volume;
     pub(crate) mod wide;
+    mod wide_editor;
     mod wide_lists;
     mod wide_menu;
     mod wide_settings;

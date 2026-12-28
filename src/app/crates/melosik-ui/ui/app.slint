@@ -602,6 +602,8 @@ export component AppWindow inherits Window {
         }
     }
     changed ringing => {
+        // The finger that holds an arrow of the editor would turn it on under the alarm.
+        root.editor-release();
         root.end-slide();
         root.sheet-close();
         root.queue-let-go();
@@ -1285,13 +1287,8 @@ export component AppWindow inherits Window {
                 other => { root.network-other(); }
                 hold(on) => { root.network-hold(on); }
             }
-            // What opens in its square over a wide page hides the whole of it.
-            if root.wide && root.editor.open: Shield {
-                background: Theme.base;
-            }
             if root.editor.open: EditorScreen {
-                x: root.pad;
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.editor;
                 backdrop: root.backdrop;
@@ -1321,6 +1318,10 @@ export component AppWindow inherits Window {
                     root.pick-open(i);
                 }
                 scrolled(first, count) => { root.pick-scrolled(first, count); }
+            }
+            // What opens in its square over a wide page hides the whole of it.
+            if root.wide && root.alarm-volume.for-alarm: Shield {
+                background: Theme.base;
             }
             if root.alarm-volume.for-alarm: VolumePage {
                 x: root.pad;
@@ -1415,8 +1416,9 @@ export component AppWindow inherits Window {
             if root.battery-banner.open && (root.page != Page.clock || root.menu-open)
                 && root.banner-fits && root.page != Page.set-clock
                 && !root.track-error.open: BatteryPageBanner {
-                property <length> room: root.menu-open || root.picker-on ? root.view-w
-                    : root.editor.open ? root.side : root.w-of(root.page);
+                property <length> room: !root.menu-open && root.alarm-volume.for-alarm ? root.side
+                    : root.menu-open || root.picker-on || root.editor.open ? root.view-w
+                    : root.w-of(root.page);
                 x: (root.view-w - self.room) / 2 + Theme.gap;
                 width: self.room - 2 * Theme.gap;
                 data: root.battery-banner;

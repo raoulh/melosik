@@ -528,8 +528,8 @@ fn at_rest() -> Vec<Scene> {
         );
         m
     };
-    let no_day = || {
-        let mut m = alarms(Lang::En, list(), connected());
+    let no_day = |lang| {
+        let mut m = alarms(lang, list(), connected());
         m.editor_new();
         for day in 0..5 {
             m.editor_day(day);
@@ -1134,7 +1134,8 @@ fn at_rest() -> Vec<Scene> {
             }),
             ..scene("alarm-edit-saving-30", Alarms, saving(Lang::En), None)
         },
-        scene("alarm-edit-no-day", Alarms, no_day(), None),
+        scene("alarm-edit-no-day", Alarms, no_day(Lang::En), None),
+        scene("alarm-edit-no-day-fr", Alarms, no_day(Lang::Fr), None),
         scene("alarm-edit-built-in", Alarms, built_in(Lang::En), None),
         scene("alarm-edit-built-in-fr", Alarms, built_in(Lang::Fr), None),
         scene(
@@ -1149,6 +1150,24 @@ fn at_rest() -> Vec<Scene> {
             Alarms,
             editing(Lang::En, UiUpdate::Network(false)),
             None,
+        ),
+        scene(
+            "alarm-edit-network-down-fr",
+            Alarms,
+            editing(Lang::Fr, UiUpdate::Network(false)),
+            None,
+        ),
+        scene(
+            "ringing-over-editor",
+            Alarms,
+            ring(editing(Lang::En, connected())),
+            Some(Art::Warm),
+        ),
+        scene(
+            "ringing-over-editor-fr",
+            Alarms,
+            ring(editing(Lang::Fr, connected())),
+            Some(Art::Warm),
         ),
     ];
     scenes.extend(waveform::all());

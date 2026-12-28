@@ -255,9 +255,14 @@ fn a_drag_that_ends_on_another_track_seeks_nothing() {
 #[test]
 fn a_tap_on_the_bar_of_the_square_seeks_only_in_the_track_it_was_pressed_on() {
     let tapped = |title: Option<&str>| {
-        let (ui, _, sink) = alarms_with_sink(PLAYING);
+        let (ui, model, sink) = alarms_with_sink(PLAYING);
         let size = (720, 720);
-        let screen = Screen { ui, sink, size };
+        let screen = Screen {
+            ui,
+            sink,
+            model,
+            size,
+        };
         assert!(!screen.ui.get_wide());
         let at = (360.0, WAVE_Y);
         press(&screen.ui, at);

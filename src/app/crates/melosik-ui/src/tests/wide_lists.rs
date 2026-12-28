@@ -122,6 +122,16 @@ fn opened_at(
     id
 }
 
+fn resize(ui: &AppWindow, (width_px, height_px): (u32, u32)) {
+    let screen = ScreenInfo {
+        width_px,
+        height_px,
+        diagonal_mm: None,
+    };
+    set_screen(ui, screen, None);
+    render_capture(ui, width_px, height_px).unwrap();
+}
+
 #[test]
 fn the_alarms_stay_in_place_when_the_window_changes_size() {
     const SQUARE: (u32, u32) = (720, 720);
@@ -137,15 +147,29 @@ fn the_alarms_stay_in_place_when_the_window_changes_size() {
     let fourth = Some("2".to_owned());
     assert_eq!(opened(SQUARE), fourth);
     for size in WIDE.into_iter().chain([SQUARE]) {
-        let screen = ScreenInfo {
-            width_px: size.0,
-            height_px: size.1,
-            diagonal_mm: None,
-        };
-        set_screen(&ui, screen, None);
-        render_capture(&ui, size.0, size.1).unwrap();
+        resize(&ui, size);
         assert_eq!(ui.get_wide(), size != SQUARE);
         assert_eq!(opened(size), fourth, "{size:?}");
+    }
+}
+
+#[test]
+fn alarms_scrolled_at_any_size_stay_in_place_at_the_next_one() {
+    const AT: f32 = 355.0;
+    for size in WIDE {
+        let (ui, model, sink) = alarms_with_sink("alarms-six");
+        let opened = |size| opened_at(&ui, &model, &sink, size, AT);
+        resize(&ui, size);
+        assert_eq!(opened(size), None, "{size:?}");
+        let unit = size.1 as f32 / 720.0;
+        let path = [500.0, 350.0, 350.0].map(|y| (300.0 * unit, y * unit));
+        finger(&ui, 100, &path);
+        render::advance_clock(Duration::from_secs(2));
+        render_capture(&ui, size.0, size.1).unwrap();
+        for next in [size, (720, 720)] {
+            resize(&ui, next);
+            assert_eq!(opened(next).as_deref(), Some("2"), "{size:?} {next:?}");
+        }
     }
 }
 
@@ -157,17 +181,11 @@ fn alarms_deleted_with_a_change_of_size_leave_a_list_that_answers() {
         finger(&ui, 100, &[(300.0, 500.0), (300.0, 350.0), (300.0, 350.0)]);
         render::advance_clock(Duration::from_secs(2));
         render_capture(&ui, 720, 720).unwrap();
-        let turn = |alarms, (width_px, height_px)| {
+        let turn = |alarms, size| {
             let mut told = model.borrow_mut();
             told.apply(&UiUpdate::Alarms(alarms), Duration::ZERO);
             present(&ui, &told, &scene_named("alarms-six").wall, Duration::ZERO);
-            let screen = ScreenInfo {
-                width_px,
-                height_px,
-                diagonal_mm: None,
-            };
-            set_screen(&ui, screen, None);
-            render_capture(&ui, width_px, height_px).unwrap();
+            resize(&ui, size);
         };
         turn(scenes::alarm_list("Radio Nova", "Morning playlist"), size);
         for (at, id) in [(0, "1"), (2, "2")] {

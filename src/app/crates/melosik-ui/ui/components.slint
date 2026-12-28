@@ -1195,16 +1195,16 @@ export component RowList inherits Flickable {
     // Any length that follows the scale: a list keeps its rows in view when the window grows.
     property <length> pitch: Theme.row-h;
     property <length> scroll-end: min(0, root.height - root.viewport-height);
-    // Rows scrolled past at the pitch `placed`.
+    // Rows scrolled past at the scale `placed`: a stored pitch may differ from the computed one.
     // Kept, as Slint clamps the old scroll to the new list before any handler runs.
     property <float> passed;
-    property <length> placed;
+    property <float> placed;
     function keep() {
         root.passed = -root.viewport-y / root.pitch;
-        root.placed = root.pitch;
+        root.placed = Theme.scale;
     }
     function keep-within() {
-        if root.placed != root.pitch {
+        if root.placed != Theme.scale {
             root.viewport-y = -root.passed * root.pitch;
         }
         // A list left at its end is there but for a rounding: writing it again moves its icons.
@@ -1218,7 +1218,7 @@ export component RowList inherits Flickable {
         root.keep-within();
     }
     changed viewport-y => {
-        if root.placed == root.pitch {
+        if root.placed == Theme.scale {
             root.keep();
         }
     }

@@ -225,6 +225,45 @@ fn the_two_columns_scroll_as_one_and_stay_where_they_were() {
 }
 
 #[test]
+fn rows_gone_from_a_scrolled_list_leave_it_at_its_new_end() {
+    for size in WIDE {
+        let screen = Screen::on(overfull(), size);
+        screen.drag_list(300.0, 500.0, 200.0);
+        // One row less in the higher column.
+        screen.without(OPTIONAL);
+        let found = screen.scroll();
+        let end = VIEW_BANNER_H - (COLUMN_H - WIDE_ROW_H);
+        assert!((found - end).abs() < 1.0, "{found} {size:?}");
+        let shot = screen.rest();
+        let direct = Screen::on(overfull(), size);
+        direct.without(OPTIONAL);
+        direct.drag_list(300.0, 500.0, 200.0);
+        assert!(direct.rest() == shot, "{size:?}");
+        // Back, they do not move the view.
+        screen.without(&[]);
+        assert_eq!(screen.scroll(), found, "{size:?}");
+        screen.drag_list(300.0, 500.0, 200.0);
+        let found = screen.scroll();
+        assert!((found - (VIEW_BANNER_H - COLUMN_H)).abs() < 1.0, "{found}");
+    }
+}
+
+#[test]
+fn a_touch_beside_the_keys_of_the_network_to_forget_does_nothing() {
+    for size in WIDE {
+        let screen = Screen::named("network-forget", size);
+        let shown = screen.rest();
+        for x in [12.0, 200.0, -200.0, -12.0] {
+            for y in (150..720).step_by(60) {
+                screen.tap(screen.at((x, y as f32)));
+            }
+        }
+        assert_eq!(screen.found(), (Page::Network, false, 0), "{size:?}");
+        assert!(screen.rest() == shown, "{size:?}");
+    }
+}
+
+#[test]
 fn a_list_that_fits_does_not_scroll() {
     for size in WIDE {
         let screen = Screen::named("battery-settings-light", size);
@@ -413,6 +452,30 @@ fn the_keys_of_the_time_format_follow_the_right_edge() {
     }
 }
 
+/// Of a page of the Settings that has a wide form.
+fn title(ui: &AppWindow, page: Page) -> Option<slint::SharedString> {
+    Some(match page {
+        Page::Settings => ui.get_settings().title,
+        Page::Brightness => ui.get_brightness().title,
+        Page::Night => ui.get_night_page().title,
+        Page::IdleDelay => ui.get_idle().title,
+        Page::BatteryLevel => ui.get_battery_level().title,
+        Page::Language => ui.get_language().title,
+        Page::DateTime => ui.get_date_time().title,
+        Page::SetClock => ui.get_date_time().set,
+        Page::DateFormat => ui.get_date_format().title,
+        Page::TimeZone => ui.get_zones().title,
+        Page::ZoneCities => ui.get_cities().title,
+        Page::Network => ui.get_network().title,
+        Page::Server => ui.get_server().title,
+        Page::About => ui.get_about().title,
+        Page::NetworkInfo => ui.get_network_info().title,
+        Page::Licences => ui.get_licences().title,
+        Page::LicenceText => ui.get_licence().title,
+        _ => return None,
+    })
+}
+
 /// The labels made long on purpose are cut by an ellipsis: they are left out.
 #[test]
 fn no_text_is_wider_than_its_box() {
@@ -426,18 +489,17 @@ fn no_text_is_wider_than_its_box() {
             cut.borrow_mut().push(format!("{text:?}: {found} > {room}"));
         }
     };
-    let mut seen = [0; 4];
+    let mut seen = [0; 5];
+    let ui = offscreen_window().unwrap();
     for scene in scenes::all() {
         if scene.name.contains("-30") || scene.name.contains("longest") {
             continue;
         }
-        let ui = match scene.page {
-            Page::Settings | Page::Brightness | Page::Night | Page::BatteryLevel => {
-                offscreen_window().unwrap()
-            }
-            _ => continue,
-        };
+        if title(&ui, scene.page).is_none() {
+            continue;
+        }
         show_scene(&ui, &scene, 800, 480).unwrap();
+        fits(&title(&ui, scene.page).unwrap(), 36.0, 600.0, w - 240.0);
         match scene.page {
             Page::Settings => {
                 seen[0] += 1;
@@ -491,13 +553,23 @@ fn no_text_is_wider_than_its_box() {
                     fits(time, 28.0, 600.0, 130.0);
                 }
             }
-            _ => {
+            Page::BatteryLevel => {
                 seen[3] += 1;
                 let data = ui.get_battery_level();
                 for sub in [&data.bar_sub, &data.percent_sub] {
                     fits(sub, 28.0, 300.0, w - 160.0);
                 }
             }
+            Page::DateTime => {
+                seen[4] += 1;
+                let data = ui.get_date_time();
+                fits(&data.zone, 28.0, 600.0, w - 140.0);
+                fits(&data.zone_sub, 28.0, 300.0, w - 140.0);
+                fits(&data.network, 28.0, 600.0, w - 300.0);
+                fits(&data.network_sub, 28.0, 300.0, w - 300.0);
+                fits(&data.time_format, 28.0, 600.0, w - 420.0);
+            }
+            _ => {}
         }
     }
     assert!(seen.iter().all(|count| *count >= 3), "{seen:?}");

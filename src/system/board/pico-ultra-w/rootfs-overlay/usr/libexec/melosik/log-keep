@@ -29,14 +29,20 @@ rotate() {
 save() {
 	usable || return 0
 	(
-		flock 9 || exit 1
+		# BusyBox's flock has no -w. A copy stuck on a dying /data must not hang a stop.
+		waited=0
+		until flock -n 9; do
+			[ $waited -lt 30 ] || exit 1
+			waited=$((waited + 1))
+			sleep 1
+		done
 		umask 077
 		logread | tail -c $MAX >"$NEW"
 		[ -s "$NEW" ] || exit 1
 		! cmp -s "$NEW" "$LAST" || exit 0
 		mkdir -p "$DIR" || exit 1
 		# A full /data fails here, and the file of the previous copy stays.
-		gzip -c "$NEW" >"$DIR/log.tmp" && sync -f "$DIR/log.tmp" &&
+		nice -n 19 gzip -c "$NEW" >"$DIR/log.tmp" && sync -f "$DIR/log.tmp" &&
 			mv -f "$DIR/log.tmp" "$DIR/log.gz" || {
 			rm -f "$DIR/log.tmp"
 			exit 1

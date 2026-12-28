@@ -276,7 +276,7 @@ One scrolling list under four titles, one touch per setting. Sizes below are at 
 | Network and server | Network | Wi-Fi name and level icon, or "Wired" | always |
 | Network and server | LMS server | server name | always |
 | Network and server | Player | player name | always |
-| Device | Date and time | "Europe/Paris · 24 h" | the device can set its clock (D-50) |
+| Device | Date and time | "Europe/Paris · 24 h"; "24 h" alone when the device cannot set its clock (D-50) | always |
 | Device | Language | language name | always |
 | Device | About | "Version, credits" | always |
 
@@ -303,7 +303,7 @@ A setting the device does not have is absent: no greyed row, no gap, no message.
 
 The player is off in the LMS sense (player power). The screen shows the Off clock, not a black screen.
 
-- At 720×720: time at top 170, box 260 high, 240 px weight 200, letter spacing -2; date at top 444, title size, weight 300; next alarm line at top 652, 48 high, body size, opacity .85, alarm icon 32 and "Tomorrow 06:45". No next alarm, no line. In 12-hour form, "AM"/"PM" is 48 px after the time.
+- At 720×720: time at top 170, box 260 high, 240 px weight 200, letter spacing -2; date at top 444, title size, weight 300; next alarm line at top 652, 48 high, body size, opacity .85, alarm icon 32 and "Tomorrow 06:45". No next alarm, no line. In 12-hour form, "AM"/"PM" follows the time at 48 px (see "Formats").
 - The 240 px size is new: the embedded font needs only the digits and ":" at that size.
 - No button, no menu key, no other information except the battery (below).
 - Day and night follow the same rule as the Clock: by day white on the dark plain background, at night the theme colour on #000.
@@ -386,6 +386,9 @@ chevron at right 20, no icons.
 | Time format | none | label 300 wide; two keys 130 × 88, "24 h" at x 424 and "12 h" at x 562, the current one on |
 | Date format | today in the chosen format | chevron |
 
+A device that cannot set its clock (D-50) has the last two rows only, from the top: the formats
+belong to the application.
+
 The language is left off this page on purpose: it has its own row in the Device group.
 
 **Time zone**, header "Time zone": the list of regions (Africa, America, Asia, Atlantic,
@@ -398,14 +401,22 @@ local time 28 dim at right 88, check icon on the current city. City names stay i
 parts. The list opens on the current city, the list of regions on UTC when it is the
 current zone. Scroll thumb 8 × 120, radius 4, white 60 %, at right 6,
 y 104; its length follows the list, as on the other pages.
+A list of zones not read yet leaves the page empty under its header, without a word nor a
+spinner: it is read in an instant. A device with no zone to offer shows the row "UTC" alone.
 
 **A change under way or failed** (time zone, time from network, date and time): the row keeps the
 value of the device until the device has answered, and takes no other touch until then. A failed
 change shows the banner of an action refused, "Couldn’t do that", at the bottom; on "Set date and
 time", whose keys reach the bottom, the same words are the second line of the header.
 
+**Battery low on "Set date and time".** The banner would cover the "−" keys: here its title alone,
+"Battery low", is the second line of the header. The words of a failed change come before it.
+
 **Date format**, header "Date format": rows 96 with a radio 44 at left 28 and the label at
 left 100, 590 wide: "Monday, November 30", "Monday 30 November", "30/11/2026", "2026-11-30".
+In French the first two are "Lundi, novembre 30" and "Lundi 30 novembre". The label is today, once
+in each format. Without a choice, the radio is on the order of the language: the first in English,
+the second in French.
 At y 520, x 32, 656 wide, 28 dim centred: "The Clock uses this format, day and night."
 
 **Set date and time**, header "Set date and time". No "Done" key: each step applies.
@@ -415,11 +426,33 @@ At y 520, x 32, 656 wide, 28 dim centred: "The Clock uses this format, day and n
 | time | 120 | 222 | 320 | 72, weight 600 | hours 180, 160; ":" 320, 80; minutes 380, 160 |
 | date | 424 | 522 | 588 | 40, weight 600 | day 64, 160; month 240, 240; year 496, 160 |
 
-**Formats.** 24 h by default. In 12 h the Clock shows "6:42" followed by a smaller "AM"
-(48), and the next alarm is written "6:45 AM", day and night. The date is written in the
-language of the application. No first day of week setting (proposed).
+The month is in full letters. The "+" and "−" signs are 72 for the time and 40 for the date, as
+the values. In 12 h the hours count 12, 1 to 11, with "AM" or "PM" (28) after them.
 
-Value of the Settings row: "Europe/Paris · 24 h".
+**Formats.** One choice for the whole device, applied to every page at once: 24 h by default, and
+the long date in the order of the language. The date is written in the language of the
+application. No first day of week setting (proposed).
+
+In 12 h an hour has no leading zero; midnight is "12:00 AM" and noon "12:00 PM". In a line of text
+the time is whole, "6:45 AM", and does not break before "AM". Where the time is large, "AM" or "PM"
+is smaller, on the same baseline, a quarter of its own size after the digits, and the whole is
+aligned as the time alone was, centred nearly everywhere:
+
+| Place | Digits | "AM", "PM" |
+|---|---|---|
+| Clock, night Clock | 200 | 48, weight 200 |
+| Off | 240 | 48, weight 200 |
+| Ringing screen | 200 | 48, weight 600 |
+| Next alarm card | 80 | 36, weight 300 |
+| Clock tile of the menu | 96 | 28, weight 600 |
+| Alarm list, sample of a night theme | 56 | 28, weight of the digits |
+| Hours of an editor or of a sheet | 80, 72 | 28, weight 600 |
+
+Each digit of the minutes has the width of a "0", so that nothing moves when the minute turns.
+"12:58 PM" fits beside its digits on every screen size: the suffix never goes under them.
+The column of the hours of an editor counts 12, 1 to 11, and goes from 11 AM to 12 PM.
+
+Value of the Settings row: "Europe/Paris · 24 h", or "Europe/Paris · 12 h".
 
 ### About
 

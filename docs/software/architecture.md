@@ -752,7 +752,8 @@ What the screen makes of it: [ui.md](ui.md#battery).
   the choice skipped, at the first start), `night_theme` (`"amber"`, `"white"` or `"red"`,
   default amber), `waveform` (boolean, over `ui.waveform`), `turn_off_when_idle` (minutes `1`,
   `5`, `15`, `30` or `60`, or `"never"`, default 5: [ui.md](ui.md#turn-off-when-idle)),
-  `battery_level` (`"bar"` or `"percent"`, default the bar: [ui.md](ui.md#battery)), and those
+  `battery_level` (`"bar"` or `"percent"`, default the bar: [ui.md](ui.md#battery)), `time_format`
+  and `date_format` ([ui.md](ui.md#written-times-and-dates)), and those
   of the light and of the night, `day_percent`, `night_percent`, `follow_room`, `night_mode`,
   `night_from` and `night_to` ([config.md](config.md#what-the-user-chooses)).
   - A known key with an unusable value counts as never changed, with a warning in the log.

@@ -1,4 +1,4 @@
-Ignore the download key: the knob click shares SARADC_IN0 with it.
+Ignore the download key: no button is wired to its input, SARADC_IN0.
 
 --- a/u-boot/arch/arm/mach-rockchip/boot_rkimg.c
 +++ b/u-boot/arch/arm/mach-rockchip/boot_rkimg.c
@@ -7,9 +7,9 @@ Ignore the download key: the knob click shares SARADC_IN0 with it.
  __weak int rockchip_dnl_key_pressed(void)
  {
 +	/*
-+	 * SARADC_IN0 carries the knob click, which may be held or stuck during
-+	 * an unattended reboot: the board would sit in download mode. Recovery
-+	 * goes through the BOOT button (maskrom) or "reboot loader" instead.
++	 * No button is wired to SARADC_IN0: a low level during an unattended
++	 * reboot would leave the board in download mode. Recovery goes through
++	 * the BOOT button (maskrom) or "reboot loader" instead.
 +	 */
 +	return 0;
 +

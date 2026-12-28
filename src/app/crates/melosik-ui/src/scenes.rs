@@ -1104,7 +1104,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(server::all());
     scenes.extend(network::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
-    scenes.extend(search::all(&playing(Lang::En)));
+    scenes.extend(search::all(playing));
     scenes.extend(pick_scenes(&|lang| editing(lang, connected())));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes.extend(queue_slides(playing));

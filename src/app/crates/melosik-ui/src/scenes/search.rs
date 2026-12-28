@@ -198,7 +198,7 @@ pub fn show(ui: &AppWindow, scene: SearchScene) {
     }
 }
 
-pub(super) fn all(model: &Model) -> Vec<Scene> {
+pub(super) fn all(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
     let of = |state| SearchScene {
         state,
         lang: Lang::En,
@@ -243,7 +243,7 @@ pub(super) fn all(model: &Model) -> Vec<Scene> {
     .into_iter()
     .map(|(name, search)| Scene {
         search: Some(search),
-        ..scene(name, Page::Browse, model.clone(), None)
+        ..scene(name, Page::Browse, playing(search.lang), None)
     })
     .collect();
     scenes.extend(typing());

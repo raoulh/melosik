@@ -82,6 +82,21 @@ fn every_header_shows_the_icon_on_battery_and_nothing_when_plugged_in() {
 }
 
 #[test]
+fn the_field_of_a_search_stops_before_the_icon_whatever_its_words() {
+    let ui = offscreen_window().unwrap();
+    let mut all = scenes::all();
+    let corner = (624, 0, 720, 88);
+    let mut shown = |name: &str, battery| {
+        let scene = all.iter_mut().find(|scene| scene.name == name).unwrap();
+        part(&scene_with(&ui, scene, battery), corner)
+    };
+    let long = shown("search-found-long", on_battery(60));
+    assert!(long == shown("search-found", on_battery(60)));
+    // Plugged in, the field and its words take that place again.
+    assert!(shown("search-found-long", PLUGGED) != shown("search-found", PLUGGED));
+}
+
+#[test]
 fn the_dark_screens_show_the_battery_at_every_size_and_the_theme_preview_does_not() {
     let ui = offscreen_window().unwrap();
     let mut all = scenes::all();

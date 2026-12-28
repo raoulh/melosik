@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BatteryLook, BatteryMark } from "battery.slint";
 import {
     AddEndIcon, AlarmIcon, Banner, ChevronIcon, ClockIcon, CloudIcon, DiscIcon, DotsIcon, FolderIcon, Header, HeaderLeft,
     HeaderRight, HoldTap, MenuRow, NoteIcon, PersonIcon, PlayIcon, PressLayer, QueueIcon, RadioIcon, RadioMark, Rule, SearchIcon,
@@ -190,7 +191,9 @@ component HomeRow inherits Tap {
 component SearchField inherits Tap {
     in property <string> words;
     in property <string> hint;
-    width: Theme.sf-w;
+    // The header draws the battery at its right end, where the field would otherwise be.
+    property <length> kept: BatteryLook.mark != BatteryMark.none ? Theme.bt-corner-w + Theme.bt-key-gap : 0;
+    width: Theme.sf-w - root.kept;
     height: Theme.touch;
     border-radius: Theme.sf-radius;
     background: Theme.sf-bg;
@@ -210,7 +213,7 @@ component SearchField inherits Tap {
     }
     Text {
         x: Theme.sf-text-x;
-        width: Theme.sf-text-w;
+        width: Theme.sf-text-w - root.kept;
         height: root.height;
         text: root.words == "" ? root.hint : root.words;
         color: Theme.fg;

@@ -255,6 +255,9 @@ State as of 2026-12-28.
   The PC of the human verifies a pull request before the merge and GitHub runs the whole CI again
   on `main` (SQ-160, D-58): 8 minutes on the PC, 28 with the LMS bench:
   [rules/merge.md](rules/merge.md).
+  The board image carries the firmware of the bridge and writes it at the start when it differs
+  (SQ-158, D-57); never run on a board yet:
+  [software/system.md](software/system.md#bridge-firmware).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -463,6 +466,7 @@ State as of 2026-12-28.
   minute.
 - SQ-157: solder the header (`scratch/SQ-157/header.md`), then the PC protocol of
   [src/bridge/README.md](../src/bridge/README.md) and the board steps of `scratch/SQ-157/notes.md`.
+- SQ-158: the bench protocol of `scratch/SQ-158/notes.md`, before the drawer is closed for good.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -611,9 +615,9 @@ State as of 2026-12-28.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the bridge firmware in the image (SQ-158), the battery on screen (SQ-148), the
-  menu tiles (SQ-149), the inputs that come back at once (SQ-161), the pages of the light (SQ-147),
-  the search (SQ-121), the tests that fail on a loaded machine (SQ-162).
+- Code, in progress: the battery on screen (SQ-148), the menu tiles (SQ-149), the inputs that come
+  back at once (SQ-161), the pages of the light (SQ-147), the search (SQ-121), the tests that fail
+  on a loaded machine (SQ-162).
 - Code of the rounds 11 to 14, still to start: date and time, the time formats, the off view that
   turns into the Clock.
 - Code of the rounds 12 to 18: the square menu, then the wide layouts, in the order of the last

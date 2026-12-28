@@ -13,8 +13,9 @@ standby button, volume knob. Position and holes: "top" sheet of the
 | Part bought | Audiophonics 12121, €3 (13 Dec 2026) | Audiophonics |
 | Reference to order | **PEC11R-4215F-S0012**: rear pins, 24 detents, 15 mm flatted shaft, push switch, 12 pulses | Bourns datasheet, "How To Order" |
 | Exact reference of the part bought | **to be checked** (Audiophonics does not give it) | |
-| Detents | 24 detents, 12 pulses per turn, built-in push switch (click = pause) | Audiophonics |
-| Not to order | PEC11R-4215F-S0024 (24 detents, **24 pulses**): two steps per detent with the present bridge firmware | DigiKey |
+| Detents | 24 detents, built-in push switch (click = pause); the vendor page says 12 pulses per turn | Audiophonics |
+| Pulses of the part bought | behaves as **24 pulses** per turn: two steps a detent | [measured](#measured-on-the-part-bought) |
+| Also usable | PEC11R-4215F-S0024 (24 detents, **24 pulses**): two steps a detent, set by `steps_per_notch = 2`; the S0012 would take 1 | DigiKey |
 | Shaft | Ø6 flatted, 15 mm | Bourns datasheet |
 | Bushing | M7 × 0.75, 5 mm long | Bourns datasheet |
 | Body | 12.5 × 13.4 × 6.5 mm, 3.7 pins underneath | Bourns datasheet |
@@ -28,6 +29,15 @@ from turning; the fourth side would touch the drawer plate. The shaft sticks out
 floor.
 
 Bourns does not recommend soldering it by hand: solder its wires fast, one lug at a time.
+
+### Measured on the part bought
+
+Measured on 2026-12-28 on a PC, the RP2040 alone on USB:
+
+- a slow turn: 48 steps of `REL_DIAL`, in pairs 8 to 24 ms apart, then a pause;
+- a fast turn: 48 steps to the left, 47 to the right;
+- clockwise gives -1 with the present wiring;
+- push switch: 22 presses, no bounce.
 
 ## Volume knob
 
@@ -107,8 +117,8 @@ off ([Buttons and encoder](../../src/bridge/README.md#buttons-and-encoder)).
   damaged. Mark GND on the plug and on the board.
 - One GND wire comes up to the encoder: to the middle lug of its three (common) and to one lug of the
   click. Two bridges of 10 cm go on to standby and to snooze.
-- Clockwise, A changes before B (Bourns datasheet). If the volume goes the wrong way, the wires of A and B
-  are swapped.
+- Clockwise, A changes before B (Bourns datasheet). An encoder that turns the volume the wrong way is set by
+  `reversed` in [`[inputs.knob]`](../software/config.md#inputscontrol-absent-control-missing): no wire is swapped.
 - Without the bridge there is no button; the touchscreen still does everything.
 - GP29 of the RP2040 stays free, and so do the Luckfox lines not in the table below.
 
@@ -119,10 +129,10 @@ Debounce, detents and what happens when the host sleeps are in the
   D2F-01F of the snooze pad is given for 1 mA at 5 VDC, with nothing published below: its gold contacts
   are used under that figure, **to be checked** over many presses. If presses get lost, a resistor from
   the snooze line to 3V3, on the bridge board, raises the current; 3.3 kΩ gives 1 mA.
-- **One step per detent.** With 24 detents and 12 pulses, A and B are equal at each detent, both open then
-  both closed in turn (Bourns datasheet, "Quadrature Output Table"). The firmware counts on it. **To be
-  checked** on the part bought, whose exact reference is not known: on an ohmmeter, A to common is open at one
-  detent and closed at the next.
+- **Steps per detent.** The bridge sends one step each time A and B become equal again, both open then both
+  closed in turn (Bourns datasheet, "Quadrature Output Table"): once a detent with 12 pulses, twice with 24
+  like the part bought. The app counts `steps_per_notch` steps into one notch. A step lost in a fast turn
+  shifts the step of the pair that gives the notch, until the next change of direction.
 
 ### I2C lines of the Luckfox
 

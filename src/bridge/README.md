@@ -70,10 +70,10 @@ RP2040's internal pull-up: no resistor, no 3V3 nor 5V on the header.
   confirm it: 20 ms after a clean press, a little later when the contact opens now and then during
   the press. Less than 20 ms of contact sends nothing, nor do short glitches that are there well
   under half of the time. The 20 ms are not yet checked on the board.
-- One detent is one step, clockwise positive. The encoder rests with A and B equal, both open
-  then both closed in turn (24 detents, 12 pulses): a step is a rest position reached from the
-  other one. A bounce, or a half detent that comes back, sends nothing. An encoder with one full
-  pulse per detent would give two steps.
+- A step is a position with A and B equal, both open or both closed, reached from the other one,
+  positive when A changes first. A bounce, or a move that comes back before it, sends nothing.
+  An encoder of 24 detents and 12 pulses gives one step a detent; the one fitted gives two, and
+  -1 clockwise. The app sorts both out (`steps_per_notch` and `reversed` of `[inputs.knob]`).
 - A key held when the bridge starts sends nothing before it is released once.
 - When the host leaves or sleeps, every key is released and the turns are dropped. A key still
   held when the host is back sends nothing before it is released.
@@ -738,10 +738,10 @@ Other commands (`lsusb`, `aplay`) go in a third terminal.
    the encoder on J2, hands off. Plug the USB, start `evtest --grab` again. No event for 1 minute,
    then twenty short presses on each button, the encoder push first: twenty presses and twenty
    releases, never two for one.
-4. **Encoder.** One turn clockwise, detent by detent: 24 times `REL_DIAL` 1. One turn back: 24
-   times -1. A knob held between two detents, then let go back, gives nothing. A turn as fast as
-   the hand can: the sum of the values is the number of detents. A wrong sign means A and B
-   swapped on the header.
+4. **Encoder.** With the encoder fitted, one turn clockwise, detent by detent: 48 times
+   `REL_DIAL` -1, two a detent. One turn back: 48 times 1. A turn as fast as the hand can: the
+   sum of the values is about twice the number of detents (47 has been seen for 48). The sign
+   and the two steps are corrected by the app, not here: swap no wire.
 5. **Held keys, with the encoder push only.** `evtest` cannot run at the moment of a plug, so
    standby and snooze stay untouched in this whole step; the bridge treats the three buttons alike.
    The first terminal keeps its lock.

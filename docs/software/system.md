@@ -815,7 +815,7 @@ The kernel makes one evdev device of the bridge's HID function, named after its 
 | snooze pad | Consumer 0x32, Sleep | `KEY_SLEEP` |
 | standby button | Consumer 0x30, Power | `KEY_POWER` |
 | encoder push | Consumer 0xCD, Play/Pause | `KEY_PLAYPAUSE` |
-| encoder, one detent | Generic Desktop 0x37, Dial, relative | `REL_DIAL`, ±1 |
+| encoder, one step (one or two a detent, by the part) | Generic Desktop 0x37, Dial, relative | `REL_DIAL`, ±1 |
 
 - Kernel: `CONFIG_HID`, `CONFIG_HID_GENERIC` and `CONFIG_USB_HID`, all off in the SDK, are set in
   `melosik.config`.

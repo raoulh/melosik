@@ -145,18 +145,37 @@ Used to switch to a night clock on a black background. It sits under the top, le
 behind the snooze pad
 ([D-41](../DECISIONS.md#d-41--light-sensor-under-the-top-behind-the-snooze-bar-2026-12-22-decided)),
 under a Ø3.5 hole printed in the body at X, Y = 117, 102. The board slides from the rear into two
-grooves; the face of the chip is then 3.0 mm under the surface. The place of the chip on the module
-is **to be measured**: it decides whether the hole is in front of it. The lux test can still refuse
-the place. It is described in [enclosure-a.md](enclosure-a.md#places-for-the-light-sensor).
+grooves, chip up and pins to the front: the chip is then 0.2 mm from the axis of the hole and 3.25 mm under
+the surface. The lux test can still refuse the place. The place, the way round and the slot are described in
+[enclosure-a.md](enclosure-a.md#places-for-the-light-sensor), the lead and its plug in
+[Wires of the light sensor](enclosure-a.md#wires-of-the-light-sensor).
 
 There the sensor sees the ceiling, not the screen. The threshold must still be readable: the lux
 measured in the dark, with the screen off, on the night clock and on a bright screen, must all stay
 below those of a lit room. A hand on the snooze pad or on the knob shades it for a moment, so a short
 dark reading must not switch the clock.
 
-Module: BH1750 on a GY-302 (purchase accepted on 2026-12-19, not ordered yet, [bom.md](bom.md)), on I2C2 at
-0x23 (ADDR low), kernel `bh1750` IIO driver. 3 to 5 V supply, 18.5 × 13.5 × 2.3 mm (BerryBase,
-read 2026-12-19); the ADDR level and the pull-ups fitted on the module are **to be checked**.
+Module: BH1750 on a GY-302, in hand ([bom.md](bom.md)), on I2C2 at 0x23 (ADDR left free, low on the module:
+**to be checked** with an ohmmeter), kernel `bh1750` IIO driver.
+
+| Board in hand | Value | Source |
+|---|---|---|
+| Length × width | 18.25 × 13.85 mm | caliper, 2026-12-28 |
+| Whole thickness, from its bare back to the top of the regulator | 2.62 mm at most | caliper, 2026-12-28 |
+| Two holes | Ø2.9, 5.90 mm between their edges, centres 15.6 mm from the pin edge | caliper; photo for the 15.6 |
+| Five pin holes, pitch 2.54, about 1.2 mm from the pin edge | VCC, GND, SCL, SDA, ADDR | read on the board |
+| Centre of the chip | 11.5 mm from the pin edge, in the middle of the width | photo, ±0.3 |
+| Regulator, the tallest part | 3.5 to 6.7 mm from the pin edge, 2.8 to 5.5 mm from the long edge of VCC | photo, ±0.3 |
+| Thickness of the bare board | 1.6 mm, assumed | **to be measured** |
+
+- Chip, BH1750FVI in its WSOF6I package (ROHM datasheet): 3.0 × 1.6 mm, 0.75 mm high at most, 2.4 to 3.6 V. Its
+  light window is at least 0.4 mm around the centre in each direction.
+- Supply: the **3V3** of the Luckfox, never its 5V nor the 3V3 of the UPS module. The board has its own
+  regulator, which drops a little: the chip stays in its range.
+- Two resistors marked 472 (4.7 kΩ) next to the pins are most likely the SDA and SCL pull-ups: **to be
+  checked** with an ohmmeter. In parallel with the 4.7 kΩ of the UPS module they make 2.35 kΩ, or 1.4 mA per
+  line, under the 3 mA of the I2C standard.
+
 The SARADC is also an IIO device, so `iio:deviceN` follows probe order: a udev rule links the
 sensor's sysfs directory to `/run/sensors/light`, read by the board config.
 
@@ -186,3 +205,5 @@ side (D-30).
 - RP2040 datasheet, internal pull-ups (Table 646, read 2026-12-27):
   https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf
 - BH1750 GY-302 module (read 2026-12-19): https://www.berrybase.de/en/bh1750-digital-light-sensor
+- ROHM BH1750FVI, Technical Note 2010.04 Rev.C, p. 14 to 17 (copy read 2026-12-28):
+  https://www.elechouse.com/elechouse/images/product/Digital%20light%20Sensor/bh1750fvi-e.pdf

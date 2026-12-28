@@ -178,7 +178,8 @@ forward out of its slit, its front edge raised by about 1.5 mm, then forward.
 
 ## Wiring
 
-- 5 V and I2C gauge: from the 2×4 connector of the UPS module to the Luckfox pins.
+- 5 V and I2C gauge: from the 2×4 connector of the UPS module to the Luckfox pins. SCL and SDA share their two
+  pins with the light sensor: [the joint](#wires-of-the-light-sensor).
 - Amp: battery output of the module to its green terminal, two AWG 22 wires, a 3.15 A fuse on the plus:
   [their route](#wires-and-fuse-of-the-amp).
 - Luckfox to amp, through the USB to I2S bridge (D-30): four wires (5 V, D-, D+, ground) soldered
@@ -198,7 +199,8 @@ forward out of its slit, its front edge raised by about 1.5 mm, then forward.
   the switch goes back to the module by a 16 × 14 mm opening in the right wall of the drawer.
 - Buttons and encoder: one plug on the bridge board, plugged with the drawer **fully out**:
   [their wires](#wires-of-the-buttons-and-of-the-encoder).
-- **Other wires between the body and the drawer** (light sensor, speaker, Wi-Fi antenna): each
+- Light sensor: a plug on the line, plugged with the drawer pulled out by 56 mm: [its lead](#wires-of-the-light-sensor).
+- **Other wires between the body and the drawer** (speaker, Wi-Fi antenna): each
   needs its path with the drawer in, plus 60 mm free, to be plugged with the drawer pulled out by
   56 mm. Glue or tie them beyond these 60 mm, and keep the spare length above the Luckfox or beside
   the trays. Their paths are not modelled.
@@ -242,6 +244,55 @@ and Y 108.
 
 Nothing here has been tried on the parts: look at the path through the rear opening at the first closing,
 before the rear cap goes on.
+
+## Wires of the light sensor
+
+Four wires of 26 to 28 AWG, on the pads printed VCC, GND, SCL and SDA. ADDR stays free.
+
+**On the board**: the wires come from the bare back, their stripped ends go through the holes and are soldered on
+the **chip side**, then cut lower than the top of the regulator.
+- The right lip covers 1.4 mm of the board from its long edge, and the pad of VCC starts 0.7 mm from this edge:
+  a joint on the back would lie on the lip. The bare wire of VCC leans to the middle of the board as it leaves
+  its hole; its insulation starts there. About 0.3 mm is left to the lip, 0 at worst with the 0.3 mm of
+  the photos.
+- No lip is cut. If the VCC wire rubs, shave 0.3 mm off the inner edge of the right lip, over the first 5 mm behind
+  the front stop: nothing more, this lip is a rail only 1.5 mm thick.
+
+**Path**: under the board, below the right rail, then to the right, taped under the flat of the knob dish (X 128
+to 138, Y 90 to 100), before the encoder. From there it drops to its plug above the Luckfox. It passes neither
+above the screen nor along the speaker wires. The model keeps the room X 122 to 183, Y 76 to 94, Z 97 to 112
+free for the plug and the slack.
+
+| Branch | From, to | Length (mm) |
+|---|---|---|
+| Lead of the sensor | its board to the plug, about 15 mm of it before the tape | 150 |
+| Tail | the plug to the housing on the Luckfox | 80 |
+| Gauge, SCL and SDA only | the 2×4 connector of the UPS module to the joint on the tail, 30 mm from the Luckfox | its own wires, cut there |
+
+The lead takes 78 mm drawer home and 123 mm with the drawer pulled out by 56 mm, by square corners. The plug is then
+11 mm behind the body.
+
+**Plug**: Dupont contacts, a male (sensor) and a female (Luckfox) 1×4 housing, in the order of the sensor
+board: **VCC, GND, SCL, SDA**, both marked with a dot of paint on the VCC side. Plugged back to front it puts VCC
+on SDA and GND on SCL: no 5 V is there and no supply is reversed, so it does not work but should break nothing.
+
+**On the Luckfox**: one 1×5 female housing on the column of the header along the edge of the board, from the corner next
+to the USB-C.
+
+| Printed on the Luckfox | Wire |
+|---|---|
+| 3V3 | VCC of the sensor |
+| GPIO1_A0 (I2C2_SCL) | SCL of the sensor **and** of the gauge |
+| GPIO1_A1 (I2C2_SDA) | SDA of the sensor **and** of the gauge |
+| GPIO1_B0 | empty |
+| GND | GND of the sensor, and of the gauge if it is there |
+
+- The Y is made of two joints, SCL and SDA: strip 5 mm of the tail 30 mm from the housing, wrap the wire of the
+  gauge around, solder, one heat-shrink sleeve each, the two joints 10 mm apart.
+- The **5V** pins of the other column are 2.54 mm from 3V3 and SCL. Before the first power-up, with an ohmmeter
+  and nothing powered: no contact between 3V3 and 5V, 3V3 and GND, SCL and 5V, SDA and 5V.
+
+Nothing here has been tried on the parts.
 
 ## Wires and fuse of the amp
 
@@ -447,7 +498,9 @@ clamp.
 4. **Screen**, on the bench: into the face from the front, the tail passed by hand.
 5. **Face** on the body, speaker ring on its magnets. The clamp from the rear opening: two upper
    screws straight, two lower ones with a ball-ended key, 9° off.
-6. **Light sensor** from the rear into its two grooves, a dot of glue.
+6. **Light sensor**, its four wires soldered and its slot tried with the bare board before that
+   ([Places for the light sensor](#places-for-the-light-sensor)): from the rear into its two grooves, chip up, pins to
+   the front, up to its stop; a dot of glue at its rear edge, its lead taped under the top.
 
    Before steps 7 and 8, on the bench: solder [their wires](#wires-of-the-buttons-and-of-the-encoder) on the
    standby and snooze circuits and on the encoder, and try them on the bridge board.
@@ -553,14 +606,16 @@ clamp.
     - Mains adapter unplugged, switch off, DC volts between pins 1 and 2 of the green terminal: under 1 V.
       Only then screw the speaker wires on their two terminals, never on the two marked "+" and "−", without
       moving the supply wires.
-    - Plug the ribbon, close its latch, plug the other wires. The switch stays off until the drawer is
-      screwed.
+    - Plug the ribbon, close its latch, plug the other wires, the lead of the
+      [light sensor](#wires-of-the-light-sensor) among them, paint mark on paint mark. The switch stays
+      off until the drawer is screwed.
     - Push the drawer home, guiding the ribbon so that its spare length drops between the screen and
       the amp. Then the 4 screws.
     - To remove it: mains adapter unplugged, switch off, rear cap, 4 screws, pull the drawer out by 56 mm and
       no further, the ribbon has 1 mm left. DC volts between pins 1 and 2 of the green terminal: under 1 V.
-      Only then unscrew the speaker wires, unplug the ribbon and the rest, and pull it out **gently**: the
-      buttons and the encoder are still plugged. Unplug them with the drawer out, a finger under the board.
+      Only then unscrew the speaker wires, unplug the ribbon, the light sensor and the rest, and pull it
+      out **gently**: the buttons and the encoder are still plugged. Unplug them with the drawer out, a
+      finger under the board.
 11. Plinth from below, 4 screws, then the feet. Rear cap last.
 
 The screen and the face come out only once the top controls are out. The tool room was checked with an
@@ -609,7 +664,7 @@ Parameters are in `hw/cad/params.py`.
    | | same module and tail of the screen as `a-face` | they touch the edge of the window of the body, 1.5 mm around the module |
    | | B3F and D2F: height once soldered; thickness of the strip boards (1.6 mm) | standby cap and snooze pad stand proud, sink or do not click: correct them on `a-standby-cap` and `a-snooze-stop` |
    | | knob: depth of its recess over the encoder nut, and its bore | the knob rubs on its dish or stands high |
-   | | light sensor: place of the chip, free width along the edges of its board | the hole misses the chip, the board does not go in its seat |
+   | | light sensor: height of its slot, 2.92 mm at least for the board in hand (2.6 in the first body) | the board does not go in its seat |
    | `a-chamber-back` | radiator: its holes (Ø128.7 mm) and its opening (99 mm), from the datasheet: lay the part on them. Nothing else is assumed: any gasket up to 3 mm is covered | the screws miss their inserts, the surround rubs |
    | `a-speaker-ring` | tightened gasket of the speaker (1.5 mm) | the ring stands out more or less than its 2.5 mm, by the difference |
    | | angle of the six holes, once the speaker is screwed down | the screw heads miss their pockets, the ring does not sit flat |
@@ -721,7 +776,8 @@ wires of the amp (1.05 mm each), the standby circuit beside the body (1.06 mm).
   taken), depth of the recess of the knob over the encoder nut and of its bore.
 - **Feet**: height, 5 mm taken. The [vendor page](bom.md#screws-inserts-and-small-hardware) gives 5 and 6 mm;
   4.6 mm at least. Diameter, 20.6 mm taken, 1.04 mm to the edges of the plinth.
-- **Light sensor**: place of the chip on the GY-302, free width along its edges, side of its pins.
+- **Light sensor**: height of the printed slot, thickness of the bare board and height of its edge capacitor,
+  insulation of its wires, ADDR level and pull-ups ([controls.md](controls.md#light-sensor)).
 - **AMP Pro, electrical**: the V3.2 in hand has no I2C pull-ups (SDA and SCL float at about 1.15 V,
   header pin 1 at 0 V and not needed), so 2.2 kΩ pull-ups to the RP2040 3V3 are fitted; it stays off
   until /ENABLE is low and the booster high (bench log:
@@ -878,7 +934,7 @@ Same boards, other shape; no layout drawing so far.
 ## Places for the light sensor
 
 The GY-302 board slides from the rear into two printed grooves under the top. Its chip looks up through
-a Ø3.5 mm hole at (117, 102), 3.0 mm under the surface. The hole is printed in the body
+a Ø3.5 mm hole at (117, 102), 3.25 mm under the surface. The hole is printed in the body
 ([D-41](../DECISIONS.md#d-41--light-sensor-under-the-top-behind-the-snooze-bar-2026-12-22-decided)
 gives the reason for the top).
 
@@ -887,7 +943,38 @@ gives the reason for the top).
 - A hand on the snooze pad or on the knob shades it for a moment: the app must not switch to the
   night clock on one short dark reading.
 - A shelf, a book or a cloth above the radio hides it for good.
-- A thin clear cover keeps the dust out.
+- **Dust cover**: a piece of clear adhesive tape, about 5 × 5 mm, on the board over the chip, not under the
+  top. It is 0.055 mm thick ([bom.md](bom.md)); up to 0.27 mm would stay under the top of the regulator, with a
+  bare board of 1.6 mm. A plate does not fit.
+
+**Way round**, sizes of the board in [controls.md](controls.md#light-sensor):
+
+| Chip up | Chip at Y | Off the axis of the hole | Left around the light window |
+|---|---|---|---|
+| pins to the front, board against its stop | 102.2 | 0.2 mm | 0.36 mm |
+| pins to the rear | 97.45 | 4.55 mm | none, the chip is under the solid top |
+
+The 0.36 mm is what is left of the radius of the hole after the offset, the light window (0.4 mm on both axes), half
+of the hole allowance and the doubt (0.3 mm of the photo along the board, 0.3 mm and the side play across).
+
+**Slot**: it is 14.1 mm wide and 2.60 mm high in the printed body, and the board is 13.85 mm wide and 2.62 mm thick.
+- Side play: 0.12 mm on each side.
+- Height: **0.02 mm is missing** on paper, over the regulator. It stands under the flat of the top, at X 118.4 to
+  121.1, Y 94.2 to 97.4, between the two lips and clear of the hole: the whole 2.62 mm counts.
+- The real slot is **to be measured**. The body prints face down, so its height is drawn in the plane of the
+  layers: the width of the line and the shrinkage decide, the layers add only a step of about 0.03 mm (0.20 mm
+  layers, assumed). A printed gap is most often smaller than drawn: 2.4 to 2.6 mm is supposed.
+- So the bare board is tried first, by hand, without forcing. If it jams, **sand the top of the slot** between the
+  lips, body upside down: a strip 4 mm wide, X 117.7 to 121.7, from Y 93.7 to the rear opening, by 0.2 mm. The
+  aim is 2.8 mm there, 0.18 mm over the board; under 2.72 mm go on sanding. The wall above keeps at least 2.66 mm.
+- Do not touch the lips nor the front stop, do not widen the hole (the strip crosses its inner rim), and do not
+  file the regulator.
+- For the next body: a slot 2.95 mm high (2.62 mm plus the play of 0.3 mm the others have, rounded up). Proposed,
+  not in the model: the printed body would no longer be the drawn one.
+
+`hw_cad` checks the board on this slot: it states the missing 0.02 mm, counts the sanding for the
+clearance only, and fails if less than 0.1 mm is left over the board or if the hole misses the chip. No exported part
+carries the sanding.
 
 Lux test, in a dark room, screen running: read the sensor with the screen off, with the night clock,
 then with a bright screen; then with the bedside lamp, then with the ceiling light. The night threshold

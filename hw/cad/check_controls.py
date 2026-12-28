@@ -2,11 +2,12 @@
 
 import math
 
-from build123d import Line
+from build123d import Line, Pos
 
 import controls
 import snooze
-from envelopes import snooze_switches
+from envelopes import light_at, snooze_switches
+from fixings import light_seat
 from front import hull
 from measure import OVERLAP, overlap
 from shapes import *  # noqa: F403
@@ -19,6 +20,7 @@ STOP_AREA = 50  # mm2, smallest contact of the pressed pad with the frame
 FLUSH = 0.05  # mm, largest step of the standby cap under the lowest edge of its hole
 TURN = 10  # degrees, largest turn of the body of the encoder with its knob
 PROBE = 12  # mm, looked at above the mouth of an insert hole
+LIGHT_WINDOW = 0.4  # mm, seen at least on each side of the centre of the BH1750: datasheet, optical window
 # What the pad slides in or rests on, and what it only comes close to when it is pressed.
 PAD_FITS = ("body", "snooze-stop", "snooze-circuit", "snooze-screws")
 PAD_NEAR = ("encoder", "knob", "screen-clamp", "clamp-heads", "light-board")
@@ -167,16 +169,41 @@ def check_control_screws(report, parts, bought):
 
 
 def check_light(report, parts, bought):
-    """The sensor looks out through its hole, right under the wall."""
-    x, y = LIGHT["x"], LIGHT["y"]
+    """The board fits in its slot, right under the wall, and its chip looks out through the hole."""
+    b, relief, x, y = d.LIGHT_BOARD, LIGHT_RELIEF, LIGHT["x"], LIGHT["y"]
     axis = Line((x, y, d.FORM["z0"] - 20), (x, y, d.FORM["z1"] + 20))
     top = (axis & hull()).bounding_box().max.Z
-    seen = axis & bought["light-board"]
-    depth = top - seen.bounding_box().max.Z if seen else math.inf
-    report.add(0 < depth <= d.E + 0.1, f"light sensor {depth:.2f} mm under the surface (wall of {d.E:g} mm)")
-    path = Part() + cyl_z(x, y, LIGHT["d"] - 0.2, top - depth + 0.1, top + 5) if seen else None
-    common = overlap(path, parts["body"]) if seen else math.inf
-    report.add(common <= OVERLAP, f"light hole open down to the sensor ({common:.2f} mm3 in its way)")
+    board, slot = bought["light-board"], light_seat(hull())[1].bounding_box()
+    depth = top - board.bounding_box().max.Z
+    report.add(0 < depth <= d.E + 0.1, f"light sensor board {depth:.2f} mm under the surface (wall of {d.E:g} mm)")
+
+    printed = slot.size.Z - b["t"]
+    left = printed + relief["depth"]
+    report.info(f"slot of the light sensor as printed: {printed:+.2f} mm over its board"
+                + (", to be sanded by hand" if printed < relief["room"] else ""))
+    report.add(left >= relief["room"] - 1e-6,
+               f"slot of the light sensor, sanded by {relief['depth']:g} mm: {left:+.2f} mm over its board of "
+               f"{b['t']:g} mm (minimum {relief['room']:g})")
+    side = (slot.size.X - b["w"]) / 2
+    report.add(side > 0, f"light sensor board in its grooves: {side:.2f} mm on each side")
+    u0, u1, v0, v1 = b["regulator"]
+    (right, front), (left_x, _), off = light_at(u0, v0), light_at(u1, v1), b["photo"] + side
+    report.add(relief["x0"] <= left_x - off and right + off <= relief["x1"] and relief["y0"] <= front - b["photo"],
+               f"sanded strip over the whole way of the regulator, {off:.2f} mm of doubt counted")
+    report.add(overlap(Pos(0, -0.1, 0) * board, parts["body"]) > OVERLAP, "light sensor board against its front stop")
+
+    # Worst place of the chip, and what it must see from there, through a hole that prints smaller.
+    cx, cy = light_at(b["chip_u"], b["w"] / 2)
+    away, doubt = math.hypot(cx - x, cy - y), math.hypot(b["photo"], off)
+    seen = doubt + math.hypot(LIGHT_WINDOW, LIGHT_WINDOW)
+    chip = slot.min.Z + b["pcb"] + b["chip"][2]
+    common = overlap(cyl_z(cx, cy, 2 * seen + HOLE_ALLOWANCE, chip + 0.01, top + 5), parts["body"])
+    report.add(common <= OVERLAP,
+               f"chip under the light hole: {away:.2f} mm off its axis, {doubt:.2f} of doubt, "
+               f"{(LIGHT['d'] - HOLE_ALLOWANCE) / 2 - away - seen:+.2f} mm left ({common:.2f} mm3 of the body over it)")
+    angle = math.degrees(math.atan((LIGHT["d"] / 2 - away) / (top - chip)))
+    report.info(f"chip {top - chip:.2f} mm under the surface, sees {angle:.0f} degrees on each side; "
+                f"{b['t'] - b['pcb'] - b['chip'][2]:.2f} mm for its tape of {LIGHT_TAPE:g} under the top of the board")
 
 
 def check_controls(report, parts, bought):

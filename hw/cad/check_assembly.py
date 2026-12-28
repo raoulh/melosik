@@ -37,9 +37,9 @@ AMP_SUPPLY = ("amp-fuse", "amp-wires")
 AMP_FRONT = ("amp-spacer", "amp-screw-front")
 AMP_FIXING = (*AMP_FRONT, "amp-screw-rear")
 LF_FIXING = tuple(f"luckfox-screw-{name}" for name in LF_HOLES)
-DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", *AMP_FIXING, *AMP_SUPPLY, "luckfox", *LF_FIXING, "jack",
-          "jack-clamp", "jack-screw", "switch")
-FLEXIBLE = ("screen-ribbon", "button-wires")
+DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", *AMP_FIXING, *AMP_SUPPLY, "luckfox", *LF_FIXING,
+          "luckfox-plug", "jack", "jack-clamp", "jack-screw", "switch")
+FLEXIBLE = ("screen-ribbon", "button-wires", "light-wires")
 
 # Blades of the drivers. No driver is chosen yet: sizes assumed, a longer blade only helps.
 BLADE = 6.0  # mm, 2 or 2.5 mm hexagon key with its shank
@@ -68,7 +68,7 @@ WAYS = (
 # first, then follows the Luckfox by hand.
 BENCH = (
     ("screen out of the face", SCREEN[:2], ("face",), (tuple(60 * v for v in FRONT),)),
-    ("Luckfox and its joints", ("luckfox", "usb-joints"),
+    ("Luckfox and its joints", ("luckfox", "luckfox-plug", "usb-joints"),
      tuple(name for name in DRAWER if name not in USB_LINK), ((0, 0, 40),)),
 )
 # The UPS module comes out of its slit level, then slides out with its front raised by UPS_TILT, over the

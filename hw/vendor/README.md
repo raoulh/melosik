@@ -55,6 +55,7 @@ The dimensions taken from them are copied, with their source, into
 | Dayton DMA105-PR, copy read on 22 Dec 2026 | https://docs.soundimports.eu/DMA105-PR-Datasheet.pdf |
 | Bourns PEC11R | https://www.bourns.com/docs/Product-Datasheets/PEC11R.pdf |
 | Omron D2F | https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf |
+| ROHM BH1750FVI light sensor, 2010.04 Rev.C (copy at a vendor, read 2026-12-28) | https://www.elechouse.com/elechouse/images/product/Digital%20light%20Sensor/bh1750fvi-e.pdf |
 | Omron B3F | https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf |
 | FREI GF 62-6 stick-on foot, Ø20.6 (vendor page, read 2026-12-24; gives both 5 and 6 mm high) | https://www.reichelt.com/de/en/shop/product/adhesive_feet_20_6_mm_5_mm_black_6-pack-53677 |
 | ruthex RX-M3x5.7 heat-set insert (candidate, vendor page, read 2026-12-22) | https://www.3djake.com/ruthex/threaded-insert-m3-100-pieces |

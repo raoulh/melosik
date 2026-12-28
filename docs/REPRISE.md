@@ -624,9 +624,8 @@ State as of 2026-12-28.
 
 ## Next launchable tasks
 - Code, in progress: the menu tiles (SQ-149), the pages of the light (SQ-147), the search (SQ-121),
-  the tests that fail on a loaded machine (SQ-162).
-- Code of the rounds 11 to 14, still to start: date and time, the time formats, the off view that
-  turns into the Clock.
+  date and time (SQ-142), the off view that turns into the Clock (SQ-145).
+- Code of the rounds 11 to 14, still to start: the time formats.
 - Code of the rounds 12 to 18: the square menu, then the wide layouts, in the order of the last
   table of [SPEC-wide.md](design/ui/SPEC-wide.md); the item menu and the search come first.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.

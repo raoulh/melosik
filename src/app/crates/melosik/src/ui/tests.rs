@@ -131,6 +131,13 @@ fn wall_clock_counts_weekdays_from_monday() {
     assert_eq!(wall_clock(&sunday).weekday, 6);
 }
 
+#[test]
+fn a_day_ends_at_local_midnight() {
+    let late: jiff::Zoned = "1970-01-02T23:59:00[UTC]".parse().unwrap();
+    let elsewhere = late.with_time_zone(jiff::tz::TimeZone::fixed(jiff::tz::offset(1)));
+    assert_eq!((day_number(&late), day_number(&elsewhere)), (1, 2));
+}
+
 fn counting() -> (Arc<Bridge>, Arc<AtomicU32>) {
     let wakes = Arc::new(AtomicU32::new(0));
     let w = wakes.clone();

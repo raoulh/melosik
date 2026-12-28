@@ -113,6 +113,10 @@ export component CheckIcon inherits Icon {
     commands: "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z";
 }
 
+export component PersonIcon inherits Icon {
+    commands: "M12 3a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM3 21.5c0-4.6 4-7.5 9-7.5s9 2.9 9 7.5z";
+}
+
 export component SearchIcon inherits Icon {
     fill-rule: evenodd;
     commands: "M10 3a7 7 0 105.2 11.7l4.6 4.6 1.4-1.4-4.6-4.6A7 7 0 0010 3zm0 2a5 5 0 110 10 5 5 0 010-10z";
@@ -1369,6 +1373,7 @@ export component StatePanel inherits VerticalLayout {
     in property <bool> star;
     in property <bool> alarm;
     in property <bool> queue;
+    in property <bool> search;
     in property <bool> spinner;
     in property <string> title;
     in property <string> subtitle;
@@ -1402,6 +1407,11 @@ export component StatePanel inherits VerticalLayout {
             opacity: Theme.icon-state;
         }
         if root.queue: QueueIcon {
+            width: Theme.ic-state;
+            height: Theme.ic-state;
+            opacity: Theme.icon-state;
+        }
+        if root.search: SearchIcon {
             width: Theme.ic-state;
             height: Theme.ic-state;
             opacity: Theme.icon-state;

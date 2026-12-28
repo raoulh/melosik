@@ -21,6 +21,7 @@ use melosik::output;
 use melosik::player::{self, Fault};
 use melosik::power::Standby;
 use melosik::ready::{self, ReadyFile};
+use melosik::searches::{self, Searches};
 use melosik::server::{self, Lan, SERVER_QUEUE};
 use melosik::settings::{self, Store};
 use melosik::thumbs::{self, ThumbThread, Thumbs};
@@ -404,6 +405,12 @@ fn run(
             }));
             to_clock
         });
+        let (to_searches, asked) = mpsc::channel(searches::SEARCH_QUEUE);
+        let kept = Searches::open(config.paths.data_dir.join(searches::FILE));
+        let (post, local) = (bridge.clone(), zone.clone());
+        let today =
+            move || ui::day_number(&jiff::Timestamp::now().to_zoned(local.borrow().clone()));
+        tasks.spawn(searches::run(kept, asked, today, move |u| post.post(u)));
         let commands = CommandQueue::new(
             to_lms,
             handle.inputs.clone(),
@@ -417,7 +424,8 @@ fn run(
         .with_dropped(tell_dropped)
         .with_preview(to_preview)
         .with_server(to_server)
-        .with_power(power);
+        .with_power(power)
+        .with_searches(to_searches);
         tasks.spawn(ui::next_alarm_card(
             handle.upcoming,
             bridge.clone(),
@@ -770,7 +778,9 @@ fn show(
             }
         }
         transition::follow(&ui, model, cover, at);
-        let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.borrow().clone()));
+        let now = jiff::Timestamp::now().to_zoned(zone.borrow().clone());
+        screens.set_today(&ui, ui::day_number(&now));
+        let wall = ui::wall_clock(&now);
         melosik_ui::present(&ui, model, &wall, at);
         melosik_ui::arm_hide(&hide, model, at, refresh);
     });

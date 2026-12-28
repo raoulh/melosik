@@ -11,6 +11,7 @@ use melosik_core::{
 use serde_json::{Value, json};
 
 use crate::durations::{durations_args, durations_from_result};
+use crate::found::{found_args, found_from_result};
 use crate::item_menu::{item_menu_args, item_menu_from_slimbrowse, refused};
 use crate::json::field_u32;
 use crate::slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};
@@ -489,6 +490,9 @@ impl<T: Transport> Client<T> {
                 };
                 Reply::ItemMenu(item_menu_from_slimbrowse(&result, queued)?)
             }
+            LmsAction::Found { category, .. } => {
+                Reply::Found(found_from_result(*category, &result)?)
+            }
             LmsAction::QueuePage { .. } => Reply::Queue(queue_from_status(&result)?),
             LmsAction::Durations { kind, .. } => {
                 Reply::Durations(durations_from_result(*kind, &result)?)
@@ -596,6 +600,7 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
             start,
             count,
         } => menu_args(command, *start, *count, input.as_deref()).ok_or(RpcError::MissingInput)?,
+        LmsAction::Found { category, words } => found_args(*category, words),
         LmsAction::ItemMenu(of) => item_menu_args(of).ok_or(RpcError::MissingInput)?,
         LmsAction::Alarms => strings(&["alarms", "0", &ALARM_PAGE.to_string(), "filter:all"]),
         LmsAction::AlarmAdd(spec) => {

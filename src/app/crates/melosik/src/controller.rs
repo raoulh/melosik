@@ -27,6 +27,7 @@ use unicode_normalization::{UnicodeNormalization, is_nfc};
 use crate::alarm::TellAlarm;
 use crate::art::ArtHandle;
 use crate::commands::{Dropped, ToLms};
+use crate::item_menus::{Asked, ItemMenus};
 use crate::knob::{KNOB_HOLD, Knob};
 use crate::power::{POWER_HOLD, PowerOrder, Standby};
 use crate::thumbs::Thumbs;
@@ -123,7 +124,7 @@ pub struct Commands {
     /// The durations being read: beside the other requests, which never wait for them.
     durations: Option<Ticket>,
     /// The item menu being read, beside the others too: LMS can take a minute to give one.
-    menu: Option<Ticket>,
+    menus: ItemMenus,
     dropped: watch::Receiver<Dropped>,
     /// A request queued longer than this is answered `Expired` instead of performed: taps
     /// made while LMS was stalled would otherwise all replay once it answers again.
@@ -136,7 +137,7 @@ impl Commands {
             rx,
             in_flight: None,
             durations: None,
-            menu: None,
+            menus: ItemMenus::default(),
             dropped: watch::channel(Dropped::default()).1,
             expiry,
         }
@@ -147,23 +148,17 @@ impl Commands {
         Self { dropped, ..self }
     }
 
-    fn is_left(&self, ticket: Ticket) -> bool {
-        let dropped = self.dropped.borrow();
-        dropped
-            .get(&ticket.lane)
-            .is_some_and(|last| ticket.seq <= *last)
-    }
-
     /// Only what reads for a screen: a command asked before the screen was left still counts.
     fn is_dropped(&self, request: &LmsRequest) -> bool {
         let reads = match &request.action {
-            LmsAction::ItemMenu(_) | LmsAction::RootMenu { .. } | LmsAction::QueuePage { .. } => {
-                true
-            }
+            LmsAction::ItemMenu(_)
+            | LmsAction::RootMenu { .. }
+            | LmsAction::Found { .. }
+            | LmsAction::QueuePage { .. } => true,
             LmsAction::Menu { command, .. } => command.paged,
             _ => false,
         };
-        reads && self.is_left(request.ticket)
+        reads && is_left(&self.dropped.borrow(), request.ticket)
     }
 
     /// Answers at once a request that cannot reach LMS; a reconnect has nothing to cut short.
@@ -176,14 +171,19 @@ impl Commands {
 
     /// Answers the command in flight, which LMS may have performed, and returns its ticket.
     fn abandon(&mut self, post: &impl Fn(UiUpdate)) -> Option<Ticket> {
-        let beside = [self.durations.take(), self.menu.take()];
-        for ticket in beside.into_iter().flatten() {
+        for ticket in self.durations.take().into_iter().chain(self.menus.clear()) {
             post(not_connected(ticket));
         }
         let ticket = self.in_flight.take()?;
         post(not_connected(ticket));
         Some(ticket)
     }
+}
+
+fn is_left(dropped: &Dropped, ticket: Ticket) -> bool {
+    dropped
+        .get(&ticket.lane)
+        .is_some_and(|last| ticket.seq <= *last)
 }
 
 fn not_connected(ticket: Ticket) -> UiUpdate {
@@ -671,20 +671,21 @@ where
                 post(UiUpdate::Answer(LmsAnswer { ticket, result }));
                 None
             }
-            (ticket, _, result) = &mut menu => {
-                commands.menu = None;
+            (_, _, result) = &mut menu => {
                 if let Err(e) = &result {
-                    tracing::warn!(?ticket, "lms: item menu: {e}");
+                    tracing::warn!("lms: item menu: {e}");
                 }
-                post(UiUpdate::Answer(LmsAnswer { ticket, result }));
+                if let Some(ticket) = commands.menus.answered() {
+                    post(UiUpdate::Answer(LmsAnswer { ticket, result }));
+                }
+                if let Some(request) = commands.menus.next_turn() {
+                    menu.set(run(&rpc, request, Instant::now(), Ok(())).fuse());
+                }
                 None
             }
             Ok(()) = commands.dropped.changed() => {
-                if commands.menu.is_some_and(|t| commands.is_left(t)) {
-                    tracing::debug!("lms: item menu closed, its request is dropped");
-                    commands.menu = None;
-                    menu.set(Fuse::terminated());
-                }
+                let dropped = commands.dropped.borrow_and_update();
+                commands.menus.leave(|ticket| is_left(&dropped, ticket));
                 None
             }
             // Not connected, the queue is drained and answered at once rather than kept.
@@ -713,12 +714,15 @@ where
                             }
                             durations.set(run(&rpc, request, asked, Ok(())).fuse());
                         } else if request.ticket.lane == Lane::ItemMenu {
-                            if let Some(left) = commands.menu.replace(request.ticket) {
+                            let Asked { send, given_up } = commands.menus.ask(request);
+                            for left in given_up {
                                 post(failed(left, LmsFailure::Expired));
                             }
-                            menu.set(run(&rpc, request, asked, Ok(())).fuse());
+                            if let Some(request) = send {
+                                menu.set(run(&rpc, request, asked, Ok(())).fuse());
+                            }
                         } else {
-                            tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
+                            tracing::debug!(ticket = ?request.ticket, action = logged(&request.action), "lms: command");
                             commands.in_flight = Some(request.ticket);
                             keep_id(&mut request.action, |id| alarm.keeps_id(id));
                             let wake = standby.wakes_first() && needs_power(&request.action);
@@ -848,6 +852,26 @@ async fn resized(resizes: &mut Option<watch::Receiver<()>>) {
     }
     *resizes = None;
     pending().await
+}
+
+/// What the log keeps of a request: a parameter may hold words a person typed, and LMS copies
+/// those of a search into every row it gives.
+fn logged(action: &LmsAction) -> String {
+    match action {
+        LmsAction::Menu { command, .. } => {
+            format!("Menu {}", command.cmd.first().map_or("", String::as_str))
+        }
+        LmsAction::PlayShuffled(_)
+        | LmsAction::ItemMenu(_)
+        | LmsAction::Durations { .. }
+        | LmsAction::QueueSave { .. }
+        | LmsAction::Rename(_) => {
+            let mut name = format!("{action:?}");
+            name.truncate(name.find([' ', '(']).unwrap_or(name.len()));
+            name
+        }
+        _ => format!("{action:?}"),
+    }
 }
 
 /// Tags may be in NFD while the embedded glyphs only hold precomposed accents. Done here
@@ -1070,6 +1094,9 @@ async fn run<T: Transport>(
     };
     if let Ok(LmsReply::Menu(page)) = &mut result {
         composed_menu(page);
+    }
+    if let Ok(LmsReply::Found(found)) = &mut result {
+        found.first.iter_mut().for_each(compose);
     }
     if let Ok(LmsReply::ItemMenu(menu)) = &mut result {
         composed_item_menu(menu);

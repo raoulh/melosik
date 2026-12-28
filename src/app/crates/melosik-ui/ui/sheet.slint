@@ -134,6 +134,7 @@ component MoreRow inherits Tap {
         y: (root.height - self.height) / 2;
         width: Theme.ic-s;
         height: Theme.ic-s;
+        opacity: root.dim ? Theme.al-off : 1;
     }
     if root.more == SheetMore.waiting && !root.still: Spinner {
         x: Theme.sh-row-ic-x;
@@ -148,7 +149,8 @@ component MoreRow inherits Tap {
         height: root.height;
         text: root.text;
         font-size: Theme.fs-artist;
-        color: root.inert ? Theme.fg-dim : Theme.fg;
+        color: root.more == SheetMore.waiting ? Theme.fg-dim : Theme.fg;
+        opacity: root.dim ? Theme.al-off : 1;
         max-lines: 2;
         horizontal-alignment: left;
     }

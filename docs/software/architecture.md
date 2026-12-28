@@ -731,6 +731,7 @@ What the screen makes of it: [ui.md](ui.md#battery).
 | Settings changed from the UI | TOML `settings.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Local alarms | TOML `alarms.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Player identity (MAC, name renamed by LMS) | TOML `identity.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
+| Last searches | TOML `searches.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Cover art cache | image as served by LMS (JPEG or PNG), at the side shown, bounded by `cover_cache_mb` ([config.md](config.md)) | `/data/melosik/cache/covers/` | `$XDG_CACHE_HOME/melosik/covers/` |
 
 - The board config sets `paths.data_dir = "/data/melosik"`; the desktop uses the XDG defaults
@@ -767,6 +768,11 @@ What the screen makes of it: [ui.md](ui.md#battery).
 - A power cut or an exit with code 70 (watchdog, panic) inside the 2 s window loses only the
   settings changed less than 2 s before it;
   the file on disk stays the previous valid one, never a corrupted one.
+- **`searches.toml`** holds the last five searches ([ui.md](ui.md#search)), one list for the player:
+  `[[search]]` tables with `words` (256 bytes at most) and `day`, the local day of the search
+  counted from 1970-01-01. It is written at each search. A damaged file, or one over 16 KiB,
+  loses the list and nothing else: it is kept aside as `searches.toml.bad`. The log names the
+  file, never what was typed.
 - **Identity**: the MAC comes from `player.mac` or `-m`; otherwise from `identity.toml`;
   otherwise a random locally administered unicast MAC is drawn at the first start and saved.
   The name: `-n` > the name set by LMS (saved in `identity.toml`) > `player.name` > the host

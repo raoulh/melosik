@@ -14,7 +14,8 @@ impl Model {
     pub fn keyboard(&self) -> Option<&Keyboard> {
         let server = self.name.typing().or_else(|| self.server.typing());
         let network = server.or_else(|| self.network.typing());
-        network.or_else(|| self.playlist.typing())
+        let playlist = network.or_else(|| self.playlist.typing());
+        playlist.or_else(|| self.search.typing())
     }
 
     /// The page the keyboard shown belongs to, and moves with.
@@ -25,6 +26,8 @@ impl Model {
             Page::Network
         } else if self.playlist.typing().is_some() {
             Page::PlaylistName
+        } else if self.search.typing().is_some() {
+            Page::Search
         } else {
             Page::PlayerName
         }
@@ -33,13 +36,17 @@ impl Model {
     pub fn keyboard_mut(&mut self) -> Option<&mut Keyboard> {
         let server = self.name.typing_mut().or_else(|| self.server.typing_mut());
         let network = server.or_else(|| self.network.typing_mut());
-        network.or_else(|| self.playlist.typing_mut())
+        let playlist = network.or_else(|| self.playlist.typing_mut());
+        playlist.or_else(|| self.search.typing_mut())
     }
 
     /// What the empty field says.
     pub fn keyboard_placeholder(&self) -> String {
         if let Some(network) = self.network.typing_for() {
             return self.lang.password_for(&network.to_string());
+        }
+        if let Some(hint) = self.search.hint() {
+            return hint.to_owned();
         }
         let label = match self.keyboard_page() {
             Page::Server => Label::EnterAddress,
@@ -56,7 +63,7 @@ impl Model {
     }
 
     /// The key at `index` of the page shown: the request it sends, for the primary key. The
-    /// network page queues its own.
+    /// network page queues its own, and a search is taken with [`Model::search_taken`].
     pub fn keyboard_press(&mut self, index: usize, at: Duration) -> Option<UiCommand> {
         let lang = self.lang;
         let keyboard = self.keyboard_mut()?;
@@ -67,6 +74,10 @@ impl Model {
             Page::PlaylistName => self.playlist_send(text),
             Page::Network => {
                 self.network_send(text, at);
+                None
+            }
+            Page::Search => {
+                self.search_send(text);
                 None
             }
             _ => Some(self.name_send(text)),

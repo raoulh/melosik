@@ -7,18 +7,22 @@ use std::time::Duration;
 
 use melosik_core::{
     ActionKind, BUILT_IN_SOUND, CommandSink, CoverRef, ItemMenu, LmsAnswer, LmsFailure,
-    MenuCommand, MenuOf, Opened, OpenedKind, UiCommand, UiUpdate,
+    MenuCommand, MenuOf, Opened, OpenedKind, RecentSearch, SearchCategory, UiCommand, UiUpdate,
+    Words, search_day,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
-use crate::browse::{Browse, Edit, HomeEntry, Outcome, Said, Status, Style, Top, Whole};
+use crate::browse::{
+    Browse, Edit, HomeEntry, Outcome, Said, Status, Style, Top, Whole, category_label,
+};
 use crate::covers::{Arrived, Covers};
 use crate::sheet_screen::{Head, moving};
 use crate::text::{Label, Lang};
 use crate::view::Model;
 use crate::window::{FIRST_WINDOW, rows_around};
 use crate::{
-    AppWindow, BrowseData, BrowseHome, BrowseIcon, BrowseRow, BrowseState, ListHead, Page, Theme,
+    AppWindow, BrowseData, BrowseHome, BrowseIcon, BrowseRow, BrowseState, ListHead, Page,
+    SearchIconKind, SearchRow, Theme,
 };
 
 pub type ThumbPixels = SharedPixelBuffer<Rgb8Pixel>;
@@ -146,6 +150,11 @@ pub struct BrowseScreen {
     waiting: Option<Option<u64>>,
     slow: bool,
     overdue: slint::Timer,
+    /// The searches done before, the latest first, and the day they are told from.
+    searches: Vec<RecentSearch>,
+    today: i64,
+    /// What stands under the field: these searches, or the categories with a result.
+    found: Rc<VecModel<SearchRow>>,
 }
 
 impl BrowseScreen {
@@ -177,6 +186,9 @@ impl BrowseScreen {
             waiting: None,
             slow: false,
             overdue: slint::Timer::default(),
+            searches: Vec::new(),
+            today: 0,
+            found: Rc::new(VecModel::default()),
         }
     }
 
@@ -288,6 +300,11 @@ impl BrowseScreen {
             }
             return;
         }
+        if let UiUpdate::Searches(searches) = update {
+            self.searches.clone_from(searches);
+            self.show_searches(ui);
+            return;
+        }
         if *update == UiUpdate::ServerChanged {
             self.browse.forget_server();
             self.known.clear();
@@ -328,6 +345,20 @@ impl BrowseScreen {
         }
     }
 
+    /// Called each tick: the day of a past search is told from this one.
+    pub fn set_today(&mut self, ui: &AppWindow, today: i64) {
+        if today != self.today {
+            self.today = today;
+            self.show_searches(ui);
+        }
+    }
+
+    fn show_searches(&mut self, ui: &AppWindow) {
+        if self.covers.shown() && self.browse.searches() {
+            self.show(ui);
+        }
+    }
+
     /// Covers prepared since the last call; one no longer in the window is dropped.
     pub fn thumbs(&mut self, ui: &AppWindow, arrived: Vec<Arrived>) {
         if self.covers.arrived(arrived) {
@@ -335,9 +366,11 @@ impl BrowseScreen {
         }
     }
 
-    /// The page now on screen: entering Browse asks the home, leaving it drops the rows.
+    /// The page now on screen: entering Browse asks the home, leaving it drops the rows. The
+    /// keyboard of a search keeps them.
     pub fn page_shown(&mut self, ui: &AppWindow, page: Page) {
-        self.set_shown(ui, page == Page::Browse);
+        self.browse.set_typing(page == Page::Search);
+        self.set_shown(ui, matches!(page, Page::Browse | Page::Search));
     }
 
     fn set_shown(&mut self, ui: &AppWindow, shown: bool) {
@@ -533,6 +566,56 @@ impl BrowseScreen {
         self.show(ui);
     }
 
+    /// False when these words are not searched: too few, or no search is open any more.
+    fn search(&mut self, ui: &AppWindow, words: &Words) -> bool {
+        // The keyboard still covers the page, which slides back on its wait.
+        self.browse.set_typing(false);
+        let under = self.browse.depth() - self.places.len();
+        if !self.browse.search(words) {
+            return false;
+        }
+        self.failed = None;
+        self.send(UiCommand::Searched(words.clone()));
+        let places = self.browse.depth() - under;
+        self.places.truncate(places);
+        if self.places.len() < places {
+            self.places.push(Place::TOP);
+        }
+        self.new_level(Place::TOP);
+        self.pump(ui);
+        self.show(ui);
+        true
+    }
+
+    /// A row under the field: a past search is done again, a category opens its list. Returns
+    /// the words this search takes no more, to be typed again.
+    fn open_search(&mut self, ui: &AppWindow, index: i32) -> Option<Words> {
+        let index = usize::try_from(index).ok()?;
+        if self.browse.searches() {
+            let words = self.searches.get(index)?.words.clone();
+            return (!self.search(ui, &words)).then_some(words);
+        }
+        let depth = self.browse.depth();
+        let command = self.browse.open_found(index);
+        self.run(ui, depth, command);
+        None
+    }
+
+    /// What the keyboard of the field opens with: its text, the words it shows when empty
+    /// and how many letters it takes at least.
+    fn typed(&mut self, ui: &AppWindow) -> Option<(Words, String, u32)> {
+        let field = self.browse.search_field()?;
+        let hint = self.hint(field.name);
+        let typed = (field.words.clone(), hint, field.min_len);
+        // The page is drawn anew when the keyboard leaves.
+        self.start = self.host.above(ui);
+        Some(typed)
+    }
+
+    fn hint(&self, name: Option<&str>) -> String {
+        name.map_or_else(|| self.label(Label::SearchField), str::to_owned)
+    }
+
     pub(crate) fn back(&mut self, ui: &AppWindow) {
         if self.browse.back() {
             self.failed = None;
@@ -674,7 +757,9 @@ impl BrowseScreen {
         if self.stale {
             return;
         }
+        self.fill_found();
         let b = &self.browse;
+        let field = b.search_field();
         let favorites = self.opened == Some(HomeEntry::Favorites) && b.depth() == 1;
         // Entering asks the home again: the page slides in on its skeleton, not on what an
         // earlier visit left unread.
@@ -687,6 +772,16 @@ impl BrowseScreen {
                 BrowseState::Ready,
                 String::new(),
                 String::new(),
+                String::new(),
+            ),
+            Status::Loading if field.is_some() => (
+                BrowseState::Loading,
+                self.label(Label::Searching),
+                if self.slow {
+                    self.label(Label::SlowServer)
+                } else {
+                    String::new()
+                },
                 String::new(),
             ),
             Status::Loading => (
@@ -703,6 +798,12 @@ impl BrowseScreen {
                 BrowseState::Empty,
                 self.label(Label::NoFavorites),
                 self.label(Label::AddFavorites),
+                String::new(),
+            ),
+            Status::Empty if field.is_some() => (
+                BrowseState::Empty,
+                self.label(Label::NoResult),
+                self.label(Label::CorrectSearch),
                 String::new(),
             ),
             Status::Empty => (
@@ -754,7 +855,11 @@ impl BrowseScreen {
             home,
             leaves: b.leaves(),
             picker: b.picks(),
-            can_toggle: b.can_toggle(),
+            field: field.is_some(),
+            field_words: field.map(|f| (**f.words).into()).unwrap_or_default(),
+            field_hint: field.map(|f| self.hint(f.name).into()).unwrap_or_default(),
+            search_rows: b.searches() || !b.found().is_empty(),
+            can_toggle: field.is_none() && b.can_toggle(),
             grid: b.style() == Style::Grid,
             state,
             favorites,
@@ -793,6 +898,47 @@ impl BrowseScreen {
         }
         self.host.set_data(ui, data);
         self.show_rows(ui);
+    }
+
+    fn fill_found(&self) {
+        let row = |title: &str, detail: String, icon, opens| SearchRow {
+            title: title.into(),
+            detail: detail.into(),
+            icon,
+            opens,
+        };
+        let rows: Vec<SearchRow> = if self.browse.searches() {
+            self.searches
+                .iter()
+                .map(|search| {
+                    let day = self.lang.search_day(search_day(search.day, self.today));
+                    row(&search.words, day, SearchIconKind::Clock, false)
+                })
+                .collect()
+        } else {
+            self.browse
+                .found()
+                .into_iter()
+                .map(|(category, found)| {
+                    // The one artist found is told; a title alone would lack who plays it.
+                    let first = found
+                        .first
+                        .as_deref()
+                        .filter(|_| category == SearchCategory::Artists);
+                    let icon = match category {
+                        SearchCategory::Artists => SearchIconKind::Person,
+                        SearchCategory::Albums => SearchIconKind::Disc,
+                        SearchCategory::Tracks => SearchIconKind::Note,
+                        SearchCategory::Playlists => SearchIconKind::Queue,
+                    };
+                    let title = self.lang.label(category_label(category));
+                    row(title, self.lang.found(found.count, first), icon, true)
+                })
+                .collect()
+        };
+        if !self.found.iter().eq(rows.iter().cloned()) {
+            self.found.set_vec(rows);
+        }
     }
 
     /// The window holds a screen of rows on each side of those in view, so a fling draws
@@ -986,10 +1132,12 @@ fn calls(ui: &AppWindow, screen: Rc<RefCell<BrowseScreen>>) -> impl Fn(Act<'_>) 
 pub fn wire_browse(ui: &AppWindow, mut screen: BrowseScreen) -> Rc<RefCell<BrowseScreen>> {
     ui.set_browse_home(ModelRc::from(screen.home.clone()));
     ui.set_browse_rows(ModelRc::from(screen.rows.clone()));
+    ui.set_browse_searches(ModelRc::from(screen.found.clone()));
     // The first opening slides in before the screen is told of it.
     screen.show(ui);
     let screen = Rc::new(RefCell::new(screen));
     let handle = screen.clone();
+    wire_search(ui, &screen);
     let with = calls(ui, screen);
     let w = with.clone();
     ui.on_browse_open_home(move |i| w(&|s, ui| s.open_home(ui, i)));
@@ -1005,6 +1153,44 @@ pub fn wire_browse(ui: &AppWindow, mut screen: BrowseScreen) -> Rc<RefCell<Brows
     ui.on_browse_slow(move || w(&|s, ui| s.slow(ui)));
     ui.on_browse_scrolled(move |first, count| with(&|s, ui| s.scrolled(ui, first, count)));
     handle
+}
+
+/// The keyboard is a page of the window: the screen is given back before it opens or leaves,
+/// as the page that changes tells it.
+fn wire_search(ui: &AppWindow, screen: &Rc<RefCell<BrowseScreen>>) {
+    let type_words = |ui: &AppWindow, (words, hint, min_len): (Words, String, u32)| {
+        let min_len = i32::try_from(min_len).unwrap_or(i32::MAX);
+        ui.invoke_search_open(words.into_inner().into(), hint.into(), min_len);
+    };
+    let (weak, s) = (ui.as_weak(), screen.clone());
+    ui.on_browse_field(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let typed = s.borrow_mut().typed(&ui);
+        if let Some(typed) = typed {
+            type_words(&ui, typed);
+        }
+    });
+    let (weak, s) = (ui.as_weak(), screen.clone());
+    ui.on_browse_open_search(move |index| {
+        let Some(ui) = weak.upgrade() else { return };
+        let typed = {
+            let mut s = s.borrow_mut();
+            let words = s.open_search(&ui, index);
+            words.and_then(|words| {
+                let (_, hint, min_len) = s.typed(&ui)?;
+                Some((words, hint, min_len))
+            })
+        };
+        if let Some(typed) = typed {
+            type_words(&ui, typed);
+        }
+    });
+    let (weak, s) = (ui.as_weak(), screen.clone());
+    ui.on_search_sent(move |words| {
+        let Some(ui) = weak.upgrade() else { return };
+        s.borrow_mut().search(&ui, &Words::from(words.as_str()));
+        ui.invoke_back();
+    });
 }
 
 /// "Pick a source": opened from the alarm editor of `model`, which a choice fills in and which

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use melosik_core::{AlarmDay, IdleDelay, Language, RingSound, ServerAddress};
+use melosik_core::{AlarmDay, IdleDelay, Language, RingSound, SearchDay, ServerAddress};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
@@ -221,6 +221,11 @@ pub enum Label {
     OneTrack,
     All,
     Tracks,
+    Artists,
+    SearchField,
+    Searching,
+    NoResult,
+    CorrectSearch,
     LiveRadio,
     About,
     AboutHint,
@@ -700,6 +705,16 @@ impl Lang {
             (Lang::En, All) => "All",
             (Lang::Fr, All) => "Tout",
             (Lang::En, Tracks) => "Tracks",
+            (Lang::En, Artists) => "Artists",
+            (Lang::Fr, Artists) => "Artistes",
+            (Lang::En, SearchField) => "Search…",
+            (Lang::Fr, SearchField) => "Rechercher…",
+            (Lang::En, Searching) => "Searching…",
+            (Lang::Fr, Searching) => "Recherche…",
+            (Lang::En, NoResult) => "No result",
+            (Lang::Fr, NoResult) => "Aucun résultat",
+            (Lang::En, CorrectSearch) => "Touch the field to correct",
+            (Lang::Fr, CorrectSearch) => "Toucher le champ pour corriger",
             (Lang::Fr, Tracks) => "Titres",
             (Lang::En, LiveRadio) => "Live radio",
             (Lang::Fr, LiveRadio) => "En direct",
@@ -1285,6 +1300,34 @@ impl Lang {
         }
     }
 
+    /// How many a search found, by its name when it is the only one.
+    pub fn found(self, count: u32, name: Option<&str>) -> String {
+        match (self, count, name) {
+            (Lang::En, 1, Some(name)) => format!("1 result: {name}"),
+            (Lang::En, 1, None) => "1 result".into(),
+            (Lang::En, n, _) => format!("{n} results"),
+            (Lang::Fr, 1, Some(name)) => format!("1 résultat\u{a0}: {name}"),
+            (Lang::Fr, 1, None) => "1 résultat".into(),
+            (Lang::Fr, n, _) => format!("{n} résultats"),
+        }
+    }
+
+    /// Beside a recent search. Nothing for today: no screen shows a word for it.
+    pub fn search_day(self, day: SearchDay) -> String {
+        match day {
+            SearchDay::Today => String::new(),
+            SearchDay::Yesterday => match self {
+                Lang::En => "Yesterday".into(),
+                Lang::Fr => "Hier".into(),
+            },
+            SearchDay::Weekday(weekday) => self.weekday(weekday).into(),
+            SearchDay::Date { day, month } => match self {
+                Lang::En => format!("{day} {}", self.month(month)),
+                Lang::Fr => format!("{day} {}", self.month(month).to_lowercase()),
+            },
+        }
+    }
+
     fn weekday(self, weekday: u8) -> &'static str {
         const EN: [&str; 7] = [
             "Monday",
@@ -1459,6 +1502,41 @@ mod tests {
         assert_eq!(Lang::En.tracks_playing(13, hour), "13 tracks · 1 h 14");
         assert_eq!(Lang::Fr.tracks_playing(13, hour), "13 titres · 1 h 14");
         assert_eq!(Lang::En.tracks_playing(1, None), "1 track");
+    }
+
+    #[test]
+    fn a_count_names_its_result_only_when_it_is_alone() {
+        for (count, name, en, fr) in [
+            (1, Some("Air"), "1 result: Air", "1 résultat\u{a0}: Air"),
+            (1, None, "1 result", "1 résultat"),
+            (4, Some("Air"), "4 results", "4 résultats"),
+        ] {
+            assert_eq!(Lang::En.found(count, name), en);
+            assert_eq!(Lang::Fr.found(count, name), fr);
+        }
+    }
+
+    #[test]
+    fn a_past_search_says_its_day_unless_it_is_today() {
+        for (day, en, fr) in [
+            (SearchDay::Today, "", ""),
+            (SearchDay::Yesterday, "Yesterday", "Hier"),
+            (SearchDay::Weekday(0), "Monday", "Lundi"),
+            (SearchDay::Weekday(6), "Sunday", "Dimanche"),
+            (
+                SearchDay::Date { day: 2, month: 11 },
+                "2 November",
+                "2 novembre",
+            ),
+            (
+                SearchDay::Date { day: 1, month: 1 },
+                "1 January",
+                "1 janvier",
+            ),
+        ] {
+            assert_eq!(Lang::En.search_day(day), en);
+            assert_eq!(Lang::Fr.search_day(day), fr);
+        }
     }
 
     const LABELS: &[Label] = &[
@@ -1660,6 +1738,11 @@ mod tests {
         Label::OneTrack,
         Label::All,
         Label::Tracks,
+        Label::Artists,
+        Label::SearchField,
+        Label::Searching,
+        Label::NoResult,
+        Label::CorrectSearch,
         Label::LiveRadio,
         Label::About,
         Label::AboutHint,

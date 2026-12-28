@@ -143,7 +143,7 @@ fn is_root(page: Page) -> bool {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 26] = [
+    const ALL: [Page; 27] = [
         Page::Clock,
         Page::NowPlaying,
         Page::Brightness,
@@ -160,6 +160,7 @@ mod tests {
         Page::Server,
         Page::Network,
         Page::PlaylistName,
+        Page::Search,
         Page::About,
         Page::NetworkInfo,
         Page::Licences,

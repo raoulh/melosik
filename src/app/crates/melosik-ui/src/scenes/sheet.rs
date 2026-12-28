@@ -32,6 +32,8 @@ pub enum Of {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Waiting,
+    /// Still not answered when the server is said slow.
+    Slow,
     NoServer,
     /// The three keys and one entry.
     Short,
@@ -47,6 +49,7 @@ pub enum State {
     Offered,
     /// "More…" touched, not answered yet.
     MoreWaiting,
+    MoreSlow,
     /// "More…" not answered in time.
     MoreFailed,
 }
@@ -245,7 +248,10 @@ pub fn show(ui: &AppWindow, scene: SheetScene, model: &Model) {
         ui.invoke_sheet_more();
     }
     match scene.state {
-        State::Waiting | State::Offered | State::MoreWaiting => {}
+        State::Offered => {}
+        // A capture settles for longer than the wait before the server is said slow.
+        State::Waiting | State::MoreWaiting => ui.on_sheet_slow(|| {}),
+        State::Slow | State::MoreSlow => ui.invoke_sheet_slow(),
         State::MoreFailed => answer(Err(LmsFailure::TimedOut)),
         State::NoServer => answer(Err(LmsFailure::NotConnected)),
         _ => answer(Ok(LmsReply::ItemMenu(menu(scene)))),

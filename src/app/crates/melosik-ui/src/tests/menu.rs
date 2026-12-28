@@ -19,6 +19,16 @@ const QUEUE: usize = 2;
 /// Of the cover in its tile, for a title on one line above an artist: x, y and side.
 const COVER: (u32, u32, u32) = (456, 124, 160);
 
+/// The low battery banner, which covers a part of the last tiles.
+const BANNER: (u32, u32, u32, u32) = (24, 624, 672, 80);
+
+/// What is left of an area above the banner, all of it when the banner does not reach it.
+fn clear_of_banner((x, y, w, h): (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
+    let (left, top, width, height) = BANNER;
+    let covered = x < left + width && left < x + w && y < top + height && top < y + h;
+    (x, y, w, if covered { top - y } else { h })
+}
+
 /// The centered square of a screen, in physical pixels.
 struct Square {
     x0: f32,
@@ -135,10 +145,13 @@ fn nothing_is_drawn_between_the_tiles_nor_in_their_padding((w, h): (u32, u32)) {
     let square = Square::of(w, h);
     let menus = plain_menus();
     assert!(menus.iter().any(|s| s.name == "menu-long"));
+    assert!(menus.iter().any(|s| s.model.battery_banner(&s.wall).open));
     for scene in &menus {
         let name = scene.name;
         show_scene(&ui, scene, w, h).unwrap();
         let cap = render_capture(&ui, w, h).unwrap();
+        let banner = ui.get_battery_banner().open;
+        let seen = |area| if banner { clear_of_banner(area) } else { area };
         let ground = square.color(&cap, 8.0, 480.0);
         for gap in [
             (0, 96, 16, 624),
@@ -149,14 +162,18 @@ fn nothing_is_drawn_between_the_tiles_nor_in_their_padding((w, h): (u32, u32)) {
             (0, 544, 720, 16),
             (0, 704, 720, 16),
         ] {
-            assert_eq!(square.other_than(ground, &cap, gap), None, "{name} {gap:?}");
+            assert_eq!(
+                square.other_than(ground, &cap, seen(gap)),
+                None,
+                "{name} {gap:?}"
+            );
         }
         for (x, y, tw, th, right, page) in TILES {
-            let fill = square.color(&cap, x as f32 + 6.0, (y + th / 2) as f32);
+            let fill = square.color(&cap, x as f32 + 6.0, (y + 40) as f32);
             assert_ne!(fill, ground, "{name} {page:?}");
             let (y, th) = (y + 24, th - 48);
             for side in [(x, y, 16, th), (x + tw - right, y, right, th)] {
-                let drawn = square.other_than(fill, &cap, side);
+                let drawn = square.other_than(fill, &cap, seen(side));
                 assert_eq!(drawn, None, "{name} {page:?}");
             }
         }

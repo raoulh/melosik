@@ -18,6 +18,7 @@ pub mod player;
 pub mod server;
 pub mod ui;
 pub mod waveform;
+pub mod zone_list;
 
 pub use about::*;
 pub use alarm::*;
@@ -36,3 +37,4 @@ pub use player::*;
 pub use server::*;
 pub use ui::*;
 pub use waveform::*;
+pub use zone_list::*;

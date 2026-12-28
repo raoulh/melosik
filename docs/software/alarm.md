@@ -573,8 +573,8 @@ rings only when both are on.
   alarm and the RTC wake at once. Where the config names no `system.clock_command`, the zone is the
   system's (`TZ`, `/etc/localtime`), read again every minute and cached by the time zone library:
   a change made outside the app then takes a few minutes. Without a zone the last one stays (UTC at
-  start), with an ERROR logged at each change of that state; `Zones::missing` says so, for a screen
-  that does not exist yet. The image must carry the zone files: no database is bundled.
+  start), with an ERROR logged at each change of that state. The image must carry the zone files: no
+  database is bundled.
 - A time change (NTP correcting, daylight saving switch) is picked up at the next check. A change
   made from the app, and the first correction by the network that the app sees, are checked at once,
   and the RTC wake is armed again. On a

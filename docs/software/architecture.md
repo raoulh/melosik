@@ -665,10 +665,16 @@ then touches no network.
   every 5 s, then every 60 s after 5 minutes, until the network has given the time
   ([why](alarm.md#time-and-rtc)). So a zone changed outside the app, over SSH for example, is
   seen at the next of these readings only.
+- **List of zones** (`zone_list.rs`): read once, off the UI thread, the first time a page asks
+  (`ClockCommand::Watch`), and posted as `UiUpdate::Zones`. It joins the names of the system's
+  database and those of `/usr/share/zoneinfo/posix`, each once. The rules of the zones listed are
+  kept, so that the time of a city in sight costs no disk access.
 - **Failures.** A call is given up and killed after 8 s. A failed change is logged and told in
   `ClockSettings::failed` until a change succeeds or the device shows it was made after all. A change
   taken whose reading failed is told the same way, until the next good reading. The settings already
-  read stay. At the start, a command that does not answer is tried four times, 10 s
+  read stay. `ClockSettings::changes` counts the changes of zone and of network time that have
+  ended, taken or not: a page waits for its own by it. A page that opens does not tell the failure
+  of the one left before. At the start, a command that does not answer is tried four times, 10 s
   apart, then the settings do not exist until the next start. The alarm never waits for this
   service.
 

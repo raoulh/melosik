@@ -276,7 +276,7 @@ One scrolling list under four titles, one touch per setting. Sizes below are at 
 | Network and server | Network | Wi-Fi name and level icon, or "Wired" | always |
 | Network and server | LMS server | server name | always |
 | Network and server | Player | player name | always |
-| Device | Date and time | "Europe/Paris · 24 h" | always |
+| Device | Date and time | "Europe/Paris · 24 h" | the device can set its clock (D-50) |
 | Device | Language | language name | always |
 | Device | About | "Version, credits" | always |
 
@@ -389,10 +389,19 @@ chevron at right 20, no icons.
 The language is left off this page on purpose: it has its own row in the Device group.
 
 **Time zone**, header "Time zone": the list of regions (Africa, America, Asia, Atlantic,
-Australia, Europe), then the cities of the region under its name as header. No keyboard.
+Australia, Europe, Indian Ocean, Pacific), then the cities of the region under its name as
+header. No keyboard. "UTC" closes the list of regions: it opens nothing, a touch applies it, and
+it carries the check icon of the cities when it is the zone of the device.
 Default zone: UTC. Label at left 32, 420 wide. Region rows: chevron at right 28. City rows:
 local time 28 dim at right 88, check icon on the current city. City names stay in English
-(proposed). Scroll thumb 8 × 120, radius 4, white 60 %, at right 6, y 104.
+(proposed), sorted as they read: "New York", and "Buenos Aires, Argentina" for a name in three
+parts. The list opens on the current city. Scroll thumb 8 × 120, radius 4, white 60 %, at right 6,
+y 104; its length follows the list, as on the other pages.
+
+**A change under way or failed** (time zone, time from network, date and time): the row keeps the
+value of the device until the device has answered, and takes no other touch until then. A failed
+change shows the banner of an action refused, "Couldn’t do that", at the bottom; on "Set date and
+time", whose keys reach the bottom, the same words are the second line of the header.
 
 **Date format**, header "Date format": rows 96 with a radio 44 at left 28 and the label at
 left 100, 590 wide: "Monday, November 30", "Monday 30 November", "30/11/2026", "2026-11-30".
@@ -1035,6 +1044,9 @@ Date and time:
 | Date format, note | The Clock uses this format, day and night. | L’horloge utilise ce format, de jour comme de nuit. |
 | Regions | Africa, America, Asia | Afrique, Amérique, Asie |
 | Regions | Atlantic, Australia, Europe | Atlantique, Australie, Europe |
+| Regions | Indian Ocean, Pacific | Océan Indien, Pacifique |
+| Last row of the regions | UTC | UTC |
+| A change that failed | Couldn’t do that | Action impossible |
 
 About:
 

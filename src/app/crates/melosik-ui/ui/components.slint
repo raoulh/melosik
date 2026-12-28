@@ -48,6 +48,10 @@ export component MoonIcon inherits Icon {
     commands: "M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6z";
 }
 
+export component SunIcon inherits Icon {
+    commands: "M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4zM3.5 4.9l1.4-1.4 2.8 2.8-1.4 1.4zM16.3 17.7l1.4-1.4 2.8 2.8-1.4 1.4zM3.5 19.1l2.8-2.8 1.4 1.4-2.8 2.8zM16.3 6.3l2.8-2.8 1.4 1.4-2.8 2.8z";
+}
+
 export component NoteIcon inherits Icon {
     commands: "M12 3v10.6A4 4 0 1 0 14 17V7h5V3z";
 }
@@ -737,6 +741,37 @@ export component WheelArea inherits Rectangle {
     }
 }
 
+// A slider under the finger: how far along it, from 0 to 1 between the two margins, and beyond
+// when the finger goes past an end.
+export component SliderArea inherits Rectangle {
+    in property <length> margin;
+    callback press(float);
+    callback move(float);
+    callback release;
+    callback cancel;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    TouchArea {
+        pure function along() -> float {
+            (self.mouse-x - root.margin) / (self.width - 2 * root.margin)
+        }
+        moved => {
+            root.move(self.along());
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.cancel) {
+                root.cancel();
+            } else if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) {
+                    root.press(self.along());
+                } else if (event.kind == PointerEventKind.up) {
+                    root.release();
+                }
+            }
+        }
+    }
+}
+
 // Header button: the menu at the top left of every screen.
 export component MenuButton inherits Tap {
     border-radius: self.height / 2;
@@ -1092,11 +1127,12 @@ export component RadioRow inherits Tap {
     in property <string> sub;
     in property <bool> on;
     in property <bool> mark-left;
+    in property <length> label-w: root.mark-left ? Theme.sel-left-lbl-w : Theme.sel-lbl-w;
     height: Theme.row-h;
     Text {
         x: root.mark-left ? Theme.sel-left-lbl-x : Theme.sel-r;
         y: root.sub == "" ? 0 : root.height / 2 - Theme.lh-body;
-        width: root.mark-left ? Theme.sel-left-lbl-w : Theme.sel-lbl-w;
+        width: root.label-w;
         height: root.sub == "" ? root.height : Theme.lh-body;
         text: root.label;
         color: Theme.fg;
@@ -1108,7 +1144,7 @@ export component RadioRow inherits Tap {
     if root.sub != "": Text {
         x: root.mark-left ? Theme.sel-left-lbl-x : Theme.sel-r;
         y: root.height / 2;
-        width: root.mark-left ? Theme.sel-left-lbl-w : Theme.sel-lbl-w;
+        width: root.label-w;
         height: Theme.lh-body;
         text: root.sub;
         color: Theme.fg-dim;

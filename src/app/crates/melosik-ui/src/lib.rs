@@ -11,10 +11,12 @@ pub mod hold;
 pub mod keyboard;
 mod keyboard_screen;
 mod licences;
+mod light_screen;
 pub mod modes;
 pub mod modes_screen;
 pub mod nav;
 mod network_screen;
+mod night_screen;
 pub mod queue;
 pub mod queue_screen;
 pub mod render;
@@ -112,6 +114,8 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     show_battery(ui, model, wall);
     about_screen::show(ui, model);
     ui.set_night_theme(model.night_theme_view());
+    ui.set_brightness(model.brightness_view());
+    ui.set_night_page(model.night_page_view());
     show_preview(ui, model);
     ui.set_night(model.night_view(wall));
     ui.set_asleep(model.asleep());
@@ -261,6 +265,7 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
     let weak = ui.as_weak();
     ui.on_back(move || match weak.upgrade() {
         Some(ui) if ui.get_sheet_open() => ui.invoke_sheet_close(),
+        Some(ui) if ui.get_night_page().sheet => ui.invoke_night_sheet_close(),
         Some(ui) if ui.get_playlist_confirm().open => ui.invoke_playlist_replace_cancel(),
         _ => s(&Navigator::back),
     });
@@ -304,6 +309,7 @@ pub fn wire_commands(
     let clock = Rc::new(clock);
     let network_sink =
         network_screen::NetworkSink::new(ui, model.clone(), sink.clone(), clock.clone());
+    let light_sink = light_screen::LightSink::new(model.clone(), sink.clone());
     let (now_clock, now_ui) = (clock.clone(), ui.as_weak());
     let show_now = Rc::new(move |model: &Model| {
         if let Some(ui) = now_ui.upgrade() {
@@ -313,6 +319,7 @@ pub fn wire_commands(
     let (shared, show) = (model.clone(), show_now.clone());
     let (page_ui, page_sink, page_clock) = (ui.as_weak(), sink.clone(), clock.clone());
     let (page_server, page_network) = (server_sink.clone(), network_sink.clone());
+    let page_light = light_sink.clone();
     ui.on_page_changed(move || {
         let mut model = shared.borrow_mut();
         model.transport_dismissed();
@@ -360,11 +367,24 @@ pub fn wire_commands(
         } else {
             model.network_leave();
         }
+        if ui.get_page() == Page::Brightness {
+            model.light_open();
+        } else {
+            model.light_leave();
+        }
+        if ui.get_page() == Page::Night {
+            model.night_open();
+        } else {
+            model.night_leave();
+        }
         keyboard_screen::show(&ui, &model, at);
+        ui.set_brightness(model.brightness_view());
+        ui.set_night_page(model.night_page_view());
         ui.set_settings(model.settings_view(at));
         show_volume(&ui, &model, at);
         drop(model);
         page_network.flush();
+        page_light.flush();
     });
     let knob_sink = sink.clone();
     let knob_retry = Rc::new(slint::Timer::default());
@@ -500,6 +520,8 @@ pub fn wire_commands(
         clock.clone(),
     );
     network_screen::wire(ui, network_sink);
+    light_screen::wire(ui, light_sink, clock.clone());
+    night_screen::wire(ui, alarm_model.clone(), sink.clone());
     server_screen::wire(ui, alarm_model.clone(), server_sink, clock.clone());
     let retry_model = alarm_model.clone();
     wire_editor(ui, alarm_model, sink.clone(), clock);
@@ -699,6 +721,15 @@ fn wire_editor(
         };
         p(Key::Time(field), delta);
     });
+    let p = press.clone();
+    ui.on_night_press(move |field, delta| {
+        let field = if field == 0 {
+            Field::Hour
+        } else {
+            Field::Minute
+        };
+        p(Key::Night(field), delta);
+    });
     ui.on_volume_press(move |delta| press(Key::Volume, delta));
 }
 
@@ -706,6 +737,7 @@ fn wire_editor(
 #[derive(Clone, Copy)]
 enum Key {
     Time(Field),
+    Night(Field),
     Volume,
 }
 
@@ -713,6 +745,7 @@ impl Key {
     fn step(self, model: &mut Model, delta: i32) -> bool {
         match self {
             Self::Time(field) => model.editor_step(field, delta),
+            Self::Night(field) => model.night_sheet_step(field, delta),
             Self::Volume => model.volume_step(delta * VOLUME_STEP),
         }
     }
@@ -721,6 +754,7 @@ impl Key {
     fn owner(self, model: &Model) -> Option<u64> {
         match self {
             Self::Time(_) => model.editor_generation(),
+            Self::Night(_) => model.night_sheet_generation(),
             Self::Volume => model.volume_generation(),
         }
     }
@@ -741,6 +775,7 @@ fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
     ui.set_editor(fresh);
     // The editor opening closed the row moved aside.
     ui.set_alarm_swipe(model.swipe_view());
+    ui.set_night_page(model.night_page_view());
     show_volume(ui, model, at);
 }
 
@@ -1219,6 +1254,12 @@ pub fn show_scene(
     if let Some(volume) = &scene.volume_text {
         ui.set_alarm_volume(volume.clone());
     }
+    if let Some(brightness) = &scene.brightness_text {
+        ui.set_brightness(brightness.clone());
+    }
+    if let Some(night) = &scene.night_page_text {
+        ui.set_night_page(night.clone());
+    }
     if let Some(keyboard) = &scene.keyboard {
         keyboard.apply(ui, scene.model.lang());
     }
@@ -1373,6 +1414,7 @@ mod tests {
     mod about;
     mod banner;
     mod battery;
+    mod brightness;
     pub(crate) mod delete;
     mod hold;
     mod keyboard;
@@ -1380,6 +1422,7 @@ mod tests {
     mod keyboard_slide;
     mod menu;
     mod network;
+    mod night_page;
     mod off;
     mod pick;
     mod playlist;
@@ -1817,7 +1860,7 @@ mod tests {
         let (ui, _model, sink) = alarms_with_sink("settings");
         for (row, page) in [
             (Setting::Language, Page::Language),
-            (Setting::Night, Page::NightTheme),
+            (Setting::Night, Page::Night),
             (Setting::Idle, Page::IdleDelay),
             (Setting::Server, Page::Server),
             (Setting::Player, Page::PlayerName),

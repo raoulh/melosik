@@ -1,0 +1,188 @@
+import { Theme } from "theme.slint";
+import { Lines, MenuRow, SliderArea, SunIcon, Switch } from "components.slint";
+import { OverPage } from "settings.slint";
+
+export struct LevelData {
+    label: string,
+    value: string,
+    percent: int,
+}
+
+export struct BrightnessData {
+    title: string,
+    // Grows each time a command waits to be sent.
+    asks: int,
+    day: LevelData,
+    night: LevelData,
+    // Empty without a light sensor: no row, and the sliders move up.
+    follow: string,
+    follow-sub: string,
+    follow-on: bool,
+    // The device has a knob: the slider it moves is circled.
+    knob: bool,
+    night-circled: bool,
+    // The screen shows the night level, under the finger.
+    night-shown: bool,
+    hint: string,
+}
+
+component Level inherits Rectangle {
+    in property <LevelData> data;
+    in property <bool> circled;
+    // How far along the slider the finger is; out of 0 to 1 past its ends.
+    callback press(float);
+    callback move(float);
+    callback release;
+    callback cancel;
+    property <length> handle-x: Theme.lt-margin
+        + (area.width - 2 * Theme.lt-margin) * clamp(root.data.percent, 0, 100) / 100;
+    height: Theme.lt-bar-y + Theme.lt-bar-h;
+    Text {
+        x: Theme.lt-side;
+        y: 0;
+        width: Theme.lt-lbl-w;
+        height: Theme.lt-lbl-h;
+        text: root.data.label;
+        color: Theme.fg;
+        font-size: Theme.fs-artist;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: Theme.lt-side + Theme.lt-lbl-w;
+        y: 0;
+        width: Theme.lt-value-w;
+        height: Theme.lt-lbl-h;
+        text: root.data.value;
+        color: Theme.fg;
+        font-size: Theme.fs-artist;
+        font-weight: 600;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    area := Rectangle {
+        x: Theme.lt-side;
+        y: Theme.lt-bar-y;
+        width: Theme.lt-bar-w;
+        height: Theme.lt-bar-h;
+        Rectangle {
+            height: Theme.lt-track-h;
+            border-radius: self.height / 2;
+            background: Theme.lt-track;
+            Rectangle {
+                x: 0;
+                width: root.handle-x;
+                border-radius: parent.border-radius;
+                background: Theme.fg;
+            }
+        }
+        if root.circled: Rectangle {
+            x: root.handle-x - self.width / 2;
+            width: Theme.lt-ring;
+            height: Theme.lt-ring;
+            border-radius: self.height / 2;
+            background: Theme.track-off;
+        }
+        Rectangle {
+            x: root.handle-x - self.width / 2;
+            width: Theme.lt-handle;
+            height: Theme.lt-handle;
+            border-radius: self.height / 2;
+            background: Theme.fg;
+        }
+        SliderArea {
+            margin: Theme.lt-margin;
+            press(at) => {
+                root.press(at);
+            }
+            move(at) => {
+                root.move(at);
+            }
+            release => {
+                root.release();
+            }
+            cancel => {
+                root.cancel();
+            }
+        }
+    }
+}
+
+export component BrightnessPage inherits OverPage {
+    in property <BrightnessData> data;
+    callback follow;
+    // A finger on the night slider when true, or on the day one.
+    callback press(bool, float);
+    callback move(float);
+    callback release;
+    callback cancel;
+    property <length> day-y: root.data.follow != "" ? Theme.lt-day-y : Theme.lt-day-alone-y;
+    title: root.data.title;
+    if root.data.follow != "": Rectangle {
+        y: Theme.lt-row-y;
+        height: Theme.lt-row-h;
+        MenuRow {
+            height: parent.height;
+            label: root.data.follow;
+            strong: true;
+            sub: root.data.follow-sub;
+            label-w: Theme.lt-row-lbl-w;
+            chevron: false;
+            clicked => {
+                root.follow();
+            }
+            SunIcon { }
+        }
+        Switch {
+            x: parent.width - Theme.set-sw-r - self.width;
+            y: Theme.lt-sw-y;
+            on: root.data.follow-on;
+            clicked => {
+                root.follow();
+            }
+        }
+    }
+    Level {
+        y: root.day-y;
+        data: root.data.day;
+        circled: root.data.knob && !root.data.night-circled;
+        press(at) => {
+            root.press(false, at);
+        }
+        move(at) => {
+            root.move(at);
+        }
+        release => {
+            root.release();
+        }
+        cancel => {
+            root.cancel();
+        }
+    }
+    Level {
+        y: root.day-y + Theme.lt-step;
+        data: root.data.night;
+        circled: root.data.knob && root.data.night-circled;
+        press(at) => {
+            root.press(true, at);
+        }
+        move(at) => {
+            root.move(at);
+        }
+        release => {
+            root.release();
+        }
+        cancel => {
+            root.cancel();
+        }
+    }
+    Lines {
+        x: Theme.lt-side;
+        y: Theme.lt-hint-y;
+        width: Theme.lt-bar-w;
+        height: Theme.lt-hint-h;
+        text: root.data.hint;
+        color: root.data.night-shown ? Theme.fg : Theme.fg-dim;
+    }
+}

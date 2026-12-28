@@ -86,7 +86,10 @@ export component NowPlayingPage inherits Rectangle {
     property <length> text-w: root.wide ? root.side-w : Theme.pl-text-w;
     property <TextHorizontalAlignment> text-align: root.wide ? left : center;
     property <TextVerticalAlignment> text-valign: root.wide ? top : center;
-    property <length> cover-side: root.wide ? Theme.pl-wide-cover : Theme.pl-cover;
+    // In whole pixels, as the picture is: a side of 493.33 takes 493 or 494 of them depending on
+    // where a slide has it, and the picture would be scaled to fit.
+    property <length> cover-side: root.wide ? Theme.whole-pixels(Theme.pl-wide-cover)
+        : Theme.pl-cover;
     property <length> bar-x: root.wide ? Theme.pl-wide-x + Theme.touch : Theme.pl-bar-x;
     out property <length> bar-w: root.wide ? root.side-w - 2 * Theme.touch : Theme.pl-bar-w;
     // From the keys centred on the square to those centred on the column.
@@ -152,7 +155,7 @@ export component NowPlayingPage inherits Rectangle {
         block := HoldTap {
             x: Theme.pl-hold-x;
             y: Theme.pl-hold-y;
-            width: root.wide ? Theme.pl-wide-cover + 2 * (Theme.gap - Theme.pl-hold-x) : Theme.pl-hold-w;
+            width: root.wide ? root.cover-side + 2 * (Theme.gap - Theme.pl-hold-x) : Theme.pl-hold-w;
             height: root.wide ? self.width : Theme.pl-hold-h;
             border-radius: Theme.radius;
             inert: true;
@@ -190,23 +193,25 @@ export component NowPlayingPage inherits Rectangle {
             text: root.track.total;
             horizontal-alignment: root.wide ? center : right;
         }
-        SeekBar {
+        Rectangle {
             x: root.bar-x;
             y: Theme.pl-bar-y;
             width: root.bar-w;
             height: Theme.touch;
-            progress: root.time.progress;
-            wave-shown: root.wave-shown;
-            heights: root.wave-heights;
-            played: root.wave-played;
-            wave-was-shown: root.wave-was-shown;
-            from: root.wave-from;
-            rise: root.wave-rise;
-            low: root.wide ? Theme.pl-wide-wave-min : Theme.pl-wave-min;
-            high: root.wide ? Theme.pl-wide-wave-max : Theme.pl-wave-max;
-            drags: root.wide;
-            seek(f) => {
-                root.seek(f);
+            SeekBar {
+                progress: root.time.progress;
+                wave-shown: root.wave-shown;
+                heights: root.wave-heights;
+                played: root.wave-played;
+                wave-was-shown: root.wave-was-shown;
+                from: root.wave-from;
+                rise: root.wave-rise;
+                low: root.wide ? Theme.pl-wide-wave-min : Theme.pl-wave-min;
+                high: root.wide ? Theme.pl-wide-wave-max : Theme.pl-wave-max;
+                drags: root.wide;
+                seek(f) => {
+                    root.seek(f);
+                }
             }
         }
         Cover {

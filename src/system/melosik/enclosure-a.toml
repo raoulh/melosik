@@ -86,6 +86,9 @@ code = "KEY_POWER"
 source = "evdev"
 device_name = "Melosik Melosik USB-I2S bridge"
 axis = "REL_DIAL"
+# The encoder fitted gives two steps a detent, and -1 when turned clockwise.
+steps_per_notch = 2
+reversed = true
 
 [inputs.knob_button]
 source = "evdev"

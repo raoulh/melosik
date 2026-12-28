@@ -285,7 +285,7 @@ has one line when the device is lost and one when it is back.
 
 | `source` | Keys | Meaning |
 |---|---|---|
-| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder), a USB HID device or any other input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
+| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; knob: `axis` (`REL_…`), `steps_per_notch` (int, 1: steps of the axis for one notch), `reversed` (bool, false: the other direction) | a kernel driver (gpio-keys, rotary-encoder), a USB HID device or any other input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
 | `gpio` | `chip` (path or label); `line` (int) or `line_name` (string); `active_low` (bool, false); `debounce_ms` (int, 20); knob: `line_a`, `line_b`, `steps_per_notch` (int, 4) | GPIO lines read through the kernel character device, debounced and decoded in the app |
 | `keyboard` | `key` (string, Slint key name); knob: `keys = ["Up", "Down"]` | keys of the window, desktop only; needs `[display]` |
 
@@ -534,6 +534,9 @@ code = "KEY_POWER"
 source = "evdev"
 device_name = "Melosik Melosik USB-I2S bridge"   # USB HID function of the bridge
 axis = "REL_DIAL"
+# The encoder fitted gives two steps a detent, and -1 when turned clockwise.
+steps_per_notch = 2
+reversed = true
 
 [inputs.knob_button]
 source = "evdev"

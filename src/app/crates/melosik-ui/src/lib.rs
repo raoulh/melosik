@@ -1520,11 +1520,11 @@ mod tests {
 
     /// What is beside the square of a wide screen; `None` when the page fills it.
     fn beside_the_square(ui: &AppWindow) -> Option<u32> {
-        let in_square = ui.get_ringing() || ui.get_off() || ui.get_menu_open();
-        if ui.get_sliding() || (ui.invoke_has_wide(ui.get_page()) && !in_square) {
+        let page = ui.invoke_has_wide(ui.get_page()) && !ui.get_menu_open();
+        if ui.get_ringing() || ui.get_off() || ui.get_sliding() || page {
             return None;
         }
-        let dark = ui.get_asleep() || (ui.get_off() && ui.get_off_data().night);
+        let dark = ui.get_asleep();
         let base = ui.global::<Theme>().get_base().to_argb_u8();
         let base = slint::Rgb8Pixel::new(base.red, base.green, base.blue);
         Some(if dark { 0 } else { luma(base) })

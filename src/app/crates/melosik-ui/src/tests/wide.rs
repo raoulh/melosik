@@ -5,6 +5,7 @@ use super::date_time::width;
 use super::slide::slide_time;
 use super::*;
 use crate::scenes::date_time::by_hand;
+use melosik_core::{RingSound, Ringing};
 use slint::Rgb8Pixel;
 
 const WIDE: [(u32, u32); 3] = [(1280, 720), (1024, 600), (800, 480)];
@@ -330,23 +331,100 @@ fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
     }
 }
 
+/// Snooze then Stop: the left and the top, the width of both being that of the screen less 48,
+/// and the height.
+const RING_KEYS: [(f32, f32, UiCommand); 2] = [
+    (256.0, 208.0, UiCommand::Snooze),
+    (480.0, 216.0, UiCommand::StopAlarm),
+];
+
+fn rings() -> UiUpdate {
+    UiUpdate::AlarmRinging(Some(Ringing {
+        id: "a".into(),
+        sound: RingSound::Server,
+    }))
+}
+
 #[test]
-fn a_tap_beside_a_ringing_alarm_reaches_nothing() {
+fn snooze_and_stop_answer_up_to_their_corners_and_nothing_between_them() {
     for size in WIDE {
-        for name in ["ringing", "ringing-over-menu"] {
+        for name in ["ringing", "ringing-over-menu", "off-night-red-ringing"] {
             let screen = Screen::named(name, size);
             let before = screen.found();
-            let shown = screen.rest();
-            assert!(screen.ui.get_ringing(), "{name} {size:?}");
-            for x in [4.0, 60.0, screen.margin() - 4.0] {
-                for y in (4..720).step_by(89) {
-                    screen.tap((x, y as f32));
-                    screen.tap((screen.width() - x, y as f32));
+            let sent = || std::mem::take(&mut *screen.sink.sent.borrow_mut());
+            let (left, right) = (24.0, screen.width() - 24.0);
+            for (top, high, command) in RING_KEYS {
+                for x in [left + 4.0, screen.width() / 2.0, right - 4.0] {
+                    for y in [top + 4.0, top + high - 4.0] {
+                        screen.tap((x, y));
+                        let what = format!("{name} {size:?} {x},{y}");
+                        assert_eq!(sent(), std::slice::from_ref(&command), "{what}");
+                    }
+                }
+                for x in [left - 4.0, right + 4.0] {
+                    screen.tap((x, top + high / 2.0));
+                    assert_eq!(sent(), [], "{name} {size:?} {x}: beside");
+                }
+            }
+            for x in [28.0, screen.width() / 2.0, right - 4.0] {
+                for y in [30.0, 150.0, 251.0, 472.0, 701.0] {
+                    screen.tap((x, y));
+                    assert_eq!(sent(), [], "{name} {size:?} {x},{y}");
                 }
             }
             assert_eq!(screen.found(), before, "{name} {size:?}");
             assert!(screen.ui.get_ringing(), "{name} {size:?}");
-            assert!(screen.rest() == shown, "{name} {size:?}");
+        }
+    }
+}
+
+/// The scene with the alarm rung over it, and the frame that follows.
+fn ring_over(screen: &Screen, scene: &mut scenes::Scene) -> Vec<Rgb8Pixel> {
+    scene.model.apply(&rings(), scene.at);
+    present(&screen.ui, &scene.model, &scene.wall, scene.at);
+    screen.later(Duration::ZERO)
+}
+
+#[test]
+fn an_alarm_takes_the_whole_wide_screen_at_once_whatever_is_open() {
+    let size = (800, 480);
+    let shown = || {
+        let mut scene = scene_named("clock-day");
+        scene
+            .model
+            .apply(&UiUpdate::Clock(Some(by_hand())), scene.at);
+        scene
+    };
+    let expected = ring_over(&Screen::on(shown(), size), &mut shown());
+    let side = size.0 as usize;
+    for (y, inside) in [
+        (20, false),
+        (360 * 480 / 720, true),
+        (587 * 480 / 720, true),
+    ] {
+        for x in [side / 40, side - 1 - side / 40] {
+            let lit = luma(expected[y * side + x]) > 0;
+            assert_eq!(lit, inside, "{x},{y}");
+        }
+    }
+    for page in PAGES {
+        for menu in [false, true] {
+            let screen = Screen::on(shown(), size);
+            screen.ui.invoke_open(page);
+            screen.ui.invoke_end_slide();
+            screen.ui.set_menu_open(menu);
+            screen.rest();
+            let shot = ring_over(&screen, &mut shown());
+            assert!(shot == expected, "{page:?}, menu {menu}");
+        }
+        if page != Page::Clock {
+            let screen = Screen::on(shown(), size);
+            screen.ui.invoke_open(page);
+            screen.later(slide_time(&screen.ui) / 5);
+            assert!(screen.ui.get_sliding(), "{page:?}");
+            let shot = ring_over(&screen, &mut shown());
+            assert!(!screen.ui.get_sliding(), "{page:?}");
+            assert!(shot == expected, "{page:?}: during its slide");
         }
     }
 }
@@ -496,4 +574,61 @@ fn no_text_of_the_wide_clock_is_wider_than_its_box() {
         }
     }
     assert!(told > 3 * 2 * 7 * 31 * 12);
+}
+
+/// Each block of the wide forms that has a box narrower than the screen, with the longest words
+/// of the scenes, those of a source of thirty characters among them.
+#[test]
+fn no_text_of_the_wide_alarm_nor_of_the_off_view_is_wider_than_its_box() {
+    let (mut rung, mut snoozed, mut off) = (0, 0, 0);
+    for (w, h) in WIDE {
+        let screen = 720.0 * w as f32 / h as f32;
+        let fits = |text: &str, size, weight, room: f32| {
+            let found = width(text, size, weight);
+            assert!(found <= room, "{w}x{h} {text:?}: {found} > {room}");
+        };
+        for scene in scenes::all() {
+            let model = &scene.model;
+            if model.ringing() {
+                rung += 1;
+                let ring = scene
+                    .ring_text
+                    .clone()
+                    .unwrap_or_else(|| model.ringing_view(&scene.wall));
+                fits(&ring.header, 28.0, 400.0, screen - 48.0 - 40.0);
+                fits(&ring.time, 200.0, 600.0, screen);
+                for label in [&ring.snooze, &ring.stop] {
+                    fits(label, 48.0, 600.0, 520.0);
+                }
+                for detail in [&ring.snooze_detail, &ring.stop_detail] {
+                    fits(detail, 28.0, 400.0, 520.0);
+                }
+            }
+            let clock = scene
+                .clock_text
+                .clone()
+                .unwrap_or_else(|| model.clock_view(&scene.wall, scene.at));
+            if clock.snoozed {
+                snoozed += 1;
+                fits(&clock.snooze_line, 36.0, 300.0, screen - 48.0);
+                fits(&clock.stop, 48.0, 600.0, 520.0);
+                fits(&clock.stop_hold, 28.0, 400.0, 520.0);
+                fits(&clock.banner_title, 28.0, 600.0, screen - 48.0 - 120.0);
+                fits(&clock.banner_sub, 28.0, 300.0, screen - 48.0 - 120.0);
+            }
+            if model.off() {
+                off += 1;
+                let view = model.off_view(&scene.wall);
+                fits(&view.time, 240.0, 200.0, screen);
+                fits(&view.date, 36.0, 300.0, screen);
+                fits(&view.alarm, 28.0, 300.0, screen - 48.0 - 40.0);
+                fits(&view.banner_title, 28.0, 600.0, screen - 48.0 - 120.0);
+                fits(&view.banner_sub, 28.0, 300.0, screen - 48.0 - 120.0);
+            }
+        }
+    }
+    assert!(
+        rung > 30 && snoozed > 30 && off > 30,
+        "{rung} {snoozed} {off}"
+    );
 }

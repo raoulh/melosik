@@ -198,10 +198,15 @@ fn ends_on_the_views(name: &str, more: &[UiUpdate], art: Option<scenes::Art>, si
         assert!(!stage.ui.get_power_moves(), "{name} {view:?}");
         stage.later(1000);
         stage.ui.set_has_backdrop(false);
+        let rest = stage.rest();
+        assert_eq!(apart(&last, &rest, 4, size.0), "", "{name} {view:?}: end");
+        // The view opened by itself, without any movement before.
+        let alone = Stage::sized(view, more, art, size);
+        alone.ui.set_has_backdrop(false);
         assert_eq!(
-            apart(&last, &stage.rest(), 4, size.0),
+            apart(&rest, &alone.rest(), 0, size.0),
             "",
-            "{name} {view:?}: end"
+            "{name} {view:?}: at rest"
         );
     }
 }
@@ -543,16 +548,19 @@ fn an_alarm_shows_without_waiting_for_the_end() {
         id: "a".into(),
         sound: RingSound::Server,
     }));
-    for (view, _) in WAYS {
-        let mut stage = Stage::new(other(view), &[]);
-        stage.turn(view);
-        stage.later(100);
-        stage.tell(std::slice::from_ref(&ringing));
-        assert!(stage.ui.get_ringing(), "{view:?}");
-        assert!(!stage.ui.get_powering(), "{view:?}");
-        assert!(stage.pixels() == stage.rest(), "{view:?}");
-        stage.turn(other(view));
-        assert!(!stage.ui.get_powering(), "nothing moves under it");
+    for size in [(720, 720), (1280, 720), (800, 480)] {
+        for (view, _) in WAYS {
+            let mut stage = Stage::sized(other(view), &[], None, size);
+            stage.turn(view);
+            stage.later(100);
+            assert!(stage.ui.get_powering(), "{size:?} {view:?}");
+            stage.tell(std::slice::from_ref(&ringing));
+            assert!(stage.ui.get_ringing(), "{size:?} {view:?}");
+            assert!(!stage.ui.get_powering(), "{size:?} {view:?}");
+            assert!(stage.pixels() == stage.rest(), "{size:?} {view:?}");
+            stage.turn(other(view));
+            assert!(!stage.ui.get_powering(), "nothing moves under it");
+        }
     }
 }
 
@@ -700,22 +708,83 @@ fn nothing_moves_when_the_app_starts() {
     }
 }
 
-/// The movement is that of the square: a wide Clock comes and goes in one frame.
+const WIDE: [(u32, u32); 3] = [(1280, 720), (1024, 600), (800, 480)];
+
 #[test]
-fn a_wide_clock_goes_off_and_comes_back_at_once() {
-    for size in [(1280, 720), (1024, 600), (800, 480)] {
-        for art in [None, Some(scenes::Art::Warm)] {
-            for (view, _) in WAYS {
-                let mut stage = Stage::sized(other(view), &[], art, size);
-                let before = stage.pixels();
-                stage.turn(view);
-                assert!(!stage.ui.get_powering(), "{size:?} {view:?}");
-                let shown = stage.pixels();
-                assert!(shown != before, "{size:?} {view:?}");
-                assert!(shown == stage.rest(), "{size:?} {view:?}");
-                let expected = Stage::sized(view, &[], art, size).rest();
-                assert!(shown == expected, "{size:?} {view:?}");
+fn each_way_starts_and_ends_on_the_wide_views_at_rest() {
+    for size in WIDE {
+        ends_on_the_views(&format!("{size:?}"), &[], None, size);
+    }
+    let warm = Some(scenes::Art::Warm);
+    ends_on_the_views("warm", &[], warm, (800, 480));
+}
+
+#[test]
+fn each_way_starts_and_ends_on_the_wide_views_whatever_the_clock_shows() {
+    let snoozed = || {
+        UiUpdate::Snoozed(Some(melosik_core::SnoozeEnd {
+            hour: 6,
+            minute: 50,
+        }))
+    };
+    let battery = |view| UiUpdate::Battery(Some(view));
+    let nothing = NowPlaying {
+        power: Some(true),
+        ..NowPlaying::default()
+    };
+    for (name, more) in [
+        ("on battery", vec![battery(on_battery(60))]),
+        ("silent", vec![battery(SILENT)]),
+        ("low", vec![battery(LOW)]),
+        ("no network", vec![UiUpdate::Network(false)]),
+        (
+            "nothing",
+            vec![UiUpdate::NextAlarm(None), UiUpdate::NowPlaying(nothing)],
+        ),
+    ] {
+        ends_on_the_views(name, &more, None, (800, 480));
+    }
+    // Without its cards the Clock has nothing to bring in beside the time: only its other end
+    // is that of a view, the rest of a snooze coming with the page.
+    let mut stage = Stage::sized(AmbientView::OffDay, &[snoozed()], None, (800, 480));
+    stage.turn(AmbientView::DayClock);
+    stage.later(WAYS[0].1);
+    assert!(!stage.ui.get_power_moves());
+}
+
+/// The lit columns of a band of rows that the time crosses all along, and no text of the cards.
+fn time_columns(pixels: &[Rgb8Pixel], (w, h): (u32, u32)) -> (usize, usize) {
+    let (w, h) = (w as usize, h as usize);
+    let rows = h * 240 / 720..h * 285 / 720;
+    let lit = |x: &usize| rows.clone().any(|y| luma(pixels[y * w + x]) > 500);
+    let left = (0..w).find(lit).expect("a time");
+    (left, (0..w).rfind(lit).expect("a time"))
+}
+
+#[test]
+fn the_time_goes_to_the_column_of_the_wide_clock_without_coming_back() {
+    for size in WIDE {
+        for (view, len) in WAYS {
+            let mut stage = Stage::sized(other(view), &[], None, size);
+            let (left, right) = time_columns(&stage.pixels(), size);
+            let mut centre = left + right;
+            let start = centre;
+            stage.turn(view);
+            for step in 1..=len / 20 {
+                stage.later(20);
+                let (left, right) = time_columns(&stage.pixels(), size);
+                let there = left + right;
+                // The two halves of a digit do not round alike from one size to the next.
+                let back = if view == AmbientView::DayClock {
+                    there.saturating_sub(centre)
+                } else {
+                    centre.saturating_sub(there)
+                };
+                assert!(back <= 3, "{size:?} {view:?} {step}: {centre} then {there}");
+                centre = there;
             }
+            let gone = start.abs_diff(centre) as f32 * 720.0 / size.1 as f32;
+            assert!((gone - 372.0).abs() < 4.0, "{size:?} {view:?}: {gone}");
         }
     }
 }

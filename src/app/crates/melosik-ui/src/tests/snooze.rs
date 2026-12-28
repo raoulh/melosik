@@ -1,7 +1,7 @@
 //! The Stop of a pending snooze under a real finger: held on the day Clock, asked for then
 //! touched on the night clock.
 
-use super::press::{SEEN, move_to, rest_again, shown};
+use super::press::{SEEN, move_to, rest_again, shown_at};
 use super::*;
 use crate::hold::wire_hold;
 use melosik_core::{RingSound, Ringing, SnoozeEnd, UiUpdate};
@@ -33,11 +33,16 @@ struct Finger {
     scene: scenes::Scene,
     sink: Rc<Sink>,
     now: Rc<Cell<Duration>>,
+    size: (u32, u32),
 }
 
 impl Finger {
     fn on(name: &str) -> Self {
-        let (ui, screen) = shown(name);
+        Self::at_size(name, (720, 720))
+    }
+
+    fn at_size(name: &str, size: (u32, u32)) -> Self {
+        let (ui, screen) = shown_at(name, size);
         let now = Rc::new(Cell::new(Duration::from_secs(1)));
         let clock = now.clone();
         wire_hold(&ui, Rc::new(move || clock.get()));
@@ -50,6 +55,7 @@ impl Finger {
             scene: scene_named(name),
             sink,
             now,
+            size,
         }
     }
 
@@ -61,8 +67,14 @@ impl Finger {
         }
     }
 
+    /// The pixel of a point of a screen 720 high.
+    fn px(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        let unit = self.size.1 as f32 / 720.0;
+        (x * unit, y * unit)
+    }
+
     fn press(&mut self, at: (f32, f32)) {
-        press(&self.ui, at);
+        press(&self.ui, self.px(at));
         self.screen.frame(Duration::ZERO);
     }
 
@@ -73,13 +85,13 @@ impl Finger {
                 from.0 + (to.0 - from.0) * part,
                 from.1 + (to.1 - from.1) * part,
             );
-            move_to(&self.ui, at);
+            move_to(&self.ui, self.px(at));
             self.wait(FRAME);
         }
     }
 
     fn release(&mut self, at: (f32, f32)) {
-        release(&self.ui, at);
+        release(&self.ui, self.px(at));
         self.wait(MS(500));
     }
 
@@ -105,7 +117,7 @@ impl Finger {
     }
 
     fn at(&self, x: usize, y: usize) -> Rgb8Pixel {
-        self.screen.pixels[y * 720 + x]
+        self.screen.pixels[y * self.size.0 as usize + x]
     }
 
     fn block_is_shown(&self) -> bool {
@@ -266,6 +278,110 @@ fn the_fill_advances_from_the_left_and_only_the_block_is_drawn_again() {
     finger.wait(MS(400));
     assert_eq!(finger.at(500, ROW), HELD, "further along");
     finger.release(BLOCK);
+}
+
+const WIDE: [(u32, u32); 3] = [(1280, 720), (1024, 600), (800, 480)];
+type Points = [(f32, f32); 4];
+
+/// The points just inside the corners of a block that spans the screen less 24 on each side,
+/// and those just outside, above, under and beside it.
+fn around(size: (u32, u32), top: f32, high: f32) -> (Points, Points) {
+    let width = 720.0 * size.0 as f32 / size.1 as f32;
+    let (left, right) = (28.0, width - 28.0);
+    let inside = [
+        (left, top + 4.0),
+        (right, top + 4.0),
+        (left, top + high - 4.0),
+        (right, top + high - 4.0),
+    ];
+    let outside = [
+        (left, top - 5.0),
+        (right, top + high + 5.0),
+        (18.0, top + high / 2.0),
+        (width - 18.0, top + high / 2.0),
+    ];
+    (inside, outside)
+}
+
+#[test]
+fn a_wide_block_stops_when_held_a_second_anywhere_on_it() {
+    for (name, top, high) in [
+        (DAY, 440.0, 216.0),
+        ("clock-snooze-network-down", 464.0, 216.0),
+        ("clock-snooze-no-server", 464.0, 216.0),
+    ] {
+        for size in WIDE {
+            let (inside, outside) = around(size, top, high);
+            for at in inside {
+                let mut finger = Finger::at_size(name, size);
+                finger.press(at);
+                finger.wait(HOLD - LATE);
+                assert_eq!(finger.stops(), 0, "{name} {size:?} {at:?}: too early");
+                finger.wait(2 * LATE);
+                assert_eq!(finger.stops(), 1, "{name} {size:?} {at:?}");
+                finger.release(at);
+                assert_eq!(finger.stops(), 1, "{name} {size:?} {at:?}: once");
+            }
+            for at in outside {
+                let mut finger = Finger::at_size(name, size);
+                finger.press(at);
+                finger.wait(2 * HOLD);
+                finger.release(at);
+                assert_eq!(finger.stops(), 0, "{name} {size:?} {at:?}: beside");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_wide_block_released_early_or_left_stops_nothing() {
+    for size in WIDE {
+        let (inside, _) = around(size, 440.0, 216.0);
+        for at in inside {
+            let mut finger = Finger::at_size(DAY, size);
+            finger.press(at);
+            finger.wait(MS(900));
+            finger.release(at);
+            finger.wait(2 * HOLD);
+            assert_eq!(finger.stops(), 0, "{size:?} {at:?}: early");
+
+            // Straight up: a page follows only a sideways finger.
+            let above = (at.0, 400.0);
+            for back in [false, true] {
+                let mut finger = Finger::at_size(DAY, size);
+                finger.press(at);
+                finger.wait(MS(400));
+                finger.drag(at, above);
+                let end = if back { at } else { above };
+                if back {
+                    finger.drag(above, at);
+                }
+                finger.wait(2 * HOLD);
+                finger.release(end);
+                assert_eq!(finger.stops(), 0, "{size:?} {at:?}, back: {back}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_fill_of_a_wide_block_reaches_its_two_ends() {
+    let mut finger = Finger::at_size(DAY, (1280, 720));
+    let at = (640.0, 548.0);
+    let shown = |finger: &Finger| [30, 60, 640, 1220, 1250].map(|x| finger.at(x, ROW));
+    finger.press(at);
+    finger.wait(MS(450));
+    let [first, near, _, far, last] = shown(&finger);
+    assert_eq!([first, near, far, last], [HELD, HELD, WHITE, WHITE]);
+    finger.wait(MS(250));
+    let [_, _, middle, far, _] = shown(&finger);
+    assert_eq!([middle, far], [HELD, WHITE]);
+    finger.wait(MS(290));
+    let [_, _, _, far, _] = shown(&finger);
+    assert_eq!(far, HELD, "just before its end");
+    finger.release(at);
+    rest_again(&mut finger.screen);
+    assert_eq!(finger.at(60, ROW), WHITE, "the fill is gone");
 }
 
 #[test]

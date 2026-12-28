@@ -227,10 +227,14 @@ impl Scene {
         let wide = |size: &(u32, u32)| layout_for(size.0, size.1) == Layout::Wide;
         let every = SIZES.into_iter().chain(WIDE_SIZES);
         match self.midway {
-            // The wide Clock comes and goes at once.
-            Some(transition::Midway::Power(..)) => every.filter(|s| !wide(s)).collect(),
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
-            _ if ui.invoke_has_wide(self.page) || self.name == IN_ITS_SQUARE => every.collect(),
+            // Whatever its page, a ringing alarm takes the whole screen.
+            _ if ui.invoke_has_wide(self.page)
+                || self.name.starts_with("ringing")
+                || self.name == IN_ITS_SQUARE =>
+            {
+                every.collect()
+            }
             _ => SIZES.to_vec(),
         }
     }

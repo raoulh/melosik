@@ -11,19 +11,20 @@ export struct RingingData {
 }
 
 component RingBlock inherits Tap {
+    in property <bool> wide;
+    out property <length> icon: root.wide ? Theme.rg-wide-ic : Theme.rg-ic;
     in property <string> label;
     in property <string> detail;
     in property <length> label-y;
     in property <length> detail-y;
     x: Theme.gap;
-    width: Theme.ovl-w;
     border-radius: Theme.rg-radius;
     press-fill: Theme.card;
     Rectangle {
-        x: Theme.rg-ic-x;
-        y: (parent.height - Theme.rg-ic) / 2;
-        width: Theme.rg-ic;
-        height: Theme.rg-ic;
+        x: root.wide ? Theme.rg-wide-ic-x : Theme.rg-ic-x;
+        y: (parent.height - root.icon) / 2;
+        width: root.icon;
+        height: root.icon;
         @children
     }
     Text {
@@ -61,6 +62,8 @@ export component RingingScreen inherits Rectangle {
     in property <color> tint;
     callback snooze;
     callback stop;
+    property <bool> wide: self.width > self.height;
+    property <length> block-w: root.wide ? root.width - 2 * Theme.gap : Theme.ovl-w;
     background: Theme.rg-bg;
     Shield { }
     HorizontalLayout {
@@ -90,6 +93,7 @@ export component RingingScreen inherits Rectangle {
         height: Theme.ck-time-h;
         text: root.data.time;
         color: root.night ? root.tint : Theme.fg;
+        font-family: Theme.clock-family;
         font-size: Theme.fs-clock;
         font-weight: 600;
         letter-spacing: Theme.clock-spacing;
@@ -97,6 +101,8 @@ export component RingingScreen inherits Rectangle {
         vertical-alignment: center;
     }
     RingBlock {
+        wide: root.wide;
+        width: root.block-w;
         y: Theme.rg-snooze-y;
         height: Theme.rg-snooze-h;
         background: Theme.rg-snooze;
@@ -108,12 +114,14 @@ export component RingingScreen inherits Rectangle {
             root.snooze();
         }
         MoonIcon {
-            width: Theme.rg-ic;
-            height: Theme.rg-ic;
+            width: parent.icon;
+            height: parent.icon;
             fill: Theme.rg-ink;
         }
     }
     RingBlock {
+        wide: root.wide;
+        width: root.block-w;
         y: Theme.rg-stop-y;
         height: Theme.rg-stop-h;
         background: Theme.rg-stop;
@@ -125,8 +133,8 @@ export component RingingScreen inherits Rectangle {
             root.stop();
         }
         StopIcon {
-            width: Theme.rg-ic;
-            height: Theme.rg-ic;
+            width: parent.icon;
+            height: parent.icon;
             fill: Theme.rg-ink;
         }
     }

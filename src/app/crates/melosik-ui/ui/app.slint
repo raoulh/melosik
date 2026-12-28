@@ -740,9 +740,8 @@ export component AppWindow inherits Window {
         width: root.view-w;
         height: root.side;
         clip: true;
-        // Beside a page in its square. The night view and the off view are black at night.
-        background: !root.wide ? transparent
-            : root.asleep || (root.off && root.off-data.night) ? Theme.bands : Theme.base;
+        // Beside a page in its square. The night view is black.
+        background: !root.wide ? transparent : root.asleep ? Theme.bands : Theme.base;
 
         // Hidden at night: what changes on the pages, a track or its time, redraws nothing.
         ActivityArea {
@@ -1442,12 +1441,7 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        if root.wide && root.off: WakeArea {
-            touched => { root.wake(); }
-        }
         if root.off && !root.power-moves: OffClock {
-            x: root.pad;
-            width: root.side;
             data: root.off-data;
             touched => { root.wake(); }
         }
@@ -1465,13 +1459,7 @@ export component AppWindow inherits Window {
             touched => { root.end-power(); }
         }
         // Above everything else: the alarm is answered before anything on the page.
-        if root.wide && root.ringing: Shield {
-            background: root.asleep ? Theme.bands : Theme.base;
-        }
         if root.ringing: RingingScreen {
-            x: root.pad;
-            width: root.side;
-            height: root.side;
             data: root.ring;
             night: root.asleep;
             tint: NightColors.of(root.night.tint);

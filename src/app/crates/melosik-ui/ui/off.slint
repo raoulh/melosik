@@ -99,6 +99,7 @@ export component OffClock inherits Rectangle {
     }
     // `keyed`: a touch here turns the player on, as anywhere else.
     if root.data.banner: OffBanner {
+        wide: root.width > root.height;
         width: root.width - 2 * Theme.gap;
         title: root.data.banner-title;
         subtitle: root.data.banner-sub;

@@ -7,6 +7,7 @@ compile_error!("melosik relies on catching panics: build it with panic = \"unwin
 
 pub mod about;
 pub mod alarm;
+pub mod amp_log;
 pub mod art;
 pub mod battery;
 pub mod clock;
@@ -22,6 +23,7 @@ pub mod item_menus;
 pub mod keys;
 pub mod knob;
 pub mod logs;
+pub mod metrics;
 pub mod milestones;
 pub mod network;
 pub mod night;
@@ -128,6 +130,7 @@ pub fn blocking_threads(config: &Config) -> usize {
         config.light_sensor.is_some(),
         config.battery.is_some(),
         config.rtc.is_some(),
+        config.audio.status_port.is_some(),
     ];
     devices.iter().filter(|s| **s).count() + 5
 }
@@ -218,8 +221,12 @@ impl<D: Send + 'static, T: Send + 'static> Blocking<D, T> {
         &mut self,
         op: impl FnOnce(&mut D) -> io::Result<T> + Send + 'static,
     ) -> io::Result<T> {
+        let mut late_value = None;
         if let Some(late) = self.pending.take_if(|p| p.is_finished()) {
-            self.device = late.await.ok().map(|(device, _)| device);
+            self.device = late.await.ok().map(|(device, value)| {
+                late_value = Some(value);
+                device
+            });
         }
         if self.pending.is_some() {
             return Err(io::Error::new(
@@ -231,6 +238,8 @@ impl<D: Send + 'static, T: Send + 'static> Blocking<D, T> {
             return Err(io::Error::other("lost after a panic in its driver"));
         };
         let mut task = tokio::task::spawn_blocking(move || {
+            // It may be an open device, whose close waits on its driver.
+            drop(late_value);
             let value = op(&mut device);
             (device, value)
         });

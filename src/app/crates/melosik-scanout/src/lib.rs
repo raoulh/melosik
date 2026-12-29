@@ -5,6 +5,8 @@
 
 use std::collections::VecDeque;
 
+pub mod frames;
+
 /// Oldest screen buffer that is still updated by rectangles; an older one gets a whole copy.
 pub const MAX_AGE: usize = 4;
 

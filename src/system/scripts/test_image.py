@@ -350,12 +350,35 @@ def knob_of(path):
     return knob.get("steps_per_notch"), knob.get("reversed")
 
 
+def status_port_of(path):
+    with open(path, "rb") as f:
+        return tomllib.load(f)["audio"].get("status_port")
+
+
+def markers_of(path):
+    """What the config calls the markers S00data leaves, by key."""
+    with open(path, "rb") as f:
+        paths = tomllib.load(f)["paths"]
+    return {key: paths.get(key) for key in ("data_unavailable", "data_repaired")}
+
+
 def main():
     failures = 0
     # A property of the encoder fitted, which nothing else on the host can tell.
     if knob_of(CONFIG) != (2, True):
         print(f"FAILED: [inputs.knob] of {CONFIG} needs steps_per_notch = 2 and reversed = true")
         failures += 1
+    # Without it the errors of the amp are told nowhere.
+    if status_port_of(CONFIG) != "/dev/melosik-bridge":
+        print(f"FAILED: audio.status_port of {CONFIG} is not the serial port of the bridge")
+        failures += 1
+    # The app is silent about a marker it does not know.
+    with open(os.path.join(BOARD, "rootfs-overlay/etc/init.d/S00data")) as f:
+        s00data = f.read()
+    for key, marker in markers_of(CONFIG).items():
+        if marker != "/run/" + key.replace("_", "-") or f">{marker}\n" not in s00data:
+            print(f"FAILED: paths.{key} of {CONFIG} is {marker}, not a marker S00data writes")
+            failures += 1
     # The response of the speaker filter is tested in the app, on its own copy of the section.
     if eq_of(CONFIG) is None or eq_of(CONFIG) != eq_of(APP_EQ):
         print(f"FAILED: [eq] of {CONFIG} and {APP_EQ} differ: change both")
@@ -979,6 +1002,17 @@ def main():
                sub("etc/udev/rules.d/60-melosik-audio.rules", 'idProduct}=="0001"', 'idProduct}=="0002"'))
         broken("audio-udev-vid", "audio: audio.output names card bridge: its udev rule does not match",
                sub("etc/udev/rules.d/60-melosik-audio.rules", 'idVendor}=="1209"', 'idVendor}=="1d6b"'))
+        port_rules = "etc/udev/rules.d/60-melosik-bridge-port.rules"
+        no_port = "audio: audio.status_port = /dev/melosik-bridge: no udev rule links it to the bridge"
+        broken("audio-no-port-rule", no_port, lambda t: os.remove(os.path.join(t, port_rules)))
+        broken("audio-port-link", no_port, sub(port_rules, '+="melosik-bridge"', '+="bridge"'))
+        broken("audio-port-pid", no_port,
+               sub(port_rules, 'idProduct}=="0001"', 'idProduct}=="0002"'))
+        broken("audio-port-subsystem", no_port,
+               sub(port_rules, 'SUBSYSTEM=="tty"', 'SUBSYSTEM=="usb"'))
+        broken("audio-port-kernel-name",
+               "audio: audio.status_port = /dev/ttyACM0: no udev rule links it to the bridge",
+               sub("etc/melosik/melosik.toml", "/dev/melosik-bridge", "/dev/ttyACM0"))
         broken("audio-no-asound", "audio: /etc/asound.conf missing",
                lambda t: os.remove(os.path.join(t, "etc/asound.conf")))
         broken("audio-asound-no-pcm", "audio: /etc/asound.conf has no defaults.pcm.!card",

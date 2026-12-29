@@ -137,6 +137,7 @@ fn engine_config(audio: &Audio, eq: Option<&Equalizer>) -> EngineConfig {
             .filter(|s| *s > 0)
             .map(|s| Duration::from_secs(s.into())),
         resample: audio.resample == Resample::Auto,
+        output_delay_ms: audio.output_delay_ms,
         eq: equalizer(eq),
         ..EngineConfig::default()
     }
@@ -359,16 +360,19 @@ mod tests {
         assert!(cfg.rates.is_empty());
         assert_eq!(cfg.close_idle, None);
         assert!(cfg.resample);
+        assert_eq!(cfg.output_delay_ms, 0);
         let audio = Audio {
             rates: Some(vec![48_000, 96_000]),
             output_buffer_kb: 64,
             close_idle_s: Some(30),
+            output_delay_ms: 8,
             ..Audio::default()
         };
         let cfg = engine_config(&audio, None);
         assert_eq!(cfg.rates, [48_000, 96_000]);
         assert_eq!(cfg.output_buffer_bytes, 64 * 1024);
         assert_eq!(cfg.close_idle, Some(Duration::from_secs(30)));
+        assert_eq!(cfg.output_delay_ms, 8);
         let zero = Audio {
             close_idle_s: Some(0),
             resample: Resample::Off,

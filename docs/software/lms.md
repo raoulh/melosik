@@ -810,7 +810,8 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   must be heard; 0 is at once. The target is compared as a signed distance: a target behind
   the clock, or more than 10 s ahead (`START_AHEAD_MS`, squeezelite's limit), starts at once,
   so a late command never waits a wrap-around. `STMr` is sent as for an untimed unpause.
-  Melosik writes silence first, as many frames as the target is ahead minus the output delay.
+  Melosik writes silence first, as many frames as the target is ahead minus the output delay and
+  `audio.output_delay_ms`.
 - `strm 'p'` (pause) with `replay_gain` = N ms, N > 0: N ms of silence, then play on. No
   `STMp`, and LMS awaits none. N = 0 is the normal pause, answered with `STMp`. A timed pause
   sent to a paused player resumes it after the silence.
@@ -824,7 +825,8 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   squeezelite: a resume ends a timed pause, a skip ends it too, and two timed pauses in a row
   do not add up.
 - `STAT` elapsed (`elapsed_seconds`, `elapsed_milliseconds`): the frames of the track heard, that is
-  written minus the output delay (`delay_frames` of the output adapter), without the silence written
+  written minus the output delay (`delay_frames` of the output adapter, plus
+  [`audio.output_delay_ms`](audio.md#output-delay)), without the silence written
   for a timed start or pause, and with the skipped frames once the point where they were dropped is
   heard. It never goes back within a track, so a delay that grows does not move it backwards. While
   the frame heard is audio of this track, the time since the last chunk is added, as squeezelite

@@ -11,6 +11,7 @@ pub mod light;
 pub mod notch;
 pub mod quadrature;
 pub mod rtc;
+pub mod status_port;
 
 pub use audio::*;
 pub use backlight::*;
@@ -21,3 +22,4 @@ pub use light::*;
 pub use notch::NotchCounter;
 pub use quadrature::QuadratureDecoder;
 pub use rtc::*;
+pub use status_port::*;

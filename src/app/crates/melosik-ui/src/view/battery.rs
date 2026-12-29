@@ -102,6 +102,7 @@ impl Model {
             data.banner_title = title.into();
             data.banner_sub = sub.into();
             data.banner_opens = false;
+            data.banner_low = true;
             return;
         }
         data.battery = self.battery_line();

@@ -25,6 +25,7 @@ mod server;
 pub(crate) mod settings;
 pub mod sheet;
 mod snooze;
+pub(crate) mod strip;
 mod track_error;
 pub mod transition;
 mod volume;
@@ -170,6 +171,8 @@ pub struct Scene {
     pub art: Option<Art>,
     /// The menu screen over the page.
     pub menu: bool,
+    /// Drawn in the strip form, which no screen of that shape is given by itself.
+    pub strip: bool,
     /// Replaces the title and subtitle of the Now Playing banner, to check longer texts.
     pub now_banner: Option<(&'static str, &'static str)>,
     /// Replaces the title, text and key of a Now Playing without a track.
@@ -225,6 +228,9 @@ impl Scene {
     /// The screens it is drawn on.
     pub fn sizes(&self) -> Vec<(u32, u32)> {
         let wide = |size: &(u32, u32)| layout_for(size.0, size.1) == Layout::Wide;
+        if self.strip {
+            return strip::STRIP_SIZES.to_vec();
+        }
         let every = SIZES.into_iter().chain(WIDE_SIZES);
         match self.midway {
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
@@ -385,6 +391,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         at: T,
         art,
         menu: false,
+        strip: false,
         now_banner: None,
         now_state: None,
         menu_text: None,
@@ -441,6 +448,8 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(formats);
     scenes.extend(pressed);
     scenes.extend(menu::all());
+    let strips = strip::all(&scenes);
+    scenes.extend(strips);
     scenes
 }
 

@@ -9,6 +9,9 @@ const MAX_SCALE: f32 = 3.0;
 /// From 16:10 to 16:9, and a little on both sides: 1366×768 is a hair wider than 16:9. Narrower,
 /// the columns of the wide pages no longer hold their words.
 const WIDE_RATIOS: std::ops::RangeInclusive<f32> = 1.59..=1.8;
+/// Height of the SPEC-strip screen, in units of 0.1 mm: 59.4 mm.
+pub const STRIP_HEIGHT: f32 = 594.0;
+const STRIP_RATIOS: std::ops::RangeInclusive<f32> = 2.8..=3.6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScreenInfo {
@@ -22,6 +25,7 @@ pub enum Layout {
     Square,
     /// The whole window; a page without a wide form is drawn in the centered square.
     Wide,
+    /// The whole window, on its own canvas: see `strip_scale`.
     Strip,
     CenteredSquare,
 }
@@ -50,7 +54,20 @@ pub fn scale_for(screen: ScreenInfo, forced: Option<f32>) -> f32 {
     scale.clamp(MIN_SCALE, MAX_SCALE)
 }
 
-/// The strip layout is not specified yet: a strip screen gets the centered square.
+/// Whether the strip pages can be drawn on this screen.
+pub fn fits_strip(width_px: u32, height_px: u32) -> bool {
+    height_px > 0 && STRIP_RATIOS.contains(&(width_px as f32 / height_px as f32))
+}
+
+/// The strip pages fill the height to the unit: neither a diagonal nor a forced scale can
+/// enlarge their keys.
+pub fn strip_scale(height_px: u32) -> f32 {
+    (height_px as f32 / STRIP_HEIGHT).clamp(MIN_SCALE, MAX_SCALE)
+}
+
+/// A strip screen gets the centered square, though `Layout::Strip` exists: a window has one
+/// scale, and a page in its square needs 720 units of height where a strip page has 594. The two
+/// cannot stand side by side, so the strip is chosen here once every page has its form.
 pub fn layout_for(width_px: u32, height_px: u32) -> Layout {
     if height_px == 0 {
         return Layout::CenteredSquare;
@@ -135,6 +152,8 @@ mod tests {
             (1589, 1000),
             (1801, 1000),
             (1280, 400),
+            (1120, 400),
+            (1440, 400),
             (0, 0),
         ] {
             assert_eq!(layout_for(w, h), Layout::CenteredSquare, "{w}x{h}");
@@ -162,6 +181,34 @@ mod tests {
                 "{w}x{h}"
             );
         }
+    }
+
+    #[test]
+    fn a_strip_goes_from_2_8_to_3_6() {
+        for (w, h) in [(1120, 400), (1280, 400), (1440, 400), (1920, 600)] {
+            assert!(fits_strip(w, h), "{w}x{h}");
+            assert!(!fits_strip(h, w), "{h}x{w}");
+        }
+        for (w, h) in [
+            (1119, 400),
+            (1441, 400),
+            (1280, 720),
+            (720, 720),
+            (1280, 0),
+            (0, 400),
+            (0, 0),
+        ] {
+            assert!(!fits_strip(w, h), "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn a_strip_is_594_units_high() {
+        assert!(close(strip_scale(400), 400.0 / 594.0));
+        assert!(close(strip_scale(594), 1.0));
+        assert!(close(strip_scale(600), 600.0 / 594.0));
+        assert!(close(strip_scale(0), 0.5));
+        assert!(close(strip_scale(4000), 3.0));
     }
 
     #[test]

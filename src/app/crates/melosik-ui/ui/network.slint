@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import {
     Button, CheckIcon, LockIcon, MenuRow, NearArea, NetworkIcon, NetworkMark, PlacedList,
@@ -55,7 +56,7 @@ component Row inherits Rectangle {
         label: root.entry.label;
         strong: true;
         sub: root.entry.sub;
-        label-w: self.width - Theme.row-lbl-x - Theme.nw-lbl-r;
+        label-w: self.width - Form.row-lbl-x - Theme.nw-lbl-r;
         chevron: false;
         inert: root.entry.fixed;
         opacity: root.entry.dimmed ? Theme.al-off : 1;
@@ -125,7 +126,7 @@ export component NetworkPage inherits OverPage {
     bare: root.data.bare || root.data.stage == NetworkStage.asking;
 
     if root.data.bare: Text {
-        x: Theme.row-ic-x;
+        x: Form.row-ic-x;
         y: 0;
         width: root.width - 2 * self.x;
         height: Theme.touch;
@@ -145,10 +146,11 @@ export component NetworkPage inherits OverPage {
             y: 0;
             height: root.data.toast != "" || root.data.other != "" ? Theme.sv-toast-list-h
                 : Theme.set-list-h;
-            viewport-height: root.data.rows.length * Theme.row-pitch;
+            viewport-height: Theme.strip ? root.data.rows.length * Theme.row-strip-pitch
+                : root.data.rows.length * Theme.row-pitch;
             for entry[i] in root.data.rows: Row {
                 x: root.inset;
-                y: i * Theme.row-pitch;
+                y: Theme.strip ? i * Theme.row-strip-pitch : i * Theme.row-pitch;
                 width: root.row-w;
                 entry: entry;
                 changed lit => {
@@ -166,7 +168,7 @@ export component NetworkPage inherits OverPage {
     }
     if root.list && root.data.toast != "": Toast {
         x: Theme.gap;
-        y: Theme.sv-toast-y;
+        y: Form.sv-toast-y;
         width: root.width - 2 * Theme.gap;
         text: root.data.toast;
     }

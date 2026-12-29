@@ -5,6 +5,7 @@ use super::date_time::width;
 use super::delete::finger;
 use super::slide::slide_time;
 use super::*;
+use crate::scale::STRIP_HEIGHT;
 use crate::scenes::date_time::by_hand;
 use melosik_core::{RingSound, Ringing};
 use slint::Rgb8Pixel;
@@ -57,13 +58,16 @@ pub(super) struct Screen {
     pub(super) sink: Rc<Sink>,
     pub(super) model: Rc<RefCell<Model>>,
     size: (u32, u32),
+    /// Units in the height of the window.
+    high: f32,
 }
 
 impl Screen {
     pub(super) fn on(scene: scenes::Scene, size: (u32, u32)) -> Self {
         let ui = offscreen_window().unwrap();
         show_scene(&ui, &scene, size.0, size.1).unwrap();
-        assert!(ui.get_wide(), "{size:?}");
+        let strip = ui.global::<Theme>().get_strip();
+        assert_ne!(ui.get_wide(), strip, "{size:?}");
         // The page of the scene is told as a change once: wired, it would open that page anew
         // and drop the message of a refused key.
         render_capture(&ui, size.0, size.1).unwrap();
@@ -76,6 +80,7 @@ impl Screen {
             sink,
             model,
             size,
+            high: if strip { STRIP_HEIGHT } else { 720.0 },
         };
         screen.rest();
         screen
@@ -86,10 +91,10 @@ impl Screen {
     }
 
     pub(super) fn unit(&self) -> f32 {
-        self.size.1 as f32 / 720.0
+        self.size.1 as f32 / self.high
     }
 
-    /// Width of the window, its height being 720.
+    /// Width of the window, in the same units.
     pub(super) fn width(&self) -> f32 {
         self.size.0 as f32 / self.unit()
     }
@@ -98,7 +103,7 @@ impl Screen {
         (self.width() - 720.0) / 2.0
     }
 
-    /// A tap in the canvas of the wide layout.
+    /// A tap in the canvas of the layout.
     pub(super) fn tap(&self, (x, y): (f32, f32)) {
         tap(&self.ui, x * self.unit(), y * self.unit());
         self.ui.invoke_end_slide();
@@ -890,7 +895,9 @@ fn the_window_changes_shape_and_back() {
         ((720, 720), Layout::Square),
         ((1280, 720), Layout::Wide),
         ((1280, 400), Layout::CenteredSquare),
+        ((1280, 400), Layout::Strip),
         ((800, 480), Layout::Wide),
+        ((1280, 400), Layout::Strip),
         ((1280, 800), Layout::Wide),
         ((720, 720), Layout::Square),
     ];
@@ -971,8 +978,12 @@ fn the_window_changes_shape_and_back() {
                 height_px: h,
                 diagonal_mm: None,
             };
-            let (chosen, _) = set_screen(&turned, screen, None);
-            assert_eq!(chosen, layout, "{name} {w}x{h}");
+            if layout == Layout::Strip {
+                assert!(set_strip(&turned, screen), "{name} {w}x{h}");
+            } else {
+                let (chosen, _) = set_screen(&turned, screen, None);
+                assert_eq!(chosen, layout, "{name} {w}x{h}");
+            }
             assert_eq!(turned.get_wide(), layout == Layout::Wide);
             // The lines of the field are cut to its width by the loop of the app.
             if let Some(keyboard) = &scene.keyboard {
@@ -982,9 +993,11 @@ fn the_window_changes_shape_and_back() {
             }
             plain(&turned, (w, h))
         });
-        for (((w, h), _), shown) in shapes.into_iter().zip(shown) {
+        for (((w, h), layout), shown) in shapes.into_iter().zip(shown) {
             let ui = offscreen_window().unwrap();
-            show_scene(&ui, &scene_named(name), w, h).unwrap();
+            let mut scene = scene_named(name);
+            scene.strip = layout == Layout::Strip;
+            show_scene(&ui, &scene, w, h).unwrap();
             let fresh = plain(&ui, (w, h));
             let off: Vec<_> = (0..fresh.len()).filter(|&i| fresh[i] != shown[i]).collect();
             let lines = (

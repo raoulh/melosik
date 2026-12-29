@@ -853,6 +853,7 @@ impl Model {
         let mut data = ClockData {
             time: self.written(wall.hour, wall.minute),
             date: self.date(wall).into(),
+            player: self.settings.player_name.as_str().into(),
             alarm_key: lang.label(Label::NextAlarm).into(),
             no_alarm: lang.label(Label::NoAlarm).into(),
             play_key: lang.label(Label::Playing).into(),
@@ -867,6 +868,8 @@ impl Model {
                 &next.source
             };
             data.alarm_label = lang.alarm_label(next.day, source).into();
+            data.alarm_day = lang.alarm_label(next.day, "").into();
+            data.alarm_source = source.into();
         }
         if let Some((time, left)) = self.snooze_left(wall) {
             data.snoozed = true;
@@ -920,25 +923,29 @@ impl Model {
     /// The card of the track on the clock.
     pub fn play_view(&self, at: Duration) -> PlayData {
         let lang = self.lang;
-        let (card, label) = if let Some(cause) = self.cut_off(at) {
+        let mut artist = String::new();
+        let (card, title) = if let Some(cause) = self.cut_off(at) {
             (PlayCard::Warn, lang.label(cause).to_owned())
         } else if let Some(track) = self.track() {
             let track = self.transition.texts(track, at);
-            let label = if track.artist.is_empty() {
-                track.title.clone()
-            } else {
-                format!("{} · {}", track.title, track.artist)
-            };
-            (PlayCard::Track, label)
+            artist.clone_from(&track.artist);
+            (PlayCard::Track, track.title.clone())
         } else {
             (
                 PlayCard::Nothing,
                 lang.label(Label::NothingPlaying).to_owned(),
             )
         };
+        let text = if artist.is_empty() {
+            title.clone()
+        } else {
+            format!("{title} · {artist}")
+        };
         PlayData {
             card,
-            text: label.into(),
+            text: text.into(),
+            title: title.into(),
+            artist: artist.into(),
         }
     }
 

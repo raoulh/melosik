@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import { BatteryIcon, BatteryMark } from "battery.slint";
 import {
@@ -150,8 +151,8 @@ component SettingsRow inherits MenuRow {
     in property <bool> wide;
     height: root.wide ? Theme.set-wide-row-h : Theme.set-row-h;
     strong: true;
-    icon-x: root.wide ? Theme.set-wide-ic-x : Theme.row-ic-x;
-    label-x: root.wide ? Theme.set-wide-lbl-x : Theme.row-lbl-x;
+    icon-x: root.wide ? Theme.set-wide-ic-x : Form.row-ic-x;
+    label-x: root.wide ? Theme.set-wide-lbl-x : Form.row-lbl-x;
     label-w: root.width - root.label-x - (root.wide ? Theme.set-wide-lbl-r : Theme.row-lbl-r);
 }
 
@@ -353,7 +354,7 @@ export component SettingsPage inherits OverPage {
         }
     }
     ScrollMark {
-        x: Theme.mark-x + root.extra;
+        x: Theme.strip ? parent.width - Theme.mark-strip-r : Theme.mark-x + root.extra;
         y: list.y;
         height: list.height;
         content: list.viewport-height;
@@ -389,7 +390,7 @@ export component LanguagePage inherits OverPage {
     RadioRow {
         x: root.inset;
         width: root.row-w;
-        y: Theme.row-top + Theme.row-pitch;
+        y: Theme.row-top + Form.row-pitch;
         label: root.data.french;
         on: root.data.selected == 1;
         clicked => {

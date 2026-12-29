@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import {
     Banner, DotsIcon, DragWatch, GripIcon, Header, HeaderLeft, HeaderRight, HoldTap, PlacedList, PlayIcon,
@@ -55,20 +56,20 @@ component SkeletonQueueRow inherits Rectangle {
     in property <int> step;
     property <length> line-top: (root.height - 2 * Theme.lh-body) / 2;
     Skeleton {
-        x: Theme.row-ic-x;
+        x: Form.row-cover-x;
         y: Theme.br-cover-y;
         width: Theme.br-cover;
         height: Theme.br-cover;
         border-radius: Theme.cover-radius;
     }
     Skeleton {
-        x: Theme.br-lbl-x;
+        x: Form.br-lbl-x;
         y: root.line-top + (Theme.lh-body - self.height) / 2;
         width: Theme.br-sk1-w - mod(root.step, 6) * Theme.br-sk1-step;
         height: Theme.br-sk1-h;
     }
     Skeleton {
-        x: Theme.br-lbl-x;
+        x: Form.br-lbl-x;
         y: root.line-top + Theme.lh-body + (Theme.lh-body - self.height) / 2;
         width: Theme.br-sk2-w - mod(root.step, 6) * Theme.br-sk2-step;
         height: Theme.br-sk2-h;
@@ -131,7 +132,7 @@ component QueueRowView inherits HoldTap {
     callback menu;
     property <bool> keyed: root.data.menu && !root.moving;
     // The same for every row when wide: a title keeps its length when its row starts to play.
-    property <length> label-w: root.wide ? root.width - Theme.br-lbl-x - Theme.qu-wide-lbl-r
+    property <length> label-w: root.wide ? root.width - Form.br-lbl-x - Theme.qu-wide-lbl-r
         : root.keyed
         ? (root.data.current ? Theme.qu-lbl-menu-w : Theme.dots-lbl-w)
         : root.moving || root.data.current ? Theme.qu-lbl-cur-w : Theme.br-lbl-w;
@@ -155,7 +156,7 @@ component QueueRowView inherits HoldTap {
         step: root.index;
     }
     if root.data.loaded: Thumb {
-        x: Theme.row-ic-x;
+        x: Form.row-cover-x;
         y: Theme.br-cover-y;
         width: Theme.br-cover;
         height: Theme.br-cover;
@@ -164,7 +165,7 @@ component QueueRowView inherits HoldTap {
         opacity: root.data.available ? 1 : Theme.chev-opacity;
     }
     if root.data.loaded: Text {
-        x: Theme.br-lbl-x;
+        x: Form.br-lbl-x;
         y: (root.height - 2 * Theme.lh-body) / 2;
         width: root.label-w;
         height: Theme.lh-body;
@@ -175,7 +176,7 @@ component QueueRowView inherits HoldTap {
         vertical-alignment: center;
     }
     if root.data.loaded: Text {
-        x: Theme.br-lbl-x;
+        x: Form.br-lbl-x;
         y: root.height / 2;
         width: root.label-w;
         height: Theme.lh-body;
@@ -509,7 +510,7 @@ export component QueuePage inherits Rectangle {
         height: root.height - Theme.row-top;
         // The rows below the third leave their place to the spinner.
         for i in root.data.slow && !root.data.banner ? 3 : 6: SkeletonQueueRow {
-            y: i * Theme.row-pitch;
+            y: i * Form.row-pitch;
             height: Theme.row-h;
             step: i;
         }
@@ -541,7 +542,7 @@ export component QueuePage inherits Rectangle {
     if root.data.banner: Banner {
         x: Theme.gap;
         width: root.width - 2 * Theme.gap;
-        y: Theme.ovl-y;
+        y: Form.ovl-y;
         height: Theme.err-h;
         icon-y: Theme.err-icon-y;
         text-y: Theme.err-text-y;
@@ -551,7 +552,7 @@ export component QueuePage inherits Rectangle {
     }
     if root.data.banner && root.swipe.shown > 0: Tap {
         inert: true;
-        y: Theme.ovl-y;
+        y: Form.ovl-y;
         height: Theme.err-h;
         clicked => {
             root.elsewhere();

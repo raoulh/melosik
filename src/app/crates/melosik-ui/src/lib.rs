@@ -89,7 +89,7 @@ pub fn new_window() -> Result<AppWindow, slint::PlatformError> {
 
 pub use nav::Navigator;
 pub use render::{Capture, CaptureError, offscreen_window, render_capture};
-pub use scale::{Layout, ScreenInfo, layout_for, scale_for};
+pub use scale::{Layout, ScreenInfo, fits_strip, layout_for, scale_for, strip_scale};
 pub use text::Lang;
 pub use view::{Model, TransportKey, VOLUME_STEP, WallClock};
 
@@ -97,9 +97,23 @@ pub use view::{Model, TransportKey, VOLUME_STEP, WallClock};
 pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (Layout, f32) {
     let scale = scale_for(screen, forced);
     let layout = layout_for(screen.width_px, screen.height_px);
+    ui.global::<Theme>().set_strip(false);
     ui.global::<Theme>().set_scale(scale);
     ui.set_wide(layout == Layout::Wide);
     (layout, scale)
+}
+
+/// Draws the strip pages, that `layout_for` never chooses: a page without a strip form is cut.
+/// False, and nothing changed, on a screen of another shape.
+pub fn set_strip(ui: &AppWindow, screen: ScreenInfo) -> bool {
+    let fits = fits_strip(screen.width_px, screen.height_px);
+    if fits {
+        ui.global::<Theme>().set_strip(true);
+        ui.global::<Theme>()
+            .set_scale(strip_scale(screen.height_px));
+        ui.set_wide(false);
+    }
+    fits
 }
 
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
@@ -1164,7 +1178,11 @@ pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
         } else {
             theme.get_pl_cover()
         }),
-        card: px(theme.get_card_cover()),
+        card: px(if theme.get_strip() {
+            theme.get_cs_cover()
+        } else {
+            theme.get_card_cover()
+        }),
         tile: px(theme.get_mn_cover()),
         viewport: scale::viewport_side(width, height),
     }
@@ -1254,7 +1272,9 @@ pub fn show_scene(
         height_px: height,
         diagonal_mm: None,
     };
-    set_screen(ui, screen, None);
+    if !(scene.strip && set_strip(ui, screen)) {
+        set_screen(ui, screen, None);
+    }
     // The bars of the waveform and the ends of the lists follow the size of the window.
     ui.window()
         .set_size(slint::PhysicalSize::new(width, height));
@@ -1515,6 +1535,7 @@ mod tests {
     mod slide;
     mod snooze;
     mod spinner;
+    mod strip;
     mod track_error;
     mod volume;
     mod wheel;
@@ -1606,7 +1627,9 @@ mod tests {
             let night =
                 !ui.get_ringing() && (ui.get_asleep() || ui.get_page() == Page::NightPreview);
             let least = (side * side / if night { 100 } else { 4 }) as usize;
-            let beside = if ui.get_wide() {
+            let beside = if scene.strip {
+                None
+            } else if ui.get_wide() {
                 beside_the_question(&ui)
             } else {
                 Some(0)

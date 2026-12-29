@@ -5,6 +5,7 @@ import { PlayCard } from "clock.slint";
 import {
     AlarmIcon,
     Barrier,
+    ClockIcon,
     FolderIcon,
     GearIcon,
     Header,
@@ -48,9 +49,10 @@ export struct MenuNow {
 component MenuTile inherits Tap {
     in property <string> name;
     in property <bool> wide;
+    in property <bool> current;
     width: Theme.mn-tile-w;
-    background: Theme.mn-tile;
-    border-radius: Theme.mn-radius;
+    background: root.current ? Theme.mn-current : Theme.mn-tile;
+    border-radius: Theme.strip ? Theme.mn-strip-radius : Theme.mn-radius;
     press-fill: Theme.mn-pressed;
     accessible-role: button;
     accessible-label: root.name;
@@ -122,8 +124,8 @@ component TileName inherits Rectangle {
     in property <string> text;
     in property <TextHorizontalAlignment> align;
     in property <bool> large;
-    in property <length> line: Theme.mn-lh-name;
-    in property <float> line-factor: Theme.mn-lhf-name;
+    in property <length> line: Theme.strip ? Theme.mn-strip-lh-name : Theme.mn-lh-name;
+    in property <float> line-factor: Theme.strip ? Theme.mn-strip-lhf-name : Theme.mn-lhf-name;
     height: label.preferred-height > root.line * 1.5 ? 2 * root.line : root.line;
     label := TileText {
         width: parent.width;
@@ -137,6 +139,9 @@ component TileName inherits Rectangle {
         states [
             large when root.large: {
                 font-size: Theme.fs-mn-wide-title;
+            }
+            strip when Theme.strip: {
+                font-size: Theme.fs-mn-strip-name;
             }
         ]
     }
@@ -195,10 +200,10 @@ component NowTile inherits MenuTile {
     in property <MenuNow> data;
     in property <image> cover;
     in property <bool> has-cover;
-    height: root.wide ? Theme.mn-wide-top-h : Theme.mn-now-h;
+    height: root.wide ? Theme.mn-wide-top-h : Theme.strip ? Theme.mn-strip-h : Theme.mn-now-h;
     if !root.wide: VerticalLayout {
         alignment: center;
-        spacing: Theme.mn-now-gap;
+        spacing: Theme.strip ? Theme.mn-strip-now-gap : Theme.mn-now-gap;
         padding-left: Theme.mn-pad;
         padding-right: Theme.mn-pad;
         HorizontalLayout {
@@ -271,14 +276,15 @@ component KeyTile inherits MenuTile {
     in property <string> sub;
     // Two texts on two lines each leave no room for the gaps.
     property <length> texts-h: label.height + under.lines-h;
+    property <length> usual-gap: Theme.strip ? Theme.mn-strip-icon-gap : Theme.mn-wide-icon-gap;
     property <length> gap: !root.wide
-        || icon.height + root.texts-h + 2 * Theme.mn-wide-icon-gap > root.height
-        ? 0 : Theme.mn-wide-icon-gap;
-    height: root.wide ? Theme.mn-wide-key-h : Theme.mn-key-h;
+        || icon.height + root.texts-h + 2 * root.usual-gap > root.height
+        ? 0 : root.usual-gap;
+    height: Theme.strip ? Theme.mn-strip-h : root.wide ? Theme.mn-wide-key-h : Theme.mn-key-h;
     icon := Rectangle {
         x: root.wide ? (parent.width - self.width) / 2 : Theme.mn-pad;
         y: (parent.height - (root.wide ? texts.preferred-height : self.height)) / 2;
-        width: root.wide ? Theme.mn-wide-icon : Theme.mn-icon;
+        width: Theme.strip ? Theme.mn-strip-icon : root.wide ? Theme.mn-wide-icon : Theme.mn-icon;
         height: self.width;
         @children
     }
@@ -292,12 +298,12 @@ component KeyTile inherits MenuTile {
         label := TileName {
             text: root.name;
             align: root.wide ? TextHorizontalAlignment.center : TextHorizontalAlignment.start;
-            line: root.wide ? Theme.mn-wide-lh-name : Theme.mn-lh-name;
-            line-factor: root.wide ? Theme.mn-wide-lhf-name : Theme.mn-lhf-name;
+            line: Theme.strip ? Theme.mn-strip-lh-name : root.wide ? Theme.mn-wide-lh-name : Theme.mn-lh-name;
+            line-factor: Theme.strip ? Theme.mn-strip-lhf-name : root.wide ? Theme.mn-wide-lhf-name : Theme.mn-lhf-name;
         }
         under := TileSub {
             text: root.sub;
-            gap: root.gap;
+            gap: Theme.strip ? Theme.mn-clock-gap : root.gap;
             align: root.wide ? TextHorizontalAlignment.center : TextHorizontalAlignment.start;
         }
     }
@@ -317,12 +323,19 @@ export component MenuScreen inherits Rectangle {
     in property <bool> has-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
+    // The page the menu covers.
+    in property <Page> page;
     callback close;
     callback turn-off;
     callback choose(Page);
-    property <bool> wide: self.width > self.height;
+    property <bool> wide: !Theme.strip && self.width > self.height;
     property <length> half-w: (self.width - 2 * Theme.gap - Theme.mn-wide-gap) / 2;
     property <length> quarter-w: (self.width - 2 * Theme.gap - 3 * Theme.mn-wide-gap) / 4;
+    // On a strip the six tiles are in one row.
+    property <length> sixth-w: (self.width - 7 * Theme.mn-wide-gap) / 6;
+    pure function sixth-x(rank: int) -> length {
+        Theme.mn-wide-gap + rank * (root.sixth-w + Theme.mn-wide-gap)
+    }
     property <bool> of-track: root.card == PlayCard.track;
     background: root.of-track ? Theme.base : Theme.mn-plain;
     clip: true;
@@ -341,6 +354,8 @@ export component MenuScreen inherits Rectangle {
         title: root.data.title;
         left-button: HeaderLeft.power;
         left-label: root.data.turn-off;
+        left-wide: Theme.strip;
+        centered: true;
         left-clicked => {
             root.turn-off();
         }
@@ -349,7 +364,19 @@ export component MenuScreen inherits Rectangle {
             root.close();
         }
     }
-    ClockTile {
+    if Theme.strip: KeyTile {
+        wide: true;
+        x: root.sixth-x(0);
+        y: Theme.mn-strip-top;
+        width: root.sixth-w;
+        current: root.page == Page.clock;
+        name: root.data.clock;
+        clicked => {
+            root.choose(Page.clock);
+        }
+        ClockIcon { }
+    }
+    if !Theme.strip: ClockTile {
         wide: root.wide;
         x: root.wide ? Theme.gap : Theme.mn-left;
         y: Theme.mn-top;
@@ -362,9 +389,11 @@ export component MenuScreen inherits Rectangle {
     }
     NowTile {
         wide: root.wide;
-        x: root.wide ? Theme.gap + root.half-w + Theme.mn-wide-gap : Theme.mn-right;
-        y: Theme.mn-top;
-        width: root.wide ? root.half-w : Theme.mn-tile-w;
+        x: Theme.strip ? root.sixth-x(1)
+            : root.wide ? Theme.gap + root.half-w + Theme.mn-wide-gap : Theme.mn-right;
+        y: Theme.strip ? Theme.mn-strip-top : Theme.mn-top;
+        width: Theme.strip ? root.sixth-w : root.wide ? root.half-w : Theme.mn-tile-w;
+        current: Theme.strip && root.page == Page.now-playing;
         name: root.data.now;
         card: root.card;
         data: root.now;
@@ -375,10 +404,12 @@ export component MenuScreen inherits Rectangle {
         }
     }
     KeyTile {
-        wide: root.wide;
-        x: root.wide ? Theme.gap : Theme.mn-left;
-        y: root.wide ? Theme.mn-wide-keys-y : Theme.mn-keys-y;
-        width: root.wide ? root.quarter-w : Theme.mn-tile-w;
+        wide: root.wide || Theme.strip;
+        x: Theme.strip ? root.sixth-x(2)
+            : root.wide ? Theme.gap : Theme.mn-left;
+        y: Theme.strip ? Theme.mn-strip-top : root.wide ? Theme.mn-wide-keys-y : Theme.mn-keys-y;
+        width: Theme.strip ? root.sixth-w : root.wide ? root.quarter-w : Theme.mn-tile-w;
+        current: Theme.strip && root.page == Page.queue;
         name: root.data.queue;
         sub: root.queue-sub;
         clicked => {
@@ -387,10 +418,12 @@ export component MenuScreen inherits Rectangle {
         QueueIcon { }
     }
     KeyTile {
-        wide: root.wide;
-        x: root.wide ? Theme.gap + (root.quarter-w + Theme.mn-wide-gap) : Theme.mn-right;
-        y: root.wide ? Theme.mn-wide-keys-y : Theme.mn-keys-y;
-        width: root.wide ? root.quarter-w : Theme.mn-tile-w;
+        wide: root.wide || Theme.strip;
+        x: Theme.strip ? root.sixth-x(3)
+            : root.wide ? Theme.gap + (root.quarter-w + Theme.mn-wide-gap) : Theme.mn-right;
+        y: Theme.strip ? Theme.mn-strip-top : root.wide ? Theme.mn-wide-keys-y : Theme.mn-keys-y;
+        width: Theme.strip ? root.sixth-w : root.wide ? root.quarter-w : Theme.mn-tile-w;
+        current: Theme.strip && root.page == Page.browse;
         name: root.data.browse;
         clicked => {
             root.choose(Page.browse);
@@ -398,10 +431,12 @@ export component MenuScreen inherits Rectangle {
         FolderIcon { }
     }
     KeyTile {
-        wide: root.wide;
-        x: root.wide ? Theme.gap + 2 * (root.quarter-w + Theme.mn-wide-gap) : Theme.mn-left;
-        y: root.wide ? Theme.mn-wide-keys-y : Theme.mn-keys-y2;
-        width: root.wide ? root.quarter-w : Theme.mn-tile-w;
+        wide: root.wide || Theme.strip;
+        x: Theme.strip ? root.sixth-x(4)
+            : root.wide ? Theme.gap + 2 * (root.quarter-w + Theme.mn-wide-gap) : Theme.mn-left;
+        y: Theme.strip ? Theme.mn-strip-top : root.wide ? Theme.mn-wide-keys-y : Theme.mn-keys-y2;
+        width: Theme.strip ? root.sixth-w : root.wide ? root.quarter-w : Theme.mn-tile-w;
+        current: Theme.strip && root.page == Page.alarms;
         name: root.data.alarms;
         sub: root.alarms-sub;
         clicked => {
@@ -410,10 +445,12 @@ export component MenuScreen inherits Rectangle {
         AlarmIcon { }
     }
     KeyTile {
-        wide: root.wide;
-        x: root.wide ? Theme.gap + 3 * (root.quarter-w + Theme.mn-wide-gap) : Theme.mn-right;
-        y: root.wide ? Theme.mn-wide-keys-y : Theme.mn-keys-y2;
-        width: root.wide ? root.quarter-w : Theme.mn-tile-w;
+        wide: root.wide || Theme.strip;
+        x: Theme.strip ? root.sixth-x(5)
+            : root.wide ? Theme.gap + 3 * (root.quarter-w + Theme.mn-wide-gap) : Theme.mn-right;
+        y: Theme.strip ? Theme.mn-strip-top : root.wide ? Theme.mn-wide-keys-y : Theme.mn-keys-y2;
+        width: Theme.strip ? root.sixth-w : root.wide ? root.quarter-w : Theme.mn-tile-w;
+        current: Theme.strip && root.page == Page.settings;
         name: root.data.settings;
         clicked => {
             root.choose(Page.settings);

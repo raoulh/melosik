@@ -5,6 +5,8 @@ use super::press::{SEEN, move_to, rest_again, shown_at};
 use super::wide::WIDE;
 use super::*;
 use crate::hold::wire_hold;
+use crate::scale::STRIP_HEIGHT;
+use crate::scenes::strip::STRIP_SIZES;
 use melosik_core::{RingSound, Ringing, SnoozeEnd, UiUpdate};
 use render::Partial;
 use slint::Rgb8Pixel;
@@ -35,6 +37,7 @@ struct Finger {
     sink: Rc<Sink>,
     now: Rc<Cell<Duration>>,
     size: (u32, u32),
+    unit: f32,
 }
 
 impl Finger {
@@ -44,6 +47,7 @@ impl Finger {
 
     fn at_size(name: &str, size: (u32, u32)) -> Self {
         let (ui, screen) = shown_at(name, size);
+        let strip = ui.global::<Theme>().get_strip();
         let now = Rc::new(Cell::new(Duration::from_secs(1)));
         let clock = now.clone();
         wire_hold(&ui, Rc::new(move || clock.get()));
@@ -57,6 +61,7 @@ impl Finger {
             sink,
             now,
             size,
+            unit: size.1 as f32 / if strip { STRIP_HEIGHT } else { 720.0 },
         }
     }
 
@@ -68,10 +73,9 @@ impl Finger {
         }
     }
 
-    /// The pixel of a point of a screen 720 high.
+    /// The pixel of a point of the canvas.
     fn px(&self, (x, y): (f32, f32)) -> (f32, f32) {
-        let unit = self.size.1 as f32 / 720.0;
-        (x * unit, y * unit)
+        (x * self.unit, y * self.unit)
     }
 
     fn press(&mut self, at: (f32, f32)) {
@@ -333,6 +337,48 @@ fn a_wide_block_stops_when_held_a_second_anywhere_on_it() {
     }
 }
 
+/// On a strip the block is on the right of the time, lifted by the banner of a low battery; the
+/// key a night clock shows is at the same place.
+#[test]
+fn a_strip_block_stops_when_held_a_second_anywhere_on_it() {
+    const HIGH: f32 = 240.0;
+    for (name, top) in [
+        ("strip-clock-snooze", 306.0),
+        ("strip-clock-snooze-network", 306.0),
+        ("strip-clock-snooze-no-server", 306.0),
+        ("strip-battery-clock-low-snooze-fr", 250.0),
+    ] {
+        for size in STRIP_SIZES {
+            let width = STRIP_HEIGHT * size.0 as f32 / size.1 as f32;
+            let (left, right) = (width - 801.0, width - 48.0);
+            for x in [left + 4.0, right - 4.0] {
+                for y in [top + 4.0, top + HIGH - 4.0] {
+                    let mut finger = Finger::at_size(name, size);
+                    finger.press((x, y));
+                    finger.wait(HOLD - LATE);
+                    assert_eq!(finger.stops(), 0, "{name} {size:?} {x} {y}: too early");
+                    finger.wait(2 * LATE);
+                    assert_eq!(finger.stops(), 1, "{name} {size:?} {x} {y}");
+                    finger.release((x, y));
+                    assert_eq!(finger.stops(), 1, "{name} {size:?} {x} {y}: once");
+                }
+            }
+            for at in [
+                (left - 6.0, top + HIGH / 2.0),
+                (right + 6.0, top + HIGH / 2.0),
+                (left + HIGH, top - 6.0),
+                (left + HIGH, top + HIGH + 6.0),
+            ] {
+                let mut finger = Finger::at_size(name, size);
+                finger.press(at);
+                finger.wait(2 * HOLD);
+                finger.release(at);
+                assert_eq!(finger.stops(), 0, "{name} {size:?} {at:?}: beside");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_wide_block_released_early_or_left_stops_nothing() {
     for size in WIDE {
@@ -450,6 +496,40 @@ fn a_first_touch_at_night_shows_the_stop_key_and_wakes_nothing() {
             assert_eq!(finger.sink.touches.get(), 0, "{name}: still the night");
             assert!(!finger.key_is_shown(), "{name}: back to rest");
         }
+    }
+}
+
+/// A box as wide as its zone but without its own `x` is centred: the time went under the key.
+#[test]
+fn the_night_key_of_a_strip_stands_beside_the_time_and_stops_from_end_to_end() {
+    for size in STRIP_SIZES {
+        let left = STRIP_HEIGHT * size.0 as f32 / size.1 as f32 - 801.0;
+        for x in [left + 4.0, left + 749.0] {
+            for y in [310.0, 542.0] {
+                let mut finger = Finger::at_size("strip-night-snooze", size);
+                finger.tap((x, y));
+                assert_eq!(finger.stops(), 0, "{size:?} {x} {y}: the first touch");
+                finger.tap((x, y));
+                assert_eq!(finger.stops(), 1, "{size:?} {x} {y}");
+                assert_eq!(finger.sink.touches.get(), 0, "{size:?}: the night stays");
+            }
+        }
+
+        let mut finger = Finger::at_size("strip-night-snooze", size);
+        finger.tap((60.0, 300.0));
+        let shot = &finger.screen.pixels;
+        let edge = (left * finger.unit) as usize;
+        let drawn = |rows: [f32; 2], columns: std::ops::Range<usize>| {
+            let [top, end] = rows.map(|y| (y * finger.unit) as usize);
+            shot.chunks(size.0 as usize)
+                .take(end)
+                .skip(top)
+                .any(|line| line[columns.clone()].iter().any(|p| *p != shot[0]))
+        };
+        assert!(drawn([120.0, 360.0], 0..edge - 8), "{size:?}: no time");
+        let above = edge - 8..size.0 as usize;
+        assert!(!drawn([120.0, 300.0], above), "{size:?}: over the key");
+        assert!(!drawn([304.0, 548.0], edge - 8..edge - 1), "{size:?}");
     }
 }
 

@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import { BatteryCorner, BatteryLook, BatteryMark } from "battery.slint";
 import { ModeData, ModesPill, PillData } from "modes.slint";
@@ -404,7 +405,7 @@ export component NowPlayingPage inherits Rectangle {
     if root.data.error-shown: Banner {
         x: Theme.gap;
         width: root.width - 2 * Theme.gap;
-        y: Theme.ovl-y;
+        y: Form.ovl-y;
         height: Theme.err-h;
         icon-y: Theme.err-icon-y;
         text-y: Theme.err-text-y;

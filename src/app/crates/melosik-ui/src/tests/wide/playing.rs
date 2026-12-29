@@ -262,6 +262,7 @@ fn a_tap_on_the_bar_of_the_square_seeks_only_in_the_track_it_was_pressed_on() {
             sink,
             model,
             size,
+            high: 720.0,
         };
         assert!(!screen.ui.get_wide());
         let at = (360.0, WAVE_Y);

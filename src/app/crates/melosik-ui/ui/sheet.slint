@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import {
     Banner, Barrier, ChevronIcon, CheckLineIcon, ClockIcon, CloseIcon, DiscIcon, DotsIcon, FolderIcon,
@@ -119,7 +120,7 @@ component EntryRow inherits Tap {
         ]
     }
     if root.choice.opens: ChevronIcon {
-        x: root.width - Theme.row-chev-r - self.width;
+        x: root.width - Form.row-chev-r - self.width;
         y: (root.height - self.height) / 2;
         width: Theme.ic-s;
         height: Theme.ic-s;
@@ -367,9 +368,9 @@ export component Sheet inherits Rectangle {
 export component Toast inherits Rectangle {
     in property <ToastData> data;
     x: Theme.gap;
-    property <length> usual-y: root.data.error ? Theme.ovl-y : Theme.sh-done-y;
+    property <length> usual-y: root.data.error ? Form.ovl-y : Form.sh-done-y;
     y: root.data.above ? Theme.mo-banner-y : root.usual-y;
-    height: root.data.error ? Theme.err-h : Theme.sh-done-h;
+    height: root.data.error ? Theme.err-h : Form.sh-done-h;
     if root.data.error: Banner {
         icon-y: Theme.err-icon-y;
         text-y: Theme.err-text-y;

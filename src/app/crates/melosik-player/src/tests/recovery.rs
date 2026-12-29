@@ -7,8 +7,12 @@ fn count(ev: &[PlayerEvent], want: &PlayerEvent) -> usize {
     ev.iter().filter(|e| *e == want).count()
 }
 
-fn is_output_error(e: &PlayerEvent) -> bool {
-    matches!(e, PlayerEvent::OutputError(_))
+fn is_lost(e: &PlayerEvent) -> bool {
+    matches!(e, PlayerEvent::OutputLost(_))
+}
+
+fn is_refused(e: &PlayerEvent) -> bool {
+    matches!(e, PlayerEvent::OutputRefused(_))
 }
 
 #[test]
@@ -93,10 +97,10 @@ fn the_audio_thread_takes_commands_while_the_stream_stalls() {
     done.recv_timeout(Duration::from_secs(10)).unwrap();
 }
 
-fn output_error(ev: &[PlayerEvent]) -> &str {
+fn refusal(ev: &[PlayerEvent]) -> &str {
     ev.iter()
         .find_map(|e| match e {
-            PlayerEvent::OutputError(m) => Some(m.as_str()),
+            PlayerEvent::OutputRefused(m) => Some(m.as_str()),
             _ => None,
         })
         .unwrap()
@@ -112,8 +116,8 @@ fn an_output_that_opens_with_another_format_drops_the_track() {
         });
     });
     r.stream(start(raw_le(), true), RAW, false);
-    let ev = r.until_match(is_output_error);
-    assert!(output_error(&ev).contains("in audio.rates"), "{ev:?}");
+    let ev = r.until_match(is_refused);
+    assert!(refusal(&ev).contains("in audio.rates"), "{ev:?}");
     assert!(!ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
     for _ in 0..20 {
         assert_eq!(r.engine.step(), Step::Idle(Duration::from_millis(500)));
@@ -138,12 +142,12 @@ fn a_format_refused_with_rates_listed_does_not_point_to_them() {
         });
     });
     r.stream(start(raw_le(), true), RAW, false);
-    let ev = r.until_match(is_output_error);
-    assert!(!output_error(&ev).contains("audio.rates"), "{ev:?}");
+    let ev = r.until_match(is_refused);
+    assert!(!refusal(&ev).contains("audio.rates"), "{ev:?}");
 }
 
 #[test]
-fn a_short_write_is_an_output_error() {
+fn the_rest_of_a_short_write_is_played_once_the_output_reopens() {
     let mut out = MemoryOutput::new();
     out.max_frames = Some(100);
     let cfg = EngineConfig {
@@ -154,13 +158,10 @@ fn a_short_write_is_an_output_error() {
     r.stream(start(raw_le(), true), RAW, false);
     let ev = r.until(&PlayerEvent::PlaybackEnded);
     // Reported once, not for every chunk of the failing device.
-    assert_eq!(
-        ev.iter().filter(|e| is_output_error(e)).count(),
-        1,
-        "{ev:?}"
-    );
-    let chunks = (RAW.len() / 4).div_ceil(1024);
-    assert_eq!(r.out.with(|o| o.opens), chunks);
+    assert_eq!(ev.iter().filter(|e| is_lost(e)).count(), 1, "{ev:?}");
+    assert_eq!(count(&ev, &PlayerEvent::OutputBack), 1, "{ev:?}");
+    assert_eq!(r.out.samples(), pcm::s16le(RAW));
+    assert_eq!(r.out.with(|o| o.opens), (RAW.len() / 4).div_ceil(100));
 }
 
 #[test]
@@ -180,9 +181,10 @@ fn a_failed_write_reopens_the_output_and_plays_on() {
     r.out.with(|o| o.failing_writes = 1);
     r.stream(start(raw_le(), true), RAW, false);
     let ev = r.until(&PlayerEvent::PlaybackEnded);
-    assert_eq!(ev.iter().filter(|e| is_output_error(e)).count(), 1);
+    assert_eq!(ev.iter().filter(|e| is_lost(e)).count(), 1);
+    assert_eq!(count(&ev, &PlayerEvent::OutputBack), 1);
     assert_eq!(count(&ev, &PlayerEvent::TrackStarted), 1);
-    assert_eq!(r.out.samples(), pcm::s16le(RAW)[2048..]);
+    assert_eq!(r.out.samples(), pcm::s16le(RAW));
     assert_eq!(r.out.with(|o| (o.opens, o.closes)), (2, 1));
     // A reopened mixer may come back at its default level.
     assert_eq!(r.out.with(|o| o.volumes.clone()), [half; 3]);
@@ -197,7 +199,7 @@ fn a_failing_output_is_reopened_after_a_backoff() {
     let mut r = rig(cfg, MemoryOutput::new());
     r.out.with(|o| o.failing_writes = 1);
     r.stream(start(raw_le(), true), RAW, false);
-    r.until_match(is_output_error);
+    r.until_match(is_lost);
     for _ in 0..10 {
         r.engine.step();
     }
@@ -218,7 +220,7 @@ fn a_dead_output_sleeps_until_its_reopen() {
     let mut r = rig(cfg, MemoryOutput::new());
     r.out.with(|o| o.failing_writes = 1);
     r.stream(start(raw_le(), true), RAW, false);
-    r.until_match(is_output_error);
+    r.until_match(is_lost);
     // The rest of the stream is decoded first, without waiting.
     let wait = (0..100)
         .map(|_| r.engine.step())
@@ -232,7 +234,7 @@ fn a_dead_output_sleeps_until_its_reopen() {
 }
 
 #[test]
-fn a_new_stream_waits_for_the_backoff_before_opening() {
+fn a_new_stream_after_a_flush_opens_without_waiting_for_the_backoff() {
     let cfg = EngineConfig {
         reopen_ms: 60_000,
         ..EngineConfig::default()
@@ -240,18 +242,16 @@ fn a_new_stream_waits_for_the_backoff_before_opening() {
     let mut r = rig(cfg, MemoryOutput::new());
     r.out.with(|o| o.failing_writes = 1);
     r.stream(start(raw_le(), true), RAW, false);
-    r.until_match(is_output_error);
+    r.until_match(is_lost);
     r.cmd(PlayerCommand::Flush);
     let mono = StreamFormat::Pcm(PcmParams {
         channels: Some(1),
         ..PcmParams::default()
     });
     r.stream(start(mono, true), RAW, false);
-    for _ in 0..200 {
-        r.engine.step();
-    }
-    assert_eq!(r.out.with(|o| o.opens), 1);
-    assert!(r.out.samples().is_empty());
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.with(|o| o.opens), 2);
+    assert_eq!(r.out.samples(), pcm::s16le(RAW));
 }
 
 #[test]
@@ -263,7 +263,7 @@ fn a_reopen_with_another_format_drops_the_track() {
     let mut r = rig(cfg, MemoryOutput::new());
     r.out.with(|o| o.failing_writes = 1);
     r.stream(start(raw_le(), true), RAW, false);
-    let mut ev = r.until_match(is_output_error);
+    let mut ev = r.until_match(is_lost);
     r.out.with(|o| {
         o.negotiate = Some(OutputFormat {
             rate: 48_000,
@@ -274,11 +274,10 @@ fn a_reopen_with_another_format_drops_the_track() {
         r.engine.step();
     }
     ev.extend(r.events.try_iter());
-    assert_eq!(
-        ev.iter().filter(|e| is_output_error(e)).count(),
-        2,
-        "{ev:?}"
-    );
+    // The device answers again: the two failures are not the same one.
+    assert_eq!(ev.iter().filter(|e| is_lost(e)).count(), 1, "{ev:?}");
+    assert_eq!(count(&ev, &PlayerEvent::OutputBack), 1, "{ev:?}");
+    assert_eq!(ev.iter().filter(|e| is_refused(e)).count(), 1, "{ev:?}");
     assert!(!ev.contains(&PlayerEvent::PlaybackEnded), "{ev:?}");
     assert_eq!(r.out.with(|o| (o.opens, o.closes)), (2, 2));
     assert_eq!(r.engine.step(), Step::Idle(Duration::from_millis(500)));

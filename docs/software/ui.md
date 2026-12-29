@@ -2304,6 +2304,19 @@ the music stops, if it stops at all. The model keeps it, and what played when it
 - The timer that turns an idle screen off does not know the banner. The model keeps the error
   behind the off view, which draws none of it.
 
+The same banner says that the sound output is missing: "Sound output not found" / « Sortie son
+introuvable », without a second line. `UiUpdate::OutputMissing` sets it and takes it away.
+
+- It shows when a track has waited 10 s for the output, in a sync group too, and at once when Play is
+  asked while the output is known to be missing
+  ([audio.md](audio.md#a-sound-output-that-goes-away)).
+- It stays until a touch or until the output is back, which is seen within 30 s when nothing waits
+  for it. No delay, no change of track nor of server closes it. Touched, it comes back at the next
+  Play asked, not every 10 s.
+- It comes before the banner of a track, which shows again after it if it still holds. A touch closes
+  both: the person has seen why nothing plays.
+- Like the other, it does not show under a ringing alarm, on the night Clock nor on the off view.
+
 ## Planned SPEC to Slint mapping
 
 | SPEC / kit.css | Slint (proposed) |

@@ -416,13 +416,21 @@ fn player_events_map_to_stat_codes() {
         (PlayerEvent::DecodeComplete, *b"STMd"),
         (PlayerEvent::DecodeError("x".into()), *b"STMn"),
         (PlayerEvent::StreamStarved, *b"STMo"),
-        (PlayerEvent::OutputError("gone".into()), *b"STMn"),
+        (PlayerEvent::OutputRefused("mono".into()), *b"STMn"),
         (PlayerEvent::PlaybackEnded, *b"STMu"),
     ];
     for (ev, code) in cases {
         assert_eq!(events(&s.on_player(&ev, now)), [code]);
     }
-    assert!(s.on_player(&PlayerEvent::OutputUnderrun, now).is_empty());
+    let untold = [
+        PlayerEvent::OutputUnderrun,
+        // LMS would skip the track, and the next ones.
+        PlayerEvent::OutputLost("gone".into()),
+        PlayerEvent::OutputBack,
+    ];
+    for ev in untold {
+        assert!(s.on_player(&ev, now).is_empty(), "{ev:?}");
+    }
     assert!(s.on_player(&PlayerEvent::LocalSoundEnded, now).is_empty());
 }
 

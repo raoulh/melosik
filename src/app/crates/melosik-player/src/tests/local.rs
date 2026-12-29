@@ -242,7 +242,7 @@ fn stream_starting_under_the_alarm_sound_keeps_the_output() {
 }
 
 #[test]
-fn alarm_sound_output_failures_are_retried_without_an_output_error() {
+fn alarm_sound_output_failures_are_retried_and_told_as_a_missing_device() {
     let out = MemoryOutput::new();
     out.with(|o| o.failing_writes = 2);
     let cfg = EngineConfig {
@@ -254,7 +254,14 @@ fn alarm_sound_output_failures_are_retried_without_an_output_error() {
     steps(&mut r, 6);
     assert!(!r.out.samples().is_empty());
     assert!(r.out.with(|o| o.opens) >= 3);
-    assert!(r.events.try_iter().next().is_none());
+    let ev: Vec<_> = r.events.try_iter().collect();
+    assert!(
+        matches!(
+            ev[..],
+            [PlayerEvent::OutputLost(_), PlayerEvent::OutputBack]
+        ),
+        "{ev:?}"
+    );
 }
 
 const FORTY_EIGHT: OutputFormat = OutputFormat {

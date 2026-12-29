@@ -558,7 +558,8 @@ of late steps could jump by up to 100 points.
   last one it pushed, for example a volume set elsewhere then set back.
 - LMS gives a muted player a negative volume: it is read as 0. `mixer volume <n>` unmutes it.
 - While an alarm plays from the server, the knob does not go under 10 %, and the built-in sound of
-  an alarm sends nothing here ([alarm.md](alarm.md#volume-of-a-ring)).
+  an alarm sends nothing here ([alarm.md](alarm.md#volume-of-a-ring)). Right after a ring, LMS may
+  still tell the level of the ring: a notch counts from the volume owed to the music.
 - A player without volume control has no `mixer volume` in its status (LMS 9.1.2,
   `Slim/Control/Queries.pm`): nothing is counted or shown for it.
 
@@ -588,7 +589,8 @@ another curve or a server that numbers nothing leave the notches to LMS, as abov
 notch is not played, it would be heard as a step back. The number of the last notch settles: its gain
 is played, whatever it is, and one off the curve ends the gains played ahead. A gain of LMS that
 waited behind a slow socket is dropped when a notch was heard meanwhile. One that the engine did not
-take, its queue being full, is offered again every second.
+take, its queue being full, is offered again every second while LMS is connected; without a
+connection it waits for the next one.
 
 **When LMS does not answer**, connection lost included, the notches go on being heard and shown. The
 last volume is kept for one minute after the last notch (`KNOB_KEEP`), and LMS decides as soon as it

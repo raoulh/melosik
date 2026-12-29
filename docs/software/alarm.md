@@ -372,15 +372,20 @@ still exactly the one of the alarm (`sound` and `stop`, `Slim/Utils/Alarm.pm`, 9
 by the knob would therefore leave its volume to the music. The app puts it back itself: it keeps the
 last volume told with no alarm in progress, and sends it once the server has none any more, nothing
 rings or is snoozed here, and nothing plays. It asks again every 5 s, for 30 s at most, until the
-server tells that volume. Two alarms in a row give back the one from before the first. Limits:
+server tells that volume. Two alarms in a row give back the one from before the first.
+
+A notch turned after the end of a ring, while the server still tells the level of the ring, counts
+from the volume owed to the music and not from that level: music at 40, a ring at 80, one notch up
+gives 42. It is what the banner shows, what LMS gets, and what the app now keeps for the music. When
+that volume is not known, the notch counts from what LMS tells. Limits:
 
 - a volume that is no longer the one sent for the ring was chosen by someone, and stays. LMS may
   still tell an older one for 2.5 s after an order: a choice made within that time is noticed
   only after it;
 - music still playing 5 s after the end of the ring keeps the volume of the ring for good: a
   volume that changes by itself later would surprise more;
-- the volume chosen for the music during a snooze is lost when the ring comes back: the music
-  gets the one from before the alarm;
+- during a snooze a notch still counts from the level of the ring. The volume chosen then is lost
+  when the ring comes back: the music gets the one from before the alarm;
 - a notch taken for the ring of the server just as it ends can still move the music;
 - LMS that rings again while the snooze here still runs leaves the knob to the music, with no
   floor, until the ring starts here: its level is then sent and checked;

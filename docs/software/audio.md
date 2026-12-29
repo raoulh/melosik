@@ -682,7 +682,8 @@ CPU. Tool and coefficient format to be studied.
   replay gain, the limiter and the ramp apply to them alike.
 - A write to a hardware mixer may take milliseconds of the audio thread (USB). Of the volumes that
   follow each other in the queue only the last is written, and one equal to the last written is not
-  written again, except after a failure or when the output is opened again.
+  written again, except after a failure or when the output is opened again. A level changed on the
+  card by another program (`amixer`) therefore stays until the gain changes or the output reopens.
 - On the board the player sets it on the bridge's `PCM` control (`audio.mixer`), in dB: the
   bridge maps it to the amp's digital volume, which keeps the resolution of the samples at
   low levels. Gain 0 sets the control's mute switch.

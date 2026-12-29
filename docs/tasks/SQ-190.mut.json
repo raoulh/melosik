@@ -1,0 +1,30 @@
+{
+  "task": "SQ-190",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "motion-gap-bound",
+      "file": "src/app/crates/melosik-scanout/src/frames.rs",
+      "old": "Some(gap) if gap < MOTION_GAP =>",
+      "new": "Some(gap) if gap <= MOTION_GAP =>",
+      "why": "A gap of exactly 100 ms ends a motion.",
+      "expect": ["a_hundred_milliseconds_end_a_motion"]
+    },
+    {
+      "id": "cut-run-keeps-last-start",
+      "file": "src/app/crates/melosik-scanout/src/frames.rs",
+      "old": "self.last_start = done.last_start;",
+      "new": "",
+      "why": "The first gap after a line belongs to the run that the line cuts.",
+      "expect": ["a_run_cut_by_the_interval_gives_its_rate_on_both_sides"]
+    },
+    {
+      "id": "metrics-only-when-asked",
+      "file": "src/app/crates/melosik/src/main.rs",
+      "old": "if config.log.metrics {",
+      "new": "if true {",
+      "why": "Nothing is measured without --metrics.",
+      "expect": ["nothing_is_measured_unless_asked"]
+    }
+  ]
+}

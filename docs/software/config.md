@@ -116,6 +116,8 @@ kept is ignored but not erased, and the LMS server page says that it cannot be c
 | `mixer` | string | absent | ALSA simple control for the volume, `name` or `name,index`, on the card of `output`; absent: software volume. A missing control is logged once per track opening and the volume falls back to software |
 | `realtime_priority` | int 1–99 | absent | `SCHED_FIFO` priority of the audio thread; absent: normal priority; refused (no right): a warning, normal priority |
 | `close_idle_s` | int | absent | close the output after this many seconds stopped or paused, reopen it at the next sound; absent or 0: keep it open. While it is closed another ALSA client can take a `hw:` device, and the next sound, the local alarm included, waits until it is free (retried every 5 s) |
+| `output_delay_ms` | int 0–500 | 0 | what the hardware adds after the sound card and ALSA does not see, in ms: counted in the elapsed time and in a timed start of a sync group, never in the wait for the output to be empty ([audio.md](audio.md#output-delay)) |
+| `status_port` | absolute path | absent | serial port on which the bridge of the amp writes its status lines. The app only listens to it, and tells the errors of the amp in the log ([audio.md](audio.md#errors-of-the-amp-in-the-log)); absent: nothing is opened. A port that is missing or goes away is logged once and tried again every 2 s; one that stays open without a status line for 10 s is logged once. For a USB port give a link of udev: the kernel numbers `ttyACM` in the order the devices appear |
 | `resample` | `"auto"`, `"off"` | `"auto"` | `auto`: a track at a rate missing from `rates` is converted to the nearest higher rate of `rates`, else the highest; a track at a listed rate is played bit for bit. `off`: such a track is an output error when the device refuses its rate. Without `rates` nothing is converted ([audio.md](audio.md#rate-conversion)) |
 
 ### `[alarm]`
@@ -298,6 +300,7 @@ has one line when the device is lost and one when it is back.
 | `cache_dir` | path | `$XDG_CACHE_HOME/melosik` (`~/.cache/melosik`) | cover art cache; the board config sets `/data/melosik/cache` |
 | `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side). Every file in that folder counts in the bound and is evicted oldest first, except `.server`, which names the server the covers come from ([lms.md](lms.md#server-discovery)), and the `.part` files: a `.part` is a cover being written, neither counted nor evicted, renamed or removed by its writer even when the fetch is cancelled; the ones a power cut left are removed at start, which then trims a folder over the bound. The folder is read at start, then its size is counted at each write, a cancelled one included; over the bound, the files written first go until the folder is an eighth below it. The bound is cut to a quarter of the filesystem's size, and a cover that would leave less than 2 MiB free on it first evicts older ones: see below |
 | `data_unavailable` | path | absent | marker file: when it exists at start, `data_dir` is a stand-in lost at the next restart, and the Settings page says so. The board config sets `/run/data-unavailable`, written by the image when the data partition cannot be mounted ([system.md](system.md#pico-ultra-w-image)) |
+| `data_repaired` | path | absent | marker file: when it exists at start, the data partition was repaired and files may have been lost; the Settings page says so until the restart, and changes are still kept. `data_unavailable` wins when both exist. The board config sets `/run/data-repaired`, written by the image after a forced repair ([system.md](system.md#pico-ultra-w-image)) |
 
 The cover cache shares its filesystem with the alarm copy, the identity and the settings,
 a few KiB together. On the board, `/data` falls back to a 16 MiB tmpfs when the partition
@@ -338,6 +341,43 @@ The decoders (`symphonia`) log each corrupt packet, which on a bad radio never s
 silent unless `level` is `debug` or `trace`, or `filter` names them (`info,symphonia=warn`);
 the player reports a failed track by itself. The records that the libraries write through the
 `log` crate, theirs included, are cut to 10 a second, the rest being dropped without a trace.
+
+With `metrics` (or `--metrics`), one `INFO` line of `melosik::metrics` per interval, about what
+happened since the previous line:
+
+```text
+metrics interval_s=10.0 frames=11 moving=10 runs=1 fps=50.0 fps_slowest=50.0 draw_p95_ms=12.3
+draw_max_ms=12.3 wait_mean_ms=4.6 underruns=1 starvations=0 cpu_percent=23.5 rss_kib=40960
+rss_peak_kib=45678
+```
+
+| Field | Meaning |
+|---|---|
+| `interval_s` | time covered by the line |
+| `frames` | frames shown |
+| `frames_missed` | frames shown but not measured, the queue being full; absent when there are none |
+| `moving` | frames in motion: started less than 100 ms after the previous one, in a run of at least five |
+| `runs` | runs of such frames: a slide, a scroll, a fade |
+| `fps`, `fps_slowest` | mean rate over all the runs, and rate of the slowest run |
+| `draw_p95_ms`, `draw_max_ms` | time to draw one frame and copy it to the display, in motion or not: 95th percentile and longest |
+| `wait_mean_ms` | mean time to hand a frame to the display, which is mostly the wait for the vertical sync; always near 0 on `/dev/fb0`, where nothing waits |
+| `underruns`, `starvations` | gaps in the sound: [architecture.md](architecture.md#logs-and-metrics) |
+| `cpu_percent` | CPU time of the process, in percent of one core: over 100 with several |
+| `rss_kib`, `rss_peak_kib` | memory of the process, and its highest since the start |
+
+A field without a value is left out rather than written as zero: `fps` when nothing moved, the
+times when no frame was drawn, the CPU and the memory where `/proc` does not give them. On a
+display whose frames are not counted (a window on a desktop, `--headless`), a line says once
+`frames are not measured on this display` and the frame fields are absent.
+
+A motion that a line cuts in two counts as two runs, one per line, each needing its five frames.
+
+On the board, turn the measurements on for a trial, not permanently: by hand, with the log in
+`/tmp` ([ui.md](ui.md#reading-the-frames-of-the-app)). In the log of the system
+([system.md](system.md#logs)), their lines fill the 128 KiB ring in memory and push the useful
+ones out of it. As the ring then always changes, it is also copied to `/data` every ten minutes,
+where a quiet board writes nothing. To leave them on for longer, lengthen the interval, to 300 s
+for example.
 
 ### `[system]`
 
@@ -478,6 +518,7 @@ output = "hw:CARD=bridge,DEV=0"  # USB audio bridge, card id set by a udev rule
 rates = [44100, 48000]
 mixer = "PCM"                   # bridge volume, -100 to 0 dB, and its mute switch
 realtime_priority = 45          # squeezelite default
+status_port = "/dev/melosik-bridge"  # diagnostics of the bridge, link set by a udev rule
 
 [eq]
 preamp_db = 0.0
@@ -548,6 +589,7 @@ code = "KEY_PLAYPAUSE"
 data_dir = "/data/melosik"
 cache_dir = "/data/melosik/cache"
 data_unavailable = "/run/data-unavailable"
+data_repaired = "/run/data-repaired"
 
 [log]
 level = "info"

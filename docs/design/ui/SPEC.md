@@ -6,7 +6,7 @@ French translation (D-29). `current.html` shows the English labels; the screens 
 translation" show the French ones. Labels are quoted in English below, with the French label
 next to them; section 9 is the complete table.
 Landscape screens use the wide layout, specified in [SPEC-wide.md](SPEC-wide.md); the
-1280×400 strip is not covered by it.
+1280×400 strip has its own layout, in [SPEC-strip.md](SPEC-strip.md).
 
 ## 1. Locked decisions
 | Point | Choice | Reason |

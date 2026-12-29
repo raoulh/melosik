@@ -5,6 +5,20 @@
 
 SQ_TESTS="hw_plan hw_acoustics hw_cad docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps rust_notices app_config image_check update_scripts rauc_bundle ui_slint ui_captures bridge_fmt bridge_lint bridge_test bridge_licenses bridge_notices bridge_version bin_contract lms_ctl verify_contract ci_gate bin_shellcheck"
 
+# The suites that take --only. Its filter goes in SQ_ONLY, never read from the environment: it
+# would turn a complete run into a part of one.
+SQ_ONLY_SUITES="rust_test lms_bench lms_long"
+SQ_ONLY=
+
+# sq_part <cmd…>: cargo test passes when no test has the name asked for.
+sq_part() {
+    local status
+    "$@" | awk '{ print; fflush() } /^test result: / { ran += $4 + $6 } END { exit !ran }'
+    status=("${PIPESTATUS[@]}")
+    [ "${status[0]}" -eq 0 ] || return 1
+    [ "${status[1]}" -eq 0 ] || { echo "FAILED: no test has a name with $SQ_ONLY"; return 1; }
+}
+
 t_hw_plan()    { python3 -I "$1/hw/enclosure-a/plan.py" --check; }
 t_hw_acoustics() { python3 -I "$1/hw/acoustics/speaker_box.py" --check; }
 t_hw_cad() {
@@ -22,6 +36,11 @@ t_rust_lint() { sq_rust "$1" cargo clippy --workspace --all-targets --locked -- 
 # the profiles and objects of earlier runs (a moved file would be counted twice), not the deps.
 t_rust_test() {
     local wt=$1 name re json rc
+    if [ -n "$SQ_ONLY" ]; then
+        sq_part sq_rust "$wt" cargo test --workspace --tests --locked --no-fail-fast -- "$SQ_ONLY" || return 1
+        echo "summary: coverage not measured"
+        return 0
+    fi
     name=$(basename "$wt")
     re=$(sq_coverage_exclude "$wt") || return 1
     json=$SCRATCH/cache/target/$name/coverage.json
@@ -158,7 +177,12 @@ t_bridge_notices() {
 }
 t_bridge_version() { sh "$1/src/bridge/test_version.sh"; }
 
-t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }
+t_bin_contract() {
+    local rc=0
+    bash "$SQ_LIB/bin_contract.sh" "$1" || rc=1
+    bash "$SQ_LIB/test_bin_test.sh" "$1" || rc=1
+    return "$rc"
+}
 
 # The bench control loop against a fake docker: offline.
 t_lms_ctl() { bash "$SQ_LIB/test_lms_bench.sh" "$1"; }
@@ -209,7 +233,18 @@ sq_load_verdicts() {
         /^ *Running / { if (open) bad = 1; open = 1; run++ }
         /^test result:/ { if (open) { open = 0; done++ } }
         END { exit !(want == 0 || (!bad && !open && run == want && done == want)) }' "$log" || return 1
-    names=$(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' "$log")
+    # The names come from the list that ends the run of a binary: with --nocapture, the messages
+    # of a test stand between its name and its FAILED. The first "failures:" opens the captured
+    # messages, the last one the list, which has to name as many tests as the result counts.
+    names=$(awk '
+        /^failures:$/ { n = 0; next }
+        /^    [^ ]/ { name[++n] = substr($0, 5) }
+        /^test result: FAILED/ {
+            match($0, /[0-9]+ failed/)
+            if (substr($0, RSTART, RLENGTH) + 0 != n) bad = 1
+            for (i = 1; i <= n; i++) print name[i]
+        }
+        END { exit bad }' "$log") || return 1
     [ -n "$names" ] || return 1
     while IFS= read -r n; do
         awk -v n="$n" -v mark="$SQ_LOAD_MARK" '
@@ -254,6 +289,17 @@ sq_load_retry() {
     done <<<"$names"
 }
 
+# Two benches at once would each measure the load of the other. The lock stays with descriptor 9
+# and is free as soon as its last holder is dead; the file itself is never removed.
+sq_bench_lock() {
+    mkdir -p "$SCRATCH/verify" && exec 9>"$SCRATCH/verify/bench.lock" || return 1
+    flock -n 9 && return 0
+    echo "waiting for the LMS bench of another run"
+    # In the background: bash runs a trap only once the command in the foreground has ended.
+    flock 9 &
+    wait "$!"
+}
+
 # sq_bench <worktree> <what> <cargo test args...> -- <test binary args...>
 sq_bench() {
     local wt=$1 what=$2 bench=$SQ_LIB/lms_bench.sh net ctl rc args=() run=() extra=() log out
@@ -276,7 +322,8 @@ sq_bench() {
         trap 'exit 130' INT TERM
         SQ_LOAD_BINARIES=$bins
         read -r net ctl <<<"$(bash "$bench" "$wt" paths)"
-        bash "$bench" "$wt" up || exit 1
+        # Its control loop outlives a killed run: it must not inherit the lock.
+        bash "$bench" "$wt" up 9>&- || exit 1
         # Without --no-fail-fast cargo skips the test binaries after the first red one, and a
         # green retry of a load verdict would then hide tests that never ran.
         sq_bench_run() {
@@ -297,7 +344,8 @@ sq_bench() {
 }
 
 t_lms_bench() {
-    sq_bench "$1" "LMS bench tests" "${SQ_BENCH_TESTS[@]}" -- --skip "$SQ_BENCH_LONG"
+    local run=(sq_bench "$1" "LMS bench tests" "${SQ_BENCH_TESTS[@]}" -- --skip "$SQ_BENCH_LONG")
+    if [ -n "$SQ_ONLY" ]; then sq_part "${run[@]}" "$SQ_ONLY"; else "${run[@]}"; fi
 }
 
 # Not in SQ_TESTS either: one sync group for about six minutes, up to sixteen on a loaded host
@@ -306,6 +354,7 @@ t_lms_bench() {
 # when it passes.
 t_lms_long() {
     local status
+    [[ $SQ_BENCH_LONG == *"$SQ_ONLY"* ]] || { echo "FAILED: no test has a name with $SQ_ONLY"; return 1; }
     # A renamed test matches nothing, and cargo passes a run of 0 tests.
     sq_bench "$1" "LMS long run" -p melosik --test lms_player \
         -- --exact "$SQ_BENCH_LONG" --nocapture |

@@ -1,0 +1,48 @@
+{
+  "task": "SQ-189",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "same-trouble-is-told-at-every-line",
+      "file": "src/app/crates/melosik/src/amp_log.rs",
+      "old": "let recent = self.told.is_some_and(|told| now - told < AGAIN);",
+      "new": "let recent = self.told.is_some_and(|told| now < told);",
+      "why": "A counter that rises every second must not write a log line a second.",
+      "expect": [
+        "a_counter_that_rises_every_second_is_told_once_a_minute_with_its_gain",
+        "an_event_that_repeats_is_told_once_a_minute_with_how_many"
+      ]
+    },
+    {
+      "id": "tries-of-an-absent-amp-are-told",
+      "file": "src/app/crates/melosik/src/amp_log.rs",
+      "old": "if before != Some(AmpState::Missing) {",
+      "new": "if before != Some(AmpState::Missing) || before.is_some() {",
+      "why": "An amp without supply is missing for as long as the device runs on USB alone: one warning, not one per try.",
+      "expect": [
+        "an_amplifier_without_supply_is_told_once_whatever_its_tries"
+      ]
+    },
+    {
+      "id": "port-keeps-its-echo",
+      "file": "src/app/crates/melosik-linux/src/serial.rs",
+      "old": "settings.make_raw();",
+      "new": "",
+      "why": "With the echo of the tty the bridge reads its own status lines back as commands.",
+      "expect": [
+        "the_port_is_raw_and_without_echo",
+        "bytes_come_as_they_are_and_nothing_is_sent_back"
+      ]
+    },
+    {
+      "id": "elapsed-forgets-the-added-delay",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "let frames = self.timeline.elapsed(delay + self.unreported(rate));",
+      "new": "let frames = self.timeline.elapsed(delay);",
+      "why": "The elapsed time told to LMS is the one heard, after the bridge and the amp.",
+      "expect": [
+        "elapsed_is_net_of_the_delay_the_output_does_not_report"
+      ]
+    }
+  ]
+}

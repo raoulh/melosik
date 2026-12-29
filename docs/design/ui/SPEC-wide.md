@@ -9,7 +9,8 @@ SPEC.md applies as on the square.
 - Wide layout: a landscape screen from 16:10 to 16:9. One layout serves 1280×720, 1024×600, 800×480
   and 1280×800. A 3:2 or 4:3 screen keeps the square of SPEC.md, centred: at 4:3 the label of a
   menu row has 60 units, and the right column of Now playing 288 for the 384 of its keys. The
-  1280×400 strip and portrait screens are not covered.
+  1280×400 strip has its own
+  layout, in [SPEC-strip.md](SPEC-strip.md). Portrait screens are not covered.
 - Canvas: height 720 units, width W = 720 × screen width / screen height. 1 unit = screen
   height / 720 pixels.
 
@@ -336,6 +337,45 @@ kernel at y=280, "by raoulh" 42 below the block above it. QR code 244×244 at (W
 "github.com/raoulh/melosik" right aligned under it. Network row at y=456 and Licences row at
 y=552, each (W−48)×96.
 
+### Night theme
+
+Units of this layout, behaviour of SPEC.md: a theme opens its preview, and nothing changes
+before "Use this theme".
+
+**List.** Header: back and "Night theme". The three theme rows of the square page, stretched
+between margins of 24 (x=24, width `W−48`), one every 124 from y=100: sample 200×80, radius
+12, at x=24; label at x=260; radio mark at the right end. Under the rows, centred, "Tap a
+theme to see it full screen."
+
+**Preview.** Full screen on black, everything, icons included, in the theme colour.
+
+| Part | Place |
+|---|---|
+| Close key | 88×88 at (16,0) |
+| Theme name | 480×48, centred, y=24; size 40 (600) |
+| Time | centred, y=150, box 200 high; size 200 (200) |
+| Date | centred, y=360; size 36 (300) |
+| Bell (36×36) and next alarm | centred, y=420; size 36 |
+| Dots | three of 16×16, one every 32, centred, y=548; border 2, the shown theme filled |
+| "Use this theme" | 500×88, centred, y=604; border 2, radius 16; size 36 (600) |
+
+### Alarm volume
+
+Header: back and "Alarm volume". One column, for the default volume and for one alarm.
+
+| Part | Place |
+|---|---|
+| Value | centred, y=110, box 150 high; size 128 (600) |
+| Bar | 12 high, radius 6, at x=96, y=280, `W−192` wide |
+| "−", "+" | 240×120 at y=326; "−" at x=96, greyed at 10 % or below; "+" at x=`W−336`, greyed at 100 % |
+
+For one alarm, the "Use default" row at (24,540), `W−48` wide, 100 high, the whole row being
+the target: label at +28,+8 (size 36, 600), "Same as Settings: 40%" at +28,+58 (size 28),
+switch 100×56 at +(width−128),+22. As on the square screen, this page has no error banner.
+
+For the default volume, "Default for new alarms and the built-in sound." centred at y=540,
+size 28, dimmed; the error banner at (24,610), `W−48` wide, 78 high.
+
 ### Off view
 
 The square's column centred on W: time 240px weight 200, letter spacing −2, box of height 260
@@ -389,9 +429,11 @@ point. Where this spec and a drawing differ, this spec applies.
 | Settings, two columns | round-15.html | W-settings |
 | Brightness | round-15.html | W-bright |
 | Full-screen menu | round-17.html | W-menu, variant C (sizes: section 3) |
+| Night theme, alarm volume | round-19.html | T, V, variant A (sizes: section 3) |
 
 Not drawn: the night colours of the Clock, the Off view and the battery display, which follow
-the Clock, and the Settings sub-pages other than Brightness.
+the Clock, and the Settings sub-pages other than Brightness, Night
+theme and Alarm volume.
 
 ## Order of the code
 
@@ -409,4 +451,6 @@ display of its pages (section 4).
 | g | Full-screen menu | medium | a |
 | h | Item menu sheet | small | c |
 | i | Keyboard (name and search) | medium | c, d |
-| j | 1280×400 strip, later: not specified here, it needs its own design first | large | a to i |
+| j | Night theme (list and preview), alarm volume | small | d |
+
+The 1280×400 strip has its own order of the code, in [SPEC-strip.md](SPEC-strip.md).

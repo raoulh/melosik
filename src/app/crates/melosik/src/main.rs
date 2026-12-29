@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime};
 
 use jiff::tz::TimeZone;
+use melosik::amp_log;
 use melosik::art::{self, ArtHandle, ArtThread};
 use melosik::clock;
 use melosik::commands::{COMMAND_QUEUE, CommandQueue, Dropped};
@@ -17,6 +18,7 @@ use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::held;
 use melosik::kept_pause::KeptPause;
+use melosik::metrics;
 use melosik::milestones::{self, Milestones};
 use melosik::network;
 use melosik::night::Activity;
@@ -263,6 +265,9 @@ fn run(
             });
         }
         let status = engine.status.clone();
+        if config.log.metrics {
+            metrics::spawn(&mut tasks, &config.log, status.clone(), milestones.clone());
+        }
         let (to_target, target) = watch::channel(server::first_target(&config, &user));
         let player::IoLinks {
             beats,
@@ -322,6 +327,7 @@ fn run(
         let (to_preview, preview) = watch::channel(None);
         let tell = bridge.clone();
         let battery = battery::start(&mut tasks, hw.gauge.take(), move |u| tell.post(u));
+        amp_log::start(&mut tasks, config.audio.status_port.clone());
         let (standby, power) = standby::spawn(
             &mut tasks,
             &config,

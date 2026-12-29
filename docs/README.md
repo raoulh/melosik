@@ -47,6 +47,7 @@ Code: [../src/](../src/README.md).
 
 - [design/ui/SPEC.md](design/ui/SPEC.md): handoff spec, authoritative for the UI.
 - [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md): the wide layout of landscape screens.
+- [design/ui/SPEC-strip.md](design/ui/SPEC-strip.md): the layout of a strip screen, such as 1280×400.
 - [design/ui/current.html](design/ui/current.html): the 60 validated screens, to open in a browser.
 - [design/ui/DECISIONS.md](design/ui/DECISIONS.md) and [design/ui/BRIEF.md](design/ui/BRIEF.md): choices of the rounds and initial brief.
 

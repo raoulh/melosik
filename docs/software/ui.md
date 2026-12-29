@@ -1756,7 +1756,10 @@ after each change; the file and its rules are in
   says so at the bottom of the Settings page. The list ends above it, with a shorter scroll mark,
   and its last row can still be reached. Its subtitle gives the reason: storage unavailable (the
   marker `paths.data_unavailable` exists at start-up, or the last write failed) or saved by a
-  newer version of the app.
+  newer version of the app. When the marker `paths.data_repaired` exists at start-up, the same
+  banner says "Storage repaired", "Some settings may be missing" for the whole run
+  (`SettingsView::repaired`): changes are kept, and the banner of settings that are not kept
+  takes its place while it applies.
 
 ### Keyboard
 
@@ -3013,6 +3016,48 @@ above: do not compare them.
 
 Drawing a page slide straight in the screen buffer was tried and dropped: it is worth it only for
 flat pages, without a translucent part, and the slides of the app show more frames with the copy.
+
+#### Reading the frames of the app
+
+The app counts its own frames ([`log.metrics`](config.md#log)), with the finger on the glass and
+the music playing. The bench above draws one scene at a time: these are the figures of the app.
+
+From step 1 to step 4, the app lives in the SSH session: if the session drops, the app ends,
+nothing starts it again and no alarm rings. Do not do this near the time of an alarm. If the
+session drops or the trial is given up, do step 4 from a new session, or reboot.
+
+1. On the board, over SSH, stop the app of the system and start it by hand:
+
+   ```sh
+   /etc/init.d/S99melosik stop
+   NO_COLOR=1 melosik --config /etc/melosik/melosik.toml --metrics 2>/tmp/metrics.log
+   ```
+
+2. In a second session, `tail -f /tmp/metrics.log | grep melosik::metrics`: one line every 10 s.
+3. Right after a line, repeat one movement about once a second, stop when the next line comes, and
+   note that line. Leave the glass alone for one line before another movement.
+4. Ctrl-C in the first session, or `kill` the number that `pidof melosik` gives if that session is
+   lost. Once `pidof melosik` gives nothing, `/etc/init.d/S99melosik start`. Then `pidof melosik`
+   gives one process and the Clock shows the next alarm.
+
+| Movement | Read first |
+|---|---|
+| Clock ↔ Now playing, by swipes | `fps`, `fps_slowest` |
+| Menu opened and closed | `fps`, `fps_slowest` |
+| Menu → Browse and back | `fps`, `fps_slowest` |
+| Menu → Settings and back | `fps`, `fps_slowest` |
+| Power key of the menu, then a touch: the wake from the off view | `draw_max_ms`, then `fps` |
+| Nothing touched, on the Clock, music paused | `frames` near 0, no `fps`; `cpu_percent` at rest |
+
+- `fps` compares with the threshold of about 40 fps, and with the 48.9 Hz of the screen: at best
+  one frame per refresh.
+- On DRM, `wait_mean_ms` near 0 says that drawing takes all the time; a high value, that the
+  display sets the pace. On `/dev/fb0` nothing waits for the display: it is always near 0 and says
+  nothing about the drawing.
+- A gap of 100 ms or more ends a run and is in no `fps`. The time a page takes to be built before
+  its slide is not in `draw_max_ms` either when it is spent outside the drawing.
+- A slide of fewer than six frames makes no run: `runs` below the number of movements means slides
+  too poor to have a rate.
 
 ## To do
 

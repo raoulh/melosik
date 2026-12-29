@@ -46,8 +46,8 @@ Hence the refusal of a file without the mark of the bridge, unless `--force`.
 | Buttons and encoder | HID device after the serial port, answering whatever the state of the amp: see [Front panel](#front-panel) |
 
 The output delay to add for group sync is the ring target (3 ms) plus the amp's own latency:
-measure it with the protocol below, then enter it in LMS as the player's `playDelay`
-(`docs/software/audio.md#output-delay`). The feedback loop is
+measure it with the protocol below, then enter it in the app's config as
+`audio.output_delay_ms` (`docs/software/audio.md#output-delay`). The feedback loop is
 proportional only, so the ring settles off its target by the clock offset: about 0.1 ms at
 100 ppm.
 
@@ -109,6 +109,20 @@ no answer. What was typed without one is dropped when the port is opened, closed
 reconfigured. The baud rate is ignored. Lines end with `\n` alone. Nothing is sent while no program holds the port open
 (DTR low): what happens then is not kept. When the host stalls, a line may be cut; the next
 text then starts with a newline.
+
+On the device the app reads this port when `audio.status_port` is set, as on enclosure A, where
+it is `/dev/melosik-bridge` ([system.md](../../docs/software/system.md)), and tells the errors in
+its log (`logread | grep amplifier`,
+[what it tells](../../docs/software/audio.md#errors-of-the-amp-in-the-log)). Two readers share the
+lines, each one goes to one of them only. To read by hand there, stop the app
+(`/etc/init.d/S99melosik stop`) or remove the key from its config and restart it. A command sent
+while the app runs is taken, but its answer may go to the app, which drops it.
+
+`melosik-bridge` works with the port held by the app: it only writes `bootsel` to it, reads no
+answer and follows the bridge on the USB bus. At the start of the board it is done before the app
+opens the port. By hand, stop the app first all the same, for the sound card
+([system.md](../../docs/software/system.md#bridge-firmware)); if it was left running, it logs the
+port as lost, then `back`.
 
 One line a second, for example:
 
@@ -527,7 +541,8 @@ error: note whether it is.
     trigger on the first data edge of the click: the delay to the click at the amp output is
     the amp latency. Add the ring level (about 3 ms) for the bridge: expected 3 to 5 ms plus
     the amp latency. Ten times at each rate (`click-44k.wav` for 44.1 kHz); report the mean
-    and the spread. The value goes in LMS as the player's `playDelay` (`docs/software/audio.md#output-delay`).
+    and the spread. The mean, rounded to the millisecond, goes in the app's config as
+    `audio.output_delay_ms` (`docs/software/audio.md#output-delay`).
 12. Rate and format switches without replugging: `long-48k.wav` (S24, 48 kHz), then
     `short-44k-24.wav` (S24, 44.1 kHz), then `short-48k-16.wav` (S16, 48 kHz). Once with a
     pause between files, once by killing `aplay` and starting the next file at once, and once

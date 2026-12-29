@@ -37,6 +37,8 @@ pub struct Knob {
     /// The volumes LMS may tell without anyone else having touched it: the one from before the
     /// notches and those sent since. One bit each.
     ours: u128,
+    /// The last volume LMS told since the knob started to turn.
+    noted: Option<u8>,
     of: KnobOf,
 }
 
@@ -73,6 +75,7 @@ impl Knob {
         let of_curve = (!muted).then_some(level);
         if self.turning {
             self.gain.noted(of_curve);
+            self.noted = Some(level);
             return None;
         }
         if let Some(kept) = self.kept
@@ -83,9 +86,11 @@ impl Knob {
         {
             self.wanted = Some(kept.last);
             self.turning = true;
+            self.noted = Some(level);
             return None;
         }
         self.kept = None;
+        self.noted = None;
         self.ours = bit(level);
         self.gain.told(of_curve);
         let before = self.shown.replace(level)?;
@@ -115,6 +120,7 @@ impl Knob {
         let to = moved(from, notches.saturating_mul(KNOB_STEP));
         if !self.turning {
             self.ours |= bit(from);
+            self.noted = None;
         }
         self.shown = Some(to);
         // Sent even when it did not move: another controller may have changed it in LMS.
@@ -219,16 +225,17 @@ impl Knob {
         self.gain.expired();
     }
 
-    /// The notches move the volume of `of` from now on. A volume heard for a ring is not sent
-    /// after it as the one of the music, nor the other way round.
+    /// The notches move the volume of `of` from now on. A volume turned for a ring is neither
+    /// sent nor counted from after it as the one of the music, nor the other way round: LMS may
+    /// have told the new one while the knob still had the last word.
     pub fn belongs(&mut self, of: KnobOf) {
         if self.of == of {
             return;
         }
         self.of = of;
-        if self.kept.take().is_some() {
-            self.rest();
-        }
+        self.kept = None;
+        self.rest();
+        self.shown = self.noted.take().or(self.shown);
         self.until = None;
         self.ours = 0;
         self.gain.release();
@@ -315,6 +322,28 @@ mod tests {
         assert_eq!(knob.told(10), Some(10));
         assert_eq!(knob.told(10), None);
         assert_eq!(knob.told(12), Some(12), "a change made elsewhere");
+    }
+
+    #[test]
+    fn a_new_owner_starts_from_the_last_volume_lms_told() {
+        let mut knob = at(40);
+        knob.turn(1);
+        knob.told(20);
+        knob.belongs(KnobOf::ServerRing);
+        assert_eq!(knob.to_send(), None);
+        assert_eq!(knob.turn(1), Some(22), "told while the knob turned");
+
+        knob.told(24);
+        knob.rest();
+        knob.told(50);
+        knob.belongs(KnobOf::Music);
+        assert_eq!(knob.turn(1), Some(52), "told since");
+
+        knob.told(30);
+        knob.rest();
+        knob.turn(1);
+        knob.belongs(KnobOf::ServerRing);
+        assert_eq!(knob.turn(1), Some(56), "nothing told since the notch");
     }
 
     #[test]

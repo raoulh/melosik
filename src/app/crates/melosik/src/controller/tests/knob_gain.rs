@@ -328,14 +328,78 @@ async fn a_ring_of_the_server_is_heard_at_once_and_the_music_gets_its_volume_bac
         news.knob.send_replace(KnobOf::Music);
         j.lms.release();
         settle().await;
+        assert_eq!(j.sent(), ["12"], "nothing of the ring is sent after it");
         j.lms.set_volume(60);
         sound.lms(60, sequence);
         j.told(60, "Old").await;
         j.after(KNOB_HOLD).await;
         assert_eq!(sound.heard().last(), Some(&lms_gain(60)));
-        assert_eq!(j.lms.volume(), 60, "nothing of the ring is sent after it");
+        assert_eq!(j.lms.volume(), 60);
         j.turn(&[-1]).await;
         assert_eq!(sound.heard(), gains([58]));
+    })
+    .await;
+}
+
+/// One notch up from `level`, taken by LMS: the knob still has the last word when it changes
+/// owner.
+async fn answered_notch(j: &Joined, sound: &Sound, level: u8) {
+    j.turn(&[1]).await;
+    sound.lms(level + 2, number(j).unwrap());
+    assert_eq!(sound.heard().last(), Some(&lms_gain(level + 2)));
+    assert_eq!(j.sent(), [(level + 2).to_string()]);
+}
+
+async fn told_at(j: &Joined, sound: &Sound, level: u8) {
+    j.lms.set_volume(level);
+    sound.lms(level, number(j).unwrap());
+    j.told(level, "Old").await;
+    sound.heard();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_notch_after_an_answered_ring_counts_from_the_volume_of_the_music() {
+    let (tell, news) = crate::alarm::server_news();
+    news.knob.send_replace(KnobOf::ServerRing);
+    ringing_at(14, tell, async |j, sound| {
+        answered_notch(j, sound, 14).await;
+        news.knob.send_replace(KnobOf::Music);
+        settle().await;
+        told_at(j, sound, 40).await;
+        j.turn(&[1]).await;
+        assert_eq!(sound.heard(), gains([42]));
+        assert_eq!(j.sent(), ["16", "42"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_volume_of_the_music_told_before_the_ring_is_over_is_the_one_counted_from() {
+    let (tell, news) = crate::alarm::server_news();
+    news.knob.send_replace(KnobOf::ServerRing);
+    ringing_at(14, tell, async |j, sound| {
+        answered_notch(j, sound, 14).await;
+        told_at(j, sound, 40).await;
+        news.knob.send_replace(KnobOf::Music);
+        settle().await;
+        j.turn(&[1]).await;
+        assert_eq!(sound.heard(), gains([42]));
+        assert_eq!(j.sent(), ["16", "42"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_notch_of_a_ring_does_not_count_from_the_music_just_turned() {
+    let (tell, news) = crate::alarm::server_news();
+    ringing_at(40, tell, async |j, sound| {
+        answered_notch(j, sound, 40).await;
+        news.knob.send_replace(KnobOf::ServerRing);
+        settle().await;
+        told_at(j, sound, 14).await;
+        j.turn(&[1]).await;
+        assert_eq!(sound.heard(), gains([16]));
+        assert_eq!(j.sent(), ["42", "16"]);
     })
     .await;
 }
@@ -402,20 +466,23 @@ async fn a_gain_that_is_not_the_one_of_the_volume_told_leaves_the_volume_to_lms(
     }
 }
 
+/// The status of a muted player tells 0, and the gain LMS sends it is the one of 0.
 #[tokio::test(start_paused = true)]
 async fn a_muted_player_is_turned_by_lms_alone() {
     playing_at(60, async |j, sound| {
         let muted = NowPlaying {
-            volume: Some(60),
+            volume: Some(0),
             muted: true,
             ..playing("Old", None)
         };
         j.state.send_replace(connected(Some(muted)));
         settle().await;
+        sound.lms(0, 0);
+        assert_eq!(sound.heard(), [0]);
         j.turn(&[1]).await;
         assert_eq!(sound.heard(), [0; 0]);
         assert_eq!(number(j), None);
-        assert_eq!(j.sent(), ["62"]);
+        assert_eq!(j.sent(), ["2"]);
     })
     .await;
 }

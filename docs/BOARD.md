@@ -1248,6 +1248,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (`opened-long-30-1280x800`), where SPEC-wide "Album open" says two lines.
 - Time and date formats, left out of SQ-150: in English at 720 "Tomorrow 7:00 AM" takes two lines in
   the Alarms tile of the menu; on the Night page "10:00 PM" keeps 5 px on each side.
+- LMS bench: the reference squeezelite may still lose the first track of a group, which then
+  pauses and goes on by itself; its log, kept on a failure since SQ-200, will tell why.
+- At the debug level Melosik logs neither the `strm` commands it receives nor the STAT it sends:
+  a stuck group cannot be read from its log alone.
+- Kept pause (SQ-192), a track short enough to be received in full while the sound card is missing:
+  by reading, the pause is sent again and holds; no bench test covers it. `software/audio.md`
+  ("After 10 s") still says that LMS never pauses a track that has not started.
 - Wi-Fi 6 off: the check of the image reads its files, not the parameters of the loaded module; the
   fault of the chip's firmware is reported to nobody yet: the human decides.
 - Kept pause: an LMS alarm that starts while a pause is on its way is ended by it; the gap is one

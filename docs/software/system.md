@@ -225,7 +225,8 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
   - on another network, `udhcpc` is started again without waiting: an address of the old network
     would be kept until its lease ends;
   - the supervisor below runs it too, so a lock (`/run/udhcpc.wlan0.lock`) lets one run at a
-    time. The next one waits for the first, about 24 s at most when `wpa_supplicant` hangs.
+    time. The next one waits for the first, about 24 s at most when `wpa_supplicant` hangs;
+  - at a lost link it only leaves `/run/wifi-left.wlan0`, for the search below.
 - `S41wifi` leaves `/usr/libexec/melosik/wifi-supervise` in the background. It starts
   `wpa_supplicant`, the DHCP client and `wpa_cli`, then looks at them every 5 s:
   - `wpa_supplicant` or `wpa_cli` gone is started again, one start per 5 s at most for a program
@@ -255,7 +256,49 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     silence lasted;
   - a router that is off behind a separate access point cannot be told from a mute chip when no
     other neighbour answers: the network is joined again, and the address can be lost until the
-    router is back.
+    router is back;
+  - on another access point of the same network, the failures counted on the previous one no longer
+    count, and no attempt is made if the access point has changed during the probe.
+- By itself, `wpa_supplicant` stays on the access point it has joined until the link breaks, however
+  weak it is. So the supervisor also looks for a better one of the same network. After each probe, every
+  10 s, it reads the signal with `wpa_cli signal_poll`, which asks the chip and scans nothing:
+  - below -62 dBm twice in a row, it asks `wpa_cli scan`: 30 s after the access point was joined at
+    the earliest, then every 30 s for the first five scans, then every minute. `wpa_supplicant`
+    chooses on the result, and moves by itself when the other access point is clearly better: faster by
+    its own estimate, or about 5 dB stronger. The address stays, the lease is not asked again
+    unless the link was lost;
+  - several scans follow each other because one is not enough: on the board, one active scan in four
+    missed the near access point. A passive scan never showed it. Do not use `bss_flush` before a
+    passive scan: `wpa_supplicant` then leaves the access point it is on;
+  - the limit lies between the two access points measured on the board: the far one gave -63 to
+    -69 dBm, 14 to 21 Mbit/s and one ping lost in nine, the near one -50 to -57 dBm and up to
+    114 Mbit/s. At -70 dBm the search would never have started;
+  - the log says `moved to another access point`, with neither name nor address;
+  - nothing is written in the configuration: networks already saved have it, and the app may rewrite
+    the file.
+- On a good link no scan is asked at all. The chip has one radio: during a scan it leaves the channel of
+  the link to listen to each 2.4 GHz channel in turn, and the audio comes from the buffers
+  ([audio.md](audio.md)). The driver leaves the time spent on each channel to the firmware: how long
+  a scan lasts is not yet measured on the board. A scan that misses the access point in use can also
+  make `wpa_supplicant` leave it for a weaker one: one more reason not to scan on a good link.
+  - `bgscan` of `wpa_supplicant` is not used: `simple` goes back to its long interval after a few
+    short ones even if the link stays weak, scans on a good link too, and would have to be added to each
+    saved network. The driver does carry the signal reports it relies on (`set_cqm_rssi_config`, then
+    `cfg80211_cqm_rssi_notify`), but whether the firmware sends them is not yet checked on the board.
+- An access point can refuse the board, or accept it and drop it about 30 s later (reason 34 seen on
+  the board, too many frames not acknowledged). Two things keep the board from going back and forth:
+  - `wpa_supplicant` ignores an access point that failed for 10 s, twice, then 1, 2, 10 and 30 min.
+    This list is left alone: it is enough for an access point that refuses each time. When nothing
+    else is in range `wpa_supplicant` empties it, so the board never stays without a link because
+    of it;
+  - it forgets the failures of an access point that accepts the board, so one that accepts then drops
+    would be tried at each scan. For this one the supervisor delays its own search: 1 min after a
+    lost link, then 2, 4 and 8, 10 at most. A single drop costs a minute, and the scans then follow
+    each other as above. Ten minutes on a good link, or another network, start over;
+  - the delay holds for every access point, not only the one that dropped the board: a third one waits
+    too. A link lost by an attempt of the supervisor to join again does not count;
+  - after a few disconnect reasons (4, 6 and 7), `wpa_supplicant` goes straight back to the same access
+    point without a scan: one that keeps dropping the board this way keeps it.
 - Nothing restarts the supervisor. Without it Wi-Fi goes on, but a program that ends is not
   started again until the next boot or `/etc/init.d/S41wifi start`, which first stops what the
   dead supervisor left.

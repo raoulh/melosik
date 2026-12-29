@@ -308,21 +308,23 @@ reset
 wifi start
 await all_up || fail "not everything started"
 [ ! -e "$t/waits" ] || fail "the first start waited"
+# Joined before the event client listens: no event tells of this network.
+await at_least dhcp CONNECTED 1 || fail "network joined at start not told"
 /bin/sleep 0.5
-[ "$(cat "$t/dhcp")" = start ] || fail "the DHCP client was told of a network at start"
+[ "$(tr '\n' ' ' <"$t/dhcp")" = "start CONNECTED " ] || fail "network joined at start told again"
 
 old=$(pid_of wpa_supplicant)
 kill "$old"
 await replaced wpa_supplicant "$old" || fail "daemon not started again"
-await at_least dhcp CONNECTED 1 || fail "network not told after a daemon restart"
+await at_least dhcp CONNECTED 2 || fail "network not told after a daemon restart"
 /bin/sleep 0.5
-[ "$(count dhcp CONNECTED)" = 1 ] || fail "network told more than once"
+[ "$(count dhcp CONNECTED)" = 2 ] || fail "network told more than once"
 [ "$(count log 'wpa_supplicant ended')" = 1 ] || fail "daemon end not logged once"
 
 old=$(pid_of wpa_cli.wlan0)
 kill "$old"
 await replaced wpa_cli.wlan0 "$old" || fail "event client not started again"
-await at_least dhcp CONNECTED 2 || fail "network not told after an event client restart"
+await at_least dhcp CONNECTED 3 || fail "network not told after an event client restart"
 
 old=$(pid_of udhcpc.wlan0)
 kill "$old"
@@ -428,6 +430,14 @@ reset
 echo wpa_state=SCANNING >"$t/status"
 wifi start
 await all_up || fail "start right after stop"
+/bin/sleep 0.5
+[ "$(cat "$t/dhcp")" = start ] || fail "told of a network not joined"
+echo wpa_state=COMPLETED >"$t/status"
+await at_least dhcp CONNECTED 1 || fail "network joined late not told"
+/bin/sleep 0.5
+[ "$(count dhcp CONNECTED)" = 1 ] || fail "network joined late told again"
+echo wpa_state=SCANNING >"$t/status"
+/bin/sleep 0.3
 old=$(pid_of udhcpc.wlan0)
 told=$(count dhcp .)
 kill "$old"
@@ -965,6 +975,7 @@ echo 0.1 >"$t/tick"
 reset
 wifi start
 await all_up || fail "start"
+await at_least dhcp CONNECTED 1 || fail "network joined at start not told"
 /bin/sleep 0.3
 mkdir "$t/real"
 sed "1s|.*|#!$(command -v "${shell%% *}") $args|" "$overlay/usr/libexec/melosik/wifi-dhcp" \
@@ -1001,7 +1012,7 @@ await replaced wpa_supplicant "$old" || fail "daemon not started again"
 "$t/usr/libexec/melosik/wifi-dhcp" wlan0 CONNECTED
 [ "$(count signals renew)" = 1 ] || fail "no renewal after the end of the daemon"
 printf 'ssid=Home\nwpa_state=COMPLETED\n' >"$t/status"
-await at_least dhcp CONNECTED 2 || fail "network not told after the daemon restart"
+await at_least dhcp CONNECTED 3 || fail "network not told after the daemon restart"
 [ "$(count signals renew)" = 1 ] || fail "renewal asked twice"
 [ "$(count log unexpected)" = 0 ] || fail "unexpected call"
 stop_all

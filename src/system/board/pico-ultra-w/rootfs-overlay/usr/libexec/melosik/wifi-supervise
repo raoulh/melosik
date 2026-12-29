@@ -257,8 +257,9 @@ trap 'stopping=1' TERM INT
 start_daemon
 "$DHCP" "$IF" start
 start_events
-# The DHCP client has to be told of the network joined.
-tell=
+# The DHCP client has to be told of the network joined. At the start too: it is often joined
+# before wpa_cli listens, and the next connection would then pass for a new network.
+tell=1
 # A program that ends again before it was seen running is not logged twice.
 daemon_logged=
 events_logged=

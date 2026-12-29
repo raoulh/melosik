@@ -224,6 +224,10 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     `wpa_supplicant` has ended since: a clean end takes the default route with it;
   - on another network, `udhcpc` is started again without waiting: an address of the old network
     would be kept until its lease ends;
+  - at the first network told after a start, an address already obtained is renewed, not dropped.
+    If the network changed in between, the server refuses the address or stays silent, and
+    `udhcpc` asks for another. Without an address `udhcpc` is started again: it ignores a renewal
+    then, and may be waiting 20 s before it asks again;
   - the supervisor below runs it too, so a lock (`/run/udhcpc.wlan0.lock`) lets one run at a
     time. The next one waits for the first, about 24 s at most when `wpa_supplicant` hangs;
   - at a lost link it only leaves `/run/wifi-left.wlan0`, for the search below.
@@ -232,7 +236,9 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
   - `wpa_supplicant` or `wpa_cli` gone is started again, one start per 5 s at most for a program
     that cannot start. Only the first end of a series is logged (tag `melosik-wifi`);
   - `wpa_cli` misses the events sent while it or the daemon is away: after either start, the
-    DHCP client is told of the network joined, changed or not;
+    DHCP client is told of the network joined, changed or not. The first start counts: the board
+    often joins its network before `wpa_cli` listens, and an unknown network would cost the
+    address at the first change of access point;
   - a DHCP client gone while a network is joined is started again;
   - while the daemon keeps failing, the two clients are not looked at.
 - The link can stay joined while nothing sent leaves the chip any more, with no disconnect

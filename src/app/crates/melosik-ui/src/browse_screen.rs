@@ -448,6 +448,10 @@ impl BrowseScreen {
             return;
         };
         let entry = row.entry;
+        self.enter_home(ui, entry);
+    }
+
+    fn enter_home(&mut self, ui: &AppWindow, entry: HomeEntry) {
         let depth = self.browse.depth();
         let command = self.browse.open_home(entry);
         if self.browse.depth() != depth {
@@ -1188,6 +1192,8 @@ pub fn wire_browse(ui: &AppWindow, mut screen: BrowseScreen) -> Rc<RefCell<Brows
     ui.on_browse_open(move |i| w(&|s, ui| s.open(ui, i)));
     let w = with.clone();
     ui.on_browse_back(move || w(&|s, ui| s.back(ui)));
+    let w = with.clone();
+    ui.on_browse_search(move || w(&|s, ui| s.enter_home(ui, HomeEntry::Search)));
     let w = with.clone();
     ui.on_browse_toggle(move || w(&|s, ui| s.toggle(ui)));
     let w = with.clone();

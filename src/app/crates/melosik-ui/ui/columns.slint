@@ -1,5 +1,6 @@
 import { Form } from "form.slint";
 import { Theme } from "theme.slint";
+import { Banner, ScrollMark } from "components.slint";
 
 export struct RowSpot {
     line: int,
@@ -28,4 +29,43 @@ export global Columns {
     public pure function row-under(titles: [int], total: int, x: length, y: length, page-w: length) -> int {
         self.row-at(titles, total, floor(y / Form.row-pitch), x >= page-w / 2)
     }
+    // Where the list starts, and what is said in its place.
+    public pure function top(banner: bool) -> length {
+        banner ? Theme.cols-strip-banner-top : Theme.cols-strip-top
+    }
+    public pure function state-top(banner: bool) -> length {
+        banner ? Theme.cols-strip-state-banner-top : Theme.cols-strip-state-top
+    }
+    // The lines scrolled past, once the same rows are `per` to a line instead of `was`.
+    // Two returns: a choice between this float and the int of `floor` drops the part of a row.
+    public pure function passed-at(passed: float, was: int, per: int) -> float {
+        if was == per || was == 0 {
+            return passed;
+        }
+        return floor(passed * was / per);
+    }
+}
+
+// The scroll bar of a list in two columns that goes down to the bottom of the page. Without
+// `page-w` it leaves the page and nothing tells it.
+export component ColumnsMark inherits ScrollMark {
+    in property <length> top;
+    in property <length> page-h;
+    y: root.top + Theme.cols-strip-mark-gap;
+    height: root.page-h - self.y;
+    view: root.page-h - root.top;
+}
+
+// The banner of a list on a strip: between the header and the list, which starts lower.
+export component ColumnsBanner inherits Banner {
+    in property <length> page-w;
+    x: Theme.gap;
+    y: Theme.cols-strip-top + (Theme.touch - self.height) / 2;
+    width: root.page-w - 2 * Theme.gap;
+    height: Theme.bt-page-h;
+    icon-y: Theme.bt-page-icon-top;
+    text-y: Theme.bt-page-text-top;
+    text-h: Theme.bt-page-text-h;
+    text-w: root.width - Theme.banner-text-x - Theme.gap;
+    wrap: root.subtitle == "";
 }

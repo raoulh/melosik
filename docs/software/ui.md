@@ -45,8 +45,8 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
 - **Layouts by shape.** The width/height ratio picks the layout:
   - square: the SPEC one, which every page has;
   - wide, from 16:10 to 16:9: [below](#wide-layout), one page at a time;
-  - 1280×400 strip of enclosure B: to be mocked up later by a ui-designer round and a SPEC
-    section, before any code;
+  - strip, about three times as wide as high (1280×400): [below](#strip-layout), drawn for the
+    pages that have it, but not chosen for a screen yet;
   - other formats: fall back to the square layout, centered.
 - **Screen-independent models.** Now playing, menus, queue, alarms and settings know neither
   the size nor the layout. A new layout does not touch the models.
@@ -225,6 +225,68 @@ that opens the keyboard has nothing to do for its wide form.
 
 Its limit: the popup of a letter and the counter are redrawn together, up to a quarter of the window
 at each letter. This cost is not measured on a board with a wide screen.
+
+### Strip layout
+
+Contract: [SPEC-strip.md](../design/ui/SPEC-strip.md), for a width / height from 2.8 to 3.6.
+
+**Not chosen for a screen yet.** `scale::layout_for` still gives a strip the centered square. A
+window has one scale: a page in its square needs 720 units of height, a strip page has 594 of
+them, so the two cannot stand side by side. The strip is chosen there once every page has its form.
+Before that, only `melosik_ui::set_strip` draws it, for the scenes and the tests; a page without a
+strip form is then cut at the bottom.
+
+- **The unit** is the height over 594, W = 594 × width / height units. The keys keep their 88
+  units, which are more pixels than on the square of the same height. Neither a diagonal nor a
+  forced scale enlarges them: the zones would be cut.
+- **The form** is `Theme.strip`, set together with the scale. A strip is also wider than high: a page
+  asks for the strip before it asks for the wide form, `!Theme.strip && self.width > self.height`.
+- **The parts that every page shares** (header, rows and their switch, scroll bar, banners, toast)
+  exist once and take their strip form by themselves. Where the strip has another value than the
+  square, `theme.slint` holds both, `row-ic-x` and `row-strip-ic-x`, and the global `Form` of
+  `form.slint` gives the one of the form shown.
+- **Glyphs**: no size is embedded for the strip. At 1280×400 its texts fall within about 1 % of the
+  sizes of the 480 px square. At another height a text takes the nearest embedded size below, as in
+  the wide form.
+
+The pages with a strip form: the Clock by day and at night, and the menu, which covers any page.
+The off view, its passage to the Clock and the ringing screen have none.
+
+**Giving a page its strip form**:
+
+1. in the `.slint` file of the page, draw it when `Theme.strip`. Take the shared places from `Form`
+   (`Form.row-pitch`, `Form.row-lbl-x`…), and what depends on W from `root.width`. A value of the
+   page alone is a token of `theme.slint` with `strip` in its name, chosen in the page:
+   `Theme.strip ? Theme.mn-strip-top : Theme.mn-top`;
+2. in `app.slint`, add the page to `has-strip`. Its width, its place and its slides follow, if its
+   instance has `width: root.w-of(Page.<page>)`;
+3. in `scenes/strip.rs`, name the scenes of the page to draw on a strip. They are rendered at
+   1280×400, 1120×400 and 1440×400, beside their other form.
+
+`scale.rs` has nothing to learn from a new page. Two pitfalls:
+
+- a list that multiplies `Form.row-pitch` by its rank rounds otherwise than with `Theme.row-pitch`, and
+  can move an edge of the square by one pixel. Put the choice around the product, `Theme.strip ?
+  i * Theme.row-strip-pitch : i * Theme.row-pitch`, and compare the captures of the other sizes;
+- an element given a `width` and no `x` is centred in its parent, which a part as wide as the page
+  hides until the strip makes it narrower.
+
+**The Clock**. The time and the date in the left zone, the two cards at the right. What the SPEC
+leaves open:
+
+- the banner of a lost network or server, across the width, reaches under the top of the time and of
+  the cards: everything below it moves down by 53 units. That of the low battery lies on the bottom
+  edge and moves nothing;
+- without a server, the two rows take the place of the cards and the next alarm goes under the date;
+- while an alarm is snoozed by day, the Stop key is the bottom block of the ringing alarm;
+- the banner of a track error and the toast stand at the right, over the bottom of the cards.
+
+**The Clock at night**. The time, the bell and the next alarm; neither the date nor the battery. The
+menu key is only drawn: as in the square, the first touch wakes the screen. When a tap asks about
+the snooze, the Stop key stands at the right and the time leaves it the room.
+
+**The menu**. Six tiles in one row, the page it covers highlighted. The words, the states and the
+order of the knob are those of the square.
 
 ## GPU-less rendering rules
 

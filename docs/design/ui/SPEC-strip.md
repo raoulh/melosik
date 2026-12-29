@@ -261,7 +261,10 @@ pages), banners, toast, volume banner, battery.
 
 ## Order of the code
 
-Each task is delivered alone. A page not yet adapted stays in the centred square.
+Each task is delivered alone, but a screen shows the strip only once every page has its form. A
+window has one scale factor: a page in its square needs 720 units of height, and the strip canvas
+has 594, so an adapted page and one that is not cannot share a window. Until then a strip screen
+keeps the centred square on every page.
 
 | Task | Pages | Size | Depends on |
 |---|---|---|---|

@@ -21,7 +21,7 @@ realtime_priority = 45          # squeezelite default
 close_idle_s = 5
 # Diagnostics of the bridge: the errors of the amp reach the log. Another reader of this port
 # takes lines away from the app.
-status_port = "/dev/ttyACM0"
+status_port = "/dev/melosik-bridge"
 
 # Speaker protection. Both high-pass sections make one 4th-order Butterworth: without it the cone
 # travels past its Xmax below the tuning. The threshold holds a sine under 12 W, the limit as long

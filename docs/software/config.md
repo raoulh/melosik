@@ -117,7 +117,7 @@ kept is ignored but not erased, and the LMS server page says that it cannot be c
 | `realtime_priority` | int 1–99 | absent | `SCHED_FIFO` priority of the audio thread; absent: normal priority; refused (no right): a warning, normal priority |
 | `close_idle_s` | int | absent | close the output after this many seconds stopped or paused, reopen it at the next sound; absent or 0: keep it open. While it is closed another ALSA client can take a `hw:` device, and the next sound, the local alarm included, waits until it is free (retried every 5 s) |
 | `output_delay_ms` | int 0–500 | 0 | what the hardware adds after the sound card and ALSA does not see, in ms: counted in the elapsed time and in a timed start of a sync group, never in the wait for the output to be empty ([audio.md](audio.md#output-delay)) |
-| `status_port` | absolute path | absent | serial port on which the bridge of the amp writes its status lines. The app only listens to it, and tells the errors of the amp in the log ([audio.md](audio.md#errors-of-the-amp-in-the-log)); absent: nothing is opened. A port that is missing or goes away is logged once and tried again every 2 s |
+| `status_port` | absolute path | absent | serial port on which the bridge of the amp writes its status lines. The app only listens to it, and tells the errors of the amp in the log ([audio.md](audio.md#errors-of-the-amp-in-the-log)); absent: nothing is opened. A port that is missing or goes away is logged once and tried again every 2 s; one that stays open without a status line for 10 s is logged once. For a USB port give a link of udev: the kernel numbers `ttyACM` in the order the devices appear |
 | `resample` | `"auto"`, `"off"` | `"auto"` | `auto`: a track at a rate missing from `rates` is converted to the nearest higher rate of `rates`, else the highest; a track at a listed rate is played bit for bit. `off`: such a track is an output error when the device refuses its rate. Without `rates` nothing is converted ([audio.md](audio.md#rate-conversion)) |
 
 ### `[alarm]`
@@ -480,7 +480,7 @@ output = "hw:CARD=bridge,DEV=0"  # USB audio bridge, card id set by a udev rule
 rates = [44100, 48000]
 mixer = "PCM"                   # bridge volume, -100 to 0 dB, and its mute switch
 realtime_priority = 45          # squeezelite default
-status_port = "/dev/ttyACM0"    # diagnostics of the bridge, for the log
+status_port = "/dev/melosik-bridge"  # diagnostics of the bridge, link set by a udev rule
 
 [eq]
 preamp_db = 0.0

@@ -110,8 +110,9 @@ reconfigured. The baud rate is ignored. Lines end with `\n` alone. Nothing is se
 (DTR low): what happens then is not kept. When the host stalls, a line may be cut; the next
 text then starts with a newline.
 
-On the device the app reads this port when `audio.status_port` is set, as on enclosure A, and
-tells the errors in its log (`logread | grep amplifier`,
+On the device the app reads this port when `audio.status_port` is set, as on enclosure A, where
+it is `/dev/melosik-bridge` ([system.md](../../docs/software/system.md)), and tells the errors in
+its log (`logread | grep amplifier`,
 [what it tells](../../docs/software/audio.md#errors-of-the-amp-in-the-log)). Two readers share the
 lines, each one goes to one of them only. To read by hand there, stop the app
 (`/etc/init.d/S99melosik stop`) or remove the key from its config and restart it. A command sent

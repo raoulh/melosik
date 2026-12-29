@@ -503,8 +503,11 @@ I2C4): no camera on Melosik, and its memory is given back. Not yet checked on th
   `CONFIG_SND_USB_AUDIO` is off; and when `asound.conf` names a default card while
   `CONFIG_SND_PCM_TIMER` is off.
 - The bridge's diagnostics serial port ([bridge README](../../src/bridge/README.md#diagnostics))
-  is `/dev/ttyACM0` on the board (`CONFIG_USB_ACM=y`); the check fails when `audio.output` is the
-  bridge and the option is off. The board uses it too, to
+  is `/dev/melosik-bridge` on the board, a link the udev rule
+  `/etc/udev/rules.d/60-melosik-bridge-port.rules` sets from the bridge's VID:PID, whatever
+  number the kernel gave to the `ttyACM` port (`CONFIG_USB_ACM=y`). The check fails when
+  `audio.output` is the bridge and the option is off, and when no rule links `audio.status_port`
+  to the bridge. The board uses the port too, found in sysfs without the link, to
   [update the firmware](#bridge-firmware), and the app listens to it for the
   [errors of the amp](audio.md#errors-of-the-amp-in-the-log) (`audio.status_port`).
 

@@ -216,9 +216,8 @@ impl KnobGain {
             });
             state.over = false;
             state.owed = None;
-        } else {
-            state.settle();
         }
+        // Refused, the volume heard before stays the one LMS has to take or to undo.
         played
     }
 
@@ -492,6 +491,20 @@ mod tests {
         gain.forget();
         assert_eq!(heard(&rx), [of(60), of(40)]);
         assert!(!gain.hear(60));
+    }
+
+    #[test]
+    fn a_volume_heard_is_given_up_even_after_one_the_engine_did_not_take() {
+        let (tx, rx) = sync_channel(1);
+        let gain = KnobGain::new(tx);
+        gain.received(&audg(40, 5));
+        gain.told(Some(40));
+        heard(&rx);
+        assert!(gain.hear(42));
+        assert!(!gain.hear(44), "its queue is full");
+        assert_eq!(heard(&rx), [of(42)]);
+        gain.told(Some(40));
+        assert_eq!(heard(&rx), [of(40)], "LMS took neither");
     }
 
     #[test]

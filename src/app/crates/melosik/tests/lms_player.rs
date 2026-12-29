@@ -4211,6 +4211,78 @@ async fn an_alarm_stopped_with_the_server_away_stops_there_at_its_return() {
     }
 }
 
+/// An alarm played by LMS and turned with the knob gives its volume back to the music. Takes up to
+/// 90 s: LMS sets alarms to the minute.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn an_alarm_turned_with_the_knob_gives_the_music_its_volume_back() {
+    use std::cell::RefCell;
+
+    const MUSIC: u8 = 37;
+    const ALARM: u8 = 60;
+    const TURNED: u8 = 46;
+    let bench = bench();
+    let player = ReferencePlayer::start(&bench, reference_mac(79), PLAYER_TIMEOUT).unwrap();
+    let mac = player.mac();
+    let c = client(&bench, mac);
+    seen(&c).await;
+    delete_alarms(&c).await;
+    request(&c, &["mixer", "volume", &MUSIC.to_string()]).await;
+    let mut own = OwnAlarm::start(&bench, mac);
+    let alarm = &mut own.handle;
+    let (last, mut told) = watch::channel(None);
+    // In the order the server tells them: a volume of the alarm told before its state would be
+    // taken for the one of the music.
+    let all = RefCell::new(Vec::new());
+    let on_alarm = |a: Option<ServerAlarm>| {
+        let now = a.as_ref().map(|a| (a.state, a.volume));
+        all.borrow_mut().push(now);
+        last.send_replace(now);
+        own.tell.server_alarm(a);
+    };
+    let is = |state, volume| move |t: &Option<_>| *t == Some((Some(state), Some(volume)));
+    let script = async {
+        use ServerAlarmState::{Idle, Ringing};
+        becomes(&mut told, "music", EVENT_TIMEOUT, is(Idle, MUSIC)).await;
+        let add = LmsAction::AlarmAdd(AlarmSpec {
+            time: Duration::from_secs(next_minute()),
+            days: (0..7).collect(),
+            enabled: true,
+            repeat: true,
+            volume: Some(ALARM),
+            url: Some("file:///music/album/02.flac".into()),
+            shuffle: None,
+            picked: None,
+        });
+        assert!(matches!(c.perform(&add).await, Ok(Reply::AlarmId(_))));
+        let ring = Duration::from_secs(90);
+        becomes(&mut told, "ring", ring, is(Ringing, ALARM)).await;
+        until(&c, "the alarm", EVENT_TIMEOUT, playing).await;
+        becomes(
+            &mut alarm.ringing,
+            "own ring",
+            EVENT_TIMEOUT,
+            Option::is_some,
+        )
+        .await;
+
+        alarm.turns.add(i32::from(TURNED) - i32::from(ALARM));
+        becomes(&mut told, "turned", EVENT_TIMEOUT, is(Ringing, TURNED)).await;
+
+        alarm.inputs.send(AlarmInput::Stop).await.unwrap();
+        becomes(&mut told, "music again", EVENT_TIMEOUT, is(Idle, MUSIC)).await;
+        // LMS looks at the volume once more, one second after the end.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert!(is(Idle, MUSIC)(&told.borrow()), "{:?}", told.borrow());
+        delete_alarms(&c).await;
+    };
+    tokio::select! {
+        () = cometd(&bench, mac, on_alarm) => panic!("the Cometd loop ended"),
+        () = script => {}
+    }
+    eprintln!("told: {:?}", all.borrow());
+}
+
 /// A copy of the usual server's alarm rings with the player on another server, music started
 /// there meanwhile and its body still coming in; then Arrêter: silence stays, although that
 /// server has more tracks to play.

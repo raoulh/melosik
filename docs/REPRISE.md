@@ -308,6 +308,7 @@ State as of 2026-12-29.
   partition is told on the Settings page (SQ-189).
   Two verifications on one computer no longer disturb each other, and the long bench run is tried
   again on a loaded host (SQ-195, P-15 and P-16).
+  A flicked list stops when its page is left, nothing scrolls behind what covers a page (SQ-191).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -691,9 +692,9 @@ State as of 2026-12-29.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, in progress: what the wide pages left in the lists and the dialogs (SQ-191), play/pause from
-  the knob and a pause kept while LMS buffers (SQ-192), a better access point for the board (SQ-199)
-  and the scale of the battery (SQ-164). Then the volume heard at once (SQ-198). The light sensor
+- Code, in progress: play/pause from the knob and a pause kept while LMS buffers (SQ-192), the
+  Wi-Fi of the board that no longer stops (SQ-168) and looks for a better access point (SQ-199),
+  the scale of the battery (SQ-164). Then the volume heard at once (SQ-198). The light sensor
   received is checked against its printed slot and its wiring is written (SQ-172): a dry fit comes
   first. The cells of the battery module are not held: one came out on the bench and cut everything.
   SQ-178 keeps over them the acrylic plate delivered with the module, as the human asked, and holds

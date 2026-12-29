@@ -108,6 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-200](tasks/SQ-200.md) | The group test plays tracks LMS can fill its buffer with | in progress | — | implementer-light | reviewer | 🔨 | red once in the full verification of SQ-195: an effect of the bench, not a defect of the player |
+| [SQ-191](tasks/SQ-191.md) | A list stops where it is left, and nothing behind a dialog moves | merged (PR #156) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: flick a list of Browse, touch Back at once, the list above must not move |
 | [SQ-189](tasks/SQ-189.md) | What the hardware says reaches the log, the sync and the Settings page | merged (PR #154) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trial of `scratch/SQ-189/notes.md` |
 | [SQ-190](tasks/SQ-190.md) | `--metrics` measures what the device really draws | merged (PR #152) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trial of `scratch/SQ-190/notes.md` (about 15 min) |
 | [SQ-186](tasks/SQ-186.md) | The knob sets the volume of a ring; an answer or a clock change is never lost | merged (PR #151) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the 38 trials of `scratch/SQ-186/notes.md` |
@@ -689,9 +690,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Volume banner, Back and Browse, left out of SQ-94 (reviews in `scratch/SQ-94/`):
   - on a desktop, a resized window shifts the places kept in the levels above;
   - Browse left and opened again starts at the top of its first level;
-  - Back tapped while a flicked list still glides: the parent list goes on gliding from the place
-    left (Slint 1.19.1 keeps the fling when the position is set). Stop the fling first, with a test;
-    also check it on the levels of SQ-97 and SQ-103;
 - Soft track change, left out of SQ-96 (reviews in `scratch/SQ-96/`):
   - the fade of the full background is the costly part: if the board cannot hold it, lower
     `fade-steps`, else fade the cover only;
@@ -1175,9 +1173,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   Buildroot in place and without a lock, by two DHCP clients; a DHCP client that ends by itself
   waits for the next plug; `bin/README.md:72` does not list the two new tests. To see on the board:
   `deconfig` leaves `eth0` up.
-- Time and date formats, left out of SQ-150: in a header of two lines the bottom of the "g" of
-  "Régler la date et l'heure" is cut (already so before); in English at 720 "Tomorrow 7:00 AM" takes
-  two lines in the Alarms tile of the menu; on the Night page "10:00 PM" keeps 5 px on each side.
 - Track errors: when the language of the server changes, they are not recognised until the next
   connection; a radio whose status shows its programme loses the message after 5 s even when the
   music stopped; two neighbours with the same title cannot be told apart.
@@ -1225,12 +1220,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   come out about 10 % smaller than asked; hour-long times stand 5 px from the waveform
   (`now-waveform-hours`); a sliver of the mode pill shows under the volume banner
   (`now-playing-volume`).
-- The wheel of a desktop mouse goes through `Shield` (`components.slint`) and scrolls the page
-  behind a menu; a finger does not. The other pages that use `Shield` were not tried.
 - Wide opened lists: the fifth row ends on the edge of the screen, so nothing shows that the list
   goes on; the toast lies across the fixed column; three covers a line leave gaps of 128 units.
-- Square opened list: its cover is still asked while the error hides it.
-- Scene `opened-long-30` loses its long texts once drawn (`scenes/opened.rs`), in the square too.
 - Wide grid: the speed of the scroll with five covers a line is not measured on a board.
 - Wide item menu: a label longer than two lines is cut at 800×480; the rows may move when the window
   changes shape with the menu open; the time of its slide is not measured on a board.
@@ -1254,6 +1245,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     `playDelay` is lost with a new server or a player reset.
 - Two `bin/test <wt> bin_contract` at once on one worktree empty each other's folders (left out of
   SQ-195): a `flock` around the whole suite, since its build caches bear the same name.
+- Wide opened album: a long title stays on one line in the fixed column, an empty line under it
+  (`opened-long-30-1280x800`), where SPEC-wide "Album open" says two lines.
+- Time and date formats, left out of SQ-150: in English at 720 "Tomorrow 7:00 AM" takes two lines in
+  the Alarms tile of the menu; on the Night page "10:00 PM" keeps 5 px on each side.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

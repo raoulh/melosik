@@ -108,6 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-188](tasks/SQ-188.md) | A group that a stalled reference keeps moving is a load verdict | in progress | — | implementer-light | reviewer | 🔨 | test code of the LMS bench only |
+| [SQ-184](tasks/SQ-184.md) | A version that already worked is not rolled back because its sound card is gone | merged (PR #146) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the steps of `scratch/SQ-184/notes.md` |
 | [SQ-152](tasks/SQ-152.md) | The wide layout: off view, ringing alarm and snooze | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-175](tasks/SQ-175.md) | The wide layout: queue, lists, alarms and sources | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-174](tasks/SQ-174.md) | The wide layout: Now playing | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
@@ -602,7 +603,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the bench checks the volume on the server side only: add a sample-level check (RMS of
     the file output);
   - `MELOSIK_FAULT` is read by the release binary (with a WARN): move it behind a cargo
-    feature once the board image has a test variant;
+    feature once the board image has a test variant; one of its faults, `short-confirm`,
+    shortens the hold of the confirmation;
   - `cargo-mutants` misses on SQ-29: the `Output` forwarders (`close`, `take_xruns`,
     `set_hw_volume`), the buffer sizes computed in `player.rs`, the values of `hostname` and
     `uptime` in `melosik-linux`, and `system_resolver`.
@@ -1236,6 +1238,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   theme row of Night; the text of a licence stops at half the width; a change of size under a
   sub-page does not convert the place kept for Settings.
 - Wide menu: its opening is not measured on a wide board, the target is 100 ms per frame at most.
+- Slot confirmation, left out of SQ-184: the automatic update could wait for the sound card and the
+  screen before it installs a new version, which cannot be confirmed without them.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

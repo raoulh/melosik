@@ -42,7 +42,7 @@ impl Player {
         extra: &str,
     ) -> Self {
         let log = format!("level = \"info\"\n{extra}");
-        Self::spawn(dir, fault, watchdog_s, output, &log, &[])
+        Self::spawn(dir, fault, watchdog_s, output, "", &log, &[])
     }
 
     /// With `--ready-file` at the path returned, null outputs and the `[log]` table given.
@@ -52,7 +52,7 @@ impl Player {
         // What a killed run leaves behind: it must say nothing of this one.
         std::fs::write(&ready, "stale").unwrap();
         let args = ["--ready-file", ready.to_str().unwrap()];
-        let player = Self::spawn(dir, fault, watchdog_s, "null", log, &args);
+        let player = Self::spawn(dir, fault, watchdog_s, "null", "", log, &args);
         (player, ready)
     }
 
@@ -61,6 +61,7 @@ impl Player {
         fault: Option<&str>,
         watchdog_s: u32,
         output: &str,
+        system: &str,
         log: &str,
         args: &[&str],
     ) -> Self {
@@ -74,7 +75,7 @@ impl Player {
         let text = format!(
             "version = 1\n[server]\nhost = \"127.0.0.1\"\nslimproto_port = {port}\n\
              [audio]\noutput = {output:?}\n[paths]\ndata_dir = {:?}\ncache_dir = {:?}\n\
-             [system]\nwatchdog_s = {watchdog_s}\n[log]\n{log}",
+             [system]\nwatchdog_s = {watchdog_s}\n{system}[log]\n{log}",
             dir.path().join("data"),
             dir.path().join("cache"),
         );
@@ -141,6 +142,14 @@ impl Player {
             assert!(self.child.try_wait().unwrap().is_none(), "the player ended");
             std::thread::park_timeout(Duration::from_millis(20));
         }
+    }
+
+    /// Ends the player and hands over its directory, for the next start.
+    fn stop(&mut self) -> TempDir {
+        self.signal("TERM");
+        let (status, log) = self.wait_exit();
+        assert!(status.success(), "{log}");
+        std::mem::replace(&mut self.dir, tempfile::tempdir().unwrap())
     }
 
     fn signal(&self, name: &str) {
@@ -359,7 +368,7 @@ fn a_ready_file_that_cannot_be_written_leaves_the_player_running() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("missing/ready");
     let args = ["--ready-file", path.to_str().unwrap()];
-    let mut player = Player::spawn(dir, None, 10, "null", "", &args);
+    let mut player = Player::spawn(dir, None, 10, "null", "", "", &args);
     let log = player.wait_lines("--ready-file", 1);
     assert!(
         log.contains("WARN") && log.contains("missing/ready"),
@@ -367,4 +376,43 @@ fn a_ready_file_that_cannot_be_written_leaves_the_player_running() {
     );
     player.wait_lines("LMS connection failed", 1);
     assert!(player.child.try_wait().unwrap().is_none(), "{log}");
+}
+
+#[test]
+fn a_version_confirmed_once_is_confirmed_again_without_its_audio_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let version = dir.path().join("version");
+    let ran = dir.path().join("ran");
+    let record = dir.path().join("data/confirmed.toml");
+    let system = format!(
+        "version_file = {version:?}\nhealthy_command = [\"sh\", \"-c\", \"echo x >> {}\"]\n",
+        ran.display()
+    );
+    let start = |dir: TempDir, output: &str| {
+        let fault = Some("short-confirm");
+        let log = "level = \"info\"\n";
+        Player::spawn(dir, fault, 10, output, &system, log, &[])
+    };
+    let runs = || std::fs::read_to_string(&ran).map_or(0, |text| text.lines().count());
+
+    std::fs::write(&version, "1.0\n").unwrap();
+    let mut player = start(dir, "null");
+    player.wait_lines("the system is confirmed", 1);
+    // The record follows the log line.
+    let deadline = Instant::now() + BOUND;
+    while !record.exists() {
+        assert!(Instant::now() < deadline, "no record");
+        std::thread::park_timeout(Duration::from_millis(20));
+    }
+    assert_eq!(runs(), 1);
+
+    let mut player = start(player.stop(), "file:/nonexistent/card");
+    let log = player.wait_lines("the system is confirmed", 1);
+    assert!(log.contains("confirmed before without these"), "{log}");
+    assert_eq!(runs(), 2);
+
+    std::fs::write(&version, "1.1\n").unwrap();
+    let player = start(player.stop(), "file:/nonexistent/card");
+    player.wait_lines("the system is not confirmed", 1);
+    assert_eq!(runs(), 2);
 }

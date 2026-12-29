@@ -1505,6 +1505,8 @@ mod tests {
     mod track_error;
     mod volume;
     pub(crate) mod wide;
+    mod wide_editor;
+    mod wide_keyboard;
     mod wide_lists;
     mod wide_menu;
     mod wide_settings;
@@ -1658,6 +1660,7 @@ mod tests {
         every_scene_at_800x480: 4,
         every_scene_at_1280x720: 5,
         every_scene_at_1024x600: 6,
+        every_scene_at_1280x800: 7,
     }
 
     #[test]
@@ -1700,6 +1703,7 @@ mod tests {
             ((1024, 600), 493),
             ((1280, 400), 167),
             ((800, 480), 395),
+            ((1280, 800), 658),
             ((720, 720), 300),
         ] {
             let screen = ScreenInfo {
@@ -1720,6 +1724,7 @@ mod tests {
             (1280, 720, 160),
             (1024, 600, 133),
             (800, 480, 107),
+            (1280, 800, 178),
         ] {
             let screen = ScreenInfo {
                 width_px,
@@ -1970,12 +1975,24 @@ mod tests {
         alarms_later(name, Duration::ZERO)
     }
 
+    fn alarms_at(size: (u32, u32), name: &str) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+        alarms_later_at(size, name, Duration::ZERO)
+    }
+
     /// The scene, its taps seen `later` than it was shown.
     fn alarms_later(name: &str, later: Duration) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+        alarms_later_at((720, 720), name, later)
+    }
+
+    fn alarms_later_at(
+        (w, h): (u32, u32),
+        name: &str,
+        later: Duration,
+    ) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
         let ui = offscreen_window().unwrap();
         let scene = scene_named(name);
-        show_scene(&ui, &scene, 720, 720).unwrap();
-        render_capture(&ui, 720, 720).unwrap();
+        show_scene(&ui, &scene, w, h).unwrap();
+        render_capture(&ui, w, h).unwrap();
         let model = Rc::new(RefCell::new(scene.model));
         let sink = Rc::new(Sink::default());
         let at = scene.at + later;
@@ -3226,6 +3243,7 @@ mod tests {
                 (1280, 720) => 48,
                 (1024, 600) => 42,
                 (800, 480) => 39,
+                (1280, 800) => 34,
                 _ => {
                     return Self {
                         area: WAVE,

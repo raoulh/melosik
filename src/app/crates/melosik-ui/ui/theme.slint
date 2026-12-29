@@ -380,6 +380,24 @@ export global Theme {
     out property <length> oh-shuffle-x: 518px * scale;
     out property <length> oh-add-x: 616px * scale;
     out property <length> oh-empty-gap: 24px * scale;
+    // The grid of a wide page, and an opened list whose header stands still beside its rows.
+    out property <int> br-wide-columns: 5;
+    out property <length> br-wide-cell-pitch-y: 292px * scale;
+    out property <length> br-wide-cell-text-y: 212px * scale;
+    out property <length> oh-wide-cover: 300px * scale;
+    out property <length> oh-wide-name-y: 412px * scale;
+    out property <length> oh-wide-name-h: 88px * scale;
+    out property <float> oh-wide-lhf-name: 1.019;
+    out property <length> oh-wide-artist-y: 508px * scale;
+    out property <length> oh-wide-count-y: 556px * scale;
+    out property <float> oh-wide-lhf-count: 1.071;
+    out property <length> oh-wide-x: 348px * scale;
+    out property <length> oh-wide-rows-y: 207px * scale;
+    // From the right end of the keys.
+    out property <length> oh-wide-play-r: 214px * scale;
+    out property <length> oh-wide-play-lbl-r: 16px * scale;
+    out property <length> oh-wide-shuffle-r: 200px * scale;
+    out property <length> oh-wide-add-r: 102px * scale;
 
     // Queue: Browse rows, the play mark further from the edge than a chevron.
     out property <length> qu-play-r: 24px * scale;
@@ -536,6 +554,24 @@ export global Theme {
     out property <length> ed-ok-w: 104px * scale;
     // The compact banner of the Clock, in place of the volume row: the list's would cover the days.
     out property <length> ed-banner-y: 610px * scale;
+    // Wide: the time at the left; the days, the rows and the banner in the column at the right.
+    out property <length> ed-wide-col-h-x: 48px * scale;
+    out property <length> ed-wide-col-m-x: 312px * scale;
+    out property <length> ed-wide-up-y: 266px * scale;
+    out property <length> ed-wide-num-y: 354px * scale;
+    out property <length> ed-wide-down-y: 442px * scale;
+    out property <length> ed-wide-colon-x: 248px * scale;
+    out property <length> ed-wide-colon-y: 346px * scale;
+    out property <length> ed-wide-colon-w: 64px * scale;
+    out property <length> ed-wide-x: 544px * scale;
+    out property <length> ed-wide-days-y: 112px * scale;
+    out property <length> ed-wide-days-h: 36px * scale;
+    out property <length> ed-wide-pill-y: 160px * scale;
+    out property <length> ed-wide-pill-gap: 2px * scale;
+    out property <length> ed-wide-src-y: 296px * scale;
+    out property <length> ed-wide-vol-y: 416px * scale;
+    out property <length> ed-wide-row-h: 104px * scale;
+    out property <length> ed-wide-banner-y: 532px * scale;
 
     // Confirmation over a page.
     out property <color> cf-scrim: #0000008c;
@@ -571,6 +607,8 @@ export global Theme {
     out property <length> set-wide-sw-lbl-r: 156px * scale;
     out property <length> set-wide-view-y: 96px * scale;
     out property <length> set-wide-gap: 16px * scale;
+    // The switch leaves less room to the texts of the first column than a chevron does.
+    out property <length> set-wide-first-w: 566px * scale;
     out property <length> set-wide-row-h: 88px * scale;
     out property <length> set-wide-title-y: 4px * scale;
     out property <length> set-wide-title-block-h: 44px * scale;
@@ -856,6 +894,20 @@ export global Theme {
     out property <length> kb-caret-h: 32px * scale;
     out property <length> kb-pop-w: 200px * scale;
     out property <length> kb-pop-h: 140px * scale;
+    // Wide keyboard: its rows, higher when no last search is above them.
+    out property <length> kb-wide-y: 262px * scale;
+    out property <length> kb-wide-step: 112px * scale;
+    out property <length> kb-wide-h: 104px * scale;
+    out property <length> kb-wide-search-y: 282px * scale;
+    out property <length> kb-wide-search-step: 106px * scale;
+    out property <length> kb-wide-search-h: 100px * scale;
+    out property <length> kb-wide-close-x: 16px * scale;
+    out property <length> kb-wide-field-x: 120px * scale;
+    out property <length> kb-wide-button-w: 120px * scale;
+    out property <length> kb-wide-note-y: 100px * scale;
+    out property <length> kb-wide-recent-y: 94px * scale;
+    out property <length> kb-wide-recent-ic: 36px * scale;
+    out property <length> kb-wide-recent-x: 92px * scale;
 
     // Sheet of an item, over the page.
     out property <color> sh-veil: #00000082;
@@ -898,6 +950,23 @@ export global Theme {
     out property <length> sh-done-shadow-y: 4px * scale;
     out property <length> sh-done-shadow-blur: 16px * scale;
     out property <length> sh-ring: 4px * scale;
+    // On a wide screen the rows take the right half, beside the head and the keys.
+    out property <length> sh-wide-list-x: 720px * scale;
+    out property <length> sh-wide-list-r: 16px * scale;
+    out property <length> sh-wide-row-h: 100px * scale;
+    // Past the rows that fit, a lower sheet cuts a row in half: it says that there are more.
+    out property <length> sh-wide-long-h: 574px * scale;
+    out property <length> sh-wide-title-x: 136px * scale;
+    out property <length> sh-wide-title-y: 24px * scale;
+    out property <length> sh-wide-title-w: 464px * scale;
+    out property <length> sh-wide-title-h: 36px * scale;
+    out property <length> sh-wide-row-ic: 36px * scale;
+    out property <length> sh-wide-row-ic-x: 24px * scale;
+    out property <length> sh-wide-row-lbl-x: 92px * scale;
+    out property <length> sh-wide-row-lbl-r: 72px * scale;
+    // The row that asks for the rest has no chevron: on the narrowest screens its words take part
+    // of that room.
+    out property <length> sh-wide-more-lbl-w: 280px * scale;
 
     // Cover and title of what plays, held for its menu.
     out property <length> pl-hold-x: 16px * scale;

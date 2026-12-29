@@ -236,6 +236,8 @@ impl Length {
 /// What stands over the rows of the list shown.
 pub struct Top<'a> {
     pub opened: &'a Opened,
+    /// The list could not be read.
+    pub unread: bool,
     /// The number of tracks has its place, known yet or not.
     pub counted: bool,
     pub tracks: Option<u32>,
@@ -452,13 +454,10 @@ impl Browse {
         self.levels.last()?.opened.as_ref()
     }
 
-    /// What stands over the rows of the list shown: nothing when it could not be read.
+    /// What stands over the rows of the list shown.
     pub fn top(&self) -> Option<Top<'_>> {
         let level = self.levels.last()?;
         let opened = level.opened.as_ref()?;
-        if matches!(self.status(), Status::Error(_)) {
-            return None;
-        }
         let total = level.rows.total();
         let length = match level.length {
             Length::Known(length) => Some(length),
@@ -474,6 +473,7 @@ impl Browse {
         };
         Some(Top {
             opened,
+            unread: matches!(self.status(), Status::Error(_)),
             counted,
             tracks,
             length,
@@ -792,7 +792,9 @@ impl Browse {
         let busy = matches!(self.pending, Some((_, Want::Run(_) | Want::Whole(_))));
         let level = self.levels.last()?;
         let opened = level.opened.as_ref()?;
-        if busy || !self.served || !self.network_up || level.rows.total() == Some(0) {
+        let unread = matches!(self.status(), Status::Error(_));
+        let empty = level.rows.total() == Some(0);
+        if busy || unread || empty || !self.served || !self.network_up {
             return None;
         }
         match what {

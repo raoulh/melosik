@@ -2,6 +2,7 @@
 //! touched on the night clock.
 
 use super::press::{SEEN, move_to, rest_again, shown_at};
+use super::wide::WIDE;
 use super::*;
 use crate::hold::wire_hold;
 use melosik_core::{RingSound, Ringing, SnoozeEnd, UiUpdate};
@@ -280,7 +281,6 @@ fn the_fill_advances_from_the_left_and_only_the_block_is_drawn_again() {
     finger.release(BLOCK);
 }
 
-const WIDE: [(u32, u32); 3] = [(1280, 720), (1024, 600), (800, 480)];
 type Points = [(f32, f32); 4];
 
 /// The points just inside the corners of a block that spans the screen less 24 on each side,

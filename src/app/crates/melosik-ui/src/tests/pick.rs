@@ -473,7 +473,7 @@ fn choosing_a_source_leaves_browse_where_it_was() {
             rig.ui.get_browse_data(),
             rows,
             rig.ui.get_browse_first(),
-            rig.ui.get_browse_above(),
+            rig.ui.get_browse_place(),
         )
     };
     let before = browse();
@@ -635,6 +635,49 @@ fn a_source_list_slow_to_come_says_so() {
     assert_eq!(state(), "The server is slow to answer");
     rig.settle();
     assert_eq!(rig.ui.get_pick_data().state, BrowseState::Ready);
+}
+
+/// From the first level of the sources and from a list under it.
+#[test]
+fn the_wide_editor_is_as_it_was_left_after_its_sources() {
+    for size in scenes::WIDE_SIZES {
+        let unit = size.1 as f32 / 720.0;
+        for list in [None, Some(ALBUMS)] {
+            let what = format!("{size:?} {list:?}");
+            let rig = Rig::new("alarm-edit");
+            rig.turn_to(size);
+            let touch = |x: f32, y: f32| rig.tap((x * unit, y * unit));
+            let left = || {
+                let time = rig.ui.get_editor().time;
+                let shot = render_capture(&rig.ui, size.0, size.1).unwrap();
+                let set = (time.hour.to_string(), time.minute, days_on(&rig.ui));
+                (set, rig.source(), rig.url(), shot.pixels)
+            };
+            let opened = left();
+            touch(148.0, 310.0);
+            touch(588.0, 204.0);
+            let before = left();
+            assert!(
+                before.0.0 != opened.0.0 && before.0.2 != opened.0.2,
+                "{what}"
+            );
+
+            touch(800.0, 348.0);
+            assert!(rig.ui.get_picking(), "{what}");
+            rig.settle();
+            if let Some(list) = list {
+                touch(300.0, home_row(list).1);
+                rig.settle();
+                assert!(!rig.ui.get_pick_data().home, "{what}");
+                touch(BACK.0, BACK.1);
+            }
+            assert!(rig.ui.get_pick_data().home, "{what}");
+            touch(BACK.0, BACK.1);
+            assert!(!rig.ui.get_picking(), "{what}");
+            assert!(left() == before, "{what}");
+            rig.only_menus();
+        }
+    }
 }
 
 #[test]

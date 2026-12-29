@@ -12,6 +12,8 @@ use crate::tests::delete::finger;
 use crate::tests::wide::WIDE;
 use crate::{ScreenInfo, render_capture, set_screen};
 
+mod menu;
+
 const SQUARE: (u32, u32) = (720, 720);
 const PITCH: f32 = 103.0;
 /// Top of the rows under the header alone, and under the two mode keys.
@@ -249,7 +251,7 @@ fn both_ends_of_the_header_leave_a_move() {
 fn a_tap_beside_a_sheet_closes_it_and_reaches_nothing_else() {
     for size in WIDE {
         for x in [4.0, 100.0, -100.0, -4.0] {
-            for y in [44.0, middle(TOP, 2), 700.0] {
+            for y in [44.0, middle(TOP, 2), 480.0] {
                 let queue = Queue::of(20, size);
                 queue.tap(HEADER_RIGHT);
                 queue.rig.wait(Duration::from_secs(1));

@@ -107,6 +107,10 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
+| [SQ-180](tasks/SQ-180.md) | The wide layout: alarm editor | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
+| [SQ-181](tasks/SQ-181.md) | The wide layout: grid of Browse and opened album | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
+| [SQ-182](tasks/SQ-182.md) | The wide layout: menu of an item | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
+| [SQ-183](tasks/SQ-183.md) | The wide layout: keyboard | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-187](tasks/SQ-187.md) | An answer of LMS that says no is told, and nothing is replaced unseen | merged (PR #149) | — | implementer-light | reviewer | ⏸ | human: with the next board image, the trials of `scratch/SQ-187/notes.md` |
 | [SQ-185](tasks/SQ-185.md) | A missing sound card holds the music instead of running through the queue | merged (PR #148) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trials of `scratch/SQ-185/notes.md` |
 | [SQ-184](tasks/SQ-184.md) | A version that already worked is not rolled back because its sound card is gone | merged (PR #146) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the steps of `scratch/SQ-184/notes.md` |
@@ -1224,6 +1228,24 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Refusals of LMS, left out of SQ-187 (reviews in `scratch/SQ-187/`):
   - a scan that starts between the question and the save of the queue is not seen;
   - a cover without `Content-Length` cut early looks like a short image and is refused for good.
+- Wide alarm editor: at 800×480 two day pills are less than 2 px apart, to judge with a finger; the
+  editor has no night colours, in the square either; its « : » sits lower than the digits, in the
+  square too (`editor.slint`).
+- Windows of 1280×800: no glyph set is embedded for a side of 800 (`SIDES` in `build.rs`), so texts
+  come out about 10 % smaller than asked; hour-long times stand 5 px from the waveform
+  (`now-waveform-hours`); a sliver of the mode pill shows under the volume banner
+  (`now-playing-volume`).
+- The wheel of a desktop mouse goes through `Shield` (`components.slint`) and scrolls the page
+  behind a menu; a finger does not. The other pages that use `Shield` were not tried.
+- Wide opened lists: the fifth row ends on the edge of the screen, so nothing shows that the list
+  goes on; the toast lies across the fixed column; three covers a line leave gaps of 128 units.
+- Square opened list: its cover is still asked while the error hides it.
+- Scene `opened-long-30` loses its long texts once drawn (`scenes/opened.rs`), in the square too.
+- Wide grid: the speed of the scroll with five covers a line is not measured on a board.
+- Wide item menu: a label longer than two lines is cut at 800×480; the rows may move when the window
+  changes shape with the menu open; the time of its slide is not measured on a board.
+- Wide keyboard: a letter may redraw a quarter of the window, not measured on a board.
+- Keyboard, both forms: holding a letter offers no accents, the popup only repeats it (new feature).
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

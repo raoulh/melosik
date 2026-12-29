@@ -19,6 +19,12 @@ const VIEW_BANNER_H: f32 = 502.0;
 /// Of the higher column with all its rows.
 const COLUMN_H: f32 = 616.0;
 
+/// Of the two columns, on a canvas `w` wide.
+fn columns(w: f32) -> (f32, f32) {
+    let first = ((w - 64.0) / 2.0).max(566.0);
+    (first, w - 64.0 - first)
+}
+
 impl Screen {
     /// A place below zero counts from the right edge.
     fn at(&self, (x, y): (f32, f32)) -> (f32, f32) {
@@ -149,12 +155,12 @@ fn a_row_ends_with_its_column() {
     for size in WIDE {
         let screen = Screen::named("battery-settings-light", size);
         let y = wide_middle(Setting::Night, &[]).1;
-        let middle = screen.width() / 2.0;
+        let gap = 32.0 + columns(screen.width()).0;
         for (x, page) in [
             (28.0, Page::Night),
-            (middle - 12.0, Page::Night),
-            (middle, Page::Settings),
-            (middle + 12.0, Page::Server),
+            (gap - 12.0, Page::Night),
+            (gap, Page::Settings),
+            (gap + 12.0, Page::Server),
             (screen.width() - 28.0, Page::Server),
         ] {
             screen.without(&[]);
@@ -480,8 +486,8 @@ fn title(ui: &AppWindow, page: Page) -> Option<slint::SharedString> {
 #[test]
 fn no_text_is_wider_than_its_box() {
     // The narrowest canvas, and so the narrowest boxes.
-    let w = 1200.0;
-    let column = (w - 64.0) / 2.0;
+    let w = 1152.0;
+    let (first, second) = columns(w);
     let cut = RefCell::new(Vec::new());
     let fits = |text: &str, size, weight, room: f32| {
         let found = width(text, size, weight);
@@ -498,38 +504,38 @@ fn no_text_is_wider_than_its_box() {
         if title(&ui, scene.page).is_none() {
             continue;
         }
-        show_scene(&ui, &scene, 800, 480).unwrap();
+        show_scene(&ui, &scene, 1280, 800).unwrap();
         fits(&title(&ui, scene.page).unwrap(), 36.0, 600.0, w - 240.0);
         match scene.page {
             Page::Settings => {
                 seen[0] += 1;
                 let data = ui.get_settings();
-                for title in [
-                    &data.screen_group,
-                    &data.sound_group,
-                    &data.network_group,
-                    &data.device_group,
+                for (title, column) in [
+                    (&data.screen_group, first),
+                    (&data.sound_group, first),
+                    (&data.network_group, second),
+                    (&data.device_group, second),
                 ] {
                     fits(title, 28.0, 600.0, column - 28.0);
                 }
-                for (label, sub) in [
-                    (&data.brightness, &data.brightness_sub),
-                    (&data.night, &data.night_sub),
-                    (&data.idle, &data.idle_sub),
-                    (&data.battery, &data.battery_sub),
-                    (&data.volume, &data.volume_sub),
-                    (&data.network, &data.network_sub),
-                    (&data.server, &data.server_sub),
-                    (&data.player, &data.player_sub),
-                    (&data.clock, &data.clock_sub),
-                    (&data.language, &data.language_sub),
-                    (&data.about, &data.about_sub),
+                for (label, sub, column) in [
+                    (&data.brightness, &data.brightness_sub, first),
+                    (&data.night, &data.night_sub, first),
+                    (&data.idle, &data.idle_sub, first),
+                    (&data.battery, &data.battery_sub, first),
+                    (&data.volume, &data.volume_sub, first),
+                    (&data.network, &data.network_sub, second),
+                    (&data.server, &data.server_sub, second),
+                    (&data.player, &data.player_sub, second),
+                    (&data.clock, &data.clock_sub, second),
+                    (&data.language, &data.language_sub, second),
+                    (&data.about, &data.about_sub, second),
                 ] {
                     fits(label, 28.0, 600.0, column - 164.0);
                     fits(sub, 28.0, 300.0, column - 164.0);
                 }
-                fits(&data.waveform, 28.0, 600.0, column - 248.0);
-                fits(&data.waveform_sub, 28.0, 300.0, column - 248.0);
+                fits(&data.waveform, 28.0, 600.0, first - 248.0);
+                fits(&data.waveform_sub, 28.0, 300.0, first - 248.0);
             }
             Page::Brightness => {
                 seen[1] += 1;

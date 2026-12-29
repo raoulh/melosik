@@ -294,6 +294,9 @@ State as of 2026-12-29.
   seconds the music is paused and the screen says so (SQ-185, D-60).
   What LMS refuses is told: a list it could not get, a save during a scan, a default alarm volume;
   an edit cut by the network keeps the queue on screen (SQ-187).
+  The last wide pages are merged: alarm editor (SQ-180), album grid and opened lists (SQ-181), menu
+  of an item (SQ-182), keyboard and its pages (SQ-183). The wide form starts at 16:10. Alarm volume
+  and night theme stay in the centred square; the 1280×400 strip waits for its own design.
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -673,16 +676,15 @@ State as of 2026-12-29.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the volume and the answers of a ring (SQ-186), the last wide pages (SQ-180 to
-  SQ-183) and the scale of the battery (SQ-164). The light sensor received is checked against its
+- Code, in progress: the volume and the answers of a ring (SQ-186), the measurements of `--metrics`
+  (SQ-190) and the scale of the battery (SQ-164). The light sensor received is checked against its
   printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the battery
   module are not held: one came out on the bench and cut everything, SQ-178 proposes a pad, for the
   human to approve.
-- Wide screens: the main pages are done and gathered in one PR, as the human chose, to spend one
-  verification on all; the Clock (SQ-151) was validated by the human on the PC on 2026-12-28, the
-  others are to be seen there. Left, in the order of the last table of
-  [SPEC-wide.md](design/ui/SPEC-wide.md): the alarm editor, the grid of albums, the menu of an item
-  and the keyboard, still in the centred square.
+- Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) is done, in two PRs, as the
+  human chose, to spend one verification on several pages. The Clock (SQ-151) was validated by the
+  human on the PC on 2026-12-28, the others are to be seen there. Only the 1280×400 strip is left:
+  it needs a design of its own first.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

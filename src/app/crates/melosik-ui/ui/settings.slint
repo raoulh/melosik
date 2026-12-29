@@ -174,7 +174,8 @@ export component SettingsPage inherits OverPage {
     title: root.data.title;
     // Two columns side by side on a wide screen, one under the other on a square one. They
     // scroll as one block.
-    property <length> column-w: root.wide ? (root.row-w - Theme.set-wide-gap) / 2 : root.width;
+    property <length> first-w: root.wide ? max((root.row-w - Theme.set-wide-gap) / 2, Theme.set-wide-first-w) : root.width;
+    property <length> second-w: root.wide ? root.row-w - Theme.set-wide-gap - root.first-w : root.width;
     // Told by the data: the layouts do not count the optional rows yet when the page is made
     // again, and a shorter list would lose its scroll.
     property <length> first-h: root.column-h(4 + (root.data.brightness != "" ? 1 : 0) + (root.data.battery != "" ? 1 : 0));
@@ -194,7 +195,7 @@ export component SettingsPage inherits OverPage {
             x: root.inset;
             // A child lower than the view is centred in it.
             y: 0;
-            width: root.column-w;
+            width: root.first-w;
             height: root.first-h;
             SettingsGroup {
                 title: root.data.screen-group;
@@ -279,9 +280,9 @@ export component SettingsPage inherits OverPage {
             }
         }
         second := VerticalLayout {
-            x: root.wide ? root.inset + root.column-w + Theme.set-wide-gap : 0;
+            x: root.wide ? root.inset + root.first-w + Theme.set-wide-gap : 0;
             y: root.wide ? 0 : root.first-h;
-            width: root.column-w;
+            width: root.second-w;
             height: root.second-h;
             SettingsGroup {
                 title: root.data.network-group;

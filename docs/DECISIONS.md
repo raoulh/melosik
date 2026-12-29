@@ -5,13 +5,15 @@ confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
 ## D-60 — A missing sound card holds the music, ten seconds at most (2026-12-29): decided
-When the audio device cannot be opened or goes away, the player keeps the track and tells LMS nothing,
-as squeezelite does. After ten seconds the app asks LMS to pause, and says on the screen that the
-sound output is not found. In a sync group there is no pause, and a ring is never paused.
+When the audio device cannot be opened or goes away, the player keeps the track and tells LMS
+nothing, as squeezelite does. After ten seconds the app asks LMS to pause, and says on the screen
+that the sound output is not found. In a sync group there is no pause: the track is read in
+silence at the pace of the group, because a held master would stop the other rooms. A ring is
+never paused.
 
-Reason: until now the player answered that it could not play, so LMS skipped through the whole queue,
-the one of the other rooms of the group included. The limit is there so that a card plugged back
-hours later does not start the music by itself. Task: SQ-185.
+Reason: until now the player answered that it could not play, so LMS skipped through the whole
+queue, the one of the other rooms of the group included. The limit is there so that a card plugged
+back hours later does not start the music by itself. Task: SQ-185.
 
 ## D-59 — A version that worked once is judged on the app alone (2026-12-29): decided
 A slot is confirmed when the app runs with its sound and its screen (D-37). Once a version has been

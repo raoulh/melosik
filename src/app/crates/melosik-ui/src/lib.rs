@@ -341,6 +341,7 @@ pub fn wire_commands(
         let mut model = shared.borrow_mut();
         model.transport_dismissed();
         model.alarm_locked_dismissed();
+        model.volume_failure_dismissed();
         model.row_close();
         model.delete_close();
         show(&model);

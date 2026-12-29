@@ -16,9 +16,9 @@ use melosik::alarm::{AlarmHandle, AlarmLink, TellAlarm, server_news, spawn};
 use melosik::power::Standby;
 use melosik_alarm::AlarmInput;
 use melosik_core::{
-    ActionKind, AlarmSpec, BUILT_IN_SOUND, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuItem, MenuPage,
-    NowPlaying, PlayMode, PlayerCommand, ServerAddress, ServerAlarm, ServerAlarmState,
-    ServerTarget,
+    ActionKind, AlarmSpec, BUILT_IN_SOUND, CURRENT_PLAYLIST, LmsAction, LmsAlarm, MENU_PAGE, Mac,
+    MenuItem, MenuPage, NowPlaying, PlayMode, PlayerCommand, ServerAddress, ServerAlarm,
+    ServerAlarmState, ServerTarget,
 };
 use melosik_linux::file_output::{Monotonic, RealTime};
 use melosik_lms::client::Reply;
@@ -1213,6 +1213,10 @@ const BOOSTED: &str = "/music/signals/03.flac";
 const CUT_AT: usize = 132_301;
 const TONE_FRAMES: usize = 264_600;
 const BOOSTED_FRAMES: usize = 132_300;
+/// A 30 s track of the same tone: LMS is asked for the next one long before the crossfade needs
+/// it. A 3 s one leaves it 1 s, and a server slower than that gets a shortened crossfade.
+const LONG_TONE: &str = "/music/album/01.flac";
+const LONG_TONE_FRAMES: usize = 1_323_000;
 const TONE_HZ: f64 = 440.0;
 /// One period of the 440 Hz tone, rounded up.
 const TONE_PERIOD: usize = 101;
@@ -1439,14 +1443,14 @@ const FADE: usize = 44_100;
 const OWN_SLACK: f64 = 0.01;
 const REF_SLACK: f64 = 0.05;
 
-async fn transition(c: &Client<HyperTransport>, kind: &str) {
+async fn transition(c: &Client<HyperTransport>, kind: &str, first: &str) {
     seen(c).await;
     full_volume(c).await;
     request(c, &["playerpref", "transitionType", kind]).await;
     request(c, &["playerpref", "transitionDuration", "1"]).await;
     // Otherwise LMS skips the transition between two tracks of one album.
     request(c, &["playerpref", "transitionSmart", "0"]).await;
-    request(c, &["playlist", "play", SIGNAL_1]).await;
+    request(c, &["playlist", "play", first]).await;
     request(c, &["playlist", "add", SIGNAL_2]).await;
 }
 
@@ -1494,16 +1498,16 @@ async fn a_crossfade_overlaps_the_tracks_like_the_reference() {
     let own = Player::start(&bench, 12);
     let reference = ReferencePlayer::start(&bench, reference_mac(12), PLAYER_TIMEOUT).unwrap();
     for c in [&client(&bench, own.mac), &client(&bench, reference.mac())] {
-        transition(c, "1").await;
+        transition(c, "1", LONG_TONE).await;
     }
-    let frames = TONE_FRAMES - FADE;
+    let frames = LONG_TONE_FRAMES + (TONE_FRAMES - CUT_AT) - FADE;
     let a = tone_captured("melosik", frames, || Some(own_capture(&own))).await;
     let b = tone_captured("reference", frames, || reference.read_capture().ok()).await;
-    // A one-second overlap holds exactly 440 periods: both tracks are in phase and the sum of
-    // the two gains keeps the tone flat.
+    // The second track is one frame ahead of the first's phase: the sum of the two gains keeps
+    // the tone flat within 0.05 %.
     for (what, mono, slack) in [("reference", &b, REF_SLACK), ("melosik", &a, OWN_SLACK)] {
         let len = tone_len(mono);
-        let worst = (CUT_AT - FADE..CUT_AT)
+        let worst = (LONG_TONE_FRAMES - FADE..LONG_TONE_FRAMES)
             .step_by(401)
             .map(|at| (gain_at(mono, at) - 1.0).abs())
             .fold(0.0, f64::max);
@@ -1521,7 +1525,7 @@ async fn a_fade_in_starts_the_next_track_like_the_reference() {
     let own = Player::start(&bench, 13);
     let reference = ReferencePlayer::start(&bench, reference_mac(13), PLAYER_TIMEOUT).unwrap();
     for c in [&client(&bench, own.mac), &client(&bench, reference.mac())] {
-        transition(c, "2").await;
+        transition(c, "2", SIGNAL_1).await;
     }
     let a = tone_captured("melosik", TONE_FRAMES, || Some(own_capture(&own))).await;
     let b = tone_captured("reference", TONE_FRAMES, || reference.read_capture().ok()).await;
@@ -1538,7 +1542,7 @@ async fn a_fade_out_ends_the_next_track_like_the_reference() {
     let own = Player::start(&bench, 14);
     let reference = ReferencePlayer::start(&bench, reference_mac(14), PLAYER_TIMEOUT).unwrap();
     for c in [&client(&bench, own.mac), &client(&bench, reference.mac())] {
-        transition(c, "3").await;
+        transition(c, "3", SIGNAL_1).await;
     }
     // The faded end stays below the level `tone_len` counts.
     let frames = TONE_FRAMES - 2000;
@@ -4395,6 +4399,13 @@ async fn rings_the_queue(bench: &LmsBench, mac: Mac, url: &str) {
     };
     assert_eq!(alarms(&c).await[0].spec.url.as_deref(), Some(url));
     spec.url = None;
+    let update = LmsAction::AlarmUpdate {
+        id: id.clone(),
+        spec: spec.clone(),
+    };
+    c.perform(&update).await.unwrap();
+    assert_eq!(alarms(&c).await[0].spec.url.as_deref(), Some(url));
+    spec.url = Some(CURRENT_PLAYLIST.to_owned());
     let update = LmsAction::AlarmUpdate {
         id: id.clone(),
         spec,

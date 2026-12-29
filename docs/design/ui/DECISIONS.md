@@ -481,6 +481,6 @@ Copied as is in [feedback-20.md](feedback-20.md). It draws the application on a 
 
 ## The click of the knob plays and pauses (2026-12-29)
 
-- A click is a touch of the play/pause key, on every page. The click that lights the screen does only
-  that. From the ring of an alarm to its end, snooze included, a click does nothing: it must not stop
-  an alarm by mistake.
+- A click is a touch of the play/pause key, on every page. The click that lights the screen does
+  only that. From the ring of an alarm to its end, snooze included, a click does nothing: it must
+  not stop an alarm by mistake.

@@ -338,6 +338,36 @@ silent unless `level` is `debug` or `trace`, or `filter` names them (`info,symph
 the player reports a failed track by itself. The records that the libraries write through the
 `log` crate, theirs included, are cut to 10 a second, the rest being dropped without a trace.
 
+With `metrics` (or `--metrics`), one `INFO` line of `melosik::metrics` per interval, about what
+happened since the previous line:
+
+```text
+metrics interval_s=10.0 frames=11 moving=10 runs=1 fps=50.0 fps_slowest=50.0 draw_p95_ms=12.3
+draw_max_ms=12.3 wait_mean_ms=4.6 underruns=1 starvations=0 cpu_percent=23.5 rss_kib=40960
+rss_peak_kib=45678
+```
+
+| Field | Meaning |
+|---|---|
+| `interval_s` | time covered by the line |
+| `frames` | frames shown |
+| `frames_missed` | frames shown but not measured, the queue being full; absent when there are none |
+| `moving` | frames in motion: started less than 100 ms after the previous one, in a run of at least five |
+| `runs` | runs of such frames: a slide, a scroll, a fade |
+| `fps`, `fps_slowest` | mean rate over all the runs, and rate of the slowest run |
+| `draw_p95_ms`, `draw_max_ms` | time to draw one frame and copy it to the display, in motion or not: 95th percentile and longest |
+| `wait_mean_ms` | mean time to hand a frame to the display, which is mostly the wait for the vertical sync |
+| `underruns`, `starvations` | gaps in the sound: [architecture.md](architecture.md#logs-and-metrics) |
+| `cpu_percent` | CPU time of the process, in percent of one core: over 100 with several |
+| `rss_kib`, `rss_peak_kib` | memory of the process, and its highest since the start |
+
+A field without a value is left out rather than written as zero: `fps` when nothing moved, the
+times when no frame was drawn, the CPU and the memory where `/proc` does not give them. On a
+display whose frames are not counted (a window on a desktop, `--headless`), a line says once
+`frames are not measured on this display` and the frame fields are absent.
+
+A motion that a line cuts in two counts as two runs, one per line, each needing its five frames.
+
 ### `[system]`
 
 | Key | Type | Default | Meaning |

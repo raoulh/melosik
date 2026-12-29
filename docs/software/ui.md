@@ -2930,6 +2930,41 @@ above: do not compare them.
 Drawing a page slide straight in the screen buffer was tried and dropped: it is worth it only for
 flat pages, without a translucent part, and the slides of the app show more frames with the copy.
 
+#### Reading the frames of the app
+
+The app counts its own frames ([`log.metrics`](config.md#log)), with the finger on the glass and
+the music playing. The bench above draws one scene at a time: these are the figures of the app.
+
+1. On the board, over SSH, stop the app of the system and start it by hand:
+
+   ```sh
+   /etc/init.d/S99melosik stop
+   NO_COLOR=1 melosik --config /etc/melosik/melosik.toml --metrics 2>/tmp/metrics.log
+   ```
+
+2. In a second session, `tail -f /tmp/metrics.log | grep melosik::metrics`: one line every 10 s.
+3. Right after a line, repeat one movement about once a second, stop when the next line comes, and
+   note that line. Leave the glass alone for one line before another movement.
+4. Ctrl-C in the first session, then `/etc/init.d/S99melosik start`.
+
+| Movement | Read first |
+|---|---|
+| Clock ↔ Now playing, by swipes | `fps`, `fps_slowest` |
+| Menu opened and closed | `fps`, `fps_slowest` |
+| Menu → Browse and back | `fps`, `fps_slowest` |
+| Menu → Settings and back | `fps`, `fps_slowest` |
+| Power key of the menu, then a touch: the wake from the off view | `draw_max_ms`, then `fps` |
+| Nothing touched, on the Clock, music paused | `frames` near 0, no `fps`; `cpu_percent` at rest |
+
+- `fps` compares with the threshold of about 40 fps, and with the 48.9 Hz of the screen: at best
+  one frame per refresh.
+- `wait_mean_ms` near 0 says that drawing takes all the time; a high value, that the display sets
+  the pace.
+- A gap of 100 ms or more ends a run and is in no `fps`. The time a page takes to be built before
+  its slide is not in `draw_max_ms` either when it is spent outside the drawing.
+- A slide of fewer than six frames makes no run: `runs` below the number of movements means slides
+  too poor to have a rate.
+
 ## To do
 
 - Screens mocked up, not built: choosing the sound or the station (D14-C). Full theme preview:

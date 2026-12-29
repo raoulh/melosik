@@ -250,7 +250,8 @@ strip form is then cut at the bottom.
   sizes of the 480 px square. At another height a text takes the nearest embedded size below, as in
   the wide form.
 
-The pages with a strip form: the Clock by day and at night, and the menu, which covers any page.
+The pages with a strip form: the Clock by day and at night, Now playing with the queue beside it,
+and the menu, which covers any page.
 The off view, its passage to the Clock and the ringing screen have none.
 
 **Giving a page its strip form**:
@@ -296,6 +297,24 @@ the room.
 
 **The menu**. Six tiles in one row, the page it covers highlighted. The words, the states and the
 order of the knob are those of the square.
+
+**Now playing**. The cover, the column of the track and, from there to the right edge, the queue. The
+pane is `queue_pane.slint`; it exists only on the strip. What the SPEC leaves open:
+
+- the pane shows the queue of the Queue page: while `queue-beside` is true, `queue_screen.rs` reads,
+  marks and refuses on Now playing as it does on the Queue page. A tap plays a row; the item menu, the
+  removal and the move of a row stay on the Queue page;
+- the pane opens on the current track. When the track changes, the mark follows and the list stays
+  where the finger left it, as on the Queue page;
+- the keys, the waveform and the texts keep their size at every width: the pane takes the difference;
+- when the page has nothing to show for want of a server, its message is centred on the whole width
+  and the pane is not there;
+- the banner of a lost network or server lies over the top of the cover; the texts and the list start
+  under it;
+- the banner of the low battery raises the transport and the pill by 68 units, and the texts and the
+  waveform close up above them. The list gains 88 units at the end of its scroll;
+- the notices and the banner of a refused reading or row stand over the pane, never over the
+  transport. On the narrowest strip they start left of it, where their words fit.
 
 ## GPU-less rendering rules
 

@@ -6,7 +6,7 @@ use melosik_slimproto::ClientMessage;
 use melosik_testkit::FakeClock;
 
 use super::boundaries::pcm_at;
-use super::sync::{clocked, elapsed};
+use super::sync::{clocked, clocked_with, elapsed};
 use super::sync_edges::ramp;
 use crate::{Action, PlayerInfo, Session};
 
@@ -185,7 +185,7 @@ fn a_skip_drops_its_frames_of_the_track_that_waits() {
 fn the_return_of_the_device_is_known_with_nothing_to_play() {
     let (mut r, clock) = held(3);
     r.cmd(PlayerCommand::Stop);
-    let ev = run(&mut r, &clock, MS(500), 40);
+    let ev = run(&mut r, &clock, MS(500), 130);
     assert_eq!(ev, [PlayerEvent::OutputBack]);
     assert!(!r.status.output_missing.load(Relaxed));
     // Only tried: given back at once, and not tried again.
@@ -200,12 +200,94 @@ fn the_return_of_the_device_is_known_with_nothing_to_play() {
 fn a_paused_track_does_not_hide_the_return_of_the_device() {
     let (mut r, clock) = held(3);
     r.cmd(PlayerCommand::Pause);
-    let ev = run(&mut r, &clock, MS(500), 40);
+    let ev = run(&mut r, &clock, MS(500), 130);
     assert_eq!(count(&ev, |e| *e == PlayerEvent::OutputBack), 1, "{ev:?}");
     assert!(r.out.samples().is_empty());
     r.cmd(PlayerCommand::Unpause { at: None });
     r.until(&PlayerEvent::PlaybackEnded);
     assert_eq!(r.out.samples(), pcm::s16le(&ramp(0, 20_000)));
+}
+
+/// A night without the device must not cost an open every few seconds.
+#[test]
+fn a_missing_device_nobody_waits_for_is_tried_every_half_minute() {
+    for cmd in [PlayerCommand::Stop, PlayerCommand::Pause] {
+        let (mut r, clock) = held(usize::MAX);
+        r.cmd(cmd);
+        run(&mut r, &clock, MS(500), 10);
+        let tried = |r: &Rig| r.out.with(|o| o.asked.len());
+        let before = tried(&r);
+        run(&mut r, &clock, MS(500), 1_200);
+        let tries = tried(&r) - before;
+        assert!((19..=20).contains(&tries), "{tries} tries in ten minutes");
+    }
+}
+
+/// At rest without the device, whose next try is far away.
+fn at_rest(cmd: PlayerCommand) -> Rig {
+    let (mut r, clock) = held(usize::MAX);
+    r.cmd(cmd);
+    run(&mut r, &clock, MS(500), 10);
+    r.out.with(|o| o.failing_opens = 0);
+    r
+}
+
+// The clock stands still from here on: only a try made at once finds the device.
+#[test]
+fn what_is_asked_at_rest_tries_the_device_at_once() {
+    let mut r = at_rest(PlayerCommand::Stop);
+    r.stream(start(raw_le(), true), &ramp(9, 3_000), false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), pcm::s16le(&ramp(9, 3_000)));
+
+    let mut r = at_rest(PlayerCommand::Pause);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), pcm::s16le(&ramp(0, 20_000)));
+
+    let mut r = at_rest(PlayerCommand::Stop);
+    r.cmd(PlayerCommand::PlayLocal(alarm(0x1234 << 16)));
+    r.until(&PlayerEvent::OutputBack);
+    r.engine.step();
+    assert!(r.out.samples().ends_with(&[0x1234 << 16; 2]));
+}
+
+/// A player started before its device was ever there.
+fn without_card() -> (Rig, Arc<FakeClock>) {
+    let out = MemoryOutput::new();
+    out.with(|o| o.absent = true);
+    clocked_with(EngineConfig::default(), out)
+}
+
+#[test]
+fn a_device_absent_at_the_start_is_known_before_the_first_play() {
+    let (mut r, clock) = without_card();
+    run(&mut r, &clock, MS(500), 2);
+    assert!(r.status.output_missing.load(Relaxed));
+    assert_eq!(r.status.asked_missing.load(Relaxed), 0);
+    r.stream(start(raw_le(), true), &ramp(0, 3_000), false);
+    let ev = run(&mut r, &clock, MS(5), 3);
+    assert_eq!(r.status.asked_missing.load(Relaxed), 1);
+    assert!(r.status.output_held.load(Relaxed));
+    assert_eq!(stats(&ev), ["STMd"], "{ev:?}");
+}
+
+#[test]
+fn a_device_that_arrives_for_the_first_time_is_tried_at_once() {
+    let (mut r, clock) = without_card();
+    r.stream(start(raw_le(), true), &ramp(0, 3_000), false);
+    // Long enough for the longest backoff.
+    run(&mut r, &clock, MS(500), 20);
+    r.out.with(|o| o.absent = false);
+    let ev = r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(count(&ev, |e| *e == PlayerEvent::OutputBack), 1, "{ev:?}");
+    assert_eq!(r.out.samples(), pcm::s16le(&ramp(0, 3_000)));
+    assert!(!r.status.output_missing.load(Relaxed));
+
+    let (mut r, clock) = without_card();
+    run(&mut r, &clock, MS(500), 20);
+    r.out.with(|o| o.absent = false);
+    assert_eq!(r.until(&PlayerEvent::OutputBack), [PlayerEvent::OutputBack]);
 }
 
 #[test]
@@ -246,7 +328,11 @@ fn a_play_asked_without_the_device_is_told_apart_from_the_one_that_found_it_miss
 
 /// A player of a group whose track is to be heard 100 ms after the returned time.
 fn grouped(opens: usize, frames: usize) -> (Rig, Arc<FakeClock>, Instant) {
-    let (mut r, clock) = clocked(0);
+    grouped_with(EngineConfig::default(), opens, frames)
+}
+
+fn grouped_with(cfg: EngineConfig, opens: usize, frames: usize) -> (Rig, Arc<FakeClock>, Instant) {
+    let (mut r, clock) = clocked_with(cfg, MemoryOutput::new());
     r.out.with(|o| o.failing_opens = opens);
     r.stream(start(raw_le(), false), &ramp(1, frames), false);
     r.until(&PlayerEvent::DecodeComplete);
@@ -259,7 +345,7 @@ fn grouped(opens: usize, frames: usize) -> (Rig, Arc<FakeClock>, Instant) {
 
 #[test]
 fn a_player_of_a_group_without_its_device_joins_where_the_group_is() {
-    // Tried while its stream is decoded, then 200 and 600 ms later.
+    // Tried while its stream is decoded, at the unpause, then 400 ms later.
     let (mut r, clock, from) = grouped(2, 60_000);
     let mut ev = Vec::new();
     while r.out.samples().is_empty() {
@@ -285,6 +371,52 @@ fn a_player_of_a_group_without_its_device_joins_where_the_group_is() {
         got[quiet * 2..],
         want[want.len() - (got.len() - quiet * 2)..]
     );
+}
+
+/// What was played without the device is counted once, however often its first write fails.
+#[test]
+fn a_group_is_joined_where_it_is_after_openings_that_take_nothing() {
+    let cfg = EngineConfig {
+        reopen_ms: 20,
+        ..EngineConfig::default()
+    };
+    // Opened 40, 120, 280 and 600 ms after the unpause.
+    let (mut r, clock, from) = grouped_with(cfg, 2, 60_000);
+    r.out.with(|o| o.failing_writes = 3);
+    while r.out.samples().is_empty() {
+        assert!(clock.monotonic() < from + LONG, "never back");
+        run(&mut r, &clock, MS(5), 1);
+    }
+    let back = clock.monotonic() - MS(5) - from;
+    assert_eq!(r.out.with(|o| (o.failing_writes, o.opens)), (0, 4));
+    r.until(&PlayerEvent::PlaybackEnded);
+    let got = r.out.samples();
+    let quiet = got.iter().take_while(|&&s| s == 0).count() / 2;
+    let at = usize::try_from((back - MS(100)).as_millis()).unwrap() * 441 / 10 + quiet;
+    let first = (got[quiet * 2] >> 16) - 1;
+    assert!(
+        first.abs_diff(i32::try_from(at).unwrap()) <= 2,
+        "{first} heard where {at} was due"
+    );
+}
+
+/// The processor rests between two blocks of a silence nobody hears.
+#[test]
+fn a_group_without_its_device_wakes_once_per_block() {
+    let (mut r, clock, _) = grouped(usize::MAX, 44_100);
+    let mut wakes = 0;
+    let mut ended = false;
+    while !ended {
+        if let Step::Idle(wait) = r.engine.step() {
+            wakes += 1;
+            assert!(wakes < 100, "still not ended");
+            clock.advance(wait);
+        }
+        ended = r.events.try_iter().any(|e| e == PlayerEvent::PlaybackEnded);
+    }
+    let blocks = (4_410 + 44_100) / EngineConfig::default().chunk_frames;
+    // The tries of the device come on top.
+    assert!(wakes <= blocks + 10, "{wakes} wakes for {blocks} blocks");
 }
 
 #[test]
@@ -336,17 +468,21 @@ fn a_track_unpaused_with_no_time_after_a_pause_waits_for_the_device() {
     assert!(!ev.contains(&PlayerEvent::PlaybackEnded), "{ev:?}");
 }
 
-#[test]
-fn an_alarm_sound_waits_for_the_device_and_is_heard_when_it_is_back() {
-    let (mut r, clock) = held(4);
-    let level = 0x1234 << 16;
-    r.cmd(PlayerCommand::PlayLocal(LocalSound {
+fn alarm(level: i32) -> LocalSound {
+    LocalSound {
         rate: 44_100,
         channels: 2,
         samples: vec![level; 2_000].into(),
         gain: Gain::UNITY,
         ramp: Duration::ZERO,
-    }));
+    }
+}
+
+#[test]
+fn an_alarm_sound_waits_for_the_device_and_is_heard_when_it_is_back() {
+    let (mut r, clock) = held(4);
+    let level = 0x1234 << 16;
+    r.cmd(PlayerCommand::PlayLocal(alarm(level)));
     let ev = run(&mut r, &clock, MS(500), 40);
     assert_eq!(count(&ev, |e| *e == PlayerEvent::OutputBack), 1, "{ev:?}");
     let got = r.out.samples();

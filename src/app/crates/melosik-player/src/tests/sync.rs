@@ -18,11 +18,14 @@ pub(super) const RATE: u64 = 44_100;
 pub(super) fn clocked(delay: u64) -> (Rig, Arc<FakeClock>) {
     let out = MemoryOutput::new();
     out.with(|r| r.delay = delay);
+    clocked_with(EngineConfig::default(), out)
+}
+
+pub(super) fn clocked_with(cfg: EngineConfig, out: MemoryOutput) -> (Rig, Arc<FakeClock>) {
     let (tx, events) = sync_channel(64);
     let status = Arc::new(EngineStatus::default());
     let clock = Arc::new(FakeClock::new(SystemTime::UNIX_EPOCH));
-    let engine = Engine::new(out.clone(), EngineConfig::default(), status.clone(), tx)
-        .with_clock(clock.clone());
+    let engine = Engine::new(out.clone(), cfg, status.clone(), tx).with_clock(clock.clone());
     let rig = Rig {
         engine,
         out,

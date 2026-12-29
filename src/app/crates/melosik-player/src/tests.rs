@@ -843,6 +843,34 @@ fn a_decode_error_on_a_full_event_queue_is_sent_late() {
 }
 
 #[test]
+fn a_refused_output_on_a_full_event_queue_is_sent_late() {
+    let (tx, events) = sync_channel(1);
+    let status = Arc::new(EngineStatus::default());
+    let mut out = MemoryOutput::new();
+    out.rates = vec![48_000];
+    let mut engine = Engine::new(out, EngineConfig::default(), status.clone(), tx.clone());
+    let (mut p, c) = stream_ring(1024);
+    p.write_all(&RAW[..1024]).unwrap();
+    engine.handle(EngineCommand::Stream(start(raw_le(), true), c));
+    tx.send(PlayerEvent::DecoderReady).unwrap();
+    drop(p);
+    for _ in 0..5 {
+        engine.step();
+    }
+    let mut seen = Vec::new();
+    while let Ok(e) = events.try_recv() {
+        seen.push(e);
+        engine.step();
+    }
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, PlayerEvent::OutputRefused(_))),
+        "{seen:?}"
+    );
+    assert_eq!(EngineStatus::get(&status.events_dropped), 0);
+}
+
+#[test]
 fn events_to_a_gone_session_are_dropped_quietly() {
     let (tx, events) = sync_channel(1);
     drop(events);

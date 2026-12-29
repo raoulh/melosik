@@ -20,6 +20,8 @@ pub struct Recorded {
     pub failing_writes: usize,
     /// Opens still to fail, as when the device is unplugged.
     pub failing_opens: usize,
+    /// The device has never been there: `present` says so and every open fails.
+    pub absent: bool,
     /// Format `open` reports instead of the one asked for.
     pub negotiate: Option<OutputFormat>,
     /// Formats the next opens report, one each, before `negotiate`.
@@ -68,7 +70,7 @@ impl AudioOutput for MemoryOutput {
     fn open(&mut self, wanted: OutputFormat) -> Result<OutputFormat, AudioError> {
         let gone = self.with(|r| {
             r.asked.push(wanted);
-            let gone = r.failing_opens > 0;
+            let gone = r.absent || r.failing_opens > 0;
             r.failing_opens = r.failing_opens.saturating_sub(1);
             gone
         });
@@ -132,6 +134,10 @@ impl AudioOutput for MemoryOutput {
             r.format = None;
             r.closes += 1;
         });
+    }
+
+    fn present(&mut self) -> bool {
+        !self.with(|r| r.absent)
     }
 }
 

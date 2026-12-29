@@ -553,9 +553,9 @@ hwmon_name = "ina219"           # SQ-17: gauge driver name
 voltage = "in1_input"
 current = "curr1_input"
 current_sign = "charge-positive"                 # SQ-17
-# 3S pack at 0, 10, … 100 %. A published lithium-ion curve lowered by the sag under load: not yet
-# measured on the board (docs/software/system.md, "Discharge curve of the battery").
-curve_mv = [9000, 9980, 10290, 10520, 10730, 10980, 11270, 11550, 11790, 12000, 12240]
+# 3S pack at 0, 10, … 100 %, measured on the board, 2026-12-28/29 (docs/software/system.md,
+# "Discharge curve of the battery").
+curve_mv = [8500, 9720, 10200, 10490, 10710, 10900, 11220, 11550, 11840, 12070, 12260]
 
 [rtc]
 device = "/dev/rtc0"            # SQ-17
@@ -603,6 +603,6 @@ version_file = "/etc/melosik/version"
 ```
 
 `battery.curve_mv` is for the 3S battery of [../hardware/power.md](../hardware/power.md). Its
-values are provisional, not yet measured on the board:
-[system.md](system.md#discharge-curve-of-the-battery) gives their source and how to replace them.
+values are measured on the board, 2026-12-28/29:
+[system.md](system.md#discharge-curve-of-the-battery) says how, and how to record another pack.
 `battery.low_percent` keeps its default, 20.

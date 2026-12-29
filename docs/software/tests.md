@@ -55,6 +55,7 @@ order are in `bin/lib/tests.sh` (contract: `bin/README.md`):
    cut after each command, wrong checksum, no device, two devices, versions older, newer and
    equal, tries used up. `update_scripts` runs `S98bridge` with the board's BusyBox shell
    (`src/system/scripts/test_bridge.sh`), `image_check` the checks of the files in the image
+   and `battery_curve.py`, which makes the discharge curve of the battery
 7. the `bin/` commands themselves: exit codes, how `bin/verify` shares the machine and tells its
    result, the decisions of the CI workflow, shellcheck
 

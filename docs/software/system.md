@@ -912,12 +912,19 @@ The kernel makes one evdev device of the bridge's HID function, named after its 
 ### Discharge curve of the battery
 
 `battery.curve_mv` ([config.md](config.md#battery-absent-no-battery-indicator)) belongs to one
-pack under one load. The values of enclosure A are not measured on the board yet. They come from
-the open circuit voltages of a Samsung 30T cell
-([Energies 2022, 15(23), 9142](https://mdpi.com/1996-1073/15/23/9142), table 4), whose full
-voltage, 4.171 V, is the one at which this charger stops: three cells, minus 273 mV so that 100 %
-is the 12.24 V read on the board under load, with 0 % put at 9.0 V. The cells of the pack are of
-another model, and the sag changes with the load.
+pack under one load. The values of enclosure A are measured on the board, 2026-12-28/29, on one
+discharge from the full pack to the cut, and rounded to 10 mV:
+
+- 100 % is 12 264 mV, 15 minutes after the charger was pulled. The voltage falls fast until then,
+  from 12 380 mV, for about 50 mAh.
+- 0 % is 8.5 V, 12 minutes before the power went off, at 8 208 mV.
+- Between the two, 3.6 Ah in about 18 hours, at 0.2 A on average.
+- The record has a hole from 11 568 to 11 468 mV. The charge given there, 122 mAh, is estimated from
+  the slope on both sides. With nothing or twice as much there, the percentage moves by less than
+  3 points.
+
+Another load moves the voltage: when the light went down near the end, the current fell from 230 to
+170 mA and the voltage rose by 48 mV.
 
 To record the curve of a pack, over one full discharge (several hours, the board goes off at the
 end):
@@ -943,10 +950,10 @@ end):
 4. Plug the charger, start the board and copy the record to the PC before starting the script
    again: `ssh root@<board> 'cat /data/bench/discharge.txt' > discharge.txt`.
 5. `python3 src/system/scripts/battery_curve.py discharge.txt` prints the `curve_mv` line to put
-   in the board config. It sums the current over time from 100 %, the first reading two minutes
-   after the charger is pulled, to 0 %, 9.0 V or the end of the record, whichever comes first. It
-   refuses, with the line at fault, a clock set during the record, a hole of more than five
-   minutes and a charger plugged in.
+   in the board config. It sums the current over time from 100 %, the first reading 15 minutes
+   after the charger is pulled (`--settle`, in seconds), to 0 %, 8.5 V (`--empty`, in mV) or the end of
+   the record, whichever comes first. It refuses, with the line at fault, a clock set during the
+   record, a hole of more than five minutes and a charger plugged in.
 
 The record must have the sign of the INA219 of this board: negative while discharging.
 

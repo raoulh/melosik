@@ -321,10 +321,12 @@ For the app (`[battery]` of the board config):
 
 - Charge: the discharge curve `curve_mv`, eleven voltages under load from 0 to 100 %, and not
   the line of the Waveshare demo (`(V − 9) / 3.6`). The charger stops at 12.51 V and a full pack
-  under load is at about 12.24 V, both read on the board: 12.6 V is never seen. The values are
-  provisional, not yet measured on the board:
-  [system.md](../software/system.md#discharge-curve-of-the-battery). The amp's peaks pull the
-  voltage down.
+  under load is at about 12.26 V, both read on the board: 12.6 V is never seen. The amp's peaks pull
+  the voltage down.
+- Measured on the board, 2026-12-28/29, on one full discharge: 3.6 Ah from 100 % (12.26 V) to 0 %
+  (8.5 V), in about 18 h at 0.2 A on average; the power went off 12 minutes later, at 8.2 V. The record
+  has one hole, whose 0.12 Ah and 37 minutes are estimated:
+  [system.md](../software/system.md#discharge-curve-of-the-battery).
 - Mains or battery: the module gives no mains signal. The app reads the current, its sign set
   by `current_sign` (positive while charging, read on the board): a discharge beyond 50 mA means battery,
   anything else (charging, or full and idle on mains) means mains. Full on mains, the gauge was read
@@ -336,8 +338,9 @@ For the app (`[battery]` of the board config):
 
 ## The amp over the whole discharge
 
-The battery output goes from 12.6 V (full charge) to about 9 V (end of discharge, 3 V per
-cell). HiFiBerry states the Amp4 for 12 to 24 V and advises 12 to 20 V into 4 Ω.
+The battery output goes from 12.5 V (full charge) to 8.2 V, where the power went off in the discharge
+measured on 2026-12-28/29. It was under 9 V for the last 50 minutes. HiFiBerry states the Amp4 for
+12 to 24 V and advises 12 to 20 V into 4 Ω.
 
 **To be checked** on a real unit: behaviour of the Amp4 under 12 V (cutoff, protection,
 distortion). If it drops out, two ways out: the Innomaker AMP Pro, stated from 9 V, or the
@@ -345,9 +348,12 @@ Louder Raspberry HAT. See [audio.md](audio.md).
 
 ## Power draw
 
-Not measured. Concept page estimates: under 1 W idle for the Pico Ultra W, about 1 W for the
-Lyra. The screen, the idle amp and the module's efficiency remain to be measured before
-announcing a battery runtime.
+Whole radio on the cells, read by the gauge during the discharge of 2026-12-28/29: 0.20 A on average
+with the light at full, 0.17 A with it dimmed. What was playing is not in the record.
+
+The parts are not measured one by one. Concept page estimates: under 1 W idle for the Pico Ultra W,
+about 1 W for the Lyra. The screen, the idle amp and the module's efficiency remain to be measured
+before announcing a battery runtime.
 
 ## PoE
 

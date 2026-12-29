@@ -10,9 +10,10 @@ The drawing is [round-20.html](round-20.html), variant A: zones side by side. A 
 
 ## 1. When it applies and the canvas
 
-- The layout is chosen from the width to height ratio. Proposed range: 2.8 to 3.6 (the
-  1280×400 panel is 3.2). The range is not decided. A screen outside it and outside the wide
-  and square ranges keeps the square of SPEC.md, centred. Portrait screens are not covered.
+- The layout applies to a width to height ratio from 2.8 to 3.6 (the 1280×400 panel is 3.2):
+  only 1280×400 is drawn, and beyond that range the flexible zone has not been seen. A screen
+  outside it and outside the wide and square ranges keeps the square of SPEC.md, centred.
+  Portrait screens are not covered.
 - The canvas is **1901 × 594 units**. One unit is 0.1 mm on the reference panel, a 7.84"
   panel with an active area of 190.08 × 59.40 mm
   ([vendor page](https://www.buydisplay.com/spi-1280x400-7-84-ips-tft-lcd-module-with-ra8876-capacitive-touch-panel),
@@ -22,8 +23,13 @@ The drawing is [round-20.html](round-20.html), variant A: zones side by side. A 
 - The canvas is always 594 units high, its width is `594 × w / h`, and one unit is `h / 594`
   pixels (0.673 on 1280×400). The layout holds no dimension in pixels. On a narrower or wider
   strip the zones given from the right edge stay, and the flexible zone takes the difference.
-- On a panel of another physical size the keys change size with it. A panel much smaller than
-  the reference one needs its own check of the touch targets.
+- The minimum size of a touch key is 88 units, which is 8.8 mm on the reference panel.
+- Limit: on a panel of another physical size the keys change size with it, so a smaller one
+  gets keys under 8.8 mm. `scale_for`
+  ([scale.rs](../../../src/app/crates/melosik-ui/src/scale.rs)) already derives a scale from the
+  diagonal the config gives, but for the square canvas only: it is relative to 720 units and
+  capped so that the square fits the short side. With a canvas of fixed height the diagonal
+  cannot enlarge the keys without cutting the zones.
 
 All positions below are in units on the 1901 × 594 canvas, as `x, y` of the top left corner
 and `width × height`. `W` is the canvas width.
@@ -191,8 +197,7 @@ Header: back, "Alarms", add key as in SPEC.md. The alarm rows of SPEC.md in two 
 - The banners of the editor (not saved, server lost) lie over the bottom of the right zone,
   under the rows.
 
-The drawing differs: it has a bin key in the header, "Cancel" and "Save" keys at y=484 and no
-volume row. This text follows SPEC.md.
+See [Where the drawing and SPEC.md differ](#where-the-drawing-and-specmd-differ).
 
 ### Pick a source (not drawn)
 
@@ -208,8 +213,7 @@ one marked.
   down the left column then down the right one. A key inside a row is 120×88; the two time
   format keys sit at the right end of their row.
 
-The drawing differs on the content of some rows (a stepper in the brightness row, switches);
-this text follows SPEC.md.
+See [Where the drawing and SPEC.md differ](#where-the-drawing-and-specmd-differ).
 
 ### Settings sub-pages (not drawn)
 
@@ -274,3 +278,16 @@ Each task is delivered alone. A page not yet adapted stays in the centred square
 | k | Settings and its sub-pages | medium | a, h |
 | l | Night theme and alarm volume | small | k |
 | m | Battery indications | small | b, d |
+
+## Where the drawing and SPEC.md differ
+
+The drawing is validated and applies to all that does not contradict SPEC.md. On these points
+SPEC.md rules:
+
+- Alarm editor, delete: the drawing has a bin key in the header; SPEC.md has "Delete alarm".
+- Alarm editor, validation: the drawing has "Cancel" and "Save" keys at y=484; SPEC.md has back
+  and "OK" in the header.
+- Alarm editor, volume: the drawing has no volume row; SPEC.md has "Alarm volume".
+- Settings, brightness: the drawing sets it with a stepper inside the row; SPEC.md has no
+  setting in that row, which opens its sub-page.
+- Settings, rows: the drawing's titles, order and switches are not those of SPEC.md, "Settings".

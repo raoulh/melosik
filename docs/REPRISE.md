@@ -289,6 +289,7 @@ State as of 2026-12-29.
   [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md).
   A version of the system that already worked is no longer rolled back when the sound card or the
   screen is missing (SQ-184).
+  A group test that a stalled reference keeps from settling is told as host load (SQ-188).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).

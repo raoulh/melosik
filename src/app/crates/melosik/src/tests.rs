@@ -710,6 +710,34 @@ mod running {
     }
 
     #[tokio::test]
+    async fn a_value_that_comes_too_late_is_dropped_off_the_io_thread() {
+        struct Dropped(std::sync::mpsc::Sender<std::thread::ThreadId>);
+        impl Drop for Dropped {
+            fn drop(&mut self) {
+                let _ = self.0.send(std::thread::current().id());
+            }
+        }
+        let (dropped, on) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let mut device = Blocking::new((), Duration::from_millis(500), |()| {
+            Err(io::Error::other("nothing"))
+        });
+        let late = device.run(move |()| {
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+            Ok(Dropped(dropped))
+        });
+        assert!(late.await.is_err());
+        release.send(()).unwrap();
+        bounded(async {
+            while device.read().await.err().unwrap().to_string() != "nothing" {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+        assert_ne!(on.try_recv().unwrap(), std::thread::current().id());
+    }
+
+    #[tokio::test]
     async fn a_driver_that_panics_loses_its_device() {
         let mut sensor = Blocking::new((), Duration::from_secs(1), |()| -> io::Result<()> {
             panic!("driver bug")
@@ -756,6 +784,8 @@ mod running {
         assert_eq!(blocking_threads(&config(SENSORS)), 7);
         let backlight = "version = 1\n[backlight]\npath = \"/none/bl\"\n";
         assert_eq!(blocking_threads(&config(backlight)), 7);
+        let port = "version = 1\n[audio]\nstatus_port = \"/none/tty\"\n";
+        assert_eq!(blocking_threads(&config(port)), 6);
     }
 
     /// Two sensor reads hung in their driver and two hung name lookups: does a file write still

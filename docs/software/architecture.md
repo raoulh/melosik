@@ -64,16 +64,16 @@ hardware sit at the edges, behind traits, so the logic is tested without a board
 
 | Crate | Kind | Role |
 |---|---|---|
-| `melosik-core` | logic | shared types: messages between threads, models shown by the UI, player identity, `Clock`; one module per domain (`identity`, `clock`, `player`, `lms`, `hal`, `alarm`, `network`, `ui`) |
+| `melosik-core` | logic | shared types: messages between threads, models shown by the UI, player identity, `Clock`; one module per domain (`identity`, `clock`, `player`, `lms`, `hal`, `amp_status`, `alarm`, `network`, `ui`) |
 | `melosik-slimproto` | logic | SlimProto messages: binary encoding and decoding, without input/output |
 | `melosik-hal` | logic | hardware traits, debouncing and encoder decoding, fakes (`fake` feature) |
 | `melosik-player` | logic | audio engine (stream buffer, decoding, equalizer, volume, sources) and the SlimProto player session |
 | `melosik-lms` | logic | JSON-RPC requests, Cometd session, SlimBrowse menus, discovery packets, cover art URLs |
 | `melosik-alarm` | logic | local alarms, snooze, catch-up, fallback sound decision |
-| `melosik-scanout` | logic | frame kept in ordinary memory and the rectangles each screen buffer misses ([ui.md](ui.md#display-path)) |
+| `melosik-scanout` | logic | frame kept in ordinary memory and the rectangles each screen buffer misses ([ui.md](ui.md#display-path)); times of the frames shown |
 | `melosik-ui` | UI | Slint components, theme, layouts, models bound to the UI, scale and layout choice |
 | `melosik-config` | edge | config file, command-line options, validation, atomic writing of the state files |
-| `melosik-linux` | adapter | Linux implementations of the `melosik-hal` traits: sysfs, IIO, hwmon, RTC, evdev, GPIO, ALSA, file output; link state of the wired interface |
+| `melosik-linux` | adapter | Linux implementations of the `melosik-hal` traits: sysfs, IIO, hwmon, RTC, evdev, GPIO, ALSA, file output, serial port of the amp bridge; link state of the wired interface |
 | `melosik-net` | adapter | sockets: SlimProto TCP, HTTP stream, JSON-RPC and Cometd over HTTP, UDP discovery, cover art downloads, control socket of `wpa_supplicant` |
 | `melosik` | binary | wiring, threads, logging, signals, watchdog, headless mode |
 | `melosik-testkit` | tests only | fake clock, LMS container control, reference squeezelite, PCM comparison |
@@ -104,7 +104,7 @@ Rules, checked in review and by the `rust_deps` step of `bin/test` (`bin/lib/che
 which reads `cargo metadata`; the graph above is its data table):
 
 - `melosik-scanout` is called by our copy of Slint's `linuxkms` backend, outside the workspace
-  (`src/app/vendor/`); the binary has it as a dev-dependency only.
+  (`src/app/vendor/`); the binary reads from it the frames that the copy counted.
 - The graph has no cycle. A logic crate never depends on an adapter (`melosik-linux`,
   `melosik-net`) nor on the binary.
 - tokio appears only in `melosik-net`, `melosik-linux` (async sources) and the binary; a logic
@@ -209,6 +209,8 @@ pub trait AudioOutput: Send {
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError>; // false: no mixer
     fn close(&mut self);
 }
+pub type ChunkStream = Pin<Box<dyn Stream<Item = io::Result<Vec<u8>>> + Send>>;
+pub trait StatusPort: Send { fn chunks(self: Box<Self>) -> ChunkStream; } // only listened to
 pub struct Debouncer;           // pure: (level, Instant) → Option<pressed>
 pub struct QuadratureDecoder;   // pure: (a, b) → steps, steps_per_notch → detents
 #[cfg(feature = "fake")] pub mod fake; // FakeInput, FakeGauge, MemoryOutput, …
@@ -294,8 +296,10 @@ impl Scheduler {
 }
 pub enum AlarmInput  { Tick, Boot, Player { playing: bool }, Server { connected: bool },
                        Synced(Vec<LocalAlarm>), Snooze, Stop, RtcFailed,
+                       Turn(i32), Turned(u8),
                        Zone(jiff::tz::TimeZone), ClockSet { by_hand: bool } }
 pub enum AlarmAction { PlayLocal { volume: u8 }, StopLocal, Ringing(bool),
+                       LocalVolume { volume: u8 }, ServerVolume { volume: u8 },
                        SetRtcWake(SystemTime), ClearRtcWake, Persist }
 ```
 
@@ -427,14 +431,17 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 
 - The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookups
   (`spawn_blocking`). It is shared, with one thread per configured device (`[light_sensor]`,
-  `[battery]`, `[rtc]`, and two for `[backlight]`, one of them for the save of its level) plus
-  five. Each sensor, the backlight, the lookup of the server name and the one of a server being
-  tried keep at most one call in flight: a lookup past its timeout is awaited again by the next
-  attempt instead of being doubled. So a hung driver and hung lookups together still leave a
-  thread for the save of the player name, one for the save of the settings and one for the read
-  or write of the record of confirmed versions. No long-lived loop runs in it.
+  `[battery]`, `[rtc]`, `audio.status_port`, and two for `[backlight]`, one of them for the save of
+  its level) plus five. Each sensor, the backlight, the lookup of the server name and the one of a
+  server being tried keep at most one call in flight: a lookup past its timeout is awaited again by
+  the next attempt instead of being doubled. So a hung driver and hung lookups together still leave
+  a thread for the save of the player name, one for the save of the settings and one for the read or
+  write of the record of confirmed versions. No long-lived loop runs in it.
 - The battery is followed by its own io task, whose reads run in the blocking pool: a gauge
   that hangs holds only that task ([Battery](#battery)).
+- The status lines of the amp bridge are followed by their own io task too, which only writes
+  to the log ([audio.md](audio.md#errors-of-the-amp-in-the-log)). Only the open of the port runs
+  in the blocking pool; its bytes are awaited.
 - Without a screen (`--headless`, or no `[display]`) io runs on the main thread; with one, io
   runs on a `melosik-io` thread and the main thread runs the Slint loop.
 - Audio events go through a dedicated `audio-events` thread rather than a `spawn_blocking`
@@ -789,6 +796,8 @@ What the screen makes of it: [ui.md](ui.md#battery).
   - Choosing the value already in place writes nothing.
   - `paths.data_unavailable` names a marker file ([config.md](config.md)): when it exists
     at start-up, the Settings page says that changes will not be kept.
+  - `paths.data_repaired` names another one, read the same way: the Settings page says that some
+    settings may be missing, and the changes are kept. `paths.data_unavailable` wins over it.
 - A power cut or an exit with code 70 (watchdog, panic) inside the 2 s window loses only the
   settings changed less than 2 s before it;
   the file on disk stays the previous valid one, never a corrupted one.
@@ -822,9 +831,22 @@ What the screen makes of it: [ui.md](ui.md#battery).
   logged once both `audio_open` and `lms_connected` are reached. `first_frame` is taken from a
   single-shot Slint timer armed before the loop starts, so it is close to, not exactly, the
   first render.
-- **Frames per second**: with `log.metrics = true`, every `log.metrics_interval_s` (default
-  10 s): frames rendered, minimum and average fps over 1 s windows, longest frame time. The
-  Slint hook used to count frames is chosen by SQ-7 (to be checked).
+- **Frames per second**: with `log.metrics = true`, one `INFO` line every
+  `log.metrics_interval_s` (default 10 s); its fields are in [config.md](config.md#log).
+  - The frames are counted where they are shown: `render_and_present`, in our copy of Slint's
+    `linuxkms` backend, passes the start of each frame, the time to draw and copy it and the time
+    to hand it to the display. Every frame counts, whatever moved it, on DRM and on `/dev/fb0`,
+    with or without the [display path](ui.md#display-path). Slint's rendering notifier cannot
+    do it: the software renderer does not support it.
+  - The UI thread stores these three numbers in a queue allocated at the start
+    (`melosik_scanout::frames`, 4096 frames, 64 KiB) and never waits. A task of the io thread
+    empties it every 20 s at most, does the calculations and writes the line.
+  - A page that does not move draws nothing, so frames over time would say nothing: the rate is
+    taken over the runs of frames less than 100 ms apart. A motion slower than 10 fps is
+    therefore not a run, and only shows in the longest time to draw.
+  - A desktop window goes through another backend, which counts nothing: the log says so once.
+  - With metrics off, there is no queue, no task and no reading of `/proc`: the display code
+    tests one flag per frame.
 - **Audio underruns**: two separate counters, device xruns (`OutputUnderrun`, `underruns`)
   and stream starvation (`StreamStarved`, `starvations`: the buffer emptied while playing).
   Each one is logged at `WARN` with the buffer fill and counted in `EngineStatus`. As in
@@ -842,8 +864,11 @@ What the screen makes of it: [ui.md](ui.md#battery).
   - `OutputRefused`: the device answers and does not take the format, or opens with another rate
     or channel count than the one asked for. The track is dropped (STMn, once) and not retried:
     the device would answer the same again.
-- With metrics on: CPU time and RSS of the process from `/proc/self`, at the same interval.
-- Metrics never write to `/data`: they go to the log only.
+- With metrics on, on the same line: underruns and starvations since the previous line, CPU time,
+  RSS and its peak, from `/proc/self`.
+- The app never writes metrics to `/data`: they go to the log only. The board copies that log to
+  `/data` when it has changed, so metrics left on there do cause writes:
+  [config.md](config.md#log).
 
 ## Adaptable UI (D-16)
 

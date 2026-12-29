@@ -239,3 +239,58 @@ fn a_configured_mac_is_announced_and_never_stored() {
     // Dropping the option draws a MAC: the configured one was never kept.
     assert_ne!(launch(&dir, &[], NULL).0, "02:11:22:33:44:55");
 }
+
+fn is_metrics(line: &str) -> bool {
+    line.contains("INFO melosik::metrics: metrics interval_s=")
+}
+
+/// Checks the lines of a player without a screen, measured every second.
+fn check_metrics(player: &mut Player) {
+    let notice = "frames are not measured on this display";
+    player.wait_for(1, |l| l.contains(notice));
+    let last = player.wait_for(3, is_metrics);
+    for field in [
+        "underruns=",
+        "starvations=",
+        "cpu_percent=",
+        "rss_kib=",
+        "rss_peak_kib=",
+    ] {
+        assert!(last.contains(field), "{field} is missing: {last}");
+    }
+    assert!(!last.contains("frames="), "{last}");
+    assert_eq!(player.log.matches(notice).count(), 1, "{}", player.log);
+    assert!(player.is_alive(), "{}", player.log);
+}
+
+#[test]
+fn the_metrics_are_logged_at_their_interval_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut player = Player::start(&Setup {
+        dir: dir.path(),
+        args: &["--metrics"],
+        config: &format!("metrics_interval_s = 1\n{NULL}"),
+    });
+    check_metrics(&mut player);
+    drop(player);
+    let output = format!("file:{}", dir.path().join("out.wav").display());
+    let mut player = Player::start(&Setup {
+        dir: dir.path(),
+        args: &[],
+        config: &format!("metrics = true\nmetrics_interval_s = 1\n[audio]\noutput = {output:?}\n"),
+    });
+    check_metrics(&mut player);
+}
+
+#[test]
+fn nothing_is_measured_unless_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut player = Player::start(&Setup {
+        dir: dir.path(),
+        args: &[],
+        config: &format!("metrics_interval_s = 1\n{NULL}"),
+    });
+    // More than one interval apart: the reconnections wait longer each time.
+    player.wait_for(4, |l| l.contains("LMS connection failed"));
+    assert!(!player.log.contains("melosik::metrics"), "{}", player.log);
+}

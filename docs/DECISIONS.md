@@ -4,6 +4,23 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-62 — What the hardware adds or reports is a key of its config (2026-12-29): decided
+The delay after the sound card (`audio.output_delay_ms`), the port where the bridge reports the
+state of the amplifier (`audio.status_port`) and the marker of a repaired data partition
+(`paths.data_repaired`) are optional keys, absent by default (D-15, D-50). Reason: the delay belongs
+to the device, while the `playDelay` of LMS is lost with a new server or a player reset. The app
+reads the status of the amplifier and tells it in the log only: it never acts on the amplifier, the
+bridge does (D-43).
+
+## D-61 — The knob sets the volume of a ring, never under 10 % (2026-12-29): decided
+While an alarm rings, the knob moves the volume of what is heard, the stream of LMS or the built-in
+sound, and works without a server. The choice holds for this ring and the ones after its snoozes; the
+volume saved in the alarm stays. It never goes under 10 %, like the volume set on the screen (D-48).
+
+Reason: the built-in sound covers a silent server at the volume of the alarm, and nothing on the
+device could change it. A knob turned to zero by a sleeper would be a missed alarm (D-55). Task:
+SQ-186.
+
 ## D-60 — A missing sound card holds the music, ten seconds at most (2026-12-29): decided
 When the audio device cannot be opened or goes away, the player keeps the track and tells LMS
 nothing, as squeezelite does. After ten seconds the app asks LMS to pause, and says on the screen

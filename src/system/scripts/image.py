@@ -821,6 +821,12 @@ def bridge_ids():
     return int(vid[1], 16), int(pid[1], 16)
 
 
+def rule_usb_ids(rule):
+    vid = re.search(r'ATTRS\{idVendor\}=="([0-9a-fA-F]+)"', rule)
+    pid = re.search(r'ATTRS\{idProduct\}=="([0-9a-fA-F]+)"', rule)
+    return (int(vid[1], 16), int(pid[1], 16)) if vid and pid else None
+
+
 def udev_card_ids(tree, ids_of_bridge):
     """Card ids the image's udev rules set: id -> "bridge" when a rule matches the bridge's
     VID:PID, "usb" when it matches another USB device, "other" otherwise."""
@@ -829,11 +835,8 @@ def udev_card_ids(tree, ids_of_bridge):
     for _, rule in udev_rules(tree):
         kind = "other"
         if "ATTRS{idVendor}" in rule:
-            vid = re.search(r'ATTRS\{idVendor\}=="([0-9a-fA-F]+)"', rule)
-            pid = re.search(r'ATTRS\{idProduct\}=="([0-9a-fA-F]+)"', rule)
-            kind = "usb"
-            if vid and pid and ids_of_bridge == (int(vid[1], 16), int(pid[1], 16)):
-                kind = "bridge"
+            found = rule_usb_ids(rule)
+            kind = "bridge" if found and found == ids_of_bridge else "usb"
         for card in re.findall(r'ATTR\{id\}="([^"]+)"', rule):
             if rank[kind] >= rank[ids.get(card, "other")]:
                 ids[card] = kind
@@ -873,6 +876,20 @@ def check_audio(tree, cfg, p):
         elif value != card:
             p.error(f"audio: /etc/asound.conf defaults.{key}.!card is {value}, "
                     f"audio.output is card {card}")
+
+
+def check_status_port(tree, cfg, p):
+    """The number of a serial port follows the order they appear: the config must name the
+    bridge's by a link of its own."""
+    port = cfg.get("audio", {}).get("status_port")
+    if not port:
+        return
+    ids = bridge_ids()
+    links = [f"/dev/{link}" for _, rule in udev_rules(tree)
+             if 'SUBSYSTEM=="tty"' in rule and ids and rule_usb_ids(rule) == ids
+             for value in re.findall(r'SYMLINK\+?="([^"]+)"', rule) for link in value.split()]
+    if port not in links:
+        p.error(f"audio: audio.status_port = {port}: no udev rule links it to the bridge")
 
 
 WATCHDOG_DEV = "/dev/watchdog0"
@@ -985,6 +1002,7 @@ def check_config(tree, ref, p):
             p.warn(msg)
     check_clock_command(tree, cfg, p)
     check_audio(tree, cfg, p)
+    check_status_port(tree, cfg, p)
 
 
 def check_clock_command(tree, cfg, p):

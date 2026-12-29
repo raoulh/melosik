@@ -108,6 +108,9 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-191](tasks/SQ-191.md) | A list stops where it is left, and nothing behind a dialog moves | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | what the wide pages left: glide after leaving a page, wheel behind a dialog, header cut |
+| [SQ-189](tasks/SQ-189.md) | What the hardware says reaches the log, the sync and the Settings page | merged (PR #154) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trial of `scratch/SQ-189/notes.md` |
+| [SQ-190](tasks/SQ-190.md) | `--metrics` measures what the device really draws | merged (PR #152) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trial of `scratch/SQ-190/notes.md` (about 15 min) |
+| [SQ-186](tasks/SQ-186.md) | The knob sets the volume of a ring; an answer or a clock change is never lost | merged (PR #151) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the 38 trials of `scratch/SQ-186/notes.md` |
 | [SQ-180](tasks/SQ-180.md) | The wide layout: alarm editor | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-181](tasks/SQ-181.md) | The wide layout: grid of Browse and opened album | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-182](tasks/SQ-182.md) | The wide layout: menu of an item | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
@@ -224,7 +227,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a release image (no dropbear, a root password) is still to define;
   - the image is not built in CI (27 min cold), so `bin/test <wt> image` only runs locally;
   - boot time not measured yet (step 7 of `scratch/SQ-4/notes.md`);
-  - the app does not read `/run/data-repaired` (some files may be in `lost+found`);
   - `e2fsck -fy` can move `/data/etc` files to `lost+found`; the e2fsck harness runs GNU
     tools under dash, not BusyBox (the on-board 3c steps cover it).
 - Art thread, left out of SQ-51 (reasons in `scratch/SQ-51/notes.md`):
@@ -464,23 +466,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - in French the note of the Language page leaves "pas." alone on its second line;
   - two very quick taps on the switch count as one.
 - Local alarm, left out of SQ-78 (reviews in `scratch/SQ-78/`):
-  - Arrêter tapped before a late server starts its ring is ignored by LMS, which then plays
-    (`melosik/src/alarm.rs`);
-  - a ring whose due time is unknown can be taken for that of a second, close alarm
-    (`melosik-alarm/src/lib.rs`);
   - an HTTP client is opened for each read of the list (`melosik/src/alarm.rs`);
-  - a Répéter whose command to LMS failed is not sent again;
-  - a snooze the server took, then rang again before the local one ended (server snooze clearly
-    shorter): a stop made on the server ends the ring only, and the alarm rings again here
-    (`melosik-alarm/src/lib.rs`, `server_alarm`). No test on that sequence;
   - no test of a restart or a clock set back in the 30 s before a one-shot alarm; kept enabled by
     that rule, then missed with the app off, it can ring at the next matching day;
-  - three sentences of `software/alarm.md` say more than the code: which snooze is kept, "every
-    alarm of the local copy is disabled" (not the one-shot due within 30 s), "every answer given
-    on the server is ignored" (only with a known, different due time).
 - Local alarm, left out of SQ-8 (limits in `software/alarm.md`):
-  - the knob does not change the alarm volume during a ring: it still sets the LMS volume,
-    its banner hidden under the ring screen;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;
   - the fallback beeps are computed on the audio thread: measure the cost on the board;
@@ -1247,6 +1236,24 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   changes shape with the menu open; the time of its slide is not measured on a board.
 - Wide keyboard: a letter may redraw a quarter of the window, not measured on a board.
 - Keyboard, both forms: holding a letter offers no accents, the popup only repeats it (new feature).
+- Rings, left out of SQ-186 (reviews in `scratch/SQ-186/`):
+  - the click of the knob does nothing, in a ring or outside: what it does is a choice of the human;
+  - the first seconds of the built-in sound at a volume of 10 are not measured on the board;
+  - a clock set back by more than `alarm.catch_up_max_min`, followed by a restart, can still miss an
+    alarm: closing it means saving more state.
+- Measurements of the app, left out of SQ-190 (reviews in `scratch/SQ-190/`):
+  - no frame of a real display was measured, nor the cost of the measurement on the board;
+  - no host test covers where the calls stand in the copied backend: a `wait_mean_ms` of 0 on the
+    board would show them misplaced.
+- What the hardware says, left out of SQ-189 (reviews in `scratch/SQ-189/`):
+  - an error of the real amp was never seen in the log: with the electrical tests of the bridge;
+  - reading the serial port by hand while the app runs may trigger the warning of a silent port,
+    which has no limit of one a minute (`melosik/src/amp_log.rs`, `listen`);
+  - `check_status_port` of `image.py` does not look at the `KERNEL` of the rule;
+  - the value of `audio.output_delay_ms` for enclosure A, once step 11 of the bridge gives it: LMS
+    `playDelay` is lost with a new server or a player reset.
+- Two `bin/test <wt> bin_contract` at once on one worktree empty each other's folders (left out of
+  SQ-195): a `flock` around the whole suite, since its build caches bear the same name.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -1363,7 +1370,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (SQ-40).
 - `bin/verify` prints the bridge advisories even when `src/app` is absent.
 - Bridge serial diagnostics, left out of SQ-70 and SQ-71 (reviews in `scratch/SQ-71/`):
-  - the app logs amp faults from `/dev/ttyACM0`, now that the board kernel has CDC ACM;
   - `t` reads `0x7C` again after its samples: a clock or PLL error raised during the test can
     answer `none` today (`src/bridge/core/src/command.rs:230`);
   - `TRANSFER_MS` (43 ms, `command.rs:12`) follows `I2C_TIMEOUT` and `bus::TRIES` by a comment
@@ -1373,9 +1379,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the test; the 119-column line 59;
   - the writes of `c` are single tries, on purpose: retry only if the bench shows failures.
 - Audio on the board, left out of SQ-5 (reviews in `scratch/SQ-5/`):
-  - output delay as a board config key (`audio.output_delay_ms`, added to the delay the player
-    reports) once bridge step 11 gives the value: LMS `playDelay` is lost with a new server or
-    a player reset, and the delay belongs to the hardware (D-15);
   - power order in the enclosure: the bridge drives I2S and booster pin 11 into an unpowered
     AMP Pro. The bridge board (SQ-100) has series resistors on all of them, which protect the
     RP2040; no limit is published for the amp. BCLK and LRCLK run from boot: in the finished

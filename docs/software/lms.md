@@ -554,6 +554,8 @@ of late steps could jump by up to 100 points.
 - When the knob is let go, the status is read once more: LMS pushes no status that equals the
   last one it pushed, for example a volume set elsewhere then set back.
 - LMS gives a muted player a negative volume: it is read as 0. `mixer volume <n>` unmutes it.
+- While an alarm plays from the server, the knob does not go under 10 %, and the built-in sound of
+  an alarm sends nothing here ([alarm.md](alarm.md#volume-of-a-ring)).
 - A player without volume control has no `mixer volume` in its status (LMS 9.1.2,
   `Slim/Control/Queries.pm`): nothing is counted or shown for it.
 
@@ -808,7 +810,8 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   must be heard; 0 is at once. The target is compared as a signed distance: a target behind
   the clock, or more than 10 s ahead (`START_AHEAD_MS`, squeezelite's limit), starts at once,
   so a late command never waits a wrap-around. `STMr` is sent as for an untimed unpause.
-  Melosik writes silence first, as many frames as the target is ahead minus the output delay.
+  Melosik writes silence first, as many frames as the target is ahead minus the output delay and
+  `audio.output_delay_ms`.
 - `strm 'p'` (pause) with `replay_gain` = N ms, N > 0: N ms of silence, then play on. No
   `STMp`, and LMS awaits none. N = 0 is the normal pause, answered with `STMp`. A timed pause
   sent to a paused player resumes it after the silence.
@@ -822,7 +825,8 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   squeezelite: a resume ends a timed pause, a skip ends it too, and two timed pauses in a row
   do not add up.
 - `STAT` elapsed (`elapsed_seconds`, `elapsed_milliseconds`): the frames of the track heard, that is
-  written minus the output delay (`delay_frames` of the output adapter), without the silence written
+  written minus the output delay (`delay_frames` of the output adapter, plus
+  [`audio.output_delay_ms`](audio.md#output-delay)), without the silence written
   for a timed start or pause, and with the skipped frames once the point where they were dropped is
   heard. It never goes back within a track, so a delay that grows does not move it backwards. While
   the frame heard is audio of this track, the time since the last chunk is added, as squeezelite

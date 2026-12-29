@@ -3,6 +3,44 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-16 — The long bench run is never tried again on a loaded host    state: approved 2026-12-29
+- Repository: melosik (`bin/lib/tests.sh`, `bin/lib/bin_contract.sh`)
+- Revealed by: run 52459240327 of `main` (merge of #149), orchestrator, 2026-12-29
+- Gap: `sq_load_verdicts` reads the failed tests on lines `test <name> ... FAILED`. The long run
+  is started with `--nocapture`, which prints the panic between the name and `FAILED`, so no
+  test is found and its `[bench-load]` verdict turns the job red at once, while `tests.md`
+  promises two more tries. `bin_contract` only plays logs without `--nocapture`.
+- Proposal: take the names from the final list `failures:` of the log, the same in both
+  outputs; one case in `bin_contract` with a log of `--nocapture`, red before the fix. The
+  marker, the number of tries and the thresholds do not change.
+- Impact: no task blocked. Until then a loaded GitHub runner turns `main` red, and the job
+  `lms-bench` has to be run again by hand: 27 minutes without a merge.
+- Decision of the human: yes, 2026-12-29. Task SQ-195.
+
+## P-15 — Verifications disturbed by other runs and by their own leftovers    state: approved 2026-12-29
+- Repository: melosik (`bin/test`, `bin/lib/mut_json.py`, `bin/lib/bin_contract.sh`,
+  `bin/lib/lms_bench.sh`), claude-config (hook `subagent_sandbox`)
+- Revealed by: SQ-150, SQ-184 and SQ-187, orchestrator, 2026-12-28 and 2026-12-29
+- Gap: the PC runs a full verification and several tasks at once since D-58.
+  - The containers of `bin/test` run on every core, those of the LMS bench in progress included, and
+    `lms_bench` started by hand does not take the lock of the bench. The measures in real time then
+    fail for the load: two verifications lost, about half an hour each.
+  - A second verification of the same commit keeps the build of the last mutant, because the sources
+    are copied with their old dates. The mutants lane then ends with "the tests fail without any
+    mutant".
+  - `bin_contract` stopped halfway leaves a shallow git clone that makes the next run fail.
+  - A `bin/test` stopped halfway leaves its container running.
+  - No way to run one test, or one test of the LMS bench: a correction of one test costs the whole
+    suite, 8 minutes or 28.
+- Proposal: `bin/test` stays off the cores of the bench while a verification runs, and its
+  `lms_bench` takes the lock; the mutants copy gives new dates to the files it restores;
+  `bin_contract` starts from a new folder; `bin/test` removes its containers when it is stopped;
+  `bin/test <worktree> <name> --only <filter>` runs a part of a suite, says so in its result, and is
+  never accepted by `bin/verify`.
+- Impact: no task blocked. Until then two scripts of the session, outside the repository, do the
+  first two points.
+- Decision of the human: yes, 2026-12-29. Task SQ-195.
+
 ## P-14 — Stale instructions after D-56 and D-58, hook false positives    state: proposed
 - Repository: melosik (`CLAUDE.md`, `.claude/skills/luckfox-bsp/SKILL.md`, `bin/verify`),
   claude-config (hook `subagent_sandbox`)

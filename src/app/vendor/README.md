@@ -26,6 +26,9 @@ Skia renderer already draws in ordinary memory first; the software one does not.
 - `renderer/sw.rs`: on such a display, `render_and_present` draws through `melosik-scanout`,
   which holds the logic and its tests; `render_to_pixels` returns what it drew. Without
   write-combined memory, or with `SLINT_KMS_NO_SHADOW_BUFFER` set, the published path runs.
+- `renderer/sw.rs`, same function: on both paths, a `melosik_scanout::frames::FrameTimer` takes
+  the time to draw the frame and the time to present it, for `log.metrics`. It does nothing
+  unless the app asked for the measurements.
 - `Cargo.toml`: the dependency on `melosik-scanout`, enabled by `renderer-software`.
 - `renderer/sw/tests.rs`: the new field. These tests do not run here: they need
   dev-dependencies that the published manifest leaves out.
@@ -42,9 +45,11 @@ Cargo ignores a patch whose version is not the one asked for, with a warning onl
 upgrade that forgets this folder builds the published crate. The test
 `crates/melosik-scanout/tests/vendor_patch.rs` then fails on `Cargo.lock`.
 
-1. Look at `renderer/sw.rs` of the new version. If it draws in ordinary memory by itself, delete
-   this folder, the `[patch.crates-io]` and `exclude` lines, and `crates/melosik-scanout`.
-2. Otherwise replace the folder by the new published crate without its `Cargo.lock`, check its
+1. Look at `renderer/sw.rs` of the new version. If it draws in ordinary memory by itself, only the
+   `FrameTimer` calls are left to apply: drop the rest of `crates/melosik-scanout`. To delete this
+   folder and the `[patch.crates-io]` and `exclude` lines, `log.metrics` needs another place to
+   count the frames.
+2. Replace the folder by the new published crate without its `Cargo.lock`, check its
    SHA-256 against crates.io, and commit it untouched.
 3. Apply our changes again from the diff of the old copy, and update this page.
 4. In `Cargo.lock`, the package must have no `source` line and there must be no `[[patch.unused]]`

@@ -10,6 +10,7 @@ pub use i_slint_renderer_software::SoftwareRenderer;
 use i_slint_renderer_software::{
     PhysicalRegion, PremultipliedRgbaColor, RepaintBufferType, TargetPixel,
 };
+use melosik_scanout::frames::FrameTimer;
 use melosik_scanout::{Rect, Scanout, Screen};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -231,11 +232,14 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SoftwareRendererAdap
             };
             Ok(render(&self.renderer, pixels, self.size))
         };
+        let mut timer = FrameTimer::start();
         let Some(scanout) = &self.scanout else {
             self.display.map_back_buffer(&mut |pixels, age, format| {
                 draw(pixels, age, format).map(drop)
             })?;
+            timer.drawn();
             self.presenter.present()?;
+            timer.shown();
             return Ok(DrawOutcome::Success);
         };
         self.display.map_back_buffer(&mut |buffer, age, format| {
@@ -258,7 +262,9 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SoftwareRendererAdap
             };
             scanout.borrow_mut().frame(screen, age, buffer, draw_kept).map(drop)
         })?;
+        timer.drawn();
         self.presenter.present()?;
+        timer.shown();
         scanout.borrow_mut().shown();
         Ok(DrawOutcome::Success)
     }

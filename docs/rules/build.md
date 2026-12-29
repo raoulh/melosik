@@ -36,7 +36,8 @@ change compiles nothing.
 
 `bin/verify` runs its steps side by side on three quarters of the cores and leaves the last
 quarter free: one verify at a time, and count it as four builds. The LMS bench has a quarter for
-itself, but its results are only sure when no other build runs on those cores.
+itself, and `bin/test` keeps off it meanwhile; `bin/build` does not, and the bench is only sure
+when no other build runs on those cores.
 Measured on 2026-12-28, with two other agents at work on the host and no mutants: 27 min 45 s in
 full, the LMS bench being the longest step (27 min 44 s). Everything else had ended after
 7 min 45 s, the coverage tests last. On 2026-12-27 a full run left at least 24.8 GB of RAM

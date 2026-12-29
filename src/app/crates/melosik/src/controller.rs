@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture, join};
-use melosik_alarm::{Accepted, LocalAlarm};
+use melosik_alarm::{Accepted, KnobOf, LocalAlarm, MIN_RING_VOLUME};
 use melosik_core::{
     AlarmSpec, CURRENT_PLAYLIST, ConnectionState, CoverImages, CoverRef, ItemMenu, Lane, LmsAction,
     LmsAlarm, LmsAnswer, LmsFailure, LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying,
@@ -28,7 +28,7 @@ use crate::alarm::TellAlarm;
 use crate::art::ArtHandle;
 use crate::commands::{Dropped, ToLms};
 use crate::item_menus::{Asked, ItemMenus};
-use crate::knob::{KNOB_HOLD, Knob};
+use crate::knob::{KNOB_HOLD, KNOB_STEP, Knob};
 use crate::power::{POWER_HOLD, PowerOrder, Standby};
 use crate::thumbs::Thumbs;
 use crate::waveforms::{Source, Waveforms};
@@ -584,11 +584,27 @@ where
             }
             _ = &mut serving => None,
             Some(notches) = turns.recv() => {
-                if let Some(level) = knob.turn(notches) {
+                let of = alarm.knob();
+                let rings = of == KnobOf::ServerRing;
+                let level = match of {
+                    KnobOf::Music => knob.turn(notches),
+                    KnobOf::ServerRing => knob.turn_ring(notches, alarm.volume_on_its_way()),
+                    KnobOf::Ring => None,
+                };
+                // The alarm knows the level of a ring, and turns one the server went silent on.
+                if level.is_none() && of != KnobOf::Music {
+                    alarm.turns.add(notches.saturating_mul(KNOB_STEP));
+                }
+                if let Some(level) = level {
+                    // Under it, the notch moved nothing. Told before the server takes it: the
+                    // sound of the next ring may not be the server's.
+                    if rings && level >= MIN_RING_VOLUME {
+                        alarm.turned(level);
+                    }
                     post(UiUpdate::Volume(level));
                     hold.set(tokio::time::sleep(KNOB_HOLD).fuse());
-                } else {
-                    tracing::debug!("lms: volume not known, knob notch dropped");
+                } else if of != KnobOf::Ring {
+                    tracing::debug!("lms: volume not known");
                     reread = connected(&last.connection) && read.is_terminated();
                 }
                 None

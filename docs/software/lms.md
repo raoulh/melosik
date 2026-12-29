@@ -140,6 +140,9 @@ without specific code.
   the alarms, the settings and the queue.
 - Long lists: pagination by `<start> <count>`, loaded on scroll, one page at a time
   ([ui.md](ui.md#browse-model)).
+- A source LMS cannot reach is answered with `networkerror`, no entry and no error. Such a page
+  is a failure, not an empty list, the first page or a next one; with entries along the error, the
+  entries are kept.
 - Cover art: `/music/<coverid>/cover_<W>x<H>_m`, resized by the server (`_m`: fit inside,
   keep the ratio) so as not to decode large images on the board. The requested size follows
   the UI scale ([ui.md](ui.md)). External plugin images: `/imageproxy/<url-encoded
@@ -375,7 +378,10 @@ message on the player. LMS says little of what it did, so `QueueSave` surrounds 
 
 1. `pref playlistdir ?`: empty, there is no folder and LMS would refuse the command without a
    reason (`NoFolder`). It is the case of a server where nobody chose one.
-2. `playlists <start> <count> tags:u`, unless a replacement was agreed to. LMS replaces a
+2. Unless a replacement was agreed to, `serverstatus`: a scan hides the playlists it has not read
+   back yet, so during one nothing is written (`Scanning`). A scan that starts between this
+   question and the save is not seen: a playlist of the same name can then be replaced unasked.
+   Then `playlists <start> <count> tags:u`. LMS replaces a
    playlist of the same file without a word, so the file name of each URL is compared with the one
    it would write, and so is each title: a file named by another program can have a name that is not
    UTF-8. Either match is `Exists`, case left out (Unicode, `to_lowercase`): two names that only
@@ -460,6 +466,25 @@ the reference squeezelite.
 
 A queue that ends goes back to its first track, stopped (`playerStopped`), whether that track could be
 opened or not.
+
+## A player without its sound output
+
+LMS is not told that the output of the player is missing: SlimProto has no message for it, and
+`STMn` makes LMS take the next track (`_StopNextIfMore` and `_SyncStopNext` in
+`Slim/Player/StreamingController.pm`, LMS 9.1.2), hence a queue run through in silence.
+
+- The player holds the track and goes on with `STMt`, the elapsed time still. A track that never
+  started has no `STMs`: LMS stays in its buffering state on it, for as long as it takes.
+- After 10 s the app sends `pause 1`, then `stop` when `mode` still says `play`. In its buffering
+  state LMS ignores the pause and takes the stop.
+- Not in a sync group, where a pause stops every room. `status` has `sync_master` only for a
+  player in a group, and is asked at that moment. The player then reads the track in silence and
+  sends its `STMs` at the usual time: LMS takes it from one member for the whole group.
+- The player knows a group by the start time of its unpause, late or not. An unpause without a time
+  while it plays changes nothing to that: LMS sends one to every member when a short track is streamed
+  in full before its start is reported (`_AutoStart`). After a pause, it means a player on its own.
+
+The rules and their limits: [audio.md](audio.md#a-sound-output-that-goes-away).
 
 ## Expected behavior
 
@@ -678,9 +703,11 @@ pauses or stops the stream first, and the output is then silent.
   pages of 100, ten at most; an entry without a URL ("Use Current Playlist") is skipped.
   Each page is bounded like every reply, at 4 MiB (`MAX_REPLY`, `melosik-net/src/transport.rs`).
   An alarm URL longer than 4096 bytes is not kept in the local copy, with a WARN: such an alarm
-  still rings, but the editor shows "Current playlist" for it, and OK after any change, the time
-  alone included, sends `url:0`: the source is lost in LMS too. The screen does not
-  offer such a source (`MAX_ALARM_URL`, `melosik-core`).
+  still rings, and the editor shows "Current playlist" for it. An edit that does not pick a source
+  leaves `url` out, so LMS keeps the one it has: `url:0` is sent only when the current playlist is
+  picked, and by `alarm add` without a source. Replacing the alarm ("Use default", which adds it
+  again) reads its source from LMS first. The screen does not offer such a source
+  (`MAX_ALARM_URL`, `melosik-core`).
   The fixture `alarm_playlists.json` is recorded from the bench server (LMS 9.1.2).
 
 ## Repeat and shuffle

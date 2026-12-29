@@ -27,6 +27,7 @@ mod idle_edges;
 mod invariants;
 mod levels;
 mod local;
+mod missing_output;
 #[cfg(feature = "opus")]
 mod opus;
 #[cfg(feature = "opus")]
@@ -125,6 +126,13 @@ impl Rig {
     fn cmd(&mut self, c: PlayerCommand) {
         self.engine.handle(EngineCommand::Player(c));
     }
+}
+
+fn is_output_failure(e: &PlayerEvent) -> bool {
+    matches!(
+        e,
+        PlayerEvent::OutputRefused(_) | PlayerEvent::OutputLost(_)
+    )
 }
 
 /// `RAW` repeated `n` times.
@@ -416,7 +424,7 @@ fn a_burst_of_corrupt_packets_on_a_slow_stream_keeps_playing() {
     assert!(ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
     assert!(
         !ev.iter()
-            .any(|e| matches!(e, PlayerEvent::DecodeError(_) | PlayerEvent::OutputError(_))),
+            .any(|e| matches!(e, PlayerEvent::DecodeError(_)) || is_output_failure(e)),
         "{ev:?}"
     );
     let (whole, _) = play_whole(StreamFormat::Mp3, &bytes);
@@ -737,11 +745,12 @@ fn output_errors_are_reported() {
     let (mut narrow, mut broken) = (MemoryOutput::new(), MemoryOutput::new());
     narrow.rates = vec![48_000];
     broken.fail_writes = true;
-    for out in [narrow, broken] {
-        let mut r = rig(EngineConfig::default(), out);
-        r.stream(start(raw_le(), true), RAW, false);
-        r.until_match(|e| matches!(e, PlayerEvent::OutputError(_)));
-    }
+    let mut r = rig(EngineConfig::default(), narrow);
+    r.stream(start(raw_le(), true), RAW, false);
+    r.until_match(|e| matches!(e, PlayerEvent::OutputRefused(_)));
+    let mut r = rig(EngineConfig::default(), broken);
+    r.stream(start(raw_le(), true), RAW, false);
+    r.until_match(|e| matches!(e, PlayerEvent::OutputLost(_)));
 }
 
 #[test]
@@ -830,6 +839,34 @@ fn a_decode_error_on_a_full_event_queue_is_sent_late() {
     assert_eq!(events.try_recv(), Ok(PlayerEvent::DecoderReady));
     engine.step();
     assert!(matches!(events.try_recv(), Ok(PlayerEvent::DecodeError(_))));
+    assert_eq!(EngineStatus::get(&status.events_dropped), 0);
+}
+
+#[test]
+fn a_refused_output_on_a_full_event_queue_is_sent_late() {
+    let (tx, events) = sync_channel(1);
+    let status = Arc::new(EngineStatus::default());
+    let mut out = MemoryOutput::new();
+    out.rates = vec![48_000];
+    let mut engine = Engine::new(out, EngineConfig::default(), status.clone(), tx.clone());
+    let (mut p, c) = stream_ring(1024);
+    p.write_all(&RAW[..1024]).unwrap();
+    engine.handle(EngineCommand::Stream(start(raw_le(), true), c));
+    tx.send(PlayerEvent::DecoderReady).unwrap();
+    drop(p);
+    for _ in 0..5 {
+        engine.step();
+    }
+    let mut seen = Vec::new();
+    while let Ok(e) = events.try_recv() {
+        seen.push(e);
+        engine.step();
+    }
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, PlayerEvent::OutputRefused(_))),
+        "{seen:?}"
+    );
     assert_eq!(EngineStatus::get(&status.events_dropped), 0);
 }
 

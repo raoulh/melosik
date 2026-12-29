@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use melosik_core::{AlarmSpec, LmsAction, LmsAlarm, LmsFailure};
+use melosik_core::{AlarmSpec, CURRENT_PLAYLIST, LmsAction, LmsAlarm, LmsFailure};
 
 /// A time field of the editor, stepped by its ▲▼ keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,7 +267,7 @@ impl Editor {
         let moved = self
             .opened_volume
             .is_none_or(|opened| self.volume != opened && !(follows && opened.follows(default)));
-        let spec = AlarmSpec {
+        let mut spec = AlarmSpec {
             time: Duration::from_secs(u64::from(self.hour) * 3600 + u64::from(self.minute) * 60),
             days,
             volume: match self.volume {
@@ -276,6 +276,10 @@ impl Editor {
             },
             ..self.base.clone()
         };
+        // A URL left out keeps the one LMS has.
+        if self.picked && spec.url.is_none() {
+            spec.url = Some(CURRENT_PLAYLIST.to_owned());
+        }
         let Some(id) = self.id.clone() else {
             return Some(LmsAction::AlarmAdd(spec));
         };
@@ -680,6 +684,22 @@ mod tests {
     }
 
     #[test]
+    fn only_a_current_playlist_picked_is_sent() {
+        let url = |editor: &Editor| match editor.action(DEFAULT) {
+            Some(LmsAction::AlarmUpdate { spec, .. }) => spec.url,
+            other => panic!("not an update: {other:?}"),
+        };
+        let mut read = alarm();
+        read.spec.url = None;
+        let mut editor = Editor::existing(&read, DEFAULT);
+        editor.step(Field::Hour, 1);
+        assert_eq!(url(&editor), None);
+        editor.source(None, None);
+        assert_eq!(url(&editor).as_deref(), Some("0"));
+        assert_eq!(editor.url(), None);
+    }
+
+    #[test]
     fn a_list_read_later_changes_the_source_until_one_is_picked() {
         let mut read = alarm();
         read.spec.url = Some("db:album.title=Dummy".into());
@@ -707,7 +727,8 @@ mod tests {
             picked.source(url.clone(), name.clone());
             picked.refresh(&list, DEFAULT);
             assert_eq!(picked.station(), name.as_deref());
-            assert_eq!(sent(&picked), (url, name));
+            // The current playlist is asked for by name: left out, LMS keeps the source.
+            assert_eq!(sent(&picked), (url.or(Some("0".into())), name));
         }
     }
 

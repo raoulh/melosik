@@ -29,6 +29,8 @@ const ENTRY_OVERHEAD: usize = 256;
 /// Between a thumbnail not fetched and the next try, doubled at each failure in a row.
 const RETRY_FIRST: Duration = Duration::from_secs(5);
 const RETRY_CAP: Duration = Duration::from_secs(60);
+// A 5xx that repeats is about the cover itself: asking on would never end.
+const MAX_SERVER_ERRORS: u8 = 3;
 
 /// As the art thread: a thumbnail may wait, a sound gap or a stalled socket may not.
 const NICE: i32 = 10;
@@ -123,6 +125,8 @@ struct State {
     /// Only wanted keys.
     retry: HashMap<ThumbKey, u64>,
     retries: u64,
+    /// The 5xx answered in a row for a cover.
+    server_errors: HashMap<ThumbKey, u8>,
     /// Fetched, waiting for the worker.
     fetched: Option<(ThumbKey, Vec<u8>)>,
     /// Taken away when the cover is not to be kept any more.
@@ -171,7 +175,10 @@ fn passing(error: &CoverError) -> Option<Passing> {
         TransportError::Connect(_) | TransportError::NoNetwork(_) | TransportError::Timeout => {
             Some(Passing::Silent)
         }
-        TransportError::Empty | TransportError::Status(500..=599) => Some(Passing::Refused),
+        // A body cut short is an HTTP error.
+        TransportError::Empty | TransportError::Http(_) | TransportError::Status(500..=599) => {
+            Some(Passing::Refused)
+        }
         _ => None,
     }
 }
@@ -262,6 +269,7 @@ impl State {
         self.kept.clear();
         self.failed.clear();
         self.retry.clear();
+        self.server_errors.clear();
         self.fetched = None;
         self.preparing = None;
     }
@@ -285,6 +293,7 @@ impl ThumbThread {
                 failed: HashSet::new(),
                 retry: HashMap::new(),
                 retries: 0,
+                server_errors: HashMap::new(),
                 fetched: None,
                 preparing: None,
                 closed: false,
@@ -375,6 +384,7 @@ impl Thumbs {
             .collect();
         state.failed.retain(|k| set.contains(k));
         state.retry.retain(|k, _| set.contains(k));
+        state.server_errors.retain(|k, _| set.contains(k));
         if state
             .fetched
             .as_ref()
@@ -403,6 +413,7 @@ impl Thumbs {
             let mut state = self.shared.lock();
             state.failed.clear();
             state.retry.clear();
+            state.server_errors.clear();
         }
         let mut pause = Pause::new();
         loop {
@@ -457,6 +468,12 @@ impl Thumbs {
             return;
         };
         let shown_missing = state.retry.remove(&key).is_some();
+        let mut server_errors = state.server_errors.remove(&key).unwrap_or(0);
+        if let Err(CoverError::Transport(TransportError::Status(500..=599))) = result {
+            server_errors += 1;
+        } else {
+            server_errors = 0;
+        }
         match result {
             Ok(bytes) => {
                 state.fetched = Some((key, bytes));
@@ -467,7 +484,10 @@ impl Thumbs {
                 // Bytes refused by the cache would be refused again: the missing state stays.
                 if matches!(e, CoverError::Unreadable | CoverError::TooLarge(_)) {
                     state.keep(key.clone(), None);
-                } else if passing(&e).is_some() {
+                } else if passing(&e).is_some() && server_errors < MAX_SERVER_ERRORS {
+                    if server_errors > 0 {
+                        state.server_errors.insert(key.clone(), server_errors);
+                    }
                     state.retries += 1;
                     let place = state.retries;
                     state.retry.insert(key.clone(), place);

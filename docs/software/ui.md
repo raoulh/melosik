@@ -339,14 +339,16 @@ Playing's single cover:
   or a panic in the preparation, gives the missing state (`.cover.none`) and is cached as
   such. A cover that could not be fetched is also delivered missing, but not cached.
 - **Retries**: a cover not fetched for a reason that may pass (no connection, no network,
-  timeout, closed without a reply, HTTP 5xx) is asked again on its own while it is wanted: after
-  5 s, then twice as long each time, up to 60 s. A successful fetch goes back to 5 s. There is
-  one delay for the whole worker, and one request at its end: the others follow only if it
-  succeeds. During the delay, the covers never asked are fetched at once if the server answers
-  (HTTP 5xx, closed without a reply); if it does not (no connection, no network, timeout), they
-  wait for the same deadline. A try dropped by a scroll while the server is silent waits the
-  current delay again, without lengthening it. Any other failure, a 404 for one, is asked again
-  when wanted anew or at the next session. No timer runs when nothing wanted is left to ask again.
+  timeout, closed without a reply, body cut short, HTTP 5xx) is asked again on its own while it
+  is wanted: after 5 s, then twice as long each time, up to 60 s. A successful fetch goes back to
+  5 s. There is one delay for the whole worker, and one request at its end: the others follow
+  only if it succeeds. During the delay, the covers never asked are fetched at once if the server
+  answers (HTTP 5xx, closed without a reply, body cut short); if it does not (no connection, no
+  network, timeout), they wait for the same deadline. A try dropped by a scroll while the server
+  is silent waits the current delay again, without lengthening it. After three HTTP 5xx in a row
+  for the same cover, it waits like a missing one. Such a cover, and any other failure, a 404
+  for one, is asked again when wanted anew or at the next session. No timer runs when nothing
+  wanted is left to ask again.
 - **Hand-over**: each thumbnail goes through the UI bridge keyed by `ThumbKey`, the latest one
   per key kept until the UI thread takes them all with `take_thumbs`, sharing the wake of the
   other updates. The UI thread applies each one to its row; it never decodes nor copies the
@@ -1094,7 +1096,8 @@ during a page slide, even for a press begun before.
   closes the sheet;
 - an action already sent is never dropped: it runs, and its banner shows even if the sheet is gone;
 - a menu that fails shows "Server unreachable" and Retry when no server answered in time, else
-  "Couldn’t load this list" and Retry, an answer that is not a menu included;
+  "Couldn’t load this list" and Retry, an answer that is not a menu included, and a list LMS could
+  not get (`networkerror`, no entry);
 - an action that fails shows a banner: "Server unreachable", "No response" when LMS did not
   answer in time, else "Couldn’t do that", a full command queue included.
 
@@ -1202,7 +1205,8 @@ actions of a menu asked with a `playlist_index`, whatever the way in: a row, the
 sheet of a row or of Now Playing, a move. Setting the shuffle mode names no index but changes them all:
 it is an edit as the others ([Playback modes](#playback-modes)). The indexes are out of date from the moment a command
 that changes the queue is sent, by this page, a menu or Browse, until LMS has answered it and its new
-playlist is known, 3 s after the answer at most; and from a new playlist until its page is read.
+playlist is known, or, after 3 s without it, until a page is read; and from a new playlist until
+its page is read.
 
 - **A new playlist** is told by its `playlist_timestamp` or its count, in a push or in a page of
   `status`: a page of another playlist than the rows drops the rows read before it. After such a page
@@ -1227,6 +1231,12 @@ playlist is known, 3 s after the answer at most; and from a new playlist until i
   live, since it only asks the question: the OK key of its confirmation is dimmed. LMS answers an index
   past the end with success and pushes nothing, so the queue is read again after 3 s. The list is never
   edited by the screen: it shows what LMS says next.
+- **Read again after an edit**: the rows stay as they are until the page is there, the keys that
+  would edit still dimmed. So a queue whose network or LMS goes in the middle of an edit is not
+  emptied: it is read when they are back. A page that a slow server did not answer is asked twice
+  more, also off the Queue page; after that, once at each player state received, until it is read.
+  An edit in flight when "Reconnect" gives up the session is answered as failed, not as never
+  sent: LMS may have performed it.
 - **An edit that fails**: a command never sent (server not connected, queue of commands full, or "No
   response" when it waited too long there) frees the rows at once. One that failed after it was sent
   shows "Couldn’t do that" at once, but LMS may have done it all the same: the rows wait as after a
@@ -1601,9 +1611,11 @@ does nothing. "Use default" stays possible with a default under 10 %, and shows 
   the page is left (back, menu or return to the Clock) if it moved, on its own lane
   (`AlarmDefault`). Without a server the keys are dimmed and the shared "No network" or "Server
   unreachable" banner shows; before the first connection they are dimmed without a banner. The
-  Settings row shows the new value at once and goes back to the server's if it is refused, with
-  a line in the log. The page left keeps showing its value until its slide ends; opened
-  again during that slide, it is live, at the value just sent.
+  Settings row shows the new value at once and goes back to the server's if it is refused. The
+  refusal also shows the banner of a refused alarm command, "Couldn't save the alarm", on the
+  page shown (Settings, or Alarm volume opened again), until the page changes. The page left keeps
+  showing its value until its slide ends; opened again during that slide, it is live, at the value
+  just sent.
 
 While the page is open and can be changed, the knob moves its value instead of the player volume,
 by the same step: the page takes the knob with `UiCommand::TakeKnob`, and the controller sends the
@@ -2359,6 +2371,19 @@ the music stops, if it stops at all. The model keeps it, and what played when it
   column beside the cover, over the keys alone.
 - The timer that turns an idle screen off does not know the banner. The model keeps the error
   behind the off view, which draws none of it.
+
+The same banner says that the sound output is missing: "Sound output not found" / « Sortie son
+introuvable », without a second line. `UiUpdate::OutputMissing` sets it and takes it away.
+
+- It shows when a track has waited 10 s for the output, in a sync group too, and at once when Play is
+  asked while the output is known to be missing
+  ([audio.md](audio.md#a-sound-output-that-goes-away)).
+- It stays until a touch or until the output is back, which is seen within 30 s when nothing waits
+  for it. No delay, no change of track nor of server closes it. Touched, it comes back at the next
+  Play asked, not every 10 s.
+- It comes before the banner of a track, which shows again after it if it still holds. A touch closes
+  both: the person has seen why nothing plays.
+- Like the other, it does not show under a ringing alarm, on the night Clock nor on the off view.
 
 ## Planned SPEC to Slint mapping
 

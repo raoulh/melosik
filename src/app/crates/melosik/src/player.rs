@@ -54,6 +54,9 @@ pub enum Fault {
     PanicIoOnSignal,
     /// The start gets [`SHORT_START`] instead of its real limit, too long for a test.
     ShortStart,
+    /// The system is confirmed within [`crate::healthy::SHORT_CONFIRM`] instead of its real
+    /// window and hold.
+    ShortConfirm,
     /// The language is changed behind the back of the saver: only a stop writes it.
     UnsavedSetting,
 }
@@ -68,6 +71,7 @@ impl Fault {
             Some("panic-io-on-signal") => Self::PanicIoOnSignal,
             Some("spin-audio") => Self::SpinAudio,
             Some("short-start") => Self::ShortStart,
+            Some("short-confirm") => Self::ShortConfirm,
             Some("unsaved-setting") => Self::UnsavedSetting,
             Some(other) => {
                 tracing::warn!("{FAULT_VAR}={other:?} is not a known fault; ignored");
@@ -324,6 +328,7 @@ mod tests {
         assert_eq!(on_signal, Fault::PanicIoOnSignal);
         assert_eq!(Fault::parse(Some("short-start")), Fault::ShortStart);
         assert_eq!(Fault::ShortStart.start_limit(), SHORT_START);
+        assert_eq!(Fault::parse(Some("short-confirm")), Fault::ShortConfirm);
         assert_eq!(Fault::None.start_limit(), START_LIMIT);
         let (fault, log) = logged(|| Fault::parse(Some("spin-audio")));
         assert_eq!(fault, Fault::SpinAudio);

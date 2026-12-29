@@ -336,7 +336,7 @@ fn the_source_of_the_alarm_is_checked() {
 }
 
 #[test]
-fn the_current_playlist_is_picked_at_once_and_saved_without_a_source() {
+fn the_current_playlist_is_picked_at_once_and_sent_as_such() {
     let rig = Rig::new("alarm-edit");
     rig.open();
     rig.tap(home_row(CURRENT));
@@ -354,7 +354,10 @@ fn the_current_playlist_is_picked_at_once_and_saved_without_a_source() {
     let Some(LmsAction::AlarmUpdate { spec, .. }) = sent.last() else {
         panic!("{sent:?}");
     };
-    assert_eq!((&spec.url, &spec.picked), (&None, &None));
+    assert_eq!(
+        (spec.url.as_deref(), &spec.picked),
+        (Some(melosik_core::CURRENT_PLAYLIST), &None)
+    );
 }
 
 #[test]

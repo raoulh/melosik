@@ -159,6 +159,8 @@ pub struct Model {
     clock_pages: clock::ClockPages,
     /// The last track LMS could not play.
     failed: Option<track_error::Failed>,
+    /// Told and not closed since.
+    output_missing: bool,
 }
 
 fn theme_label(theme: NightTheme) -> Label {
@@ -239,6 +241,7 @@ impl Model {
             battery_closed: false,
             clock_pages: clock::ClockPages::default(),
             failed: None,
+            output_missing: false,
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -769,12 +772,13 @@ impl Model {
             UiUpdate::ServerChanged => {
                 self.waveform = None;
                 self.transport_failure = None;
-                self.track_error_close();
+                self.track_error_forget();
                 self.alarms_forget_server();
                 // The name was taken on the server left, not on the next one.
                 self.playlist_cancel();
             }
             UiUpdate::TrackError { title } => self.track_failed(title.as_deref(), at),
+            UiUpdate::OutputMissing(missing) => self.output_missing = *missing,
             UiUpdate::AlarmsOf(owner) => self.alarms_owned(owner),
             // The knob belongs to one page at a time.
             UiUpdate::Knob(turns) if self.keyboard_knob() => {
@@ -1225,6 +1229,11 @@ impl Model {
                     NotKept::NewerVersion => Label::SavedByNewer,
                 })
                 .into();
+        }
+        if let Some((title, sub)) = self.default_banner(at) {
+            data.banner = true;
+            data.banner_title = title.into();
+            data.banner_sub = sub.into();
         }
         data
     }

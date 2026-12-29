@@ -1,16 +1,18 @@
 use std::io;
 
-use melosik_core::LocalSound;
+use melosik_core::{Clock, LocalSound};
 
 use super::boundaries::{about, logged, pcm_at};
 use super::faulty::{
-    AT_OPEN, IN_BOUND, IN_CONVERSION, IN_DECODE, IN_DROP, LEVEL, PACKET, UNUSED, alaw,
+    AT_OPEN, IN_BOUND, IN_CONVERSION, IN_DECODE, IN_DROP, IN_EQUALIZER, LEVEL, PACKET, UNUSED, alaw,
 };
+use super::sync::clocked_with;
 use super::transitions::{A, RATE, U, times, tone, tr};
 use super::*;
 use crate::decode::{Chain, Decoder, Shared};
 use crate::decode_sound;
 use crate::resample::Resampler;
+use crate::{EqConfig, EqLimiter};
 
 const NEXT: usize = 1500;
 const ALARM: i32 = 0x1234 << 16;
@@ -322,4 +324,75 @@ fn an_alarm_sound_whose_decoder_panics_is_an_unusable_file() {
     let len = bytes.len();
     let (_, s) = decode_sound(std::io::Cursor::new(bytes), len, 1 << 20).unwrap();
     assert_eq!(s.len(), PACKET);
+}
+
+/// An equalizer that runs and changes nothing.
+fn flat() -> EngineConfig {
+    EngineConfig {
+        eq: EqConfig {
+            limiter: Some(EqLimiter {
+                threshold_db: 0.0,
+                release_ms: 100,
+            }),
+            ..EqConfig::default()
+        },
+        ..EngineConfig::default()
+    }
+}
+
+#[test]
+fn a_panic_of_the_equalizer_costs_the_track_and_the_next_one_plays() {
+    let mut r = rig(flat(), MemoryOutput::new());
+    let bytes = [tone(A, 3000), tone(IN_EQUALIZER, 3000)].concat();
+    let error = fails(&mut r, tr(Transition::None, 0, 0), &bytes);
+    assert!(error.starts_with("equalizer panicked: "), "{error}");
+    let heard = r.out.samples();
+    assert!(!heard.is_empty() && heard.iter().all(|&s| s == times(A, U)));
+    still_plays(&mut r);
+}
+
+#[test]
+fn a_panic_of_the_equalizer_does_not_silence_the_alarm() {
+    let mut r = rig(flat(), MemoryOutput::new());
+    let level = i32::from(IN_EQUALIZER) << 16;
+    r.cmd(PlayerCommand::PlayLocal(LocalSound {
+        samples: vec![level; 1000].into(),
+        ..alarm()
+    }));
+    let ((), lines) = logged(|| {
+        for _ in 0..3 {
+            r.engine.step();
+        }
+    });
+    assert!(r.out.samples().ends_with(&[level; 1000]));
+    assert_eq!(about(&lines, "alarm sound: ").len(), 1, "one line per ring");
+    assert!(
+        r.events
+            .try_iter()
+            .all(|e| !matches!(e, PlayerEvent::DecodeError(_)))
+    );
+}
+
+#[test]
+fn the_equalizer_does_not_run_for_a_group_without_its_device() {
+    let out = MemoryOutput::new();
+    out.with(|o| o.failing_opens = usize::MAX);
+    let (mut r, clock) = clocked_with(flat(), out);
+    r.stream(tr(Transition::None, 0, 0), &tone(IN_EQUALIZER, 3000), false);
+    r.until(&PlayerEvent::DecodeComplete);
+    let at = clock.monotonic() + Duration::from_millis(50);
+    r.cmd(PlayerCommand::Unpause { at: Some(at) });
+    let mut seen = Vec::new();
+    for _ in 0..100 {
+        r.engine.step();
+        clock.advance(Duration::from_millis(50));
+        seen.extend(r.events.try_iter());
+    }
+    assert!(seen.contains(&PlayerEvent::PlaybackEnded), "{seen:?}");
+    assert!(
+        !seen
+            .iter()
+            .any(|e| matches!(e, PlayerEvent::DecodeError(_))),
+        "{seen:?}"
+    );
 }

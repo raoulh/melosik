@@ -100,6 +100,14 @@ impl Model {
     }
 
     pub(crate) fn track_error_view(&self, at: Duration) -> TrackErrorData {
+        // No track is heard at all: this says more than what one of them became.
+        if self.output_missing {
+            return TrackErrorData {
+                open: true,
+                title: self.lang.label(Label::OutputNotFound).into(),
+                ..TrackErrorData::default()
+            };
+        }
         match &self.failed {
             Some(failed) if failed.stuck || at < failed.hide_at() => TrackErrorData {
                 open: true,
@@ -119,6 +127,11 @@ impl Model {
     }
 
     pub(crate) fn track_error_close(&mut self) {
+        self.failed = None;
+        self.output_missing = false;
+    }
+
+    pub(super) fn track_error_forget(&mut self) {
         self.failed = None;
     }
 }
@@ -368,6 +381,54 @@ mod tests {
         assert_eq!(shown(&model, S(11)), angel());
         model.track_error_close();
         assert_eq!(shown(&model, S(11)), None);
+    }
+
+    #[test]
+    fn a_missing_output_has_its_words_and_no_title() {
+        for (lang, words) in [
+            (Lang::En, "Sound output not found"),
+            (Lang::Fr, "Sortie son introuvable"),
+        ] {
+            let view = model(lang, &[(0, UiUpdate::OutputMissing(true))]).track_error_view(S(0));
+            assert_eq!((view.title.as_str(), view.sub.as_str()), (words, ""));
+        }
+    }
+
+    #[test]
+    fn a_missing_output_stays_until_it_is_back() {
+        let mut model = model(
+            Lang::En,
+            &[
+                (0, told(Play, 0, "Teardrop")),
+                (10, UiUpdate::OutputMissing(true)),
+            ],
+        );
+        model.apply(&told(Pause, 0, "Teardrop"), S(11));
+        model.apply(&told(Play, 1, "Angel"), S(12));
+        model.apply(&UiUpdate::NowPlaying(NowPlaying::default()), S(13));
+        model.apply(&UiUpdate::ServerChanged, S(14));
+        assert_eq!(shown(&model, S(7200)), Some("".into()));
+        assert_eq!(model.track_error_hide_at(S(14)), None);
+        model.apply(&UiUpdate::OutputMissing(false), S(7200));
+        assert_eq!(shown(&model, S(7200)), None);
+    }
+
+    #[test]
+    fn a_missing_output_comes_before_a_track_and_a_touch_closes_both() {
+        let missing = |on| (10, UiUpdate::OutputMissing(on));
+        let track = (10, error("Angel"));
+        for updates in [
+            [track.clone(), missing(true)],
+            [missing(true), track.clone()],
+        ] {
+            let mut model = model(Lang::En, &updates);
+            assert_eq!(shown(&model, S(11)), Some("".into()));
+            model.track_error_close();
+            assert_eq!(shown(&model, S(11)), None);
+        }
+        // The track that could not be read is told once the sound is back.
+        let back = model(Lang::En, &[missing(true), track, missing(false)]);
+        assert_eq!(shown(&back, S(11)), angel());
     }
 
     #[test]

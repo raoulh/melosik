@@ -276,8 +276,7 @@ async fn a_failure_that_may_pass_is_asked_again_with_a_growing_delay() {
         TransportError::NoNetwork("no route".into()),
         TransportError::Timeout,
         TransportError::Empty,
-        TransportError::Status(500),
-        TransportError::Status(599),
+        TransportError::Http("end of file before message length reached".into()),
     ] {
         let mut rig = rig(CACHE_BYTES);
         let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
@@ -349,15 +348,58 @@ async fn a_scroll_during_the_delay_fetches_at_once_from_a_server_that_answers() 
         rig.server.fail("/broken/", TransportError::Status(503));
         rig.thumbs.want([key("broken")]);
         assert_eq!(next(&mut rx).await, (key("broken"), None));
-        elapse(16).await;
+        elapse(6).await;
         rig.thumbs.want([key("broken"), key("a")]);
         assert_eq!(next(&mut rx).await, (key("a"), Some(72)));
         elapse(6).await;
     })
     .await;
-    assert_eq!(rig.server.seconds("a", start), [16]);
-    // The success at 16 s brings the try of 35 s back to 5 s later.
-    assert_eq!(rig.server.seconds("broken", start), [0, 5, 15, 21]);
+    assert_eq!(rig.server.seconds("a", start), [6]);
+    // The success at 6 s brings the try of 15 s back to 5 s later.
+    assert_eq!(rig.server.seconds("broken", start), [0, 5, 11]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cover_the_server_refuses_three_times_waits_until_wanted_anew() {
+    for status in [500, 599] {
+        let mut rig = rig(CACHE_BYTES);
+        let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
+        let start = Instant::now();
+        rig.serving(async {
+            rig.server.fail("/", TransportError::Status(status));
+            rig.thumbs.want([key("a")]);
+            elapse(200).await;
+            assert_eq!(rig.server.seconds("a", start), [0, 5, 15], "{status}");
+            assert_eq!(next(&mut rx).await, (key("a"), None));
+            assert!(rx.try_recv().is_err());
+            // Still shown: asking for it again changes nothing.
+            rig.thumbs.want([key("a")]);
+            elapse(100).await;
+            assert_eq!(rig.server.asked("a"), 3);
+            rig.thumbs.want([]);
+            rig.thumbs.want([key("a")]);
+            elapse(200).await;
+            assert_eq!(rig.server.asked("a"), 6, "{status}");
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_refusals_in_a_row_stop_a_cover() {
+    let rig = rig(CACHE_BYTES);
+    let start = Instant::now();
+    rig.serving(async {
+        rig.server.fail("/", TransportError::Status(503));
+        rig.thumbs.want([key("a")]);
+        elapse(6).await;
+        rig.server.fail("/", TransportError::Timeout);
+        elapse(10).await;
+        rig.server.fail("/", TransportError::Status(503));
+        elapse(200).await;
+    })
+    .await;
+    assert_eq!(rig.server.seconds("a", start), [0, 5, 15, 35, 75, 135]);
 }
 
 #[tokio::test(start_paused = true)]

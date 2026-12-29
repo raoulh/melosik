@@ -512,13 +512,22 @@ grep -q "melosik: run 1: --config $t/etc/melosik/melosik.toml --ready-file $t/ru
 echo "ok: the app gets its config and its ready file, its log goes to syslog without colors"
 
 # One line per restart: run, exit code, announced delay, slept delay, run time.
+# The logger is not waited for: its line comes on either side of the wait's, at the same time.
 awk '
-	BEGIN { start = 1000 }
-	/ melosik-supervise: exited with / {
-		end = $1; code = $5 + 0; said = $8 + 0
-		getline
-		print ++n, code, said, $3, end - start
-		start = $1 + $3
+	{ at[NR] = $1 }
+	$2 == "sleep" { nap[NR] = $3 }
+	/ melosik-supervise: exited with / { line[++n] = NR; code[n] = $5 + 0; said[n] = $8 + 0 }
+	END {
+		start = 1000
+		for (i = 1; i <= n; i++) {
+			l = line[i]
+			end = at[l]
+			slept = "none"
+			if (at[l - 1] == end && (l - 1) in nap) slept = nap[l - 1]
+			if (at[l + 1] == end && (l + 1) in nap) slept = nap[l + 1]
+			print i, code[i], said[i], slept, end - start
+			start = end + slept
+		}
 	}
 ' "$t/events" >"$t/restarts"
 

@@ -559,18 +559,22 @@ screen, and never acts on the amp: the bridge alone starts, checks and stops it.
 | `INFO` | `amplifier: ok again`, once, when the state is `ok` after a warning that left it otherwise |
 
 A warning gives the reasons, then the state, the error register in words and the /ERROR line. A
-counter shows its value and what it gained since it was last told:
+counter shows its value and what it gained since it was last told. A state the app does not know,
+from a later firmware, is written as received, 32 characters at most:
 
     amplifier: fault, i2c-failed 7 (+2); state fault, errors 0x08 (bit 3 PVDD under-voltage), error line low
 
 - A trouble that lasts is told once. An amp without supply is `missing` for as long as the
-  device runs on USB alone: one warning, whatever the bridge tries meanwhile.
+  device runs on USB alone: one warning, whatever the bridge tries meanwhile. During a `fault`, the
+  events and counters are still told.
 - One that comes back is told at most once a minute per reason. What happened in between is
   counted and told with the next one: `error line fell (12 times)`.
 - A counter that goes down is a bridge that restarted, not an error. The first line read only
   gives the starting point: errors counted before the app started are not told.
 - A port that is absent, or lost when the bridge is unplugged or restarts, is told once, then
   `back` when its lines return. It is tried again every 2 s.
+- A port that opens but gives no status line for 10 s, though the bridge writes one a second, is
+  told once per opening. It stays open: the lines are read if they come.
 
 The port is read on the io thread and opened on the blocking pool: neither the sound nor the
 screen waits for it.

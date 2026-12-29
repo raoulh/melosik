@@ -1,5 +1,7 @@
 use std::sync::{Arc, Mutex};
 
+use futures_util::stream;
+use melosik_hal::ChunkStream;
 use melosik_testkit::fake::FakeStatusPort;
 
 use super::*;
@@ -203,6 +205,31 @@ fn a_transfer_that_fails_during_a_fault_is_told() {
 }
 
 #[test]
+fn an_event_during_a_fault_is_told_once_a_minute_with_how_many() {
+    let mut bench = Bench::new();
+    assert!(bench.at(0, &line("", "fault", [0; 4])).is_some());
+    let told = bench.each_second(1..100, |_| line("error line fell", "fault", [0; 4]));
+    let want = [
+        (1, warn("error line fell", "fault")),
+        (61, warn("error line fell (60 times)", "fault")),
+    ];
+    assert_eq!(told, want);
+}
+
+#[test]
+fn a_state_of_a_later_firmware_is_written_as_received_and_bounded() {
+    let long = "x".repeat(500);
+    for (state, written) in [
+        ("cooling down", "cooling down"),
+        (long.as_str(), &long[..32]),
+    ] {
+        let mut bench = Bench::new();
+        let told = bench.at(0, &line("error line fell", state, [0; 4]));
+        assert_eq!(told, Some(warn("error line fell", written)));
+    }
+}
+
+#[test]
 fn a_line_that_brings_several_troubles_is_told_once() {
     let mut bench = Bench::new();
     assert_eq!(bench.at(0, &line("", "ok", [0; 4])), None);
@@ -226,27 +253,47 @@ fn a_fault_that_comes_and_goes_is_told_once_a_minute() {
     assert_eq!(told, want);
 }
 
+type Opened = io::Result<Box<dyn StatusPort>>;
 type Script = Vec<Result<Vec<u8>, io::ErrorKind>>;
 
+fn port(chunks: Script) -> Opened {
+    Ok(Box::new(FakeStatusPort::new(chunks)))
+}
+
+/// Gives each text after its wait in seconds, then closes.
+struct Slow(Vec<(u64, String)>);
+
+impl StatusPort for Slow {
+    fn chunks(self: Box<Self>) -> ChunkStream {
+        Box::pin(stream::iter(self.0).then(|(wait, text)| async move {
+            sleep(Duration::from_secs(wait)).await;
+            Ok(text.into_bytes())
+        }))
+    }
+}
+
+fn slow(texts: impl IntoIterator<Item = (u64, String)>) -> Opened {
+    Ok(Box::new(Slow(texts.into_iter().collect())))
+}
+
 /// Opens from a list of results; past the end, the port stays absent.
-fn opener(results: Vec<io::Result<Script>>) -> (Opener, Arc<Mutex<u32>>) {
+fn opener(results: Vec<Opened>) -> (Opener, Arc<Mutex<u32>>) {
     let calls = Arc::new(Mutex::new(0));
     let counted = calls.clone();
     let mut results = results.into_iter();
     let open: Opener = Box::new(move || {
         *counted.lock().unwrap() += 1;
-        let chunks = results.next().unwrap_or_else(absent)?;
-        Ok(Box::new(FakeStatusPort::new(chunks)))
+        results.next().unwrap_or_else(absent)
     });
     (open, calls)
 }
 
-fn absent() -> io::Result<Script> {
+fn absent() -> Opened {
     Err(io::ErrorKind::NotFound.into())
 }
 
-fn says(event: &str, state: &str) -> io::Result<Script> {
-    Ok(vec![Ok(format!("{}\n", line(event, state, [0; 4])).into())])
+fn says(event: &str, state: &str) -> Opened {
+    port(vec![Ok(format!("{}\n", line(event, state, [0; 4])).into())])
 }
 
 /// Follows the port for `time` of a paused clock, and returns the lines it logged, without their
@@ -290,7 +337,7 @@ fn a_port_that_comes_back_is_told_once_it_speaks() {
     let (open, _) = opener(vec![
         says("", "ok"),
         absent(),
-        Ok(vec![Ok(b"\nnot a status line\n".to_vec())]),
+        port(vec![Ok(b"\nnot a status line\n".to_vec())]),
         says("", "ok"),
     ]);
     let log = followed(open, Duration::from_secs(30));
@@ -307,13 +354,34 @@ fn a_port_that_keeps_going_is_told_once_a_minute() {
 
 #[test]
 fn a_port_that_fails_is_opened_again() {
-    let (open, calls) = opener(vec![Ok(vec![Err(io::ErrorKind::BrokenPipe)])]);
+    let (open, calls) = opener(vec![port(vec![Err(io::ErrorKind::BrokenPipe)])]);
     let log = followed(open, Duration::from_secs(3));
     assert_eq!(
         log,
         ["WARN audio.status_port /dev/amp: lost: broken pipe; tried again every 2s"]
     );
     assert_eq!(*calls.lock().unwrap(), 2);
+}
+
+const SILENT: &str = "WARN audio.status_port /dev/amp: open, but no status line for 10s";
+
+#[test]
+fn an_open_port_without_a_word_is_told_once_each_time_it_opens() {
+    let mute = || slow([(3600, String::new())]);
+    let (open, _) = opener(vec![mute(), mute()]);
+    let log = followed(open, Duration::from_secs(7300));
+    assert_eq!(log, [SILENT, GONE, SILENT]);
+}
+
+#[test]
+fn only_a_status_line_ends_the_silence() {
+    let status = || format!("{}\n", line("", "ok", [0; 4]));
+    let (open, _) = opener(vec![slow((0..20).map(|_| (9, status())))]);
+    assert_eq!(followed(open, Duration::from_secs(300)), [GONE]);
+    let (open, _) = opener(vec![slow([(9, status()), (11, status())])]);
+    assert_eq!(followed(open, Duration::from_secs(300)), [SILENT, GONE]);
+    let (open, _) = opener(vec![slow((0..30).map(|_| (1, "noise\n".into())))]);
+    assert_eq!(followed(open, Duration::from_secs(300)), [SILENT, GONE]);
 }
 
 #[test]
@@ -325,7 +393,7 @@ fn the_errors_reach_the_log_whatever_the_chunks() {
         line("", "ok", [0; 4]),
     );
     let chunks = text.as_bytes().chunks(7).map(|c| Ok(c.to_vec())).collect();
-    let (open, _) = opener(vec![Ok(chunks)]);
+    let (open, _) = opener(vec![port(chunks)]);
     let log = followed(open, Duration::from_secs(1));
     let fault = "WARN amplifier: fault; state fault, errors 0x08 (bit 3 undervoltage), \
                  error line low";

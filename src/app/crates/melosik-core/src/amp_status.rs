@@ -50,6 +50,8 @@ pub struct AmpStatus<'a> {
     /// Only on a line sent at once, at a change.
     pub event: Option<&'a str>,
     pub state: AmpState,
+    /// The state as the bridge wrote it, whatever its length.
+    pub state_word: &'a str,
     /// The error register and its bits in words.
     pub errors: &'a str,
     pub error_line: &'a str,
@@ -79,14 +81,16 @@ impl<'a> AmpStatus<'a> {
         if fields(line).last()?.0 != "version" || field(line, "version")?.is_empty() {
             return None;
         }
+        let state_word = field(line, "state")?;
         Some(Self {
             event: field(line, "event"),
-            state: match field(line, "state")? {
+            state: match state_word {
                 "ok" => AmpState::Ok,
                 "fault" => AmpState::Fault,
                 "missing" => AmpState::Missing,
                 _ => AmpState::Other,
             },
+            state_word,
             errors: field(line, "errors")?,
             error_line: field(line, "error-line")?,
             underruns: count(line, "underruns")?,
@@ -175,6 +179,7 @@ mod tests {
             Some(AmpStatus {
                 event: None,
                 state: AmpState::Ok,
+                state_word: "ok",
                 errors: "0x00 (no error)",
                 error_line: "high",
                 underruns: 0,
@@ -207,6 +212,7 @@ mod tests {
             Some(AmpStatus {
                 event: None,
                 state: AmpState::Fault,
+                state_word: "fault",
                 errors: "0x09 (bit 0 flying capacitor over-voltage, bit 3 undervoltage)",
                 error_line: "low",
                 underruns: 11,
@@ -242,7 +248,8 @@ mod tests {
             ("resting", AmpState::Other),
         ] {
             let line = HEALTHY.replace("state=ok", &format!("state={word}"));
-            assert_eq!(AmpStatus::parse(&line).unwrap().state, state, "{word}");
+            let status = AmpStatus::parse(&line).unwrap();
+            assert_eq!((status.state, status.state_word), (state, word));
         }
     }
 

@@ -10,13 +10,16 @@ use melosik_core::{AmpState, AmpStatus, StatusLines};
 use melosik_hal::StatusPort;
 use melosik_linux::serial::SerialPort;
 use tokio::task::JoinSet;
-use tokio::time::{Instant, sleep};
+use tokio::time::{Instant, sleep, timeout_at};
 
 use crate::reopen::RETRY;
 use crate::{Blocking, READ_TIMEOUT};
 
 /// The same trouble is told at most this often: a counter can rise at every status line.
 pub const AGAIN: Duration = Duration::from_secs(60);
+
+/// The bridge writes a line a second; one that is stuck keeps its port open without a word.
+pub const SILENCE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {
@@ -72,8 +75,8 @@ impl AmpLog {
     pub fn read(&mut self, status: &AmpStatus, now: Instant) -> Option<Entry> {
         let before = self.trouble;
         self.enter(status);
-        // A lasting trouble repeats its events at each try.
-        if before.is_none() {
+        // An amp that is not there repeats its events at each try.
+        if before != Some(AmpState::Missing) {
             self.count_event(status);
         }
         let absent = [before, self.trouble].contains(&Some(AmpState::Missing));
@@ -85,7 +88,7 @@ impl AmpLog {
             return Some(Entry::Warn(format!(
                 "amplifier: {}; state {}, errors {}, error line {}",
                 reasons.join(", "),
-                word(status.state),
+                status.state_word.get(..32).unwrap_or(status.state_word),
                 status.errors,
                 status.error_line,
             )));
@@ -178,15 +181,6 @@ impl AmpLog {
     }
 }
 
-fn word(state: AmpState) -> &'static str {
-    match state {
-        AmpState::Ok => "ok",
-        AmpState::Fault => "fault",
-        AmpState::Missing => "missing",
-        AmpState::Other => "off",
-    }
-}
-
 pub type Opener = Box<dyn FnMut() -> io::Result<Box<dyn StatusPort>> + Send>;
 
 /// Without a path nothing runs and nothing is opened.
@@ -234,7 +228,7 @@ async fn follow(name: String, open: Opener) {
     loop {
         let why = match open.read().await {
             Ok(port) => {
-                listen(port, |status| {
+                listen(port, &name, |status| {
                     presence.here(&name);
                     match log.read(status, Instant::now()) {
                         Some(Entry::Warn(text)) => tracing::warn!("{text}"),
@@ -252,13 +246,29 @@ async fn follow(name: String, open: Opener) {
 }
 
 /// Gives each status line to `each`, and returns why the port ended.
-async fn listen(port: Box<dyn StatusPort>, mut each: impl FnMut(&AmpStatus)) -> String {
+async fn listen(port: Box<dyn StatusPort>, name: &str, mut each: impl FnMut(&AmpStatus)) -> String {
     let mut lines = StatusLines::default();
     let mut chunks = port.chunks();
+    // None once the silence is told.
+    let mut silent_at = Some(Instant::now() + SILENCE);
     loop {
-        match chunks.next().await {
+        let chunk = match silent_at {
+            Some(at) => match timeout_at(at, chunks.next()).await {
+                Ok(chunk) => chunk,
+                Err(_) => {
+                    silent_at = None;
+                    tracing::warn!("{name}: open, but no status line for {SILENCE:?}");
+                    continue;
+                }
+            },
+            None => chunks.next().await,
+        };
+        match chunk {
             Some(Ok(bytes)) => lines.push(&bytes, |line| {
                 if let Some(status) = AmpStatus::parse(line) {
+                    if let Some(at) = &mut silent_at {
+                        *at = Instant::now() + SILENCE;
+                    }
                     each(&status);
                 }
             }),

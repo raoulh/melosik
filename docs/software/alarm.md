@@ -388,6 +388,9 @@ server tells that volume. Two alarms in a row give back the one from before the 
   level of the ring;
 - an order for the music that lands after the check found the right volume stays, until the next
   notch or snooze;
+- a ring resumed after a snooze can stay between 1 and 9 % if the order that sets its volume is
+  lost and the connection to the events of LMS stays cut for more than 30 s while the stream goes
+  on;
 - the order that gives the music its volume back, still on its way when LMS starts another alarm,
   can replace the volume of that alarm: nothing is sent for a first ring, thus nothing is checked;
 - the volume from before is not known to an app that joined the server, or started, during the

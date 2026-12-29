@@ -297,8 +297,7 @@ sq_bench_lock() {
     echo "waiting for the LMS bench of another run"
     # In the background: bash runs a trap only once the command in the foreground has ended.
     flock 9 &
-    job=$!
-    wait "$job"
+    wait "$!"
 }
 
 # sq_bench <worktree> <what> <cargo test args...> -- <test binary args...>

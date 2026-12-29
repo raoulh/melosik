@@ -30,22 +30,31 @@ silent() { ! logged "$@"; }
 lacks() { ! said "$1"; }
 running() { compgen -G "$CTL/containers/c*" >/dev/null; }
 stopped() { ! running; }
+free_containers() { rm -f "$CTL"/containers/c*; }
+no_group() { ! pgrep -g "$1" >/dev/null; }
+taken() { ! flock -n "$1" true; }
+gone() { ! kill -0 "$pid" 2>/dev/null; }
 
 rm -rf "$TT" && mkdir -p "$TT/bin" "$TT/fakebin" "$TT/wt" "$RESULTS"
 cp -r "$SQ_BIN/test" "$SQ_LIB" "$TT/bin/"
 : >"$TT/loops"
+# A copy that gets the signal before it has noted the process of its step.
+sed 's/^    job=\$!$/    kill -TERM $$; job=$!/' "$TT/bin/test" >"$TT/bin/test-early"
+cmp -s "$TT/bin/test" "$TT/bin/test-early" && die "no line to change in $TT/bin/test"
+chmod +x "$TT/bin/test-early"
 git -C "$TT" init -q
 # A copy of the repository above would share the locks of the real runs.
 [ -d "$TT/.git" ] || die "no repository in $TT"
 
-# The stub of cargo prints a result with $CTL/ran tests passed, and the one of the bench leaves
-# a process behind, as the control loop of the real one.
+# The stub of cargo prints a result with $CTL/ran tests passed, once $CTL/slow is gone. The one
+# of the bench leaves a process behind, as the control loop of the real one.
 cat >>"$TT/bin/lib/tests.sh" <<EOF
 sq_rust() {
     shift
     echo "\$*" >>"$CTL/cargo.log"
     case " \$* " in *" --no-run "*) return 0 ;; esac
     flock -n "$RESULTS/bench.lock" true || echo held >>"$CTL/lock.log"
+    while [ -e "$CTL/slow" ]; do sleep 0.1; done
     echo "running \$(cat "$CTL/ran") test"
     echo "test result: ok. \$(cat "$CTL/ran") passed; 0 failed; 3 ignored; 0 measured; 9 filtered out; finished in 0s"
 }
@@ -64,7 +73,8 @@ case \$2 in
         echo \$! >>"$TT/loops" ;;
 esac
 EOF
-# A container is a file with its options: "run" lasts as long as the file.
+# A container is a file with its options: "run" lasts as long as the file. "update" fails with
+# $CTL/refuses, and with $CTL/ends because the container has just ended.
 cat >"$TT/fakebin/docker" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$CTL/docker.log"
@@ -80,6 +90,9 @@ case \$verb in
         exit 137 ;;
     ps) grep -l -F -e "\${filter#label=}" -- * 2>/dev/null ;;
     rm) shift; rm -f -- "\$@" ;;
+    update)
+        [ ! -e "$CTL/ends" ] || rm -f -- "\$filter"
+        [ ! -e "$CTL/ends" ] && [ ! -e "$CTL/refuses" ] || { echo "stub: refused" >&2; exit 1; } ;;
 esac
 EOF
 printf '#!/usr/bin/env bash\necho "$*" >>"%s"\n' "$CTL/taskset.log" >"$TT/fakebin/taskset"
@@ -105,13 +118,25 @@ tt() {
     env "${TTENV[@]}" "${vars[@]}" "$TT/bin/test" "$TT/wt" "$@" 2>&1 | tee "$OUT"
     return "${PIPESTATUS[0]}"
 }
-# start <args of bin/test>: in the background, in $pid. Its own process group: bash would make
-# it ignore SIGINT otherwise.
+# start <args of bin/test>: $program in the background, in $pid. Its own process group: bash
+# would make it ignore SIGINT otherwise.
+program="test"
 start() {
     set -m
-    env "${TTENV[@]}" "$TT/bin/test" "$TT/wt" "$@" >"$OUT" 2>&1 &
+    env "${TTENV[@]}" "$TT/bin/$program" "$TT/wt" "$@" >"$OUT" 2>&1 &
     pid=$!
     set +m
+}
+# stop <signal> <cmd…>: sends it to $pid, sets $rc and $took. The command frees what a run that
+# does not stop waits for.
+stop() {
+    local since=$SECONDS
+    kill -"$1" "$pid" 2>/dev/null
+    shift
+    within gone || "$@"
+    wait "$pid"
+    rc=$?
+    took=$((SECONDS - since))
 }
 # hold <file or folder>: another process holds its lock, in $holder.
 hold() {
@@ -189,20 +214,35 @@ for signal in TERM INT HUP; do
     echo "--label melosik.task=wt image" >"$CTL/containers/other"
     start hold opts
     check "stop, $signal: a container runs" within running
-    since=$SECONDS
-    kill -"$signal" "$pid"
-    # A run that does not stop would last as long as its container.
-    within eval '! kill -0 "$pid" 2>/dev/null' || rm -f "$CTL"/containers/c*
-    wait "$pid"
-    rc=$?
-    check "stop, $signal: exit code 130" [ $rc = 130 ]
-    check "stop, $signal: at once" [ $((SECONDS - since)) -lt 10 ]
+    stop "$signal" free_containers
+    check "stop, $signal: exit code 130" [ "$rc" = 130 ]
+    check "stop, $signal: at once" [ "$took" -lt 10 ]
     check "stop, $signal: its container is removed" stopped
     check "stop, $signal: the one of another run stays" [ -e "$CTL/containers/other" ]
     check "stop, $signal: the step does not go on" [ ! -e "$CTL/after.log" ]
     check "stop, $signal: nor the next one" [ "$(wc -l <"$CTL/opts.log")" = 1 ]
-    rm -f "$CTL"/containers/c*
+    free_containers
 done
+setup 4
+program=test-early
+start hold
+program="test"
+stop 0 free_containers
+check "stop, as the step starts: exit code 130" [ "$rc" = 130 ]
+check "stop, as the step starts: at once" [ "$took" -lt 10 ]
+check "stop, as the step starts: it does not go on" [ ! -e "$CTL/after.log" ]
+free_containers
+setup 4
+hold "$LOCK"
+start lms_bench
+check "stop, waiting for the bench: it waits" within said "$waits"
+stop TERM release
+check "stop, waiting for the bench: exit code 130" [ "$rc" = 130 ]
+check "stop, waiting for the bench: at once" [ "$took" -lt 10 ]
+check "stop, waiting for the bench: nothing waits any more" no_group "$pid"
+check "stop, waiting for the bench: the bench did not start" [ ! -e "$CTL/bench.log" ]
+check "stop, waiting for the bench: the lock stays with its owner" taken "$LOCK"
+release
 
 # --- the cores of the bench. With 64 threads, n and n+32 on one core, they are 8-15 and 40-47.
 off=$(printf '%s\n' {0..7} {16..31} | while read -r n; do printf '%s\n%s\n' "$n" $((n + 32)); done | paste -s -d ,)
@@ -237,8 +277,48 @@ check "cores: the one of another run stays where it is" silent "^update.*other" 
 check "cores: its processes too" logged "^-a -pc $off " taskset
 release
 check "cores: given back when it ends" within logged "^update --cpuset-cpus $all c" docker
-rm -f "$CTL"/containers/c*
+free_containers
 wait "$pid"
+warning='^warning: container c[0-9]* '
+setup 64
+touch "$CTL/refuses"
+start hold hold
+check "cores, not moved: a container runs first" within running
+hold "$V"
+check "cores, not moved: a warning says so" within said "$warning"
+free_containers
+check "cores, not moved: the next step runs" within running
+release
+check "cores, not moved: that one is tried too" \
+    within logged "^update --cpuset-cpus $all c" docker
+free_containers
+wait "$pid"
+rc=$?
+check "cores, not moved: one warning for the run" [ "$(grep -c "$warning" "$OUT")" = 1 ]
+check "cores, not moved: the tests keep their result" [ "$rc" = 0 ]
+setup 64
+touch "$CTL/ends"
+start hold
+check "cores, a container that ends: it runs first" within running
+hold "$V"
+check "cores, a container that ends: the move fails" within logged '^update' docker
+wait "$pid"
+check "cores, a container that ends: no warning" lacks "$warning"
+release
+for suite in lms_bench lms_long; do
+    setup 64
+    touch "$CTL/slow"
+    start "$suite"
+    check "cores: $suite measures" within logged held lock
+    hold "$V"
+    # Longer than the period at which the other tests are moved.
+    sleep 4
+    check "cores: $suite keeps the ones it has" silent . taskset
+    release
+    rm "$CTL/slow"
+    wait "$pid"
+    check "cores: $suite ends well" said "^ok     $suite\$"
+done
 rmdir "$V"
 
 while read -r p; do kill "$p" 2>/dev/null; done <"$TT/loops"

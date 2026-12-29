@@ -35,10 +35,12 @@ other_cpus=$(sq_cpu_list | grep -v -x -F -e "${SQ_CPUS_BENCH//,/$'\n'}" | paste 
 step_cpus() { [ -z "$SQ_CPUS_BENCH" ] || ! sq_bench_reserved || echo "$other_cpus"; }
 
 # follow <cores given to the step>: moves $job and its containers when a verification starts or
-# ends meanwhile.
+# ends meanwhile. Its status is $warned, for the next step.
+warned=0
 follow() {
-    local now=$1 cpus id
+    local now=$1 cpus id err
     local -A moved=()
+    trap 'exit "$warned"' TERM
     while kill -0 "$job"; do
         cpus=$(step_cpus)
         if [ "$cpus" != "$now" ]; then
@@ -49,7 +51,13 @@ follow() {
         if [ "$cpus" != "$1" ] || [ ${#moved[@]} -gt 0 ]; then
             for id in $(docker ps -q --filter "label=$label"); do
                 [ "${moved[$id]-$1}" != "$cpus" ] || continue
-                docker update --cpuset-cpus "${cpus:-$all_cpus}" "$id" && moved[$id]=$cpus
+                if err=$(docker update --cpuset-cpus "${cpus:-$all_cpus}" "$id" 2>&1); then
+                    moved[$id]=$cpus
+                # One that has just ended cannot be moved either.
+                elif [ "$warned" = 0 ] && docker ps -q --filter "label=$label" | grep -q -x -e "$id"; then
+                    echo "warning: container $id keeps its cores, timings may suffer: ${err%%$'\n'*}" >&3
+                    warned=1
+                fi
             done
         fi
         sleep 2
@@ -68,17 +76,18 @@ follower=
 stop_follower() {
     [ -n "$follower" ] || return 0
     kill -TERM -- "-$follower"
-    wait "$follower"
+    wait "$follower" || [ $? -ne 1 ] || warned=1
     follower=
 } 2>/dev/null
 
 # shellcheck disable=SC2317  # called by the trap
 interrupted() {
+    local pid
     trap '' INT TERM HUP
     echo "interrupted: stopping the step" >&2
-    stop_follower
-    # The wait for the lock of the bench has no group of its own.
-    [ -z "$job" ] || kill -TERM -- "-$job" 2>/dev/null || kill -TERM "$job" 2>/dev/null
+    # Not $job nor $follower: the signal may come before they are set. The wait for the lock of
+    # the bench has no group of its own.
+    for pid in $(jobs -p); do kill -TERM -- "-$pid" || kill -TERM "$pid"; done 2>/dev/null
     # The first process of a container ignores SIGTERM unless it asks for it.
     remove_containers
     wait
@@ -111,8 +120,9 @@ run_test() {
         run_step "$1" "$2" "t_$3" "$WT"
     ) </dev/null &
     job=$!
-    if [ -n "$SQ_CPUS_BENCH" ]; then
-        follow "$cpus" </dev/null >/dev/null 2>&1 9>&- &
+    # A bench is never moved while it measures. The one of a verification waits for its lock.
+    if [ -n "$SQ_CPUS_BENCH" ] && ! [[ $3 =~ ^lms_(bench|long)$ ]]; then
+        follow "$cpus" </dev/null 3>&2 >/dev/null 2>&1 &
         follower=$!
     fi
     set +m

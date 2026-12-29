@@ -114,7 +114,10 @@ in `src/bridge`), `bin/test` does not. Duplicate crate versions are reported as 
 - `bin/verify` tells it by a `flock` on its own `scratch/verify/melosik-<sha>.lock`: `bin/test`
   sees a verification only when both come from a `bin/` that has this lock.
 - Not moved: `bin/build`, the build of an image, and a caller that gives its own `--cpuset-cpus`
-  in `SQ_DOCKER_OPTS`.
+  in `SQ_DOCKER_OPTS`. Nor `lms_bench` and `lms_long`, which keep the cores they started with: a
+  move would disturb their measure, and the bench of the verification waits for them anyway.
+- When Docker refuses to move a container, `bin/test` says it once per run in a line that starts
+  with `warning:`, tries again, and the result of the tests does not change.
 - There is one LMS bench at a time: `lms_bench`, `lms_long` and the bench of `bin/verify` take
   `scratch/verify/bench.lock`. The second one says that it waits, and its duration starts after
   the wait. `bin/verify` holds the lock for both suites and sets `SQ_BENCH_LOCKED` for them.

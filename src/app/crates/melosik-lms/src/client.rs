@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use melosik_core::{
-    AlarmSpec, LmsAction, Mac, MenuCommand, MenuOf, NowPlaying, QueueSaved, Repeat, Shuffle,
-    playlist_file_name,
+    AlarmSpec, CURRENT_PLAYLIST, LmsAction, Mac, MenuCommand, MenuOf, NowPlaying, QueueSaved,
+    Repeat, Shuffle, playlist_file_name,
 };
 use serde_json::{Value, json};
 
@@ -549,7 +549,7 @@ fn add_args(spec: &AlarmSpec) -> Result<Vec<String>, RpcError> {
     alarm_args(spec, &mut args)?;
     // Without a URL, LMS would take its own default: `url:0` is the current playlist.
     if spec.url.is_none() {
-        args.push("url:0".to_owned());
+        args.push(format!("url:{CURRENT_PLAYLIST}"));
     }
     Ok(args)
 }

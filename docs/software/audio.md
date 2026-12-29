@@ -223,7 +223,7 @@ instead (D-60).
   `STMn`.
 - The engine tries again after 200 ms, then twice as long each time up to 3.2 s. With no track nor
   ring waiting, it tries every 30 s. A Play, a ring, or a card that appears for the first time
-  since the start is tried at once.
+  since the start is tried at once, and the wait starts from 200 ms again.
 - A card that is not there when the app starts is known as missing before the first track.
 - What libasound writes to stderr at each failed open is dropped: the app logs the failure once.
 - The device back, a track that had not started plays from its first sample, whole. A track that was
@@ -260,6 +260,10 @@ Limits:
   track. A player taken out of its group during a track is still in a group for the engine until a
   stop, a flush, or a resume without a start time. If the device goes away in between, the track
   is read in silence instead of held, until the player is paused.
+- With a card plugged back in the last seconds before the pause (up to about 4 s), the music can
+  still be paused: the engine sees the card at its next try.
+- A device that is there but lastingly refuses a setting other than the sample format when it opens
+  is taken for a missing one: the track is held, not skipped, and the message says "not found".
 - LMS counts the members of a group that are switched off. A player grouped only with rooms that are
   off is taken for a group: it stays silent and is never paused.
 - In a group, a track that reaches a player whose output is missing after a gap in the music counts

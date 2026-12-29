@@ -2309,8 +2309,9 @@ introuvable », without a second line. `UiUpdate::OutputMissing` sets it and tak
 - It shows when a track has waited 10 s for the output, in a sync group too, and at once when Play is
   asked while the output is known to be missing
   ([audio.md](audio.md#a-sound-output-that-goes-away)).
-- It stays until a touch or until the output is back. No delay, no change of track nor of server
-  closes it. Touched, it comes back at the next Play asked, not every 10 s.
+- It stays until a touch or until the output is back, which is seen within 30 s when nothing waits
+  for it. No delay, no change of track nor of server closes it. Touched, it comes back at the next
+  Play asked, not every 10 s.
 - It comes before the banner of a track, which shows again after it if it still holds. A touch closes
   both: the person has seen why nothing plays.
 - Like the other, it does not show under a ringing alarm, on the night Clock nor on the off view.

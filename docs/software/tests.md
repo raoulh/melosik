@@ -107,7 +107,7 @@ bin/test <worktree> lms_bench --only <part of the test name>
 
 - `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
   `flac` and `sox`, pinned by version from a dated `snapshot.debian.org`, base pinned by
-  digest, and the C pacer built in a pinned stage; tagged with the hash of a canonical archive of the folder), generates a
+  digest, and the C pacer built in a pinned stage; tagged with the hash of a canonical archive of the folder), generates an
   eleven-track FLAC library with non-ASCII tags (three 30 s sines and a click track: a 3 ms 2 kHz burst every 500 ms;
   a "Bench signals" album with one 6 s 440 Hz tone cut in two tracks for the gapless test,
   a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2, the tone for one second

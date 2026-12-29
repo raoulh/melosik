@@ -162,13 +162,21 @@ impl ReferencePlayer {
             .join("bench-captures")
             .join(self.mac.to_string().replace(':', ""));
         let dest = dir.join("reference.pcm");
+        let stamps = dir.join("reference.rec");
+        let log = dir.join("reference.log");
         if std::fs::create_dir_all(&dir).is_err() {
             return;
         }
+        // The folder outlives the run: a capture of an earlier failure would be read with this log.
+        for old in [&dest, &stamps, &log] {
+            let _ = std::fs::remove_file(old);
+        }
         // Even without a capture: the log then tells why there is none.
-        let _ = std::fs::copy(self.log(), dir.join("reference.log"));
+        if std::fs::copy(self.log(), &log).is_ok() {
+            eprintln!("reference log kept: {}", log.display());
+        }
         if std::fs::copy(self.capture(), &dest).is_ok() {
-            let _ = std::fs::copy(self.stamps(), dir.join("reference.rec"));
+            let _ = std::fs::copy(self.stamps(), &stamps);
             eprintln!("reference capture kept: {}", dest.display());
         }
     }
@@ -349,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn the_log_is_kept_without_a_capture() {
+    fn the_log_is_kept_without_a_capture_and_without_the_files_of_an_earlier_failure() {
         let ctl = temp_dir("log-only");
         let _host = Host::start(&ctl, |_| Some(("ok", "ok".into())));
         std::fs::create_dir(ctl.join("cap")).unwrap();
@@ -357,11 +365,15 @@ mod tests {
         let player = ReferencePlayer::start(&bench(&ctl), mac, Duration::from_secs(10)).unwrap();
         std::fs::write(player.log(), "connected\n").unwrap();
         let dir = kept_dir("02000000feee");
-        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for old in ["reference.pcm", "reference.rec", "reference.log"] {
+            std::fs::write(dir.join(old), "an earlier failure\n").unwrap();
+        }
         panic_holding(player);
         let log = dir.join("reference.log");
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "connected\n");
         assert!(!dir.join("reference.pcm").exists());
+        assert!(!dir.join("reference.rec").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

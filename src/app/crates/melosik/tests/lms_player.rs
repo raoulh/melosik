@@ -46,6 +46,8 @@ const POLL: Duration = Duration::from_millis(250);
 // After an LMS restart the first write waits for LMS to answer STMl with its start command.
 const GROW_TIMEOUT: Duration = EVENT_TIMEOUT;
 const NAME: &str = "Melosik bench";
+/// In a folder that does not exist: the file cannot be created.
+const UNPLUGGED: &str = "card/out.raw";
 
 struct Player {
     child: Child,
@@ -70,7 +72,21 @@ impl Player {
         Self::launch(bench, last, dir, &audio)
     }
 
+    /// Its output cannot be opened before `plug`.
+    fn start_unplugged(bench: &LmsBench, last: u8) -> Self {
+        Self::launch_to(bench, last, tempfile::tempdir().unwrap(), UNPLUGGED, "")
+    }
+
+    fn plug(&self) {
+        let card = self.dir.path().join(UNPLUGGED);
+        std::fs::create_dir(card.parent().unwrap()).unwrap();
+    }
+
     fn launch(bench: &LmsBench, last: u8, dir: TempDir, audio: &str) -> Self {
+        Self::launch_to(bench, last, dir, "out.raw", audio)
+    }
+
+    fn launch_to(bench: &LmsBench, last: u8, dir: TempDir, out: &str, audio: &str) -> Self {
         let mac = Mac([0x02, 0x00, 0x00, 0x00, 0x29, last]);
         let config = dir.path().join("melosik.toml");
         let text = format!(
@@ -78,7 +94,7 @@ impl Player {
              [server]\nhost = {:?}\n[audio]\noutput = \"file:{}\"\n{audio}\n\
              [paths]\ndata_dir = {:?}\ncache_dir = {:?}\n[log]\nlevel = \"info\"\n",
             bench.host(),
-            dir.path().join("out.raw").display(),
+            dir.path().join(out).display(),
             dir.path().join("data"),
             dir.path().join("cache"),
         );
@@ -452,6 +468,131 @@ async fn a_track_lms_cannot_open_is_told_once_and_the_queue_goes_on() {
     })
     .await;
     assert_eq!(title(&np), "Grüße aus Köln");
+}
+
+fn written_unplugged(player: &Player) -> u64 {
+    std::fs::metadata(player.dir.path().join(UNPLUGGED)).map_or(0, |m| m.len())
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_missing_output_keeps_the_queue_and_silences_lms_once() {
+    const SILENCED: &str = "output missing for";
+    let bench = bench();
+    let player = Player::start_unplugged(&bench, 101);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
+    let asked = Instant::now();
+    let deadline = asked + EVENT_TIMEOUT;
+    let mut played = false;
+    loop {
+        let np = c.now_playing().await.unwrap();
+        assert!(np.index.is_none_or(|i| i == 0), "the queue moved: {np:?}");
+        assert_eq!(np.elapsed, Duration::ZERO, "{np:?}");
+        if played && np.mode != PlayMode::Play {
+            break;
+        }
+        played |= np.mode == PlayMode::Play;
+        assert!(Instant::now() < deadline, "never silenced: {np:?}");
+        tokio::time::sleep(POLL).await;
+    }
+    // The count starts once the track is decoded, after the request.
+    let waited = asked.elapsed();
+    assert!(waited > Duration::from_secs(9), "silenced after {waited:?}");
+
+    player.plug();
+    let deadline = Instant::now() + EVENT_TIMEOUT;
+    while !player.log().contains("audio output available") {
+        assert!(Instant::now() < deadline, "the output never comes back");
+        tokio::time::sleep(POLL).await;
+    }
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let np = c.now_playing().await.unwrap();
+    assert_ne!(np.mode, PlayMode::Play, "the music starts by itself");
+    assert_eq!(np.index, Some(0));
+    assert_eq!(written_unplugged(&player), 0);
+    assert_eq!(player.log().matches(SILENCED).count(), 1);
+
+    request(&c, &["play"]).await;
+    let np = until(&c, "playback", EVENT_TIMEOUT, playing).await;
+    assert_eq!((np.index, title(&np)), (Some(0), "Première lueur"));
+    assert!(written_unplugged(&player) > 0);
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_track_starts_when_its_output_comes_within_the_limit() {
+    let bench = bench();
+    let player = Player::start_unplugged(&bench, 102);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
+    let np = until(&c, "a held track", EVENT_TIMEOUT, |np| {
+        np.mode == PlayMode::Play
+    })
+    .await;
+    assert_eq!(np.elapsed, Duration::ZERO);
+    player.plug();
+    let np = until(&c, "playback", EVENT_TIMEOUT, |np| {
+        assert_eq!(np.mode, PlayMode::Play, "silenced: {np:?}");
+        playing(np)
+    })
+    .await;
+    assert_eq!((np.index, title(&np)), (Some(0), "Première lueur"));
+    assert!(
+        np.elapsed < Duration::from_secs(5),
+        "not from its start: {np:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_group_plays_on_without_the_member_whose_output_is_missing() {
+    let bench = bench();
+    let own = Player::start_unplugged(&bench, 103);
+    let reference = ReferencePlayer::start(&bench, reference_mac(103), PLAYER_TIMEOUT).unwrap();
+    let c = client(&bench, own.mac);
+    let c_ref = client(&bench, reference.mac());
+    seen(&c).await;
+    seen(&c_ref).await;
+    request(&c, &["sync", &reference.mac().to_string()]).await;
+    let _unsync = Undo::unsync(&bench, own.mac);
+    let members = sync_members(&c).await;
+    assert!(
+        members.contains(&reference.mac().to_string()),
+        "{members:?}"
+    );
+
+    // Two tracks shorter than the limit, then a long one: the group must pass both starts.
+    request(&c_ref, &["playlist", "play", "/music/signals/01.flac"]).await;
+    request(&c_ref, &["playlist", "add", "/music/signals/02.flac"]).await;
+    request(&c_ref, &["playlist", "add", "/music/album/01.flac"]).await;
+    let long = |np: &NowPlaying| np.index == Some(2) && playing(np);
+    until(&c_ref, "the third track", TRACK_TIMEOUT, long).await;
+    let deadline = Instant::now() + EVENT_TIMEOUT;
+    while !own.log().contains("the group plays on") {
+        assert!(Instant::now() < deadline, "the limit is never reached");
+        tokio::time::sleep(POLL).await;
+    }
+    let heard = || std::fs::metadata(reference.capture()).unwrap().len();
+    let before = heard();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let np = c_ref.now_playing().await.unwrap();
+    assert!(long(&np), "the group stopped: {np:?}");
+    assert!(heard() > before, "the reference is silent");
+    assert_eq!(written_unplugged(&own), 0);
+
+    own.plug();
+    let deadline = Instant::now() + EVENT_TIMEOUT;
+    while written_unplugged(&own) == 0 {
+        assert!(Instant::now() < deadline, "the player does not join");
+        tokio::time::sleep(POLL).await;
+    }
+    let np = c_ref.now_playing().await.unwrap();
+    assert!(long(&np), "the group stopped: {np:?}");
 }
 
 /// LMS sends the file from a byte offset and adds the seek point to the elapsed the player

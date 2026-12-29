@@ -301,6 +301,8 @@ pub enum UiUpdate {
     TrackError {
         title: Option<String>,
     },
+    /// Music waits for a sound output that does not answer, or the output is back.
+    OutputMissing(bool),
     /// Whose the alarms posted last are: `Alarms` is not posted again when the next server
     /// has the same list, an empty one.
     AlarmsOf(AlarmsOwner),

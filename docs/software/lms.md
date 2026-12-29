@@ -461,6 +461,25 @@ the reference squeezelite.
 A queue that ends goes back to its first track, stopped (`playerStopped`), whether that track could be
 opened or not.
 
+## A player without its sound output
+
+LMS is not told that the output of the player is missing: SlimProto has no message for it, and
+`STMn` makes LMS take the next track (`_StopNextIfMore` and `_SyncStopNext` in
+`Slim/Player/StreamingController.pm`, LMS 9.1.2), hence a queue run through in silence.
+
+- The player holds the track and goes on with `STMt`, the elapsed time still. A track that never
+  started has no `STMs`: LMS stays in its buffering state on it, for as long as it takes.
+- After 10 s the app sends `pause 1`, then `stop` when `mode` still says `play`. In its buffering
+  state LMS ignores the pause and takes the stop.
+- Not in a sync group, where a pause stops every room. `status` has `sync_master` only for a
+  player in a group, and is asked at that moment. The player then reads the track in silence and
+  sends its `STMs` at the usual time: LMS takes it from one member for the whole group.
+- The player knows a group by the start time of its unpause, late or not. An unpause without a time
+  while it plays changes nothing to that: LMS sends one to every member when a short track is streamed
+  in full before its start is reported (`_AutoStart`). After a pause, it means a player on its own.
+
+The rules and their limits: [audio.md](audio.md#a-sound-output-that-goes-away).
+
 ## Expected behavior
 
 - At start: show the clock without waiting for the server, then connect.

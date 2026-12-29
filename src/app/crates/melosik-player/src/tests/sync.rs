@@ -18,11 +18,14 @@ pub(super) const RATE: u64 = 44_100;
 pub(super) fn clocked(delay: u64) -> (Rig, Arc<FakeClock>) {
     let out = MemoryOutput::new();
     out.with(|r| r.delay = delay);
+    clocked_with(EngineConfig::default(), out)
+}
+
+pub(super) fn clocked_with(cfg: EngineConfig, out: MemoryOutput) -> (Rig, Arc<FakeClock>) {
     let (tx, events) = sync_channel(64);
     let status = Arc::new(EngineStatus::default());
     let clock = Arc::new(FakeClock::new(SystemTime::UNIX_EPOCH));
-    let engine = Engine::new(out.clone(), EngineConfig::default(), status.clone(), tx)
-        .with_clock(clock.clone());
+    let engine = Engine::new(out.clone(), cfg, status.clone(), tx).with_clock(clock.clone());
     let rig = Rig {
         engine,
         out,
@@ -274,7 +277,24 @@ pub(super) fn unpause_at(jiffies: u64, target: u32) -> (Option<Instant>, Instant
     let Action::Player(PlayerCommand::Unpause { at }) = a[0] else {
         panic!("{a:?}")
     };
-    (at, now)
+    // A time that is past is no wait.
+    (at.filter(|&t| t > now), now)
+}
+
+#[test]
+fn a_late_timed_unpause_is_still_told_from_an_untimed_one() {
+    let (mut s, now) = session_at(5_000);
+    for (target, want) in [(4_999, Some(now)), (15_001, Some(now)), (0, None)] {
+        let a = s.on_server(
+            ServerMessage::Strm(Strm::command(StrmCommand::Unpause, target)),
+            now,
+        );
+        assert_eq!(
+            a[0],
+            Action::Player(PlayerCommand::Unpause { at: want }),
+            "{target}"
+        );
+    }
 }
 
 #[test]

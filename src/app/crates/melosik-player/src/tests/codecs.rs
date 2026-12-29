@@ -6,7 +6,7 @@ use melosik_slimproto::{Strm, StrmCommand};
 use melosik_testkit::fake::MemoryOutput;
 use melosik_testkit::pcm;
 
-use super::{AIFF, FLAC, MP3, RAW, WAV, play_whole, rig, start};
+use super::{AIFF, FLAC, MP3, RAW, WAV, is_output_failure, play_whole, rig, start};
 use crate::decode::{Chain, Decoder, Shared};
 use crate::session::{FORMATS, stream_format};
 use crate::{EngineConfig, stream_ring};
@@ -221,10 +221,7 @@ fn a_stream_cut_in_the_audio_plays_what_came() {
         let (out, ev) = ends(format, &bytes[..bytes.len() - 300]);
         assert!(!out.is_empty(), "{what}: {ev:?}");
         assert!(out.len() < whole.len(), "{what}");
-        assert!(
-            !ev.iter().any(|e| matches!(e, PlayerEvent::OutputError(_))),
-            "{what}: {ev:?}"
-        );
+        assert!(!ev.iter().any(is_output_failure), "{what}: {ev:?}");
     }
 }
 

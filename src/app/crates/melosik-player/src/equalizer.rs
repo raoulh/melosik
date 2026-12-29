@@ -123,6 +123,8 @@ impl Equalizer {
         self.work.clear();
         self.work
             .extend(samples.iter().map(|&s| f64::from(s) * gain));
+        #[cfg(test)]
+        crate::tests::faulty::trip_equalizer(samples);
         for s in &mut self.sections {
             s.run(&mut self.work, self.channels);
         }

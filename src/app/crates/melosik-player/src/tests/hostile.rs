@@ -5,6 +5,7 @@ use melosik_core::{PlayerEvent, StreamFormat};
 use melosik_slimproto::{Strm, StrmCommand};
 
 use super::codecs::{added, ends};
+use super::is_output_failure;
 use crate::decode::{Decoder, Progress, Shared};
 use crate::session::{FORMATS, stream_format};
 use crate::stream_ring;
@@ -185,10 +186,7 @@ fn corrupted_and_cut_streams_end_the_track_in_the_engine() {
                     .any(|e| matches!(e, PlayerEvent::PlaybackEnded | PlayerEvent::DecodeError(_))),
                 "{what}: {ev:?}"
             );
-            assert!(
-                !ev.iter().any(|e| matches!(e, PlayerEvent::OutputError(_))),
-                "{what}: {ev:?}"
-            );
+            assert!(!ev.iter().any(is_output_failure), "{what}: {ev:?}");
         }
     }
 }

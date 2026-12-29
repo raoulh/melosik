@@ -15,6 +15,7 @@ use melosik::commands::{COMMAND_QUEUE, CommandQueue, Dropped};
 use melosik::confirmed;
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
+use melosik::held;
 use melosik::milestones::{self, Milestones};
 use melosik::network;
 use melosik::night::Activity;
@@ -296,6 +297,26 @@ fn run(
             zone: zone.clone(),
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        let http = config.server.http_port;
+        let (grouped_at, pause_at) = (target.clone(), target.clone());
+        let missing = bridge.clone();
+        tasks.spawn(held::run(
+            held::Followed {
+                status: status.clone(),
+                server: server.clone(),
+                ringing: handle.ringing.clone(),
+                snoozed: handle.snoozed.clone(),
+            },
+            move |ip| {
+                let port = server::http_port(&grouped_at.borrow(), http);
+                held::grouped(ip, port, who.mac)
+            },
+            move |ip| {
+                let port = server::http_port(&pause_at.borrow(), http);
+                alarm::tell_server(ip, port, who.mac, alarm::Told::Pause)
+            },
+            move |u| missing.post(u),
+        ));
         let post = bridge.clone();
         let (to_preview, preview) = watch::channel(None);
         let tell = bridge.clone();

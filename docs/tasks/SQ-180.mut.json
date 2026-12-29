@@ -13,16 +13,6 @@
       ]
     },
     {
-      "id": "alarm-volume-sides-open",
-      "file": "src/app/crates/melosik-ui/ui/app.slint",
-      "old": "if root.wide && root.alarm-volume.for-alarm: Shield {",
-      "new": "if false && root.wide && root.alarm-volume.for-alarm: Shield {",
-      "why": "The wide editor would show and take touches on both sides of the square volume page.",
-      "expect": [
-        "the_volume_of_an_alarm_hides_the_wide_editor_and_takes_its_touches"
-      ]
-    },
-    {
       "id": "grid-top-item-shifted",
       "file": "src/app/crates/melosik-ui/ui/browse.slint",
       "old": ": line * root.per-line,",

@@ -40,6 +40,9 @@ pub const MAX_ROWS: u32 = 50_000;
 /// Sources whose home entry is kept, so that a day of browsing does not grow the memory.
 const KNOWN_SOURCES: usize = 32;
 
+/// The past searches that fit between the field and the keys of a wide screen.
+pub(crate) const KEYBOARD_RECENTS: usize = 2;
+
 /// A list that waits longer says the server is slow.
 pub(crate) const SLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -158,6 +161,18 @@ pub struct BrowseScreen {
     today: i64,
     /// What stands under the field: these searches, or the categories with a result.
     found: Rc<VecModel<SearchRow>>,
+    /// The latest searches, above the keys.
+    recents: Rc<VecModel<SearchRow>>,
+}
+
+/// `today` and the day of a search are day numbers.
+pub(crate) fn recent_row(lang: Lang, search: &RecentSearch, today: i64) -> SearchRow {
+    SearchRow {
+        title: (&*search.words).into(),
+        detail: lang.search_day(search_day(search.day, today)).into(),
+        icon: SearchIconKind::Clock,
+        opens: false,
+    }
 }
 
 impl BrowseScreen {
@@ -193,6 +208,7 @@ impl BrowseScreen {
             searches: Vec::new(),
             today: 0,
             found: Rc::new(VecModel::default()),
+            recents: Rc::new(VecModel::default()),
         }
     }
 
@@ -613,6 +629,9 @@ impl BrowseScreen {
         let typed = (field.words.clone(), hint, field.min_len);
         // The page is drawn anew when the keyboard leaves.
         self.start = self.host.place(ui);
+        let recents = self.searches.iter().take(KEYBOARD_RECENTS);
+        self.recents
+            .set_vec(recents.map(|s| self.search_row(s)).collect::<Vec<_>>());
         Some(typed)
     }
 
@@ -915,10 +934,7 @@ impl BrowseScreen {
         let rows: Vec<SearchRow> = if self.browse.searches() {
             self.searches
                 .iter()
-                .map(|search| {
-                    let day = self.lang.search_day(search_day(search.day, self.today));
-                    row(&search.words, day, SearchIconKind::Clock, false)
-                })
+                .map(|search| self.search_row(search))
                 .collect()
         } else {
             self.browse
@@ -960,6 +976,10 @@ impl BrowseScreen {
             theme.get_oh_cover()
         };
         (px(row), px(head))
+    }
+
+    fn search_row(&self, search: &RecentSearch) -> SearchRow {
+        recent_row(self.lang, search, self.today)
     }
 
     /// The window holds a screen of rows on each side of those in view, so a fling draws
@@ -1149,6 +1169,7 @@ pub fn wire_browse(ui: &AppWindow, mut screen: BrowseScreen) -> Rc<RefCell<Brows
     ui.set_browse_home(ModelRc::from(screen.home.clone()));
     ui.set_browse_rows(ModelRc::from(screen.rows.clone()));
     ui.set_browse_searches(ModelRc::from(screen.found.clone()));
+    ui.set_keyboard_recents(ModelRc::from(screen.recents.clone()));
     // The first opening slides in before the screen is told of it.
     screen.show(ui);
     let screen = Rc::new(RefCell::new(screen));

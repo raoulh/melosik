@@ -45,7 +45,7 @@ const fn held(x: f32, y: f32) -> Finger {
     }
 }
 
-const fn held_wide(at: (f32, f32), wide_at: (f32, f32)) -> Finger {
+pub(super) const fn held_wide(at: (f32, f32), wide_at: (f32, f32)) -> Finger {
     Finger {
         wide_at: Some(wide_at),
         ..held(at.0, at.1)
@@ -245,14 +245,26 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ),
     ("pressed-dialog-key", "delete", held(507.0, 446.0)),
     ("pressed-waiting-row", "queue", tapped(360.0, 355.0)),
-    ("pressed-keyboard-key", "name", held(648.0, 586.0)),
-    ("pressed-keyboard-main", "name", held(610.0, 676.0)),
+    (
+        "pressed-keyboard-key",
+        "name",
+        held_wide((648.0, 586.0), (-60.0, 538.0)),
+    ),
+    (
+        "pressed-keyboard-main",
+        "name",
+        held_wide((610.0, 676.0), (-150.0, 650.0)),
+    ),
     (
         "pressed-keyboard-shift",
         "password-shift",
-        held(648.0, 496.0),
+        held_wide((648.0, 496.0), (60.0, 538.0)),
     ),
-    ("pressed-keyboard-eye", "password-masked", held(660.0, 44.0)),
+    (
+        "pressed-keyboard-eye",
+        "password-masked",
+        held_wide((660.0, 44.0), (-60.0, 44.0)),
+    ),
     (
         "pressed-pill",
         "now-playing",

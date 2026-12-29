@@ -1505,6 +1505,7 @@ mod tests {
     mod volume;
     pub(crate) mod wide;
     mod wide_editor;
+    mod wide_keyboard;
     mod wide_lists;
     mod wide_menu;
     mod wide_settings;
@@ -1970,12 +1971,24 @@ mod tests {
         alarms_later(name, Duration::ZERO)
     }
 
+    fn alarms_at(size: (u32, u32), name: &str) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+        alarms_later_at(size, name, Duration::ZERO)
+    }
+
     /// The scene, its taps seen `later` than it was shown.
     fn alarms_later(name: &str, later: Duration) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+        alarms_later_at((720, 720), name, later)
+    }
+
+    fn alarms_later_at(
+        (w, h): (u32, u32),
+        name: &str,
+        later: Duration,
+    ) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
         let ui = offscreen_window().unwrap();
         let scene = scene_named(name);
-        show_scene(&ui, &scene, 720, 720).unwrap();
-        render_capture(&ui, 720, 720).unwrap();
+        show_scene(&ui, &scene, w, h).unwrap();
+        render_capture(&ui, w, h).unwrap();
         let model = Rc::new(RefCell::new(scene.model));
         let sink = Rc::new(Sink::default());
         let at = scene.at + later;

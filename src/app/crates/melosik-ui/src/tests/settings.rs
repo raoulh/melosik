@@ -1,6 +1,6 @@
 //! The Settings page: its rows under four titles, its scroll and its mark.
 
-use super::slide::{refresh, rest};
+use super::slide::{refresh, rest, width};
 use super::*;
 pub(super) use crate::scenes::settings::Setting;
 use crate::scenes::settings::{self, GROUPS, OPTIONAL, ROW_H, TITLE_H, VIEW_H, VIEW_TOP};
@@ -49,6 +49,10 @@ fn furthest(ui: &AppWindow) -> f32 {
 
 /// Middle of `row`, at scale 1. The list is scrolled as little as shows the row whole.
 pub(super) fn settings_row(ui: &AppWindow, row: Setting) -> (f32, f32) {
+    if ui.get_wide() {
+        let (x, y) = settings::wide_middle(row, &absent(ui));
+        return (if x < 0.0 { x + width(ui) } else { x }, y);
+    }
     let top = settings_row_as_is(ui, row).1 - ROW_H / 2.0 - VIEW_TOP;
     let by = (-top).max(0.0) + (view_h(ui) - top - ROW_H).min(0.0);
     if by != 0.0 {

@@ -1,5 +1,6 @@
 //! The night clock over the pages: what it draws, what wakes it, what it leaves behind.
 
+use super::slide::{later, rest};
 use super::*;
 use crate::render::{advance_clock, redrawn};
 use melosik_core::{AmbientView, NowPlaying, RingSound, Ringing, Track, UiUpdate};
@@ -119,12 +120,12 @@ fn the_night_finds_the_clock_whatever_was_open() {
 pub(super) fn shows(ui: &AppWindow, model: &RefCell<Model>, ambient: AmbientView) {
     model.borrow_mut().apply(&UiUpdate::Ambient(ambient), S(1));
     present(ui, &model.borrow(), &scenes::all()[0].wall, S(1));
-    render_capture(ui, 720, 720).unwrap();
+    rest(ui);
     advance_clock(Duration::ZERO);
     // No touch goes through while a page slides or the menu fades.
     let slide = ui.global::<Theme>().get_slide_time().unsigned_abs();
-    render::render_after(ui, 720, 720, Duration::from_millis(slide)).unwrap();
-    render_capture(ui, 720, 720).unwrap();
+    later(ui, Duration::from_millis(slide));
+    rest(ui);
 }
 
 #[test]
@@ -154,6 +155,7 @@ fn the_touch_that_turns_the_player_on_does_nothing_else() {
 #[test]
 fn standby_by_day_finds_the_clock_whatever_was_open() {
     const SLIDING: &str = "the keyboard on its way in";
+    const SLIDING_WIDE: &str = "the wide keyboard on its way in";
     for name in [
         "settings",
         "menu",
@@ -166,9 +168,11 @@ fn standby_by_day_finds_the_clock_whatever_was_open() {
         "album-menu-more",
         "now-menu-more",
         SLIDING,
+        SLIDING_WIDE,
     ] {
         let (ui, model, sink) = match name {
-            SLIDING => keyboard_slide::entering(),
+            SLIDING => keyboard_slide::entering((720, 720)),
+            SLIDING_WIDE => keyboard_slide::entering((1280, 720)),
             _ => alarms_with_sink(name),
         };
         let sheet = ui.as_weak();

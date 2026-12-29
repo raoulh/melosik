@@ -74,11 +74,12 @@ is the only thing the window is told: the models do not know it.
 - **Over the pages**: the dialogs, the sheet of the playback modes and the toast have no wide form yet
   and stay in the square, but for the toast [on Now playing](#track-error). The alarm editor, the
   menu, the off view and the ringing screen have a wide form, whatever the page under them; the other
-  sheets take that of the page they open over. Alarm volume, opened from the editor, stays in the
-  square: it lays a plain ground over the whole viewport first, otherwise the sides of the editor
-  would show, and take touches, beside it. Under a dialog or a sheet, the scrim lies over the wide
-  page itself, which stays in sight. A full-page question takes the whole window, in its own colour.
-  So does the keyboard: its page is hidden under it, and it is on the plain background of the theme.
+  sheets and the keyboard take that of the page they open over. Alarm volume, opened from the editor,
+  stays in the square: it lays a plain ground over the whole viewport first, otherwise the sides of
+  the editor would show, and take touches, beside it. Under a dialog or a sheet, the scrim lies over
+  the wide page itself, which stays in sight. A full-page question takes the whole window, in its own
+  colour. So does the keyboard: its page is hidden under it, and it is on the wallpaper, as in the
+  square.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
 The pages with a wide form:
@@ -87,13 +88,12 @@ The pages with a wide form:
   and Alarms;
 - the Settings and their pages: Brightness, Night with its time sheet, Turn off when idle, Battery
   level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
-  and its lists, LMS server, About, its Network page, Licences and their text.
+  and its lists, LMS server, About, its Network page, Licences and their text, Player name.
 
 Over the pages: the alarm editor, the menu, the off view, the ringing screen, the menu of an item, the
-sheet of the queue and the time sheet of the Night page. Still in the square: the player name and the
-keyboard, whose wide form of the SPEC is not drawn yet, and Alarm volume and Night theme with its
-preview, to which the SPEC gives none. The rows have one component for both forms and take their width
-from the page.
+sheet of the queue, the time sheet of the Night page and the keyboard. Still in the square: Alarm
+volume, Night theme with its preview, and the sheet of the playback modes, to which the SPEC gives no
+wide form. The rows have one component for both forms and take their width from the page.
 
 **Giving a page its wide form**:
 
@@ -190,15 +190,22 @@ the half row says that there are more, and the right half scrolls alone. What th
 
 The sheet of the queue is the same component with a title alone, and takes this form too. Two others
 do not: the sheet of the playback modes has keys of its own, for which the SPEC draws no wide form,
-and stays in the square; the playlist to choose is a page, "Pick a source", not a sheet. The menu of
-a tile takes the whole width too: Browse is a wide page, even while its grid is drawn as in the
-square.
+and stays in the square; the playlist to choose is a page, "Pick a source", not a sheet.
 
 Its limits:
 
 - A label has 300 units at 800×480, for 550 in the square: past two lines it is cut.
 - When the window changes shape while a menu is open, its rows may move: their place is kept in
   pixels.
+
+**The keyboard**. Ten columns over the whole width, for every field. A key has two places in
+`keyboard/keys.rs`, one per form, and the same rank in both: what was typed, the page of keys and
+the cursor go through a change of form, and only the lines of the field are cut again. A place is
+counted in halves of a pitch, so the width of the window appears only in `ui/keyboard.slint`. A field
+that opens the keyboard has nothing to do for its wide form.
+
+Its limit: the popup of a letter and the counter are redrawn together, up to a quarter of the window
+at each letter. This cost is not measured on a board with a wide screen.
 
 ## GPU-less rendering rules
 

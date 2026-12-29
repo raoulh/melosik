@@ -546,9 +546,6 @@ fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
             ("alarm-volume-own", Page::Alarms),
             ("alarm-volume-settings", Page::AlarmVolume),
             ("night-theme", Page::NightTheme),
-            ("name-local", Page::PlayerName),
-            ("server-entry", Page::Server),
-            ("network-password", Page::Network),
         ] {
             let screen = Screen::named(name, size);
             let shown = screen.rest();
@@ -565,10 +562,34 @@ fn the_keyboard_hides_the_wide_page_it_is_opened_for() {
         for name in ["name-fr", "server-entry", "network-password"] {
             let screen = Screen::named(name, size);
             assert!(screen.ui.get_keyboard().open, "{name}");
-            let base = screen.ui.global::<Theme>().get_base().to_argb_u8();
-            let base = Rgb8Pixel::new(base.red, base.green, base.blue);
-            let beside = screen.beside(&screen.rest());
-            assert!(beside.iter().all(|p| *p == base), "{name} {size:?}");
+            let shown = screen.rest();
+            let ui = &screen.ui;
+            // The model empties some of these pages as long as their text is typed.
+            let fill = |title: &str| {
+                ui.set_player_name(NameData {
+                    stage: NameStage::Locked,
+                    title: title.into(),
+                    ..NameData::default()
+                });
+                ui.set_server(ServerData {
+                    stage: ServerStage::List,
+                    title: title.into(),
+                    ..ServerData::default()
+                });
+                ui.set_network(NetworkData {
+                    stage: NetworkStage::List,
+                    title: title.into(),
+                    ..NetworkData::default()
+                });
+            };
+            for title in ["", "Under the keys"] {
+                fill(title);
+                assert!(screen.rest() == shown, "{name} {size:?} {title:?}");
+            }
+            ui.set_keyboard(KeyboardData::default());
+            let filled = screen.rest();
+            fill("");
+            assert!(screen.rest() != filled, "{name} {size:?}");
         }
     }
 }

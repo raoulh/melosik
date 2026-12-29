@@ -158,7 +158,7 @@ fn what_was_open_is_closed_when_the_view_leaves() {
             SLIDING,
         ] {
             let (ui, model, sink) = match name {
-                SLIDING => keyboard_slide::entering(),
+                SLIDING => keyboard_slide::entering((720, 720)),
                 _ => alarms_with_sink(name),
             };
             let sheet = ui.as_weak();

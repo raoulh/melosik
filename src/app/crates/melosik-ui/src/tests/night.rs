@@ -168,7 +168,7 @@ fn standby_by_day_finds_the_clock_whatever_was_open() {
         SLIDING,
     ] {
         let (ui, model, sink) = match name {
-            SLIDING => keyboard_slide::entering(),
+            SLIDING => keyboard_slide::entering((720, 720)),
             _ => alarms_with_sink(name),
         };
         let sheet = ui.as_weak();

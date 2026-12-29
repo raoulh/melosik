@@ -91,8 +91,8 @@ def curve(kept):
 def main(argv):
     parser = argparse.ArgumentParser(description="curve_mv from the record of a discharge")
     parser.add_argument("record")
-    parser.add_argument("--settle", type=int, default=120)
-    parser.add_argument("--empty", type=int, default=9000)
+    parser.add_argument("--settle", type=int, default=900)
+    parser.add_argument("--empty", type=int, default=8500)
     args = parser.parse_args(argv)
     try:
         with open(args.record, errors="replace") as f:

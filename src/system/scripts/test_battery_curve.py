@@ -12,10 +12,10 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import battery_curve  # noqa: E402
 
-PACK = [9000, 9980, 10290, 10520, 10730, 10980, 11270, 11550, 11790, 12000, 12240]
+PACK = [8500, 9720, 10200, 10490, 10710, 10900, 11220, 11550, 11840, 12070, 12260]
 MAH = 2600
 START = 1_766_900_000
-SETTLE = 120
+SETTLE = 900
 
 
 def voltage(left):
@@ -25,11 +25,11 @@ def voltage(left):
 
 
 def record(load=lambda hours: -250, stop=0.0, head=()):
-    """`head`, two minutes of a voltage still falling, then the pack down to `stop`."""
+    """`head`, a voltage still falling, then the pack down to `stop`."""
     lines = [f"{START + 30 * i} {mv} {ma} 255" for i, (mv, ma) in enumerate(head)]
     t = START + 30 * len(head)
     for i in range(SETTLE // 30):
-        lines.append(f"{t} {12500 - 60 * i} {load(0)} 255")
+        lines.append(f"{t} {12500 - 8 * i} {load(0)} 255")
         t += 30
     begin, left = t, 1.0
     while left > stop:
@@ -91,11 +91,12 @@ def main():
     gives("amplifier peaks", peaks(plain), PACK, within=60)
     gives("half a line at the end", plain + [plain[-1][:12]], PACK)
     gives("goes on under the bound", plain + [
-        f"{int(plain[-1].split()[0]) + 30 * i} {9000 - 40 * i} -250 255" for i in range(1, 9)
+        f"{int(plain[-1].split()[0]) + 30 * i} {PACK[0] - 40 * i} -250 255" for i in range(1, 9)
     ], PACK)
     cut = [round(voltage(0.1 + 0.09 * tenth)) for tenth in range(11)]
     gives("the module cuts first", record(stop=0.1), cut, says="right only if the module cut")
-    gives("another bound", plain, cut, "--empty", str(round(voltage(0.1))))
+    # Two readings are 10 mV apart there, and 0 % is the first one under the bound.
+    gives("another bound", plain, cut, "--empty", str(round(voltage(0.1))), within=10)
 
     middle = len(plain) // 2
     t, mv, ma, light = plain[middle].split()
@@ -114,7 +115,7 @@ def main():
         for line in plain[middle:]
     ], "the load changed too much")
 
-    code, _, err = run(plain, "--empty", "9000", "--settle", "999999")
+    code, _, err = run(plain, "--settle", "999999")
     if code != 1 or "too short" not in err:
         failed.append(f"settles for longer than the record: {code} {err}")
 

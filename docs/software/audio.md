@@ -680,6 +680,9 @@ CPU. Tool and coefficient format to be studied.
   that gain at once, without waiting for the answer
   ([lms.md](lms.md#a-notch-heard-before-lms-answers)). Both take the queue of the engine: the
   replay gain, the limiter and the ramp apply to them alike.
+- A write to a hardware mixer may take milliseconds of the audio thread (USB). Of the volumes that
+  follow each other in the queue only the last is written, and one equal to the last written is not
+  written again, except after a failure or when the output is opened again.
 - On the board the player sets it on the bridge's `PCM` control (`audio.mixer`), in dB: the
   bridge maps it to the amp's digital volume, which keeps the resolution of the samples at
   low levels. Gain 0 sets the control's mute switch.

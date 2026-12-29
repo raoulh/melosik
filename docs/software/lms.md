@@ -545,7 +545,8 @@ of late steps could jump by up to 100 points.
 
 - One command in flight; only the latest value waits behind it.
 - The gain of a notch is heard at once where the player knows it, see
-  [below](#a-notch-heard-before-lms-answers). The bullets that follow are for the other cases.
+  [below](#a-notch-heard-before-lms-answers). A volume heard that way is kept and sent again: the
+  next two bullets, on a failed command and on a lost connection, drop only the others.
 - A command that fails, times out (10 s) or is still unanswered 2.5 s after the last notch
   drops what waited, and its connection is reset (TCP RST), so that a request not yet
   received by LMS is not sent again when the network comes back. LMS may have applied it all
@@ -585,7 +586,9 @@ another curve or a server that numbers nothing leave the notches to LMS, as abov
 **Order of the answers.** LMS may send several `audg` for one volume. The command carries a number
 (`mixer volume 42 seq_no:7`) that LMS puts at the end of the `audg` it causes: an answer to an earlier
 notch is not played, it would be heard as a step back. The number of the last notch settles: its gain
-is played, whatever it is, and one off the curve ends the gains played ahead.
+is played, whatever it is, and one off the curve ends the gains played ahead. A gain of LMS that
+waited behind a slow socket is dropped when a notch was heard meanwhile. One that the engine did not
+take, its queue being full, is offered again every second.
 
 **When LMS does not answer**, connection lost included, the notches go on being heard and shown. The
 last volume is kept for one minute after the last notch (`KNOB_KEEP`), and LMS decides as soon as it

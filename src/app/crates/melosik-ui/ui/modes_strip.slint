@@ -1,0 +1,138 @@
+import { Theme } from "theme.slint";
+import {
+    Barrier, CloseIcon, DiscIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon, Tap,
+} from "components.slint";
+import { ModeData, ModesLabels, RowLabel, Segment } from "modes.slint";
+
+component StripSegment inherits Segment {
+    in property <int> rank;
+    x: Theme.mo-strip-seg-x + root.rank * Theme.mo-strip-seg-pitch;
+    width: Theme.mo-strip-seg-w;
+}
+
+// The sheet of the modes on a strip: each name beside its keys, so that both rows show at once.
+export component ModesSheetStrip inherits Rectangle {
+    in property <string> title;
+    in property <ModeData> repeat;
+    in property <ModeData> shuffle;
+    in property <bool> order-held;
+    in property <ModesLabels> labels;
+    callback close;
+    callback set-repeat(int);
+    callback set-shuffle(int);
+    width: Theme.sh-strip-w;
+    height: Theme.mo-strip-h;
+    background: Theme.card-solid;
+    border-top-left-radius: Theme.sh-radius;
+    border-top-right-radius: Theme.sh-radius;
+    Barrier { }
+
+    Text {
+        x: Theme.gap;
+        y: 0;
+        width: Theme.sh-strip-title-w;
+        height: Theme.sh-strip-head-h;
+        text: root.title;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Tap {
+        x: root.width - Theme.sh-close-r - self.width;
+        y: 0;
+        width: Theme.touch;
+        height: Theme.touch;
+        border-radius: self.height / 2;
+        clicked => { root.close(); }
+        CloseIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+
+    RowLabel {
+        y: Theme.mo-strip-repeat-y;
+        width: Theme.mo-strip-label-w;
+        height: Theme.touch;
+        text: root.labels.repeat;
+    }
+    StripSegment {
+        rank: 0;
+        y: Theme.mo-strip-repeat-y;
+        text: root.labels.off;
+        icon: false;
+        chosen: root.repeat.value == 0;
+        dim: root.repeat.dim;
+        clicked => { root.set-repeat(0); }
+    }
+    StripSegment {
+        rank: 1;
+        y: Theme.mo-strip-repeat-y;
+        text: root.labels.one-track;
+        chosen: root.repeat.value == 1;
+        dim: root.repeat.dim;
+        clicked => { root.set-repeat(1); }
+        RepeatOneIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+            fill: parent.ink;
+        }
+    }
+    StripSegment {
+        rank: 2;
+        y: Theme.mo-strip-repeat-y;
+        text: root.labels.all;
+        chosen: root.repeat.value == 2;
+        dim: root.repeat.dim;
+        clicked => { root.set-repeat(2); }
+        RepeatIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+            fill: parent.ink;
+        }
+    }
+
+    RowLabel {
+        y: Theme.mo-strip-shuffle-y;
+        width: Theme.mo-strip-label-w;
+        height: Theme.touch;
+        text: root.labels.shuffle;
+    }
+    StripSegment {
+        rank: 0;
+        y: Theme.mo-strip-shuffle-y;
+        text: root.labels.off;
+        icon: false;
+        chosen: root.shuffle.value == 0;
+        dim: root.shuffle.dim || root.order-held;
+        clicked => { root.set-shuffle(0); }
+    }
+    StripSegment {
+        rank: 1;
+        y: Theme.mo-strip-shuffle-y;
+        text: root.labels.tracks;
+        chosen: root.shuffle.value == 1;
+        dim: root.shuffle.dim || root.order-held;
+        clicked => { root.set-shuffle(1); }
+        ShuffleIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+            fill: parent.ink;
+        }
+    }
+    StripSegment {
+        rank: 2;
+        y: Theme.mo-strip-shuffle-y;
+        text: root.labels.albums;
+        chosen: root.shuffle.value == 2;
+        dim: root.shuffle.dim || root.order-held;
+        clicked => { root.set-shuffle(2); }
+        DiscIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+            fill: parent.ink;
+        }
+    }
+}

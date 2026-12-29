@@ -3,12 +3,13 @@
 use super::Scene;
 use super::battery::over;
 use super::settings::posted;
+use crate::Page;
 use melosik_core::{Language, SettingsView, UiUpdate};
 
 /// The mockup's own, then the narrowest and the longest a strip can be.
 pub(crate) const STRIP_SIZES: [(u32, u32); 3] = [(1280, 400), (1120, 400), (1440, 400)];
 
-const SHOWN: [(&str, &str); 67] = [
+const SHOWN: [(&str, &str); 110] = [
     ("strip-clock", "clock-day"),
     ("strip-clock-fr", "clock-fr"),
     ("strip-clock-12h", "clock-12h"),
@@ -91,6 +92,49 @@ const SHOWN: [(&str, &str); 67] = [
     ("strip-battery-menu-low-fr", "battery-menu-low-fr"),
     ("strip-track-error-menu", "track-error-menu"),
     ("strip-track-error-menu-fr", "track-error-menu-fr"),
+    ("strip-sheet-album", "album-menu"),
+    ("strip-sheet-album-fr", "album-menu-fr"),
+    ("strip-sheet-album-long", "album-menu-long"),
+    ("strip-sheet-many", "album-menu-many"),
+    ("strip-sheet-many-end-fr", "album-menu-many-end-fr"),
+    ("strip-sheet-more", "album-menu-more"),
+    ("strip-sheet-more-waiting-fr", "album-menu-more-waiting-fr"),
+    ("strip-sheet-more-failed-fr", "album-menu-more-failed-fr"),
+    ("strip-sheet-now-fr", "now-menu-fr"),
+    ("strip-sheet-now-more-fr", "now-menu-more-fr"),
+    ("strip-sheet-over-menu", "tile-menu"),
+    ("strip-sheet-waiting", "sheet-waiting"),
+    ("strip-sheet-empty-fr", "sheet-empty-fr"),
+    ("strip-sheet-unreachable", "sheet-unreachable"),
+    ("strip-sheet-unreachable-long", "sheet-unreachable-long"),
+    ("strip-sheet-queue-track-fr", "queue-track-menu-fr"),
+    ("strip-sheet-queue-track-long", "queue-track-menu-long"),
+    ("strip-sheet-queue-playing", "queue-playing-menu"),
+    ("strip-sheet-queue", "queue-menu"),
+    ("strip-sheet-queue-fr", "queue-menu-fr"),
+    ("strip-sheet-queue-long", "queue-menu-long"),
+    ("strip-sheet-modes", "playback-sheet"),
+    ("strip-sheet-modes-fr", "playback-sheet-fr"),
+    ("strip-sheet-modes-off-fr", "playback-sheet-off-fr"),
+    ("strip-sheet-modes-waiting", "playback-sheet-waiting"),
+    ("strip-sheet-modes-refused-fr", "playback-sheet-refused-fr"),
+    ("strip-sheet-modes-saved", "playback-sheet-saved"),
+    ("strip-sheet-modes-long", "playback-sheet-long"),
+    ("strip-sheet-added-fr", "added-to-end-fr"),
+    ("strip-sheet-added-long", "added-to-end-long"),
+    ("strip-sheet-refused", "action-refused"),
+    ("strip-question-delete", "delete"),
+    ("strip-question-delete-fr", "delete-fr"),
+    ("strip-question-delete-30", "delete-30"),
+    ("strip-question-refused", "delete-refused"),
+    ("strip-question-refused-fr", "delete-refused-fr"),
+    ("strip-question-offline", "delete-offline"),
+    ("strip-question-clear", "queue-clear"),
+    ("strip-question-clear-fr", "queue-clear-fr"),
+    ("strip-question-clear-long", "queue-clear-long"),
+    ("strip-question-clear-waiting", "queue-clear-waiting"),
+    ("strip-question-replace", "playlist-replace"),
+    ("strip-question-replace-fr", "playlist-replace-fr"),
 ];
 
 /// Only the header of a strip shows the name of the player: the screens drawn have none.
@@ -111,6 +155,11 @@ pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
         .filter_map(|(name, source)| {
             let mut scene = over(from, source, name)?;
             scene.strip = true;
+            // Their own page may have no strip form: they are drawn over one that has.
+            if name.starts_with("strip-sheet-") || name.starts_with("strip-question-") {
+                scene.page = Page::Clock;
+                scene.menu = name.ends_with("-over-menu");
+            }
             if let Some(settings) = player(name) {
                 scene.model.apply(&UiUpdate::Settings(settings), scene.at);
             }

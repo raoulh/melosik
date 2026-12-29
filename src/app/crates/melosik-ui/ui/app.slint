@@ -17,6 +17,7 @@ import {
 } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
+import { ConfirmDialogStrip, ConfirmPageStrip } from "confirm_strip.slint";
 import { BatteryLevelData, BatteryLevelPage, IdleData, IdlePage, LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
 import { CitiesData, CitiesPage, DateFormatData, DateFormatPage, DateTimeData, DateTimePage, DeviceTime, SetClockPage, TimeField, TimeZonePage, ZonesData } from "date_time.slint";
 import { NightClock, NightColors, NightData, NightPreviewData, NightPreviewPage, NightThemeData, NightThemePage, NightTint } from "night.slint";
@@ -34,6 +35,7 @@ import {
 } from "keyboard.slint";
 import { NameData, NameStage, PlayerNamePage } from "player_name.slint";
 import { Sheet, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, Toast, ToastData } from "sheet.slint";
+import { SheetStrip } from "sheet_strip.slint";
 import {
     ServerData, ServerIcon, ServerPage, ServerRow, ServerRowKind, ServerStage,
 } from "server.slint";
@@ -43,6 +45,7 @@ import {
     LicencesPage, LicenceText,
 } from "about.slint";
 import { ModeData, ModesLabels, ModesSheet, PillData } from "modes.slint";
+import { ModesSheetStrip } from "modes_strip.slint";
 
 export {
     FieldData, KeyboardCounter, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
@@ -1374,7 +1377,14 @@ export component AppWindow inherits Window {
                 place(line, x) => { root.keyboard-place(line, x); }
                 recent(i) => { root.keyboard-recent(i); }
             }
-            if root.confirm.open: ConfirmDialog {
+            if root.confirm.open && Theme.strip: ConfirmDialogStrip {
+                width: root.view-w;
+                height: root.side;
+                data: root.confirm;
+                cancel => { root.confirm-cancel(); }
+                ok => { root.confirm-ok(); }
+            }
+            if root.confirm.open && !Theme.strip: ConfirmDialog {
                 x: (root.view-w - self.width) / 2;
                 width: root.w-of(root.page);
                 height: root.side;
@@ -1382,14 +1392,28 @@ export component AppWindow inherits Window {
                 cancel => { root.confirm-cancel(); }
                 ok => { root.confirm-ok(); }
             }
-            if root.queue-confirm.open: ConfirmPage {
+            if root.queue-confirm.open && Theme.strip: ConfirmPageStrip {
                 width: root.view-w;
                 height: root.side;
                 data: root.queue-confirm;
                 cancel => { root.queue-clear-cancel(); }
                 ok => { root.queue-clear-ok(); }
             }
-            if root.playlist-confirm.open: ConfirmPage {
+            if root.queue-confirm.open && !Theme.strip: ConfirmPage {
+                width: root.view-w;
+                height: root.side;
+                data: root.queue-confirm;
+                cancel => { root.queue-clear-cancel(); }
+                ok => { root.queue-clear-ok(); }
+            }
+            if root.playlist-confirm.open && Theme.strip: ConfirmPageStrip {
+                width: root.view-w;
+                height: root.side;
+                data: root.playlist-confirm;
+                cancel => { root.playlist-replace-cancel(); }
+                ok => { root.playlist-replace-ok(); }
+            }
+            if root.playlist-confirm.open && !Theme.strip: ConfirmPage {
                 width: root.view-w;
                 height: root.side;
                 data: root.playlist-confirm;
@@ -1455,13 +1479,37 @@ export component AppWindow inherits Window {
             if root.sheet-open || root.sheet-rise > 0: Rectangle {
                 x: (root.view-w - self.width) / 2;
                 // A sheet still going down goes with the page it was opened over.
-                width: root.w-of(root.sliding ? root.page-left : root.page);
+                width: Theme.strip ? root.view-w
+                    : root.w-of(root.sliding ? root.page-left : root.page);
                 height: root.side;
                 Veil {
                     background: root.sheet.modes ? Theme.mo-veil : Theme.sh-veil;
                     clicked => { root.sheet-close(); }
                 }
-                if root.sheet.modes: ModesSheet {
+                if root.sheet.modes && Theme.strip: ModesSheetStrip {
+                    y: root.side - self.height * root.sheet-rise;
+                    title: root.sheet.title;
+                    repeat: root.repeat-mode;
+                    shuffle: root.shuffle-mode;
+                    order-held: root.order-held;
+                    labels: root.modes-labels;
+                    close => { root.sheet-close(); }
+                    set-repeat(value) => { root.set-repeat(value); }
+                    set-shuffle(value) => { root.set-shuffle(value); }
+                }
+                if !root.sheet.modes && Theme.strip: SheetStrip {
+                    y: root.side - self.height * root.sheet-rise;
+                    data: root.sheet;
+                    keys: root.sheet-keys;
+                    rows: root.sheet-rows;
+                    still: root.sheet-rise < 1;
+                    close => { root.sheet-close(); }
+                    retry => { root.sheet-retry(); }
+                    more-tapped => { root.sheet-more(); }
+                    key-tapped(i) => { root.sheet-key(i); }
+                    row-tapped(i) => { root.sheet-row(i); }
+                }
+                if root.sheet.modes && !Theme.strip: ModesSheet {
                     width: root.side;
                     y: root.side - self.height * root.sheet-rise;
                     title: root.sheet.title;
@@ -1473,7 +1521,7 @@ export component AppWindow inherits Window {
                     set-repeat(value) => { root.set-repeat(value); }
                     set-shuffle(value) => { root.set-shuffle(value); }
                 }
-                if !root.sheet.modes: Sheet {
+                if !root.sheet.modes && !Theme.strip: Sheet {
                     wide: parent.width > root.side;
                     width: parent.width;
                     y: root.side - self.height * root.sheet-rise;
@@ -1492,8 +1540,10 @@ export component AppWindow inherits Window {
             }
             if root.toast-shade > 0: Toast {
                 // Over the modes, which are in the square, it stays there with them.
-                x: root.toast.above ? root.pad + Theme.gap : root.notice-x;
-                width: root.toast.above ? root.side - 2 * Theme.gap : root.notice-w;
+                x: !root.toast.above ? root.notice-x
+                    : Theme.strip ? (root.view-w - self.width) / 2 : root.pad + Theme.gap;
+                width: !root.toast.above ? root.notice-w
+                    : Theme.strip ? Theme.ovl-w : root.side - 2 * Theme.gap;
                 opacity: root.toast-shade;
                 data: root.toast;
             }

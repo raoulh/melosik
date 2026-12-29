@@ -78,6 +78,7 @@ pub struct Audio {
     pub close_idle_s: Option<u32>,
     pub resample: Resample,
     pub file_stamps: Option<PathBuf>,
+    pub output_delay_ms: u32,
 }
 
 impl Default for Audio {
@@ -94,6 +95,7 @@ impl Default for Audio {
             close_idle_s: None,
             resample: Resample::Auto,
             file_stamps: None,
+            output_delay_ms: 0,
         }
     }
 }

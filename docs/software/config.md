@@ -116,6 +116,7 @@ kept is ignored but not erased, and the LMS server page says that it cannot be c
 | `mixer` | string | absent | ALSA simple control for the volume, `name` or `name,index`, on the card of `output`; absent: software volume. A missing control is logged once per track opening and the volume falls back to software |
 | `realtime_priority` | int 1–99 | absent | `SCHED_FIFO` priority of the audio thread; absent: normal priority; refused (no right): a warning, normal priority |
 | `close_idle_s` | int | absent | close the output after this many seconds stopped or paused, reopen it at the next sound; absent or 0: keep it open. While it is closed another ALSA client can take a `hw:` device, and the next sound, the local alarm included, waits until it is free (retried every 5 s) |
+| `output_delay_ms` | int 0–500 | 0 | what the hardware adds after the sound card and ALSA does not see, in ms: counted in the elapsed time and in a timed start of a sync group, never in the wait for the output to be empty ([audio.md](audio.md#output-delay)) |
 | `resample` | `"auto"`, `"off"` | `"auto"` | `auto`: a track at a rate missing from `rates` is converted to the nearest higher rate of `rates`, else the highest; a track at a listed rate is played bit for bit. `off`: such a track is an output error when the device refuses its rate. Without `rates` nothing is converted ([audio.md](audio.md#rate-conversion)) |
 
 ### `[alarm]`

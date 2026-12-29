@@ -46,8 +46,8 @@ Hence the refusal of a file without the mark of the bridge, unless `--force`.
 | Buttons and encoder | HID device after the serial port, answering whatever the state of the amp: see [Front panel](#front-panel) |
 
 The output delay to add for group sync is the ring target (3 ms) plus the amp's own latency:
-measure it with the protocol below, then enter it in LMS as the player's `playDelay`
-(`docs/software/audio.md#output-delay`). The feedback loop is
+measure it with the protocol below, then enter it in the app's config as
+`audio.output_delay_ms` (`docs/software/audio.md#output-delay`). The feedback loop is
 proportional only, so the ring settles off its target by the clock offset: about 0.1 ms at
 100 ppm.
 
@@ -527,7 +527,8 @@ error: note whether it is.
     trigger on the first data edge of the click: the delay to the click at the amp output is
     the amp latency. Add the ring level (about 3 ms) for the bridge: expected 3 to 5 ms plus
     the amp latency. Ten times at each rate (`click-44k.wav` for 44.1 kHz); report the mean
-    and the spread. The value goes in LMS as the player's `playDelay` (`docs/software/audio.md#output-delay`).
+    and the spread. The mean, rounded to the millisecond, goes in the app's config as
+    `audio.output_delay_ms` (`docs/software/audio.md#output-delay`).
 12. Rate and format switches without replugging: `long-48k.wav` (S24, 48 kHz), then
     `short-44k-24.wav` (S24, 44.1 kHz), then `short-48k-16.wav` (S16, 48 kHz). Once with a
     pause between files, once by killing `aplay` and starting the next file at once, and once

@@ -162,6 +162,19 @@ fn the_waveform_and_the_marker_of_a_lost_partition_are_read() {
 }
 
 #[test]
+fn the_delay_the_output_does_not_report_is_none_unless_given() {
+    for (text, want) in [
+        ("", 0),
+        ("output_delay_ms = 0", 0),
+        ("output_delay_ms = 8", 8),
+        ("output_delay_ms = 500", 500),
+    ] {
+        let c = ok(&format!("version = 1\n[audio]\n{text}"));
+        assert_eq!(c.audio.output_delay_ms, want, "{text}");
+    }
+}
+
+#[test]
 fn an_absent_section_disables_its_feature() {
     let c = ok("version = 1");
     assert!(c.display.is_none() && c.eq.is_none() && c.backlight.is_none());
@@ -292,6 +305,8 @@ fn values_out_of_range_are_refused() {
         ("[audio]\nrealtime_priority = 0", "audio.realtime_priority"),
         ("[audio]\nstream_buffer_kb = 63", "audio.stream_buffer_kb"),
         ("[audio]\nfile_stamps = \"rel.rec\"", "audio.file_stamps"),
+        ("[audio]\noutput_delay_ms = 501", "audio.output_delay_ms"),
+        ("[audio]\noutput_delay_ms = -1", "audio.output_delay_ms"),
         ("[alarm]\nvolume = 101", "alarm.volume"),
         ("[alarm]\nsound = \"rel.wav\"", "alarm.sound"),
         ("[alarm]\nsnooze_min = 0", "alarm.snooze_min"),

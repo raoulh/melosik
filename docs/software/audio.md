@@ -528,12 +528,23 @@ of a conversion on the A7 core is not yet measured.
 ### Output delay
 
 The bridge keeps a ring of about 3 ms (its target) between USB and I2S, and the amp adds its
-own latency; ALSA sees neither, so the delay the player reads leaves them out. Their sum is
-**to be measured** with step 11 of the bridge README (expected 3 to 5 ms plus the amp
-latency). The app has no config key for it: the human enters it in LMS as the player's
-`playDelay` preference, in whole milliseconds (`playerpref playDelay <ms>`, or the player's
-synchronization settings), which moves the player ahead by that much in a sync group
-([tests.md](tests.md), play delay check of the group bench).
+own latency; ALSA sees neither, so the delay the player reads leaves them out. Two settings
+tell it, and they add up:
+
+| | `audio.output_delay_ms` of the config | `playDelay` of LMS |
+|---|---|---|
+| Kept in | the config of the device | the LMS server, per player (`playerpref playDelay <ms>`, or the player's synchronization settings) |
+| Effect | the player adds it to the delay of its output: a timed start leaves the output sooner by that much, and the elapsed time told to LMS is the one heard | LMS moves the player ahead by that much in a sync group; the elapsed time of the player does not know it |
+| Use it for | a delay **measured** on the device: it is the same for every radio built this way, and follows the device to any server | what depends on the place or on the other players: a distance, a group member that is itself late |
+
+The same milliseconds are never entered in both: the player would play that much too early.
+
+`output_delay_ms` changes what is told and timed, not what the engine waits for: a format change,
+the equalizer and the end of a track still wait for the delay of the output alone.
+
+The value of enclosure A is absent from its config: it is **to be measured** with step 11 of
+the bridge README (expected 3 to 5 ms plus the amp latency), and a value guessed would hide
+the error it makes. Until then the radio plays late by that sum in a group.
 
 ### Start, stop and pops
 

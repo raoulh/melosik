@@ -39,6 +39,8 @@ export struct KeyboardData {
     search: bool,
     // What the text is for, under the field of a wide screen.
     note: string,
+    // How many half columns share the width of a wide screen; 0 while closed.
+    half-cols: int,
 }
 
 export struct FieldData {
@@ -58,6 +60,12 @@ export global KeyboardPlace {
     public pure function field-w(page-w: length, wide: bool, button: bool) -> length {
         wide ? page-w - Theme.kb-wide-field-x - (button ? Theme.kb-wide-button-w : Theme.gap)
             : button ? Theme.kb-field-eye-w : Theme.kb-field-w
+    }
+}
+
+export global KeyboardCounter {
+    public pure function text(count: int, limit: int, wide: bool) -> string {
+        count + (wide ? " / " : "/") + limit
     }
 }
 
@@ -84,7 +92,7 @@ export component TextProbe inherits Rectangle {
 
 component KeyView inherits Rectangle {
     in property <bool> wide;
-    in property <length> page-w;
+    in property <length> half;
     // The first of the wide rows, from one to the next and the height of their keys.
     in property <length> rows-y;
     in property <length> rows-step;
@@ -108,7 +116,6 @@ component KeyView inherits Rectangle {
     property <length> gap-w: root.grid == KeyGrid.signs ? Theme.kb-sign-gap : Theme.kb-abc-gap;
     property <bool> letters: root.grid == KeyGrid.letters;
     property <bool> pad: root.grid == KeyGrid.pad;
-    property <length> half: (root.page-w - 2 * Theme.kb-abc-gap) / 20;
     x: root.wide ? Theme.kb-abc-gap + root.key.wide-at * root.half
         : root.key.place == KeyPlace.grid ? Theme.kb-x + root.key.col * root.cell-w
         : root.key.place == KeyPlace.second ? Theme.kb-sign-second-x
@@ -261,6 +268,8 @@ export component KeyboardPage inherits Rectangle {
     callback place(int, length);
     callback recent(int);
     property <bool> wide: root.width > root.height;
+    property <length> half: (root.width - 2 * Theme.kb-abc-gap) / max(1, root.data.half-cols);
+    property <string> counter: KeyboardCounter.text(root.field.count, root.field.limit, root.wide);
     property <bool> button: root.data.eye || root.data.search;
     property <length> button-x: root.wide
         ? root.width - Theme.kb-wide-close-x - Theme.touch : Theme.kb-eye-x;
@@ -392,7 +401,7 @@ export component KeyboardPage inherits Rectangle {
             y: Theme.kb-count-y;
             width: parent.width;
             height: Theme.lh-body;
-            text: root.field.count + "/" + root.field.limit;
+            text: root.counter;
             color: Theme.fg;
             font-size: Theme.fs-body;
             font-weight: 300;
@@ -415,7 +424,7 @@ export component KeyboardPage inherits Rectangle {
         y: Theme.kb-wide-note-y;
         width: self.preferred-width;
         height: Theme.lh-body;
-        text: root.field.count + " / " + root.field.limit;
+        text: root.counter;
         color: Theme.fg-dim;
         font-size: Theme.fs-body;
         font-weight: 300;
@@ -437,7 +446,7 @@ export component KeyboardPage inherits Rectangle {
     }
     for key[i] in root.keys: view := KeyView {
         wide: root.wide;
-        page-w: root.width;
+        half: root.half;
         rows-y: root.data.search ? Theme.kb-wide-search-y : Theme.kb-wide-y;
         rows-step: root.data.search ? Theme.kb-wide-search-step : Theme.kb-wide-step;
         rows-h: root.data.search ? Theme.kb-wide-search-h : Theme.kb-wide-h;

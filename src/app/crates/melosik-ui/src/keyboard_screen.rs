@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 
-use crate::keyboard::keys::{Key, KeyPage, KeySpot, Spot};
+use crate::keyboard::keys::{Key, KeyPage, KeySpot, Spot, WIDE_COLS};
 use crate::keyboard::{FieldKind, Keyboard};
 use crate::network_screen::{self, NetworkSink};
 use crate::server_screen::ServerSink;
@@ -174,6 +174,7 @@ pub(crate) fn show_keyboard(
             FieldKind::Name => lang.label(Label::NameInLms).into(),
             _ => SharedString::new(),
         },
+        half_cols: WIDE_COLS.into(),
     });
     let error = reason(keyboard, lang);
     let lines = keyboard.lines(line_room(ui, &error), &|text| width_of(ui, text));

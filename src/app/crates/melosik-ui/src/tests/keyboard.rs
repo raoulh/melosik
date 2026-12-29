@@ -570,6 +570,9 @@ fn a_password_is_masked_until_the_eye_key() {
         (field.first.as_str(), field.count, field.limit),
         ("••••••••", 8, 63)
     );
+    let counter = ui.global::<KeyboardCounter>();
+    let shown = |wide| counter.invoke_text(field.count, field.limit, wide);
+    assert_eq!((&*shown(false), &*shown(true)), ("8/63", "8 / 63"));
     let send = send_key(&ui);
     assert_eq!((send.label.as_str(), send.off), ("Connect", false));
     keyboard.toggle_reveal();

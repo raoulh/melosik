@@ -1,4 +1,4 @@
-//! What the About page tells of this device, read once at the start.
+//! What the About page tells of this device. The page reads it once, at the start.
 
 use std::fs::File;
 use std::io::{self, Read};

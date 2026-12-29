@@ -54,7 +54,8 @@ pub enum Fault {
     PanicIoOnSignal,
     /// The start gets [`SHORT_START`] instead of its real limit, too long for a test.
     ShortStart,
-    /// The system is confirmed within [`crate::healthy::SHORT_CONFIRM`] instead of its real window and hold.
+    /// The system is confirmed within [`crate::healthy::SHORT_CONFIRM`] instead of its real
+    /// window and hold.
     ShortConfirm,
     /// The language is changed behind the back of the saver: only a stop writes it.
     UnsavedSetting,

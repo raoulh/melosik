@@ -67,7 +67,7 @@ pub struct Signals {
 
 impl Signals {
     /// The screen criterion comes from the config, not from whether the backend opened: a
-    /// configured screen that fails must keep the slot from being confirmed.
+    /// configured screen that fails must keep a new version from being confirmed.
     pub fn new(
         display: Option<&Display>,
         ui_gone: Arc<AtomicBool>,
@@ -770,6 +770,27 @@ mod tests {
         assert!(mark.exists());
         assert!(log.contains("WARN"), "{log}");
         assert!(log.contains(AUDIO) && log.contains(DISPLAY), "{log}");
+    }
+
+    #[test]
+    fn a_known_version_with_a_dead_display_outlasts_the_stall_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join("good");
+        let mut p = known(dir.path(), &mark);
+        p.hold = 300 * MS;
+        p.stall = 5 * MS;
+        let beats = Cell::new(0);
+        let probe = || {
+            beats.set(beats.get() + 1);
+            Snapshot {
+                alarm_beats: beats.get(),
+                ..bare()
+            }
+        };
+        let (out, log, _) = go(&p, probe);
+        assert_eq!(out, Outcome::Confirmed, "{log}");
+        assert!(mark.exists());
+        assert!(log.contains("WARN") && log.contains(DISPLAY), "{log}");
     }
 
     #[test]

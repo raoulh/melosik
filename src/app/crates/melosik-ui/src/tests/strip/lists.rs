@@ -1,0 +1,228 @@
+//! The lists of a strip in two columns: the row a finger finds in each, the scroll, the swipe.
+
+use super::*;
+use crate::scenes::battery::LOW;
+use crate::tests::delete::finger;
+
+const TOP: f32 = 88.0;
+const PITCH: f32 = 101.0;
+
+type Hits = Rc<RefCell<Vec<i32>>>;
+
+/// The box of a row, counted from the first in sight: read from left to right, then down.
+fn row(canvas: f32, seen: usize) -> [f32; 4] {
+    let wide = (canvas - 16.0) / 2.0;
+    let x = if seen.is_multiple_of(2) {
+        0.0
+    } else {
+        wide + 16.0
+    };
+    [x, TOP + PITCH * (seen / 2) as f32, wide, PITCH - 1.0]
+}
+
+fn middle([x, y, w, h]: [f32; 4]) -> (f32, f32) {
+    (x + w / 2.0, y + h / 2.0)
+}
+
+/// Every handler that opens a row tells its index here in place of its page.
+fn hits(screen: &Screen) -> Hits {
+    let hits = Hits::default();
+    let told = |hits: &Hits| {
+        let hits = hits.clone();
+        move |row| hits.borrow_mut().push(row)
+    };
+    screen.ui.on_browse_open_home(told(&hits));
+    screen.ui.on_browse_open(told(&hits));
+    screen.ui.on_browse_open_search(told(&hits));
+    screen.ui.on_pick_open_home(told(&hits));
+    screen.ui.on_pick_open(told(&hits));
+    screen.ui.on_queue_play(told(&hits));
+    screen.ui.on_alarm_open(told(&hits));
+    hits
+}
+
+fn drag(screen: &Screen, path: &[(f32, f32)]) {
+    let unit = screen.unit();
+    let path: Vec<_> = path.iter().map(|(x, y)| (x * unit, y * unit)).collect();
+    finger(&screen.ui, 100, &path);
+    render::advance_clock(Duration::from_secs(2));
+    screen.rest();
+}
+
+/// A list of each page, with the rows it has in sight at least.
+const LISTS: [(&str, usize); 6] = [
+    ("browse", 4),
+    ("browse-albums-list", 6),
+    ("search-found", 4),
+    ("pick-source", 7),
+    ("queue", 6),
+    ("alarms-six", 6),
+];
+
+fn on_strip(name: &str, size: (u32, u32)) -> Screen {
+    let mut scene = scene_named(name);
+    scene.strip = true;
+    Screen::on(scene, size)
+}
+
+#[test]
+fn a_finger_opens_the_row_it_touches_in_both_columns() {
+    for size in STRIP_SIZES {
+        let canvas = canvas(size);
+        for (name, seen) in LISTS {
+            let screen = on_strip(name, size);
+            let hits = hits(&screen);
+            screen.tap(middle(row(canvas, 0)));
+            let first = hits.take();
+            assert_eq!(first.len(), 1, "{size:?} {name}");
+            for rank in 0..seen {
+                let [x, y, w, h] = row(canvas, rank);
+                for at in [
+                    (x + 3.0, y + 3.0),
+                    (x + 3.0, y + h - 3.0),
+                    (x + w / 2.0, y + 3.0),
+                    (x + w / 2.0, y + h - 3.0),
+                ] {
+                    screen.tap(at);
+                    let row = first[0] + rank as i32;
+                    assert_eq!(hits.take(), [row], "{size:?} {name} {rank} {at:?}");
+                }
+            }
+            screen.tap((canvas / 2.0, TOP + 50.0));
+            assert!(hits.take().is_empty(), "{size:?} {name}: between");
+        }
+    }
+}
+
+#[test]
+fn a_list_scrolls_under_a_finger_in_either_column() {
+    for size in STRIP_SIZES {
+        let canvas = canvas(size);
+        for x in [canvas / 4.0, canvas * 3.0 / 4.0] {
+            let screen = on_strip("browse-albums-list", size);
+            let hits = hits(&screen);
+            screen.tap(middle(row(canvas, 1)));
+            let before = hits.take();
+            drag(&screen, &[(x, 500.0), (x, 399.0), (x, 399.0)]);
+            assert!(hits.take().is_empty(), "{size:?} {x}");
+            screen.tap(middle(row(canvas, 1)));
+            assert_eq!(hits.take(), [before[0] + 2], "{size:?} {x}");
+        }
+    }
+}
+
+#[test]
+fn an_alarm_of_either_column_is_swiped_then_deleted() {
+    for size in STRIP_SIZES {
+        let canvas = canvas(size);
+        for rank in [0, 1, 4, 5] {
+            let screen = on_strip("alarms-six", size);
+            let (x, y) = middle(row(canvas, rank));
+            drag(&screen, &[(x + 100.0, y), (x - 150.0, y)]);
+            let shown = screen.ui.get_alarm_swipe();
+            assert!(shown.open && shown.row == rank as i32, "{size:?} {rank}");
+            assert!(!screen.ui.get_editor().open, "{size:?} {rank}");
+
+            let [left, top, wide, high] = row(canvas, rank);
+            screen.tap((left + wide - 40.0, top + high / 2.0));
+            assert!(screen.ui.get_confirm().open, "{size:?} {rank}");
+        }
+    }
+}
+
+#[test]
+fn a_list_starts_under_the_network_banner_and_scrolls_from_there() {
+    for size in STRIP_SIZES {
+        let canvas = canvas(size);
+        for name in ["browse-network-down-list", "alarms-network-down"] {
+            let screen = on_strip(name, size);
+            let hits = hits(&screen);
+            for x in [canvas / 4.0, canvas * 3.0 / 4.0] {
+                screen.tap((x, TOP + 50.0));
+                assert!(hits.take().is_empty(), "{size:?} {name}: the banner");
+            }
+            for rank in 0..2 {
+                let (x, y) = middle(row(canvas, rank));
+                screen.tap((x, y + KEY));
+                assert_eq!(hits.take(), [rank as i32], "{size:?} {name}");
+            }
+        }
+    }
+}
+
+/// The last line stands at the bottom of the canvas, and above the banner of a low battery.
+#[test]
+fn the_end_of_a_list_rises_above_the_banner_of_a_low_battery() {
+    const BANNER: f32 = 506.0;
+    for size in STRIP_SIZES {
+        let canvas = canvas(size);
+        let left = canvas / 4.0;
+        for (battery, y) in [(None, BANNER + 30.0), (Some(LOW), BANNER - 50.0)] {
+            let mut scene = scene_named("browse-albums-list");
+            scene.strip = true;
+            if battery.is_some() {
+                scene
+                    .model
+                    .apply(&UiUpdate::Battery(battery), Duration::from_secs(1));
+            }
+            let screen = Screen::on(scene, size);
+            let hits = hits(&screen);
+            let last = screen.ui.get_browse_rows().row_count() as i32 - 2;
+            for _ in 0..8 {
+                drag(&screen, &[(left, 480.0), (left, 120.0), (left, 120.0)]);
+            }
+            screen.tap((left, y));
+            assert_eq!(hits.take(), [last], "{size:?} battery {battery:?}");
+        }
+    }
+}
+
+#[test]
+fn the_search_of_the_library_opens_from_the_header_of_a_list() {
+    for size in STRIP_SIZES {
+        let canvas = canvas(size);
+        let screen = on_strip("browse-albums-list", size);
+        let asked = Rc::new(std::cell::Cell::new(0));
+        let count = asked.clone();
+        screen
+            .ui
+            .on_browse_search(move || count.set(count.get() + 1));
+        let key = [canvas - 16.0 - 2.0 * KEY, 0.0, KEY, KEY];
+        for (at, corner) in corners(key).into_iter().enumerate() {
+            screen.tap(corner);
+            assert_eq!(asked.get(), at + 1, "{size:?} {corner:?}");
+        }
+        screen.tap((key[0] - 4.0, 44.0));
+        assert_eq!(asked.get(), 4, "{size:?}");
+    }
+}
+
+#[test]
+fn a_window_that_becomes_a_strip_and_back_keeps_the_first_rows() {
+    const SQUARE: (u32, u32) = (720, 720);
+    for size in STRIP_SIZES {
+        let canvas = canvas(size);
+        let screen = on_strip("browse-albums-list", size);
+        let hits = hits(&screen);
+        let ui = &screen.ui;
+        let turn = |(width, height), strip| {
+            if strip {
+                assert!(set_strip(ui, info((width, height))));
+            } else {
+                set_screen(ui, info((width, height)), None);
+            }
+            render_capture(ui, width, height).unwrap();
+        };
+        let x = canvas / 4.0;
+        drag(&screen, &[(x, 500.0), (x, 399.0), (x, 399.0)]);
+        screen.tap(middle(row(canvas, 0)));
+        assert_eq!(hits.take(), [2], "{size:?}");
+        turn(SQUARE, false);
+        assert!(!ui.get_wide(), "{size:?}");
+        finger(ui, 16, &[(300.0, 149.0)]);
+        assert_eq!(hits.take(), [2], "{size:?}: square");
+        turn(size, true);
+        screen.tap(middle(row(canvas, 0)));
+        assert_eq!(hits.take(), [2], "{size:?}: strip again");
+    }
+}

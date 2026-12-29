@@ -379,9 +379,11 @@ from the volume owed to the music and not from that level: music at 40, a ring a
 gives 42. It is what the banner shows, what LMS gets, and what the app now keeps for the music. When
 that volume is not known, the notch counts from what LMS tells. Limits:
 
-- a volume that is no longer the one sent for the ring was chosen by someone, and stays. LMS may
-  still tell an older one for 2.5 s after an order: a choice made within that time is noticed
-  only after it;
+- a volume that is none of those sent for the ring was chosen by someone, and stays. Any of them
+  counts, not only the last: a notch turned just before the end may never leave, and LMS then stays
+  at an earlier one. Someone who chooses exactly one of them just after the ring is not told from
+  it. LMS may still tell an older volume for 2.5 s after an order: a choice made within that time is
+  noticed only after it;
 - music still playing 5 s after the end of the ring keeps the volume of the ring for good: a
   volume that changes by itself later would surprise more;
 - during a snooze a notch still counts from the level of the ring. The volume chosen then is lost

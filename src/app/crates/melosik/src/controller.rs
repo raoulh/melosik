@@ -587,7 +587,7 @@ where
                     KnobOf::ServerRing => knob.turn_ring(notches, alarm.volume_on_its_way()),
                     KnobOf::Ring => None,
                 };
-                // It knows the level of a ring, and turns one the server went silent on.
+                // The alarm knows the level of a ring, and turns one the server went silent on.
                 if level.is_none() && of != KnobOf::Music {
                     alarm.turns.add(notches.saturating_mul(KNOB_STEP));
                 }

@@ -25,7 +25,7 @@ use melosik_lms::client::Reply;
 use melosik_lms::discovery::DISCOVERY_PORT;
 use melosik_lms::{Client, RpcError, Transport};
 use melosik_net::{HyperTransport, LmsState, TrackError, run_cometd};
-use melosik_player::EngineCommand;
+use melosik_player::{EngineCommand, EngineStatus};
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
 use melosik_testkit::stamps::{self, Block, Stamped, StampedOffset, Window, stamped_offset};
@@ -3833,6 +3833,8 @@ struct OwnAlarm {
     handle: AlarmHandle,
     tell: TellAlarm,
     commands: std::sync::mpsc::Receiver<EngineCommand>,
+    /// Written by the test: no engine runs.
+    status: std::sync::Arc<EngineStatus>,
     server: watch::Sender<Option<Ipv4Addr>>,
     _tasks: JoinSet<()>,
     _data: TempDir,
@@ -3859,9 +3861,10 @@ impl OwnAlarm {
         let (engine, commands) = std::sync::mpsc::sync_channel(1024);
         let (tell, news) = server_news();
         let mut tasks = JoinSet::new();
+        let status = std::sync::Arc::<EngineStatus>::default();
         let link = AlarmLink {
             engine,
-            status: std::sync::Arc::default(),
+            status: status.clone(),
             server: connected,
             target: watch::channel(ServerTarget::default()).1,
             news,
@@ -3875,6 +3878,7 @@ impl OwnAlarm {
             handle,
             tell,
             commands,
+            status,
             server,
             _tasks: tasks,
             _data: data,
@@ -4216,7 +4220,9 @@ async fn an_alarm_stopped_with_the_server_away_stops_there_at_its_return() {
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn an_alarm_turned_with_the_knob_gives_the_music_its_volume_back() {
+    use melosik_alarm::KnobOf;
     use std::cell::RefCell;
+    use std::sync::atomic::Ordering::SeqCst;
 
     const MUSIC: u8 = 37;
     const ALARM: u8 = 60;
@@ -4266,10 +4272,16 @@ async fn an_alarm_turned_with_the_knob_gives_the_music_its_volume_back() {
         )
         .await;
 
+        own.status.stream_audible.store(true, SeqCst);
+        becomes(&mut alarm.knob, "knob of the ring", EVENT_TIMEOUT, |of| {
+            *of == KnobOf::ServerRing
+        })
+        .await;
         alarm.turns.add(i32::from(TURNED) - i32::from(ALARM));
         becomes(&mut told, "turned", EVENT_TIMEOUT, is(Ringing, TURNED)).await;
 
         alarm.inputs.send(AlarmInput::Stop).await.unwrap();
+        own.status.stream_audible.store(false, SeqCst);
         becomes(&mut told, "music again", EVENT_TIMEOUT, is(Idle, MUSIC)).await;
         // LMS looks at the volume once more, one second after the end.
         tokio::time::sleep(Duration::from_secs(4)).await;

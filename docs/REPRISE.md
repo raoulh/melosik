@@ -20,13 +20,14 @@ State as of 2026-12-29.
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on the battery module since 2026-12-27, its PoE module removed: a powered
   USB-C takes the only USB controller from the bridge.
-  It runs `0.2391.0` (main after `--metrics`, SQ-190) on slot A since 2026-12-29, confirmed; slot B
-  keeps `0.2085.0` as a way back. The human validated on the latter the menu of six tiles, the
-  brightness, the night, the search with TuneIn, the off view and the sound. Its first start wrote
-  the firmware of the bridge over USB, at the first try and in half a second. The turns and the
-  press of the knob reach the app, the volume follows late when the Wi-Fi is bad (SQ-198, SQ-199);
-  the light sensor does not answer yet. Two defects of the battery, for SQ-164: 90 %
-  shown right after a full charge, and the icon for eleven seconds at each start on mains.
+  It runs `0.2421.0` (main after the Wi-Fi fix, SQ-168) on slot B since 2026-12-29, confirmed;
+  slot A keeps `0.2391.0` as a way back. The human validated on `0.2085.0` the menu of six tiles,
+  the brightness, the night, the search with TuneIn, the off view and the sound. The first start
+  of an image writes the firmware of the bridge over USB, at the first try and in half a second.
+  The turns and the press of the knob reach the app; the volume follows late when the Wi-Fi is
+  bad, until an image has SQ-198 and SQ-199. The light sensor does not answer yet, its wires are
+  to be checked. Two defects of the battery, for SQ-164: 90 % shown right after a full charge, and
+  the icon for eleven seconds at each start on mains.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -313,6 +314,8 @@ State as of 2026-12-29.
   The board stays off Wi-Fi 6, whose frames silenced the network until a new join (SQ-168, D-63).
   A press of the knob plays or pauses, and a pause asked while the track loads holds (SQ-192).
   The board looks for a better access point when the signal is weak (SQ-199).
+  The five-minute group test runs again when the reference player starved on a loaded host, never
+  when Melosik did (SQ-201).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).

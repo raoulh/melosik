@@ -252,6 +252,7 @@ strip form is then cut at the bottom.
 
 The pages with a strip form: the Clock by day and at night, and the menu, which covers any page.
 The off view, its passage to the Clock and the ringing screen have none.
+The alarm editor, which is not a value of `Page`, has one too.
 
 **Giving a page its strip form**:
 
@@ -296,6 +297,23 @@ the room.
 
 **The menu**. Six tiles in one row, the page it covers highlighted. The words, the states and the
 order of the knob are those of the square.
+
+**The alarm editor**. `editor_strip.slint`, an element apart from the square and wide form: `app.slint`
+draws one or the other, and releases the held key when the shape changes, because the element that
+held it goes away without hearing the finger lift. The hours and the minutes in two columns at the
+left, everything else at the right; nothing scrolls. What the SPEC leaves open:
+
+- "AM"/"PM" keep one place under the colon, right after the hour, and the digits do not move between
+  12 h and 24 h;
+- when a banner shows, that of the editor or the low battery one, the three rows are 88 high and
+  closer, so that they end above it. With the low battery one the two down keys rise too, not the
+  digits. With both, the banner of the editor takes the place of the volume row, as in the square;
+- the day pills are 101 wide at 1120×400, where seven of 132 do not fit;
+- "Once" and "Delete alarm" exist only in this form. "Delete alarm" shows for an alarm that exists,
+  is dimmed when the deletion cannot be sent, asks the question of the alarms list, and a deletion
+  that succeeds closes the editor;
+- the source row has an icon: the editor receives no cover;
+- at night the editor keeps its day form.
 
 ## GPU-less rendering rules
 

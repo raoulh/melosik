@@ -25,8 +25,8 @@ use melosik_core::{
 use melosik_linux::file_output::{Monotonic, RealTime};
 use melosik_lms::client::Reply;
 use melosik_lms::discovery::DISCOVERY_PORT;
-use melosik_lms::{Client, RpcError, Transport};
-use melosik_net::{HyperTransport, LmsState, TrackError, run_cometd};
+use melosik_lms::{Client, RpcError, Transport, TransportError};
+use melosik_net::{Download, HyperTransport, LmsState, TrackError, run_cometd};
 use melosik_player::{EngineCommand, EngineStatus};
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
@@ -4085,6 +4085,161 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
                 "after {past} {back}"
             );
         }
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
+}
+
+/// The bench LMS behind a link that keeps each volume command for a while.
+struct SlowVolume(HyperTransport);
+
+impl SlowVolume {
+    const KEPT: Duration = Duration::from_secs(1);
+}
+
+impl Transport for SlowVolume {
+    async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError> {
+        let asked: Value = serde_json::from_slice(&body).unwrap();
+        if asked["params"][1][0] == "mixer" {
+            tokio::time::sleep(Self::KEPT).await;
+        }
+        self.0.post(path, body).await
+    }
+
+    async fn post_within(
+        &self,
+        path: &str,
+        body: Vec<u8>,
+        wait: Duration,
+    ) -> Result<Vec<u8>, TransportError> {
+        self.0.post_within(path, body, wait).await
+    }
+
+    async fn get(&self, path: &str, limit: usize) -> Result<Vec<u8>, TransportError> {
+        self.0.get(path, limit).await
+    }
+}
+
+impl Download for SlowVolume {
+    type Body = <HyperTransport as Download>::Body;
+
+    async fn download(&self, path: &str) -> Result<Self::Body, TransportError> {
+        self.0.download(path).await
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_notch_is_heard_before_lms_and_lms_answers_the_same_gain() {
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik::{identity::Stored, milestones::Milestones, player};
+    use melosik_core::{PlayerCommand, PlayerIdentity};
+    use melosik_player::lms_gain;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    let bench = bench();
+    let dir = tempfile::tempdir().unwrap();
+    let text = format!(
+        "version = 1\n[server]\nhost = {:?}\n[audio]\noutput = \"null\"\n\
+         [paths]\ndata_dir = {:?}\ncache_dir = {:?}\n",
+        bench.host(),
+        dir.path().join("data"),
+        dir.path().join("cache"),
+    );
+    let config = melosik_config::parse(&text, None, &melosik_config::Env::default()).unwrap();
+    let who = PlayerIdentity {
+        mac: Mac([0x02, 0x00, 0x00, 0x00, 0x29, 0x87]),
+        name: NAME.into(),
+    };
+    // No engine runs: the test reads the gains in its place, with room for all of them.
+    let (commands, to_engine) = std::sync::mpsc::sync_channel(1024);
+    let (_events, events) = tokio::sync::mpsc::channel(1);
+    let engine = player::EngineLink {
+        commands,
+        events,
+        status: Arc::new(EngineStatus::default()),
+    };
+    let gains = || -> Vec<[u32; 2]> {
+        let volume = |c| match c {
+            EngineCommand::Player(PlayerCommand::Volume(g)) => Some([g.left, g.right]),
+            _ => None,
+        };
+        to_engine.try_iter().filter_map(volume).collect()
+    };
+    let mut tasks = JoinSet::new();
+    let started = std::time::Instant::now();
+    let links = player::spawn_io(
+        &mut tasks,
+        &config,
+        &who,
+        Stored::default(),
+        engine,
+        on_bench(&bench),
+        Arc::new(Milestones::new(started, || None)),
+    );
+    let c = client(&bench, who.mac);
+    seen(&c).await;
+    request(&c, &["mixer", "volume", "60"]).await;
+    until(&c, "volume 60", EVENT_TIMEOUT, |np| np.volume == Some(60)).await;
+
+    let last = Rc::new(RefCell::new(None));
+    let (notches, turns) = tokio::sync::mpsc::channel(8);
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(dir.path().join("covers"), 8, melosik::art::readable),
+        post: {
+            let last = last.clone();
+            move |u: melosik_core::UiUpdate| {
+                if let melosik_core::UiUpdate::NowPlaying(np) = u {
+                    *last.borrow_mut() = Some(np);
+                }
+            }
+        },
+        turns,
+        commands: Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: None,
+        alarm: server_news().0,
+        standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::new(links.gain.clone()),
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            SlowVolume(HyperTransport::new(&s.host, s.port, RPC_TIMEOUT)),
+            SlowVolume(HyperTransport::new(&s.host, s.port, hold)),
+        )
+    };
+    let (_joined_tx, joined) = tokio::sync::watch::channel(None);
+    let controller = follow(on_bench(&bench), joined, 0, connect, who.mac, screen);
+    let script = async {
+        shown(&last, "volume 60", EVENT_TIMEOUT, |np| {
+            np.volume == Some(60)
+        })
+        .await;
+        // The gains of LMS that follow its volume are in.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        gains();
+
+        notches.send(1).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(gains(), [[lms_gain(62); 2]], "heard within 100 ms");
+        assert_eq!(c.now_playing().await.unwrap().volume, Some(60));
+
+        until(&c, "volume 62", EVENT_TIMEOUT, |np| np.volume == Some(62)).await;
+        // LMS sends the gain of a volume command twice.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let answers = gains();
+        assert!(!answers.is_empty(), "no gain from LMS");
+        assert!(
+            answers.iter().all(|g| *g == [lms_gain(62); 2]),
+            "{answers:?}"
+        );
     };
     tokio::select! {
         () = controller => panic!("the controller ended"),

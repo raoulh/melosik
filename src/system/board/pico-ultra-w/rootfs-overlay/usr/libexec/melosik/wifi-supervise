@@ -17,10 +17,12 @@ WEAK=-62
 # access point.
 SCAN=30
 SCAN_LATER=60
-# Seconds from a lost link to the next scan: doubled after each use, up to the bound. A link that
-# stays good for as long as the bound starts over.
-HOLD=60
+# Seconds to the next scan after a lost link, or a move that follows another within the bound:
+# doubled after each use, up to the bound. It starts over on a link that stays good for as long as
+# the bound, and after an hour without use: a link that is always weak never gets that good.
+HOLD=30
 HOLD_MAX=600
+HOLD_OLD=3600
 ANSWER=$ROOT/run/wifi-probe.$IF
 # Left by wifi-dhcp when the link is lost.
 LEFT=$ROOT/run/wifi-left.$IF
@@ -107,9 +109,15 @@ probe() {
 		# The link to the previous network was left on purpose.
 		rm -f "$LEFT"
 		hold=$HOLD
+		moved=
+		soon=
 		next_scan=0
 	elif [ -n "$ap" ] && [ "$bssid" != "$ap" ]; then
 		log "moved to another access point"
+		uptime_now
+		# Already counted if the lost link was seen first, the board still shown where it was.
+		[ -z "$moved" ] || [ -n "$held" ] || [ $((now - moved)) -ge $HOLD_MAX ] || soon=1
+		moved=$now
 	fi
 	if [ "$bssid" != "$ap" ]; then
 		# The failures were those of the previous one, and the DHCP renewal comes before a scan.
@@ -175,26 +183,29 @@ probe() {
 	[ $pause -le $PAUSE_MAX ] || pause=$PAUSE_MAX
 	next=$((now + pause))
 	scan_in_a_while
-	# This may lose the link: what was read no longer holds, and the access point is not at fault.
-	own=1
+	# This may lose the link, told a little later: what was read no longer holds, and the access
+	# point is not at fault.
+	own=$((now + SCAN))
 	state=
 	ask timeout 3 wpa_cli -i "$IF" reassociate
 }
 
 # wpa_supplicant ignores for longer and longer an access point that refuses the board, but
 # forgets the refusals of one that accepts it: dropped soon after, the board would go back at each
-# scan. So a lost link delays the next search, twice as long each time.
-dropped() {
-	if [ ! -e "$LEFT" ]; then
-		own=
-		return
-	fi
-	rm -f "$LEFT"
-	if [ -n "$own" ]; then
-		own=
-		return
-	fi
+# scan. So a lost link delays the next search, twice as long each time. So does a move soon after
+# another: two weak access points would take turns, each scan and each move taking its share of
+# the radio. A move that lost the link counts once.
+hold_off() {
 	uptime_now
+	held=$soon
+	soon=
+	if [ -e "$LEFT" ]; then
+		rm -f "$LEFT"
+		[ "$now" -lt "$own" ] || held=1
+	fi
+	[ -n "$held" ] || return
+	[ $((now - held_at)) -lt $HOLD_OLD ] || hold=$HOLD
+	held_at=$now
 	good=
 	scans=0
 	next_scan=$((now + hold))
@@ -205,7 +216,10 @@ dropped() {
 # A scan takes the radio away from the link, so none is asked on a good one. The scan is enough:
 # wpa_supplicant moves by itself if it shows a better access point.
 seek() {
-	ask timeout 3 wpa_cli -i "$IF" signal_poll || return
+	if ! ask timeout 3 wpa_cli -i "$IF" signal_poll; then
+		weak=0
+		return
+	fi
 	signal=
 	while IFS= read -r line; do
 		case $line in
@@ -215,10 +229,11 @@ seek() {
 	uptime_now
 	if [ -z "$signal" ] || [ "$signal" -ge $WEAK ]; then
 		weak=0
-		scans=0
 		[ -n "$signal" ] || return
 		[ -n "$good" ] || good=$now
-		[ $((now - good)) -lt $HOLD_MAX ] || hold=$HOLD
+		[ $((now - good)) -ge $HOLD_MAX ] || return
+		hold=$HOLD
+		scans=0
 		return
 	fi
 	weak=$((weak + 1))
@@ -251,8 +266,12 @@ weak=0
 scans=0
 next_scan=0
 hold=$HOLD
+held=
+held_at=0
 good=
-own=
+own=0
+moved=
+soon=
 forget
 while [ -z "$stopping" ]; do
 	sleep $TICK &
@@ -294,7 +313,7 @@ while [ -z "$stopping" ]; do
 		skip=1
 		probe
 		if settled; then
-			dropped
+			hold_off
 			seek
 		fi
 	fi

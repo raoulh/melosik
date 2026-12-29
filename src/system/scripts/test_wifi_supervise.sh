@@ -105,11 +105,14 @@ if [ "$1" != -r ]; then
 			[ ! -e "$T/drops" ] || : >"$T/run/wifi-left.wlan0"
 			grep -c silent "$T/probes" >>"$T/asks"
 			;;
-		# `signal-once` is read a single time, before `signal`.
+		# Each line of `readings` answers once, before `signal`.
 		signal_poll)
-			if [ -e "$T/signal-once" ]; then
-				cat "$T/signal-once"
-				rm "$T/signal-once"
+			[ ! -e "$T/dropped" ] || mv "$T/dropped" "$T/status"
+			if [ -s "$T/readings" ]; then
+				line=$(sed 1q "$T/readings")
+				sed -i 1d "$T/readings"
+				[ "$line" != fails ] || exit 1
+				echo "$line"
 			else
 				cat "$T/signal"
 			fi
@@ -206,6 +209,11 @@ if [ -e "$T/arping-hangs" ]; then
 	: >"$T/all/$$"
 	echo hang >>"$T/probes"
 	exec "$T/names/arping" 60
+fi
+# The link is lost during the probe, and the board is elsewhere at the next one.
+if [ -e "$T/drop" ]; then
+	: >"$T/run/wifi-left.wlan0"
+	mv "$T/drop" "$T/dropped"
 fi
 left=$(cat "$T/failing" 2>/dev/null || echo 0)
 if [ -e "$T/silent" ] || [ "$left" -gt 0 ]; then
@@ -353,8 +361,10 @@ other=$!
 : >"$t/all/$other"
 for p in $running; do echo "$other" >"$t/run/$p.pid"; done
 : >"$t/run/wifi-probe.wlan0"
+: >"$t/run/wifi-left.wlan0"
 wifi stop
 [ ! -e "$t/run/wifi-probe.wlan0" ] || fail "answer of a dead supervisor left"
+[ ! -e "$t/run/wifi-left.wlan0" ] || fail "lost link of a dead supervisor left"
 ! dead "$other" || fail "stop killed another program"
 for p in $running; do [ ! -e "$t/run/$p.pid" ] || fail "$p.pid of another program left"; done
 echo "$other" >"$t/run/melosik-wifi.pid"
@@ -715,9 +725,13 @@ for s in FAIL RSSI=-9999 RSSI=0 RSSI= UNKNOWN; do
 done
 signal -50
 rounds 1
-put signal-once RSSI=-75
+put readings RSSI=-75
 rounds 4
 scans 0 "a single weak reading"
+put readings "$(printf 'RSSI=-75\nfails\nRSSI=-75')"
+rounds 5
+[ ! -s "$t/readings" ] || fail "signal not read"
+scans 0 "two weak readings with a failed one in between"
 
 # Joined again after another network, so that the delays start here.
 put status "$(on_ap $other Elsewhere)"
@@ -738,9 +752,10 @@ signal -50
 rounds 2
 signal -70
 scan_at 10330 8
+scan_at 10390 9
 
 on_ap $near >"$t/better"
-at_uptime 10360
+at_uptime 10450
 await at_least log 'moved to another access point' 1 || fail "no move to the better access point"
 signal -50
 rounds 1
@@ -750,70 +765,144 @@ rounds 5
 scans "$n" "after the move"
 asked 14 "a move with the gateway answering"
 
-# Dropped by the near one, the board is on the far one again: each time, the next search comes
-# later. An access point missing from a scan is looked for again soon.
+# $1: uptime. $2: access point, joined with nothing told lost, or after a lost link with $3.
+turn() {
+	at_uptime "$1"
+	rounds 3
+	: >"$t/scans"
+	[ -z "${3:-}" ] || : >"$t/run/wifi-left.wlan0"
+	put status "$(on_ap "$2")"
+	rounds 3
+	[ ! -e "$t/run/wifi-left.wlan0" ] || fail "a lost link is not seen at $1 s"
+}
+# The link is lost between two looks, and comes back on the same access point.
 lose() {
 	at_uptime "$1"
-	put status "$(on_ap $near)"
-	signal -50
-	rounds 2
-	: >"$t/run/wifi-left.wlan0"
-	put status "$(on_ap $far)"
-	signal -67
-	: >"$t/scans"
-	await test ! -e "$t/run/wifi-left.wlan0" || fail "a lost link is not seen"
 	rounds 3
+	: >"$t/scans"
+	: >"$t/run/wifi-left.wlan0"
+	rounds 3
+	[ ! -e "$t/run/wifi-left.wlan0" ] || fail "a lost link is not seen at $1 s"
 }
-lose 21000
-scan_at 21060 1
-scan_at 21090 2
-scan_at 21120 3
-lose 22000
-scan_at 22120 1
-scan_at 22150 2
-# Dropped between two looks: only the lost link shows.
-at_uptime 22160
-: >"$t/run/wifi-left.wlan0"
-await test ! -e "$t/run/wifi-left.wlan0" || fail "a drop between two looks is not seen"
+
+# Two weak access points that take turns: each move soon after another delays the search more.
+signal -67
+turn 21000 $far
+scan_at 21030 1
+turn 21040 $near
+scan_at 21070 1
+turn 21080 $far
+scan_at 21140 1
+# A move that also lost the link counts once.
+turn 21150 $near lost
+scan_at 21270 1
+# Even when the lost link is seen first.
+at_uptime 21300
+rounds 3
 : >"$t/scans"
-scan_at 22400 1
-lose 23000
-scan_at 23480 1
-lose 24000
-scan_at 24600 1
-lose 25000
-scan_at 25600 1
-# A good link shorter than that changes nothing.
-put status "$(on_ap $near)"
-signal -50
-rounds 2
-at_uptime 26190
-rounds 3
-lose 26199
-scan_at 26799 1
+put drop "$(on_ap $far)"
+rounds 4
+grep -q $far "$t/status" || fail "no move after a lost link"
+scan_at 21540 1
+turn 21600 $near
+scan_at 22080 1
+turn 22100 $far
+scan_at 22700 1
+# Ten minutes after the previous one, a move delays nothing more.
+turn 22700 $near
+scan_at 22730 1
+turn 23299 $far
+scan_at 23899 1
+
 # A link that stays good for ten minutes starts over.
-put status "$(on_ap $near)"
 signal -50
-rounds 2
-at_uptime 27500
+at_uptime 24000
 rounds 3
-lose 27600
-scan_at 27660 1
+at_uptime 24600
+rounds 3
+signal -67
+rounds 3
+# Lost links: an access point missing from the first scan is looked for again soon.
+lose 24700
+scan_at 24730 1
+scan_at 24760 2
+lose 24800
+scan_at 24860 1
+scan_at 24890 2
+lose 24900
+scan_at 25020 1
+lose 25100
+scan_at 25340 1
+lose 25400
+scan_at 25880 1
+lose 26000
+scan_at 26600 1
+lose 26700
+scan_at 27300 1
+# A good link shorter than ten minutes changes nothing.
+at_uptime 27310
+signal -50
+rounds 3
+at_uptime 27909
+rounds 3
+signal -67
+# The signal is read before the uptime: a good one must not be counted at the next second.
+rounds 1
+lose 27910
+scan_at 28510 1
+# An hour without a lost link starts over, on a weak link too.
+lose 31509
+scan_at 32109 1
+lose 35109
+scan_at 35139 1
+
 # Another network too, and leaving the previous one is not a lost link.
-at_uptime 28000
+at_uptime 36000
+signal -50
+rounds 3
 : >"$t/run/wifi-left.wlan0"
 put status "$(on_ap $other Elsewhere)"
-rounds 2
-: >"$t/scans"
-scan_at 28030 1
-signal -50
-rounds 2
-at_uptime 28100
-: >"$t/run/wifi-left.wlan0"
-await test ! -e "$t/run/wifi-left.wlan0" || fail "a link lost on another network is not seen"
+rounds 3
 signal -67
 : >"$t/scans"
-scan_at 28160 1
+scan_at 36030 1
+# A signal that comes and goes around the limit ends at one scan a minute.
+k=1
+for at in 36060 36090 36120 36150 36210 36270; do
+	k=$((k + 1))
+	signal -50
+	rounds 2
+	put signal FAIL
+	rounds 2
+	signal -67
+	scan_at $at $k
+done
+signal -50
+at_uptime 36300
+rounds 3
+at_uptime 36900
+rounds 3
+signal -67
+await at_least scans . 8 || fail "no scan after a good link"
+scan_at 36930 9
+at_uptime 37100
+rounds 3
+: >"$t/scans"
+: >"$t/run/wifi-left.wlan0"
+rounds 3
+[ ! -e "$t/run/wifi-left.wlan0" ] || fail "a link lost on another network is not seen"
+scan_at 37130 1
+
+# The near one accepts the board, then drops it: going there and coming back both count.
+at_uptime 38000
+put status "$(on_ap $far)"
+rounds 3
+turn 38100 $near
+turn 38130 $far lost
+scan_at 38160 1
+turn 38170 $near
+turn 38200 $far lost
+scan_at 38320 1
 
 # Failures of the gateway before a move are not those of the access point joined.
 for n in 2 3; do
@@ -834,11 +923,11 @@ done
 # No scan while the network is being joined again.
 put status "$(on_ap $far)"
 rounds 1
-at_uptime 30000
+at_uptime 40000
 signal -70
 rounds 4
 n=$(count scans .)
-at_uptime 30029
+at_uptime 40029
 : >"$t/asks"
 : >"$t/drops"
 : >"$t/silent"
@@ -846,7 +935,13 @@ await at_least asks . 1 || fail "no attempt on a weak link"
 rm "$t/silent" "$t/drops"
 # The link lost by the attempt itself does not delay the search.
 await test ! -e "$t/run/wifi-left.wlan0" || fail "a link lost by an attempt is not seen"
-scan_at 30059 $((n + 1))
+# Nor when it is told late.
+at_uptime 40050
+: >"$t/run/wifi-left.wlan0"
+await test ! -e "$t/run/wifi-left.wlan0" || fail "a link lost late by an attempt is not seen"
+scan_at 40059 $((n + 1))
+lose 40060
+scan_at 40660 1
 
 [ "$(count log '02:00:00')$(count log Home)" = 00 ] || fail "an address or a name in the log"
 cmp -s "$t/data/etc/wpa_supplicant.conf" "$t/saved" || fail "the saved networks were changed"

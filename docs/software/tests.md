@@ -263,19 +263,21 @@ long run when no quiet window comes, a start offset measured on late windows or 
 restart of the reference's schedule, and a group that does not settle, either while windows late
 by more than 1 ms account for the missing clicks and LMS has not moved the group for the settle
 time (in that count, a window broken by a schedule restart, or a click not finished, is not
-late), or while a stalled reference kept it moving ([Group offset](#group-offset)). The long
-run's "never quiet" also counts LMS moves, so a real oscillation goes through the two reruns
-before it turns red. `bin/test lms_bench` and `lms_long` run every test binary
-(`--no-fail-fast`), then run such a test again, alone, by its exact name, with the same
-environment and `--test-threads=1`: at most 2 more times, and none starting 1500 s after the
-first try. A rerun is only made when every test binary of the run printed its result: a binary
-that never ran or died without a result keeps the run red. The tests that failed are read in the
-`failures:` list that ends the run of a binary, the same with and without `--nocapture`; a list
-that names fewer tests than the result counts keeps the run red. Each retry prints `RETRY <test>: try
-n of 2 after: <reason>` in the step log and a `summary:` line that `bin/verify` copies to
-summary.md. A failure without the marker, or a retry that fails without it, ends red at once; a
-test still loaded after two retries ends red. The thresholds (6 ms, 1 ms, the settle time, the
-quiet minute) are the same on every try.
+late), or while a stalled reference kept it moving ([Group offset](#group-offset)). An offset beyond
+its bound in a minute of the long run is one of them only when three things hold: Melosik is ahead;
+since the last minute kept, the restarts of the reference add up to at least that offset; and those
+of Melosik add up to less than 6 ms. The long run's "never quiet" also counts LMS moves, so a real
+oscillation goes through the two reruns before it turns red. `bin/test lms_bench` and `lms_long` run
+every test binary (`--no-fail-fast`), then run such a test again, alone, by its exact name, with the
+same environment and `--test-threads=1`: at most 2 more times, and none starting 1500 s after the
+first try. A rerun is only made when every test binary of the run printed its result: a binary that
+never ran or died without a result keeps the run red. The tests that failed are read in the
+`failures:` list that ends the run of a binary, the same with and without `--nocapture`; a list that
+names fewer tests than the result counts keeps the run red. Each retry prints `RETRY <test>: try n
+of 2 after: <reason>` in the step log and a `summary:` line that `bin/verify` copies to summary.md.
+A failure without the marker, or a retry that fails without it, ends red at once; a test still
+loaded after two retries ends red. The thresholds (6 ms, 1 ms, the settle time, the quiet minute)
+are the same on every try.
 
 The lead is one page in steady state. After a short pass (the silence of a timed start, a
 pause, a skip, the end of a track) squeezelite holds less than a page in the pipe for about

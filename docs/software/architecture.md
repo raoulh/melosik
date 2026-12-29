@@ -537,16 +537,16 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   - Every doubt asks for the healthy level: no version file, a version that cannot be read, a
     record that is absent, damaged, too long or of a newer format. A record that cannot be
     written gives a `WARN`; the confirmation stands.
-  - What remains: a new version installed while the sound card is missing is not confirmed.
-    The board falls back after three tries and does not install it again
-    ([system.md](system.md#confirmation-and-fallback)).
-- Stability: the criteria of the level asked for must be met within 30 s of the process start (an `Instant`
-  taken first thing in `main`), then hold until `max(60 s, 2 x system.watchdog_s)` after that
-  start: the UI and alarm counters keep advancing, the audio output stays open. A criterion
-  that drops gives a `WARN` naming it and no confirmation. A counter is stalled when it has
-  not moved for `max(5 s, system.watchdog_s)`: what the watchdog would kill for, so the hold
-  never refuses a slot the watchdog accepts. The audio criterion is the
-  sticky `audio_open` milestone: a later loss of the device is not seen.
+  - What remains: a new version installed while the sound card is missing or the configured
+    screen does not open is not confirmed. The board falls back after three tries and does not
+    install it again ([system.md](system.md#confirmation-and-fallback)).
+- Stability: the criteria of the level asked for must be met within 30 s of the process start
+  (an `Instant` taken first thing in `main`), then hold until `max(60 s, 2 x system.watchdog_s)`
+  after that start: the UI and alarm counters keep advancing, and at the healthy level the audio
+  output stays open. A criterion that drops gives a `WARN` naming it and no confirmation. A
+  counter is stalled when it has not moved for `max(5 s, system.watchdog_s)`: what the watchdog
+  would kill for, so the hold never refuses a slot the watchdog accepts. The audio criterion is
+  the sticky `audio_open` milestone: a later loss of the device is not seen.
 - It then runs `system.healthy_command` (on the board: `rauc status mark-good`): no shell,
   stdin closed, stdout and stderr piped and logged on failure, at most 30 s per attempt, up to
   3 attempts 10 s apart (rauc or D-Bus may not be ready at boot), then a `WARN`. Without this

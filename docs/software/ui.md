@@ -253,6 +253,8 @@ strip form is then cut at the bottom.
 The pages with a strip form: the Clock by day and at night, and the menu, which covers any page.
 The off view, its passage to the Clock and the ringing screen have none.
 
+The keyboard has one too, over any page with a field.
+
 **Giving a page its strip form**:
 
 1. in the `.slint` file of the page, draw it when `Theme.strip`. Take the shared places from `Form`
@@ -296,6 +298,18 @@ the room.
 
 **The menu**. Six tiles in one row, the page it covers highlighted. The words, the states and the
 order of the knob are those of the square.
+
+**The keyboard**. The field and the primary key in the header, four rows of keys, then the last
+searches. The places of the keys are the `strip` of each `KeySpot` in `keyboard/keys.rs`, in the
+twenty half columns of the wide form. What the SPEC leaves open:
+
+- the primary key keeps its place in the header for every use and every page of keys, the numeric
+  pad included; the space takes the end of the last row, and Delete is two rows high on the pad;
+- the error stands at the left under the keys, on one line, in the place of the last searches. While
+  the text is being sent only the primary key changes, as in the square;
+- the last searches are the words alone, without their day. The name of a player has no note;
+- the popup of a key of the first two rows starts under the header, over its own key;
+- no banner is shown while the keyboard is open, as on every other screen.
 
 ## GPU-less rendering rules
 

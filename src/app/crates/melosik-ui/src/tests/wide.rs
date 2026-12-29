@@ -917,6 +917,12 @@ fn the_window_changes_shape_and_back() {
         "opened-playlist-grid",
         "opened-folder",
         "alarms-six",
+        "alarm-edit",
+        "tile-menu",
+        "album-menu",
+        "name",
+        "search",
+        "search-keyboard",
         "menu",
         "clock-snooze",
         "off-day",
@@ -937,6 +943,9 @@ fn the_window_changes_shape_and_back() {
             let mut head = ui.get_browse_head();
             head.has_cover = false;
             ui.set_browse_head(head);
+            let mut sheet = ui.get_sheet();
+            sheet.has_cover = false;
+            ui.set_sheet(sheet);
             let rows = ui.get_queue_rows();
             for (i, row) in rows.iter().enumerate() {
                 rows.set_row_data(
@@ -960,7 +969,8 @@ fn the_window_changes_shape_and_back() {
             render_capture(ui, w, h).unwrap().pixels
         };
         let turned = offscreen_window().unwrap();
-        show_scene(&turned, &scene_named(name), 720, 720).unwrap();
+        let scene = scene_named(name);
+        show_scene(&turned, &scene, 720, 720).unwrap();
         // All of them before the next window, which takes the place of this one in the captures.
         let shown = shapes.map(|((w, h), layout)| {
             let screen = ScreenInfo {
@@ -971,6 +981,12 @@ fn the_window_changes_shape_and_back() {
             let (chosen, _) = set_screen(&turned, screen, None);
             assert_eq!(chosen, layout, "{name} {w}x{h}");
             assert_eq!(turned.get_wide(), layout == Layout::Wide);
+            // The lines of the field are cut to its width by the loop of the app.
+            if let Some(keyboard) = &scene.keyboard {
+                keyboard.apply(&turned, scene.model.lang());
+            } else if turned.get_keyboard().open {
+                keyboard_screen::show(&turned, &scene.model, scene.at);
+            }
             plain(&turned, (w, h))
         });
         for (((w, h), _), shown) in shapes.into_iter().zip(shown) {

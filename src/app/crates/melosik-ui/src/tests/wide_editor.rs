@@ -369,6 +369,43 @@ fn a_key_held_when_an_alarm_rings_stops_there() {
     assert!(went_on.is_empty(), "{went_on:#?}");
 }
 
+/// The finger still down lifts over the snooze key, which it did not press.
+#[test]
+fn an_alarm_that_rings_under_a_held_arrow_takes_all_the_next_touches() {
+    for size in WIDE {
+        let screen = Screen::named("alarm-edit", size);
+        let key = at(&screen, HOUR_UP);
+        press(&screen.ui, key);
+        held_for(700);
+        told(&screen, "alarm-edit", &rings());
+        screen.sink.sent.take();
+        let before = state(&screen);
+        held_for(2000);
+        release(&screen.ui, key);
+        held_for(1000);
+        assert_eq!(state(&screen), before, "{size:?}: held");
+        let ring = screen.rest();
+        for (left, top, _) in ARROWS {
+            screen.tap((left + 100.0, top + 44.0));
+            let stop = top > 400.0;
+            let command = RING_KEYS[usize::from(stop)].2.clone();
+            assert_eq!(screen.sink.sent.take(), [command], "{size:?} {left},{top}");
+            assert_eq!(state(&screen), before, "{size:?} {left},{top}");
+        }
+        for point in [BACK, ok(&screen), pill(&screen, 3), (800.0, 472.0)] {
+            screen.tap(point);
+            assert_eq!(state(&screen), before, "{size:?} {point:?}");
+        }
+        assert!(screen.rest() == ring, "{size:?}");
+
+        told(&screen, "alarm-edit", &UiUpdate::AlarmRinging(None));
+        held_for(1000);
+        assert_eq!(minutes(&screen), before.1, "{size:?}: over");
+        screen.tap(HOUR_UP);
+        assert_eq!(minutes(&screen), before.1 + 60, "{size:?}: over");
+    }
+}
+
 #[test]
 fn the_wide_editor_gives_the_list_back_at_the_same_row() {
     for size in WIDE {

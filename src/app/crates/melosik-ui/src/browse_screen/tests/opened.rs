@@ -332,6 +332,9 @@ fn a_list_not_read_has_no_header_and_an_empty_one_only_its_name() {
 fn the_error_of_an_opened_list_stands_alone_in_the_square() {
     for (width, height) in SIZES {
         let screen = Sized::new(width, height);
+        if screen.rig.ui.get_wide() {
+            continue;
+        }
         let asked = screen.rig.opening(row(OpenedKind::Album, true));
         let failure = Err(LmsFailure::Failed("no".into()));
         screen.rig.reply(&asked, failure);
@@ -397,6 +400,36 @@ fn the_column_of_a_wide_page_stays_when_the_list_cannot_be_read() {
             let again = screen.draw();
             assert!(around(&again) == around(&loading), "{what}: read again");
             assert!(keys(&again) == keys(&loading), "{what}: read again");
+        }
+    }
+}
+
+/// The column comes and goes with the wide form, the error stays.
+#[test]
+fn a_list_that_cannot_be_read_follows_the_shape_of_the_window() {
+    const SQUARE: (u32, u32) = (720, 720);
+    let failed = |size: (u32, u32), kind| {
+        let screen = Sized::new(size.0, size.1);
+        let asked = screen.rig.opening(row(kind, true));
+        let failure = Err(LmsFailure::Failed("no".into()));
+        screen.rig.reply(&asked, failure);
+        screen.draw();
+        screen
+    };
+    for wide in crate::scenes::WIDE_SIZES {
+        for kind in [OpenedKind::Album, OpenedKind::Playlist, OpenedKind::Folder] {
+            for turns in [[SQUARE, wide], [wide, SQUARE]] {
+                let mut screen = failed(turns[1], kind);
+                let shown = turns.map(|size| {
+                    screen.resize(size);
+                    screen.draw().pixels
+                });
+                assert_eq!(screen.rig.data().state, BrowseState::Error);
+                for (size, shown) in turns.into_iter().zip(shown) {
+                    let fresh = failed(size, kind).draw().pixels;
+                    assert!(shown == fresh, "{turns:?} {kind:?}: {size:?}");
+                }
+            }
         }
     }
 }

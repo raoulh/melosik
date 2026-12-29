@@ -266,6 +266,14 @@ fn nothing_of_a_wide_page_answers_under_a_sheet() {
         points().for_each(|at| screen.tap(at));
         assert_eq!(told.take(), [], "{size:?} {name}: open");
         for at in points() {
+            screen.ui.set_sheet_open(false);
+            screen.rest();
+            screen.ui.set_sheet_open(true);
+            screen.later(Duration::from_millis(30));
+            screen.tap(at);
+            assert_eq!(told.take(), [], "{size:?} {name} {at:?}: on its way up");
+        }
+        for at in points() {
             screen.ui.set_sheet_open(true);
             screen.rest();
             screen.ui.set_sheet_open(false);

@@ -296,11 +296,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the board (task file check 7);
   - the held-row test across back does not assert the window length before back; `scrolled`
     still clones the failure text while the level is in error;
-  - CI: `lms_player::a_crossfade_overlaps_the_tracks_like_the_reference` (gain error 0.91,
-    221,455 frames for 220,500) and `two_grouped_references_read_in_sync_on_their_stamps`
-    (two references only) each failed without a "host too loaded" verdict: an underrun during
-    the overlap, or load not detected? The second one failed again on 2026-12-22 (run
-    51063907255, a branch without code): four clicks 3.11 ms apart for a budget of 3.03 ms;
+  - CI: `two_grouped_references_read_in_sync_on_their_stamps` (two references only) failed without
+    a "host too loaded" verdict, again on 2026-12-22 (run 51063907255, a branch without code): four
+    clicks 3.11 ms apart for a budget of 3.03 ms;
   - CI: `lms_long` failed on 2026-12-22 (run 51185528801) with the host too loaded: the
     reference squeezelite restarted its schedule 33 to 58 times per minute, 4 of 8 minutes
     were never quiet, Melosik never moved.
@@ -1181,9 +1179,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Light sensor: a slot 2.95 mm high for the next print of the body waits for the human's choice.
 - Wired link and kept logs, left out of SQ-173: `resolv.conf` is written by the `default.script` of
   Buildroot in place and without a lock, by two DHCP clients; a DHCP client that ends by itself
-  waits for the next plug; `bin/README.md:72` does not list the two new tests;
-  `test_supervise.sh:111-121` may miss a subshell that ends before its environment is read (rare
-  random red). To see on the board: `deconfig` leaves `eth0` up.
+  waits for the next plug; `bin/README.md:72` does not list the two new tests. To see on the board:
+  `deconfig` leaves `eth0` up.
 - Time and date formats, left out of SQ-150: in a header of two lines the bottom of the "g" of
   "Régler la date et l'heure" is cut (already so before); in English at 720 "Tomorrow 7:00 AM" takes
   two lines in the Alarms tile of the menu; on the Night page "10:00 PM" keeps 5 px on each side.

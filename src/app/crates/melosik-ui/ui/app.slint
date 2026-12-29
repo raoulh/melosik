@@ -65,7 +65,8 @@ export component AppWindow inherits Window {
     in property <length> side: min(self.width, self.height);
     // The wide layout: the viewport is the whole window.
     in property <bool> wide;
-    out property <length> view-w: root.wide ? root.width : root.side;
+    property <bool> full: root.wide || Theme.strip;
+    out property <length> view-w: root.full ? root.width : root.side;
     // From the left of the viewport to the square.
     property <length> pad: (root.view-w - root.side) / 2;
     // Set by the app's navigator, which the navigation callbacks below drive.
@@ -205,8 +206,11 @@ export component AppWindow inherits Window {
     // What shows for a moment over the wide Now playing covers the keys of its column, never the
     // cover. What lasts, the network and the battery, takes the whole width.
     property <bool> by-cover: playing-page.wide && root.page == Page.now-playing && !root.menu-open;
-    property <length> notice-x: root.by-cover ? Theme.pl-wide-x : root.pad + Theme.gap;
-    property <length> notice-w: root.by-cover ? playing-page.side-w : root.side - 2 * Theme.gap;
+    // On a strip it stands at the right, clear of the bottom edge.
+    property <length> notice-x: root.by-cover ? Theme.pl-wide-x
+        : Theme.strip ? root.view-w - Theme.gap - Theme.ovl-w : root.pad + Theme.gap;
+    property <length> notice-w: root.by-cover ? playing-page.side-w
+        : Theme.strip ? Theme.ovl-w : root.side - 2 * Theme.gap;
     // The off view turns into the Clock, or back: `power-at` goes from 0 to 1 at an even pace.
     // It stands for the time, so that a late frame skips what it missed.
     out property <PowerWay> power-way;
@@ -740,10 +744,16 @@ export component AppWindow inherits Window {
             || page == Page.night-theme || page == Page.night-preview
             || page == Page.alarm-volume
     }
+    // The pages that have a strip form. Another one is drawn in the square, cut: its height is
+    // 720 units and a strip has 594.
+    public pure function has-strip(page: Page) -> bool {
+        page == Page.clock
+    }
     // How many bars of the waveform would start in its width.
     out property <float> wave-pitches: playing-page.bar-w / Theme.pl-wave-pitch;
     pure function w-of(page: Page) -> length {
-        root.wide && root.has-wide(page) ? root.view-w : root.side
+        (root.wide && root.has-wide(page)) || (Theme.strip && root.has-strip(page))
+            ? root.view-w : root.side
     }
     pure function x-of(page: Page) -> length {
         root.place(page != root.page) + (root.view-w - root.w-of(page)) / 2
@@ -781,7 +791,7 @@ export component AppWindow inherits Window {
         height: root.side;
         clip: true;
         // Behind the pages while they slide. The night view is black.
-        background: !root.wide ? transparent : root.asleep ? Theme.bands : Theme.base;
+        background: !root.full ? transparent : root.asleep ? Theme.bands : Theme.base;
 
         // Hidden at night: what changes on the pages, a track or its time, redraws nothing.
         ActivityArea {
@@ -1388,6 +1398,7 @@ export component AppWindow inherits Window {
             }
             if root.menu-open || root.menu-left || root.menu-shade > 0: MenuScreen {
                 x: root.place(root.menu-left);
+                page: root.page;
                 opacity: root.menu-left ? 1 : root.menu-shade;
                 width: root.view-w;
                 height: root.side;
@@ -1528,7 +1539,7 @@ export component AppWindow inherits Window {
     if root.volume-shown: VolumeBanner {
         x: (root.width - self.width) / 2;
         y: (root.height - root.side) / 2 + Theme.vol-y;
-        wide: root.wide;
+        wide: root.full;
         volume: root.now.volume;
         label: root.now.volume-text;
         figure: root.night-colors ? NightColors.of(root.shown-tint) : Theme.fg;

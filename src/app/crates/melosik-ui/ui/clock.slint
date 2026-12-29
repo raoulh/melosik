@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import { BatteryCorner, BatteryLine, BatteryMark, BatteryNote } from "battery.slint";
@@ -11,10 +12,15 @@ export enum PlayCard { track, nothing, warn }
 export struct ClockData {
     time: WrittenTime,
     date: string,
+    // The name of the player, which only a strip has the room to show.
+    player: string,
     alarm-key: string,
     has-alarm: bool,
     alarm-time: WrittenTime,
     alarm-label: string,
+    // The two halves of the label, apart on the higher card of a strip.
+    alarm-day: string,
+    alarm-source: string,
     no-alarm: string,
     play-key: string,
     banner: bool,
@@ -22,6 +28,8 @@ export struct ClockData {
     banner-sub: string,
     // Whether the banner leads to the list of networks.
     banner-opens: bool,
+    // The banner of a low battery: on a strip it lies against the bottom edge.
+    banner-low: bool,
     // No server was found: the banner and two rows take the place of the cards.
     no-server: bool,
     search: string,
@@ -45,16 +53,39 @@ export struct ClockData {
 export struct PlayData {
     card: PlayCard,
     text: string,
+    title: string,
+    artist: string,
+}
+
+component CardLine inherits Text {
+    x: Theme.gap;
+    width: Theme.cs-w;
+    height: Theme.lh-artist;
+    color: Theme.fg;
+    font-size: Theme.fs-artist;
+    font-weight: 300;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component CardNote inherits CardLine {
+    height: Theme.lh-body;
+    color: Theme.fg-dim;
+    font-size: Theme.fs-body;
 }
 
 component Card inherits Tap {
     in property <string> key;
     y: Theme.card-top;
     width: Theme.card-w;
-    height: Theme.card-h;
+    height: Theme.strip ? Theme.ck-strip-card-h : Theme.card-h;
     border-radius: Theme.radius;
     background: Theme.card;
-    Text {
+    if Theme.strip: CardNote {
+        y: Theme.cs-k-y;
+        text: root.key;
+    }
+    if !Theme.strip: Text {
         x: Theme.card-pad;
         y: Theme.card-k-top;
         width: parent.width - 2 * Theme.card-pad;
@@ -76,13 +107,23 @@ export component AlarmCard inherits Card {
     x: Theme.gap;
     key: root.data.alarm-key;
     if root.data.has-alarm: BigTime {
-        y: Theme.card-big-top;
-        width: parent.width;
-        height: Theme.card-big-h;
+        x: Theme.strip ? Theme.gap : 0;
+        y: Theme.strip ? Theme.cs-time-y : Theme.card-big-top;
+        width: Theme.strip ? Theme.cs-w : parent.width;
+        height: Theme.strip ? Theme.cs-time-h : Theme.card-big-h;
+        align: Theme.strip ? left : center;
         time: root.data.alarm-time;
         size: TimeSize.card;
     }
-    if root.data.has-alarm: Lines {
+    if root.data.has-alarm && Theme.strip: CardLine {
+        y: Theme.cs-day-y;
+        text: root.data.alarm-day;
+    }
+    if root.data.has-alarm && Theme.strip: CardNote {
+        y: Theme.cs-src-y;
+        text: root.data.alarm-source;
+    }
+    if root.data.has-alarm && !Theme.strip: Lines {
         x: Theme.card-text-pad;
         y: Theme.card-v-top;
         width: parent.width - 2 * Theme.card-text-pad;
@@ -90,21 +131,21 @@ export component AlarmCard inherits Card {
         text: root.data.alarm-label;
     }
     if !root.data.has-alarm: Text {
-        x: Theme.card-pad;
-        y: Theme.card-none-top;
-        width: parent.width - 2 * Theme.card-pad;
+        x: Theme.strip ? Theme.gap : Theme.card-pad;
+        y: Theme.strip ? Theme.cs-time-y : Theme.card-none-top;
+        width: parent.width - 2 * self.x;
         height: Theme.lh-state;
         text: root.data.no-alarm;
         color: Theme.fg;
         font-size: Theme.fs-title;
         font-weight: 600;
-        horizontal-alignment: center;
+        horizontal-alignment: Theme.strip ? left : center;
         vertical-alignment: center;
         overflow: elide;
     }
     if !root.data.has-alarm: Button {
-        x: Theme.card-add-x;
-        y: Theme.card-add-top;
+        x: Theme.strip ? Theme.gap : Theme.card-add-x;
+        y: Theme.strip ? Theme.cs-add-y : Theme.card-add-top;
         width: Theme.card-add-w;
         icon-plus: true;
         clicked => {
@@ -122,10 +163,10 @@ export component PlayingCard inherits Card {
     in property <float> fade: 1;
     x: Theme.card-r-x;
     if root.play.card == PlayCard.track: Cover {
-        x: Theme.card-cover-x;
-        y: Theme.card-cover-top;
-        width: Theme.card-cover;
-        height: Theme.card-cover;
+        x: Theme.strip ? Theme.gap : Theme.card-cover-x;
+        y: Theme.strip ? Theme.cs-cover-y : Theme.card-cover-top;
+        width: Theme.strip ? Theme.cs-cover : Theme.card-cover;
+        height: self.width;
         source: root.cover;
         present: root.has-cover;
         old-source: root.old-cover;
@@ -133,19 +174,28 @@ export component PlayingCard inherits Card {
         fade: root.fade;
     }
     if root.play.card == PlayCard.nothing: NoteIcon {
-        x: Theme.card-icon-x;
-        y: Theme.card-icon-top;
+        x: Theme.strip ? Theme.gap : Theme.card-icon-x;
+        y: Theme.strip ? Theme.cs-time-y : Theme.card-icon-top;
         width: Theme.ic-l;
         height: Theme.ic-l;
         opacity: Theme.icon-cover-none;
     }
     if root.play.card == PlayCard.warn: WarnIcon {
-        x: Theme.card-icon-x;
-        y: Theme.card-icon-top;
+        x: Theme.strip ? Theme.gap : Theme.card-icon-x;
+        y: Theme.strip ? Theme.cs-time-y : Theme.card-icon-top;
         width: Theme.ic-l;
         height: Theme.ic-l;
     }
-    Lines {
+    if Theme.strip: CardLine {
+        y: Theme.cs-title-y;
+        text: root.play.title;
+        color: root.play.card == PlayCard.nothing ? Theme.fg-dim : Theme.fg;
+    }
+    if Theme.strip: CardNote {
+        y: Theme.cs-artist-y;
+        text: root.play.artist;
+    }
+    if !Theme.strip: Lines {
         x: Theme.card-text-pad;
         y: Theme.card-vt-top;
         width: parent.width - 2 * Theme.card-text-pad;
@@ -192,12 +242,24 @@ export component ClockPage inherits Rectangle {
     property <bool> under: root.data.banner || root.data.battery.text != "";
     // The wide form of the cards, in a column beside the time. A snooze has another one, over
     // the whole width; the rows of an absent server have none and keep the square, centered.
-    out property <bool> wide: self.width > self.height && !root.data.no-server && !root.data.snoozed;
-    property <bool> wide-snooze: self.width > self.height && root.data.snoozed;
+    out property <bool> wide: !Theme.strip && self.width > self.height && !root.data.no-server && !root.data.snoozed;
+    property <bool> wide-snooze: !Theme.strip && self.width > self.height && root.data.snoozed;
     property <length> snooze-w: root.wide-snooze ? self.width - 2 * Theme.gap : Theme.ovl-w;
     property <length> square-w: min(self.width, self.height);
     property <length> pad: (self.width - root.square-w) / 2;
-    out property <length> clock-w: root.wide ? self.width - Theme.ck-wide-cards-w : self.width;
+    out property <length> clock-w: root.wide ? self.width - Theme.ck-wide-cards-w
+        : !Theme.strip ? self.width
+        : self.width - (root.data.snoozed ? Theme.ck-strip-stop-right : Theme.ck-strip-cards-w);
+    // On a strip, the banner under the header moves the page down.
+    property <length> drop: Theme.strip && root.data.banner && !root.data.banner-low
+        ? Theme.ck-strip-drop : 0;
+    // The touch key of the banner on a strip, and the banner in it.
+    property <length> strip-banner-y: root.data.banner-low ? Theme.ck-strip-low-y
+        : Theme.ck-strip-banner-y;
+    property <length> strip-banner-in: root.data.banner-low ? Theme.bt-page-strip-in
+        : (Theme.touch - Theme.bt-page-h) / 2;
+    property <length> rows-x: Theme.strip ? self.width - Theme.ck-strip-alarm-right : root.pad;
+    property <length> rows-w: Theme.strip ? Theme.ovl-w : root.square-w;
 
     background: Theme.base;
     clip: true;
@@ -213,29 +275,50 @@ export component ClockPage inherits Rectangle {
             root.menu();
         }
     }
+    if Theme.strip: Text {
+        x: Theme.ck-strip-name-x;
+        y: Theme.ck-strip-name-y;
+        width: root.clock-w - self.x;
+        height: Theme.lh-body;
+        text: root.data.player;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        vertical-alignment: center;
+        overflow: elide;
+    }
     BigTime {
         x: 0;
-        y: root.wide ? Theme.ck-wide-time-top : Theme.ck-time-top;
+        y: Theme.strip ? Theme.ck-strip-time-top + root.drop
+            : root.wide ? Theme.ck-wide-time-top : Theme.ck-time-top;
         width: root.clock-w;
-        height: Theme.ck-time-h;
+        height: Theme.strip ? Theme.ck-strip-time-h : Theme.ck-time-h;
         time: root.data.time;
-        size: TimeSize.clock;
+        size: Theme.strip ? TimeSize.off : TimeSize.clock;
     }
     Text {
         x: 0;
-        y: root.wide ? Theme.ck-wide-date-top : Theme.ck-date-top;
+        y: Theme.strip ? Theme.ck-strip-date-top + root.drop
+            : root.wide ? Theme.ck-wide-date-top : Theme.ck-date-top;
         width: root.clock-w;
-        height: Theme.ck-date-h;
+        height: Theme.strip ? Theme.lh-artist : Theme.ck-date-h;
         text: root.data.date;
-        color: Theme.fg;
+        color: Theme.strip ? Theme.fg-dim : Theme.fg;
         font-size: Theme.fs-title;
         font-weight: 300;
         horizontal-alignment: center;
         vertical-alignment: center;
+        states [
+            strip when Theme.strip: {
+                font-size: Theme.fs-artist;
+            }
+        ]
     }
     if root.data.battery.mark != BatteryMark.none && root.data.battery.text != "": BatteryNote {
         x: 0;
-        y: root.wide ? Theme.ck-wide-note-top : Theme.bt-ck-top;
+        y: Theme.strip
+            ? (root.data.snoozed ? Theme.ck-strip-under-line-y : Theme.ck-strip-line-y)
+            : root.wide ? Theme.ck-wide-note-top : Theme.bt-ck-top;
         width: root.clock-w;
         line: root.data.battery;
     }
@@ -243,8 +326,10 @@ export component ClockPage inherits Rectangle {
         mark: root.data.battery.mark;
     }
     if !root.data.no-server && !root.data.snoozed: AlarmCard {
-        x: root.wide ? root.width - Theme.ck-wide-card-right : Theme.gap;
-        y: root.wide ? Theme.ck-wide-alarm-top : Theme.card-top;
+        x: Theme.strip ? root.width - Theme.ck-strip-alarm-right
+            : root.wide ? root.width - Theme.ck-wide-card-right : Theme.gap;
+        y: Theme.strip ? Theme.ck-strip-card-top + root.drop
+            : root.wide ? Theme.ck-wide-alarm-top : Theme.card-top;
         data: root.data;
         clicked => {
             root.open-alarms();
@@ -254,8 +339,10 @@ export component ClockPage inherits Rectangle {
         }
     }
     if !root.data.no-server && !root.data.snoozed: PlayingCard {
-        x: root.wide ? root.width - Theme.ck-wide-card-right : Theme.card-r-x;
-        y: root.wide ? Theme.ck-wide-playing-top : Theme.card-top;
+        x: Theme.strip ? root.width - Theme.ck-strip-playing-right
+            : root.wide ? root.width - Theme.ck-wide-card-right : Theme.card-r-x;
+        y: Theme.strip ? Theme.ck-strip-card-top + root.drop
+            : root.wide ? Theme.ck-wide-playing-top : Theme.card-top;
         key: root.data.play-key;
         play: root.play;
         cover: root.cover;
@@ -268,9 +355,9 @@ export component ClockPage inherits Rectangle {
         }
     }
     if root.data.no-server && root.data.alarm-line != "": Text {
-        x: root.pad + Theme.gap;
-        y: Theme.ck-line-y;
-        width: root.square-w - 2 * Theme.gap;
+        x: (Theme.strip ? 0 : root.pad) + Theme.gap;
+        y: Theme.strip ? Theme.ck-strip-line-y + root.drop : Theme.ck-line-y;
+        width: (Theme.strip ? root.clock-w : root.square-w) - 2 * Theme.gap;
         height: Theme.lh-body;
         text: root.data.alarm-line;
         color: Theme.fg-dim;
@@ -281,11 +368,14 @@ export component ClockPage inherits Rectangle {
         overflow: elide;
     }
     if root.data.no-server: Banner {
-        x: root.wide-snooze ? Theme.gap : root.pad + Theme.gap;
-        y: root.data.snoozed ? Theme.ck-banner-top : Theme.ck-none-y;
-        width: (root.wide-snooze ? root.width : root.square-w) - 2 * Theme.gap;
-        text-w: root.wide-snooze ? self.width - Theme.banner-text-x - Theme.gap : Theme.banner-text-w;
-        height: root.data.snoozed ? Theme.ck-banner-h : Theme.ck-none-h;
+        property <bool> across: Theme.strip || root.wide-snooze;
+        x: self.across ? Theme.gap : root.pad + Theme.gap;
+        y: Theme.strip ? root.strip-banner-y + root.strip-banner-in
+            : root.data.snoozed ? Theme.ck-banner-top : Theme.ck-none-y;
+        width: (self.across ? root.width : root.square-w) - 2 * Theme.gap;
+        text-w: self.across ? self.width - Theme.banner-text-x - Theme.gap : Theme.banner-text-w;
+        height: Theme.strip ? Theme.bt-page-h
+            : root.data.snoozed ? Theme.ck-banner-h : Theme.ck-none-h;
         icon-y: (self.height - Theme.ic) / 2;
         text-h: self.height;
         wrap: root.data.banner-sub == "";
@@ -293,9 +383,9 @@ export component ClockPage inherits Rectangle {
         subtitle: root.data.banner-sub;
     }
     if root.data.no-server && !root.data.snoozed: MenuRow {
-        x: root.pad;
-        y: Theme.ck-search-y;
-        width: root.square-w;
+        x: root.rows-x;
+        y: Theme.strip ? Theme.ck-strip-card-top + root.drop : Theme.ck-search-y;
+        width: root.rows-w;
         label: root.data.search;
         strong: true;
         sub: root.data.search-sub;
@@ -306,9 +396,9 @@ export component ClockPage inherits Rectangle {
         SearchIcon { }
     }
     if root.data.no-server && !root.data.snoozed: MenuRow {
-        x: root.pad;
-        y: Theme.ck-enter-y;
-        width: root.square-w;
+        x: root.rows-x;
+        y: Theme.strip ? Theme.ck-strip-card-top + root.drop + Form.row-pitch : Theme.ck-enter-y;
+        width: root.rows-w;
         label: root.data.enter;
         sub: root.data.enter-sub;
         clicked => {
@@ -318,8 +408,9 @@ export component ClockPage inherits Rectangle {
     }
     if root.data.snoozed: Text {
         x: Theme.gap;
-        y: root.under ? Theme.sn-under-line-y : Theme.sn-line-y;
-        width: root.snooze-w;
+        y: Theme.strip ? Theme.ck-strip-line-y + root.drop
+            : root.under ? Theme.sn-under-line-y : Theme.sn-line-y;
+        width: Theme.strip ? root.clock-w - 2 * Theme.gap : root.snooze-w;
         height: Theme.sn-line-h;
         text: root.data.snooze-line;
         color: Theme.fg;
@@ -330,10 +421,13 @@ export component ClockPage inherits Rectangle {
         overflow: elide;
     }
     if root.data.snoozed: HoldBlock {
-        x: Theme.gap;
-        y: root.under ? Theme.sn-under-block-y : Theme.sn-block-y;
-        width: root.snooze-w;
-        height: Theme.rg-stop-h;
+        property <length> down: (self.height - Theme.rg-stop-h) / 2;
+        x: Theme.strip ? root.width - Theme.ck-strip-stop-right : Theme.gap;
+        y: Theme.strip
+            ? (root.data.banner-low ? Theme.ck-strip-stop-low-y : Theme.ck-strip-stop-y)
+            : root.under ? Theme.sn-under-block-y : Theme.sn-block-y;
+        width: Theme.strip ? Theme.ck-strip-stop-w : root.snooze-w;
+        height: Theme.strip ? Theme.ck-strip-stop-h : Theme.rg-stop-h;
         border-radius: Theme.rg-radius;
         background: Theme.rg-stop;
         held-fill: Theme.sn-held;
@@ -352,7 +446,7 @@ export component ClockPage inherits Rectangle {
         }
         Text {
             x: Theme.rg-text-x;
-            y: Theme.rg-stop-label-y;
+            y: Theme.rg-stop-label-y + parent.down;
             width: Theme.rg-text-w;
             height: Theme.lh-label;
             text: root.data.stop;
@@ -365,7 +459,7 @@ export component ClockPage inherits Rectangle {
         }
         Text {
             x: Theme.rg-text-x;
-            y: Theme.rg-stop-detail-y;
+            y: Theme.rg-stop-detail-y + parent.down;
             width: Theme.rg-text-w;
             height: Theme.lh-detail;
             text: root.data.stop-hold;
@@ -377,8 +471,8 @@ export component ClockPage inherits Rectangle {
     }
     if root.data.banner && !root.data.no-server: key := Tap {
         x: Theme.gap;
-        width: root.clock-w - 2 * Theme.gap;
-        y: (root.wide ? Theme.ck-wide-note-top : Theme.ck-banner-top) - (Theme.touch - line.height) / 2;
+        width: (Theme.strip ? root.width : root.clock-w) - 2 * Theme.gap;
+        y: Theme.strip ? root.strip-banner-y : (root.wide ? Theme.ck-wide-note-top : Theme.ck-banner-top) - (Theme.touch - line.height) / 2;
         height: Theme.touch;
         // The banner is shorter than the touch area and lights itself.
         press-fill: transparent;
@@ -389,8 +483,8 @@ export component ClockPage inherits Rectangle {
             }
         }
         line := ClockBanner {
-            y: (Theme.touch - self.height) / 2;
-            wide: root.wide || root.wide-snooze;
+            y: Theme.strip ? root.strip-banner-in : (Theme.touch - self.height) / 2;
+            wide: Theme.strip || root.wide || root.wide-snooze;
             title: root.data.banner-title;
             subtitle: root.data.banner-sub;
             lit: key.lit;

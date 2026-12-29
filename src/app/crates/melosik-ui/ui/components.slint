@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import { BatteryCorner, BatteryLook, BatteryMark } from "battery.slint";
 
@@ -839,6 +840,9 @@ export component Header inherits Rectangle {
     in property <HeaderLeft> left-button;
     // The spoken name of the left key.
     in property <string> left-label;
+    // The power key with its name beside the icon.
+    in property <bool> left-wide;
+    in property <bool> centered: !Theme.strip;
     in property <HeaderRight> right-button;
     in property <string> right-text;
     in property <bool> right-dim;
@@ -850,17 +854,21 @@ export component Header inherits Rectangle {
         : root.right-button == HeaderRight.text ? root.right-w : Theme.touch;
     // The battery stands between the title and the right key.
     property <bool> narrow: BatteryLook.mark != BatteryMark.none && root.key-w > 0;
-    property <length> title-x: root.right-button == HeaderRight.text
+    property <length> title-x: !root.centered ? Theme.hdr-t-x
+        : root.right-button == HeaderRight.text
         ? (root.narrow ? Theme.hdr-t-x : Theme.hdr-t-text-x)
         : root.narrow ? Theme.bt-t-x : Theme.hdr-t-x;
-    property <length> title-w: root.right-button == HeaderRight.text
+    property <length> title-w: !root.centered
+        ? root.width - root.title-x - (root.key-w > 0 ? Theme.hdr-side + root.key-w : 0)
+            - (BatteryLook.mark == BatteryMark.none ? Theme.gap : 2 * Form.bt-key-gap + Form.bt-near-w)
+        : root.right-button == HeaderRight.text
         ? (root.narrow
-            ? root.width - Theme.hdr-side - root.key-w - 2 * Theme.bt-key-gap - Theme.bt-near-w - root.title-x
+            ? root.width - Theme.hdr-side - root.key-w - 2 * Form.bt-key-gap - Form.bt-near-w - root.title-x
             : max(Theme.hdr-t-text-w, root.width - 2 * Theme.hdr-t-text-x))
         : root.width - 2 * root.title-x;
     y: 0;
     height: Theme.touch;
-    if root.left-button != HeaderLeft.none: Tap {
+    if root.left-button != HeaderLeft.none && !root.left-wide: Tap {
         border-radius: self.height / 2;
         x: Theme.hdr-side;
         y: 0;
@@ -887,6 +895,39 @@ export component Header inherits Rectangle {
             height: Theme.ic;
         }
     }
+    if root.left-wide: Tap {
+        border-radius: self.height / 2;
+        x: Theme.hdr-side;
+        y: 0;
+        width: Theme.hdr-left-w;
+        height: Theme.touch;
+        accessible-role: button;
+        accessible-label: root.left-label;
+        accessible-action-default => {
+            root.left-clicked();
+        }
+        clicked => {
+            root.left-clicked();
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: Theme.hdr-left-gap;
+            VerticalLayout {
+                alignment: center;
+                PowerIcon {
+                    width: Theme.ic;
+                    height: Theme.ic;
+                }
+            }
+            Text {
+                text: root.left-label;
+                color: Theme.fg;
+                font-size: Theme.fs-body;
+                font-weight: 300;
+                vertical-alignment: center;
+            }
+        }
+    }
     Text {
         x: root.title-x;
         y: root.sub == "" ? 0 : Theme.hdr-t-up-y;
@@ -897,7 +938,7 @@ export component Header inherits Rectangle {
         font-size: Theme.fs-title;
         font-weight: 600;
         overflow: elide;
-        horizontal-alignment: center;
+        horizontal-alignment: root.centered ? center : left;
         vertical-alignment: center;
     }
     if root.sub != "": Text {
@@ -910,7 +951,7 @@ export component Header inherits Rectangle {
         font-size: Theme.fs-body;
         font-weight: 300;
         overflow: elide;
-        horizontal-alignment: center;
+        horizontal-alignment: root.centered ? center : left;
         vertical-alignment: center;
     }
     if BatteryLook.mark != BatteryMark.none: BatteryCorner {
@@ -989,9 +1030,9 @@ export component RadioMark inherits Rectangle {
 export component MenuRow inherits Tap {
     in property <string> label;
     in property <string> sub;
-    in property <length> label-x: Theme.row-lbl-x;
-    in property <length> label-w: max(Theme.row-lbl-w, root.width - Theme.row-lbl-x - Theme.row-lbl-r);
-    in property <length> icon-x: Theme.row-ic-x;
+    in property <length> label-x: Form.row-lbl-x;
+    in property <length> label-w: Theme.strip ? root.width - Form.row-lbl-x - Theme.row-lbl-r : max(Theme.row-lbl-w, root.width - Form.row-lbl-x - Theme.row-lbl-r);
+    in property <length> icon-x: Form.row-ic-x;
     in property <bool> chevron: true;
     // A lock in place of the chevron: the row shows a value that cannot be changed.
     in property <bool> locked;
@@ -1000,19 +1041,22 @@ export component MenuRow inherits Tap {
     // One choice of a list where a single row is on; goes without the chevron.
     in property <bool> radio;
     in property <bool> on;
+    // A row higher than the others keeps its two lines in the middle.
+    property <length> line-y: (root.height - Theme.row-h) / 2;
     height: Theme.row-h;
     Rectangle {
         x: root.icon-x;
         y: (root.height - self.height) / 2;
-        width: Theme.ic;
-        height: Theme.ic;
+        width: Form.row-ic;
+        height: Form.row-ic;
         @children
     }
     Text {
         x: root.label-x;
-        y: root.sub == "" ? 0 : (root.height - 2 * Theme.lh-body) / 2;
+        y: root.sub == "" ? 0 : Theme.strip ? root.line-y + Theme.row-strip-t1-y
+            : (root.height - 2 * Theme.lh-body) / 2;
         width: root.label-w;
-        height: root.sub == "" ? root.height : Theme.lh-body;
+        height: root.sub == "" ? root.height : Theme.strip ? Theme.row-strip-t1-h : Theme.lh-body;
         text: root.label;
         color: Theme.fg;
         font-size: Theme.fs-body;
@@ -1022,9 +1066,9 @@ export component MenuRow inherits Tap {
     }
     if root.sub != "": Text {
         x: root.label-x;
-        y: root.height / 2;
+        y: Theme.strip ? root.line-y + Theme.row-strip-t2-y : root.height / 2;
         width: root.label-w;
-        height: Theme.lh-body;
+        height: Theme.strip ? Theme.row-strip-t2-h : Theme.lh-body;
         text: root.sub;
         color: Theme.fg-dim;
         font-size: Theme.fs-body;
@@ -1033,14 +1077,14 @@ export component MenuRow inherits Tap {
         vertical-alignment: center;
     }
     if root.locked: LockIcon {
-        x: root.width - Theme.row-chev-r - Theme.ic-s;
+        x: root.width - Form.row-chev-r - Theme.ic-s;
         y: (root.height - self.height) / 2;
         width: Theme.ic-s;
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;
     }
     if root.chevron && !root.locked: ChevronIcon {
-        x: root.width - Theme.row-chev-r - Theme.ic-s;
+        x: root.width - Form.row-chev-r - Theme.ic-s;
         y: (root.height - self.height) / 2;
         width: Theme.ic-s;
         height: Theme.ic-s;
@@ -1111,7 +1155,7 @@ export component AddButton inherits Tap {
 // What was just done, said for a moment at the bottom of a page.
 export component Toast inherits Rectangle {
     in property <string> text;
-    height: Theme.touch;
+    height: Form.toast-h;
     border-radius: Theme.radius;
     background: Theme.card-solid;
     border-width: Theme.line;
@@ -1187,15 +1231,15 @@ export component Switch inherits Tap {
     height: Theme.touch;
     border-radius: self.height / 2;
     Rectangle {
-        width: Theme.sw-w;
-        height: Theme.sw-h;
+        width: Form.sw-w;
+        height: Form.sw-h;
         border-radius: self.height / 2;
         background: root.on ? Theme.fg : Theme.wave-off;
         Rectangle {
-            x: root.on ? parent.width - Theme.sw-pad - Theme.sw-thumb : Theme.sw-pad;
+            x: root.on ? parent.width - Theme.sw-pad - Form.sw-thumb : Theme.sw-pad;
             y: Theme.sw-pad;
-            width: Theme.sw-thumb;
-            height: Theme.sw-thumb;
+            width: Form.sw-thumb;
+            height: Form.sw-thumb;
             border-radius: self.height / 2;
             background: root.on ? Theme.base : Theme.fg;
         }
@@ -1275,8 +1319,12 @@ export component ScrollMark inherits Rectangle {
     // Height of the view, when the mark is shorter than it.
     in property <length> view: self.height;
     in property <color> tint: Theme.mark;
-    x: Theme.mark-x;
-    width: Theme.mark-w;
+    // Width of the page: on a strip the default `x` counts from its right edge.
+    in property <length> page-w;
+    // What a wide page has over the square.
+    in property <length> extra;
+    x: Theme.strip ? root.page-w - Theme.mark-strip-r : Theme.mark-x + root.extra;
+    width: Form.mark-w;
     if root.content > root.view: Rectangle {
         // A guard: a Flickable stops at its ends, but its position can be set past them.
         y: (root.height - self.height) * clamp(root.above / (root.content - root.view), 0, 1);

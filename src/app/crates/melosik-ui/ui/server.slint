@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import {
     Button, CloudIcon, LockIcon, MenuRow, PlacedList, PlusIcon, SearchIcon, Spinner, Toast,
@@ -43,10 +44,10 @@ export component ServerPage inherits OverPage {
         y: Theme.row-top;
         width: parent.width;
         height: root.data.toast != "" ? Theme.sv-toast-list-h : Theme.set-list-h;
-        viewport-height: root.data.rows.length * Theme.row-pitch;
+        viewport-height: root.data.rows.length * Form.row-pitch;
         for row[i] in root.data.rows: MenuRow {
             x: root.inset;
-            y: i * Theme.row-pitch;
+            y: i * Form.row-pitch;
             width: root.row-w;
             label: row.label;
             strong: true;
@@ -64,7 +65,7 @@ export component ServerPage inherits OverPage {
     }
     if root.data.stage == ServerStage.list && root.data.toast != "": Toast {
         x: Theme.gap;
-        y: Theme.sv-toast-y;
+        y: Form.sv-toast-y;
         width: root.width - 2 * Theme.gap;
         text: root.data.toast;
     }

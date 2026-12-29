@@ -2,7 +2,7 @@ import { Theme } from "theme.slint";
 import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import { BatteryLine, BatteryMark, BatteryNote } from "battery.slint";
 import {
-    AlarmIcon, CloseIcon, Lines, MoonIcon, RadioMark, Rule, StopIcon, Tap, WakeArea,
+    AlarmIcon, CloseIcon, Lines, MenuIcon, MoonIcon, RadioMark, Rule, StopIcon, Tap, WakeArea,
 } from "components.slint";
 import { OverPage } from "settings.slint";
 
@@ -74,6 +74,9 @@ export component NightClock inherits Rectangle {
     callback touched;
     callback stop-snooze;
     property <bool> asked;
+    // The Stop key of a strip stands beside the time, not under it.
+    property <length> time-w: Theme.strip && root.asked ? self.width - Theme.ck-strip-stop-right
+        : self.width;
     changed snoozed => {
         root.asked = false;
     }
@@ -92,15 +95,24 @@ export component NightClock inherits Rectangle {
             }
         }
     }
+    if Theme.strip: MenuIcon {
+        x: Theme.hdr-side + (Theme.touch - self.width) / 2;
+        y: (Theme.touch - self.height) / 2;
+        width: Theme.ic;
+        height: Theme.ic;
+        fill: root.tint.with-alpha(Theme.ng-strip-key);
+    }
     BigTime {
-        y: root.asked ? Theme.sn-ask-time-top : Theme.ng-time-top;
-        width: parent.width;
-        height: Theme.ck-time-h;
+        y: Theme.strip ? Theme.ng-strip-time-top
+            : root.asked ? Theme.sn-ask-time-top : Theme.ng-time-top;
+        x: 0;
+        width: root.time-w;
+        height: Theme.strip ? Theme.ck-strip-time-h : Theme.ck-time-h;
         time: root.data.time;
-        size: TimeSize.clock;
+        size: Theme.strip ? TimeSize.off : TimeSize.clock;
         ink: root.tint;
     }
-    Text {
+    if !Theme.strip: Text {
         y: root.asked ? Theme.sn-ask-date-top : Theme.ng-date-top;
         width: parent.width;
         height: Theme.ck-date-h;
@@ -117,33 +129,34 @@ export component NightClock inherits Rectangle {
         ]
     }
     if root.snoozed || root.data.has-alarm: HorizontalLayout {
-        y: root.asked ? Theme.sn-ask-line-y : root.alarm-top;
-        width: parent.width;
-        height: Theme.ng-icon;
+        y: Theme.strip ? Theme.ng-strip-line-y : root.asked ? Theme.sn-ask-line-y : root.alarm-top;
+        x: 0;
+        width: root.time-w;
+        height: Theme.strip ? Theme.ng-strip-icon : Theme.ng-icon;
         alignment: center;
         spacing: Theme.ng-icon-gap;
         if root.snoozed: MoonIcon {
-            width: Theme.ng-icon;
+            width: self.height;
             fill: root.tint;
         }
         if !root.snoozed: AlarmIcon {
-            width: Theme.ng-icon;
+            width: self.height;
             fill: root.tint;
         }
         Text {
             text: root.snoozed ? root.data.snooze-line : root.data.alarm-time;
             color: root.tint;
             font-size: Theme.fs-body;
-            font-weight: 300;
+            font-weight: Theme.strip ? 600 : 300;
             vertical-alignment: center;
             states [
-                large when root.large-lines: {
+                large when root.large-lines || Theme.strip: {
                     font-size: Theme.fs-title;
                 }
             ]
         }
     }
-    if root.battery-shown && root.data.battery.mark != BatteryMark.none && !root.asked: BatteryNote {
+    if !Theme.strip && root.battery-shown && root.data.battery.mark != BatteryMark.none && !root.asked: BatteryNote {
         y: Theme.bt-ng-top;
         width: root.width;
         line: root.data.battery;
@@ -152,10 +165,10 @@ export component NightClock inherits Rectangle {
     key := Tap {
         visible: root.asked;
         // Stated for the square: a computed center would round to another pixel.
-        x: root.width > root.height ? (root.width - self.width) / 2 : Theme.gap;
-        y: Theme.sn-key-y;
-        width: Theme.ovl-w;
-        height: Theme.sn-key-h;
+        x: Theme.strip ? root.time-w : root.width > root.height ? (root.width - self.width) / 2 : Theme.gap;
+        y: Theme.strip ? Theme.ck-strip-stop-y : Theme.sn-key-y;
+        width: Theme.strip ? Theme.ck-strip-stop-w : Theme.ovl-w;
+        height: Theme.strip ? Theme.ck-strip-stop-h : Theme.sn-key-h;
         border-radius: Theme.radius;
         border-width: Theme.sn-key-ring;
         border-color: root.tint;

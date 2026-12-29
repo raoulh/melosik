@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import { BatteryLook, BatteryMark } from "battery.slint";
 import {
@@ -163,7 +164,7 @@ component HomeRow inherits Tap {
     inert: !root.data.enabled;
     opacity: root.data.enabled ? 1 : Theme.chev-opacity;
     Rectangle {
-        x: Theme.row-ic-x;
+        x: Form.row-ic-x;
         y: Theme.br-home-ic-y;
         width: Theme.ic;
         height: Theme.ic;
@@ -174,7 +175,7 @@ component HomeRow inherits Tap {
         if root.data.icon == BrowseIcon.search: SearchIcon { }
     }
     Rectangle {
-        x: Theme.row-lbl-x;
+        x: Form.row-lbl-x;
         y: (root.height - self.height) / 2;
         width: root.width - self.x - Theme.row-lbl-r;
         height: title.height + Theme.lh-body;
@@ -197,7 +198,7 @@ component HomeRow inherits Tap {
         }
     }
     ChevronIcon {
-        x: root.width - Theme.row-chev-r - Theme.ic-s;
+        x: root.width - Form.row-chev-r - Theme.ic-s;
         y: Theme.br-home-chev-y;
         width: Theme.ic-s;
         height: Theme.ic-s;
@@ -210,7 +211,7 @@ component SearchField inherits Tap {
     in property <string> words;
     in property <string> hint;
     // The header draws the battery at its right end, where the field would otherwise be.
-    property <length> kept: BatteryLook.mark != BatteryMark.none ? Theme.bt-corner-w + Theme.bt-key-gap : 0;
+    property <length> kept: BatteryLook.mark != BatteryMark.none ? Theme.bt-corner-w + Form.bt-key-gap : 0;
     in property <length> room;
     width: root.room - root.kept;
     height: Theme.touch;
@@ -264,7 +265,7 @@ component FoundRow inherits Tap {
         x: Theme.sr-text-x;
         y: (root.height - self.height) / 2;
         width: root.width - self.x
-            - (root.data.opens ? Theme.row-chev-r + Theme.ic-s : Theme.sr-text-r);
+            - (root.data.opens ? Form.row-chev-r + Theme.ic-s : Theme.sr-text-r);
         height: title.height + (root.data.detail == "" ? 0 : Theme.lh-body);
         title := RowTitle {
             y: 0;
@@ -286,7 +287,7 @@ component FoundRow inherits Tap {
         }
     }
     if root.data.opens: ChevronIcon {
-        x: root.width - Theme.row-chev-r - Theme.ic-s;
+        x: root.width - Form.row-chev-r - Theme.ic-s;
         y: Theme.row-chev-y;
         width: Theme.ic-s;
         height: Theme.ic-s;
@@ -319,19 +320,19 @@ component SourceRow inherits MenuRow {
 component SkeletonRow inherits Rectangle {
     in property <int> step;
     Skeleton {
-        x: Theme.row-ic-x;
+        x: Form.row-ic-x;
         y: Theme.br-sk-y;
         width: Theme.br-sk;
         height: Theme.br-sk;
     }
     Skeleton {
-        x: Theme.row-lbl-x;
+        x: Form.row-lbl-x;
         y: Theme.br-sk-y;
         width: Theme.br-sk1-w - mod(root.step, 6) * Theme.br-sk1-step;
         height: Theme.br-sk1-h;
     }
     Skeleton {
-        x: Theme.row-lbl-x;
+        x: Form.row-lbl-x;
         y: Theme.br-sk2-y;
         width: Theme.br-sk2-w - mod(root.step, 6) * Theme.br-sk2-step;
         height: Theme.br-sk2-h;
@@ -345,7 +346,7 @@ component ListRow inherits HoldTap {
     in property <bool> wide;
     // The menu key, as `held` does.
     callback menu;
-    property <length> lbl-w: root.wide ? root.width - Theme.br-lbl-x
+    property <length> lbl-w: root.wide ? root.width - Form.br-lbl-x
             - (root.data.menu ? Theme.br-lbl-menu-r : root.data.picks ? Theme.br-lbl-sel-r
                 : root.data.opens ? Theme.br-lbl-chev-r : Theme.br-lbl-r)
         : root.data.menu ? Theme.dots-lbl-w
@@ -359,7 +360,7 @@ component ListRow inherits HoldTap {
         step: root.index;
     }
     if root.data.loaded: Thumb {
-        x: Theme.row-ic-x;
+        x: Form.row-cover-x;
         y: Theme.br-cover-y;
         width: Theme.br-cover;
         height: Theme.br-cover;
@@ -367,7 +368,7 @@ component ListRow inherits HoldTap {
         present: root.data.has-cover;
     }
     if root.data.loaded && root.data.subtitle == "": RowTitle {
-        x: Theme.br-lbl-x;
+        x: Form.br-lbl-x;
         y: 0;
         width: root.lbl-w;
         height: root.height;
@@ -377,7 +378,7 @@ component ListRow inherits HoldTap {
         vertical-alignment: center;
     }
     if root.data.loaded && root.data.subtitle != "": Rectangle {
-        x: Theme.br-lbl-x;
+        x: Form.br-lbl-x;
         y: (root.height - self.height) / 2;
         width: root.lbl-w;
         height: title.height + Theme.lh-body;
@@ -416,7 +417,7 @@ component ListRow inherits HoldTap {
         }
     }
     if root.data.opens && !root.data.menu: ChevronIcon {
-        x: root.width - Theme.row-chev-r - Theme.ic-s;
+        x: root.width - Form.row-chev-r - Theme.ic-s;
         y: Theme.row-chev-y;
         width: Theme.ic-s;
         height: Theme.ic-s;
@@ -530,7 +531,7 @@ component ListKeys inherits Rectangle {
         on: root.data.can-play;
         clicked => { root.act(ListAct.play); }
         Rectangle {
-            x: Theme.row-ic-x;
+            x: Form.row-cover-x;
             y: Theme.br-cover-y;
             width: Theme.br-cover;
             height: self.width;
@@ -543,7 +544,7 @@ component ListKeys inherits Rectangle {
             }
         }
         HeadText {
-            x: Theme.br-lbl-x;
+            x: Form.br-lbl-x;
             y: 0;
             width: root.wide ? parent.width - self.x - Theme.oh-wide-play-lbl-r : Theme.oh-play-lbl-w;
             height: parent.height;
@@ -746,7 +747,7 @@ export component BrowsePage inherits Rectangle {
     property <bool> headed: root.list-head.shown || root.beside;
     property <length> list-x: root.beside ? Theme.oh-wide-x : 0;
     property <length> list-w: root.width - root.list-x - (root.beside ? Theme.gap : 0);
-    property <length> pitch: !root.data.grid ? Theme.row-pitch
+    property <length> pitch: !root.data.grid ? Form.row-pitch
         : root.wide ? Theme.br-wide-cell-pitch-y : Theme.br-cell-pitch-y;
     property <length> grid-w: root.beside ? root.list-w : root.width - 2 * Theme.br-cell-x;
     property <int> per-line: !root.data.grid ? 1 : !root.wide ? 3
@@ -836,7 +837,7 @@ export component BrowsePage inherits Rectangle {
     changed width => { root.clamp-view(); }
     // Room below the last row, so that it scrolls clear of the banner. It goes in the
     // viewport, not the view: the list still runs under the banner.
-    property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap : 0;
+    property <length> reserve: root.data.banner ? root.height - Form.ovl-y + Theme.gap : 0;
     changed level => { root.put-view(); }
     property <int> level: root.data.level;
 
@@ -868,9 +869,9 @@ export component BrowsePage inherits Rectangle {
     if root.data.search-rows && root.data.state == BrowseState.ready: PlacedList {
         y: Theme.row-top;
         height: root.height - self.y;
-        viewport-height: root.search-rows.length * Theme.row-pitch + root.reserve;
+        viewport-height: root.search-rows.length * Form.row-pitch + root.reserve;
         for r[i] in root.search-rows: FoundRow {
-            y: i * Theme.row-pitch;
+            y: i * Form.row-pitch;
             width: root.width;
             data: r;
             clicked => { root.open-search(i); }
@@ -987,7 +988,7 @@ export component BrowsePage inherits Rectangle {
         // The rows below the third leave their place to the spinner. Under a header it takes the
         // place of them all, once the server is slow.
         for i in root.spins && root.headed ? 0 : root.spins ? 3 : 6: SkeletonRow {
-            y: i * Theme.row-pitch;
+            y: i * Form.row-pitch;
             height: Theme.row-h;
             step: i;
         }
@@ -1019,7 +1020,7 @@ export component BrowsePage inherits Rectangle {
     if root.data.banner: Banner {
         x: Theme.gap;
         width: root.width - 2 * Theme.gap;
-        y: Theme.ovl-y;
+        y: Form.ovl-y;
         height: Theme.err-h;
         icon-y: Theme.err-icon-y;
         text-y: Theme.err-text-y;

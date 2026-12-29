@@ -91,6 +91,37 @@ fn the_mark_of_the_theme_moves_at_the_right_end_of_the_wide_rows() {
     }
 }
 
+/// The names are drawn at the size of a title, 36, and not at the 28 of the square.
+#[test]
+fn the_names_of_the_wide_night_themes_have_the_size_of_a_title() {
+    for size in WIDE {
+        for name in ["night-theme", "night-theme-fr"] {
+            let screen = Screen::named(name, size);
+            let shown = screen.rest();
+            let data = screen.ui.get_night_theme();
+            let labels = [&data.amber, &data.white, &data.red];
+            for ((top, tint), label) in ROWS.into_iter().zip(labels) {
+                let mut without = data.clone();
+                match tint {
+                    NightTint::Amber => without.amber = "".into(),
+                    NightTint::White => without.white = "".into(),
+                    NightTint::Red => without.red = "".into(),
+                }
+                screen.ui.set_night_theme(without);
+                let [left, high, right, low] = changed(&screen, &shown, &screen.rest());
+                let what = format!("{name} {size:?} {label}: {left} {high} {right} {low}");
+                // Between both sizes: a window may take the nearest smaller embedded one.
+                assert!(right - left > width(label, 32.0, 600.0), "{what}");
+                // The place is read in whole pixels.
+                let pixel = 1.0 / screen.unit();
+                assert!(left >= 284.0 - pixel, "{what}");
+                assert!(right <= screen.width() - 156.0, "{what}");
+                assert!(high > top && low < top + ROW_H, "{what}");
+            }
+        }
+    }
+}
+
 #[test]
 fn the_keys_of_the_wide_preview_answer_from_end_to_end() {
     for size in WIDE {
@@ -135,6 +166,34 @@ fn a_finger_turns_the_themes_from_the_edges_of_the_wide_preview() {
             assert_eq!(previewed(&screen), tint, "{size:?} {from} {to}");
         }
         assert_eq!(themes(&screen), [], "{size:?}");
+    }
+}
+
+/// The key under the start of a swipe does nothing, even when the finger is lifted on it.
+#[test]
+fn a_swipe_from_a_key_of_the_wide_preview_only_turns_the_theme() {
+    use NightTint::{Amber, Red, White};
+    for size in WIDE {
+        let screen = Screen::named("night-theme", size);
+        let middle = screen.width() / 2.0;
+        screen.tap((middle, ROWS[1].0 + ROW_H / 2.0));
+        assert_eq!(previewed(&screen), White, "{size:?}");
+        for (from, to, y, tint) in [
+            (60.0, 190.0, 44.0, Amber),
+            (100.0, 20.0, 44.0, White),
+            (middle, middle - 130.0, 648.0, Red),
+            (middle, middle + 130.0, 648.0, White),
+            (middle + 240.0, middle + 370.0, 648.0, Amber),
+        ] {
+            let at = |x: f32| (x * screen.unit(), y * screen.unit());
+            finger(&screen.ui, 16, &[at(from), at(to)]);
+            screen.ui.invoke_end_slide();
+            screen.rest();
+            let what = format!("{size:?} {from} {to} {y}");
+            assert_eq!(previewed(&screen), tint, "{what}");
+            assert_eq!(screen.found().0, Page::NightPreview, "{what}");
+            assert_eq!(themes(&screen), [], "{what}");
+        }
     }
 }
 
@@ -358,7 +417,7 @@ fn no_text_of_these_wide_pages_is_wider_than_its_box() {
             let data = ui.get_night_theme();
             fits(&data.title, 36.0, 600.0, w - 240.0);
             for label in [&data.amber, &data.white, &data.red] {
-                fits(label, 28.0, 600.0, w - 48.0 - 260.0 - 132.0);
+                fits(label, 36.0, 600.0, w - 48.0 - 260.0 - 132.0);
             }
             fits(&data.note, 28.0, 300.0, w - 48.0);
         } else if page == Page::NightPreview {
@@ -366,7 +425,7 @@ fn no_text_of_these_wide_pages_is_wider_than_its_box() {
             let data = ui.get_night_preview();
             fits(&data.name, 40.0, 600.0, 480.0);
             fits(&data.use_label, 36.0, 600.0, 500.0 - 24.0);
-        } else if name.starts_with("alarm-volume-") {
+        } else {
             seen[2] += 1;
             let data = ui.get_alarm_volume();
             fits(&data.title, 36.0, 600.0, w - 240.0);

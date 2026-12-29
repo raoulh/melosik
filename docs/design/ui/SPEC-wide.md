@@ -344,8 +344,8 @@ before "Use this theme".
 
 **List.** Header: back and "Night theme". The three theme rows of the square page, stretched
 between margins of 24 (x=24, width `W−48`), one every 124 from y=100: sample 200×80, radius
-12, at x=24; label at x=260; radio mark at the right end. Under the rows, centred, "Tap a
-theme to see it full screen."
+12, at x=24; label at x=260, size 36 (600); radio mark at the right end. Under the rows, centred,
+"Tap a theme to see it full screen."
 
 **Preview.** Full screen on black, everything, icons included, in the theme colour.
 
@@ -371,7 +371,7 @@ Header: back and "Alarm volume". One column, for the default volume and for one 
 
 For one alarm, the "Use default" row at (24,540), `W−48` wide, 100 high, the whole row being
 the target: label at +28,+8 (size 36, 600), "Same as Settings: 40%" at +28,+58 (size 28),
-switch 100×56 at +(width−128),+22. As on the square screen, this page has no error banner.
+switch 112×64 at +(width−140),+18. As on the square screen, this page has no error banner.
 
 For the default volume, "Default for new alarms and the built-in sound." centred at y=540,
 size 28, dimmed; the error banner at (24,610), `W−48` wide, 78 high.

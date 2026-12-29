@@ -93,8 +93,8 @@ The pages with a wide form:
 
 Over the pages: the alarm editor, the menu, the off view, the ringing screen, the menu of an item, the
 sheet of the queue, the time sheet of the Night page and the keyboard. Still in the square: the sheet
-of the playback modes, to which the SPEC gives no wide form. The rows have one component for both
-forms and take their width from the page.
+of the playback modes, to which the SPEC gives no wide form, the dialogs and, but for Now playing, the
+toast of an action. The rows have one component for both forms and take their width from the page.
 
 **Giving a page its wide form**:
 

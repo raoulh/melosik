@@ -549,6 +549,8 @@ fn a_track_error_and_a_toast_on_the_wide_now_playing_cover_its_keys_alone() {
 
 #[test]
 fn no_page_stays_in_its_square() {
+    let names = include_str!("../../ui/page.slint").split(',').count();
+    assert_eq!(PAGES.len(), names, "a page is missing from the list");
     let screen = Screen::named("clock-day", WIDE[0]);
     let square: Vec<_> = PAGES
         .into_iter()

@@ -64,7 +64,6 @@ export component NightClock inherits Rectangle {
     in property <NightData> data;
     in property <color> tint: NightColors.of(root.data.tint);
     in property <length> alarm-top: Theme.ng-alarm-top;
-    // Of the date and of the line under it.
     in property <bool> large-lines;
     // The preview puts the alarm where the line of the battery would be.
     in property <bool> battery-shown: true;
@@ -233,6 +232,11 @@ component ThemeRow inherits Tap {
         font-weight: 600;
         overflow: elide;
         vertical-alignment: center;
+        states [
+            wide when root.wide: {
+                font-size: Theme.fs-title;
+            }
+        ]
     }
     RadioMark {
         x: root.width - Theme.sel-r - self.width;

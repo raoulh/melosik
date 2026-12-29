@@ -1259,6 +1259,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   fault of the chip's firmware is reported to nobody yet: the human decides.
 - Kept pause: an LMS alarm that starts while a pause is on its way is ended by it; the gap is one
   round trip wide. To close it LMS would have to tell an alarm before it starts.
+- Better access point: on a single far access point a scan a minute goes on for life; scans
+  are asked with the Ethernet cable plugged too; at -63 dBm without Wi-Fi 6 they may never lead to
+  a move; the limit was measured in one home; after the disconnect reasons 4, 6 and 7
+  wpa_supplicant returns to the same access point without a scan. A new address on a weak link
+  sometimes takes half a minute: `udhcpc` rests 20 s after three requests lost.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

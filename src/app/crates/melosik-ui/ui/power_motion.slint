@@ -39,15 +39,27 @@ export component PowerMotion inherits Rectangle {
     property <bool> cards: !root.clock.no-server && !root.clock.snoozed;
     // The cards of a wide Clock stand at the right of the time; what else it shows leaves the
     // time and the date where the square has them, over the whole width.
-    property <bool> wide: self.width > self.height;
+    property <bool> wide: !Theme.strip && self.width > self.height;
     property <bool> column: root.wide && root.cards;
-    property <length> clock-w: root.column ? root.width - Theme.ck-wide-cards-w : root.width;
-    property <length> time-top: root.column ? Theme.ck-wide-time-top : Theme.ck-time-top;
-    property <length> date-top: root.column ? Theme.ck-wide-date-top : Theme.ck-date-top;
+    property <length> clock-w: root.column ? root.width - Theme.ck-wide-cards-w
+        : !Theme.strip ? root.width
+        : root.width - (root.clock.snoozed ? Theme.ck-strip-stop-right : Theme.ck-strip-cards-w);
+    // The banner under the header of a strip, which moves its Clock down.
+    property <length> drop: root.clock.banner && !root.clock.banner-low ? Theme.ck-strip-drop : 0;
+    property <length> off-time-top: Theme.strip ? Theme.off-strip-time-top : Theme.off-time-top;
+    property <length> off-date-top: Theme.strip ? Theme.off-strip-date-top : Theme.off-date-top;
+    property <length> time-top: Theme.strip ? Theme.ck-strip-time-top + root.drop
+        : root.column ? Theme.ck-wide-time-top : Theme.ck-time-top;
+    property <length> time-h: Theme.strip ? Theme.ck-strip-time-h : Theme.ck-time-h;
+    property <length> date-top: Theme.strip ? Theme.ck-strip-date-top + root.drop
+        : root.column ? Theme.ck-wide-date-top : Theme.ck-date-top;
     // The box of the time and of the date slides without changing its width on the way: a text
     // centered in a box that grows by one pixel would stand between two.
-    property <length> text-x: root.frame.travel <= 0 ? 0 : root.between((root.width - root.clock-w) / 2, 0);
-    property <length> text-w: root.frame.travel <= 0 ? root.width : root.clock-w;
+    property <length> aside: (root.width - root.clock-w) / 2;
+    property <length> text-x: Theme.strip ? root.strip-text-x()
+        : root.frame.travel <= 0 ? 0 : root.between(root.aside, 0);
+    property <length> text-w: (Theme.strip ? root.frame.travel < 0.5 : root.frame.travel <= 0)
+        ? root.width : root.clock-w;
 
     // Whole pixels away from the nearer end: a text placed between two pixels shakes, and an end
     // that is not on a whole pixel at this scale is met without a last small jump.
@@ -55,9 +67,15 @@ export component PowerMotion inherits Rectangle {
         root.frame.travel < 0.5 ? from + Theme.whole-pixels((to - from) * root.frame.travel)
             : to - Theme.whole-pixels((to - from) * (1 - root.frame.travel))
     }
-    // From below in the square, from the right in the column.
+    // On a strip `aside` is no whole number of pixels: each half of the way has the box of its end.
+    pure function strip-text-x() -> length {
+        root.frame.travel < 0.5 ? -Theme.whole-pixels(root.aside * root.frame.travel)
+            : Theme.whole-pixels(root.aside * (1 - root.frame.travel))
+    }
+    // From below in the square and on a strip, from the right in the column.
     pure function card-top(shown: float, wide-top: length) -> length {
-        root.column ? wide-top : Theme.card-top + Theme.whole-pixels(Theme.card-rise * (1 - shown))
+        root.column ? wide-top : (Theme.strip ? Theme.ck-strip-card-top + root.drop : Theme.card-top)
+            + Theme.whole-pixels(Theme.card-rise * (1 - shown))
     }
     pure function card-x(shown: float, square-x: length) -> length {
         root.column ? root.width - Theme.ck-wide-card-right + Theme.whole-pixels(Theme.card-rise * (1 - shown))
@@ -75,56 +93,67 @@ export component PowerMotion inherits Rectangle {
     BigTime {
         x: root.text-x;
         y: root.frame.travel >= 1 ? root.time-top
-            : root.between(Theme.off-time-top + Theme.off-time-h / 2,
-                root.time-top + Theme.ck-time-h / 2) - self.height / 2;
+            : root.between(root.off-time-top + Theme.off-time-h / 2,
+                root.time-top + root.time-h / 2) - self.height / 2;
         width: root.text-w;
-        height: root.frame.travel >= 1 ? Theme.ck-time-h : Theme.off-time-h;
+        height: root.frame.travel >= 1 ? root.time-h : Theme.off-time-h;
         time: root.clock.time;
-        size: root.frame.size-step <= 0 ? TimeSize.off
+        // The Clock of a strip has the size of the off view.
+        size: Theme.strip || root.frame.size-step <= 0 ? TimeSize.off
             : root.frame.size-step == 1 ? TimeSize.off-230
             : root.frame.size-step == 2 ? TimeSize.off-220
             : root.frame.size-step == 3 ? TimeSize.off-210 : TimeSize.clock;
     }
     Text {
         x: root.text-x;
-        y: root.between(Theme.off-date-top, root.date-top);
+        y: root.between(root.off-date-top, root.date-top);
         width: root.text-w;
-        height: Theme.ck-date-h;
+        height: Theme.strip ? Theme.lh-artist : Theme.ck-date-h;
         text: root.clock.date;
-        color: Theme.fg;
+        // Dim on the Clock of a strip.
+        color: !Theme.strip || root.frame.travel <= 0 ? Theme.fg
+            : root.frame.travel >= 1 ? Theme.fg-dim : Theme.fg-dim.mix(Theme.fg, root.frame.travel);
         font-size: Theme.fs-title;
         font-weight: 300;
         horizontal-alignment: center;
         vertical-alignment: center;
+        states [
+            strip when Theme.strip: {
+                font-size: Theme.fs-artist;
+            }
+        ]
     }
     if root.frame.line > 0 && root.off.alarm != "": OffAlarm {
         width: root.width;
         text: root.off.alarm;
+        raised: root.off.banner;
         ink: Theme.fg;
         opacity: root.frame.line;
     }
     if root.frame.line > 0 && root.off.battery.mark != BatteryMark.none && !root.off.banner: BatteryNote {
-        y: Theme.bt-off-top;
+        y: Theme.strip ? Theme.off-strip-battery-top : Theme.bt-off-top;
         width: root.width;
         line: root.off.battery;
         opacity: root.frame.line;
     }
     if root.frame.line > 0 && root.off.banner: OffBanner {
-        wide: root.wide;
+        wide: root.width > root.height;
         width: root.width - 2 * Theme.gap;
         title: root.off.banner-title;
         subtitle: root.off.banner-sub;
         opacity: root.frame.line;
     }
     if root.cards && root.frame.left > 0: AlarmCard {
-        x: root.card-x(root.frame.left, Theme.gap);
+        x: root.card-x(root.frame.left,
+            Theme.strip ? root.width - Theme.ck-strip-alarm-right : Theme.gap);
         y: root.card-top(root.frame.left, Theme.ck-wide-alarm-top);
         background: root.card-ground(root.frame.left);
         data: root.clock;
         opacity: root.frame.left;
     }
     if root.cards && root.frame.right > 0: PlayingCard {
-        x: root.card-x(root.frame.right, Theme.card-r-x);
+        x: root.card-x(root.frame.right,
+            Theme.strip ? root.width - Theme.ck-strip-playing-right : Theme.card-r-x);
         y: root.card-top(root.frame.right, Theme.ck-wide-playing-top);
         background: root.card-ground(root.frame.right);
         key: root.clock.play-key;
@@ -136,9 +165,24 @@ export component PowerMotion inherits Rectangle {
     if root.frame.menu > 0: MenuButton {
         opacity: root.frame.menu;
     }
+    if Theme.strip && root.frame.menu > 0: Text {
+        x: Theme.ck-strip-name-x;
+        y: Theme.ck-strip-name-y;
+        width: root.clock-w - self.x;
+        height: Theme.lh-body;
+        text: root.clock.player;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        vertical-alignment: center;
+        overflow: elide;
+        opacity: root.frame.menu;
+    }
     if root.frame.notice > 0 && root.clock.battery.mark != BatteryMark.none && root.clock.battery.text != "": BatteryNote {
         x: 0;
-        y: root.column ? Theme.ck-wide-note-top : Theme.bt-ck-top;
+        y: Theme.strip
+            ? (root.clock.snoozed ? Theme.ck-strip-under-line-y : Theme.ck-strip-line-y)
+            : root.column ? Theme.ck-wide-note-top : Theme.bt-ck-top;
         width: root.clock-w;
         line: root.clock.battery;
         opacity: root.frame.notice;
@@ -148,10 +192,12 @@ export component PowerMotion inherits Rectangle {
         opacity: root.frame.menu;
     }
     if root.frame.notice > 0 && root.clock.banner && !root.clock.no-server: ClockBanner {
-        wide: root.wide;
+        wide: root.width > root.height;
         x: Theme.gap;
-        y: root.column ? Theme.ck-wide-note-top : Theme.ck-banner-top;
-        width: root.clock-w - 2 * Theme.gap;
+        y: !Theme.strip ? (root.column ? Theme.ck-wide-note-top : Theme.ck-banner-top)
+            : root.clock.banner-low ? Theme.ck-strip-low-y + Theme.bt-page-strip-in
+            : Theme.ck-strip-banner-y + (Theme.touch - Theme.bt-page-h) / 2;
+        width: (Theme.strip ? root.width : root.clock-w) - 2 * Theme.gap;
         title: root.clock.banner-title;
         subtitle: root.clock.banner-sub;
         opacity: root.frame.notice;

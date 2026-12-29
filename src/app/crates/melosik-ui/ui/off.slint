@@ -24,8 +24,11 @@ export struct OffData {
 export component OffAlarm inherits HorizontalLayout {
     in property <string> text;
     in property <color> ink;
+    // Above the low banner of a strip.
+    in property <bool> raised;
     property <color> shade: root.ink.with-alpha(Theme.off-alarm-shade);
-    y: Theme.off-alarm-top;
+    y: !Theme.strip ? Theme.off-alarm-top
+        : root.raised ? Theme.off-strip-alarm-low-top : Theme.off-strip-alarm-top;
     height: Theme.off-alarm-h;
     alignment: center;
     spacing: Theme.off-icon-gap;
@@ -48,7 +51,7 @@ export component OffAlarm inherits HorizontalLayout {
 
 export component OffBanner inherits ClockBanner {
     x: Theme.gap;
-    y: Theme.bt-off-banner-top;
+    y: Theme.strip ? Theme.ck-strip-low-y + Theme.bt-page-strip-in : Theme.bt-off-banner-top;
 }
 
 // The player is off. No key, and no word but those of the battery: a touch only turns it on.
@@ -64,7 +67,7 @@ export component OffClock inherits Rectangle {
         }
     }
     BigTime {
-        y: Theme.off-time-top;
+        y: Theme.strip ? Theme.off-strip-time-top : Theme.off-time-top;
         width: parent.width;
         height: Theme.off-time-h;
         time: root.data.time;
@@ -72,23 +75,29 @@ export component OffClock inherits Rectangle {
         ink: root.ink;
     }
     Text {
-        y: Theme.off-date-top;
+        y: Theme.strip ? Theme.off-strip-date-top : Theme.off-date-top;
         width: parent.width;
-        height: Theme.ck-date-h;
+        height: Theme.strip ? Theme.lh-artist : Theme.ck-date-h;
         text: root.data.date;
         color: root.ink;
         font-size: Theme.fs-title;
         font-weight: 300;
         horizontal-alignment: center;
         vertical-alignment: center;
+        states [
+            strip when Theme.strip: {
+                font-size: Theme.fs-artist;
+            }
+        ]
     }
     if root.data.alarm != "": OffAlarm {
         width: root.width;
         text: root.data.alarm;
+        raised: root.data.banner;
         ink: root.ink;
     }
     if root.data.battery.mark != BatteryMark.none && !root.data.banner: BatteryNote {
-        y: Theme.bt-off-top;
+        y: Theme.strip ? Theme.off-strip-battery-top : Theme.bt-off-top;
         width: root.width;
         line: root.data.battery;
         ink: root.ink;

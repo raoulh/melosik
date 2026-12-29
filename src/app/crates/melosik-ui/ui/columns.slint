@@ -1,0 +1,31 @@
+import { Form } from "form.slint";
+import { Theme } from "theme.slint";
+
+export struct RowSpot {
+    line: int,
+    right: bool,
+    // The title of a section, over both columns.
+    whole: bool,
+}
+
+// The two columns of a list on a strip, read row by row. The rule is in src/columns.rs.
+// `titles`: the indexes of the section titles, in order, `[]` without sections.
+export global Columns {
+    pure callback spot([int], int) -> RowSpot;
+    pure callback lines([int], int) -> int;
+    // The first row of a line.
+    pure callback first-of([int], int) -> int;
+    // The row of a line, in the right column or not; -1 where there is none.
+    pure callback row-at([int], int, int, bool) -> int;
+
+    public pure function w-of(spot: RowSpot, page-w: length) -> length {
+        spot.whole ? page-w : (page-w - Theme.cols-strip-gap) / 2
+    }
+    public pure function x-of(spot: RowSpot, page-w: length) -> length {
+        spot.right ? (page-w + Theme.cols-strip-gap) / 2 : 0
+    }
+    // The row under a finger, at `y` below the top of the first line.
+    public pure function row-under(titles: [int], total: int, x: length, y: length, page-w: length) -> int {
+        self.row-at(titles, total, floor(y / Form.row-pitch), x >= page-w / 2)
+    }
+}

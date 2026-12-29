@@ -681,6 +681,13 @@ fn wire_editor(
             true
         });
     });
+    let c = change.clone();
+    ui.on_editor_once(move || {
+        c(&|m| {
+            m.editor_once();
+            true
+        });
+    });
     let held: Rc<RefCell<Option<Held>>> = Rc::default();
     let timer = Rc::new(slint::Timer::default());
     let (c, h, t) = (change.clone(), held.clone(), timer.clone());

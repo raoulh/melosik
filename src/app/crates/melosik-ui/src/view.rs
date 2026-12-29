@@ -582,6 +582,12 @@ impl Model {
         }
     }
 
+    pub fn editor_once(&mut self) {
+        if let Some(editor) = self.editor.as_mut().filter(|e| !e.saving) {
+            editor.toggle_once();
+        }
+    }
+
     /// The request OK sends; None without a day, without the server, or while the previous
     /// one has no answer. The editor closes on its answer.
     pub fn editor_ok(&mut self) -> Option<UiCommand> {
@@ -1520,8 +1526,15 @@ impl Model {
             source_sub: self.editor_source_of(editor).into(),
             volume: lang.label(Label::Volume).into(),
             volume_sub: volume.unwrap_or_default().into(),
+            alarm_volume: lang.label(Label::AlarmVolume).into(),
+            once: lang.label(Label::Once).into(),
+            once_on: editor.once(),
+            delete_enabled: self.edited_to_delete().is_some(),
             ..Default::default()
         };
+        if editor.id().is_some() {
+            data.delete = lang.label(Label::DeleteAlarm).into();
+        }
         if let Some((title, sub)) = self.edit_banner(at, editor.failure.as_ref(), Label::SaveFailed)
         {
             data.banner = true;

@@ -2,13 +2,15 @@
 
 use super::Scene;
 use super::battery::over;
+use super::queue::{Kind, QueueScene};
 use super::settings::posted;
+use crate::text::Lang;
 use melosik_core::{Language, SettingsView, UiUpdate};
 
 /// The mockup's own, then the narrowest and the longest a strip can be.
 pub(crate) const STRIP_SIZES: [(u32, u32); 3] = [(1280, 400), (1120, 400), (1440, 400)];
 
-const SHOWN: [(&str, &str); 67] = [
+const SHOWN: [(&str, &str); 108] = [
     ("strip-clock", "clock-day"),
     ("strip-clock-fr", "clock-fr"),
     ("strip-clock-12h", "clock-12h"),
@@ -91,6 +93,50 @@ const SHOWN: [(&str, &str); 67] = [
     ("strip-battery-menu-low-fr", "battery-menu-low-fr"),
     ("strip-track-error-menu", "track-error-menu"),
     ("strip-track-error-menu-fr", "track-error-menu-fr"),
+    ("strip-now", "now-playing"),
+    ("strip-now-fr", "now-playing-fr"),
+    ("strip-now-long", "now-playing-long"),
+    ("strip-now-no-cover", "now-playing-no-cover"),
+    ("strip-now-light", "now-playing-light"),
+    ("strip-now-volume", "now-playing-volume"),
+    ("strip-now-waveform", "now-waveform-dark"),
+    ("strip-now-waveform-fr", "now-waveform-dark-fr"),
+    ("strip-now-waveform-light", "now-waveform-light"),
+    ("strip-now-hours", "now-waveform-hours"),
+    ("strip-now-radio", "now-radio"),
+    ("strip-now-radio-fr", "now-radio-fr"),
+    ("strip-now-loading", "now-loading"),
+    ("strip-now-slow", "now-loading"),
+    ("strip-now-nothing", "now-nothing"),
+    ("strip-now-unreachable", "now-unreachable"),
+    ("strip-now-no-server", "now-no-server"),
+    ("strip-now-no-server-fr", "now-no-server-fr"),
+    ("strip-now-network-down", "now-network-down"),
+    ("strip-now-network-down-loading", "now-network-down-loading"),
+    (
+        "strip-now-network-down-fr",
+        "now-network-down-unreachable-fr",
+    ),
+    ("strip-now-key-refused-fr", "now-key-refused-fr"),
+    ("strip-now-key-unreachable-fr", "now-key-unreachable-fr"),
+    ("strip-now-modes", "now-modes-tracks"),
+    ("strip-now-modes-far-fr", "now-modes-far-fr"),
+    ("strip-now-queue-long", "now-playing"),
+    ("strip-now-queue-end", "now-playing"),
+    ("strip-now-queue-loading", "now-playing"),
+    ("strip-now-queue-slow-fr", "now-playing-fr"),
+    ("strip-now-queue-empty", "now-radio"),
+    ("strip-now-queue-empty-fr", "now-radio-fr"),
+    ("strip-now-queue-refused", "now-playing"),
+    ("strip-now-queue-refused-fr", "now-playing-fr"),
+    ("strip-now-queue-down", "now-playing"),
+    ("strip-now-queue-down-fr", "now-playing-fr"),
+    ("strip-now-queue-play-refused", "now-playing"),
+    ("strip-battery-now", "battery-now"),
+    ("strip-battery-now-low", "battery-now-low-fr"),
+    ("strip-battery-now-unreachable", "battery-now-unreachable"),
+    ("strip-track-error-now", "track-error-now"),
+    ("strip-track-error-now-fr", "track-error-now-fr"),
 ];
 
 /// Only the header of a strip shows the name of the player: the screens drawn have none.
@@ -105,6 +151,37 @@ fn player(name: &str) -> Option<SettingsView> {
     }
 }
 
+/// What the pane beside Now playing shows. The scenes drawn hold no queue: elsewhere the page has
+/// none in sight.
+fn pane(name: &str) -> Option<QueueScene> {
+    let of = name
+        .strip_prefix("strip-")?
+        .trim_start_matches("battery-")
+        .trim_start_matches("track-error-")
+        .strip_prefix("now")?;
+    let (of, lang) = match of.strip_suffix("-fr") {
+        Some(of) => (of, Lang::Fr),
+        None => (of, Lang::En),
+    };
+    let kind = match of {
+        "-queue-long" => Kind::LongText,
+        "-queue-loading" | "-loading" => Kind::Loading,
+        "-queue-slow" | "-slow" => Kind::Slow,
+        "-queue-empty" | "-nothing" => Kind::Empty,
+        "-queue-refused" => Kind::Refused,
+        "-queue-down" | "-unreachable" => Kind::ServerDown,
+        "-queue-play-refused" => Kind::PlayRefused,
+        _ if of.starts_with("-network-down") => Kind::NetworkDown,
+        _ => Kind::Tracks,
+    };
+    Some(QueueScene {
+        lang,
+        to_end: of == "-queue-end",
+        beside: true,
+        ..QueueScene::new(kind)
+    })
+}
+
 pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
     SHOWN
         .into_iter()
@@ -113,6 +190,9 @@ pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
             scene.strip = true;
             if let Some(settings) = player(name) {
                 scene.model.apply(&UiUpdate::Settings(settings), scene.at);
+            }
+            if let Some(queue) = pane(name) {
+                scene.queue = Some(queue);
             }
             Some(scene)
         })

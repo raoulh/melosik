@@ -32,7 +32,7 @@ impl Screen {
         self.width() - 848.0
     }
 
-    fn asked(&self) -> Vec<LmsAction> {
+    pub(in crate::tests) fn asked(&self) -> Vec<LmsAction> {
         let sent = self.sink.sent.borrow();
         let action = |command: &UiCommand| match command {
             UiCommand::Lms(LmsRequest { action, .. }) => action.clone(),
@@ -41,12 +41,12 @@ impl Screen {
         sent.iter().map(action).collect()
     }
 
-    fn drag(&self, from: (f32, f32), to: (f32, f32)) {
+    pub(in crate::tests) fn drag(&self, from: (f32, f32), to: (f32, f32)) {
         self.drag_with(from, to, || ());
     }
 
     /// Calls `each` after each step of the finger.
-    fn drag_with(&self, from: (f32, f32), to: (f32, f32), each: impl Fn()) {
+    pub(in crate::tests) fn drag_with(&self, from: (f32, f32), to: (f32, f32), each: impl Fn()) {
         const STEPS: u8 = 8;
         let unit = self.unit();
         let at = |part: f32| {
@@ -64,7 +64,10 @@ impl Screen {
     }
 
     /// The columns and the rows, in the canvas, of all that `change` moves on the screen.
-    pub(super) fn moved(&self, change: impl Fn(&AppWindow)) -> Option<(Range<f32>, Range<f32>)> {
+    pub(in crate::tests) fn moved(
+        &self,
+        change: impl Fn(&AppWindow),
+    ) -> Option<(Range<f32>, Range<f32>)> {
         let before = self.rest();
         change(&self.ui);
         let after = self.rest();
@@ -83,7 +86,7 @@ impl Screen {
 }
 
 /// Whether `inner` lies in `outer`, the edge of a letter being shared by two pixels.
-pub(super) fn holds(outer: &Range<f32>, inner: &Range<f32>) -> bool {
+pub(in crate::tests) fn holds(outer: &Range<f32>, inner: &Range<f32>) -> bool {
     outer.start - 2.0 <= inner.start && inner.end <= outer.end + 2.0
 }
 

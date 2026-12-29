@@ -12,7 +12,7 @@ use slint::Rgb8Pixel;
 
 mod albums;
 mod night_volume;
-mod playing;
+pub(super) mod playing;
 mod sheet;
 
 /// The third is one of `SIZES`.

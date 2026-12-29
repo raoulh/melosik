@@ -72,6 +72,8 @@ pub struct QueueScene {
     pub to_end: bool,
     /// Still sliding in over Now Playing, on what was read before the key was touched.
     pub sliding: bool,
+    /// The pane of Now playing on a strip, which stays there.
+    pub beside: bool,
     pub modes: (Repeat, Shuffle),
 }
 
@@ -84,6 +86,7 @@ impl QueueScene {
             from_menu: false,
             to_end: false,
             sliding: false,
+            beside: false,
             modes: (Repeat::Off, Shuffle::Off),
         }
     }
@@ -170,7 +173,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
     queue
         .borrow_mut()
         .set_server(ui, scene.lang.unreachable_host("lms.local", 5));
-    if scene.sliding {
+    if scene.sliding || scene.beside {
         ui.invoke_page_shown(Page::NowPlaying);
     } else if scene.from_menu {
         ui.invoke_choose(Page::Queue);
@@ -223,7 +226,8 @@ pub fn show(ui: &AppWindow, scene: QueueScene, model: &Model) -> Result<(), Stri
     edit(ui, scene, &queue, &screens, &sink)?;
     // Before the longer strings, which the screen overwrites when it learns of the scroll.
     if scene.to_end {
-        super::scroll_to_end(ui, 0.5);
+        // The pane is the right end of the page.
+        super::scroll_to_end_at(ui, if scene.beside { 0.9 } else { 0.5 }, 0.5);
     }
     if scene.long_labels {
         lengthen(ui, scene.kind);

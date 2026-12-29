@@ -319,8 +319,8 @@ Playing's single cover:
 The decoded cache holds at most **8 MiB**, counted as side² × 3 bytes, plus 256 bytes and
 twice the name length per entry. At 720 a list row is about 72 px (15 KiB) and a grid cell
 about 208 px (127 KiB): 8 MiB keeps about 64 grid cells, two screens of grid plus a margin.
-On a wide screen 720 high the side is the same: 20 cells are asked at once, the 60 around them are kept
-by the rows (7.4 MiB), and the cover of an opened list, 300 px, takes 264 KiB.
+On a wide screen 720 high the side is the same: 20 cells are asked at once; the rows keep 60, those
+20 included (7.4 MiB), and the cover of an opened list, 300 px, takes 264 KiB.
 The least recently used thumbnail not wanted goes first. The wanted keys are never evicted, so
 `want` keeps only the first keys whose sum of bounds fits the 8 MiB; the others are ignored
 until the window shrinks.
@@ -915,14 +915,17 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   the home. The height holds for the window it was read in. With another size, or in the wide form with
   the other of the list and the grid, `ListPlace` gives the item that was at the top, and its line
   comes back there, whatever the number of columns.
-- **Header of an opened list**: it is above the rows in the same `Flickable`, and scrolls with them, but
-  for the wide form where it is [beside them](#wide-layout) and `lead` is 0. Its height is `lead` in `browse.slint`. One place turns a scroll position into
-  a row, `report()`, which takes that height off first; the pages asked, the rows built and the letters
-  follow from it. A tap needs no conversion: a row knows its index. The place kept for Back is a height
-  scrolled, header included. Once the name is under the header of the page, it takes the place of
-  "Album", "Playlist" or "Folder" there. The header shows from the first frame, with the skeletons; the
-  place of the cover, of the number of tracks and of the duration is reserved, so nothing moves when
-  they come. It goes with the rows when the list cannot be read.
+- **Header of an opened list**: it is above the rows in the same `Flickable`, and scrolls with them.
+  Its height is `lead` in `browse.slint`. In the wide form it stands [beside the rows](#wide-layout)
+  and `lead` is 0. One place turns a scroll position into a row, `report()`, which takes that height
+  off first; the pages asked, the rows built and the letters follow from it. A tap needs no
+  conversion: a row knows its index. The place kept for Back is a height scrolled, header included.
+  Once the name is under the header of the page, it takes the place of "Album", "Playlist" or
+  "Folder" there. The header shows from the first frame, with the skeletons; the place of the cover,
+  of the number of tracks and of the duration is reserved, so nothing moves when they come. When the
+  list cannot be read, the header of the square goes with the rows; that of the wide form stays, its
+  keys greyed, and the error takes the place of the rows. `ListHead` says so with `unread`, as the
+  model does not know the shape of the screen.
 - **Actions of an opened list**: greyed while one is under way, while the queue can take no edit, on an
   empty list and with the server or the network lost. "Play all" and the shuffle open Now Playing when
   LMS has answered, if Browse is still the page shown; "Add to end" stays there with its banner. All

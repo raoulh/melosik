@@ -302,6 +302,7 @@ fn the_words_of_the_column_stay_in_it() {
             ("opened-long-fr", 592.0),
             ("opened-counted", 592.0),
             ("opened-counted-fr", 592.0),
+            ("opened-long-30", 628.0),
         ] {
             for ((clear, row), place) in TEXTS.into_iter().zip(["name", "artist", "count"]).zip([
                 412.0..500.0,
@@ -320,6 +321,24 @@ fn the_words_of_the_column_stay_in_it() {
                 assert!(holds(&place, &y), "{what}: {y:?}");
             }
         }
+    }
+}
+
+#[test]
+fn the_scene_of_long_texts_still_shows_them_once_drawn() {
+    for size in [(720, 720), (480, 480)].into_iter().chain(WIDE) {
+        let ui = offscreen_window().unwrap();
+        show_scene(&ui, &scene_named("opened-long-30"), size.0, size.1).unwrap();
+        for _ in 0..3 {
+            render_capture(&ui, size.0, size.1).unwrap();
+        }
+        let head = ui.get_browse_head();
+        assert_eq!(head.kind, "Album of the music library", "{size:?}");
+        assert_eq!(head.play, "Play all of the tracks", "{size:?}");
+        assert_eq!(
+            head.count, "118 of the tracks · 11 h 14 of music",
+            "{size:?}"
+        );
     }
 }
 

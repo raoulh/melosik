@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import {
-    CloseIcon, DiscIcon, RepeatIcon, RepeatOneIcon, Shield, ShuffleIcon, Tap,
+    Barrier, CloseIcon, DiscIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon, Tap,
 } from "components.slint";
 
 // The value of a mode, and the data of each mode apart: a change draws its own control only.
@@ -191,7 +191,7 @@ export component ModesSheet inherits Rectangle {
     background: Theme.card-solid;
     border-top-left-radius: Theme.sh-radius;
     border-top-right-radius: Theme.sh-radius;
-    Shield { }
+    Barrier { }
 
     Text {
         x: Theme.gap;

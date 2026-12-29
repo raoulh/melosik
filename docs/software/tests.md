@@ -92,6 +92,15 @@ A real LMS and reference players in containers, for the `#[ignore]` integration 
 step as its "LMS bench" row. In CI, the job `lms-bench` runs `lms_bench` and `lms_long`, in
 parallel with `bin/verify --no-bench` in the job `verify`.
 
+One bench runs at a time on a host: `lms_bench`, `lms_long` and the bench of `bin/verify` share a
+lock, and the second one says that it waits. While a `bin/verify` runs, `bin/test` stays off the
+cores of its bench ([bin/README.md](../../bin/README.md#beside-a-verification)). To work on one
+test, run it alone; the result is a part of the suite, which `bin/verify` does not take:
+
+```
+bin/test <worktree> lms_bench --only <part of the test name>
+```
+
 `bin/verify --report` leaves the bench out when every path the branch changes is in the list of
 `bin/lib/bench_rule.sh`: files that cannot change what the bench measures. Any other path runs it.
 `main` runs it after every merge.
@@ -243,7 +252,9 @@ before it turns red. `bin/test lms_bench` and `lms_long` run every test binary
 (`--no-fail-fast`), then run such a test again, alone, by its exact name, with the same
 environment and `--test-threads=1`: at most 2 more times, and none starting 1500 s after the
 first try. A rerun is only made when every test binary of the run printed its result: a binary
-that never ran or died without a result keeps the run red. Each retry prints `RETRY <test>: try
+that never ran or died without a result keeps the run red. The tests that failed are read in the
+`failures:` list that ends the run of a binary, the same with and without `--nocapture`; a list
+that names fewer tests than the result counts keeps the run red. Each retry prints `RETRY <test>: try
 n of 2 after: <reason>` in the step log and a `summary:` line that `bin/verify` copies to
 summary.md. A failure without the marker, or a retry that fails without it, ends red at once; a
 test still loaded after two retries ends red. The thresholds (6 ms, 1 ms, the settle time, the

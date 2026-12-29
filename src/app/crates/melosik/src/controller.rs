@@ -175,10 +175,14 @@ impl Commands {
             post(not_connected(ticket));
         }
         let ticket = self.in_flight.take()?;
-        post(not_connected(ticket));
+        // Not `NotConnected`, which the screens read as never sent.
+        post(failed(ticket, LmsFailure::Failed(CUT.into())));
         Some(ticket)
     }
 }
+
+/// Why the command in flight failed when its session was given up.
+const CUT: &str = "the connection was given up before LMS answered";
 
 fn is_left(dropped: &Dropped, ticket: Ticket) -> bool {
     dropped

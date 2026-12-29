@@ -159,6 +159,8 @@ pub struct Queue {
     waits: u64,
     held: Option<Held>,
     held_change: Option<HeldChange>,
+    /// An edit was given up on: the rows stay until a page says what became of it.
+    unread: bool,
 }
 
 impl Default for Queue {
@@ -191,6 +193,7 @@ impl Queue {
             waits: 0,
             held: None,
             held_change: None,
+            unread: false,
         }
     }
 
@@ -259,6 +262,7 @@ impl Queue {
         self.outcome = None;
         self.retry();
         self.release();
+        self.unread = false;
         self.rows = Paged::bounded();
     }
 
@@ -362,13 +366,17 @@ impl Queue {
 
     /// The rows shown are those of an older playlist: they are read again.
     fn reload(&mut self, total: u32) {
-        // A page in flight was read from the old playlist; a tap in flight still counts.
-        self.abandon();
         // While loading, the first page asked again gives the total.
         if self.rows.total().is_some() {
             self.rows.clear();
             self.rows.set_total(total);
         }
+        self.read_again(total);
+    }
+
+    fn read_again(&mut self, total: u32) {
+        // A page in flight was read from the old playlist; a tap in flight still counts.
+        self.abandon();
         self.retry();
         self.generation += 1;
         if let Some(held) = &mut self.held {
@@ -397,7 +405,7 @@ impl Queue {
     }
 
     /// What is awaited is late: an edit changed nothing, a push or an answer was lost. The rows
-    /// are read again without it. Returns whether they are.
+    /// are read again without it, and stay shown meanwhile. Returns whether they are.
     pub fn overdue(&mut self) -> bool {
         let late = match self.wait() {
             Some((Wait::Playlist, _)) => {
@@ -412,7 +420,10 @@ impl Queue {
         };
         self.settling.clear();
         if late {
-            self.reload(self.rows.total().unwrap_or(0));
+            // Not `reload`: with the network or LMS gone, nothing would replace the rows.
+            self.unread = true;
+            self.rows.reread();
+            self.read_again(self.rows.total().unwrap_or(0));
         }
         late
     }
@@ -473,6 +484,7 @@ impl Queue {
     fn editing(&self) -> bool {
         !self.settling.is_empty()
             || !self.elsewhere.is_empty()
+            || self.unread && !self.rows.holds_none()
             || matches!(self.pending, Some((_, want)) if want.edits())
     }
 
@@ -721,6 +733,7 @@ impl Queue {
 
     fn page(&mut self, index: u32, page: QueuePage) {
         self.retry();
+        self.unread = false;
         // The first page may come before the player state, which then says the same playlist.
         let known = self.known;
         // An empty playlist has no timestamp.

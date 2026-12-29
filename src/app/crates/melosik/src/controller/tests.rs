@@ -1276,8 +1276,9 @@ async fn another_server_drops_all_that_belongs_to_the_old_one() {
         joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
         settle().await;
         assert_eq!(emptied(&posted), Some(true));
+        let cut = Err(LmsFailure::Failed(CUT.into()));
         let refused = Err(LmsFailure::NotConnected);
-        assert_eq!(answers(&posted), [(1, refused.clone()), (2, refused)]);
+        assert_eq!(answers(&posted), [(1, cut), (2, refused)]);
         assert_eq!(turns.capacity(), turns.max_capacity());
         assert!(!cover.exists());
     };
@@ -2179,7 +2180,8 @@ async fn an_alarm_command_cut_with_its_session_reads_the_alarms_again() {
             assert_eq!(answers(&posted), []);
             joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
             settle().await;
-            assert_eq!(answers(&posted), [(7, Err(LmsFailure::NotConnected))]);
+            let cut = Err(LmsFailure::Failed(CUT.into()));
+            assert_eq!(answers(&posted), [(7, cut)]);
             let resync =
                 tokio::time::timeout(Duration::from_millis(1), news.tell.resync.notified());
             assert_eq!(resync.await.is_ok(), read, "{lane:?}");
@@ -3122,7 +3124,9 @@ fn abandoning_answers_the_command_in_flight_once() {
     commands.in_flight = Some(transport(4));
     assert_eq!(commands.abandon(&post), Some(transport(4)));
     assert_eq!(commands.abandon(&post), None);
-    assert_eq!(answers(&posted), [(4, Err(LmsFailure::NotConnected))]);
+    // Sent already: "not connected" would read as never sent.
+    let cut = Err(LmsFailure::Failed(CUT.into()));
+    assert_eq!(answers(&posted), [(4, cut)]);
 }
 
 #[tokio::test]

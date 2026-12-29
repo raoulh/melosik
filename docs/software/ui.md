@@ -1148,7 +1148,8 @@ actions of a menu asked with a `playlist_index`, whatever the way in: a row, the
 sheet of a row or of Now Playing, a move. Setting the shuffle mode names no index but changes them all:
 it is an edit as the others ([Playback modes](#playback-modes)). The indexes are out of date from the moment a command
 that changes the queue is sent, by this page, a menu or Browse, until LMS has answered it and its new
-playlist is known, 3 s after the answer at most; and from a new playlist until its page is read.
+playlist is known, or, after 3 s without it, until a page is read; and from a new playlist until
+its page is read.
 
 - **A new playlist** is told by its `playlist_timestamp` or its count, in a push or in a page of
   `status`: a page of another playlist than the rows drops the rows read before it. After such a page
@@ -1173,6 +1174,10 @@ playlist is known, 3 s after the answer at most; and from a new playlist until i
   live, since it only asks the question: the OK key of its confirmation is dimmed. LMS answers an index
   past the end with success and pushes nothing, so the queue is read again after 3 s. The list is never
   edited by the screen: it shows what LMS says next.
+- **Read again after an edit**: the rows stay as they are until the page is there, the keys that
+  would edit still dimmed. So a queue whose network or LMS goes in the middle of an edit is not
+  emptied: it is read when they are back. An edit in flight when "Reconnect" gives up the session
+  is answered as failed, not as never sent: LMS may have performed it.
 - **An edit that fails**: a command never sent (server not connected, queue of commands full, or "No
   response" when it waited too long there) frees the rows at once. One that failed after it was sent
   shows "Couldn’t do that" at once, but LMS may have done it all the same: the rows wait as after a

@@ -12,7 +12,7 @@ import {
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import {
-    BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState, ListAct, ListHead, SearchIconKind, SearchRow,
+    BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState, ListAct, ListHead, ListPlace, SearchIconKind, SearchRow,
 } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
@@ -28,7 +28,8 @@ import { BrightnessData, BrightnessPage, LevelData } from "brightness.slint";
 import { NightChoice, NightPage, NightPageData } from "night_page.slint";
 
 import {
-    FieldData, KeyboardData, KeyboardPage, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, TextProbe,
+    FieldData, KeyboardData, KeyboardCounter, KeyboardPage, KeyboardPlace, KeyData, KeyGrid, KeyIcon, KeyPlace,
+    KeyTone, TextProbe,
 } from "keyboard.slint";
 import { NameData, NameStage, PlayerNamePage } from "player_name.slint";
 import { Sheet, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, Toast, ToastData } from "sheet.slint";
@@ -43,7 +44,7 @@ import {
 import { ModeData, ModesLabels, ModesSheet, PillData } from "modes.slint";
 
 export {
-    FieldData, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
+    FieldData, KeyboardCounter, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
     Theme, ClockData, PlayCard, NowData, NowState, MenuClock, MenuData, MenuNow, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, SearchIconKind, SearchRow, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData, IdleData, OffData,
@@ -267,8 +268,12 @@ export component AppWindow inherits Window {
     in property <FieldData> keyboard-field;
     in property <[KeyData]> keyboard-keys;
     // The room for a line of text in the field of the keyboard.
-    out property <length> keyboard-line-w: (root.keyboard.eye || root.keyboard.search
-        ? Theme.kb-field-eye-w : Theme.kb-field-w) - 2 * Theme.kb-field-pad - Theme.kb-caret-w;
+    out property <length> keyboard-line-w: KeyboardPlace.field-w(root.w-of(root.keyboard-page),
+        root.wide, root.keyboard.eye || root.keyboard.search)
+        - 2 * Theme.kb-field-pad - Theme.kb-caret-w;
+    // The last searches, above the keys of a wide screen.
+    in property <[SearchRow]> keyboard-recents;
+    callback keyboard-recent(int);
     in property <ServerData> server;
     in property <NameData> player-name;
     property <bool> name-done: root.page == Page.player-name && root.player-name.done;
@@ -438,15 +443,15 @@ export component AppWindow inherits Window {
     in property <[BrowseRow]> browse-rows;
     in property <[SearchRow]> browse-searches;
     in property <int> browse-first;
-    // Height above the view when a row was last tapped.
-    out property <length> browse-above;
+    // The place of the list when a row was last tapped.
+    out property <ListPlace> browse-place;
     // "Pick a source", over the alarm editor and gone with it.
     in-out property <bool> picking;
     in property <BrowseData> pick-data;
     in property <[BrowseHome]> pick-home;
     in property <[BrowseRow]> pick-rows;
     in property <int> pick-first;
-    out property <length> pick-above;
+    out property <ListPlace> pick-place;
     property <bool> picker-on: root.picking && root.editor.open;
     changed picker-on => { root.picker-shown(root.picker-on); }
     callback open-source;
@@ -602,6 +607,8 @@ export component AppWindow inherits Window {
         }
     }
     changed ringing => {
+        // A key held when an alarm rings never hears its finger lift: it would go on repeating.
+        root.editor-release();
         root.end-slide();
         root.sheet-close();
         root.queue-let-go();
@@ -726,6 +733,7 @@ export component AppWindow inherits Window {
             || page == Page.time-zone || page == Page.zone-cities || page == Page.set-clock
             || page == Page.network || page == Page.server || page == Page.about
             || page == Page.network-info || page == Page.licences || page == Page.licence-text
+            || page == Page.player-name || page == Page.playlist-name || page == Page.search
     }
     // How many bars of the waveform would start in its width.
     out property <float> wave-pitches: playing-page.bar-w / Theme.pl-wave-pitch;
@@ -886,19 +894,19 @@ export component AppWindow inherits Window {
                 retry => { root.browse-retry(); }
                 open-home(i) => { root.browse-open-home(i); }
                 open(i) => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-open(i);
                 }
                 item-menu(i) => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-item-menu(i);
                 }
                 open-field => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-field();
                 }
                 open-search(i) => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-open-search(i);
                 }
                 whole(act) => { root.browse-whole(act); }
@@ -1241,7 +1249,7 @@ export component AppWindow inherits Window {
                 visible: root.seen(Page.player-name)
                     && !(root.keyboard.open && root.keyboard-page == Page.player-name);
                 x: root.x-of(Page.player-name);
-                width: root.side;
+                width: root.w-of(Page.player-name);
                 height: root.side;
                 data: root.player-name;
                 backdrop: root.backdrop;
@@ -1285,13 +1293,8 @@ export component AppWindow inherits Window {
                 other => { root.network-other(); }
                 hold(on) => { root.network-hold(on); }
             }
-            // What opens in its square over a wide page hides the whole of it.
-            if root.wide && root.editor.open: Shield {
-                background: Theme.base;
-            }
             if root.editor.open: EditorScreen {
-                x: root.pad;
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.editor;
                 backdrop: root.backdrop;
@@ -1317,10 +1320,14 @@ export component AppWindow inherits Window {
                 retry => { root.pick-retry(); }
                 open-home(i) => { root.pick-open-home(i); }
                 open(i) => {
-                    root.pick-above = self.above;
+                    root.pick-place = self.place;
                     root.pick-open(i);
                 }
                 scrolled(first, count) => { root.pick-scrolled(first, count); }
+            }
+            // What opens in its square over a wide page hides the whole of it.
+            if root.wide && root.alarm-volume.for-alarm: Shield {
+                background: Theme.base;
             }
             if root.alarm-volume.for-alarm: VolumePage {
                 x: root.pad;
@@ -1336,14 +1343,14 @@ export component AppWindow inherits Window {
             }
             if root.keyboard.open: KeyboardPage {
                 visible: root.seen(root.keyboard-page);
-                // In the square, over a page that may be wide.
-                x: root.place(root.keyboard-page != root.page) + root.pad;
+                x: root.x-of(root.keyboard-page);
                 sliding: root.sliding;
-                width: root.side;
+                width: root.w-of(root.keyboard-page);
                 height: root.side;
                 data: root.keyboard;
                 field: root.keyboard-field;
                 keys: root.keyboard-keys;
+                recents: root.keyboard-recents;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 typed(i) => { root.keyboard-typed(i); }
@@ -1355,6 +1362,7 @@ export component AppWindow inherits Window {
                 }
                 reveal => { root.keyboard-reveal(); }
                 place(line, x) => { root.keyboard-place(line, x); }
+                recent(i) => { root.keyboard-recent(i); }
             }
             if root.confirm.open: ConfirmDialog {
                 x: (root.view-w - self.width) / 2;
@@ -1415,8 +1423,9 @@ export component AppWindow inherits Window {
             if root.battery-banner.open && (root.page != Page.clock || root.menu-open)
                 && root.banner-fits && root.page != Page.set-clock
                 && !root.track-error.open: BatteryPageBanner {
-                property <length> room: root.menu-open || root.picker-on ? root.view-w
-                    : root.editor.open ? root.side : root.w-of(root.page);
+                property <length> room: !root.menu-open && root.alarm-volume.for-alarm ? root.side
+                    : root.menu-open || root.picker-on || root.editor.open ? root.view-w
+                    : root.w-of(root.page);
                 x: (root.view-w - self.room) / 2 + Theme.gap;
                 width: self.room - 2 * Theme.gap;
                 data: root.battery-banner;
@@ -1455,7 +1464,8 @@ export component AppWindow inherits Window {
                     set-shuffle(value) => { root.set-shuffle(value); }
                 }
                 if !root.sheet.modes: Sheet {
-                    width: root.side;
+                    wide: parent.width > root.side;
+                    width: parent.width;
                     y: root.side - self.height * root.sheet-rise;
                     room: root.side - Theme.sh-top-min;
                     data: root.sheet;

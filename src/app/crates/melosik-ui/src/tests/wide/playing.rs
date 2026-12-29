@@ -64,7 +64,7 @@ impl Screen {
     }
 
     /// The columns and the rows, in the canvas, of all that `change` moves on the screen.
-    fn moved(&self, change: impl Fn(&AppWindow)) -> Option<(Range<f32>, Range<f32>)> {
+    pub(super) fn moved(&self, change: impl Fn(&AppWindow)) -> Option<(Range<f32>, Range<f32>)> {
         let before = self.rest();
         change(&self.ui);
         let after = self.rest();
@@ -83,7 +83,7 @@ impl Screen {
 }
 
 /// Whether `inner` lies in `outer`, the edge of a letter being shared by two pixels.
-fn holds(outer: &Range<f32>, inner: &Range<f32>) -> bool {
+pub(super) fn holds(outer: &Range<f32>, inner: &Range<f32>) -> bool {
     outer.start - 2.0 <= inner.start && inner.end <= outer.end + 2.0
 }
 
@@ -255,9 +255,14 @@ fn a_drag_that_ends_on_another_track_seeks_nothing() {
 #[test]
 fn a_tap_on_the_bar_of_the_square_seeks_only_in_the_track_it_was_pressed_on() {
     let tapped = |title: Option<&str>| {
-        let (ui, _, sink) = alarms_with_sink(PLAYING);
+        let (ui, model, sink) = alarms_with_sink(PLAYING);
         let size = (720, 720);
-        let screen = Screen { ui, sink, size };
+        let screen = Screen {
+            ui,
+            sink,
+            model,
+            size,
+        };
         assert!(!screen.ui.get_wide());
         let at = (360.0, WAVE_Y);
         press(&screen.ui, at);

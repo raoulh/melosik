@@ -157,8 +157,8 @@ pub const SIZES: [(u32, u32); 5] = [
     (800, 480),
 ];
 
-/// Added for the pages that have a wide form.
-pub const WIDE_SIZES: [(u32, u32); 2] = [(1280, 720), (1024, 600)];
+/// Added for the pages that have a wide form. The last is the narrowest canvas they have.
+pub const WIDE_SIZES: [(u32, u32); 3] = [(1280, 720), (1024, 600), (1280, 800)];
 
 /// A page without a wide form, rendered at the wide sizes too: it stands for all the others
 /// that stay in their square there.
@@ -252,13 +252,18 @@ impl Scene {
 /// A wheel turn longer than any list here, in the middle of the window, `down` of its height
 /// from the top.
 pub(crate) fn scroll_to_end(ui: &crate::AppWindow, down: f32) {
+    scroll_to_end_at(ui, 0.5, down);
+}
+
+/// The same, `across` of its width from the left.
+pub(crate) fn scroll_to_end_at(ui: &crate::AppWindow, across: f32, down: f32) {
     use slint::ComponentHandle;
 
     let size = ui.window().size();
     ui.window()
         .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
             position: slint::LogicalPosition::new(
-                size.width as f32 / 2.0,
+                size.width as f32 * across,
                 size.height as f32 * down,
             ),
             delta_x: 0.0,
@@ -528,8 +533,8 @@ fn at_rest() -> Vec<Scene> {
         );
         m
     };
-    let no_day = || {
-        let mut m = alarms(Lang::En, list(), connected());
+    let no_day = |lang| {
+        let mut m = alarms(lang, list(), connected());
         m.editor_new();
         for day in 0..5 {
             m.editor_day(day);
@@ -1134,7 +1139,8 @@ fn at_rest() -> Vec<Scene> {
             }),
             ..scene("alarm-edit-saving-30", Alarms, saving(Lang::En), None)
         },
-        scene("alarm-edit-no-day", Alarms, no_day(), None),
+        scene("alarm-edit-no-day", Alarms, no_day(Lang::En), None),
+        scene("alarm-edit-no-day-fr", Alarms, no_day(Lang::Fr), None),
         scene("alarm-edit-built-in", Alarms, built_in(Lang::En), None),
         scene("alarm-edit-built-in-fr", Alarms, built_in(Lang::Fr), None),
         scene(
@@ -1149,6 +1155,24 @@ fn at_rest() -> Vec<Scene> {
             Alarms,
             editing(Lang::En, UiUpdate::Network(false)),
             None,
+        ),
+        scene(
+            "alarm-edit-network-down-fr",
+            Alarms,
+            editing(Lang::Fr, UiUpdate::Network(false)),
+            None,
+        ),
+        scene(
+            "ringing-over-editor",
+            Alarms,
+            ring(editing(Lang::En, connected())),
+            Some(Art::Warm),
+        ),
+        scene(
+            "ringing-over-editor-fr",
+            Alarms,
+            ring(editing(Lang::Fr, connected())),
+            Some(Art::Warm),
         ),
     ];
     scenes.extend(waveform::all());
@@ -1231,6 +1255,8 @@ fn opened_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("opened-refused-fr", fr(Of::Playlist, State::Refused)),
         ("opened-empty", en(Of::Playlist, State::Empty)),
         ("opened-empty-fr", fr(Of::Playlist, State::Empty)),
+        ("opened-error", en(Of::Album, State::Error)),
+        ("opened-error-fr", fr(Of::Album, State::Error)),
     ]
     .map(|(name, s)| Scene {
         opened: Some(s),
@@ -1591,7 +1617,9 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("album-menu-fr", fr(of(Of::Row, State::Short))),
         ("album-menu-long", long(State::Short)),
         ("album-menu-many", of(Of::Row, State::Many)),
+        ("album-menu-many-fr", fr(of(Of::Row, State::Many))),
         ("album-menu-many-end", of(Of::Row, State::ManyEnd)),
+        ("album-menu-many-end-fr", fr(of(Of::Row, State::ManyEnd))),
         ("tile-menu", of(Of::Tile, State::Short)),
         ("now-menu", of(Of::Playing, State::Many)),
         ("now-menu-fr", fr(of(Of::Playing, State::Many))),
@@ -1613,7 +1641,11 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
             fr(of(Of::Known, State::MoreFailed)),
         ),
         ("now-menu-more", of(Of::Playing, State::Offered)),
+        ("now-menu-more-fr", fr(of(Of::Playing, State::Offered))),
         ("sheet-waiting", of(Of::Row, State::Waiting)),
+        ("sheet-waiting-fr", fr(of(Of::Row, State::Waiting))),
+        ("sheet-empty", of(Of::Row, State::Empty)),
+        ("sheet-empty-fr", fr(of(Of::Row, State::Empty))),
         ("sheet-slow", of(Of::Row, State::Slow)),
         ("sheet-slow-fr", fr(of(Of::Row, State::Slow))),
         ("sheet-unreachable", of(Of::Row, State::NoServer)),

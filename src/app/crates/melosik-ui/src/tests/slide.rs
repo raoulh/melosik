@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) const SIDE: f32 = 720.0;
+const SIDE: f32 = 720.0;
 const SETTINGS_IN_MENU: (f32, f32) = (536.0, 632.0);
 const HEADER_KEY: (f32, f32) = (60.0, 44.0);
 
@@ -10,12 +10,26 @@ pub(super) fn slide_time(ui: &AppWindow) -> Duration {
     Duration::from_millis(ui.global::<Theme>().get_slide_time().unsigned_abs())
 }
 
+/// Of the window, at scale 1.
+pub(super) fn width(ui: &AppWindow) -> f32 {
+    ui.window().size().width as f32
+}
+
+/// The left edge of the page in front.
+pub(super) fn front_x(ui: &AppWindow) -> f32 {
+    width(ui) * (1.0 - ui.get_front())
+}
+
 pub(super) fn rest(ui: &AppWindow) -> Vec<slint::Rgb8Pixel> {
-    render_capture(ui, 720, 720).unwrap().pixels
+    let size = ui.window().size();
+    let capture = render_capture(ui, size.width, size.height);
+    capture.unwrap().pixels
 }
 
 pub(super) fn later(ui: &AppWindow, by: Duration) -> Vec<slint::Rgb8Pixel> {
-    render::render_after(ui, 720, 720, by).unwrap().pixels
+    let size = ui.window().size();
+    let capture = render::render_after(ui, size.width, size.height, by);
+    capture.unwrap().pixels
 }
 
 /// A tap, with the frame shown under the finger: what the slide starts from. A list that scrolls
@@ -27,15 +41,17 @@ pub(super) fn tap_seen(ui: &AppWindow, at: (f32, f32)) -> Vec<slint::Rgb8Pixel> 
     pressed
 }
 
-/// Where the left edge of `page`, drawn at rest, is found in `shot`.
+/// Where the left edge of `page`, drawn at rest, is found in `shot`, both 720 high.
 fn edge(shot: &[slint::Rgb8Pixel], page: &[slint::Rgb8Pixel]) -> i32 {
     let mut best = (f64::INFINITY, 0);
-    for shift in -520_i32..=520 {
-        let width = 720 - shift.unsigned_abs() as usize;
+    let whole = shot.len() / 720;
+    let furthest = whole as i32 * 3 / 4;
+    for shift in -furthest..=furthest {
+        let width = whole - shift.unsigned_abs() as usize;
         let from = |at: i32| usize::try_from(at.max(0)).unwrap();
         let (in_shot, in_page) = (from(shift), from(-shift));
         let mut wrong = 0;
-        for row in (20..700).step_by(12).map(|y| y * 720) {
+        for row in (20..700).step_by(12).map(|y| y * whole) {
             let shot = &shot[row + in_shot..][..width];
             let page = &page[row + in_page..][..width];
             wrong += shot.iter().zip(page).filter(|(a, b)| a != b).count();
@@ -61,8 +77,8 @@ pub(super) fn assert_side_by_side(
 ) {
     let front = ui.get_front();
     assert!((0.3..0.7).contains(&front), "{front}");
-    let expected = (SIDE * (1.0 - front)).round() as i32;
-    let found = (edge(shot, left) + 720, edge(shot, right));
+    let expected = front_x(ui).round() as i32;
+    let found = (edge(shot, left) + width(ui) as i32, edge(shot, right));
     assert!((found.0 - expected).abs() <= 1, "{found:?} {expected}");
     assert!((found.1 - expected).abs() <= 1, "{found:?} {expected}");
 }

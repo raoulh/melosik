@@ -439,3 +439,10 @@ Copied as is in [feedback-18.md](feedback-18.md).
 
 - M-menu B (now playing over the full width, time band, four destinations in one row): not
   chosen, no reason given.
+
+## The wide form starts at 16:10 (2026-12-29)
+
+- The wide layout goes from 16:10 to 16:9, 1280×800 and 1920×1200 included. 3:2 and 4:3 screens show
+  the centred square. It used to start at 4:3.
+- Reason: at 4:3 the width is 960 units. The label of a row in the menu of an item has 60 of them,
+  and the right column of Now playing 288, for a row of keys of 384.

@@ -170,7 +170,7 @@ fn an_alarm_that_rings_covers_the_open_menu_and_gives_it_back() {
 }
 
 /// Lines of a text broken at its spaces only: `None` if a word is wider than the box.
-fn lines(text: &str, size: f32, weight: f32, room: f32) -> Option<usize> {
+pub(super) fn lines(text: &str, size: f32, weight: f32, room: f32) -> Option<usize> {
     let wide = |text: &str| width(text, size, weight) > room;
     let mut count = 1;
     let mut line = String::new();

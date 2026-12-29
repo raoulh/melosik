@@ -32,7 +32,9 @@ export component PlayerNamePage inherits OverPage {
         }
     }
     if root.data.stage == NameStage.locked: MenuRow {
+        x: root.inset;
         y: Theme.row-top;
+        width: root.row-w;
         label: root.data.text;
         strong: true;
         sub: root.data.action;
@@ -43,7 +45,7 @@ export component PlayerNamePage inherits OverPage {
     if root.data.stage == NameStage.locked: Text {
         x: Theme.state-side;
         y: Theme.pn-note-y;
-        width: Theme.set-note-w;
+        width: root.width - 2 * self.x;
         text: root.data.note;
         color: Theme.fg-dim;
         font-size: Theme.fs-body;

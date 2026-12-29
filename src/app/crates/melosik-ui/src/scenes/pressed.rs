@@ -45,7 +45,7 @@ const fn held(x: f32, y: f32) -> Finger {
     }
 }
 
-const fn held_wide(at: (f32, f32), wide_at: (f32, f32)) -> Finger {
+pub(super) const fn held_wide(at: (f32, f32), wide_at: (f32, f32)) -> Finger {
     Finger {
         wide_at: Some(wide_at),
         ..held(at.0, at.1)
@@ -122,20 +122,32 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     (
         "pressed-grid-cell",
         "browse-albums-grid",
-        held(126.0, 207.0),
+        held_wide((126.0, 207.0), (384.0, 207.0)),
     ),
     (
         "pressed-dots",
         "browse-albums-list",
         held_wide((672.0, 250.0), (-48.0, 250.0)),
     ),
-    ("pressed-sheet-key", "album-menu", held(360.0, 540.0)),
-    ("pressed-sheet-row", "album-menu", held(360.0, 668.0)),
-    ("pressed-sheet-close", "album-menu", held(660.0, 412.0)),
+    (
+        "pressed-sheet-key",
+        "album-menu",
+        held_wide((360.0, 540.0), (360.0, 628.0)),
+    ),
+    (
+        "pressed-sheet-row",
+        "album-menu",
+        held_wide((360.0, 668.0), (-300.0, 506.0)),
+    ),
+    (
+        "pressed-sheet-close",
+        "album-menu",
+        held_wide((660.0, 412.0), (660.0, 500.0)),
+    ),
     (
         "pressed-sheet-retry",
         "sheet-unreachable",
-        held(360.0, 636.0),
+        held_wide((360.0, 636.0), (614.0, 636.0)),
     ),
     (
         "pressed-now-block",
@@ -146,8 +158,16 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-queue-row", "queue", held(360.0, 355.0)),
     ("pressed-alarm-row", "alarms-six", held(360.0, 285.0)),
     ("pressed-text-key", "alarms-six", held(360.0, 645.0)),
-    ("pressed-step-key", "alarm-edit", held(201.0, 130.0)),
-    ("pressed-day-key", "alarm-edit", held(76.0, 437.0)),
+    (
+        "pressed-step-key",
+        "alarm-edit",
+        held_wide((201.0, 130.0), (148.0, 310.0)),
+    ),
+    (
+        "pressed-day-key",
+        "alarm-edit",
+        held_wide((76.0, 437.0), (588.0, 204.0)),
+    ),
     ("pressed-volume-key", "alarm-volume-own", held(504.0, 385.0)),
     ("pressed-snooze", "ringing", held(360.0, 360.0)),
     ("pressed-stop", "ringing", held(360.0, 587.0)),
@@ -225,14 +245,26 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ),
     ("pressed-dialog-key", "delete", held(507.0, 446.0)),
     ("pressed-waiting-row", "queue", tapped(360.0, 355.0)),
-    ("pressed-keyboard-key", "name", held(648.0, 586.0)),
-    ("pressed-keyboard-main", "name", held(610.0, 676.0)),
+    (
+        "pressed-keyboard-key",
+        "name",
+        held_wide((648.0, 586.0), (-60.0, 538.0)),
+    ),
+    (
+        "pressed-keyboard-main",
+        "name",
+        held_wide((610.0, 676.0), (-150.0, 650.0)),
+    ),
     (
         "pressed-keyboard-shift",
         "password-shift",
-        held(648.0, 496.0),
+        held_wide((648.0, 496.0), (60.0, 538.0)),
     ),
-    ("pressed-keyboard-eye", "password-masked", held(660.0, 44.0)),
+    (
+        "pressed-keyboard-eye",
+        "password-masked",
+        held_wide((660.0, 44.0), (-60.0, 44.0)),
+    ),
     (
         "pressed-pill",
         "now-playing",
@@ -241,11 +273,15 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-mode", "playback-sheet", held(360.0, 528.0)),
     ("pressed-queue-mode", "queue", held(188.0, 144.0)),
     ("pressed-queue-mode-on", "queue-modes", held(188.0, 144.0)),
-    ("pressed-play-all", "opened-album", held(300.0, 316.0)),
+    (
+        "pressed-play-all",
+        "opened-album",
+        held_wide((300.0, 316.0), (600.0, 146.0)),
+    ),
     (
         "pressed-list-key",
         "opened-album",
-        held_wide((562.0, 316.0), (562.0, 316.0)),
+        held_wide((562.0, 316.0), (-180.0, 146.0)),
     ),
 ];
 

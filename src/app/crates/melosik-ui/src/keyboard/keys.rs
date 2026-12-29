@@ -27,8 +27,8 @@ pub enum Key {
     Send,
 }
 
-/// Where a key is: in the grid of its page, or at one of the places of the bottom row, whose
-/// keys have their own widths.
+/// Where a key is on a square screen: in the grid of its page, or at one of the places of the
+/// bottom row, whose keys have their own widths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spot {
     Grid {
@@ -45,10 +45,21 @@ pub enum Spot {
     Send,
 }
 
+/// Where a key is on a wide screen: four rows of [`WIDE_COLS`] half columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wide {
+    pub row: u8,
+    pub at: u8,
+    pub span: u8,
+}
+
+pub const WIDE_COLS: u8 = 20;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeySpot {
     pub key: Key,
     pub spot: Spot,
+    pub wide: Wide,
 }
 
 /// Rows of characters; the letter pages end with Shift and Delete.
@@ -59,7 +70,71 @@ const SIGNS: [&str; 2] = ["'\";<>[]", "{}\\|^~`"];
 const PAD: [&str; 4] = ["123", "456", "789", ".0:"];
 const LETTER_COLS: usize = 5;
 
+/// The same characters in the rows of a wide screen, each with the half column it starts at.
+type WideRows = [(&'static str, u8); 4];
+const WIDE_QWERTY: WideRows = [
+    ("qwertyuiop", 0),
+    ("asdfghjkl", 1),
+    ("zxcvbnm", 3),
+    (".", 13),
+];
+const WIDE_AZERTY: WideRows = [("azertyuiop", 0), ("qsdfghjklm", 0), ("wxcvbn", 3), ("", 0)];
+const WIDE_DIGITS: WideRows = [
+    ("1234567890", 0),
+    ("-_:/@!?#$%", 0),
+    ("&*+=,()", 3),
+    (".", 13),
+];
+const WIDE_SIGNS: WideRows = [("'\";<>[]", 3), ("{}\\|^~`", 3), ("", 0), ("", 0)];
+const WIDE_PAD: WideRows = [("123", 0), ("456", 0), ("789", 0), (".0:", 0)];
+
+/// The order of the keys is the same for the two forms: a key is known by its index.
 pub fn layout(page: KeyPage, lang: Lang) -> Vec<KeySpot> {
+    let mut keys = square(page, lang);
+    for spot in &mut keys {
+        spot.wide = wide(page, lang, spot.key);
+    }
+    keys
+}
+
+fn wide(page: KeyPage, lang: Lang, key: Key) -> Wide {
+    let (rows, char_span) = match (page, lang) {
+        (KeyPage::Letters, Lang::En) => (WIDE_QWERTY, 2),
+        (KeyPage::Letters, Lang::Fr) => (WIDE_AZERTY, 2),
+        (KeyPage::Digits, _) => (WIDE_DIGITS, 2),
+        (KeyPage::Signs, _) => (WIDE_SIGNS, 2),
+        (KeyPage::Pad, _) => (WIDE_PAD, 5),
+    };
+    let spot = |row, at, span| Wide { row, at, span };
+    match (key, page) {
+        (Key::Char(c), _) => (0..)
+            .zip(rows)
+            .find_map(|(row, (line, start))| {
+                let col = u8::try_from(line.find(c)?).ok()?;
+                Some(spot(row, start + col * char_span, char_span))
+            })
+            // Only the space is in no row: it goes up to the "." of its row, or to Send.
+            .unwrap_or(spot(3, 4, if rows[3].1 == 0 { 11 } else { 9 })),
+        (Key::Delete, KeyPage::Pad) => spot(0, 15, 5),
+        (Key::Page(_), KeyPage::Pad) => spot(1, 15, 5),
+        (Key::Port, _) => spot(2, 15, 5),
+        (Key::Send, _) => spot(3, 15, 5),
+        // What the letters leave of their row.
+        (Key::Delete, _) => {
+            let (line, start) = rows[2];
+            let at = if line.is_empty() {
+                17
+            } else {
+                start + line.len() as u8 * char_span
+            };
+            spot(2, at, WIDE_COLS - at)
+        }
+        (Key::Page(KeyPage::Letters), _) | (Key::Page(_), KeyPage::Letters) => spot(3, 0, 4),
+        (Key::Shift | Key::Page(_), _) => spot(2, 0, 3),
+    }
+}
+
+fn square(page: KeyPage, lang: Lang) -> Vec<KeySpot> {
     match page {
         KeyPage::Letters => letters(match lang {
             Lang::En => &QWERTY,
@@ -127,5 +202,13 @@ fn grid(key: Key, col: u8, row: u8, cols: u8, rows: u8) -> KeySpot {
 }
 
 fn at(key: Key, spot: Spot) -> KeySpot {
-    KeySpot { key, spot }
+    KeySpot {
+        key,
+        spot,
+        wide: Wide {
+            row: 0,
+            at: 0,
+            span: 0,
+        },
+    }
 }

@@ -76,6 +76,7 @@ const SCREENS: &[(&str, usize)] = &[
     ("opened-scrolled", 7),
     ("opened-waiting", 4),
     ("opened-network-down", 3),
+    ("opened-error", 2),
     ("pick-source", 8),
     ("pick-source-no-server", 2),
     ("pick-favorites", 6),
@@ -443,7 +444,11 @@ const LESS: (f32, f32) = (216.0, 386.0);
 /// What is drawn around the middle of a key, clear of the value it changes.
 pub(super) fn around(screen: &Partial, (x, y): (f32, f32)) -> Vec<slint::Rgb8Pixel> {
     let (x, y) = (x as usize, y as usize);
-    let rows = screen.pixels.chunks(SIDE as usize).skip(y - 30).take(60);
+    let rows = screen
+        .pixels
+        .chunks(screen.pixels.len() / SIDE as usize)
+        .skip(y - 30)
+        .take(60);
     rows.flat_map(|row| row[x - 40..x + 40].to_vec()).collect()
 }
 

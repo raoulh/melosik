@@ -5,15 +5,16 @@ use std::time::Duration;
 use melosik_core::{
     Language, LmsAnswer, LmsFailure, LmsReply, LmsRequest, SettingsView, UiCommand, UiUpdate,
 };
-use slint::Model as _;
 use slint::platform::{PointerEventButton, WindowEvent};
+use slint::{Model as _, ModelRc};
 
+use super::pressed::{Finger, held_wide};
 use super::{Art, Scene, T, connected, model, scene, settings};
 use crate::keyboard::keys::{Key, KeyPage};
 use crate::keyboard::{FieldKind, Keyboard};
 use crate::text::{Label, Lang};
 use crate::view::Model;
-use crate::{AppWindow, KeyTone, NameData, NameStage, Page};
+use crate::{AppWindow, KeyTone, NameData, NameStage, Page, SearchRow};
 
 const NETWORK: &str = "Freebox-Salon";
 const PASSWORD: &str = "Soleil-2026";
@@ -26,8 +27,9 @@ pub struct KeyboardScene {
     placeholder: String,
     /// The label of the send key and the error, when they are not those of the language.
     long: Option<(&'static str, &'static str)>,
-    /// Where a finger is held, on the 720×720 reference.
-    pressed: Option<(f32, f32)>,
+    /// The last searches above the keys of a wide page.
+    recents: Vec<SearchRow>,
+    pressed: Option<Finger>,
 }
 
 impl KeyboardScene {
@@ -35,6 +37,7 @@ impl KeyboardScene {
         crate::keyboard_screen::show_keyboard(ui, Some(&self.keyboard), &self.placeholder, lang);
         if matches!(self.keyboard.kind(), FieldKind::Search { .. }) {
             ui.set_keyboard_page(Page::Search);
+            ui.set_keyboard_recents(ModelRc::from(self.recents.as_slice()));
         }
         let Some((send, error)) = self.long else {
             return;
@@ -57,14 +60,12 @@ impl KeyboardScene {
     pub(crate) fn press(&self, ui: &AppWindow) {
         use slint::ComponentHandle;
 
-        let Some((x, y)) = self.pressed else { return };
-        let size = ui.window().size().to_logical(ui.window().scale_factor());
-        let scale = size.width.min(size.height) / 720.0;
+        let Some(finger) = self.pressed else { return };
+        let size = ui.window().size();
+        let (x, y) = finger.on(size.width, size.height);
         ui.window().dispatch_event(WindowEvent::PointerPressed {
-            position: slint::LogicalPosition::new(
-                size.width / 2.0 + (x - 360.0) * scale,
-                size.height / 2.0 + (y - 360.0) * scale,
-            ),
+            position: slint::PhysicalPosition::new(x as i32, y as i32)
+                .to_logical(ui.window().scale_factor()),
             button: PointerEventButton::Left,
         });
     }
@@ -110,6 +111,7 @@ pub(super) fn field(name: &'static str, lang: Lang, keyboard: Keyboard) -> Scene
             keyboard,
             placeholder,
             long: None,
+            recents: Vec::new(),
             pressed: None,
         }),
         ..page(name, model(lang, &updates, true))
@@ -127,10 +129,17 @@ fn long(scene: Scene, placeholder: &str) -> Scene {
     }
 }
 
-fn held(scene: Scene, at: (f32, f32)) -> Scene {
+pub(super) fn with_recents(scene: Scene, recents: Vec<SearchRow>) -> Scene {
+    Scene {
+        keyboard: scene.keyboard.map(|k| KeyboardScene { recents, ..k }),
+        ..scene
+    }
+}
+
+fn held(scene: Scene, at: (f32, f32), wide_at: (f32, f32)) -> Scene {
     Scene {
         keyboard: scene.keyboard.map(|k| KeyboardScene {
-            pressed: Some(at),
+            pressed: Some(held_wide(at, wide_at)),
             ..k
         }),
         ..scene
@@ -240,10 +249,12 @@ pub(super) fn all() -> Vec<Scene> {
         held(
             field("password-key", En, revealed(password(PASSWORD), 0)),
             (74.0, 226.0),
+            (34.0, 314.0),
         ),
         held(
             field("password-key-edge", En, revealed(password(PASSWORD), 0)),
             (650.0, 226.0),
+            (-34.0, 314.0),
         ),
         field("password-masked", En, password(PASSWORD)),
         field("password-shift", En, shifted(password(PASSWORD))),

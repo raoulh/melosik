@@ -440,6 +440,17 @@ fn the_field_stays_above_results_that_scroll_and_keep_their_place() {
         rig.ui.invoke_end_slide();
         screen.draw();
         assert_eq!(last(), Some(29), "{at}");
+
+        screen.scroll(-150.0);
+        crate::render::advance_clock(SECOND * 2);
+        let left = screen.draw();
+        screen.tap(400.0, 44.0);
+        rig.ui.invoke_end_slide();
+        rig.ui.invoke_keyboard_typed(0);
+        assert!(screen.draw().pixels != left.pixels, "{at}");
+        rig.ui.invoke_back();
+        rig.ui.invoke_end_slide();
+        assert!(screen.draw().pixels == left.pixels, "{at}: moved");
     }
 }
 

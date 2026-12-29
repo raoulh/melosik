@@ -2,6 +2,7 @@
 //! holds back.
 
 use super::night::{TINTS, shade_of};
+use super::wide::WIDE;
 use super::*;
 use crate::power_motion::follow;
 use crate::render::{Area, Partial, advance_clock};
@@ -742,8 +743,6 @@ fn nothing_moves_when_the_app_starts() {
     }
 }
 
-const WIDE: [(u32, u32); 3] = [(1280, 720), (1024, 600), (800, 480)];
-
 #[test]
 fn each_way_starts_and_ends_on_the_wide_views_at_rest() {
     for size in WIDE {
@@ -836,7 +835,7 @@ fn the_time_goes_to_the_column_of_the_wide_clock_without_coming_back() {
 
 #[test]
 fn a_touch_wakes_the_off_view_of_a_wide_screen() {
-    for (width, height) in [(1280, 720), (1024, 600), (800, 480)] {
+    for (width, height) in WIDE {
         let (w, h) = (width as f32, height as f32);
         // Both margins, where the menu key and the cards of the wide Clock are, and the square.
         for place in [

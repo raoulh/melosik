@@ -70,7 +70,7 @@ hardware sit at the edges, behind traits, so the logic is tested without a board
 | `melosik-player` | logic | audio engine (stream buffer, decoding, equalizer, volume, sources) and the SlimProto player session |
 | `melosik-lms` | logic | JSON-RPC requests, Cometd session, SlimBrowse menus, discovery packets, cover art URLs |
 | `melosik-alarm` | logic | local alarms, snooze, catch-up, fallback sound decision |
-| `melosik-scanout` | logic | frame kept in ordinary memory and the rectangles each screen buffer misses ([ui.md](ui.md#display-path)) |
+| `melosik-scanout` | logic | frame kept in ordinary memory and the rectangles each screen buffer misses ([ui.md](ui.md#display-path)); times of the frames shown |
 | `melosik-ui` | UI | Slint components, theme, layouts, models bound to the UI, scale and layout choice |
 | `melosik-config` | edge | config file, command-line options, validation, atomic writing of the state files |
 | `melosik-linux` | adapter | Linux implementations of the `melosik-hal` traits: sysfs, IIO, hwmon, RTC, evdev, GPIO, ALSA, file output, serial port of the amp bridge; link state of the wired interface |
@@ -104,7 +104,7 @@ Rules, checked in review and by the `rust_deps` step of `bin/test` (`bin/lib/che
 which reads `cargo metadata`; the graph above is its data table):
 
 - `melosik-scanout` is called by our copy of Slint's `linuxkms` backend, outside the workspace
-  (`src/app/vendor/`); the binary has it as a dev-dependency only.
+  (`src/app/vendor/`); the binary reads from it the frames that the copy counted.
 - The graph has no cycle. A logic crate never depends on an adapter (`melosik-linux`,
   `melosik-net`) nor on the binary.
 - tokio appears only in `melosik-net`, `melosik-linux` (async sources) and the binary; a logic
@@ -831,9 +831,22 @@ What the screen makes of it: [ui.md](ui.md#battery).
   logged once both `audio_open` and `lms_connected` are reached. `first_frame` is taken from a
   single-shot Slint timer armed before the loop starts, so it is close to, not exactly, the
   first render.
-- **Frames per second**: with `log.metrics = true`, every `log.metrics_interval_s` (default
-  10 s): frames rendered, minimum and average fps over 1 s windows, longest frame time. The
-  Slint hook used to count frames is chosen by SQ-7 (to be checked).
+- **Frames per second**: with `log.metrics = true`, one `INFO` line every
+  `log.metrics_interval_s` (default 10 s); its fields are in [config.md](config.md#log).
+  - The frames are counted where they are shown: `render_and_present`, in our copy of Slint's
+    `linuxkms` backend, passes the start of each frame, the time to draw and copy it and the time
+    to hand it to the display. Every frame counts, whatever moved it, on DRM and on `/dev/fb0`,
+    with or without the [display path](ui.md#display-path). Slint's rendering notifier cannot
+    do it: the software renderer does not support it.
+  - The UI thread stores these three numbers in a queue allocated at the start
+    (`melosik_scanout::frames`, 4096 frames, 64 KiB) and never waits. A task of the io thread
+    empties it every 20 s at most, does the calculations and writes the line.
+  - A page that does not move draws nothing, so frames over time would say nothing: the rate is
+    taken over the runs of frames less than 100 ms apart. A motion slower than 10 fps is
+    therefore not a run, and only shows in the longest time to draw.
+  - A desktop window goes through another backend, which counts nothing: the log says so once.
+  - With metrics off, there is no queue, no task and no reading of `/proc`: the display code
+    tests one flag per frame.
 - **Audio underruns**: two separate counters, device xruns (`OutputUnderrun`, `underruns`)
   and stream starvation (`StreamStarved`, `starvations`: the buffer emptied while playing).
   Each one is logged at `WARN` with the buffer fill and counted in `EngineStatus`. As in
@@ -851,8 +864,11 @@ What the screen makes of it: [ui.md](ui.md#battery).
   - `OutputRefused`: the device answers and does not take the format, or opens with another rate
     or channel count than the one asked for. The track is dropped (STMn, once) and not retried:
     the device would answer the same again.
-- With metrics on: CPU time and RSS of the process from `/proc/self`, at the same interval.
-- Metrics never write to `/data`: they go to the log only.
+- With metrics on, on the same line: underruns and starvations since the previous line, CPU time,
+  RSS and its peak, from `/proc/self`.
+- The app never writes metrics to `/data`: they go to the log only. The board copies that log to
+  `/data` when it has changed, so metrics left on there do cause writes:
+  [config.md](config.md#log).
 
 ## Adaptable UI (D-16)
 

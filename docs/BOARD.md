@@ -108,6 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-189](tasks/SQ-189.md) | What the hardware says reaches the log, the sync and the Settings page | in progress | — | implementer | reviewer, embedded-reviewer | 🔨 | amplifier status read from the bridge, output delay and repaired storage told by the config |
+| [SQ-190](tasks/SQ-190.md) | `--metrics` measures what the device really draws | merged (PR #152) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trial of `scratch/SQ-190/notes.md` (about 15 min) |
 | [SQ-186](tasks/SQ-186.md) | The knob sets the volume of a ring; an answer or a clock change is never lost | merged (PR #151) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the 38 trials of `scratch/SQ-186/notes.md` |
 | [SQ-180](tasks/SQ-180.md) | The wide layout: alarm editor | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-181](tasks/SQ-181.md) | The wide layout: grid of Browse and opened album | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
@@ -1240,6 +1241,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the first seconds of the built-in sound at a volume of 10 are not measured on the board;
   - a clock set back by more than `alarm.catch_up_max_min`, followed by a restart, can still miss an
     alarm: closing it means saving more state.
+- Measurements of the app, left out of SQ-190 (reviews in `scratch/SQ-190/`):
+  - no frame of a real display was measured, nor the cost of the measurement on the board;
+  - no host test covers where the calls stand in the copied backend: a `wait_mean_ms` of 0 on the
+    board would show them misplaced.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

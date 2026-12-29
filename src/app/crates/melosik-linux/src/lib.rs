@@ -10,6 +10,7 @@ pub mod rtc;
 pub mod serial;
 mod sysfs;
 pub mod system;
+pub mod usage;
 pub mod wired;
 
 /// Standard sysfs class directories, not board paths: the devices in them come from the config.

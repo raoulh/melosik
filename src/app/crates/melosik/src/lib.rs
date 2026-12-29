@@ -23,6 +23,7 @@ pub mod item_menus;
 pub mod keys;
 pub mod knob;
 pub mod logs;
+pub mod metrics;
 pub mod milestones;
 pub mod network;
 pub mod night;

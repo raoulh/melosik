@@ -1,0 +1,60 @@
+{
+  "task": "SQ-192",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "pause-sent-while-the-track-loads",
+      "file": "src/app/crates/melosik/src/kept_pause.rs",
+      "old": "        if np.waiting {",
+      "new": "        if np.waiting && kept.sends == 0 {",
+      "why": "The pause is sent again while the track still loads: LMS ignores the three orders, and none is left when the sound starts.",
+      "expect": [
+        "a_track_that_loads_gets_no_order_until_a_status_says_it_plays",
+        "a_pause_asked_while_the_track_loads_is_sent_again_when_it_starts"
+      ]
+    },
+    {
+      "id": "an-older-status-sends-the-pause-twice",
+      "file": "src/app/crates/melosik/src/kept_pause.rs",
+      "old": "            Step::Doubted => from == Heard::Read,",
+      "new": "            Step::Doubted => from != Heard::Overtaken,",
+      "why": "A status LMS pushed before it took the pause says play: the second order makes LMS play again.",
+      "expect": [
+        "only_a_reading_newer_than_the_order_tells_whether_lms_took_it"
+      ]
+    },
+    {
+      "id": "play-restarts-the-track-that-loads",
+      "file": "src/app/crates/melosik/src/kept_pause.rs",
+      "old": "matches!(k.step, Step::Waiting | Step::ToSend)",
+      "new": "matches!(k.step, Step::ToSend)",
+      "why": "Play sent to a server that already loads the track makes it start again from nothing.",
+      "expect": [
+        "play_has_nothing_to_send_only_when_the_pause_was_not_taken",
+        "play_only_forgets_a_kept_pause"
+      ]
+    },
+    {
+      "id": "kept-pause-silences-the-alarm",
+      "file": "src/app/crates/melosik/src/controller.rs",
+      "old": "        if standby.phase() == AlarmPhase::Rings\n            && let Some(ticket) = kept.rings()",
+      "new": "        if standby.phase() == AlarmPhase::Snoozed\n            && let Some(ticket) = kept.rings()",
+      "why": "A pause asked before the ring reaches LMS during the ring: LMS ends its alarm and nobody wakes up.",
+      "expect": [
+        "a_ring_told_by_the_device_forgets_the_kept_pause",
+        "the_end_of_a_snooze_forgets_the_kept_pause",
+        "a_pause_that_crosses_the_start_of_the_ring_is_never_sent"
+      ]
+    },
+    {
+      "id": "press-plays-during-the-snooze",
+      "file": "src/app/crates/melosik/src/ui.rs",
+      "old": "            && ring.alarm.phase() == AlarmPhase::Quiet",
+      "new": "            && ring.alarm.phase() != AlarmPhase::Rings",
+      "why": "A hand that looks for the button during the snooze starts the music.",
+      "expect": [
+        "a_press_from_the_ring_to_the_end_of_the_alarm_is_a_touch_and_no_more"
+      ]
+    }
+  ]
+}

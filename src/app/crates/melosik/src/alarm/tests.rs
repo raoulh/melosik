@@ -100,7 +100,11 @@ impl Rig {
     fn ring_knob(&self) -> crate::ui::RingKnob {
         crate::ui::RingKnob {
             of: self.knob.clone(),
-            alarm: self.tell.turns.clone(),
+            turns: self.tell.turns.clone(),
+            alarm: crate::power::Alarm {
+                ringing: self.ringing.clone(),
+                snoozed: self.snoozed.clone(),
+            },
         }
     }
 
@@ -703,6 +707,7 @@ async fn a_stop_passes_whatever_the_knob_turned_before_it() {
     tokio::time::sleep(TICK * 2).await;
     r.commands();
     let mut knob = crate::ui::knob_to(
+        mpsc::channel(1).0,
         mpsc::channel(1).0,
         Arc::default(),
         Arc::default(),

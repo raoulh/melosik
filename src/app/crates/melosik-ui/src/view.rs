@@ -305,10 +305,7 @@ impl Model {
     /// nothing to act on. The screen keeps showing what LMS reports until it moves.
     pub fn transport(&mut self, key: TransportKey) -> Option<UiCommand> {
         let action = match key {
-            TransportKey::Toggle => match self.now.as_ref().map(|n| n.mode) {
-                Some(PlayMode::Play) => LmsAction::Pause,
-                _ => LmsAction::Play,
-            },
+            TransportKey::Toggle => LmsAction::toggle(self.now.as_ref().map(|n| n.mode)),
             TransportKey::Previous => LmsAction::Previous,
             TransportKey::Next => LmsAction::Next,
             TransportKey::Seek(fraction) => {

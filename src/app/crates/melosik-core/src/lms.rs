@@ -100,6 +100,14 @@ pub enum LmsAction {
 }
 
 impl LmsAction {
+    /// What the play/pause key asks when LMS last told `mode`.
+    pub fn toggle(mode: Option<PlayMode>) -> Self {
+        match mode {
+            Some(PlayMode::Play) => Self::Pause,
+            _ => Self::Play,
+        }
+    }
+
     /// Whether what plays afterwards may be what was asked here.
     pub fn may_play(&self) -> bool {
         match self {
@@ -247,6 +255,10 @@ pub struct NowPlaying {
     /// None when LMS does not tell.
     pub power: Option<bool>,
     pub mode: PlayMode,
+    /// No sound yet: LMS says that it plays, but the track is loading or its group is not ready.
+    pub waiting: bool,
+    /// LMS rings its alarm on this player.
+    pub rings: bool,
     pub volume: Option<u8>,
     pub elapsed: Duration,
     pub index: Option<u32>,
@@ -490,6 +502,15 @@ mod tests {
             assert!(!action.may_play(), "{action:?}");
         }
     }
+
+    #[test]
+    fn the_play_pause_key_pauses_only_what_plays() {
+        assert_eq!(LmsAction::toggle(Some(PlayMode::Play)), LmsAction::Pause);
+        for other in [None, Some(PlayMode::Pause), Some(PlayMode::Stop)] {
+            assert_eq!(LmsAction::toggle(other), LmsAction::Play);
+        }
+    }
+
     #[test]
     fn a_mode_goes_through_every_value_and_back() {
         let mut repeats = vec![Repeat::Off];

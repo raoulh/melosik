@@ -527,7 +527,7 @@ impl<O: AudioOutput> Engine<O> {
                 }
                 self.state = Out::Playing;
                 self.start_at = at;
-                self.reopen_at = None;
+                self.try_now();
             }
             PlayerCommand::PauseFor(d) => {
                 self.pause = d;
@@ -544,7 +544,6 @@ impl<O: AudioOutput> Engine<O> {
                 self.out.close();
                 self.fmt = None;
                 self.requested = None;
-                self.failures = 0;
             }
             PlayerCommand::Flush => self.reset(),
             PlayerCommand::Volume(g) => self.volume(g),
@@ -571,7 +570,7 @@ impl<O: AudioOutput> Engine<O> {
         self.end_reported = true;
         self.timed = false;
         self.heard_until = None;
-        self.reopen_at = None;
+        self.try_now();
         self.timeline.restart();
         self.drop_pending();
         self.status.mark_elapsed(0, None);
@@ -639,12 +638,12 @@ impl<O: AudioOutput> Engine<O> {
         self.flush_held();
         if self.absent && self.out.present() {
             self.absent = false;
-            self.reopen_at = None;
+            self.try_now();
         }
         let decoded = self.decode_some();
         // Nobody waited for the device up to now: its next try can be far away.
         if self.was_missing && !self.was_held && self.holds() {
-            self.reopen_at = None;
+            self.try_now();
         }
         self.release_when_low();
         let wrote = if self.local.is_some() {
@@ -1252,6 +1251,12 @@ impl<O: AudioOutput> Engine<O> {
         self.emit(why);
     }
 
+    // A card just plugged in may refuse its first open: the wait starts from its shortest again.
+    fn try_now(&mut self) {
+        self.failures = 0;
+        self.reopen_at = None;
+    }
+
     fn retry_later(&mut self) {
         let ms = u64::from(self.cfg.reopen_ms) << self.failures.min(4);
         self.failures = self.failures.saturating_add(1);
@@ -1604,8 +1609,7 @@ impl<O: AudioOutput> Engine<O> {
             eq_warned: false,
         });
         self.local_mixer();
-        self.failures = 0;
-        self.reopen_at = None;
+        self.try_now();
     }
 
     fn local_mixer(&mut self) {
@@ -1622,8 +1626,7 @@ impl<O: AudioOutput> Engine<O> {
             self.out.close();
             self.fmt = None;
         }
-        self.failures = 0;
-        self.reopen_at = None;
+        self.try_now();
         self.volume(self.volume);
     }
 

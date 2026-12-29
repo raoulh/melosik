@@ -290,6 +290,41 @@ fn a_device_that_arrives_for_the_first_time_is_tried_at_once() {
     assert_eq!(r.until(&PlayerEvent::OutputBack), [PlayerEvent::OutputBack]);
 }
 
+/// A card just plugged in may refuse its first open: the wait grown before must not delay the
+/// second.
+fn is_back_soon_after_one_refusal(r: &mut Rig, clock: &FakeClock) {
+    r.out.with(|o| o.failing_opens = 1);
+    let ev = run(r, clock, MS(50), 8);
+    assert_eq!(count(&ev, |e| *e == PlayerEvent::OutputBack), 1, "{ev:?}");
+    assert_eq!(r.out.with(|o| o.failing_opens), 0);
+}
+
+#[test]
+fn a_play_asked_starts_the_backoff_again() {
+    let (mut r, clock) = held(usize::MAX);
+    run(&mut r, &clock, MS(500), 20);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    is_back_soon_after_one_refusal(&mut r, &clock);
+}
+
+#[test]
+fn a_new_stream_starts_the_backoff_again() {
+    let (mut r, clock) = held(usize::MAX);
+    run(&mut r, &clock, MS(500), 20);
+    r.cmd(PlayerCommand::Flush);
+    r.stream(start(raw_le(), true), &ramp(0, 3_000), false);
+    is_back_soon_after_one_refusal(&mut r, &clock);
+}
+
+#[test]
+fn a_device_that_arrives_for_the_first_time_starts_the_backoff_again() {
+    let (mut r, clock) = without_card();
+    r.stream(start(raw_le(), true), &ramp(0, 3_000), false);
+    run(&mut r, &clock, MS(500), 20);
+    r.out.with(|o| o.absent = false);
+    is_back_soon_after_one_refusal(&mut r, &clock);
+}
+
 #[test]
 fn a_missing_device_that_answers_with_another_format_is_not_missing() {
     let (mut r, clock) = held(1);
@@ -345,8 +380,8 @@ fn grouped_with(cfg: EngineConfig, opens: usize, frames: usize) -> (Rig, Arc<Fak
 
 #[test]
 fn a_player_of_a_group_without_its_device_joins_where_the_group_is() {
-    // Tried while its stream is decoded, at the unpause, then 400 ms later.
-    let (mut r, clock, from) = grouped(2, 60_000);
+    // Tried while its stream is decoded, at the unpause, then 200 and 600 ms after it.
+    let (mut r, clock, from) = grouped(3, 60_000);
     let mut ev = Vec::new();
     while r.out.samples().is_empty() {
         assert!(clock.monotonic() < from + LONG, "never back: {ev:?}");
@@ -380,7 +415,7 @@ fn a_group_is_joined_where_it_is_after_openings_that_take_nothing() {
         reopen_ms: 20,
         ..EngineConfig::default()
     };
-    // Opened 40, 120, 280 and 600 ms after the unpause.
+    // Opened 20, 60, 140 and 300 ms after the unpause.
     let (mut r, clock, from) = grouped_with(cfg, 2, 60_000);
     r.out.with(|o| o.failing_writes = 3);
     while r.out.samples().is_empty() {

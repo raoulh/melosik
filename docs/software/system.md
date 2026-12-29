@@ -262,11 +262,17 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
 - By itself, `wpa_supplicant` stays on the access point it has joined until the link breaks, however
   weak it is. So the supervisor also looks for a better one of the same network. After each probe, every
   10 s, it reads the signal with `wpa_cli signal_poll`, which asks the chip and scans nothing:
-  - below -62 dBm twice in a row, it asks `wpa_cli scan`: 30 s after the access point was joined at
-    the earliest, then every 30 s for the first five scans, then every minute. `wpa_supplicant`
-    chooses on the result, and moves by itself when the other access point is clearly better: faster by
-    its own estimate, or about 5 dB stronger. The address stays, the lease is not asked again
-    unless the link was lost;
+  - below -62 dBm twice in a row (a reading that fails starts the count over), it asks `wpa_cli
+    scan`: 30 s after the access point was joined at the earliest, then every 30 s for the first five
+    scans, then every minute. `wpa_supplicant` chooses on the result, and moves by itself when the
+    other access point is clearly better: faster by its own estimate, or about 5 dB stronger. The
+    address stays, the lease is not asked again unless the link was lost;
+  - from a link that stays weak, the board is on the better access point within two minutes when the
+    join succeeds. On the board about four joins in ten failed: each one costs the delay below;
+  - the close scans come back only after ten minutes on a good link, on another access point or
+    network, or after a lost link: a signal that comes and goes around the limit ends at one scan a
+    minute;
+  - no scan is asked for 30 s after the supervisor has asked to join the network again;
   - several scans follow each other because one is not enough: on the board, one active scan in four
     missed the near access point. A passive scan never showed it. Do not use `bss_flush` before a
     passive scan: `wpa_supplicant` then leaves the access point it is on;
@@ -292,11 +298,17 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     else is in range `wpa_supplicant` empties it, so the board never stays without a link because
     of it;
   - it forgets the failures of an access point that accepts the board, so one that accepts then drops
-    would be tried at each scan. For this one the supervisor delays its own search: 1 min after a
-    lost link, then 2, 4 and 8, 10 at most. A single drop costs a minute, and the scans then follow
-    each other as above. Ten minutes on a good link, or another network, start over;
+    would be tried at each scan. For this one the supervisor delays its own search: 30 s after a
+    lost link or a join that failed, then 1, 2, 4 and 8 min, 10 at most. The scans then follow each
+    other as above. Ten minutes on a good link, another network, or an hour without a new delay start
+    over;
+  - a move less than ten minutes after the previous one uses the same growing delay, even when it
+    succeeds: otherwise two weak access points would take turns for ever. A move that also lost the
+    link counts once. An access point that accepts the board then drops it makes two moves each time,
+    there and back: the search comes back 30 s after the first drop, then 2, 8 and 10 min after the
+    next ones;
   - the delay holds for every access point, not only the one that dropped the board: a third one waits
-    too. A link lost by an attempt of the supervisor to join again does not count;
+    too. A link lost within 30 s of an attempt of the supervisor to join again does not count;
   - after a few disconnect reasons (4, 6 and 7), `wpa_supplicant` goes straight back to the same access
     point without a scan: one that keeps dropping the board this way keeps it.
 - Nothing restarts the supervisor. Without it Wi-Fi goes on, but a program that ends is not

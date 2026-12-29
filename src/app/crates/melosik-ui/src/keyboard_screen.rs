@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 
 use crate::keyboard::keys::{Key, KeyPage, KeySpot, Spot};
 use crate::keyboard::{FieldKind, Keyboard};
@@ -103,6 +103,9 @@ fn key_view(spot: &KeySpot, keyboard: &Keyboard, lang: Lang) -> KeyData {
         tone,
         on: spot.key == Key::Shift && keyboard.shift(),
         off: spot.key == Key::Send && !keyboard.can_send(),
+        wide_row: spot.wide.row.into(),
+        wide_at: spot.wide.at.into(),
+        wide_span: spot.wide.span.into(),
         ..Default::default()
     };
     data.place = match spot.spot {
@@ -167,21 +170,23 @@ pub(crate) fn show_keyboard(
         placeholder: placeholder.into(),
         eye: keyboard.kind() == FieldKind::Password,
         search: matches!(keyboard.kind(), FieldKind::Search { .. }),
+        note: match keyboard.kind() {
+            FieldKind::Name => lang.label(Label::NameInLms).into(),
+            _ => SharedString::new(),
+        },
     });
     let error = reason(keyboard, lang);
     let lines = keyboard.lines(line_room(ui, &error), &|text| width_of(ui, text));
     let [first, second] = &lines.shown;
+    let (count, limit) = keyboard.counter().unwrap_or_default();
     ui.set_keyboard_field(FieldData {
         first: first.as_str().into(),
         second: second.as_str().into(),
         lines: i32::try_from(lines.used).unwrap_or(1),
         caret_line: i32::try_from(lines.caret_line).unwrap_or(0),
         caret_x: lines.caret_x,
-        counter: keyboard
-            .counter()
-            .map(|(n, limit)| format!("{n}/{limit}"))
-            .unwrap_or_default()
-            .into(),
+        count: i32::try_from(count).unwrap_or(i32::MAX),
+        limit: i32::try_from(limit).unwrap_or(i32::MAX),
         error,
     });
     let keys: Vec<KeyData> = keyboard
@@ -295,6 +300,23 @@ pub(crate) fn wire(
         let search = model.search_taken();
         drop(model);
         network.flush();
+        if let Some(words) = search {
+            ui.invoke_search_sent(words.into_inner().into());
+        }
+    });
+    let (weak, shared, now) = (ui.as_weak(), model.clone(), clock.clone());
+    ui.on_keyboard_recent(move |index| {
+        let Some(ui) = weak.upgrade() else { return };
+        let recents = ui.get_keyboard_recents();
+        let row = usize::try_from(index)
+            .ok()
+            .and_then(|index| recents.row_data(index));
+        let Some(row) = row else { return };
+        let mut model = shared.borrow_mut();
+        model.search_again(&row.title);
+        show(&ui, &model, now());
+        let search = model.search_taken();
+        drop(model);
         if let Some(words) = search {
             ui.invoke_search_sent(words.into_inner().into());
         }

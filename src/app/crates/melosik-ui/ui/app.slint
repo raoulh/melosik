@@ -28,7 +28,7 @@ import { BrightnessData, BrightnessPage, LevelData } from "brightness.slint";
 import { NightChoice, NightPage, NightPageData } from "night_page.slint";
 
 import {
-    FieldData, KeyboardData, KeyboardPage, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, TextProbe,
+    FieldData, KeyboardData, KeyboardPage, KeyboardPlace, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, TextProbe,
 } from "keyboard.slint";
 import { NameData, NameStage, PlayerNamePage } from "player_name.slint";
 import { Sheet, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, Toast, ToastData } from "sheet.slint";
@@ -267,8 +267,12 @@ export component AppWindow inherits Window {
     in property <FieldData> keyboard-field;
     in property <[KeyData]> keyboard-keys;
     // The room for a line of text in the field of the keyboard.
-    out property <length> keyboard-line-w: (root.keyboard.eye || root.keyboard.search
-        ? Theme.kb-field-eye-w : Theme.kb-field-w) - 2 * Theme.kb-field-pad - Theme.kb-caret-w;
+    out property <length> keyboard-line-w: KeyboardPlace.field-w(root.w-of(root.keyboard-page),
+        root.wide, root.keyboard.eye || root.keyboard.search)
+        - 2 * Theme.kb-field-pad - Theme.kb-caret-w;
+    // The last searches, above the keys of a wide screen.
+    in property <[SearchRow]> keyboard-recents;
+    callback keyboard-recent(int);
     in property <ServerData> server;
     in property <NameData> player-name;
     property <bool> name-done: root.page == Page.player-name && root.player-name.done;
@@ -726,6 +730,7 @@ export component AppWindow inherits Window {
             || page == Page.time-zone || page == Page.zone-cities || page == Page.set-clock
             || page == Page.network || page == Page.server || page == Page.about
             || page == Page.network-info || page == Page.licences || page == Page.licence-text
+            || page == Page.player-name || page == Page.playlist-name || page == Page.search
     }
     // How many bars of the waveform would start in its width.
     out property <float> wave-pitches: playing-page.bar-w / Theme.pl-wave-pitch;
@@ -1241,7 +1246,7 @@ export component AppWindow inherits Window {
                 visible: root.seen(Page.player-name)
                     && !(root.keyboard.open && root.keyboard-page == Page.player-name);
                 x: root.x-of(Page.player-name);
-                width: root.side;
+                width: root.w-of(Page.player-name);
                 height: root.side;
                 data: root.player-name;
                 backdrop: root.backdrop;
@@ -1336,14 +1341,14 @@ export component AppWindow inherits Window {
             }
             if root.keyboard.open: KeyboardPage {
                 visible: root.seen(root.keyboard-page);
-                // In the square, over a page that may be wide.
-                x: root.place(root.keyboard-page != root.page) + root.pad;
+                x: root.x-of(root.keyboard-page);
                 sliding: root.sliding;
-                width: root.side;
+                width: root.w-of(root.keyboard-page);
                 height: root.side;
                 data: root.keyboard;
                 field: root.keyboard-field;
                 keys: root.keyboard-keys;
+                recents: root.keyboard-recents;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 typed(i) => { root.keyboard-typed(i); }
@@ -1355,6 +1360,7 @@ export component AppWindow inherits Window {
                 }
                 reveal => { root.keyboard-reveal(); }
                 place(line, x) => { root.keyboard-place(line, x); }
+                recent(i) => { root.keyboard-recent(i); }
             }
             if root.confirm.open: ConfirmDialog {
                 x: (root.view-w - self.width) / 2;

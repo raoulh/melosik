@@ -117,9 +117,13 @@ impl Keyboard {
         !self.refused && !self.held && self.kind.can_send(&self.field)
     }
 
-    /// "n/63", for the kinds whose limit is worth counting.
+    /// The size of the text out of its limit, for the kinds where it is worth telling.
     pub fn counter(&self) -> Option<(usize, usize)> {
-        (self.kind == FieldKind::Password).then(|| (self.field.size(), self.kind.limit()))
+        let told = match self.kind {
+            FieldKind::Name | FieldKind::Password | FieldKind::Playlist => true,
+            FieldKind::Address | FieldKind::Search { .. } => false,
+        };
+        told.then(|| (self.field.size(), self.kind.limit()))
     }
 
     /// The text to send, when the key sends it.

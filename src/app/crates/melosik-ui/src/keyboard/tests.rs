@@ -148,7 +148,7 @@ fn a_name_is_sent_once_it_is_not_blank() {
     assert!(!keyboard.can_send());
     typed(&mut keyboard, "a ");
     assert_eq!(keyboard.press(Key::Send).as_deref(), Some("a"));
-    assert_eq!(keyboard.counter(), None);
+    assert_eq!(keyboard.counter(), Some((4, 63)));
 }
 
 /// LMS drops a leading dot and turns what a file name cannot hold into spaces.
@@ -162,7 +162,7 @@ fn a_playlist_is_sent_once_lms_would_keep_a_name() {
     }
     typed(&mut keyboard, " a/b ");
     assert_eq!(keyboard.press(Key::Send).as_deref(), Some("a/b"));
-    assert_eq!(keyboard.counter(), None);
+    assert_eq!(keyboard.counter(), Some((5, 63)));
 }
 
 #[test]
@@ -431,7 +431,7 @@ fn every_page_has_its_keys_once_and_no_two_at_one_place() {
         };
         let mut taken = BTreeSet::new();
         let mut keys = Vec::new();
-        for KeySpot { key, spot } in keys::layout(page, lang) {
+        for KeySpot { key, spot, .. } in keys::layout(page, lang) {
             assert!(!keys.contains(&key), "{page:?} {key:?} twice");
             keys.push(key);
             let cells = match spot {
@@ -456,6 +456,63 @@ fn every_page_has_its_keys_once_and_no_two_at_one_place() {
             assert!(keys.contains(&needed), "{page:?} {needed:?}");
         }
     }
+}
+
+/// The keys of a page row by row, left to right.
+fn wide_rows(page: KeyPage, lang: Lang) -> [Vec<KeySpot>; 4] {
+    let mut rows = [const { Vec::new() }; 4];
+    for key in keys::layout(page, lang) {
+        rows[usize::from(key.wide.row)].push(key);
+    }
+    for row in &mut rows {
+        row.sort_by_key(|key| key.wide.at);
+    }
+    rows
+}
+
+#[test]
+fn the_keys_of_a_wide_page_are_side_by_side_in_its_grid() {
+    for (lang, page) in pages() {
+        for (row, keys) in wide_rows(page, lang).iter().enumerate() {
+            let mut free = 0;
+            for KeySpot { key, wide, .. } in keys {
+                let at = format!("{lang:?} {page:?} row {row}: {key:?}");
+                assert!(wide.at >= free, "{at} over the key before");
+                assert!(wide.span >= 2, "{at} narrower than a letter");
+                free = wide.at + wide.span;
+                assert!(free <= keys::WIDE_COLS, "{at} out of the grid");
+            }
+            // The home row of QWERTY has nine letters, half a key in at both ends.
+            let inset = u8::from(row == 1 && page == KeyPage::Letters && lang == Lang::En);
+            let digits = page == KeyPage::Signs && row < 2;
+            if !digits {
+                assert_eq!(keys[0].wide.at, inset, "{lang:?} {page:?} {row}");
+                assert_eq!(free, keys::WIDE_COLS - inset, "{lang:?} {page:?} {row}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_letters_of_a_wide_page_are_in_the_rows_of_a_typewriter() {
+    let line = |page, lang| {
+        wide_rows(page, lang).map(|row| {
+            let chars = row.iter().filter_map(|spot| match spot.key {
+                Key::Char(c) => Some(c),
+                _ => None,
+            });
+            chars.collect::<String>()
+        })
+    };
+    assert_eq!(
+        line(KeyPage::Letters, Lang::En),
+        ["qwertyuiop", "asdfghjkl", "zxcvbnm", " ."]
+    );
+    assert_eq!(
+        line(KeyPage::Letters, Lang::Fr),
+        ["azertyuiop", "qsdfghjklm", "wxcvbn", " "]
+    );
+    assert_eq!(line(KeyPage::Digits, Lang::En)[0], "1234567890");
 }
 
 #[test]

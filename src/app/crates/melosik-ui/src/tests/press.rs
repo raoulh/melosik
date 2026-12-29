@@ -779,7 +779,7 @@ fn every_pressed_capture_shows_something_under_the_finger() {
         let Some(finger) = scene.finger.take() else {
             continue;
         };
-        for (w, h) in scene.sizes(&ui) {
+        for (w, h) in scene.sizes() {
             let rest = capture_scene(&ui, &scene, w, h).unwrap();
             scene.finger = Some(finger);
             let pressed = capture_scene(&ui, &scene, w, h).unwrap();

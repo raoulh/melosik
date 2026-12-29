@@ -47,9 +47,8 @@ use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::written::clock_time;
 use crate::{
-    AlarmRow, AlarmsData, AppWindow, ConfirmData, DayPill, EditorData, IdleData, LanguageData,
-    MenuData, NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
-    WrittenTime,
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, IdleData, LanguageData, MenuData,
+    NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData, WrittenTime,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -160,10 +159,6 @@ pub const SIZES: [(u32, u32); 5] = [
 /// Added for the pages that have a wide form. The last is the narrowest canvas they have.
 pub const WIDE_SIZES: [(u32, u32); 3] = [(1280, 720), (1024, 600), (1280, 800)];
 
-/// A page without a wide form, rendered at the wide sizes too: it stands for all the others
-/// that stay in their square there.
-const IN_ITS_SQUARE: &str = "night-theme";
-
 #[derive(Clone)]
 pub struct Scene {
     /// Named after the screen of `current.html` it reproduces.
@@ -228,23 +223,12 @@ pub struct Scene {
 
 impl Scene {
     /// The screens it is drawn on.
-    pub fn sizes(&self, ui: &AppWindow) -> Vec<(u32, u32)> {
+    pub fn sizes(&self) -> Vec<(u32, u32)> {
         let wide = |size: &(u32, u32)| layout_for(size.0, size.1) == Layout::Wide;
         let every = SIZES.into_iter().chain(WIDE_SIZES);
-        // Its scenes start from the page the queue opens over.
-        let page = self.queue.map_or(self.page, |_| Page::Queue);
         match self.midway {
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
-            // Whatever their page, a ringing alarm and a full page question take the whole screen.
-            _ if self.menu
-                || ui.invoke_has_wide(page)
-                || self.model.ringing()
-                || self.model.playlist_confirm().open
-                || self.name == IN_ITS_SQUARE =>
-            {
-                every.collect()
-            }
-            _ => SIZES.to_vec(),
+            _ => every.collect(),
         }
     }
 }

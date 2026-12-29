@@ -61,14 +61,14 @@ fn both_keys_of_the_header_answer_up_to_their_corners() {
 }
 
 #[test]
-fn the_menu_is_the_same_over_a_wide_page_and_over_one_in_its_square() {
+fn the_menu_is_the_same_over_every_wide_page() {
     for size in WIDE {
         let menus = ["clock-day", "night-theme"].map(|name| {
             let screen = Screen::named(name, size);
             let page = screen.ui.get_page();
             let before = screen.rest();
-            // A page in its square has a back key there: nothing on it opens the menu.
-            if screen.ui.invoke_has_wide(page) {
+            // The page of the themes has a back key there: nothing on it opens the menu.
+            if page == Page::Clock {
                 screen.tap(MENU);
             } else {
                 screen.ui.invoke_open_menu();

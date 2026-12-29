@@ -1248,6 +1248,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (`opened-long-30-1280x800`), where SPEC-wide "Album open" says two lines.
 - Time and date formats, left out of SQ-150: in English at 720 "Tomorrow 7:00 AM" takes two lines in
   the Alarms tile of the menu; on the Night page "10:00 PM" keeps 5 px on each side.
+- Wi-Fi 6 off: the check of the image reads its files, not the parameters of the loaded module; the
+  fault of the chip's firmware is reported to nobody yet: the human decides.
 - Kept pause: an LMS alarm that starts while a pause is on its way is ended by it; the gap is one
   round trip wide. To close it LMS would have to tell an alarm before it starts.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):

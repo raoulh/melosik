@@ -14,7 +14,8 @@ through code.
 | Luckfox Pico Ultra W (prototype) | RV1106G3, 1 × A7, 256 MB | Rockchip BSP 5.10 | parallel RGB, 40-pin ribbon |
 | Luckfox Lyra Ultra W (target) | RK3506B, 3 × A7, 512 MB | Rockchip BSP 6.1 | DSI only |
 
-Both have 8 GB of eMMC, 100 Mb Ethernet, 2.4 GHz Wi-Fi 6 and Bluetooth 5.2. The Luckfox
+Both have 8 GB of eMMC, 100 Mb Ethernet, 2.4 GHz Wi-Fi 6 (turned off, see
+[Network](#network)) and Bluetooth 5.2. The Luckfox
 LF40-720720-ARK screen is RGB: it does not work on the Lyra, which will need a 720×720 DSI
 screen.
 
@@ -193,6 +194,17 @@ board. The kernel times count from its first line.
 
 Ethernet and 2.4 GHz Wi-Fi. Wi-Fi setup from the UI, stored on /data. Time from NTP when the
 network is there, RTC otherwise ([Time](#time)). SSH access only in development images.
+
+Wi-Fi 6 is off on the Pico Ultra W: `/etc/modprobe.d/aic8800.conf` loads `aic8800_fdrv` with
+`he_on=0`. In Wi-Fi 6, the firmware of the chip (AIC8800DC) may send an unacknowledged frame again
+with an HT Control field that its header does not announce. The access point acknowledges it, then
+acknowledges and drops all that follows in this traffic class, until the board associates again and
+gets new keys. Probable reason, not seen: it reads the encryption header 4 bytes too early, takes a
+packet number far too high, and its replay check refuses the rest. `wpa_cli` then shows Wi-Fi 4; the
+link rate measured on the board is 65 to 78 Mbit/s instead of 114, where a FLAC stream needs about 1
+Mbit/s. On the board, `/sys/module/aic8800_fdrv/parameters/he_on` reads `N` and `wpa_cli status`
+shows `wifi_generation=4`. Try Wi-Fi 6 again only with a new firmware of the chip, with a capture in
+the air that shows the field either announced or gone.
 
 - `S40network` leaves `/usr/libexec/melosik/cable-watch` in the background for `eth0`. It reads
   `carrier` once a second: the image has neither `ifplugd` nor `ip monitor`.

@@ -309,6 +309,7 @@ State as of 2026-12-29.
   Two verifications on one computer no longer disturb each other, and the long bench run is tried
   again on a loaded host (SQ-195, P-15 and P-16).
   A flicked list stops when its page is left, nothing scrolls behind what covers a page (SQ-191).
+  The board stays off Wi-Fi 6, whose frames silenced the network until a new join (SQ-168, D-63).
   A press of the knob plays or pauses, and a pause asked while the track loads holds (SQ-192).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
@@ -694,9 +695,9 @@ State as of 2026-12-29.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, in progress: the Wi-Fi of the board that no longer stops (SQ-168) and looks for a better
-  access point (SQ-199), the scale of the battery (SQ-164). Then the volume heard at once
-  (SQ-198). The light sensor received is checked against its printed slot and its wiring is
+- Code, in progress: the search of a better access point (SQ-199), the volume of the knob heard at
+  once (SQ-198), the scale of the battery (SQ-164), the group test of the bench (SQ-200). The light
+  sensor received is checked against its printed slot and its wiring is
   written (SQ-172): a dry fit comes first. The cells of the battery module are not held: one came
   out on the bench and cut everything. SQ-178 keeps over them the acrylic plate delivered with the
   module, as the human asked, and holds the 12.6 V jack in a slide.

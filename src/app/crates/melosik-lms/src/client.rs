@@ -258,7 +258,7 @@ impl<T: Transport> Client<T> {
 
     pub async fn now_playing(&self) -> Result<NowPlaying, RpcError> {
         let r = self
-            .player_request(strings(&["status", "-", "2", STATUS_TAGS]))
+            .player_request(strings(&["status", "-", "2", STATUS_TAGS, "alarmData:1"]))
             .await?;
         Ok(now_playing_from_status(&r)?)
     }

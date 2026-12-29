@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-28.
+State as of 2026-12-29.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -287,6 +287,9 @@ State as of 2026-12-28.
   Now playing (SQ-174), lists, queue, alarms and sources (SQ-175), settings (SQ-176) and menu
   (SQ-177). A page not yet adapted stays in the centred square:
   [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md).
+  A version of the system that already worked is no longer rolled back when the sound card or the
+  screen is missing (SQ-184).
+  A group test that a stalled reference keeps from settling is told as host load (SQ-188).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -512,6 +515,8 @@ State as of 2026-12-28.
 - SQ-171: `scratch/SQ-171/notes.md`: a deleted file in a queue, the message read on the screen.
 - SQ-179: the steps of `scratch/SQ-179/notes.md`: one detent, ten each way, a fast turn, the bridge
   unplugged and plugged again.
+- SQ-184: the steps of `scratch/SQ-184/notes.md`: a start with the bridge, one without it, the
+  record read back.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -661,8 +666,10 @@ State as of 2026-12-28.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the scale of the battery (SQ-164). The light sensor received is checked against
-  its printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the
+- Code, in progress: the music held while the sound card is missing (SQ-185), the volume and the
+  answers of a ring (SQ-186), the errors of the LMS client (SQ-187), the last wide pages (SQ-180 to
+  SQ-183) and the scale of the battery (SQ-164). The light sensor received is checked against its
+  printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the
   battery module are not held: one came out on the bench and cut everything, SQ-178 proposes a pad,
   for the human to approve.
 - Wide screens: the main pages are done and gathered in one PR, as the human chose, to spend one

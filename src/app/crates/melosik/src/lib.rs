@@ -11,6 +11,7 @@ pub mod art;
 pub mod battery;
 pub mod clock;
 pub mod commands;
+pub mod confirmed;
 pub mod controller;
 pub mod hardware;
 pub mod healthy;
@@ -115,9 +116,10 @@ fn format_version(version: &str, commit: Option<&str>) -> String {
 
 /// Threads of the io runtime's blocking pool, which is shared: each sensor, the backlight, the
 /// lookup of the server name and the one of a server being tried keep at most one call in flight,
-/// so with one thread per device plus four, a hung driver and hung lookups together still leave a
-/// thread for the save of the player name and one for the save of the settings. A backlight has
-/// one more, for the save of its level.
+/// so with one thread per device plus five, a hung driver and hung lookups together still leave a
+/// thread for the save of the player name, one for the save of the settings and one for the read
+/// or write of the record of confirmed versions. A backlight has one more, for the save of its
+/// level.
 pub fn blocking_threads(config: &Config) -> usize {
     let devices = [
         config.backlight.is_some(),
@@ -126,7 +128,7 @@ pub fn blocking_threads(config: &Config) -> usize {
         config.battery.is_some(),
         config.rtc.is_some(),
     ];
-    devices.iter().filter(|s| **s).count() + 4
+    devices.iter().filter(|s| **s).count() + 5
 }
 
 /// A single core: the UI loop owns the main thread, everything else shares one async thread.

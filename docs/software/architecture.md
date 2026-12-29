@@ -425,12 +425,14 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | started before every other thread: bounds the start, then wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 
-- The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookup
-  (`spawn_blocking`). It is shared, with one thread per configured sensor (`[light_sensor]`,
-  `[battery]`, `[rtc]`) plus three. Each sensor and the name lookup keep at most one call in
-  flight: a lookup past its timeout is awaited again by the next attempt instead of being
-  doubled. So a driver hung in a read and a hung lookup together still leave a thread for
-  the save of a name set by LMS, and one for the save of the settings. No long-lived loop runs in it.
+- The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookups
+  (`spawn_blocking`). It is shared, with one thread per configured device (`[light_sensor]`,
+  `[battery]`, `[rtc]`, and two for `[backlight]`, one of them for the save of its level) plus
+  five. Each sensor, the backlight, the lookup of the server name and the one of a server being
+  tried keep at most one call in flight: a lookup past its timeout is awaited again by the next
+  attempt instead of being doubled. So a hung driver and hung lookups together still leave a
+  thread for the save of the player name, one for the save of the settings and one for the read
+  or write of the record of confirmed versions. No long-lived loop runs in it.
 - The battery is followed by its own io task, whose reads run in the blocking pool: a gauge
   that hangs holds only that task ([Battery](#battery)).
 - Without a screen (`--headless`, or no `[display]`) io runs on the main thread; with one, io
@@ -524,13 +526,30 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   - **healthy**: running, the audio output open and, when a display is configured, a working
     one. A configured display that failed and fell back to headless never confirms: a release
     that breaks the screen rolls back. No display is needed only when the config declares none.
-- Stability: the healthy criteria must be met within 30 s of the process start (an `Instant`
-  taken first thing in `main`), then hold until `max(60 s, 2 x system.watchdog_s)` after that
-  start: the UI and alarm counters keep advancing, the audio output stays open. A criterion
-  that drops gives a `WARN` naming it and no confirmation. A counter is stalled when it has
-  not moved for `max(5 s, system.watchdog_s)`: what the watchdog would kill for, so the hold
-  never refuses a slot the watchdog accepts. The audio criterion is the
-  sticky `audio_open` milestone: a later loss of the device is not seen.
+- **A version confirmed before only has to reach running.** The two criteria of the healthy
+  level judge a new release; a screen or a sound card that fails later is a fault of the board,
+  and going back to another version does not repair it. The window, the hold and the counters
+  are the same. A display that failed or an audio output that never opened gives a `WARN` naming
+  them and does not prevent the confirmation.
+  - The version is the one the Settings page shows, read from `system.version_file`. Once
+    `healthy_command` has succeeded at the healthy level, the app writes it in
+    `confirmed.toml` ([Persistent data](#persistent-data)), only if it is not there yet; the
+    last four are kept. A confirmation at the running level writes nothing.
+  - The version is all the record compares: two images built from one uncommitted tree carry
+    the same one ([system.md](system.md#versions-and-anti-rollback)).
+  - Every doubt asks for the healthy level: no version file, a version that cannot be read, a
+    record that is absent, damaged, too long or of a newer format. A record that cannot be
+    written gives a `WARN`; the confirmation stands.
+  - What remains: a new version installed while the sound card is missing or the configured
+    screen does not open is not confirmed. The board falls back after three tries and does not
+    install it again ([system.md](system.md#confirmation-and-fallback)).
+- Stability: the criteria of the level asked for must be met within 30 s of the process start
+  (an `Instant` taken first thing in `main`), then hold until `max(60 s, 2 x system.watchdog_s)`
+  after that start: the UI and alarm counters keep advancing, and at the healthy level the audio
+  output stays open. A criterion that drops gives a `WARN` naming it and no confirmation. A
+  counter is stalled when it has not moved for `max(5 s, system.watchdog_s)`: what the watchdog
+  would kill for, so the hold never refuses a slot the watchdog accepts. The audio criterion is
+  the sticky `audio_open` milestone: a later loss of the device is not seen.
 - It then runs `system.healthy_command` (on the board: `rauc status mark-good`): no shell,
   stdin closed, stdout and stderr piped and logged on failure, at most 30 s per attempt, up to
   3 attempts 10 s apart (rauc or D-Bus may not be ready at boot), then a `WARN`. Without this
@@ -735,6 +754,7 @@ What the screen makes of it: [ui.md](ui.md#battery).
 | Local alarms | TOML `alarms.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Player identity (MAC, name renamed by LMS) | TOML `identity.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Last searches | TOML `searches.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
+| Versions confirmed | TOML `confirmed.toml`: `confirmed`, the last four | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Cover art cache | image as served by LMS (JPEG or PNG), at the side shown, bounded by `cover_cache_mb` ([config.md](config.md)) | `/data/melosik/cache/covers/` | `$XDG_CACHE_HOME/melosik/covers/` |
 
 - The board config sets `paths.data_dir = "/data/melosik"`; the desktop uses the XDG defaults

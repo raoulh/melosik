@@ -12,6 +12,7 @@ use jiff::tz::TimeZone;
 use melosik::art::{self, ArtHandle, ArtThread};
 use melosik::clock;
 use melosik::commands::{COMMAND_QUEUE, CommandQueue, Dropped};
+use melosik::confirmed;
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::held;
@@ -488,12 +489,17 @@ fn run(
             alarm_beats.clone(),
             milestones.clone(),
         );
-        let plan = healthy::Plan::new(
+        let mut plan = healthy::Plan::new(
             config.system.healthy_command.clone(),
             tokio::time::Instant::from_std(started),
             config.system.watchdog_s,
             realtime_cpu,
         );
+        plan.record =
+            confirmed::Record::new(&config.paths.data_dir, config.system.version_file.clone());
+        if fault == Fault::ShortConfirm {
+            (plan.window, plan.hold) = healthy::SHORT_CONFIRM;
+        }
         let ms = milestones.clone();
         let ready = ready.clone();
         let _io = rt.enter();

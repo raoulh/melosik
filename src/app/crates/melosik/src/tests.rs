@@ -752,10 +752,10 @@ mod running {
 
     #[test]
     fn the_blocking_pool_has_a_thread_per_device_plus_lookups_and_writes() {
-        assert_eq!(blocking_threads(&config("version = 1\n")), 4);
-        assert_eq!(blocking_threads(&config(SENSORS)), 6);
+        assert_eq!(blocking_threads(&config("version = 1\n")), 5);
+        assert_eq!(blocking_threads(&config(SENSORS)), 7);
         let backlight = "version = 1\n[backlight]\npath = \"/none/bl\"\n";
-        assert_eq!(blocking_threads(&config(backlight)), 6);
+        assert_eq!(blocking_threads(&config(backlight)), 7);
     }
 
     /// Two sensor reads hung in their driver and two hung name lookups: does a file write still
@@ -800,7 +800,7 @@ mod running {
         assert!(write_through_hung_drivers(pool, Duration::from_secs(10)));
         // Without the threads kept for writes, the same write waits behind the hung reads.
         assert!(!write_through_hung_drivers(
-            pool - 2,
+            pool - 3,
             Duration::from_millis(100)
         ));
     }

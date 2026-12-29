@@ -18,22 +18,22 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   failed. An alarm added or changed from the device does not wait for a read: LMS's answer puts
   it in the copy as sent, with the player's switch when it came on too, and a deletion takes it
   out. A read that began before such an answer is dropped and done again: it may show the list
-  as it was before the change. The copy is saved only when it changes. The Alarms screen shows this copy, kept with
-  each alarm's source URL so that an edit from the screen does not reset it, and with the
-  URL's name (`station`), so that the screen names the source without LMS. LMS gives the name
-  only in `alarm playlists` ([lms.md](lms.md#alarms)): the scheduler keeps the names of its copy
-  when a sync brings none; a sync sends the alarms, then reads that list only for a URL
-  still unnamed, within the read timeout, and sends only the `(URL, name)` pairs it found,
-  which the scheduler applies to the current alarms of that URL; a URL the list does not hold
-  is not looked up again until the app restarts or the server changes. That list holds the
-  favorites and the saved playlists, not an album nor a radio that is not a favorite: a source
-  picked on the screen goes into the copy with the name of its row, once LMS took the alarm. A
-  name is looked up by URL and only when missing: a favorite renamed in LMS keeps its old name
-  here, and rings the same. A
-  file without `station` reads as unnamed. The file also holds the player's switch for all its alarms
-  ([below](#the-players-switch)), the server's snooze duration, its default alarm volume,
-  the last occurrence that rang, so that a restart never rings it twice, and the ring or the
-  snooze in progress, which a restart [takes up again](#after-a-restart).
+  as it was before the change. The copy is saved only when it changes. A source URL over 4096 bytes
+  is not kept, and an edit from the screen leaves it to LMS ([lms.md](lms.md#alarms)). The Alarms
+  screen shows this copy, kept with each alarm's source URL so that an edit from the screen does not
+  reset it, and with the URL's name (`station`), so that the screen names the source without LMS.
+  LMS gives the name only in `alarm playlists` ([lms.md](lms.md#alarms)): the scheduler keeps the
+  names of its copy when a sync brings none; a sync sends the alarms, then reads that list only for
+  a URL still unnamed, within the read timeout, and sends only the `(URL, name)` pairs it found,
+  which the scheduler applies to the current alarms of that URL; a URL the list does not hold is not
+  looked up again until the app restarts or the server changes. That list holds the favorites and
+  the saved playlists, not an album nor a radio that is not a favorite: a source picked on the
+  screen goes into the copy with the name of its row, once LMS took the alarm. A name is looked up
+  by URL and only when missing: a favorite renamed in LMS keeps its old name here, and rings the
+  same. A file without `station` reads as unnamed. The file also holds the player's switch for all
+  its alarms ([below](#the-players-switch)), the server's snooze duration, its default alarm volume,
+  the last occurrence that rang, so that a restart never rings it twice, and the ring or the snooze
+  in progress, which a restart [takes up again](#after-a-restart).
 - An alarm rings at its own volume, or at the server's default for an alarm without one. LMS
   gives one volume per alarm, its own or the default, and does not say which: the copy keeps
   that value, and the default serves an alarm that comes without a volume. The default is read

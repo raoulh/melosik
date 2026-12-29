@@ -1226,6 +1226,11 @@ impl Model {
                 })
                 .into();
         }
+        if let Some((title, sub)) = self.default_banner(at) {
+            data.banner = true;
+            data.banner_title = title.into();
+            data.banner_sub = sub.into();
+        }
         data
     }
 

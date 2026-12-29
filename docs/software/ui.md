@@ -1040,7 +1040,8 @@ during a page slide, even for a press begun before.
   closes the sheet;
 - an action already sent is never dropped: it runs, and its banner shows even if the sheet is gone;
 - a menu that fails shows "Server unreachable" and Retry when no server answered in time, else
-  "Couldn’t load this list" and Retry, an answer that is not a menu included;
+  "Couldn’t load this list" and Retry, an answer that is not a menu included, and a list LMS could
+  not get (`networkerror`, no entry);
 - an action that fails shows a banner: "Server unreachable", "No response" when LMS did not
   answer in time, else "Couldn’t do that", a full command queue included.
 
@@ -1551,9 +1552,11 @@ does nothing. "Use default" stays possible with a default under 10 %, and shows 
   the page is left (back, menu or return to the Clock) if it moved, on its own lane
   (`AlarmDefault`). Without a server the keys are dimmed and the shared "No network" or "Server
   unreachable" banner shows; before the first connection they are dimmed without a banner. The
-  Settings row shows the new value at once and goes back to the server's if it is refused, with
-  a line in the log. The page left keeps showing its value until its slide ends; opened
-  again during that slide, it is live, at the value just sent.
+  Settings row shows the new value at once and goes back to the server's if it is refused. The
+  refusal also shows the banner of a refused alarm command, "Couldn't save the alarm", on the
+  page shown (Settings, or Alarm volume opened again), until the page changes. The page left keeps
+  showing its value until its slide ends; opened again during that slide, it is live, at the value
+  just sent.
 
 While the page is open and can be changed, the knob moves its value instead of the player volume,
 by the same step: the page takes the knob with `UiCommand::TakeKnob`, and the controller sends the

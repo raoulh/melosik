@@ -101,3 +101,31 @@ fn a_list_left_while_it_glides_opens_still_and_where_the_app_puts_it() {
     }
     assert_eq!(wrong, Vec::<String>::new());
 }
+
+#[test]
+fn a_list_that_glides_when_an_alarm_rings_is_found_where_it_was() {
+    let mut wrong = Vec::new();
+    for way in WAYS {
+        let (ui, _, _) = alarms_with_sink(way.scene);
+        lengthen(&ui);
+        (way.top)(&ui);
+        let top = rest(&ui);
+        flick_by(&ui, SQUARE, 12.0);
+        if !glides(&ui) {
+            wrong.push(format!("{}: does not glide", way.scene));
+        }
+        let left = later(&ui, FRAME);
+        assert!(left != top, "{}", way.scene);
+        ui.set_ringing(true);
+        later(&ui, Duration::ZERO);
+        rest(&ui);
+        ui.set_ringing(false);
+        if later(&ui, FRAME) != left {
+            wrong.push(format!("{}: elsewhere", way.scene));
+        }
+        if rest(&ui) != left {
+            wrong.push(format!("{}: moves", way.scene));
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}

@@ -608,6 +608,7 @@ export component AppWindow inherits Window {
         }
     }
     changed ringing => {
+        Lists.left += 1;
         // A key held when an alarm rings never hears its finger lift: it would go on repeating.
         root.editor-release();
         root.end-slide();

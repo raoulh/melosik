@@ -94,6 +94,26 @@ fn a_list_changed_while_it_glides_opens_at_its_top() {
 }
 
 #[test]
+fn a_list_that_glides_when_an_alarm_rings_is_found_where_it_was() {
+    for (width, height) in SIZES {
+        for grid in [false, true] {
+            let at = format!("{width}x{height} grid {grid}");
+            let screen = Sized::new(width, height);
+            screen.folders(1000, grid);
+            screen.flick();
+            assert!(screen.glides(), "{at}");
+            let left = screen.after(FRAME);
+            screen.rig.ui.set_ringing(true);
+            screen.after(Duration::ZERO);
+            screen.after(GLIDE);
+            screen.rig.ui.set_ringing(false);
+            assert!(screen.after(FRAME) == left, "found elsewhere, {at}");
+            assert!(screen.stays(&left), "goes on, {at}");
+        }
+    }
+}
+
+#[test]
 fn a_glide_that_ends_by_itself_keeps_its_length() {
     let screen = Sized::new(720, 720);
     screen.folders(1000, false);

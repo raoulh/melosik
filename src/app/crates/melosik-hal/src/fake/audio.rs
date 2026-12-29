@@ -16,6 +16,8 @@ pub struct Recorded {
     pub xruns: u32,
     /// Every gain given to `set_hw_volume`.
     pub volumes: Vec<Gain>,
+    /// Calls to `set_hw_volume` still to fail.
+    pub failing_volumes: usize,
     /// Writes still to fail, settable while the engine owns the output.
     pub failing_writes: usize,
     /// Opens still to fail, as when the device is unplugged.
@@ -121,8 +123,14 @@ impl AudioOutput for MemoryOutput {
     }
 
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError> {
-        self.with(|r| r.volumes.push(gain));
-        Ok(self.hw_volume)
+        self.with(|r| {
+            r.volumes.push(gain);
+            if r.failing_volumes > 0 {
+                r.failing_volumes -= 1;
+                return Err(AudioError::Device("volume failed".into()));
+            }
+            Ok(self.hw_volume)
+        })
     }
 
     fn take_xruns(&mut self) -> u32 {

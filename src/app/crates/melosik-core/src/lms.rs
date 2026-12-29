@@ -260,6 +260,8 @@ pub struct NowPlaying {
     /// LMS rings its alarm on this player.
     pub rings: bool,
     pub volume: Option<u8>,
+    /// The volume is 0 only for as long as LMS mutes the player.
+    pub muted: bool,
     pub elapsed: Duration,
     pub index: Option<u32>,
     pub tracks: u32,

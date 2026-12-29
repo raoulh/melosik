@@ -51,8 +51,34 @@ fn decodes_audg_gains() {
             adjust: true,
             preamp: 255,
             gain: [0xc6f, 0xc6f],
+            sequence: None,
         }))
     );
+}
+
+#[test]
+fn an_audg_carries_the_number_of_its_command() {
+    let mut frame = AUDG_50.to_vec();
+    frame[1] += 4;
+    frame.extend([0, 0, 1, 7]);
+    let mut d = Decoder::new();
+    d.push(&frame);
+    let Some(ServerMessage::Audg(audg)) = d.next_message().unwrap() else {
+        panic!("not an audg");
+    };
+    assert_eq!(audg.sequence, Some(0x107));
+    let mut again = Vec::new();
+    encode_server(&ServerMessage::Audg(audg), &mut again).unwrap();
+    assert_eq!(again, frame);
+
+    // LMS puts the name of another controller there: where the number is depends on it.
+    frame[1] += 6;
+    frame.extend([0; 6]);
+    d.push(&frame);
+    let Some(ServerMessage::Audg(audg)) = d.next_message().unwrap() else {
+        panic!("not an audg");
+    };
+    assert_eq!(audg.sequence, None);
 }
 
 #[test]

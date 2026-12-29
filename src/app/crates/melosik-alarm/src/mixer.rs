@@ -16,6 +16,9 @@ const RESTORE_FOR: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone, Copy)]
 struct Sent {
     volume: u8,
+    /// All of them, one bit each. The last one may never have left, or have been lost: the server
+    /// then stays at an earlier one.
+    levels: u128,
     at: Duration,
     seen: bool,
     /// When the ring first asked for it, while the server is not known to keep it.
@@ -36,6 +39,8 @@ pub(crate) struct Mixer {
     /// When no ring was left, here nor there.
     over: Option<Duration>,
     asked: Option<Duration>,
+    /// When the knob last chose a volume for the music, which it sends itself.
+    chosen: Option<Duration>,
 }
 
 impl Mixer {
@@ -66,6 +71,7 @@ impl Mixer {
     pub(crate) fn send(&mut self, volume: u8, now: Duration) {
         self.sent = Some(Sent {
             volume,
+            levels: self.sent.map_or(0, |sent| sent.levels) | bit(volume),
             at: now,
             seen: false,
             owed: Some(now),
@@ -94,6 +100,7 @@ impl Mixer {
             return false;
         }
         (sent.volume, sent.at, sent.seen) = (level, now, false);
+        sent.levels |= bit(level);
         true
     }
 
@@ -101,6 +108,22 @@ impl Mixer {
     pub(crate) fn unseen(&self, now: Duration) -> Option<u8> {
         let sent = self.sent.filter(|s| !s.seen && !s.is_old(now))?;
         Some(sent.volume)
+    }
+
+    /// The volume of the music, as long as the server holds the one of a ring that is over, or
+    /// tells none.
+    pub(crate) fn owed(&self) -> Option<u8> {
+        let borrowed = self.sent.is_some() || self.during.is_some();
+        let of_ring = self.last.is_none_or(|volume| {
+            self.during == Some(volume) || self.sent.is_some_and(|sent| sent.holds(volume))
+        });
+        self.music.filter(|_| borrowed && of_ring)
+    }
+
+    /// The knob counted from the volume owed: this one takes its place.
+    pub(crate) fn choose(&mut self, volume: u8, now: Duration) {
+        self.music = Some(volume);
+        self.chosen = Some(now);
     }
 
     /// The volume to give back to the music, once the ring and the snooze are over on both sides
@@ -115,6 +138,9 @@ impl Mixer {
         let volume = self.last?;
         let settled = over >= SETTLED;
         let of_ring = self.during == Some(volume);
+        if settled {
+            self.during = None;
+        }
         let Some(sent) = self.sent else {
             // The server may not have put its own back yet.
             if settled || !of_ring {
@@ -122,11 +148,14 @@ impl Mixer {
             }
             return None;
         };
-        let give_up = if volume == sent.volume {
+        // The knob may have gone through the volume of the music: told, that one is back.
+        let back = self.music == Some(volume) && volume != sent.volume;
+        let of_sent = sent.holds(volume) && !back;
+        let late = !sent.seen && !sent.is_old(now);
+        let give_up = if of_sent {
             // Music that plays on is heard at this volume: changing it later would surprise.
             self.music.is_none() || (self.playing && settled) || over >= RESTORE_FOR
         } else {
-            let late = !sent.seen && !sent.is_old(now);
             settled || (!late && (self.music == Some(volume) || !of_ring))
         };
         if give_up {
@@ -135,10 +164,13 @@ impl Mixer {
             self.music = Some(volume);
             return None;
         }
-        let waits = self
-            .asked
-            .is_some_and(|at| now.saturating_sub(at) < SETTLED);
-        if volume != sent.volume || self.playing || waits {
+        // At an earlier level, the server may still take the last one, after ours.
+        let coming = late && volume != sent.volume;
+        let waits = [self.asked, self.chosen]
+            .into_iter()
+            .flatten()
+            .any(|at| now.saturating_sub(at) < SETTLED);
+        if !of_sent || self.playing || coming || waits {
             return None;
         }
         self.asked = Some(now);
@@ -146,7 +178,15 @@ impl Mixer {
     }
 }
 
+fn bit(level: u8) -> u128 {
+    1 << level.min(100)
+}
+
 impl Sent {
+    fn holds(&self, volume: u8) -> bool {
+        self.levels & bit(volume) != 0
+    }
+
     fn is_old(&self, now: Duration) -> bool {
         now.saturating_sub(self.at) >= SEEN_AFTER
     }

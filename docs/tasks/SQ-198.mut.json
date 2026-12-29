@@ -1,0 +1,59 @@
+{
+  "task": "SQ-198",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "late-answer-steps-the-volume-back",
+      "file": "src/app/crates/melosik-player/src/volume.rs",
+      "old": "        } else if !refuted && !state.over {",
+      "new": "        } else if !refuted && state.over {",
+      "why": "The answer of LMS to an earlier notch is played while the knob is already further: the volume steps back.",
+      "expect": [
+        "an_answer_to_an_earlier_notch_is_no_step_back",
+        "a_server_that_answers_after_5_s_does_not_step_the_volume_back"
+      ]
+    },
+    {
+      "id": "volume-of-a-ring-kept-for-the-music",
+      "file": "src/app/crates/melosik-alarm/src/mixer.rs",
+      "old": "            levels: self.sent.map_or(0, |sent| sent.levels) | bit(volume),",
+      "new": "            levels: bit(volume),",
+      "why": "The last notch of a ring never left: LMS stays at an earlier level of the ring, and the music plays that loud for good.",
+      "expect": [
+        "the_music_gets_its_volume_back_when_the_last_notch_of_the_ring_never_left",
+        "the_volume_owed_holds_while_the_server_tells_any_level_of_the_ring"
+      ]
+    },
+    {
+      "id": "volume-chosen-elsewhere-is-overwritten",
+      "file": "src/app/crates/melosik/src/knob.rs",
+      "old": "            && self.ours & bit(level) != 0",
+      "new": "            && self.ours != 0",
+      "why": "A volume set on another controller while LMS did not answer is replaced by the one of the knob.",
+      "expect": [
+        "a_volume_chosen_elsewhere_while_lms_was_silent_wins"
+      ]
+    },
+    {
+      "id": "volume-kept-for-ever",
+      "file": "src/app/crates/melosik/src/knob.rs",
+      "old": "            kept.over = true;",
+      "new": "            kept.over = false;",
+      "why": "A server that comes back an hour later gets the volume of the last notch.",
+      "expect": [
+        "a_server_silent_for_more_than_a_minute_wins_when_it_comes_back"
+      ]
+    },
+    {
+      "id": "volume-of-a-ring-sent-to-the-music",
+      "file": "src/app/crates/melosik/src/knob.rs",
+      "old": "        if self.of == of {",
+      "new": "        if self.of == of || self.turning {",
+      "why": "Just after a notch the knob keeps the level of a ring that ended: it is sent to the music, or the next notch counts from it.",
+      "expect": [
+        "a_ring_of_the_server_is_heard_at_once_and_the_music_gets_its_volume_back",
+        "a_notch_after_an_answered_ring_counts_from_the_volume_of_the_music"
+      ]
+    }
+  ]
+}

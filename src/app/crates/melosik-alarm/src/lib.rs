@@ -315,6 +315,8 @@ pub enum AlarmInput {
     Turn(i32),
     /// The knob set the volume in LMS during the ring, as [`KnobOf::ServerRing`] says.
     Turned(u8),
+    /// The knob set the volume in LMS after a ring, counted from [`Scheduler::volume_owed`].
+    Chosen(u8),
     /// The last `SetRtcWake` or `ClearRtcWake` failed: nothing is armed.
     RtcFailed,
     /// The system time zone changed.
@@ -628,6 +630,15 @@ impl Scheduler {
         self.mixer.unseen(self.uptime)
     }
 
+    /// The volume of the music, as long as the server may still hold the one of a ring that is
+    /// over. A snooze is not the end of its ring.
+    pub fn volume_owed(&self) -> Option<u8> {
+        if self.ring.is_some() || self.snoozed.is_some() {
+            return None;
+        }
+        self.mixer.owed()
+    }
+
     fn is_heard_from_server(&self, r: &Ring) -> bool {
         self.playing && self.standing == Standing::Usual && !r.built_in
     }
@@ -839,6 +850,7 @@ impl Scheduler {
             AlarmInput::Asked => self.owed.asked = Some(now),
             AlarmInput::PowerAsked => self.power_asked = Some(self.uptime),
             AlarmInput::Turn(by) => self.turn(by, &mut out),
+            AlarmInput::Chosen(volume) => self.mixer.choose(volume, self.uptime),
             AlarmInput::Turned(volume) => {
                 if let Some(r) = self.ring.as_mut() {
                     self.turned |= r.turned != Some(volume);

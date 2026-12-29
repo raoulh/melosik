@@ -4,13 +4,14 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
 use melosik_core::{
-    Gain, Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, StreamStart, Transition,
+    Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, StreamStart, Transition,
 };
 use melosik_slimproto::{
-    Audg, ClientMessage, DEVICE_SQUEEZEPLAY, Helo, ServerMessage, Stat, Strm, StrmCommand,
+    ClientMessage, DEVICE_SQUEEZEPLAY, Helo, ServerMessage, Stat, Strm, StrmCommand,
 };
 
 use crate::status::EngineStatus;
+use crate::volume::KnobGain;
 
 const STAT_EVERY: Duration = Duration::from_secs(1);
 /// A timed unpause further ahead than this is taken as already late, as squeezelite does.
@@ -102,6 +103,7 @@ pub struct Session {
     start_when_ready: bool,
     /// Given back in the next HELO, so that LMS puts the player back in its group.
     sync_group: Option<String>,
+    gain: KnobGain,
 }
 
 /// A direct stream does not start before `cont`, as in squeezelite: LMS sends it once it has
@@ -127,7 +129,18 @@ impl Session {
             hold: None,
             start_when_ready: false,
             sync_group: None,
+            gain: KnobGain::default(),
         }
+    }
+
+    /// The knob hears its gains through `gain`, and the ones of LMS go through it too.
+    pub fn with_gain(mut self, gain: KnobGain) -> Self {
+        self.gain = gain;
+        self
+    }
+
+    pub fn gain(&self) -> &KnobGain {
+        &self.gain
     }
 
     pub fn name(&self) -> &str {
@@ -178,6 +191,7 @@ impl Session {
         self.start_when_ready = false;
         self.last_stat = None;
         self.sync_group = None;
+        self.gain.left();
         vec![Action::Player(PlayerCommand::Flush), Action::CloseStream]
     }
 
@@ -219,7 +233,12 @@ impl Session {
     pub fn on_server(&mut self, msg: ServerMessage, now: Instant) -> Vec<Action> {
         match msg {
             ServerMessage::Strm(s) => self.on_strm(s, now),
-            ServerMessage::Audg(a) => vec![Action::Player(PlayerCommand::Volume(gain(&a)))],
+            ServerMessage::Audg(a) => self
+                .gain
+                .received(&a)
+                .map(|gain| Action::Player(PlayerCommand::Volume(gain)))
+                .into_iter()
+                .collect(),
             ServerMessage::Setd { id: 0, data } if data.is_empty() => {
                 vec![Action::Send(self.name_reply())]
             }
@@ -404,26 +423,17 @@ impl Session {
     /// The periodic STMt LMS uses to follow the play position.
     /// A lost player event also triggers one at once, so that LMS sees the current state.
     pub fn on_tick(&mut self, now: Instant) -> Vec<Action> {
+        let owed = self.gain.owed().map(PlayerCommand::Volume);
+        let mut actions: Vec<Action> = owed.map(Action::Player).into_iter().collect();
         let lost = self.status.events_lost.swap(false, Relaxed);
         let due = self
             .last_stat
             .is_none_or(|t| now.saturating_duration_since(t) >= STAT_EVERY);
-        if !lost && (!self.active || !due) {
-            return Vec::new();
+        if lost || (self.active && due) {
+            self.last_stat = Some(now);
+            actions.push(self.stat(b"STMt", now, 0));
         }
-        self.last_stat = Some(now);
-        vec![self.stat(b"STMt", now, 0)]
-    }
-}
-
-fn gain(a: &Audg) -> Gain {
-    if a.adjust {
-        Gain {
-            left: a.gain[0],
-            right: a.gain[1],
-        }
-    } else {
-        Gain::UNITY
+        actions
     }
 }
 

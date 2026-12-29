@@ -601,6 +601,10 @@ impl Runner {
                     }
                     None => tracing::debug!(opcode = ?msg.opcode(), "not connected, dropped"),
                 },
+                Action::Player(PlayerCommand::Volume(gain)) => {
+                    let knob = self.session.gain().clone();
+                    knob.pass(gain, |cmd| self.offer_engine(EngineCommand::Player(cmd)));
+                }
                 Action::Player(cmd) => {
                     // Without a connection, only a change of server flushes.
                     let left = wr.is_none() && matches!(cmd, PlayerCommand::Flush);

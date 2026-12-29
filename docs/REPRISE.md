@@ -703,9 +703,9 @@ State as of 2026-12-29.
   out on the bench and cut everything. SQ-178 keeps over them the acrylic plate delivered with the
   module, as the human asked, and holds the 12.6 V jack in a slide.
 - Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, most of them in two
-  PRs, as the human chose, to spend one verification on several pages. The Clock (SQ-151) was validated by the
-  human on the PC on 2026-12-28, the others are to be seen there. Left: the 1280×400 strip, in the
-  order of [SPEC-strip.md](design/ui/SPEC-strip.md) from SQ-197 on.
+  PRs, as the human chose, to spend one verification on several pages. The Clock (SQ-151) was
+  validated by the human on the PC on 2026-12-28, the others are to be seen there. Left: the
+  1280×400 strip, in the order of [SPEC-strip.md](design/ui/SPEC-strip.md) from SQ-197 on.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

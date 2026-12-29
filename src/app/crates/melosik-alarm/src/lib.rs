@@ -369,7 +369,7 @@ struct Ring {
     turned: Option<u8>,
     /// `turned` was sent to the server, and its alarm did not set its own volume since.
     turned_there: bool,
-    /// Rings after a snooze, and its level was not checked on the server since: the server only
+    /// Rings after a snooze, and its level was not sent to the server since: the server only
     /// sets the volume of an alarm at its first ring, not again after a snooze.
     resumed: bool,
     /// When the alarm was due, the same across its snoozes.
@@ -1305,6 +1305,7 @@ impl Scheduler {
         self.aside = None;
         self.owed.answer = None;
         self.owed.done = None;
+        self.mixer.begin();
         self.ring = Some(Ring {
             id,
             volume,
@@ -1431,14 +1432,14 @@ impl Scheduler {
             r.from = from;
         }
         // Without waiting for the stream: at 0 nobody would hear that it plays.
-        if r.resumed
-            && rings_there
-            && !r.built_in
-            && let Some(volume) = self.mixer.last()
-        {
-            (r.resumed, r.turned_there) = (false, true);
-            if volume != r.level() {
+        // Whatever volume it tells: that one may be from before a last notch for the music.
+        if rings_there && !r.built_in && self.mixer.last().is_some() {
+            let resumed = std::mem::take(&mut r.resumed);
+            if resumed {
                 self.mixer.send(r.level(), self.uptime);
+            }
+            if resumed || self.mixer.ask_again(r.level(), self.uptime) {
+                r.turned_there = true;
                 out.push(AlarmAction::ServerVolume { volume: r.level() });
             }
         }

@@ -9,7 +9,7 @@ use melosik_core::{ServerAlarm, ServerAlarmState};
 const SETTLED: Duration = Duration::from_secs(5);
 /// How long the server may still tell the volume from before the one it was sent.
 const SEEN_AFTER: Duration = Duration::from_millis(2500);
-/// The volume of the music is asked again for that long, not for ever.
+/// A volume is asked again for that long, not for ever.
 const RESTORE_FOR: Duration = Duration::from_secs(30);
 
 /// The last volume sent for a ring, until the one of the music is back.
@@ -18,6 +18,8 @@ struct Sent {
     volume: u8,
     at: Duration,
     seen: bool,
+    /// When the ring first asked for it, while the server is not known to keep it.
+    owed: Option<Duration>,
 }
 
 #[derive(Debug, Default)]
@@ -66,7 +68,33 @@ impl Mixer {
             volume,
             at: now,
             seen: false,
+            owed: Some(now),
         });
+    }
+
+    /// Another ring begins: what the one before it asked for is not its own.
+    pub(crate) fn begin(&mut self) {
+        if let Some(sent) = self.sent.as_mut() {
+            sent.owed = None;
+        }
+    }
+
+    /// Whether the ring has to send its `level` again. An order may be lost, or be followed by an
+    /// older one for the music, and an old volume may read as its effect: only the volume told
+    /// once it is due counts. Later, another one is a choice made elsewhere.
+    pub(crate) fn ask_again(&mut self, level: u8, now: Duration) -> bool {
+        let (Some(last), Some(sent)) = (self.last, self.sent.as_mut()) else {
+            return false;
+        };
+        let Some(since) = sent.owed.filter(|_| sent.is_old(now)) else {
+            return false;
+        };
+        if last == sent.volume || now.saturating_sub(since) >= RESTORE_FOR {
+            sent.owed = None;
+            return false;
+        }
+        (sent.volume, sent.at, sent.seen) = (level, now, false);
+        true
     }
 
     /// The volume sent, as long as the server may still tell the one from before it.

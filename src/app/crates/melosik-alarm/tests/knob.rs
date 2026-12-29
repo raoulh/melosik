@@ -381,15 +381,16 @@ fn snoozed_at(volume: u8, knob: u8, turned: Option<u8>, server_first: bool) -> V
         again + 2 * SEC,
     ));
     out.extend(s.on_input(Player { playing: true }, again + 3 * SEC));
+    out.extend(wait(&mut s, again + 3 * SEC, again + 5 * SEC));
     // Chosen on another device: the alarm does not insist.
     out.extend(tell(
         &mut s,
         ServerAlarmState::Ringing,
         true,
         45,
-        again + 4 * SEC,
+        again + 5 * SEC,
     ));
-    out.extend(s.on_input(Tick, again + 5 * SEC));
+    out.extend(wait(&mut s, again + 5 * SEC, again + 40 * SEC));
     assert_eq!(volumes(&out), at_once, "asked before the stream is heard");
     at_once
 }
@@ -412,11 +413,77 @@ fn a_ring_after_a_snooze_is_at_its_level_whatever_the_music_was_set_to() {
 }
 
 #[test]
-fn a_ring_after_a_snooze_asks_nothing_when_it_has_its_level() {
+fn a_ring_after_a_snooze_is_given_its_level_even_when_the_server_seems_to_have_it() {
     for server_first in [false, true] {
-        assert_eq!(snoozed_at(ALARM, ALARM, None, server_first), []);
-        assert_eq!(snoozed_at(ALARM, 60, Some(60), server_first), []);
+        let out = snoozed_at(ALARM, ALARM, None, server_first);
+        assert_eq!(out, [ServerVolume { volume: ALARM }]);
+        let out = snoozed_at(ALARM, 60, Some(60), server_first);
+        assert_eq!(out, [ServerVolume { volume: 60 }]);
     }
+}
+
+/// Turned to 60 and snoozed, then ringing again at the time returned, with 60 the only volume the
+/// server told since.
+fn ringing_again_at_60() -> (Scheduler, SystemTime) {
+    let mut s = ringing_there();
+    s.on_input(Turned(60), at(7, 0, 3));
+    tell(&mut s, ServerAlarmState::Ringing, true, 60, at(7, 0, 4));
+    s.on_input(Snooze, at(7, 0, 10));
+    tell(&mut s, Snoozed, false, 60, at(7, 0, 11));
+    s.on_input(Player { playing: false }, at(7, 0, 11));
+    let again = at(7, 0, 10) + SNOOZE;
+    tell(&mut s, ServerAlarmState::Ringing, true, 60, again - SEC);
+    let mut out = rings_again(&mut s, again - SEC, again);
+    out.extend(s.on_input(Player { playing: true }, again));
+    assert_eq!(volumes(&out), [ServerVolume { volume: 60 }]);
+    (s, again)
+}
+
+#[test]
+fn a_ring_after_a_snooze_does_not_stay_at_the_volume_of_a_last_notch_for_the_music() {
+    let ringing = ServerAlarmState::Ringing;
+    let level = [ServerVolume { volume: 60 }];
+    let (mut s, again) = ringing_again_at_60();
+    // The notch left just before the ring, and lands after the level.
+    let mut out = tell(&mut s, ringing, true, 2, again + SEC);
+    out.extend(wait(&mut s, again + SEC, again + 4 * SEC));
+    assert_eq!(volumes(&out), level);
+    let out = wait(&mut s, again + 4 * SEC, again + 7 * SEC);
+    assert_eq!(out, level, "that order was lost");
+    let mut out = tell(&mut s, ringing, true, 60, again + 8 * SEC);
+    out.extend(wait(&mut s, again + 8 * SEC, again + 10 * SEC));
+    out.extend(tell(&mut s, ringing, true, 45, again + 11 * SEC));
+    out.extend(wait(&mut s, again + 11 * SEC, again + MIN));
+    assert_eq!(volumes(&out), [], "45 was chosen on another device");
+}
+
+#[test]
+fn a_volume_from_before_the_order_does_not_pass_for_its_effect() {
+    let ringing = ServerAlarmState::Ringing;
+    let (mut s, again) = ringing_again_at_60();
+    let mut out = tell(&mut s, ringing, true, 60, again + SEC);
+    out.extend(tell(&mut s, ringing, true, 2, again + 2 * SEC));
+    out.extend(wait(&mut s, again + 2 * SEC, again + 4 * SEC));
+    assert_eq!(volumes(&out), [ServerVolume { volume: 60 }]);
+}
+
+#[test]
+fn a_server_that_never_takes_the_level_of_a_ring_is_left_alone() {
+    let (mut s, again) = ringing_again_at_60();
+    tell(&mut s, ServerAlarmState::Ringing, true, 2, again + SEC);
+    let out = wait(&mut s, again + SEC, again + MIN);
+    assert!((5..=12).contains(&out.len()), "{out:?}");
+    assert_eq!(wait(&mut s, again + MIN, again + 3 * MIN), []);
+}
+
+#[test]
+fn a_notch_the_server_missed_is_sent_again_while_its_ring_lasts() {
+    let mut s = ringing_there();
+    s.on_input(Turned(60), at(7, 0, 3));
+    let out = wait(&mut s, at(7, 0, 3), at(7, 0, 6));
+    assert_eq!(out, [ServerVolume { volume: 60 }]);
+    s.on_input(Snooze, at(7, 0, 7));
+    assert_eq!(wait(&mut s, at(7, 0, 7), at(7, 0, 40)), []);
 }
 
 /// Ticks every second, without a word of the server.
@@ -437,8 +504,8 @@ fn music_that_plays_on_after_the_ring_keeps_its_volume_at_its_end() {
     s.on_input(Stop, at(7, 0, 10));
     let mut out = tell(&mut s, Idle, true, 60, at(7, 0, 11));
     out.extend(wait(&mut s, at(7, 0, 11), at(7, 0, 20)));
-    out.extend(tell(&mut s, Idle, false, 60, at(7, 45, 0)));
-    out.extend(wait(&mut s, at(7, 45, 0), at(7, 45, 20)));
+    out.extend(tell(&mut s, Idle, false, 60, at(7, 0, 20)));
+    out.extend(wait(&mut s, at(7, 0, 20), at(7, 1, 0)));
     assert_eq!(volumes(&out), []);
 }
 

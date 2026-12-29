@@ -1,5 +1,5 @@
-//! The banner of a track LMS cannot play or of a missing sound output: where it is drawn, what hides it, the touch that
-//! closes it.
+//! The banner of a track LMS cannot play or of a missing sound output: where it is drawn, what
+//! hides it, the touch that closes it.
 
 use super::*;
 use crate::scenes::battery::LOW;

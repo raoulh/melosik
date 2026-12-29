@@ -470,8 +470,6 @@ async fn a_track_lms_cannot_open_is_told_once_and_the_queue_goes_on() {
     assert_eq!(title(&np), "Grüße aus Köln");
 }
 
-/// LMS sends the file from a byte offset and adds the seek point to the elapsed the player
-/// reports: the track plays on from there, without skipping to the next one.
 fn written_unplugged(player: &Player) -> u64 {
     std::fs::metadata(player.dir.path().join(UNPLUGGED)).map_or(0, |m| m.len())
 }
@@ -597,6 +595,8 @@ async fn a_group_plays_on_without_the_member_whose_output_is_missing() {
     assert!(long(&np), "the group stopped: {np:?}");
 }
 
+/// LMS sends the file from a byte offset and adds the seek point to the elapsed the player
+/// reports: the track plays on from there, without skipping to the next one.
 async fn a_seek_plays_on(last: u8, path: &str, want: &str) {
     let bench = bench();
     let player = Player::start(&bench, last);

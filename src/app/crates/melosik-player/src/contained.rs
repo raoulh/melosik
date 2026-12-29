@@ -49,7 +49,8 @@ impl<T> Drop for Contained<T> {
     }
 }
 
-/// `Err` only for a panic of `f`: what it had borrowed must not be used after one.
+/// `Err` only for a panic of `f`: what it had borrowed must be reset, or tolerate a partial
+/// change, before it is used again.
 pub(crate) fn contain<R>(what: &str, f: impl FnOnce() -> R) -> Result<R, String> {
     panic::catch_unwind(AssertUnwindSafe(f)).map_err(|cause| panicked(what, cause.as_ref()))
 }

@@ -3339,7 +3339,8 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
     );
 }
 
-/// The output is missing at first: LMS waits for the player, and ignores a pause meanwhile.
+/// The output is missing at first: LMS waits for the player, and ignores a pause meanwhile. The
+/// track must not fit in the buffers: LMS holds one received in full for started.
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn a_pause_asked_while_the_track_loads_holds_when_it_starts() {
@@ -3387,7 +3388,7 @@ async fn a_pause_asked_while_the_track_loads_holds_when_it_starts() {
     let script = async {
         let loads = |np: &NowPlaying| np.mode == PlayMode::Play && np.waiting;
         let paused = |np: &NowPlaying| np.mode == PlayMode::Pause;
-        request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
+        request(&c, &["playlist", "play", "/music/shelf/240.flac"]).await;
         request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
         shown(&last, "a held track", EVENT_TIMEOUT, loads).await;
         to_lms.send(ToLms::Toggle(Instant::now())).await.unwrap();
@@ -3398,7 +3399,7 @@ async fn a_pause_asked_while_the_track_loads_holds_when_it_starts() {
 
         player.plug();
         let np = until(&c, "pause of LMS", EVENT_TIMEOUT, paused).await;
-        assert_eq!((np.index, title(&np)), (Some(0), "Première lueur"));
+        assert_eq!((np.index, title(&np)), (Some(0), "Étude 240"));
         assert!(np.elapsed < Duration::from_secs(5), "played on: {np:?}");
         // The status that follows a command is about a second late.
         tokio::time::sleep(Duration::from_secs(4)).await;

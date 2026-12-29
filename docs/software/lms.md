@@ -474,7 +474,8 @@ LMS is not told that the output of the player is missing: SlimProto has no messa
 `Slim/Player/StreamingController.pm`, LMS 9.1.2), hence a queue run through in silence.
 
 - The player holds the track and goes on with `STMt`, the elapsed time still. A track that never
-  started has no `STMs`: LMS stays in its buffering state on it, for as long as it takes.
+  started has no `STMs`: LMS stays in its buffering state on it, for as long as it takes, unless the
+  player received it in full: LMS then says that it plays, at 0 s (`EndOfStream` in BUFFERING).
 - After 10 s the app sends `pause 1`, then `stop` when `mode` still says `play`. In its buffering
   state LMS ignores the pause and takes the stop.
 - Not in a sync group, where a pause stops every room. `status` has `sync_master` only for a
@@ -565,8 +566,9 @@ one value the banner showed, never a sum. A volume set by another controller les
 
 ### A pause while the track loads
 
-LMS 9.1.2 answers a `pause` without error and ignores it until the first sound, although it already
-says `mode: play` (`_NoOp` in BUFFERING and WAITING_TO_SYNC, `Slim/Player/StreamingController.pm`).
+LMS 9.1.2 answers a `pause` without error and ignores it until the first sound, or until the
+player has received the whole track, although it already says `mode: play` (`_NoOp` in BUFFERING and
+WAITING_TO_SYNC, `Slim/Player/StreamingController.pm`).
 Its `status` tells that wait with `waitingToPlay: 1` (`Slim/Control/Queries.pm`), in a sync group too.
 
 - `melosik/src/kept_pause.rs` keeps the pause, shows it as taken, and sends it again at the first

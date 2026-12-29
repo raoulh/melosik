@@ -949,6 +949,24 @@ The app confirms the slot through `system.healthy_command` ([architecture.md](ar
 "Watchdog and app alive"); without it no slot is ever confirmed: a freshly flashed board stays
 on A (single slot, no guard reboot) and never installs an update (see below).
 
+A version the app has confirmed once is confirmed again as soon as it runs, without the sound
+card or the display ([architecture.md](architecture.md#watchdog-and-app-alive)). A board whose
+audio bridge is unplugged, or whose screen has died, thus keeps its version and is not rebooted
+by the guard. An app that does not run is still not confirmed. The record is
+`/data/melosik/confirmed.toml`: without `/data`, or before the first confirmation by a version
+that writes it, the app asks for both.
+
+A new version is different: installed while the sound card is missing or the configured screen
+does not open (by the automatic update too, which can now run in that case), it is not
+confirmed, falls back after three tries, and is not installed again (`update.installed`,
+[below](#download-and-install)).
+
+The price is that a version confirmed before which has gone bad but still runs stays confirmed,
+and nothing falls back from it. Once the other slot is known to hold a complete image, it is
+booted by hand with the last commands of
+[Writing an image on the other slot](#writing-an-image-on-the-other-slot), with the names of
+that slot. Deleting `/data/melosik/confirmed.toml` makes the app ask for both again.
+
 ### Hardware watchdog
 
 The RV1106 watchdog (`watchdog@ff5a0000`, `snps,dw-wdt`) is enabled in the board DT and its

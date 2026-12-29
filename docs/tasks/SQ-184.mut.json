@@ -1,0 +1,30 @@
+{
+  "task": "SQ-184",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "new-version-confirmed-without-audio-or-screen",
+      "file": "src/app/crates/melosik/src/healthy.rs",
+      "old": "let missing = if standing == Standing::Confirmed {",
+      "new": "let missing = if standing != Standing::Unknown {",
+      "why": "A version never seen working is kept although it has no sound or no picture.",
+      "expect": ["a_version_the_record_does_not_hold_needs_audio_and_display"]
+    },
+    {
+      "id": "version-recorded-although-the-command-failed",
+      "file": "src/app/crates/melosik/src/healthy.rs",
+      "old": "if let (Outcome::Confirmed, Standing::New(version)) = (&outcome, standing) {",
+      "new": "if let (_, Standing::New(version)) = (&outcome, standing) {",
+      "why": "A version that was never confirmed is judged on the app alone at its next start.",
+      "expect": ["a_command_that_fails_records_nothing"]
+    },
+    {
+      "id": "dead-display-counts-as-a-stalled-screen",
+      "file": "src/app/crates/melosik/src/healthy.rs",
+      "old": "if snap.screen && !snap.ui_gone && ui.stalled(",
+      "new": "if snap.screen && ui.stalled(",
+      "why": "A known version whose screen is dead is given up during the hold, and the board falls back.",
+      "expect": ["a_known_version_with_a_dead_display_outlasts_the_stall_limit"]
+    }
+  ]
+}

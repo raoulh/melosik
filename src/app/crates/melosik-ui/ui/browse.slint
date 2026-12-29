@@ -2,7 +2,7 @@ import { Theme } from "theme.slint";
 import { BatteryLook, BatteryMark } from "battery.slint";
 import {
     AddEndIcon, AlarmIcon, Banner, ChevronIcon, ClockIcon, CloudIcon, DiscIcon, DotsIcon, FolderIcon, Header, HeaderLeft,
-    HeaderRight, HoldTap, MenuRow, NoteIcon, PersonIcon, PlayIcon, PressLayer, QueueIcon, RadioIcon, RadioMark, Rule, SearchIcon,
+    HeaderRight, HoldTap, MenuRow, NoteIcon, PersonIcon, PlacedList, PlayIcon, PressLayer, QueueIcon, RadioIcon, RadioMark, Rule, SearchIcon,
     Shield, ShuffleIcon, Skeleton, StarIcon, StatePanel, Tap,
 } from "components.slint";
 
@@ -796,10 +796,10 @@ export component BrowsePage inherits Rectangle {
         }
     }
     function bring-back() {
-        list.viewport-y = root.fits ? -root.place.above
+        list.put(root.fits ? root.place.above
             : root.place.above <= 0 ? 0
-            : root.place.item < 0 ? -root.place.part * root.lead
-            : -root.lead - (floor(root.place.item / root.per-line) + root.place.part) * root.pitch;
+            : root.place.item < 0 ? root.place.part * root.lead
+            : root.lead + (floor(root.place.item / root.per-line) + root.place.part) * root.pitch);
         root.place.width = root.width;
         root.place.scale = Theme.scale;
         root.place.grid = root.data.grid;
@@ -820,13 +820,12 @@ export component BrowsePage inherits Rectangle {
                 (ceil((list.height - root.head) / root.pitch) + 1) * root.per-line);
         }
     }
-    // When only the content shrinks, Slint leaves a view beyond its end where it is.
     function clamp-view() {
         if root.placed == root.data.level {
             if !root.fits {
                 root.bring-back();
             }
-            list.viewport-y = max(list.viewport-y, min(0, list.height - list.viewport-height));
+            list.keep-in-view();
             root.keep();
             root.report();
         }
@@ -866,7 +865,7 @@ export component BrowsePage inherits Rectangle {
         clicked => { root.open-field(); }
     }
 
-    if root.data.search-rows && root.data.state == BrowseState.ready: Flickable {
+    if root.data.search-rows && root.data.state == BrowseState.ready: PlacedList {
         y: Theme.row-top;
         height: root.height - self.y;
         viewport-height: root.search-rows.length * Theme.row-pitch + root.reserve;
@@ -879,14 +878,13 @@ export component BrowsePage inherits Rectangle {
     }
 
     // Hidden rather than removed: it keeps its place while a level is open.
-    Flickable {
+    PlacedList {
         y: Theme.row-top;
         height: root.height - Theme.row-top;
         visible: root.data.home && root.data.state == BrowseState.ready;
         viewport-height: root.data.banner
             ? root.home-rows.length * root.home-pitch + root.reserve : self.height;
-        property <length> scroll-end: min(0, self.height - self.viewport-height);
-        changed scroll-end => { self.viewport-y = max(self.viewport-y, self.scroll-end); }
+        changed scroll-end => { self.keep-in-view(); }
         for h[i] in root.home-rows: Rectangle {
             x: root.wide && root.data.picker ? Theme.gap : 0;
             y: i * root.home-pitch;
@@ -910,7 +908,7 @@ export component BrowsePage inherits Rectangle {
         }
     }
 
-    list := Flickable {
+    list := PlacedList {
         x: root.list-x - root.flank;
         y: root.list-top - root.head;
         width: root.list-w + 2 * root.flank;

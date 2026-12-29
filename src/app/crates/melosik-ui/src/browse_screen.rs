@@ -1003,9 +1003,15 @@ impl BrowseScreen {
         let covers: Vec<CoverRef> = in_view
             .filter_map(|i| b.row(i).and_then(|r| r.cover.cloned()))
             .collect();
-        let head = self.top().and_then(|t| t.opened.cover.clone());
-        let head = head.map(|c| (c, head_side));
-        self.covers.want_under(head, covers, side);
+        let top = self.top();
+        let unread = top.as_ref().is_some_and(|t| t.unread);
+        let head = top.and_then(|t| t.opened.cover.clone());
+        if unread {
+            self.covers.hold();
+        } else {
+            let head = head.map(|c| (c, head_side));
+            self.covers.want_under(head, covers, side);
+        }
         let window: Vec<CoverRef> = (first..end)
             .filter_map(|i| self.browse.row(i).and_then(|r| r.cover.cloned()))
             .collect();

@@ -1484,6 +1484,7 @@ mod tests {
     mod brightness;
     mod date_time;
     pub(crate) mod delete;
+    mod flick;
     mod formats;
     mod hold;
     mod keyboard;
@@ -1504,6 +1505,7 @@ mod tests {
     mod spinner;
     mod track_error;
     mod volume;
+    mod wheel;
     pub(crate) mod wide;
     mod wide_editor;
     mod wide_keyboard;

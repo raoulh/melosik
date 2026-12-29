@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import {
-    Banner, DotsIcon, DragWatch, GripIcon, Header, HeaderLeft, HeaderRight, HoldTap, PlayIcon,
+    Banner, DotsIcon, DragWatch, GripIcon, Header, HeaderLeft, HeaderRight, HoldTap, PlacedList, PlayIcon,
     RepeatIcon, RepeatOneIcon, RevealedKey, Rule, Shield, ShuffleIcon, Skeleton, StatePanel, Tap,
 } from "components.slint";
 import { RowSwipeData } from "alarms.slint";
@@ -298,10 +298,10 @@ export component QueuePage inherits Rectangle {
     // Kept within the list when it shrinks under the finger.
     function clamp-view() {
         if root.placed != Theme.scale {
-            list.viewport-y = -root.passed * root.pitch;
+            list.put(root.passed * root.pitch);
             root.placed = Theme.scale;
         }
-        list.viewport-y = max(list.viewport-y, min(0, list.height - list.viewport-height));
+        list.keep-in-view();
         root.keep();
         root.report();
     }
@@ -309,8 +309,7 @@ export component QueuePage inherits Rectangle {
     property <int> total: root.data.total;
     function put-view() {
         root.placed = Theme.scale;
-        list.viewport-y = -clamp(root.data.start * root.pitch, 0,
-            max(0, list.viewport-height - list.height));
+        list.put(root.data.start * root.pitch);
         root.keep();
         root.report();
     }
@@ -395,7 +394,7 @@ export component QueuePage inherits Rectangle {
             clicked => {
                 root.elsewhere();
             }
-            list := Flickable {
+            list := PlacedList {
                 viewport-height: root.data.total * root.pitch + root.reserve;
                 interactive: !swipes.swiping && !watch.sideways;
                 changed viewport-y => {
@@ -486,7 +485,7 @@ export component QueuePage inherits Rectangle {
         drop-shadow-color: Theme.sh-done-shadow;
         drop-shadow-offset-y: Theme.sh-done-shadow-y;
         drop-shadow-blur: Theme.sh-done-shadow-blur;
-        // A tap on it is not one on the row it hides.
+        // A tap on it is not one on the row it hides, but the list still scrolls under it.
         Shield { }
         GripIcon {
             x: parent.start;

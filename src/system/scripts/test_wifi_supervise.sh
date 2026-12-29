@@ -807,7 +807,8 @@ scan_at 21540 1
 turn 21600 $near
 scan_at 22080 1
 turn 22100 $far
-scan_at 22700 1
+# The bound counts from the last scan.
+scan_at 22680 1
 # Ten minutes after the previous one, a move delays nothing more.
 turn 22700 $near
 scan_at 22730 1
@@ -846,10 +847,11 @@ rounds 3
 at_uptime 27909
 rounds 3
 signal -67
-# The signal is read before the uptime: a good one must not be counted at the next second.
-rounds 1
+# The signal is read before the uptime: a good one must not be counted at the next second. The scan
+# due comes here too, so the time of the last one is known.
+rounds 3
 lose 27910
-scan_at 28510 1
+scan_at 28509 1
 # An hour without a lost link starts over, on a weak link too.
 lose 31509
 scan_at 32109 1
@@ -941,7 +943,13 @@ at_uptime 40050
 await test ! -e "$t/run/wifi-left.wlan0" || fail "a link lost late by an attempt is not seen"
 scan_at 40059 $((n + 1))
 lose 40060
-scan_at 40660 1
+scan_at 40659 1
+# Lost more often than the delay, for more than an hour: the search still comes back.
+for at in 40670 41270 41870 42470 43070 43670 44270; do
+	lose $at
+	lose $((at + 300))
+	scan_at $((at + 589)) 1
+done
 
 [ "$(count log '02:00:00')$(count log Home)" = 00 ] || fail "an address or a name in the log"
 cmp -s "$t/data/etc/wpa_supplicant.conf" "$t/saved" || fail "the saved networks were changed"

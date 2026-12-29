@@ -209,6 +209,9 @@ hold_off() {
 	good=
 	scans=0
 	next_scan=$((now + hold))
+	# A link lost more often than the delay would put the search off for ever.
+	[ $next_scan -le $((scanned + HOLD_MAX)) ] || next_scan=$((scanned + HOLD_MAX))
+	scan_in_a_while
 	hold=$((hold * 2))
 	[ $hold -le $HOLD_MAX ] || hold=$HOLD_MAX
 }
@@ -241,6 +244,7 @@ seek() {
 	good=
 	[ "$now" -ge "$next_scan" ] || return
 	scans=$((scans + 1))
+	scanned=$now
 	next_scan=$((now + SCAN))
 	[ $scans -lt 5 ] || next_scan=$((now + SCAN_LATER))
 	ask timeout 3 wpa_cli -i "$IF" scan
@@ -265,6 +269,7 @@ ap=
 weak=0
 scans=0
 next_scan=0
+scanned=0
 hold=$HOLD
 held=
 held_at=0

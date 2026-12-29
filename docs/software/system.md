@@ -268,7 +268,8 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     other access point is clearly better: faster by its own estimate, or about 5 dB stronger. The
     address stays, the lease is not asked again unless the link was lost;
   - from a link that stays weak, the board is on the better access point within two minutes when the
-    join succeeds. On the board about four joins in ten failed: each one costs the delay below;
+    join succeeds and no delay below is running, after a lost link or repeated moves. On the board
+    about four joins in ten failed: each one costs this delay;
   - the close scans come back only after ten minutes on a good link, on another access point or
     network, or after a lost link: a signal that comes and goes around the limit ends at one scan a
     minute;
@@ -301,7 +302,8 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     would be tried at each scan. For this one the supervisor delays its own search: 30 s after a
     lost link or a join that failed, then 1, 2, 4 and 8 min, 10 at most. The scans then follow each
     other as above. Ten minutes on a good link, another network, or an hour without a new delay start
-    over;
+    over. New losses never put the search off beyond ten minutes after the last scan, or 30 s after
+    the loss if this is later;
   - a move less than ten minutes after the previous one uses the same growing delay, even when it
     succeeds: otherwise two weak access points would take turns for ever. A move that also lost the
     link counts once. An access point that accepts the board then drops it makes two moves each time,

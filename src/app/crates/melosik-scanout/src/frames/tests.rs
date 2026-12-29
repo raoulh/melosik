@@ -209,25 +209,27 @@ fn a_time_out_of_range_is_bounded() {
 }
 
 #[test]
-fn a_reader_on_another_thread_loses_nothing() {
+fn a_reader_on_another_thread_counts_every_frame_once() {
     const FRAMES: u32 = 50_000;
     let recorder = Recorder::new(Instant::now());
     let mut tally = Tally::default();
     std::thread::scope(|scope| {
-        scope.spawn(|| {
+        let writer = scope.spawn(|| {
             for i in 0..FRAMES {
-                // The longest time is that of the last frame.
                 recorder.record(Frame {
                     draw: Duration::from_micros(u64::from(i) * 100),
                     ..frame(u64::from(i), 0)
                 });
             }
         });
-        while tally.frames + tally.missed < FRAMES {
+        // Bounded by the writer, not by the total: a lost frame must fail the test, not hang it.
+        while !writer.is_finished() {
             recorder.drain(&mut tally);
             std::thread::yield_now();
         }
     });
+    recorder.drain(&mut tally);
+    assert_eq!(tally.frames + tally.missed, FRAMES);
     // Every value is different: a torn or repeated slot would show as a second frame in one.
     assert!(tally.draws.values().all(|&frames| frames == 1));
 }

@@ -239,7 +239,8 @@ mod tests {
         assert_eq!(cpu_percent(Duration::ZERO, ms(400), ms(500)), None);
     }
 
-    /// Paused clock: `run` for `time`, with `each` called every second.
+    /// Paused clock: `run` for `time`, with `each` called every second. On the half second: at the
+    /// same instant as a line, the order of the two would be that of the polls.
     fn run_for(time: Duration, interval: Duration, mut each: impl FnMut(&Recorder, u64)) -> String {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
@@ -252,7 +253,7 @@ mod tests {
         let ((), log) = logged(|| {
             runtime.block_on(async {
                 let frames = async {
-                    let mut ticks = tokio::time::interval(S);
+                    let mut ticks = tokio::time::interval_at(Instant::now() + S / 2, S);
                     let mut second = 0;
                     loop {
                         ticks.tick().await;
@@ -290,7 +291,8 @@ mod tests {
         });
         let lines = lines(&log);
         assert_eq!(lines.len(), 1, "{log}");
-        assert!(lines[0].contains("runs=1 fps=50.0 "), "{log}");
+        let frames = "frames=15000 moving=14999 runs=1 fps=50.0 ";
+        assert!(lines[0].contains(frames), "{log}");
         assert!(!log.contains("frames_missed"), "{log}");
     }
 }

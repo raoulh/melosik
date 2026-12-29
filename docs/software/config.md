@@ -356,7 +356,7 @@ rss_peak_kib=45678
 | `runs` | runs of such frames: a slide, a scroll, a fade |
 | `fps`, `fps_slowest` | mean rate over all the runs, and rate of the slowest run |
 | `draw_p95_ms`, `draw_max_ms` | time to draw one frame and copy it to the display, in motion or not: 95th percentile and longest |
-| `wait_mean_ms` | mean time to hand a frame to the display, which is mostly the wait for the vertical sync |
+| `wait_mean_ms` | mean time to hand a frame to the display, which is mostly the wait for the vertical sync; always near 0 on `/dev/fb0`, where nothing waits |
 | `underruns`, `starvations` | gaps in the sound: [architecture.md](architecture.md#logs-and-metrics) |
 | `cpu_percent` | CPU time of the process, in percent of one core: over 100 with several |
 | `rss_kib`, `rss_peak_kib` | memory of the process, and its highest since the start |
@@ -367,6 +367,13 @@ display whose frames are not counted (a window on a desktop, `--headless`), a li
 `frames are not measured on this display` and the frame fields are absent.
 
 A motion that a line cuts in two counts as two runs, one per line, each needing its five frames.
+
+On the board, turn the measurements on for a trial, not permanently: by hand, with the log in
+`/tmp` ([ui.md](ui.md#reading-the-frames-of-the-app)). In the log of the system
+([system.md](system.md#logs)), their lines fill the 128 KiB ring in memory and push the useful
+ones out of it. As the ring then always changes, it is also copied to `/data` every ten minutes,
+where a quiet board writes nothing. To leave them on for longer, lengthen the interval, to 300 s
+for example.
 
 ### `[system]`
 

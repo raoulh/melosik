@@ -857,7 +857,9 @@ What the screen makes of it: [ui.md](ui.md#battery).
     the device would answer the same again.
 - With metrics on, on the same line: underruns and starvations since the previous line, CPU time,
   RSS and its peak, from `/proc/self`.
-- Metrics never write to `/data`: they go to the log only.
+- The app never writes metrics to `/data`: they go to the log only. The board copies that log to
+  `/data` when it has changed, so metrics left on there do cause writes:
+  [config.md](config.md#log).
 
 ## Adaptable UI (D-16)
 

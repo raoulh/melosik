@@ -2935,6 +2935,10 @@ flat pages, without a translucent part, and the slides of the app show more fram
 The app counts its own frames ([`log.metrics`](config.md#log)), with the finger on the glass and
 the music playing. The bench above draws one scene at a time: these are the figures of the app.
 
+From step 1 to step 4, the app lives in the SSH session: if the session drops, the app ends,
+nothing starts it again and no alarm rings. Do not do this near the time of an alarm. If the
+session drops or the trial is given up, do step 4 from a new session, or reboot.
+
 1. On the board, over SSH, stop the app of the system and start it by hand:
 
    ```sh
@@ -2945,7 +2949,9 @@ the music playing. The bench above draws one scene at a time: these are the figu
 2. In a second session, `tail -f /tmp/metrics.log | grep melosik::metrics`: one line every 10 s.
 3. Right after a line, repeat one movement about once a second, stop when the next line comes, and
    note that line. Leave the glass alone for one line before another movement.
-4. Ctrl-C in the first session, then `/etc/init.d/S99melosik start`.
+4. Ctrl-C in the first session, or `kill` the number that `pidof melosik` gives if that session is
+   lost. Once `pidof melosik` gives nothing, `/etc/init.d/S99melosik start`. Then `pidof melosik`
+   gives one process and the Clock shows the next alarm.
 
 | Movement | Read first |
 |---|---|
@@ -2958,8 +2964,9 @@ the music playing. The bench above draws one scene at a time: these are the figu
 
 - `fps` compares with the threshold of about 40 fps, and with the 48.9 Hz of the screen: at best
   one frame per refresh.
-- `wait_mean_ms` near 0 says that drawing takes all the time; a high value, that the display sets
-  the pace.
+- On DRM, `wait_mean_ms` near 0 says that drawing takes all the time; a high value, that the
+  display sets the pace. On `/dev/fb0` nothing waits for the display: it is always near 0 and says
+  nothing about the drawing.
 - A gap of 100 ms or more ends a run and is in no `fps`. The time a page takes to be built before
   its slide is not in `draw_max_ms` either when it is spent outside the drawing.
 - A slide of fewer than six frames makes no run: `runs` below the number of movements means slides

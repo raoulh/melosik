@@ -23,10 +23,23 @@ for t in "${tests[@]}"; do
     declare -F "t_$t" >/dev/null || die "unknown test: $t (known: $SQ_TESTS)"
 done
 
+# run_test <name shown> <log> <test>: sets $start, the wait for the bench left out.
+run_test() {
+    local rc
+    if [[ $3 =~ ^lms_(bench|long)$ && -z ${SQ_BENCH_LOCKED:-} ]]; then
+        sq_bench_lock || die "cannot lock the LMS bench"
+    fi
+    start=$SECONDS
+    run_step "$1" "$2" "t_$3" "$WT"
+    rc=$?
+    exec 9>&-
+    return $rc
+}
+
 # Neither the line of a complete suite nor the final count: a part must not pass for a result.
 if [ -n "$SQ_ONLY" ]; then
     result=ok
-    run_step "part of ${tests[0]}" "$(sq_log "$WT" "${tests[0]}-only")" "t_${tests[0]}" "$WT" || result=FAILED
+    run_test "part of ${tests[0]}" "$(sq_log "$WT" "${tests[0]}-only")" "${tests[0]}" || result=FAILED
     echo "part of ${tests[0]}, --only $SQ_ONLY: $result, not a result for bin/verify"
     [ $result = ok ] || exit 1
     exit 0
@@ -34,8 +47,7 @@ fi
 
 failed=0
 for t in "${tests[@]}"; do
-    start=$SECONDS
-    run_step "$t" "$(sq_log "$WT" "$t")" "t_$t" "$WT" || failed=$((failed + 1))
+    run_test "$t" "$(sq_log "$WT" "$t")" "$t" || failed=$((failed + 1))
     echo "       $t took $(sq_duration $((SECONDS - start)))"
 done
 echo "tests: $((${#tests[@]} - failed))/${#tests[@]} ok"

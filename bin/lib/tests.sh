@@ -289,6 +289,18 @@ sq_load_retry() {
     done <<<"$names"
 }
 
+# Two benches at once would each measure the load of the other. The lock stays with descriptor 9
+# and is free as soon as its last holder is dead; the file itself is never removed.
+sq_bench_lock() {
+    mkdir -p "$SCRATCH/verify" && exec 9>"$SCRATCH/verify/bench.lock" || return 1
+    flock -n 9 && return 0
+    echo "waiting for the LMS bench of another run"
+    # In the background: bash runs a trap only once the command in the foreground has ended.
+    flock 9 &
+    job=$!
+    wait "$job"
+}
+
 # sq_bench <worktree> <what> <cargo test args...> -- <test binary args...>
 sq_bench() {
     local wt=$1 what=$2 bench=$SQ_LIB/lms_bench.sh net ctl rc args=() run=() extra=() log out
@@ -311,7 +323,8 @@ sq_bench() {
         trap 'exit 130' INT TERM
         SQ_LOAD_BINARIES=$bins
         read -r net ctl <<<"$(bash "$bench" "$wt" paths)"
-        bash "$bench" "$wt" up || exit 1
+        # Its control loop outlives a killed run: it must not inherit the lock.
+        bash "$bench" "$wt" up 9>&- || exit 1
         # Without --no-fail-fast cargo skips the test binaries after the first red one, and a
         # green retry of a load verdict would then hide tests that never ran.
         sq_bench_run() {

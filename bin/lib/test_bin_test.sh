@@ -157,5 +157,31 @@ tt SQ_ONLY=name rust_test >/dev/null
 check "only: not taken from the environment" silent ' name$' cargo
 check "only: a complete suite measures the coverage" logged 'llvm-cov --no-report' cargo
 
+# --- the lock of the bench
+LOCK=$RESULTS/bench.lock
+waits='^waiting for the LMS bench of another run$'
+touch "$LOCK"
+for suite in lms_bench lms_long; do
+    setup 4
+    hold "$LOCK"
+    start "$suite"
+    check "lock: a second $suite says that it waits" within said "$waits"
+    check "lock: a second $suite does not start" [ ! -e "$CTL/bench.log" ]
+    release
+    wait "$pid"
+    check "lock: $suite runs once the first one has ended" said "^ok     $suite\$"
+    check "lock: $suite holds it" logged held lock
+    check "lock: free after $suite, its control loop still there" flock -n "$LOCK" true
+done
+setup 4
+expect 0 '' "lock: a process that died leaves nothing" tt lms_bench
+check "lock: no wait after it" lacks "$waits"
+hold "$LOCK"
+expect 0 '' "lock: another test does not take it" tt opts
+check "lock: nor waits for it" lacks "$waits"
+expect 0 '' "lock: held by the caller" timeout 20 env "${TTENV[@]}" SQ_BENCH_LOCKED=1 \
+    "$TT/bin/test" "$TT/wt" lms_bench lms_long
+release
+
 while read -r p; do kill "$p" 2>/dev/null; done <"$TT/loops"
 exit "$failed"

@@ -91,6 +91,10 @@ shift
 in_group "\${1:-all}"
 echo "\$*" >>"$CTL/calls.log"
 echo "\${SQ_DOCKER_OPTS:-none} jobs=\${SQ_JOBS:-none}" >>"$CTL/opts.log"
+if [ "\${1:-}" = lms_bench ]; then
+    echo "told \${SQ_BENCH_LOCKED:-nothing}" >>"$CTL/bench.log"
+    flock -n "$RESULTS/bench.lock" true || echo held >>"$CTL/bench.log"
+fi
 [ ! -e "$CTL/dirty" ] || touch "$PV/left-behind"
 # The lanes race for the lock of git: one commit is enough.
 [ ! -e "$CTL/move" ] || git -C "$PV" commit -q --allow-empty -m moved 2>/dev/null
@@ -200,6 +204,7 @@ check "the summary says so" grep -qF 'not run here (--no-bench)' <<<"$(row 'LMS 
 expect 0 '^already verified' "a partial result serves another --no-bench" pv --no-bench
 expect 0 '^GREEN: ' "a full run after a partial one runs again" pv
 check "a full run runs the bench" benched
+check "it holds the lock of the bench and tells bin/test" [ "$(xargs <"$CTL/bench.log")" = "told 1 held" ]
 check "the bench is green in the summary" [ "$(row 'LMS bench')" = "| LMS bench | ok |" ]
 check "a small machine runs the tests in one call" grep -qx '' "$CTL/calls.log"
 check "a small machine sets no limit" lacks 'cpuset' "$CTL/opts.log"

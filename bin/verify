@@ -130,12 +130,10 @@ do_tests() {  # do_tests <log name> [test…]
     step "$name" "$SQ_BIN/test" "$WT" "$@"
 }
 
-# Two benches at once would each measure the load of the other. The control loop of the bench
-# outlives the step: it must not inherit the lock.
+# The lock is taken here and not in bin/test, so that the wait is not in the duration of the step.
 do_bench() (
-    exec 9>"$SCRATCH/verify/bench.lock" || exit 2
-    flock -n 9 || { echo "waiting for the LMS bench of another run"; flock 9; }
-    step bench "$SQ_BIN/test" "$WT" lms_bench lms_long 9>&-
+    sq_bench_lock || exit 2
+    SQ_BENCH_LOCKED=1 step bench "$SQ_BIN/test" "$WT" lms_bench lms_long 9>&-
 )
 
 # Prints the summary cell. 3: the database could not be fetched, which says nothing about this

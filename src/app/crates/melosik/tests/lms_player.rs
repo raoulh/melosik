@@ -16,9 +16,9 @@ use melosik::alarm::{AlarmHandle, AlarmLink, TellAlarm, server_news, spawn};
 use melosik::power::Standby;
 use melosik_alarm::AlarmInput;
 use melosik_core::{
-    ActionKind, AlarmSpec, BUILT_IN_SOUND, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuItem, MenuPage,
-    NowPlaying, PlayMode, PlayerCommand, ServerAddress, ServerAlarm, ServerAlarmState,
-    ServerTarget,
+    ActionKind, AlarmSpec, BUILT_IN_SOUND, CURRENT_PLAYLIST, LmsAction, LmsAlarm, MENU_PAGE, Mac,
+    MenuItem, MenuPage, NowPlaying, PlayMode, PlayerCommand, ServerAddress, ServerAlarm,
+    ServerAlarmState, ServerTarget,
 };
 use melosik_linux::file_output::{Monotonic, RealTime};
 use melosik_lms::client::Reply;
@@ -4395,6 +4395,13 @@ async fn rings_the_queue(bench: &LmsBench, mac: Mac, url: &str) {
     };
     assert_eq!(alarms(&c).await[0].spec.url.as_deref(), Some(url));
     spec.url = None;
+    let update = LmsAction::AlarmUpdate {
+        id: id.clone(),
+        spec: spec.clone(),
+    };
+    c.perform(&update).await.unwrap();
+    assert_eq!(alarms(&c).await[0].spec.url.as_deref(), Some(url));
+    spec.url = Some(CURRENT_PLAYLIST.to_owned());
     let update = LmsAction::AlarmUpdate {
         id: id.clone(),
         spec,

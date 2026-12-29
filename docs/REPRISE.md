@@ -292,6 +292,8 @@ State as of 2026-12-29.
   A group test that a stalled reference keeps from settling is told as host load (SQ-188).
   A sound card that goes away keeps the track instead of running through the queue; after ten
   seconds the music is paused and the screen says so (SQ-185, D-60).
+  What LMS refuses is told: a list it could not get, a save during a scan, a default alarm volume;
+  an edit cut by the network keeps the queue on screen (SQ-187).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -521,6 +523,7 @@ State as of 2026-12-29.
   record read back.
 - SQ-185: the trials of `scratch/SQ-185/notes.md`: the bridge unplugged during a track, at rest,
   at the start, with an alarm and in a group.
+- SQ-187: the trials of `scratch/SQ-187/notes.md`.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -670,11 +673,11 @@ State as of 2026-12-29.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the volume and the answers of a ring (SQ-186), the errors of the LMS client
-  (SQ-187), the last wide pages (SQ-180 to SQ-183) and the scale of the battery (SQ-164). The light
-  sensor received is checked against its printed slot and its wiring is written (SQ-172): a dry fit
-  comes first. The cells of the battery module are not held: one came out on the bench and cut
-  everything, SQ-178 proposes a pad, for the human to approve.
+- Code, in progress: the volume and the answers of a ring (SQ-186), the last wide pages (SQ-180 to
+  SQ-183) and the scale of the battery (SQ-164). The light sensor received is checked against its
+  printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the battery
+  module are not held: one came out on the bench and cut everything, SQ-178 proposes a pad, for the
+  human to approve.
 - Wide screens: the main pages are done and gathered in one PR, as the human chose, to spend one
   verification on all; the Clock (SQ-151) was validated by the human on the PC on 2026-12-28, the
   others are to be seen there. Left, in the order of the last table of

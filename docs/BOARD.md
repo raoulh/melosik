@@ -107,7 +107,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-187](tasks/SQ-187.md) | An answer of LMS that says no is told, and nothing is replaced unseen | in progress | — | implementer-light | reviewer | 🔨 | defects of the LMS client found by reading the code: refused lists, a save during a scan, edits in flight, covers answered 5xx |
+| [SQ-187](tasks/SQ-187.md) | An answer of LMS that says no is told, and nothing is replaced unseen | merged (PR #149) | — | implementer-light | reviewer | ⏸ | human: with the next board image, the trials of `scratch/SQ-187/notes.md` |
 | [SQ-185](tasks/SQ-185.md) | A missing sound card holds the music instead of running through the queue | merged (PR #148) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trials of `scratch/SQ-185/notes.md` |
 | [SQ-184](tasks/SQ-184.md) | A version that already worked is not rolled back because its sound card is gone | merged (PR #146) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the steps of `scratch/SQ-184/notes.md` |
 | [SQ-152](tasks/SQ-152.md) | The wide layout: off view, ringing alarm and snooze | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
@@ -461,8 +461,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - in French the note of the Language page leaves "pas." alone on its second line;
   - two very quick taps on the switch count as one.
 - Local alarm, left out of SQ-78 (reviews in `scratch/SQ-78/`):
-  - an alarm whose URL over 4096 bytes was dropped goes to the current playlist if it is edited
-    on the screen (`alarm_args`, `melosik-lms/src/client.rs`);
   - Arrêter tapped before a late server starts its ring is ignored by LMS, which then plays
     (`melosik/src/alarm.rs`);
   - a ring whose due time is unknown can be taken for that of a second, close alarm
@@ -711,7 +709,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     right: it shows at once); `Seen::of` copies the editor struct to read `open`, while the model
     has `editor_is_open()`;
 - Alarm volume, left out of SQ-83 (reviews in `scratch/SQ-83/`):
-  - a default volume refused by LMS shows nothing on screen;
   - an answer lost while an alarm is added leaves a duplicate;
   - a one-shot alarm copied after its time might ring on the next checked day: not checked;
   - after a failure the banner hides the Volume row until the time or the days change;
@@ -781,12 +778,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - length of the screen ribbon: measure the tail of the screen before buying it;
   - no price read yet for a few screws, the foam, the sealant, the ribbon, the USB cable and its tie;
 - Source of an alarm, left out of SQ-88 (reviews in `scratch/SQ-88/`):
-  - a source over 4096 bytes set elsewhere goes to the current playlist at the first edit;
   - a favorite renamed in LMS keeps its old name on the device;
   - a one-off alarm turned off from another controller while it rings keeps ringing here;
   - names from `alarm playlists` and the name of the server are not composed to NFC;
-  - a paged list answered by `networkerror` shows empty, without error or Retry, in Browse and in the
-    picker (`melosik-lms/src/slimbrowse.rs`);
   - the test LMS has no playlist folder (`bin/lib/lms_bench.sh`): no saved playlist on the bench;
 - Press feedback, left out of SQ-95 (reviews in `scratch/SQ-95/`):
   - the round plate of the eye key of the keyboard also holds the counter: the eye is off its centre;
@@ -889,7 +883,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     22.05 kHz, while a waveform started;
   - a waveform takes 11 to 19 s of the whole core (nice 19); libinput then says that touches are read
     25 to 128 ms late;
-  - a cover LMS answers with an HTTP 500 is asked again every minute while its row is shown;
   - `SlimBrowse action with a non-scalar cmd ignored`, several times on a real library.
 - Voice control, an idea of the human put aside on 2026-12-25 (💤, not to be started without them): the
   Pico Ultra W has a microphone (capture of `rv1106acodec`), NEON and an NPU never tried; playback leaves
@@ -905,10 +898,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a flick under about 100 ms that ends outside of its row is lost, as for the alarms;
   - the wait after an edit is 3 s and LMS pushed 1.3 to 2.5 s after it on the bench: check the margin on
     the human's server;
-  - an edit that fails because the network drops empties the list 3 s later, until the network is back:
-    keep the rows, dimmed, and read them again then (`queue.rs`, `overdue`);
-  - "Reconnect" touched during an edit in flight answers `NotConnected`, read as never sent, although LMS
-    may have done it: answer `Failed` for a queue or Browse edit (`controller.rs`, `abandon`);
   - a push whose timestamp goes back (clock of the LMS host) is dropped, the index stays old until the next
     one (`queue.rs`, `ahead`);
   - nits: no mutant on `self.queue.ahead()` (`queue_screen.rs`), `now_playing_does_not_wait_for_ever_for_the_player_state`
@@ -962,9 +951,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - for the human to judge on the board: in the "Playback" sheet a pressed segment looks like the
     chosen one, as the SPEC says.
 - Save of the queue, second review of SQ-105 (`scratch/SQ-105/review-code-2-b64282c.md`):
-  - `has_playlist` (`melosik-lms/src/client.rs`) ignores `rescan`: a list read while a scan
-    rebuilds the library is taken as whole, and a playlist of the same name is replaced without a
-    question; answer `QueueSaved::Scanning`;
   - "Replace" is not bound to its server, and two changes of server can merge in one stall of the
     UI thread (`melosik/src/ui.rs`);
   - the comparison without case misses the Greek final sigma; the bench leaves "Melosik scan"
@@ -1238,6 +1224,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a device that lastingly refuses a setting other than the sample format passes for a missing one;
   - how close the player is to its group when it joins, before the first check of LMS, is not
     measured.
+- Refusals of LMS, left out of SQ-187 (reviews in `scratch/SQ-187/`):
+  - a scan that starts between the question and the save of the queue is not seen;
+  - a cover without `Content-Length` cut early looks like a short image and is refused for good.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

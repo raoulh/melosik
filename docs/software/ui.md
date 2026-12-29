@@ -1633,7 +1633,8 @@ when the knob goes down, once, however long it is held.
 - The press that lights the screen, from the off view or the night Clock, does only that. In standby
   on a lit screen it plays, with the power on first, as the key does.
 - From the ring of an alarm to its end, snooze included, it only counts as a touch: a hand that looks
-  for the snooze button must neither start the music nor end the alarm.
+  for the snooze button must neither start the music nor end the alarm. A play pressed just before the
+  ring may still reach LMS during it; a pause is [dropped](lms.md#a-pause-while-the-track-loads).
 
 ### Ringing screen
 

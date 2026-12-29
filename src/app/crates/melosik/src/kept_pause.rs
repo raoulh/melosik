@@ -103,7 +103,11 @@ impl KeptPause {
     }
 
     /// The order to send now, if any.
-    pub fn to_send(&mut self) -> Option<Ticket> {
+    pub fn to_send(&mut self, now: Instant) -> Option<Ticket> {
+        // A status may be handled before [`Self::expired`] when both are ready.
+        if self.0.as_ref().is_some_and(|k| now >= k.end) {
+            self.give_up();
+        }
         let kept = self.0.as_mut().filter(|k| k.step == Step::ToSend)?;
         kept.step = Step::Sent;
         kept.sent = true;
@@ -130,11 +134,10 @@ impl KeptPause {
         self.0 = None;
     }
 
-    /// An alarm rings. The order just asked is left alone: it was asked during the ring.
-    pub fn rings(&mut self) {
-        if self.0.as_ref().is_some_and(|k| k.sent) {
-            self.0 = None;
-        }
+    /// The alarm rings here: even an order that crossed the start of the ring would end it at the
+    /// server. Returns the ticket nothing else answers, the one of an order never sent.
+    pub fn rings(&mut self) -> Option<Ticket> {
+        self.0.take().filter(|k| !k.sent).map(|k| k.ticket)
     }
 
     /// The session is over: whether LMS got the order is not known.
@@ -145,8 +148,9 @@ impl KeptPause {
     }
 
     pub fn heard(&mut self, np: &NowPlaying, from: Heard) {
-        if np.rings {
-            self.rings();
+        // An alarm of LMS that may not ring here: an order not sent yet may be meant for it.
+        if np.rings && self.0.as_ref().is_some_and(|k| k.sent) {
+            self.0 = None;
         }
         let Some(kept) = &mut self.0 else { return };
         if np.mode != PlayMode::Play {
@@ -184,6 +188,10 @@ impl KeptPause {
             Some(kept) => tokio::time::sleep_until(kept.end).await,
             None => std::future::pending().await,
         }
+        self.give_up();
+    }
+
+    fn give_up(&mut self) {
         tracing::info!("lms: pause: the track does not start, given up");
         self.0 = None;
     }

@@ -848,14 +848,17 @@ where
             standby.show();
             kept.heard(np, if answered { Heard::Read } else { Heard::Event });
         }
-        if standby.phase() == AlarmPhase::Rings {
-            kept.rings();
+        if standby.phase() == AlarmPhase::Rings
+            && let Some(ticket) = kept.rings()
+        {
+            let result = Ok(LmsReply::Done);
+            post(UiUpdate::Answer(LmsAnswer { ticket, result }));
         }
         if connected(&last.connection)
             && pausing.is_terminated()
             && perform.is_terminated()
             && waking.is_terminated()
-            && let Some(ticket) = kept.to_send()
+            && let Some(ticket) = kept.to_send(Instant::now())
         {
             tracing::debug!(?ticket, "lms: pause");
             commands.in_flight = Some(ticket);

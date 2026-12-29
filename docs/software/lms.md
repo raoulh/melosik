@@ -576,11 +576,18 @@ Its `status` tells that wait with `waitingToPlay: 1` (`Slim/Control/Queries.pm`)
 - Play only forgets it, as LMS would start the track again. It is also forgotten when something else
   that may play is asked, when LMS stops, pauses or changes track, when an alarm rings or the server
   changes, and after 30 s.
+- No pause leaves while the alarm rings here, not even one asked just before that has not left yet: the
+  command would end the server's alarm. It is dropped and answered as done. An LMS alarm that does not
+  ring here can be paused.
 
 A status shows neither the same track started again by another controller, nor why LMS moved on: a
 track skipped because it failed forgets the pause as a Next does. The pause of
 [a missing sound output](audio.md#a-sound-output-that-goes-away) does not wait: it stops a track that
 has not started.
+
+One gap is left with an alarm: when LMS starts it between the status that says the track plays and
+the arrival of the pause, the app cannot know, and that pause ends the alarm. The gap lasts one round
+trip to the server.
 
 ### Power
 

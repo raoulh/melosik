@@ -268,13 +268,45 @@ async fn a_ring_that_starts_while_the_order_is_on_its_way_forgets_the_pause() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_pause_asked_during_the_ring_is_sent_once() {
+async fn a_pause_that_crosses_the_start_of_the_ring_is_never_sent() {
+    joined(true, async |b| {
+        b.starts().await;
+        b.lms.hold("playlist");
+        b.ask(LmsAction::SetRepeat(melosik_core::Repeat::All)).await;
+        b.ask(LmsAction::Pause).await;
+        b.rings(true).await;
+        assert_eq!(answers(&b.posted), [], "the pause waits for its turn");
+        b.lms.release();
+        settle().await;
+        plays_on(b).await;
+        assert_eq!(b.pauses(), 0);
+        let done = || (1, Ok(LmsReply::Done));
+        assert_eq!(answers(&b.posted), [done(), done()]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pause_asked_during_the_ring_is_dropped_and_answered() {
     joined(true, async |b| {
         b.rings(true).await;
-        b.loads().await;
+        b.starts().await;
         b.ask(LmsAction::Pause).await;
-        assert_eq!(b.pauses(), 1);
+        assert_eq!((b.pauses(), b.mode()), (0, PlayMode::Play));
+        assert_eq!(answers(&b.posted), [(1, Ok(LmsReply::Done))]);
         plays_on(b).await;
+    })
+    .await;
+}
+
+/// It sounds elsewhere: the person may want it silent.
+#[tokio::test(start_paused = true)]
+async fn an_alarm_of_lms_that_does_not_ring_here_is_paused() {
+    joined(true, async |b| {
+        b.says(json!({"alarm_state": "active", "waitingToPlay": 0}))
+            .await;
+        b.ask(LmsAction::Pause).await;
+        assert_eq!((b.pauses(), b.mode()), (1, PlayMode::Pause));
     })
     .await;
 }

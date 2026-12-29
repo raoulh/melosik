@@ -502,6 +502,7 @@ mod tests {
             assert!(!action.may_play(), "{action:?}");
         }
     }
+
     #[test]
     fn the_play_pause_key_pauses_only_what_plays() {
         assert_eq!(LmsAction::toggle(Some(PlayMode::Play)), LmsAction::Pause);

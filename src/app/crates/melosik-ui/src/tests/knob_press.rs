@@ -70,9 +70,17 @@ impl Rig {
 
 #[test]
 fn a_press_is_the_key_on_every_page() {
-    for scene in ["now-playing", "clock-day", "settings", "brightness"] {
+    for scene in [
+        "now-playing",
+        "clock-day",
+        "settings",
+        "brightness",
+        "alarm-edit",
+    ] {
         let rig = Rig::new(scene);
         let page = rig.ui.get_page();
+        let edits = rig.model.borrow().editor_is_open();
+        assert_eq!(edits, scene == "alarm-edit");
         assert_eq!(rig.press(), [LmsAction::Pause], "{scene}");
         rig.lms_says(PlayMode::Pause);
         assert_eq!(rig.press(), [LmsAction::Play], "{scene}");
@@ -82,6 +90,7 @@ fn a_press_is_the_key_on_every_page() {
         rig.lms_says(PlayMode::Play);
         assert_eq!(rig.press(), [LmsAction::Pause], "{scene}");
         assert_eq!(rig.ui.get_page(), page, "{scene}");
+        assert_eq!(rig.model.borrow().editor_is_open(), edits, "{scene}");
     }
 }
 

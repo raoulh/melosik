@@ -33,8 +33,8 @@ fn at(timestamp: f64, index: u32, url: Option<&str>) -> NowPlaying {
 fn sent() -> KeptPause {
     let mut kept = KeptPause::default();
     kept.asked(ticket(1), Instant::now());
-    assert_eq!(kept.to_send(), Some(ticket(1)));
-    assert_eq!(kept.to_send(), None, "once");
+    assert_eq!(kept.to_send(Instant::now()), Some(ticket(1)));
+    assert_eq!(kept.to_send(Instant::now()), None, "once");
     kept
 }
 
@@ -58,7 +58,11 @@ async fn only_a_reading_newer_than_the_order_tells_whether_lms_took_it() {
     let mut kept = sent();
     for from in [Heard::Event, Heard::Read, Heard::Overtaken] {
         kept.heard(&plays, from);
-        assert_eq!(kept.to_send(), None, "the order is on its way");
+        assert_eq!(
+            kept.to_send(Instant::now()),
+            None,
+            "the order is on its way"
+        );
     }
     kept.answered(true);
     for from in [Heard::Event, Heard::Overtaken] {
@@ -66,7 +70,7 @@ async fn only_a_reading_newer_than_the_order_tells_whether_lms_took_it() {
         assert!(kept.is_doubted());
     }
     kept.heard(&plays, Heard::Read);
-    assert_eq!(kept.to_send(), Some(ticket(1)));
+    assert_eq!(kept.to_send(Instant::now()), Some(ticket(1)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -75,9 +79,9 @@ async fn a_track_that_loads_gets_no_order_until_a_status_says_it_plays() {
     let mut kept = waiting(&loads);
     kept.heard(&loads, Heard::Event);
     kept.heard(&status(PlayMode::Play, false), Heard::Overtaken);
-    assert_eq!(kept.to_send(), None);
+    assert_eq!(kept.to_send(Instant::now()), None);
     kept.heard(&status(PlayMode::Play, false), Heard::Event);
-    assert_eq!(kept.to_send(), Some(ticket(1)));
+    assert_eq!(kept.to_send(Instant::now()), Some(ticket(1)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -131,20 +135,30 @@ async fn play_has_nothing_to_send_only_when_the_pause_was_not_taken() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_alarm_ends_it_unless_it_was_asked_during_the_ring() {
+async fn a_ring_here_ends_it_and_gives_back_the_order_never_sent() {
     let mut kept = KeptPause::default();
+    assert_eq!(kept.rings(), None);
     kept.asked(ticket(1), Instant::now());
-    kept.rings();
-    assert_eq!(kept.to_send(), Some(ticket(1)));
-    kept.rings();
+    assert_eq!(kept.rings(), Some(ticket(1)));
     assert!(!kept.is_kept());
-    let mut kept = sent();
+    for mut kept in [sent(), doubted(), waiting(&status(PlayMode::Play, true))] {
+        assert_eq!(kept.rings(), None, "answered as sent");
+        assert!(!kept.is_kept());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_of_lms_ends_it_unless_it_was_not_sent_yet() {
     let rings = NowPlaying {
         rings: true,
         ..status(PlayMode::Play, true)
     };
+    let mut kept = sent();
     kept.heard(&rings, Heard::Overtaken);
     assert!(!kept.is_kept());
+    kept.asked(ticket(1), Instant::now());
+    kept.heard(&rings, Heard::Overtaken);
+    assert_eq!(kept.to_send(Instant::now()), Some(ticket(1)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -173,7 +187,7 @@ async fn the_orders_are_counted_from_the_last_time_the_track_loaded() {
     for np in [&plays, &loads, &plays, &plays, &plays] {
         assert!(kept.is_kept());
         kept.heard(np, Heard::Read);
-        if kept.to_send().is_some() {
+        if kept.to_send(Instant::now()).is_some() {
             kept.answered(true);
         }
     }
@@ -189,5 +203,14 @@ async fn it_ends_after_its_time() {
     kept.asked(ticket(0), start);
     kept.expired().await;
     assert_eq!(start.elapsed(), KEPT);
+    assert!(!kept.is_kept());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_track_that_starts_as_the_time_ends_is_not_paused() {
+    let mut kept = waiting(&status(PlayMode::Play, true));
+    tokio::time::advance(KEPT).await;
+    kept.heard(&status(PlayMode::Play, false), Heard::Event);
+    assert_eq!(kept.to_send(Instant::now()), None);
     assert!(!kept.is_kept());
 }

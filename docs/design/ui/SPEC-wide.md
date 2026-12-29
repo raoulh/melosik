@@ -189,9 +189,11 @@ Short case: View artist, Save to Favorites, More info.
 A ten-column keyboard replaces the square's rows of five. Back button at (16,0).
 
 - Name page: field (120,6) (W−144)×80; "Name shown in LMS" body dim at (120,100); counter
-  "7 / 32" at the right, margin 24, y=100.
+  "7 / 63" at the right, margin 24, y=100. The limit is that of the square.
 - Search page: field (120,6) (W−240)×80, leaving room for the right button; recent searches in
-  rows (W−48)×88 at (24,94) and (24,182), with the day at the right.
+  rows (W−48)×88 at (24,94) and (24,182), with the day at the right. They
+  are the two latest and stay while a text is typed; a tap on one searches it at once, or leaves it
+  in the field when it is too short for this search.
 
 Pitch p=(W−8)/10, gap 4 between the keys of a row. The rows of the name page are 104 high at
 y=262, 374, 486, 598. Those of the search page sit below the recent searches: 100 high at
@@ -207,6 +209,26 @@ y=282, 388, 494, 600.
 At W=1229: keys 118 wide, shift and delete 180, "123" 241, space 670, action 302. The French
 layout uses the same grid (azertyuiop / qsdfghjklm / wxcvbn) and so do the symbol pages; row 2
 then holds ten keys without the half-pitch offset. Behaviour and limits: SPEC.md, "Keyboard".
+
+What the mockups do not draw is placed so:
+
+- **Other fields**: the Wi-Fi password, the playlist name and the server address are on the name page.
+  The password has its eye where Search has its right button, (W−104,0) 88×88, and a field of W−240.
+  Name, password and playlist have the counter; only the name has a note at its left. What is wrong
+  with a text is said at the right end of the field, as on the square.
+- **Full stop**: English letters and the digits have a "." one pitch wide before the action key, and a
+  space of 4.5p. French letters have none, as on the square: their space is the 5.5p of the table.
+- **French row 3**: shift 1.5p, the six letters, then delete, 2.5p wide.
+- **Digits**: 1 2 3 4 5 6 7 8 9 0 / - _ : / @ ! ? # $ % / the key of the signs, & * + = , ( ), delete.
+  The two rows of the signs page start at 1.5p, after the width of the key that leads back to the
+  digits, which is on row 3.
+- **Numeric pad**: three columns 2.5p wide, and in the fourth delete, letters, ":9000" and the action.
+- **Touch**: a key answers on its drawn area. The gaps between the keys, and the empty ends of a row,
+  answer nothing.
+- **Popup of a held letter**: 200×140, radius 20, letter 80px, centred over its key, its foot on the top
+  of the key. It never leaves the window: at both ends of a row it stops at the edge, and over the
+  first row it stops under the field.
+- **Background**: the wallpaper, as on the square.
 
 ### Alarms list
 

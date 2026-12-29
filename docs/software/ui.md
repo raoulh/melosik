@@ -77,8 +77,8 @@ is the only thing the window is told: the models do not know it.
   wide page would show, and take touches, beside it. The menu, the off view and the ringing screen
   have a wide form, whatever the page under them. Under a dialog or a sheet, the scrim lies over the
   wide page itself, which stays in sight. A full-page question takes the whole window, in its own
-  colour. So does the keyboard: its page is hidden under it, and it is on the plain background of
-  the theme.
+  colour. So does the keyboard: its page is hidden under it, and it is on the wallpaper, as in the
+  square.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
 The pages with a wide form:
@@ -86,11 +86,11 @@ The pages with a wide form:
 - the Clock, Now playing, Queue, Browse with its lists and "Pick a source", and Alarms;
 - the Settings and their pages: Brightness, Night with its time sheet, Turn off when idle, Battery
   level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
-  and its lists, LMS server, About, its Network page, Licences and their text.
+  and its lists, LMS server, About, its Network page, Licences and their text, Player name.
 
-Over the pages: the menu, the off view, the ringing screen. Still in the square: the grid of Browse,
-the player name and the keyboard, whose wide form of the SPEC is not drawn yet, and Alarm volume and
-Night theme with its preview, to which the SPEC gives none. The rows have one component for both
+Over the pages: the menu, the off view, the ringing screen, the keyboard. Still in the square: the
+grid of Browse, whose wide form of the SPEC is not drawn yet, and Alarm volume and Night theme with
+its preview, to which the SPEC gives none. The rows have one component for both
 forms and take their width from the page.
 
 **Giving a page its wide form**:
@@ -159,6 +159,15 @@ Its limits:
 - On a height of 600 px the time is drawn at 96 px, for 107 specified.
 - A name and a subtitle on two lines each would take 246 units in a tile of 244: the two gaps of 2
   are then left out.
+
+**The keyboard**. Ten columns over the whole width, for every field. A key has two places in
+`keyboard/keys.rs`, one per form, and the same rank in both: what was typed, the page of keys and
+the cursor go through a change of form, and only the lines of the field are cut again. A place is
+counted in halves of a pitch, so the width of the window appears only in `ui/keyboard.slint`. A field
+that opens the keyboard has nothing to do for its wide form.
+
+Its limit: the popup of a letter and the counter are redrawn together, up to a quarter of the window
+at each letter. This cost is not measured on a board with a wide screen.
 
 ## GPU-less rendering rules
 

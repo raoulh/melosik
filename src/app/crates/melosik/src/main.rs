@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime};
 
 use jiff::tz::TimeZone;
+use melosik::amp_log;
 use melosik::art::{self, ArtHandle, ArtThread};
 use melosik::clock;
 use melosik::commands::{COMMAND_QUEUE, CommandQueue, Dropped};
@@ -325,6 +326,7 @@ fn run(
         let (to_preview, preview) = watch::channel(None);
         let tell = bridge.clone();
         let battery = battery::start(&mut tasks, hw.gauge.take(), move |u| tell.post(u));
+        amp_log::start(&mut tasks, config.audio.status_port.clone());
         let (standby, power) = standby::spawn(
             &mut tasks,
             &config,

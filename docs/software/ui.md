@@ -1742,7 +1742,10 @@ after each change; the file and its rules are in
   says so at the bottom of the Settings page. The list ends above it, with a shorter scroll mark,
   and its last row can still be reached. Its subtitle gives the reason: storage unavailable (the
   marker `paths.data_unavailable` exists at start-up, or the last write failed) or saved by a
-  newer version of the app.
+  newer version of the app. When the marker `paths.data_repaired` exists at start-up, the same
+  banner says "Storage repaired", "Some settings may be missing" for the whole run
+  (`SettingsView::repaired`): changes are kept, and the banner of settings that are not kept
+  takes its place while it applies.
 
 ### Keyboard
 

@@ -503,9 +503,13 @@ I2C4): no camera on Melosik, and its memory is given back. Not yet checked on th
   `CONFIG_SND_USB_AUDIO` is off; and when `asound.conf` names a default card while
   `CONFIG_SND_PCM_TIMER` is off.
 - The bridge's diagnostics serial port ([bridge README](../../src/bridge/README.md#diagnostics))
-  is `/dev/ttyACM0` on the board (`CONFIG_USB_ACM=y`); the check fails when `audio.output` is the
-  bridge and the option is off. The board uses it too, to
-  [update the firmware](#bridge-firmware).
+  is `/dev/melosik-bridge` on the board, a link the udev rule
+  `/etc/udev/rules.d/60-melosik-bridge-port.rules` sets from the bridge's VID:PID, whatever
+  number the kernel gave to the `ttyACM` port (`CONFIG_USB_ACM=y`). The check fails when
+  `audio.output` is the bridge and the option is off, and when no rule links `audio.status_port`
+  to the bridge. The board uses the port too, found in sysfs without the link, to
+  [update the firmware](#bridge-firmware), and the app listens to it for the
+  [errors of the amp](audio.md#errors-of-the-amp-in-the-log) (`audio.status_port`).
 
 Partitions (`board/pico-ultra-w/env.txt`, `blkdevparts` passed by U-Boot):
 
@@ -533,7 +537,8 @@ overlay, and `image.py check` fails when one is missing. Writable state lives on
   1. An ext4 primary superblock: `e2fsck -p` first; when it gives up (exit 4 or more),
      `e2fsck -fy`. The device has no administrator to run that by hand, and `-y` keeps more of
      `/data` than a tmpfs at every boot; files it detaches go to `lost+found`, and
-     `/run/data-repaired` tells the app that a `-y` repair happened.
+     `/run/data-repaired` tells the app that a `-y` repair happened
+     (`paths.data_repaired`: the Settings page says that some settings may be missing).
   2. No primary superblock: BusyBox `blkid` runs first, and a foreign signature wins over
      everything else. The types it recognizes are exactly the `FEATURE_VOLUMEID_*` lines of the
      BusyBox fragment and of its defaults: EXT (ext2/3/4), FAT, exFAT, NTFS, btrfs, XFS, f2fs,

@@ -20,10 +20,12 @@ State as of 2026-12-29.
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on the battery module since 2026-12-27, its PoE module removed: a powered
   USB-C takes the only USB controller from the bridge.
-  It runs `0.2085.0` (main after the search, SQ-121) on slot B since 2026-12-28, confirmed; slot A
-  keeps `0.1906.0` as a way back. The human validated on it the menu of six tiles, the brightness,
-  the night, the search with TuneIn, the off view and the sound. Its first start wrote the firmware of the
-  bridge over USB, at the first try and in half a second. Two defects of the battery, for SQ-164: 90 %
+  It runs `0.2391.0` (main after `--metrics`, SQ-190) on slot A since 2026-12-29, confirmed; slot B
+  keeps `0.2085.0` as a way back. The human validated on the latter the menu of six tiles, the
+  brightness, the night, the search with TuneIn, the off view and the sound. Its first start wrote
+  the firmware of the bridge over USB, at the first try and in half a second. The turns and the
+  press of the knob reach the app, the volume follows late when the Wi-Fi is bad (SQ-198, SQ-199);
+  the light sensor does not answer yet. Two defects of the battery, for SQ-164: 90 %
   shown right after a full charge, and the icon for eleven seconds at each start on mains.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
@@ -302,6 +304,8 @@ State as of 2026-12-29.
   an answer given to a late server or between two close alarms is not lost (SQ-186).
   `--metrics` writes one line per interval: rate in motion, drawing time, wait for the display,
   underruns, CPU and memory (SQ-190).
+  The errors of the amp reach the log, a delay of the output can be set, and a repaired data
+  partition is told on the Settings page (SQ-189).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -534,6 +538,7 @@ State as of 2026-12-29.
 - SQ-187: the trials of `scratch/SQ-187/notes.md`.
 - SQ-186: the trials of `scratch/SQ-186/notes.md`, knob at 0 during a snooze first.
 - SQ-190: the trial of `scratch/SQ-190/notes.md`, with an image that contains it.
+- SQ-189: the trial of `scratch/SQ-189/notes.md`, with an image that contains it.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -685,8 +690,9 @@ State as of 2026-12-29.
 
 ## Next launchable tasks
 - Code, in progress: what the wide pages left in the lists and the dialogs (SQ-191), play/pause from
-  the knob and a pause kept while LMS buffers (SQ-192), the checks that disturb each other (SQ-195)
-  and the scale of the battery (SQ-164). The light sensor received is checked against its printed
+  the knob and a pause kept while LMS buffers (SQ-192), the checks that disturb each other (SQ-195),
+  a better access point for the board (SQ-199) and the scale of the battery (SQ-164). Then the
+  volume heard at once (SQ-198). The light sensor received is checked against its printed
   slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the battery module
   are not held: one came out on the bench and cut everything. SQ-178 keeps over them the acrylic
   plate delivered with the module, as the human asked, and holds the 12.6 V jack in a slide.

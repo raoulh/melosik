@@ -201,10 +201,10 @@ with an HT Control field that its header does not announce. The access point ack
 acknowledges and drops all that follows in this traffic class, until the board associates again and
 gets new keys. Probable reason, not seen: it reads the encryption header 4 bytes too early, takes a
 packet number far too high, and its replay check refuses the rest. `wpa_cli` then shows Wi-Fi 4; the
-link rate measured on the board is 65 to 78 Mbit/s instead of 114, where a FLAC stream needs about
-1. On the board, `/sys/module/aic8800_fdrv/parameters/he_on` reads `N` and `wpa_cli status` shows
-`wifi_generation=4`. Try Wi-Fi 6 again only with a new firmware of the chip, with a capture in the
-air that shows the field either announced or gone.
+link rate measured on the board is 65 to 78 Mbit/s instead of 114, where a FLAC stream needs about 1
+Mbit/s. On the board, `/sys/module/aic8800_fdrv/parameters/he_on` reads `N` and `wpa_cli status`
+shows `wifi_generation=4`. Try Wi-Fi 6 again only with a new firmware of the chip, with a capture in
+the air that shows the field either announced or gone.
 
 - `S40network` leaves `/usr/libexec/melosik/cable-watch` in the background for `eth0`. It reads
   `carrier` once a second: the image has neither `ifplugd` nor `ip monitor`.

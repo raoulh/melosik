@@ -204,5 +204,42 @@ for signal in TERM INT HUP; do
     rm -f "$CTL"/containers/c*
 done
 
+# --- the cores of the bench. With 64 threads, n and n+32 on one core, they are 8-15 and 40-47.
+off=$(printf '%s\n' {0..7} {16..31} | while read -r n; do printf '%s\n%s\n' "$n" $((n + 32)); done | paste -s -d ,)
+all=$(for n in {0..31}; do printf '%s\n%s\n' "$n" $((n + 32)); done | paste -s -d ,)
+V=$RESULTS/melosik-0123456789ab.lock
+setup 64
+expect 0 '' "cores: no verification" tt opts
+check "cores: the whole machine then" silent cpuset opts
+check "cores: and no process moved" [ ! -e "$CTL/taskset.log" ]
+mkdir "$V"
+expect 0 '' "cores: a verification killed long ago" tt opts
+check "cores: its folder does not count" silent cpuset opts
+hold "$V"
+expect 0 '' "cores: a verification runs" tt opts
+check "cores: its bench is alone on its own" logged "--cpuset-cpus $off\( \|\$\)" opts
+check "cores: the processes of the host too" logged "^-a -pc $off " taskset
+setup 64
+expect 0 '' "cores: under the verification itself" \
+    tt "SQ_DOCKER_OPTS=--cpuset-cpus 1,2 --label melosik.verify=x" opts
+check "cores: its lane keeps its own" silent "cpuset.*cpuset\|$off" opts
+setup 8
+expect 0 '' "cores: a small machine" tt opts
+check "cores: not shared" silent cpuset opts
+release
+setup 64
+echo "--label melosik.task=wt image" >"$CTL/containers/other"
+start hold
+check "cores: a container runs first" within running
+hold "$V"
+check "cores: moved off when a verification starts" within logged "^update --cpuset-cpus $off c" docker
+check "cores: the one of another run stays where it is" silent "^update.*other" docker
+check "cores: its processes too" logged "^-a -pc $off " taskset
+release
+check "cores: given back when it ends" within logged "^update --cpuset-cpus $all c" docker
+rm -f "$CTL"/containers/c*
+wait "$pid"
+rmdir "$V"
+
 while read -r p; do kill "$p" 2>/dev/null; done <"$TT/loops"
 exit "$failed"

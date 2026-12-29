@@ -131,9 +131,10 @@ do_tests() {  # do_tests <log name> [test…]
 }
 
 # The lock is taken here and not in bin/test, so that the wait is not in the duration of the step.
+# The control loop of the bench outlives a killed run: it inherits no lock.
 do_bench() (
     sq_bench_lock || exit 2
-    SQ_BENCH_LOCKED=1 step bench "$SQ_BIN/test" "$WT" lms_bench lms_long 9>&-
+    SQ_BENCH_LOCKED=1 step bench "$SQ_BIN/test" "$WT" lms_bench lms_long 8<&- 9>&-
 )
 
 # Prints the summary cell. 3: the database could not be fetched, which says nothing about this
@@ -173,6 +174,10 @@ do_mutants() {
 benched=
 [ -z "$app" ] || [ -n "$nobench" ] || benched=1
 sq_split_cpus "${benched:-0}" < <(sq_cpu_list)
+# As long as a lane runs, it tells bin/test to stay off the cores of the bench.
+if [ -n "$SQ_CPUS_BENCH" ]; then
+    exec 8<"$OUT.lock" && flock 8 || die "cannot lock $OUT.lock"
+fi
 
 lanes=()
 label=melosik.verify=$SHA-$$

@@ -475,7 +475,8 @@ for s in fails hangs; do
 	events "date -u -s @1800000000" "hwclock -w -u"
 	[ ! -e "$t/lingered" ] || fail "an RTC that $s: waited for"
 	rm "$t/rtc-$s"
-	flock -n "$t/run/clock.lock" true || fail "an RTC that $s keeps the lock"
+	# The logger, in the background, may not have closed its copy of the lock yet.
+	await 'flock -n "$t/run/clock.lock" true'
 	await '[ -s "$t/logged" ]'
 	[ "$(cat "$t/logged")" = "-t melosik-clock -- set, but not the RTC" ] ||
 		fail "an RTC that $s: log"

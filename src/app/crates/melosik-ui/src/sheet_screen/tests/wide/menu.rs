@@ -41,14 +41,35 @@ fn opened(size: (u32, u32), keys: bool, rows: usize) -> Queue {
     queue
 }
 
+/// The three keys of an album, `rows` entries, then "More…".
+fn with_more(size: (u32, u32), rows: usize) -> Queue {
+    let rig = more::opened(Lang::En);
+    rig.up();
+    let row = |i| crate::SheetChoice {
+        text: format!("Row {i}").into(),
+        ..Default::default()
+    };
+    let rows: Vec<_> = (0..rows).map(row).collect();
+    rig.ui.set_sheet_rows(slint::ModelRc::from(rows.as_slice()));
+    let queue = Queue {
+        rig,
+        size: Cell::new(size),
+    };
+    queue.turn_to(size);
+    queue
+}
+
 /// Where the top of the sheet has to be.
 fn top(keys: bool, rows: usize) -> f32 {
+    if rows > 6 {
+        return 146.0;
+    }
     let height = match (keys, rows) {
         (false, 0) => 360.0,
         (true, _) => (24.0 + ROW * rows as f32).max(280.0),
         (false, _) => (24.0 + ROW * rows as f32).max(120.0),
     };
-    720.0 - height.min(624.0)
+    720.0 - height
 }
 
 /// The command sent since `sent`, in words.
@@ -157,8 +178,39 @@ fn past_six_rows_the_right_half_scrolls_alone_to_the_last() {
             if keys {
                 let queue = scrolled();
                 let sent = queue.rig.sent();
-                queue.tap((128.0, 96.0 + KEY_Y + 68.0));
+                queue.tap((128.0, top(keys, rows) + KEY_Y + 68.0));
                 assert_eq!(ran(&queue, sent).as_deref(), Some(KEYS[0]), "{what}");
+            }
+        }
+    }
+}
+
+#[test]
+fn more_answers_at_both_ends_and_counts_as_a_row() {
+    for size in WIDE {
+        for rows in [0, 5, 6] {
+            let top = top(true, rows + 1);
+            for x in ROW_ENDS {
+                let queue = with_more(size, rows);
+                let sent = queue.rig.sent();
+                let y = if rows < 6 {
+                    top + LIST_Y + ROW * rows as f32 + 50.0
+                } else {
+                    queue.slide((-200.0, 600.0), (0.0, -400.0));
+                    queue.rig.wait(Duration::from_secs(2));
+                    queue.draw();
+                    662.0
+                };
+                queue.tap((x, y));
+                let asked = queue.since(sent);
+                let what = format!("{size:?} {rows} {x}: {asked:?}");
+                assert!(matches!(asked, Some(LmsAction::ItemMenu(_))), "{what}");
+            }
+            for (y, open) in [(top + 3.0, true), (top - 3.0, false)] {
+                let queue = with_more(size, rows);
+                queue.tap((400.0, y));
+                let shown = queue.rig.ui.get_sheet_open();
+                assert_eq!(shown, open, "{size:?} {rows} {y}");
             }
         }
     }
@@ -167,7 +219,8 @@ fn past_six_rows_the_right_half_scrolls_alone_to_the_last() {
 #[test]
 fn a_drag_that_starts_on_the_left_half_moves_no_row_and_runs_nothing() {
     for size in WIDE {
-        let on_key = (128.0, 96.0 + KEY_Y + 68.0);
+        let top = top(true, 12);
+        let on_key = (128.0, top + KEY_Y + 68.0);
         for (from, by) in [
             ((400.0, 600.0), (0.0, -300.0)),
             (on_key, (0.0, 300.0)),
@@ -183,7 +236,7 @@ fn a_drag_that_starts_on_the_left_half_moves_no_row_and_runs_nothing() {
             let what = format!("{size:?} {from:?} {by:?}");
             assert_eq!(queue.since(sent), None, "{what}");
             assert!(queue.rig.ui.get_sheet_open(), "{what}");
-            queue.tap((-200.0, 96.0 + LIST_Y + 50.0));
+            queue.tap((-200.0, top + LIST_Y + 50.0));
             assert_eq!(ran(&queue, sent).as_deref(), Some("row 0"), "{what}");
         }
     }
@@ -208,6 +261,53 @@ fn only_the_cross_of_the_left_half_closes() {
                 assert_eq!(queue.rig.ui.get_sheet_open(), open, "{what}");
                 assert_eq!(queue.since(sent), None, "{what}");
             }
+        }
+    }
+}
+
+#[test]
+fn a_touch_beside_the_menu_on_its_way_up_runs_nothing() {
+    const ON_A_ROW: (f32, f32) = (300.0, 200.0);
+    for size in WIDE {
+        let touched = |menu: bool, at| {
+            let rig = Rig::new();
+            rig.go(Page::Browse);
+            rig.settle(0, &[]);
+            let from = rig.sent();
+            rig.ui.invoke_browse_open_home(0);
+            rig.settle(from, &(0..12).map(album).collect::<Vec<_>>());
+            let queue = Queue {
+                rig,
+                size: Cell::new(size),
+            };
+            queue.turn_to(size);
+            if menu {
+                queue.rig.ui.invoke_browse_item_menu(1);
+                render_after(&queue.rig.ui, size.0, size.1, Duration::ZERO).unwrap();
+            }
+            let sent = queue.rig.sent();
+            finger(&queue.rig.ui, 16, &[queue.at(at)]);
+            (queue, sent)
+        };
+        let (bare, sent) = touched(false, ON_A_ROW);
+        assert!(bare.since(sent).is_some(), "{size:?}: no row there");
+        // The last two are where the sheet will be, and is not yet.
+        for at in [
+            (4.0, 4.0),
+            (-4.0, 4.0),
+            ON_A_ROW,
+            (300.0, 500.0),
+            (-300.0, 500.0),
+        ] {
+            let what = format!("{size:?} {at:?}");
+            let (queue, sent) = touched(true, at);
+            let risen = queue.rig.ui.get_sheet_rise();
+            assert!((0.0..0.6).contains(&risen), "{what}: {risen}");
+            queue.rig.wait(Duration::from_secs(1));
+            queue.draw();
+            assert_eq!(queue.since(sent), None, "{what}");
+            assert!(!queue.rig.ui.get_menu_open(), "{what}");
+            assert_eq!(queue.rig.ui.get_page(), Page::Browse, "{what}");
         }
     }
 }

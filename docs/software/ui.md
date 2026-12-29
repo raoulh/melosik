@@ -162,7 +162,8 @@ Its limits:
   are then left out.
 
 **The menu of an item**. The head and the three keys at the left, the rows at the right, on a sheet
-as high as its rows: past six it stops, and the right half scrolls alone. What the SPEC leaves open:
+as high as its rows, up to six. Past six, "More…" included, it is lower and shows five and a half:
+the half row says that there are more, and the right half scrolls alone. What the SPEC leaves open:
 
 - the left half sets a least height: 280 units with the keys, 120 without. One or two rows are at
   the top of the right half;
@@ -179,7 +180,6 @@ square.
 Its limits:
 
 - A label has 300 units at 800×480, for 550 in the square: past two lines it is cut.
-- Past six rows nothing but the drag says that there are more: the sixth row is whole.
 - When the window changes shape while a menu is open, its rows may move: their place is kept in
   pixels.
 

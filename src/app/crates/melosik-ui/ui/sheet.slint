@@ -196,9 +196,11 @@ export component Sheet inherits Rectangle {
     // What a wide sheet keeps at the left, whatever the rows.
     property <length> left-h: !root.wide ? 0 : root.keys.length > 0
         ? Theme.sh-keys-y + Theme.sh-key-h + Theme.gap : Theme.sh-pad + Theme.touch + Theme.sh-pad;
-    height: min(root.room, root.ready
-        ? max(root.left-h, root.list-y + root.lines * root.pitch + Theme.sh-foot)
-        : Theme.sh-wait-h);
+    property <length> rows-h: root.list-y + root.lines * root.pitch + Theme.sh-foot;
+    // Half a row of margin: the rows that just fit fill `room` to a rounding.
+    property <bool> long: root.wide && root.rows-h > root.room + root.pitch / 2;
+    height: min(root.long ? Theme.sh-wide-long-h : root.room,
+        root.ready ? max(root.left-h, root.rows-h) : Theme.sh-wait-h);
     background: Theme.card-solid;
     border-top-left-radius: Theme.sh-radius;
     border-top-right-radius: Theme.sh-radius;

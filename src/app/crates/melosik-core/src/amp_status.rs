@@ -67,6 +67,9 @@ impl<'a> AmpStatus<'a> {
         if !line.starts_with("t=") || !line.bytes().all(|b| matches!(b, b' '..=b'~')) {
             return None;
         }
+        if repeats_a_key(line) {
+            return None;
+        }
         let uptime = field(line, "t")?;
         let (seconds, millis) = uptime.split_once('.')?;
         if !digits(seconds) || !digits(millis) {
@@ -76,12 +79,8 @@ impl<'a> AmpStatus<'a> {
         if fields(line).last()?.0 != "version" || field(line, "version")?.is_empty() {
             return None;
         }
-        let event = match fields(line).filter(|(key, _)| *key == "event").count() {
-            0 => None,
-            _ => Some(field(line, "event")?),
-        };
         Some(Self {
-            event,
+            event: field(line, "event"),
             state: match field(line, "state")? {
                 "ok" => AmpState::Ok,
                 "fault" => AmpState::Fault,
@@ -98,6 +97,13 @@ impl<'a> AmpStatus<'a> {
     }
 }
 
+/// A line that lost its end is joined to the next one.
+fn repeats_a_key(line: &str) -> bool {
+    fields(line)
+        .enumerate()
+        .any(|(at, (key, _))| fields(line).take(at).any(|(earlier, _)| earlier == key))
+}
+
 fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
@@ -106,11 +112,10 @@ fn count(line: &str, key: &str) -> Option<u32> {
     field(line, key)?.parse().ok()
 }
 
-/// The value of `key`; `None` when it is absent, or there twice as in two joined lines.
 fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-    let mut found = fields(line).filter(|(k, _)| *k == key);
-    let (_, value) = found.next()?;
-    found.next().is_none().then_some(value)
+    fields(line)
+        .find(|(k, _)| *k == key)
+        .map(|(_, value)| value)
 }
 
 /// Values hold spaces and even `=` (`regs=[0x35=0x08 ok, …]`): a field starts at a word in

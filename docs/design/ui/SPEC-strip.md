@@ -181,6 +181,13 @@ Header: back and the album title. Left zone 546 wide: cover 360×360 centred, ar
 A menu with more rows scrolls inside the sheet. The other sheets (not drawn), such as the
 queue menu, take this form.
 
+- With fewer rows the sheet is less high and stays against the bottom edge: 306 + 103 per row with
+  the keys, 154 + 103 per row without them, 512 at most.
+- Without the keys, the rows start at y=108.
+- **Playback modes** (not drawn): sheet 320 high. Two rows of keys 286×88 at x = 296 + i×297,
+  y=104 (repeat) and y=208 (shuffle), the name of the row in the 256 at their left. Its toast lies
+  above the sheet, 672 wide, centred, y=126.
+
 ### Keyboard
 
 | Part | Place |
@@ -255,6 +262,10 @@ two columns of Settings.
 - The page dimmed. Box 900×350 at (500,122), radius 28, centred.
 - Question centred at y=56, detail at y=122; "Cancel" 402×96 at (32,220); the action 402×96
   at (466,220), white.
+- Error banner (not drawn): 900×96 under the box, y=484.
+- **Question on a page of its own** (not drawn): the same places without the box nor its border, on
+  the plain colour of the box over the whole window. A title of two lines ends where that of one
+  line does.
 
 ### Battery (not drawn)
 

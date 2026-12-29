@@ -17,13 +17,14 @@ use melosik::confirmed;
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::held;
+use melosik::kept_pause::KeptPause;
 use melosik::metrics;
 use melosik::milestones::{self, Milestones};
 use melosik::network;
 use melosik::night::Activity;
 use melosik::output;
 use melosik::player::{self, Fault};
-use melosik::power::Standby;
+use melosik::power::{Alarm, Standby};
 use melosik::ready::{self, ReadyFile};
 use melosik::searches::{self, Searches};
 use melosik::server::{self, Lan, SERVER_QUEUE};
@@ -351,12 +352,17 @@ fn run(
             move |u| post.post(u),
             ui::knob_to(
                 turns,
+                to_lms.clone(),
                 activity.clone(),
                 knob_taken.clone(),
                 bridge.clone(),
                 ui::RingKnob {
                     of: handle.knob.clone(),
-                    alarm: handle.turns.clone(),
+                    turns: handle.turns.clone(),
+                    alarm: Alarm {
+                        ringing: handle.ringing.clone(),
+                        snoozed: handle.snoozed.clone(),
+                    },
                 },
             ),
         );
@@ -689,6 +695,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         waveforms,
         alarm,
         standby,
+        kept: KeptPause::default(),
     };
     let connect = |s: &Server| {
         (

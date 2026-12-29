@@ -109,6 +109,7 @@ task file goes to `archive/tasks/`.
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-193](tasks/SQ-193.md) | Mockup round 19: night theme and alarm volume on a wide screen | in progress | — | ui-designer | — | 🔨 | round being drawn |
 | [SQ-194](tasks/SQ-194.md) | Mockup round 20: the app on a 1280×400 strip | in progress | — | ui-designer | — | 🔨 | round being drawn |
+| [SQ-186](tasks/SQ-186.md) | The knob sets the volume of a ring; an answer or a clock change is never lost | merged (PR #151) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the 38 trials of `scratch/SQ-186/notes.md` |
 | [SQ-180](tasks/SQ-180.md) | The wide layout: alarm editor | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-181](tasks/SQ-181.md) | The wide layout: grid of Browse and opened album | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-182](tasks/SQ-182.md) | The wide layout: menu of an item | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
@@ -465,23 +466,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - in French the note of the Language page leaves "pas." alone on its second line;
   - two very quick taps on the switch count as one.
 - Local alarm, left out of SQ-78 (reviews in `scratch/SQ-78/`):
-  - Arrêter tapped before a late server starts its ring is ignored by LMS, which then plays
-    (`melosik/src/alarm.rs`);
-  - a ring whose due time is unknown can be taken for that of a second, close alarm
-    (`melosik-alarm/src/lib.rs`);
   - an HTTP client is opened for each read of the list (`melosik/src/alarm.rs`);
-  - a Répéter whose command to LMS failed is not sent again;
-  - a snooze the server took, then rang again before the local one ended (server snooze clearly
-    shorter): a stop made on the server ends the ring only, and the alarm rings again here
-    (`melosik-alarm/src/lib.rs`, `server_alarm`). No test on that sequence;
   - no test of a restart or a clock set back in the 30 s before a one-shot alarm; kept enabled by
     that rule, then missed with the app off, it can ring at the next matching day;
-  - three sentences of `software/alarm.md` say more than the code: which snooze is kept, "every
-    alarm of the local copy is disabled" (not the one-shot due within 30 s), "every answer given
-    on the server is ignored" (only with a known, different due time).
 - Local alarm, left out of SQ-8 (limits in `software/alarm.md`):
-  - the knob does not change the alarm volume during a ring: it still sets the LMS volume,
-    its banner hidden under the ring screen;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;
   - the fallback beeps are computed on the audio thread: measure the cost on the board;
@@ -1248,6 +1236,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   changes shape with the menu open; the time of its slide is not measured on a board.
 - Wide keyboard: a letter may redraw a quarter of the window, not measured on a board.
 - Keyboard, both forms: holding a letter offers no accents, the popup only repeats it (new feature).
+- Rings, left out of SQ-186 (reviews in `scratch/SQ-186/`):
+  - the click of the knob does nothing, in a ring or outside: what it does is a choice of the human;
+  - the first seconds of the built-in sound at a volume of 10 are not measured on the board;
+  - a clock set back by more than `alarm.catch_up_max_min`, followed by a restart, can still miss an
+    alarm: closing it means saving more state.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

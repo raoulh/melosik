@@ -294,8 +294,10 @@ impl Scheduler {
 }
 pub enum AlarmInput  { Tick, Boot, Player { playing: bool }, Server { connected: bool },
                        Synced(Vec<LocalAlarm>), Snooze, Stop, RtcFailed,
+                       Turn(i32), Turned(u8),
                        Zone(jiff::tz::TimeZone), ClockSet { by_hand: bool } }
 pub enum AlarmAction { PlayLocal { volume: u8 }, StopLocal, Ringing(bool),
+                       LocalVolume { volume: u8 }, ServerVolume { volume: u8 },
                        SetRtcWake(SystemTime), ClearRtcWake, Persist }
 ```
 

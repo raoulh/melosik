@@ -138,6 +138,7 @@ fn says(state: ServerAlarmState, playing: bool) -> AlarmInput {
         next: Some(DUE + 86_400),
         snooze: None,
         playing,
+        volume: None,
     }))
 }
 
@@ -535,6 +536,7 @@ fn the_volume_of_a_ring_read_from_the_file_is_bounded() {
             due: DUE,
             from: DUE + 60,
             foreign: Some(255),
+            turned: None,
         }),
         ..copy()
     };

@@ -105,6 +105,8 @@ pub enum PlayerCommand {
     Volume(Gain),
     SetEq(EqSettings),
     PlayLocal(LocalSound),
+    /// New gain of the local sound, which goes on from where it is; ignored when none plays.
+    LocalVolume(Gain),
     StopLocal,
 }
 

@@ -260,6 +260,13 @@ mod tests {
                 next,
                 snooze: Some(Duration::from_secs(540)),
                 playing: false,
+                volume: Some(50),
+            })
+        };
+        let only = |volume| {
+            Some(ServerAlarm {
+                volume: Some(volume),
+                ..ServerAlarm::default()
             })
         };
         let script = vec![
@@ -277,14 +284,7 @@ mod tests {
         .await;
         assert_eq!(
             told,
-            [
-                None,
-                Some(ServerAlarm::default()),
-                idle(None),
-                idle(None),
-                None,
-                Some(ServerAlarm::default()),
-            ],
+            [None, only(50), idle(None), idle(None), None, only(37),],
             "equal statuses are all told; no state crosses a cut"
         );
     }

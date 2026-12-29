@@ -61,13 +61,7 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
         _ => PlayMode::Stop,
     };
     let index = field_u32(result, "playlist_cur_index");
-    // A muted player reports its volume as a negative number: what plays is silence, and a
-    // volume counted from the number would end it at once.
-    // A player without volume control has no field at all, which is not a volume of 0.
-    let volume = result
-        .get("mixer volume")
-        .and_then(as_f64)
-        .map(|v| v.clamp(0.0, 100.0) as u8);
+    let volume = volume(result);
     let at = |index: Option<u32>| {
         playlist(result)
             .iter()
@@ -107,6 +101,14 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
     })
 }
 
+/// A muted player reports its volume as a negative number: what plays is silence, and a volume
+/// counted from the number would end it at once.
+/// A player without volume control has no field at all, which is not a volume of 0.
+fn volume(result: &Value) -> Option<u8> {
+    let volume = result.get("mixer volume").and_then(as_f64)?;
+    Some(volume.clamp(0.0, 100.0) as u8)
+}
+
 /// The server's alarm for this player, from a `status` asked with `alarmData:1`. A snooze
 /// duration out of [`SNOOZE_RANGE`] is left out.
 pub fn server_alarm_from_status(result: &Value) -> ServerAlarm {
@@ -124,6 +126,7 @@ pub fn server_alarm_from_status(result: &Value) -> ServerAlarm {
             .map(u64::from),
         snooze: seconds(result.get(SNOOZE_FIELD)).filter(|d| SNOOZE_RANGE.contains(d)),
         playing: result.get("mode").and_then(Value::as_str) == Some("play"),
+        volume: volume(result),
     }
 }
 

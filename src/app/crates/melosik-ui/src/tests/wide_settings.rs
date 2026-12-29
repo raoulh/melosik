@@ -31,7 +31,6 @@ impl Screen {
         (if x < 0.0 { self.width() + x } else { x }, y)
     }
 
-    /// The pages kept in their square have their back key there.
     fn leave(&self) {
         self.ui.invoke_back();
         self.ui.invoke_end_slide();

@@ -41,7 +41,11 @@ sox -n -r 44100 -c 2 -b 16 "$out/signals/3.wav" synth 3 sine 440 vol 0.2
 # second at 48 kHz, so the second file goes on where the first stops.
 sox -n -r 44100 -c 2 -b 16 "$out/signals/4.wav" synth 1 sine 440 vol 0.2
 sox -n -r 48000 -c 2 -b 16 "$out/signals/5.wav" synth 1 sine 440 vol 0.2
-for n in 1 2 3 4 5; do
+# Two tracks for a sync group: LMS leaves a rebuffer only once every member holds 5 s of audio,
+# which a shorter track never gives, and a player holds a track 10 s for a missing output.
+sox -n -r 44100 -c 2 -b 16 "$out/signals/6.wav" synth 7 sine 440 vol 0.2
+sox -n -r 44100 -c 2 -b 16 "$out/signals/7.wav" synth 7 sine 440 vol 0.2
+for n in 1 2 3 4 5 6 7; do
     set -- -T "TITLE=Signal $n" -T "ARTIST=$artist" -T "ALBUM=$signals" -T "TRACKNUMBER=$n"
     [ $n -ne 3 ] || set -- "$@" -T "REPLAYGAIN_TRACK_GAIN=+6.00 dB" -T "REPLAYGAIN_TRACK_PEAK=0.200000"
     flac -s -f --best --no-utf8-convert -o "$out/signals/0$n.flac" "$@" "$out/signals/$n.wav"
@@ -49,12 +53,13 @@ for n in 1 2 3 4 5; do
 done
 rm -f "$whole"
 # A shelf of one-track albums, more than one page of the Browse screen, with long titles so
-# that a page of albums weighs at least what a real library sends.
+# that a page of albums weighs at least what a real library sends. It starts at 3 to keep the
+# library at the number of songs the bench host waits for.
 shelf="Ensemble Ørjan Núñez"
 mkdir -p "$out/shelf"
 blank=$out/shelf/blank.wav
 sox -n -r 44100 -c 2 -b 16 "$blank" trim 0 0.1
-i=1
+i=3
 while [ $i -le 240 ]; do
     n=$(printf %03d $i)
     title="Shelf $n — Variations sur un thème de Zürich pour cordes, chœur et piano préparé"

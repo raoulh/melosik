@@ -108,6 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-198](tasks/SQ-198.md) | The volume of the knob is heard at once | in progress | — | implementer | reviewer, embedded-reviewer | 🔨 | started |
+| [SQ-196](tasks/SQ-196.md) | Night theme and alarm volume at full width | merged (PR #161) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-192](tasks/SQ-192.md) | Play/pause: from a press of the knob, and never lost while the track loads | merged (PR #157) | — | implementer | reviewer | ⏸ | human: the press of the knob and a pause on a slow radio, `scratch/SQ-192/notes.md` |
 | [SQ-191](tasks/SQ-191.md) | A list stops where it is left, and nothing behind a dialog moves | merged (PR #156) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: flick a list of Browse, touch Back at once, the list above must not move |
 | [SQ-189](tasks/SQ-189.md) | What the hardware says reaches the log, the sync and the Settings page | merged (PR #154) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trial of `scratch/SQ-189/notes.md` |
@@ -1249,8 +1250,22 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (`opened-long-30-1280x800`), where SPEC-wide "Album open" says two lines.
 - Time and date formats, left out of SQ-150: in English at 720 "Tomorrow 7:00 AM" takes two lines in
   the Alarms tile of the menu; on the Night page "10:00 PM" keeps 5 px on each side.
+- LMS bench: the reference squeezelite may still lose the first track of a group, which then
+  pauses and goes on by itself; its log, kept on a failure since SQ-200, will tell why.
+- At the debug level Melosik logs neither the `strm` commands it receives nor the STAT it sends:
+  a stuck group cannot be read from its log alone.
+- Kept pause (SQ-192), a track short enough to be received in full while the sound card is missing:
+  by reading, the pause is sent again and holds; no bench test covers it. `software/audio.md`
+  ("After 10 s") still says that LMS never pauses a track that has not started.
+- Wi-Fi 6 off: the check of the image reads its files, not the parameters of the loaded module; the
+  fault of the chip's firmware is reported to nobody yet: the human decides.
 - Kept pause: an LMS alarm that starts while a pause is on its way is ended by it; the gap is one
   round trip wide. To close it LMS would have to tell an alarm before it starts.
+- Better access point: on a single far access point a scan a minute goes on for life; scans
+  are asked with the Ethernet cable plugged too; at -63 dBm without Wi-Fi 6 they may never lead to
+  a move; the limit was measured in one home; after the disconnect reasons 4, 6 and 7
+  wpa_supplicant returns to the same access point without a scan. A new address on a weak link
+  sometimes takes half a minute: `udhcpc` rests 20 s after three requests lost.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

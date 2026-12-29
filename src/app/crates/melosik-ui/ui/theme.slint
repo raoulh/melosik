@@ -715,6 +715,7 @@ export global Theme {
     out property <length> nt-lbl-x: 260px * scale;
     out property <length> nt-lbl-w: 320px * scale;
     out property <length> nt-note-y: 490px * scale;
+    out property <length> nt-wide-note-h: 44px * scale;
 
     // Night theme preview. The alarm line is higher than on the night clock, to leave room
     // for the dots and the key.
@@ -728,6 +729,7 @@ export global Theme {
     out property <length> np-ring: 2px * scale;
     out property <length> np-key-y: 604px * scale;
     out property <length> np-key-w: 500px * scale;
+    out property <length> np-wide-radius: 16px * scale;
 
     // Alarm volume. Both sizes are drawn from glyph subsets of build.rs: digits and the percent
     // sign for the value, minus and plus for the keys.
@@ -736,7 +738,6 @@ export global Theme {
     out property <length> av-value-y: 110px * scale;
     out property <length> av-value-h: 150px * scale;
     out property <length> av-side: 96px * scale;
-    out property <length> av-w: 528px * scale;
     out property <length> av-bar-y: 280px * scale;
     out property <length> av-bar-h: 12px * scale;
     out property <length> av-key-y: 326px * scale;
@@ -744,6 +745,13 @@ export global Theme {
     out property <length> av-key-h: 120px * scale;
     out property <length> av-low-y: 540px * scale;
     out property <length> av-lbl-w: 480px * scale;
+    // The row of a wide screen: its two lines, and what the switch takes of its width.
+    out property <length> av-wide-lbl-y: 8px * scale;
+    out property <length> av-wide-lbl-h: 48px * scale;
+    out property <length> av-wide-sub-y: 58px * scale;
+    out property <length> av-wide-sub-h: 36px * scale;
+    out property <length> av-wide-lbl-r: 180px * scale;
+    out property <length> av-wide-note-h: 40px * scale;
 
     // Date and time. The digits, the months and the signs of the keys are drawn from the glyph
     // subsets of build.rs.

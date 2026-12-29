@@ -1,0 +1,60 @@
+{
+  "task": "SQ-196",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "volume-in-its-square",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "            || page == Page.alarm-volume\n    }",
+      "new": "    }",
+      "why": "The page of the default volume would be drawn in its square again on a wide screen.",
+      "expect": [
+        "no_page_stays_in_its_square",
+        "the_keys_of_a_wide_volume_answer_from_end_to_end"
+      ]
+    },
+    {
+      "id": "volume-of-an-alarm-in-its-square",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "            if root.alarm-volume.for-alarm: VolumePage {\n                width: root.view-w;",
+      "new": "            if root.alarm-volume.for-alarm: VolumePage {\n                width: root.side;",
+      "why": "The volume of one alarm does not go through has-wide: its width alone keeps it out of the square and hides the editor.",
+      "expect": [
+        "the_volume_of_an_alarm_hides_the_wide_editor_and_takes_its_touches",
+        "the_keys_of_a_wide_volume_answer_from_end_to_end",
+        "the_row_of_the_default_volume_answers_over_the_whole_width"
+      ]
+    },
+    {
+      "id": "preview-in-its-square",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "width: root.w-of(Page.night-preview);",
+      "new": "width: root.side;",
+      "why": "The preview would be drawn over the width of the square, with the keys and the time off centre.",
+      "expect": [
+        "the_keys_of_the_wide_preview_answer_from_end_to_end",
+        "a_finger_turns_the_themes_from_the_edges_of_the_wide_preview"
+      ]
+    },
+    {
+      "id": "default-row-width",
+      "file": "src/app/crates/melosik-ui/ui/volume.slint",
+      "old": "        width: root.row-w;\n        height: Theme.row-h;",
+      "new": "        width: root.height - 2 * Theme.gap;\n        height: Theme.row-h;",
+      "why": "The row of the default volume would answer over the width of the square only.",
+      "expect": [
+        "the_row_of_the_default_volume_answers_over_the_whole_width"
+      ]
+    },
+    {
+      "id": "banner-width",
+      "file": "src/app/crates/melosik-ui/ui/volume.slint",
+      "old": "        width: root.width - 2 * Theme.gap;\n        height: Theme.ck-banner-h;",
+      "new": "        width: root.height - 2 * Theme.gap;\n        height: Theme.ck-banner-h;",
+      "why": "The error banner would stop at the width of the square.",
+      "expect": [
+        "only_the_default_volume_tells_that_the_server_is_away"
+      ]
+    }
+  ]
+}

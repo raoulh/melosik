@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture, join};
-use melosik_alarm::{Accepted, LocalAlarm};
+use melosik_alarm::{Accepted, KnobOf, LocalAlarm, MIN_RING_VOLUME};
 use melosik_core::{
     AlarmSpec, ConnectionState, CoverImages, CoverRef, ItemMenu, Lane, LmsAction, LmsAlarm,
     LmsAnswer, LmsFailure, LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode,
@@ -580,7 +580,14 @@ where
             }
             _ = &mut serving => None,
             Some(notches) = turns.recv() => {
-                if let Some(level) = knob.turn(notches) {
+                let rings = alarm.knob() == KnobOf::ServerRing;
+                let level = if rings { knob.turn_ring(notches) } else { knob.turn(notches) };
+                if let Some(level) = level {
+                    // Under it, the notch moved nothing. Told before the server takes it: the
+                    // sound of the next ring may not be the server's.
+                    if rings && level >= MIN_RING_VOLUME {
+                        alarm.turned(level);
+                    }
                     post(UiUpdate::Volume(level));
                     hold.set(tokio::time::sleep(KNOB_HOLD).fuse());
                 } else {

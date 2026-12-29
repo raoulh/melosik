@@ -604,8 +604,13 @@ impl Joined {
 }
 
 async fn joined_to(lms: Lms, then: impl AsyncFnOnce(&Joined)) {
+    joined_with(lms, crate::alarm::server_news().0, then).await;
+}
+
+async fn joined_with(lms: Lms, alarm: crate::alarm::TellAlarm, then: impl AsyncFnOnce(&Joined)) {
     let dir = tempfile::tempdir().unwrap();
     let (mut screen, posted, turns) = screen(dir.path(), Shown::default());
+    screen.alarm = alarm;
     let (state, rx) = watch::channel(LmsState::default());
     let rpc = Client::new(lms.clone(), MAC);
     let joined = Joined {
@@ -638,6 +643,44 @@ async fn notches_against_an_end_leave_lms_and_the_banner_on_the_same_volume() {
             assert_eq!(j.lms.volume(), end);
         })
         .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_ring_of_the_server_is_turned_in_lms_down_to_its_floor_and_the_alarm_is_told() {
+    for (from, notches, sent, told) in [
+        (50, [1, 1], ["52", "54"], vec![52, 54]),
+        (12, [-1, -1], ["10", "10"], vec![10, 10]),
+        // Set under the floor in LMS: down leaves it, up brings it back.
+        (4, [-1, 1], ["4", "10"], vec![10]),
+    ] {
+        let (tell, mut news) = crate::alarm::server_news();
+        news.knob.send_replace(KnobOf::ServerRing);
+        joined_with(Lms::at(from), tell, async |j| {
+            j.turn(&notches).await;
+            assert_eq!(j.sent(), sent, "from {from}");
+        })
+        .await;
+        let turned: Vec<_> = std::iter::from_fn(|| news.inputs.try_recv().ok())
+            .filter_map(|n| match n.input {
+                AlarmInput::Turned(v) => Some(v),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(turned, told, "from {from}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_music_is_turned_down_to_nothing_and_the_alarm_hears_nothing_of_it() {
+    let (tell, mut news) = crate::alarm::server_news();
+    joined_with(Lms::at(4), tell, async |j| {
+        j.turn(&[-1, -1]).await;
+        assert_eq!(j.sent(), ["2", "0"]);
+    })
+    .await;
+    while let Ok(told) = news.inputs.try_recv() {
+        assert!(!matches!(told.input, AlarmInput::Turned(_)));
     }
 }
 
@@ -1038,7 +1081,12 @@ async fn a_notch_on_a_muted_player_sets_a_volume_from_zero() {
 async fn a_notch_of_the_knob_reaches_the_banner_of_the_screen() {
     joined_to(Lms::at(50), async |j| {
         let bridge = crate::ui::Bridge::new(|| {});
-        let mut knob = crate::ui::knob_to(j.turns.clone(), Arc::default(), Arc::default(), bridge);
+        let ring = crate::ui::RingKnob {
+            of: watch::channel(KnobOf::Music).1,
+            alarm: mpsc::channel(1).0,
+        };
+        let turns = j.turns.clone();
+        let mut knob = crate::ui::knob_to(turns, Arc::default(), Arc::default(), bridge, ring);
         knob(&HalEvent::Knob { delta: 1 });
         settle().await;
         let mut model = Model::new(Lang::En, "");

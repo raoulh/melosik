@@ -35,9 +35,20 @@ impl Knob {
     /// Returns the volume to show and to send; `None` when the notches do nothing because the
     /// volume of LMS is not known.
     pub fn turn(&mut self, notches: i32) -> Option<u8> {
-        let from = i32::from(self.shown.filter(|_| !self.doubt)?);
-        let to = notches.saturating_mul(KNOB_STEP).saturating_add(from);
-        let to = u8::try_from(to.clamp(0, 100)).ok()?;
+        self.turn_by(notches, |from, by| {
+            let to = by.saturating_add(i32::from(from)).clamp(0, 100);
+            u8::try_from(to).unwrap_or(from)
+        })
+    }
+
+    /// The same while the server rings an alarm.
+    pub fn turn_ring(&mut self, notches: i32) -> Option<u8> {
+        self.turn_by(notches, melosik_alarm::turned)
+    }
+
+    fn turn_by(&mut self, notches: i32, moved: impl FnOnce(u8, i32) -> u8) -> Option<u8> {
+        let from = self.shown.filter(|_| !self.doubt)?;
+        let to = moved(from, notches.saturating_mul(KNOB_STEP));
         self.shown = Some(to);
         // Sent even when it did not move: another controller may have changed it in LMS.
         self.wanted = Some(to);
@@ -113,6 +124,20 @@ mod tests {
         assert_eq!(knob.to_send(), Some(98));
         assert_eq!(knob.turn(i32::MAX), Some(100));
         assert_eq!(knob.turn(i32::MIN), Some(0));
+    }
+
+    #[test]
+    fn a_ring_is_not_turned_under_its_floor() {
+        let mut knob = at(14);
+        let shown: Vec<_> = [-1, -1, -1, 1].map(|n| knob.turn_ring(n)).into();
+        assert_eq!(shown, [12, 10, 10, 12].map(Some));
+        assert_eq!(knob.turn_ring(i32::MIN), Some(10));
+        assert_eq!(knob.turn_ring(i32::MAX), Some(100));
+
+        let mut knob = at(3);
+        assert_eq!(knob.turn_ring(-1), Some(3));
+        assert_eq!(knob.turn_ring(1), Some(10));
+        assert_eq!(Knob::default().turn_ring(1), None);
     }
 
     #[test]

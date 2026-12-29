@@ -515,6 +515,7 @@ impl<O: AudioOutput> Engine<O> {
             PlayerCommand::Flush => self.reset(),
             PlayerCommand::Volume(g) => self.volume(g),
             PlayerCommand::PlayLocal(sound) => self.start_local(sound),
+            PlayerCommand::LocalVolume(g) => self.local_volume(g),
             PlayerCommand::StopLocal => self.stop_local(),
             other => tracing::debug!("ignored {other:?}"),
         }
@@ -1401,11 +1402,7 @@ impl<O: AudioOutput> Engine<O> {
             .max(1);
         // A new sound over a ringing one starts from the level already reached.
         let gain = self.local.as_ref().map_or([0; 2], |l| l.gain);
-        // Rounded up, so the gain is reached within the ramp and never stalls short of it.
-        let ramp = [0, 1].map(|i| {
-            let d = target[i] - gain[i];
-            d.signum() * (d.abs() + frames - 1) / frames
-        });
+        let ramp = [0, 1].map(|i| local_ramp(target[i] - gain[i], frames));
         self.local = Some(Local {
             format: OutputFormat {
                 rate: sound.rate,
@@ -1423,6 +1420,24 @@ impl<O: AudioOutput> Engine<O> {
         self.local_mixer();
         self.failures = 0;
         self.reopen_at = None;
+    }
+
+    fn local_volume(&mut self, g: Gain) {
+        let g = self.under_limiter(g);
+        let Some(l) = self.local.as_mut() else {
+            return;
+        };
+        let short = (i64::from(l.format.rate) * i64::from(self.cfg.ramp_ms) / 1000).max(1);
+        for (i, to) in [g.left, g.right].map(i64::from).into_iter().enumerate() {
+            // A louder sound keeps the end of a rise not over yet; a quieter one is heard now.
+            let left = if l.target[i] > l.gain[i] && to > l.gain[i] {
+                (l.target[i] - l.gain[i]) / l.ramp[i].max(1)
+            } else {
+                0
+            };
+            l.target[i] = to;
+            l.ramp[i] = local_ramp(to - l.gain[i], left.max(short));
+        }
     }
 
     fn local_mixer(&mut self) {
@@ -1583,6 +1598,12 @@ impl<O: AudioOutput> Engine<O> {
     pub fn output(&self) -> &O {
         &self.out
     }
+}
+
+/// Gain per frame to cover `d`. Rounded up, so the gain is reached within `frames` and never
+/// stalls short of it.
+fn local_ramp(d: i64, frames: i64) -> i64 {
+    d.signum() * (d.abs() + frames - 1) / frames
 }
 
 /// Per-frame 16.16 gain, moving by `ramp` towards `target` without passing it, times the

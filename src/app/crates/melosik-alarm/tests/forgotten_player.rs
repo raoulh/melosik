@@ -28,6 +28,7 @@ fn tell(s: &mut Scheduler, state: ServerAlarmState, now: SystemTime) -> Vec<Alar
         next: Some(DUE + 86_400),
         snooze: None,
         playing: state == Ringing,
+        volume: None,
     };
     s.on_input(AlarmInput::ServerAlarm(Some(alarm)), now)
 }

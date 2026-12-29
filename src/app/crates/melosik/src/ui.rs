@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
-use melosik_alarm::{LocalAlarm, Upcoming};
+use melosik_alarm::{AlarmInput, KnobOf, LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{
     AlarmDay, AlarmsOwner, ButtonId, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply,
@@ -19,6 +19,7 @@ use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
 
 use crate::alarm::TellAlarm;
+use crate::knob::KNOB_STEP;
 use crate::night::Activity;
 use crate::thumbs::{Thumb, ThumbKey};
 
@@ -208,14 +209,22 @@ impl Bridge {
     }
 }
 
-/// The knob turns of an input event, to the LMS controller. While `taken`, they go to the
-/// screen only. The turn that lights the screen at night does nothing else. The standby button
+/// Where the knob turns go while an alarm rings.
+pub struct RingKnob {
+    pub of: watch::Receiver<KnobOf>,
+    pub alarm: mpsc::Sender<AlarmInput>,
+}
+
+/// The knob turns of an input event, to the LMS controller, or straight to the alarm while its
+/// own sound rings: that one is heard without a server. While `taken`, they go to the
+/// screen only, unless a ring covers it. The turn that lights the screen at night does nothing else. The standby button
 /// is no touch here: see [`crate::alarm::StandbyButton`].
 pub fn knob_to(
     turns: mpsc::Sender<i32>,
     activity: Arc<Activity>,
     taken: Arc<AtomicBool>,
     bridge: Arc<Bridge>,
+    ring: RingKnob,
 ) -> impl FnMut(&HalEvent) + Send {
     move |event| {
         let used = match event {
@@ -227,7 +236,15 @@ pub fn knob_to(
         if let HalEvent::Knob { delta } = event
             && !wakes
         {
-            if taken.load(Relaxed) {
+            let of = *ring.of.borrow();
+            if of == KnobOf::Ring {
+                let points = delta.saturating_mul(KNOB_STEP);
+                if ring.alarm.try_send(AlarmInput::Turn(points)).is_err() {
+                    tracing::debug!("knob: alarm busy, turn dropped");
+                }
+                return;
+            }
+            if of == KnobOf::Music && taken.load(Relaxed) {
                 bridge.post(UiUpdate::Knob(*delta));
                 return;
             }

@@ -278,7 +278,8 @@ networks. See [system.md](system.md#network).
 ### `[inputs.<control>]` (absent: control missing)
 
 Controls: `snooze` (snooze bar), `standby` (standby button), `knob` (rotary encoder) and
-`knob_button` (encoder push). Each one picks a `source`. An `evdev` or `gpio` device that is
+`knob_button` (encoder push: plays or pauses, see [ui.md](ui.md#press-of-the-knob)). Each one picks
+a `source`. An `evdev` or `gpio` device that is
 missing at boot or goes away is opened again every 2 s, so it is read at most about 2 s after
 it comes back; a wrong setting (unknown key or code, bad line) disables the control. The log
 has one line when the device is lost and one when it is back.

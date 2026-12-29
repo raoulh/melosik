@@ -313,7 +313,10 @@ The player is off in the LMS sense (player power). The screen shows the Off cloc
 - The whole screen wakes the player. The first touch turns it on and goes to the normal Clock
   through the wake-up animation (section 5); at night it shows the day Clock. It activates nothing
   else and does not restart the music.
-- A knob turn does the same (the turn that wakes changes no volume).
+- A knob turn does the same (the turn that wakes changes no volume), and so does a press of the knob
+  (the press that wakes neither plays nor pauses).
+- Press of the knob (chosen by the human on 2026-12-29): it plays or pauses, like the key of Now
+  playing, on every page. It does nothing while an alarm rings or is snoozed.
 - The player turns off by itself after the delay of "Turn off when idle", or from the menu: a power
   key at the top left of the menu header, opposite the close key, accessible name "Turn off". The
   menu tiles below are not affected.

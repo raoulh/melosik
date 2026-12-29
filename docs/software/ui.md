@@ -290,14 +290,16 @@ Playing's single cover:
   or a panic in the preparation, gives the missing state (`.cover.none`) and is cached as
   such. A cover that could not be fetched is also delivered missing, but not cached.
 - **Retries**: a cover not fetched for a reason that may pass (no connection, no network,
-  timeout, closed without a reply, HTTP 5xx) is asked again on its own while it is wanted: after
-  5 s, then twice as long each time, up to 60 s. A successful fetch goes back to 5 s. There is
-  one delay for the whole worker, and one request at its end: the others follow only if it
-  succeeds. During the delay, the covers never asked are fetched at once if the server answers
-  (HTTP 5xx, closed without a reply); if it does not (no connection, no network, timeout), they
-  wait for the same deadline. A try dropped by a scroll while the server is silent waits the
-  current delay again, without lengthening it. Any other failure, a 404 for one, is asked again
-  when wanted anew or at the next session. No timer runs when nothing wanted is left to ask again.
+  timeout, closed without a reply, body cut short, HTTP 5xx) is asked again on its own while it
+  is wanted: after 5 s, then twice as long each time, up to 60 s. A successful fetch goes back to
+  5 s. There is one delay for the whole worker, and one request at its end: the others follow
+  only if it succeeds. During the delay, the covers never asked are fetched at once if the server
+  answers (HTTP 5xx, closed without a reply, body cut short); if it does not (no connection, no
+  network, timeout), they wait for the same deadline. A try dropped by a scroll while the server
+  is silent waits the current delay again, without lengthening it. After three HTTP 5xx in a row
+  for the same cover, it waits like a missing one. Such a cover, and any other failure, a 404
+  for one, is asked again when wanted anew or at the next session. No timer runs when nothing
+  wanted is left to ask again.
 - **Hand-over**: each thumbnail goes through the UI bridge keyed by `ThumbKey`, the latest one
   per key kept until the UI thread takes them all with `take_thumbs`, sharing the wake of the
   other updates. The UI thread applies each one to its row; it never decodes nor copies the

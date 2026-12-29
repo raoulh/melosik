@@ -69,32 +69,32 @@ for it, and shows the centered square.
 - **The unit** is the height over 720, which is the scale of the square of that height: the tokens
   are the same, and only the width grows, to W = 720 × width / height units. A forced scale and a
   diagonal keep their meaning.
-- **The viewport** is the whole window. A page with a wide form fills it. Any other is drawn in the
-  square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
-  A slide goes by the width of the viewport for both kinds, so neither shows over the other.
+- **The viewport** is the whole window, and every page has a wide form that fills it. A page that had
+  none would be drawn in the square, in the middle, on the plain background of the theme, with
+  nothing under a tap beside it. A slide goes by the width of the viewport.
 - **Over the pages**: the dialogs, the sheet of the playback modes and the toast have no wide form yet
   and stay in the square, but for the toast [on Now playing](#track-error). The alarm editor, the
   menu, the off view and the ringing screen have a wide form, whatever the page under them; the other
   sheets and the keyboard take that of the page they open over. Alarm volume, opened from the editor,
-  stays in the square: it lays a plain ground over the whole viewport first, otherwise the sides of
-  the editor would show, and take touches, beside it. Under a dialog or a sheet, the scrim lies over
-  the wide page itself, which stays in sight. A full-page question takes the whole window, in its own
-  colour. So does the keyboard: its page is hidden under it, and it is on the wallpaper, as in the
-  square.
+  covers the whole of it. Under a dialog or a sheet, the scrim lies over the wide page itself, which
+  stays in sight. A full-page question takes the whole window, in its own colour. So does the
+  keyboard: its page is hidden under it, and it is on the wallpaper, as in the square.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
 The pages with a wide form:
 
 - the Clock, Now playing, Queue, Browse with its lists, its grid, an opened list and "Pick a source",
   and Alarms;
-- the Settings and their pages: Brightness, Night with its time sheet, Turn off when idle, Battery
-  level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
-  and its lists, LMS server, About, its Network page, Licences and their text, Player name.
+- Alarm volume, for the default volume and for the volume of one alarm;
+- the Settings and their pages: Brightness, Night with its time sheet, Night theme and its preview,
+  Turn off when idle, Battery level, Language, Date and time, Date format, Time zone and its cities,
+  Set date and time, Network and its lists, LMS server, About, its Network page, Licences and their
+  text, Player name.
 
 Over the pages: the alarm editor, the menu, the off view, the ringing screen, the menu of an item, the
-sheet of the queue, the time sheet of the Night page and the keyboard. Still in the square: Alarm
-volume, Night theme with its preview, and the sheet of the playback modes, to which the SPEC gives no
-wide form. The rows have one component for both forms and take their width from the page.
+sheet of the queue, the time sheet of the Night page and the keyboard. Still in the square: the sheet
+of the playback modes, to which the SPEC gives no wide form. The rows have one component for both
+forms and take their width from the page.
 
 **Giving a page its wide form**:
 
@@ -106,9 +106,8 @@ wide form. The rows have one component for both forms and take their width from 
    in place of `root.side`. Its place, its slides and its touch area follow.
 
 Then its scenes are rendered at the four wide sizes and its fingers pressed there, with nothing to
-add: `Scene::sizes` asks `has-wide`. A finger of `scenes/pressed.rs` whose target is elsewhere in the
-wide form gives its place with `wide_at`. A view that hides a page of the list and has no wide
-form itself needs a plain ground, as Alarm volume over the editor.
+add. A page left out of `has-wide` is drawn in the square, and a test refuses it. A finger of
+`scenes/pressed.rs` whose target is elsewhere in the wide form gives its place with `wide_at`.
 
 **A new page, whatever its form**. Its list is a `PlacedList`, or a `RowList` when the window keeps
 its place: it stops when its page is left and when an alarm rings. The page moves it with `put` or
@@ -174,10 +173,20 @@ Its limits:
 banner at the right. Only the right column grows with W. The banner takes no place from a row, so
 the volume stays in reach while it shows, unlike in the square.
 
+**Night theme and its preview**. The list has the three rows of the square over the whole width, the
+mark at their right end. The preview is black from edge to edge, everything on it in the colour of the
+theme; a swipe starts anywhere on it. What the SPEC leaves open: the names of the list keep the size
+of the square, 28, and the line of the next alarm its light weight.
+
+**Alarm volume**. The value is centred on the width, the bar goes from margin to margin and the two
+keys stand at its ends. The row "Use default" takes the whole width and answers over all of it. The
+switch is the one of every page, 112×64, centred in the height of the row. As in the square, only the
+page of the default volume has an error banner.
+
 **The menu**. Clock and Now playing in two large tiles, over the four keys. It fills the screen over
-every page, those drawn in their square included, so it needs no plain ground and is not in
-`has-wide`. The words, the states and the order of the knob are those of the square, and so is the
-side of the cover. The banner of the low battery takes the width of the menu while it is open.
+every page, whatever the form of the page, so it is not in `has-wide`. The words, the states and the
+order of the knob are those of the square, and so is the side of the cover. The banner of the low
+battery takes the width of the menu while it is open.
 
 Its limits:
 

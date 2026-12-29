@@ -272,83 +272,102 @@ expect 2 'mutants tested.*[1-9][0-9]* missed' "verify: cargo-mutants on the diff
 lib "$GOOD"
 
 # Load verdicts of the bench: a fake test binary fails with the marker for its first N runs.
-# `shim <test>` counts its runs in $STATE and fails the first $FAILS of them with $MSG.
+# `shim <test>` counts its runs in $STATE and fails the first $FAILS of them with $MSG. It writes
+# what --nocapture gives: the messages of the test come between its name and its FAILED.
 LD=$SCRATCH/tmp/bin-contract-load-$(basename "$WT")
 rm -rf "$LD" && mkdir -p "$LD"
 cat >"$LD/shim" <<'EOF'
 #!/usr/bin/env bash
 n=$(( $(cat "$STATE" 2>/dev/null || echo 0) + 1 ))
 echo "$n" >"$STATE"
+echo "     Running tests/lms_player.rs (target/debug/deps/lms_player-1)"
 echo "running 1 test"
 if [ "$n" -le "$FAILS" ]; then
-    echo "test $1 ... FAILED"
+    printf 'test %s ... \n' "$1"
     echo "thread '$1' (73) panicked at lms_player.rs:1:1:"
     echo "$MSG"
+    printf 'FAILED\n\nfailures:\n\nfailures:\n    %s\n\n' "$1"
+    echo "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s"
     exit 101
 fi
 echo "test $1 ... ok"
 EOF
 chmod +x "$LD/shim"
-cat >"$LD/log" <<'EOF'
-test t_load ... FAILED
-thread 't_load' panicked at lms_player.rs:1:1:
-[bench-load] host too loaded
-EOF
-cat >"$LD/log-mixed" <<'EOF'
-test t_load ... FAILED
-test t_real ... FAILED
-thread 't_load' panicked at lms_player.rs:1:1:
-[bench-load] host too loaded
-thread 't_real' panicked at lms_player.rs:2:2:
-offset 9 ms above 6 ms
-EOF
+# red_binary <name> <message> [<name> <message>...]: what a red test binary prints without
+# --nocapture.
+red_binary() {
+    local -a t=("$@")
+    local i
+    for ((i = 0; i < $#; i += 2)); do echo "test ${t[i]} ... FAILED"; done
+    printf '\nfailures:\n\n'
+    for ((i = 0; i < $#; i += 2)); do
+        printf -- "---- %s stdout ----\n\nthread '%s' (73) panicked at tests/bench.rs:1:1:\n%s\n\n" \
+            "${t[i]}" "${t[i]}" "${t[i + 1]}"
+    done
+    printf '\nfailures:\n'
+    for ((i = 0; i < $#; i += 2)); do echo "    ${t[i]}"; done
+    printf '\ntest result: FAILED. 4 passed; %s failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s\n' $(($# / 2))
+}
+running() { echo "     Running tests/$1.rs (target/debug/deps/$1-1)"; }
+LOADED='[bench-load] host too loaded'
+GREEN='test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s'
+red_binary t_load "$LOADED" >"$LD/log"
+red_binary t_load "$LOADED" t_real 'offset 9 ms above 6 ms' >"$LD/log-mixed"
 # Two test binaries in one cargo run (--no-fail-fast): the first red with the marker, the second
 # red without it.
-cat >"$LD/log-two-binaries" <<'EOF'
-     Running tests/lms_player.rs (target/debug/deps/lms_player-1)
-test t_load ... FAILED
-thread 't_load' (73) panicked at lms_player.rs:1:1:
-[bench-load] host too loaded
-     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
-test t_net ... FAILED
-thread 't_net' (74) panicked at lms_bench.rs:2:2:
-volume event never arrived
-EOF
-cat >"$LD/log-two-loads" <<'EOF'
-test t_a ... FAILED
-test t_b ... FAILED
-thread 't_a' (73) panicked at lms_player.rs:1:1:
-[bench-load] host too loaded
-thread 't_b' (73) panicked at lms_player.rs:2:2:
-[bench-load] host too loaded
-EOF
+{
+    running lms_player
+    red_binary t_load "$LOADED"
+    running lms_bench
+    red_binary t_net 'volume event never arrived'
+} >"$LD/log-two-binaries"
+red_binary t_a "$LOADED" t_b "$LOADED" >"$LD/log-two-loads"
+# A list that names fewer tests than the result counts: the missing one may be a real defect.
+red_binary t_load "$LOADED" t_real 'offset 9 ms above 6 ms' | sed '/^    t_real$/d' >"$LD/log-short-list"
 # Two binaries expected: one that never ran (cargo stopped at the first red one), one that died
 # without a result line, and both finished.
-cat >"$LD/log-one-binary" <<'EOF'
-     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
-test t_load ... FAILED
-thread 't_load' (73) panicked at lms_bench.rs:1:1:
-[bench-load] host too loaded
-test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
+{
+    running lms_bench
+    red_binary t_load "$LOADED"
+} >"$LD/log-one-binary"
+{
+    cat "$LD/log-one-binary"
+    running lms_player
+    echo 'error: test failed, to rerun pass `--test lms_player` (signal: 11, SIGSEGV)'
+} >"$LD/log-crash"
+{
+    cat "$LD/log-one-binary"
+    running lms_player
+    echo "$GREEN"
+} >"$LD/log-two-done"
+# The long run with --nocapture, cut from a red run on a loaded host.
+cat >"$LD/log-nocapture" <<'EOF'
+     Running tests/lms_player.rs (/cache/target/melosik/debug/deps/lms_player-1)
+
+running 1 test
+test t_long ...
+thread 't_long' (14) panicked at crates/melosik/tests/lms_player.rs:2484:21:
+[bench-load] start: the reference restarted its schedule before every click measured
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+melosik capture kept: /cache/bench-captures/1/melosik.pcm
+--- melosik log ---
+2026-01-01T00:00:00.000000Z  INFO melosik::hardware: rtc: disabled, not configured
+
+reference capture kept: /cache/bench-captures/2/reference.pcm
+FAILED
+
+failures:
+
+failures:
+    t_long
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 72 filtered out; finished in 3.80s
+
+error: test failed, to rerun pass `-p melosik --test lms_player`
+error: 1 target failed:
+    `-p melosik --test lms_player`
 EOF
-cat >"$LD/log-crash" <<'EOF'
-     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
-test t_load ... FAILED
-thread 't_load' (73) panicked at lms_bench.rs:1:1:
-[bench-load] host too loaded
-test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
-     Running tests/lms_player.rs (target/debug/deps/lms_player-1)
-error: test failed, to rerun pass `--test lms_player` (signal: 11, SIGSEGV)
-EOF
-cat >"$LD/log-two-done" <<'EOF'
-     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
-test t_load ... FAILED
-thread 't_load' (73) panicked at lms_bench.rs:1:1:
-[bench-load] host too loaded
-test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
-     Running tests/lms_player.rs (target/debug/deps/lms_player-1)
-test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
-EOF
+sed 's/^\[bench-load\] start.*/minute 3: offset 9 ms above 6 ms/' "$LD/log-nocapture" >"$LD/log-nocapture-real"
 # load_case <fails> <message> <log> <rc> <pattern> <runs> <label> [window]
 load_case() {
     local fails=$1 msg=$2 log=$3 rc=$4 pattern=$5 runs=$6 label=$7 window=${8:-1500}
@@ -375,6 +394,12 @@ load_case 0 '' log-two-binaries 1 '' 0 "a failure without the marker in a second
 load_case 0 '' log-two-loads 0 'summary: .*t_b too loaded, passed on retry 1 of 2' 2 \
     "two load verdicts in one log are each run again"
 load_case 0 '' log 1 'still too loaded after 0 retries' 0 "spent time window: no retry" 0
+load_case 0 '' log-short-list 1 '' 0 "a failed test missing from the list: no retry"
+BINARIES=1 load_case 0 '' log-nocapture 0 'summary: .*t_long too loaded, passed on retry 1 of 2' 1 \
+    "a load verdict is found with --nocapture"
+BINARIES=1 load_case 9 '[bench-load] still loaded' log-nocapture 1 'summary: .*still red after 2 retries' 2 \
+    "a load verdict with --nocapture has two retries, no more"
+BINARIES=1 load_case 0 '' log-nocapture-real 1 '' 0 "a defect with --nocapture is red at the first try"
 BINARIES=2 load_case 0 '' log-one-binary 1 '' 0 "a binary that never ran: no retry"
 BINARIES=2 load_case 0 '' log-crash 1 '' 0 "a binary that died without a result: no retry"
 BINARIES=2 load_case 0 '' log-two-done 0 'summary: .*t_load too loaded, passed on retry 1 of 2' 1 \

@@ -209,7 +209,18 @@ sq_load_verdicts() {
         /^ *Running / { if (open) bad = 1; open = 1; run++ }
         /^test result:/ { if (open) { open = 0; done++ } }
         END { exit !(want == 0 || (!bad && !open && run == want && done == want)) }' "$log" || return 1
-    names=$(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' "$log")
+    # The names come from the list that ends the run of a binary: with --nocapture, the messages
+    # of a test stand between its name and its FAILED. The first "failures:" opens the captured
+    # messages, the last one the list, which has to name as many tests as the result counts.
+    names=$(awk '
+        /^failures:$/ { n = 0; next }
+        /^    [^ ]/ { name[++n] = substr($0, 5) }
+        /^test result: FAILED/ {
+            match($0, /[0-9]+ failed/)
+            if (substr($0, RSTART, RLENGTH) + 0 != n) bad = 1
+            for (i = 1; i <= n; i++) print name[i]
+        }
+        END { exit bad }' "$log") || return 1
     [ -n "$names" ] || return 1
     while IFS= read -r n; do
         awk -v n="$n" -v mark="$SQ_LOAD_MARK" '

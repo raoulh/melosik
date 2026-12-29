@@ -281,6 +281,14 @@ the reference player's group on the click track and measures the corrected offse
 - after a pause and a resume of the group, `RESUME_CHECK_NS` (4 s) after the resume, past
   LMS's first check, and 2 s after its last move: within 13 ms of 0.
 
+A group that does not settle within 30 s is a `[bench-load]` verdict when the clicks still
+missing are in late windows, or when a stalled reference kept it moving: between the command and
+the last audio captured, the reference never went `UNSETTLED_NS` (6.3 s) without a restart of
+its schedule, and each restart of Melosik lay within a click period (0.5 s) of one of them. That
+span is what a group needs after a step: LMS's correction (2.3 s), `SETTLE_NS`, then the
+`MEASURED` clicks and the one before them. A restart of Melosik alone keeps the failure plain.
+The message gives each side's restarts since the command.
+
 13 ms is the bound once a side has moved (below). On the bench (2026-12-19, LMS 9.1.2,
 `player.sync` at debug):
 

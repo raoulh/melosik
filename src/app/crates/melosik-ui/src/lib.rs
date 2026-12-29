@@ -1566,23 +1566,15 @@ mod tests {
         }
     }
 
-    /// What is beside the square of a wide screen; `None` when the page fills it.
-    fn beside_the_square(ui: &AppWindow) -> Option<u32> {
-        let theme = ui.global::<Theme>();
-        let asks = ui.get_queue_confirm().open || ui.get_playlist_confirm().open;
-        let fills = ui.get_menu_open() || (ui.invoke_has_wide(ui.get_page()) && !asks);
-        if ui.get_ringing() || ui.get_off() || ui.get_sliding() || fills {
+    /// What is beside the square of a question, on a wide screen; `None` without one, whatever
+    /// else is shown filling the screen.
+    fn beside_the_question(ui: &AppWindow) -> Option<u32> {
+        if !ui.get_queue_confirm().open && !ui.get_playlist_confirm().open {
             return None;
         }
-        let dark = ui.get_asleep();
-        let ground = if asks {
-            theme.get_card_solid()
-        } else {
-            theme.get_base()
-        };
-        let ground = ground.to_argb_u8();
+        let ground = ui.global::<Theme>().get_card_solid().to_argb_u8();
         let ground = slint::Rgb8Pixel::new(ground.red, ground.green, ground.blue);
-        Some(if dark { 0 } else { luma(ground) })
+        Some(luma(ground))
     }
 
     /// Every scene drawn on the screen `size` renders there; the square is centered, with
@@ -1591,7 +1583,7 @@ mod tests {
         let (w, h) = every_size()[size];
         let ui = offscreen_window().unwrap();
         for scene in scenes::all().iter().skip(part).step_by(4) {
-            if !scene.sizes(&ui).contains(&(w, h)) {
+            if !scene.sizes().contains(&(w, h)) {
                 continue;
             }
             let cap = capture_scene(&ui, scene, w, h).unwrap();
@@ -1603,7 +1595,7 @@ mod tests {
                 !ui.get_ringing() && (ui.get_asleep() || ui.get_page() == Page::NightPreview);
             let least = (side * side / if night { 100 } else { 4 }) as usize;
             let beside = if ui.get_wide() {
-                beside_the_square(&ui)
+                beside_the_question(&ui)
             } else {
                 Some(0)
             };

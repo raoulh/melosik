@@ -25,7 +25,7 @@ fn run(out: &Path) -> Res<usize> {
     let ui = offscreen_window()?;
     let mut count = 0;
     for scene in scenes::all() {
-        for (w, h) in scene.sizes(&ui) {
+        for (w, h) in scene.sizes() {
             let cap = capture_scene(&ui, &scene, w, h)?;
             write_png(&out.join(format!("{}-{w}x{h}.png", scene.name)), &cap)?;
             count += 1;
@@ -34,9 +34,8 @@ fn run(out: &Path) -> Res<usize> {
     Ok(count)
 }
 
-fn count() -> Res<usize> {
-    let ui = offscreen_window()?;
-    Ok(scenes::all().iter().map(|s| s.sizes(&ui).len()).sum())
+fn count() -> usize {
+    scenes::all().iter().map(|s| s.sizes().len()).sum()
 }
 
 fn main() -> ExitCode {
@@ -45,7 +44,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let told = if out == Path::new("--count") {
-        count().map(|n| n.to_string())
+        Ok(count().to_string())
     } else {
         run(&out).map(|n| format!("{n} screenshots in {}", out.display()))
     };

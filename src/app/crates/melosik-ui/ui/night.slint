@@ -64,6 +64,8 @@ export component NightClock inherits Rectangle {
     in property <NightData> data;
     in property <color> tint: NightColors.of(root.data.tint);
     in property <length> alarm-top: Theme.ng-alarm-top;
+    // Of the date and of the line under it.
+    in property <bool> large-lines;
     // The preview puts the alarm where the line of the battery would be.
     in property <bool> battery-shown: true;
     // A snooze is pending: a first touch shows the Stop key for a while and does nothing else.
@@ -109,6 +111,11 @@ export component NightClock inherits Rectangle {
         font-weight: 300;
         horizontal-alignment: center;
         vertical-alignment: center;
+        states [
+            large when root.large-lines: {
+                font-size: Theme.fs-title;
+            }
+        ]
     }
     if root.snoozed || root.data.has-alarm: HorizontalLayout {
         y: root.asked ? Theme.sn-ask-line-y : root.alarm-top;
@@ -130,6 +137,11 @@ export component NightClock inherits Rectangle {
             font-size: Theme.fs-body;
             font-weight: 300;
             vertical-alignment: center;
+            states [
+                large when root.large-lines: {
+                    font-size: Theme.fs-title;
+                }
+            ]
         }
     }
     if root.battery-shown && root.data.battery.mark != BatteryMark.none && !root.asked: BatteryNote {
@@ -193,6 +205,7 @@ component ThemeRow inherits Tap {
     in property <WrittenTime> sample;
     in property <NightTint> tint;
     in property <NightTint> selected;
+    in property <bool> wide;
     height: Theme.br-home-h;
     Rectangle {
         x: Theme.nt-tile-x;
@@ -212,7 +225,7 @@ component ThemeRow inherits Tap {
     }
     Text {
         x: Theme.nt-lbl-x;
-        width: Theme.nt-lbl-w;
+        width: root.wide ? root.width - Theme.nt-lbl-x - Theme.sel-lbl-r : Theme.nt-lbl-w;
         height: root.height;
         text: root.label;
         color: Theme.fg;
@@ -233,7 +246,10 @@ export component NightThemePage inherits OverPage {
     callback preview(NightTint);
     title: root.data.title;
     ThemeRow {
+        wide: root.wide;
+        x: root.inset;
         y: Theme.row-top;
+        width: root.row-w;
         label: root.data.amber;
         sample: root.data.sample;
         tint: NightTint.amber;
@@ -243,7 +259,10 @@ export component NightThemePage inherits OverPage {
         }
     }
     ThemeRow {
+        wide: root.wide;
+        x: root.inset;
         y: Theme.row-top + Theme.br-home-pitch;
+        width: root.row-w;
         label: root.data.white;
         sample: root.data.sample;
         tint: NightTint.white;
@@ -253,7 +272,10 @@ export component NightThemePage inherits OverPage {
         }
     }
     ThemeRow {
+        wide: root.wide;
+        x: root.inset;
         y: Theme.row-top + 2 * Theme.br-home-pitch;
+        width: root.row-w;
         label: root.data.red;
         sample: root.data.sample;
         tint: NightTint.red;
@@ -263,10 +285,10 @@ export component NightThemePage inherits OverPage {
         }
     }
     Lines {
-        x: Theme.state-side;
+        x: root.wide ? root.inset : Theme.state-side;
         y: Theme.nt-note-y;
-        width: Theme.set-note-w;
-        height: Theme.set-note-h;
+        width: root.wide ? root.row-w : Theme.set-note-w;
+        height: root.wide ? Theme.nt-wide-note-h : Theme.set-note-h;
         text: root.data.note;
         color: Theme.fg-dim;
     }
@@ -301,6 +323,7 @@ export component NightPreviewPage inherits Rectangle {
     callback step(int);
     callback choose(NightTint);
     property <color> tint: NightColors.of(root.data.theme);
+    property <bool> wide: root.width > root.height;
     background: Theme.bands;
     SwipeGestureHandler {
         handle-swipe-left: true;
@@ -313,6 +336,7 @@ export component NightPreviewPage inherits Rectangle {
                 data: root.night;
                 tint: root.tint;
                 alarm-top: Theme.np-alarm-top;
+                large-lines: root.wide;
                 battery-shown: false;
                 snoozed: false;
             }
@@ -341,9 +365,16 @@ export component NightPreviewPage inherits Rectangle {
                 text: root.data.name;
                 color: root.tint;
                 font-size: Theme.fs-title;
+                font-weight: 400;
                 overflow: elide;
                 horizontal-alignment: center;
                 vertical-alignment: center;
+                states [
+                    wide when root.wide: {
+                        font-size: Theme.fs-state-title;
+                        font-weight: 600;
+                    }
+                ]
             }
             HorizontalLayout {
                 x: (parent.width - self.width) / 2;
@@ -361,7 +392,7 @@ export component NightPreviewPage inherits Rectangle {
                 y: Theme.np-key-y;
                 width: Theme.np-key-w;
                 height: Theme.touch;
-                border-radius: Theme.radius;
+                border-radius: root.wide ? Theme.np-wide-radius : Theme.radius;
                 border-width: Theme.np-ring;
                 border-color: root.tint;
                 press-fill: root.tint.with-alpha(Theme.press-tint);
@@ -378,6 +409,11 @@ export component NightPreviewPage inherits Rectangle {
                     overflow: elide;
                     horizontal-alignment: center;
                     vertical-alignment: center;
+                    states [
+                        wide when root.wide: {
+                            font-size: Theme.fs-title;
+                        }
+                    ]
                 }
             }
         }

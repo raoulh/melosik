@@ -62,7 +62,7 @@ export component VolumePage inherits OverPage {
     Rectangle {
         x: Theme.av-side;
         y: Theme.av-bar-y;
-        width: Theme.av-w;
+        width: root.width - 2 * Theme.av-side;
         height: Theme.av-bar-h;
         border-radius: self.height / 2;
         background: Theme.track-off;
@@ -88,7 +88,7 @@ export component VolumePage inherits OverPage {
         }
     }
     VolumeKey {
-        x: Theme.av-side + Theme.av-w - self.width;
+        x: root.width - Theme.av-side - self.width;
         sign: "+";
         ink: Theme.base;
         background: Theme.fg;
@@ -103,8 +103,9 @@ export component VolumePage inherits OverPage {
         }
     }
     if root.data.for-alarm: Rectangle {
+        x: root.inset;
         y: Theme.av-low-y;
-        width: parent.width;
+        width: root.row-w;
         height: Theme.row-h;
         opacity: root.data.editable ? 1 : Theme.al-off;
         Tap {
@@ -116,19 +117,27 @@ export component VolumePage inherits OverPage {
         Text {
             x: Theme.ed-days-x;
             y: (parent.height - 2 * Theme.lh-body) / 2;
-            width: Theme.av-lbl-w;
+            width: root.wide ? parent.width - Theme.av-wide-lbl-r : Theme.av-lbl-w;
             height: Theme.lh-body;
             text: root.data.default-label;
             color: Theme.fg;
+            font-size: Theme.fs-body;
             font-weight: 600;
             overflow: elide;
             vertical-alignment: center;
+            states [
+                wide when root.wide: {
+                    y: Theme.av-wide-lbl-y;
+                    height: Theme.av-wide-lbl-h;
+                    font-size: Theme.fs-title;
+                }
+            ]
         }
         Text {
             x: Theme.ed-days-x;
-            y: parent.height / 2;
-            width: Theme.av-lbl-w;
-            height: Theme.lh-body;
+            y: root.wide ? Theme.av-wide-sub-y : parent.height / 2;
+            width: root.wide ? parent.width - Theme.av-wide-lbl-r : Theme.av-lbl-w;
+            height: root.wide ? Theme.av-wide-sub-h : Theme.lh-body;
             text: root.data.default-sub;
             color: Theme.fg-dim;
             overflow: elide;
@@ -136,7 +145,7 @@ export component VolumePage inherits OverPage {
         }
         Switch {
             x: parent.width - Theme.set-sw-r - self.width;
-            y: Theme.set-sw-y;
+            y: root.wide ? (parent.height - self.height) / 2 : Theme.set-sw-y;
             on: root.data.default-on;
             inert: !root.data.editable;
             clicked => {
@@ -145,17 +154,17 @@ export component VolumePage inherits OverPage {
         }
     }
     if !root.data.for-alarm: Lines {
-        x: Theme.state-side;
+        x: root.wide ? root.inset : Theme.state-side;
         y: Theme.av-low-y;
-        width: Theme.set-note-w;
-        height: Theme.set-note-h;
+        width: root.wide ? root.row-w : Theme.set-note-w;
+        height: root.wide ? Theme.av-wide-note-h : Theme.set-note-h;
         text: root.data.note;
         color: Theme.fg-dim;
     }
     if root.data.banner: Banner {
         x: Theme.gap;
         y: Theme.ed-banner-y;
-        width: Theme.ovl-w;
+        width: root.width - 2 * Theme.gap;
         height: Theme.ck-banner-h;
         icon-y: Theme.ck-banner-icon-top;
         text-y: Theme.ck-banner-text-top;

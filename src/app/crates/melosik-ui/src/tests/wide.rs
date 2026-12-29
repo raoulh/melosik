@@ -1,4 +1,4 @@
-//! The wide layout: a page with a wide form beside one in its square, what a tap finds in each,
+//! The wide layout: every page fills the window, what a tap finds from one end to the other,
 //! the window that turns from one shape to the other.
 
 use super::date_time::width;
@@ -10,6 +10,7 @@ use melosik_core::{RingSound, Ringing};
 use slint::Rgb8Pixel;
 
 mod albums;
+mod night_volume;
 mod playing;
 mod sheet;
 
@@ -251,7 +252,6 @@ fn a_page_slides_by_the_width_of_the_window_at_every_wide_size() {
         Screen::named("clock-day", size).there_and_back(Page::NowPlaying);
         Screen::named("now-playing", size).there_and_back(Page::Settings);
         Screen::named("now-playing", size).there_and_back(Page::Queue);
-        // One of them, then none.
         Screen::named("settings", size).there_and_back(Page::AlarmVolume);
         Screen::named("night-theme", size).there_and_back(Page::NightPreview);
     }
@@ -548,20 +548,13 @@ fn a_track_error_and_a_toast_on_the_wide_now_playing_cover_its_keys_alone() {
 }
 
 #[test]
-fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
-    for size in WIDE {
-        for (name, page) in [
-            ("alarm-volume-own", Page::Alarms),
-            ("alarm-volume-settings", Page::AlarmVolume),
-            ("night-theme", Page::NightTheme),
-        ] {
-            let screen = Screen::named(name, size);
-            let shown = screen.rest();
-            screen.tap_beside();
-            assert_eq!(screen.found(), (page, false, 0), "{name} {size:?}");
-            assert!(screen.rest() == shown, "{name} {size:?}");
-        }
-    }
+fn no_page_stays_in_its_square() {
+    let screen = Screen::named("clock-day", WIDE[0]);
+    let square: Vec<_> = PAGES
+        .into_iter()
+        .filter(|page| !screen.ui.invoke_has_wide(*page))
+        .collect();
+    assert_eq!(square, []);
 }
 
 #[test]
@@ -738,7 +731,6 @@ fn a_tap_beside_a_dialog_reaches_nothing_and_the_page_stays_in_sight() {
 #[test]
 fn a_full_page_question_takes_the_whole_window() {
     for size in WIDE {
-        // Over a page in its wide form, then over one in its square.
         for name in ["queue-clear", "playlist-replace"] {
             let screen = Screen::named(name, size);
             let open =
@@ -864,16 +856,9 @@ fn below(size: (u32, u32), shot: &[Rgb8Pixel]) -> Vec<Rgb8Pixel> {
 }
 
 #[test]
-fn a_page_in_its_square_answers_where_it_is_drawn() {
+fn the_wide_menu_leads_to_the_wide_clock_and_back() {
     for size in WIDE {
-        let screen = Screen::named("alarm-volume-own", size);
-        let volume = || screen.ui.get_alarm_volume().value;
-        for (key, value) in [((504.0, 386.0), "47%"), ((216.0, 386.0), "45%")] {
-            screen.tap_in_square(key);
-            assert_eq!(volume(), value, "{size:?}");
-        }
         let screen = Screen::named("menu", size);
-        // The menu takes the whole width, and so does the Clock its first tile leads to.
         screen.tap((184.0, 242.0));
         assert_eq!(screen.found(), (Page::Clock, false, 0), "{size:?}");
         screen.tap(MENU);
@@ -930,6 +915,12 @@ fn the_window_changes_shape_and_back() {
         "settings-network",
         "brightness",
         "night-page",
+        "night-theme",
+        "night-preview-amber",
+        "night-preview-red",
+        "alarm-volume-own",
+        "alarm-volume-settings",
+        "alarm-volume-unreachable",
         "set-clock",
         "time-zone",
         "about",

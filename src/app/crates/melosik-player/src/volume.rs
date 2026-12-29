@@ -52,6 +52,8 @@ struct State {
     sent: Option<Heard>,
     /// LMS was silent for too long: whatever it says next is taken.
     over: bool,
+    /// A gain of LMS the engine did not take.
+    owed: Option<Gain>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -62,24 +64,19 @@ struct Heard {
 
 impl State {
     fn proven(&self) -> bool {
-        self.heard.is_some()
-            || self
-                .last
-                .zip(self.told)
-                .is_some_and(|(last, told)| follows_curve(&last, told))
+        self.heard.is_some() || self.proven_by_last()
+    }
+
+    fn proven_by_last(&self) -> bool {
+        self.last
+            .zip(self.told)
+            .is_some_and(|(last, told)| follows_curve(&last, told))
     }
 
     fn settle(&mut self) {
         self.heard = None;
         self.sent = None;
         self.over = false;
-    }
-
-    /// The gain to go back to when what was heard is given up.
-    fn give_up(&mut self) -> Option<Gain> {
-        let heard = self.heard.is_some();
-        self.settle();
-        self.last.as_ref().filter(|_| heard).map(raw)
     }
 }
 
@@ -112,19 +109,22 @@ impl KnobGain {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn play(&self, gain: Gain) -> bool {
-        self.engine.as_ref().is_some_and(|engine| {
-            engine
-                .try_send(EngineCommand::Player(PlayerCommand::Volume(gain)))
-                .is_ok()
-        })
+    fn play(&self, volume: PlayerCommand) -> bool {
+        self.engine
+            .as_ref()
+            .is_some_and(|engine| engine.try_send(EngineCommand::Player(volume)).is_ok())
     }
 
-    fn back_to(&self, gain: Option<Gain>) {
-        if let Some(gain) = gain
-            && !self.play(gain)
-        {
-            tracing::warn!("volume: the engine did not take the gain of LMS");
+    /// What was heard is given up: back to the last gain of LMS.
+    fn give_up(&self, state: &mut State) {
+        if state.heard.is_none() {
+            return;
+        }
+        state.settle();
+        let last = state.last.as_ref().map(raw);
+        state.owed = last.filter(|gain| !self.play(PlayerCommand::Volume(*gain)));
+        if state.owed.is_some() {
+            tracing::warn!("volume: the engine did not take the gain of LMS, offered again later");
         }
     }
 
@@ -134,8 +134,9 @@ impl KnobGain {
         let mut state = self.state();
         state.last = Some(*audg);
         // Never back: LMS counts from 0 again after a restart, and a late answer to a number
-        // used twice would pass for the new one.
-        state.sequence = state.sequence.max(audg.sequence.unwrap_or(0));
+        // used twice would pass for the new one. A number no knob can reach would end the count.
+        let number = audg.sequence.filter(|n| *n < u32::MAX / 2).unwrap_or(0);
+        state.sequence = state.sequence.max(number);
         let Some(heard) = state.heard else {
             return Some(raw(audg));
         };
@@ -151,6 +152,20 @@ impl KnobGain {
         Some(raw(audg))
     }
 
+    /// Hands to the engine, through `offer`, a gain `received` returned. A notch may have been
+    /// heard since, while the session waited for the network: that gain is then too old.
+    pub fn pass(&self, gain: Gain, offer: impl FnOnce(PlayerCommand) -> bool) {
+        let mut state = self.state();
+        if state.heard.is_none() {
+            state.owed = (!offer(PlayerCommand::Volume(gain))).then_some(gain);
+        }
+    }
+
+    /// A gain of LMS the engine did not take, to offer again.
+    pub(crate) fn owed(&self) -> Option<Gain> {
+        self.state().owed
+    }
+
     /// Another server was chosen: its curve and its count are to be learnt again.
     pub(crate) fn left(&self) {
         *self.state() = State::default();
@@ -161,16 +176,11 @@ impl KnobGain {
     pub fn told(&self, level: Option<u8>) {
         let mut state = self.state();
         state.told = level;
-        let back = match state.heard {
-            Some(heard) if level != Some(heard.level) => state.give_up(),
-            Some(_) if state.over => {
-                state.settle();
-                None
-            }
-            _ => None,
-        };
-        drop(state);
-        self.back_to(back);
+        match state.heard {
+            Some(heard) if level != Some(heard.level) => self.give_up(&mut state),
+            Some(_) if state.over => state.settle(),
+            _ => {}
+        }
     }
 
     /// The volume LMS tells while the knob turns: it proves the curve, and moves nothing.
@@ -188,15 +198,16 @@ impl KnobGain {
 
     /// Plays the gain of `level` at once. False when only LMS can tell it.
     pub fn hear(&self, level: u8) -> bool {
-        if !self.proven() {
+        // Held while the engine is offered the gain: one of LMS never comes in between.
+        let mut state = self.state();
+        if !state.proven() {
             return false;
         }
         let gain = lms_gain(level);
-        let played = self.play(Gain {
+        let played = self.play(PlayerCommand::Volume(Gain {
             left: gain,
             right: gain,
-        });
-        let mut state = self.state();
+        }));
         if played {
             state.sequence = state.sequence.wrapping_add(1);
             state.heard = Some(Heard {
@@ -204,6 +215,7 @@ impl KnobGain {
                 sequence: state.sequence,
             });
             state.over = false;
+            state.owed = None;
         } else {
             state.settle();
         }
@@ -219,11 +231,18 @@ impl KnobGain {
     }
 
     /// LMS was silent for too long: the next gain or volume it says is taken. What is heard stays
-    /// until then, a step without a reason would be worse.
+    /// until then, a step without a reason would be worse. A volume it told already is settled, and
+    /// has the gain it sent, which another balance makes different.
     pub fn expired(&self) {
         let mut state = self.state();
         match state.heard {
-            Some(heard) if state.told == Some(heard.level) => state.settle(),
+            Some(heard) if state.told == Some(heard.level) => {
+                if state.proven_by_last() {
+                    state.settle();
+                } else {
+                    self.give_up(&mut state);
+                }
+            }
             Some(_) => state.over = true,
             None => {}
         }
@@ -231,8 +250,7 @@ impl KnobGain {
 
     /// What was heard does not count any more: back to the last gain of LMS.
     pub fn release(&self) {
-        let back = self.state().give_up();
-        self.back_to(back);
+        self.give_up(&mut self.state());
     }
 
     /// LMS tells no volume any more.
@@ -449,11 +467,10 @@ mod tests {
         gain.hear(42);
         gain.told(Some(42));
         gain.expired();
-        assert_eq!(
-            gain.received(&audg(40, 5)),
-            Some(of(40)),
-            "told, never sent"
-        );
+        assert_eq!(heard(&rx), [of(42), of(40)], "told, its gain never sent");
+        assert_eq!(gain.received(&audg(40, 5)), Some(of(40)));
+        gain.expired();
+        assert_eq!(heard(&rx), []);
 
         gain.told(Some(40));
         gain.hear(42);
@@ -488,8 +505,52 @@ mod tests {
         assert_eq!(gain.received(&audg(42, 6)), Some(of(42)));
         gain.told(Some(42));
         assert_eq!(heard(&rx), [of(42)]);
+    }
+
+    #[test]
+    fn a_gain_of_lms_the_engine_did_not_take_is_offered_again() {
+        let (tx, rx) = sync_channel(1);
+        let gain = KnobGain::new(tx);
+        let offer = |level| gain.pass(of(level), |command| gain.play(command));
+        gain.received(&audg(40, 5));
+        gain.told(Some(40));
+        offer(40);
+        assert_eq!(heard(&rx), [of(40)]);
+        assert_eq!(gain.owed(), None);
+
         gain.hear(44);
         gain.release();
-        assert_eq!(heard(&rx), [of(44)]);
+        assert_eq!(heard(&rx), [of(44)], "its queue was full");
+        assert_eq!(gain.owed(), Some(of(40)));
+        offer(40);
+        assert_eq!(heard(&rx), [of(40)]);
+        assert_eq!(gain.owed(), None);
+
+        gain.hear(44);
+        gain.told(Some(40));
+        assert_eq!(gain.owed(), Some(of(40)));
+        heard(&rx);
+        gain.hear(46);
+        assert_eq!(gain.owed(), None, "a notch is newer");
+        offer(40);
+        assert_eq!(heard(&rx), [of(46)]);
+
+        gain.hear(48);
+        assert_eq!(gain.received(&audg(48, 9)), Some(of(48)));
+        offer(48);
+        assert_eq!(gain.owed(), Some(of(48)));
+        gain.left();
+        assert_eq!(gain.owed(), None, "of another server");
+    }
+
+    #[test]
+    fn a_number_too_large_from_elsewhere_does_not_stop_the_count() {
+        let (gain, _rx) = at(40);
+        gain.received(&audg(40, u32::MAX));
+        gain.hear(42);
+        assert_eq!(gain.sending(42), Some(6));
+        gain.received(&audg(40, u32::MAX));
+        gain.hear(44);
+        assert_eq!(gain.sending(44), Some(7));
     }
 }

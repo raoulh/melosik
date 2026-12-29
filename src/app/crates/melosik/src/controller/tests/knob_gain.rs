@@ -3,7 +3,7 @@
 use std::net::Ipv4Addr;
 use std::sync::mpsc::{Receiver, sync_channel};
 
-use melosik_core::Gain;
+use melosik_core::{Gain, PlayerCommand};
 use melosik_hal::fake::MemoryOutput;
 use melosik_player::{
     Action, Engine, EngineCommand, EngineConfig, EngineStatus, KnobGain, PlayerInfo, Session,
@@ -57,8 +57,10 @@ impl Sound {
             .borrow_mut()
             .on_server(told, std::time::Instant::now());
         for action in actions {
-            if let Action::Player(command) = action {
-                self.queue.send(EngineCommand::Player(command)).unwrap();
+            if let Action::Player(PlayerCommand::Volume(gain)) = action {
+                self.gain.pass(gain, |command| {
+                    self.queue.send(EngineCommand::Player(command)).is_ok()
+                });
             }
         }
     }

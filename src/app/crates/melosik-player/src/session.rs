@@ -139,6 +139,10 @@ impl Session {
         self
     }
 
+    pub fn gain(&self) -> &KnobGain {
+        &self.gain
+    }
+
     pub fn name(&self) -> &str {
         &self.info.name
     }
@@ -419,15 +423,17 @@ impl Session {
     /// The periodic STMt LMS uses to follow the play position.
     /// A lost player event also triggers one at once, so that LMS sees the current state.
     pub fn on_tick(&mut self, now: Instant) -> Vec<Action> {
+        let owed = self.gain.owed().map(PlayerCommand::Volume);
+        let mut actions: Vec<Action> = owed.map(Action::Player).into_iter().collect();
         let lost = self.status.events_lost.swap(false, Relaxed);
         let due = self
             .last_stat
             .is_none_or(|t| now.saturating_duration_since(t) >= STAT_EVERY);
-        if !lost && (!self.active || !due) {
-            return Vec::new();
+        if lost || (self.active && due) {
+            self.last_stat = Some(now);
+            actions.push(self.stat(b"STMt", now, 0));
         }
-        self.last_stat = Some(now);
-        vec![self.stat(b"STMt", now, 0)]
+        actions
     }
 }
 

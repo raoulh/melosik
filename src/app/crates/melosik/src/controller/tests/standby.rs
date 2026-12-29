@@ -18,20 +18,20 @@ use super::*;
 use crate::night::Activity;
 use crate::power::{POWER_HOLD, PowerPress, Standby};
 
-struct Bed {
-    lms: Lms,
-    posted: Posted,
-    press: mpsc::Sender<PowerPress>,
-    commands: mpsc::Sender<ToLms>,
-    standby: watch::Receiver<bool>,
-    state: watch::Sender<LmsState>,
-    ringing: watch::Sender<Option<Ringing>>,
-    snoozed: watch::Sender<Option<SnoozeEnd>>,
-    news: RefCell<crate::alarm::ServerNews>,
+pub(super) struct Bed {
+    pub(super) lms: Lms,
+    pub(super) posted: Posted,
+    pub(super) press: mpsc::Sender<PowerPress>,
+    pub(super) commands: mpsc::Sender<ToLms>,
+    pub(super) standby: watch::Receiver<bool>,
+    pub(super) state: watch::Sender<LmsState>,
+    pub(super) ringing: watch::Sender<Option<Ringing>>,
+    pub(super) snoozed: watch::Sender<Option<SnoozeEnd>>,
+    pub(super) news: RefCell<crate::alarm::ServerNews>,
 }
 
 impl Bed {
-    async fn told(&self, power: Option<bool>) {
+    pub(super) async fn told(&self, power: Option<bool>) {
         let now = NowPlaying {
             power,
             ..playing("Old", None)
@@ -40,27 +40,27 @@ impl Bed {
         settle().await;
     }
 
-    async fn gone(&self) {
+    pub(super) async fn gone(&self) {
         self.state.send_replace(LmsState::default());
         settle().await;
     }
 
-    async fn back(&self) {
+    pub(super) async fn back(&self) {
         self.state.send_replace(connected(None));
         settle().await;
     }
 
-    async fn press(&self, press: PowerPress) {
+    pub(super) async fn press(&self, press: PowerPress) {
         self.press.send(press).await.unwrap();
         settle().await;
     }
 
-    async fn ask(&self, action: LmsAction) {
+    pub(super) async fn ask(&self, action: LmsAction) {
         self.commands.send(ask(1, action)).await.unwrap();
         settle().await;
     }
 
-    async fn rings(&self, on: bool) {
+    pub(super) async fn rings(&self, on: bool) {
         self.ringing.send_replace(on.then(|| Ringing {
             id: "a".into(),
             sound: RingSound::Server,
@@ -68,42 +68,42 @@ impl Bed {
         settle().await;
     }
 
-    async fn snoozes(&self, on: bool) {
+    pub(super) async fn snoozes(&self, on: bool) {
         self.snoozed
             .send_replace(on.then_some(SnoozeEnd { hour: 7, minute: 9 }));
         settle().await;
     }
 
     /// What the local alarm was told since the last call.
-    fn heard(&self) -> Vec<AlarmInput> {
+    pub(super) fn heard(&self) -> Vec<AlarmInput> {
         let inputs = &mut self.news.borrow_mut().inputs;
         std::iter::from_fn(|| inputs.try_recv().ok().map(|n| n.input)).collect()
     }
 
-    fn in_standby(&self) -> bool {
+    pub(super) fn in_standby(&self) -> bool {
         *self.standby.borrow()
     }
 
-    fn powers(&self) -> Vec<String> {
+    pub(super) fn powers(&self) -> Vec<String> {
         let sent = self.lms.commands("power");
         sent.into_iter().map(|c| c[1..].join(" ")).collect()
     }
 
     /// Everything sent but the readings.
-    fn sent(&self) -> Vec<String> {
+    pub(super) fn sent(&self) -> Vec<String> {
         let sent = self.lms.sent.borrow();
         let commands = sent.iter().filter(|c| c[0] != "status");
         commands.map(|c| c.join(" ")).collect()
     }
 
     /// The power the next readings of the status give.
-    fn holds(&self, on: bool) {
+    pub(super) fn holds(&self, on: bool) {
         self.lms.status.borrow_mut()["power"] = u8::from(on).into();
     }
 }
 
 /// Joined to an LMS whose player is on or off.
-async fn joined(on: bool, then: impl AsyncFnOnce(&Bed)) {
+pub(super) async fn joined(on: bool, then: impl AsyncFnOnce(&Bed)) {
     let (press, presses) = mpsc::channel(4);
     let (shown, standby) = watch::channel(false);
     let wire = |rings, snoozes| {

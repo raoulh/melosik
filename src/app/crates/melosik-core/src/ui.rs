@@ -310,6 +310,8 @@ pub enum UiUpdate {
     Volume(u8),
     /// Knob notches for the screen that took it, see [`UiCommand::TakeKnob`].
     Knob(i32),
+    /// The knob was pressed: a touch of the play/pause key, whatever the page.
+    PlayPause,
     Answer(LmsAnswer),
     /// The levels of a track, which may not be the current one any more.
     Waveform {

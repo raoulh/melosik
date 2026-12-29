@@ -17,10 +17,13 @@ use melosik_core::{
 };
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 
 use crate::alarm::TellAlarm;
+use crate::commands::ToLms;
 use crate::knob::KNOB_STEP;
 use crate::night::Activity;
+use crate::power::{Alarm, AlarmPhase};
 use crate::thumbs::{Thumb, ThumbKey};
 use crate::turns::Turns;
 
@@ -213,15 +216,19 @@ impl Bridge {
 /// Where the knob turns go while an alarm rings.
 pub struct RingKnob {
     pub of: watch::Receiver<KnobOf>,
-    pub alarm: Arc<Turns>,
+    pub turns: Arc<Turns>,
+    pub alarm: Alarm,
 }
 
 /// The knob turns of an input event, to the LMS controller, or straight to the alarm while its
 /// own sound rings: that one is heard without a server. While `taken`, they go to the screen only,
-/// unless a ring covers it. The turn that lights the screen at night does nothing else. The standby
-/// button is no touch here: see [`crate::alarm::StandbyButton`].
+/// unless a ring covers it. A press of the knob goes to the screen, whose key it is, or to the
+/// controller without one; from a ring to the end of its alarm it does nothing: the hand looks for
+/// the snooze button. What lights the screen at night does nothing else. The standby button is no
+/// touch here: see [`crate::alarm::StandbyButton`].
 pub fn knob_to(
     turns: mpsc::Sender<i32>,
+    to_lms: mpsc::Sender<ToLms>,
     activity: Arc<Activity>,
     taken: Arc<AtomicBool>,
     bridge: Arc<Bridge>,
@@ -234,12 +241,25 @@ pub fn knob_to(
             _ => false,
         };
         let wakes = used && activity.touched();
+        if let HalEvent::Button {
+            id: ButtonId::KnobButton,
+            pressed: true,
+        } = event
+            && !wakes
+            && ring.alarm.phase() == AlarmPhase::Quiet
+        {
+            if !activity.screenless() {
+                bridge.post(UiUpdate::PlayPause);
+            } else if to_lms.try_send(ToLms::Toggle(Instant::now())).is_err() {
+                tracing::debug!("knob: busy, press dropped");
+            }
+        }
         if let HalEvent::Knob { delta } = event
             && !wakes
         {
             let of = *ring.of.borrow();
             if of == KnobOf::Ring {
-                ring.alarm.add(delta.saturating_mul(KNOB_STEP));
+                ring.turns.add(delta.saturating_mul(KNOB_STEP));
                 return;
             }
             if of == KnobOf::Music && taken.load(Relaxed) {

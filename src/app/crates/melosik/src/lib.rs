@@ -19,6 +19,7 @@ pub mod held;
 pub mod identity;
 pub mod idle;
 pub mod item_menus;
+pub mod kept_pause;
 pub mod keys;
 pub mod knob;
 pub mod logs;

@@ -1,6 +1,6 @@
 [package]
 name = "melosik-scanout"
-description = "Frame kept in ordinary memory, copied by rectangles to the screen buffers"
+description = "Frame kept in ordinary memory and copied to the screen buffers, frames shown and their times"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

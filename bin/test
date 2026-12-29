@@ -23,6 +23,29 @@ for t in "${tests[@]}"; do
     declare -F "t_$t" >/dev/null || die "unknown test: $t (known: $SQ_TESTS)"
 done
 
+# On every container of this run and on no other: a stop removes them by this label.
+label=melosik.test=$$-${SRANDOM:-$RANDOM}
+export SQ_DOCKER_OPTS="${SQ_DOCKER_OPTS:-} --label $label"
+read -r -a SQ_DOCKER_ARGS <<<"$SQ_DOCKER_OPTS"
+
+remove_containers() { docker ps -aq --filter "label=$label" | xargs -r docker rm -f; } >/dev/null 2>&1
+
+job=
+# shellcheck disable=SC2317  # called by the trap
+interrupted() {
+    trap '' INT TERM HUP
+    echo "interrupted: stopping the step" >&2
+    # The wait for the lock of the bench has no group of its own.
+    [ -z "$job" ] || kill -TERM -- "-$job" 2>/dev/null || kill -TERM "$job" 2>/dev/null
+    # The first process of a container ignores SIGTERM unless it asks for it.
+    remove_containers
+    wait
+    # One that was being created just before.
+    remove_containers
+    exit 130
+}
+trap interrupted INT TERM HUP
+
 # run_test <name shown> <log> <test>: sets $start, the wait for the bench left out.
 run_test() {
     local rc
@@ -30,8 +53,20 @@ run_test() {
         sq_bench_lock || die "cannot lock the LMS bench"
     fi
     start=$SECONDS
-    run_step "$1" "$2" "t_$3" "$WT"
+    # In the background, so that the trap runs at once, and in its own process group, so that it
+    # reaches everything the step started.
+    set -m
+    (
+        set +m
+        # Once the command in the foreground has ended: the bench takes itself down first.
+        trap 'exit 130' INT TERM
+        run_step "$1" "$2" "t_$3" "$WT"
+    ) </dev/null &
+    job=$!
+    set +m
+    wait "$job"
     rc=$?
+    job=
     exec 9>&-
     return $rc
 }

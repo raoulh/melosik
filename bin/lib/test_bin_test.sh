@@ -183,5 +183,26 @@ expect 0 '' "lock: held by the caller" timeout 20 env "${TTENV[@]}" SQ_BENCH_LOC
     "$TT/bin/test" "$TT/wt" lms_bench lms_long
 release
 
+# --- a stopped run
+for signal in TERM INT HUP; do
+    setup 4
+    echo "--label melosik.task=wt image" >"$CTL/containers/other"
+    start hold opts
+    check "stop, $signal: a container runs" within running
+    since=$SECONDS
+    kill -"$signal" "$pid"
+    # A run that does not stop would last as long as its container.
+    within eval '! kill -0 "$pid" 2>/dev/null' || rm -f "$CTL"/containers/c*
+    wait "$pid"
+    rc=$?
+    check "stop, $signal: exit code 130" [ $rc = 130 ]
+    check "stop, $signal: at once" [ $((SECONDS - since)) -lt 10 ]
+    check "stop, $signal: its container is removed" stopped
+    check "stop, $signal: the one of another run stays" [ -e "$CTL/containers/other" ]
+    check "stop, $signal: the step does not go on" [ ! -e "$CTL/after.log" ]
+    check "stop, $signal: nor the next one" [ "$(wc -l <"$CTL/opts.log")" = 1 ]
+    rm -f "$CTL"/containers/c*
+done
+
 while read -r p; do kill "$p" 2>/dev/null; done <"$TT/loops"
 exit "$failed"

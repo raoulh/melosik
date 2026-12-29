@@ -83,15 +83,16 @@ is the only thing the window is told: the models do not know it.
 
 The pages with a wide form:
 
-- the Clock, Now playing, Queue, Browse with its lists and "Pick a source", and Alarms;
+- the Clock, Now playing, Queue, Browse with its lists, its grid, an opened list and "Pick a source",
+  and Alarms;
 - the Settings and their pages: Brightness, Night with its time sheet, Turn off when idle, Battery
   level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
   and its lists, LMS server, About, its Network page, Licences and their text.
 
 Over the pages: the alarm editor, the menu, the off view, the ringing screen. Still in the square:
-the grid of Browse, the player name and the keyboard, whose wide form of the SPEC is not drawn yet,
-and Alarm volume and Night theme with its preview, to which the SPEC gives none. The rows have one
-component for both forms and take their width from the page.
+the player name and the keyboard, whose wide form of the SPEC is not drawn yet, and Alarm volume and
+Night theme with its preview, to which the SPEC gives none. The rows have one component for both
+forms and take their width from the page.
 
 **Giving a page its wide form**:
 
@@ -123,6 +124,18 @@ a drag slides the page from the bar too, and only a tap seeks, in the track it w
 banner of a track error and the toast, which leave by themselves or at a touch, cover the keys of
 the column alone. "No network" and the low battery, which last, take the whole width as on every
 wide page.
+
+**The grid of Browse**. Five columns, and the gap between two is computed: the covers keep their side
+and share what they leave of the width, down to four columns on a window narrower than 1184 units.
+A title has one line.
+
+**An opened list**. A list that has a header (album, playlist, folder: SPEC.md) shows it at the
+left, in a column of 300 that stands still and takes no touch. "Play all", the shuffle and "Add to
+end" stand still too, over the rows, and only the rows scroll. So the title of the page stays
+"Album", "Playlist" or "Folder". The skeletons, the spinner, the empty list and the error take the
+place of the rows, at the right. A list of covers opened there as a grid has the columns that fit:
+four at 1280×720, three at 1024×600 and 800×480. A list without a header, that of the albums of an
+artist for one, takes the whole width.
 
 **The Settings and their pages**. The two columns of the Settings are one list: they scroll
 together, and the place kept on return is that of the list. The pages under it have one column of
@@ -310,6 +323,8 @@ Playing's single cover:
 The decoded cache holds at most **8 MiB**, counted as side² × 3 bytes, plus 256 bytes and
 twice the name length per entry. At 720 a list row is about 72 px (15 KiB) and a grid cell
 about 208 px (127 KiB): 8 MiB keeps about 64 grid cells, two screens of grid plus a margin.
+On a wide screen 720 high the side is the same: 20 cells are asked at once; the rows keep 60, those
+20 included (7.4 MiB), and the cover of an opened list, 300 px, takes 264 KiB.
 The least recently used thumbnail not wanted goes first. The wanted keys are never evicted, so
 `want` keeps only the first keys whose sum of bounds fits the 8 MiB; the others are ignored
 until the window shrinks.
@@ -901,16 +916,20 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   rows in view, not the rows. Back places the list there before the first frame and asks first
   the pages missing around it, their rows being skeletons until then; a level that got shorter
   shows its last rows. The home keeps its place too. Opened again, Browse starts at the top of
-  the home. The height is that of the window size at the time: a desktop window resized in
-  between comes back on another row.
-- **Header of an opened list**: it is above the rows in the same `Flickable`, and scrolls with them at
-  every size. Its height is `lead` in `browse.slint`. One place turns a scroll position into
-  a row, `report()`, which takes that height off first; the pages asked, the rows built and the letters
-  follow from it. A tap needs no conversion: a row knows its index. The place kept for Back is a height
-  scrolled, header included. Once the name is under the header of the page, it takes the place of
-  "Album", "Playlist" or "Folder" there. The header shows from the first frame, with the skeletons; the
-  place of the cover, of the number of tracks and of the duration is reserved, so nothing moves when
-  they come. It goes with the rows when the list cannot be read.
+  the home. The height holds for the window it was read in. With another size, or in the wide form with
+  the other of the list and the grid, `ListPlace` gives the item that was at the top, and its line
+  comes back there, whatever the number of columns.
+- **Header of an opened list**: it is above the rows in the same `Flickable`, and scrolls with them.
+  Its height is `lead` in `browse.slint`. In the wide form it stands [beside the rows](#wide-layout)
+  and `lead` is 0. One place turns a scroll position into a row, `report()`, which takes that height
+  off first; the pages asked, the rows built and the letters follow from it. A tap needs no
+  conversion: a row knows its index. The place kept for Back is a height scrolled, header included.
+  Once the name is under the header of the page, it takes the place of "Album", "Playlist" or
+  "Folder" there. The header shows from the first frame, with the skeletons; the place of the cover,
+  of the number of tracks and of the duration is reserved, so nothing moves when they come. When the
+  list cannot be read, the header of the square goes with the rows; that of the wide form stays, its
+  keys greyed, and the error takes the place of the rows. `ListHead` says so with `unread`, as the
+  model does not know the shape of the screen.
 - **Actions of an opened list**: greyed while one is under way, while the queue can take no edit, on an
   empty list and with the server or the network lost. "Play all" and the shuffle open Now Playing when
   LMS has answered, if Browse is still the page shown; "Add to end" stays there with its banner. All
@@ -918,7 +937,8 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
 - **Covers**: asked from `Thumbnails` for the header and for the rows in view only, at the side the
   layout draws them (header, row or grid cell); an image is kept for the rows of the window and dropped with them.
   A row not read yet, or a cover not arrived, shows a skeleton; a missing cover the note.
-- **Titles**: two lines then an ellipsis, in rows and under grid covers.
+- **Titles**: two lines then an ellipsis, in rows and under grid covers; one line under the covers of
+  the wide grid.
 - **Banner**: the bottom banner covers the end of the list instead of shrinking it. While it is
   shown, the list and the grid scroll further by the height it covers plus the usual gap, so the
   last row ends up whole above it; when it goes, a list scrolled to its end comes back within its

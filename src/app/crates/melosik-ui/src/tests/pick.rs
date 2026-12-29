@@ -470,7 +470,7 @@ fn choosing_a_source_leaves_browse_where_it_was() {
             rig.ui.get_browse_data(),
             rows,
             rig.ui.get_browse_first(),
-            rig.ui.get_browse_above(),
+            rig.ui.get_browse_place(),
         )
     };
     let before = browse();

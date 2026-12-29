@@ -228,6 +228,17 @@ fn no_string_of_the_wide_lists_is_too_long_for_its_place() {
                     fits(name, line, 28.0, 300.0, label);
                 }
             }
+            let head = ui.get_browse_head();
+            if head.shown {
+                fits(name, &head.kind, 36.0, 600.0, header);
+                // Broken between its two halves when it takes two lines.
+                for half in head.count.split(" · ") {
+                    fits(name, half, 28.0, 300.0, 300.0);
+                }
+                // Its row is as wide as the tracks, less the two keys at its end.
+                let play = canvas - 372.0 - 214.0 - 140.0;
+                fits(name, &head.play, 28.0, 600.0, play);
+            }
             let queue = ui.get_queue_data();
             fits(name, &queue.title, 36.0, 600.0, header);
             fits(name, &queue.hint, 28.0, 300.0, canvas - 48.0);

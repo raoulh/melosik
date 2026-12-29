@@ -151,9 +151,14 @@ Header: back, the list name, grid toggle. Rows from y=100, pitch 103, width W: c
 
 ### Browse, grid
 
-Header: back, name, menu. Five columns of 208 between margins of 24:
+Header: back, name, list / grid toggle. Five columns of 208 between margins of 24:
 x=24+column·(208+gap), gap=(W−48−5·208)/4; y=100+292·row. Cover 208×208; title at +212 (208×36,
 body bold); artist at +248 (208×36, dim). Scrolls.
+
+- The title has one line, then "…": the two lines of the square would run over the artist.
+- A list left and opened again, or a window that changes size, keeps the row that was at the top,
+  whatever the number of columns.
+- Narrower than 1184, five covers no longer fit with gaps of 24: there are four.
 
 ### Album open
 
@@ -167,6 +172,20 @@ Header: back, "Album". The left column is fixed; only the track rows scroll.
   x+a+112, y=102.
 - Track rows w×100 at y=207+103·n: number 72×72 at (28,14); title (124,14) (w−140)×40,
   28px/700; duration (124,52) (w−140)×36 at 92 % opacity.
+- The number and the duration of a track are drawn, not shown: SPEC.md gives the rows of the square
+  neither, and the app keeps only the total of the durations. A row shows what that of the square
+  shows, the thumbnail or the note at the place of the number, then the title and the line under it.
+  The label ends where that of the other wide lists does.
+- A playlist and a folder that have a header in SPEC.md take the same form. Without a cover, the
+  plate of the square is at the same place and size, with the note or the folder. Without an
+  artist, the count takes the place of the artist. A count longer than the column goes on on a
+  second line.
+- As a grid, the rows are covers of 208 from x=348, y=207, spread over w: four columns at
+  1280×720, three at 1024×600 and 800×480.
+- The skeletons, the spinner, the empty list and the error are in the right column, in the place
+  of the rows. The header keeps "Album", "Playlist" or "Folder": the name never leaves the screen.
+- When the list cannot be read, the left column stays with what is known, and the three keys stay in
+  their place, greyed.
 
 ### Item menu (sheet)
 

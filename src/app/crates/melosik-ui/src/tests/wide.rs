@@ -9,6 +9,7 @@ use crate::scenes::date_time::by_hand;
 use melosik_core::{RingSound, Ringing};
 use slint::Rgb8Pixel;
 
+mod albums;
 mod playing;
 
 /// The third is one of `SIZES`.
@@ -888,6 +889,10 @@ fn the_window_changes_shape_and_back() {
         "now-playing",
         "queue-long",
         "browse-albums-list",
+        "browse-albums-grid",
+        "opened-album",
+        "opened-playlist-grid",
+        "opened-folder",
         "alarms-six",
         "menu",
         "clock-snooze",
@@ -906,6 +911,9 @@ fn the_window_changes_shape_and_back() {
             // Pictures are out of the comparison: those of a scene depend on what was asked before.
             ui.set_has_backdrop(false);
             ui.set_has_cover(false);
+            let mut head = ui.get_browse_head();
+            head.has_cover = false;
+            ui.set_browse_head(head);
             let rows = ui.get_queue_rows();
             for (i, row) in rows.iter().enumerate() {
                 rows.set_row_data(

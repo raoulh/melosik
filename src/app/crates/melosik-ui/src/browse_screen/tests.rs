@@ -992,20 +992,22 @@ pub(crate) fn drag(ui: &AppWindow, size: (u32, u32), by: f32) {
     use slint::platform::{PointerEventButton, WindowEvent};
     let window = ui.window();
     let button = PointerEventButton::Left;
-    let from = 400.0;
+    // On a cover whatever the number of columns: a first move already out of the list is lost
+    // when nothing holds the finger.
+    let (x, from) = (420.0, 400.0);
     window.dispatch_event(WindowEvent::PointerPressed {
-        position: at(ui, size, 300.0, from),
+        position: at(ui, size, x, from),
         button,
     });
     for step in [0.1, 0.5, 1.0, 1.0] {
         crate::render::advance_clock(std::time::Duration::from_millis(200));
         window.dispatch_event(WindowEvent::PointerMoved {
-            position: at(ui, size, 300.0, from - by * step),
+            position: at(ui, size, x, from - by * step),
         });
     }
     crate::render::advance_clock(std::time::Duration::from_millis(200));
     window.dispatch_event(WindowEvent::PointerReleased {
-        position: at(ui, size, 300.0, from - by),
+        position: at(ui, size, x, from - by),
         button,
     });
     crate::render_capture(ui, size.0, size.1).unwrap();
@@ -1047,6 +1049,17 @@ impl Sized {
         if grid {
             self.rig.ui.invoke_browse_toggle();
         }
+        self.draw();
+    }
+
+    fn resize(&mut self, size: (u32, u32)) {
+        let info = crate::ScreenInfo {
+            width_px: size.0,
+            height_px: size.1,
+            diagonal_mm: None,
+        };
+        crate::set_screen(&self.rig.ui, info, None);
+        self.size = size;
         self.draw();
     }
 
@@ -1130,19 +1143,19 @@ pub(crate) const SIZES: [(u32, u32); 7] = [
 pub(crate) const BANNER: f32 = 548.0;
 pub(crate) const GAP: f32 = 24.0;
 pub(crate) const BOTTOM: f32 = 720.0;
-/// List and grid: the column of the 30th station, and the room under it in its row.
-const VIEWS: [(bool, f32, f32); 2] = [(false, 300.0, 3.0), (true, 576.0, 6.0)];
+/// List and grid, and the room under a row in its line.
+const VIEWS: [(bool, f32); 2] = [(false, 3.0), (true, 6.0)];
 
 #[test]
 fn with_the_banner_the_last_row_scrolls_clear_of_it() {
     for (width, height) in SIZES {
-        for (grid, x, under) in VIEWS {
+        for (grid, under) in VIEWS {
             let at = format!("{width}x{height} grid {grid}");
             let screen = Sized::new(width, height);
             screen.list(30, grid);
             screen.network(false);
             screen.scroll(20_000.0);
-            let last = screen.station_at(x, BANNER - GAP - under - 2.0);
+            let last = screen.station_at(screen.x_of(29, grid), BANNER - GAP - under - 2.0);
             assert_eq!(last, Some(29), "{at}");
         }
     }
@@ -1151,23 +1164,23 @@ fn with_the_banner_the_last_row_scrolls_clear_of_it() {
 #[test]
 fn the_banner_going_brings_a_list_at_its_end_back_to_the_bottom() {
     for (width, height) in SIZES {
-        for (grid, x, under) in VIEWS {
+        for (grid, under) in VIEWS {
             let at = format!("{width}x{height} grid {grid}");
             let screen = Sized::new(width, height);
             screen.list(30, grid);
             screen.network(false);
             screen.scroll(20_000.0);
-            let last = screen.station_at(x, BANNER - GAP - under - 2.0);
+            let last = screen.station_at(screen.x_of(29, grid), BANNER - GAP - under - 2.0);
             assert_eq!(last, Some(29), "{at}");
             screen.network(true);
-            let last = screen.station_at(x, BOTTOM - under - 2.0);
+            let last = screen.station_at(screen.x_of(29, grid), BOTTOM - under - 2.0);
             assert_eq!(last, Some(29), "{at}");
         }
     }
 }
 
 #[test]
-fn a_long_grid_at_its_end_stays_at_the_bottom_when_shown_as_a_list() {
+fn a_long_grid_at_its_end_shows_the_same_items_as_a_list() {
     for (width, height) in SIZES {
         let at = format!("{width}x{height}");
         let screen = Sized::new(width, height);
@@ -1181,15 +1194,21 @@ fn a_long_grid_at_its_end_stays_at_the_bottom_when_shown_as_a_list() {
         load();
         screen.rig.ui.invoke_browse_toggle();
         load();
-        let last = screen.station_at(300.0, BOTTOM - 3.0 - 2.0);
-        assert_eq!(last, Some(299), "{at}");
+        if screen.rig.ui.get_wide() {
+            // Sixty lines of five, the end of the 58th at the top of the view.
+            let first = screen.station_at(LEFT, screen.rows_top() + 5.0);
+            assert_eq!(first, Some(285), "{at}");
+        } else {
+            let last = screen.station_at(300.0, BOTTOM - 3.0 - 2.0);
+            assert_eq!(last, Some(299), "{at}");
+        }
     }
 }
 
 #[test]
 fn a_list_scrolled_to_its_middle_does_not_move_with_the_banner() {
     for (width, height) in SIZES {
-        for (grid, _, _) in VIEWS {
+        for (grid, _) in VIEWS {
             let at = format!("{width}x{height} grid {grid}");
             let screen = Sized::new(width, height);
             screen.list(30, grid);
@@ -1319,17 +1338,63 @@ impl Sized {
 
     fn pitch(&self, grid: bool) -> f32 {
         let theme = self.rig.ui.global::<Theme>();
-        self.spec(if grid {
-            theme.get_br_cell_pitch_y()
-        } else {
-            theme.get_row_pitch()
+        self.spec(match (grid, self.rig.ui.get_wide()) {
+            (true, true) => theme.get_br_wide_cell_pitch_y(),
+            (true, false) => theme.get_br_cell_pitch_y(),
+            (false, _) => theme.get_row_pitch(),
         })
+    }
+
+    /// The header of an opened list stands beside its rows.
+    fn beside(&self) -> bool {
+        let head = self.rig.ui.get_browse_head();
+        self.rig.ui.get_wide() && (head.shown || head.unread)
+    }
+
+    /// The covers of a line by the SPEC: how many, the left of the first one and the step from
+    /// one to the next, in the pixels of the square.
+    fn columns(&self) -> (u32, f32, f32) {
+        if !self.rig.ui.get_wide() {
+            return (3, 24.0, 232.0);
+        }
+        let width = 720.0 + 2.0 * margin(self.size);
+        let (left, room) = if self.beside() {
+            (348.0, width - 372.0)
+        } else {
+            (24.0, width - 48.0)
+        };
+        let count = (1..=5_u8)
+            .rev()
+            .find(|n| f32::from(*n) * 232.0 - 24.0 <= room)
+            .unwrap();
+        let gap = (room - f32::from(count) * 208.0) / f32::from(count - 1);
+        (count.into(), left - margin(self.size), 208.0 + gap)
+    }
+
+    fn per_line(&self, grid: bool) -> u32 {
+        if grid { self.columns().0 } else { 1 }
+    }
+
+    /// The middle of the cover of `item` in the grid, a point of any row in the list.
+    fn x_of(&self, item: u32, grid: bool) -> f32 {
+        let (count, left, step) = self.columns();
+        if grid {
+            left + (item % count) as f32 * step + 104.0
+        } else if self.beside() {
+            left + LEFT
+        } else {
+            LEFT
+        }
+    }
+
+    /// The top of the rows when they scroll under nothing.
+    fn rows_top(&self) -> f32 {
+        if self.beside() { 207.0 } else { 100.0 }
     }
 
     /// The first whole line in view, when a third of the one above is out of it.
     fn first_line(&self, grid: bool) -> f32 {
-        let top = self.spec(self.rig.ui.global::<Theme>().get_row_top());
-        top + 0.8 * self.pitch(grid)
+        self.rows_top() + 0.8 * self.pitch(grid)
     }
 
     /// The offset of the pages asked since the first `sent` requests.
@@ -1356,7 +1421,7 @@ impl Sized {
     }
 }
 
-/// The first column of the grid, also on the row of the list.
+/// The first column of the grid of the square, also on the row of the list.
 const LEFT: f32 = 100.0;
 
 #[test]
@@ -1366,11 +1431,13 @@ fn back_shows_each_level_where_it_was_left() {
             let at = format!("{width}x{height} grid {grid}");
             let screen = Sized::new(width, height);
             screen.folders(1000, grid);
-            screen.scroll(300.3 * screen.pitch(grid));
+            let per_line = screen.per_line(grid);
+            let lines = 900 / per_line.max(3);
+            screen.scroll((lines as f32 + 0.3) * screen.pitch(grid));
             screen.serve(1000, 400);
             let first = screen.above_banner();
-            let row = screen.station_at(LEFT, screen.first_line(grid));
-            let line = if grid { 903 } else { 301 };
+            let row = screen.station_at(screen.x_of(0, grid), screen.first_line(grid));
+            let line = (lines + 1) * per_line;
             assert_eq!(row, Some(line), "{at}");
             screen.serve(1000, 400);
             assert_eq!(screen.rig.rows()[0].title, "Folder 0", "{at}");
@@ -1378,8 +1445,8 @@ fn back_shows_each_level_where_it_was_left() {
             screen.scroll(50.3 * screen.pitch(grid));
             screen.serve(1000, 400);
             let second = screen.above_banner();
-            let row = screen.station_at(LEFT, screen.first_line(grid));
-            assert_eq!(row, Some(if grid { 153 } else { 51 }), "{at}");
+            let row = screen.station_at(screen.x_of(0, grid), screen.first_line(grid));
+            assert_eq!(row, Some(51 * per_line), "{at}");
             screen.serve(1000, 400);
             assert_eq!(screen.depth(), 3, "{at}");
 
@@ -1390,7 +1457,7 @@ fn back_shows_each_level_where_it_was_left() {
             screen.rig.ui.invoke_browse_back();
             assert!(screen.above_banner() == first, "first level, {at}");
             assert_eq!(screen.starts(sent), [] as [u32; 0], "{at}");
-            let row = screen.station_at(LEFT, screen.first_line(grid));
+            let row = screen.station_at(screen.x_of(0, grid), screen.first_line(grid));
             assert_eq!(row, Some(line), "{at}");
         }
     }
@@ -1399,8 +1466,8 @@ fn back_shows_each_level_where_it_was_left() {
 /// A view across the first page and the second, which is not read yet.
 fn across_two_pages(screen: &Sized, grid: bool) {
     screen.folders(1000, grid);
-    let line = if grid { 32.3 } else { 98.3 };
-    screen.scroll(line * screen.pitch(grid));
+    let above = 99 / screen.per_line(grid) - 1;
+    screen.scroll((above as f32 + 0.3) * screen.pitch(grid));
     screen.draw();
     assert!(screen.rig.rows().iter().any(|r| r.loaded));
     assert!(screen.rig.rows().iter().any(|r| !r.loaded));
@@ -1414,7 +1481,7 @@ fn back_asks_first_the_pages_missing_around_the_place() {
             let screen = Sized::new(width, height);
             across_two_pages(&screen, grid);
             let left = screen.above_banner();
-            let row = screen.station_at(LEFT, screen.first_line(grid));
+            let row = screen.station_at(screen.x_of(99, grid), screen.first_line(grid));
             assert_eq!(row, Some(99), "{at}");
             assert_eq!(screen.depth(), 2, "{at}");
 
@@ -1425,7 +1492,7 @@ fn back_asks_first_the_pages_missing_around_the_place() {
             assert!(screen.above_banner() == left, "skeletons, {at}");
             screen.serve(1000, 1000);
             assert!(!screen.starts(sent).contains(&0), "{at}");
-            let row = screen.station_at(LEFT, screen.first_line(grid));
+            let row = screen.station_at(screen.x_of(99, grid), screen.first_line(grid));
             assert_eq!(row, Some(99), "{at}");
         }
     }
@@ -1434,16 +1501,16 @@ fn back_asks_first_the_pages_missing_around_the_place() {
 #[test]
 fn a_level_shorter_on_the_way_back_shows_its_last_rows() {
     for (width, height) in SIZES {
-        for (grid, x, under) in VIEWS {
+        for (grid, under) in VIEWS {
             let at = format!("{width}x{height} grid {grid}");
             let screen = Sized::new(width, height);
             across_two_pages(&screen, grid);
-            let row = screen.station_at(LEFT, screen.first_line(grid));
+            let row = screen.station_at(screen.x_of(99, grid), screen.first_line(grid));
             assert_eq!(row, Some(99), "{at}");
             screen.rig.ui.invoke_browse_back();
             screen.serve(102, 102);
             assert_eq!(screen.rig.data().total, 102, "{at}");
-            let last = screen.station_at(x, BOTTOM - under - 2.0);
+            let last = screen.station_at(screen.x_of(101, grid), BOTTOM - under - 2.0);
             assert_eq!(last, Some(101), "{at}");
         }
     }
@@ -1560,20 +1627,36 @@ fn a_page_built_with_a_level_open_is_placed_where_the_level_is() {
     let screen = Sized::new(720, 720);
     screen.folders(100, false);
     let top = screen.above_banner();
-    let start = 30.0 * screen.pitch(false);
-    screen.scroll(start);
+    let above = 30.0 * screen.pitch(false);
+    screen.scroll(above);
     screen.serve(100, 100);
     let scrolled = screen.above_banner();
     assert!(scrolled != top);
     let ui = &screen.rig.ui;
-    ui.set_page(Page::Clock);
-    screen.draw();
-    ui.set_browse_data(BrowseData {
-        start,
-        ..screen.rig.data()
-    });
-    ui.set_page(Page::Browse);
-    assert!(screen.above_banner() == scrolled);
+    let here = crate::ListPlace {
+        above,
+        item: 30,
+        part: 0.0,
+        width: 720.0,
+        scale: 1.0,
+        grid: false,
+    };
+    // The height counts for the size it was read at, the item for any other.
+    let elsewhere = crate::ListPlace {
+        above: 17.0,
+        width: 1280.0,
+        ..here.clone()
+    };
+    for start in [here, elsewhere] {
+        ui.set_page(Page::Clock);
+        screen.draw();
+        ui.set_browse_data(BrowseData {
+            start,
+            ..screen.rig.data()
+        });
+        ui.set_page(Page::Browse);
+        assert!(screen.above_banner() == scrolled);
+    }
 }
 
 #[test]
@@ -1747,8 +1830,35 @@ fn a_row_of_the_wide_list_answers_from_edge_to_edge() {
     }
 }
 
+/// The gap between two covers, and what is on both sides of it, in each column.
 #[test]
-fn the_grid_stays_in_its_square_and_the_toggle_moves_nothing_else() {
+fn each_column_of_the_wide_grid_answers_and_the_gaps_between_do_not() {
+    for size in crate::scenes::WIDE_SIZES {
+        let screen = Sized::new(size.0, size.1);
+        screen.list(300, true);
+        let (count, left, step) = screen.columns();
+        assert_eq!(count, 5, "{size:?}");
+        let end = left + 4.0 * step + 208.0;
+        assert!((end + 24.0 - 720.0 - margin(size)).abs() < 0.1, "{size:?}");
+        for (line, y) in [(0_u8, 100.0), (1, 392.0)] {
+            for column in 0..5_u8 {
+                let x = left + f32::from(column) * step;
+                let item = Some(u32::from(line * 5 + column));
+                for (x, y) in [(3.0, 3.0), (205.0, 3.0), (3.0, 280.0), (205.0, 280.0)]
+                    .map(|(dx, dy)| (x + dx, y + dy))
+                {
+                    assert_eq!(screen.station_at(x, y), item, "{size:?} {x} {y}");
+                }
+                for x in [x - 3.0, x + 211.0] {
+                    assert_eq!(screen.station_at(x, y + 100.0), None, "{size:?} {x}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_toggle_of_a_wide_page_moves_nothing_of_the_header() {
     for size in crate::scenes::WIDE_SIZES {
         let screen = Sized::new(size.0, size.1);
         let header = || -> Vec<slint::Rgb8Pixel> {
@@ -1762,16 +1872,43 @@ fn the_grid_stays_in_its_square_and_the_toggle_moves_nothing_else() {
         };
         screen.list(300, false);
         let list = header();
-        screen.tap(660.0 + margin(size), 44.0);
-        assert!(screen.rig.data().grid, "{size:?}");
-        assert!(header() == list, "{size:?}");
-        for x in [-10.0, 730.0] {
-            assert_eq!(screen.station_at(x, 200.0), None, "{size:?} {x}");
+        for grid in [true, false] {
+            screen.tap(660.0 + margin(size), 44.0);
+            assert_eq!(screen.rig.data().grid, grid, "{size:?}");
+            assert!(header() == list, "{size:?}");
         }
-        assert_eq!(screen.station_at(LEFT, 200.0), Some(0), "{size:?}");
-        screen.tap(660.0 + margin(size), 44.0);
-        assert!(!screen.rig.data().grid, "{size:?}");
-        assert!(header() == list, "{size:?}");
+    }
+}
+
+/// How many lines a grid fills, and whether its last cover is reached at its end.
+#[test]
+fn a_wide_grid_of_any_length_shows_its_last_cover() {
+    for size in crate::scenes::WIDE_SIZES {
+        for total in [1, 4, 5, 6, 201] {
+            let at = format!("{size:?} {total}");
+            let screen = Sized::new(size.0, size.1);
+            screen.list(total, true);
+            let top = screen.above_banner();
+            screen.scroll(100_000.0);
+            screen.rig.settle(3, &|start| numbered(start, total));
+            assert_eq!(screen.above_banner() == top, total <= 10, "{at}");
+            let (x, last) = (screen.x_of(total - 1, true), total - 1);
+            let lines = total.div_ceil(5);
+            let y = if total <= 10 {
+                100.0 + (lines as f32 - 0.5) * 292.0
+            } else {
+                BOTTOM - 146.0
+            };
+            assert_eq!(screen.station_at(x, y), Some(last), "{at}");
+            let after = if total % 5 == 0 {
+                (x, y + 292.0)
+            } else {
+                (screen.x_of(total, true), y)
+            };
+            if after.1 < BOTTOM {
+                assert_eq!(screen.station_at(after.0, after.1), None, "{at}");
+            }
+        }
     }
 }
 
@@ -1780,22 +1917,50 @@ fn a_list_keeps_its_rows_when_the_window_changes_size() {
     for grid in [false, true] {
         let mut screen = Sized::new(720, 720);
         screen.list(300, grid);
-        screen.scroll(50.3 * screen.pitch(grid));
+        screen.scroll(52.3 * screen.pitch(grid));
         screen.rig.settle(3, &|start| numbered(start, 300));
-        screen.draw();
-        let first = screen.first_line(grid);
-        let row = screen.station_at(LEFT, first);
-        assert_eq!(row, Some(if grid { 153 } else { 51 }));
-        for size in SIZES.into_iter().chain([(720, 720)]) {
-            let info = crate::ScreenInfo {
-                width_px: size.0,
-                height_px: size.1,
-                diagonal_mm: None,
-            };
-            crate::set_screen(&screen.rig.ui, info, None);
-            screen.size = size;
-            screen.draw();
-            assert_eq!(screen.station_at(LEFT, first), row, "{size:?} grid {grid}");
+        // First of its line at three a line, not at five.
+        let item = if grid { 156 } else { 52 };
+        // Twice: what each size rounds must not add up.
+        for size in SIZES.into_iter().chain(SIZES) {
+            screen.resize(size);
+            let y = screen.rows_top() + 0.35 * screen.pitch(grid);
+            let row = screen.station_at(screen.x_of(item, grid), y);
+            assert_eq!(row, Some(item), "{size:?} grid {grid}");
         }
+        // The line at the top is the first one of the square again.
+        screen.resize((720, 720));
+        let y = screen.first_line(grid);
+        let row = screen.station_at(LEFT, y);
+        assert_eq!(row, Some(if grid { 159 } else { 53 }));
     }
+}
+
+/// At five a line, the item of the third column would bring the square a line too low.
+#[test]
+fn a_wide_grid_scrolled_gives_its_top_line_to_the_square() {
+    for size in crate::scenes::WIDE_SIZES {
+        let mut screen = Sized::new(size.0, size.1);
+        screen.list(300, true);
+        screen.scroll(20.3 * screen.pitch(true));
+        screen.rig.settle(3, &|start| numbered(start, 300));
+        let mut shown = |size, item| {
+            screen.resize(size);
+            let y = screen.rows_top() + 0.35 * screen.pitch(true);
+            let row = screen.station_at(screen.x_of(item, true), y);
+            assert_eq!(row, Some(item), "{size:?}");
+        };
+        shown((720, 720), 100);
+        shown(size, 100);
+    }
+}
+
+#[test]
+fn a_window_of_another_size_asks_the_covers_at_their_new_side() {
+    let mut screen = Sized::new(1280, 720);
+    screen.list(300, true);
+    let side = |screen: &Sized| screen.rig.asked().last().unwrap().1;
+    assert_eq!(side(&screen), 208);
+    screen.resize((1024, 600));
+    assert_eq!(side(&screen), 173);
 }

@@ -21,8 +21,8 @@ use crate::text::{Label, Lang};
 use crate::view::Model;
 use crate::window::{FIRST_WINDOW, rows_around};
 use crate::{
-    AppWindow, BrowseData, BrowseHome, BrowseIcon, BrowseRow, BrowseState, ListHead, Page,
-    SearchIconKind, SearchRow, Theme,
+    AppWindow, BrowseData, BrowseHome, BrowseIcon, BrowseRow, BrowseState, ListHead, ListPlace,
+    Page, SearchIconKind, SearchRow, Theme,
 };
 
 pub type ThumbPixels = SharedPixelBuffer<Rgb8Pixel>;
@@ -44,19 +44,20 @@ const KNOWN_SOURCES: usize = 32;
 pub(crate) const SLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Where a level was left: a position, its rows are the level's own.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Place {
-    /// Height of the rows above the view.
-    above: f32,
+    at: ListPlace,
     /// First row in view and how many.
     visible: (u32, u32),
 }
 
 impl Place {
-    const TOP: Self = Self {
-        above: 0.0,
-        visible: (0, FIRST_WINDOW),
-    };
+    fn top() -> Self {
+        Self {
+            at: ListPlace::default(),
+            visible: (0, FIRST_WINDOW),
+        }
+    }
 }
 
 /// Where the screen is drawn: each place has its own properties in the window, so choosing a
@@ -73,10 +74,10 @@ impl Host {
         self == Self::Page && moving(ui)
     }
 
-    fn above(self, ui: &AppWindow) -> f32 {
+    fn place(self, ui: &AppWindow) -> ListPlace {
         match self {
-            Self::Page => ui.get_browse_above(),
-            Self::Picker => ui.get_pick_above(),
+            Self::Page => ui.get_browse_place(),
+            Self::Picker => ui.get_pick_place(),
         }
     }
 
@@ -124,9 +125,11 @@ pub struct BrowseScreen {
     rows: Rc<VecModel<BrowseRow>>,
     /// First row in view and how many.
     visible: (u32, u32),
+    /// The sides the covers of the rows and the one of the header were last wanted at.
+    sides: (u32, u32),
     level: i32,
-    /// Height above the view when the level came on screen.
-    start: f32,
+    /// Where the level came on screen.
+    start: ListPlace,
     /// One per level under the one shown, the home first.
     places: Vec<Place>,
     /// The level `rows` was filled for.
@@ -171,8 +174,9 @@ impl BrowseScreen {
             home: Rc::new(VecModel::default()),
             rows: Rc::new(VecModel::default()),
             visible: (0, FIRST_WINDOW),
+            sides: (0, 0),
             level: 0,
-            start: 0.0,
+            start: ListPlace::default(),
             places: Vec::new(),
             rows_level: 0,
             rows_first: 0,
@@ -242,7 +246,7 @@ impl BrowseScreen {
                     }
                     let kept = self.places.len().saturating_sub(closed - 1);
                     self.places.truncate(kept);
-                    let place = self.places.pop().unwrap_or(Place::TOP);
+                    let place = self.places.pop().unwrap_or_else(Place::top);
                     self.new_level(place);
                 }
             }
@@ -418,7 +422,7 @@ impl BrowseScreen {
         self.failed = None;
         self.places.clear();
         self.browse.enter();
-        self.new_level(Place::TOP);
+        self.new_level(Place::top());
         self.pump(ui);
     }
 
@@ -469,7 +473,7 @@ impl BrowseScreen {
         self.opened = None;
         self.places.clear();
         self.browse.enter_list(title, command.clone());
-        self.new_level(Place::TOP);
+        self.new_level(Place::top());
         self.show(ui);
     }
 
@@ -557,10 +561,10 @@ impl BrowseScreen {
         }
         if self.browse.depth() != depth {
             self.places.push(Place {
-                above: self.host.above(ui),
+                at: self.host.place(ui),
                 visible: self.visible,
             });
-            self.new_level(Place::TOP);
+            self.new_level(Place::top());
         }
         self.pump(ui);
         self.show(ui);
@@ -579,9 +583,9 @@ impl BrowseScreen {
         let places = self.browse.depth() - under;
         self.places.truncate(places);
         if self.places.len() < places {
-            self.places.push(Place::TOP);
+            self.places.push(Place::top());
         }
-        self.new_level(Place::TOP);
+        self.new_level(Place::top());
         self.pump(ui);
         self.show(ui);
         true
@@ -608,7 +612,7 @@ impl BrowseScreen {
         let hint = self.hint(field.name);
         let typed = (field.words.clone(), hint, field.min_len);
         // The page is drawn anew when the keyboard leaves.
-        self.start = self.host.above(ui);
+        self.start = self.host.place(ui);
         Some(typed)
     }
 
@@ -619,7 +623,7 @@ impl BrowseScreen {
     pub(crate) fn back(&mut self, ui: &AppWindow) {
         if self.browse.back() {
             self.failed = None;
-            let place = self.places.pop().unwrap_or(Place::TOP);
+            let place = self.places.pop().unwrap_or_else(Place::top);
             self.new_level(place);
             self.pump(ui);
             self.show(ui);
@@ -641,7 +645,8 @@ impl BrowseScreen {
     pub(crate) fn scrolled(&mut self, ui: &AppWindow, first: i32, count: i32) {
         let first = u32::try_from(first).unwrap_or(0);
         let count = u32::try_from(count).unwrap_or(0);
-        if (first, count) == self.visible {
+        // A window of another size may show the same rows, with covers of another side.
+        if (first, count) == self.visible && self.sides == self.sides_in(ui) {
             return;
         }
         self.visible = (first, count);
@@ -659,7 +664,7 @@ impl BrowseScreen {
 
     fn new_level(&mut self, place: Place) {
         self.level = self.level.wrapping_add(1);
-        self.start = place.above;
+        self.start = place.at;
         self.visible = place.visible;
         self.covers.clear();
         self.waiting = None;
@@ -872,7 +877,7 @@ impl BrowseScreen {
             banner_sub: banner_sub.into(),
             total: b.total().min(MAX_ROWS) as i32,
             level: self.level,
-            start: self.start,
+            start: self.start.clone(),
         };
         let home: Vec<BrowseHome> = b
             .home()
@@ -941,6 +946,22 @@ impl BrowseScreen {
         }
     }
 
+    fn sides_in(&self, ui: &AppWindow) -> (u32, u32) {
+        let theme = ui.global::<Theme>();
+        let px = |l: f32| l.round().max(1.0) as u32;
+        let row = if self.browse.style() == Style::Grid {
+            theme.get_br_cell()
+        } else {
+            theme.get_br_cover()
+        };
+        let head = if ui.get_wide() {
+            theme.get_oh_wide_cover()
+        } else {
+            theme.get_oh_cover()
+        };
+        (px(row), px(head))
+    }
+
     /// The window holds a screen of rows on each side of those in view, so a fling draws
     /// rows already set; covers are asked for the rows in view only. Its length depends on
     /// the count in view and the total only: a new length rebuilds every row, and a finger
@@ -956,20 +977,14 @@ impl BrowseScreen {
         let (vis_first, vis_count) = self.visible;
         let (first, len) = rows_around(self.visible, total);
         let end = first + len;
-        let grid = b.style() == Style::Grid;
-        let theme = ui.global::<Theme>();
-        let px = |l: f32| l.round().max(1.0) as u32;
-        let side = px(if grid {
-            theme.get_br_cell()
-        } else {
-            theme.get_br_cover()
-        });
+        self.sides = self.sides_in(ui);
+        let (side, head_side) = self.sides;
         let in_view = vis_first..vis_first.saturating_add(vis_count).min(total);
         let covers: Vec<CoverRef> = in_view
             .filter_map(|i| b.row(i).and_then(|r| r.cover.cloned()))
             .collect();
         let head = self.top().and_then(|t| t.opened.cover.clone());
-        let head = head.map(|c| (c, px(theme.get_oh_cover())));
+        let head = head.map(|c| (c, head_side));
         self.covers.want_under(head, covers, side);
         let window: Vec<CoverRef> = (first..end)
             .filter_map(|i| self.browse.row(i).and_then(|r| r.cover.cloned()))
@@ -1026,7 +1041,8 @@ impl BrowseScreen {
             } = top.opened;
             let image = self.covers.head();
             ListHead {
-                shown: true,
+                shown: !top.unread,
+                unread: top.unread,
                 kind: self
                     .label(match kind {
                         OpenedKind::Album => Label::Album,

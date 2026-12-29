@@ -122,7 +122,7 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     (
         "pressed-grid-cell",
         "browse-albums-grid",
-        held(126.0, 207.0),
+        held_wide((126.0, 207.0), (384.0, 207.0)),
     ),
     (
         "pressed-dots",
@@ -249,11 +249,15 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-mode", "playback-sheet", held(360.0, 528.0)),
     ("pressed-queue-mode", "queue", held(188.0, 144.0)),
     ("pressed-queue-mode-on", "queue-modes", held(188.0, 144.0)),
-    ("pressed-play-all", "opened-album", held(300.0, 316.0)),
+    (
+        "pressed-play-all",
+        "opened-album",
+        held_wide((300.0, 316.0), (600.0, 146.0)),
+    ),
     (
         "pressed-list-key",
         "opened-album",
-        held_wide((562.0, 316.0), (562.0, 316.0)),
+        held_wide((562.0, 316.0), (-180.0, 146.0)),
     ),
 ];
 

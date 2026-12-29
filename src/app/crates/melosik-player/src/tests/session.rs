@@ -3,13 +3,14 @@ use std::mem::discriminant;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
 use melosik_core::{Gain, Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, Transition};
 use melosik_slimproto::{Audg, ClientMessage, ServerMessage, Strm, StrmCommand};
 
 use crate::session::FORMATS;
-use crate::{Action, Dsco, EngineStatus, PlayerInfo, Session, StreamEvent};
+use crate::{Action, Dsco, EngineStatus, KnobGain, PlayerInfo, Session, StreamEvent, lms_gain};
 
 const LMS: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 2);
 
@@ -309,6 +310,7 @@ fn volume_follows_audg_and_unity_when_not_adjusted() {
             adjust,
             preamp: 255,
             gain: [0x100, 0x200],
+            sequence: None,
         })
     };
     let want = Gain {
@@ -323,6 +325,32 @@ fn volume_follows_audg_and_unity_when_not_adjusted() {
         s.on_server(audg(false), now),
         [Action::Player(PlayerCommand::Volume(Gain::UNITY))]
     );
+}
+
+#[test]
+fn a_late_answer_to_the_knob_is_not_played() {
+    let (tx, _rx) = sync_channel(4);
+    let gain = KnobGain::new(tx);
+    let (s, _, now) = session();
+    let mut s = s.with_gain(gain.clone());
+    let audg = |level, sequence| {
+        ServerMessage::Audg(Audg {
+            old_gain: [0; 2],
+            adjust: true,
+            preamp: 255,
+            gain: [lms_gain(level); 2],
+            sequence: Some(sequence),
+        })
+    };
+    assert_eq!(s.on_server(audg(40, 0), now).len(), 1);
+    gain.told(Some(40));
+    assert!(gain.hear(42));
+    assert_eq!(gain.sending(42), Some(1));
+    assert!(gain.hear(44));
+    assert_eq!(s.on_server(audg(42, 1), now), []);
+    s.leave();
+    assert!(!gain.proven(), "nothing is known of another server");
+    assert_eq!(s.on_server(audg(42, 1), now).len(), 1);
 }
 
 #[test]

@@ -14,7 +14,7 @@ use melosik_core::{NextSearch, PlayerEvent, PlayerIdentity, ServerTarget};
 use melosik_net::{PlayerLink, SlimprotoConfig, run_slimproto};
 use melosik_player::{
     Engine, EngineCommand, EngineConfig, EngineStatus, EqConfig, EqFilter, EqKind, EqLimiter,
-    PlayerInfo, Session,
+    KnobGain, PlayerInfo, Session,
 };
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -216,6 +216,8 @@ pub struct IoLinks {
     pub beats: Arc<AtomicU64>,
     /// Address of the server the player joined.
     pub server: watch::Receiver<Option<Ipv4Addr>>,
+    /// Where the knob is heard ahead of the server.
+    pub gain: KnobGain,
     /// Follows a rename, from LMS or from the screen.
     pub player_name: watch::Receiver<String>,
     /// Renames the player, connected or not.
@@ -247,7 +249,9 @@ pub fn spawn_io(
         name: identity.name.clone(),
         max_rate: output::max_rate(&config.audio),
     };
-    let session = Session::new(info, engine.status.clone(), milestones.started());
+    let gain = KnobGain::new(engine.commands.clone());
+    let session =
+        Session::new(info, engine.status.clone(), milestones.started()).with_gain(gain.clone());
     let (name, names) = watch::channel(identity.name.clone());
     let (rename, asked) = watch::channel(identity.name.clone());
     let (connected, mut is_connected) = watch::channel(None);
@@ -288,6 +292,7 @@ pub fn spawn_io(
     IoLinks {
         beats,
         server,
+        gain,
         player_name,
         rename,
         name_lost,

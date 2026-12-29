@@ -117,6 +117,7 @@ pub struct Screen<C, P> {
     pub alarm: TellAlarm,
     pub standby: Standby,
     pub kept: KeptPause,
+    pub knob: Knob,
 }
 
 /// The screens' requests, and the one being performed: whoever drops the session answers it.
@@ -400,6 +401,7 @@ impl<C: Covers, P: Fn(UiUpdate)> Screen<C, P> {
             thumbs.forget();
         }
         self.kept.forget();
+        self.knob.forget();
     }
 }
 
@@ -426,6 +428,7 @@ where
         waveforms,
         standby,
         kept,
+        knob,
     } = screen;
     let waveforms = waveforms.as_ref();
     let mut read = pin!(Fuse::terminated());
@@ -446,6 +449,7 @@ where
     // The last session may have ended with a command in flight.
     standby.left();
     kept.left();
+    knob.lost();
     let mut serving = pin!(
         join(
             async {
@@ -474,7 +478,6 @@ where
     // The cover of the next track, None when it is the one shown.
     let mut next: Option<CoverRef> = None;
     let mut resizes = covers.resizes();
-    let mut knob = Knob::default();
     // What LMS last told, and when: the screen may show it paused before LMS says so.
     let mut heard: Option<(NowPlaying, Instant)> = None;
     let mut shown_paused = kept.is_kept();
@@ -492,6 +495,9 @@ where
                     post(UiUpdate::Connection(now.connection.clone()));
                     reread = connected(&now.connection) && !connected(&last.connection);
                     if reread {
+                        // What was turned without LMS waits for the volume it tells first.
+                        knob.rest();
+                        hold.set(Fuse::terminated());
                         standby.power.lost();
                     }
                     if !connected(&now.connection) {
@@ -531,9 +537,9 @@ where
                     // the knob dead for as long as LMS keeps pushing. The event that
                     // overtook it may hold a newer volume, so one more read follows.
                     if knob.doubted() {
-                        if let Some(volume) = np.volume {
+                        if np.volume.is_some() {
                             knob.confirmed();
-                            if let Some(level) = knob.told(volume) {
+                            if let Some(level) = knob.told_by(&np) {
                                 post(UiUpdate::Volume(level));
                             }
                         }
@@ -605,6 +611,7 @@ where
             _ = &mut serving => None,
             Some(notches) = turns.recv() => {
                 let of = alarm.knob();
+                knob.belongs(of);
                 let rings = of == KnobOf::ServerRing;
                 let level = match of {
                     KnobOf::Music => knob.turn(notches),
@@ -616,6 +623,7 @@ where
                     alarm.turns.add(notches.saturating_mul(KNOB_STEP));
                 }
                 if let Some(level) = level {
+                    knob.hear(Instant::now());
                     // Under it, the notch moved nothing. Told before the server takes it: the
                     // sound of the next ring may not be the server's.
                     if rings && level >= MIN_RING_VOLUME {
@@ -632,7 +640,13 @@ where
             result = &mut volume => {
                 match result {
                     // A status asked before the change may carry the volume from before.
-                    Ok(_) => reread = !read.is_terminated(),
+                    Ok(()) => {
+                        knob.answered();
+                        reread = !read.is_terminated();
+                    }
+                    // Sent again once the hold is over: at once, a server that refuses would
+                    // be asked in a loop.
+                    Err(e) if knob.is_kept() => tracing::warn!("lms: volume: {e}, kept"),
                     Err(e) => {
                         tracing::warn!("lms: volume: {e}");
                         knob.failed();
@@ -651,7 +665,11 @@ where
                     knob.failed();
                 }
                 // LMS pushes no status for a volume set back to what it last pushed.
-                reread = true;
+                reread = connected(&last.connection);
+                None
+            }
+            () = knob.expiry() => {
+                knob.expired();
                 None
             }
             () = standby.changed() => None,
@@ -833,10 +851,16 @@ where
             again.set(Fuse::terminated());
             read.set(now_playing(&rpc, latest.begin()).fuse());
         }
+        knob.belongs(alarm.knob());
         if volume.is_terminated()
+            && connected(&last.connection)
             && let Some(level) = knob.to_send()
         {
-            volume.set(set_volume(&rpc, level).fuse());
+            let sequence = knob.sequence_of(level);
+            volume.set(set_volume(&rpc, level, sequence).fuse());
+            if hold.is_terminated() {
+                hold.set(tokio::time::sleep(KNOB_HOLD).fuse());
+            }
         }
         if let Some(np) = &fresh
             && connected(&last.connection)
@@ -898,7 +922,6 @@ where
         latest.cancel();
         again.set(Fuse::terminated());
         retries.success();
-        let level = np.volume;
         let want = np.track.as_ref().and_then(|t| t.cover.clone());
         let after = np.next_cover.clone().filter(|c| want.as_ref() != Some(c));
         composed(&mut np);
@@ -909,22 +932,22 @@ where
             kept.is_kept(),
             Duration::ZERO,
         )));
-        heard = Some((np, Instant::now()));
         if connected(&last.connection) {
-            if let Some(level) = level {
+            if np.volume.is_some() {
                 if answered {
                     knob.confirmed();
                 }
-                if let Some(level) = knob.told(level) {
+                if let Some(level) = knob.told_by(&np) {
                     post(UiUpdate::Volume(level));
                 }
             } else {
                 // The player has no volume setting, or no longer has one.
-                knob.lost();
+                knob.forget();
                 volume.set(Fuse::terminated());
                 hold.set(Fuse::terminated());
             }
         }
+        heard = Some((np, Instant::now()));
         // A doubt must end: a read is in flight, or one is asked.
         if (knob.doubted() || kept.is_doubted()) && read.is_terminated() {
             read.set(now_playing(&rpc, latest.begin()).fuse());
@@ -1256,8 +1279,12 @@ async fn run<T: Transport>(
     )
 }
 
-async fn set_volume<T: Transport>(rpc: &Client<T>, level: u8) -> Result<LmsReply, RpcError> {
-    rpc.perform(&LmsAction::SetVolume(level)).await
+async fn set_volume<T: Transport>(
+    rpc: &Client<T>,
+    level: u8,
+    sequence: Option<u32>,
+) -> Result<(), RpcError> {
+    rpc.set_volume(level, sequence).await
 }
 
 #[cfg(test)]

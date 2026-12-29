@@ -361,6 +361,7 @@ fn commanded(
         alarm: crate::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     (screen, posted, (turns_tx, commands_tx))
 }
@@ -2090,6 +2091,7 @@ async fn the_alarm_has_what_lms_took_before_the_screen_is_answered() {
             alarm,
             standby: Standby::default(),
             kept: KeptPause::default(),
+            knob: Knob::default(),
         };
         let (state_tx, state) = watch::channel(LmsState::default());
         let rpc = Client::new(Lms::open(), MAC);

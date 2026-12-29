@@ -292,6 +292,13 @@ impl<T: Transport> Client<T> {
         self.player_request(strings(&["stop"])).await.map(|_| ())
     }
 
+    /// LMS gives `sequence` back with the gain it sends to the player.
+    pub async fn set_volume(&self, level: u8, sequence: Option<u32>) -> Result<(), RpcError> {
+        let mut args = action_args(&LmsAction::SetVolume(level))?;
+        args.extend(sequence.map(|n| format!("seq_no:{n}")));
+        self.player_request(args).await.map(|_| ())
+    }
+
     /// Off, LMS pauses what plays; on, it may play it again.
     pub async fn power(&self, on: bool) -> Result<(), RpcError> {
         let on = if on { "1" } else { "0" };

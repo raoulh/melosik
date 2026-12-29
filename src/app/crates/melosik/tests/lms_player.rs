@@ -14,6 +14,7 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use melosik::alarm::{AlarmHandle, AlarmLink, TellAlarm, server_news, spawn};
 use melosik::kept_pause::KeptPause;
+use melosik::knob::Knob;
 use melosik::power::Standby;
 use melosik_alarm::AlarmInput;
 use melosik_core::{
@@ -3152,6 +3153,7 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3267,6 +3269,7 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3369,6 +3372,7 @@ async fn a_pause_asked_while_the_track_loads_holds_when_it_starts() {
         alarm: server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3488,6 +3492,7 @@ async fn a_player_at_rest_turns_itself_off_and_a_touch_turns_it_on_without_music
         alarm: server_news().0,
         standby,
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3690,6 +3695,7 @@ async fn a_row_removed_after_a_shuffle_is_the_track_shown_on_it() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3841,6 +3847,7 @@ async fn a_rename_reaches_lms_at_once_or_when_it_comes_back() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3955,6 +3962,7 @@ async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -4044,6 +4052,7 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -4184,6 +4193,7 @@ async fn a_library_track_gives_its_levels_while_it_plays_without_an_underrun() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -5124,6 +5134,7 @@ async fn a_player_that_found_no_server_joins_the_one_chosen_on_the_screen() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;

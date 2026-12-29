@@ -87,6 +87,10 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
             .unwrap_or(false),
         rings: result.get("alarm_state").and_then(Value::as_str) == Some(RINGING),
         volume,
+        muted: result
+            .get("mixer volume")
+            .and_then(as_f64)
+            .is_some_and(|v| v < 0.0),
         elapsed: seconds(result.get("time")).unwrap_or_default(),
         index,
         tracks: field_u32(result, "playlist_tracks").unwrap_or(0),
@@ -502,6 +506,7 @@ mod tests {
         .unwrap();
         assert_eq!(np.mode, PlayMode::Pause);
         assert_eq!(np.volume, Some(0), "muted");
+        assert!(np.muted);
         assert_eq!(np.playlist_timestamp, None);
         assert_eq!(np.elapsed, Duration::from_millis(12500));
         let t = np.track.unwrap();

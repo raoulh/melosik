@@ -88,17 +88,59 @@ export component TextProbe inherits Rectangle {
     visible: false;
     public function measure(text: string) -> length {
         // The preferred width leaves out the spaces at the end.
+        if Theme.strip {
+            strip-probe.text = text + "|";
+            return strip-probe.preferred-width - strip-end.preferred-width;
+        }
         probe.text = text + "|";
         return probe.preferred-width - end.preferred-width;
     }
     end := Text {
         text: "|";
-        font-size: Theme.strip ? Theme.fs-title : Theme.fs-body;
+        font-size: Theme.fs-body;
         font-weight: 300;
     }
     probe := Text {
-        font-size: Theme.strip ? Theme.fs-title : Theme.fs-body;
+        font-size: Theme.fs-body;
         font-weight: 300;
+    }
+    strip-end := Text {
+        text: "|";
+        font-size: Theme.fs-title;
+        font-weight: 300;
+    }
+    strip-probe := Text {
+        font-size: Theme.fs-title;
+        font-weight: 300;
+    }
+}
+
+// A line of the field, in the size that the probe measures.
+component FieldText inherits Rectangle {
+    in property <string> text;
+    // A typed line is never elided: the spaces at its end can go past the field.
+    in property <TextOverflow> overflow: clip;
+    if !Theme.strip: Text {
+        x: 0;
+        width: root.overflow == TextOverflow.clip ? self.preferred-width : root.width;
+        height: root.height;
+        text: root.text;
+        color: Theme.fg;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        vertical-alignment: center;
+        overflow: root.overflow;
+    }
+    if Theme.strip: Text {
+        x: 0;
+        width: root.width;
+        height: root.height;
+        text: root.text;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 300;
+        vertical-alignment: center;
+        overflow: root.overflow;
     }
 }
 
@@ -154,8 +196,8 @@ component KeyView inherits Rectangle {
         : root.key.place == KeyPlace.delete ? Theme.kb-sign-del-x
         : root.key.place == KeyPlace.send ? (root.pad ? Theme.kb-pad-send-x : Theme.kb-send-x)
         : Theme.kb-x;
-    y: Theme.strip ? (root.in-header ? 0px
-            : Theme.kb-strip-y + root.key.strip-row * Theme.kb-strip-step)
+    y: Theme.strip ? (!root.in-header
+            ? Theme.kb-strip-y + root.key.strip-row * Theme.kb-strip-step : 0)
         : root.wide ? root.rows-y + root.key.wide-row * root.rows-step
         : root.key.place == KeyPlace.grid ? Theme.kb-top + root.key.row * root.cell-h
         : root.key.place == KeyPlace.send && root.pad ? Theme.kb-pad-send-y
@@ -219,13 +261,24 @@ component KeyView inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    // The fonts of the two above have no other size: on a strip every key is drawn here.
-    if root.key.icon == KeyIcon.none && (Theme.strip ? !root.popped
-        : root.key.tone != KeyTone.plain || root.key.place != KeyPlace.grid): Text {
+    if !Theme.strip && root.key.icon == KeyIcon.none
+        && (root.key.tone != KeyTone.plain || root.key.place != KeyPlace.grid): Text {
         width: root.width;
         text: root.key.label;
         color: root.white ? Theme.base : Theme.fg;
-        font-size: Theme.strip ? Theme.fs-title : Theme.fs-artist;
+        font-size: Theme.fs-artist;
+        font-weight: root.key.tone == KeyTone.main ? 600 : 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    // The fonts of the letters and digits above have no other size.
+    if Theme.strip && root.key.icon == KeyIcon.none && !root.popped: Text {
+        width: root.width;
+        height: root.height;
+        text: root.key.label;
+        color: root.white ? Theme.base : Theme.fg;
+        font-size: Theme.fs-title;
         font-weight: root.key.tone == KeyTone.main ? 600 : 300;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -307,7 +360,8 @@ export component KeyboardPage inherits Rectangle {
     property <bool> wide: !root.strip && root.width > root.height;
     property <length> pad: KeyboardPlace.field-pad;
     property <length> line-h: root.strip ? Theme.kb-strip-line-h : Theme.lh-body;
-    property <length> field-fs: root.strip ? Theme.fs-title : Theme.fs-body;
+    // Taller than from one line to the next: a text is cut at its box, its descenders with it.
+    property <length> text-h: root.strip ? Theme.kb-strip-text-h : Theme.lh-body;
     property <length> half: root.strip
         ? (root.width - Theme.kb-strip-spare) / max(1, root.data.half-cols)
         : (root.width - 2 * Theme.kb-abc-gap) / max(1, root.data.half-cols);
@@ -355,38 +409,29 @@ export component KeyboardPage inherits Rectangle {
         border-radius: Theme.strip ? Theme.radius : Theme.kb-radius;
         background: Theme.kb-field;
         clip: true;
-        property <length> line-y: root.field.lines > 1 ? self.height / 2 - root.line-h
+        property <length> line-y: root.field.lines > 1
+            ? self.height / 2 - root.line-h - (root.strip ? Theme.kb-strip-lines-up : 0)
             : (self.height - root.line-h) / 2;
-        Text {
+        FieldText {
             x: root.pad;
-            y: box.line-y;
-            height: root.line-h;
+            width: parent.width - self.x;
+            y: box.line-y - (root.text-h - root.line-h) / 2;
+            height: root.text-h;
             text: root.field.first;
-            color: Theme.fg;
-            font-size: root.field-fs;
-            font-weight: 300;
-            vertical-alignment: center;
         }
-        Text {
+        FieldText {
             x: root.pad;
-            y: box.line-y + root.line-h;
-            height: root.line-h;
+            width: parent.width - self.x;
+            y: box.line-y + root.line-h - (root.text-h - root.line-h) / 2;
+            height: root.text-h;
             text: root.field.second;
-            color: Theme.fg;
-            font-size: root.field-fs;
-            font-weight: 300;
-            vertical-alignment: center;
         }
-        if root.field.first == "": Text {
+        if root.field.first == "": FieldText {
             x: 2 * root.pad;
             width: box.width - 3 * root.pad;
             height: box.height;
             text: root.data.placeholder;
-            color: Theme.fg;
             opacity: Theme.kb-hint;
-            font-size: root.field-fs;
-            font-weight: 300;
-            vertical-alignment: center;
             overflow: elide;
         }
         Rectangle {
@@ -406,7 +451,7 @@ export component KeyboardPage inherits Rectangle {
             error := Text {
                 text: root.field.error;
                 color: Theme.kb-error;
-                font-size: root.field-fs;
+                font-size: Theme.fs-body;
                 font-weight: 300;
             }
         }

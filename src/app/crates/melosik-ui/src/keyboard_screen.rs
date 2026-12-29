@@ -19,9 +19,9 @@ use crate::{
 };
 
 thread_local! {
-    /// The widths of single characters at one scale and in one form: measuring them all again at each key is
-    /// felt while typing a long password. Nothing longer goes in, and it is emptied with the
-    /// page: a password must not outlive it.
+    /// The widths of single characters at one scale and in one form: measuring them all again at
+    /// each key is felt while typing a long password. Nothing longer goes in, and it is emptied
+    /// with the page: a password must not outlive it.
     static WIDTHS: RefCell<((f32, bool), HashMap<String, f32>)> = RefCell::default();
 }
 

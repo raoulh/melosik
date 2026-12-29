@@ -655,10 +655,9 @@ fn an_alarm_sound_turned_during_its_rise_ends_it_at_the_new_volume() {
         r
     };
     for (to, over) in [
-        // Louder or not than its end, the rise takes the time it had left. Its steps are rounded
-        // up to whole units: untouched, this one ends after 3641 samples.
-        (Gain::UNITY, 3500..=3641),
-        (LOUDER, 3500..=3641),
+        // Louder or not than its end, the rise takes the time it had left.
+        (Gain::UNITY, 3990..=4000),
+        (LOUDER, 3990..=4000),
         // Already louder than that: heard now.
         (
             Gain {
@@ -681,6 +680,111 @@ fn an_alarm_sound_turned_during_its_rise_ends_it_at_the_new_volume() {
                 .windows(2)
                 .all(|w| w[0] == w[1] || (w[1] > w[0]) == up)
         );
+    }
+}
+
+const RISE: Duration = Duration::from_secs(20);
+/// How long before its end, as a part of a second, a rise must still be under it.
+const EARLY: usize = 100;
+
+/// The same gain on both sides.
+fn both(g: u32) -> Gain {
+    Gain { left: g, right: g }
+}
+
+/// An alarm sound that rises to `to` for 20 s.
+fn long_rise(rate: u32, to: Gain) -> Rig {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.cmd(PlayerCommand::PlayLocal(sound(
+        rate,
+        1,
+        vec![LEVEL; 1000],
+        to,
+        RISE,
+    )));
+    r
+}
+
+fn play_to(r: &mut Rig, frames: usize) {
+    while r.out.with(|o| o.samples.len()) < frames {
+        r.engine.step();
+    }
+}
+
+#[test]
+fn an_alarm_sound_rises_for_its_whole_length_at_any_volume_and_rate() {
+    // The gains of the volumes 10, 50 and 100.
+    for g in [369, 3685, 0x1_0000] {
+        for rate in [8000, 44_100, 96_000] {
+            let mut r = long_rise(rate, both(g));
+            let end = rate as usize * 20;
+            play_to(&mut r, end + 1);
+            let s = r.out.samples();
+            let top = at_gain(both(g));
+            let reached = s.iter().position(|&v| v == top).unwrap();
+            let case = format!("gain {g} at {rate} Hz: reached after {reached} of {end}");
+            assert!(s[end - rate as usize / EARLY] < top, "{case}");
+            assert!(s[end..].iter().all(|&v| v == top), "{case}");
+            assert!(s.windows(2).all(|w| w[1] >= w[0]), "{case}: went back");
+            let half = s[end / 2];
+            assert!((half - top / 2).abs() <= top / 100, "{case}: {half} midway");
+        }
+    }
+}
+
+#[test]
+fn an_alarm_sound_turned_in_the_middle_of_a_long_rise_keeps_its_end() {
+    let second = 44_100;
+    let mut r = long_rise(44_100, both(3685));
+    // Up twice, then down to a volume still above the one reached.
+    for (at, to) in [(8, 4914), (9, 6554), (10, 3685)] {
+        play_to(&mut r, at * second);
+        r.cmd(PlayerCommand::LocalVolume(both(to)));
+    }
+    play_to(&mut r, 21 * second);
+    let s = r.out.samples();
+    let (top, end) = (at_gain(both(3685)), 20 * second);
+    assert!(s[end - second / EARLY] < top);
+    assert!(s[end..].iter().all(|&v| v == top));
+    assert!(s.windows(2).all(|w| w[1] >= w[0]), "went back");
+    assert!(largest_step(&s, 1) <= LEVEL >> 16, "a step is heard");
+
+    // Down under the volume reached: heard within 20 ms, and the rise is over.
+    let mut r = long_rise(44_100, both(3685));
+    play_to(&mut r, 10 * second);
+    let at = r.out.with(|o| o.samples.len());
+    r.cmd(PlayerCommand::LocalVolume(both(1000)));
+    play_to(&mut r, 11 * second);
+    let s = r.out.samples();
+    let low = at_gain(both(1000));
+    assert!(s[at - 1] > low);
+    assert!(s[at + second / 50..].iter().all(|&v| v == low));
+}
+
+#[test]
+fn the_built_in_sound_played_in_place_of_a_refused_one_rises_for_the_same_time() {
+    let peak = |s: &[i32]| s.iter().map(|v| i64::from(*v).abs()).max().unwrap();
+    for refused in [8000, 96_000] {
+        let mut out = MemoryOutput::new();
+        out.rates = vec![44_100];
+        let mut r = rig(EngineConfig::default(), out);
+        r.cmd(PlayerCommand::PlayLocal(sound(
+            refused,
+            1,
+            vec![LEVEL; 1000],
+            Gain::UNITY,
+            RISE,
+        )));
+        let second = 44_100 * 2;
+        play_to(&mut r, 21 * second);
+        let s = r.out.samples();
+        let whole = &s[20 * second..21 * second];
+        let half = peak(&s[10 * second..11 * second]) * 100 / peak(whole);
+        assert!((50..=53).contains(&half), "from {refused} Hz: {half} %");
+        let last = peak(&s[19 * second..20 * second]) * 100 / peak(whole);
+        assert!((95..=98).contains(&last), "from {refused} Hz: {last} %");
+        let full = crate::beeps(stereo(44_100));
+        assert!(*whole == full[..], "from {refused} Hz: not at its end");
     }
 }
 

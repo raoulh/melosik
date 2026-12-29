@@ -7,6 +7,8 @@
 # converts every track to it, so the capture format never depends on the source.
 # squeezelite never flushes stdout: without stdbuf, stdio would hold a 4 KiB block on top of
 # the pipe and the lead the stamps account for would be unknown.
+# squeezelite's log goes to <capture minus .pcm>.log: its exchanges with LMS and the events of its
+# stream, decoder and output, nothing per audio block, which would disturb the pacing.
 set -eu
 mac=$1
 name=$2
@@ -22,7 +24,11 @@ while [ $# -gt 0 ]; do
     esac
     shift 2
 done
+log=${capture%.pcm}.log
+# squeezelite appends: the log of an earlier player with this MAC would stay in front.
+: >"$log"
 # The pacer is PID 1 and ignores SIGTERM: `docker stop` would wait its full timeout, so the
 # bench removes players with `docker rm -f`.
 exec pacer "${rate:-44100}" "$((2 * bits / 8))" "$capture" "${capture%.pcm}.rec" \
-    stdbuf -o0 squeezelite -s lms -m "$mac" -n "$name" -o - -a "$bits" -r "${rate:-44100}" -u hX
+    stdbuf -o0 squeezelite -s lms -m "$mac" -n "$name" -o - -a "$bits" -r "${rate:-44100}" -u hX \
+    -d slimproto=debug -d stream=info -d decode=info -d output=info -f "$log"

@@ -474,7 +474,8 @@ LMS is not told that the output of the player is missing: SlimProto has no messa
 `Slim/Player/StreamingController.pm`, LMS 9.1.2), hence a queue run through in silence.
 
 - The player holds the track and goes on with `STMt`, the elapsed time still. A track that never
-  started has no `STMs`: LMS stays in its buffering state on it, for as long as it takes.
+  started has no `STMs`: LMS stays in its buffering state on it, for as long as it takes, unless the
+  player received it in full: LMS then says that it plays, at 0 s (`EndOfStream` in BUFFERING).
 - After 10 s the app sends `pause 1`, then `stop` when `mode` still says `play`. In its buffering
   state LMS ignores the pause and takes the stop.
 - Not in a sync group, where a pause stops every room. `status` has `sync_master` only for a
@@ -562,6 +563,34 @@ of late steps could jump by up to 100 points.
 Limits: a request already received by LMS, or by its kernel, may still be applied late. It is
 one value the banner showed, never a sum. A volume set by another controller less than about
 1.3 s before the first notch is not known yet: that notch counts from the value before.
+
+### A pause while the track loads
+
+LMS 9.1.2 answers a `pause` without error and ignores it until the first sound, or until the
+player has received the whole track, although it already says `mode: play` (`_NoOp` in BUFFERING and
+WAITING_TO_SYNC, `Slim/Player/StreamingController.pm`).
+Its `status` tells that wait with `waitingToPlay: 1` (`Slim/Control/Queries.pm`), in a sync group too.
+
+- `melosik/src/kept_pause.rs` keeps the pause, shows it as taken, and sends it again at the first
+  status without `waitingToPlay`: the music may be heard for an instant.
+- A second `pause` could resume a player that took the first one: it leaves only after a status read
+  since the answer says that LMS still plays.
+- Play only forgets it, as LMS would start the track again. It is also forgotten when something else
+  that may play is asked, when LMS stops, pauses or changes track, when an alarm rings or the server
+  changes, and after 30 s.
+- No pause leaves while the alarm rings here, not even one asked just before that has not left yet: the
+  command would end the server's alarm. It is dropped and answered as done. An LMS alarm that does not
+  ring here can be paused.
+
+A status shows neither the same track started again by another controller, nor why LMS moved on: a
+track skipped because it failed forgets the pause as a Next does. The pause of
+[a missing sound output](audio.md#a-sound-output-that-goes-away) does not wait: it stops a track that
+has not started.
+
+One gap is left with an alarm: when LMS starts it between the status that says the track plays and
+the arrival of the pause, the app cannot know, and that pause ends the alarm. The gap lasts one round
+trip to the server. It is the same for the first pause of music that already plays, not only for a
+kept pause.
 
 ### Power
 

@@ -22,6 +22,7 @@ use super::*;
 use crate::alarm::CopyOwner;
 use crate::waveforms::{Timing, WaveformThread};
 
+mod kept_pause;
 mod standby;
 
 const MAC: Mac = Mac([0, 4, 32, 1, 2, 3]);
@@ -53,6 +54,8 @@ struct Lms {
     no_switch: Rc<Cell<bool>>,
     /// The URL LMS has for its alarm.
     alarm_url: Rc<RefCell<Option<String>>>,
+    /// Answers a pause and goes on playing.
+    deaf: Rc<Cell<bool>>,
 }
 
 impl Default for Lms {
@@ -70,6 +73,7 @@ impl Default for Lms {
             late: Rc::default(),
             no_switch: Rc::default(),
             alarm_url: Rc::default(),
+            deaf: Rc::default(),
         }
     }
 }
@@ -112,6 +116,15 @@ impl Lms {
             };
         }
         status
+    }
+
+    /// As LMS does it: without effect on a track that loads.
+    fn pause(&self) {
+        let mut status = self.status.borrow_mut();
+        let loads = status["waitingToPlay"] == 1;
+        if status["mode"] == "play" && !loads && !self.deaf.get() {
+            status["mode"] = "pause".into();
+        }
     }
 
     fn refuse(&self, verb: Option<&'static str>) {
@@ -171,6 +184,10 @@ impl Transport for Lms {
                     json!({"count": 1, "alarms_loop": [alarm]})
                 }
                 "status" => me.answer_status(),
+                "pause" => {
+                    me.pause();
+                    json!({})
+                }
                 "menu" | "radios" => json!({
                     "count": 1,
                     "offset": 0,
@@ -343,6 +360,7 @@ fn commanded(
         waveforms: None,
         alarm: crate::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
     };
     (screen, posted, (turns_tx, commands_tx))
 }
@@ -1131,10 +1149,15 @@ async fn a_notch_of_the_knob_reaches_the_banner_of_the_screen() {
         let bridge = crate::ui::Bridge::new(|| {});
         let ring = crate::ui::RingKnob {
             of: watch::channel(KnobOf::Music).1,
-            alarm: Arc::default(),
+            turns: Arc::default(),
+            alarm: crate::power::Alarm {
+                ringing: watch::channel(None).1,
+                snoozed: watch::channel(None).1,
+            },
         };
-        let turns = j.turns.clone();
-        let mut knob = crate::ui::knob_to(turns, Arc::default(), Arc::default(), bridge, ring);
+        let (turns, to_lms) = (j.turns.clone(), mpsc::channel(1).0);
+        let mut knob =
+            crate::ui::knob_to(turns, to_lms, Arc::default(), Arc::default(), bridge, ring);
         knob(&HalEvent::Knob { delta: 1 });
         settle().await;
         let mut model = Model::new(Lang::En, "");
@@ -1876,10 +1899,11 @@ async fn commands_reach_lms_one_at_a_time_in_the_order_asked() {
             settle().await;
             // The read on connect and the first command only: the others wait their turn.
             assert_eq!(lms.sent.borrow().len(), 2);
-            for expected in 1..=3 {
+            // The status after the pause goes before the next command.
+            for answered in [0, 1, 1, 2] {
                 lms.gate.add_permits(1);
                 settle().await;
-                assert_eq!(answers(&posted).len(), expected - 1);
+                assert_eq!(answers(&posted).len(), answered);
             }
             lms.gate.add_permits(1);
             settle().await;
@@ -1892,9 +1916,10 @@ async fn commands_reach_lms_one_at_a_time_in_the_order_asked() {
         sent,
         [
             vec!["pause", "1"],
+            vec!["status", "-", "2", "tags:aAlKcdju", "alarmData:1"],
             vec!["playlist", "index", "+1"],
             vec!["time", "61.500"],
-            vec!["status", "-", "2", "tags:aAlKcdju"],
+            vec!["status", "-", "2", "tags:aAlKcdju", "alarmData:1"],
         ]
     );
     let done = |seq| (seq, Ok(LmsReply::Done));
@@ -2064,6 +2089,7 @@ async fn the_alarm_has_what_lms_took_before_the_screen_is_answered() {
             waveforms: None,
             alarm,
             standby: Standby::default(),
+            kept: KeptPause::default(),
         };
         let (state_tx, state) = watch::channel(LmsState::default());
         let rpc = Client::new(Lms::open(), MAC);

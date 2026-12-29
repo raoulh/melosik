@@ -910,8 +910,19 @@ impl Screens {
         self
     }
 
-    /// Hands an update to the screens and to the model, an answer only to those who read it.
+    /// Hands an update to the screens and to the model, an answer only to those who read it, a
+    /// press of the knob to the key it stands for.
     pub fn update(&self, ui: &AppWindow, model: &mut Model, update: UiUpdate, at: Duration) {
+        if update == UiUpdate::PlayPause {
+            // Not from here: the key borrows the model.
+            let ui = ui.as_weak();
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.invoke_toggle();
+                }
+            });
+            return;
+        }
         let UiUpdate::Answer(answer) = &update else {
             self.apply(ui, &update);
             model.apply(&update, at);
@@ -1490,6 +1501,7 @@ mod tests {
     mod keyboard;
     mod keyboard_press;
     mod keyboard_slide;
+    mod knob_press;
     mod menu;
     mod network;
     mod night_page;

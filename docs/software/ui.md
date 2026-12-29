@@ -1639,6 +1639,20 @@ by the same step: the page takes the knob with `UiCommand::TakeKnob`, and the co
 notches as `UiUpdate::Knob`. While an alarm rings the knob sets
 [the volume of the ring](alarm.md#volume-of-a-ring), whatever the page beneath.
 
+### Press of the knob
+
+A press is a touch of the play/pause key, on every page, those that take its turns included. It acts
+when the knob goes down, once, however long it is held.
+
+- `knob_to` (`melosik/src/ui.rs`) posts `UiUpdate::PlayPause`, and the model answers it as the key:
+  same request, same banner when it fails. Without a screen, the controller session chooses between
+  play and pause from what LMS last told, by the same function (`LmsAction::toggle`).
+- The press that lights the screen, from the off view or the night Clock, does only that. In standby
+  on a lit screen it plays, with the power on first, as the key does.
+- From the ring of an alarm to its end, snooze included, it only counts as a touch: a hand that looks
+  for the snooze button must neither start the music nor end the alarm. A play pressed just before the
+  ring may still reach LMS during it; a pause is [dropped](lms.md#a-pause-while-the-track-loads).
+
 ### Ringing screen
 
 While the local alarm rings (`UiUpdate::AlarmRinging(Some(ringing))`), the ring screen (D8-A) covers
@@ -1968,8 +1982,8 @@ page is there only when `SettingsView::light` is given.
 - **Knob**: on a device that has one (`SettingsView::knob`), it moves the circled slider by 5 % per
   notch, each notch being kept at once. Touching the other slider circles it. The page takes the
   knob with `UiCommand::TakeKnob`, like [Alarm volume](#alarm-volume), and gives it back when it
-  closes and while the menu, an alarm or the night Clock covers it. The click of the knob has no
-  action: it only counts as a use of the screen.
+  closes and while the menu, an alarm or the night Clock covers it. A
+  [press of the knob](#press-of-the-knob) plays or pauses here too.
 - A level just chosen stays shown until the settings that hold it come back: the slider does not
   jump back in between.
 
@@ -2234,8 +2248,8 @@ power key of the menu and any other controller put it on and off.
   the time.
 - By day as at night, the first touch or notch turns the player on without resuming the music
   ([lms.md](lms.md#power)) and does nothing else: no key acts under the finger, and the volume stays.
-  The day Clock and its level come at once, without waiting for LMS. A burst is one press. The click
-  of the knob counts as such a touch, and has no action of its own.
+  The day Clock and its level come at once, without waiting for LMS. A burst is one press. A
+  [press of the knob](#press-of-the-knob) counts as such a touch.
 - `AmbientView` tells standby (`OffDay`, `OffNight`) from the night Clock (`NightClock`) and from
   the day Clock of a snooze (`DayClock`).
 - During a snooze the player stays off whatever is touched: the power would end the alarm in LMS. The

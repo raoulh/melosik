@@ -481,13 +481,15 @@ fn a_group_without_its_device_wakes_once_per_block() {
 #[test]
 fn a_group_runs_through_its_track_without_the_device() {
     let (mut r, clock, _) = grouped(usize::MAX, 44_100);
-    let ev = run(&mut r, &clock, MS(20), 40);
+    let mut ev = run(&mut r, &clock, MS(20), 40);
     assert_eq!(count(&ev, |e| *e == PlayerEvent::TrackStarted), 1, "{ev:?}");
     // 100 ms of silence came first.
     assert!((650..=760).contains(&elapsed(&r)), "{}", elapsed(&r));
     assert!(r.status.output_held.load(Relaxed));
-    let ev = run(&mut r, &clock, MS(20), 40);
+    ev.extend(run(&mut r, &clock, MS(20), 40));
     assert!(ev.contains(&PlayerEvent::PlaybackEnded), "{ev:?}");
+    // LMS pauses the whole group when one member runs dry.
+    assert!(!ev.contains(&PlayerEvent::StreamStarved), "{ev:?}");
     assert!(r.out.samples().is_empty());
 }
 

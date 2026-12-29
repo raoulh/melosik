@@ -6,8 +6,10 @@ SPEC.md applies as on the square.
 
 ## 1. When it applies and the canvas
 
-- Wide layout: a landscape screen that is not square. One layout serves 1024×600, 800×480 and
-  1280×720. The 1280×400 strip and portrait screens are not covered.
+- Wide layout: a landscape screen from 16:10 to 16:9. One layout serves 1280×720, 1024×600, 800×480
+  and 1280×800. A 3:2 or 4:3 screen keeps the square of SPEC.md, centred: at 4:3 the label of a
+  menu row has 60 units, and the right column of Now playing 288 for the 384 of its keys. The
+  1280×400 strip and portrait screens are not covered.
 - Canvas: height 720 units, width W = 720 × screen width / screen height. 1 unit = screen
   height / 720 pixels.
 
@@ -16,6 +18,7 @@ SPEC.md applies as on the square.
 | 1280×720 | 1280 | 1.000 |
 | 1024×600 | 1229 | 0.833 |
 | 800×480 | 1200 | 0.667 |
+| 1280×800 | 1152 | 1.111 |
 
 - Geometry below is in canvas units, written `(x,y) width×height`. No pixel value in the code.
 - No GPU: nothing translucent moves, nothing zooms, as on the square.
@@ -117,7 +120,8 @@ Let w2=(W−64)/2 and w4=(W−96)/4.
 - Clock tile: time 128px on a 156 line, date 28px, name 40px/600 on a 46 line, centred.
 - Now playing tile: cover 160×160 radius 6 on the left, then a left-aligned column: "Now
   playing" 28px, title 40px on two lines at most, artist 28px. Gap 28, side padding 32. The
-  cover is decoded at 160 units (133 px at 1024×600, 107 px at 800×480).
+  cover is decoded at 160 units (133 px at 1024×600, 107 px at 800×480,
+  178 px at 1280×800).
 - Small tiles, centred column, gap 2, side padding 16: icon 96; name 34px/600 on a 41 line;
   subtitle 28px on a 32 line. Name and subtitle take two lines at most, cut with "…". With two
   lines each (Alarms) the gap goes to 0: the tile has no room for it.
@@ -181,7 +185,7 @@ Header: back, "Album". The left column is fixed; only the track rows scroll.
   artist, the count takes the place of the artist. A count longer than the column goes on on a
   second line.
 - As a grid, the rows are covers of 208 from x=348, y=207, spread over w: four columns at
-  1280×720, three at 1024×600 and 800×480.
+  1280×720, three at 1024×600, 800×480 and 1280×800.
 - The skeletons, the spinner, the empty list and the error are in the right column, in the place
   of the rows. The header keeps "Album", "Playlist" or "Folder": the name never leaves the screen.
 - When the list cannot be read, the left column stays with what is known, and the three keys stay in
@@ -199,7 +203,9 @@ scrolls. Offsets below are from the top of the sheet.
 - Three keys 208×136, radius 20, disc colour, at y=120 and x=24, 256, 488: icon over a 28px
   label, gap 6: "Play", "Play Next", "Add to End".
 - Right half: rows 100 high at x=720, width W−736, y=16+100·i: icon 36 at (24,32), label from
-  x=92, width row−164, centred vertically.
+  x=92, width row−164, centred vertically. The row that asks for the rest of the menu has no
+  chevron: its label is 280 wide at least (row−136 at W=1152), so that its failure holds on two
+  lines there.
 
 Rows: View artist, View album, Save to Favorites, Open folder, Add to playlist, More info.
 Short case: View artist, Save to Favorites, More info.
@@ -265,8 +271,9 @@ Header: back, "Alarm", "OK" (W−120,0) 104×88, 36px/600. Nothing scrolls.
   colour, radius 20, icon 36); value 80px/600 200×88 at y=354; down arrow at y=442. ":" 96px at
   (248,346) 64×104. In 12 h the "AM" or "PM" follows the hour as on the square, both centred in
   the 200 of its column.
-- Right column x=544, width cw=W−24−x: "Days", body dim, at (x,112); seven day pills 88 wide at
-  x+k·(cw−88)/6, y=160; source row (x,296) cw×104 (radio icon, name, chevron); "Alarm volume"
+- Right column x=544, width cw=W−24−x: "Days", body dim, at (x,112); seven day pills of diameter
+  d=min(88, (cw−12)/7) at x+k·(cw−d)/6, centred on y=204 (88 wide, 81 at W=1152, where seven of 88
+  would cover each other); source row (x,296) cw×104 (radio icon, name, chevron); "Alarm volume"
   row (x,416) cw×104, "Default · 35%".
 - The banner of the editor (not saved, server lost) is under the rows, (x,532) cw×78, with the icon
   and the texts of the square. It hides no row, and the low battery banner has its place below it.
@@ -279,7 +286,8 @@ all seven fit (last row ends at 716).
 
 ### Settings
 
-Header: back, "Settings". Two columns of width cw=(W−64)/2 at x=24 and x=40+cw. A group title
+Header: back, "Settings". Two columns of width cw=(W−64)/2 at x=24 and x=40+cw. At 16:10 the left
+one is 566 wide and the right one 522: the French text beside the switch needs it. A group title
 is 28px/600 on 36, at (column+28,y+4) (cw−28)×36; its rows start 44 below y and are cw×88,
 pitch 88, with a chevron. The first group of each column starts at y=96.
 

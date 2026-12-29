@@ -44,7 +44,7 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   by the config, or failing that from the short side relative to 720.
 - **Layouts by shape.** The width/height ratio picks the layout:
   - square: the SPEC one, which every page has;
-  - wide, from 4:3 to 16:9: [below](#wide-layout), one page at a time;
+  - wide, from 16:10 to 16:9: [below](#wide-layout), one page at a time;
   - 1280×400 strip of enclosure B: to be mocked up later by a ui-designer round and a SPEC
     section, before any code;
   - other formats: fall back to the square layout, centered.
@@ -56,14 +56,15 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   at info; a window that fails or panics, or a screen that cannot open, is logged as an error
   and leads to the same headless run. Stop the app with Ctrl+C.
 - **Screenshots in CI** at several sizes (D-18): 720×720 compared with the reference, 480×480
-  and 1080×1080 without overflow, 1280×400 and 800×480 without crashing. 1280×720, 1024×600 and
-  800×480 show the wide form of the pages that have one.
+  and 1080×1080 without overflow, 1280×400 and 800×480 without crashing. 1280×720, 1024×600,
+  800×480 and 1280×800 show the wide form of the pages that have one.
 
 ### Wide layout
 
 Contract: [SPEC-wide.md](../design/ui/SPEC-wide.md). `scale::layout_for` gives `Layout::Wide` when
-width / height is from 1.3 to 1.8, and the app sets `wide` of `AppWindow` at each change of size. It
-is the only thing the window is told: the models do not know it.
+width / height is from 1.59 to 1.8, and the app sets `wide` of `AppWindow` at each change of size. It
+is the only thing the window is told: the models do not know it. A 3:2 or 4:3 screen is too narrow
+for it, and shows the centered square.
 
 - **The unit** is the height over 720, which is the scale of the square of that height: the tokens
   are the same, and only the width grows, to W = 720 × width / height units. A forced scale and a
@@ -104,7 +105,7 @@ wide form. The rows have one component for both forms and take their width from 
 2. in `app.slint`, add the page to `has-wide`, and give its instance `width: root.w-of(Page.<page>)`
    in place of `root.side`. Its place, its slides and its touch area follow.
 
-Then its scenes are rendered at the three wide sizes and its fingers pressed there, with nothing to
+Then its scenes are rendered at the four wide sizes and its fingers pressed there, with nothing to
 add: `Scene::sizes` asks `has-wide`. A finger of `scenes/pressed.rs` whose target is elsewhere in the
 wide form gives its place with `wide_at`. A view that hides a page of the list and has no wide
 form itself needs a plain ground, as Alarm volume over the editor.
@@ -115,11 +116,11 @@ is snoozed by day, the time, the date and the Stop key take the whole width. Whe
 of reach, the Clock shows its square composition centered on the width. At night it is the square's
 too, Stop key of a snooze included.
 
-**Now playing**. The cover at the left, asked at the size at which it is drawn: 592, 493 and 395 px
-on heights of 720, 600 and 480. The column at its right holds the texts, the times with the waveform
-or the plain bar between them, and the keys. Only the column and the waveform grow with W. A drag
-that starts on the bar seeks to where the finger lifts, both ends included, and gives up when it
-lifts above or below the bar, or when the track changes meanwhile; one that starts anywhere else
+**Now playing**. The cover at the left, asked at the size at which it is drawn: 592, 493, 395
+and 658 px on heights of 720, 600, 480 and 800. The column at its right holds the texts, the times
+with the waveform or the plain bar between them, and the keys. Only the column and the waveform grow
+with W. A drag that starts on the bar seeks to where the finger lifts, both ends included, and gives
+up when it lifts above or below the bar, or when the track changes meanwhile; one that starts anywhere else
 slides the page. So does one from the bar of a radio, which has no length to seek in. In the square
 a drag slides the page from the bar too, and only a tap seeks, in the track it was pressed on. The
 banner of a track error and the toast, which leave by themselves or at a touch, cover the keys of
@@ -135,7 +136,7 @@ left, in a column of 300 that stands still and takes no touch. "Play all", the s
 end" stand still too, over the rows, and only the rows scroll. So the title of the page stays
 "Album", "Playlist" or "Folder". The skeletons, the spinner, the empty list and the error take the
 place of the rows, at the right. A list of covers opened there as a grid has the columns that fit:
-four at 1280×720, three at 1024×600 and 800×480. A list without a header, that of the albums of an
+four at 1280×720, three at the other wide sizes. A list without a header, that of the albums of an
 artist for one, takes the whole width.
 
 **The Settings and their pages**. The two columns of the Settings are one list: they scroll
@@ -194,7 +195,8 @@ and stays in the square; the playlist to choose is a page, "Pick a source", not 
 
 Its limits:
 
-- A label has 300 units at 800×480, for 550 in the square: past two lines it is cut.
+- A label has 252 units at 1280×800 and 300 at 800×480, for 550 in the square: past two lines it is
+  cut.
 - When the window changes shape while a menu is open, its rows may move: their place is kept in
   pixels.
 
@@ -513,10 +515,10 @@ evenly over the track, with the URL and the duration of that track. They come fr
   off. It takes the same place and the same touch: a tap seeks to the touched fraction on
   either.
 - 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. In the [wide layout](#wide-layout), as
-  many as the width holds, 48 on 1280×720, 42 on 1024×600 and 39 on 800×480, 14 to 52 high. A bar
-  shows the mean of the levels from its left edge to the next one, the last bar to the end of the
-  track. They are computed once, when the levels come, and again when a change of size changes their
-  number.
+  many as the width holds, 48 on 1280×720, 42 on 1024×600, 39 on 800×480 and 34 on 1280×800, 14 to 52
+  high. A bar shows the mean of the levels from its left edge to the next one, the last bar to the
+  end of the track. They are computed once, when the levels come, and again when a change of size
+  changes their number.
 - A bar is played once the progress reaches its left edge: the first one is lit from the start.
 - The waveform takes the number of played bars, not the progress, apart from the texts of the
   page: between two bars, a progress update changes none of its properties.

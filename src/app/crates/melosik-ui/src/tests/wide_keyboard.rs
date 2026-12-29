@@ -29,7 +29,7 @@ const POPUP_H: f32 = 140.0;
 const POPUP_CLEAR: f32 = 22.0;
 const FIELD_TOP: f32 = 92.0;
 /// Of the narrowest canvas.
-const NARROW: f32 = 1200.0;
+const NARROW: f32 = 1152.0;
 
 /// The box of a key in the canvas: left, top, right, bottom.
 fn key_box(screen: &Screen, page: KeyPage, key: &KeySpot) -> [f32; 4] {
@@ -254,6 +254,7 @@ fn a_half_typed_text_goes_through_the_change_of_form() {
         ((1024, 600), 1),
         ((720, 720), 2),
         ((800, 480), 1),
+        ((1280, 800), 1),
     ] {
         let finger = key_at(&ui, &model, LETTER, before);
         press(&ui, finger);
@@ -314,7 +315,7 @@ fn no_text_is_wider_than_its_box() {
         if scene.name.contains("-30") || scene.name.contains("longest") {
             continue;
         }
-        show_scene(&ui, &scene, 800, 480).unwrap();
+        show_scene(&ui, &scene, 1280, 800).unwrap();
         let data = ui.get_keyboard();
         if !data.open {
             continue;

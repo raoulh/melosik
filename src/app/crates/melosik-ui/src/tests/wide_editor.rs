@@ -29,9 +29,16 @@ fn ok(screen: &Screen) -> (f32, f32) {
     (screen.width() - 68.0, 44.0)
 }
 
+/// Across a pill, in a column of this width.
+fn pill_size(column: f32) -> f32 {
+    ((column - 6.0 * 2.0) / 7.0).min(88.0)
+}
+
 fn pill(screen: &Screen, day: u8) -> (f32, f32) {
-    let room = screen.width() - COLUMN - 24.0 - 88.0;
-    (COLUMN + 44.0 + f32::from(day) * room / 6.0, PILLS)
+    let column = screen.width() - COLUMN - 24.0;
+    let size = pill_size(column);
+    let pitch = (column - size) / 6.0;
+    (COLUMN + size / 2.0 + f32::from(day) * pitch, PILLS)
 }
 
 fn at(screen: &Screen, (x, y): (f32, f32)) -> (f32, f32) {
@@ -85,10 +92,18 @@ fn each_day_of_the_wide_editor_turns_alone() {
         let screen = Screen::named("alarm-edit", size);
         for day in 0..7 {
             let (_, time, mut days, ..) = state(&screen);
-            screen.tap(pill(&screen, day));
-            days[usize::from(day)] ^= true;
+            let (x, y) = pill(&screen, day);
+            let edge = pill_size(screen.width() - COLUMN - 24.0) / 2.0;
+            let gap = pill(&screen, 1).0 - pill(&screen, 0).0 - 2.0 * edge;
+            for reach in [0.0, 2.0 - edge, edge - 2.0] {
+                screen.tap((x + reach, y));
+                days[usize::from(day)] ^= true;
+                let turned = (true, time, days.clone(), false, false, 0);
+                assert_eq!(state(&screen), turned, "{size:?} {day} {reach}");
+            }
+            screen.tap((x + edge + gap / 2.0, y));
             let turned = (true, time, days, false, false, 0);
-            assert_eq!(state(&screen), turned, "{size:?} {day}");
+            assert_eq!(state(&screen), turned, "{size:?} after {day}");
         }
     }
 }
@@ -409,7 +424,7 @@ fn no_string_of_the_wide_editor_is_too_long_for_its_place() {
             fits("ok", &editor.ok, 36.0, 600.0, 144.0);
             fits("days", &editor.days_label, 28.0, 400.0, column);
             for day in editor.days.iter() {
-                fits("day", &day.name, 28.0, 600.0, 88.0);
+                fits("day", &day.name, 28.0, 600.0, pill_size(column));
             }
             let label = column - 92.0 - 72.0;
             fits("source", &editor.source, 28.0, 600.0, label);

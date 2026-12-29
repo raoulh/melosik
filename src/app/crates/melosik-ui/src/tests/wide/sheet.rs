@@ -7,6 +7,7 @@ use crate::tests::wide_menu::lines;
 struct Room {
     key: f32,
     row: f32,
+    more: f32,
     head: f32,
     state: f32,
     retry: f32,
@@ -16,14 +17,14 @@ impl Room {
     fn of(ui: &AppWindow) -> Self {
         let theme = ui.global::<Theme>();
         let window = ui.window().size().width as f32;
-        let margins = theme.get_sh_wide_list_x()
-            + theme.get_sh_wide_list_r()
-            + theme.get_sh_wide_row_lbl_x()
-            + theme.get_sh_wide_row_lbl_r();
+        let margins =
+            theme.get_sh_wide_list_x() + theme.get_sh_wide_list_r() + theme.get_sh_wide_row_lbl_x();
         let scale = theme.get_scale();
+        let row = window - margins - theme.get_sh_wide_row_lbl_r();
         Self {
             key: theme.get_sh_key_w() / scale,
-            row: (window - margins) / scale,
+            row: row / scale,
+            more: row.max(theme.get_sh_wide_more_lbl_w()) / scale,
             head: theme.get_sh_head_w() / scale,
             state: (window - 2.0 * theme.get_gap()) / scale,
             retry: (theme.get_sh_retry_w() - 2.0 * theme.get_press_grow()) / scale,
@@ -39,8 +40,8 @@ fn no_text_of_a_wide_sheet_is_wider_than_its_box() {
             continue;
         }
         let name = scene.name;
-        let long = scene.sheet.is_some_and(|sheet| sheet.long_labels);
-        let screen = Screen::on(scene, (800, 480));
+        let long = name.ends_with("-long") || scene.sheet.is_some_and(|sheet| sheet.long_labels);
+        let screen = Screen::on(scene, (1280, 800));
         let sheet = screen.ui.get_sheet();
         if !screen.ui.get_sheet_open() || sheet.modes {
             continue;
@@ -61,7 +62,7 @@ fn no_text_of_a_wide_sheet_is_wider_than_its_box() {
         for row in screen.ui.get_sheet_rows().iter() {
             fits(&row.text, 28.0, 300.0, room.row, if long { 3 } else { 2 });
         }
-        fits(&sheet.more_text, 28.0, 300.0, room.row, 2);
+        fits(&sheet.more_text, 28.0, 300.0, room.more, 2);
         fits(&sheet.state_title, 32.0, 300.0, room.state, 2);
         fits(&sheet.action, 28.0, 600.0, room.retry, 1);
         if !sheet.of_item {

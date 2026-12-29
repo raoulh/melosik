@@ -42,6 +42,11 @@ fn told(screen: &Screen) -> Rc<RefCell<Vec<Did>>> {
     told
 }
 
+/// How many covers a line of the whole grid holds: 208 each and 24 at least between them.
+fn in_a_line(screen: &Screen) -> u8 {
+    ((screen.width() - 48.0 + 24.0) / (COVER + 24.0)) as u8
+}
+
 /// The left edges of the covers of a line, spread from `left` to `right`.
 fn columns(count: u8, left: f32, right: f32) -> Vec<f32> {
     let pitch = (right - left - COVER) / f32::from(count - 1);
@@ -72,14 +77,14 @@ fn each_cover_answers(screen: &Screen, covers: &[f32], top: f32) {
 fn each_cover_of_the_grid_answers_and_the_gaps_do_not() {
     for size in WIDE {
         let screen = Screen::named(GRID, size);
-        let covers = columns(5, 24.0, screen.width() - 24.0);
+        let covers = columns(in_a_line(&screen), 24.0, screen.width() - 24.0);
         each_cover_answers(&screen, &covers, 100.0);
     }
 }
 
 #[test]
 fn a_grid_beside_the_column_has_the_covers_that_fit() {
-    for (size, count) in WIDE.into_iter().zip([4, 3, 3]) {
+    for (size, count) in WIDE.into_iter().zip([4, 3, 3, 3]) {
         let screen = Screen::named(PLAYLIST_GRID, size);
         let covers = columns(count, ROWS_X, screen.width() - 24.0);
         each_cover_answers(&screen, &covers, ROWS_Y);
@@ -148,12 +153,13 @@ fn a_hold_in_a_wide_list_tells_the_menu_once_and_opens_nothing() {
     for size in WIDE {
         for (name, at, item) in [
             // The last cover of a line, then one beside the column, then the end of a row.
-            (GRID, (-60.0, 200.0), 4),
-            (PLAYLIST_GRID, (400.0, 300.0), 0),
-            ("opened-playlist", (400.0, ROWS_Y + 150.0), 1),
-            ("opened-playlist", (-160.0, ROWS_Y + 150.0), 1),
+            (GRID, (-60.0, 200.0), None),
+            (PLAYLIST_GRID, (400.0, 300.0), Some(0)),
+            ("opened-playlist", (400.0, ROWS_Y + 150.0), Some(1)),
+            ("opened-playlist", (-160.0, ROWS_Y + 150.0), Some(1)),
         ] {
             let screen = Screen::named(name, size);
+            let item = item.unwrap_or(i32::from(in_a_line(&screen)) - 1);
             let what = format!("{name} {size:?} {at:?}");
             // Whether an entry has a menu is up to the server; here each has one.
             let rows = screen.ui.get_browse_rows();
@@ -251,7 +257,7 @@ fn nothing_of_a_wide_page_answers_under_a_sheet() {
             let rows = [250.0, 450.0, 660.0].map(|y| (width - 300.0, y));
             keys.into_iter().chain(rows).collect()
         } else {
-            columns(5, 24.0, width - 24.0)
+            columns(in_a_line(&screen), 24.0, width - 24.0)
                 .into_iter()
                 .flat_map(|x| [200.0, 500.0].map(|y| (x + COVER / 2.0, y)))
                 .collect()

@@ -567,6 +567,7 @@ export global Theme {
     out property <length> ed-wide-days-y: 112px * scale;
     out property <length> ed-wide-days-h: 36px * scale;
     out property <length> ed-wide-pill-y: 160px * scale;
+    out property <length> ed-wide-pill-gap: 2px * scale;
     out property <length> ed-wide-src-y: 296px * scale;
     out property <length> ed-wide-vol-y: 416px * scale;
     out property <length> ed-wide-row-h: 104px * scale;
@@ -606,6 +607,8 @@ export global Theme {
     out property <length> set-wide-sw-lbl-r: 156px * scale;
     out property <length> set-wide-view-y: 96px * scale;
     out property <length> set-wide-gap: 16px * scale;
+    // The switch leaves less room to the texts of the first column than a chevron does.
+    out property <length> set-wide-first-w: 566px * scale;
     out property <length> set-wide-row-h: 88px * scale;
     out property <length> set-wide-title-y: 4px * scale;
     out property <length> set-wide-title-block-h: 44px * scale;
@@ -961,6 +964,9 @@ export global Theme {
     out property <length> sh-wide-row-ic-x: 24px * scale;
     out property <length> sh-wide-row-lbl-x: 92px * scale;
     out property <length> sh-wide-row-lbl-r: 72px * scale;
+    // The row that asks for the rest has no chevron: on the narrowest screens its words take part
+    // of that room.
+    out property <length> sh-wide-more-lbl-w: 280px * scale;
 
     // Cover and title of what plays, held for its menu.
     out property <length> pl-hold-x: 16px * scale;

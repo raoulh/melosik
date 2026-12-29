@@ -14,7 +14,7 @@ mod playing;
 mod sheet;
 
 /// The third is one of `SIZES`.
-pub(crate) const WIDE: [(u32, u32); 3] = [WIDE_SIZES[0], WIDE_SIZES[1], (800, 480)];
+pub(crate) const WIDE: [(u32, u32); 4] = [WIDE_SIZES[0], WIDE_SIZES[1], (800, 480), WIDE_SIZES[2]];
 const MENU: (f32, f32) = (60.0, 44.0);
 /// Pixels of a sharp corner that may round further than their neighbours. One column of a page
 /// out of its place has hundreds.
@@ -904,6 +904,7 @@ fn the_window_changes_shape_and_back() {
         ((1280, 720), Layout::Wide),
         ((1280, 400), Layout::CenteredSquare),
         ((800, 480), Layout::Wide),
+        ((1280, 800), Layout::Wide),
         ((720, 720), Layout::Square),
     ];
     for name in [

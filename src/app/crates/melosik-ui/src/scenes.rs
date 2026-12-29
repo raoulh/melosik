@@ -157,8 +157,8 @@ pub const SIZES: [(u32, u32); 5] = [
     (800, 480),
 ];
 
-/// Added for the pages that have a wide form.
-pub const WIDE_SIZES: [(u32, u32); 2] = [(1280, 720), (1024, 600)];
+/// Added for the pages that have a wide form. The last is the narrowest canvas they have.
+pub const WIDE_SIZES: [(u32, u32); 3] = [(1280, 720), (1024, 600), (1280, 800)];
 
 /// A page without a wide form, rendered at the wide sizes too: it stands for all the others
 /// that stay in their square there.

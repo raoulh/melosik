@@ -154,7 +154,9 @@ component MoreRow inherits Tap {
     }
     Lines {
         x: root.wide ? Theme.sh-wide-row-lbl-x : Theme.sh-row-lbl-x;
-        width: root.wide ? root.width - self.x - Theme.sh-wide-row-lbl-r : Theme.sh-row-lbl-w;
+        width: root.wide
+            ? max(root.width - self.x - Theme.sh-wide-row-lbl-r, Theme.sh-wide-more-lbl-w)
+            : Theme.sh-row-lbl-w;
         height: root.height;
         text: root.text;
         font-size: Theme.fs-artist;

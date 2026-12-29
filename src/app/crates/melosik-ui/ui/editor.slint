@@ -106,6 +106,9 @@ export component EditorScreen inherits Rectangle {
     property <bool> wide: self.width > self.height;
     property <length> col-x: root.wide ? Theme.ed-wide-x : 0;
     property <length> col-w: root.wide ? root.width - self.col-x - Theme.gap : root.width;
+    // Seven full pills do not fit in the column of the narrowest wide screens.
+    property <length> pill: root.wide
+        ? min(Theme.touch, (root.col-w - 6 * Theme.ed-wide-pill-gap) / 7) : Theme.touch;
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {
@@ -199,11 +202,11 @@ export component EditorScreen inherits Rectangle {
         vertical-alignment: center;
     }
     for day[i] in root.data.days: Tap {
-        x: root.wide ? root.col-x + i * (root.col-w - Theme.touch) / 6
+        x: root.wide ? root.col-x + i * (root.col-w - root.pill) / 6
             : Theme.ed-days-x + i * Theme.ed-pill-pitch;
-        y: root.wide ? Theme.ed-wide-pill-y : Theme.ed-pill-y;
-        width: Theme.touch;
-        height: Theme.touch;
+        y: root.wide ? Theme.ed-wide-pill-y + (Theme.touch - root.pill) / 2 : Theme.ed-pill-y;
+        width: root.pill;
+        height: root.pill;
         border-radius: self.width / 2;
         background: day.on ? Theme.fg : Theme.card-solid;
         border-width: day.on ? 0 : Theme.line;

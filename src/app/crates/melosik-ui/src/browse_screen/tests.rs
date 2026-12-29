@@ -1130,7 +1130,7 @@ fn numbered(start: u32, total: u32) -> MenuPage {
     level
 }
 
-pub(crate) const SIZES: [(u32, u32); 7] = [
+pub(crate) const SIZES: [(u32, u32); 8] = [
     (720, 720),
     (480, 480),
     (1080, 1080),
@@ -1138,6 +1138,7 @@ pub(crate) const SIZES: [(u32, u32); 7] = [
     (800, 480),
     (1024, 600),
     (1280, 720),
+    (1280, 800),
 ];
 // SPEC values at 720×720: the banner's top, the gap, the bottom of the screen.
 pub(crate) const BANNER: f32 = 548.0;
@@ -1195,9 +1196,9 @@ fn a_long_grid_at_its_end_shows_the_same_items_as_a_list() {
         screen.rig.ui.invoke_browse_toggle();
         load();
         if screen.rig.ui.get_wide() {
-            // Sixty lines of five, the end of the 58th at the top of the view.
+            // The end of the third line from the last at the top of the view.
             let first = screen.station_at(LEFT, screen.rows_top() + 5.0);
-            assert_eq!(first, Some(285), "{at}");
+            assert_eq!(first, Some(300 - 3 * screen.columns().0), "{at}");
         } else {
             let last = screen.station_at(300.0, BOTTOM - 3.0 - 2.0);
             assert_eq!(last, Some(299), "{at}");
@@ -1820,11 +1821,14 @@ fn a_row_of_the_wide_list_answers_from_edge_to_edge() {
             let screen = Sized::new(size.0, size.1);
             screen.list(300, false);
             for line in [0_u8, 4] {
-                let y = 150.0 + 103.0 * f32::from(line);
-                let row = screen.station_at(x, y);
-                assert_eq!(row, Some(line.into()), "{size:?} {x}");
+                // A row stands in the middle of its 103.
+                let y = 151.5 + 103.0 * f32::from(line);
+                for y in [y, y - 49.0, y + 49.0] {
+                    let row = screen.station_at(x, y);
+                    assert_eq!(row, Some(line.into()), "{size:?} {x} {y}");
+                }
                 let between = screen.station_at(x, y + 51.5);
-                assert_eq!(between, None, "{size:?} {x}");
+                assert_eq!(between, None, "{size:?} {x} {y}");
             }
         }
     }
@@ -1837,13 +1841,14 @@ fn each_column_of_the_wide_grid_answers_and_the_gaps_between_do_not() {
         let screen = Sized::new(size.0, size.1);
         screen.list(300, true);
         let (count, left, step) = screen.columns();
-        assert_eq!(count, 5, "{size:?}");
-        let end = left + 4.0 * step + 208.0;
+        let expected = if size == (1280, 800) { 4 } else { 5 };
+        assert_eq!(count, expected, "{size:?}");
+        let end = left + (count - 1) as f32 * step + 208.0;
         assert!((end + 24.0 - 720.0 - margin(size)).abs() < 0.1, "{size:?}");
-        for (line, y) in [(0_u8, 100.0), (1, 392.0)] {
-            for column in 0..5_u8 {
-                let x = left + f32::from(column) * step;
-                let item = Some(u32::from(line * 5 + column));
+        for (line, y) in [(0, 100.0), (1, 392.0)] {
+            for column in 0..count {
+                let x = left + column as f32 * step;
+                let item = Some(line * count + column);
                 for (x, y) in [(3.0, 3.0), (205.0, 3.0), (3.0, 280.0), (205.0, 280.0)]
                     .map(|(dx, dy)| (x + dx, y + dy))
                 {
@@ -1884,23 +1889,24 @@ fn the_toggle_of_a_wide_page_moves_nothing_of_the_header() {
 #[test]
 fn a_wide_grid_of_any_length_shows_its_last_cover() {
     for size in crate::scenes::WIDE_SIZES {
-        for total in [1, 4, 5, 6, 201] {
+        let count = Sized::new(size.0, size.1).columns().0;
+        for total in [1, count - 1, count, count + 1, 40 * count + 1] {
             let at = format!("{size:?} {total}");
             let screen = Sized::new(size.0, size.1);
             screen.list(total, true);
             let top = screen.above_banner();
             screen.scroll(100_000.0);
             screen.rig.settle(3, &|start| numbered(start, total));
-            assert_eq!(screen.above_banner() == top, total <= 10, "{at}");
+            assert_eq!(screen.above_banner() == top, total <= 2 * count, "{at}");
             let (x, last) = (screen.x_of(total - 1, true), total - 1);
-            let lines = total.div_ceil(5);
-            let y = if total <= 10 {
+            let lines = total.div_ceil(count);
+            let y = if total <= 2 * count {
                 100.0 + (lines as f32 - 0.5) * 292.0
             } else {
                 BOTTOM - 146.0
             };
             assert_eq!(screen.station_at(x, y), Some(last), "{at}");
-            let after = if total % 5 == 0 {
+            let after = if total % count == 0 {
                 (x, y + 292.0)
             } else {
                 (screen.x_of(total, true), y)
@@ -1919,7 +1925,7 @@ fn a_list_keeps_its_rows_when_the_window_changes_size() {
         screen.list(300, grid);
         screen.scroll(52.3 * screen.pitch(grid));
         screen.rig.settle(3, &|start| numbered(start, 300));
-        // First of its line at three a line, not at five.
+        // First of its line at three and four a line, not at five.
         let item = if grid { 156 } else { 52 };
         // Twice: what each size rounds must not add up.
         for size in SIZES.into_iter().chain(SIZES) {
@@ -1936,7 +1942,7 @@ fn a_list_keeps_its_rows_when_the_window_changes_size() {
     }
 }
 
-/// At five a line, the item of the third column would bring the square a line too low.
+/// Another item of the top line than the first would bring the square a line too low.
 #[test]
 fn a_wide_grid_scrolled_gives_its_top_line_to_the_square() {
     for size in crate::scenes::WIDE_SIZES {
@@ -1944,14 +1950,15 @@ fn a_wide_grid_scrolled_gives_its_top_line_to_the_square() {
         screen.list(300, true);
         screen.scroll(20.3 * screen.pitch(true));
         screen.rig.settle(3, &|start| numbered(start, 300));
+        let first = 20 * screen.columns().0;
         let mut shown = |size, item| {
             screen.resize(size);
             let y = screen.rows_top() + 0.35 * screen.pitch(true);
             let row = screen.station_at(screen.x_of(item, true), y);
             assert_eq!(row, Some(item), "{size:?}");
         };
-        shown((720, 720), 100);
-        shown(size, 100);
+        shown((720, 720), first);
+        shown(size, first);
     }
 }
 

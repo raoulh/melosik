@@ -36,7 +36,7 @@ pub(crate) const SILENT: BatteryView = BatteryView {
     low: false,
 };
 
-const SHOWN: [(&str, &str, BatteryView); 53] = [
+const SHOWN: [(&str, &str, BatteryView); 54] = [
     ("battery-clock", "clock-day", on_battery(60)),
     ("battery-clock-fr", "clock-fr", on_battery(90)),
     ("battery-clock-unsure", "clock-volume", UNSURE),
@@ -69,6 +69,7 @@ const SHOWN: [(&str, &str, BatteryView); 53] = [
     ("battery-alarms-low", "alarms-six", LOW),
     ("battery-editor-fr", "alarm-edit-fr", on_battery(20)),
     ("battery-editor-low", "alarm-edit", LOW),
+    ("battery-editor-low-fr", "alarm-edit-fr", LOW),
     ("battery-brightness-low", "brightness", LOW),
     ("battery-brightness-low-fr", "brightness-fr", LOW),
     ("battery-night-page-low", "night-page", LOW),

@@ -7,6 +7,7 @@ use melosik_core::{
 };
 use serde_json::{Map, Value};
 
+use crate::item_menu::refused;
 use crate::json::{as_bool, as_text, field_str, field_u32};
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -51,7 +52,7 @@ pub fn menu_from_slimbrowse(result: &Value, start: u32) -> Result<MenuPage, Mode
         .or_else(|| field_str(result, "title"));
     let offset = field_u32(result, "offset").unwrap_or(start);
     let total = field_u32(result, "count").unwrap_or(0);
-    let items = items
+    let items: Vec<_> = items
         .iter()
         .enumerate()
         .map(|(i, item)| match item_from(item, base) {
@@ -65,6 +66,10 @@ pub fn menu_from_slimbrowse(result: &Value, start: u32) -> Result<MenuPage, Mode
             }
         })
         .collect();
+    // A plugin may give what it has along with the error of one of its sources.
+    if items.is_empty() {
+        refused(result)?;
+    }
     Ok(MenuPage {
         title,
         offset,
@@ -566,6 +571,22 @@ mod tests {
         // A reply without its offset is filed where it was asked, not at the first page.
         assert_eq!(empty.offset, 200);
         assert_eq!(empty.title.as_deref(), Some("Empty"));
+    }
+
+    #[test]
+    fn a_list_lms_could_not_get_is_not_an_empty_one() {
+        for (start, raw) in [
+            (0, json!({"networkerror": "timed out", "count": 0})),
+            (200, json!({"networkerror": "timed out", "item_loop": []})),
+        ] {
+            assert_eq!(
+                menu_from_slimbrowse(&raw, start),
+                Err(ModelError::Refused("timed out".into())),
+                "{raw}"
+            );
+        }
+        let raw = json!({"networkerror": "timed out", "count": 1, "item_loop": [{"text": "A"}]});
+        assert_eq!(menu_from_slimbrowse(&raw, 0).unwrap().items.len(), 1);
     }
 
     #[test]

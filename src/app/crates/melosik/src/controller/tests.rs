@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use melosik_alarm::{Accepted, AlarmInput, LocalAlarm};
 use melosik_core::{
-    ActionKind, AlarmSpec, HalEvent, ItemEntry, ItemMenuRequests, Lane, MENU_PAGE, MenuCommand,
-    MenuItem, MenuOf, MenuPage, OpenedKind, SearchCategory, Track, UiCommand, WaveformKey, Words,
+    ActionKind, AlarmSpec, HalEvent, ItemEntry, ItemMenuRequests, Lane, LmsAlarm, MENU_PAGE,
+    MenuCommand, MenuItem, MenuOf, MenuPage, OpenedKind, SearchCategory, Track, UiCommand,
+    WaveformKey, Words,
 };
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, TrackError, WaveformCache};
@@ -50,6 +51,8 @@ struct Lms {
     late: Rc<Cell<Option<Option<u8>>>>,
     /// Refuses the player's switch for all its alarms.
     no_switch: Rc<Cell<bool>>,
+    /// The URL LMS has for its alarm.
+    alarm_url: Rc<RefCell<Option<String>>>,
 }
 
 impl Default for Lms {
@@ -66,6 +69,7 @@ impl Default for Lms {
             held: Rc::new(watch::channel(None).0),
             late: Rc::default(),
             no_switch: Rc::default(),
+            alarm_url: Rc::default(),
         }
     }
 }
@@ -159,10 +163,13 @@ impl Transport for Lms {
                 "playerpref" if me.no_switch.get() => return Err(TransportError::Status(500)),
                 "alarm" if cmd[1] == "add" => json!({"id": "new1"}),
                 "alarm" if cmd[1] == "update" => json!({"id": cmd[2].strip_prefix("id:")}),
-                "alarms" => json!({
-                    "count": 1,
-                    "alarms_loop": [{"id": "a", "time": 25200, "dow": "1"}],
-                }),
+                "alarms" => {
+                    let mut alarm = json!({"id": "a", "time": 25200, "dow": "1"});
+                    if let Some(url) = me.alarm_url.borrow().as_deref() {
+                        alarm["url"] = url.into();
+                    }
+                    json!({"count": 1, "alarms_loop": [alarm]})
+                }
                 "status" => me.answer_status(),
                 "menu" | "radios" => json!({
                     "count": 1,
@@ -604,8 +611,13 @@ impl Joined {
 }
 
 async fn joined_to(lms: Lms, then: impl AsyncFnOnce(&Joined)) {
+    joined_with(lms, crate::alarm::server_news().0, then).await;
+}
+
+async fn joined_with(lms: Lms, alarm: crate::alarm::TellAlarm, then: impl AsyncFnOnce(&Joined)) {
     let dir = tempfile::tempdir().unwrap();
     let (mut screen, posted, turns) = screen(dir.path(), Shown::default());
+    screen.alarm = alarm;
     let (state, rx) = watch::channel(LmsState::default());
     let rpc = Client::new(lms.clone(), MAC);
     let joined = Joined {
@@ -638,6 +650,85 @@ async fn notches_against_an_end_leave_lms_and_the_banner_on_the_same_volume() {
             assert_eq!(j.lms.volume(), end);
         })
         .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_ring_of_the_server_is_turned_in_lms_down_to_its_floor_and_the_alarm_is_told() {
+    for (from, notches, sent, told) in [
+        (50, [1, 1], ["52", "54"], vec![52, 54]),
+        (12, [-1, -1], ["10", "10"], vec![10, 10]),
+        // Set under the floor in LMS: down leaves it, up brings it back.
+        (4, [-1, 1], ["4", "10"], vec![10]),
+    ] {
+        let (tell, mut news) = crate::alarm::server_news();
+        news.knob.send_replace(KnobOf::ServerRing);
+        joined_with(Lms::at(from), tell, async |j| {
+            j.turn(&notches).await;
+            assert_eq!(j.sent(), sent, "from {from}");
+        })
+        .await;
+        let turned: Vec<_> = std::iter::from_fn(|| news.inputs.try_recv().ok())
+            .filter_map(|n| match n.input {
+                AlarmInput::Turned(v) => Some(v),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(turned, told, "from {from}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_ring_the_server_still_tells_the_old_volume_of_is_turned_from_its_level() {
+    let (tell, news) = crate::alarm::server_news();
+    news.knob.send_replace(KnobOf::ServerRing);
+    news.volume_sent.send_replace(Some(50));
+    joined_with(Lms::at(70), tell, async |j| {
+        j.turn(&[-1]).await;
+        assert_eq!(j.sent(), ["48"]);
+        assert_eq!(j.banners(), [48]);
+    })
+    .await;
+}
+
+/// The knob gave it for the sound of the server, which ended before it was taken.
+#[tokio::test(start_paused = true)]
+async fn a_notch_taken_once_the_ring_is_heard_here_goes_to_the_alarm() {
+    let (tell, news) = crate::alarm::server_news();
+    news.knob.send_replace(KnobOf::Ring);
+    joined_with(Lms::at(50), tell, async |j| {
+        j.turn(&[-1, -1, 1]).await;
+        assert_eq!(j.sent(), [""; 0]);
+        assert!(j.banners().is_empty());
+    })
+    .await;
+    assert_eq!(news.tell.turns.take(), -2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_ring_of_the_server_is_turned_by_the_alarm_while_its_volume_is_not_known() {
+    let (tell, news) = crate::alarm::server_news();
+    news.knob.send_replace(KnobOf::ServerRing);
+    joined_with(Lms::at(50), tell, async |j| {
+        j.told_without_volume("Morning").await;
+        // Only one: it has the volume read again.
+        j.turn(&[-1]).await;
+        assert_eq!(j.sent(), [""; 0]);
+    })
+    .await;
+    assert_eq!(news.tell.turns.take(), -2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_music_is_turned_down_to_nothing_and_the_alarm_hears_nothing_of_it() {
+    let (tell, mut news) = crate::alarm::server_news();
+    joined_with(Lms::at(4), tell, async |j| {
+        j.turn(&[-1, -1]).await;
+        assert_eq!(j.sent(), ["2", "0"]);
+    })
+    .await;
+    while let Ok(told) = news.inputs.try_recv() {
+        assert!(!matches!(told.input, AlarmInput::Turned(_)));
     }
 }
 
@@ -1038,7 +1129,12 @@ async fn a_notch_on_a_muted_player_sets_a_volume_from_zero() {
 async fn a_notch_of_the_knob_reaches_the_banner_of_the_screen() {
     joined_to(Lms::at(50), async |j| {
         let bridge = crate::ui::Bridge::new(|| {});
-        let mut knob = crate::ui::knob_to(j.turns.clone(), Arc::default(), Arc::default(), bridge);
+        let ring = crate::ui::RingKnob {
+            of: watch::channel(KnobOf::Music).1,
+            alarm: Arc::default(),
+        };
+        let turns = j.turns.clone();
+        let mut knob = crate::ui::knob_to(turns, Arc::default(), Arc::default(), bridge, ring);
         knob(&HalEvent::Knob { delta: 1 });
         settle().await;
         let mut model = Model::new(Lang::En, "");
@@ -1276,8 +1372,9 @@ async fn another_server_drops_all_that_belongs_to_the_old_one() {
         joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
         settle().await;
         assert_eq!(emptied(&posted), Some(true));
+        let cut = Err(LmsFailure::Failed(CUT.into()));
         let refused = Err(LmsFailure::NotConnected);
-        assert_eq!(answers(&posted), [(1, refused.clone()), (2, refused)]);
+        assert_eq!(answers(&posted), [(1, cut), (2, refused)]);
         assert_eq!(turns.capacity(), turns.max_capacity());
         assert!(!cover.exists());
     };
@@ -1877,11 +1974,17 @@ async fn the_alarm_is_given_what_lms_took_with_the_switch_and_nothing_when_refus
         })
     };
     let add = LmsAction::AlarmAdd;
+    let current = AlarmSpec {
+        url: Some(melosik_core::CURRENT_PLAYLIST.into()),
+        ..on.clone()
+    };
     for (action, no_alarms, no_switch, told) in [
         (turn_on.clone(), false, false, Some(took("a", &on, true))),
         (turn_on.clone(), false, true, Some(took("a", &on, false))),
         (turn_on, true, false, None),
         (add(on.clone()), false, false, Some(took("new1", &on, true))),
+        // The copy keeps the current playlist as LMS lists it: no URL.
+        (add(current), false, false, Some(took("new1", &on, true))),
         (add(on.clone()), false, true, Some(took("new1", &on, false))),
         (add(on.clone()), true, false, None),
         (
@@ -2173,7 +2276,8 @@ async fn an_alarm_command_cut_with_its_session_reads_the_alarms_again() {
             assert_eq!(answers(&posted), []);
             joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
             settle().await;
-            assert_eq!(answers(&posted), [(7, Err(LmsFailure::NotConnected))]);
+            let cut = Err(LmsFailure::Failed(CUT.into()));
+            assert_eq!(answers(&posted), [(7, cut)]);
             let resync =
                 tokio::time::timeout(Duration::from_millis(1), news.tell.resync.notified());
             assert_eq!(resync.await.is_ok(), read, "{lane:?}");
@@ -3116,7 +3220,9 @@ fn abandoning_answers_the_command_in_flight_once() {
     commands.in_flight = Some(transport(4));
     assert_eq!(commands.abandon(&post), Some(transport(4)));
     assert_eq!(commands.abandon(&post), None);
-    assert_eq!(answers(&posted), [(4, Err(LmsFailure::NotConnected))]);
+    // Sent already: "not connected" would read as never sent.
+    let cut = Err(LmsFailure::Failed(CUT.into()));
+    assert_eq!(answers(&posted), [(4, cut)]);
 }
 
 #[tokio::test]
@@ -3274,4 +3380,48 @@ async fn the_track_of_a_server_is_forgotten_with_it() {
         () = follower => panic!("follow ended"),
         () = driver => {}
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_source_the_local_copy_could_not_keep_is_not_lost_by_a_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let long = format!("file:///{}", "a".repeat(5000));
+    let LmsAction::AlarmReplace { spec, .. } = replace_a() else {
+        unreachable!();
+    };
+    let listed = LmsAlarm {
+        id: "a".into(),
+        station: None,
+        spec,
+    };
+    let mut kept = LocalAlarm::from(&listed);
+    kept.url = None;
+    let replace = LmsAction::AlarmReplace {
+        id: "a".into(),
+        copy: None,
+        spec: LmsAlarm::from(&kept).spec,
+        default: Some(35),
+        keep: false,
+    };
+    let lms = Lms::open();
+    lms.alarm_url.replace(Some(long.clone()));
+    let (mut screen, _posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            commands.send(ask(1, replace)).await.unwrap();
+            settle().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    let sent = lms.commands("alarm");
+    assert_eq!(sent[0][1], "add");
+    assert_eq!(sent[0].last(), Some(&format!("url:{long}")));
 }

@@ -44,7 +44,7 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   by the config, or failing that from the short side relative to 720.
 - **Layouts by shape.** The width/height ratio picks the layout:
   - square: the SPEC one, which every page has;
-  - wide, from 4:3 to 16:9: [below](#wide-layout), one page at a time;
+  - wide, from 16:10 to 16:9: [below](#wide-layout), one page at a time;
   - 1280×400 strip of enclosure B: to be mocked up later by a ui-designer round and a SPEC
     section, before any code;
   - other formats: fall back to the square layout, centered.
@@ -56,14 +56,15 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   at info; a window that fails or panics, or a screen that cannot open, is logged as an error
   and leads to the same headless run. Stop the app with Ctrl+C.
 - **Screenshots in CI** at several sizes (D-18): 720×720 compared with the reference, 480×480
-  and 1080×1080 without overflow, 1280×400 and 800×480 without crashing. 1280×720, 1024×600 and
-  800×480 show the wide form of the pages that have one.
+  and 1080×1080 without overflow, 1280×400 and 800×480 without crashing. 1280×720, 1024×600,
+  800×480 and 1280×800 show the wide form of the pages that have one.
 
 ### Wide layout
 
 Contract: [SPEC-wide.md](../design/ui/SPEC-wide.md). `scale::layout_for` gives `Layout::Wide` when
-width / height is from 1.3 to 1.8, and the app sets `wide` of `AppWindow` at each change of size. It
-is the only thing the window is told: the models do not know it.
+width / height is from 1.59 to 1.8, and the app sets `wide` of `AppWindow` at each change of size. It
+is the only thing the window is told: the models do not know it. A 3:2 or 4:3 screen is too narrow
+for it, and shows the centered square.
 
 - **The unit** is the height over 720, which is the scale of the square of that height: the tokens
   are the same, and only the width grows, to W = 720 × width / height units. A forced scale and a
@@ -71,27 +72,29 @@ is the only thing the window is told: the models do not know it.
 - **The viewport** is the whole window. A page with a wide form fills it. Any other is drawn in the
   square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
   A slide goes by the width of the viewport for both kinds, so neither shows over the other.
-- **Over the pages**: the alarm editor, the dialogs, the sheets and the toast have no wide form yet
-  and stay in the square, but for the toast [on Now playing](#track-error) and the time sheet of the
-  Night page. The editor lays a plain ground over the whole viewport first, otherwise the sides of a
-  wide page would show, and take touches, beside it. The menu, the off view and the ringing screen
-  have a wide form, whatever the page under them. Under a dialog or a sheet, the scrim lies over the
-  wide page itself, which stays in sight. A full-page question takes the whole window, in its own
-  colour. So does the keyboard: its page is hidden under it, and it is on the plain background of
-  the theme.
+- **Over the pages**: the dialogs, the sheet of the playback modes and the toast have no wide form yet
+  and stay in the square, but for the toast [on Now playing](#track-error). The alarm editor, the
+  menu, the off view and the ringing screen have a wide form, whatever the page under them; the other
+  sheets and the keyboard take that of the page they open over. Alarm volume, opened from the editor,
+  stays in the square: it lays a plain ground over the whole viewport first, otherwise the sides of
+  the editor would show, and take touches, beside it. Under a dialog or a sheet, the scrim lies over
+  the wide page itself, which stays in sight. A full-page question takes the whole window, in its own
+  colour. So does the keyboard: its page is hidden under it, and it is on the wallpaper, as in the
+  square.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
 The pages with a wide form:
 
-- the Clock, Now playing, Queue, Browse with its lists and "Pick a source", and Alarms;
+- the Clock, Now playing, Queue, Browse with its lists, its grid, an opened list and "Pick a source",
+  and Alarms;
 - the Settings and their pages: Brightness, Night with its time sheet, Turn off when idle, Battery
   level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
-  and its lists, LMS server, About, its Network page, Licences and their text.
+  and its lists, LMS server, About, its Network page, Licences and their text, Player name.
 
-Over the pages: the menu, the off view, the ringing screen. Still in the square: the grid of Browse,
-the player name and the keyboard, whose wide form of the SPEC is not drawn yet, and Alarm volume and
-Night theme with its preview, to which the SPEC gives none. The rows have one component for both
-forms and take their width from the page.
+Over the pages: the alarm editor, the menu, the off view, the ringing screen, the menu of an item, the
+sheet of the queue, the time sheet of the Night page and the keyboard. Still in the square: Alarm
+volume, Night theme with its preview, and the sheet of the playback modes, to which the SPEC gives no
+wide form. The rows have one component for both forms and take their width from the page.
 
 **Giving a page its wide form**:
 
@@ -102,10 +105,10 @@ forms and take their width from the page.
 2. in `app.slint`, add the page to `has-wide`, and give its instance `width: root.w-of(Page.<page>)`
    in place of `root.side`. Its place, its slides and its touch area follow.
 
-Then its scenes are rendered at the three wide sizes and its fingers pressed there, with nothing to
+Then its scenes are rendered at the four wide sizes and its fingers pressed there, with nothing to
 add: `Scene::sizes` asks `has-wide`. A finger of `scenes/pressed.rs` whose target is elsewhere in the
 wide form gives its place with `wide_at`. A view that hides a page of the list and has no wide
-form itself needs the plain ground of the editor.
+form itself needs a plain ground, as Alarm volume over the editor.
 
 **The Clock**. By day: the time and the date in a column at the left, the two cards at the right, one
 over the other. The battery pill, the low banner and "No network" are in the column. While an alarm
@@ -113,16 +116,28 @@ is snoozed by day, the time, the date and the Stop key take the whole width. Whe
 of reach, the Clock shows its square composition centered on the width. At night it is the square's
 too, Stop key of a snooze included.
 
-**Now playing**. The cover at the left, asked at the size at which it is drawn: 592, 493 and 395 px
-on heights of 720, 600 and 480. The column at its right holds the texts, the times with the waveform
-or the plain bar between them, and the keys. Only the column and the waveform grow with W. A drag
-that starts on the bar seeks to where the finger lifts, both ends included, and gives up when it
-lifts above or below the bar, or when the track changes meanwhile; one that starts anywhere else
-slides the page. So does one from the bar of a radio, which has no length to seek in. In the square
-a drag slides the page from the bar too, and only a tap seeks, in the track it was pressed on. The
-banner of a track error and the toast, which leave by themselves or at a touch, cover the keys of
-the column alone. "No network" and the low battery, which last, take the whole width as on every
-wide page.
+**Now playing**. The cover at the left, asked at the size at which it is drawn: 592, 493, 395 and
+658 px on heights of 720, 600, 480 and 800. The column at its right holds the texts, the times with
+the waveform or the plain bar between them, and the keys. Only the column and the waveform grow with
+W. A drag that starts on the bar seeks to where the finger lifts, both ends included, and gives up
+when it lifts above or below the bar, or when the track changes meanwhile; one that starts anywhere
+else slides the page. So does one from the bar of a radio, which has no length to seek in. In the
+square a drag slides the page from the bar too, and only a tap seeks, in the track it was pressed
+on. The banner of a track error and the toast, which leave by themselves or at a touch, cover the
+keys of the column alone. "No network" and the low battery, which last, take the whole width as on
+every wide page.
+
+**The grid of Browse**. Five columns, and the gap between two is computed: the covers keep their side
+and share what they leave of the width, down to four columns on a window narrower than 1184 units.
+A title has one line.
+
+**An opened list**. A list that has a header (album, playlist, folder: SPEC.md) shows it at the
+left, in a column of 300 that stands still and takes no touch. "Play all", the shuffle and "Add to
+end" stand still too, over the rows, and only the rows scroll. So the title of the page stays
+"Album", "Playlist" or "Folder". The skeletons, the spinner, the empty list and the error take the
+place of the rows, at the right. A list of covers opened there as a grid has the columns that fit:
+four at 1280×720, three at the other wide sizes. A list without a header, that of the albums of an
+artist for one, takes the whole width.
 
 **The Settings and their pages**. The two columns of the Settings are one list: they scroll
 together, and the place kept on return is that of the list. The pages under it have one column of
@@ -147,6 +162,10 @@ Its limits:
   is shown: between one column and two, the rows in sight are not the same. Under another page, it
   comes back at the nearest place it can.
 
+**The alarm editor**. The time and its arrows at the left; the days, the source, the volume and the
+banner at the right. Only the right column grows with W. The banner takes no place from a row, so
+the volume stays in reach while it shows, unlike in the square.
+
 **The menu**. Clock and Now playing in two large tiles, over the four keys. It fills the screen over
 every page, those drawn in their square included, so it needs no plain ground and is not in
 `has-wide`. The words, the states and the order of the knob are those of the square, and so is the
@@ -159,6 +178,36 @@ Its limits:
 - On a height of 600 px the time is drawn at 96 px, for 107 specified.
 - A name and a subtitle on two lines each would take 246 units in a tile of 244: the two gaps of 2
   are then left out.
+
+**The menu of an item**. The head and the three keys at the left, the rows at the right, on a sheet
+as high as its rows, up to six. Past six, "More…" included, it is lower and shows five and a half:
+the half row says that there are more, and the right half scrolls alone. What the SPEC leaves open:
+
+- the left half sets a least height: 280 units with the keys, 120 without. One or two rows are at
+  the top of the right half;
+- waiting, without an entry or in error, the sheet has the 360 units of the square, its words
+  centred on the whole width;
+- the labels of the rows keep the weight of the square, in the smaller size of the wide form.
+
+The sheet of the queue is the same component with a title alone, and takes this form too. Two others
+do not: the sheet of the playback modes has keys of its own, for which the SPEC draws no wide form,
+and stays in the square; the playlist to choose is a page, "Pick a source", not a sheet.
+
+Its limits:
+
+- A label has 252 units at 1280×800 and 300 at 800×480, for 550 in the square: past two lines it is
+  cut.
+- When the window changes shape while a menu is open, its rows may move: their place is kept in
+  pixels.
+
+**The keyboard**. Ten columns over the whole width, for every field. A key has two places in
+`keyboard/keys.rs`, one per form, and the same rank in both: what was typed, the page of keys and
+the cursor go through a change of form, and only the lines of the field are cut again. A place is
+counted in halves of a pitch, so the width of the window appears only in `ui/keyboard.slint`. A field
+that opens the keyboard has nothing to do for its wide form.
+
+Its limit: the popup of a letter and the counter are redrawn together, up to a quarter of the window
+at each letter. This cost is not measured on a board with a wide screen.
 
 ## GPU-less rendering rules
 
@@ -290,14 +339,16 @@ Playing's single cover:
   or a panic in the preparation, gives the missing state (`.cover.none`) and is cached as
   such. A cover that could not be fetched is also delivered missing, but not cached.
 - **Retries**: a cover not fetched for a reason that may pass (no connection, no network,
-  timeout, closed without a reply, HTTP 5xx) is asked again on its own while it is wanted: after
-  5 s, then twice as long each time, up to 60 s. A successful fetch goes back to 5 s. There is
-  one delay for the whole worker, and one request at its end: the others follow only if it
-  succeeds. During the delay, the covers never asked are fetched at once if the server answers
-  (HTTP 5xx, closed without a reply); if it does not (no connection, no network, timeout), they
-  wait for the same deadline. A try dropped by a scroll while the server is silent waits the
-  current delay again, without lengthening it. Any other failure, a 404 for one, is asked again
-  when wanted anew or at the next session. No timer runs when nothing wanted is left to ask again.
+  timeout, closed without a reply, body cut short, HTTP 5xx) is asked again on its own while it
+  is wanted: after 5 s, then twice as long each time, up to 60 s. A successful fetch goes back to
+  5 s. There is one delay for the whole worker, and one request at its end: the others follow
+  only if it succeeds. During the delay, the covers never asked are fetched at once if the server
+  answers (HTTP 5xx, closed without a reply, body cut short); if it does not (no connection, no
+  network, timeout), they wait for the same deadline. A try dropped by a scroll while the server
+  is silent waits the current delay again, without lengthening it. After three HTTP 5xx in a row
+  for the same cover, it waits like a missing one. Such a cover, and any other failure, a 404
+  for one, is asked again when wanted anew or at the next session. No timer runs when nothing
+  wanted is left to ask again.
 - **Hand-over**: each thumbnail goes through the UI bridge keyed by `ThumbKey`, the latest one
   per key kept until the UI thread takes them all with `take_thumbs`, sharing the wake of the
   other updates. The UI thread applies each one to its row; it never decodes nor copies the
@@ -306,6 +357,8 @@ Playing's single cover:
 The decoded cache holds at most **8 MiB**, counted as side² × 3 bytes, plus 256 bytes and
 twice the name length per entry. At 720 a list row is about 72 px (15 KiB) and a grid cell
 about 208 px (127 KiB): 8 MiB keeps about 64 grid cells, two screens of grid plus a margin.
+On a wide screen 720 high the side is the same: 20 cells are asked at once; the rows keep 60, those
+20 included (7.4 MiB), and the cover of an opened list, 300 px, takes 264 KiB.
 The least recently used thumbnail not wanted goes first. The wanted keys are never evicted, so
 `want` keeps only the first keys whose sum of bounds fits the 8 MiB; the others are ignored
 until the window shrinks.
@@ -464,10 +517,10 @@ evenly over the track, with the URL and the duration of that track. They come fr
   off. It takes the same place and the same touch: a tap seeks to the touched fraction on
   either.
 - 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. In the [wide layout](#wide-layout), as
-  many as the width holds, 48 on 1280×720, 42 on 1024×600 and 39 on 800×480, 14 to 52 high. A bar
-  shows the mean of the levels from its left edge to the next one, the last bar to the end of the
-  track. They are computed once, when the levels come, and again when a change of size changes their
-  number.
+  many as the width holds, 48 on 1280×720, 42 on 1024×600, 39 on 800×480 and 34 on 1280×800, 14 to 52
+  high. A bar shows the mean of the levels from its left edge to the next one, the last bar to the
+  end of the track. They are computed once, when the levels come, and again when a change of size
+  changes their number.
 - A bar is played once the progress reaches its left edge: the first one is lit from the start.
 - The waveform takes the number of played bars, not the progress, apart from the texts of the
   page: between two bars, a progress update changes none of its properties.
@@ -897,16 +950,20 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   rows in view, not the rows. Back places the list there before the first frame and asks first
   the pages missing around it, their rows being skeletons until then; a level that got shorter
   shows its last rows. The home keeps its place too. Opened again, Browse starts at the top of
-  the home. The height is that of the window size at the time: a desktop window resized in
-  between comes back on another row.
-- **Header of an opened list**: it is above the rows in the same `Flickable`, and scrolls with them at
-  every size. Its height is `lead` in `browse.slint`. One place turns a scroll position into
-  a row, `report()`, which takes that height off first; the pages asked, the rows built and the letters
-  follow from it. A tap needs no conversion: a row knows its index. The place kept for Back is a height
-  scrolled, header included. Once the name is under the header of the page, it takes the place of
-  "Album", "Playlist" or "Folder" there. The header shows from the first frame, with the skeletons; the
-  place of the cover, of the number of tracks and of the duration is reserved, so nothing moves when
-  they come. It goes with the rows when the list cannot be read.
+  the home. The height holds for the window it was read in. With another size, or in the wide form with
+  the other of the list and the grid, `ListPlace` gives the item that was at the top, and its line
+  comes back there, whatever the number of columns.
+- **Header of an opened list**: it is above the rows in the same `Flickable`, and scrolls with them.
+  Its height is `lead` in `browse.slint`. In the wide form it stands [beside the rows](#wide-layout)
+  and `lead` is 0. One place turns a scroll position into a row, `report()`, which takes that height
+  off first; the pages asked, the rows built and the letters follow from it. A tap needs no
+  conversion: a row knows its index. The place kept for Back is a height scrolled, header included.
+  Once the name is under the header of the page, it takes the place of "Album", "Playlist" or
+  "Folder" there. The header shows from the first frame, with the skeletons; the place of the cover,
+  of the number of tracks and of the duration is reserved, so nothing moves when they come. When the
+  list cannot be read, the header of the square goes with the rows; that of the wide form stays, its
+  keys greyed, and the error takes the place of the rows. `ListHead` says so with `unread`, as the
+  model does not know the shape of the screen.
 - **Actions of an opened list**: greyed while one is under way, while the queue can take no edit, on an
   empty list and with the server or the network lost. "Play all" and the shuffle open Now Playing when
   LMS has answered, if Browse is still the page shown; "Add to end" stays there with its banner. All
@@ -914,7 +971,8 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
 - **Covers**: asked from `Thumbnails` for the header and for the rows in view only, at the side the
   layout draws them (header, row or grid cell); an image is kept for the rows of the window and dropped with them.
   A row not read yet, or a cover not arrived, shows a skeleton; a missing cover the note.
-- **Titles**: two lines then an ellipsis, in rows and under grid covers.
+- **Titles**: two lines then an ellipsis, in rows and under grid covers; one line under the covers of
+  the wide grid.
 - **Banner**: the bottom banner covers the end of the list instead of shrinking it. While it is
   shown, the list and the grid scroll further by the height it covers plus the usual gap, so the
   last row ends up whole above it; when it goes, a list scrolled to its end comes back within its
@@ -1038,7 +1096,8 @@ during a page slide, even for a press begun before.
   closes the sheet;
 - an action already sent is never dropped: it runs, and its banner shows even if the sheet is gone;
 - a menu that fails shows "Server unreachable" and Retry when no server answered in time, else
-  "Couldn’t load this list" and Retry, an answer that is not a menu included;
+  "Couldn’t load this list" and Retry, an answer that is not a menu included, and a list LMS could
+  not get (`networkerror`, no entry);
 - an action that fails shows a banner: "Server unreachable", "No response" when LMS did not
   answer in time, else "Couldn’t do that", a full command queue included.
 
@@ -1146,7 +1205,8 @@ actions of a menu asked with a `playlist_index`, whatever the way in: a row, the
 sheet of a row or of Now Playing, a move. Setting the shuffle mode names no index but changes them all:
 it is an edit as the others ([Playback modes](#playback-modes)). The indexes are out of date from the moment a command
 that changes the queue is sent, by this page, a menu or Browse, until LMS has answered it and its new
-playlist is known, 3 s after the answer at most; and from a new playlist until its page is read.
+playlist is known, or, after 3 s without it, until a page is read; and from a new playlist until
+its page is read.
 
 - **A new playlist** is told by its `playlist_timestamp` or its count, in a push or in a page of
   `status`: a page of another playlist than the rows drops the rows read before it. After such a page
@@ -1171,6 +1231,12 @@ playlist is known, 3 s after the answer at most; and from a new playlist until i
   live, since it only asks the question: the OK key of its confirmation is dimmed. LMS answers an index
   past the end with success and pushes nothing, so the queue is read again after 3 s. The list is never
   edited by the screen: it shows what LMS says next.
+- **Read again after an edit**: the rows stay as they are until the page is there, the keys that
+  would edit still dimmed. So a queue whose network or LMS goes in the middle of an edit is not
+  emptied: it is read when they are back. A page that a slow server did not answer is asked twice
+  more, also off the Queue page; after that, once at each player state received, until it is read.
+  An edit in flight when "Reconnect" gives up the session is answered as failed, not as never
+  sent: LMS may have performed it.
 - **An edit that fails**: a command never sent (server not connected, queue of commands full, or "No
   response" when it waited too long there) frees the rows at once. One that failed after it was sent
   shows "Couldn’t do that" at once, but LMS may have done it all the same: the rows wait as after a
@@ -1458,7 +1524,8 @@ never carries: 59 + 1 gives 00 and leaves the hour alone. A held key steps once,
 repeats every 150 ms ten times and every 50 ms after that, on a 50 ms UI timer; the count of
 repeats follows the timer ticks, so a late tick slows the scroll down rather than making it
 jump. The repeat stops when the finger lifts, wherever it lifts, on Back, and when the editor
-closes under the finger, even if another editor opens before the next tick. The two time
+closes under the finger, even if another editor opens before the next tick, and when an alarm
+rings: the ringing screen takes the finger, and its lift would never reach the key. The two time
 columns are fixed instances, not a repeater over the editor's data: a repeater would rebuild
 its keys at every step and drop the touch the held key took.
 
@@ -1544,13 +1611,16 @@ does nothing. "Use default" stays possible with a default under 10 %, and shows 
   the page is left (back, menu or return to the Clock) if it moved, on its own lane
   (`AlarmDefault`). Without a server the keys are dimmed and the shared "No network" or "Server
   unreachable" banner shows; before the first connection they are dimmed without a banner. The
-  Settings row shows the new value at once and goes back to the server's if it is refused, with
-  a line in the log. The page left keeps showing its value until its slide ends; opened
-  again during that slide, it is live, at the value just sent.
+  Settings row shows the new value at once and goes back to the server's if it is refused. The
+  refusal also shows the banner of a refused alarm command, "Couldn't save the alarm", on the
+  page shown (Settings, or Alarm volume opened again), until the page changes. The page left keeps
+  showing its value until its slide ends; opened again during that slide, it is live, at the value
+  just sent.
 
 While the page is open and can be changed, the knob moves its value instead of the player volume,
 by the same step: the page takes the knob with `UiCommand::TakeKnob`, and the controller sends the
-notches as `UiUpdate::Knob`. The ring screen gives it back to the player.
+notches as `UiUpdate::Knob`. While an alarm rings the knob sets
+[the volume of the ring](alarm.md#volume-of-a-ring), whatever the page beneath.
 
 ### Ringing screen
 
@@ -1878,8 +1948,8 @@ page is there only when `SettingsView::light` is given.
 - **Knob**: on a device that has one (`SettingsView::knob`), it moves the circled slider by 5 % per
   notch, each notch being kept at once. Touching the other slider circles it. The page takes the
   knob with `UiCommand::TakeKnob`, like [Alarm volume](#alarm-volume), and gives it back when it
-  closes and while the menu, an alarm or the night Clock covers it. The click of the knob keeps its
-  action.
+  closes and while the menu, an alarm or the night Clock covers it. The click of the knob has no
+  action: it only counts as a use of the screen.
 - A level just chosen stays shown until the settings that hold it come back: the slider does not
   jump back in between.
 
@@ -2145,7 +2215,7 @@ power key of the menu and any other controller put it on and off.
 - By day as at night, the first touch or notch turns the player on without resuming the music
   ([lms.md](lms.md#power)) and does nothing else: no key acts under the finger, and the volume stays.
   The day Clock and its level come at once, without waiting for LMS. A burst is one press. The click
-  of the knob keeps its action, which may start the music.
+  of the knob counts as such a touch, and has no action of its own.
 - `AmbientView` tells standby (`OffDay`, `OffNight`) from the night Clock (`NightClock`) and from
   the day Clock of a snooze (`DayClock`).
 - During a snooze the player stays off whatever is touched: the power would end the alarm in LMS. The

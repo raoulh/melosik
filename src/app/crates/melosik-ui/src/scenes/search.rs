@@ -9,7 +9,7 @@ use melosik_core::{
 
 use super::browse::{Covers, Sink, albums, command, entry, reply, root};
 use super::{Model, Scene, scene};
-use crate::browse_screen::{BrowseScreen, wire_browse};
+use crate::browse_screen::{BrowseScreen, KEYBOARD_RECENTS, recent_row, wire_browse};
 use crate::keyboard::keys::{Key, KeyPage};
 use crate::keyboard::{FieldKind, Keyboard};
 use crate::queue_screen::{QueueScreen, wire_queue};
@@ -45,6 +45,10 @@ pub struct SearchScene {
 }
 
 const LONG: &str = "the dark side of the moon live at wembley 1974 remastered";
+
+fn today() -> i64 {
+    day_number(2026, 11, 19)
+}
 
 fn recent(long: bool) -> Vec<RecentSearch> {
     let day = |month, day| day_number(2026, month, day);
@@ -156,7 +160,7 @@ pub fn show(ui: &AppWindow, scene: SearchScene) {
     screen
         .borrow_mut()
         .set_server(ui, scene.lang.unreachable_host("lms.local", 5));
-    screens.set_today(ui, day_number(2026, 11, 19));
+    screens.set_today(ui, today());
     settle();
     // The menu that takes searches is the last row of the library, the field of the home at its last one.
     if matches!(
@@ -256,17 +260,23 @@ fn typing() -> Vec<Scene> {
     let mut digits = words("blink");
     digits.press(Key::Page(KeyPage::Digits));
     [
-        ("search-keyboard", En, words("daft")),
-        ("search-keyboard-fr", Fr, words("daft")),
-        ("search-keyboard-empty", En, words("")),
-        ("search-keyboard-empty-fr", Fr, words("")),
-        ("search-keyboard-digits", En, digits),
-        ("search-keyboard-long", En, words(LONG)),
+        ("search-keyboard", En, words("daft"), recent(false)),
+        ("search-keyboard-fr", Fr, words("daft"), recent(false)),
+        ("search-keyboard-empty", En, words(""), recent(false)),
+        ("search-keyboard-empty-fr", Fr, words(""), recent(false)),
+        // The first search of all.
+        ("search-keyboard-digits", En, digits, Vec::new()),
+        ("search-keyboard-long", En, words(LONG), recent(true)),
     ]
     .into_iter()
-    .map(|(name, lang, keyboard)| Scene {
-        page: Page::Search,
-        ..super::keyboard::field(name, lang, keyboard)
+    .map(|(name, lang, keyboard, recent)| {
+        let recents = recent.iter().take(KEYBOARD_RECENTS);
+        let recents = recents.map(|s| recent_row(lang, s, today())).collect();
+        let scene = super::keyboard::field(name, lang, keyboard);
+        Scene {
+            page: Page::Search,
+            ..super::keyboard::with_recents(scene, recents)
+        }
     })
     .collect()
 }

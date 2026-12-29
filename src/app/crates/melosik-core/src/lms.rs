@@ -385,6 +385,8 @@ pub struct CoverImages {
 /// command instead of playing it, and this command does not exist: the server does nothing.
 pub const BUILT_IN_SOUND: &str = "cli://melosik__builtin";
 
+/// The `url` LMS takes for the current playlist; it never gives it back.
+pub const CURRENT_PLAYLIST: &str = "0";
 /// Longest `url` of an alarm the local copy keeps, in bytes: its file is written again at each
 /// change.
 pub const MAX_ALARM_URL: usize = 4096;
@@ -401,7 +403,8 @@ pub struct AlarmSpec {
     /// Read: the volume it sounds at, LMS not telling an alarm's own volume from the default.
     /// Sent: None leaves it as it is, and gives a new alarm the default.
     pub volume: Option<u8>,
-    /// None: the current playlist.
+    /// Read: None is the current playlist. Sent: None leaves the source as it is, and gives a
+    /// new alarm the current playlist, which `CURRENT_PLAYLIST` sets back.
     pub url: Option<String>,
     /// Name of the `url` just chosen on this device, for the local copy: LMS neither takes it
     /// nor gives it back, and its list of names has no album.

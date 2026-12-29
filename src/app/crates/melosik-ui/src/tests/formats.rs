@@ -260,15 +260,17 @@ fn the_large_digits_of_a_clock_are_thin() {
     assert_eq!(lit, 5);
 }
 
-/// At 1024×600 the digits are drawn from the embedded size below the one asked for.
+/// At 1024×600 the digits are drawn from the embedded size below the one asked for. Measured on
+/// the "2" of 6:42, whose foot is flat.
 #[test]
 fn the_suffix_stands_on_the_baseline_of_the_digits() {
     for (width, height, date, digit, suffix) in [
-        (720, 720, 260, 290..394, 530..600),
-        (1024, 600, 330, 309..378, 469..520),
-        (1280, 720, 396, 384..496, 615..690),
+        (720, 720, 330, 410..499, 521..557),
+        (1024, 600, 330, 411..479, 505..548),
+        (1280, 720, 396, 511..593, 625..689),
+        (1280, 800, 440, 489..571, 604..668),
     ] {
-        let (ui, _model, _sink) = alarms_with_sink("clock-12h");
+        let (ui, _model, _sink) = alarms_at((width, height), "clock-12h");
         let shot = render_capture(&ui, width, height).unwrap();
         let foot = |columns: std::ops::Range<u32>| {
             let lit = |y: &u32| columns.clone().any(|x| shot.pixel(x, *y).b > 160);

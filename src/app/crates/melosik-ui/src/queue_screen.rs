@@ -210,9 +210,11 @@ impl QueueScreen {
         self.follow_held();
         self.watch(ui);
         match change {
-            Change::None => {}
+            // Rows left unread are asked again at each player state.
+            Change::None => self.pump(ui),
             Change::Mark if self.queue.shown() || ui.get_page() == Page::Queue => {
                 self.show_rows(ui);
+                self.pump(ui);
             }
             Change::Mark => {
                 self.placed = false;

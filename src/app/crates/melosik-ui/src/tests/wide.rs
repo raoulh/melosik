@@ -9,10 +9,12 @@ use crate::scenes::date_time::by_hand;
 use melosik_core::{RingSound, Ringing};
 use slint::Rgb8Pixel;
 
+mod albums;
 mod playing;
+mod sheet;
 
 /// The third is one of `SIZES`.
-pub(crate) const WIDE: [(u32, u32); 3] = [WIDE_SIZES[0], WIDE_SIZES[1], (800, 480)];
+pub(crate) const WIDE: [(u32, u32); 4] = [WIDE_SIZES[0], WIDE_SIZES[1], (800, 480), WIDE_SIZES[2]];
 const MENU: (f32, f32) = (60.0, 44.0);
 /// Pixels of a sharp corner that may round further than their neighbours. One column of a page
 /// out of its place has hundreds.
@@ -52,6 +54,7 @@ const PAGES: [Page; 28] = [
 pub(super) struct Screen {
     pub(super) ui: AppWindow,
     pub(super) sink: Rc<Sink>,
+    pub(super) model: Rc<RefCell<Model>>,
     size: (u32, u32),
 }
 
@@ -66,8 +69,13 @@ impl Screen {
         let sink = Rc::new(Sink::default());
         let at = scene.at;
         let model = Rc::new(RefCell::new(scene.model));
-        wire_commands(&ui, model, sink.clone(), move || at);
-        let screen = Self { ui, sink, size };
+        wire_commands(&ui, model.clone(), sink.clone(), move || at);
+        let screen = Self {
+            ui,
+            sink,
+            model,
+            size,
+        };
         screen.rest();
         screen
     }
@@ -306,10 +314,10 @@ fn the_wide_clock_without_an_alarm_adds_one() {
         assert!(!screen.ui.get_editor().open);
         screen.tap((screen.width() - 186.0, 298.0));
         assert!(screen.ui.get_editor().open, "{size:?}");
-        // The editor covers the cards on both sides of its square.
+        // Over the cards of the Clock, where the editor has nothing.
         let shown = screen.rest();
         for x in [20.0, screen.width() - 40.0] {
-            screen.tap((x, 500.0));
+            screen.tap((x, 560.0));
             assert!(screen.ui.get_editor().open, "{size:?} {x}");
             assert_eq!(screen.found(), (Page::Clock, false, 0), "{size:?} {x}");
         }
@@ -546,9 +554,6 @@ fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
             ("alarm-volume-own", Page::Alarms),
             ("alarm-volume-settings", Page::AlarmVolume),
             ("night-theme", Page::NightTheme),
-            ("name-local", Page::PlayerName),
-            ("server-entry", Page::Server),
-            ("network-password", Page::Network),
         ] {
             let screen = Screen::named(name, size);
             let shown = screen.rest();
@@ -565,22 +570,46 @@ fn the_keyboard_hides_the_wide_page_it_is_opened_for() {
         for name in ["name-fr", "server-entry", "network-password"] {
             let screen = Screen::named(name, size);
             assert!(screen.ui.get_keyboard().open, "{name}");
-            let base = screen.ui.global::<Theme>().get_base().to_argb_u8();
-            let base = Rgb8Pixel::new(base.red, base.green, base.blue);
-            let beside = screen.beside(&screen.rest());
-            assert!(beside.iter().all(|p| *p == base), "{name} {size:?}");
+            let shown = screen.rest();
+            let ui = &screen.ui;
+            // The model empties some of these pages as long as their text is typed.
+            let fill = |title: &str| {
+                ui.set_player_name(NameData {
+                    stage: NameStage::Locked,
+                    title: title.into(),
+                    ..NameData::default()
+                });
+                ui.set_server(ServerData {
+                    stage: ServerStage::List,
+                    title: title.into(),
+                    ..ServerData::default()
+                });
+                ui.set_network(NetworkData {
+                    stage: NetworkStage::List,
+                    title: title.into(),
+                    ..NetworkData::default()
+                });
+            };
+            for title in ["", "Under the keys"] {
+                fill(title);
+                assert!(screen.rest() == shown, "{name} {size:?} {title:?}");
+            }
+            ui.set_keyboard(KeyboardData::default());
+            let filled = screen.rest();
+            fill("");
+            assert!(screen.rest() != filled, "{name} {size:?}");
         }
     }
 }
 
 /// Snooze then Stop: the left and the top, the width of both being that of the screen less 48,
 /// and the height.
-const RING_KEYS: [(f32, f32, UiCommand); 2] = [
+pub(super) const RING_KEYS: [(f32, f32, UiCommand); 2] = [
     (256.0, 208.0, UiCommand::Snooze),
     (480.0, 216.0, UiCommand::StopAlarm),
 ];
 
-fn rings() -> UiUpdate {
+pub(super) fn rings() -> UiUpdate {
     UiUpdate::AlarmRinging(Some(Ringing {
         id: "a".into(),
         sound: RingSound::Server,
@@ -875,6 +904,7 @@ fn the_window_changes_shape_and_back() {
         ((1280, 720), Layout::Wide),
         ((1280, 400), Layout::CenteredSquare),
         ((800, 480), Layout::Wide),
+        ((1280, 800), Layout::Wide),
         ((720, 720), Layout::Square),
     ];
     for name in [
@@ -882,7 +912,17 @@ fn the_window_changes_shape_and_back() {
         "now-playing",
         "queue-long",
         "browse-albums-list",
+        "browse-albums-grid",
+        "opened-album",
+        "opened-playlist-grid",
+        "opened-folder",
         "alarms-six",
+        "alarm-edit",
+        "tile-menu",
+        "album-menu",
+        "name",
+        "search",
+        "search-keyboard",
         "menu",
         "clock-snooze",
         "off-day",
@@ -900,6 +940,12 @@ fn the_window_changes_shape_and_back() {
             // Pictures are out of the comparison: those of a scene depend on what was asked before.
             ui.set_has_backdrop(false);
             ui.set_has_cover(false);
+            let mut head = ui.get_browse_head();
+            head.has_cover = false;
+            ui.set_browse_head(head);
+            let mut sheet = ui.get_sheet();
+            sheet.has_cover = false;
+            ui.set_sheet(sheet);
             let rows = ui.get_queue_rows();
             for (i, row) in rows.iter().enumerate() {
                 rows.set_row_data(
@@ -923,7 +969,8 @@ fn the_window_changes_shape_and_back() {
             render_capture(ui, w, h).unwrap().pixels
         };
         let turned = offscreen_window().unwrap();
-        show_scene(&turned, &scene_named(name), 720, 720).unwrap();
+        let scene = scene_named(name);
+        show_scene(&turned, &scene, 720, 720).unwrap();
         // All of them before the next window, which takes the place of this one in the captures.
         let shown = shapes.map(|((w, h), layout)| {
             let screen = ScreenInfo {
@@ -934,6 +981,12 @@ fn the_window_changes_shape_and_back() {
             let (chosen, _) = set_screen(&turned, screen, None);
             assert_eq!(chosen, layout, "{name} {w}x{h}");
             assert_eq!(turned.get_wide(), layout == Layout::Wide);
+            // The lines of the field are cut to its width by the loop of the app.
+            if let Some(keyboard) = &scene.keyboard {
+                keyboard.apply(&turned, scene.model.lang());
+            } else if turned.get_keyboard().open {
+                keyboard_screen::show(&turned, &scene.model, scene.at);
+            }
             plain(&turned, (w, h))
         });
         for (((w, h), _), shown) in shapes.into_iter().zip(shown) {

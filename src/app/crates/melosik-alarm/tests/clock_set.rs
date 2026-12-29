@@ -441,3 +441,25 @@ fn an_alarm_the_clock_jumped_over_leaves_one_line_in_the_log() {
     };
     assert_eq!(jumped_over(vec![off], at(8, 0, 0)), [""; 0]);
 }
+
+/// The change of the clock is seen by the periodic check before the app is told that it was set.
+#[test]
+fn an_alarm_due_just_before_a_clock_set_back_rings_when_the_check_comes_first() {
+    for (checked, told) in [(0, 0), (1, 1), (0, 5)] {
+        let mut s = booted(vec![alarm(6, 55), alarm(7, 0)], at(6, 54, 0));
+        for due in [at(6, 55, 0), at(7, 0, 0)] {
+            assert!(s.on_input(Tick, due).contains(&Ringing(true)));
+            s.on_input(Stop, due + SEC);
+        }
+        s.on_input(Tick, at(7, 1, 0));
+        s.jump(Tick, at(6, 55, checked));
+        for t in checked + 1..=told {
+            assert!(!s.on_input(Tick, at(6, 55, t)).contains(&Ringing(true)));
+        }
+        let out = s.jump(BY_HAND, at(6, 55, told));
+        assert!(out.contains(&Ringing(true)), "{checked}, {told}");
+        s.on_input(Stop, at(6, 55, 10));
+        let again = next_ring(&mut s, at(6, 55, 10), 10 * MIN, SEC);
+        assert_eq!(again, Some(at(7, 0, 0)));
+    }
+}

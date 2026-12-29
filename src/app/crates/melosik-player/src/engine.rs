@@ -44,6 +44,9 @@ const PACKET: usize = 8192;
 pub(crate) const UNITY: i64 = 0x1_0000;
 /// Bound of the 16.16 product of two gains, as in squeezelite: the result stays below 2^31.
 pub(crate) const GAIN_MAX: i64 = 0x7fff_ffff_ffff;
+/// Bits the alarm sound's gain has below 16.16. Its rise is long: with a step of whole 16.16
+/// units, it would end well before its time. A 32-bit gain still fits in an `i64`.
+const LOCAL_FRAC: u32 = 24;
 
 pub enum EngineCommand {
     Player(PlayerCommand),
@@ -250,6 +253,7 @@ struct Local {
     fallbacks: usize,
     /// Next of `audio.rates` then the common formats to try.
     listed: usize,
+    /// These three have [`LOCAL_FRAC`] more bits than 16.16.
     gain: [i64; 2],
     target: [i64; 2],
     ramp: [i64; 2],
@@ -257,6 +261,15 @@ struct Local {
     /// the equalizer has already counted them.
     rest: usize,
     eq_warned: bool,
+}
+
+impl Local {
+    /// Frames before the gain is at its target.
+    fn left(&self, i: usize) -> i64 {
+        (self.target[i] - self.gain[i])
+            .checked_div(self.ramp[i])
+            .unwrap_or(0)
+    }
 }
 
 /// Decodes the current stream into a bounded sample queue and feeds the output. Runs on the
@@ -548,6 +561,7 @@ impl<O: AudioOutput> Engine<O> {
             PlayerCommand::Flush => self.reset(),
             PlayerCommand::Volume(g) => self.volume(g),
             PlayerCommand::PlayLocal(sound) => self.start_local(sound),
+            PlayerCommand::LocalVolume(g) => self.local_volume(g),
             PlayerCommand::StopLocal => self.stop_local(),
             other => tracing::debug!("ignored {other:?}"),
         }
@@ -1540,7 +1554,7 @@ impl<O: AudioOutput> Engine<O> {
         } else {
             self.replay
         };
-        apply_gain(samples, ch, &mut self.gain, self.target, self.ramp, replay);
+        apply_gain::<0>(samples, ch, &mut self.gain, self.target, self.ramp, replay);
         Ok(())
     }
 
@@ -1582,17 +1596,13 @@ impl<O: AudioOutput> Engine<O> {
             return;
         }
         let target = self.under_limiter(sound.gain);
-        let target = [i64::from(target.left), i64::from(target.right)];
+        let target = [target.left, target.right].map(|g| i64::from(g) << LOCAL_FRAC);
         let frames = i64::try_from(u128::from(sound.rate) * sound.ramp.as_millis() / 1000)
             .unwrap_or(i64::MAX)
             .max(1);
         // A new sound over a ringing one starts from the level already reached.
         let gain = self.local.as_ref().map_or([0; 2], |l| l.gain);
-        // Rounded up, so the gain is reached within the ramp and never stalls short of it.
-        let ramp = [0, 1].map(|i| {
-            let d = target[i] - gain[i];
-            d.signum() * (d.abs() + frames - 1) / frames
-        });
+        let ramp = [0, 1].map(|i| local_ramp(target[i] - gain[i], frames));
         self.local = Some(Local {
             format: OutputFormat {
                 rate: sound.rate,
@@ -1610,6 +1620,25 @@ impl<O: AudioOutput> Engine<O> {
         });
         self.local_mixer();
         self.try_now();
+    }
+
+    fn local_volume(&mut self, g: Gain) {
+        let g = self.under_limiter(g);
+        let Some(l) = self.local.as_mut() else {
+            return;
+        };
+        let short = (i64::from(l.format.rate) * i64::from(self.cfg.ramp_ms) / 1000).max(1);
+        let to = [g.left, g.right].map(|g| i64::from(g) << LOCAL_FRAC);
+        for (i, to) in to.into_iter().enumerate() {
+            // A louder sound keeps the end of a rise not over yet; a quieter one is heard now.
+            let left = if l.target[i] > l.gain[i] && to > l.gain[i] {
+                l.left(i)
+            } else {
+                0
+            };
+            l.target[i] = to;
+            l.ramp[i] = local_ramp(to - l.gain[i], left.max(short));
+        }
     }
 
     fn local_mixer(&mut self) {
@@ -1678,7 +1707,7 @@ impl<O: AudioOutput> Engine<O> {
                 {
                     tracing::warn!("alarm sound: {e}");
                 }
-                apply_gain(&mut chunk, ch, &mut l.gain, l.target, l.ramp, UNITY);
+                apply_gain::<LOCAL_FRAC>(&mut chunk, ch, &mut l.gain, l.target, l.ramp, UNITY);
             }
         }
         let n = chunk.len();
@@ -1742,6 +1771,11 @@ impl<O: AudioOutput> Engine<O> {
             );
         }
         l.fallbacks += 1;
+        let rates = [l.format.rate, format.rate].map(|r| i64::from(r.max(1)));
+        for i in 0..2 {
+            let left = l.left(i).saturating_mul(rates[1]) / rates[0];
+            l.ramp[i] = local_ramp(l.target[i] - l.gain[i], left.max(1));
+        }
         l.format = format;
         l.samples = beeps(format);
         l.pos = 0;
@@ -1781,9 +1815,16 @@ impl<O: AudioOutput> Engine<O> {
     }
 }
 
+/// Gain per frame to cover `d`. Rounded up, so the gain is reached within `frames` and never
+/// stalls short of it.
+fn local_ramp(d: i64, frames: i64) -> i64 {
+    d.signum() * (d.abs() + frames - 1) / frames
+}
+
 /// Per-frame 16.16 gain, moving by `ramp` towards `target` without passing it, times the
-/// 16.16 `replay` gain. A sample pushed past full scale is clipped.
-fn apply_gain(
+/// 16.16 `replay` gain. A sample pushed past full scale is clipped. `gain`, `target` and `ramp`
+/// have `FRAC` more bits, dropped at the product.
+fn apply_gain<const FRAC: u32>(
     samples: &mut [i32],
     ch: usize,
     gain: &mut [i64; 2],
@@ -1803,9 +1844,9 @@ fn apply_gain(
                 gain[i] = if past { target[i] } else { next };
             }
         }
-        scale(frame, combined(*gain, replay));
+        scale(frame, combined(gain.map(|g| g >> FRAC), replay));
     }
-    let total = combined(*gain, replay);
+    let total = combined(gain.map(|g| g >> FRAC), replay);
     for frame in frames {
         scale(frame, total);
     }

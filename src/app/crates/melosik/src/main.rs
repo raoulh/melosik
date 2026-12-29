@@ -347,7 +347,16 @@ fn run(
             },
             move || zones.now(),
             move |u| post.post(u),
-            ui::knob_to(turns, activity.clone(), knob_taken.clone(), bridge.clone()),
+            ui::knob_to(
+                turns,
+                activity.clone(),
+                knob_taken.clone(),
+                bridge.clone(),
+                ui::RingKnob {
+                    of: handle.knob.clone(),
+                    alarm: handle.turns.clone(),
+                },
+            ),
         );
         let waveforms = screen
             .is_some()

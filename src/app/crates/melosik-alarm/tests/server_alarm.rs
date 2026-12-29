@@ -4,8 +4,8 @@ use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use melosik_alarm::{
-    AlarmAction, AlarmConfig, AlarmInput, LocalAlarm, MAX_URL, POWER_ECHO, SAME_ALARM, Saved,
-    Scheduler as Device,
+    AlarmAction, AlarmConfig, AlarmInput, Answer, LocalAlarm, MAX_URL, POWER_ECHO, SAME_ALARM,
+    Saved, Scheduler as Device,
 };
 use melosik_core::{SNOOZE_RANGE, ServerAlarm, ServerAlarmState};
 
@@ -98,6 +98,7 @@ fn tell_next(
         next,
         snooze: None,
         playing: state == ServerAlarmState::Ringing,
+        volume: None,
     };
     s.on_input(AlarmInput::ServerAlarm(Some(alarm)), now)
 }
@@ -745,4 +746,91 @@ fn a_snooze_outlives_a_server_that_forgot_the_player() {
             assert_eq!(s.is_snoozed(), !stopped);
         }
     }
+}
+
+fn told(actions: &[AlarmAction]) -> Vec<Answer> {
+    let told = actions.iter().filter_map(|a| match a {
+        AlarmAction::Tell(untold) => Some(untold.answer),
+        _ => None,
+    });
+    told.collect()
+}
+
+/// The 7:00 alarm ringing here since 7:00:00, on a server whose clock is late and that waits for
+/// it.
+fn ringing_before_the_server() -> Scheduler {
+    let mut s = booted(vec![alarm("a", 7, 0)]);
+    tell_next(&mut s, Idle, Some(unix(7, 0, 0)), at(6, 59, 1));
+    assert!(s.on_input(Tick, at(7, 0, 0)).contains(&Ringing(true)));
+    s
+}
+
+#[test]
+fn a_late_server_that_starts_an_alarm_answered_here_is_told_the_answer_once() {
+    for (answers, expected) in [
+        (vec![Stop], Answer::Stopped),
+        (vec![Snooze], Answer::Snoozed),
+        (vec![Snooze, Stop], Answer::Stopped),
+    ] {
+        let mut s = ringing_before_the_server();
+        for (i, answer) in (0..).zip(answers) {
+            s.on_input(answer, at(7, 0, 5 + i));
+        }
+        let snoozed = s.is_snoozed();
+        let tomorrow = Some(unix(24 + 7, 0, 0));
+        let started = tell_next(&mut s, ServerAlarmState::Ringing, tomorrow, at(7, 0, 40));
+        assert_eq!(told(&started), [expected]);
+        let again = tell_next(&mut s, ServerAlarmState::Ringing, tomorrow, at(7, 0, 41));
+        assert_eq!(told(&again), []);
+        let over = tell_next(&mut s, Idle, tomorrow, at(7, 0, 42));
+        assert_eq!(told(&over), []);
+        assert_eq!((s.is_ringing(), s.is_snoozed()), (false, snoozed));
+        let restarted = tell_next(&mut s, ServerAlarmState::Ringing, tomorrow, at(7, 0, 43));
+        assert_eq!(told(&restarted), []);
+    }
+}
+
+/// Two alarms five minutes apart, on a server whose clock is six minutes ahead: it rings the
+/// second one when the player joins it, and the first is not due here yet.
+fn second_alarm_on_a_server_ahead() -> Scheduler {
+    let mut s = booted(vec![alarm("a", 7, 0), alarm("b", 7, 5)]);
+    let next = Some(unix(24 + 7, 0, 0));
+    tell_next(&mut s, ServerAlarmState::Ringing, next, at(6, 59, 10));
+    assert!(s.on_input(Tick, at(7, 0, 0)).contains(&Ringing(true)));
+    s
+}
+
+/// The same alarms on a server whose clock is late: joined while it rings the first one, which it
+/// still does when the second starts here.
+fn first_alarm_on_a_server_behind() -> Scheduler {
+    let mut s = booted(vec![alarm("a", 7, 0), alarm("b", 7, 5)]);
+    s.on_input(Tick, at(7, 0, 0));
+    let next = Some(unix(7, 5, 0));
+    tell_next(&mut s, ServerAlarmState::Ringing, next, at(7, 4, 0));
+    assert!(s.on_input(Tick, at(7, 5, 0)).contains(&Ringing(true)));
+    s
+}
+
+#[test]
+fn an_answer_on_the_server_to_an_alarm_close_to_the_one_ringing_here_does_not_end_it() {
+    for answer in [Idle, Snoozed] {
+        let mut s = second_alarm_on_a_server_ahead();
+        tell_next(&mut s, answer, Some(unix(24 + 7, 0, 0)), at(7, 0, 30));
+        assert!(s.is_ringing(), "ahead, {answer:?}");
+
+        let mut s = first_alarm_on_a_server_behind();
+        tell_next(&mut s, answer, Some(unix(7, 5, 0)), at(7, 5, 5));
+        assert!(s.is_ringing(), "behind, {answer:?}");
+    }
+}
+
+#[test]
+fn a_stop_on_the_server_after_its_own_shorter_snooze_ends_the_snooze_here() {
+    let mut s = snoozed_both();
+    let again = at(7, 0, 11) + THEIRS;
+    tell(&mut s, ServerAlarmState::Ringing, again);
+    assert!(s.is_snoozed());
+    tell(&mut s, Idle, again + 10 * SEC);
+    assert!(!s.is_snoozed());
+    assert_eq!(next_ring(&mut s, again + 10 * SEC, 10 * MIN), None);
 }

@@ -16,16 +16,16 @@ use melosik::alarm::{AlarmHandle, AlarmLink, TellAlarm, server_news, spawn};
 use melosik::power::Standby;
 use melosik_alarm::AlarmInput;
 use melosik_core::{
-    ActionKind, AlarmSpec, BUILT_IN_SOUND, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuItem, MenuPage,
-    NowPlaying, PlayMode, PlayerCommand, ServerAddress, ServerAlarm, ServerAlarmState,
-    ServerTarget,
+    ActionKind, AlarmSpec, BUILT_IN_SOUND, CURRENT_PLAYLIST, LmsAction, LmsAlarm, MENU_PAGE, Mac,
+    MenuItem, MenuPage, NowPlaying, PlayMode, PlayerCommand, ServerAddress, ServerAlarm,
+    ServerAlarmState, ServerTarget,
 };
 use melosik_linux::file_output::{Monotonic, RealTime};
 use melosik_lms::client::Reply;
 use melosik_lms::discovery::DISCOVERY_PORT;
 use melosik_lms::{Client, RpcError, Transport};
 use melosik_net::{HyperTransport, LmsState, TrackError, run_cometd};
-use melosik_player::EngineCommand;
+use melosik_player::{EngineCommand, EngineStatus};
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
 use melosik_testkit::stamps::{self, Block, Stamped, StampedOffset, Window, stamped_offset};
@@ -1213,6 +1213,10 @@ const BOOSTED: &str = "/music/signals/03.flac";
 const CUT_AT: usize = 132_301;
 const TONE_FRAMES: usize = 264_600;
 const BOOSTED_FRAMES: usize = 132_300;
+/// A 30 s track of the same tone: LMS is asked for the next one long before the crossfade needs
+/// it. A 3 s one leaves it 1 s, and a server slower than that gets a shortened crossfade.
+const LONG_TONE: &str = "/music/album/01.flac";
+const LONG_TONE_FRAMES: usize = 1_323_000;
 const TONE_HZ: f64 = 440.0;
 /// One period of the 440 Hz tone, rounded up.
 const TONE_PERIOD: usize = 101;
@@ -1439,14 +1443,14 @@ const FADE: usize = 44_100;
 const OWN_SLACK: f64 = 0.01;
 const REF_SLACK: f64 = 0.05;
 
-async fn transition(c: &Client<HyperTransport>, kind: &str) {
+async fn transition(c: &Client<HyperTransport>, kind: &str, first: &str) {
     seen(c).await;
     full_volume(c).await;
     request(c, &["playerpref", "transitionType", kind]).await;
     request(c, &["playerpref", "transitionDuration", "1"]).await;
     // Otherwise LMS skips the transition between two tracks of one album.
     request(c, &["playerpref", "transitionSmart", "0"]).await;
-    request(c, &["playlist", "play", SIGNAL_1]).await;
+    request(c, &["playlist", "play", first]).await;
     request(c, &["playlist", "add", SIGNAL_2]).await;
 }
 
@@ -1494,16 +1498,16 @@ async fn a_crossfade_overlaps_the_tracks_like_the_reference() {
     let own = Player::start(&bench, 12);
     let reference = ReferencePlayer::start(&bench, reference_mac(12), PLAYER_TIMEOUT).unwrap();
     for c in [&client(&bench, own.mac), &client(&bench, reference.mac())] {
-        transition(c, "1").await;
+        transition(c, "1", LONG_TONE).await;
     }
-    let frames = TONE_FRAMES - FADE;
+    let frames = LONG_TONE_FRAMES + (TONE_FRAMES - CUT_AT) - FADE;
     let a = tone_captured("melosik", frames, || Some(own_capture(&own))).await;
     let b = tone_captured("reference", frames, || reference.read_capture().ok()).await;
-    // A one-second overlap holds exactly 440 periods: both tracks are in phase and the sum of
-    // the two gains keeps the tone flat.
+    // The second track is one frame ahead of the first's phase: the sum of the two gains keeps
+    // the tone flat within 0.05 %.
     for (what, mono, slack) in [("reference", &b, REF_SLACK), ("melosik", &a, OWN_SLACK)] {
         let len = tone_len(mono);
-        let worst = (CUT_AT - FADE..CUT_AT)
+        let worst = (LONG_TONE_FRAMES - FADE..LONG_TONE_FRAMES)
             .step_by(401)
             .map(|at| (gain_at(mono, at) - 1.0).abs())
             .fold(0.0, f64::max);
@@ -1521,7 +1525,7 @@ async fn a_fade_in_starts_the_next_track_like_the_reference() {
     let own = Player::start(&bench, 13);
     let reference = ReferencePlayer::start(&bench, reference_mac(13), PLAYER_TIMEOUT).unwrap();
     for c in [&client(&bench, own.mac), &client(&bench, reference.mac())] {
-        transition(c, "2").await;
+        transition(c, "2", SIGNAL_1).await;
     }
     let a = tone_captured("melosik", TONE_FRAMES, || Some(own_capture(&own))).await;
     let b = tone_captured("reference", TONE_FRAMES, || reference.read_capture().ok()).await;
@@ -1538,7 +1542,7 @@ async fn a_fade_out_ends_the_next_track_like_the_reference() {
     let own = Player::start(&bench, 14);
     let reference = ReferencePlayer::start(&bench, reference_mac(14), PLAYER_TIMEOUT).unwrap();
     for c in [&client(&bench, own.mac), &client(&bench, reference.mac())] {
-        transition(c, "3").await;
+        transition(c, "3", SIGNAL_1).await;
     }
     // The faded end stays below the level `tone_len` counts.
     let frames = TONE_FRAMES - 2000;
@@ -4159,6 +4163,8 @@ struct OwnAlarm {
     handle: AlarmHandle,
     tell: TellAlarm,
     commands: std::sync::mpsc::Receiver<EngineCommand>,
+    /// Written by the test: no engine runs.
+    status: std::sync::Arc<EngineStatus>,
     server: watch::Sender<Option<Ipv4Addr>>,
     _tasks: JoinSet<()>,
     _data: TempDir,
@@ -4185,9 +4191,10 @@ impl OwnAlarm {
         let (engine, commands) = std::sync::mpsc::sync_channel(1024);
         let (tell, news) = server_news();
         let mut tasks = JoinSet::new();
+        let status = std::sync::Arc::<EngineStatus>::default();
         let link = AlarmLink {
             engine,
-            status: std::sync::Arc::default(),
+            status: status.clone(),
             server: connected,
             target: watch::channel(ServerTarget::default()).1,
             news,
@@ -4201,6 +4208,7 @@ impl OwnAlarm {
             handle,
             tell,
             commands,
+            status,
             server,
             _tasks: tasks,
             _data: data,
@@ -4397,6 +4405,13 @@ async fn rings_the_queue(bench: &LmsBench, mac: Mac, url: &str) {
     spec.url = None;
     let update = LmsAction::AlarmUpdate {
         id: id.clone(),
+        spec: spec.clone(),
+    };
+    c.perform(&update).await.unwrap();
+    assert_eq!(alarms(&c).await[0].spec.url.as_deref(), Some(url));
+    spec.url = Some(CURRENT_PLAYLIST.to_owned());
+    let update = LmsAction::AlarmUpdate {
+        id: id.clone(),
         spec,
     };
     c.perform(&update).await.unwrap();
@@ -4535,6 +4550,86 @@ async fn an_alarm_stopped_with_the_server_away_stops_there_at_its_return() {
         () = feed => {}
         () = script => {}
     }
+}
+
+/// An alarm played by LMS and turned with the knob gives its volume back to the music. Takes up to
+/// 90 s: LMS sets alarms to the minute.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn an_alarm_turned_with_the_knob_gives_the_music_its_volume_back() {
+    use melosik_alarm::KnobOf;
+    use std::cell::RefCell;
+    use std::sync::atomic::Ordering::SeqCst;
+
+    const MUSIC: u8 = 37;
+    const ALARM: u8 = 60;
+    const TURNED: u8 = 46;
+    let bench = bench();
+    let player = ReferencePlayer::start(&bench, reference_mac(79), PLAYER_TIMEOUT).unwrap();
+    let mac = player.mac();
+    let c = client(&bench, mac);
+    seen(&c).await;
+    delete_alarms(&c).await;
+    request(&c, &["mixer", "volume", &MUSIC.to_string()]).await;
+    let mut own = OwnAlarm::start(&bench, mac);
+    let alarm = &mut own.handle;
+    let (last, mut told) = watch::channel(None);
+    // In the order the server tells them: a volume of the alarm told before its state would be
+    // taken for the one of the music.
+    let all = RefCell::new(Vec::new());
+    let on_alarm = |a: Option<ServerAlarm>| {
+        let now = a.as_ref().map(|a| (a.state, a.volume));
+        all.borrow_mut().push(now);
+        last.send_replace(now);
+        own.tell.server_alarm(a);
+    };
+    let is = |state, volume| move |t: &Option<_>| *t == Some((Some(state), Some(volume)));
+    let script = async {
+        use ServerAlarmState::{Idle, Ringing};
+        becomes(&mut told, "music", EVENT_TIMEOUT, is(Idle, MUSIC)).await;
+        let add = LmsAction::AlarmAdd(AlarmSpec {
+            time: Duration::from_secs(next_minute()),
+            days: (0..7).collect(),
+            enabled: true,
+            repeat: true,
+            volume: Some(ALARM),
+            url: Some("file:///music/album/02.flac".into()),
+            shuffle: None,
+            picked: None,
+        });
+        assert!(matches!(c.perform(&add).await, Ok(Reply::AlarmId(_))));
+        let ring = Duration::from_secs(90);
+        becomes(&mut told, "ring", ring, is(Ringing, ALARM)).await;
+        until(&c, "the alarm", EVENT_TIMEOUT, playing).await;
+        becomes(
+            &mut alarm.ringing,
+            "own ring",
+            EVENT_TIMEOUT,
+            Option::is_some,
+        )
+        .await;
+
+        own.status.stream_audible.store(true, SeqCst);
+        becomes(&mut alarm.knob, "knob of the ring", EVENT_TIMEOUT, |of| {
+            *of == KnobOf::ServerRing
+        })
+        .await;
+        alarm.turns.add(i32::from(TURNED) - i32::from(ALARM));
+        becomes(&mut told, "turned", EVENT_TIMEOUT, is(Ringing, TURNED)).await;
+
+        alarm.inputs.send(AlarmInput::Stop).await.unwrap();
+        own.status.stream_audible.store(false, SeqCst);
+        becomes(&mut told, "music again", EVENT_TIMEOUT, is(Idle, MUSIC)).await;
+        // LMS looks at the volume once more, one second after the end.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert!(is(Idle, MUSIC)(&told.borrow()), "{:?}", told.borrow());
+        delete_alarms(&c).await;
+    };
+    tokio::select! {
+        () = cometd(&bench, mac, on_alarm) => panic!("the Cometd loop ended"),
+        () = script => {}
+    }
+    eprintln!("told: {:?}", all.borrow());
 }
 
 /// A copy of the usual server's alarm rings with the player on another server, music started

@@ -251,6 +251,8 @@ strip form is then cut at the bottom.
   the wide form.
 
 The pages with a strip form: the Clock by day and at night, and the menu, which covers any page.
+So have the lists: Browse (its root, its lists and its search results), Pick a source, the queue and
+the alarms.
 The off view, its passage to the Clock and the ringing screen have none.
 
 **Giving a page its strip form**:
@@ -296,6 +298,36 @@ the room.
 
 **The menu**. Six tiles in one row, the page it covers highlighted. The words, the states and the
 order of the knob are those of the square.
+
+**Lists in two columns**. The rule is `src/columns.rs`, the same for every list read row by row; the
+pages ask it through the global `Columns` of `columns.slint`:
+
+- the first row stands at the left, the second at the right, the third under the first. The last row
+  of an odd list leaves the place at its right empty, where no finger finds anything;
+- the title of a section takes a whole line, and the row after it starts at the left. No page has
+  sections yet: they pass `[]`;
+- a place depends only on the rows before it. A list that grows moves none of those it shows;
+- the scroll counts lines, not rows. A page builds the rows of the lines in sight and turns its
+  scroll into rows for the model, which knows nothing of the columns;
+- when the window takes or leaves the strip form, the first line in sight keeps its first row;
+- `ColumnsMark` is the scroll bar, and needs `page-w`. `ColumnsBanner` is the banner of the network,
+  under the header: the list starts lower. Under the banner of the low battery, 88 units are added
+  at the end of the scroll, so that the last line rises above it.
+
+Settings read column by column: this rule is not theirs.
+
+**Browse and Pick a source**. The key of the search stands in the header of a list, at the left of
+the key that shows covers; the root keeps its search row. Covers in a grid and an opened album have
+no strip form yet.
+
+**The queue**. The two mode keys stand in the header, at the left of its right key: a row of keys above
+the list would leave it three lines. While a track is moved, the hint lies at the bottom, above the
+banner of the low battery when there is one.
+
+**The alarms**. The key that adds an alarm stands in the header, which leaves the list the whole
+height. When it cannot answer, the notice that says why takes its place there. The banner of an
+absent server is one line, its key at the right. A row swiped to the left stops at the edge of its
+column.
 
 ## GPU-less rendering rules
 

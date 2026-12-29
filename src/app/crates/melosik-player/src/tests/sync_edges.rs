@@ -19,7 +19,7 @@ const MS: fn(u64) -> Duration = Duration::from_millis;
 
 /// Stereo frames whose two samples both count up from `from`, so a dropped or repeated frame
 /// shows in the output.
-fn ramp(from: i16, frames: usize) -> Vec<u8> {
+pub(super) fn ramp(from: i16, frames: usize) -> Vec<u8> {
     (0..frames)
         .flat_map(|i| {
             let v = from.wrapping_add(i as i16).to_le_bytes();
@@ -676,7 +676,7 @@ fn an_output_failure_during_a_timed_pause_leaves_the_next_stream_whole() {
     });
     r.engine.step();
     clock.advance(MS(10_000));
-    r.until_match(|e| matches!(e, PlayerEvent::OutputError(m) if m.contains("instead of")));
+    r.until_match(|e| matches!(e, PlayerEvent::OutputRefused(m) if m.contains("instead of")));
     r.out.with(|o| o.negotiate = None);
     let k = r.out.samples().len();
     r.stream(start(raw_le(), true), &ramp(0, 5_000), false);

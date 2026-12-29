@@ -131,3 +131,12 @@ pub fn trip(input: &[f32]) {
         .any(|w| w.iter().all(|&v| v.to_bits() == bad.to_bits()));
     assert!(!hit, "faulty conversion");
 }
+
+/// A run of this sample makes the equalizer panic.
+pub const IN_EQUALIZER: i16 = 0x2468;
+
+pub fn trip_equalizer(input: &[i32]) {
+    let bad = i32::from(IN_EQUALIZER) << 16;
+    let hit = input.windows(8).any(|w| w.iter().all(|&v| v == bad));
+    assert!(!hit, "faulty equalizer");
+}

@@ -365,13 +365,17 @@ impl Session {
                 self.active = false;
                 b"STMu"
             }
-            // The track is dropped or a chunk lost: STMn makes LMS move on or resync.
-            PlayerEvent::OutputError(e) => {
+            // The track is dropped: STMn makes LMS move on.
+            PlayerEvent::OutputRefused(e) => {
                 tracing::error!("audio output: {e}");
                 b"STMn"
             }
-            // Squeezelite does not report xruns either; the engine logs them.
-            PlayerEvent::OutputUnderrun | PlayerEvent::LocalSoundEnded => return Vec::new(),
+            // STMn for a missing device would make LMS try the next track, and run through the
+            // whole queue. Squeezelite does not report xruns either.
+            PlayerEvent::OutputLost(_)
+            | PlayerEvent::OutputBack
+            | PlayerEvent::OutputUnderrun
+            | PlayerEvent::LocalSoundEnded => return Vec::new(),
         };
         vec![self.stat(code, now, 0)]
     }

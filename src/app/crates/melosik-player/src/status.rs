@@ -39,8 +39,14 @@ pub struct EngineStatus {
     pub events_dropped: AtomicU32,
     /// A server stream is playing, or would be without the alarm sound over it.
     pub stream_playing: AtomicBool,
-    /// `stream_playing`, at a volume above zero.
+    /// `stream_playing`, at a volume above zero and with an output to play on.
     pub stream_audible: AtomicBool,
+    /// The output device failed and has not taken audio since.
+    pub output_missing: AtomicBool,
+    /// A server stream asked to play waits for the missing output.
+    pub output_held: AtomicBool,
+    /// Times playback was asked while the output was already known to be missing.
+    pub asked_missing: AtomicU32,
     /// Stops and pauses the server commanded while its stream played. A stream that ends or
     /// starves first is not counted: LMS also sends a stop after the last track.
     pub server_stops: AtomicU32,

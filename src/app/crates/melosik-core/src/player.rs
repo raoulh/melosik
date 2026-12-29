@@ -125,5 +125,10 @@ pub enum PlayerEvent {
     /// Output drained while the stream is still open: the network is late.
     StreamStarved,
     LocalSoundEnded,
-    OutputError(String),
+    /// The output does not take the format of the track, which is dropped.
+    OutputRefused(String),
+    /// The device is missing or stopped taking audio: what was to be played is kept.
+    OutputLost(String),
+    /// The device lost takes audio again.
+    OutputBack,
 }

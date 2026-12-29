@@ -1,5 +1,6 @@
-//! Keeps a panic of the decoders and of the rate conversion inside the track that caused it:
-//! they parse whatever the server sends, on the thread that also plays the alarm.
+//! Keeps a panic of the decoders, of the rate conversion and of the equalizer inside the track
+//! that caused it: they work on whatever the server sends, on the thread that also plays the
+//! alarm.
 
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};

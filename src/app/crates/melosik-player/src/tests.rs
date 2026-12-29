@@ -27,6 +27,7 @@ mod idle_edges;
 mod invariants;
 mod levels;
 mod local;
+mod missing_output;
 #[cfg(feature = "opus")]
 mod opus;
 #[cfg(feature = "opus")]
@@ -125,6 +126,13 @@ impl Rig {
     fn cmd(&mut self, c: PlayerCommand) {
         self.engine.handle(EngineCommand::Player(c));
     }
+}
+
+fn is_output_failure(e: &PlayerEvent) -> bool {
+    matches!(
+        e,
+        PlayerEvent::OutputRefused(_) | PlayerEvent::OutputLost(_)
+    )
 }
 
 /// `RAW` repeated `n` times.
@@ -416,7 +424,7 @@ fn a_burst_of_corrupt_packets_on_a_slow_stream_keeps_playing() {
     assert!(ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
     assert!(
         !ev.iter()
-            .any(|e| matches!(e, PlayerEvent::DecodeError(_) | PlayerEvent::OutputError(_))),
+            .any(|e| matches!(e, PlayerEvent::DecodeError(_)) || is_output_failure(e)),
         "{ev:?}"
     );
     let (whole, _) = play_whole(StreamFormat::Mp3, &bytes);
@@ -737,11 +745,12 @@ fn output_errors_are_reported() {
     let (mut narrow, mut broken) = (MemoryOutput::new(), MemoryOutput::new());
     narrow.rates = vec![48_000];
     broken.fail_writes = true;
-    for out in [narrow, broken] {
-        let mut r = rig(EngineConfig::default(), out);
-        r.stream(start(raw_le(), true), RAW, false);
-        r.until_match(|e| matches!(e, PlayerEvent::OutputError(_)));
-    }
+    let mut r = rig(EngineConfig::default(), narrow);
+    r.stream(start(raw_le(), true), RAW, false);
+    r.until_match(|e| matches!(e, PlayerEvent::OutputRefused(_)));
+    let mut r = rig(EngineConfig::default(), broken);
+    r.stream(start(raw_le(), true), RAW, false);
+    r.until_match(|e| matches!(e, PlayerEvent::OutputLost(_)));
 }
 
 #[test]

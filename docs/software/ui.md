@@ -1177,8 +1177,10 @@ its page is read.
   edited by the screen: it shows what LMS says next.
 - **Read again after an edit**: the rows stay as they are until the page is there, the keys that
   would edit still dimmed. So a queue whose network or LMS goes in the middle of an edit is not
-  emptied: it is read when they are back. An edit in flight when "Reconnect" gives up the session
-  is answered as failed, not as never sent: LMS may have performed it.
+  emptied: it is read when they are back. A page that a slow server did not answer is asked twice
+  more, also off the Queue page; after that, once at each player state received, until it is read.
+  An edit in flight when "Reconnect" gives up the session is answered as failed, not as never
+  sent: LMS may have performed it.
 - **An edit that fails**: a command never sent (server not connected, queue of commands full, or "No
   response" when it waited too long there) frees the rows at once. One that failed after it was sent
   shows "Couldn’t do that" at once, but LMS may have done it all the same: the rows wait as after a

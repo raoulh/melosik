@@ -547,3 +547,30 @@ fn an_edit_cut_by_the_network_keeps_the_rows_until_they_are_read_again() {
     assert!(!q.busy());
     assert!(q.play(2).is_some());
 }
+
+#[test]
+fn rows_left_unread_by_an_edit_are_asked_at_each_player_state_until_read() {
+    let mut q = Queue::new();
+    q.prepare();
+    q.now_playing(&playing(0, 6, 1.0));
+    let (ticket, _) = sent(q.next_command());
+    assert!(q.answer(reply(ticket, page(0, 6, Some(0)))));
+    q.changed_elsewhere(run(1));
+    assert!(q.overdue());
+    for _ in 0..3 {
+        assert_eq!(late(&mut q, LmsFailure::TimedOut), asked(0));
+    }
+    assert!(q.next_command().is_none());
+    assert!(q.busy() && q.play(2).is_none());
+
+    q.now_playing(&playing(0, 6, 1.0));
+    assert_eq!(late(&mut q, LmsFailure::TimedOut), asked(0));
+    assert!(q.next_command().is_none(), "one request per state");
+
+    q.now_playing(&playing(0, 6, 1.0));
+    let (ticket, action) = sent(q.next_command());
+    assert_eq!(action, asked(0));
+    assert!(q.answer(reply(ticket, page(0, 6, Some(0)))));
+    assert!(!q.busy());
+    assert!(q.play(2).is_some());
+}

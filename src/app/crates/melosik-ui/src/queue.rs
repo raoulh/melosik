@@ -296,6 +296,10 @@ impl Queue {
             return Change::None;
         }
         self.ahead = false;
+        // The edit keys wait for rows that nothing else asks for again.
+        if self.unread {
+            self.failure = None;
+        }
         let current = np.index.filter(|i| *i < np.tracks);
         let moved = current != self.current;
         self.current = current;
@@ -777,8 +781,12 @@ impl Queue {
         // The server's text stays in the log: the screen shows catalogue strings only.
         tracing::warn!(?want, %failure, "queue request failed");
         match want {
-            // Ahead, nobody waits for it: a server that is slow is not asked more.
-            Want::Page(_) if self.shown() && too_slow(&failure) && self.retries < RETRIES => {
+            // Ahead, nobody waits for a page unless an edit left the rows unread.
+            Want::Page(_)
+                if (self.shown() || self.unread)
+                    && too_slow(&failure)
+                    && self.retries < RETRIES =>
+            {
                 self.retries += 1;
             }
             Want::Page(_) => {

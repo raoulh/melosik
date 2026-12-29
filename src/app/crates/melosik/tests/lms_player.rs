@@ -4092,20 +4092,19 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
     }
 }
 
-/// The bench LMS behind a link that keeps each volume command for a while.
-struct SlowVolume(HyperTransport);
-
-impl SlowVolume {
-    const KEPT: Duration = Duration::from_secs(1);
+/// The bench LMS behind a link that keeps the volume commands while it is closed.
+struct HeldVolume {
+    link: HyperTransport,
+    open: tokio::sync::watch::Receiver<bool>,
 }
 
-impl Transport for SlowVolume {
+impl Transport for HeldVolume {
     async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError> {
         let asked: Value = serde_json::from_slice(&body).unwrap();
         if asked["params"][1][0] == "mixer" {
-            tokio::time::sleep(Self::KEPT).await;
+            self.open.clone().wait_for(|open| *open).await.unwrap();
         }
-        self.0.post(path, body).await
+        self.link.post(path, body).await
     }
 
     async fn post_within(
@@ -4114,19 +4113,19 @@ impl Transport for SlowVolume {
         body: Vec<u8>,
         wait: Duration,
     ) -> Result<Vec<u8>, TransportError> {
-        self.0.post_within(path, body, wait).await
+        self.link.post_within(path, body, wait).await
     }
 
     async fn get(&self, path: &str, limit: usize) -> Result<Vec<u8>, TransportError> {
-        self.0.get(path, limit).await
+        self.link.get(path, limit).await
     }
 }
 
-impl Download for SlowVolume {
+impl Download for HeldVolume {
     type Body = <HyperTransport as Download>::Body;
 
     async fn download(&self, path: &str) -> Result<Self::Body, TransportError> {
-        self.0.download(path).await
+        self.link.download(path).await
     }
 }
 
@@ -4170,6 +4169,19 @@ async fn a_notch_is_heard_before_lms_and_lms_answers_the_same_gain() {
         };
         to_engine.try_iter().filter_map(volume).collect()
     };
+    // The gains given up to the one of `level`, however late a busy host makes it.
+    let given = async |level: u8| {
+        let deadline = Instant::now() + EVENT_TIMEOUT;
+        let mut all = Vec::new();
+        loop {
+            all.extend(gains());
+            if all.contains(&[lms_gain(level); 2]) {
+                return all;
+            }
+            assert!(Instant::now() < deadline, "no gain of {level}: {all:?}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
     let mut tasks = JoinSet::new();
     let started = std::time::Instant::now();
     let links = player::spawn_io(
@@ -4208,12 +4220,14 @@ async fn a_notch_is_heard_before_lms_and_lms_answers_the_same_gain() {
         kept: KeptPause::default(),
         knob: Knob::new(links.gain.clone()),
     };
+    let (link, open) = tokio::sync::watch::channel(false);
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
-        (
-            SlowVolume(HyperTransport::new(&s.host, s.port, RPC_TIMEOUT)),
-            SlowVolume(HyperTransport::new(&s.host, s.port, hold)),
-        )
+        let held = |within| HeldVolume {
+            link: HyperTransport::new(&s.host, s.port, within),
+            open: open.clone(),
+        };
+        (held(RPC_TIMEOUT), held(hold))
     };
     let (_joined_tx, joined) = tokio::sync::watch::channel(None);
     let controller = follow(on_bench(&bench), joined, 0, connect, who.mac, screen);
@@ -4222,20 +4236,23 @@ async fn a_notch_is_heard_before_lms_and_lms_answers_the_same_gain() {
             np.volume == Some(60)
         })
         .await;
-        // The gains of LMS that follow its volume are in.
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        gains();
+        given(60).await;
 
+        // LMS gets nothing of the notch before the link opens: only the player can give its gain.
+        let turned = Instant::now();
         notches.send(1).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert_eq!(gains(), [[lms_gain(62); 2]], "heard within 100 ms");
+        let heard = given(62).await;
+        println!("notch heard after {:?}", turned.elapsed());
+        let mut after = heard.iter().skip_while(|g| **g == [lms_gain(60); 2]);
+        assert!(after.all(|g| *g == [lms_gain(62); 2]), "{heard:?}");
         assert_eq!(c.now_playing().await.unwrap().volume, Some(60));
 
+        link.send_replace(true);
         until(&c, "volume 62", EVENT_TIMEOUT, |np| np.volume == Some(62)).await;
+        let mut answers = given(62).await;
         // LMS sends the gain of a volume command twice.
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let answers = gains();
-        assert!(!answers.is_empty(), "no gain from LMS");
+        answers.extend(gains());
         assert!(
             answers.iter().all(|g| *g == [lms_gain(62); 2]),
             "{answers:?}"

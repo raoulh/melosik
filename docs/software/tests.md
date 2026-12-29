@@ -289,9 +289,9 @@ its schedule, and each restart of Melosik lay within a click period (0.5 s) of o
 span is what a group needs to be measured: the longest time measured before LMS corrects a
 group, after a resume (2.3 s), `SETTLE_NS`, then the `MEASURED` clicks and the one before them.
 A restart of Melosik alone keeps the failure plain, and so do two captures that end further apart
-than that span. A Melosik that drifts while the reference restarts often is marked too: the two
-reruns alone and the `moves` in the message show it. The message gives each side's restarts since
-the command.
+than that span. A Melosik that drifts, or plays no click, while the reference restarts often is
+marked too: the two reruns alone show it, and so do the `moves` in the message when it drifts;
+without a click they are empty. The message gives each side's restarts since the command.
 
 13 ms is the bound once a side has moved (below). On the bench (2026-12-19, LMS 9.1.2,
 `player.sync` at debug):

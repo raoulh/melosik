@@ -587,7 +587,8 @@ has not started.
 
 One gap is left with an alarm: when LMS starts it between the status that says the track plays and
 the arrival of the pause, the app cannot know, and that pause ends the alarm. The gap lasts one round
-trip to the server.
+trip to the server. It is the same for the first pause of music that already plays, not only for a
+kept pause.
 
 ### Power
 

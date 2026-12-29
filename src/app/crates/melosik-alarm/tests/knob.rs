@@ -689,3 +689,87 @@ fn a_chosen_volume_the_server_did_not_take_is_the_one_given_back() {
     }
     assert_eq!(volumes(&out), [ServerVolume { volume: MUSIC + 2 }]);
 }
+
+/// Turned up twice then stopped at 7:00:05: the server took the first volume, the second one never
+/// left. `told`: the first one was told during the ring.
+fn stopped_with_a_notch_on_its_way(told: bool) -> Scheduler {
+    let mut s = ringing_there();
+    s.on_input(Turned(ALARM + 2), at(7, 0, 3));
+    if told {
+        let ringing = ServerAlarmState::Ringing;
+        tell(&mut s, ringing, true, ALARM + 2, at(7, 0, 4));
+    }
+    s.on_input(Turned(ALARM + 4), at(7, 0, 4));
+    s.on_input(Stop, at(7, 0, 5));
+    s
+}
+
+/// A server that holds `volume` once its alarm is over, up to 7:00:59, and takes what it is sent.
+fn told_every_second(s: &mut Scheduler, mut volume: u8, from: u64) -> Vec<AlarmAction> {
+    let mut sent = Vec::new();
+    for second in from..60 {
+        let out = volumes(&tell(s, Idle, false, volume, at(7, 0, second)));
+        if let Some(ServerVolume { volume: asked }) = out.last() {
+            volume = *asked;
+        }
+        sent.extend(out);
+    }
+    sent
+}
+
+#[test]
+fn the_music_gets_its_volume_back_when_the_last_notch_of_the_ring_never_left() {
+    for told in [false, true] {
+        let mut s = stopped_with_a_notch_on_its_way(told);
+        let out = told_every_second(&mut s, ALARM + 2, 6);
+        assert_eq!(volumes(&out), [ServerVolume { volume: MUSIC }], "{told}");
+        assert_eq!(s.volume_owed(), None, "{told}: over");
+    }
+}
+
+#[test]
+fn the_volume_owed_holds_while_the_server_tells_any_level_of_the_ring() {
+    for told in [false, true] {
+        for later in [6, 9] {
+            let mut s = stopped_with_a_notch_on_its_way(told);
+            tell(&mut s, Idle, true, ALARM + 2, at(7, 0, 6));
+            s.on_input(Tick, at(7, 0, later));
+            assert_eq!(s.volume_owed(), Some(MUSIC), "{told}, {later}");
+            s.on_input(Chosen(MUSIC + 2), at(7, 0, later));
+            let out = told_every_second(&mut s, MUSIC + 2, later + 1);
+            assert_eq!(volumes(&out), [], "{told}, {later}: the knob sent it");
+            assert_eq!(s.volume_owed(), None, "{told}, {later}");
+        }
+    }
+}
+
+#[test]
+fn a_volume_that_is_no_level_of_the_ring_was_chosen_elsewhere_and_stays() {
+    for told in [false, true] {
+        let mut s = stopped_with_a_notch_on_its_way(told);
+        let out = told_every_second(&mut s, ALARM + 3, 6);
+        assert_eq!(volumes(&out), [], "{told}");
+        assert_eq!(s.volume_owed(), None, "{told}");
+    }
+}
+
+#[test]
+fn a_ring_turned_through_the_volume_of_the_music_gives_it_back_once() {
+    let mut s = ringing_there();
+    for volume in [MUSIC + 2, MUSIC, MUSIC - 2] {
+        s.on_input(Turned(volume), at(7, 0, 3));
+    }
+    s.on_input(Stop, at(7, 0, 5));
+    let out = told_every_second(&mut s, MUSIC - 2, 6);
+    assert_eq!(volumes(&out), [ServerVolume { volume: MUSIC }]);
+    assert_eq!(s.volume_owed(), None);
+}
+
+#[test]
+fn the_levels_of_a_ring_are_forgotten_once_the_music_has_its_volume() {
+    let mut s = stopped_with_a_notch_on_its_way(true);
+    told_every_second(&mut s, ALARM + 2, 6);
+    let out = tell(&mut s, Idle, false, ALARM + 2, at(7, 1, 0));
+    assert_eq!(volumes(&out), [], "chosen since");
+    assert_eq!(s.volume_owed(), None);
+}

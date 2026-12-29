@@ -338,15 +338,21 @@ rings as it is; a notch up then brings it to 10 %, and a notch down does nothing
 | the stream of the server | LMS, as for the music ([lms.md](lms.md#knob-volume)), and the alarm keeps the value sent |
 | a snooze | the music: nothing rings |
 
+While the volume of the server is not known, a notch for its ring goes to the alarm, which knows
+the level of the ring and sends it. The first notch of a ring counts from the level the ring was
+given, not from one the server still tells from before.
+
 - The built-in sound neither starts again nor clicks: its gain slides to the new value as the music
   does (`ramp_ms`, 20 ms). During the rise of the first 20 s, a louder choice keeps the end of the
   rise and only moves its top; one under the gain already reached is heard at once.
 - **The choice belongs to the ring**: it holds for this ring and for those after its snoozes,
   whichever sound plays next. A stream that takes over from the built-in sound is given it, and the
-  built-in sound that covers a silent stream starts with it. LMS sets the volume of the alarm only
-  when it starts one, not at the end of a snooze (`sound` and `stopSnooze`, `Slim/Utils/Alarm.pm`,
-  9.1.2); the choice is sent again each time it says that it rings. A volume set from another
-  controller during a ring stays until then.
+  built-in sound that covers a silent stream starts with it.
+- **LMS rings again after a snooze at whatever volume the player has**, 0 included: it sets the one
+  of the alarm only when it starts it (`sound` and `stopSnooze`, `Slim/Utils/Alarm.pm`, 9.1.2). As
+  soon as it says that it rings again, and without waiting for the stream to be heard, the app
+  sends the level of the ring if the volume is another one: the choice made with the knob, or else
+  the volume of the alarm. A volume set from another controller during a ring stays until then.
 - The volume saved in the alarm does not change: the next day it rings as it was set.
 - The choice is saved in `alarms.toml` with the ring, within the second and not at each notch, so
   that [a restart](#after-a-restart) goes on with it.
@@ -359,10 +365,19 @@ alarm, and one second after its end puts the first back, but only if nothing pla
 still exactly the one of the alarm (`sound` and `stop`, `Slim/Utils/Alarm.pm`, 9.1.2). A ring turned
 by the knob would therefore leave its volume to the music. The app puts it back itself: it keeps the
 last volume told with no alarm in progress, and sends it once the server has none any more, nothing
-rings or is snoozed here, and nothing plays. Limits:
+rings or is snoozed here, and nothing plays. It asks again every 5 s, for 30 s at most, until the
+server tells that volume. Two alarms in a row give back the one from before the first. Limits:
 
-- a volume that is no longer the one sent for the ring was chosen by someone, and stays;
-- while music plays after the ring, it keeps the volume of the ring until it stops or pauses;
+- a volume that is no longer the one sent for the ring was chosen by someone, and stays. LMS may
+  still tell an older one for 2.5 s after an order: a choice made within that time is noticed
+  only after it;
+- music still playing 5 s after the end of the ring keeps the volume of the ring for good: a
+  volume that changes by itself later would surprise more;
+- the volume chosen for the music during a snooze is lost when the ring comes back: the music
+  gets the one from before the alarm;
+- a notch taken for the ring of the server just as it ends can still move the music;
+- LMS that rings again while the snooze here still runs leaves the knob to the music, with no
+  floor, until the ring starts here;
 - the volume from before is not known to an app that joined the server, or started, during the
   alarm: the one of the ring stays;
 - a player muted before the alarm reads as 0, and gets 0 back.
@@ -777,9 +792,11 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
     with an album. Same with Répéter: silence, then a ring at the end of the snooze.
 15. Two servers, automatic search, the usual one stopped: the other is joined, the Alarms screen
     names the absent one, and its next alarm rings on time on the built-in sound.
-16. Alarm on the built-in sound, network cut, knob turned both ways during the ring: the sound
+16. Alarm on the built-in sound, Wi-Fi off, knob turned both ways during the ring: the sound
     follows without a click and never goes silent. After Répéter it comes back at that volume.
 17. Alarm on a radio, knob turned during the ring, then Arrêter: the volume of the music is the one
     from before the alarm.
+18. Alarm on a radio, Répéter, music started and the knob turned down to 0 during the snooze: the
+    second ring is heard at once, at the level of the first.
 
 The full protocol, with the daylight saving, power cut and memory checks, goes with the task.

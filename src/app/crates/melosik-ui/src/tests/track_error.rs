@@ -1,4 +1,4 @@
-//! The banner of a track LMS cannot play: where it is drawn, what hides it, the touch that
+//! The banner of a track LMS cannot play or of a missing sound output: where it is drawn, what hides it, the touch that
 //! closes it.
 
 use super::*;
@@ -59,12 +59,15 @@ fn it_is_over_every_page_but_not_over_what_rings_sleeps_is_asked_or_typed() {
         let scene = all.iter_mut().find(|scene| scene.name == name).unwrap();
         let before = capture(&ui, scene);
         assert!(!ui.get_track_error().open, "{name}");
-        scene.model.apply(&error("Angel"), scene.at);
-        let after = capture(&ui, scene);
-        assert!(ui.get_track_error().open, "{name}");
-        assert_eq!(band(&before) != band(&after), shown, "{name}");
-        // Nothing else moves, and no light is raised.
-        assert_eq!(before == after, !shown, "{name}");
+        for told in [error("Angel"), UiUpdate::OutputMissing(true)] {
+            scene.model.apply(&told, scene.at);
+            let after = capture(&ui, scene);
+            assert!(ui.get_track_error().open, "{name}");
+            assert_eq!(band(&before) != band(&after), shown, "{name} {told:?}");
+            // Nothing else moves, and no light is raised.
+            assert_eq!(before == after, !shown, "{name} {told:?}");
+            scene.model.track_error_close();
+        }
     }
 }
 
@@ -146,6 +149,27 @@ fn a_touch_closes_it_and_the_page_under_it_answers_again() {
     render_capture(&ui, 720, 720).unwrap();
     tap(&ui, 360.0, 664.0);
     assert!(ui.get_editor().open);
+}
+
+#[test]
+fn a_missing_output_is_closed_by_a_touch_and_by_its_return() {
+    let (ui, model, sink) = alarms_with_sink("alarms-six");
+    let scene = scene_named("alarms-six");
+    let bare = capture(&ui, &scene);
+    let tell = |missing| {
+        let update = UiUpdate::OutputMissing(missing);
+        model.borrow_mut().apply(&update, scene.at);
+        present(&ui, &model.borrow(), &scene.wall, scene.at);
+        render_capture(&ui, 720, 720).unwrap().pixels
+    };
+    assert!(band(&tell(true)) != band(&bare));
+    assert_eq!(next_hide(&model.borrow(), scene.at), None);
+    tap(&ui, BANNER.0, BANNER.1);
+    assert!(!ui.get_track_error().open);
+    assert_eq!(ui.get_page(), Page::Alarms);
+    assert!(sink.sent.borrow().is_empty());
+    assert!(band(&tell(true)) != band(&bare));
+    assert!(band(&tell(false)) == band(&bare));
 }
 
 #[test]

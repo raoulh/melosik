@@ -14,6 +14,7 @@ pub mod commands;
 pub mod controller;
 pub mod hardware;
 pub mod healthy;
+pub mod held;
 pub mod identity;
 pub mod idle;
 pub mod item_menus;

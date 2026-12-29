@@ -253,6 +253,13 @@ impl<T: Transport> Client<T> {
         Ok(now_playing_from_status(&r)?)
     }
 
+    /// Whether the player is in a sync group: LMS names the master of one only there. Players
+    /// that are off count too.
+    pub async fn grouped(&self) -> Result<bool, RpcError> {
+        let r = self.player_request(strings(&["status", "-", "1"])).await?;
+        Ok(r.get("sync_master").is_some())
+    }
+
     /// Snoozes or stops the alarm the server rings on this player; a no-op on the server when
     /// it rings none.
     pub async fn answer_alarm(&self, snooze: bool) -> Result<(), RpcError> {
@@ -919,6 +926,31 @@ mod tests {
             block(client.version()),
             Err(RpcError::Malformed(_))
         ));
+    }
+
+    #[test]
+    fn a_player_is_grouped_when_its_status_names_a_master() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        for (status, grouped) in [
+            (json!({"mode": "play"}), false),
+            (
+                json!({
+                    "mode": "play",
+                    "sync_master": "02:00:00:00:00:09",
+                    "sync_slaves": MAC.to_string(),
+                }),
+                true,
+            ),
+        ] {
+            let mut replies = client.transport().replies.borrow_mut();
+            replies.push_back(Ok(Some(status)));
+            drop(replies);
+            assert_eq!(block(client.grouped()).unwrap(), grouped);
+        }
+        assert_eq!(
+            client.transport().sent.borrow()[0].1["params"],
+            json!([MAC.to_string(), ["status", "-", "1"]])
+        );
     }
 
     #[test]

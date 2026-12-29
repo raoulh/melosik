@@ -6,7 +6,7 @@ State as of 2026-12-29.
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
 - UI mocked up and validated on 363 screens: [design/ui/SPEC.md](design/ui/SPEC.md);
   wide screens: [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md); a 1280×400 strip:
-  [design/ui/SPEC-strip.md](design/ui/SPEC-strip.md), not coded yet.
+  [design/ui/SPEC-strip.md](design/ui/SPEC-strip.md), being coded.
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D, with the Hublot
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
@@ -20,12 +20,13 @@ State as of 2026-12-29.
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on the battery module since 2026-12-27, its PoE module removed: a powered
   USB-C takes the only USB controller from the bridge.
-  It runs `0.2421.0` (main after the Wi-Fi fix, SQ-168) on slot B since 2026-12-29, confirmed;
-  slot A keeps `0.2391.0` as a way back. The human validated on `0.2085.0` the menu of six tiles,
+  It runs `0.2514.0` (main after SQ-198) on slot A since 2026-12-29, confirmed; slot B keeps
+  `0.2421.0` as a way back. The human validated on `0.2085.0` the menu of six tiles,
   the brightness, the night, the search with TuneIn, the off view and the sound. The first start
   of an image writes the firmware of the bridge over USB, at the first try and in half a second.
-  The turns and the press of the knob reach the app; the volume follows late when the Wi-Fi is
-  bad, until an image has SQ-198 and SQ-199. The light sensor does not answer yet, its wires are
+  The turns and the press of the knob reach the app; the image has the volume heard at once
+  (SQ-198) and the search of a better access point (SQ-199), to be judged by the human. The light
+  sensor does not answer yet, its wires are
   to be checked. Two defects of the battery, for SQ-164: 90 % shown right after a full charge, and
   the icon for eleven seconds at each start on mains.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
@@ -318,6 +319,8 @@ State as of 2026-12-29.
   when Melosik did (SQ-201).
   The volume of the knob is heard at once, without waiting for LMS, and is sent to it as before
   (SQ-198): [software/lms.md](software/lms.md).
+  The strip form 1280×400 has its canvas, its common parts, its Clock and its menu (SQ-197); the
+  app does not show it before every page has it.
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -703,7 +706,7 @@ State as of 2026-12-29.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, in progress: the base of the 1280×400 strip (SQ-197), the scale of the battery (SQ-164).
+- Code, in progress: the pages of the 1280×400 strip, the scale of the battery (SQ-164).
   The light sensor received is checked against its printed slot and its wiring is written
   (SQ-172): a dry fit comes first. The cells of the battery module are not held: one came out on
   the bench and cut everything. SQ-178 keeps over them the acrylic plate delivered with the
@@ -711,7 +714,8 @@ State as of 2026-12-29.
 - Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, most of them in two
   PRs, as the human chose, to spend one verification on several pages. The Clock (SQ-151) was
   validated by the human on the PC on 2026-12-28, the others are to be seen there. Left: the
-  1280×400 strip, in the order of [SPEC-strip.md](design/ui/SPEC-strip.md) from SQ-197 on.
+  1280×400 strip, in the order of [SPEC-strip.md](design/ui/SPEC-strip.md): its base is done
+  (SQ-197).
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

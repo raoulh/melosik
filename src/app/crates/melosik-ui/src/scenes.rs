@@ -1757,6 +1757,7 @@ fn long_ring(header: &str) -> RingingData {
     RingingData {
         header: header.into(),
         time: h24(6, 42),
+        date: "Wednesday, September 30".into(),
         snooze: "Snooze".into(),
         snooze_detail: "9 min · resumes at 06:51 on Radio Nova".into(),
         stop: "Stop".into(),

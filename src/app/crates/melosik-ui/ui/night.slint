@@ -5,6 +5,7 @@ import {
     AlarmIcon, CloseIcon, Lines, MenuIcon, MoonIcon, RadioMark, Rule, StopIcon, Tap, WakeArea,
 } from "components.slint";
 import { OverPage } from "settings.slint";
+import { StripBlock } from "strip_block.slint";
 
 export enum NightTint { amber, white, red }
 
@@ -180,7 +181,16 @@ export component NightClock inherits Rectangle {
                 root.stop-snooze();
             }
         }
-        HorizontalLayout {
+        if Theme.strip: StripBlock {
+            label: root.data.stop;
+            ink: root.tint;
+            StopIcon {
+                width: 100%;
+                height: 100%;
+                fill: root.tint;
+            }
+        }
+        if !Theme.strip: HorizontalLayout {
             width: parent.width;
             height: parent.height;
             alignment: center;

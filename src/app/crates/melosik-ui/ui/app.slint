@@ -12,6 +12,7 @@ import {
     WheelArea,
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
+import { RingingStrip } from "strip_ringing.slint";
 import {
     BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState, ListAct, ListHead, ListPlace, SearchIconKind, SearchRow,
 } from "browse.slint";
@@ -1526,7 +1527,14 @@ export component AppWindow inherits Window {
             touched => { root.end-power(); }
         }
         // Above everything else: the alarm is answered before anything on the page.
-        if root.ringing: RingingScreen {
+        if root.ringing && !Theme.strip: RingingScreen {
+            data: root.ring;
+            night: root.asleep;
+            tint: NightColors.of(root.night.tint);
+            snooze => { root.snooze(); }
+            stop => { root.stop-alarm(); }
+        }
+        if root.ringing && Theme.strip: RingingStrip {
             data: root.ring;
             night: root.asleep;
             tint: NightColors.of(root.night.tint);

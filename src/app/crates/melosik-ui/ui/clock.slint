@@ -6,6 +6,7 @@ import {
     Backdrop, Banner, Button, Cover, GearIcon, HoldBlock, Lines, MenuButton, MenuRow, NoteIcon,
     SearchIcon, StopIcon, Tap, WarnIcon,
 } from "components.slint";
+import { StripBlock } from "strip_block.slint";
 
 export enum PlayCard { track, nothing, warn }
 
@@ -421,14 +422,13 @@ export component ClockPage inherits Rectangle {
         overflow: elide;
     }
     if root.data.snoozed: HoldBlock {
-        property <length> down: (self.height - Theme.rg-stop-h) / 2;
         x: Theme.strip ? root.width - Theme.ck-strip-stop-right : Theme.gap;
         y: Theme.strip
             ? (root.data.banner-low ? Theme.ck-strip-stop-low-y : Theme.ck-strip-stop-y)
             : root.under ? Theme.sn-under-block-y : Theme.sn-block-y;
         width: Theme.strip ? Theme.ck-strip-stop-w : root.snooze-w;
         height: Theme.strip ? Theme.ck-strip-stop-h : Theme.rg-stop-h;
-        border-radius: Theme.rg-radius;
+        border-radius: Theme.strip ? Theme.radius : Theme.rg-radius;
         background: Theme.rg-stop;
         held-fill: Theme.sn-held;
         length: Theme.sn-hold;
@@ -437,16 +437,25 @@ export component ClockPage inherits Rectangle {
         held => {
             root.stop-snooze();
         }
-        StopIcon {
+        if Theme.strip: StripBlock {
+            label: root.data.stop;
+            detail: root.data.stop-hold;
+            StopIcon {
+                width: 100%;
+                height: 100%;
+                fill: Theme.rg-ink;
+            }
+        }
+        if !Theme.strip: StopIcon {
             x: Theme.sn-ic-x;
             y: (parent.height - self.height) / 2;
             width: Theme.ic-l;
             height: Theme.ic-l;
             fill: Theme.rg-ink;
         }
-        Text {
+        if !Theme.strip: Text {
             x: Theme.rg-text-x;
-            y: Theme.rg-stop-label-y + parent.down;
+            y: Theme.rg-stop-label-y;
             width: Theme.rg-text-w;
             height: Theme.lh-label;
             text: root.data.stop;
@@ -457,9 +466,9 @@ export component ClockPage inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        Text {
+        if !Theme.strip: Text {
             x: Theme.rg-text-x;
-            y: Theme.rg-stop-detail-y + parent.down;
+            y: Theme.rg-stop-detail-y;
             width: Theme.rg-text-w;
             height: Theme.lh-detail;
             text: root.data.stop-hold;

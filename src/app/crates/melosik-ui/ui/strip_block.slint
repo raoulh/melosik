@@ -1,0 +1,44 @@
+import { Theme } from "theme.slint";
+
+// What a block of the ringing alarm shows on a strip. The label keeps one place, detail or not,
+// so that Stop reads the same ringing, during a snooze and at night.
+export component StripBlock inherits Rectangle {
+    in property <string> label;
+    // None at night.
+    in property <string> detail;
+    in property <color> ink: Theme.rg-ink;
+    property <length> label-y: (self.height - Theme.lh-label) / 2;
+    width: 100%;
+    height: 100%;
+    Rectangle {
+        x: Theme.sn-ic-x;
+        y: (parent.height - self.height) / 2;
+        width: Theme.ic-l;
+        height: Theme.ic-l;
+        @children
+    }
+    Text {
+        x: Theme.rg-text-x;
+        y: root.label-y;
+        width: Theme.rg-text-w;
+        height: Theme.lh-label;
+        text: root.label;
+        color: root.ink;
+        font-family: "Cantarell Label";
+        font-size: Theme.fs-label;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.detail != "": Text {
+        x: Theme.rg-text-x;
+        y: root.label-y + Theme.rg-stop-detail-y - Theme.rg-stop-label-y;
+        width: Theme.rg-text-w;
+        height: Theme.lh-detail;
+        text: root.detail;
+        color: root.ink;
+        font-size: Theme.fs-body;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

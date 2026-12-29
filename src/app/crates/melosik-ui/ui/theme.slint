@@ -533,6 +533,14 @@ export global Theme {
     out property <length> rg-wide-ic-x: 40px * scale;
     out property <length> rg-text-x: 126px * scale;
     out property <length> rg-text-w: 520px * scale;
+    // On a strip the time is beside the two keys, which start `ring-strip-keys-w` before the right
+    // edge, margin included. The key that stops the alarm is where a snooze has it.
+    out property <length> ring-strip-keys-w: 841px * scale;
+    out property <length> ring-strip-source-top: 56px * scale;
+    out property <length> ring-strip-source-h: 44px * scale;
+    out property <length> ring-strip-time-top: 130px * scale;
+    out property <length> ring-strip-date-top: 420px * scale;
+    out property <length> ring-strip-snooze-y: 48px * scale;
 
     // Alarm list.
     // Drawn from the glyph subset of build.rs: digits and the colon only.
@@ -760,6 +768,13 @@ export global Theme {
     out property <length> off-icon: 32px * scale;
     out property <length> off-icon-gap: 12px * scale;
     out property <float> off-alarm-shade: 0.85;
+    // On a strip. The battery line is below the place of the date on the Clock, so that the date
+    // slides over no word; the next alarm rises above the low banner, which takes the bottom.
+    out property <length> off-strip-time-top: 60px * scale;
+    out property <length> off-strip-date-top: 344px * scale;
+    out property <length> off-strip-battery-top: 440px * scale;
+    out property <length> off-strip-alarm-top: 520px * scale;
+    out property <length> off-strip-alarm-low-top: 452px * scale;
 
     // Night: the colors of the clock on black, then its positions.
     out property <color> ng-amber: #b8741a;

@@ -12,6 +12,7 @@ use crate::queue::tests::{page as queue_page, playing};
 use crate::queue_screen::{QueueScreen, wire_queue};
 use crate::{Navigator, offscreen_window, wire_navigation};
 
+mod flick;
 mod opened;
 mod search;
 
@@ -1014,6 +1015,33 @@ pub(crate) fn drag(ui: &AppWindow, size: (u32, u32), by: f32) {
     crate::render_capture(ui, size.0, size.1).unwrap();
 }
 
+/// A finger that leaves the glass at full speed, in the middle of a list.
+pub(crate) fn flick(ui: &AppWindow, size: (u32, u32)) {
+    flick_by(ui, size, 60.0);
+}
+
+/// The same, `step` pixels of the square every 10 ms.
+pub(crate) fn flick_by(ui: &AppWindow, size: (u32, u32), step: f32) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let window = ui.window();
+    let button = PointerEventButton::Left;
+    let place = |moves: u8| at(ui, size, 420.0, 460.0 - step * f32::from(moves));
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: place(0),
+        button,
+    });
+    for moves in 1..=5 {
+        crate::render::advance_clock(std::time::Duration::from_millis(10));
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: place(moves),
+        });
+    }
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: place(5),
+        button,
+    });
+}
+
 /// A rig on a window of `width`×`height`.
 struct Sized {
     rig: Rig,
@@ -1111,8 +1139,11 @@ impl Sized {
 
     /// The pixels between the header and the gap above the banner.
     fn above_banner(&self) -> Vec<slint::Rgb8Pixel> {
+        self.rows_of(&self.draw())
+    }
+
+    fn rows_of(&self, cap: &crate::Capture) -> Vec<slint::Rgb8Pixel> {
         let (top, bottom) = (self.at(0.0, 100.0).y, self.at(0.0, BANNER - GAP).y);
-        let cap = self.draw();
         (top.ceil() as u32..bottom as u32)
             .flat_map(|y| (0..self.size.0).map(move |x| (x, y)))
             .map(|(x, y)| cap.pixel(x, y))

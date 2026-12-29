@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    Button, CheckIcon, LockIcon, MenuRow, NearArea, NetworkIcon, NetworkMark, Spinner, Toast,
+    Button, CheckIcon, LockIcon, MenuRow, NearArea, NetworkIcon, NetworkMark, PlacedList,
+    Spinner, Toast,
 } from "components.slint";
 import { OverPage } from "settings.slint";
 
@@ -140,7 +141,7 @@ export component NetworkPage inherits OverPage {
         y: Theme.row-top;
         height: Theme.set-list-h;
         near <=> root.near;
-        Flickable {
+        PlacedList {
             y: 0;
             height: root.data.toast != "" || root.data.other != "" ? Theme.sv-toast-list-h
                 : Theme.set-list-h;

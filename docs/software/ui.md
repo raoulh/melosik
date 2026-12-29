@@ -110,6 +110,12 @@ add: `Scene::sizes` asks `has-wide`. A finger of `scenes/pressed.rs` whose targe
 wide form gives its place with `wide_at`. A view that hides a page of the list and has no wide
 form itself needs a plain ground, as Alarm volume over the editor.
 
+**A new page, whatever its form**. Its list is a `PlacedList`, or a `RowList` when the window keeps
+its place: it stops when its page is left. The page moves it with `put` or `keep-in-view`, never by
+writing `viewport-y`, which leaves a flick running. What opens over a page starts with a `Barrier` or
+a `Veil`, which keep the touches and the wheel of a mouse from what is behind. The ground of a page
+is a `Shield`, which lets the wheel through to the volume.
+
 **The Clock**. By day: the time and the date in a column at the left, the two cards at the right, one
 over the other. The battery pill, the low banner and "No network" are in the column. While an alarm
 is snoozed by day, the time, the date and the Stop key take the whole width. When the server is out

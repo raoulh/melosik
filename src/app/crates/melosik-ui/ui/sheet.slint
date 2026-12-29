@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    Banner, ChevronIcon, CheckLineIcon, ClockIcon, CloseIcon, DiscIcon, DotsIcon, FolderIcon, GripIcon, Lines,
-    NextIcon, NoteIcon, PlayIcon, PlusIcon, Rule, SearchIcon, Shield, Spinner, StarIcon, Tap, TrashIcon,
+    Banner, Barrier, ChevronIcon, CheckLineIcon, ClockIcon, CloseIcon, DiscIcon, DotsIcon, FolderIcon,
+    GripIcon, Lines, NextIcon, NoteIcon, PlayIcon, PlusIcon, Rule, SearchIcon, Spinner, StarIcon, Tap, TrashIcon,
 } from "components.slint";
 import { Thumb } from "browse.slint";
 
@@ -206,7 +206,7 @@ export component Sheet inherits Rectangle {
     background: Theme.card-solid;
     border-top-left-radius: Theme.sh-radius;
     border-top-right-radius: Theme.sh-radius;
-    Shield { }
+    Barrier { }
 
     if root.data.of-item: Thumb {
         x: Theme.gap;

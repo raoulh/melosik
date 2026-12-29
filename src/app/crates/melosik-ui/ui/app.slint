@@ -8,7 +8,8 @@ import { MenuClock, MenuData, MenuNow, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import { WrittenTime } from "written_time.slint";
 import {
-    ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WakeArea, WheelArea,
+    ActivityArea, Barrier, Hold, Lists, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WakeArea,
+    WheelArea,
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import {
@@ -614,6 +615,7 @@ export component AppWindow inherits Window {
         root.queue-let-go();
     }
     changed page => {
+        Lists.left += 1;
         root.sheet-close();
         root.queue-let-go();
         root.page-changed();
@@ -1478,7 +1480,7 @@ export component AppWindow inherits Window {
                     key-tapped(i) => { root.sheet-key(i); }
                     row-tapped(i) => { root.sheet-row(i); }
                 }
-                if !root.sheet-open: Shield { }
+                if !root.sheet-open: Barrier { }
             }
             if root.toast-shade > 0: Toast {
                 // Over the modes, which are in the square, it stays there with them.

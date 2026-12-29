@@ -516,6 +516,14 @@ def main():
                lambda t: os.rmdir(os.path.join(t, "data")))
         broken("mount-point-is-a-file", "fstab: the mount point /dev/shm is not a directory",
                lambda t: (os.rmdir(os.path.join(t, "dev/shm")), write(os.path.join(t, "dev/shm"), "")))
+        wifi = "etc/modprobe.d/aic8800.conf"
+        refused = "must give aic8800_fdrv the option he_on=0"
+        broken("wifi6-no-file", refused, lambda t: os.remove(os.path.join(t, wifi)))
+        broken("wifi6-on", refused, sub(wifi, "he_on=0", "he_on=1"))
+        broken("wifi6-misspelt-option", refused, sub(wifi, "he_on=0", "he_no=0"))
+        broken("wifi6-other-module", refused, sub(wifi, "options aic8800_fdrv", "options aic8800_bsp"))
+        broken("wifi6-on-again-later", refused, lambda t: write(
+            os.path.join(t, "etc/modprobe.d/zz.conf"), "options aic8800-fdrv he_on=1\n"))
         slot_rules = "etc/udev/rules.d/80-net-name-slot.rules"
         broken("udev-renames", "udev: 80-net-name-slot.rules renames eth0, wlan0, named by the init",
                lambda t: os.remove(os.path.join(t, slot_rules)))

@@ -480,6 +480,23 @@ def check_interfaces(tree, p):
             p.error(f"udev: {name} renames {', '.join(hit)}, named by the init scripts: {rule.strip()}")
 
 
+def check_modprobe(tree, p):
+    """The driver loads with a parameter it does not know, and only the kernel log says so: a
+    misspelt line would leave Wi-Fi 6 on."""
+    folder = os.path.join(tree, "etc/modprobe.d")
+    values = set()
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if not name.endswith(".conf"):
+            continue
+        for line in read_text(os.path.join(folder, name)).splitlines():
+            words = line.split()
+            if words[:1] == ["options"] and words[1:2] and words[1].replace("-", "_") == "aic8800_fdrv":
+                values.update(w[len("he_on="):] for w in words[2:] if w.startswith("he_on="))
+    if values != {"0"}:
+        p.error("modprobe: /etc/modprobe.d/*.conf must give aic8800_fdrv the option he_on=0 and no "
+                f"other he_on (found: {', '.join(sorted(values)) or 'none'})")
+
+
 WRITE_RE = [
     re.compile(r">>?\s*\"?([$/][\w./${}-]+)"),
     re.compile(r"\bmkdir\s+(?:-p\s+)?((?:\"?[$/][\w./${}-]+\"?\s*)+)"),
@@ -1352,6 +1369,7 @@ def cmd_check(args):
         check_flash(args.flash, parts, p)
     check_fstab(args.tree, parts, p)
     check_interfaces(args.tree, p)
+    check_modprobe(args.tree, p)
     check_writes(args.tree, p)
     check_app(args.tree, p)
     check_notices(args.tree, p)

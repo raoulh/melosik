@@ -8,7 +8,7 @@ use melosik_core::{Language, SettingsView, UiUpdate};
 /// The mockup's own, then the narrowest and the longest a strip can be.
 pub(crate) const STRIP_SIZES: [(u32, u32); 3] = [(1280, 400), (1120, 400), (1440, 400)];
 
-const SHOWN: [(&str, &str); 147] = [
+const SHOWN: [(&str, &str); 151] = [
     ("strip-clock", "clock-day"),
     ("strip-clock-fr", "clock-fr"),
     ("strip-clock-12h", "clock-12h"),
@@ -183,6 +183,10 @@ const SHOWN: [(&str, &str); 147] = [
     ("strip-battery-alarms-fr", "battery-alarms-fr"),
     ("strip-battery-alarms-low", "battery-alarms-low"),
     ("strip-track-error-alarms-fr", "track-error-alarms-fr"),
+    ("strip-queue-many", "queue"),
+    ("strip-queue-many-end", "queue-network-down-end"),
+    ("strip-alarms-many", "alarms"),
+    ("strip-alarms-many-low", "battery-alarms-low"),
 ];
 
 /// Only the header of a strip shows the name of the player: the screens drawn have none.
@@ -197,12 +201,31 @@ fn player(name: &str) -> Option<SettingsView> {
     }
 }
 
+/// The queue and the alarms of the other forms fit in a strip: nothing scrolls there.
+fn lengthen(scene: &mut Scene) {
+    match scene.name {
+        "strip-queue-many" | "strip-queue-many-end" => {
+            if let Some(queue) = &mut scene.queue {
+                queue.rounds = 3;
+            }
+        }
+        "strip-alarms-many" | "strip-alarms-many-low" => {
+            let alarms = (5..20)
+                .map(|hour| super::local_alarm(&hour.to_string(), hour, 30, &[1, 2, 3], "FIP"))
+                .collect();
+            scene.model.apply(&UiUpdate::Alarms(alarms), scene.at);
+        }
+        _ => {}
+    }
+}
+
 pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
     SHOWN
         .into_iter()
         .filter_map(|(name, source)| {
             let mut scene = over(from, source, name)?;
             scene.strip = true;
+            lengthen(&mut scene);
             if let Some(settings) = player(name) {
                 scene.model.apply(&UiUpdate::Settings(settings), scene.at);
             }

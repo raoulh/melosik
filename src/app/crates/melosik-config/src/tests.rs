@@ -280,6 +280,8 @@ fn a_wrong_type_names_the_key() {
     assert_eq!(e.position, Some((3, 18)));
     let e = fail("version = 1\n[eq]\nfilters = [{ type = \"lowpass\", freq_hz = \"hi\" }]\n");
     assert_eq!(e.key, "eq.filters[0].freq_hz");
+    let e = fail("version = 1\n[audio]\noutput_delay_ms = -1\n");
+    assert_eq!(e.key, "audio.output_delay_ms");
 }
 
 #[test]
@@ -318,7 +320,6 @@ fn values_out_of_range_are_refused() {
         ("[audio]\nstream_buffer_kb = 63", "audio.stream_buffer_kb"),
         ("[audio]\nfile_stamps = \"rel.rec\"", "audio.file_stamps"),
         ("[audio]\noutput_delay_ms = 501", "audio.output_delay_ms"),
-        ("[audio]\noutput_delay_ms = -1", "audio.output_delay_ms"),
         ("[audio]\nstatus_port = \"ttyACM0\"", "audio.status_port"),
         ("[alarm]\nvolume = 101", "alarm.volume"),
         ("[alarm]\nsound = \"rel.wav\"", "alarm.sound"),

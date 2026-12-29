@@ -313,6 +313,7 @@ State as of 2026-12-29.
   failed bench test keeps the log of the reference player (SQ-200).
   The board stays off Wi-Fi 6, whose frames silenced the network until a new join (SQ-168, D-63).
   A press of the knob plays or pauses, and a pause asked while the track loads holds (SQ-192).
+  The board looks for a better access point when the signal is weak (SQ-199).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -697,12 +698,11 @@ State as of 2026-12-29.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, in progress: the search of a better access point (SQ-199), the volume of the knob heard at
-  once (SQ-198), the scale of the battery (SQ-164). The light sensor received is checked against
-  its printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the
-  battery module are not held: one came out on the bench and cut everything. SQ-178 keeps over
-  them the acrylic plate delivered with the module, as the human asked, and holds the 12.6 V jack
-  in a slide.
+- Code, in progress: the volume of the knob heard at once (SQ-198), the scale of the battery
+  (SQ-164). The light sensor received is checked against its printed slot and its wiring is
+  written (SQ-172): a dry fit comes first. The cells of the battery module are not held: one came
+  out on the bench and cut everything. SQ-178 keeps over them the acrylic plate delivered with the
+  module, as the human asked, and holds the 12.6 V jack in a slide.
 - Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, in two PRs, as the
   human chose, to spend one verification on several pages. The Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28, the others are to be seen there. Left: the night theme, its preview

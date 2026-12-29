@@ -243,6 +243,20 @@ async fn a_play_asked_while_the_server_answers_keeps_its_whole_count() {
     assert_eq!(bed.pauses(), [25]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_answer_older_than_a_play_does_not_make_it_wait_for_a_minute() {
+    let bed = Bed::new();
+    bed.slow_s.store(3, Relaxed);
+    *bed.grouped.lock().unwrap() = Ok(true);
+    sleep(S(12)).await;
+    bed.status.asked_missing.fetch_add(1, Relaxed);
+    sleep(S(2)).await;
+    // The group is left right after the answer.
+    *bed.grouped.lock().unwrap() = Ok(false);
+    sleep(S(12)).await;
+    assert_eq!(bed.pauses(), [25]);
+}
+
 #[derive(Clone, Default)]
 struct Journal(Arc<Mutex<Vec<u8>>>);
 

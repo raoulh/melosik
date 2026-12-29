@@ -147,6 +147,7 @@ pub async fn run<G, P>(
     let mut limit = Limit::default();
     let mut told = Told::default();
     let mut asking: Option<Asking<'_>> = None;
+    let mut asked = 0;
     let mut look = interval(LOOK);
     look.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
@@ -162,7 +163,10 @@ pub async fn run<G, P>(
                 asking = None;
                 match answer {
                     Ok(grouped) => {
-                        limit.grouped = grouped;
+                        // A Play asked since has its own count, and its own question.
+                        if asked == limit.asked {
+                            limit.grouped = grouped;
+                        }
                         if grouped && first(&mut told.grouped) {
                             tracing::info!("output missing: the group plays on without this player");
                         }
@@ -193,6 +197,7 @@ pub async fn run<G, P>(
             }
             continue;
         };
+        asked = seen.asked;
         asking = Some(Box::pin(async move {
             // A pause would silence the other rooms.
             if grouped(ip).await? {

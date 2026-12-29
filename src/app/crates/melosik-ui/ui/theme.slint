@@ -41,7 +41,6 @@ export global Theme {
     out property <length> lh-body: 34px * scale;
     out property <float> lhf-row-title: 0.9;
     out property <length> lh-artist: 38px * scale;
-    out property <length> lh-title: 42px * scale;
     out property <length> lh-state: 44px * scale;
     out property <length> clock-spacing: -2px * scale;
     // "AM" or "PM" after the digits of a Clock, drawn from a glyph subset of build.rs.
@@ -227,8 +226,10 @@ export global Theme {
     out property <float> chev-opacity: 0.7;
     out property <length> hairline: 1px * scale;
     out property <length> hdr-t-x: 120px * scale;
-    // The title moves up for a second line.
-    out property <length> hdr-t-up-y: 6px * scale;
+    // The title moves up for a second line. A text is cut at its box: this one is as high as a
+    // line of the font, down to the bottom of a "g", and ends under the top of the second line.
+    out property <length> hdr-t-up-y: 3px * scale;
+    out property <length> hdr-t-up-h: 48px * scale;
     out property <length> hdr-sub-y: 48px * scale;
     out property <length> hdr-sub-h: 36px * scale;
     // With a text button on the right: wider than an icon, so the title gives way on both sides.

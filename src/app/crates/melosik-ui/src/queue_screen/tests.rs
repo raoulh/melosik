@@ -6,7 +6,7 @@ use melosik_core::{Busy, ConnectionState, LmsAction, LmsReply, MENU_PAGE, Ticket
 use slint::platform::{PointerEventButton, WindowEvent};
 
 use super::*;
-use crate::browse_screen::tests::{BANNER, BOTTOM, GAP, SIZES, at, drag};
+use crate::browse_screen::tests::{BANNER, BOTTOM, GAP, SIZES, at, drag, flick};
 use crate::browse_screen::{BrowseScreen, ThumbPixels, wire_browse};
 use crate::queue::tests::{page, playing};
 use crate::{Capture, Navigator, offscreen_window, render_capture, wire_navigation};
@@ -1234,6 +1234,56 @@ fn a_slide_from_the_menu_turned_round_finds_the_queue_where_it_was_scrolled() {
     assert_eq!(rig.ui.get_page(), Page::Queue);
     let back = render_capture(&rig.ui, size.0, size.1).unwrap();
     assert!(back.pixels == scrolled.pixels);
+}
+
+/// Whether two frames of the page, a little later than the last one, are the same.
+fn still(rig: &Rig, size: (u32, u32)) -> bool {
+    let shot = |ms| {
+        let by = std::time::Duration::from_millis(ms);
+        crate::render::render_after(&rig.ui, size.0, size.1, by).unwrap()
+    };
+    let first = shot(20);
+    (0..30).all(|_| shot(100).pixels == first.pixels)
+}
+
+#[test]
+fn a_flicked_queue_put_at_a_track_stays_there() {
+    for size in SIZES {
+        let rig = narrowed(size, 0);
+        flick(&rig.ui, size);
+        assert!(!still(&rig, size), "{size:?}");
+
+        flick(&rig.ui, size);
+        let mut data = rig.data();
+        data.start = 10;
+        data.jump += 1;
+        rig.ui.set_queue_data(data);
+        rig.settle(30, Some(0));
+        assert!(still(&rig, size), "{size:?}");
+        assert_eq!(track_at(&rig, size, 105.0), Some(10), "{size:?}");
+    }
+}
+
+#[test]
+fn a_queue_left_while_it_glides_opens_again_at_the_track_that_plays() {
+    let size = (720, 720);
+    let rig = over_now_playing(50, 80);
+    rig.ui.invoke_open(Page::Queue);
+    render_capture(&rig.ui, size.0, size.1).unwrap();
+    rig.settle(80, Some(50));
+    let opened = render_capture(&rig.ui, size.0, size.1).unwrap();
+    flick(&rig.ui, size);
+    rig.ui.invoke_back();
+    // The slide has ended, the glide would not have.
+    let part = std::time::Duration::from_secs(1);
+    crate::render::render_after(&rig.ui, size.0, size.1, part).unwrap();
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+    rig.ui.invoke_open(Page::Queue);
+    crate::render::render_after(&rig.ui, size.0, size.1, part).unwrap();
+    rig.settle(80, Some(50));
+    assert!(still(&rig, size));
+    let again = render_capture(&rig.ui, size.0, size.1).unwrap();
+    assert!(again.pixels == opened.pixels);
 }
 
 #[test]

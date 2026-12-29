@@ -1,0 +1,49 @@
+{
+  "task": "SQ-191",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "put-stops-the-glide",
+      "file": "src/app/crates/melosik-ui/ui/components.slint",
+      "old": "        self.scroll-to({ x: -self.viewport-x, y: above }, ScrollBehavior.instant);",
+      "new": "        self.viewport-y = max(-above, root.scroll-end);",
+      "why": "A place written to viewport-y does not stop a flick: the list above glides on after Back.",
+      "expect": [
+        "a_list_flicked_then_left_does_not_move_the_one_above",
+        "a_flicked_queue_put_at_a_track_stays_there"
+      ]
+    },
+    {
+      "id": "barrier-keeps-the-wheel",
+      "file": "src/app/crates/melosik-ui/ui/components.slint",
+      "old": "export component Barrier inherits Rectangle {\n    min-width: Theme.touch;\n    min-height: Theme.touch;\n    TouchArea {\n        scroll-event => { return accept; }",
+      "new": "export component Barrier inherits Rectangle {\n    min-width: Theme.touch;\n    min-height: Theme.touch;\n    TouchArea {\n        scroll-event => { return reject; }",
+      "why": "What covers a page must keep the wheel of a mouse from the list behind.",
+      "expect": [
+        "the_wheel_scrolls_nothing_behind_what_covers_it"
+      ]
+    },
+    {
+      "id": "no-cover-under-an-error",
+      "file": "src/app/crates/melosik-ui/src/browse_screen.rs",
+      "old": "        if unread {\n            self.covers.hold();",
+      "new": "        if false && unread {\n            self.covers.hold();",
+      "why": "An opened list that cannot be read asks for no cover while its error is on screen.",
+      "expect": [
+        "an_opened_list_that_cannot_be_read_asks_for_no_cover_until_it_is_read_again",
+        "the_cover_of_a_wide_column_stays_over_an_error"
+      ]
+    },
+    {
+      "id": "a-page-left-stops-its-list",
+      "file": "src/app/crates/melosik-ui/ui/components.slint",
+      "old": "    changed left => { root.put(-root.viewport-y); }",
+      "new": "    changed left => { }",
+      "why": "A list flicked just before its page is left, or before an alarm rings, must be found still, where it was left.",
+      "expect": [
+        "a_list_left_while_it_glides_opens_still_and_where_the_app_puts_it",
+        "a_list_that_glides_when_an_alarm_rings_is_found_where_it_was"
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    ClockIcon, CloseIcon, DeleteIcon, EyeIcon, PressLayer, Rule, SearchIcon, Shield, ShiftIcon, Tap,
-    TouchPad,
+    Barrier, ClockIcon, CloseIcon, DeleteIcon, EyeIcon, PressLayer, Rule, SearchIcon, Shield,
+    ShiftIcon, Tap, TouchPad,
 } from "components.slint";
 import { SearchRow } from "browse.slint";
 
@@ -289,7 +289,7 @@ export component KeyboardPage inherits Rectangle {
         source: root.backdrop;
         image-fit: fill;
     }
-    Shield { }
+    Barrier { }
     Tap {
         x: root.wide ? Theme.kb-wide-close-x : Theme.kb-x;
         y: 0;

@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Banner, Button, Lines, Shield } from "components.slint";
+import { Banner, Barrier, Button, Lines } from "components.slint";
 
 export struct ConfirmData {
     open: bool,
@@ -19,7 +19,7 @@ export component ConfirmDialog inherits Rectangle {
     callback cancel;
     callback ok;
     background: Theme.cf-scrim;
-    Shield { }
+    Barrier { }
     Rectangle {
         x: (parent.width - self.width) / 2;
         y: Theme.cf-y;
@@ -89,7 +89,7 @@ export component ConfirmPage inherits Rectangle {
     callback cancel;
     callback ok;
     background: Theme.card-solid;
-    Shield { }
+    Barrier { }
     Rectangle {
         x: (root.width - self.width) / 2;
         width: root.height;

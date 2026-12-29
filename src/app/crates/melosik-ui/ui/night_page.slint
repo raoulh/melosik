@@ -1,6 +1,8 @@
 import { Theme } from "theme.slint";
 import { BigTime, Digits, TimeSize, WrittenTime } from "written_time.slint";
-import { Button, Lines, MenuRow, MoonIcon, RadioRow, RepeatTap, Rule, Shield, Veil } from "components.slint";
+import {
+    Barrier, Button, Lines, MenuRow, MoonIcon, RadioRow, RepeatTap, Rule, Veil,
+} from "components.slint";
 import { OverPage } from "settings.slint";
 
 export enum NightChoice { hours, room, always, never }
@@ -234,7 +236,7 @@ export component NightPage inherits OverPage {
             background: Theme.ts-bg;
             border-top-left-radius: Theme.ts-radius;
             border-top-right-radius: Theme.ts-radius;
-            Shield { }
+            Barrier { }
             Text {
                 x: Theme.ni-side;
                 y: Theme.ts-title-y;

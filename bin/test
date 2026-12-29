@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
 # usage: bin/test <worktree> [test…]
+#        bin/test <worktree> <suite> --only <part of a test name>
 # Without test names, runs all of them (list: bin/lib/tests.sh).
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
 # shellcheck source=lib/tests.sh
 . "$SQ_LIB/tests.sh"
+# shellcheck source=lib/lanes.sh
+. "$SQ_LIB/lanes.sh"
 WT=$(sq_worktree "${1:-}") || exit 2
 shift
 
-if [ $# -eq 0 ]; then
+if [[ " $* " == *" --only "* ]]; then
+    [ $# -eq 3 ] && [ "$2" = --only ] && [[ $3 =~ ^[A-Za-z0-9_:]+$ && " $SQ_ONLY_SUITES " == *" $1 "* ]] ||
+        die "usage: test <worktree> <suite> --only <part of a test name>, suite: ${SQ_ONLY_SUITES// / or }"
+    SQ_ONLY=$3
+    tests=("$1")
+elif [ $# -eq 0 ]; then
     read -r -a tests <<<"$SQ_TESTS"
 else
     tests=("$@")
@@ -17,10 +25,127 @@ for t in "${tests[@]}"; do
     declare -F "t_$t" >/dev/null || die "unknown test: $t (known: $SQ_TESTS)"
 done
 
+# The cores that a full verification keeps for its bench. None on a small machine, nor for a
+# caller that has already chosen the ones of this run.
+SQ_CPUS_BENCH=
+[[ ${SQ_DOCKER_OPTS:-} == *--cpuset-cpus* ]] || sq_split_cpus 1 < <(sq_cpu_list)
+all_cpus=$(sq_cpu_list | paste -s -d ,)
+other_cpus=$(sq_cpu_list | grep -v -x -F -e "${SQ_CPUS_BENCH//,/$'\n'}" | paste -s -d ,)
+# The cores left to a step now, empty for the whole machine.
+step_cpus() { [ -z "$SQ_CPUS_BENCH" ] || ! sq_bench_reserved || echo "$other_cpus"; }
+
+# follow <cores given to the step>: moves $job and its containers when a verification starts or
+# ends meanwhile. Its status is $warned, for the next step.
+warned=0
+follow() {
+    local now=$1 cpus id err
+    local -A moved=()
+    trap 'exit "$warned"' TERM
+    while kill -0 "$job"; do
+        cpus=$(step_cpus)
+        if [ "$cpus" != "$now" ]; then
+            for id in $(pgrep -g "$job"); do taskset -a -pc "${cpus:-$all_cpus}" "$id"; done
+            now=$cpus
+        fi
+        # A container started after a move still has the cores given to the step at its start.
+        if [ "$cpus" != "$1" ] || [ ${#moved[@]} -gt 0 ]; then
+            for id in $(docker ps -q --filter "label=$label"); do
+                [ "${moved[$id]-$1}" != "$cpus" ] || continue
+                if err=$(docker update --cpuset-cpus "${cpus:-$all_cpus}" "$id" 2>&1); then
+                    moved[$id]=$cpus
+                # One that has just ended cannot be moved either.
+                elif [ "$warned" = 0 ] && docker ps -q --filter "label=$label" | grep -q -x -e "$id"; then
+                    echo "warning: container $id keeps its cores, timings may suffer: ${err%%$'\n'*}" >&3
+                    warned=1
+                fi
+            done
+        fi
+        sleep 2
+    done
+}
+
+# On every container of this run and on no other: a stop removes them by this label.
+label=melosik.test=$$-${SRANDOM:-$RANDOM}
+export SQ_DOCKER_OPTS="${SQ_DOCKER_OPTS:-} --label $label"
+read -r -a SQ_DOCKER_ARGS <<<"$SQ_DOCKER_OPTS"
+
+remove_containers() { docker ps -aq --filter "label=$label" | xargs -r docker rm -f; } >/dev/null 2>&1
+
+job=
+follower=
+stop_follower() {
+    [ -n "$follower" ] || return 0
+    kill -TERM -- "-$follower"
+    wait "$follower" || [ $? -ne 1 ] || warned=1
+    follower=
+} 2>/dev/null
+
+# shellcheck disable=SC2317  # called by the trap
+interrupted() {
+    local pid
+    trap '' INT TERM HUP
+    echo "interrupted: stopping the step" >&2
+    # Not $job nor $follower: the signal may come before they are set. The wait for the lock of
+    # the bench has no group of its own.
+    for pid in $(jobs -p); do kill -TERM -- "-$pid" || kill -TERM "$pid"; done 2>/dev/null
+    # The first process of a container ignores SIGTERM unless it asks for it.
+    remove_containers
+    wait
+    # One that was being created just before.
+    remove_containers
+    exit 130
+}
+trap interrupted INT TERM HUP
+
+# run_test <name shown> <log> <test>: sets $start, the wait for the bench left out.
+run_test() {
+    local rc cpus
+    if [[ $3 =~ ^lms_(bench|long)$ && -z ${SQ_BENCH_LOCKED:-} ]]; then
+        sq_bench_lock || die "cannot lock the LMS bench"
+    fi
+    start=$SECONDS
+    cpus=$(step_cpus)
+    # In the background, so that the trap runs at once, and in its own process group, so that it
+    # reaches everything the step started.
+    set -m
+    (
+        set +m
+        # Once the command in the foreground has ended: the bench takes itself down first.
+        trap 'exit 130' INT TERM
+        if [ -n "$cpus" ]; then
+            taskset -a -pc "$cpus" "$BASHPID" >/dev/null
+            SQ_DOCKER_OPTS="$SQ_DOCKER_OPTS --cpuset-cpus $cpus"
+            read -r -a SQ_DOCKER_ARGS <<<"$SQ_DOCKER_OPTS"
+        fi
+        run_step "$1" "$2" "t_$3" "$WT"
+    ) </dev/null &
+    job=$!
+    # A bench is never moved while it measures. The one of a verification waits for its lock.
+    if [ -n "$SQ_CPUS_BENCH" ] && ! [[ $3 =~ ^lms_(bench|long)$ ]]; then
+        follow "$cpus" </dev/null 3>&2 >/dev/null 2>&1 &
+        follower=$!
+    fi
+    set +m
+    wait "$job"
+    rc=$?
+    job=
+    stop_follower
+    exec 9>&-
+    return $rc
+}
+
+# Neither the line of a complete suite nor the final count: a part must not pass for a result.
+if [ -n "$SQ_ONLY" ]; then
+    result=ok
+    run_test "part of ${tests[0]}" "$(sq_log "$WT" "${tests[0]}-only")" "${tests[0]}" || result=FAILED
+    echo "part of ${tests[0]}, --only $SQ_ONLY: $result, not a result for bin/verify"
+    [ $result = ok ] || exit 1
+    exit 0
+fi
+
 failed=0
 for t in "${tests[@]}"; do
-    start=$SECONDS
-    run_step "$t" "$(sq_log "$WT" "$t")" "t_$t" "$WT" || failed=$((failed + 1))
+    run_test "$t" "$(sq_log "$WT" "$t")" "$t" || failed=$((failed + 1))
     echo "       $t took $(sq_duration $((SECONDS - start)))"
 done
 echo "tests: $((${#tests[@]} - failed))/${#tests[@]} ok"

@@ -435,6 +435,30 @@ fn a_group_is_joined_where_it_is_after_openings_that_take_nothing() {
     );
 }
 
+#[test]
+fn a_group_is_joined_sooner_by_the_delay_the_output_does_not_report() {
+    let cfg = EngineConfig {
+        output_delay_ms: 40,
+        ..EngineConfig::default()
+    };
+    let (mut r, clock, from) = grouped_with(cfg, 3, 60_000);
+    while r.out.samples().is_empty() {
+        assert!(clock.monotonic() < from + LONG, "never back");
+        run(&mut r, &clock, MS(5), 1);
+    }
+    let back = clock.monotonic() - MS(5) - from;
+    r.until(&PlayerEvent::PlaybackEnded);
+    let got = r.out.samples();
+    let quiet = got.iter().take_while(|&&s| s == 0).count() / 2;
+    // Written now, heard 40 ms later: where the group is then.
+    let at = usize::try_from((back - MS(100) + MS(40)).as_millis()).unwrap() * 441 / 10 + quiet;
+    let first = (got[quiet * 2] >> 16) - 1;
+    assert!(
+        first.abs_diff(i32::try_from(at).unwrap()) <= 2,
+        "{first} heard where {at} was due"
+    );
+}
+
 /// The processor rests between two blocks of a silence nobody hears.
 #[test]
 fn a_group_without_its_device_wakes_once_per_block() {
@@ -457,13 +481,15 @@ fn a_group_without_its_device_wakes_once_per_block() {
 #[test]
 fn a_group_runs_through_its_track_without_the_device() {
     let (mut r, clock, _) = grouped(usize::MAX, 44_100);
-    let ev = run(&mut r, &clock, MS(20), 40);
+    let mut ev = run(&mut r, &clock, MS(20), 40);
     assert_eq!(count(&ev, |e| *e == PlayerEvent::TrackStarted), 1, "{ev:?}");
     // 100 ms of silence came first.
     assert!((650..=760).contains(&elapsed(&r)), "{}", elapsed(&r));
     assert!(r.status.output_held.load(Relaxed));
-    let ev = run(&mut r, &clock, MS(20), 40);
+    ev.extend(run(&mut r, &clock, MS(20), 40));
     assert!(ev.contains(&PlayerEvent::PlaybackEnded), "{ev:?}");
+    // LMS pauses the whole group when one member runs dry.
+    assert!(!ev.contains(&PlayerEvent::StreamStarved), "{ev:?}");
     assert!(r.out.samples().is_empty());
 }
 

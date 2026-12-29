@@ -60,6 +60,8 @@ pub struct Store {
     default_waveform: bool,
     /// The data folder is known not to survive a restart.
     lost: bool,
+    /// Files of the data folder may have been lost before this start.
+    repaired: bool,
     /// The file belongs to a newer version: it is never overwritten.
     read_only: bool,
     state: Mutex<State>,
@@ -121,10 +123,15 @@ impl Store {
                 tracing::warn!("{}: {key} = {value} ignored", path.display());
             }
         }
-        let lost = config.paths.data_unavailable.as_ref();
-        let lost = lost.is_some_and(|marker| marker.exists());
+        let marked = |marker: &Option<PathBuf>| marker.as_ref().is_some_and(|m| m.exists());
+        let lost = marked(&config.paths.data_unavailable);
+        // A stand-in is not the folder that was repaired.
+        let repaired = !lost && marked(&config.paths.data_repaired);
         if lost {
             tracing::warn!("settings: the data folder is not kept, changes are lost at restart");
+        }
+        if repaired {
+            tracing::warn!("settings: the data folder was repaired, some settings may be missing");
         }
         let idle_delay = turn_off_when_idle(&table).unwrap_or_default();
         let light = Light::new(config);
@@ -133,6 +140,7 @@ impl Store {
             path,
             default_waveform: config.ui.waveform,
             lost,
+            repaired,
             read_only,
             state: Mutex::new(State {
                 table,
@@ -493,6 +501,7 @@ impl Known {
                     .borrow_and_update()
                     .then_some(NotKept::Storage)
             }),
+            repaired: store.repaired,
         }
     }
 }
@@ -594,8 +603,9 @@ mod tests {
     fn settings(dir: &Path, more: &str) -> Config {
         config(&format!(
             "version = 1\n{more}\n[paths]\ndata_dir = {dir:?}\ncache_dir = {dir:?}\n\
-             data_unavailable = {:?}\n",
-            dir.join("marker")
+             data_unavailable = {:?}\ndata_repaired = {:?}\n",
+            dir.join("marker"),
+            dir.join("repaired")
         ))
     }
 
@@ -1164,6 +1174,45 @@ mod tests {
         assert_eq!(view.expect("no retry").unwrap().not_kept, None);
         assert!(failed_at.elapsed() >= RETRY_DELAY);
         assert!(file(&data).contains("fr"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_repaired_folder_is_told_until_the_restart_and_keeps_the_changes() {
+        let dir = TempDir::new().unwrap();
+        let marker = dir.path().join("repaired");
+        fs::write(&marker, "repaired").unwrap();
+        let (store, log) = logged(|| open(dir.path()));
+        assert_eq!(log.matches("was repaired").count(), 1, "{log}");
+        fs::remove_file(&marker).unwrap();
+        let mut task = start(&store, &settings(dir.path(), ""));
+        let view = task.posts.recv().await.unwrap();
+        assert_eq!((view.repaired, view.not_kept), (true, None));
+        let view = task.change(FRENCH).await;
+        assert_eq!((view.repaired, view.not_kept), (true, None));
+        store.flush();
+        assert!(file(dir.path()).contains("fr"));
+
+        let store = open(dir.path());
+        let mut task = start(&store, &settings(dir.path(), ""));
+        assert!(!task.posts.recv().await.unwrap().repaired);
+        assert_eq!(store.language(), Language::French);
+    }
+
+    #[tokio::test]
+    async fn a_repaired_folder_that_is_not_kept_is_told_as_not_kept() {
+        let dir = TempDir::new().unwrap();
+        for name in ["marker", "repaired"] {
+            fs::write(dir.path().join(name), "").unwrap();
+        }
+        let (store, log) = logged(|| open(dir.path()));
+        assert!(log.contains("not kept"), "{log}");
+        assert!(!log.contains("was repaired"), "{log}");
+        let mut task = start(&store, &settings(dir.path(), ""));
+        let view = task.posts.recv().await.unwrap();
+        assert_eq!(
+            (view.repaired, view.not_kept),
+            (false, Some(NotKept::Storage))
+        );
     }
 
     #[tokio::test]

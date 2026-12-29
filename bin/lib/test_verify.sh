@@ -82,7 +82,8 @@ cat >"$PV/bin/build" <<EOF
 in_group build
 [ ! -e "$CTL/fail-build" ] || exit 2
 EOF
-# fail-<test>, skip-<test>: this test fails, or leaves no line while the exit code stays 0.
+# fail-<test>, skip-<test>, part-<test>: this test fails, leaves no line, or leaves the line of
+# a part of it, while the exit code stays 0.
 cat >"$PV/bin/test" <<EOF
 #!/usr/bin/env bash
 . "$PV/bin/lib/tests.sh"
@@ -90,6 +91,11 @@ shift
 in_group "\${1:-all}"
 echo "\$*" >>"$CTL/calls.log"
 echo "\${SQ_DOCKER_OPTS:-none} jobs=\${SQ_JOBS:-none}" >>"$CTL/opts.log"
+flock -n -s "$RESULTS"/melosik-*.lock true || echo "\$1" >>"$CTL/reserved.log"
+if [ "\${1:-}" = lms_bench ]; then
+    echo "told \${SQ_BENCH_LOCKED:-nothing}" >>"$CTL/bench.log"
+    flock -n "$RESULTS/bench.lock" true || echo held >>"$CTL/bench.log"
+fi
 [ ! -e "$CTL/dirty" ] || touch "$PV/left-behind"
 # The lanes race for the lock of git: one commit is enough.
 [ ! -e "$CTL/move" ] || git -C "$PV" commit -q --allow-empty -m moved 2>/dev/null
@@ -99,6 +105,7 @@ echo "\${SQ_DOCKER_OPTS:-none} jobs=\${SQ_JOBS:-none}" >>"$CTL/opts.log"
 rc=0
 for t; do
     if [ -e "$CTL/fail-\$t" ]; then echo "FAILED \$t (rc=1), log: none"; rc=1
+    elif [ -e "$CTL/part-\$t" ]; then echo "ok     part of \$t"
     elif [ ! -e "$CTL/skip-\$t" ]; then echo "ok     \$t"; fi
 done
 echo "tests: \$#/\$# ok"
@@ -198,9 +205,11 @@ check "the summary says so" grep -qF 'not run here (--no-bench)' <<<"$(row 'LMS 
 expect 0 '^already verified' "a partial result serves another --no-bench" pv --no-bench
 expect 0 '^GREEN: ' "a full run after a partial one runs again" pv
 check "a full run runs the bench" benched
+check "it holds the lock of the bench and tells bin/test" [ "$(xargs <"$CTL/bench.log")" = "told 1 held" ]
 check "the bench is green in the summary" [ "$(row 'LMS bench')" = "| LMS bench | ok |" ]
 check "a small machine runs the tests in one call" grep -qx '' "$CTL/calls.log"
 check "a small machine sets no limit" lacks 'cpuset' "$CTL/opts.log"
+check "a small machine keeps no cores for its bench" absent "$CTL/reserved.log"
 check "a small machine moves no process" absent "$CTL/taskset.log"
 expect 0 '^already verified' "a full result is reused" pv
 expect 0 '^already verified' "a full result serves --no-bench" pv --no-bench
@@ -213,7 +222,10 @@ expect 0 '^GREEN: ' "side by side" pv
 check "side by side: same table as one after the other" [ "$(table)" = "$alone" ]
 check "every test ran once" [ \
     "$(grep -v lms_bench "$CTL/calls.log" | tr ' ' '\n' | sort)" = "$(tr ' ' '\n' <<<"$SQ_TESTS" | sort)" ]
+check "no test ran in part" lacks 'only' "$CTL/calls.log"
 check "every step is on its own CPUs" lacks '^none' "$CTL/opts.log"
+check "every step sees that the bench has its own" [ \
+    "$(wc -l <"$CTL/reserved.log")" = "$(wc -l <"$CTL/opts.log")" ]
 check "the bench has its share" grep -q 'cpuset-cpus 8,40,.*jobs=16$' "$CTL/opts.log"
 check "the tests have theirs" grep -q 'cpuset-cpus 16,48,.*jobs=8$' "$CTL/opts.log"
 check "the containers of the runner itself too" \
@@ -260,6 +272,19 @@ for cpus in 4 64; do
     setup "$cpus" skip-hw_plan
     expect 1 '^RED: ' "$cpus threads: a test that left no line" pv
     check "$cpus threads: the summary names it" grep -q 'not run: hw_plan ' <<<"$(row tests)"
+
+    setup "$cpus" part-hw_plan
+    expect 1 '^RED: ' "$cpus threads: a part of a test is no result" pv
+    check "$cpus threads: the summary names it too" grep -q 'not run: hw_plan ' <<<"$(row tests)"
+
+    for suite in lms_bench lms_long; do
+        for left in skip part; do
+            setup "$cpus" "$left-$suite"
+            expect 1 '^RED: ' "$cpus threads: $suite, $left, is no result" pv
+            check "$cpus threads: the summary names $suite, $left" \
+                grep -q "FAILED, not run: $suite" <<<"$(row 'LMS bench')"
+        done
+    done
 
     setup "$cpus" fail-fetch
     expect 3 '^INCOMPLETE: ' "$cpus threads: no advisory database" pv

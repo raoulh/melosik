@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { BigTime, Digits, TimeSize, WrittenTime } from "written_time.slint";
 import {
     Banner,
+    Barrier,
     DownIcon,
     Header,
     HeaderLeft,
@@ -10,7 +11,6 @@ import {
     NoteIcon,
     RadioIcon,
     RepeatTap,
-    Shield,
     Tap,
     UpIcon,
 } from "components.slint";
@@ -117,7 +117,7 @@ export component EditorScreen inherits Rectangle {
         source: root.backdrop;
         image-fit: fill;
     }
-    Shield { }
+    Barrier { }
     Header {
         title: root.data.title;
         left-button: HeaderLeft.back;

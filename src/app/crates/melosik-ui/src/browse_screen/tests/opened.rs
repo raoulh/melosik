@@ -327,6 +327,64 @@ fn a_list_not_read_has_no_header_and_an_empty_one_only_its_name() {
     assert!(!shown.can_play && !shown.can_shuffle && !shown.can_add);
 }
 
+#[test]
+fn an_opened_list_that_cannot_be_read_asks_for_no_cover_until_it_is_read_again() {
+    for size in [(720, 720), (1280, 800)] {
+        let mut screen = Sized::new(size.0, size.1);
+        let asked = screen.rig.opening(row(OpenedKind::Album, true));
+        assert_eq!(screen.rig.thumbs.last.borrow().len(), 1, "{size:?}");
+        let failure = Err(LmsFailure::Failed("no".into()));
+        screen.rig.reply(&asked, failure);
+        assert!(screen.rig.thumbs.last.borrow().is_empty(), "{size:?}");
+
+        let before = screen.rig.thumbs.asked.borrow().len();
+        for other in [(480, 480), (1024, 600), size] {
+            screen.resize(other);
+        }
+        screen.rig.ui.invoke_browse_scrolled(0, 8);
+        let since = screen.rig.thumbs.asked.borrow()[before..].to_vec();
+        assert!(
+            since.iter().all(|(covers, _)| covers.is_empty()),
+            "{size:?}"
+        );
+
+        screen.rig.ui.invoke_browse_retry();
+        screen.draw();
+        let last = screen.rig.thumbs.last.borrow().clone();
+        let covers: Vec<_> = last.into_iter().map(|(cover, _)| cover).collect();
+        assert_eq!(covers, [cover()], "{size:?}");
+    }
+}
+
+/// The cover was on screen before the list was asked again and refused.
+#[test]
+fn the_cover_of_a_wide_column_stays_over_an_error() {
+    let screen = Sized::new(1280, 800);
+    let side = {
+        let asked = screen.rig.opening(row(OpenedKind::Album, true));
+        let side = screen.rig.thumbs.last.borrow()[0].1;
+        let image = ThumbPixels::new(side, side);
+        let arrived = vec![(cover(), side, Some(image))];
+        screen
+            .rig
+            .screen
+            .borrow_mut()
+            .thumbs(&screen.rig.ui, arrived);
+        assert!(head(&screen.rig).has_cover);
+        let failure = Err(LmsFailure::Failed("no".into()));
+        screen.rig.reply(&asked, failure);
+        side
+    };
+    screen.draw();
+    assert!(head(&screen.rig).has_cover);
+    assert!(screen.rig.thumbs.last.borrow().is_empty());
+
+    screen.rig.ui.invoke_browse_retry();
+    screen.draw();
+    assert!(head(&screen.rig).has_cover);
+    assert_eq!(*screen.rig.thumbs.last.borrow(), [(cover(), side)]);
+}
+
 /// Only a wide page has a place for the header of a list it could not read.
 #[test]
 fn the_error_of_an_opened_list_stands_alone_in_the_square() {

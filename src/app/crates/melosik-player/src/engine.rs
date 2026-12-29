@@ -71,6 +71,10 @@ pub struct EngineConfig {
     pub resample: bool,
     /// Idle time after which the output is closed and the device given back.
     pub close_idle: Option<Duration>,
+    /// Time between the output and the ear that the output does not know of: what follows it
+    /// holds audio of its own. It moves what is told and timed, never what the output is waited
+    /// for.
+    pub output_delay_ms: u32,
     pub eq: EqConfig,
 }
 
@@ -86,6 +90,7 @@ impl Default for EngineConfig {
             rates: Vec::new(),
             resample: true,
             close_idle: None,
+            output_delay_ms: 0,
             eq: EqConfig::default(),
         }
     }
@@ -310,7 +315,7 @@ pub struct Engine<O: AudioOutput> {
     was_held: bool,
     /// The stream was started at a set time, as LMS does for the players of a group.
     timed: bool,
-    /// When the last frame written is heard; without a device, when it would have been.
+    /// When the last frame written leaves the output; without a device, when it would have.
     heard_until: Option<Instant>,
     state: Out,
     /// The output has written audio since playback started: only then is an empty queue a
@@ -1395,7 +1400,7 @@ impl<O: AudioOutput> Engine<O> {
                 tracing::debug!("output delay unreadable, start padded in full: {e}");
                 0
             });
-            self.pad += ahead.saturating_sub(delay);
+            self.pad += ahead.saturating_sub(delay + self.unreported(rate));
         }
         self.pad += frames_in(std::mem::take(&mut self.pause), rate);
         self.skip_frames += frames_in(std::mem::take(&mut self.skip), rate);
@@ -1484,6 +1489,11 @@ impl<O: AudioOutput> Engine<O> {
         self.out.delay_frames()
     }
 
+    /// Frames held after the output, which its delay leaves out.
+    fn unreported(&self, rate: u32) -> u64 {
+        frames_in(Duration::from_millis(self.cfg.output_delay_ms.into()), rate)
+    }
+
     /// Elapsed moves on with the clock while track audio is heard, up to the end of what the
     /// output holds of it: over silence or a skip written after it, while paused, or while the
     /// engine is stalled, until that audio has been heard. A write whose delay cannot be read
@@ -1509,7 +1519,7 @@ impl<O: AudioOutput> Engine<O> {
         };
         self.delay_read = true;
         let ms = |frames: u64| u32::try_from(frames * 1000 / u64::from(rate)).unwrap_or(u32::MAX);
-        let frames = self.timeline.elapsed(delay);
+        let frames = self.timeline.elapsed(delay + self.unreported(rate));
         let pos = ms(frames);
         let now = self.clock.monotonic();
         if self.fmt.is_some() {

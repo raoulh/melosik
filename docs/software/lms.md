@@ -474,7 +474,8 @@ LMS is not told that the output of the player is missing: SlimProto has no messa
 `Slim/Player/StreamingController.pm`, LMS 9.1.2), hence a queue run through in silence.
 
 - The player holds the track and goes on with `STMt`, the elapsed time still. A track that never
-  started has no `STMs`: LMS stays in its buffering state on it, for as long as it takes.
+  started has no `STMs`: LMS stays in its buffering state on it, for as long as it takes, unless the
+  player received it in full: LMS then says that it plays, at 0 s (`EndOfStream` in BUFFERING).
 - After 10 s the app sends `pause 1`, then `stop` when `mode` still says `play`. In its buffering
   state LMS ignores the pause and takes the stop.
 - Not in a sync group, where a pause stops every room. `status` has `sync_master` only for a
@@ -562,6 +563,34 @@ of late steps could jump by up to 100 points.
 Limits: a request already received by LMS, or by its kernel, may still be applied late. It is
 one value the banner showed, never a sum. A volume set by another controller less than about
 1.3 s before the first notch is not known yet: that notch counts from the value before.
+
+### A pause while the track loads
+
+LMS 9.1.2 answers a `pause` without error and ignores it until the first sound, or until the
+player has received the whole track, although it already says `mode: play` (`_NoOp` in BUFFERING and
+WAITING_TO_SYNC, `Slim/Player/StreamingController.pm`).
+Its `status` tells that wait with `waitingToPlay: 1` (`Slim/Control/Queries.pm`), in a sync group too.
+
+- `melosik/src/kept_pause.rs` keeps the pause, shows it as taken, and sends it again at the first
+  status without `waitingToPlay`: the music may be heard for an instant.
+- A second `pause` could resume a player that took the first one: it leaves only after a status read
+  since the answer says that LMS still plays.
+- Play only forgets it, as LMS would start the track again. It is also forgotten when something else
+  that may play is asked, when LMS stops, pauses or changes track, when an alarm rings or the server
+  changes, and after 30 s.
+- No pause leaves while the alarm rings here, not even one asked just before that has not left yet: the
+  command would end the server's alarm. It is dropped and answered as done. An LMS alarm that does not
+  ring here can be paused.
+
+A status shows neither the same track started again by another controller, nor why LMS moved on: a
+track skipped because it failed forgets the pause as a Next does. The pause of
+[a missing sound output](audio.md#a-sound-output-that-goes-away) does not wait: it stops a track that
+has not started.
+
+One gap is left with an alarm: when LMS starts it between the status that says the track plays and
+the arrival of the pause, the app cannot know, and that pause ends the alarm. The gap lasts one round
+trip to the server. It is the same for the first pause of music that already plays, not only for a
+kept pause.
 
 ### Power
 
@@ -810,7 +839,8 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   must be heard; 0 is at once. The target is compared as a signed distance: a target behind
   the clock, or more than 10 s ahead (`START_AHEAD_MS`, squeezelite's limit), starts at once,
   so a late command never waits a wrap-around. `STMr` is sent as for an untimed unpause.
-  Melosik writes silence first, as many frames as the target is ahead minus the output delay.
+  Melosik writes silence first, as many frames as the target is ahead minus the output delay and
+  `audio.output_delay_ms`.
 - `strm 'p'` (pause) with `replay_gain` = N ms, N > 0: N ms of silence, then play on. No
   `STMp`, and LMS awaits none. N = 0 is the normal pause, answered with `STMp`. A timed pause
   sent to a paused player resumes it after the silence.
@@ -824,7 +854,8 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   squeezelite: a resume ends a timed pause, a skip ends it too, and two timed pauses in a row
   do not add up.
 - `STAT` elapsed (`elapsed_seconds`, `elapsed_milliseconds`): the frames of the track heard, that is
-  written minus the output delay (`delay_frames` of the output adapter), without the silence written
+  written minus the output delay (`delay_frames` of the output adapter, plus
+  [`audio.output_delay_ms`](audio.md#output-delay)), without the silence written
   for a timed start or pause, and with the skipped frames once the point where they were dropped is
   heard. It never goes back within a track, so a delay that grows does not move it backwards. While
   the frame heard is audio of this track, the time since the last chunk is added, as squeezelite

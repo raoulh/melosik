@@ -108,6 +108,9 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-199](tasks/SQ-199.md) | The board changes to a better access point | in progress | — | implementer | reviewer, embedded-reviewer | 🔨 | wpa_supplicant's `bgscan`, without ping-pong with an access point that refuses |
+| [SQ-192](tasks/SQ-192.md) | Play/pause: from a press of the knob, and never lost while the track loads | merged (PR #157) | — | implementer | reviewer | ⏸ | human: the press of the knob and a pause on a slow radio, `scratch/SQ-192/notes.md` |
+| [SQ-191](tasks/SQ-191.md) | A list stops where it is left, and nothing behind a dialog moves | merged (PR #156) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: flick a list of Browse, touch Back at once, the list above must not move |
+| [SQ-189](tasks/SQ-189.md) | What the hardware says reaches the log, the sync and the Settings page | merged (PR #154) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trial of `scratch/SQ-189/notes.md` |
 | [SQ-190](tasks/SQ-190.md) | `--metrics` measures what the device really draws | merged (PR #152) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trial of `scratch/SQ-190/notes.md` (about 15 min) |
 | [SQ-186](tasks/SQ-186.md) | The knob sets the volume of a ring; an answer or a clock change is never lost | merged (PR #151) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the 38 trials of `scratch/SQ-186/notes.md` |
 | [SQ-180](tasks/SQ-180.md) | The wide layout: alarm editor | merged (PR #150) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
@@ -226,7 +229,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a release image (no dropbear, a root password) is still to define;
   - the image is not built in CI (27 min cold), so `bin/test <wt> image` only runs locally;
   - boot time not measured yet (step 7 of `scratch/SQ-4/notes.md`);
-  - the app does not read `/run/data-repaired` (some files may be in `lost+found`);
   - `e2fsck -fy` can move `/data/etc` files to `lost+found`; the e2fsck harness runs GNU
     tools under dash, not BusyBox (the on-board 3c steps cover it).
 - Art thread, left out of SQ-51 (reasons in `scratch/SQ-51/notes.md`):
@@ -689,9 +691,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Volume banner, Back and Browse, left out of SQ-94 (reviews in `scratch/SQ-94/`):
   - on a desktop, a resized window shifts the places kept in the levels above;
   - Browse left and opened again starts at the top of its first level;
-  - Back tapped while a flicked list still glides: the parent list goes on gliding from the place
-    left (Slint 1.19.1 keeps the fling when the position is set). Stop the fling first, with a test;
-    also check it on the levels of SQ-97 and SQ-103;
 - Soft track change, left out of SQ-96 (reviews in `scratch/SQ-96/`):
   - the fade of the full background is the costly part: if the board cannot hold it, lower
     `fade-steps`, else fade the cover only;
@@ -1175,9 +1174,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   Buildroot in place and without a lock, by two DHCP clients; a DHCP client that ends by itself
   waits for the next plug; `bin/README.md:72` does not list the two new tests. To see on the board:
   `deconfig` leaves `eth0` up.
-- Time and date formats, left out of SQ-150: in a header of two lines the bottom of the "g" of
-  "Régler la date et l'heure" is cut (already so before); in English at 720 "Tomorrow 7:00 AM" takes
-  two lines in the Alarms tile of the menu; on the Night page "10:00 PM" keeps 5 px on each side.
 - Track errors: when the language of the server changes, they are not recognised until the next
   connection; a radio whose status shows its programme loses the message after 5 s even when the
   music stopped; two neighbours with the same title cannot be told apart.
@@ -1225,19 +1221,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   come out about 10 % smaller than asked; hour-long times stand 5 px from the waveform
   (`now-waveform-hours`); a sliver of the mode pill shows under the volume banner
   (`now-playing-volume`).
-- The wheel of a desktop mouse goes through `Shield` (`components.slint`) and scrolls the page
-  behind a menu; a finger does not. The other pages that use `Shield` were not tried.
 - Wide opened lists: the fifth row ends on the edge of the screen, so nothing shows that the list
   goes on; the toast lies across the fixed column; three covers a line leave gaps of 128 units.
-- Square opened list: its cover is still asked while the error hides it.
-- Scene `opened-long-30` loses its long texts once drawn (`scenes/opened.rs`), in the square too.
 - Wide grid: the speed of the scroll with five covers a line is not measured on a board.
 - Wide item menu: a label longer than two lines is cut at 800×480; the rows may move when the window
   changes shape with the menu open; the time of its slide is not measured on a board.
 - Wide keyboard: a letter may redraw a quarter of the window, not measured on a board.
 - Keyboard, both forms: holding a letter offers no accents, the popup only repeats it (new feature).
 - Rings, left out of SQ-186 (reviews in `scratch/SQ-186/`):
-  - the click of the knob does nothing, in a ring or outside: what it does is a choice of the human;
   - the first seconds of the built-in sound at a volume of 10 are not measured on the board;
   - a clock set back by more than `alarm.catch_up_max_min`, followed by a restart, can still miss an
     alarm: closing it means saving more state.
@@ -1245,6 +1236,30 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - no frame of a real display was measured, nor the cost of the measurement on the board;
   - no host test covers where the calls stand in the copied backend: a `wait_mean_ms` of 0 on the
     board would show them misplaced.
+- What the hardware says, left out of SQ-189 (reviews in `scratch/SQ-189/`):
+  - an error of the real amp was never seen in the log: with the electrical tests of the bridge;
+  - reading the serial port by hand while the app runs may trigger the warning of a silent port,
+    which has no limit of one a minute (`melosik/src/amp_log.rs`, `listen`);
+  - `check_status_port` of `image.py` does not look at the `KERNEL` of the rule;
+  - the value of `audio.output_delay_ms` for enclosure A, once step 11 of the bridge gives it: LMS
+    `playDelay` is lost with a new server or a player reset.
+- Two `bin/test <wt> bin_contract` at once on one worktree empty each other's folders (left out of
+  SQ-195): a `flock` around the whole suite, since its build caches bear the same name.
+- Wide opened album: a long title stays on one line in the fixed column, an empty line under it
+  (`opened-long-30-1280x800`), where SPEC-wide "Album open" says two lines.
+- Time and date formats, left out of SQ-150: in English at 720 "Tomorrow 7:00 AM" takes two lines in
+  the Alarms tile of the menu; on the Night page "10:00 PM" keeps 5 px on each side.
+- LMS bench: the reference squeezelite may still lose the first track of a group, which then
+  pauses and goes on by itself; its log, kept on a failure since SQ-200, will tell why.
+- At the debug level Melosik logs neither the `strm` commands it receives nor the STAT it sends:
+  a stuck group cannot be read from its log alone.
+- Kept pause (SQ-192), a track short enough to be received in full while the sound card is missing:
+  by reading, the pause is sent again and holds; no bench test covers it. `software/audio.md`
+  ("After 10 s") still says that LMS never pauses a track that has not started.
+- Wi-Fi 6 off: the check of the image reads its files, not the parameters of the loaded module; the
+  fault of the chip's firmware is reported to nobody yet: the human decides.
+- Kept pause: an LMS alarm that starts while a pause is on its way is ended by it; the gap is one
+  round trip wide. To close it LMS would have to tell an alarm before it starts.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -1259,8 +1274,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the Queue being read shows a skeleton, not the spinner of SPEC section 4;
   - no capture shows the alarm volume page in the middle of a slide;
 - Menu of an item, left out of SQ-102 (reviews in `scratch/SQ-102/`):
-  - Browse shows an empty list for a source that cannot be reached;
-  - LMS ignores a pause while it buffers and answers success: the key looks dead;
   - "Don't search for title artwork" never run on a real LMS;
   - a command with a value that is not text or a number is dropped without a log; the arguments are
     cloned for each entry; `has_menu()` clones for a list;
@@ -1361,7 +1374,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (SQ-40).
 - `bin/verify` prints the bridge advisories even when `src/app` is absent.
 - Bridge serial diagnostics, left out of SQ-70 and SQ-71 (reviews in `scratch/SQ-71/`):
-  - the app logs amp faults from `/dev/ttyACM0`, now that the board kernel has CDC ACM;
   - `t` reads `0x7C` again after its samples: a clock or PLL error raised during the test can
     answer `none` today (`src/bridge/core/src/command.rs:230`);
   - `TRANSFER_MS` (43 ms, `command.rs:12`) follows `I2C_TIMEOUT` and `bus::TRIES` by a comment
@@ -1371,9 +1383,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the test; the 119-column line 59;
   - the writes of `c` are single tries, on purpose: retry only if the bench shows failures.
 - Audio on the board, left out of SQ-5 (reviews in `scratch/SQ-5/`):
-  - output delay as a board config key (`audio.output_delay_ms`, added to the delay the player
-    reports) once bridge step 11 gives the value: LMS `playDelay` is lost with a new server or
-    a player reset, and the delay belongs to the hardware (D-15);
   - power order in the enclosure: the bridge drives I2S and booster pin 11 into an unpowered
     AMP Pro. The bridge board (SQ-100) has series resistors on all of them, which protect the
     RP2040; no limit is published for the amp. BCLK and LRCLK run from boot: in the finished

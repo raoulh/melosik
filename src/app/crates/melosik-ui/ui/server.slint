@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    Button, CloudIcon, LockIcon, MenuRow, PlusIcon, SearchIcon, Spinner, Toast, WarnIcon,
+    Button, CloudIcon, LockIcon, MenuRow, PlacedList, PlusIcon, SearchIcon, Spinner, Toast,
+    WarnIcon,
 } from "components.slint";
 import { OverPage } from "settings.slint";
 
@@ -38,7 +39,7 @@ export component ServerPage inherits OverPage {
     callback other;
     title: root.data.title;
     bare: root.data.bare;
-    if root.data.stage == ServerStage.list: Flickable {
+    if root.data.stage == ServerStage.list: PlacedList {
         y: Theme.row-top;
         width: parent.width;
         height: root.data.toast != "" ? Theme.sv-toast-list-h : Theme.set-list-h;

@@ -4,6 +4,7 @@ import { Page } from "page.slint";
 import { PlayCard } from "clock.slint";
 import {
     AlarmIcon,
+    Barrier,
     FolderIcon,
     GearIcon,
     Header,
@@ -12,7 +13,6 @@ import {
     NoteIcon,
     QueueIcon,
     RadioIcon,
-    Shield,
     Tap,
     WarnIcon,
 } from "components.slint";
@@ -336,7 +336,7 @@ export component MenuScreen inherits Rectangle {
         background: Theme.menu-shade;
     }
     // Takes the taps and swipes meant for the page underneath.
-    Shield { }
+    Barrier { }
     Header {
         title: root.data.title;
         left-button: HeaderLeft.power;

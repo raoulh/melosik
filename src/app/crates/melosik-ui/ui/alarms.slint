@@ -1,8 +1,8 @@
 import { Theme } from "theme.slint";
 import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import {
-    AddButton, Banner, Button, CloudIcon, DragTap, DragWatch, Header, HeaderLeft, Lines, PressLayer,
-    RevealedKey, Rule, StatePanel, Switch, Tap
+    AddButton, Banner, Button, CloudIcon, DragTap, DragWatch, Header, HeaderLeft, Lines, PlacedList,
+    PressLayer, RevealedKey, Rule, StatePanel, Switch, Tap
 } from "components.slint";
 
 export struct AlarmRow {
@@ -145,7 +145,7 @@ export component AlarmsPage inherits Rectangle {
             clicked => {
                 root.elsewhere();
             }
-            list := Flickable {
+            list := PlacedList {
                 viewport-height: root.data.rows.length * root.row-pitch;
                 // Rows scrolled past at the pitch `placed`: at another size, the same rows stay
                 // in view. Kept, as Slint clamps the old scroll to the new list before any
@@ -165,8 +165,7 @@ export component AlarmsPage inherits Rectangle {
                 }
                 changed pitch => {
                     if self.placed-absent == root.data.absent {
-                        self.viewport-y = max(-self.passed * self.pitch,
-                            min(0, self.height - self.viewport-height));
+                        self.put(self.passed * self.pitch);
                     }
                     self.placed = self.pitch;
                     self.placed-absent = root.data.absent;

@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use melosik::alarm::{AlarmHandle, AlarmLink, TellAlarm, server_news, spawn};
+use melosik::kept_pause::KeptPause;
 use melosik::power::Standby;
 use melosik_alarm::AlarmInput;
 use melosik_core::{
@@ -567,8 +568,8 @@ async fn a_group_plays_on_without_the_member_whose_output_is_missing() {
     );
 
     // Two tracks shorter than the limit, then a long one: the group must pass both starts.
-    request(&c_ref, &["playlist", "play", "/music/signals/01.flac"]).await;
-    request(&c_ref, &["playlist", "add", "/music/signals/02.flac"]).await;
+    request(&c_ref, &["playlist", "play", HELD_1]).await;
+    request(&c_ref, &["playlist", "add", HELD_2]).await;
     request(&c_ref, &["playlist", "add", "/music/album/01.flac"]).await;
     let long = |np: &NowPlaying| np.index == Some(2) && playing(np);
     until(&c_ref, "the third track", TRACK_TIMEOUT, long).await;
@@ -1209,6 +1210,11 @@ async fn melosik_gives_up_a_silent_radio_and_lms_streams_it_again() {
 const SIGNAL_1: &str = "/music/signals/01.flac";
 const SIGNAL_2: &str = "/music/signals/02.flac";
 const BOOSTED: &str = "/music/signals/03.flac";
+/// 7 s each. A group whose member ran dry plays again once every member holds 5 s of audio: with
+/// shorter tracks LMS restarts the first one every 30 s instead. Longer than 10 s, the limit of a
+/// missing output would fall inside the first track.
+const HELD_1: &str = "/music/signals/06.flac";
+const HELD_2: &str = "/music/signals/07.flac";
 /// Frames of the first half of the cut tone, and of the whole tone.
 const CUT_AT: usize = 132_301;
 const TONE_FRAMES: usize = 264_600;
@@ -3150,6 +3156,7 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3264,6 +3271,7 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3329,6 +3337,85 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         answers.iter().all(|a| a.result == Ok(LmsReply::Done)),
         "{answers:?}"
     );
+}
+
+/// The output is missing at first: LMS waits for the player, and ignores a pause meanwhile. The
+/// track must not fit in the buffers: LMS holds one received in full for started.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_pause_asked_while_the_track_loads_holds_when_it_starts() {
+    use melosik::commands::{COMMAND_QUEUE, ToLms};
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik_core::UiUpdate;
+    use std::cell::RefCell;
+
+    let bench = bench();
+    let player = Player::start_unplugged(&bench, 104);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+
+    let cache = tempfile::tempdir().unwrap();
+    let last = RefCell::new(None);
+    let modes = RefCell::new(Vec::new());
+    let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
+    let (to_lms, commands) = tokio::sync::mpsc::channel(COMMAND_QUEUE);
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
+        post: |u: UiUpdate| {
+            if let UiUpdate::NowPlaying(np) = u {
+                modes.borrow_mut().push(np.mode);
+                *last.borrow_mut() = Some(np);
+            }
+        },
+        turns,
+        commands: Commands::new(commands, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: None,
+        alarm: server_news().0,
+        standby: Standby::default(),
+        kept: KeptPause::default(),
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let (_joined_tx, joined) = watch::channel(None);
+    let controller = follow(on_bench(&bench), joined, 0, connect, player.mac, screen);
+    let script = async {
+        let loads = |np: &NowPlaying| np.mode == PlayMode::Play && np.waiting;
+        let paused = |np: &NowPlaying| np.mode == PlayMode::Pause;
+        request(&c, &["playlist", "play", "/music/shelf/240.flac"]).await;
+        request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
+        shown(&last, "a held track", EVENT_TIMEOUT, loads).await;
+        to_lms.send(ToLms::Toggle(Instant::now())).await.unwrap();
+        shown(&last, "pause", RPC_TIMEOUT, paused).await;
+        modes.borrow_mut().clear();
+        let np = c.now_playing().await.unwrap();
+        assert!(loads(&np), "LMS took the pause at once: {np:?}");
+
+        player.plug();
+        let np = until(&c, "pause of LMS", EVENT_TIMEOUT, paused).await;
+        assert_eq!((np.index, title(&np)), (Some(0), "Étude 240"));
+        assert!(np.elapsed < Duration::from_secs(5), "played on: {np:?}");
+        // The status that follows a command is about a second late.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let np = c.now_playing().await.unwrap();
+        assert!(paused(&np), "a second pause started it again: {np:?}");
+        let seen = modes.borrow().clone();
+        assert!(seen.iter().all(|m| *m == PlayMode::Pause), "{seen:?}");
+
+        to_lms.send(ToLms::Toggle(Instant::now())).await.unwrap();
+        until(&c, "playback", EVENT_TIMEOUT, playing).await;
+        shown(&last, "play", EVENT_TIMEOUT, playing).await;
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
 }
 
 /// Counts one minute, the shortest delay offered, against music that lasts longer.
@@ -3406,6 +3493,7 @@ async fn a_player_at_rest_turns_itself_off_and_a_touch_turns_it_on_without_music
         waveforms: None,
         alarm: server_news().0,
         standby,
+        kept: KeptPause::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3607,6 +3695,7 @@ async fn a_row_removed_after_a_shuffle_is_the_track_shown_on_it() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3757,6 +3846,7 @@ async fn a_rename_reaches_lms_at_once_or_when_it_comes_back() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3870,6 +3960,7 @@ async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3958,6 +4049,7 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -4097,6 +4189,7 @@ async fn a_library_track_gives_its_levels_while_it_plays_without_an_underrun() {
         waveforms: Some(waves.handle()),
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -5036,6 +5129,7 @@ async fn a_player_that_found_no_server_joins_the_one_chosen_on_the_screen() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;

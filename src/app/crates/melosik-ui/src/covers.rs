@@ -22,6 +22,7 @@ pub(crate) struct Covers {
     /// The cover of the header, larger than the one of a row.
     head: Option<(CoverRef, u32)>,
     head_image: Option<Image>,
+    held: bool,
 }
 
 impl Covers {
@@ -33,6 +34,7 @@ impl Covers {
             images: HashMap::new(),
             head: None,
             head_image: None,
+            held: false,
         }
     }
 
@@ -67,7 +69,24 @@ impl Covers {
         }
         self.head = head;
         self.wanted = wanted;
+        self.held = false;
         self.ask();
+    }
+
+    /// Asks for nothing until covers are wanted again, as the page shows an error. A header
+    /// that has its cover keeps it.
+    pub fn hold(&mut self) {
+        if !self.shown || self.held {
+            return;
+        }
+        if self.head_image.is_none() {
+            self.head = None;
+        }
+        self.wanted = (Vec::new(), 0);
+        self.held = true;
+        if let Some(thumbs) = &self.thumbs {
+            thumbs.want(Vec::new());
+        }
     }
 
     /// Drops the images of the rows that left the window.
@@ -81,6 +100,7 @@ impl Covers {
         self.head_image = None;
         // The next rows may show the same covers: they are asked again for their images.
         self.wanted = (Vec::new(), 0);
+        self.held = false;
     }
 
     pub fn get(&self, cover: &CoverRef) -> Option<&Image> {

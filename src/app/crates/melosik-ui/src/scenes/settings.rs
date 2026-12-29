@@ -193,6 +193,10 @@ pub(super) fn all() -> Vec<Scene> {
         not_kept: Some(NotKept::Storage),
         ..view
     };
+    let repaired = |view| SettingsView {
+        repaired: true,
+        ..view
+    };
     let newer = |view| SettingsView {
         not_kept: Some(NotKept::NewerVersion),
         ..view
@@ -242,6 +246,8 @@ pub(super) fn all() -> Vec<Scene> {
         shown("settings-waveform-off", Page::Settings, off(en()), warm),
         shown("settings-not-kept", Page::Settings, not_kept(en()), warm),
         shown("settings-not-kept-fr", Page::Settings, not_kept(fr()), None),
+        shown("settings-repaired", Page::Settings, repaired(en()), warm),
+        shown("settings-repaired-fr", Page::Settings, repaired(fr()), warm),
         shown(
             "settings-newer-version-fr",
             Page::Settings,

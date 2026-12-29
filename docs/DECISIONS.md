@@ -4,6 +4,21 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-63 — The board stays off Wi-Fi 6 (2026-12-29): decided
+The Wi-Fi driver of the Pico Ultra W is loaded with `he_on=0`: the link is Wi-Fi 4, 65 to 78 Mbit/s
+instead of 114. Reason: in Wi-Fi 6 the firmware of the chip sometimes sends a frame again with a
+field it does not announce; the access point then drops all that follows, until the board joins
+again. Seen in a capture on 2026-12-29. A FLAC stream needs about 1 Mbit/s: the slower rate is not
+heard. To look at again with a new firmware of the chip.
+
+## D-62 — What the hardware adds or reports is a key of its config (2026-12-29): decided
+The delay after the sound card (`audio.output_delay_ms`), the port where the bridge reports the
+state of the amplifier (`audio.status_port`) and the marker of a repaired data partition
+(`paths.data_repaired`) are optional keys, absent by default (D-15, D-50). Reason: the delay belongs
+to the device, while the `playDelay` of LMS is lost with a new server or a player reset. The app
+reads the status of the amplifier and tells it in the log only: it never acts on the amplifier, the
+bridge does (D-43).
+
 ## D-61 — The knob sets the volume of a ring, never under 10 % (2026-12-29): decided
 While an alarm rings, the knob moves the volume of what is heard, the stream of LMS or the built-in
 sound, and works without a server. The choice holds for this ring and the ones after its snoozes; the

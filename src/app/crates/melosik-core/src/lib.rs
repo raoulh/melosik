@@ -3,6 +3,7 @@
 
 pub mod about;
 pub mod alarm;
+pub mod amp_status;
 pub mod clock;
 pub mod clock_settings;
 pub mod command;
@@ -23,6 +24,7 @@ pub mod zone_list;
 
 pub use about::*;
 pub use alarm::*;
+pub use amp_status::*;
 pub use clock::*;
 pub use clock_settings::*;
 pub use command::*;

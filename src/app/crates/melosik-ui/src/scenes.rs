@@ -252,13 +252,18 @@ impl Scene {
 /// A wheel turn longer than any list here, in the middle of the window, `down` of its height
 /// from the top.
 pub(crate) fn scroll_to_end(ui: &crate::AppWindow, down: f32) {
+    scroll_to_end_at(ui, 0.5, down);
+}
+
+/// The same, `across` of its width from the left.
+pub(crate) fn scroll_to_end_at(ui: &crate::AppWindow, across: f32, down: f32) {
     use slint::ComponentHandle;
 
     let size = ui.window().size();
     ui.window()
         .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
             position: slint::LogicalPosition::new(
-                size.width as f32 / 2.0,
+                size.width as f32 * across,
                 size.height as f32 * down,
             ),
             delta_x: 0.0,
@@ -1612,7 +1617,9 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("album-menu-fr", fr(of(Of::Row, State::Short))),
         ("album-menu-long", long(State::Short)),
         ("album-menu-many", of(Of::Row, State::Many)),
+        ("album-menu-many-fr", fr(of(Of::Row, State::Many))),
         ("album-menu-many-end", of(Of::Row, State::ManyEnd)),
+        ("album-menu-many-end-fr", fr(of(Of::Row, State::ManyEnd))),
         ("tile-menu", of(Of::Tile, State::Short)),
         ("now-menu", of(Of::Playing, State::Many)),
         ("now-menu-fr", fr(of(Of::Playing, State::Many))),
@@ -1634,7 +1641,11 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
             fr(of(Of::Known, State::MoreFailed)),
         ),
         ("now-menu-more", of(Of::Playing, State::Offered)),
+        ("now-menu-more-fr", fr(of(Of::Playing, State::Offered))),
         ("sheet-waiting", of(Of::Row, State::Waiting)),
+        ("sheet-waiting-fr", fr(of(Of::Row, State::Waiting))),
+        ("sheet-empty", of(Of::Row, State::Empty)),
+        ("sheet-empty-fr", fr(of(Of::Row, State::Empty))),
         ("sheet-slow", of(Of::Row, State::Slow)),
         ("sheet-slow-fr", fr(of(Of::Row, State::Slow))),
         ("sheet-unreachable", of(Of::Row, State::NoServer)),

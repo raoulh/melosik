@@ -109,6 +109,7 @@ task file goes to `archive/tasks/`.
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-180](tasks/SQ-180.md) | The wide layout: alarm editor | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | in one PR with SQ-181 to SQ-183 |
 | [SQ-181](tasks/SQ-181.md) | The wide layout: grid of Browse and opened album | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | in one PR with SQ-180, 182 and 183 |
+| [SQ-182](tasks/SQ-182.md) | The wide layout: menu of an item | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | in one PR with SQ-180, 181 and 183 |
 | [SQ-152](tasks/SQ-152.md) | The wide layout: off view, ringing alarm and snooze | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-175](tasks/SQ-175.md) | The wide layout: queue, lists, alarms and sources | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-174](tasks/SQ-174.md) | The wide layout: Now playing | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |

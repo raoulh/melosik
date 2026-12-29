@@ -190,8 +190,9 @@ Header: back, "Album". The left column is fixed; only the track rows scroll.
 ### Item menu (sheet)
 
 Scrim rgba(0,0,0,.55). Sheet W wide from y=top to the bottom, opaque card colour, top corners
-radius 28. With n rows, top=720−(24+100·n): six rows 96, three rows 396. Offsets below are
-from the top of the sheet.
+radius 28. With n rows, top=720−(24+100·n): six rows 96, three rows 396. With more than six
+rows, 5.5 are in view and top=146: the half row says that there are more, and the right half
+scrolls. Offsets below are from the top of the sheet.
 
 - Left half, fixed: cover 88×88 radius 12 at (24,16); title (bold) and artist, 28px on 36, at
   (136,24) width 464; close 88×88 at (616,16).

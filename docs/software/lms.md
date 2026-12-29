@@ -554,6 +554,8 @@ of late steps could jump by up to 100 points.
 - When the knob is let go, the status is read once more: LMS pushes no status that equals the
   last one it pushed, for example a volume set elsewhere then set back.
 - LMS gives a muted player a negative volume: it is read as 0. `mixer volume <n>` unmutes it.
+- While an alarm plays from the server, the knob does not go under 10 %, and the built-in sound of
+  an alarm sends nothing here ([alarm.md](alarm.md#volume-of-a-ring)).
 - A player without volume control has no `mixer volume` in its status (LMS 9.1.2,
   `Slim/Control/Queries.pm`): nothing is counted or shown for it.
 

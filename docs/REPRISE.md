@@ -297,6 +297,8 @@ State as of 2026-12-29.
   The last wide pages are merged: alarm editor (SQ-180), album grid and opened lists (SQ-181), menu
   of an item (SQ-182), keyboard and its pages (SQ-183). The wide form starts at 16:10. Alarm volume
   and night theme stay in the centred square; the 1280×400 strip waits for its own design.
+  The knob sets the volume of a ring, never under 10 %; the built-in sound really rises for 20 s;
+  an answer given to a late server or between two close alarms is not lost (SQ-186).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -441,7 +443,7 @@ State as of 2026-12-29.
 - SQ-89: the 28 steps of `scratch/SQ-89/notes.md` (switch turned off and on in LMS, without LMS, RTC
   wake, during a ring, power cut).
 - SQ-83: the steps of `scratch/SQ-83/notes.md` (an alarm at its own volume, one at the default,
-  with LMS then without network). To decide, optional: a minimum alarm volume.
+  with LMS then without network).
 - SQ-91: part 1 of `scratch/SQ-91/notes.md` (two networks joined by hand and their addresses,
   short drops during a stream, channels and country of the driver, cable in and out).
 - SQ-107: `scratch/SQ-107/notes.md` (knob at both ends, network cut while turning, mute, night),
@@ -527,6 +529,7 @@ State as of 2026-12-29.
 - SQ-185: the trials of `scratch/SQ-185/notes.md`: the bridge unplugged during a track, at rest,
   at the start, with an alarm and in a group.
 - SQ-187: the trials of `scratch/SQ-187/notes.md`.
+- SQ-186: the trials of `scratch/SQ-186/notes.md`, knob at 0 during a snooze first.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -676,11 +679,11 @@ State as of 2026-12-29.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the volume and the answers of a ring (SQ-186), the measurements of `--metrics`
-  (SQ-190) and the scale of the battery (SQ-164). The light sensor received is checked against its
-  printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the battery
-  module are not held: one came out on the bench and cut everything, SQ-178 proposes a pad, for the
-  human to approve.
+- Code, in progress: the measurements of `--metrics` (SQ-190), what the wide pages left in the lists
+  and the dialogs (SQ-191) and the scale of the battery (SQ-164). The light sensor received is
+  checked against its printed slot and its wiring is written (SQ-172): a dry fit comes first. The
+  cells of the battery module are not held: one came out on the bench and cut everything, SQ-178
+  proposes a pad, for the human to approve.
 - Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) is done, in two PRs, as the
   human chose, to spend one verification on several pages. The Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28, the others are to be seen there. Only the 1280×400 strip is left:

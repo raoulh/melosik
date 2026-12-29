@@ -334,3 +334,184 @@ fn a_ring_of_the_built_in_sound_asks_nothing_of_the_server() {
     let expected = [PlayLocal { volume: ALARM }, LocalVolume { volume: 50 }];
     assert_eq!(volumes(&out), expected);
 }
+
+#[test]
+fn a_volume_already_chosen_is_not_written_again() {
+    let mut s = ringing_there();
+    s.on_input(Turned(60), at(7, 0, 3));
+    assert!(s.on_input(Tick, at(7, 0, 4)).contains(&Persist));
+    s.on_input(Turned(60), at(7, 0, 5));
+    assert!(!s.on_input(Tick, at(7, 0, 6)).contains(&Persist));
+}
+
+/// Snoozed by the server too, then ringing again on both sides with the volume of the player at
+/// `knob`. The stream is only heard at the end.
+fn snoozed_at(volume: u8, knob: u8, turned: Option<u8>, server_first: bool) -> Vec<AlarmAction> {
+    let mut s = booted(alarm(volume), true);
+    tell(&mut s, Idle, false, MUSIC, at(6, 59, 1));
+    s.on_input(Tick, at(7, 0, 0));
+    tell(&mut s, ServerAlarmState::Ringing, true, volume, at(7, 0, 0));
+    s.on_input(Player { playing: true }, at(7, 0, 1));
+    if let Some(turned) = turned {
+        s.on_input(Turned(turned), at(7, 0, 3));
+        tell(&mut s, ServerAlarmState::Ringing, true, turned, at(7, 0, 4));
+    }
+    s.on_input(Snooze, at(7, 0, 10));
+    let before = turned.unwrap_or(volume);
+    tell(&mut s, Snoozed, false, before, at(7, 0, 11));
+    s.on_input(Player { playing: false }, at(7, 0, 11));
+    tell(&mut s, Snoozed, true, knob, at(7, 1, 0));
+
+    let again = at(7, 0, 10) + SNOOZE;
+    let mut out = Vec::new();
+    let rings = |s: &mut Scheduler, now| tell(s, ServerAlarmState::Ringing, true, knob, now);
+    if server_first {
+        out.extend(rings(&mut s, again - SEC));
+        out.extend(rings_again(&mut s, again - SEC, again));
+    } else {
+        out.extend(rings_again(&mut s, at(7, 1, 0), again));
+        out.extend(rings(&mut s, again + SEC));
+    }
+    let at_once = volumes(&out);
+    out.extend(tell(
+        &mut s,
+        ServerAlarmState::Ringing,
+        true,
+        before,
+        again + 2 * SEC,
+    ));
+    out.extend(s.on_input(Player { playing: true }, again + 3 * SEC));
+    // Chosen on another device: the alarm does not insist.
+    out.extend(tell(
+        &mut s,
+        ServerAlarmState::Ringing,
+        true,
+        45,
+        again + 4 * SEC,
+    ));
+    out.extend(s.on_input(Tick, again + 5 * SEC));
+    assert_eq!(volumes(&out), at_once, "asked before the stream is heard");
+    at_once
+}
+
+#[test]
+fn a_ring_after_a_snooze_is_at_its_level_whatever_the_music_was_set_to() {
+    for knob in [0, 5, MUSIC] {
+        for (turned, level) in [(None, ALARM), (Some(60), 60)] {
+            for server_first in [false, true] {
+                assert_eq!(
+                    snoozed_at(ALARM, knob, turned, server_first),
+                    [ServerVolume { volume: level }],
+                    "music at {knob}, turned to {turned:?}, server first: {server_first}"
+                );
+            }
+        }
+    }
+    let out = snoozed_at(4, MUSIC, None, false);
+    assert_eq!(out, [ServerVolume { volume: 4 }], "an alarm set that low");
+}
+
+#[test]
+fn a_ring_after_a_snooze_asks_nothing_when_it_has_its_level() {
+    for server_first in [false, true] {
+        assert_eq!(snoozed_at(ALARM, ALARM, None, server_first), []);
+        assert_eq!(snoozed_at(ALARM, 60, Some(60), server_first), []);
+    }
+}
+
+/// Ticks every second, without a word of the server.
+fn wait(s: &mut Scheduler, from: SystemTime, to: SystemTime) -> Vec<AlarmAction> {
+    let mut out = Vec::new();
+    let mut now = from;
+    while now < to {
+        now += SEC;
+        out.extend(volumes(&s.on_input(Tick, now)));
+    }
+    out
+}
+
+#[test]
+fn music_that_plays_on_after_the_ring_keeps_its_volume_at_its_end() {
+    let mut s = ringing_there();
+    s.on_input(Turned(60), at(7, 0, 3));
+    s.on_input(Stop, at(7, 0, 10));
+    let mut out = tell(&mut s, Idle, true, 60, at(7, 0, 11));
+    out.extend(wait(&mut s, at(7, 0, 11), at(7, 0, 20)));
+    out.extend(tell(&mut s, Idle, false, 60, at(7, 45, 0)));
+    out.extend(wait(&mut s, at(7, 45, 0), at(7, 45, 20)));
+    assert_eq!(volumes(&out), []);
+}
+
+#[test]
+fn the_volume_of_the_music_is_asked_again_as_long_as_the_server_does_not_have_it() {
+    let mut s = ringing_there();
+    s.on_input(Turned(60), at(7, 0, 3));
+    s.on_input(Stop, at(7, 0, 10));
+    let out = tell(&mut s, Idle, false, 60, at(7, 0, 11));
+    let back = [ServerVolume { volume: MUSIC }];
+    assert_eq!(volumes(&out), back);
+    assert_eq!(wait(&mut s, at(7, 0, 11), at(7, 0, 17)), back, "lost");
+    let mut out = tell(&mut s, Idle, false, MUSIC, at(7, 0, 18));
+    // The volume of the ring is one like another from there.
+    out.extend(tell(&mut s, Idle, false, 60, at(7, 0, 20)));
+    out.extend(wait(&mut s, at(7, 0, 20), at(7, 0, 40)));
+    assert_eq!(volumes(&out), []);
+}
+
+#[test]
+fn a_server_that_never_takes_the_volume_of_the_music_is_left_alone() {
+    let mut s = ringing_there();
+    s.on_input(Turned(60), at(7, 0, 3));
+    s.on_input(Stop, at(7, 0, 10));
+    tell(&mut s, Idle, false, 60, at(7, 0, 11));
+    let out = wait(&mut s, at(7, 0, 11), at(7, 1, 0));
+    assert!((2..=6).contains(&out.len()), "{out:?}");
+    assert_eq!(wait(&mut s, at(7, 1, 0), at(7, 3, 0)), []);
+}
+
+#[test]
+fn the_volume_from_before_two_rings_in_a_row_comes_back_after_the_second() {
+    let mut first = alarm(60);
+    first.id = "b".into();
+    first.time_s -= 60;
+    let saved = Saved {
+        alarms: vec![first, alarm(ALARM)],
+        ..Saved::default()
+    };
+    let mut s = load(saved, true, at(6, 58, 0));
+    let ringing = ServerAlarmState::Ringing;
+    tell(&mut s, Idle, false, MUSIC, at(6, 58, 1));
+    s.on_input(Tick, at(6, 59, 0));
+    tell(&mut s, ringing, true, 60, at(6, 59, 0));
+    s.on_input(Player { playing: true }, at(6, 59, 1));
+    s.on_input(Turned(50), at(6, 59, 5));
+    tell(&mut s, ringing, true, 50, at(6, 59, 6));
+    let mut out = s.on_input(Stop, at(6, 59, 58));
+    // The second one starts before the end of the first is over.
+    out.extend(tell(&mut s, Idle, true, 50, at(6, 59, 59)));
+    out.extend(s.on_input(Tick, at(7, 0, 0)));
+    out.extend(tell(&mut s, ringing, true, ALARM, at(7, 0, 1)));
+    out.extend(s.on_input(Tick, at(7, 0, 5)));
+    out.extend(s.on_input(Stop, at(7, 0, 10)));
+    out.extend(tell(&mut s, Idle, false, ALARM, at(7, 0, 11)));
+    assert_eq!(volumes(&out), [], "the server puts its own back first");
+    let out = tell(&mut s, Idle, false, 50, at(7, 0, 12));
+    assert_eq!(volumes(&out), [ServerVolume { volume: MUSIC }]);
+}
+
+#[test]
+fn the_volume_of_a_ring_seen_late_is_nobody_s_choice() {
+    let ringing = ServerAlarmState::Ringing;
+    for late in [60, 64] {
+        let mut s = ringing_there();
+        s.on_input(Turned(60), at(7, 0, 3));
+        tell(&mut s, ringing, true, 60, at(7, 0, 4));
+        s.on_input(Turned(64), at(7, 0, 9));
+        s.on_input(Turned(66), at(7, 0, 9));
+        s.on_input(Stop, at(7, 0, 10));
+        let out = tell(&mut s, Idle, false, late, at(7, 0, 11));
+        assert_eq!(volumes(&out), [], "{late}: not the last one sent");
+        let out = tell(&mut s, Idle, false, 66, at(7, 0, 12));
+        assert_eq!(volumes(&out), [ServerVolume { volume: MUSIC }], "{late}");
+    }
+}

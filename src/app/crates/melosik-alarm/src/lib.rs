@@ -15,12 +15,14 @@ use melosik_core::{
 use serde::{Deserialize, Serialize};
 
 mod clock_step;
+mod mixer;
 mod owed;
 #[cfg(test)]
 mod tests;
 mod usual;
 
 pub use clock_step::stepped;
+use mixer::Mixer;
 use owed::Owed;
 pub use owed::{Answer, MAX_TRIES, RETURN_WINDOW, Untold};
 pub use usual::{KnownServer, Standing};
@@ -367,6 +369,9 @@ struct Ring {
     turned: Option<u8>,
     /// `turned` was sent to the server, and its alarm did not set its own volume since.
     turned_there: bool,
+    /// Rings after a snooze, and its level was not checked on the server since: the server only
+    /// sets the volume of an alarm at its first ring, not again after a snooze.
+    resumed: bool,
     /// When the alarm was due, the same across its snoozes.
     due: SystemTime,
     /// The due time, or the end of the snooze before this ring, moved with the clock when it is
@@ -411,16 +416,6 @@ struct Snoozed {
     turned: Option<u8>,
     /// The server said that it snoozes this alarm: it did receive the snooze.
     there: bool,
-}
-
-/// The volume of the player in LMS, which the knob changes during a ring of the server. LMS puts
-/// the one before its alarm back only if nobody changed it since.
-#[derive(Debug, Default)]
-struct Mixer {
-    /// As last told outside an alarm.
-    music: Option<u8>,
-    /// The last one sent for a ring, as long as it is to be undone.
-    ring: Option<u8>,
 }
 
 /// Whether the clock is wrong rather than `at` late to come: one that lost the time is years
@@ -627,6 +622,12 @@ impl Scheduler {
         }
     }
 
+    /// The volume last sent for a ring, as long as the server may still tell the one from before.
+    pub fn volume_on_its_way(&self) -> Option<u8> {
+        self.ring.as_ref()?;
+        self.mixer.unseen(self.uptime)
+    }
+
     fn is_heard_from_server(&self, r: &Ring) -> bool {
         self.playing && self.standing == Standing::Usual && !r.built_in
     }
@@ -786,6 +787,7 @@ impl Scheduler {
                 }
                 self.owed.returned = Some(now);
                 self.last_told = None;
+                self.mixer.lost();
             }
             AlarmInput::ServerAlarm(Some(alarm)) => self.server_told(alarm, now, &mut out),
             AlarmInput::Joined(address) => self.join(address, &mut out),
@@ -839,9 +841,9 @@ impl Scheduler {
             AlarmInput::Turn(by) => self.turn(by, &mut out),
             AlarmInput::Turned(volume) => {
                 if let Some(r) = self.ring.as_mut() {
+                    self.turned |= r.turned != Some(volume);
                     (r.turned, r.turned_there) = (Some(volume), true);
-                    self.mixer.ring = Some(volume);
-                    self.turned = true;
+                    self.mixer.send(volume, self.uptime);
                 }
             }
             AlarmInput::RtcFailed => {
@@ -866,6 +868,10 @@ impl Scheduler {
         self.check_last_ring(now);
         self.judge_restored(now);
         self.drive(now, &mut out);
+        let busy = self.ring.is_some() || self.snoozed.is_some();
+        if let Some(volume) = self.mixer.settle(busy, self.uptime) {
+            out.push(AlarmAction::ServerVolume { volume });
+        }
         self.dirty |= !turns && ring != self.saved_ring();
         if std::mem::take(&mut self.dirty) {
             out.push(AlarmAction::Persist);
@@ -996,6 +1002,7 @@ impl Scheduler {
             self.dirty = true;
         }
         let Some(state) = alarm.state else { return };
+        self.mixer.told(alarm, state);
         let seen = std::mem::replace(&mut self.seen, self.connected);
         let before = self.told;
         let mut told = Told::after(before, state, alarm.next, now);
@@ -1014,7 +1021,6 @@ impl Scheduler {
         self.settle(alarm.playing, now, out);
         let Some(before) = before else {
             self.note_snooze_there(&told, now);
-            self.settle_volume(alarm, state, out);
             return;
         };
         let ring = self
@@ -1054,7 +1060,6 @@ impl Scheduler {
             _ => {}
         }
         self.note_snooze_there(&told, now);
-        self.settle_volume(alarm, state, out);
     }
 
     /// Whether the alarm the server rings or snoozes, as `told`, is the one due here at `due`.
@@ -1085,30 +1090,6 @@ impl Scheduler {
             told.state == ServerAlarmState::Snoozed && self.snoozed.as_ref().is_some_and(ours);
         if there && let Some(s) = self.snoozed.as_mut() {
             s.there = true;
-        }
-    }
-
-    /// Puts the volume from before the alarm back once nothing of it is heard any more, unless
-    /// someone changed it since.
-    fn settle_volume(
-        &mut self,
-        alarm: &ServerAlarm,
-        state: ServerAlarmState,
-        out: &mut Vec<AlarmAction>,
-    ) {
-        if state != ServerAlarmState::Idle || self.ring.is_some() || self.snoozed.is_some() {
-            return;
-        }
-        if self.mixer.ring.is_none() {
-            self.mixer.music = alarm.volume.or(self.mixer.music);
-        } else if alarm.volume != self.mixer.ring {
-            self.mixer.ring = None;
-            self.mixer.music = alarm.volume;
-        } else if !alarm.playing {
-            self.mixer.ring = None;
-            if let Some(volume) = self.mixer.music {
-                out.push(AlarmAction::ServerVolume { volume });
-            }
         }
     }
 
@@ -1329,6 +1310,7 @@ impl Scheduler {
             volume,
             turned: None,
             turned_there: false,
+            resumed: false,
             due,
             from,
             ends,
@@ -1354,7 +1336,7 @@ impl Scheduler {
         {
             self.start_ring(s.id, s.foreign, s.due, s.until, now, out);
             if let Some(r) = self.ring.as_mut() {
-                r.turned = s.turned;
+                (r.turned, r.resumed) = (s.turned, true);
             }
         }
         self.cover(now, out);
@@ -1435,6 +1417,8 @@ impl Scheduler {
             .ring
             .as_ref()
             .is_some_and(|r| self.is_heard_from_server(r));
+        let rings_there = self.standing == Standing::Usual
+            && (self.told).is_some_and(|t| t.state == ServerAlarmState::Ringing);
         let Some(r) = self.ring.as_mut() else { return };
         let left = r.ends.saturating_sub(self.uptime);
         if left.is_zero() {
@@ -1445,6 +1429,18 @@ impl Scheduler {
         let moved = from.duration_since(r.from);
         if moved.unwrap_or_else(|e| e.duration()) > CLOCK_NOISE {
             r.from = from;
+        }
+        // Without waiting for the stream: at 0 nobody would hear that it plays.
+        if r.resumed
+            && rings_there
+            && !r.built_in
+            && let Some(volume) = self.mixer.last()
+        {
+            (r.resumed, r.turned_there) = (false, true);
+            if volume != r.level() {
+                self.mixer.send(r.level(), self.uptime);
+                out.push(AlarmAction::ServerVolume { volume: r.level() });
+            }
         }
         if heard {
             r.heard = Some(now);
@@ -1459,7 +1455,7 @@ impl Scheduler {
             }
             if let Some(volume) = r.turned.filter(|_| !r.turned_there) {
                 r.turned_there = true;
-                self.mixer.ring = Some(volume);
+                self.mixer.send(volume, self.uptime);
                 out.push(AlarmAction::ServerVolume { volume });
             }
             return;

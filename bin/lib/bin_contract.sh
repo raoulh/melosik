@@ -253,6 +253,18 @@ EOF
 expect 1 '2/4 killed \(1 by timeout\), 1 survived, 1 in error' "verify: mut.json runner" \
     env SQ_MUT_TIMEOUT=5 python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$SCRATCH/tmp/bin-contract-mut-$(basename "$WT")"
 
+# The tree does not change between the two runs: the second one has to leave the build of the
+# mutant that ended the first.
+cat >"$FX/docs/tasks/FX.mut.json" <<'EOF'
+{"task": "FX", "repo": "melosik", "mutants": [
+  {"id": "M01", "file": "src/app/src/lib.rs", "old": "x * 2", "new": "x + 2", "why": "killed", "expect": ["doubles"]}
+]}
+EOF
+for n in first second; do
+    expect 0 '1/1 killed' "verify: mut.json runner, $n run on the same sources" \
+        python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$SCRATCH/tmp/bin-contract-mut-$(basename "$WT")"
+done
+
 # cargo-mutants on the diff: a fresh repo whose branch adds a tested and an untested function
 # to main; only the changed lines are mutated, the untested ones survive (rc 2).
 UNTESTED='

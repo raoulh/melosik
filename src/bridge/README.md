@@ -46,8 +46,8 @@ Hence the refusal of a file without the mark of the bridge, unless `--force`.
 | Buttons and encoder | HID device after the serial port, answering whatever the state of the amp: see [Front panel](#front-panel) |
 
 The output delay to add for group sync is the ring target (3 ms) plus the amp's own latency:
-measure it with the protocol below, then enter it in LMS as the player's `playDelay`
-(`docs/software/audio.md#output-delay`). The feedback loop is
+measure it with the protocol below, then enter it in the app's config as
+`audio.output_delay_ms` (`docs/software/audio.md#output-delay`). The feedback loop is
 proportional only, so the ring settles off its target by the clock offset: about 0.1 ms at
 100 ppm.
 
@@ -70,10 +70,10 @@ RP2040's internal pull-up: no resistor, no 3V3 nor 5V on the header.
   confirm it: 20 ms after a clean press, a little later when the contact opens now and then during
   the press. Less than 20 ms of contact sends nothing, nor do short glitches that are there well
   under half of the time. The 20 ms are not yet checked on the board.
-- One detent is one step, clockwise positive. The encoder rests with A and B equal, both open
-  then both closed in turn (24 detents, 12 pulses): a step is a rest position reached from the
-  other one. A bounce, or a half detent that comes back, sends nothing. An encoder with one full
-  pulse per detent would give two steps.
+- A step is a position with A and B equal, both open or both closed, reached from the other one,
+  positive when A changes first. A bounce, or a move that comes back before it, sends nothing.
+  An encoder of 24 detents and 12 pulses gives one step a detent; the one fitted gives two, and
+  -1 clockwise. The app sorts both out (`steps_per_notch` and `reversed` of `[inputs.knob]`).
 - A key held when the bridge starts sends nothing before it is released once.
 - When the host leaves or sleeps, every key is released and the turns are dropped. A key still
   held when the host is back sends nothing before it is released.
@@ -109,6 +109,20 @@ no answer. What was typed without one is dropped when the port is opened, closed
 reconfigured. The baud rate is ignored. Lines end with `\n` alone. Nothing is sent while no program holds the port open
 (DTR low): what happens then is not kept. When the host stalls, a line may be cut; the next
 text then starts with a newline.
+
+On the device the app reads this port when `audio.status_port` is set, as on enclosure A, where
+it is `/dev/melosik-bridge` ([system.md](../../docs/software/system.md)), and tells the errors in
+its log (`logread | grep amplifier`,
+[what it tells](../../docs/software/audio.md#errors-of-the-amp-in-the-log)). Two readers share the
+lines, each one goes to one of them only. To read by hand there, stop the app
+(`/etc/init.d/S99melosik stop`) or remove the key from its config and restart it. A command sent
+while the app runs is taken, but its answer may go to the app, which drops it.
+
+`melosik-bridge` works with the port held by the app: it only writes `bootsel` to it, reads no
+answer and follows the bridge on the USB bus. At the start of the board it is done before the app
+opens the port. By hand, stop the app first all the same, for the sound card
+([system.md](../../docs/software/system.md#bridge-firmware)); if it was left running, it logs the
+port as lost, then `back`.
 
 One line a second, for example:
 
@@ -527,7 +541,8 @@ error: note whether it is.
     trigger on the first data edge of the click: the delay to the click at the amp output is
     the amp latency. Add the ring level (about 3 ms) for the bridge: expected 3 to 5 ms plus
     the amp latency. Ten times at each rate (`click-44k.wav` for 44.1 kHz); report the mean
-    and the spread. The value goes in LMS as the player's `playDelay` (`docs/software/audio.md#output-delay`).
+    and the spread. The mean, rounded to the millisecond, goes in the app's config as
+    `audio.output_delay_ms` (`docs/software/audio.md#output-delay`).
 12. Rate and format switches without replugging: `long-48k.wav` (S24, 48 kHz), then
     `short-44k-24.wav` (S24, 44.1 kHz), then `short-48k-16.wav` (S16, 48 kHz). Once with a
     pause between files, once by killing `aplay` and starting the next file at once, and once
@@ -738,10 +753,10 @@ Other commands (`lsusb`, `aplay`) go in a third terminal.
    the encoder on J2, hands off. Plug the USB, start `evtest --grab` again. No event for 1 minute,
    then twenty short presses on each button, the encoder push first: twenty presses and twenty
    releases, never two for one.
-4. **Encoder.** One turn clockwise, detent by detent: 24 times `REL_DIAL` 1. One turn back: 24
-   times -1. A knob held between two detents, then let go back, gives nothing. A turn as fast as
-   the hand can: the sum of the values is the number of detents. A wrong sign means A and B
-   swapped on the header.
+4. **Encoder.** With the encoder fitted, one turn clockwise, detent by detent: 48 times
+   `REL_DIAL` -1, two a detent. One turn back: 48 times 1. A turn as fast as the hand can: the
+   sum of the values is about twice the number of detents (47 has been seen for 48). The sign
+   and the two steps are corrected by the app, not here: swap no wire.
 5. **Held keys, with the encoder push only.** `evtest` cannot run at the moment of a plug, so
    standby and snooze stay untouched in this whole step; the bridge treats the three buttons alike.
    The first terminal keeps its lock.

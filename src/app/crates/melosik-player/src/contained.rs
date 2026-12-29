@@ -1,5 +1,6 @@
-//! Keeps a panic of the decoders and of the rate conversion inside the track that caused it:
-//! they parse whatever the server sends, on the thread that also plays the alarm.
+//! Keeps a panic of the decoders, of the rate conversion and of the equalizer inside the track
+//! that caused it: they work on whatever the server sends, on the thread that also plays the
+//! alarm.
 
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
@@ -48,7 +49,8 @@ impl<T> Drop for Contained<T> {
     }
 }
 
-/// `Err` only for a panic of `f`: what it had borrowed must not be used after one.
+/// `Err` only for a panic of `f`: what it had borrowed must be reset, or tolerate a partial
+/// change, before it is used again.
 pub(crate) fn contain<R>(what: &str, f: impl FnOnce() -> R) -> Result<R, String> {
     panic::catch_unwind(AssertUnwindSafe(f)).map_err(|cause| panicked(what, cause.as_ref()))
 }

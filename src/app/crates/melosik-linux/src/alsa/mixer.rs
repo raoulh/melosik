@@ -10,6 +10,7 @@ struct HwMixer {
 }
 
 pub(super) fn attach(ctl: &str, name: &str, index: u32) -> Result<Box<dyn Volume>, String> {
+    super::pcm::hush();
     let mixer = Mixer::new(ctl, false).map_err(|e| e.to_string())?;
     let id = SelemId::new(name, index);
     if !mixer

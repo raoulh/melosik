@@ -1,0 +1,4 @@
+# The kernel numbers the serial ports in the order they appear: the board config names the
+# diagnostics port of the bridge by this link. No ACTION here: udev drops a link that a later
+# "change" event does not ask for again.
+SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001", SYMLINK+="melosik-bridge"

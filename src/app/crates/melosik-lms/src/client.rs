@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use melosik_core::{
-    AlarmSpec, LmsAction, Mac, MenuCommand, MenuOf, NowPlaying, QueueSaved, Repeat, Shuffle,
-    playlist_file_name,
+    AlarmSpec, CURRENT_PLAYLIST, LmsAction, Mac, MenuCommand, MenuOf, NowPlaying, QueueSaved,
+    Repeat, Shuffle, playlist_file_name,
 };
 use serde_json::{Value, json};
 
@@ -152,8 +152,15 @@ impl<T: Transport> Client<T> {
         if crate::json::field_str(&folder, "_p2").is_none_or(|path| path.is_empty()) {
             return Ok(QueueSaved::NoFolder);
         }
-        if !replace && self.has_playlist(&playlist_file_name(name)).await? {
-            return Ok(QueueSaved::Exists);
+        if !replace {
+            // A scan hides the playlists it has not read back yet: the one of this name would
+            // not be found, and would be replaced without a question.
+            if self.scanning().await? {
+                return Ok(QueueSaved::Scanning);
+            }
+            if self.has_playlist(&playlist_file_name(name)).await? {
+                return Ok(QueueSaved::Exists);
+            }
         }
         let save = LmsAction::QueueSave {
             name: name.into(),
@@ -163,15 +170,18 @@ impl<T: Transport> Client<T> {
         if saved.get("writeError").and_then(crate::json::as_bool) != Some(true) {
             return Ok(QueueSaved::Saved);
         }
-        let status = self
-            .server_request(strings(&["serverstatus", "0", "0"]))
-            .await?;
-        let scanning = status.get("rescan").and_then(crate::json::as_bool) == Some(true);
-        Ok(if scanning {
+        Ok(if self.scanning().await? {
             QueueSaved::Scanning
         } else {
             QueueSaved::NotWritten
         })
+    }
+
+    async fn scanning(&self) -> Result<bool, RpcError> {
+        let status = self
+            .server_request(strings(&["serverstatus", "0", "0"]))
+            .await?;
+        Ok(status.get("rescan").and_then(crate::json::as_bool) == Some(true))
     }
 
     /// Whether a playlist of the server is the file `<file_name>.m3u` or has this title, case
@@ -248,9 +258,16 @@ impl<T: Transport> Client<T> {
 
     pub async fn now_playing(&self) -> Result<NowPlaying, RpcError> {
         let r = self
-            .player_request(strings(&["status", "-", "2", STATUS_TAGS]))
+            .player_request(strings(&["status", "-", "2", STATUS_TAGS, "alarmData:1"]))
             .await?;
         Ok(now_playing_from_status(&r)?)
+    }
+
+    /// Whether the player is in a sync group: LMS names the master of one only there. Players
+    /// that are off count too.
+    pub async fn grouped(&self) -> Result<bool, RpcError> {
+        let r = self.player_request(strings(&["status", "-", "1"])).await?;
+        Ok(r.get("sync_master").is_some())
     }
 
     /// Snoozes or stops the alarm the server rings on this player; a no-op on the server when
@@ -273,6 +290,13 @@ impl<T: Transport> Client<T> {
     /// Stops what plays, a stream that still fills its buffer too.
     pub async fn stop(&self) -> Result<(), RpcError> {
         self.player_request(strings(&["stop"])).await.map(|_| ())
+    }
+
+    /// LMS gives `sequence` back with the gain it sends to the player.
+    pub async fn set_volume(&self, level: u8, sequence: Option<u32>) -> Result<(), RpcError> {
+        let mut args = action_args(&LmsAction::SetVolume(level))?;
+        args.extend(sequence.map(|n| format!("seq_no:{n}")));
+        self.player_request(args).await.map(|_| ())
     }
 
     /// Off, LMS pauses what plays; on, it may play it again.
@@ -320,9 +344,7 @@ impl<T: Transport> Client<T> {
     }
 
     async fn alarm_add(&self, spec: &AlarmSpec) -> Result<String, RpcError> {
-        let mut args = strings(&["alarm", "add"]);
-        alarm_args(spec, &mut args)?;
-        let result = self.player_request(args).await?;
+        let result = self.player_request(add_args(spec)?).await?;
         crate::json::field_str(&result, "id")
             .ok_or_else(|| RpcError::Malformed("no alarm id".into()))
     }
@@ -349,30 +371,36 @@ impl<T: Transport> Client<T> {
                 Err(RpcError::UnknownAlarm(_)) => None,
                 updated => Some(updated?),
             },
-            None => {
-                self.alarm_exists(id).await?;
-                None
-            }
+            None => None,
         };
         let copy = match updated {
             Some(copy) => copy,
-            None => self.alarm_add(spec).await?,
+            None => {
+                let mut spec = spec.clone();
+                // Read without a copy in any case: LMS answers "success" when it deletes an
+                // alarm it does not have, so replacing one that is gone would bring it back.
+                if copy.is_none() || spec.url.is_none() {
+                    let kept = self.alarm_source(id).await?;
+                    spec.url = spec.url.or(kept);
+                }
+                self.alarm_add(&spec).await?
+            }
         };
         self.delete_twin(id, &copy).await?;
         Ok(copy)
     }
 
-    /// LMS answers "success" when it deletes an alarm it does not have: replacing one that is
-    /// gone would bring it back.
-    async fn alarm_exists(&self, id: &str) -> Result<(), RpcError> {
+    /// The source LMS has for this alarm, which fails when it is gone. None for the current
+    /// playlist, and for an alarm that cannot be read.
+    async fn alarm_source(&self, id: &str) -> Result<Option<String>, RpcError> {
         let result = self
             .player_request(action_args(&LmsAction::Alarms)?)
             .await?;
         let (alarms, unread) = alarms_from_result(&result)?;
-        if alarms.iter().any(|a| a.id == id) || unread.iter().any(|u| u == id) {
-            Ok(())
-        } else {
-            Err(RpcError::UnknownAlarm(id.into()))
+        match alarms.into_iter().find(|a| a.id == id) {
+            Some(alarm) => Ok(alarm.spec.url),
+            None if unread.iter().any(|u| u == id) => Ok(None),
+            None => Err(RpcError::UnknownAlarm(id.into())),
         }
     }
 
@@ -530,6 +558,16 @@ pub fn parse_reply(reply: &[u8], id: u64) -> Result<Value, RpcError> {
     }
 }
 
+fn add_args(spec: &AlarmSpec) -> Result<Vec<String>, RpcError> {
+    let mut args = strings(&["alarm", "add"]);
+    alarm_args(spec, &mut args)?;
+    // Without a URL, LMS would take its own default: `url:0` is the current playlist.
+    if spec.url.is_none() {
+        args.push(format!("url:{CURRENT_PLAYLIST}"));
+    }
+    Ok(args)
+}
+
 fn alarm_args(spec: &AlarmSpec, args: &mut Vec<String>) -> Result<(), RpcError> {
     if spec.days.is_empty() || spec.days.iter().any(|d| *d > 6) {
         return Err(RpcError::InvalidAlarm);
@@ -545,8 +583,10 @@ fn alarm_args(spec: &AlarmSpec, args: &mut Vec<String>) -> Result<(), RpcError> 
     if let Some(mode) = spec.shuffle {
         args.push(format!("shufflemode:{mode}"));
     }
-    // `url:0` is the current playlist.
-    args.push(format!("url:{}", spec.url.as_deref().unwrap_or("0")));
+    // Left out, an update keeps the source LMS has.
+    if let Some(url) = &spec.url {
+        args.push(format!("url:{url}"));
+    }
     Ok(())
 }
 
@@ -603,11 +643,7 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
         LmsAction::Found { category, words } => found_args(*category, words),
         LmsAction::ItemMenu(of) => item_menu_args(of).ok_or(RpcError::MissingInput)?,
         LmsAction::Alarms => strings(&["alarms", "0", &ALARM_PAGE.to_string(), "filter:all"]),
-        LmsAction::AlarmAdd(spec) => {
-            let mut args = strings(&["alarm", "add"]);
-            alarm_args(spec, &mut args)?;
-            args
-        }
+        LmsAction::AlarmAdd(spec) => add_args(spec)?,
         LmsAction::AlarmUpdate { id, spec } | LmsAction::AlarmTurnOn { id, spec } => {
             update_args(id, spec)?
         }
@@ -922,6 +958,31 @@ mod tests {
     }
 
     #[test]
+    fn a_player_is_grouped_when_its_status_names_a_master() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        for (status, grouped) in [
+            (json!({"mode": "play"}), false),
+            (
+                json!({
+                    "mode": "play",
+                    "sync_master": "02:00:00:00:00:09",
+                    "sync_slaves": MAC.to_string(),
+                }),
+                true,
+            ),
+        ] {
+            let mut replies = client.transport().replies.borrow_mut();
+            replies.push_back(Ok(Some(status)));
+            drop(replies);
+            assert_eq!(block(client.grouped()).unwrap(), grouped);
+        }
+        assert_eq!(
+            client.transport().sent.borrow()[0].1["params"],
+            json!([MAC.to_string(), ["status", "-", "1"]])
+        );
+    }
+
+    #[test]
     fn alarm_answers_use_the_jive_alarm_command_of_the_player() {
         let client = Client::new(FakeTransport::default(), MAC);
         block(client.answer_alarm(true)).unwrap();
@@ -966,6 +1027,22 @@ mod tests {
             json!([MAC.to_string(), ["pause", "1"]])
         );
         assert_eq!(sent[1].1["params"], json!([MAC.to_string(), ["stop"]]));
+    }
+
+    #[test]
+    fn a_volume_carries_its_number_when_it_has_one() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        block(client.set_volume(42, Some(7))).unwrap();
+        block(client.set_volume(150, None)).unwrap();
+        let sent = client.transport().sent.borrow();
+        assert_eq!(
+            sent[0].1["params"],
+            json!([MAC.to_string(), ["mixer", "volume", "42", "seq_no:7"]])
+        );
+        assert_eq!(
+            sent[1].1["params"],
+            json!([MAC.to_string(), ["mixer", "volume", "100"]])
+        );
     }
 
     #[test]
@@ -1227,6 +1304,11 @@ mod tests {
         json!({"_p2": "/music/lists"})
     }
 
+    /// The status of a server that is not scanning.
+    fn idle() -> Value {
+        json!({})
+    }
+
     fn save_params() -> Value {
         json!([MAC.to_string(), ["playlist", "save", "AC/DC", "silent:1"]])
     }
@@ -1235,12 +1317,13 @@ mod tests {
     fn a_queue_is_saved_under_a_new_name() {
         let other = json!({"id": 1, "playlist": "AC", "url": "file:///music/lists/AC%20D.m3u"});
         let list = json!({"count": 1, "playlists_loop": [other]});
-        let (saved, sent) = saving(vec![folder(), list, json!({})], false);
+        let (saved, sent) = saving(vec![folder(), idle(), list, json!({})], false);
         assert_eq!(saved, Ok(QueueSaved::Saved));
         assert_eq!(
             sent,
             [
                 json!(["", ["pref", "playlistdir", "?"]]),
+                json!(["", ["serverstatus", "0", "0"]]),
                 json!(["", ["playlists", "0", "100", "tags:u"]]),
                 save_params(),
             ]
@@ -1253,10 +1336,10 @@ mod tests {
             |file: &str| json!({"id": 1, "playlist": "Hells", "url": format!("file:///l/{file}")});
         let first = json!({"count": 2, "playlists_loop": [row("a.m3u")]});
         let second = json!({"count": 2, "playlists_loop": [row("AC%20DC.m3u")]});
-        let (saved, sent) = saving(vec![folder(), first, second], false);
+        let (saved, sent) = saving(vec![folder(), idle(), first, second], false);
         assert_eq!(saved, Ok(QueueSaved::Exists));
-        assert_eq!(sent[2], json!(["", ["playlists", "1", "100", "tags:u"]]));
-        assert_eq!(sent.len(), 3);
+        assert_eq!(sent[3], json!(["", ["playlists", "1", "100", "tags:u"]]));
+        assert_eq!(sent.len(), 4);
 
         let (saved, sent) = saving(vec![folder(), json!({})], true);
         assert_eq!(saved, Ok(QueueSaved::Saved));
@@ -1275,10 +1358,10 @@ mod tests {
         let answers = cases.map(|(name, title, file)| {
             let row = json!({"id": 1, "playlist": title, "url": format!("file:///l/{file}")});
             let list = json!({"count": 1, "playlists_loop": [row]});
-            let (saved, sent) = saving_as(name, vec![folder(), list, json!({})], false);
+            let (saved, sent) = saving_as(name, vec![folder(), idle(), list, json!({})], false);
             (saved, sent.len())
         });
-        assert_eq!(answers, [const { (Ok(QueueSaved::Exists), 2) }; 4]);
+        assert_eq!(answers, [const { (Ok(QueueSaved::Exists), 3) }; 4]);
     }
 
     #[test]
@@ -1288,16 +1371,17 @@ mod tests {
         let first = json!({"count": 2, "playlists_loop": [row]});
         let grown = json!({"count": 3, "playlists_loop": [row, row]});
         let mut endless = vec![page; PLAYLIST_PAGES + 2];
+        endless.insert(0, idle());
         endless.insert(0, folder());
         for (replies, asked) in [
-            (vec![folder(), json!([])], 2),
-            (vec![folder(), json!({"count": 5})], 2),
-            (vec![folder(), json!({"count": "many"})], 2),
-            (vec![folder(), json!({"playlists_loop": [row]})], 2),
+            (vec![folder(), idle(), json!([])], 3),
+            (vec![folder(), idle(), json!({"count": 5})], 3),
+            (vec![folder(), idle(), json!({"count": "many"})], 3),
+            (vec![folder(), idle(), json!({"playlists_loop": [row]})], 3),
             // LMS answers so past the end: the list got shorter while it was read.
-            (vec![folder(), first.clone(), json!({})], 3),
-            (vec![folder(), first, grown], 3),
-            (endless, PLAYLIST_PAGES + 1),
+            (vec![folder(), idle(), first.clone(), json!({})], 4),
+            (vec![folder(), idle(), first, grown], 4),
+            (endless, PLAYLIST_PAGES + 2),
         ] {
             let (saved, sent) = saving(replies, false);
             assert!(matches!(saved, Err(RpcError::Malformed(_))), "{saved:?}");
@@ -1309,21 +1393,34 @@ mod tests {
     #[test]
     fn a_playlist_without_its_url_saves_nothing() {
         let list = json!({"count": 1, "playlists_loop": [{"id": 1, "playlist": "a"}]});
-        let (saved, sent) = saving(vec![folder(), list, json!({})], false);
+        let (saved, sent) = saving(vec![folder(), idle(), list, json!({})], false);
         assert!(matches!(saved, Err(RpcError::Malformed(_))), "{saved:?}");
-        assert_eq!(sent.len(), 2);
+        assert_eq!(sent.len(), 3);
     }
 
     #[test]
     fn a_first_playlist_is_saved_on_a_server_that_has_none() {
-        let (saved, sent) = saving(vec![folder(), json!({}), json!({})], false);
+        let (saved, sent) = saving(vec![folder(), idle(), json!({}), json!({})], false);
         assert_eq!(saved, Ok(QueueSaved::Saved));
-        assert_eq!(sent[2], save_params());
+        assert_eq!(sent[3], save_params());
 
         let scan = json!({"rescan": 1});
         let failed = json!({"writeError": 1});
-        let (saved, _) = saving(vec![folder(), scan.clone(), failed, scan], false);
+        let (saved, _) = saving(vec![folder(), idle(), json!({}), failed, scan], false);
         assert_eq!(saved, Ok(QueueSaved::Scanning));
+    }
+
+    #[test]
+    fn a_scan_is_told_before_anything_is_written() {
+        let (saved, sent) = saving(vec![folder(), json!({"rescan": 1}), json!({})], false);
+        assert_eq!(saved, Ok(QueueSaved::Scanning));
+        assert_eq!(sent[1], json!(["", ["serverstatus", "0", "0"]]));
+        assert_eq!(sent.len(), 2);
+
+        // A replacement the user confirmed is tried all the same.
+        let (saved, sent) = saving(vec![folder(), json!({})], true);
+        assert_eq!(saved, Ok(QueueSaved::Saved));
+        assert_eq!(sent[1..], [save_params()]);
     }
 
     #[test]
@@ -1668,6 +1765,62 @@ mod tests {
         let (result, sent) = replaced(Some("e2"), None, true, vec![Ok(None)]);
         assert_eq!(result, Err(RpcError::UnknownAlarm("e1".into())));
         assert_eq!(sent.len(), 1, "the copy is the only alarm left");
+    }
+
+    /// An alarm without a URL leaves the one LMS has: the local copy drops a long one.
+    #[test]
+    fn an_update_without_a_source_does_not_name_one() {
+        let spec = AlarmSpec {
+            days: vec![1],
+            ..Default::default()
+        };
+        let id = || "e1".to_string();
+        for action in [
+            LmsAction::AlarmUpdate {
+                id: id(),
+                spec: spec.clone(),
+            },
+            LmsAction::AlarmTurnOn {
+                id: id(),
+                spec: spec.clone(),
+            },
+        ] {
+            let args = action_args(&action).unwrap();
+            assert!(!args.iter().any(|a| a.starts_with("url:")), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_replacement_without_a_source_keeps_the_one_lms_has_whole() {
+        let long = format!("file:///{}", "a".repeat(5000));
+        for (read, sent_url) in [
+            (json!(long), format!("url:{long}")),
+            (json!("CURRENT_PLAYLIST"), "url:0".to_owned()),
+        ] {
+            let alarm = json!({"id": "e1", "time": 60, "dow": "1", "url": read});
+            let list = || Ok(Some(json!({"count": 1, "alarms_loop": [alarm.clone()]})));
+            // Without a copy, then with one LMS no longer has.
+            for (copy, replies) in [
+                (None, vec![list(), id("e2"), Ok(None)]),
+                (Some("e2"), vec![Ok(None), list(), id("e3"), Ok(None)]),
+            ] {
+                let action = LmsAction::AlarmReplace {
+                    id: "e1".into(),
+                    copy: copy.map(Into::into),
+                    spec: AlarmSpec {
+                        days: vec![1],
+                        ..Default::default()
+                    },
+                    default: Some(35),
+                    keep: false,
+                };
+                let (result, sent) = performed(&action, replies);
+                assert!(result.is_ok(), "{result:?}");
+                let add = &sent[sent.len() - 2];
+                assert_eq!(add[1], "add");
+                assert_eq!(add.as_array().unwrap().last().unwrap(), sent_url.as_str());
+            }
+        }
     }
 
     #[test]

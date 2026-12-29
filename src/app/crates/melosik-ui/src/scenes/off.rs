@@ -43,6 +43,7 @@ fn wednesday() -> WallClock {
         weekday: 2,
         day: 30,
         month: 9,
+        year: 2026,
         hour: 20,
         minute: 48,
     }

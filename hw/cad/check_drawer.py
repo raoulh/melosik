@@ -6,8 +6,8 @@ from itertools import pairwise, product
 from build123d import FilletPolyline, GeomType
 
 from check_assembly import DRAWER, way_out
-from envelopes import (VENDOR, amp_under, amp_wire_paths, fuse_front, luckfox_under, ribbon_path, screen_ribbon,
-                       ups_under, usb_joints, usb_tie, vendor_models)
+from envelopes import (VENDOR, amp_under, amp_wire_paths, fuse_front, light_wires, luckfox_under,
+                       ribbon_path, screen_ribbon, ups_under, usb_joints, usb_tie, vendor_models)
 from measure import HW, OVERLAP, overlap, spread
 from rear import REAR, amp_seats, lf_standoffs, ups_tray, vent_slots
 from shapes import *  # noqa: F403
@@ -116,6 +116,33 @@ def check_button_wires(report, bought):
         far = max(math.dist(start, at) for at in product((b.min.X, b.max.X), (b.min.Y, b.max.Y), (b.min.Z, b.max.Z)))
         report.add(far <= w["length"], f"wires of the {name}, drawer pulled: {far:.0f} mm at most, straight, for "
                                        f"{w['length']:g} mm")
+
+
+def check_light_wires(report, parts, bought):
+    """The plug on the line stays in the room of its wires, and comes out with the drawer. The parts
+    of the drawer are not compared with the pulled lead, which lies on them."""
+    w, p, housing = LIGHT_WIRES, LIGHT_PLUG, d.BUTTON_PLUG["h"]
+    x, y, z, half = p["x"], p["y"], p["z"], p["w"] / 2
+    plug = box(x - housing, x + housing, y - half, y + half, z - p["t"] / 2, z + p["t"] / 2)
+    room = box(*(w[k] for k in ("x0", "x1", "y0", "y1", "z0", "z1")))
+    report.add(overlap(plug, room) >= plug.volume - OVERLAP,
+               "plug of the light sensor in the room of its wires")
+    past = y - half + w["out"] - d.FORM["split"]
+    report.add(past >= GAP,
+               f"plug of the light sensor, drawer pulled by {w['out']:g} mm: "
+               f"{past:.1f} mm behind the body")
+    start = bought["light-board"].bounding_box()
+    for what, out, spare in (("home", 0, w["free"]), ("pulled", w["out"], 0)):
+        # Square corners, from the hole of the board that is farthest from the plug.
+        legs = start.max.Z - z, x - housing - start.min.X, abs(y + out - start.min.Y)
+        report.add(sum(legs) + spare <= w["length"],
+                   f"lead of the light sensor, drawer {what}: {sum(legs):.0f} mm"
+                   + (f" and {spare:g} mm free" if spare else "") + f", for {w['length']:g} mm")
+    pulled = light_wires(w["out"])
+    skipped = (*DRAWER, "screen-ribbon", "button-wires", "light-wires", "light-board", "rear-cap")
+    for name, shape in {**parts, **bought}.items():
+        if name not in skipped and spread(pulled, shape) < GAP:
+            report.gap(f"lead of the light sensor, drawer pulled / {name}", pulled, shape)
 
 
 def check_amp_supply(report, parts, bought):

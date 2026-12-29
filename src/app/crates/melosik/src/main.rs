@@ -9,17 +9,23 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime};
 
 use jiff::tz::TimeZone;
+use melosik::amp_log;
 use melosik::art::{self, ArtHandle, ArtThread};
 use melosik::clock;
 use melosik::commands::{COMMAND_QUEUE, CommandQueue, Dropped};
+use melosik::confirmed;
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
+use melosik::held;
+use melosik::kept_pause::KeptPause;
+use melosik::knob::Knob;
+use melosik::metrics;
 use melosik::milestones::{self, Milestones};
 use melosik::network;
 use melosik::night::Activity;
 use melosik::output;
 use melosik::player::{self, Fault};
-use melosik::power::Standby;
+use melosik::power::{Alarm, Standby};
 use melosik::ready::{self, ReadyFile};
 use melosik::searches::{self, Searches};
 use melosik::server::{self, Lan, SERVER_QUEUE};
@@ -29,6 +35,7 @@ use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, WaveformThread, Waveforms};
 use melosik::zone;
+use melosik::zone_list::{self, ZoneTimes};
 use melosik::{Hardware, Launch, Roots, Start, alarm, battery, identity, keys, standby};
 use melosik_alarm::POWER_ECHO;
 use melosik_config::{Config, Display, Env};
@@ -45,7 +52,7 @@ use melosik_ui::transition::{self, Motion};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 
 thread_local! {
@@ -244,6 +251,7 @@ fn run(
     let mut tasks = JoinSet::new();
     let (lux, lux_rx) = watch::channel(None);
     let activity = Arc::new(Activity::default());
+    let times = ZoneTimes::default();
     let (io_beats, alarm_beats, commands, to_network, to_clock, zone, waveforms) = {
         let _io = rt.enter();
         if fault == Fault::PanicIo {
@@ -258,10 +266,14 @@ fn run(
             });
         }
         let status = engine.status.clone();
+        if config.log.metrics {
+            metrics::spawn(&mut tasks, &config.log, status.clone(), milestones.clone());
+        }
         let (to_target, target) = watch::channel(server::first_target(&config, &user));
         let player::IoLinks {
             beats,
             server,
+            gain,
             player_name,
             rename,
             name_lost,
@@ -293,10 +305,31 @@ fn run(
             zone: zone.clone(),
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        let http = config.server.http_port;
+        let (grouped_at, pause_at) = (target.clone(), target.clone());
+        let missing = bridge.clone();
+        tasks.spawn(held::run(
+            held::Followed {
+                status: status.clone(),
+                server: server.clone(),
+                ringing: handle.ringing.clone(),
+                snoozed: handle.snoozed.clone(),
+            },
+            move |ip| {
+                let port = server::http_port(&grouped_at.borrow(), http);
+                held::grouped(ip, port, who.mac)
+            },
+            move |ip| {
+                let port = server::http_port(&pause_at.borrow(), http);
+                alarm::tell_server(ip, port, who.mac, alarm::Told::Pause)
+            },
+            move |u| missing.post(u),
+        ));
         let post = bridge.clone();
         let (to_preview, preview) = watch::channel(None);
         let tell = bridge.clone();
         let battery = battery::start(&mut tasks, hw.gauge.take(), move |u| tell.post(u));
+        amp_log::start(&mut tasks, config.audio.status_port.clone());
         let (standby, power) = standby::spawn(
             &mut tasks,
             &config,
@@ -319,7 +352,21 @@ fn run(
             },
             move || zones.now(),
             move |u| post.post(u),
-            ui::knob_to(turns, activity.clone(), knob_taken.clone(), bridge.clone()),
+            ui::knob_to(
+                turns,
+                to_lms.clone(),
+                activity.clone(),
+                knob_taken.clone(),
+                bridge.clone(),
+                ui::RingKnob {
+                    of: handle.knob.clone(),
+                    turns: handle.turns.clone(),
+                    alarm: Alarm {
+                        ringing: handle.ringing.clone(),
+                        snoozed: handle.snoozed.clone(),
+                    },
+                },
+            ),
         );
         let waveforms = screen
             .is_some()
@@ -340,6 +387,7 @@ fn run(
                 post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
                 alarm: tell_alarm,
                 standby,
+                knob: Knob::new(gain),
             },
             turns_rx,
             Commands::new(to_lms_rx, LMS_TIMEOUT).dropping(dropped),
@@ -384,10 +432,12 @@ fn run(
         });
         tasks.spawn(network);
         let post = bridge.clone();
+        let watched = Arc::new(Notify::new());
         let links = clock::Links {
             named,
             zone: zone.clone(),
             alarm: handle.inputs.clone(),
+            watched: watched.clone(),
         };
         let clock_command = config.system.clock_command.as_deref();
         let clock = clock::service(clock_command, realtime_cpu, links, move |settings| {
@@ -395,6 +445,10 @@ fn run(
         });
         let to_clock = clock.map(|(to_clock, service)| {
             tasks.spawn(service);
+            let post = bridge.clone();
+            tasks.spawn(zone_list::offer(watched, times.clone(), move |zones| {
+                post.post(UiUpdate::Zones(zones));
+            }));
             to_clock
         });
         let (to_searches, asked) = mpsc::channel(searches::SEARCH_QUEUE);
@@ -459,12 +513,17 @@ fn run(
             alarm_beats.clone(),
             milestones.clone(),
         );
-        let plan = healthy::Plan::new(
+        let mut plan = healthy::Plan::new(
             config.system.healthy_command.clone(),
             tokio::time::Instant::from_std(started),
             config.system.watchdog_s,
             realtime_cpu,
         );
+        plan.record =
+            confirmed::Record::new(&config.paths.data_dir, config.system.version_file.clone());
+        if fault == Fault::ShortConfirm {
+            (plan.window, plan.hold) = healthy::SHORT_CONFIRM;
+        }
         let ms = milestones.clone();
         let ready = ready.clone();
         let _io = rt.enter();
@@ -526,6 +585,7 @@ fn run(
         thumbs: thumbs.as_ref().map(ThumbThread::handle),
         commands,
         zone,
+        times,
     };
     let on_panic = ready.clone();
     let io = std::thread::Builder::new()
@@ -596,7 +656,7 @@ const _: () = assert!(POWER_ECHO.as_secs() > LMS_TIMEOUT.as_secs());
 const COVERS_DIR: &str = "covers";
 
 /// What the controller feeds the screen through: the background workers, if they run, and the
-/// bridge to the UI thread.
+/// bridge to the UI thread; with the volume it shows.
 struct ToScreen<P> {
     art: Option<ArtHandle>,
     thumbs: Option<Thumbs>,
@@ -604,6 +664,7 @@ struct ToScreen<P> {
     post: P,
     alarm: alarm::TellAlarm,
     standby: Standby,
+    knob: Knob,
 }
 
 fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
@@ -623,6 +684,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         post,
         alarm,
         standby,
+        knob,
     } = to_screen;
     let screen = Screen {
         covers: art,
@@ -638,6 +700,8 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         waveforms,
         alarm,
         standby,
+        kept: KeptPause::default(),
+        knob,
     };
     let connect = |s: &Server| {
         (
@@ -659,6 +723,7 @@ struct Feeds {
     thumbs: Option<Thumbs>,
     commands: CommandQueue,
     zone: watch::Receiver<TimeZone>,
+    times: ZoneTimes,
 }
 
 fn show(
@@ -676,6 +741,7 @@ fn show(
         thumbs,
         commands,
         zone,
+        times,
     } = feeds;
     let commands: Rc<dyn CommandSink> = Rc::new(commands);
     let lang = model.lang();
@@ -717,6 +783,7 @@ fn show(
         .with_modes(modes);
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     melosik_ui::wire_commands(window, model.clone(), commands, move || started.elapsed());
+    melosik_ui::wire_zone_times(window, move |zone| times.at(zone, jiff::Timestamp::now()));
     if let Some(sink) = keyboard {
         let sink = Rc::new(sink);
         let keys_sink = sink.clone();
@@ -769,6 +836,7 @@ fn show(
         let now = jiff::Timestamp::now().to_zoned(zone.borrow().clone());
         screens.set_today(&ui, ui::day_number(&now));
         let wall = ui::wall_clock(&now);
+        melosik_ui::power_motion::follow(&ui, model, &wall, at);
         melosik_ui::present(&ui, model, &wall, at);
         melosik_ui::arm_hide(&hide, model, at, refresh);
     });

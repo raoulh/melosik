@@ -12,6 +12,8 @@ pub struct ServerAlarm {
     pub snooze: Option<Duration>,
     /// The server plays something on this player, for its alarm or not.
     pub playing: bool,
+    /// Volume of the player, 0 to 100.
+    pub volume: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

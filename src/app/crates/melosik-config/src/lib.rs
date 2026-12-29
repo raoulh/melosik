@@ -120,6 +120,8 @@ pub struct Paths {
     pub cover_cache_mb: u32,
     /// Exists when `data_dir` is a stand-in whose content is lost at the next restart.
     pub data_unavailable: Option<PathBuf>,
+    /// Exists when files of `data_dir` may have been lost by a repair before this start.
+    pub data_repaired: Option<PathBuf>,
 }
 
 /// The loaded config. A hardware section that is `None` disables its feature.
@@ -288,6 +290,11 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
         .map_err(|e| err("audio.stream_buffer_kb", e))?;
     if let Some(p) = &raw.audio.file_stamps {
         must_be_absolute(p).map_err(|e| err("audio.file_stamps", e))?;
+    }
+    in_range(raw.audio.output_delay_ms, 0, MAX_OUTPUT_DELAY_MS)
+        .map_err(|e| err("audio.output_delay_ms", e))?;
+    if let Some(port) = &raw.audio.status_port {
+        must_be_absolute(port).map_err(|e| err("audio.status_port", e))?;
     }
     in_range(u32::from(raw.alarm.volume), 0, 100).map_err(|e| err("alarm.volume", e))?;
     at_least(raw.alarm.snooze_min, 1).map_err(|e| err("alarm.snooze_min", e))?;
@@ -557,6 +564,11 @@ fn paths(
             .map(|p| must_be_absolute(&p).map(|()| p))
             .transpose()
             .map_err(|e| err("paths.data_unavailable", e))?,
+        data_repaired: p
+            .data_repaired
+            .map(|p| must_be_absolute(&p).map(|()| p))
+            .transpose()
+            .map_err(|e| err("paths.data_repaired", e))?,
     })
 }
 
@@ -655,6 +667,8 @@ fn in_range(v: u32, min: u32, max: u32) -> Result<(), String> {
 /// A smaller stream buffer underruns: a full ring must outlast the stream's 100 ms
 /// recheck, and 8 KiB of FLAC hold only about 80 ms. 64 KiB hold over 200 ms at 24/96.
 pub const MIN_STREAM_BUFFER_KB: u32 = 64;
+/// More is a unit mistaken, and would start every stream of a sync group far too early.
+pub const MAX_OUTPUT_DELAY_MS: u32 = 500;
 /// The beats tick once a second: below three missed beats, a busy second would stop the app.
 pub const MIN_WATCHDOG_S: u32 = 3;
 

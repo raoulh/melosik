@@ -35,6 +35,10 @@ pub trait AudioOutput: Send {
     fn close(&mut self);
     /// Xruns recovered since the last call.
     fn take_xruns(&mut self) -> u32;
+    /// `false` as long as the device has never been there: every `open` fails until then.
+    fn present(&mut self) -> bool {
+        true
+    }
 }
 
 impl<O: AudioOutput + ?Sized> AudioOutput for Box<O> {
@@ -55,5 +59,8 @@ impl<O: AudioOutput + ?Sized> AudioOutput for Box<O> {
     }
     fn close(&mut self) {
         (**self).close()
+    }
+    fn present(&mut self) -> bool {
+        (**self).present()
     }
 }

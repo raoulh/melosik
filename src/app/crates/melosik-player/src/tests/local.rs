@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use melosik_core::LocalSound;
 use melosik_hal::OutputFormat;
 
+use super::sync::clocked;
 use crate::decode_sound;
 use melosik_testkit::clock::FakeClock;
 use std::time::SystemTime;
@@ -242,7 +243,7 @@ fn stream_starting_under_the_alarm_sound_keeps_the_output() {
 }
 
 #[test]
-fn alarm_sound_output_failures_are_retried_without_an_output_error() {
+fn alarm_sound_output_failures_are_retried_and_told_as_a_missing_device() {
     let out = MemoryOutput::new();
     out.with(|o| o.failing_writes = 2);
     let cfg = EngineConfig {
@@ -254,7 +255,14 @@ fn alarm_sound_output_failures_are_retried_without_an_output_error() {
     steps(&mut r, 6);
     assert!(!r.out.samples().is_empty());
     assert!(r.out.with(|o| o.opens) >= 3);
-    assert!(r.events.try_iter().next().is_none());
+    let ev: Vec<_> = r.events.try_iter().collect();
+    assert!(
+        matches!(
+            ev[..],
+            [PlayerEvent::OutputLost(_), PlayerEvent::OutputBack]
+        ),
+        "{ev:?}"
+    );
 }
 
 const FORTY_EIGHT: OutputFormat = OutputFormat {
@@ -546,4 +554,423 @@ fn bad_sound_files_are_errors() {
     assert!(decode_sound(&b""[..], 0, 100).is_err());
     assert!(decode_sound(&text[..], text.len(), 100).is_err());
     assert!(decode_sound(&WAV[..44], 44, 100).is_err(), "header only");
+}
+
+const LOUDER: Gain = Gain {
+    left: 0x6000,
+    right: 0x6000,
+};
+const QUIETER: Gain = Gain {
+    left: 0x2000,
+    right: 0x2000,
+};
+
+fn at_gain(g: Gain) -> i32 {
+    ((i64::from(LEVEL) * i64::from(g.left)) >> 16) as i32
+}
+
+/// The largest step between two samples of the same channel, `ch` of them.
+fn largest_step(s: &[i32], ch: usize) -> i32 {
+    let steps = s.windows(ch + 1).map(|w| (w[ch] - w[0]).abs());
+    steps.max().unwrap()
+}
+
+/// The largest step the music makes at 44.1 kHz for the same change of its volume.
+fn music_step(from: Gain, to: Gain) -> i32 {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let bytes = 0x4000i16.to_le_bytes().repeat(100_000);
+    let _p = r.stream(start(raw_le(), true), &bytes, true);
+    r.cmd(PlayerCommand::Volume(from));
+    r.until(&PlayerEvent::TrackStarted);
+    steps(&mut r, 2);
+    r.cmd(PlayerCommand::Volume(to));
+    let before = r.out.samples().len();
+    steps(&mut r, 4);
+    let s = r.out.samples()[before..].to_vec();
+    assert_eq!(s.last(), Some(&at_gain(to)));
+    largest_step(&s, 2)
+}
+
+#[test]
+fn an_alarm_sound_turned_while_it_plays_goes_on_without_a_step_the_music_would_not_make() {
+    for to in [LOUDER, QUIETER, MUTE] {
+        let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+        let start = Gain {
+            left: 0x4000,
+            right: 0x4000,
+        };
+        r.cmd(PlayerCommand::PlayLocal(sound(
+            44_100,
+            1,
+            vec![LEVEL; 1000],
+            start,
+            Duration::ZERO,
+        )));
+        r.engine.step();
+        let before = r.out.samples().len();
+        assert_eq!(r.out.samples()[before - 1], at_gain(start));
+        r.cmd(PlayerCommand::LocalVolume(to));
+        r.engine.step();
+        let s = r.out.samples()[before - 1..].to_vec();
+        assert_ne!(s[1], s[0], "heard from the next sample");
+        // 20 ms, as for the music.
+        assert_eq!(s[882], at_gain(to));
+        assert!(s[882..].iter().all(|&v| v == at_gain(to)));
+        // The gain is reached within the time, so its step is rounded up, by one unit at most.
+        let unit = LEVEL >> 16;
+        assert!(
+            largest_step(&s, 1) <= music_step(start, to) + unit,
+            "{to:?}"
+        );
+    }
+}
+
+#[test]
+fn an_alarm_sound_turned_while_it_plays_does_not_start_again() {
+    let samples: Vec<i32> = (1..=4000).map(|i| i << 16).collect();
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.cmd(PlayerCommand::PlayLocal(sound(
+        44_100,
+        1,
+        samples.clone(),
+        HALF,
+        Duration::ZERO,
+    )));
+    r.engine.step();
+    r.cmd(PlayerCommand::LocalVolume(Gain::UNITY));
+    r.engine.step();
+    r.engine.step();
+    let s = r.out.samples();
+    assert!(s.len() > 2000 && s.len() <= 4000);
+    let end = s.len() - 100;
+    assert_eq!(s[end..], samples[end..s.len()]);
+}
+
+#[test]
+fn an_alarm_sound_turned_during_its_rise_ends_it_at_the_new_volume() {
+    let rising = || {
+        let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+        r.cmd(PlayerCommand::PlayLocal(sound(
+            1000,
+            1,
+            vec![LEVEL; 1000],
+            HALF,
+            Duration::from_secs(4),
+        )));
+        r.engine.step();
+        let reached = r.out.samples().len();
+        assert_eq!(reached, 1024);
+        r
+    };
+    for (to, over) in [
+        // Louder or not than its end, the rise takes the time it had left.
+        (Gain::UNITY, 3990..=4000),
+        (LOUDER, 3990..=4000),
+        // Already louder than that: heard now.
+        (
+            Gain {
+                left: 0x1000,
+                right: 0x1000,
+            },
+            1024..=1024 + 20,
+        ),
+    ] {
+        let mut r = rising();
+        r.cmd(PlayerCommand::LocalVolume(to));
+        steps(&mut r, 5);
+        let s = r.out.samples();
+        let end = s.iter().rposition(|&v| v != at_gain(to)).unwrap() + 1;
+        assert!(over.contains(&end), "{to:?}: over after {end}");
+        let after = &s[1023..];
+        let up = after[1] > after[0];
+        assert!(
+            after
+                .windows(2)
+                .all(|w| w[0] == w[1] || (w[1] > w[0]) == up)
+        );
+    }
+}
+
+const RISE: Duration = Duration::from_secs(20);
+/// How long before its end, as a part of a second, a rise must still be under it.
+const EARLY: usize = 100;
+
+/// The same gain on both sides.
+fn both(g: u32) -> Gain {
+    Gain { left: g, right: g }
+}
+
+/// An alarm sound that rises to `to` for 20 s.
+fn long_rise(rate: u32, to: Gain) -> Rig {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.cmd(PlayerCommand::PlayLocal(sound(
+        rate,
+        1,
+        vec![LEVEL; 1000],
+        to,
+        RISE,
+    )));
+    r
+}
+
+fn play_to(r: &mut Rig, frames: usize) {
+    while r.out.with(|o| o.samples.len()) < frames {
+        r.engine.step();
+    }
+}
+
+#[test]
+fn an_alarm_sound_rises_for_its_whole_length_at_any_volume_and_rate() {
+    // The gains of the volumes 10, 50 and 100.
+    for g in [369, 3685, 0x1_0000] {
+        for rate in [8000, 44_100, 96_000] {
+            let mut r = long_rise(rate, both(g));
+            let end = rate as usize * 20;
+            play_to(&mut r, end + 1);
+            let s = r.out.samples();
+            let top = at_gain(both(g));
+            let reached = s.iter().position(|&v| v == top).unwrap();
+            let case = format!("gain {g} at {rate} Hz: reached after {reached} of {end}");
+            assert!(s[end - rate as usize / EARLY] < top, "{case}");
+            assert!(s[end..].iter().all(|&v| v == top), "{case}");
+            assert!(s.windows(2).all(|w| w[1] >= w[0]), "{case}: went back");
+            let half = s[end / 2];
+            assert!((half - top / 2).abs() <= top / 100, "{case}: {half} midway");
+        }
+    }
+}
+
+#[test]
+fn an_alarm_sound_turned_in_the_middle_of_a_long_rise_keeps_its_end() {
+    let second = 44_100;
+    let mut r = long_rise(44_100, both(3685));
+    // Up twice, then down to a volume still above the one reached.
+    for (at, to) in [(8, 4914), (9, 6554), (10, 3685)] {
+        play_to(&mut r, at * second);
+        r.cmd(PlayerCommand::LocalVolume(both(to)));
+    }
+    play_to(&mut r, 21 * second);
+    let s = r.out.samples();
+    let (top, end) = (at_gain(both(3685)), 20 * second);
+    assert!(s[end - second / EARLY] < top);
+    assert!(s[end..].iter().all(|&v| v == top));
+    assert!(s.windows(2).all(|w| w[1] >= w[0]), "went back");
+    assert!(largest_step(&s, 1) <= LEVEL >> 16, "a step is heard");
+
+    // Down under the volume reached: heard within 20 ms, and the rise is over.
+    let mut r = long_rise(44_100, both(3685));
+    play_to(&mut r, 10 * second);
+    let at = r.out.with(|o| o.samples.len());
+    r.cmd(PlayerCommand::LocalVolume(both(1000)));
+    play_to(&mut r, 11 * second);
+    let s = r.out.samples();
+    let low = at_gain(both(1000));
+    assert!(s[at - 1] > low);
+    assert!(s[at + second / 50..].iter().all(|&v| v == low));
+}
+
+/// The device is missing for longer than a rise, then back; `asked` comes meanwhile.
+fn away(r: &mut Rig, clock: &FakeClock, asked: Option<PlayerCommand>) {
+    let pass = |r: &mut Rig| {
+        for _ in 0..60 {
+            r.engine.step();
+            clock.advance(Duration::from_millis(500));
+        }
+    };
+    let before = r.out.with(|o| {
+        o.absent = true;
+        o.failing_writes = usize::from(o.format.is_some());
+        o.samples.len()
+    });
+    pass(r);
+    assert!(r.status.output_missing.load(Relaxed));
+    if let Some(asked) = asked {
+        r.cmd(asked);
+        pass(r);
+    }
+    assert_eq!(r.out.with(|o| o.samples.len()), before);
+    r.out.with(|o| o.absent = false);
+    // Past any wait between two tries.
+    clock.advance(Duration::from_secs(60));
+}
+
+#[test]
+fn an_alarm_sound_whose_device_is_missing_at_its_start_rises_whole_once_it_is_back() {
+    let second = 44_100;
+    let end = 20 * second;
+    for turned in [None, Some(6554), Some(1000)] {
+        let (mut r, clock) = clocked(0);
+        r.cmd(PlayerCommand::PlayLocal(sound(
+            44_100,
+            1,
+            vec![LEVEL; 1000],
+            both(3685),
+            RISE,
+        )));
+        away(
+            &mut r,
+            &clock,
+            turned.map(|g| PlayerCommand::LocalVolume(both(g))),
+        );
+        play_to(&mut r, 21 * second);
+        let s = r.out.samples();
+        let top = at_gain(both(turned.unwrap_or(3685)));
+        assert!(s[0] <= LEVEL >> 16, "{turned:?}: starts at {}", s[0]);
+        assert!(s[end - second / EARLY] < top, "{turned:?}");
+        assert!(s[end..].iter().all(|&v| v == top), "{turned:?}");
+        assert!(s.windows(2).all(|w| w[1] >= w[0]), "{turned:?}: went back");
+        assert!(largest_step(&s, 1) <= LEVEL >> 16, "{turned:?}");
+    }
+}
+
+#[test]
+fn an_alarm_sound_whose_device_goes_during_its_rise_goes_on_from_the_level_reached() {
+    let second = 44_100;
+    let end = 20 * second;
+    // The chunk the device refused is not heard, and the rise is that much further.
+    let chunk = EngineConfig::default().chunk_frames;
+    let refused = at_gain(both(3685)) / (end / chunk) as i32;
+    for turned in [None, Some(6554)] {
+        let (mut r, clock) = clocked(0);
+        r.cmd(PlayerCommand::PlayLocal(sound(
+            44_100,
+            1,
+            vec![LEVEL; 1000],
+            both(3685),
+            RISE,
+        )));
+        play_to(&mut r, 8 * second);
+        away(
+            &mut r,
+            &clock,
+            turned.map(|g| PlayerCommand::LocalVolume(both(g))),
+        );
+        play_to(&mut r, 21 * second);
+        let s = r.out.samples();
+        let top = at_gain(both(turned.unwrap_or(3685)));
+        assert!(s[end - chunk - second / EARLY] < top, "{turned:?}");
+        assert!(s[end..].iter().all(|&v| v == top), "{turned:?}");
+        assert!(s.windows(2).all(|w| w[1] >= w[0]), "{turned:?}: went back");
+        let step = largest_step(&s, 1);
+        assert!(step <= refused + (LEVEL >> 15), "{turned:?}: {step}");
+    }
+}
+
+#[test]
+fn a_volume_turned_while_the_device_is_missing_is_that_of_the_alarm_sound_once_back() {
+    let second = 44_100;
+    for turned in [1000, 6554] {
+        let (mut r, clock) = clocked(0);
+        r.cmd(PlayerCommand::PlayLocal(sound(
+            44_100,
+            1,
+            vec![LEVEL; 1000],
+            both(3685),
+            Duration::ZERO,
+        )));
+        play_to(&mut r, second);
+        let at = r.out.with(|o| o.samples.len());
+        away(
+            &mut r,
+            &clock,
+            Some(PlayerCommand::LocalVolume(both(turned))),
+        );
+        play_to(&mut r, 2 * second);
+        let s = r.out.samples();
+        let (from, to) = (at_gain(both(3685)), at_gain(both(turned)));
+        assert!(s[..at].iter().all(|&v| v == from));
+        assert!(s[at + second / 50..].iter().all(|&v| v == to), "{turned}");
+        // The step is rounded up, by one unit at most.
+        let most = music_step(both(3685), both(turned)) + (LEVEL >> 16);
+        let step = largest_step(&s, 1);
+        assert!(step <= most, "{turned}: {step} for {most}");
+    }
+}
+
+#[test]
+fn the_built_in_sound_played_in_place_of_a_refused_one_rises_for_the_same_time() {
+    let peak = |s: &[i32]| s.iter().map(|v| i64::from(*v).abs()).max().unwrap();
+    for refused in [8000, 96_000] {
+        let mut out = MemoryOutput::new();
+        out.rates = vec![44_100];
+        let mut r = rig(EngineConfig::default(), out);
+        r.cmd(PlayerCommand::PlayLocal(sound(
+            refused,
+            1,
+            vec![LEVEL; 1000],
+            Gain::UNITY,
+            RISE,
+        )));
+        let second = 44_100 * 2;
+        play_to(&mut r, 21 * second);
+        let s = r.out.samples();
+        let whole = &s[20 * second..21 * second];
+        let half = peak(&s[10 * second..11 * second]) * 100 / peak(whole);
+        assert!((50..=53).contains(&half), "from {refused} Hz: {half} %");
+        let last = peak(&s[19 * second..20 * second]) * 100 / peak(whole);
+        assert!((95..=98).contains(&last), "from {refused} Hz: {last} %");
+        let full = crate::beeps(stereo(44_100));
+        assert!(*whole == full[..], "from {refused} Hz: not at its end");
+    }
+}
+
+#[test]
+fn a_notch_with_no_alarm_sound_leaves_the_music() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.cmd(PlayerCommand::LocalVolume(MUTE));
+    r.stream(start(raw_le(), true), &RAW[..4000], false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), pcm::s16le(&RAW[..4000]));
+    r.cmd(PlayerCommand::PlayLocal(dc(1000)));
+    let before = r.out.samples().len();
+    steps(&mut r, 1);
+    assert_eq!(r.out.samples()[before], LEVEL / 2, "nor the next one");
+}
+
+fn mixer_rig() -> Rig {
+    let mut out = MemoryOutput::new();
+    out.hw_volume = true;
+    rig(EngineConfig::default(), out)
+}
+
+#[test]
+fn of_volumes_in_a_row_only_the_last_is_written_and_the_other_commands_keep_their_place() {
+    let r = mixer_rig();
+    let (tx, rx) = sync_channel(16);
+    let volume = |g| PlayerCommand::Volume(both(g));
+    for cmd in [
+        volume(1),
+        volume(2),
+        PlayerCommand::PlayLocal(dc(1000)),
+        volume(3),
+        volume(4),
+        PlayerCommand::StopLocal,
+        volume(5),
+        volume(6),
+    ] {
+        tx.send(EngineCommand::Player(cmd)).unwrap();
+    }
+    drop(tx);
+    let out = r.out.clone();
+    r.engine.run(&rx);
+    assert_eq!(
+        out.with(|o| o.volumes.clone()),
+        [both(2), Gain::UNITY, both(4), both(6)]
+    );
+}
+
+#[test]
+fn an_equal_volume_is_written_again_only_after_a_failure() {
+    let mut r = mixer_rig();
+    r.cmd(PlayerCommand::Volume(both(7)));
+    r.cmd(PlayerCommand::Volume(both(7)));
+    assert_eq!(r.out.with(|o| o.volumes.clone()), [both(7)]);
+    r.out.with(|o| o.failing_volumes = 1);
+    r.cmd(PlayerCommand::Volume(both(8)));
+    r.cmd(PlayerCommand::Volume(both(8)));
+    r.cmd(PlayerCommand::Volume(both(8)));
+    assert_eq!(
+        r.out.with(|o| o.volumes.clone()),
+        [both(7), both(8), both(8)]
+    );
 }

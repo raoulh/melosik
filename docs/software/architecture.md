@@ -64,16 +64,16 @@ hardware sit at the edges, behind traits, so the logic is tested without a board
 
 | Crate | Kind | Role |
 |---|---|---|
-| `melosik-core` | logic | shared types: messages between threads, models shown by the UI, player identity, `Clock`; one module per domain (`identity`, `clock`, `player`, `lms`, `hal`, `alarm`, `network`, `ui`) |
+| `melosik-core` | logic | shared types: messages between threads, models shown by the UI, player identity, `Clock`; one module per domain (`identity`, `clock`, `player`, `lms`, `hal`, `amp_status`, `alarm`, `network`, `ui`) |
 | `melosik-slimproto` | logic | SlimProto messages: binary encoding and decoding, without input/output |
 | `melosik-hal` | logic | hardware traits, debouncing and encoder decoding, fakes (`fake` feature) |
 | `melosik-player` | logic | audio engine (stream buffer, decoding, equalizer, volume, sources) and the SlimProto player session |
 | `melosik-lms` | logic | JSON-RPC requests, Cometd session, SlimBrowse menus, discovery packets, cover art URLs |
 | `melosik-alarm` | logic | local alarms, snooze, catch-up, fallback sound decision |
-| `melosik-scanout` | logic | frame kept in ordinary memory and the rectangles each screen buffer misses ([ui.md](ui.md#display-path)) |
+| `melosik-scanout` | logic | frame kept in ordinary memory and the rectangles each screen buffer misses ([ui.md](ui.md#display-path)); times of the frames shown |
 | `melosik-ui` | UI | Slint components, theme, layouts, models bound to the UI, scale and layout choice |
 | `melosik-config` | edge | config file, command-line options, validation, atomic writing of the state files |
-| `melosik-linux` | adapter | Linux implementations of the `melosik-hal` traits: sysfs, IIO, hwmon, RTC, evdev, GPIO, ALSA, file output; link state of the wired interface |
+| `melosik-linux` | adapter | Linux implementations of the `melosik-hal` traits: sysfs, IIO, hwmon, RTC, evdev, GPIO, ALSA, file output, serial port of the amp bridge; link state of the wired interface |
 | `melosik-net` | adapter | sockets: SlimProto TCP, HTTP stream, JSON-RPC and Cometd over HTTP, UDP discovery, cover art downloads, control socket of `wpa_supplicant` |
 | `melosik` | binary | wiring, threads, logging, signals, watchdog, headless mode |
 | `melosik-testkit` | tests only | fake clock, LMS container control, reference squeezelite, PCM comparison |
@@ -104,7 +104,7 @@ Rules, checked in review and by the `rust_deps` step of `bin/test` (`bin/lib/che
 which reads `cargo metadata`; the graph above is its data table):
 
 - `melosik-scanout` is called by our copy of Slint's `linuxkms` backend, outside the workspace
-  (`src/app/vendor/`); the binary has it as a dev-dependency only.
+  (`src/app/vendor/`); the binary reads from it the frames that the copy counted.
 - The graph has no cycle. A logic crate never depends on an adapter (`melosik-linux`,
   `melosik-net`) nor on the binary.
 - tokio appears only in `melosik-net`, `melosik-linux` (async sources) and the binary; a logic
@@ -138,7 +138,8 @@ pub enum PlayerCommand {          // io thread → audio thread
 }
 pub enum PlayerEvent {            // audio thread → io thread
     DecoderReady, TrackStarted, DecodeComplete, DecodeError(String), PlaybackEnded,
-    OutputUnderrun, StreamStarved, LocalSoundEnded, OutputError(String),
+    OutputUnderrun, StreamStarved, LocalSoundEnded,
+    OutputRefused(String), OutputLost(String), OutputBack,
 }
 pub enum UiCommand {              // UI thread → io thread
     Lms(LmsRequest), Setting(SettingChange), Network(NetworkCommand),
@@ -208,6 +209,8 @@ pub trait AudioOutput: Send {
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError>; // false: no mixer
     fn close(&mut self);
 }
+pub type ChunkStream = Pin<Box<dyn Stream<Item = io::Result<Vec<u8>>> + Send>>;
+pub trait StatusPort: Send { fn chunks(self: Box<Self>) -> ChunkStream; } // only listened to
 pub struct Debouncer;           // pure: (level, Instant) → Option<pressed>
 pub struct QuadratureDecoder;   // pure: (a, b) → steps, steps_per_notch → detents
 #[cfg(feature = "fake")] pub mod fake; // FakeInput, FakeGauge, MemoryOutput, …
@@ -293,8 +296,10 @@ impl Scheduler {
 }
 pub enum AlarmInput  { Tick, Boot, Player { playing: bool }, Server { connected: bool },
                        Synced(Vec<LocalAlarm>), Snooze, Stop, RtcFailed,
+                       Turn(i32), Turned(u8),
                        Zone(jiff::tz::TimeZone), ClockSet { by_hand: bool } }
 pub enum AlarmAction { PlayLocal { volume: u8 }, StopLocal, Ringing(bool),
+                       LocalVolume { volume: u8 }, ServerVolume { volume: u8 },
                        SetRtcWake(SystemTime), ClearRtcWake, Persist }
 ```
 
@@ -424,14 +429,19 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | started before every other thread: bounds the start, then wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 
-- The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookup
-  (`spawn_blocking`). It is shared, with one thread per configured sensor (`[light_sensor]`,
-  `[battery]`, `[rtc]`) plus three. Each sensor and the name lookup keep at most one call in
-  flight: a lookup past its timeout is awaited again by the next attempt instead of being
-  doubled. So a driver hung in a read and a hung lookup together still leave a thread for
-  the save of a name set by LMS, and one for the save of the settings. No long-lived loop runs in it.
+- The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookups
+  (`spawn_blocking`). It is shared, with one thread per configured device (`[light_sensor]`,
+  `[battery]`, `[rtc]`, `audio.status_port`, and two for `[backlight]`, one of them for the save of
+  its level) plus five. Each sensor, the backlight, the lookup of the server name and the one of a
+  server being tried keep at most one call in flight: a lookup past its timeout is awaited again by
+  the next attempt instead of being doubled. So a hung driver and hung lookups together still leave
+  a thread for the save of the player name, one for the save of the settings and one for the read or
+  write of the record of confirmed versions. No long-lived loop runs in it.
 - The battery is followed by its own io task, whose reads run in the blocking pool: a gauge
   that hangs holds only that task ([Battery](#battery)).
+- The status lines of the amp bridge are followed by their own io task too, which only writes
+  to the log ([audio.md](audio.md#errors-of-the-amp-in-the-log)). Only the open of the port runs
+  in the blocking pool; its bytes are awaited.
 - Without a screen (`--headless`, or no `[display]`) io runs on the main thread; with one, io
   runs on a `melosik-io` thread and the main thread runs the Slint loop.
 - Audio events go through a dedicated `audio-events` thread rather than a `spawn_blocking`
@@ -512,8 +522,8 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   lowered cannot be raised back without `CAP_SYS_RESOURCE`, and `healthy_command` and
   `clock_command` run with the limit the app was started with.
 - The audio output is probed once during the start, then on its own thread: a missing or busy
-  device logs a `WARN` naming `audio.output` and is retried every 5 s, never an exit. Until it opens, a track fails to
-  open (STMn) and the volume stays in software.
+  device logs a `WARN` naming `audio.output` and is retried every second, never an exit. Until it opens, a track is
+  held ([audio.md](audio.md#a-sound-output-that-goes-away)) and the volume stays in software.
 - Two levels, decided in `healthy.rs`:
   - **running**: the io runtime and the local alarm task answer, and the display has beaten
     once (`ui_beats > 0`, the first-frame timer alone fires before the first render) or has
@@ -523,13 +533,30 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   - **healthy**: running, the audio output open and, when a display is configured, a working
     one. A configured display that failed and fell back to headless never confirms: a release
     that breaks the screen rolls back. No display is needed only when the config declares none.
-- Stability: the healthy criteria must be met within 30 s of the process start (an `Instant`
-  taken first thing in `main`), then hold until `max(60 s, 2 x system.watchdog_s)` after that
-  start: the UI and alarm counters keep advancing, the audio output stays open. A criterion
-  that drops gives a `WARN` naming it and no confirmation. A counter is stalled when it has
-  not moved for `max(5 s, system.watchdog_s)`: what the watchdog would kill for, so the hold
-  never refuses a slot the watchdog accepts. The audio criterion is the
-  sticky `audio_open` milestone: a later loss of the device is not seen.
+- **A version confirmed before only has to reach running.** The two criteria of the healthy
+  level judge a new release; a screen or a sound card that fails later is a fault of the board,
+  and going back to another version does not repair it. The window, the hold and the counters
+  are the same. A display that failed or an audio output that never opened gives a `WARN` naming
+  them and does not prevent the confirmation.
+  - The version is the one the Settings page shows, read from `system.version_file`. Once
+    `healthy_command` has succeeded at the healthy level, the app writes it in
+    `confirmed.toml` ([Persistent data](#persistent-data)), only if it is not there yet; the
+    last four are kept. A confirmation at the running level writes nothing.
+  - The version is all the record compares: two images built from one uncommitted tree carry
+    the same one ([system.md](system.md#versions-and-anti-rollback)).
+  - Every doubt asks for the healthy level: no version file, a version that cannot be read, a
+    record that is absent, damaged, too long or of a newer format. A record that cannot be
+    written gives a `WARN`; the confirmation stands.
+  - What remains: a new version installed while the sound card is missing or the configured
+    screen does not open is not confirmed. The board falls back after three tries and does not
+    install it again ([system.md](system.md#confirmation-and-fallback)).
+- Stability: the criteria of the level asked for must be met within 30 s of the process start
+  (an `Instant` taken first thing in `main`), then hold until `max(60 s, 2 x system.watchdog_s)`
+  after that start: the UI and alarm counters keep advancing, and at the healthy level the audio
+  output stays open. A criterion that drops gives a `WARN` naming it and no confirmation. A
+  counter is stalled when it has not moved for `max(5 s, system.watchdog_s)`: what the watchdog
+  would kill for, so the hold never refuses a slot the watchdog accepts. The audio criterion is
+  the sticky `audio_open` milestone: a later loss of the device is not seen.
 - It then runs `system.healthy_command` (on the board: `rauc status mark-good`): no shell,
   stdin closed, stdout and stderr piped and logged on failure, at most 30 s per attempt, up to
   3 attempts 10 s apart (rauc or D-Bus may not be ready at boot), then a `WARN`. Without this
@@ -655,7 +682,8 @@ then touches no network.
   verb and the value as arguments, never through a shell. Without this key no process is ever
   started and `UiUpdate::Clock(None)` tells the screens that there is nothing to set.
 - **Changes** (`UiCommand::Clock`) run one after the other on the io thread. During a call, of two
-  zones or two switches the last one asked stays, and steps in a row add up into one `set`. The
+  zones or two switches the last one asked stays, and steps in a row add up into one `set`. Steps
+  still waiting when the pages of the clock are left are dropped. The
   steps are computed on the local date and time (`melosik_alarm::stepped`): the day stays in the
   month, and an hour skipped by daylight saving moves on. After each change the settings are read
   again: the screens show what the device says, not what was asked.
@@ -665,10 +693,18 @@ then touches no network.
   every 5 s, then every 60 s after 5 minutes, until the network has given the time
   ([why](alarm.md#time-and-rtc)). So a zone changed outside the app, over SSH for example, is
   seen at the next of these readings only.
+- **List of zones** (`zone_list.rs`): read once, off the UI thread, the first time a page asks
+  (`ClockCommand::Watch`), and posted as `UiUpdate::Zones`. It joins the names of the system's
+  database and those of `/usr/share/zoneinfo/posix`, each once, and keeps those of the table
+  `zone.tab` of the folder above when it is there. The rules of the zones listed are
+  kept, so that the time of a city in sight costs no disk access. A reading that failed is tried
+  again the next time a page asks.
 - **Failures.** A call is given up and killed after 8 s. A failed change is logged and told in
-  `ClockSettings::failed` until a change succeeds or the device shows it was made after all. A change
+  `ClockSettings::failed` until another change is asked or the device shows it was made after all. A change
   taken whose reading failed is told the same way, until the next good reading. The settings already
-  read stay. At the start, a command that does not answer is tried four times, 10 s
+  read stay. `ClockSettings::changes` counts the changes of zone and of network time that have
+  ended, taken or not: a page waits for its own by it. A page that opens does not tell the failure
+  of the one left before. At the start, a command that does not answer is tried four times, 10 s
   apart, then the settings do not exist until the next start. The alarm never waits for this
   service.
 
@@ -732,6 +768,7 @@ What the screen makes of it: [ui.md](ui.md#battery).
 | Local alarms | TOML `alarms.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Player identity (MAC, name renamed by LMS) | TOML `identity.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Last searches | TOML `searches.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
+| Versions confirmed | TOML `confirmed.toml`: `confirmed`, the last four | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Cover art cache | image as served by LMS (JPEG or PNG), at the side shown, bounded by `cover_cache_mb` ([config.md](config.md)) | `/data/melosik/cache/covers/` | `$XDG_CACHE_HOME/melosik/covers/` |
 
 - The board config sets `paths.data_dir = "/data/melosik"`; the desktop uses the XDG defaults
@@ -752,7 +789,8 @@ What the screen makes of it: [ui.md](ui.md#battery).
   the choice skipped, at the first start), `night_theme` (`"amber"`, `"white"` or `"red"`,
   default amber), `waveform` (boolean, over `ui.waveform`), `turn_off_when_idle` (minutes `1`,
   `5`, `15`, `30` or `60`, or `"never"`, default 5: [ui.md](ui.md#turn-off-when-idle)),
-  `battery_level` (`"bar"` or `"percent"`, default the bar: [ui.md](ui.md#battery)), and those
+  `battery_level` (`"bar"` or `"percent"`, default the bar: [ui.md](ui.md#battery)), `time_format`
+  and `date_format` ([ui.md](ui.md#written-times-and-dates)), and those
   of the light and of the night, `day_percent`, `night_percent`, `follow_room`, `night_mode`,
   `night_from` and `night_to` ([config.md](config.md#what-the-user-chooses)).
   - A known key with an unusable value counts as never changed, with a warning in the log.
@@ -765,6 +803,8 @@ What the screen makes of it: [ui.md](ui.md#battery).
   - Choosing the value already in place writes nothing.
   - `paths.data_unavailable` names a marker file ([config.md](config.md)): when it exists
     at start-up, the Settings page says that changes will not be kept.
+  - `paths.data_repaired` names another one, read the same way: the Settings page says that some
+    settings may be missing, and the changes are kept. `paths.data_unavailable` wins over it.
 - A power cut or an exit with code 70 (watchdog, panic) inside the 2 s window loses only the
   settings changed less than 2 s before it;
   the file on disk stays the previous valid one, never a corrupted one.
@@ -798,23 +838,44 @@ What the screen makes of it: [ui.md](ui.md#battery).
   logged once both `audio_open` and `lms_connected` are reached. `first_frame` is taken from a
   single-shot Slint timer armed before the loop starts, so it is close to, not exactly, the
   first render.
-- **Frames per second**: with `log.metrics = true`, every `log.metrics_interval_s` (default
-  10 s): frames rendered, minimum and average fps over 1 s windows, longest frame time. The
-  Slint hook used to count frames is chosen by SQ-7 (to be checked).
+- **Frames per second**: with `log.metrics = true`, one `INFO` line every
+  `log.metrics_interval_s` (default 10 s); its fields are in [config.md](config.md#log).
+  - The frames are counted where they are shown: `render_and_present`, in our copy of Slint's
+    `linuxkms` backend, passes the start of each frame, the time to draw and copy it and the time
+    to hand it to the display. Every frame counts, whatever moved it, on DRM and on `/dev/fb0`,
+    with or without the [display path](ui.md#display-path). Slint's rendering notifier cannot
+    do it: the software renderer does not support it.
+  - The UI thread stores these three numbers in a queue allocated at the start
+    (`melosik_scanout::frames`, 4096 frames, 64 KiB) and never waits. A task of the io thread
+    empties it every 20 s at most, does the calculations and writes the line.
+  - A page that does not move draws nothing, so frames over time would say nothing: the rate is
+    taken over the runs of frames less than 100 ms apart. A motion slower than 10 fps is
+    therefore not a run, and only shows in the longest time to draw.
+  - A desktop window goes through another backend, which counts nothing: the log says so once.
+  - With metrics off, there is no queue, no task and no reading of `/proc`: the display code
+    tests one flag per frame.
 - **Audio underruns**: two separate counters, device xruns (`OutputUnderrun`, `underruns`)
   and stream starvation (`StreamStarved`, `starvations`: the buffer emptied while playing).
   Each one is logged at `WARN` with the buffer fill and counted in `EngineStatus`. As in
   squeezelite, only starvation reaches LMS (STMo); an xrun is recovered by the output and
   stays local. The end of playback is a separate event, `PlaybackEnded` (STMu).
-- **Output failures**: a failed or short write closes the output and the engine retries the
-  open after `reopen_ms`, doubling up to 16×; the first failure of a series emits
-  `OutputError` (logged, STMn to LMS), the retries only log. Every open, including one for a
-  new stream, waits for the end of the backoff; `Stop` ends it.
-- An output that opens with another format than the one asked for (rate or channels) drops
-  the track with `OutputError` (STMn) and is not retried: the device would pick the same
-  format again.
-- With metrics on: CPU time and RSS of the process from `/proc/self`, at the same interval.
-- Metrics never write to `/data`: they go to the log only.
+- **Output failures**, two kinds that must not be confused:
+  - `OutputLost`: the device does not open, or a write fails or is short. LMS is told nothing:
+    the track is held and the engine retries the open after `reopen_ms`, doubling up to 16×, or
+    every 30 s when nothing waits for the device.
+    The first failure of a series emits the event, the retries only log, and `OutputBack` says
+    that the device opened again. `Stop`, `Flush`, a skip and a new stream do not wait for the
+    end of the backoff. `EngineStatus` says whether the output is missing and whether a track
+    waits for it; `melosik/src/held.rs` reads both and silences LMS after 10 s:
+    [audio.md](audio.md#a-sound-output-that-goes-away).
+  - `OutputRefused`: the device answers and does not take the format, or opens with another rate
+    or channel count than the one asked for. The track is dropped (STMn, once) and not retried:
+    the device would answer the same again.
+- With metrics on, on the same line: underruns and starvations since the previous line, CPU time,
+  RSS and its peak, from `/proc/self`.
+- The app never writes metrics to `/data`: they go to the log only. The board copies that log to
+  `/data` when it has changed, so metrics left on there do cause writes:
+  [config.md](config.md#log).
 
 ## Adaptable UI (D-16)
 
@@ -832,8 +893,12 @@ What the screen makes of it: [ui.md](ui.md#battery).
   10.0 px/mm.
 - **Layout** from the ratio r = width / height:
   - 0.8 ≤ r ≤ 1.25: `Square` (the SPEC layout);
+  - 1.59 ≤ r ≤ 1.8: `Wide` ([SPEC-wide](../design/ui/SPEC-wide.md)), from 16:10 to 16:9 with a
+    small margin, since 1366×768 is a hair wider than 16:9. One unit is height / 720. A page
+    without a wide form is drawn in the centered square: [ui.md](ui.md#wide-layout);
   - r ≥ 2.5: `Strip`, once mocked up and specified (enclosure B); until then `CenteredSquare`;
-  - otherwise: `CenteredSquare`, a square of side min(width, height), centered.
+  - otherwise (portrait, 4:3, 3:2, or between two of the ranges above): `CenteredSquare`, a
+    square of side min(width, height), centered.
 - On a desktop, resizing the window picks the layout again; the scale is computed again only
   without `diagonal_mm` and without a forced scale.
 - A new layout starts with a round of mockups (ui-designer) and a SPEC section, then is

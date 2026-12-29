@@ -4,10 +4,12 @@
 use std::fmt;
 use std::time::Duration;
 
+use melosik_ui::scale::{Layout, layout_for};
+
 pub const USAGE: &str = "\
 usage: melosik-bench [options]
   --scene NAME         slide, list, grid, clock, queue, menu, fade, bars, sheet, change, tick,
-                       uncover, spinner or all (default: all)
+                       uncover, spinner, power, open or all (default: all)
   --backend NAME       offscreen (bench platform, no display), linuxkms, winit…
                        (default: Slint's choice)
   --size WxH           window size, offscreen and winit (default: 720x720)
@@ -40,10 +42,12 @@ pub enum Scene {
     Tick,
     Uncover,
     Spinner,
+    Power,
+    Open,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 13] = [
+    pub const ALL: [Scene; 15] = [
         Scene::Slide,
         Scene::List,
         Scene::Grid,
@@ -57,6 +61,8 @@ impl Scene {
         Scene::Tick,
         Scene::Uncover,
         Scene::Spinner,
+        Scene::Power,
+        Scene::Open,
     ];
 
     pub fn name(self) -> &'static str {
@@ -74,6 +80,8 @@ impl Scene {
             Scene::Tick => "tick",
             Scene::Uncover => "uncover",
             Scene::Spinner => "spinner",
+            Scene::Power => "power",
+            Scene::Open => "open",
         }
     }
 
@@ -93,6 +101,8 @@ impl Scene {
             Scene::Tick => 10,
             Scene::Uncover => 11,
             Scene::Spinner => 12,
+            Scene::Power => 13,
+            Scene::Open => 14,
         }
     }
 
@@ -258,22 +268,12 @@ pub fn compute_scale(
     scale.clamp(SCALE_MIN, SCALE_MAX)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Layout {
-    Square,
-    CenteredSquare,
+/// Whether the scenes that have a wide form draw it: the choice of the app.
+pub fn is_wide(width: u32, height: u32) -> bool {
+    layout_for(width, height) == Layout::Wide
 }
 
-pub fn layout_for(width: u32, height: u32) -> Layout {
-    let ratio = width as f32 / height.max(1) as f32;
-    if (0.8..=1.25).contains(&ratio) {
-        Layout::Square
-    } else {
-        Layout::CenteredSquare
-    }
-}
-
-/// Side of the square the SPEC layout is drawn in, for both layouts.
+/// Side of the square the other scenes are drawn in, whatever the layout.
 pub fn square_side(width: u32, height: u32) -> u32 {
     width.min(height)
 }
@@ -300,7 +300,9 @@ pub fn scene_offset(scene: Scene, t: f32, side: f32, content: f32) -> f32 {
         | Scene::Change
         | Scene::Tick
         | Scene::Uncover
-        | Scene::Spinner => 0.0,
+        | Scene::Spinner
+        | Scene::Power
+        | Scene::Open => 0.0,
     }
 }
 
@@ -343,6 +345,62 @@ pub fn change_at(frame: u32, fade: Pace, rise: Pace) -> Change {
     }
 }
 
+/// What one frame of the power scene shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PowerStep {
+    Off,
+    /// Seconds since the start of the wake.
+    Wake(f32),
+    /// The Clock with the half-way background, then with its own.
+    Half,
+    Clock,
+    /// Seconds since the start of the way back.
+    TurnOff(f32),
+}
+
+/// The off view that turns into the Clock and back, without a rest. The movements follow the
+/// time; what stands still lasts one frame, so that each frame has something to draw.
+#[derive(Clone, Copy, Debug)]
+pub struct PowerLoop {
+    step: PowerStep,
+    since: f32,
+}
+
+impl Default for PowerLoop {
+    fn default() -> Self {
+        PowerLoop {
+            step: PowerStep::Off,
+            since: 0.0,
+        }
+    }
+}
+
+impl PowerLoop {
+    /// The frame after this one, at `t` seconds, for ways of `wake` and `off` seconds.
+    #[must_use]
+    pub fn next(self, t: f32, wake: f32, off: f32) -> PowerLoop {
+        let passed = t - self.since;
+        let step = match self.step {
+            PowerStep::Off => PowerStep::Wake(0.0),
+            PowerStep::Wake(_) if passed < wake => PowerStep::Wake(passed),
+            PowerStep::Wake(_) => PowerStep::Half,
+            PowerStep::Half => PowerStep::Clock,
+            PowerStep::Clock => PowerStep::TurnOff(0.0),
+            PowerStep::TurnOff(_) if passed < off => PowerStep::TurnOff(passed),
+            PowerStep::TurnOff(_) => PowerStep::Off,
+        };
+        let starts = matches!(self.step, PowerStep::Off | PowerStep::Clock);
+        PowerLoop {
+            step,
+            since: if starts { t } else { self.since },
+        }
+    }
+
+    pub fn step(self) -> PowerStep {
+        self.step
+    }
+}
+
 /// Elapsed time of `seconds`, `m:ss`.
 pub fn elapsed_text(seconds: u32) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
@@ -350,8 +408,15 @@ pub fn elapsed_text(seconds: u32) -> String {
 
 /// Text of the clock at `t` seconds: it changes once a minute, like the real clock.
 pub fn clock_text(t: Duration) -> String {
+    let (hour, minute) = clock_digits(t);
+    format!("{hour}:{minute:02}")
+}
+
+/// The hour as the Clock writes it, and the minute.
+pub fn clock_digits(t: Duration) -> (String, i32) {
     let minutes = 7 * 60 + 30 + t.as_secs() / 60;
-    format!("{:02}:{:02}", (minutes / 60) % 24, minutes % 60)
+    let hour = format!("{:02}", (minutes / 60) % 24);
+    (hour, (minutes % 60) as i32)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -579,12 +644,12 @@ mod tests {
 
     #[test]
     fn layout_from_the_ratio() {
-        assert_eq!(layout_for(720, 720), Layout::Square);
-        assert_eq!(layout_for(800, 640), Layout::Square);
-        assert_eq!(layout_for(640, 800), Layout::Square);
-        assert_eq!(layout_for(801, 640), Layout::CenteredSquare);
-        assert_eq!(layout_for(800, 480), Layout::CenteredSquare);
-        assert_eq!(layout_for(1280, 400), Layout::CenteredSquare);
+        for (width, height) in [(1280, 720), (1024, 600), (800, 480)] {
+            assert!(is_wide(width, height), "{width}x{height}");
+        }
+        for (width, height) in [(720, 720), (801, 640), (640, 800), (1280, 400)] {
+            assert!(!is_wide(width, height), "{width}x{height}");
+        }
         assert_eq!(square_side(1280, 400), 400);
     }
 
@@ -677,11 +742,28 @@ mod tests {
             names,
             [
                 "slide", "list", "grid", "clock", "queue", "menu", "fade", "bars", "sheet",
-                "change", "tick", "uncover", "spinner"
+                "change", "tick", "uncover", "spinner", "power", "open"
             ]
         );
         let indices: Vec<_> = Scene::ALL.iter().map(|s| s.index()).collect();
-        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    }
+
+    #[test]
+    fn the_power_scene_follows_the_time_and_never_rests() {
+        let mut power = PowerLoop::default();
+        let mut seen = |t| {
+            power = power.next(t, 0.5, 0.25);
+            power.step()
+        };
+        assert_eq!(seen(1.0), PowerStep::Wake(0.0));
+        assert_eq!(seen(1.25), PowerStep::Wake(0.25));
+        assert_eq!(seen(1.5), PowerStep::Half);
+        assert_eq!(seen(1.625), PowerStep::Clock);
+        assert_eq!(seen(1.75), PowerStep::TurnOff(0.0));
+        assert_eq!(seen(1.875), PowerStep::TurnOff(0.125));
+        assert_eq!(seen(3.0), PowerStep::Off);
+        assert_eq!(seen(3.5), PowerStep::Wake(0.0));
     }
 
     #[test]
@@ -729,6 +811,7 @@ mod tests {
         assert_eq!(clock_text(Duration::from_secs(60)), "07:31");
         assert_eq!(clock_text(Duration::from_secs(30 * 60)), "08:00");
         assert_eq!(clock_text(Duration::from_secs(17 * 3600)), "00:30");
+        assert_eq!(clock_digits(Duration::from_secs(90 * 60)), ("09".into(), 0));
     }
 
     #[test]

@@ -15,8 +15,8 @@ use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use melosik_alarm::{
-    Accepted, AlarmAction, AlarmConfig, AlarmInput, Answer, FILE_VERSION, KnownServer, LocalAlarm,
-    Saved, Scheduler, Standing, Untold, Upcoming, station_for,
+    Accepted, AlarmAction, AlarmConfig, AlarmInput, Answer, FILE_VERSION, KnobOf, KnownServer,
+    LocalAlarm, Saved, Scheduler, Standing, Untold, Upcoming, station_for,
 };
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
@@ -37,6 +37,7 @@ use tokio::time::Instant;
 use crate::night::Activity;
 use crate::power::PowerPress;
 use crate::server::{NAME_WAIT, http_port};
+use crate::turns::Turns;
 use crate::{Blocking, READ_TIMEOUT};
 
 /// Under `paths.data_dir`.
@@ -58,7 +59,7 @@ pub const SAVE_TIMEOUT: Duration = Duration::from_secs(5);
 /// A save still running after this is reported as an error: no alarm change is saved behind it.
 pub const SAVE_STUCK: Duration = Duration::from_secs(50);
 /// Snooze and Stop told to the server give up after this; the local stop never waits for it.
-const TELL_TIMEOUT: Duration = Duration::from_secs(3);
+pub(crate) const TELL_TIMEOUT: Duration = Duration::from_secs(3);
 /// Longest wait for the server to end its alarm before its music is stopped all the same. One
 /// second after that end, LMS puts back the volume from before the alarm only if nothing plays.
 const END_TIMEOUT: Duration = Duration::from_millis(500);
@@ -90,6 +91,8 @@ pub enum Told {
     SnoozeStopped,
     /// An alarm rings here without the server: what it plays is paused.
     Pause,
+    /// The volume of the player.
+    Volume(u8),
 }
 
 impl From<Answer> for Told {
@@ -132,6 +135,9 @@ pub struct ServerNews {
     pub(crate) inputs: mpsc::UnboundedReceiver<News>,
     pub(crate) kept: watch::Sender<Vec<String>>,
     pub(crate) copy: watch::Sender<CopyOwner>,
+    pub(crate) knob: watch::Sender<KnobOf>,
+    pub(crate) volume_sent: watch::Sender<Option<u8>>,
+    pub(crate) volume_owed: watch::Sender<Option<u8>>,
 }
 
 /// `from`: the server that says it, `None` for whichever is joined. What one said just before
@@ -184,12 +190,19 @@ pub struct TellAlarm {
     changes: Arc<Mutex<u64>>,
     kept: watch::Receiver<Vec<String>>,
     copy: watch::Receiver<CopyOwner>,
+    knob: watch::Receiver<KnobOf>,
+    volume_sent: watch::Receiver<Option<u8>>,
+    volume_owed: watch::Receiver<Option<u8>>,
+    pub(crate) turns: Arc<Turns>,
 }
 
 pub fn server_news() -> (TellAlarm, ServerNews) {
     let (tx, inputs) = mpsc::unbounded_channel();
     let (kept_tx, kept) = watch::channel(Vec::new());
     let (copy_tx, copy) = watch::channel(CopyOwner::default());
+    let (knob_tx, knob) = watch::channel(KnobOf::default());
+    let (sent_tx, volume_sent) = watch::channel(None);
+    let (owed_tx, volume_owed) = watch::channel(None);
     let tell = TellAlarm {
         resync: Arc::new(Notify::new()),
         inputs: tx,
@@ -198,12 +211,19 @@ pub fn server_news() -> (TellAlarm, ServerNews) {
         changes: Arc::default(),
         kept,
         copy,
+        knob,
+        volume_sent,
+        volume_owed,
+        turns: Arc::default(),
     };
     let news = ServerNews {
         tell: tell.clone(),
         inputs,
         kept: kept_tx,
         copy: copy_tx,
+        knob: knob_tx,
+        volume_sent: sent_tx,
+        volume_owed: owed_tx,
     };
     (tell, news)
 }
@@ -281,6 +301,31 @@ impl TellAlarm {
         self.tell(AlarmInput::PowerAsked);
     }
 
+    /// What the knob turns.
+    pub fn knob(&self) -> KnobOf {
+        *self.knob.borrow()
+    }
+
+    /// See [`Scheduler::volume_on_its_way`].
+    pub fn volume_on_its_way(&self) -> Option<u8> {
+        *self.volume_sent.borrow()
+    }
+
+    /// See [`Scheduler::volume_owed`].
+    pub fn volume_owed(&self) -> Option<u8> {
+        *self.volume_owed.borrow()
+    }
+
+    /// The knob set this volume for the music, counted from the one it was owed.
+    pub fn chosen(&self, volume: u8) {
+        self.tell(AlarmInput::Chosen(volume));
+    }
+
+    /// The knob set this volume for the alarm the server rings.
+    pub fn turned(&self, volume: u8) {
+        self.tell(AlarmInput::Turned(volume));
+    }
+
     fn changed(&self, input: AlarmInput) {
         let mut changes = self.changes();
         *changes += 1;
@@ -318,6 +363,9 @@ pub struct AlarmHandle {
     pub inputs: mpsc::Sender<AlarmInput>,
     /// The alarm ringing; `None` when none rings or one is snoozed.
     pub ringing: watch::Receiver<Option<Ringing>>,
+    /// What the knob turns.
+    pub knob: watch::Receiver<KnobOf>,
+    pub turns: Arc<Turns>,
     /// The end of the snooze; `None` when none waits.
     pub snoozed: watch::Receiver<Option<SnoozeEnd>>,
     /// The next ring, republished after every change; `None` when nothing is due.
@@ -359,6 +407,8 @@ pub fn spawn(
     let port = move || http_port(&target.borrow(), default_port);
     let (list_port, names_port) = (port.clone(), port.clone());
     let choices = link.news.tell.clone();
+    let knob = choices.knob.clone();
+    let turns = choices.turns.clone();
     tasks.spawn(sync(
         link.server.clone(),
         move |ip| {
@@ -418,6 +468,10 @@ pub fn spawn(
         default_volume,
         kept: link.news.kept,
         copy: link.news.copy,
+        knob: link.news.knob,
+        volume_sent: link.news.volume_sent,
+        volume_owed: link.news.volume_owed,
+        turns: turns.clone(),
         owner: owner_tx,
         tell: Arc::new(move |ip, told| Box::pin(tell_server(ip, port(), mac, told))),
         start_timeout: START_TIMEOUT,
@@ -441,6 +495,8 @@ pub fn spawn(
     AlarmHandle {
         inputs,
         ringing: rung,
+        knob,
+        turns,
         snoozed: snoozed_rx,
         upcoming: next,
         alarms: list,
@@ -966,6 +1022,10 @@ pub async fn tell_server(ip: Ipv4Addr, port: u16, mac: Mac, told: Told) -> Resul
             };
         }
         Told::Pause => pause_or_stop(&client).await,
+        Told::Volume(volume) => client
+            .perform(&LmsAction::SetVolume(volume))
+            .await
+            .map(|_| ()),
     };
     told.map_err(|e| e.to_string())
 }
@@ -1079,6 +1139,12 @@ pub struct Setup {
     pub default_volume: watch::Sender<Option<u8>>,
     /// See [`TellAlarm::keeps_id`].
     pub kept: watch::Sender<Vec<String>>,
+    pub knob: watch::Sender<KnobOf>,
+    /// See [`Scheduler::volume_on_its_way`].
+    pub volume_sent: watch::Sender<Option<u8>>,
+    /// See [`Scheduler::volume_owed`].
+    pub volume_owed: watch::Sender<Option<u8>>,
+    pub turns: Arc<Turns>,
     pub copy: watch::Sender<CopyOwner>,
     pub owner: watch::Sender<AlarmsOwner>,
     pub tell: Teller,
@@ -1112,8 +1178,14 @@ pub struct Alarm {
     default_volume: watch::Sender<Option<u8>>,
     kept: watch::Sender<Vec<String>>,
     copy: watch::Sender<CopyOwner>,
+    knob: watch::Sender<KnobOf>,
+    volume_sent: watch::Sender<Option<u8>>,
+    volume_owed: watch::Sender<Option<u8>>,
+    turns: Arc<Turns>,
     owner: watch::Sender<AlarmsOwner>,
     tell: Teller,
+    /// Apart from `telling`: a volume neither replaces an answer nor waits for one.
+    telling_volume: Option<JoinHandle<()>>,
     /// The last order to the server, which holds those it waits for. A slow one must not reach
     /// what was started after it.
     telling: Option<Telling>,
@@ -1185,6 +1257,11 @@ impl Alarm {
             default_volume: setup.default_volume,
             kept: setup.kept,
             copy: setup.copy,
+            knob: setup.knob,
+            volume_sent: setup.volume_sent,
+            volume_owed: setup.volume_owed,
+            turns: setup.turns,
+            telling_volume: None,
             owner: setup.owner,
             tell: setup.tell,
             telling: None,
@@ -1205,6 +1282,7 @@ impl Alarm {
         beats: Arc<AtomicU64>,
         clock: impl Fn() -> SystemTime,
     ) {
+        let turns = self.turns.clone();
         self.feed(AlarmInput::Boot, clock()).await;
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1263,6 +1341,8 @@ impl Alarm {
                     }
                     self.feed(AlarmInput::Tick, now).await;
                 }
+                // Before Stop, which may have been pressed just after.
+                points = turns.next() => self.feed(AlarmInput::Turn(points), clock()).await,
                 Some(input) = inputs.recv() => self.feed(input, clock()).await,
                 Some(News { from, input }) = news.recv() => {
                     if from.is_none() || from == self.last_server {
@@ -1391,7 +1471,7 @@ impl Alarm {
     fn tell_server(&mut self, told: Told, untold: Option<Untold>) {
         let before = match told {
             Told::Snoozed | Told::SnoozeStopped => self.telling.take(),
-            Told::Stopped | Told::Pause => None,
+            Told::Stopped | Told::Pause | Told::Volume(_) => None,
         };
         self.drop_telling();
         let Some(ip) = self.server else {
@@ -1432,6 +1512,27 @@ impl Alarm {
         });
     }
 
+    fn tell_volume(&mut self, volume: u8) {
+        self.drop_volume();
+        let Some(ip) = self.server else {
+            return;
+        };
+        let teller = self.tell.clone();
+        self.telling_volume = Some(tokio::spawn(async move {
+            match tokio::time::timeout(TELL_TIMEOUT, teller(ip, Told::Volume(volume))).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!("alarm: volume {volume} not set: {e}"),
+                Err(_) => tracing::warn!("alarm: volume {volume} not set within {TELL_TIMEOUT:?}"),
+            }
+        }));
+    }
+
+    fn drop_volume(&mut self) {
+        if let Some(order) = self.telling_volume.take() {
+            order.abort();
+        }
+    }
+
     /// What was meant for the server left must not reach another one: it is owed to the first
     /// again. The local sound is ours: its commands stay.
     fn leave_last_server(&mut self) {
@@ -1441,6 +1542,7 @@ impl Alarm {
             self.scheduler.owe(untold);
         }
         self.drop_telling();
+        self.drop_volume();
         self.unsent_stream = None;
     }
 
@@ -1479,6 +1581,16 @@ impl Alarm {
             self.publish_snooze();
             self.publish_ring();
         }
+        // Before the owner: who reads that the knob is back to the music finds its volume.
+        let owed = self.scheduler.volume_owed();
+        self.volume_owed
+            .send_if_modified(|current| std::mem::replace(current, owed) != owed);
+        let knob = self.scheduler.knob();
+        self.knob
+            .send_if_modified(|current| std::mem::replace(current, knob) != knob);
+        let sent = self.scheduler.volume_on_its_way();
+        self.volume_sent
+            .send_if_modified(|current| std::mem::replace(current, sent) != sent);
         let kept = self.scheduler.kept_ids(now);
         self.kept.send_if_modified(|current| {
             let changed = *current != kept;
@@ -1508,6 +1620,11 @@ impl Alarm {
                     gain: alarm_gain(volume),
                     ..self.sound.clone()
                 }));
+            }
+            AlarmAction::LocalVolume { volume } => self.send_local_volume(alarm_gain(volume)),
+            AlarmAction::ServerVolume { volume } => {
+                tracing::info!(volume, "alarm: volume set on the server");
+                self.tell_volume(volume);
             }
             AlarmAction::StopLocal => self.send(PlayerCommand::StopLocal),
             // The engine too: without the server, or before it answers, what is buffered would
@@ -1543,6 +1660,16 @@ impl Alarm {
         None
     }
 
+    /// The only place kept for the local sound holds its start or its stop, which count more
+    /// than a volume: a start not sent yet takes the new one.
+    fn send_local_volume(&mut self, gain: Gain) {
+        match &mut self.unsent_local {
+            Some(PlayerCommand::PlayLocal(sound)) => sound.gain = gain,
+            Some(PlayerCommand::StopLocal) => {}
+            _ => self.send(PlayerCommand::LocalVolume(gain)),
+        }
+    }
+
     fn send(&mut self, cmd: PlayerCommand) {
         // The local sound covers the stream, whose own command must come first.
         if self.unsent_stream.is_some() && matches!(cmd, PlayerCommand::StopLocal) {
@@ -1550,7 +1677,9 @@ impl Alarm {
             return;
         }
         let unsent = match cmd {
-            PlayerCommand::PlayLocal(_) | PlayerCommand::StopLocal => &mut self.unsent_local,
+            PlayerCommand::PlayLocal(_)
+            | PlayerCommand::LocalVolume(_)
+            | PlayerCommand::StopLocal => &mut self.unsent_local,
             _ => &mut self.unsent_stream,
         };
         match self.engine.try_send(EngineCommand::Player(cmd)) {

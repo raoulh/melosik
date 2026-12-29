@@ -78,6 +78,8 @@ pub struct Audio {
     pub close_idle_s: Option<u32>,
     pub resample: Resample,
     pub file_stamps: Option<PathBuf>,
+    pub output_delay_ms: u32,
+    pub status_port: Option<PathBuf>,
 }
 
 impl Default for Audio {
@@ -94,6 +96,8 @@ impl Default for Audio {
             close_idle_s: None,
             resample: Resample::Auto,
             file_stamps: None,
+            output_delay_ms: 0,
+            status_port: None,
         }
     }
 }
@@ -406,6 +410,7 @@ pub(crate) struct RawInput {
     pub line_a: Option<LineSpec>,
     pub line_b: Option<LineSpec>,
     pub steps_per_notch: Option<u32>,
+    pub reversed: Option<bool>,
     pub key: Option<String>,
     pub keys: Option<Vec<String>>,
 }
@@ -434,6 +439,7 @@ pub(crate) struct RawPaths {
     #[serde(default = "default_cover_cache_mb")]
     pub cover_cache_mb: u32,
     pub data_unavailable: Option<PathBuf>,
+    pub data_repaired: Option<PathBuf>,
 }
 
 impl Default for RawPaths {
@@ -443,6 +449,7 @@ impl Default for RawPaths {
             cache_dir: None,
             cover_cache_mb: default_cover_cache_mb(),
             data_unavailable: None,
+            data_repaired: None,
         }
     }
 }

@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use melosik_core::{
     About, AlarmsOwner, AmbientView, BUILT_IN_SOUND, BatteryLevel, BatteryView, ConnectionState,
-    IdleDelay, ItemMenu, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, MenuOf,
-    NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, QueueSpot, Ringing, SettingChange,
-    SettingsView, SnoozeEnd, Tickets, Track, UiCommand, UiUpdate,
+    DateFormat, IdleDelay, ItemMenu, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest,
+    MenuOf, NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, QueueSpot, Ringing,
+    SettingChange, SettingsView, SnoozeEnd, Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -19,11 +19,12 @@ use crate::waveform::Bars;
 use crate::{
     AlarmRow, AlarmsData, ClockData, DayPill, EditorData, IdleData, LanguageData, MenuClock,
     MenuData, MenuNow, NightData, NightThemeData, NightTint, NowData, NowState, OffData, PlayCard,
-    PlayData, RingingData, SettingsData, TimeData, TrackData,
+    PlayData, RingingData, SettingsData, TimeData, TrackData, WrittenTime, written,
 };
 
 mod about;
 mod battery;
+mod clock;
 mod delete;
 mod light;
 mod network;
@@ -33,6 +34,7 @@ mod playlist;
 mod preview;
 mod search;
 mod server;
+mod track_error;
 mod transition;
 mod typing;
 mod volume;
@@ -70,6 +72,7 @@ pub struct WallClock {
     pub day: u8,
     /// 1 is January.
     pub month: u8,
+    pub year: i16,
     pub hour: u8,
     pub minute: u8,
 }
@@ -153,6 +156,11 @@ pub struct Model {
     battery: Option<BatteryView>,
     /// The low banner was closed on a page, for as long as the battery stays low.
     battery_closed: bool,
+    clock_pages: clock::ClockPages,
+    /// The last track LMS could not play.
+    failed: Option<track_error::Failed>,
+    /// Told and not closed since.
+    output_missing: bool,
 }
 
 fn theme_label(theme: NightTheme) -> Label {
@@ -231,6 +239,9 @@ impl Model {
             about: None,
             battery: None,
             battery_closed: false,
+            clock_pages: clock::ClockPages::default(),
+            failed: None,
+            output_missing: false,
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -250,9 +261,26 @@ impl Model {
         self.lang
     }
 
+    pub(crate) fn settings(&self) -> &SettingsView {
+        &self.settings
+    }
+
     /// Whether the ring screen covers everything else.
     pub fn ringing(&self) -> bool {
         self.ringing.is_some()
+    }
+
+    /// Every time of the device goes through here, so that no page writes it another way.
+    fn written(&self, hour: u8, minute: u8) -> WrittenTime {
+        written::clock_time(self.settings.time_format, hour, minute)
+    }
+
+    fn date(&self, wall: &WallClock) -> String {
+        written::date(self.date_format(), self.lang, wall)
+    }
+
+    fn date_format(&self) -> DateFormat {
+        written::date_format(self.settings.date_format, self.lang)
     }
 
     /// The ring screen at `wall`. The resume time is the wall time plus the snooze length: a
@@ -262,10 +290,10 @@ impl Model {
         const DAY: u32 = 24 * 60;
         let minutes =
             (u32::from(wall.hour) * 60 + u32::from(wall.minute) + self.snooze_min % DAY) % DAY;
-        let resume = text::clock_time((minutes / 60) as u8, (minutes % 60) as u8);
+        let resume = self.written((minutes / 60) as u8, (minutes % 60) as u8);
         RingingData {
             header: self.ringing_header().into(),
-            time: text::clock_time(wall.hour, wall.minute).into(),
+            time: self.written(wall.hour, wall.minute),
             snooze: lang.label(Label::Snooze).into(),
             snooze_detail: lang.snooze_detail(self.snooze_min, &resume).into(),
             stop: lang.label(Label::Stop).into(),
@@ -277,10 +305,7 @@ impl Model {
     /// nothing to act on. The screen keeps showing what LMS reports until it moves.
     pub fn transport(&mut self, key: TransportKey) -> Option<UiCommand> {
         let action = match key {
-            TransportKey::Toggle => match self.now.as_ref().map(|n| n.mode) {
-                Some(PlayMode::Play) => LmsAction::Pause,
-                _ => LmsAction::Play,
-            },
+            TransportKey::Toggle => LmsAction::toggle(self.now.as_ref().map(|n| n.mode)),
             TransportKey::Previous => LmsAction::Previous,
             TransportKey::Next => LmsAction::Next,
             TransportKey::Seek(fraction) => {
@@ -657,9 +682,10 @@ impl Model {
                 }
             }
             UiUpdate::NowPlaying(now) => {
-                let played = self.bars_played(at);
+                let played = self.played(at);
                 let old = self.now.as_ref().and_then(|n| n.track.as_ref());
                 self.transition.change(old, played, now.track.as_ref(), at);
+                self.track_failure_follows(now, at);
                 self.now = Some(now.clone());
                 self.now_at = at;
             }
@@ -743,10 +769,13 @@ impl Model {
             UiUpdate::ServerChanged => {
                 self.waveform = None;
                 self.transport_failure = None;
+                self.track_error_forget();
                 self.alarms_forget_server();
                 // The name was taken on the server left, not on the next one.
                 self.playlist_cancel();
             }
+            UiUpdate::TrackError { title } => self.track_failed(title.as_deref(), at),
+            UiUpdate::OutputMissing(missing) => self.output_missing = *missing,
             UiUpdate::AlarmsOf(owner) => self.alarms_owned(owner),
             // The knob belongs to one page at a time.
             UiUpdate::Knob(turns) if self.keyboard_knob() => {
@@ -763,6 +792,8 @@ impl Model {
                 };
             }
             UiUpdate::Battery(view) => return self.battery_apply(*view),
+            UiUpdate::Clock(settings) => self.clock_apply(settings.clone()),
+            UiUpdate::Zones(zones) => self.zones_apply(zones.clone()),
             _ => return false,
         }
         true
@@ -806,13 +837,13 @@ impl Model {
 
     /// The end of the snooze and the minutes left. No minutes when they pass the length of a
     /// snooze: the clock was put back, or the end is behind and the alarm has not said so yet.
-    fn snooze_left(&self, wall: &WallClock) -> Option<(String, Option<u32>)> {
+    fn snooze_left(&self, wall: &WallClock) -> Option<(WrittenTime, Option<u32>)> {
         const DAY: u32 = 24 * 60;
         let end = self.snoozed?;
         let minutes = |hour: u8, minute: u8| u32::from(hour) * 60 + u32::from(minute);
         let left = (minutes(end.hour, end.minute) + DAY - minutes(wall.hour, wall.minute)) % DAY;
         Some((
-            text::clock_time(end.hour, end.minute),
+            self.written(end.hour, end.minute),
             (left <= self.snooze_min + 1).then_some(left.max(1)),
         ))
     }
@@ -820,8 +851,9 @@ impl Model {
     pub fn clock_view(&self, wall: &WallClock, at: Duration) -> ClockData {
         let lang = self.lang;
         let mut data = ClockData {
-            time: text::clock_time(wall.hour, wall.minute).into(),
-            date: lang.date(wall.weekday, wall.day, wall.month).into(),
+            time: self.written(wall.hour, wall.minute),
+            date: self.date(wall).into(),
+            player: self.settings.player_name.as_str().into(),
             alarm_key: lang.label(Label::NextAlarm).into(),
             no_alarm: lang.label(Label::NoAlarm).into(),
             play_key: lang.label(Label::Playing).into(),
@@ -829,13 +861,15 @@ impl Model {
         };
         if let Some(next) = &self.next_alarm {
             data.has_alarm = true;
-            data.alarm_time = text::clock_time(next.hour, next.minute).into();
+            data.alarm_time = self.written(next.hour, next.minute);
             let source = if next.built_in {
                 lang.label(Label::NextBuiltIn)
             } else {
                 &next.source
             };
             data.alarm_label = lang.alarm_label(next.day, source).into();
+            data.alarm_day = lang.alarm_label(next.day, "").into();
+            data.alarm_source = source.into();
         }
         if let Some((time, left)) = self.snooze_left(wall) {
             data.snoozed = true;
@@ -860,12 +894,9 @@ impl Model {
             data.enter = lang.label(Label::EnterServer).into();
             data.enter_sub = lang.label(Label::EnterServerWhere).into();
             if let Some(next) = self.next_alarm.as_ref().filter(|_| !data.snoozed) {
-                let time = text::clock_time(next.hour, next.minute);
-                data.alarm_line = Lang::alarm_line(
-                    lang.label(Label::NextAlarm),
-                    &lang.alarm_when(next.day, &time),
-                )
-                .into();
+                let time = self.written(next.hour, next.minute);
+                let label = lang.label(Label::NextAlarm);
+                data.alarm_line = format!("{label} · {}", lang.alarm_when(next.day, &time)).into();
             }
         }
         if !self.network_up {
@@ -892,25 +923,29 @@ impl Model {
     /// The card of the track on the clock.
     pub fn play_view(&self, at: Duration) -> PlayData {
         let lang = self.lang;
-        let (card, label) = if let Some(cause) = self.cut_off(at) {
+        let mut artist = String::new();
+        let (card, title) = if let Some(cause) = self.cut_off(at) {
             (PlayCard::Warn, lang.label(cause).to_owned())
         } else if let Some(track) = self.track() {
             let track = self.transition.texts(track, at);
-            let label = if track.artist.is_empty() {
-                track.title.clone()
-            } else {
-                format!("{} · {}", track.title, track.artist)
-            };
-            (PlayCard::Track, label)
+            artist.clone_from(&track.artist);
+            (PlayCard::Track, track.title.clone())
         } else {
             (
                 PlayCard::Nothing,
                 lang.label(Label::NothingPlaying).to_owned(),
             )
         };
+        let text = if artist.is_empty() {
+            title.clone()
+        } else {
+            format!("{title} · {artist}")
+        };
         PlayData {
             card,
-            text: label.into(),
+            text: text.into(),
+            title: title.into(),
+            artist: artist.into(),
         }
     }
 
@@ -1076,7 +1111,7 @@ impl Model {
     pub fn menu_alarms_sub(&self) -> String {
         match &self.next_alarm {
             Some(next) => {
-                let time = text::clock_time(next.hour, next.minute);
+                let time = self.written(next.hour, next.minute);
                 self.lang.alarm_when(next.day, &time)
             }
             None => self.lang.label(Label::NoAlarm).to_owned(),
@@ -1085,8 +1120,8 @@ impl Model {
 
     pub fn menu_clock_view(&self, wall: &WallClock) -> MenuClock {
         MenuClock {
-            time: text::clock_time(wall.hour, wall.minute).into(),
-            date: self.lang.date(wall.weekday, wall.day, wall.month).into(),
+            time: self.written(wall.hour, wall.minute),
+            date: self.date(wall).into(),
         }
     }
 
@@ -1166,6 +1201,8 @@ impl Model {
             language_sub: lang.name().into(),
             about: lang.label(Label::About).into(),
             about_sub: lang.label(Label::AboutHint).into(),
+            clock: lang.label(Label::DateAndTime).into(),
+            clock_sub: self.clock_summary().into(),
             ..Default::default()
         };
         if let Some(levels) = self.light_row() {
@@ -1196,6 +1233,15 @@ impl Model {
                     NotKept::NewerVersion => Label::SavedByNewer,
                 })
                 .into();
+        } else if self.settings.repaired {
+            data.banner = true;
+            data.banner_title = lang.label(Label::StorageRepaired).into();
+            data.banner_sub = lang.label(Label::SettingsMissing).into();
+        }
+        if let Some((title, sub)) = self.default_banner(at) {
+            data.banner = true;
+            data.banner_title = title.into();
+            data.banner_sub = sub.into();
         }
         data
     }
@@ -1243,6 +1289,11 @@ impl Model {
         matches!(self.ambient, AmbientView::OffDay | AmbientView::OffNight)
     }
 
+    /// LMS tells that the player is on.
+    pub(crate) fn powered(&self) -> bool {
+        self.now.as_ref().and_then(|now| now.power) == Some(true)
+    }
+
     /// The Clock of the night or of the player turned off covers the pages.
     pub fn covered(&self) -> bool {
         self.asleep() || self.off()
@@ -1257,11 +1308,11 @@ impl Model {
         let next = self.next_alarm.as_ref();
         let snooze = self.snooze_left(wall);
         NightData {
-            time: text::clock_time(wall.hour, wall.minute).into(),
-            date: self.lang.date(wall.weekday, wall.day, wall.month).into(),
+            time: self.written(wall.hour, wall.minute),
+            date: self.date(wall).into(),
             has_alarm: next.is_some(),
             alarm_time: next
-                .map(|n| text::clock_time(n.hour, n.minute))
+                .map(|n| self.written(n.hour, n.minute).to_string())
                 .unwrap_or_default()
                 .into(),
             tint: self.settings.night_theme.into(),
@@ -1280,13 +1331,13 @@ impl Model {
         OffData {
             night: self.asleep(),
             tint: self.settings.night_theme.into(),
-            time: text::clock_time(wall.hour, wall.minute).into(),
-            date: self.lang.date(wall.weekday, wall.day, wall.month).into(),
+            time: self.written(wall.hour, wall.minute),
+            date: self.date(wall).into(),
             alarm: self
                 .next_alarm
                 .as_ref()
                 .map(|next| {
-                    let time = text::clock_time(next.hour, next.minute);
+                    let time = self.written(next.hour, next.minute);
                     self.lang.alarm_when(next.day, &time)
                 })
                 .unwrap_or_default()
@@ -1306,7 +1357,7 @@ impl Model {
             white: lang.label(theme_label(NightTheme::White)).into(),
             red: lang.label(theme_label(NightTheme::Red)).into(),
             selected: self.settings.night_theme.into(),
-            sample: text::clock_time(6, 45).into(),
+            sample: self.written(6, 45),
             note: lang.label(Label::NightPreview).into(),
         }
     }
@@ -1338,7 +1389,7 @@ impl Model {
     fn row(&self, alarm: &LmsAlarm) -> AlarmRow {
         let minutes = alarm.spec.time.as_secs() / 60 % (24 * 60);
         AlarmRow {
-            time: text::clock_time((minutes / 60) as u8, (minutes % 60) as u8).into(),
+            time: self.written((minutes / 60) as u8, (minutes % 60) as u8),
             label: self
                 .lang
                 .alarm_row_label(
@@ -1462,8 +1513,7 @@ impl Model {
                 && !editor.saving
                 && editor.action(default).is_some(),
             editable: !editor.saving,
-            hour: format!("{:02}", editor.hour()).into(),
-            minute: format!("{:02}", editor.minute()).into(),
+            time: self.written(editor.hour(), editor.minute()),
             days_label: lang.label(Label::Days).into(),
             days: ModelRc::new(VecModel::from(days)),
             source: lang.label(Label::Source).into(),
@@ -1486,7 +1536,7 @@ impl Model {
 mod tests {
     use super::*;
     use crate::transition::WaveView;
-    use crate::waveform;
+    use crate::waveform::Span;
     use melosik_core::{AlarmDay, Language, LmsReply, RingSound, Ticket, Waveform, WaveformKey};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
@@ -1503,6 +1553,7 @@ mod tests {
             weekday: 0,
             day: 30,
             month: 11,
+            year: 2026,
             hour: 6,
             minute: 42,
         }
@@ -1539,7 +1590,7 @@ mod tests {
         assert!(m.ringing());
         let ring = m.ringing_view(&wall());
         assert_eq!(ring.header, "Alarm");
-        assert_eq!(ring.time, "06:42");
+        assert_eq!(ring.time.to_string(), "06:42");
         assert_eq!(ring.snooze, "Snooze");
         assert_eq!(ring.snooze_detail, "9 min · resumes at 06:51");
         assert_eq!(ring.stop, "Stop");
@@ -1616,11 +1667,11 @@ mod tests {
             heights,
             played,
             ..
-        } = m.wave_view(at)
+        } = m.wave_view(Span::of(496.0 / 9.0), at)
         else {
             return None;
         };
-        assert_eq!(heights.row_count(), waveform::BARS);
+        assert_eq!(heights.row_count(), 55);
         Some((heights.row_data(0)?, played))
     }
 
@@ -1729,7 +1780,7 @@ mod tests {
         m.apply(&UiUpdate::Snoozed(None), S(0));
         let clock = m.clock_view(&wall(), S(0));
         assert!(!clock.snoozed);
-        assert_eq!(clock.alarm_time, "06:45");
+        assert_eq!(clock.alarm_time.to_string(), "06:45");
     }
 
     #[test]
@@ -1765,7 +1816,8 @@ mod tests {
     fn the_night_clock_has_the_time_the_date_and_the_next_alarm() {
         let mut m = Model::new(Lang::En, "lms");
         let night = m.night_view(&wall());
-        assert_eq!((night.time.as_str(), night.has_alarm), ("06:42", false));
+        assert_eq!(night.time.to_string(), "06:42");
+        assert!(!night.has_alarm);
         assert_eq!(
             (night.date.as_str(), night.alarm_time.as_str()),
             ("Monday, November 30", "")
@@ -1848,8 +1900,8 @@ mod tests {
         m.apply(&UiUpdate::Ambient(AmbientView::OffDay), S(1));
         let d = m.off_view(&wall());
         assert!(!d.night);
-        assert_eq!((d.time.as_str(), d.alarm.as_str()), ("06:42", ""));
-        assert_eq!(d.date, Lang::En.date(0, 30, 11));
+        assert_eq!((&*d.time.to_string(), &*d.alarm), ("06:42", ""));
+        assert_eq!(d.date, "Monday, November 30");
 
         for (day, en, fr) in [
             (AlarmDay::Today, "Today 07:00", "Aujourd\u{2019}hui 07:00"),
@@ -1875,7 +1927,7 @@ mod tests {
                 assert_eq!(m.off_view(&wall()).alarm, line);
             }
         }
-        assert_eq!(m.off_view(&wall()).date, Lang::Fr.date(0, 30, 11));
+        assert_eq!(m.off_view(&wall()).date, "Lundi 30 novembre");
         m.apply(&UiUpdate::NextAlarm(None), S(1));
         assert_eq!(m.off_view(&wall()).alarm, "");
 
@@ -2015,6 +2067,38 @@ mod tests {
     }
 
     #[test]
+    fn a_repaired_storage_is_told_unless_changes_are_not_kept() {
+        let mut m = Model::new(Lang::En, "lms");
+        let mut banner = |language, not_kept| {
+            m.apply(
+                &settings(SettingsView {
+                    language,
+                    not_kept,
+                    repaired: true,
+                    ..Default::default()
+                }),
+                S(0),
+            );
+            let view = m.settings_view(Duration::ZERO);
+            assert!(view.banner);
+            (view.banner_title.to_string(), view.banner_sub.to_string())
+        };
+        let pair = |title: &str, sub: &str| (title.to_owned(), sub.to_owned());
+        assert_eq!(
+            banner(Language::English, None),
+            pair("Storage repaired", "Some settings may be missing")
+        );
+        assert_eq!(
+            banner(Language::French, None),
+            pair("Stockage réparé", "Des réglages peuvent manquer")
+        );
+        assert_eq!(
+            banner(Language::English, Some(NotKept::Storage)),
+            pair("Settings won't be kept", "Storage unavailable")
+        );
+    }
+
+    #[test]
     fn the_server_row_says_when_the_server_does_not_answer() {
         let mut m = Model::new(Lang::En, "lms");
         m.apply(
@@ -2126,7 +2210,7 @@ mod tests {
     fn clock_face_and_alarm_card() {
         let mut m = Model::new(Lang::En, "lms");
         let c = m.clock_view(&wall(), S(0));
-        assert_eq!(c.time, "06:42");
+        assert_eq!(c.time.to_string(), "06:42");
         assert_eq!(c.date, "Monday, November 30");
         assert_eq!(c.alarm_key, "Next alarm");
         assert_eq!(c.no_alarm, "No alarm");
@@ -2147,7 +2231,7 @@ mod tests {
         assert!(m.apply(&UiUpdate::NextAlarm(Some(next)), S(0)));
         let c = m.clock_view(&wall(), S(0));
         assert!(c.has_alarm);
-        assert_eq!(c.alarm_time, "07:05");
+        assert_eq!(c.alarm_time.to_string(), "07:05");
         assert_eq!(c.alarm_label, "Tomorrow · Radio Nova");
         m.apply(&UiUpdate::NextAlarm(None), S(0));
         assert!(!m.clock_view(&wall(), S(0)).has_alarm);
@@ -2464,7 +2548,7 @@ mod tests {
         m.apply(&queued(3, Some(track("Massive Attack", None))), S(0));
         assert_eq!(m.menu_queue_sub(S(0)), "3 titres");
         let clock = m.menu_clock_view(&wall());
-        assert_eq!(clock.time, "06:42");
+        assert_eq!(clock.time.to_string(), "06:42");
         assert_eq!(clock.date, m.clock_view(&wall(), S(0)).date);
     }
 
@@ -3549,13 +3633,8 @@ mod tests {
         let v = m.editor_view(S(0));
         assert!(v.open && v.ok_enabled && !v.banner);
         assert_eq!(
-            (
-                v.title.as_str(),
-                v.ok.as_str(),
-                v.hour.as_str(),
-                v.minute.as_str()
-            ),
-            ("Alarm", "OK", "06", "30")
+            (v.title.as_str(), v.ok.as_str(), &*v.time.to_string()),
+            ("Alarm", "OK", "06:30")
         );
         assert_eq!(
             (v.days_label.as_str(), v.volume.as_str()),
@@ -3571,11 +3650,7 @@ mod tests {
         m.editor_day(5);
         m.editor_day(9);
         let v = m.editor_view(S(0));
-        assert_eq!(
-            (v.hour.as_str(), v.minute.as_str()),
-            ("07", "59"),
-            "no carry"
-        );
+        assert_eq!(v.time.to_string(), "07:59", "no carry");
         let (seq, id, spec) = update(m.editor_ok());
         assert_eq!((seq, id.as_str()), (1, "b"));
         let mut expected = alarms()[2].spec.clone();
@@ -3599,7 +3674,7 @@ mod tests {
         m.editor_day(5);
         let v = m.editor_view(S(0));
         assert!(!v.editable, "keys and days dimmed");
-        assert_eq!((v.hour.as_str(), v.minute.as_str()), ("06", "30"));
+        assert_eq!(v.time.to_string(), "06:30");
         let on: Vec<bool> = days_shown(&m).into_iter().map(|(_, on)| on).collect();
         assert_eq!(on, [true, true, true, true, true, false, false]);
         m.apply(&alarm_answer(seq, Err(LmsFailure::Expired)), S(0));
@@ -3643,7 +3718,7 @@ mod tests {
         let mut m = connected(Lang::Fr);
         m.editor_new();
         let v = m.editor_view(S(0));
-        assert_eq!((v.hour.as_str(), v.minute.as_str()), ("07", "00"));
+        assert_eq!(v.time.to_string(), "07:00");
         assert_eq!(
             (v.title.as_str(), v.days_label.as_str()),
             ("Réveil", "Jours")

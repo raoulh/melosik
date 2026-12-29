@@ -26,6 +26,7 @@ const WALL: WallClock = WallClock {
     weekday: 0,
     day: 30,
     month: 11,
+    year: 2026,
     hour: 6,
     minute: 42,
 };
@@ -1032,13 +1033,19 @@ fn the_bars_rise_from_the_plain_bar_when_their_levels_come() {
     assert!(rig.next(now).is_none());
 }
 
+/// The played bars of the square page.
+fn bars_at(elapsed: Duration) -> i32 {
+    let total = LENGTH;
+    Played { elapsed, total }.bars(Span::of(496.0 / 9.0))
+}
+
 #[test]
 fn the_played_part_and_a_seek_are_right_while_the_bars_rise() {
     let mut rig = Rig::new();
     let at = START + LENGTH / 2;
     rig.model.apply(&levels("one"), at);
     rig.step(None, at);
-    let half = crate::waveform::played(LENGTH / 2, LENGTH);
+    let half = bars_at(LENGTH / 2);
     assert_eq!(rig.ui.get_wave_played(), half);
     let sought = Rc::new(RefCell::new(Vec::new()));
     let sink = sought.clone();
@@ -1064,7 +1071,7 @@ fn the_played_part_and_a_seek_are_right_while_the_bars_rise() {
     };
     rig.model.apply(&UiUpdate::NowPlaying(now), at + MS(390));
     rig.step(None, at + MS(390));
-    let quarter = crate::waveform::played(LENGTH / 4, LENGTH);
+    let quarter = bars_at(LENGTH / 4);
     assert_eq!(rig.ui.get_wave_played(), quarter);
 }
 
@@ -1107,7 +1114,7 @@ fn bars_that_wait_for_a_cover_keep_their_played_part() {
     let at = START + LENGTH / 2;
     rig.model.apply(&levels("one"), at);
     rig.step(None, at);
-    let half = crate::waveform::played(LENGTH / 2, LENGTH);
+    let half = bars_at(LENGTH / 2);
     // The second skip leaves the bars of the first track too.
     for (name, after) in [("two", 1000), ("three", 1500)] {
         rig.play(&song(name, Some(name)), at + MS(after));
@@ -1116,7 +1123,7 @@ fn bars_that_wait_for_a_cover_keep_their_played_part() {
         assert_eq!(rig.ui.get_wave_played(), half, "{name}");
     }
     rig.step(Some(Some(pixels("three", 55))), at + MS(1600));
-    let start = crate::waveform::played(MS(100), LENGTH);
+    let start = bars_at(MS(100));
     assert!(start < half);
     assert_eq!(rig.ui.get_wave_played(), start);
 }

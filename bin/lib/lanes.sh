@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# How a full verification shares the machine between steps that run side by side, sourced after
-# common.sh and tests.sh. Contract: bin/README.md.
+# How a full verification shares the machine between steps that run side by side, and with a
+# bin/test beside it. Sourced after common.sh and tests.sh. Contract: bin/README.md.
 
 # Under this many hardware threads the steps run one after the other, without any limit.
 SQ_PARALLEL_MIN=16
@@ -45,6 +45,19 @@ sq_split_cpus() {
         from=$((quarter * 2))
     fi
     SQ_CPUS_STEPS="${cpus[*]:from}"
+}
+
+# Whether a full verification with its bench apart runs now. Each one locks its own folder: the
+# folder stays after a kill -9, the lock does not.
+sq_bench_reserved() {
+    local folder
+    for folder in "$SCRATCH"/verify/melosik-*.lock; do
+        [ -d "$folder" ] || continue
+        # Shared, so that two bin/test asking at once do not take each other for a verification.
+        flock -n -s -E 75 "$folder" true
+        [ $? -ne 75 ] || return 0
+    done
+    return 1
 }
 
 sq_count_cpus() { tr ',' '\n' <<<"$1" | grep -c .; }

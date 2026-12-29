@@ -10,7 +10,7 @@ pub mod transport;
 pub mod waveforms;
 pub mod wifi;
 
-pub use cometd::{LmsState, run_cometd};
+pub use cometd::{LmsState, TrackError, run_cometd};
 pub use cover::{CoverCache, CoverError, MAX_ENCODED};
 pub use discovery::{discover, discover_all};
 pub use download::{Chunks, Download};

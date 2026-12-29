@@ -7,12 +7,13 @@
 ROOT=${MELOSIK_ROOT:-}
 UDHCPC=/sbin/udhcpc
 PID=$ROOT/run/udhcpc.$1.pid
-# Name of the network the client was started on, as wpa_cli escapes it: always one line.
+# Name of the network the client asks on, as wpa_cli escapes it: always one line.
 JOINED=$ROOT/run/udhcpc.$1.network
 # Uptime of the last start or renewal asked, in seconds.
 RENEWED=$ROOT/run/udhcpc.$1.renewed
 
 signal() { start-stop-daemon -K -q -p "$PID" -x $UDHCPC "$@"; }
+addressed() { ip -4 addr show dev "$1" | grep -q 'inet '; }
 start() {
 	# udhcpc would inherit the lock and hold it all its life.
 	start-stop-daemon -S -q -b -m -p "$PID" -x $UDHCPC -- -f -S -i "$1" 9>&- || return
@@ -42,7 +43,15 @@ stop() {
 	done
 }
 
-case "$2" in start | CONNECTED) ;; *) exit 0 ;; esac
+case "$2" in
+	start | CONNECTED) ;;
+	# For wifi-supervise: a link lost and back between two of its looks would not show.
+	DISCONNECTED)
+		: >"$ROOT/run/wifi-left.$1"
+		exit 0
+		;;
+	*) exit 0 ;;
+esac
 exec 9>"$ROOT/run/udhcpc.$1.lock"
 flock 9 || exit 1
 
@@ -56,6 +65,11 @@ case "$2" in
 		# when S41wifi kills it.
 		name=$(exec 9>&-; wpa_cli -i "$1" status | sed -n 's/^ssid=//p')
 		before=$(cat "$JOINED" 2>/dev/null)
+		# The board often joins its network before wpa_cli listens. An address obtained since
+		# is renewed too: should it come from another network, the server refuses it or stays
+		# silent, and udhcpc asks for a new one. Without an address udhcpc ignores the signal,
+		# and may be in a pause of 20 s: a start asks at once.
+		[ -n "$before" ] || ! addressed "$1" || before=$name
 		# Back on the same network: the address is kept if the server agrees, so that the
 		# connections of the app go on.
 		if [ -n "$name" ] && [ "$name" = "$before" ]; then
@@ -68,6 +82,7 @@ case "$2" in
 				exit 0
 			fi
 			if signal -s USR1; then
+				printf '%s\n' "$name" >"$JOINED"
 				echo "$now" >"$RENEWED"
 				exit 0
 			fi

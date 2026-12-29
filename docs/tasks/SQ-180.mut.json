@@ -1,0 +1,46 @@
+{
+  "task": "SQ-180",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "alarm-editor-held-key-rings",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "        root.editor-release();\n        root.end-slide();\n",
+      "new": "        root.end-slide();\n",
+      "why": "A key held when an alarm rings would go on changing the time under the ringing screen.",
+      "expect": [
+        "a_key_held_when_an_alarm_rings_stops_there"
+      ]
+    },
+    {
+      "id": "grid-top-item-shifted",
+      "file": "src/app/crates/melosik-ui/ui/browse.slint",
+      "old": ": line * root.per-line,",
+      "new": ": line * root.per-line + 2,",
+      "why": "Another item of the top line than the first brings the square a line too low.",
+      "expect": [
+        "a_wide_grid_scrolled_gives_its_top_line_to_the_square"
+      ]
+    },
+    {
+      "id": "item-menu-list-over-left-half",
+      "file": "src/app/crates/melosik-ui/ui/sheet.slint",
+      "old": "x: root.wide ? Theme.sh-wide-list-x : 0;",
+      "new": "x: 0;",
+      "why": "The list would cover the left half and scroll under a drag that starts there.",
+      "expect": [
+        "a_drag_that_starts_on_the_left_half_moves_no_row_and_runs_nothing"
+      ]
+    },
+    {
+      "id": "keyboard-popup-off-window",
+      "file": "src/app/crates/melosik-ui/ui/keyboard.slint",
+      "old": "                root.width - Theme.kb-pop-w));",
+      "new": "                root.width));",
+      "why": "The popup of the last key of a row would be cut by the edge of the window.",
+      "expect": [
+        "the_popup_of_a_key_at_the_end_of_a_row_is_whole_in_the_window"
+      ]
+    }
+  ]
+}

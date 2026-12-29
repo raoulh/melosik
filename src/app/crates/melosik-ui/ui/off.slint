@@ -1,13 +1,15 @@
 import { Theme } from "theme.slint";
+import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import { BatteryLine, BatteryMark, BatteryNote } from "battery.slint";
-import { AlarmIcon, Banner, WakeArea } from "components.slint";
+import { ClockBanner } from "clock.slint";
+import { AlarmIcon, WakeArea } from "components.slint";
 import { NightColors, NightTint } from "night.slint";
 
 export struct OffData {
     // On black, in the colour of the night theme.
     night: bool,
     tint: NightTint,
-    time: string,
+    time: WrittenTime,
     date: string,
     // Empty without an alarm: no line.
     alarm: string,
@@ -18,12 +20,42 @@ export struct OffData {
     banner-sub: string,
 }
 
+// The next alarm, at the bottom.
+export component OffAlarm inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> ink;
+    property <color> shade: root.ink.with-alpha(Theme.off-alarm-shade);
+    y: Theme.off-alarm-top;
+    height: Theme.off-alarm-h;
+    alignment: center;
+    spacing: Theme.off-icon-gap;
+    VerticalLayout {
+        alignment: center;
+        AlarmIcon {
+            width: Theme.off-icon;
+            height: Theme.off-icon;
+            fill: root.shade;
+        }
+    }
+    Text {
+        text: root.text;
+        color: root.shade;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        vertical-alignment: center;
+    }
+}
+
+export component OffBanner inherits ClockBanner {
+    x: Theme.gap;
+    y: Theme.bt-off-banner-top;
+}
+
 // The player is off. No key, and no word but those of the battery: a touch only turns it on.
 export component OffClock inherits Rectangle {
     in property <OffData> data;
     callback touched;
     property <color> ink: root.data.night ? NightColors.of(root.data.tint) : Theme.fg;
-    property <color> alarm-ink: root.ink.with-alpha(Theme.off-alarm-shade);
     background: root.data.night ? Theme.bands : Theme.base;
     clip: true;
     WakeArea {
@@ -31,18 +63,13 @@ export component OffClock inherits Rectangle {
             root.touched();
         }
     }
-    Text {
+    BigTime {
         y: Theme.off-time-top;
         width: parent.width;
         height: Theme.off-time-h;
-        text: root.data.time;
-        color: root.ink;
-        font-family: Theme.off-family;
-        font-size: Theme.fs-off;
-        font-weight: 200;
-        letter-spacing: Theme.clock-spacing;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        time: root.data.time;
+        size: TimeSize.off;
+        ink: root.ink;
     }
     Text {
         y: Theme.off-date-top;
@@ -55,27 +82,10 @@ export component OffClock inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if root.data.alarm != "": HorizontalLayout {
-        y: Theme.off-alarm-top;
-        width: parent.width;
-        height: Theme.off-alarm-h;
-        alignment: center;
-        spacing: Theme.off-icon-gap;
-        VerticalLayout {
-            alignment: center;
-            AlarmIcon {
-                width: Theme.off-icon;
-                height: Theme.off-icon;
-                fill: root.alarm-ink;
-            }
-        }
-        Text {
-            text: root.data.alarm;
-            color: root.alarm-ink;
-            font-size: Theme.fs-body;
-            font-weight: 300;
-            vertical-alignment: center;
-        }
+    if root.data.alarm != "": OffAlarm {
+        width: root.width;
+        text: root.data.alarm;
+        ink: root.ink;
     }
     if root.data.battery.mark != BatteryMark.none && !root.data.banner: BatteryNote {
         y: Theme.bt-off-top;
@@ -84,16 +94,10 @@ export component OffClock inherits Rectangle {
         ink: root.ink;
     }
     // `keyed`: a touch here turns the player on, as anywhere else.
-    if root.data.banner: Banner {
-        x: Theme.gap;
-        y: Theme.bt-off-banner-top;
+    if root.data.banner: OffBanner {
+        wide: root.width > root.height;
         width: root.width - 2 * Theme.gap;
-        height: Theme.ck-banner-h;
-        icon-y: Theme.ck-banner-icon-top;
-        text-y: Theme.ck-banner-text-top;
-        text-h: Theme.ck-banner-text-h;
         title: root.data.banner-title;
         subtitle: root.data.banner-sub;
-        keyed: true;
     }
 }

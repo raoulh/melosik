@@ -6,7 +6,7 @@ French translation (D-29). `current.html` shows the English labels; the screens 
 translation" show the French ones. Labels are quoted in English below, with the French label
 next to them; section 9 is the complete table.
 Landscape screens use the wide layout, specified in [SPEC-wide.md](SPEC-wide.md); the
-1280×400 strip is not covered by it.
+1280×400 strip has its own layout, in [SPEC-strip.md](SPEC-strip.md).
 
 ## 1. Locked decisions
 | Point | Choice | Reason |
@@ -276,7 +276,7 @@ One scrolling list under four titles, one touch per setting. Sizes below are at 
 | Network and server | Network | Wi-Fi name and level icon, or "Wired" | always |
 | Network and server | LMS server | server name | always |
 | Network and server | Player | player name | always |
-| Device | Date and time | "Europe/Paris · 24 h" | always |
+| Device | Date and time | "Europe/Paris · 24 h"; "24 h" alone when the device cannot set its clock (D-50) | always |
 | Device | Language | language name | always |
 | Device | About | "Version, credits" | always |
 
@@ -303,14 +303,20 @@ A setting the device does not have is absent: no greyed row, no gap, no message.
 
 The player is off in the LMS sense (player power). The screen shows the Off clock, not a black screen.
 
-- At 720×720: time at top 170, box 260 high, 240 px weight 200, letter spacing -2; date at top 444, title size, weight 300; next alarm line at top 652, 48 high, body size, opacity .85, alarm icon 32 and "Tomorrow 06:45". No next alarm, no line. In 12-hour form, "AM"/"PM" is 48 px after the time.
+- At 720×720: time at top 170, box 260 high, 240 px weight 200, letter spacing -2; date at top 444,
+  title size, weight 300; next alarm line at top 652, 48 high, body size, opacity .85, alarm icon 32
+  and "Tomorrow 06:45". No next alarm, no line. In 12-hour form, "AM"/"PM" follows the time at 48 px
+  (see "Formats").
 - The 240 px size is new: the embedded font needs only the digits and ":" at that size.
 - No button, no menu key, no other information except the battery (below).
 - Day and night follow the same rule as the Clock: by day white on the dark plain background, at night the theme colour on #000.
 - The whole screen wakes the player. The first touch turns it on and goes to the normal Clock
   through the wake-up animation (section 5); at night it shows the day Clock. It activates nothing
   else and does not restart the music.
-- A knob turn does the same (the turn that wakes changes no volume).
+- A knob turn does the same (the turn that wakes changes no volume), and so does a press of the knob
+  (the press that wakes neither plays nor pauses).
+- Press of the knob (chosen by the human on 2026-12-29): it plays or pauses, like the key of Now
+  playing, on every page. It does nothing while an alarm rings or is snoozed.
 - The player turns off by itself after the delay of "Turn off when idle", or from the menu: a power
   key at the top left of the menu header, opposite the close key, accessible name "Turn off". The
   menu tiles below are not affected.
@@ -386,16 +392,37 @@ chevron at right 20, no icons.
 | Time format | none | label 300 wide; two keys 130 × 88, "24 h" at x 424 and "12 h" at x 562, the current one on |
 | Date format | today in the chosen format | chevron |
 
+A device that cannot set its clock (D-50) has the last two rows only, from the top: the formats
+belong to the application.
+
 The language is left off this page on purpose: it has its own row in the Device group.
 
 **Time zone**, header "Time zone": the list of regions (Africa, America, Asia, Atlantic,
-Australia, Europe), then the cities of the region under its name as header. No keyboard.
+Australia, Europe, Indian Ocean, Pacific), then the cities of the region under its name as
+header. No keyboard. "UTC" closes the list of regions: it opens nothing, a touch applies it, and
+it carries the check icon of the cities when it is the zone of the device.
 Default zone: UTC. Label at left 32, 420 wide. Region rows: chevron at right 28. City rows:
 local time 28 dim at right 88, check icon on the current city. City names stay in English
-(proposed). Scroll thumb 8 × 120, radius 4, white 60 %, at right 6, y 104.
+(proposed), sorted as they read: "New York", and "Buenos Aires, Argentina" for a name in three
+parts. The list opens on the current city, the list of regions on UTC when it is the
+current zone. Scroll thumb 8 × 120, radius 4, white 60 %, at right 6,
+y 104; its length follows the list, as on the other pages.
+A list of zones not read yet leaves the page empty under its header, without a word nor a
+spinner: it is read in an instant. A device with no zone to offer shows the row "UTC" alone.
+
+**A change under way or failed** (time zone, time from network, date and time): the row keeps the
+value of the device until the device has answered, and takes no other touch until then. A failed
+change shows the banner of an action refused, "Couldn’t do that", at the bottom; on "Set date and
+time", whose keys reach the bottom, the same words are the second line of the header.
+
+**Battery low on "Set date and time".** The banner would cover the "−" keys: here its title alone,
+"Battery low", is the second line of the header. The words of a failed change come before it.
 
 **Date format**, header "Date format": rows 96 with a radio 44 at left 28 and the label at
 left 100, 590 wide: "Monday, November 30", "Monday 30 November", "30/11/2026", "2026-11-30".
+In French the first two are "Lundi, novembre 30" and "Lundi 30 novembre". The label is today, once
+in each format. Without a choice, the radio is on the order of the language: the first in English,
+the second in French.
 At y 520, x 32, 656 wide, 28 dim centred: "The Clock uses this format, day and night."
 
 **Set date and time**, header "Set date and time". No "Done" key: each step applies.
@@ -405,11 +432,33 @@ At y 520, x 32, 656 wide, 28 dim centred: "The Clock uses this format, day and n
 | time | 120 | 222 | 320 | 72, weight 600 | hours 180, 160; ":" 320, 80; minutes 380, 160 |
 | date | 424 | 522 | 588 | 40, weight 600 | day 64, 160; month 240, 240; year 496, 160 |
 
-**Formats.** 24 h by default. In 12 h the Clock shows "6:42" followed by a smaller "AM"
-(48), and the next alarm is written "6:45 AM", day and night. The date is written in the
-language of the application. No first day of week setting (proposed).
+The month is in full letters. The "+" and "−" signs are 72 for the time and 40 for the date, as
+the values. In 12 h the hours count 12, 1 to 11, with "AM" or "PM" (28) after them.
 
-Value of the Settings row: "Europe/Paris · 24 h".
+**Formats.** One choice for the whole device, applied to every page at once: 24 h by default, and
+the long date in the order of the language. The date is written in the language of the
+application. No first day of week setting (proposed).
+
+In 12 h an hour has no leading zero; midnight is "12:00 AM" and noon "12:00 PM". In a line of text
+the time is whole, "6:45 AM", and does not break before "AM". Where the time is large, "AM" or "PM"
+is smaller, on the same baseline, a quarter of its own size after the digits, and the whole is
+aligned as the time alone was, centred nearly everywhere:
+
+| Place | Digits | "AM", "PM" |
+|---|---|---|
+| Clock, night Clock | 200 | 48, weight 200 |
+| Off | 240 | 48, weight 200 |
+| Ringing screen | 200 | 48, weight 600 |
+| Next alarm card | 80 | 36, weight 300 |
+| Clock tile of the menu | 96 | 28, weight 600 |
+| Alarm list, sample of a night theme | 56 | 28, weight of the digits |
+| Hours of an editor or of a sheet | 80, 72 | 28, weight 600 |
+
+Each digit of the minutes has the width of a "0", so that nothing moves when the minute turns.
+"12:58 PM" fits beside its digits on every screen size: the suffix never goes under them.
+The column of the hours of an editor counts 12, 1 to 11, and goes from 11 AM to 12 PM.
+
+Value of the Settings row: "Europe/Paris · 24 h", or "Europe/Paris · 12 h".
 
 ### About
 
@@ -451,6 +500,22 @@ y 108, scroll thumb. Licence texts are in English, never translated.
 ### Volume
 
 The banner of section 3 appears on each volume change and leaves 2 s after the last one. It takes no touch, so what it covers answers as before.
+
+### A track LMS cannot play
+
+The app shows a banner when LMS says that it cannot open a track: "Can’t play this track", with
+the title of the track under it, or nothing under it when LMS gives no title. It is opaque, 672×136
+at (24, 548), the place of the other bottom banners, on every page, the Clock and the menu included.
+On Now playing it covers the transport keys while it is there, and a touch closes it.
+
+- The music goes on with another track: the banner leaves by itself after 5 s.
+- The music stopped because of it: the banner stays until a touch on it, or until music plays. "Turn
+  off when idle" keeps its delay, and the banner is still there when the screen is turned on again.
+- Several errors in a row: one banner, with the title of the last one.
+- Nothing is drawn on a ringing alarm, the night Clock and the off view, and no light is raised. Nor
+  over the keyboard, a question, the time sheet of Night or the night theme preview.
+- The bottom of a page holds one banner: the answer to what was just touched comes first, then
+  this one, then the low battery.
 
 ### Playback modes
 
@@ -591,7 +656,7 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
 
 ## 5. Rendering rules without a GPU
 - From the Off screen to the Clock (wake-up): 400 ms, plus 100 ms for the
-  background when paused. Nothing is scaled or rotated. Figures at 720×720, times from the touch,
+  background of a cover. Nothing is scaled or rotated. Figures at 720×720, times from the touch,
   "ease" = ease-out cubic.
   - At night the first frame switches to the day colours and the plain day background.
   - Time: its centre slides from y 300 to 156, ease over 0 to 300 ms. Its size steps down with the
@@ -603,15 +668,24 @@ An opened list that can be read whole (album, playlist, folder of tracks) starts
     background, their usual veil once it is shown.
   - Menu key: fades in from 280 to 400 ms. Next alarm line of the Off screen: fades out from 0
     to 120 ms. With no alarm there is no line and nothing else changes.
-  - Cover background (paused only): never during the movement. A half-way image at 400 ms, the
-    full one at 500 ms, as on a cover change; while playing, Now Playing rules are unchanged.
+  - Cover background, whether the music plays or not: never during the movement. A half-way image
+    at 400 ms, the full one at 500 ms, as on a cover change.
+  - Battery: the line of the Off screen, or its low banner, leaves with the next alarm line, from
+    0 to 120 ms; the pill of the Clock, or its low banner, comes in with the menu key, from 280 to
+    400 ms. Both stay where they are at rest. The low banner is opaque and only fades while
+    nothing moves under it.
 - From the Clock to the Off screen (by hand or by itself): the same in reverse, 250 ms. The cover
   background is cut to plain in the first frame; cards leave in 150 ms, the menu key in 100 ms;
   the time and date take 250 ms, sizes stepping back up; the alarm line fades in from 150 to
-  250 ms. At night the night colours apply at the end.
+  250 ms. At night the night colours apply at the end. The pill of the battery and the low
+  banner are there in the first frame and gone in the next one, since the date crosses their place;
+  the battery line of the Off screen comes in with the alarm line.
 - Sizes of the time: 240, 230, 220, 210, 200 px at 720×720; 160, 153, 147, 140, 133 px at
   480×480 (positions and travel × 2/3); 200, 192, 183, 175, 167 px at 1024×600 (times × 5/6, end
   positions are those of the Clock of the [wide layout](SPEC-wide.md)). Durations do not change.
+  - At 480×480 the third size is rounded down in the app: 146 px, not 147.
+  - At 1024×600 the app has no digits of these sizes: each step takes the nearest embedded size
+    below.
 - A touch during either animation ends it at once, on its end screen, and does nothing else. A
   knob turn on the Off screen starts the wake-up without changing the volume. A ringing alarm or
   the night Clock cuts it and shows at once, as for a page slide.
@@ -738,6 +812,7 @@ which is the reference for the catalogue.
 | Error, button | Retry | Réessayer |
 | Error banner, text | Retrying in {n} s | Nouvelle tentative dans {n} s |
 | Now playing, transport key refused or failed, for 4 s (added 2026-12-22) | Couldn’t do that | Action impossible |
+| Track LMS cannot play, banner title (added 2026-12-28), title of the track under it | Can’t play this track | Impossible de lire ce morceau |
 | Queue, title | Queue | File d'attente |
 | Queue, empty title | Queue is empty | File vide |
 | Queue, empty text | Add tracks from Browse | Ajoutez des titres depuis Parcourir |
@@ -1035,6 +1110,9 @@ Date and time:
 | Date format, note | The Clock uses this format, day and night. | L’horloge utilise ce format, de jour comme de nuit. |
 | Regions | Africa, America, Asia | Afrique, Amérique, Asie |
 | Regions | Atlantic, Australia, Europe | Atlantique, Australie, Europe |
+| Regions | Indian Ocean, Pacific | Océan Indien, Pacifique |
+| Last row of the regions | UTC | UTC |
+| A change that failed | Couldn’t do that | Action impossible |
 
 About:
 

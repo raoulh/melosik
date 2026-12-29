@@ -180,11 +180,11 @@ fn an_answer_that_never_comes_does_not_hold_the_queue_for_ever() {
     let mut q = opened(0, 5);
     q.changed_elsewhere(run(1));
     assert!(q.overdue());
-    assert!(!q.busy());
+    assert!(q.busy(), "not before the rows are read");
     let (ticket, action) = sent(q.next_command());
     assert_eq!(action, asked(0), "LMS may have done it");
     assert!(q.answer(reply(ticket, listed(&[0, 1, 2], 0))));
-    assert!(!q.overdue());
+    assert!(!q.busy() && !q.overdue());
 }
 
 #[test]
@@ -335,6 +335,8 @@ fn a_refused_edit_leaves_the_queue_as_it_was() {
     assert!(q.busy() && q.play(1).is_none());
     assert_eq!(q.waiting(), Some(4));
     assert!(q.overdue());
+    let (ticket, _) = sent(q.next_command());
+    q.answer(reply(ticket, listed(&[0, 1, 2, 3, 4], 0)));
     assert!(!q.busy());
 }
 
@@ -371,10 +373,10 @@ fn an_edit_that_changed_nothing_does_not_block_the_queue() {
     q.answer(done(ticket));
     assert!(q.hold(4));
     assert!(q.overdue());
-    assert!(!q.busy());
     assert_eq!(q.take_held_change(), Some(HeldChange::Searching));
     let (ticket, _) = sent(q.next_command());
     q.answer(reply(ticket, listed(&[0, 1, 3, 4], 0)));
+    assert!(!q.busy());
     assert_eq!(q.take_held_change(), Some(HeldChange::Found(3)));
 }
 
@@ -519,4 +521,56 @@ fn leaving_the_queue_or_the_server_forgets_the_track_held() {
     q.hold(3);
     q.server_changed();
     assert_eq!((q.held(), q.take_held_change()), (None, None));
+}
+
+#[test]
+fn an_edit_cut_by_the_network_keeps_the_rows_until_they_are_read_again() {
+    let mut q = opened(0, 5);
+    assert!(q.hold(4));
+    let (ticket, _) = sent(q.move_held(0));
+    q.apply(&UiUpdate::Network(false));
+    let cut = Err(LmsFailure::Failed("connection closed".into()));
+    assert!(q.answer(LmsAnswer {
+        ticket,
+        result: cut
+    }));
+    assert!(q.overdue());
+    assert_eq!(q.track(2).unwrap().id, Some(2), "the list is not emptied");
+    assert!(q.next_command().is_none());
+    // LMS may have moved the track: no index of these rows is used.
+    assert!(q.busy() && q.play(2).is_none());
+    q.apply(&UiUpdate::Network(true));
+    let (ticket, action) = sent(q.next_command());
+    assert_eq!(action, asked(0));
+    assert!(q.answer(reply(ticket, listed(&[4, 0, 1, 2, 3], 0))));
+    assert_eq!(q.track(0).unwrap().id, Some(4));
+    assert!(!q.busy());
+    assert!(q.play(2).is_some());
+}
+
+#[test]
+fn rows_left_unread_by_an_edit_are_asked_at_each_player_state_until_read() {
+    let mut q = Queue::new();
+    q.prepare();
+    q.now_playing(&playing(0, 6, 1.0));
+    let (ticket, _) = sent(q.next_command());
+    assert!(q.answer(reply(ticket, page(0, 6, Some(0)))));
+    q.changed_elsewhere(run(1));
+    assert!(q.overdue());
+    for _ in 0..3 {
+        assert_eq!(late(&mut q, LmsFailure::TimedOut), asked(0));
+    }
+    assert!(q.next_command().is_none());
+    assert!(q.busy() && q.play(2).is_none());
+
+    q.now_playing(&playing(0, 6, 1.0));
+    assert_eq!(late(&mut q, LmsFailure::TimedOut), asked(0));
+    assert!(q.next_command().is_none(), "one request per state");
+
+    q.now_playing(&playing(0, 6, 1.0));
+    let (ticket, action) = sent(q.next_command());
+    assert_eq!(action, asked(0));
+    assert!(q.answer(reply(ticket, page(0, 6, Some(0)))));
+    assert!(!q.busy());
+    assert!(q.play(2).is_some());
 }

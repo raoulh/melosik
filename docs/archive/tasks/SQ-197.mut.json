@@ -1,0 +1,57 @@
+{
+  "task": "SQ-197",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "strip-switched-on",
+      "file": "src/app/crates/melosik-ui/src/scale.rs",
+      "old": "    if height_px == 0 {\n        return Layout::CenteredSquare;\n    }\n",
+      "new": "    if height_px == 0 {\n        return Layout::CenteredSquare;\n    }\n    if fits_strip(width_px, height_px) {\n        return Layout::Strip;\n    }\n",
+      "why": "A strip screen would leave the centred square while most pages have no strip form: they would be cut.",
+      "expect": [
+        "only_an_explicit_call_draws_the_strip"
+      ]
+    },
+    {
+      "id": "strip-kept-after-resize",
+      "file": "src/app/crates/melosik-ui/src/lib.rs",
+      "old": "    ui.global::<Theme>().set_strip(false);\n",
+      "new": "",
+      "why": "A window that was a strip would keep the strip pages and tokens once it is square or wide.",
+      "expect": [
+        "only_an_explicit_call_draws_the_strip",
+        "the_window_changes_shape_and_back"
+      ]
+    },
+    {
+      "id": "strip-night-time-under-key",
+      "file": "src/app/crates/melosik-ui/ui/night.slint",
+      "old": "        x: 0;\n        width: root.time-w;\n        height: Theme.strip ? Theme.ck-strip-time-h : Theme.ck-time-h;\n",
+      "new": "        width: root.time-w;\n        height: Theme.strip ? Theme.ck-strip-time-h : Theme.ck-time-h;\n",
+      "why": "Without its x the time is centred on the screen, under the Stop key.",
+      "expect": [
+        "the_night_key_of_a_strip_stands_beside_the_time_and_stops_from_end_to_end"
+      ]
+    },
+    {
+      "id": "strip-banner-over-cards",
+      "file": "src/app/crates/melosik-ui/ui/clock.slint",
+      "old": "        ? Theme.ck-strip-drop : 0;",
+      "new": "        ? 0 : 0;",
+      "why": "The No network banner would lie over the top of the page instead of moving it down.",
+      "expect": [
+        "the_banner_of_the_strip_clock_answers_from_one_end_to_the_other"
+      ]
+    },
+    {
+      "id": "strip-menu-mark-lost",
+      "file": "src/app/crates/melosik-ui/ui/menu.slint",
+      "old": "        current: Theme.strip && root.page == Page.queue;",
+      "new": "        current: false;",
+      "why": "The menu would no longer mark the page it covers.",
+      "expect": [
+        "the_strip_menu_marks_the_page_it_covers"
+      ]
+    }
+  ]
+}

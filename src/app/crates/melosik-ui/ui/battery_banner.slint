@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import { Banner, Tap } from "components.slint";
 
@@ -11,12 +12,13 @@ export struct BatteryBanner {
 export component BatteryPageBanner inherits Tap {
     in property <BatteryBanner> data;
     x: Theme.gap;
-    y: Theme.bt-page-top - (self.height - Theme.bt-page-h) / 2;
+    y: Form.bt-page-top
+        - (Theme.strip ? Theme.bt-page-strip-in : (self.height - Theme.bt-page-h) / 2);
     height: Theme.touch;
     // The banner is shorter than the touch area and lights itself.
     press-fill: transparent;
     Banner {
-        y: (parent.height - self.height) / 2;
+        y: Theme.strip ? Theme.bt-page-strip-in : (parent.height - self.height) / 2;
         height: Theme.bt-page-h;
         icon-y: Theme.bt-page-icon-top;
         text-y: Theme.bt-page-text-top;

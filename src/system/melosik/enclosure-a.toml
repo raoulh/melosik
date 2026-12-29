@@ -10,8 +10,8 @@ name = "Melosik"
 [audio]
 # The RP2040 USB audio bridge (src/bridge/README.md); "bridge" is the card id the udev rule
 # sets. Its own ring (3 ms target) and the amp latency, to be measured (bench step 11 of
-# that README), are not in the ALSA delay the app reads: their sum goes in LMS, as the
-# player's playDelay preference in ms, or group sync plays this player late by that much.
+# that README), are not in the ALSA delay the app reads: output_delay_ms takes their sum. It is
+# absent as long as it is not measured, and group sync plays this player late by that much.
 output = "hw:CARD=bridge,DEV=0"
 rates = [44100, 48000]
 mixer = "PCM"                   # bridge volume, -100 to 0 dB, and its mute switch
@@ -19,6 +19,9 @@ realtime_priority = 45          # squeezelite default
 # The bridge mutes the amp only when the stream stops, and a paused open PCM underruns without
 # stopping it. Nothing else on the board uses ALSA, so closing the output costs nothing.
 close_idle_s = 5
+# Diagnostics of the bridge: the errors of the amp reach the log. Another reader of this port
+# takes lines away from the app.
+status_port = "/dev/melosik-bridge"
 
 # Speaker protection. Both high-pass sections make one 4th-order Butterworth: without it the cone
 # travels past its Xmax below the tuning. The threshold holds a sine under 12 W, the limit as long
@@ -87,6 +90,9 @@ code = "KEY_POWER"
 source = "evdev"
 device_name = "Melosik Melosik USB-I2S bridge"
 axis = "REL_DIAL"
+# The encoder fitted gives two steps a detent, and -1 when turned clockwise.
+steps_per_notch = 2
+reversed = true
 
 [inputs.knob_button]
 source = "evdev"
@@ -97,6 +103,7 @@ code = "KEY_PLAYPAUSE"
 data_dir = "/data/melosik"
 cache_dir = "/data/melosik/cache"
 data_unavailable = "/run/data-unavailable"
+data_repaired = "/run/data-repaired"
 
 [log]
 level = "info"

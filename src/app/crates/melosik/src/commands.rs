@@ -30,6 +30,8 @@ pub type Dropped = HashMap<Lane, u64>;
 pub enum ToLms {
     /// The request and when it was asked: one that waited too long is not performed.
     Perform(LmsRequest, Instant),
+    /// A press of the knob without a screen: plays or pauses, by what LMS last told.
+    Toggle(Instant),
     /// Skip the rest of the reconnect wait; ignored unless the session is waiting.
     Reconnect,
 }
@@ -298,7 +300,7 @@ mod tests {
     fn performed(command: ToLms) -> LmsRequest {
         match command {
             ToLms::Perform(request, _) => request,
-            ToLms::Reconnect => panic!("a reconnect, not a request"),
+            other => panic!("not a request: {other:?}"),
         }
     }
 

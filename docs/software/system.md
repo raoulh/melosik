@@ -14,7 +14,8 @@ through code.
 | Luckfox Pico Ultra W (prototype) | RV1106G3, 1 × A7, 256 MB | Rockchip BSP 5.10 | parallel RGB, 40-pin ribbon |
 | Luckfox Lyra Ultra W (target) | RK3506B, 3 × A7, 512 MB | Rockchip BSP 6.1 | DSI only |
 
-Both have 8 GB of eMMC, 100 Mb Ethernet, 2.4 GHz Wi-Fi 6 and Bluetooth 5.2. The Luckfox
+Both have 8 GB of eMMC, 100 Mb Ethernet, 2.4 GHz Wi-Fi 6 (turned off, see
+[Network](#network)) and Bluetooth 5.2. The Luckfox
 LF40-720720-ARK screen is RGB: it does not work on the Lyra, which will need a 720×720 DSI
 screen.
 
@@ -194,6 +195,33 @@ board. The kernel times count from its first line.
 Ethernet and 2.4 GHz Wi-Fi. Wi-Fi setup from the UI, stored on /data. Time from NTP when the
 network is there, RTC otherwise ([Time](#time)). SSH access only in development images.
 
+Wi-Fi 6 is off on the Pico Ultra W: `/etc/modprobe.d/aic8800.conf` loads `aic8800_fdrv` with
+`he_on=0`. In Wi-Fi 6, the firmware of the chip (AIC8800DC) may send an unacknowledged frame again
+with an HT Control field that its header does not announce. The access point acknowledges it, then
+acknowledges and drops all that follows in this traffic class, until the board associates again and
+gets new keys. Probable reason, not seen: it reads the encryption header 4 bytes too early, takes a
+packet number far too high, and its replay check refuses the rest. `wpa_cli` then shows Wi-Fi 4; the
+link rate measured on the board is 65 to 78 Mbit/s instead of 114, where a FLAC stream needs about 1
+Mbit/s. On the board, `/sys/module/aic8800_fdrv/parameters/he_on` reads `N` and `wpa_cli status`
+shows `wifi_generation=4`. Try Wi-Fi 6 again only with a new firmware of the chip, with a capture in
+the air that shows the field either announced or gone.
+
+- `S40network` leaves `/usr/libexec/melosik/cable-watch` in the background for `eth0`. It reads
+  `carrier` once a second: the image has neither `ifplugd` nor `ip monitor`.
+  - when it starts, it releases the address, routes and DNS servers of `eth0`: after a stop or a
+    killed watcher, nothing says whether the cable stayed;
+  - with a cable it starts `udhcpc`, once the link has stayed one look without moving; without one
+    nothing is asked nor logged. A cable that keeps bouncing is released once and asks nothing
+    until it has held for one look;
+  - when the cable is pulled it ends the client and runs the `deconfig` of its script, since
+    `udhcpc` killed leaves the address, the routes and the DNS servers. Those of `wlan0` stay;
+  - a cable pulled and plugged back between two looks shows in `carrier_changes`, and the
+    address is asked again: the cable may have moved to another network;
+  - each change is one line in the log, under `melosik-net`.
+
+  A `udhcpc` that dies by itself is an accepted limit: it is not started again before the cable is
+  pulled, and its address stays until then.
+
 - The app joins and forgets networks through the control socket of `wpa_supplicant`,
   `/run/wpa_supplicant/wlan0`, set as `network.wpa_socket` in the board config
   ([architecture.md](architecture.md#network-service)). `update_config=1` in
@@ -208,16 +236,101 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     `wpa_supplicant` has ended since: a clean end takes the default route with it;
   - on another network, `udhcpc` is started again without waiting: an address of the old network
     would be kept until its lease ends;
+  - at the first network told after a start, an address already obtained is renewed, not dropped.
+    If the network changed in between, `udhcpc` asks for another address after about 12 s without
+    an answer: it ignores the refusal of a server it does not know. Without an address `udhcpc`
+    is started again: it ignores a renewal then, and may be waiting 20 s before it asks again;
   - the supervisor below runs it too, so a lock (`/run/udhcpc.wlan0.lock`) lets one run at a
-    time. The next one waits for the first, about 24 s at most when `wpa_supplicant` hangs.
+    time. The next one waits for the first, about 24 s at most when `wpa_supplicant` hangs;
+  - at a lost link it only leaves `/run/wifi-left.wlan0`, for the search below.
 - `S41wifi` leaves `/usr/libexec/melosik/wifi-supervise` in the background. It starts
   `wpa_supplicant`, the DHCP client and `wpa_cli`, then looks at them every 5 s:
   - `wpa_supplicant` or `wpa_cli` gone is started again, one start per 5 s at most for a program
     that cannot start. Only the first end of a series is logged (tag `melosik-wifi`);
   - `wpa_cli` misses the events sent while it or the daemon is away: after either start, the
-    DHCP client is told of the network joined, changed or not;
+    DHCP client is told of the network joined, changed or not. The first start counts: the board
+    often joins its network before `wpa_cli` listens, and an unknown network would cost the
+    address at the first change of access point;
   - a DHCP client gone while a network is joined is started again;
   - while the daemon keeps failing, the two clients are not looked at.
+- The link can stay joined while nothing sent leaves the chip any more, with no disconnect
+  event. So every other round the supervisor, while a network is joined, asks the Wi-Fi default
+  gateway with `arping` (2 s; each command of the probe is cut after 3 s):
+  - when the gateway is silent, the first other IPv4 neighbour of `wlan0` that the kernel holds
+    `REACHABLE` is asked too, and the probe fails unless it answers. The state alone is no
+    proof: a connection in another Wi-Fi traffic class can keep it while ordinary traffic is
+    mute. Three failures in a row ask `wpa_cli reassociate`, about 30 to 45 s after the link
+    falls silent;
+  - a gateway that never answered is no proof: some ignore such requests. The proof holds for
+    one address on one network. A new gateway protects nothing until it answers, normally at
+    the next probe;
+  - without a default route through `wlan0`, once a gateway has answered on the network joined,
+    the neighbour alone decides: the DHCP client drops the route with the address when a renewal
+    gets no reply, but a server of the network may still answer when no router is handed out any
+    more. Before any answer nothing is probed;
+  - the next attempt waits 1 min, then twice as long each time, 10 min at most; an answer of
+    the gateway starts over;
+  - the log tells the first attempt of a series, then the answer that ends it with how long the
+    silence lasted;
+  - a router that is off behind a separate access point cannot be told from a mute chip when no
+    other neighbour answers: the network is joined again, and the address can be lost until the
+    router is back;
+  - on another access point of the same network, the failures counted on the previous one no longer
+    count, and no attempt is made if the access point has changed during the probe.
+- By itself, `wpa_supplicant` stays on the access point it has joined until the link breaks, however
+  weak it is. So the supervisor also looks for a better one of the same network. After each probe, every
+  10 s, it reads the signal with `wpa_cli signal_poll`, which asks the chip and scans nothing:
+  - below -62 dBm twice in a row (a reading that fails starts the count over), it asks `wpa_cli
+    scan`: 30 s after the access point was joined at the earliest, then every 30 s for the first five
+    scans, then every minute. `wpa_supplicant` chooses on the result, and moves by itself when the
+    other access point is clearly better: faster by its own estimate, or about 5 dB stronger. The
+    address stays, the lease is not asked again unless the link was lost;
+  - from a link that stays weak, the board is on the better access point within two minutes when the
+    join succeeds and no delay below is running, after a lost link or repeated moves. On the board
+    about four joins in ten failed: each one costs this delay;
+  - the close scans come back only after ten minutes on a good link, on another access point or
+    network, or after a lost link: a signal that comes and goes around the limit ends at one scan a
+    minute;
+  - no scan is asked for 30 s after the supervisor has asked to join the network again;
+  - several scans follow each other because one is not enough: on the board, one active scan in four
+    missed the near access point. A passive scan never showed it. Do not use `bss_flush` before a
+    passive scan: `wpa_supplicant` then leaves the access point it is on;
+  - the limit lies between the two access points measured on the board: the far one gave -63 to
+    -69 dBm, 14 to 21 Mbit/s and one ping lost in nine, the near one -50 to -57 dBm and up to
+    114 Mbit/s. At -70 dBm the search would never have started;
+  - the log says `moved to another access point`, with neither name nor address;
+  - nothing is written in the configuration: networks already saved have it, and the app may rewrite
+    the file.
+- On a good link no scan is asked at all. The chip has one radio: during a scan it leaves the channel of
+  the link to listen to each 2.4 GHz channel in turn, and the audio comes from the buffers
+  ([audio.md](audio.md)). The driver leaves the time spent on each channel to the firmware: how long
+  a scan lasts is not yet measured on the board. A scan that misses the access point in use can also
+  make `wpa_supplicant` leave it for a weaker one: one more reason not to scan on a good link.
+  - `bgscan` of `wpa_supplicant` is not used: `simple` goes back to its long interval after a few
+    short ones even if the link stays weak, scans on a good link too, and would have to be added to each
+    saved network. The driver does carry the signal reports it relies on (`set_cqm_rssi_config`, then
+    `cfg80211_cqm_rssi_notify`), but whether the firmware sends them is not yet checked on the board.
+- An access point can refuse the board, or accept it and drop it about 30 s later (reason 34 seen on
+  the board, too many frames not acknowledged). Two things keep the board from going back and forth:
+  - `wpa_supplicant` ignores an access point that failed for 10 s, twice, then 1, 2, 10 and 30 min.
+    This list is left alone: it is enough for an access point that refuses each time. When nothing
+    else is in range `wpa_supplicant` empties it, so the board never stays without a link because
+    of it;
+  - it forgets the failures of an access point that accepts the board, so one that accepts then drops
+    would be tried at each scan. For this one the supervisor delays its own search: 30 s after a
+    lost link or a join that failed, then 1, 2, 4 and 8 min, 10 at most. The scans then follow each
+    other as above. Ten minutes on a good link, another network, or an hour without a new delay start
+    over. New losses never put the search off beyond ten minutes after the last scan, or 30 s after
+    the loss if this is later;
+  - a move less than ten minutes after the previous one uses the same growing delay, even when it
+    succeeds: otherwise two weak access points would take turns for ever. A move that also lost the
+    link counts once. An access point that accepts the board then drops it makes two moves each time,
+    there and back: the search comes back 30 s after the first drop, then 2, 8 and 10 min after the
+    next ones;
+  - the delay holds for every access point, not only the one that dropped the board: a third one waits
+    too. A link lost within 30 s of an attempt of the supervisor to join again does not count;
+  - after a few disconnect reasons (4, 6 and 7), `wpa_supplicant` goes straight back to the same access
+    point without a scan: one that keeps dropping the board this way keeps it.
 - Nothing restarts the supervisor. Without it Wi-Fi goes on, but a program that ends is not
   started again until the next boot or `/etc/init.d/S41wifi start`, which first stops what the
   dead supervisor left.
@@ -231,7 +344,9 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
   `/etc/init.d/S41wifi start`. Do not copy this output anywhere: it may show a password.
 - After a boot, or when several known networks are in range, `wpa_supplicant` picks one by its
   signal, not the last one joined. Forgetting the unwanted one is the only choice today.
-- Cable and Wi-Fi can be up together; nothing chooses between them.
+- Cable and Wi-Fi can be up together. Nothing chooses between two that work, but
+  `ignore_routes_with_linkdown` is set on `eth0`: with the cable unplugged, the kernel leaves
+  its route aside and the Wi-Fi one is used.
 
 ## Time
 
@@ -280,6 +395,26 @@ refused. `status` never waits.
 - During a name lookup, `ntpd` only acts on a stop signal when the lookup ends, about 10 s without a
   network: `S49ntp stop` kills it after 1.6 s. `S49ntp start` waits up to 1 s for `ntpd` to be there;
   after that it kills what it launched and fails, so that no `ntpd` runs after a refused call.
+
+## Logs
+
+`syslogd` keeps the log in a ring of 128 KiB in RAM, read with `logread`. It is the only place
+written line by line. The ring is lost at each restart, and a fault of the night is often found
+after one, so `/usr/libexec/melosik/log-keep` (started by `S03logs`) copies it compressed to
+`/data/log/`:
+
+- at a clean stop or restart, and every ten minutes, only if the ring has changed: the eMMC is
+  not written otherwise. A power cut loses at most the last ten minutes;
+- `log.gz` is the copy of the current start, `log.1.gz` to `log.3.gz` those of the three before
+  it. A start that saved nothing drops none;
+- at most 192 KiB of ring per file before compression, so under 1 MB in all;
+- a file is written aside, synced, then moved over the old one. `gzip` runs at the lowest
+  priority, and a copy waits 30 s at most for one in progress, so a stop cannot hang on it;
+- nothing is written when `/data` is not mounted, is read-only or is the tmpfs stand-in. On a
+  full `/data` the previous copy stays.
+
+Read them with `zcat /data/log/log.gz`. The copy holds what the ring holds, which includes
+names of networks and addresses: remove them before passing it on.
 
 ## Flash and console
 
@@ -443,9 +578,13 @@ I2C4): no camera on Melosik, and its memory is given back. Not yet checked on th
   `CONFIG_SND_USB_AUDIO` is off; and when `asound.conf` names a default card while
   `CONFIG_SND_PCM_TIMER` is off.
 - The bridge's diagnostics serial port ([bridge README](../../src/bridge/README.md#diagnostics))
-  is `/dev/ttyACM0` on the board (`CONFIG_USB_ACM=y`); the check fails when `audio.output` is the
-  bridge and the option is off. The board uses it too, to
-  [update the firmware](#bridge-firmware).
+  is `/dev/melosik-bridge` on the board, a link the udev rule
+  `/etc/udev/rules.d/60-melosik-bridge-port.rules` sets from the bridge's VID:PID, whatever
+  number the kernel gave to the `ttyACM` port (`CONFIG_USB_ACM=y`). The check fails when
+  `audio.output` is the bridge and the option is off, and when no rule links `audio.status_port`
+  to the bridge. The board uses the port too, found in sysfs without the link, to
+  [update the firmware](#bridge-firmware), and the app listens to it for the
+  [errors of the amp](audio.md#errors-of-the-amp-in-the-log) (`audio.status_port`).
 
 Partitions (`board/pico-ultra-w/env.txt`, `blkdevparts` passed by U-Boot):
 
@@ -473,7 +612,8 @@ overlay, and `image.py check` fails when one is missing. Writable state lives on
   1. An ext4 primary superblock: `e2fsck -p` first; when it gives up (exit 4 or more),
      `e2fsck -fy`. The device has no administrator to run that by hand, and `-y` keeps more of
      `/data` than a tmpfs at every boot; files it detaches go to `lost+found`, and
-     `/run/data-repaired` tells the app that a `-y` repair happened.
+     `/run/data-repaired` tells the app that a `-y` repair happened
+     (`paths.data_repaired`: the Settings page says that some settings may be missing).
   2. No primary superblock: BusyBox `blkid` runs first, and a foreign signature wins over
      everything else. The types it recognizes are exactly the `FEATURE_VOLUMEID_*` lines of the
      BusyBox fragment and of its defaults: EXT (ext2/3/4), FAT, exFAT, NTFS, btrfs, XFS, f2fs,
@@ -560,7 +700,7 @@ overlay, and `image.py check` fails when one is missing. Writable state lives on
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the
   image ([Time](#time));
 - `/tmp` (32 MiB), `/run` (8 MiB) and `/dev/shm` (8 MiB) are tmpfs; `/var/log` goes to the
-  BusyBox syslog ring buffer (`logread`), never to flash.
+  BusyBox syslog ring buffer (`logread`), copied to `/data` now and then ([Logs](#logs)).
 
 Init: BusyBox init and `/etc/init.d` scripts, enough for a handful of services; systemd costs
 RAM and boot time the board does not have.
@@ -568,7 +708,7 @@ RAM and boot time the board does not have.
   `80-net-name-slot.rules` would rename them after their MAC address (`enx…`, `wlx…`), so
   `/etc/udev/rules.d` holds a file of the same name without any rule. `image.py check` fails when a
   rule of the image renames an interface that an init script names.
-- Network: `udhcpc` on `eth0`; Wi-Fi with `wpa_supplicant` on `/data/etc/wpa_supplicant.conf`
+- Network: `udhcpc` on `eth0` while a cable is plugged; Wi-Fi with `wpa_supplicant` on `/data/etc/wpa_supplicant.conf`
   and `udhcpc` on `wlan0`, renewed or restarted by `wifi-dhcp` ([Network](#network)). Not iwd: it needs D-Bus and the kernel crypto API, and
   `wpa_supplicant` is what the AIC8800 driver is tested with.
 - Time: BusyBox `ntpd` on `pool.ntp.org`, on or off by command ([Time](#time)). Hostname `melosik`.
@@ -755,7 +895,7 @@ The kernel makes one evdev device of the bridge's HID function, named after its 
 | snooze pad | Consumer 0x32, Sleep | `KEY_SLEEP` |
 | standby button | Consumer 0x30, Power | `KEY_POWER` |
 | encoder push | Consumer 0xCD, Play/Pause | `KEY_PLAYPAUSE` |
-| encoder, one detent | Generic Desktop 0x37, Dial, relative | `REL_DIAL`, ±1 |
+| encoder, one step (one or two a detent, by the part) | Generic Desktop 0x37, Dial, relative | `REL_DIAL`, ±1 |
 
 - Kernel: `CONFIG_HID`, `CONFIG_HID_GENERIC` and `CONFIG_USB_HID`, all off in the SDK, are set in
   `melosik.config`.
@@ -929,6 +1069,24 @@ value the boot script resets the counters to.
 The app confirms the slot through `system.healthy_command` ([architecture.md](architecture.md),
 "Watchdog and app alive"); without it no slot is ever confirmed: a freshly flashed board stays
 on A (single slot, no guard reboot) and never installs an update (see below).
+
+A version the app has confirmed once is confirmed again as soon as it runs, without the sound
+card or the display ([architecture.md](architecture.md#watchdog-and-app-alive)). A board whose
+audio bridge is unplugged, or whose screen has died, thus keeps its version and is not rebooted
+by the guard. An app that does not run is still not confirmed. The record is
+`/data/melosik/confirmed.toml`: without `/data`, or before the first confirmation by a version
+that writes it, the app asks for both.
+
+A new version is different: installed while the sound card is missing or the configured screen
+does not open (by the automatic update too, which can now run in that case), it is not
+confirmed, falls back after three tries, and is not installed again (`update.installed`,
+[below](#download-and-install)).
+
+The price is that a version confirmed before which has gone bad but still runs stays confirmed,
+and nothing falls back from it. Once the other slot is known to hold a complete image, it is
+booted by hand with the last commands of
+[Writing an image on the other slot](#writing-an-image-on-the-other-slot), with the names of
+that slot. Deleting `/data/melosik/confirmed.toml` makes the app ask for both again.
 
 ### Hardware watchdog
 

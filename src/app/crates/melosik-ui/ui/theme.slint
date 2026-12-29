@@ -4,10 +4,13 @@ import "../fonts/Cantarell-VF.otf";
 // scale computed at launch. Screens and components use these tokens only (checked by bin/test).
 export global Theme {
     in property <float> scale: 1.0;
+    // A screen in its strip form, 594 units high. `Form` gives the shared parts the token of the
+    // form shown.
+    in property <bool> strip;
 
     // Colors (kit.css).
     out property <color> base: #1a1214;
-    // Bands around the square viewport on a non-square screen.
+    // Bands around the square viewport, on a screen no other layout is for.
     out property <color> bands: #000000;
     out property <color> fg: #ffffff;
     out property <color> fg-dim: #ffffffeb;
@@ -35,18 +38,28 @@ export global Theme {
     out property <length> fs-title: 36px * scale;
     out property <length> fs-big: 80px * scale;
     out property <length> fs-clock: 200px * scale;
+    // Its glyphs of 166 px, those of a side of 600 px, are a family of their own.
+    out property <string> clock-family: fs-clock >= 166px && fs-clock < 199.99px ? "Cantarell Clock"
+        : "Cantarell";
     out property <length> lh-body: 34px * scale;
     out property <float> lhf-row-title: 0.9;
     out property <length> lh-artist: 38px * scale;
-    out property <length> lh-title: 42px * scale;
     out property <length> lh-state: 44px * scale;
     out property <length> clock-spacing: -2px * scale;
+    // "AM" or "PM" after the digits of a Clock, drawn from a glyph subset of build.rs.
+    out property <length> fs-suffix: 48px * scale;
+    // The space before it, a part of its font size.
+    out property <float> suffix-gap: 0.25;
 
     // Page slide. A fixed motion: there is no reduced-motion setting yet.
     out property <duration> slide-time: 250ms;
     out property <easing> slide-easing: ease-out;
     // The menu opens and closes in place.
     out property <duration> menu-fade-time: 150ms;
+    // The off view turns into the Clock, then the background of its cover comes; and back.
+    out property <duration> wake-time: 400ms;
+    out property <duration> wake-cover-time: 100ms;
+    out property <duration> turn-off-time: 250ms;
     // Change of track. A step is a frame, of the whole screen for the fade: fewer steps for a
     // slower board, one for no animation.
     out property <duration> fade-time: 300ms;
@@ -118,6 +131,48 @@ export global Theme {
     out property <length> card-add-x: 42px * scale;
     out property <length> card-add-top: 150px * scale;
     out property <length> card-add-w: 240px * scale;
+    // The Clock of a wide screen: the time on the left, a column of two cards on the right.
+    out property <length> ck-wide-cards-w: 372px * scale;
+    out property <length> ck-wide-card-right: 348px * scale;
+    out property <length> ck-wide-alarm-top: 104px * scale;
+    out property <length> ck-wide-playing-top: 408px * scale;
+    out property <length> ck-wide-time-top: 200px * scale;
+    out property <length> ck-wide-date-top: 408px * scale;
+    out property <length> ck-wide-note-top: 500px * scale;
+    // The Clock of a strip. Its two cards keep their place from the right edge and the time has
+    // the rest; a banner under the header moves everything below it down by `ck-strip-drop`.
+    out property <length> ck-strip-cards-w: 701px * scale;
+    out property <length> ck-strip-alarm-right: 696px * scale;
+    out property <length> ck-strip-playing-right: 348px * scale;
+    out property <length> ck-strip-card-top: 135px * scale;
+    out property <length> ck-strip-card-h: 300px * scale;
+    out property <length> ck-strip-name-x: 120px * scale;
+    out property <length> ck-strip-name-y: 27px * scale;
+    out property <length> ck-strip-time-top: 112px * scale;
+    out property <length> ck-strip-time-h: 240px * scale;
+    out property <length> ck-strip-date-top: 392px * scale;
+    out property <length> ck-strip-line-y: 438px * scale;
+    out property <length> ck-strip-under-line-y: 494px * scale;
+    out property <length> ck-strip-drop: 53px * scale;
+    out property <length> ck-strip-banner-y: 88px * scale;
+    out property <length> ck-strip-low-y: 506px * scale;
+    out property <length> ck-strip-stop-right: 801px * scale;
+    out property <length> ck-strip-stop-w: 753px * scale;
+    out property <length> ck-strip-stop-h: 240px * scale;
+    out property <length> ck-strip-stop-y: 306px * scale;
+    out property <length> ck-strip-stop-low-y: 250px * scale;
+    // Inside a card, all aligned on `gap`.
+    out property <length> cs-w: 276px * scale;
+    out property <length> cs-k-y: 22px * scale;
+    out property <length> cs-time-y: 80px * scale;
+    out property <length> cs-time-h: 80px * scale;
+    out property <length> cs-day-y: 180px * scale;
+    out property <length> cs-src-y: 232px * scale;
+    out property <length> cs-cover: 132px * scale;
+    out property <length> cs-cover-y: 64px * scale;
+    out property <length> cs-title-y: 208px * scale;
+    out property <length> cs-artist-y: 248px * scale;
+    out property <length> cs-add-y: 188px * scale;
     out property <length> ck-banner-top: 316px * scale;
     out property <length> ck-banner-h: 78px * scale;
     out property <length> ck-banner-icon-top: 15px * scale;
@@ -125,6 +180,7 @@ export global Theme {
     out property <length> ck-banner-text-h: 66px * scale;
     out property <length> banner-text-x: 96px * scale;
     out property <length> banner-text-w: 560px * scale;
+    out property <length> banner-text-r: 16px * scale;
     out property <length> banner-sub-lh: 32px * scale;
 
     // Now playing (D1, bar fallback D5-B).
@@ -146,7 +202,7 @@ export global Theme {
     out property <length> pl-bar-w: 496px * scale;
     out property <length> pl-track-h: 8px * scale;
     out property <length> pl-knob: 28px * scale;
-    // waveform.rs counts the bars from the ratio of the pitch to pl-bar-w.
+    // waveform.rs counts the bars from the ratio of the bar to the pitch.
     out property <length> pl-wave-pitch: 9px * scale;
     out property <length> pl-wave-bar: 6px * scale;
     out property <length> pl-wave-min: 10px * scale;
@@ -156,7 +212,16 @@ export global Theme {
     out property <length> pl-ctl-y: 576px * scale;
     out property <length> pl-disc-x: 300px * scale;
     out property <length> pl-disc-y: 560px * scale;
+    // Now playing on a wide screen: the cover on the left, a column with the rest on its right.
+    out property <length> pl-wide-cover: 592px * scale;
+    out property <length> pl-wide-x: 648px * scale;
+    out property <length> pl-wide-title-y: 128px * scale;
+    out property <length> pl-wide-artist-y: 220px * scale;
+    out property <length> pl-wide-album-y: 304px * scale;
+    out property <length> pl-wide-wave-min: 14px * scale;
+    out property <length> pl-wide-wave-max: 52px * scale;
     out property <length> ovl-y: 548px * scale;
+    out property <length> ovl-strip-y: 446px * scale;
     out property <length> ovl-w: 672px * scale;
     out property <length> vol-y: 4px * scale;
     out property <length> vol-w: 480px * scale;
@@ -164,6 +229,9 @@ export global Theme {
     out property <length> vol-radius: 20px * scale;
     out property <length> vol-icon: 40px * scale;
     out property <length> vol-icon-x: 24px * scale;
+    out property <length> vol-wide-icon: 48px * scale;
+    out property <length> vol-wide-icon-x: 20px * scale;
+    out property <length> vol-wide-icon-y: 12px * scale;
     out property <length> vol-icon-y: 16px * scale;
     out property <length> vol-track-x: 84px * scale;
     out property <length> vol-track-y: 31px * scale;
@@ -196,9 +264,12 @@ export global Theme {
     out property <float> chev-opacity: 0.7;
     out property <length> hairline: 1px * scale;
     out property <length> hdr-t-x: 120px * scale;
-    out property <length> hdr-t-w: 480px * scale;
-    // The title moves up for a second line.
-    out property <length> hdr-t-up-y: 6px * scale;
+    out property <length> hdr-left-w: 300px * scale;
+    out property <length> hdr-left-gap: 12px * scale;
+    // The title moves up for a second line. A text is cut at its box: this one is as high as a
+    // line of the font, down to the bottom of a "g", and ends under the top of the second line.
+    out property <length> hdr-t-up-y: 3px * scale;
+    out property <length> hdr-t-up-h: 48px * scale;
     out property <length> hdr-sub-y: 48px * scale;
     out property <length> hdr-sub-h: 36px * scale;
     // With a text button on the right: wider than an icon, so the title gives way on both sides.
@@ -208,21 +279,27 @@ export global Theme {
     // The six tiles of the menu.
     out property <color> mn-tile: #ffffff1a;
     out property <color> mn-pressed: #6a5a5e;
+    // The tile of the page the menu covers, on a strip.
+    out property <color> mn-current: #ffffff33;
     // Behind the tiles when no track is shown.
     out property <color> mn-plain: #2a2326;
     out property <length> mn-radius: 24px * scale;
+    out property <length> mn-strip-radius: 20px * scale;
     out property <length> mn-left: 16px * scale;
     out property <length> mn-right: 368px * scale;
     out property <length> mn-top: 100px * scale;
+    out property <length> mn-strip-top: 120px * scale;
     out property <length> mn-tile-w: 336px * scale;
     out property <length> mn-clock-h: 284px * scale;
     out property <length> mn-now-h: 292px * scale;
+    out property <length> mn-strip-h: 446px * scale;
     out property <length> mn-keys-y: 400px * scale;
     out property <length> mn-keys-y2: 560px * scale;
     out property <length> mn-key-h: 144px * scale;
     out property <length> mn-pad: 16px * scale;
     out property <length> mn-clock-gap: 8px * scale;
     out property <length> mn-now-gap: 4px * scale;
+    out property <length> mn-strip-now-gap: 12px * scale;
     out property <length> mn-cover: 160px * scale;
     out property <length> mn-note: 72px * scale;
     out property <length> mn-icon: 80px * scale;
@@ -236,28 +313,69 @@ export global Theme {
     out property <length> mn-lh-time: 116px * scale;
     out property <length> mn-lh-line: 36px * scale;
     out property <length> fs-mn-name: 34px * scale;
+    out property <length> fs-mn-strip-name: 32px * scale;
     // The factor brings the natural line of the font, 1.2 times its size, to the line height.
     out property <length> mn-lh-name: 40px * scale;
+    out property <length> mn-strip-lh-name: 38px * scale;
     out property <float> mn-lhf-name: 0.98;
+    out property <float> mn-strip-lhf-name: 0.99;
     out property <length> mn-lh-sub: 32px * scale;
     out property <float> mn-lhf-sub: 0.952;
     out property <length> mn-bleed: 6px * scale;
     out property <length> mn-rise: 1.4px * scale;
+    // The menu of a wide screen: two large tiles over four small ones. The widths of the tiles
+    // share what the gaps leave of the screen.
+    out property <length> mn-wide-gap: 16px * scale;
+    out property <length> mn-wide-top-h: 344px * scale;
+    out property <length> mn-wide-keys-y: 460px * scale;
+    out property <length> mn-wide-key-h: 244px * scale;
+    out property <length> mn-wide-now-pad: 32px * scale;
+    out property <length> mn-wide-now-gap: 28px * scale;
+    out property <length> mn-wide-icon: 96px * scale;
+    out property <length> mn-strip-icon: 56px * scale;
+    out property <length> mn-wide-icon-gap: 2px * scale;
+    out property <length> mn-strip-icon-gap: 36px * scale;
+    out property <length> fs-mn-wide-time: 128px * scale;
+    // A size is drawn from the nearest embedded one below: from 96 to 128 px, the digits of the
+    // square menu are nearer than the 85 px of the volume.
+    out property <string> mn-wide-time-family:
+        fs-mn-wide-time >= 95.99px && fs-mn-wide-time < 127.99px
+        ? "Cantarell Menu" : "Cantarell Volume";
+    out property <length> mn-wide-lh-time: 156px * scale;
+    out property <length> fs-mn-wide-title: 40px * scale;
+    out property <length> mn-wide-lh-title: 46px * scale;
+    out property <float> mn-wide-lhf-title: 0.958;
+    out property <length> mn-wide-lh-name: 41px * scale;
+    out property <float> mn-wide-lhf-name: 1.005;
 
     out property <length> row-top: 100px * scale;
     out property <length> row-pitch: 103px * scale;
+    out property <length> row-strip-pitch: 101px * scale;
     out property <length> row-h: 100px * scale;
     out property <length> row-ic-x: 28px * scale;
+    out property <length> row-strip-ic-x: 32px * scale;
+    // The cover of a row does not move with its icons.
+    out property <length> row-strip-cover-x: 24px * scale;
+    out property <length> row-strip-ic: 36px * scale;
+    // The boxes of a title and of the line under it, from the top of the row.
+    out property <length> row-strip-t1-y: 10px * scale;
+    out property <length> row-strip-t1-h: 44px * scale;
+    out property <length> row-strip-t2-y: 54px * scale;
+    out property <length> row-strip-t2-h: 32px * scale;
     out property <length> row-lbl-x: 112px * scale;
+    out property <length> row-strip-lbl-x: 96px * scale;
     out property <length> row-lbl-w: 520px * scale;
+    // Free at the right end of a label that follows the width of its row.
+    out property <length> row-lbl-r: 88px * scale;
     out property <length> row-chev-r: 20px * scale;
+    out property <length> row-strip-chev-r: 24px * scale;
     out property <length> row-chev-y: 30px * scale;
 
     // Pick a source: its seven rows fit under the header without a scroll. A marked category
     // has the dot left of its chevron.
     out property <length> src-pitch: 88px * scale;
     out property <length> src-sel-r: 68px * scale;
-    out property <length> src-lbl-w: 470px * scale;
+    out property <length> src-lbl-r: 138px * scale;
     out property <float> src-off: 0.45;
 
     // Browse (D4-C): home rows, list rows with a cover, grid cells, skeletons.
@@ -268,7 +386,14 @@ export global Theme {
     out property <length> br-cover: 72px * scale;
     out property <length> br-cover-y: 14px * scale;
     out property <length> br-lbl-x: 124px * scale;
+    out property <length> br-strip-lbl-x: 120px * scale;
     out property <length> br-lbl-w: 560px * scale;
+    // Free at the right end of a row over the width of a wide page: with nothing there, or with
+    // a chevron, a mark or a menu key.
+    out property <length> br-lbl-r: 24px * scale;
+    out property <length> br-lbl-chev-r: 76px * scale;
+    out property <length> br-lbl-sel-r: 80px * scale;
+    out property <length> br-lbl-menu-r: 112px * scale;
     out property <length> br-cell: 208px * scale;
     out property <length> br-cell-x: 24px * scale;
     out property <length> br-cell-pitch: 232px * scale;
@@ -290,11 +415,11 @@ export global Theme {
     out property <color> sf-press: #ffffff4d;
     out property <float> sf-hint: 0.8;
     out property <length> sf-x: 120px * scale;
-    out property <length> sf-w: 576px * scale;
+    out property <length> sf-r: 24px * scale;
     out property <length> sf-radius: 20px * scale;
     out property <length> sf-ic-x: 20px * scale;
     out property <length> sf-text-x: 76px * scale;
-    out property <length> sf-text-w: 484px * scale;
+    out property <length> sf-text-r: 16px * scale;
     out property <length> sr-ic: 72px * scale;
     out property <length> sr-ic-x: 28px * scale;
     out property <length> sr-ic-y: 14px * scale;
@@ -320,6 +445,24 @@ export global Theme {
     out property <length> oh-shuffle-x: 518px * scale;
     out property <length> oh-add-x: 616px * scale;
     out property <length> oh-empty-gap: 24px * scale;
+    // The grid of a wide page, and an opened list whose header stands still beside its rows.
+    out property <int> br-wide-columns: 5;
+    out property <length> br-wide-cell-pitch-y: 292px * scale;
+    out property <length> br-wide-cell-text-y: 212px * scale;
+    out property <length> oh-wide-cover: 300px * scale;
+    out property <length> oh-wide-name-y: 412px * scale;
+    out property <length> oh-wide-name-h: 88px * scale;
+    out property <float> oh-wide-lhf-name: 1.019;
+    out property <length> oh-wide-artist-y: 508px * scale;
+    out property <length> oh-wide-count-y: 556px * scale;
+    out property <float> oh-wide-lhf-count: 1.071;
+    out property <length> oh-wide-x: 348px * scale;
+    out property <length> oh-wide-rows-y: 207px * scale;
+    // From the right end of the keys.
+    out property <length> oh-wide-play-r: 214px * scale;
+    out property <length> oh-wide-play-lbl-r: 16px * scale;
+    out property <length> oh-wide-shuffle-r: 200px * scale;
+    out property <length> oh-wide-add-r: 102px * scale;
 
     // Queue: Browse rows, the play mark further from the edge than a chevron.
     out property <length> qu-play-r: 24px * scale;
@@ -328,6 +471,11 @@ export global Theme {
     // The label of a row that carries both its menu key and the play mark, or its menu key.
     out property <length> qu-lbl-menu-w: 412px * scale;
     out property <length> qu-play-menu-r: 112px * scale;
+    // Over the width of a wide page, the mark stands left of the menu key and the label ends
+    // before both, whatever the row carries.
+    out property <length> qu-wide-play-r: 116px * scale;
+    out property <length> qu-wide-lbl-r: 184px * scale;
+    out property <length> qu-keys-gap: 16px * scale;
     // The key a row moved aside shows.
     out property <length> qu-del-w: 168px * scale;
     // A track is being moved: a dashed frame per place, and the hint over the list.
@@ -337,9 +485,12 @@ export global Theme {
     out property <length> qu-place-w: 704px * scale;
     out property <length> qu-place-h: 88px * scale;
     out property <length> qu-place-line: 3px * scale;
+    out property <length> qu-place-dash: 16px * scale;
+    // The dashes of the frame repeat at this step. A wider frame is two of them, cut in a gap
+    // that both have.
+    out property <length> qu-place-seam: 673px * scale;
     out property <length> qu-hint-x: 24px * scale;
     out property <length> qu-hint-y: 624px * scale;
-    out property <length> qu-hint-w: 672px * scale;
     out property <length> qu-hint-h: 80px * scale;
     out property <length> qu-hint-gap: 16px * scale;
     // The question before the queue is cleared.
@@ -378,6 +529,8 @@ export global Theme {
     out property <length> rg-radius: 28px * scale;
     out property <length> rg-ic: 72px * scale;
     out property <length> rg-ic-x: 16px * scale;
+    out property <length> rg-wide-ic: 64px * scale;
+    out property <length> rg-wide-ic-x: 40px * scale;
     out property <length> rg-text-x: 126px * scale;
     out property <length> rg-text-w: 520px * scale;
 
@@ -388,6 +541,9 @@ export global Theme {
     out property <float> al-off: 0.6;
     out property <length> al-row-pitch: 124px * scale;
     out property <length> al-row-h: 120px * scale;
+    // Wide: closer rows, inset by a gap on each side.
+    out property <length> al-wide-row-h: 100px * scale;
+    out property <length> al-wide-row-pitch: 104px * scale;
     // The list ends one gap above the button, or above the banner when it shows.
     out property <length> al-list-h: 476px * scale;
     out property <length> al-list-banner-h: 332px * scale;
@@ -395,9 +551,11 @@ export global Theme {
     out property <length> al-time-w: 200px * scale;
     out property <length> al-lbl-x: 244px * scale;
     out property <length> al-lbl-w: 320px * scale;
+    out property <length> al-wide-lbl-x: 264px * scale;
+    out property <length> al-wide-lbl-r: 140px * scale;
     // Two lines of fs-body: a third does not fit, so the second is elided.
     out property <length> al-lbl-h: 72px * scale;
-    out property <length> al-sw-x: 568px * scale;
+    out property <length> al-sw-r: 16px * scale;
     out property <length> al-banner-y: 456px * scale;
     out property <length> al-btn-y: 600px * scale;
     out property <length> al-state-y: 200px * scale;
@@ -413,14 +571,13 @@ export global Theme {
     out property <length> gone-icon-y: 14px * scale;
     out property <length> gone-title-x: 72px * scale;
     out property <length> gone-title-y: 8px * scale;
-    out property <length> gone-title-w: 580px * scale;
+    out property <length> gone-title-r: 20px * scale;
     out property <length> gone-title-h: 40px * scale;
     out property <length> gone-sub-y: 48px * scale;
-    out property <length> gone-sub-w: 632px * scale;
+    out property <length> gone-sub-r: 20px * scale;
     out property <length> gone-sub-h: 68px * scale;
     out property <length> gone-btn-x: 16px * scale;
     out property <length> gone-btn-y: 120px * scale;
-    out property <length> gone-btn-w: 640px * scale;
     // Rows closer than elsewhere, or the banner would leave two of them in sight.
     out property <length> gone-row-pitch: 100px * scale;
     out property <length> gone-list-y: 316px * scale;
@@ -431,8 +588,11 @@ export global Theme {
     out property <length> al-swipe-min: 8px * scale;
     out property <length> sw-tap-w: 136px * scale;
     out property <length> sw-w: 112px * scale;
+    out property <length> sw-strip-w: 96px * scale;
     out property <length> sw-h: 64px * scale;
+    out property <length> sw-strip-h: 52px * scale;
     out property <length> sw-thumb: 48px * scale;
+    out property <length> sw-strip-thumb: 36px * scale;
     out property <length> sw-pad: 8px * scale;
     out property <length> btn-gap: 16px * scale;
     out property <length> btn-text-w: 560px * scale;
@@ -462,10 +622,27 @@ export global Theme {
     out property <length> ed-ok-w: 104px * scale;
     // The compact banner of the Clock, in place of the volume row: the list's would cover the days.
     out property <length> ed-banner-y: 610px * scale;
+    // Wide: the time at the left; the days, the rows and the banner in the column at the right.
+    out property <length> ed-wide-col-h-x: 48px * scale;
+    out property <length> ed-wide-col-m-x: 312px * scale;
+    out property <length> ed-wide-up-y: 266px * scale;
+    out property <length> ed-wide-num-y: 354px * scale;
+    out property <length> ed-wide-down-y: 442px * scale;
+    out property <length> ed-wide-colon-x: 248px * scale;
+    out property <length> ed-wide-colon-y: 346px * scale;
+    out property <length> ed-wide-colon-w: 64px * scale;
+    out property <length> ed-wide-x: 544px * scale;
+    out property <length> ed-wide-days-y: 112px * scale;
+    out property <length> ed-wide-days-h: 36px * scale;
+    out property <length> ed-wide-pill-y: 160px * scale;
+    out property <length> ed-wide-pill-gap: 2px * scale;
+    out property <length> ed-wide-src-y: 296px * scale;
+    out property <length> ed-wide-vol-y: 416px * scale;
+    out property <length> ed-wide-row-h: 104px * scale;
+    out property <length> ed-wide-banner-y: 532px * scale;
 
     // Confirmation over a page.
     out property <color> cf-scrim: #0000008c;
-    out property <length> cf-x: 48px * scale;
     out property <length> cf-y: 190px * scale;
     out property <length> cf-w: 624px * scale;
     out property <length> cf-h: 340px * scale;
@@ -491,22 +668,39 @@ export global Theme {
     out property <length> set-title-x: 28px * scale;
     out property <length> set-title-y: 12px * scale;
     out property <length> set-title-block-h: 56px * scale;
-    out property <length> set-sw-lbl-w: 444px * scale;
+    out property <length> set-sw-lbl-r: 164px * scale;
     out property <length> set-sw-r: 16px * scale;
     out property <length> set-sw-y: 1px * scale;
+    // Settings of a wide screen: two columns, their rows closer.
+    out property <length> set-wide-sw-lbl-r: 156px * scale;
+    out property <length> set-wide-view-y: 96px * scale;
+    out property <length> set-wide-gap: 16px * scale;
+    // The switch leaves less room to the texts of the first column than a chevron does.
+    out property <length> set-wide-first-w: 566px * scale;
+    out property <length> set-wide-row-h: 88px * scale;
+    out property <length> set-wide-title-y: 4px * scale;
+    out property <length> set-wide-title-block-h: 44px * scale;
+    out property <length> set-wide-ic-x: 24px * scale;
+    out property <length> set-wide-lbl-x: 92px * scale;
+    out property <length> set-wide-lbl-r: 72px * scale;
     // Where a list stands: a thin mark along its right edge.
     out property <color> mark: #ffffff66;
     out property <length> mark-x: 710px * scale;
+    // From the right edge.
+    out property <length> mark-strip-r: 8px * scale;
     out property <length> mark-w: 4px * scale;
+    out property <length> mark-strip-w: 6px * scale;
     // A finger's worth of the longest text would leave a mark too small to see.
     out property <length> mark-min: 40px * scale;
     // The mark of a chosen row, and the note under the choices of Language.
     out property <color> sel-off: #ffffff99;
     out property <length> sel-r: 28px * scale;
     out property <length> sel-lbl-w: 560px * scale;
+    out property <length> sel-lbl-r: 132px * scale;
     // The mark on the left, for a list of short labels.
     out property <length> sel-left-lbl-x: 100px * scale;
     out property <length> sel-left-lbl-w: 590px * scale;
+    out property <length> sel-left-lbl-r: 30px * scale;
     out property <length> idle-top: 96px * scale;
     out property <length> sel-side: 44px * scale;
     out property <length> sel-ring: 3px * scale;
@@ -517,7 +711,6 @@ export global Theme {
 
     // About, and the pages under it.
     out property <length> about-x: 32px * scale;
-    out property <length> about-w: 656px * scale;
     out property <length> about-side-w: 390px * scale;
     out property <length> about-line-h: 35px * scale;
     out property <length> about-line-pitch: 42px * scale;
@@ -530,7 +723,7 @@ export global Theme {
     out property <length> about-value-h: 40px * scale;
     out property <length> about-network-y: 456px * scale;
     out property <length> about-row-h: 96px * scale;
-    out property <length> about-row-lbl-w: 580px * scale;
+    out property <length> about-row-lbl-r: 108px * scale;
     out property <length> about-pair-pitch: 104px * scale;
     out property <length> about-value-y: 36px * scale;
     out property <length> about-list-y: 96px * scale;
@@ -548,6 +741,17 @@ export global Theme {
     // little lower: at a side of 600 px the product with the scale falls just under 200.
     out property <string> off-family: fs-off >= 199.99px && fs-off < 240px ? "Cantarell"
         : "Cantarell Off";
+    // The sizes of the time between the off view and the Clock, families of their own too.
+    out property <length> fs-off-230: 230px * scale;
+    out property <length> fs-off-220: 220px * scale;
+    out property <length> fs-off-210: 210px * scale;
+    public pure function whole-pixels(length: length) -> length {
+        round(length / 1px) * 1px
+    }
+    // How far below its place a card of the Clock appears.
+    out property <length> card-rise: 80px * scale;
+    // `card` over `base`, opaque.
+    out property <color> card-plain: #120d0e;
     out property <length> off-time-top: 170px * scale;
     out property <length> off-time-h: 260px * scale;
     out property <length> off-date-top: 444px * scale;
@@ -572,6 +776,11 @@ export global Theme {
     out property <length> ng-alarm-top: 560px * scale;
     out property <length> ng-icon: 36px * scale;
     out property <length> ng-icon-gap: 8px * scale;
+    out property <length> ng-strip-time-top: 120px * scale;
+    out property <length> ng-strip-line-y: 404px * scale;
+    out property <length> ng-strip-icon: 40px * scale;
+    // The menu key at night is a drawing: a touch anywhere wakes the screen.
+    out property <float> ng-strip-key: 0.5;
     out property <length> nt-tile-x: 24px * scale;
     out property <length> nt-tile-w: 200px * scale;
     out property <length> nt-tile-h: 80px * scale;
@@ -581,6 +790,7 @@ export global Theme {
     out property <length> nt-lbl-x: 260px * scale;
     out property <length> nt-lbl-w: 320px * scale;
     out property <length> nt-note-y: 490px * scale;
+    out property <length> nt-wide-note-h: 44px * scale;
 
     // Night theme preview. The alarm line is higher than on the night clock, to leave room
     // for the dots and the key.
@@ -594,6 +804,7 @@ export global Theme {
     out property <length> np-ring: 2px * scale;
     out property <length> np-key-y: 604px * scale;
     out property <length> np-key-w: 500px * scale;
+    out property <length> np-wide-radius: 16px * scale;
 
     // Alarm volume. Both sizes are drawn from glyph subsets of build.rs: digits and the percent
     // sign for the value, minus and plus for the keys.
@@ -602,7 +813,6 @@ export global Theme {
     out property <length> av-value-y: 110px * scale;
     out property <length> av-value-h: 150px * scale;
     out property <length> av-side: 96px * scale;
-    out property <length> av-w: 528px * scale;
     out property <length> av-bar-y: 280px * scale;
     out property <length> av-bar-h: 12px * scale;
     out property <length> av-key-y: 326px * scale;
@@ -610,6 +820,52 @@ export global Theme {
     out property <length> av-key-h: 120px * scale;
     out property <length> av-low-y: 540px * scale;
     out property <length> av-lbl-w: 480px * scale;
+    // The row of a wide screen: its two lines, and what the switch takes of its width.
+    out property <length> av-wide-lbl-y: 8px * scale;
+    out property <length> av-wide-lbl-h: 48px * scale;
+    out property <length> av-wide-sub-y: 58px * scale;
+    out property <length> av-wide-sub-h: 36px * scale;
+    out property <length> av-wide-lbl-r: 180px * scale;
+    out property <length> av-wide-note-h: 40px * scale;
+
+    // Date and time. The digits, the months and the signs of the keys are drawn from the glyph
+    // subsets of build.rs.
+    out property <length> fs-date-set: 40px * scale;
+    out property <length> dt-list-y: 100px * scale;
+    out property <length> dt-row-h: 96px * scale;
+    out property <length> dt-x: 32px * scale;
+    out property <length> dt-row-lbl-r: 108px * scale;
+    out property <length> dt-zone-lbl-r: 268px * scale;
+    out property <length> dt-sw-y: 4px * scale;
+    out property <length> dt-format-lbl-w: 300px * scale;
+    out property <length> dt-format-x: 424px * scale;
+    out property <length> dt-format-x2: 562px * scale;
+    out property <length> dt-format-w: 130px * scale;
+    out property <length> dt-note-y: 520px * scale;
+    out property <length> dt-mark-r: 28px * scale;
+    out property <length> dt-time-r: 88px * scale;
+    out property <length> dt-time-w: 160px * scale;
+    out property <length> dt-thumb-r: 6px * scale;
+    out property <length> dt-thumb-w: 8px * scale;
+    out property <length> dt-thumb-y: 4px * scale;
+    out property <color> dt-thumb: #ffffff99;
+    out property <length> dt-col-w: 160px * scale;
+    out property <length> dt-time-y: 120px * scale;
+    out property <length> dt-time-h: 288px * scale;
+    out property <length> dt-time-value-y: 102px * scale;
+    out property <length> dt-time-value-h: 93px * scale;
+    out property <length> dt-hour-x: 180px * scale;
+    out property <length> dt-colon-x: 320px * scale;
+    out property <length> dt-colon-w: 80px * scale;
+    out property <length> dt-minute-x: 380px * scale;
+    out property <length> dt-date-y: 424px * scale;
+    out property <length> dt-date-h: 252px * scale;
+    out property <length> dt-date-value-y: 98px * scale;
+    out property <length> dt-date-value-h: 52px * scale;
+    out property <length> dt-day-x: 64px * scale;
+    out property <length> dt-month-x: 240px * scale;
+    out property <length> dt-month-w: 240px * scale;
+    out property <length> dt-year-x: 496px * scale;
 
     // Player name.
     out property <length> pn-state-y: 130px * scale;
@@ -623,16 +879,14 @@ export global Theme {
     out property <length> sv-text-y: 416px * scale;
     out property <length> sv-main-y: 516px * scale;
     out property <length> sv-other-y: 620px * scale;
-    out property <length> sv-btn-x: 110px * scale;
     out property <length> sv-btn-w: 500px * scale;
     out property <length> sv-toast-y: 620px * scale;
     out property <length> sv-toast-list-h: 516px * scale;
 
     // Network.
-    out property <length> nw-lbl-w: 460px * scale;
+    out property <length> nw-lbl-r: 148px * scale;
     out property <length> nw-check-r: 92px * scale;
     out property <length> nw-lock-r: 28px * scale;
-    out property <length> nw-title-w: 664px * scale;
     out property <length> fs-state-title: 40px * scale;
     out property <length> nw-title-h: 104px * scale;
     out property <length> nw-icon-y: 150px * scale;
@@ -724,6 +978,20 @@ export global Theme {
     out property <length> kb-caret-h: 32px * scale;
     out property <length> kb-pop-w: 200px * scale;
     out property <length> kb-pop-h: 140px * scale;
+    // Wide keyboard: its rows, higher when no last search is above them.
+    out property <length> kb-wide-y: 262px * scale;
+    out property <length> kb-wide-step: 112px * scale;
+    out property <length> kb-wide-h: 104px * scale;
+    out property <length> kb-wide-search-y: 282px * scale;
+    out property <length> kb-wide-search-step: 106px * scale;
+    out property <length> kb-wide-search-h: 100px * scale;
+    out property <length> kb-wide-close-x: 16px * scale;
+    out property <length> kb-wide-field-x: 120px * scale;
+    out property <length> kb-wide-button-w: 120px * scale;
+    out property <length> kb-wide-note-y: 100px * scale;
+    out property <length> kb-wide-recent-y: 94px * scale;
+    out property <length> kb-wide-recent-ic: 36px * scale;
+    out property <length> kb-wide-recent-x: 92px * scale;
 
     // Sheet of an item, over the page.
     out property <color> sh-veil: #00000082;
@@ -766,6 +1034,23 @@ export global Theme {
     out property <length> sh-done-shadow-y: 4px * scale;
     out property <length> sh-done-shadow-blur: 16px * scale;
     out property <length> sh-ring: 4px * scale;
+    // On a wide screen the rows take the right half, beside the head and the keys.
+    out property <length> sh-wide-list-x: 720px * scale;
+    out property <length> sh-wide-list-r: 16px * scale;
+    out property <length> sh-wide-row-h: 100px * scale;
+    // Past the rows that fit, a lower sheet cuts a row in half: it says that there are more.
+    out property <length> sh-wide-long-h: 574px * scale;
+    out property <length> sh-wide-title-x: 136px * scale;
+    out property <length> sh-wide-title-y: 24px * scale;
+    out property <length> sh-wide-title-w: 464px * scale;
+    out property <length> sh-wide-title-h: 36px * scale;
+    out property <length> sh-wide-row-ic: 36px * scale;
+    out property <length> sh-wide-row-ic-x: 24px * scale;
+    out property <length> sh-wide-row-lbl-x: 92px * scale;
+    out property <length> sh-wide-row-lbl-r: 72px * scale;
+    // The row that asks for the rest has no chevron: on the narrowest screens its words take part
+    // of that room.
+    out property <length> sh-wide-more-lbl-w: 280px * scale;
 
     // Cover and title of what plays, held for its menu.
     out property <length> pl-hold-x: 16px * scale;
@@ -787,24 +1072,30 @@ export global Theme {
     out property <length> lt-day-y: 252px * scale;
     out property <length> lt-day-alone-y: 140px * scale;
     out property <length> lt-step: 176px * scale;
-    out property <length> lt-lbl-w: 496px * scale;
     out property <length> lt-lbl-h: 41px * scale;
     out property <length> lt-value-w: 160px * scale;
     out property <length> lt-bar-y: 52px * scale;
-    out property <length> lt-bar-w: 656px * scale;
     out property <length> lt-bar-h: 88px * scale;
     out property <length> lt-track-h: 12px * scale;
     // From the end of the track to the centre of the handle at 0 and at 100.
     out property <length> lt-margin: 20px * scale;
     out property <length> lt-handle: 40px * scale;
     out property <length> lt-ring: 56px * scale;
+    // On a wide screen the handle reaches past the two ends of the track.
+    out property <length> lt-wide-side: 48px * scale;
+    out property <length> lt-wide-step: 220px * scale;
+    out property <length> lt-wide-lbl-h: 44px * scale;
+    out property <length> lt-wide-bar-y: 68px * scale;
+    out property <length> lt-wide-bar-h: 96px * scale;
+    out property <length> lt-wide-track-h: 16px * scale;
+    out property <length> lt-wide-handle: 64px * scale;
+    out property <length> lt-wide-ring: 80px * scale;
     out property <color> lt-track: #ffffff47;
     out property <length> lt-hint-y: 640px * scale;
     out property <length> lt-hint-h: 36px * scale;
 
     // Night: what holds now, the choices, the theme.
     out property <length> ni-side: 32px * scale;
-    out property <length> ni-w: 656px * scale;
     out property <length> ni-status-y: 94px * scale;
     out property <length> ni-status-h: 41px * scale;
     out property <length> ni-detail-y: 142px * scale;
@@ -870,8 +1161,6 @@ export global Theme {
     out property <length> mo-seg-w: 216px * scale;
     out property <length> mo-seg-pitch: 228px * scale;
     out property <length> mo-seg-gap: 10px * scale;
-    out property <length> mo-key-w: 328px * scale;
-    out property <length> mo-key-x2: 368px * scale;
     out property <length> mo-key-gap: 12px * scale;
     out property <length> mo-key-pad: 8px * scale;
     out property <length> mo-list-y: 203px * scale;
@@ -885,15 +1174,20 @@ export global Theme {
     out property <length> bt-corner-h: 32px * scale;
     // Beside the right key of a header, where the title is.
     out property <length> bt-near-w: 48px * scale;
+    out property <length> bt-strip-near-w: 64px * scale;
     out property <length> bt-key-gap: 8px * scale;
+    out property <length> bt-strip-key-gap: 24px * scale;
     out property <length> bt-t-x: 168px * scale;
-    out property <length> bt-t-w: 384px * scale;
     out property <length> bt-ck-top: 340px * scale;
     out property <length> bt-ng-top: 440px * scale;
     out property <length> bt-off-top: 520px * scale;
     out property <length> bt-off-banner-top: 516px * scale;
     // Over the bottom of a page.
     out property <length> bt-page-top: 624px * scale;
+    out property <length> bt-strip-page-top: 514px * scale;
+    // From the top of the touch key of the banner to the banner: on a strip it lies on the
+    // bottom edge, so its key only grows upwards.
+    out property <length> bt-page-strip-in: 8px * scale;
     out property <length> bt-page-h: 80px * scale;
     out property <length> bt-page-icon-top: 16px * scale;
     out property <length> bt-page-text-top: 6px * scale;

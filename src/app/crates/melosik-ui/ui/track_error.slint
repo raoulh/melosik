@@ -1,0 +1,33 @@
+import { Form } from "form.slint";
+import { Theme } from "theme.slint";
+import { Banner, Tap } from "components.slint";
+
+export struct TrackErrorData {
+    open: bool,
+    title: string,
+    sub: string,
+}
+
+// Over the bottom of a page; a touch closes it.
+export component TrackErrorBanner inherits Tap {
+    in property <TrackErrorData> data;
+    // In the time column of the wide Clock: the place of "No network", which it covers whole.
+    in property <bool> column;
+    x: Theme.gap;
+    y: root.column ? Theme.ck-wide-note-top - (self.height - Theme.bt-page-h) / 2 : Form.ovl-y;
+    height: root.column ? Theme.touch : Theme.err-h;
+    // The banner lights itself.
+    press-fill: transparent;
+    Banner {
+        y: (parent.height - self.height) / 2;
+        height: root.column ? Theme.bt-page-h : parent.height;
+        icon-y: root.column ? Theme.bt-page-icon-top : Theme.err-icon-y;
+        text-y: root.column ? Theme.bt-page-text-top : Theme.err-text-y;
+        text-w: root.width - Theme.banner-text-x - (root.column ? Theme.gap : Theme.banner-text-r);
+        text-h: root.column ? Theme.bt-page-text-h : Theme.err-text-h;
+        title: root.data.title;
+        subtitle: root.data.sub;
+        keyed: true;
+        lit: root.lit;
+    }
+}

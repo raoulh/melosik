@@ -1,6 +1,8 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import {
-    Button, CloudIcon, LockIcon, MenuRow, PlusIcon, SearchIcon, Spinner, Toast, WarnIcon,
+    Button, CloudIcon, LockIcon, MenuRow, PlacedList, PlusIcon, SearchIcon, Spinner, Toast,
+    WarnIcon,
 } from "components.slint";
 import { OverPage } from "settings.slint";
 
@@ -38,13 +40,15 @@ export component ServerPage inherits OverPage {
     callback other;
     title: root.data.title;
     bare: root.data.bare;
-    if root.data.stage == ServerStage.list: Flickable {
+    if root.data.stage == ServerStage.list: PlacedList {
         y: Theme.row-top;
         width: parent.width;
         height: root.data.toast != "" ? Theme.sv-toast-list-h : Theme.set-list-h;
-        viewport-height: root.data.rows.length * Theme.row-pitch;
+        viewport-height: root.data.rows.length * Form.row-pitch;
         for row[i] in root.data.rows: MenuRow {
-            y: i * Theme.row-pitch;
+            x: root.inset;
+            y: i * Form.row-pitch;
+            width: root.row-w;
             label: row.label;
             strong: true;
             sub: row.sub;
@@ -61,7 +65,7 @@ export component ServerPage inherits OverPage {
     }
     if root.data.stage == ServerStage.list && root.data.toast != "": Toast {
         x: Theme.gap;
-        y: Theme.sv-toast-y;
+        y: Form.sv-toast-y;
         width: root.width - 2 * Theme.gap;
         text: root.data.toast;
     }
@@ -99,7 +103,7 @@ export component ServerPage inherits OverPage {
         Text {
             x: Theme.state-side;
             y: Theme.sv-text-y;
-            width: Theme.set-note-w;
+            width: root.width - 2 * self.x;
             text: root.data.text;
             color: Theme.fg-dim;
             font-size: Theme.fs-body;
@@ -108,7 +112,6 @@ export component ServerPage inherits OverPage {
             wrap: word-wrap;
         }
         if root.data.main != "": Button {
-            x: Theme.sv-btn-x;
             y: Theme.sv-main-y;
             width: Theme.sv-btn-w;
             strong: true;
@@ -118,7 +121,6 @@ export component ServerPage inherits OverPage {
             }
         }
         if root.data.other != "": Button {
-            x: Theme.sv-btn-x;
             y: Theme.sv-other-y;
             width: Theme.sv-btn-w;
             text: root.data.other;
@@ -128,7 +130,9 @@ export component ServerPage inherits OverPage {
         }
     }
     if root.data.stage == ServerStage.fixed: MenuRow {
+        x: root.inset;
         y: Theme.row-top;
+        width: root.row-w;
         label: root.data.head;
         strong: true;
         sub: root.data.main;
@@ -139,7 +143,7 @@ export component ServerPage inherits OverPage {
     if root.data.stage == ServerStage.fixed: Text {
         x: Theme.state-side;
         y: Theme.pn-note-y;
-        width: Theme.set-note-w;
+        width: root.width - 2 * self.x;
         text: root.data.text;
         color: Theme.fg-dim;
         font-size: Theme.fs-body;

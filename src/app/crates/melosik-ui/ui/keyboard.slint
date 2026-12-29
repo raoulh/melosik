@@ -1,5 +1,9 @@
 import { Theme } from "theme.slint";
-import { CloseIcon, DeleteIcon, EyeIcon, PressLayer, SearchIcon, Shield, ShiftIcon, Tap, TouchPad } from "components.slint";
+import {
+    Barrier, ClockIcon, CloseIcon, DeleteIcon, EyeIcon, PressLayer, Rule, SearchIcon, Shield,
+    ShiftIcon, Tap, TouchPad,
+} from "components.slint";
+import { SearchRow } from "browse.slint";
 
 export enum KeyGrid { letters, signs, pad }
 export enum KeyPlace { grid, first, second, space, delete, send }
@@ -15,6 +19,10 @@ export struct KeyData {
     row: int,
     cols: int,
     rows: int,
+    // On a wide screen: the start and the width in half columns.
+    wide-row: int,
+    wide-at: int,
+    wide-span: int,
     // Shift, while it holds for the next letter.
     on: bool,
     off: bool,
@@ -29,6 +37,10 @@ export struct KeyboardData {
     // Shows or hides the characters of a password.
     eye: bool,
     search: bool,
+    // What the text is for, under the field of a wide screen.
+    note: string,
+    // How many half columns share the width of a wide screen; 0 while closed.
+    half-cols: int,
 }
 
 export struct FieldData {
@@ -37,8 +49,24 @@ export struct FieldData {
     lines: int,
     caret-line: int,
     caret-x: length,
-    counter: string,
+    // Out of `limit`, which is 0 for a text whose length is not told.
+    count: int,
+    limit: int,
     error: string,
+}
+
+export global KeyboardPlace {
+    // The width of the field on a page this wide; `button` is the one at its right.
+    public pure function field-w(page-w: length, wide: bool, button: bool) -> length {
+        wide ? page-w - Theme.kb-wide-field-x - (button ? Theme.kb-wide-button-w : Theme.gap)
+            : button ? Theme.kb-field-eye-w : Theme.kb-field-w
+    }
+}
+
+export global KeyboardCounter {
+    public pure function text(count: int, limit: int, wide: bool) -> string {
+        count + (wide ? " / " : "/") + limit
+    }
 }
 
 // The width of a text in the field, as it will be drawn.
@@ -63,6 +91,12 @@ export component TextProbe inherits Rectangle {
 }
 
 component KeyView inherits Rectangle {
+    in property <bool> wide;
+    in property <length> half;
+    // The first of the wide rows, from one to the next and the height of their keys.
+    in property <length> rows-y;
+    in property <length> rows-step;
+    in property <length> rows-h;
     in property <KeyGrid> grid;
     in property <KeyData> key;
     callback typed;
@@ -82,24 +116,28 @@ component KeyView inherits Rectangle {
     property <length> gap-w: root.grid == KeyGrid.signs ? Theme.kb-sign-gap : Theme.kb-abc-gap;
     property <bool> letters: root.grid == KeyGrid.letters;
     property <bool> pad: root.grid == KeyGrid.pad;
-    x: root.key.place == KeyPlace.grid ? Theme.kb-x + root.key.col * root.cell-w
+    x: root.wide ? Theme.kb-abc-gap + root.key.wide-at * root.half
+        : root.key.place == KeyPlace.grid ? Theme.kb-x + root.key.col * root.cell-w
         : root.key.place == KeyPlace.second ? Theme.kb-sign-second-x
         : root.key.place == KeyPlace.space ? (root.letters ? Theme.kb-abc-space-x
             : root.pad ? Theme.kb-x : Theme.kb-sign-space-x)
         : root.key.place == KeyPlace.delete ? Theme.kb-sign-del-x
         : root.key.place == KeyPlace.send ? (root.pad ? Theme.kb-pad-send-x : Theme.kb-send-x)
         : Theme.kb-x;
-    y: root.key.place == KeyPlace.grid ? Theme.kb-top + root.key.row * root.cell-h
+    y: root.wide ? root.rows-y + root.key.wide-row * root.rows-step
+        : root.key.place == KeyPlace.grid ? Theme.kb-top + root.key.row * root.cell-h
         : root.key.place == KeyPlace.send && root.pad ? Theme.kb-pad-send-y
         : Theme.kb-low-y;
-    width: root.key.place == KeyPlace.grid ? root.key.cols * root.cell-w - root.gap-w
+    width: root.wide ? root.key.wide-span * root.half - Theme.kb-abc-gap
+        : root.key.place == KeyPlace.grid ? root.key.cols * root.cell-w - root.gap-w
         : root.key.place == KeyPlace.first ? (root.letters ? Theme.kb-abc-page-w : Theme.kb-sign-page-w)
         : root.key.place == KeyPlace.second ? Theme.kb-sign-page-w
         : root.key.place == KeyPlace.space ? (root.letters ? Theme.kb-abc-space-w
             : root.pad ? Theme.kb-pad-port-w : Theme.kb-sign-space-w)
         : root.key.place == KeyPlace.delete ? Theme.kb-sign-del-w
         : root.pad ? Theme.kb-pad-send-w : Theme.kb-send-w;
-    height: root.key.place == KeyPlace.grid ? root.key.rows * root.cell-h - Theme.kb-gap
+    height: root.wide ? root.rows-h
+        : root.key.place == KeyPlace.grid ? root.key.rows * root.cell-h - Theme.kb-gap
         : root.key.place == KeyPlace.send && root.pad ? Theme.kb-pad-send-h
         : Theme.touch;
     min-width: Theme.touch;
@@ -180,12 +218,46 @@ component KeyView inherits Rectangle {
     }
 }
 
+component RecentRow inherits Tap {
+    in property <SearchRow> data;
+    height: Theme.touch;
+    ClockIcon {
+        x: Theme.gap;
+        width: Theme.kb-wide-recent-ic;
+        height: Theme.kb-wide-recent-ic;
+    }
+    Text {
+        x: Theme.kb-wide-recent-x;
+        width: day.x - self.x - Theme.gap;
+        height: parent.height;
+        text: root.data.title;
+        color: Theme.fg;
+        font-size: Theme.fs-artist;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    day := Text {
+        x: parent.width - self.width - Theme.gap;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.data.detail;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        vertical-alignment: center;
+    }
+    Rule { }
+}
+
 // The one keyboard of the app, over the whole page. The caller gives the keys and the field;
 // it is told the index of the key typed.
 export component KeyboardPage inherits Rectangle {
     in property <KeyboardData> data;
     in property <FieldData> field;
     in property <[KeyData]> keys;
+    // The last searches, which only a wide page has room for.
+    in property <[SearchRow]> recents;
     in property <image> backdrop;
     in property <bool> has-backdrop;
     // A key aimed at while it moves would be the wrong one: only the close key answers.
@@ -194,6 +266,13 @@ export component KeyboardPage inherits Rectangle {
     callback close;
     callback reveal;
     callback place(int, length);
+    callback recent(int);
+    property <bool> wide: root.width > root.height;
+    property <length> half: (root.width - 2 * Theme.kb-abc-gap) / max(1, root.data.half-cols);
+    property <string> counter: KeyboardCounter.text(root.field.count, root.field.limit, root.wide);
+    property <bool> button: root.data.eye || root.data.search;
+    property <length> button-x: root.wide
+        ? root.width - Theme.kb-wide-close-x - Theme.touch : Theme.kb-eye-x;
     property <string> pop-label;
     property <bool> pop-held;
     property <int> pop-key;
@@ -201,6 +280,7 @@ export component KeyboardPage inherits Rectangle {
     property <length> pop-y;
     property <bool> popping;
     changed sliding => { root.popping = false; }
+    changed width => { root.popping = false; }
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {
@@ -209,9 +289,9 @@ export component KeyboardPage inherits Rectangle {
         source: root.backdrop;
         image-fit: fill;
     }
-    Shield { }
+    Barrier { }
     Tap {
-        x: Theme.kb-x;
+        x: root.wide ? Theme.kb-wide-close-x : Theme.kb-x;
         y: 0;
         width: Theme.touch;
         height: Theme.touch;
@@ -225,9 +305,9 @@ export component KeyboardPage inherits Rectangle {
         }
     }
     box := Rectangle {
-        x: Theme.kb-field-x;
+        x: root.wide ? Theme.kb-wide-field-x : Theme.kb-field-x;
         y: Theme.kb-field-y;
-        width: root.data.eye || root.data.search ? Theme.kb-field-eye-w : Theme.kb-field-w;
+        width: KeyboardPlace.field-w(root.width, root.wide, root.button);
         height: Theme.kb-field-h;
         border-radius: Theme.kb-radius;
         background: Theme.kb-field;
@@ -290,22 +370,22 @@ export component KeyboardPage inherits Rectangle {
     }
     // The eye key, over its end, keeps its own touches.
     TouchPad {
-        x: Theme.kb-field-x;
+        x: box.x;
         y: 0;
-        width: Theme.kb-field-w;
+        width: root.wide ? box.width : Theme.kb-field-w;
         height: Theme.touch;
         clicked(x, y) => {
             root.place(y >= box.y + box.line-y + Theme.lh-body ? 1 : 0, x - Theme.kb-field-pad);
         }
     }
     if root.data.search: SearchIcon {
-        x: Theme.kb-eye-x + (Theme.touch - self.width) / 2;
+        x: root.button-x + (Theme.touch - self.width) / 2;
         y: (Theme.touch - self.height) / 2;
         width: Theme.ic-s;
         height: Theme.ic-s;
     }
     if root.data.eye: Tap {
-        x: Theme.kb-eye-x;
+        x: root.button-x;
         y: 0;
         width: Theme.touch;
         height: Theme.touch;
@@ -314,15 +394,15 @@ export component KeyboardPage inherits Rectangle {
             root.reveal();
         }
         EyeIcon {
-            y: Theme.kb-eye-y;
+            y: root.wide ? (parent.height - self.height) / 2 : Theme.kb-eye-y;
             width: Theme.ic-s;
             height: Theme.ic-s;
         }
-        Text {
+        if !root.wide: Text {
             y: Theme.kb-count-y;
             width: parent.width;
             height: Theme.lh-body;
-            text: root.field.counter;
+            text: root.counter;
             color: Theme.fg;
             font-size: Theme.fs-body;
             font-weight: 300;
@@ -330,7 +410,47 @@ export component KeyboardPage inherits Rectangle {
             vertical-alignment: center;
         }
     }
+    if root.wide: Text {
+        x: Theme.kb-wide-field-x;
+        y: Theme.kb-wide-note-y;
+        height: Theme.lh-body;
+        text: root.data.note;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        vertical-alignment: center;
+    }
+    if root.wide && root.field.limit > 0: Text {
+        x: root.width - self.width - Theme.gap;
+        y: Theme.kb-wide-note-y;
+        width: self.preferred-width;
+        height: Theme.lh-body;
+        text: root.counter;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        vertical-alignment: center;
+    }
+    if root.wide && root.data.search: Rectangle {
+        x: Theme.gap;
+        y: Theme.kb-wide-recent-y;
+        width: root.width - 2 * Theme.gap;
+        height: 2 * Theme.touch;
+        for row[i] in root.recents: RecentRow {
+            y: i * Theme.touch;
+            width: parent.width;
+            data: row;
+            clicked => {
+                root.recent(i);
+            }
+        }
+    }
     for key[i] in root.keys: view := KeyView {
+        wide: root.wide;
+        half: root.half;
+        rows-y: root.data.search ? Theme.kb-wide-search-y : Theme.kb-wide-y;
+        rows-step: root.data.search ? Theme.kb-wide-search-step : Theme.kb-wide-step;
+        rows-h: root.data.search ? Theme.kb-wide-search-h : Theme.kb-wide-h;
         grid: root.data.grid;
         key: key;
         popped: root.popping && !root.sliding && root.pop-key == i;
@@ -369,7 +489,7 @@ export component KeyboardPage inherits Rectangle {
         height: parent.height - self.y;
     }
     if root.sliding: Shield {
-        x: Theme.kb-field-x;
+        x: box.x;
         y: 0;
         width: parent.width - self.x;
         height: Theme.touch;

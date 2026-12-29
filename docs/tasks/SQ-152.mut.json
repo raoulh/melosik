@@ -1,0 +1,46 @@
+{
+  "task": "SQ-152",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "alarm-blocks-keep-the-width-of-the-square",
+      "file": "src/app/crates/melosik-ui/ui/ringing.slint",
+      "old": "property <length> block-w: root.wide ? root.width - 2 * Theme.gap : Theme.ovl-w;",
+      "new": "property <length> block-w: Theme.ovl-w;",
+      "why": "Snooze and Stop no longer reach the right of a wide screen: a hand on that side finds nothing.",
+      "expect": ["snooze_and_stop_answer_up_to_their_corners_and_nothing_between_them"]
+    },
+    {
+      "id": "off-view-moves-over-an-open-menu",
+      "file": "src/app/crates/melosik-ui/src/power_motion.rs",
+      "old": "    let menu = ui.get_menu_open() || ui.get_menu_shade() > 0.0;",
+      "new": "    let menu = false;",
+      "why": "The movement to the off view starts from a Clock that the menu covers.",
+      "expect": ["from_another_page_the_off_view_shows_at_once"]
+    },
+    {
+      "id": "dialog-lets-the-touch-through",
+      "file": "src/app/crates/melosik-ui/ui/confirm.slint",
+      "old": "    background: Theme.cf-scrim;\n    Shield { }",
+      "new": "    background: Theme.cf-scrim;",
+      "why": "A tap beside a dialog acts on the page under it.",
+      "expect": ["a_tap_beside_a_dialog_reaches_nothing_and_the_page_stays_in_sight"]
+    },
+    {
+      "id": "full-page-question-lets-the-touch-through",
+      "file": "src/app/crates/melosik-ui/ui/confirm.slint",
+      "old": "    background: Theme.card-solid;\n    Shield { }",
+      "new": "    background: Theme.card-solid;",
+      "why": "A tap beside the keys of the question acts on the page under it.",
+      "expect": ["a_full_page_question_takes_the_whole_window"]
+    },
+    {
+      "id": "closing-sheet-lets-the-touch-through",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "                if !root.sheet-open: Shield { }\n",
+      "new": "",
+      "why": "A tap on a key of the playback sheet while it goes down still changes the repeat mode.",
+      "expect": ["a_repeat_key_on_a_sheet_going_down_asks_for_nothing"]
+    }
+  ]
+}

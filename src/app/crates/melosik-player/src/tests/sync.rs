@@ -9,6 +9,7 @@ use melosik_testkit::FakeClock;
 use melosik_testkit::fake::MemoryOutput;
 use melosik_testkit::pcm;
 
+use super::gapless::mono;
 use super::{RAW, Rig, long, raw_le, start};
 use crate::timeline::Timeline;
 use crate::{Action, Engine, EngineConfig, EngineStatus, PlayerInfo, Session};
@@ -18,11 +19,14 @@ pub(super) const RATE: u64 = 44_100;
 pub(super) fn clocked(delay: u64) -> (Rig, Arc<FakeClock>) {
     let out = MemoryOutput::new();
     out.with(|r| r.delay = delay);
+    clocked_with(EngineConfig::default(), out)
+}
+
+pub(super) fn clocked_with(cfg: EngineConfig, out: MemoryOutput) -> (Rig, Arc<FakeClock>) {
     let (tx, events) = sync_channel(64);
     let status = Arc::new(EngineStatus::default());
     let clock = Arc::new(FakeClock::new(SystemTime::UNIX_EPOCH));
-    let engine = Engine::new(out.clone(), EngineConfig::default(), status.clone(), tx)
-        .with_clock(clock.clone());
+    let engine = Engine::new(out.clone(), cfg, status.clone(), tx).with_clock(clock.clone());
     let rig = Rig {
         engine,
         out,
@@ -38,6 +42,17 @@ pub(super) fn silence(frames: u64) -> Vec<i32> {
 
 pub(super) fn elapsed(r: &Rig) -> u32 {
     r.status.elapsed_ms()
+}
+
+/// An output holding `delay` frames, before a device that adds `added` ms it does not report.
+fn behind_a_device(delay: u64, added: u32) -> (Rig, Arc<FakeClock>) {
+    let out = MemoryOutput::new();
+    out.with(|r| r.delay = delay);
+    let cfg = EngineConfig {
+        output_delay_ms: added,
+        ..EngineConfig::default()
+    };
+    clocked_with(cfg, out)
 }
 
 /// Plays `bytes` held until a timed unpause `ahead` of the fake clock, which never moves.
@@ -59,6 +74,61 @@ fn a_timed_start_is_heard_at_its_time_net_of_the_output_delay() {
     // 100 ms is 4410 frames, of which the 2205 already in the device play first.
     let want = [silence(2205), pcm::s16le(RAW)].concat();
     assert_eq!(r.out.samples(), want);
+}
+
+#[test]
+fn a_timed_start_leaves_sooner_by_the_delay_the_output_does_not_report() {
+    // 4410 frames ahead, less those of the output, less the 882 of 20 ms.
+    for (delay, unreadable, want) in [
+        (0, false, 3528),
+        (2205, false, 1323),
+        (4000, false, 0),
+        (2205, true, 3528),
+    ] {
+        let (mut r, clock) = behind_a_device(delay, 20);
+        r.out.with(|o| o.delay_fails = unreadable);
+        r.stream(start(raw_le(), false), RAW, false);
+        r.until(&PlayerEvent::DecoderReady);
+        r.cmd(PlayerCommand::Unpause {
+            at: Some(clock.monotonic() + Duration::from_millis(100)),
+        });
+        r.until(&PlayerEvent::PlaybackEnded);
+        let want = [silence(want), pcm::s16le(RAW)].concat();
+        assert!(r.out.samples() == want, "{delay} frames in the output");
+    }
+}
+
+#[test]
+fn elapsed_is_net_of_the_delay_the_output_does_not_report() {
+    let src = long(4);
+    let written = |r: &Rig| u64::try_from(r.out.samples().len() / 2).unwrap();
+    let (mut r, clock) = behind_a_device(441, 20);
+    r.stream(start(raw_le(), true), &src, false);
+    r.until(&PlayerEvent::TrackStarted);
+    r.engine.step();
+    r.engine.step();
+    let heard = written(&r) - 441 - 882;
+    assert_eq!(u64::from(elapsed(&r)), heard * 1000 / RATE);
+    // The part the output does not report is heard after it, and no further.
+    r.until(&PlayerEvent::PlaybackEnded);
+    r.out.with(|o| o.delay = 0);
+    r.engine.step();
+    clock.advance(Duration::from_secs(5));
+    let shown = r.status.elapsed_now(clock.monotonic());
+    assert_eq!(u64::from(shown), written(&r) * 1000 / RATE);
+}
+
+#[test]
+fn a_format_change_waits_for_the_output_alone_whatever_follows_it() {
+    let (mut r, _) = behind_a_device(0, 500);
+    r.stream(start(raw_le(), false), &RAW[..4000], false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.stream(start(mono(), true), &RAW[..4000], false);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    // The clock never moves: a wait on the added delay would never end.
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.with(|o| (o.opens, o.closes)), (2, 1));
+    assert_eq!(r.out.samples().len(), 2000 + 2000);
 }
 
 #[test]
@@ -274,7 +344,24 @@ pub(super) fn unpause_at(jiffies: u64, target: u32) -> (Option<Instant>, Instant
     let Action::Player(PlayerCommand::Unpause { at }) = a[0] else {
         panic!("{a:?}")
     };
-    (at, now)
+    // A time that is past is no wait.
+    (at.filter(|&t| t > now), now)
+}
+
+#[test]
+fn a_late_timed_unpause_is_still_told_from_an_untimed_one() {
+    let (mut s, now) = session_at(5_000);
+    for (target, want) in [(4_999, Some(now)), (15_001, Some(now)), (0, None)] {
+        let a = s.on_server(
+            ServerMessage::Strm(Strm::command(StrmCommand::Unpause, target)),
+            now,
+        );
+        assert_eq!(
+            a[0],
+            Action::Player(PlayerCommand::Unpause { at: want }),
+            "{target}"
+        );
+    }
 }
 
 #[test]

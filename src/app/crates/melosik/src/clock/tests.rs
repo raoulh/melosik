@@ -112,6 +112,7 @@ impl Bed {
             named: named_tx,
             zone: watch::channel(TimeZone::UTC).1,
             alarm: alarm_tx,
+            watched: Arc::default(),
         };
         let task = tokio::spawn(run(call, received, links, clock, post));
         Self {
@@ -134,8 +135,13 @@ impl Bed {
         std::mem::take(&mut self.device.lock().unwrap().calls)
     }
 
+    /// Without the count of changes, which has its own test.
     fn posts(&self) -> Vec<Option<ClockSettings>> {
-        std::mem::take(&mut *self.posts.lock().unwrap())
+        let mut posts = std::mem::take(&mut *self.posts.lock().unwrap());
+        for settings in posts.iter_mut().flatten() {
+            settings.changes = 0;
+        }
+        posts
     }
 
     fn device(&self, change: impl FnOnce(&mut Device)) {
@@ -149,11 +155,12 @@ fn settings(zone: &str, network_time: bool, failed: Option<ClockChange>) -> Opti
         network_time,
         synced: false,
         failed,
+        changes: 0,
     })
 }
 
 /// A zone one hour ahead of UTC all year, as a version 1 TZif file.
-fn tzif() -> Vec<u8> {
+pub(crate) fn tzif() -> Vec<u8> {
     let mut file = b"TZif".to_vec();
     file.resize(20, 0);
     // UT and standard indicators, leap seconds, transitions, local time types, name bytes.
@@ -301,6 +308,53 @@ async fn what_is_asked_during_a_slow_call_is_merged() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_step_still_waiting_is_dropped_when_the_pages_are_left() {
+    let bed = Bed::new(|d| d.slow = S(3));
+    bed.calls().await;
+    bed.send(ClockCommand::Watch(true)).await;
+    bed.send(ClockCommand::Step(LATER)).await;
+    sleep(S(1)).await;
+    bed.send(ClockCommand::Step(LATER)).await;
+    bed.send(ClockCommand::Step(LATER)).await;
+    bed.send(ClockCommand::Watch(false)).await;
+    sleep(S(30)).await;
+    let calls = bed.calls().await;
+    let sets = calls.iter().filter(|c| c.starts_with("set ")).count();
+    assert_eq!(sets, 1, "{calls:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_not_a_step_stays_when_the_pages_are_left() {
+    let bed = Bed::new(|d| d.slow = S(3));
+    bed.calls().await;
+    bed.send(ClockCommand::Watch(true)).await;
+    bed.send(ClockCommand::Zone("Europe/Rome".into())).await;
+    sleep(S(1)).await;
+    bed.send(ClockCommand::Zone("Asia/Tokyo".into())).await;
+    bed.send(ClockCommand::NetworkTime(true)).await;
+    bed.send(ClockCommand::Watch(false)).await;
+    sleep(S(30)).await;
+    let calls = bed.calls().await;
+    assert!(calls.contains(&"zone Asia/Tokyo".into()), "{calls:?}");
+    assert!(calls.contains(&"network on".into()), "{calls:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_same_failure_twice_is_told_twice() {
+    let bed = Bed::new(|_| ());
+    bed.calls().await;
+    bed.posts();
+    bed.device(|d| d.fails = true);
+    for _ in 0..2 {
+        bed.send(ClockCommand::Zone("Europe/Rome".into())).await;
+        bed.calls().await;
+    }
+    let failed = Some(ClockChange::Zone("Europe/Rome".into()));
+    let told: Vec<_> = bed.posts().into_iter().map(|s| s.unwrap().failed).collect();
+    assert_eq!(told, [failed.clone(), None, failed]);
+}
+
 #[test]
 fn a_switch_asked_again_leaves_its_first_place() {
     let mut jobs = Jobs::default();
@@ -331,7 +385,8 @@ async fn a_step_sets_the_nearest_second_and_the_alarm_is_told() {
         Ok(AlarmInput::ClockSet { by_hand: true })
     );
     assert!(bed.alarm.try_recv().is_err());
-    assert_eq!(bed.posts().len(), 1, "the settings are the same");
+    let told = settings("UTC", false, None);
+    assert_eq!(bed.posts(), [told.clone(), told], "the clock moved");
     for (ms, second) in [(499, 0), (500, 1), (999, 1)] {
         let at = Timestamp::from_millisecond(NOON * 1000 + ms).unwrap();
         assert_eq!(nearest_second(at), NOON + second);
@@ -341,6 +396,7 @@ async fn a_step_sets_the_nearest_second_and_the_alarm_is_told() {
 #[tokio::test(start_paused = true)]
 async fn a_step_refused_by_the_network_time_is_told_until_a_change_is_taken() {
     let bed = Bed::new(|_| ());
+    bed.send(ClockCommand::Watch(true)).await;
     bed.calls().await;
     bed.posts();
     // Switched on by something else since the last reading.
@@ -350,12 +406,58 @@ async fn a_step_refused_by_the_network_time_is_told_until_a_change_is_taken() {
     let failed = Some(ClockChange::Time);
     assert_eq!(bed.posts(), [settings("UTC", true, failed.clone())]);
     assert_eq!(bed.device.lock().unwrap().time, NOON);
-    bed.send(ClockCommand::Watch(true)).await;
-    bed.calls().await;
+    sleep(REFRESH).await;
     assert!(bed.posts().is_empty(), "still told");
     bed.send(ClockCommand::NetworkTime(false)).await;
     bed.calls().await;
-    assert_eq!(bed.posts(), [settings("UTC", false, None)]);
+    let cleared = settings("UTC", true, None);
+    assert_eq!(bed.posts(), [cleared, settings("UTC", false, None)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_opened_again_does_not_tell_the_last_failure() {
+    let bed = Bed::new(|d| d.network_time = true);
+    bed.send(ClockCommand::Watch(true)).await;
+    bed.calls().await;
+    bed.send(ClockCommand::Step(LATER)).await;
+    bed.calls().await;
+    bed.send(ClockCommand::Watch(false)).await;
+    bed.calls().await;
+    let failed = Some(ClockChange::Time);
+    assert_eq!(bed.posts().last(), Some(&settings("UTC", true, failed)));
+    bed.device(|d| d.slow = S(3));
+    bed.send(ClockCommand::Watch(true)).await;
+    bed.calls().await;
+    assert_eq!(bed.posts(), [settings("UTC", true, None)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_change_of_the_zone_or_the_switch_is_told_when_it_ends() {
+    let bed = Bed::new(|_| ());
+    bed.calls().await;
+    let counted = || {
+        let posts = std::mem::take(&mut *bed.posts.lock().unwrap());
+        let count = |s: Option<ClockSettings>| s.unwrap().changes;
+        posts.into_iter().map(count).collect::<Vec<_>>()
+    };
+    assert_eq!(counted(), [0]);
+    let paris = ClockCommand::Zone("Europe/Paris".into());
+    for ended in [1, 2] {
+        // The second one changes nothing.
+        bed.send(paris.clone()).await;
+        bed.calls().await;
+        assert_eq!(counted(), [ended]);
+    }
+    bed.device(|d| d.fails = true);
+    for ended in [3, 4] {
+        // The second one fails as the first did.
+        bed.send(ClockCommand::NetworkTime(true)).await;
+        bed.calls().await;
+        assert_eq!(counted().last(), Some(&ended));
+    }
+    bed.send(ClockCommand::Step(LATER)).await;
+    bed.calls().await;
+    assert_eq!(counted().last(), Some(&4), "a step is nothing to wait for");
 }
 
 #[tokio::test(start_paused = true)]
@@ -382,7 +484,8 @@ async fn a_failing_device_keeps_the_settings_read_before() {
     bed.send(ClockCommand::NetworkTime(true)).await;
     bed.calls().await;
     let failed = Some(ClockChange::NetworkTime(true));
-    assert_eq!(bed.posts(), [settings("UTC", false, failed)]);
+    let cleared = settings("UTC", false, None);
+    assert_eq!(bed.posts(), [cleared, settings("UTC", false, failed)]);
     bed.device(|d| d.babbles = None);
     sleep(REFRESH).await;
     assert_eq!(bed.posts(), [settings("UTC", true, None)], "it was taken");
@@ -599,6 +702,7 @@ fn links(alarm: mpsc::Sender<AlarmInput>) -> Links {
         named: watch::channel(None).0,
         zone: watch::channel(TimeZone::UTC).1,
         alarm,
+        watched: Arc::default(),
     }
 }
 
@@ -751,6 +855,7 @@ async fn an_alarm_rings_while_the_command_does_not_answer() {
         named: named_tx,
         zone: zones.used.clone(),
         alarm: handle.inputs.clone(),
+        watched: Arc::default(),
     };
     let (posts, post) = posting();
     let (commands, service) = service(Some(&command), RealtimeCpu::current(), links, post).unwrap();
@@ -846,6 +951,7 @@ async fn a_zone_asked_by_the_screen_moves_the_clock_the_night_and_the_alarm() {
         named: named_tx,
         zone: zones.used.clone(),
         alarm: handle.inputs.clone(),
+        watched: Arc::default(),
     };
     let (posts, post) = posting();
     let (to_clock, service) = service(Some(&command), RealtimeCpu::current(), links, post).unwrap();

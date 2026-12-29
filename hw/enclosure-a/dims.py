@@ -61,8 +61,19 @@ CHAMBER = dict(x0=E, x1=DIV_X[0], y1=122.0, z0=E, z1=117.0, n0=E)
 # Steel button head screws, ISO 7380-1 M3: largest head. They hold the ring by its magnets, so they
 # must be magnetic: not stainless A2.
 SPK_HEAD = dict(d=5.7, k=1.65)
-RING = dict(outer=104.0, inner=83.0, proud=2.5, n1=-4.5)  # n1: back, on the flange of the speaker
+# n1: back, on the flange of the speaker. inner: 1 mm around a surround of 79, see "Clearances read by plan.py" of
+# docs/hardware/enclosure-a.md. flat: inner edge of the magnet holes, MAGNET_BOLT - MAGNET_HOLE["d"] of
+# hw/cad/params.py, which imports this file; the magnets show through a thinner cover.
+RING = dict(outer=104.0, inner=81.0, flat=86.8, proud=2.5, n1=-4.5)
 MAGNET = dict(d=6.0, t=2.0)
+
+
+def ring_section():
+    """Profile of the ring: (radius, height in front of the seat of the speaker)."""
+    outer, inner, back, front = RING["outer"] / 2, RING["inner"] / 2, -RING["n1"], RING["proud"] - FRONT
+    bevel = RING["proud"] - 0.6
+    return ((inner, back), (outer, back), (outer, front - bevel), (outer - bevel, front),
+            (RING["flat"] / 2, front), (inner, front - 2.4))
 
 # 3S module in hand, not the one of the Waveshare STEP file: board of 107.5 x 60 mm, 24 mm high with its
 # cells and the parts under it, nothing on its last 7.3 mm, which go to the rear: measured on the part,
@@ -107,9 +118,16 @@ USB_PLUG = dict(w=12.8, h=7.0, length=30.0)
 # left under it, the USB plug passes there. Place and housing: to be measured.
 BUTTON_HEADER = dict(x=183.73, y=56.79, pins=6, pitch=2.54, base=2.54, pin=6.1, joint=0.7)
 BUTTON_PLUG = dict(w=15.24, t=5.0, h=14.2)
-# BH1750 board, docs/hardware/controls.md. The place of the sensor on it is to be measured.
-# Long side along Y, between the material above the chamber and the knob; y0 keeps it off the drawer.
-LIGHT_BOARD = dict(x=117.0, y=102.0, w=13.5, l=18.5, t=2.3, y0=91.0)
+# BH1750 board, long side along Y, pins to the front, docs/hardware/controls.md. w, l, t (back of
+# the board to the top of its tallest part), hole and gap (between the edges of the two holes):
+# caliper, 2026-12-28. (u, v) and the ranges: from the pin edge and from the long edge next to VCC,
+# read on photos, right within photo. chip: BH1750FVI datasheet, leads included, height last. The
+# tallest part is taken to be the regulator; pcb and the height of cap (capacitor of the edge,
+# outside the sanded strip of the slot) are assumed: to be measured.
+LIGHT_BOARD = dict(x=117.0, y0=90.7, w=13.85, l=18.25, t=2.62, pcb=1.6, hole=2.9, gap=5.9,
+                   holes_u=15.6, pins=5, pitch=2.54, pin=(1.2, 1.5), pin_d=1.0, pad=1.7,
+                   chip_u=11.5, chip=(3.0, 1.6, 0.75), regulator=(3.5, 6.7, 2.8, 5.5),
+                   cap=(3.6, 6.7, 0.15, 1.2, 0.9), photo=0.3)
 # d: hole of the plate, measured on both parts, 2026-12-27; body: largest diameter behind the plate, over
 # the length back, wires included; flange: largest diameter of what stands out behind the plate, over the
 # length front. The nut of the switch, 14 across its flats, is taken across its corners. The jack has no

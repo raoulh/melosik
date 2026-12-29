@@ -1,22 +1,27 @@
 import { Theme } from "theme.slint";
 import { BatteryLine, BatteryLook, BatteryMark } from "battery.slint";
 import { BatteryBanner, BatteryPageBanner } from "battery_banner.slint";
+import { TrackErrorBanner, TrackErrorData } from "track_error.slint";
 import { ClockData, ClockPage, PlayCard, PlayData } from "clock.slint";
 import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "now_playing.slint";
 import { MenuClock, MenuData, MenuNow, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
+import { WrittenTime } from "written_time.slint";
 import {
-    ActivityArea, Hold, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WheelArea,
+    ActivityArea, Barrier, Hold, Lists, NetworkIcon, Shield, Spin, Veil, VolumeBanner, WakeArea,
+    WheelArea,
 } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import {
-    BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState, ListAct, ListHead, SearchIconKind, SearchRow,
+    BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState, ListAct, ListHead, ListPlace, SearchIconKind, SearchRow,
 } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog, ConfirmPage } from "confirm.slint";
 import { BatteryLevelData, BatteryLevelPage, IdleData, IdlePage, LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
+import { CitiesData, CitiesPage, DateFormatData, DateFormatPage, DateTimeData, DateTimePage, DeviceTime, SetClockPage, TimeField, TimeZonePage, ZonesData } from "date_time.slint";
 import { NightClock, NightColors, NightData, NightPreviewData, NightPreviewPage, NightThemeData, NightThemePage, NightTint } from "night.slint";
 import { OffClock, OffData } from "off.slint";
+import { PowerCurve, PowerFrame, PowerMotion, PowerWay } from "power_motion.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 import { VolumeData, VolumePage } from "volume.slint";
@@ -24,7 +29,8 @@ import { BrightnessData, BrightnessPage, LevelData } from "brightness.slint";
 import { NightChoice, NightPage, NightPageData } from "night_page.slint";
 
 import {
-    FieldData, KeyboardData, KeyboardPage, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, TextProbe,
+    FieldData, KeyboardData, KeyboardCounter, KeyboardPage, KeyboardPlace, KeyData, KeyGrid, KeyIcon, KeyPlace,
+    KeyTone, TextProbe,
 } from "keyboard.slint";
 import { NameData, NameStage, PlayerNamePage } from "player_name.slint";
 import { Sheet, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, Toast, ToastData } from "sheet.slint";
@@ -39,7 +45,7 @@ import {
 import { ModeData, ModesLabels, ModesSheet, PillData } from "modes.slint";
 
 export {
-    FieldData, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
+    FieldData, KeyboardCounter, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
     Theme, ClockData, PlayCard, NowData, NowState, MenuClock, MenuData, MenuNow, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, SearchIconKind, SearchRow, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData, IdleData, OffData,
@@ -47,14 +53,22 @@ export {
     VolumeData, Hold, SheetChoice, SheetData, SheetIcon, SheetMore, SheetState, ToastData, ServerData,
     ServerIcon, ServerRow, ServerRowKind, ServerStage, NetworkData, NetworkIcon, NetworkRow,
     NetworkStage, PlayData, TimeData, TrackData, ModeData, ModesLabels, PillData, ListAct, ListHead,
+    CitiesData, DateFormatData, DateTimeData, DeviceTime, TimeField, WrittenTime, ZonesData,
     AboutData, AboutLine, InfoData, InfoPair, LicenceRow, LicencesData, LicenceText,
     BrightnessData, LevelData, NightChoice, NightPageData,
-    Spin, BatteryBanner, BatteryLevelData, BatteryLine, BatteryLook, BatteryMark,
+    PowerCurve, PowerFrame, PowerWay,
+    Spin, TrackErrorData, BatteryBanner, BatteryLevelData, BatteryLine, BatteryLook, BatteryMark,
 }
 
 export component AppWindow inherits Window {
-    // The square viewport: the whole window on a square screen, centered otherwise.
+    // The square: the whole window on a square screen, centered otherwise.
     in property <length> side: min(self.width, self.height);
+    // The wide layout: the viewport is the whole window.
+    in property <bool> wide;
+    property <bool> full: root.wide || Theme.strip;
+    out property <length> view-w: root.full ? root.width : root.side;
+    // From the left of the viewport to the square.
+    property <length> pad: (root.view-w - root.side) / 2;
     // Set by the app's navigator, which the navigation callbacks below drive.
     in property <Page> page: Page.clock;
     // The page was opened by a link, not in the menu: its header has back.
@@ -173,6 +187,7 @@ export component AppWindow inherits Window {
     in property <IdleData> idle;
     in property <BatteryLevelData> battery-level;
     in property <BatteryBanner> battery-banner;
+    in property <TrackErrorData> track-error;
     in property <NightThemeData> night-theme;
     in property <NightPreviewData> night-preview;
     // The night clock covers the pages.
@@ -183,7 +198,68 @@ export component AppWindow inherits Window {
     in property <bool> off;
     in property <OffData> off-data;
     // A Clock covers the pages: that of the night, or that of the player turned off.
-    out property <bool> covered: root.asleep || root.off;
+    out property <bool> covered: root.asleep || root.off || root.power-moves;
+    // Not over what is being asked, typed or previewed.
+    property <bool> banner-fits: !root.covered && !root.ringing && !root.keyboard.open
+        && !root.confirm.open && !root.queue-confirm.open && !root.playlist-confirm.open
+        && !root.night-page.sheet && root.page != Page.night-preview;
+    // What shows for a moment over the wide Now playing covers the keys of its column, never the
+    // cover. What lasts, the network and the battery, takes the whole width.
+    property <bool> by-cover: playing-page.wide && root.page == Page.now-playing && !root.menu-open;
+    // On a strip it stands at the right, clear of the bottom edge.
+    property <length> notice-x: root.by-cover ? Theme.pl-wide-x
+        : Theme.strip ? root.view-w - Theme.gap - Theme.ovl-w : root.pad + Theme.gap;
+    property <length> notice-w: root.by-cover ? playing-page.side-w
+        : Theme.strip ? Theme.ovl-w : root.side - 2 * Theme.gap;
+    // The off view turns into the Clock, or back: `power-at` goes from 0 to 1 at an even pace.
+    // It stands for the time, so that a late frame skips what it missed.
+    out property <PowerWay> power-way;
+    out property <float> power-at: 1;
+    property <bool> power-jumps;
+    // The Clock has the background of a cover, which comes in two steps after the wake.
+    property <bool> power-cover;
+    out property <duration> power-time: root.power-way == PowerWay.off ? Theme.turn-off-time
+        : Theme.wake-time + (root.power-cover ? Theme.wake-cover-time : 0ms);
+    animate power-at { duration: root.power-jumps ? 0ms : root.power-time; easing: linear; }
+    property <float> power-ms: root.power-at * root.power-time / 1ms;
+    out property <bool> powering: root.power-way != PowerWay.none && root.power-at < 1;
+    // The two views are covered.
+    out property <bool> power-moves: root.powering
+        && (root.power-way == PowerWay.off || root.power-ms < Theme.wake-time / 1ms);
+    // The Clock is back, with a mix of its background and the plain one.
+    out property <bool> power-half: root.powering && !root.power-moves;
+    changed power-half => { root.mix-backdrop(self.power-half); }
+    // Asks for `mixed-backdrop`, or tells that it is no longer shown.
+    callback mix-backdrop(bool);
+    in property <image> mixed-backdrop;
+    in property <bool> mixed-ready;
+    // What both views showed at the start.
+    in property <ClockData> power-clock;
+    in property <PlayData> power-play;
+    in property <image> power-card-cover;
+    in property <bool> power-has-cover;
+    in property <OffData> power-off;
+    // The player has been on since the app started: turning it off is a change.
+    in-out property <bool> power-known;
+    // Jumps to a moment, without playing what leads there.
+    public function power-to(at: float) {
+        root.power-jumps = true;
+        root.power-at = at;
+        root.power-jumps = false;
+    }
+    public function start-power(way: PowerWay, cover: bool) {
+        root.power-way = way;
+        root.power-cover = cover;
+        root.power-to(0);
+        // Read for the animation to start from there.
+        if root.power-at == 0 {
+            root.power-at = 1;
+        }
+    }
+    public function end-power() {
+        root.power-to(1);
+        root.power-way = PowerWay.none;
+    }
     in property <NightData> night;
     in property <EditorData> editor;
     in property <RowSwipeData> alarm-swipe;
@@ -197,8 +273,12 @@ export component AppWindow inherits Window {
     in property <FieldData> keyboard-field;
     in property <[KeyData]> keyboard-keys;
     // The room for a line of text in the field of the keyboard.
-    out property <length> keyboard-line-w: (root.keyboard.eye || root.keyboard.search
-        ? Theme.kb-field-eye-w : Theme.kb-field-w) - 2 * Theme.kb-field-pad - Theme.kb-caret-w;
+    out property <length> keyboard-line-w: KeyboardPlace.field-w(root.w-of(root.keyboard-page),
+        root.wide, root.keyboard.eye || root.keyboard.search)
+        - 2 * Theme.kb-field-pad - Theme.kb-caret-w;
+    // The last searches, above the keys of a wide screen.
+    in property <[SearchRow]> keyboard-recents;
+    callback keyboard-recent(int);
     in property <ServerData> server;
     in property <NameData> player-name;
     property <bool> name-done: root.page == Page.player-name && root.player-name.done;
@@ -260,13 +340,58 @@ export component AppWindow inherits Window {
     }
     property <int> brightness-asks: root.brightness.asks;
     changed brightness-asks => { root.brightness-flush(); }
+    in property <DateTimeData> date-time;
+    in property <DateFormatData> date-format;
+    in property <ZonesData> zones;
+    in property <CitiesData> cities;
+    in property <DeviceTime> device-time;
+    in-out property <length> zones-scroll;
+    in-out property <length> cities-scroll;
+    property <bool> clock-page: root.page == Page.date-time || root.page == Page.time-zone
+        || root.page == Page.zone-cities || root.page == Page.set-clock;
+    // The device can no longer set its clock: these pages are gone, the formats stay.
+    property <bool> clock-lost: root.clock-page && root.page != Page.date-time
+        && !root.date-time.offered;
+    changed clock-lost => {
+        if (self.clock-lost) {
+            root.open(Page.settings);
+        }
+    }
+    // The network sets the clock again: nothing is left to set by hand.
+    property <bool> clock-taken: root.page == Page.set-clock && root.date-time.offered
+        && root.date-time.network-on && !root.menu-open;
+    changed clock-taken => {
+        if (self.clock-taken) {
+            root.back();
+        }
+    }
+    // Whether the device is read for these pages. Kept on the frames of a slide.
+    property <bool> clock-asked;
+    property <bool> clock-watch: root.covered || root.ringing ? false
+        : root.sliding ? root.clock-asked : root.clock-page && root.date-time.offered;
+    changed clock-watch => {
+        if (root.clock-watch != root.clock-asked) {
+            root.clock-asked = root.clock-watch;
+            root.watch-clock(root.clock-asked);
+        }
+    }
+    // A held key of the clock ends with what shows it.
+    out property <bool> clock-keys: root.page == Page.set-clock && !root.sliding
+        && !root.covered && !root.ringing && !root.menu-open;
+    // Deferred by Slint: the commands leave once the caller no longer holds its models.
+    property <bool> clock-due: root.date-time.due;
+    changed clock-due => {
+        if (self.clock-due) {
+            root.clock-flush();
+        }
+    }
     // Whether the keyboard moves its cursor with the knob.
     in property <bool> keyboard-knob;
     property <bool> knob-taken: root.alarm-volume.knob || root.keyboard-knob
         || (root.page == Page.night-preview && !root.ringing && !root.covered)
         || root.brightness-knob;
     property <bool> brightness-knob: root.page == Page.brightness && root.brightness.knob
-        && !root.ringing && !root.covered;
+        && !root.ringing && !root.covered && !root.menu-open;
     // The preview is looked at without being touched: for this long after the last use it must
     // neither dim nor give way to the night clock. The night policy sees these as touches.
     property <int> preview-hold-s: 300;
@@ -274,7 +399,7 @@ export component AppWindow inherits Window {
     property <bool> preview-up: root.page == Page.night-preview && !root.covered;
     // Apart from `now`: any change to that struct would ask for a frame, even at night.
     in property <bool> volume-shown;
-    property <bool> night-colors: root.asleep || (root.preview-up && !root.ringing);
+    property <bool> night-colors: (root.asleep && !root.power-moves) || (root.preview-up && !root.ringing);
     property <NightTint> shown-tint: root.preview-up ? root.night-preview.theme : root.night.tint;
     property <int> preview-turns: root.night-preview.turns;
     changed preview-up => { root.preview-unused-s = 0; }
@@ -323,15 +448,15 @@ export component AppWindow inherits Window {
     in property <[BrowseRow]> browse-rows;
     in property <[SearchRow]> browse-searches;
     in property <int> browse-first;
-    // Height above the view when a row was last tapped.
-    out property <length> browse-above;
+    // The place of the list when a row was last tapped.
+    out property <ListPlace> browse-place;
     // "Pick a source", over the alarm editor and gone with it.
     in-out property <bool> picking;
     in property <BrowseData> pick-data;
     in property <[BrowseHome]> pick-home;
     in property <[BrowseRow]> pick-rows;
     in property <int> pick-first;
-    out property <length> pick-above;
+    out property <ListPlace> pick-place;
     property <bool> picker-on: root.picking && root.editor.open;
     changed picker-on => { root.picker-shown(root.picker-on); }
     callback open-source;
@@ -400,7 +525,11 @@ export component AppWindow inherits Window {
     // As `editor-press`; `editor-release` lets the key go.
     callback night-press(int, int);
     callback choose-battery-level(int);
+    // 12 hours when true.
+    callback choose-time-format(bool);
+    callback choose-date-format(int);
     callback close-battery-banner;
+    callback close-track-error;
     callback open-licence(int);
     callback choose-night-theme(NightTint);
     callback preview-night-theme(NightTint);
@@ -452,6 +581,18 @@ export component AppWindow inherits Window {
     callback network-flush;
     callback network-entered;
     callback watch-networks(int);
+    callback watch-clock(bool);
+    callback clock-flush;
+    callback toggle-network-time;
+    callback choose-utc;
+    // Has `cities` filled before the page opens.
+    callback open-region(int);
+    callback choose-city(int);
+    callback clock-press(TimeField, bool);
+    callback clock-release;
+    // The local time of a zone by its name. The second text is the date and time shown: it only
+    // has the first one asked again when the minute turns. Written in 12 hours when true.
+    pure callback zone-time(string, string, bool) -> string;
     callback open-playing;
     callback toggle;
     callback previous;
@@ -471,11 +612,15 @@ export component AppWindow inherits Window {
         }
     }
     changed ringing => {
+        Lists.left += 1;
+        // A key held when an alarm rings never hears its finger lift: it would go on repeating.
+        root.editor-release();
         root.end-slide();
         root.sheet-close();
         root.queue-let-go();
     }
     changed page => {
+        Lists.left += 1;
         root.sheet-close();
         root.queue-let-go();
         root.page-changed();
@@ -557,10 +702,22 @@ export component AppWindow inherits Window {
     public function slide-front(to: float) {
         root.front = to;
     }
+    public function zones-end() -> length {
+        return min(0, root.side - Theme.dt-list-y - (root.zones.regions.length + 1) * Theme.dt-row-h);
+    }
+    // Where the list of a region opens: the present city in the middle, or the top without one.
+    public function cities-start() -> length {
+        if (root.zones.city < 0) {
+            return 0;
+        }
+        let view = root.side - Theme.dt-list-y;
+        let end = min(0, view - root.cities.labels.length * Theme.dt-row-h);
+        return clamp((view - Theme.dt-row-h) / 2 - root.zones.city * Theme.dt-row-h, end, 0);
+    }
     pure function place(left: bool) -> length {
         !root.sliding ? 0
-            : left != root.forward ? root.side * (1 - root.front)
-            : -root.side * root.front
+            : left != root.forward ? root.view-w * (1 - root.front)
+            : -root.view-w * root.front
     }
     // Whether the page exists: one that leaves is kept until the slide ends, so that a slide
     // turned round finds it where it was scrolled.
@@ -573,8 +730,33 @@ export component AppWindow inherits Window {
         root.holds(page)
             && !(root.sliding && (page == root.page ? root.menu-open : root.menu-left))
     }
+    // The pages that have a wide form. Another one would be drawn in the square.
+    public pure function has-wide(page: Page) -> bool {
+        page == Page.clock || page == Page.now-playing || page == Page.browse
+            || page == Page.queue || page == Page.alarms
+            || page == Page.settings || page == Page.brightness
+            || page == Page.night || page == Page.idle-delay || page == Page.battery-level
+            || page == Page.language || page == Page.date-time || page == Page.date-format
+            || page == Page.time-zone || page == Page.zone-cities || page == Page.set-clock
+            || page == Page.network || page == Page.server || page == Page.about
+            || page == Page.network-info || page == Page.licences || page == Page.licence-text
+            || page == Page.player-name || page == Page.playlist-name || page == Page.search
+            || page == Page.night-theme || page == Page.night-preview
+            || page == Page.alarm-volume
+    }
+    // The pages that have a strip form. Another one is drawn in the square, cut: its height is
+    // 720 units and a strip has 594.
+    public pure function has-strip(page: Page) -> bool {
+        page == Page.clock
+    }
+    // How many bars of the waveform would start in its width.
+    out property <float> wave-pitches: playing-page.bar-w / Theme.pl-wave-pitch;
+    pure function w-of(page: Page) -> length {
+        (root.wide && root.has-wide(page)) || (Theme.strip && root.has-strip(page))
+            ? root.view-w : root.side
+    }
     pure function x-of(page: Page) -> length {
-        root.place(page != root.page)
+        root.place(page != root.page) + (root.view-w - root.w-of(page)) / 2
     }
     pure function over-of(page: Page) -> bool {
         page == root.page ? root.page-over : root.page-left-over
@@ -603,11 +785,13 @@ export component AppWindow inherits Window {
     }
 
     Rectangle {
-        x: (root.width - root.side) / 2;
+        x: (root.width - root.view-w) / 2;
         y: (root.height - root.side) / 2;
-        width: root.side;
+        width: root.view-w;
         height: root.side;
         clip: true;
+        // Behind the pages while they slide. The night view is black.
+        background: !root.full ? transparent : root.asleep ? Theme.bands : Theme.base;
 
         // Hidden at night: what changes on the pages, a track or its time, redraws nothing.
         ActivityArea {
@@ -622,23 +806,24 @@ export component AppWindow inherits Window {
             // Page slide: both pages are opaque, only whole pages move.
             SwipeGestureHandler {
                 handle-swipe-left: root.page == Page.clock;
-                handle-swipe-right: root.page == Page.now-playing && !root.sheet-open;
+                handle-swipe-right: root.page == Page.now-playing && !root.sheet-open
+                    && !playing-page.seeks-at(self.pressed-position.x, self.pressed-position.y);
                 swiped => {
                     root.slide(self.current-position.x < self.pressed-position.x
                         ? Page.now-playing : Page.clock);
                 }
                 Rectangle {
-                    ClockPage {
+                    clock-view := ClockPage {
                         visible: root.seen(Page.clock);
                         x: root.x-of(Page.clock);
-                        width: root.side;
+                        width: root.w-of(Page.clock);
                         height: root.side;
                         data: root.clock;
                         play: root.play;
                         cover: root.clock-cover;
                         has-cover: root.has-cover;
-                        backdrop: root.backdrop;
-                        has-backdrop: root.has-backdrop;
+                        backdrop: root.power-half ? root.mixed-backdrop : root.backdrop;
+                        has-backdrop: root.has-backdrop && (!root.power-half || root.mixed-ready);
                         old-cover: root.old-clock-cover;
                         had-cover: root.had-cover;
                         fade: root.fade;
@@ -662,10 +847,10 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    NowPlayingPage {
+                    playing-page := NowPlayingPage {
                         visible: root.seen(Page.now-playing);
                         x: root.x-of(Page.now-playing);
-                        width: root.side;
+                        width: root.w-of(Page.now-playing);
                         height: root.side;
                         data: root.now;
                         track: root.track;
@@ -702,7 +887,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.browse): BrowsePage {
                 visible: root.seen(Page.browse);
                 x: root.x-of(Page.browse);
-                width: root.side;
+                width: root.w-of(Page.browse);
                 height: root.side;
                 data: root.browse-data;
                 still: root.menu-open || root.ringing || root.sliding || root.sheet-open;
@@ -724,19 +909,19 @@ export component AppWindow inherits Window {
                 retry => { root.browse-retry(); }
                 open-home(i) => { root.browse-open-home(i); }
                 open(i) => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-open(i);
                 }
                 item-menu(i) => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-item-menu(i);
                 }
                 open-field => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-field();
                 }
                 open-search(i) => {
-                    root.browse-above = self.above;
+                    root.browse-place = self.place;
                     root.browse-open-search(i);
                 }
                 whole(act) => { root.browse-whole(act); }
@@ -745,7 +930,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.queue): QueuePage {
                 visible: root.seen(Page.queue);
                 x: root.x-of(Page.queue);
-                width: root.side;
+                width: root.w-of(Page.queue);
                 height: root.side;
                 data: root.queue-data;
                 still: root.menu-open || root.ringing || root.sliding || root.sheet-open;
@@ -787,7 +972,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.alarms): AlarmsPage {
                 visible: root.seen(Page.alarms);
                 x: root.x-of(Page.alarms);
-                width: root.side;
+                width: root.w-of(Page.alarms);
                 height: root.side;
                 data: root.alarms;
                 backdrop: root.backdrop;
@@ -808,7 +993,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.settings): SettingsPage {
                 visible: root.seen(Page.settings);
                 x: root.x-of(Page.settings);
-                width: root.side;
+                width: root.w-of(Page.settings);
                 height: root.side;
                 data: root.settings;
                 scroll <=> root.settings-scroll;
@@ -821,6 +1006,7 @@ export component AppWindow inherits Window {
                 open-battery => { root.open(Page.battery-level); }
                 open-language => { root.open(Page.language); }
                 open-about => { root.open(Page.about); }
+                open-clock => { root.open(Page.date-time); }
                 open-volume => {
                     root.volume-open(false);
                     root.open(Page.alarm-volume);
@@ -833,7 +1019,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.language): LanguagePage {
                 visible: root.seen(Page.language);
                 x: root.x-of(Page.language);
-                width: root.side;
+                width: root.w-of(Page.language);
                 height: root.side;
                 data: root.language;
                 backdrop: root.backdrop;
@@ -841,10 +1027,95 @@ export component AppWindow inherits Window {
                 back => { root.back(); }
                 choose(i) => { root.choose-language(i); }
             }
+            if root.holds(Page.date-time): DateTimePage {
+                visible: root.seen(Page.date-time);
+                x: root.x-of(Page.date-time);
+                width: root.w-of(Page.date-time);
+                height: root.side;
+                data: root.date-time;
+                now: root.device-time;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                open-zone => {
+                    // UTC, the last row, is the only choice of this list that applies at once.
+                    root.zones-scroll = root.zones.utc-on ? root.zones-end() : 0;
+                    root.open(Page.time-zone);
+                }
+                toggle-network => { root.toggle-network-time(); }
+                open-set => { root.open(Page.set-clock); }
+                choose-time(twelve) => { root.choose-time-format(twelve); }
+                open-date => { root.open(Page.date-format); }
+            }
+            if root.holds(Page.date-format): DateFormatPage {
+                visible: root.seen(Page.date-format);
+                x: root.x-of(Page.date-format);
+                width: root.w-of(Page.date-format);
+                height: root.side;
+                data: root.date-format;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose(i) => { root.choose-date-format(i); }
+            }
+            if root.holds(Page.time-zone): TimeZonePage {
+                visible: root.seen(Page.time-zone);
+                x: root.x-of(Page.time-zone);
+                width: root.w-of(Page.time-zone);
+                height: root.side;
+                data: root.zones;
+                failure: root.date-time.failure;
+                busy: root.date-time.busy;
+                minute: root.device-time.line;
+                scroll <=> root.zones-scroll;
+                twelve: root.date-time.twelve;
+                zone-time(zone, minute, twelve) => { root.zone-time(zone, minute, twelve) }
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose-utc => { root.choose-utc(); }
+                choose-region(i) => {
+                    root.open-region(i);
+                    root.cities-scroll = root.cities-start();
+                    root.open(Page.zone-cities);
+                }
+            }
+            if root.holds(Page.zone-cities): CitiesPage {
+                visible: root.seen(Page.zone-cities);
+                x: root.x-of(Page.zone-cities);
+                width: root.w-of(Page.zone-cities);
+                height: root.side;
+                data: root.cities;
+                marks: root.zones;
+                failure: root.date-time.failure;
+                busy: root.date-time.busy;
+                minute: root.device-time.line;
+                scroll <=> root.cities-scroll;
+                twelve: root.date-time.twelve;
+                zone-time(zone, minute, twelve) => { root.zone-time(zone, minute, twelve) }
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose(i) => { root.choose-city(i); }
+            }
+            if root.holds(Page.set-clock): SetClockPage {
+                visible: root.seen(Page.set-clock);
+                x: root.x-of(Page.set-clock);
+                width: root.w-of(Page.set-clock);
+                height: root.side;
+                data: root.date-time;
+                now: root.device-time;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                battery: root.battery-banner.open ? root.battery-banner.title : "";
+                press(field, up) => { root.clock-press(field, up); }
+                release => { root.clock-release(); }
+            }
             if root.holds(Page.idle-delay): IdlePage {
                 visible: root.seen(Page.idle-delay);
                 x: root.x-of(Page.idle-delay);
-                width: root.side;
+                width: root.w-of(Page.idle-delay);
                 height: root.side;
                 data: root.idle;
                 backdrop: root.backdrop;
@@ -855,7 +1126,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.brightness): BrightnessPage {
                 visible: root.seen(Page.brightness);
                 x: root.x-of(Page.brightness);
-                width: root.side;
+                width: root.w-of(Page.brightness);
                 height: root.side;
                 data: root.brightness;
                 backdrop: root.backdrop;
@@ -870,9 +1141,10 @@ export component AppWindow inherits Window {
             if root.holds(Page.night): NightPage {
                 visible: root.seen(Page.night);
                 x: root.x-of(Page.night);
-                width: root.side;
+                width: root.w-of(Page.night);
                 height: root.side;
                 data: root.night-page;
+                banner-up: root.battery-banner.open;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
@@ -887,7 +1159,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.battery-level): BatteryLevelPage {
                 visible: root.seen(Page.battery-level);
                 x: root.x-of(Page.battery-level);
-                width: root.side;
+                width: root.w-of(Page.battery-level);
                 height: root.side;
                 data: root.battery-level;
                 backdrop: root.backdrop;
@@ -898,7 +1170,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.about): AboutPage {
                 visible: root.seen(Page.about);
                 x: root.x-of(Page.about);
-                width: root.side;
+                width: root.w-of(Page.about);
                 height: root.side;
                 data: root.about;
                 backdrop: root.backdrop;
@@ -913,7 +1185,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.network-info): InfoPage {
                 visible: root.seen(Page.network-info);
                 x: root.x-of(Page.network-info);
-                width: root.side;
+                width: root.w-of(Page.network-info);
                 height: root.side;
                 data: root.network-info;
                 backdrop: root.backdrop;
@@ -923,7 +1195,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.licences): LicencesPage {
                 visible: root.seen(Page.licences);
                 x: root.x-of(Page.licences);
-                width: root.side;
+                width: root.w-of(Page.licences);
                 height: root.side;
                 data: root.licences;
                 scroll <=> root.licences-scroll;
@@ -939,7 +1211,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.licence-text): LicencePage {
                 visible: root.seen(Page.licence-text);
                 x: root.x-of(Page.licence-text);
-                width: root.side;
+                width: root.w-of(Page.licence-text);
                 height: root.side;
                 data: root.licence;
                 scroll <=> root.licence-scroll;
@@ -950,7 +1222,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.night-theme): NightThemePage {
                 visible: root.seen(Page.night-theme);
                 x: root.x-of(Page.night-theme);
-                width: root.side;
+                width: root.w-of(Page.night-theme);
                 height: root.side;
                 data: root.night-theme;
                 backdrop: root.backdrop;
@@ -964,7 +1236,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.night-preview): NightPreviewPage {
                 visible: root.seen(Page.night-preview);
                 x: root.x-of(Page.night-preview);
-                width: root.side;
+                width: root.w-of(Page.night-preview);
                 height: root.side;
                 night: root.night;
                 data: root.night-preview;
@@ -978,7 +1250,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.alarm-volume): VolumePage {
                 visible: root.seen(Page.alarm-volume);
                 x: root.x-of(Page.alarm-volume);
-                width: root.side;
+                width: root.w-of(Page.alarm-volume);
                 height: root.side;
                 data: root.alarm-volume;
                 backdrop: root.backdrop;
@@ -992,7 +1264,7 @@ export component AppWindow inherits Window {
                 visible: root.seen(Page.player-name)
                     && !(root.keyboard.open && root.keyboard-page == Page.player-name);
                 x: root.x-of(Page.player-name);
-                width: root.side;
+                width: root.w-of(Page.player-name);
                 height: root.side;
                 data: root.player-name;
                 backdrop: root.backdrop;
@@ -1003,7 +1275,7 @@ export component AppWindow inherits Window {
                 visible: root.seen(Page.server)
                     && !(root.keyboard.open && root.keyboard-page == Page.server);
                 x: root.x-of(Page.server);
-                width: root.side;
+                width: root.w-of(Page.server);
                 height: root.side;
                 data: root.server;
                 backdrop: root.backdrop;
@@ -1021,7 +1293,7 @@ export component AppWindow inherits Window {
                 visible: root.seen(Page.network)
                     && !(root.keyboard.open && root.keyboard-page == Page.network);
                 x: root.x-of(Page.network);
-                width: root.side;
+                width: root.w-of(Page.network);
                 height: root.side;
                 data: root.network;
                 backdrop: root.backdrop;
@@ -1037,7 +1309,7 @@ export component AppWindow inherits Window {
                 hold(on) => { root.network-hold(on); }
             }
             if root.editor.open: EditorScreen {
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.editor;
                 backdrop: root.backdrop;
@@ -1051,7 +1323,7 @@ export component AppWindow inherits Window {
                 open-source => { root.open-source(); }
             }
             if root.picker-on: BrowsePage {
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.pick-data;
                 still: root.ringing;
@@ -1063,13 +1335,13 @@ export component AppWindow inherits Window {
                 retry => { root.pick-retry(); }
                 open-home(i) => { root.pick-open-home(i); }
                 open(i) => {
-                    root.pick-above = self.above;
+                    root.pick-place = self.place;
                     root.pick-open(i);
                 }
                 scrolled(first, count) => { root.pick-scrolled(first, count); }
             }
             if root.alarm-volume.for-alarm: VolumePage {
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.alarm-volume;
                 backdrop: root.backdrop;
@@ -1083,11 +1355,12 @@ export component AppWindow inherits Window {
                 visible: root.seen(root.keyboard-page);
                 x: root.x-of(root.keyboard-page);
                 sliding: root.sliding;
-                width: root.side;
+                width: root.w-of(root.keyboard-page);
                 height: root.side;
                 data: root.keyboard;
                 field: root.keyboard-field;
                 keys: root.keyboard-keys;
+                recents: root.keyboard-recents;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 typed(i) => { root.keyboard-typed(i); }
@@ -1099,23 +1372,25 @@ export component AppWindow inherits Window {
                 }
                 reveal => { root.keyboard-reveal(); }
                 place(line, x) => { root.keyboard-place(line, x); }
+                recent(i) => { root.keyboard-recent(i); }
             }
             if root.confirm.open: ConfirmDialog {
-                width: root.side;
+                x: (root.view-w - self.width) / 2;
+                width: root.w-of(root.page);
                 height: root.side;
                 data: root.confirm;
                 cancel => { root.confirm-cancel(); }
                 ok => { root.confirm-ok(); }
             }
             if root.queue-confirm.open: ConfirmPage {
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.queue-confirm;
                 cancel => { root.queue-clear-cancel(); }
                 ok => { root.queue-clear-ok(); }
             }
             if root.playlist-confirm.open: ConfirmPage {
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.playlist-confirm;
                 cancel => { root.playlist-replace-cancel(); }
@@ -1123,8 +1398,9 @@ export component AppWindow inherits Window {
             }
             if root.menu-open || root.menu-left || root.menu-shade > 0: MenuScreen {
                 x: root.place(root.menu-left);
+                page: root.page;
                 opacity: root.menu-left ? 1 : root.menu-shade;
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.menu;
                 queue-sub: root.menu-queue-sub;
@@ -1151,22 +1427,35 @@ export component AppWindow inherits Window {
             // What leaves takes no touch.
             if root.sliding || (!root.menu-open && root.menu-shade > 0): Shield {
                 x: root.place(true);
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
             }
-            // The Clock has its own. Nor over what is being asked, typed or previewed.
+            // The Clock has its own, the header says it where the keys fill the page.
             if root.battery-banner.open && (root.page != Page.clock || root.menu-open)
-                && !root.covered && !root.ringing && !root.keyboard.open && !root.confirm.open
-                && !root.queue-confirm.open && !root.playlist-confirm.open
-                && !root.night-page.sheet
-                && root.page != Page.night-preview: BatteryPageBanner {
-                width: root.side - 2 * Theme.gap;
+                && root.banner-fits && root.page != Page.set-clock
+                && !root.track-error.open: BatteryPageBanner {
+                property <length> room: root.menu-open || root.picker-on || root.editor.open
+                    ? root.view-w : root.w-of(root.page);
+                x: (root.view-w - self.room) / 2 + Theme.gap;
+                width: self.room - 2 * Theme.gap;
                 data: root.battery-banner;
                 clicked => { root.close-battery-banner(); }
             }
+            // The toast comes first: it answers what was just touched.
+            if root.track-error.open && root.banner-fits && root.toast-shade <= 0: TrackErrorBanner {
+                // What lies over the Clock has no column.
+                column: clock-view.wide && root.page == Page.clock && !root.menu-open
+                    && !root.editor.open;
+                x: self.column ? Theme.gap : root.notice-x;
+                width: self.column ? clock-view.clock-w - 2 * Theme.gap : root.notice-w;
+                data: root.track-error;
+                clicked => { root.close-track-error(); }
+            }
             // The veil stands still, only the opaque sheet moves.
             if root.sheet-open || root.sheet-rise > 0: Rectangle {
-                width: root.side;
+                x: (root.view-w - self.width) / 2;
+                // A sheet still going down goes with the page it was opened over.
+                width: root.w-of(root.sliding ? root.page-left : root.page);
                 height: root.side;
                 Veil {
                     background: root.sheet.modes ? Theme.mo-veil : Theme.sh-veil;
@@ -1185,7 +1474,8 @@ export component AppWindow inherits Window {
                     set-shuffle(value) => { root.set-shuffle(value); }
                 }
                 if !root.sheet.modes: Sheet {
-                    width: root.side;
+                    wide: parent.width > root.side;
+                    width: parent.width;
                     y: root.side - self.height * root.sheet-rise;
                     room: root.side - Theme.sh-top-min;
                     data: root.sheet;
@@ -1198,10 +1488,12 @@ export component AppWindow inherits Window {
                     key-tapped(i) => { root.sheet-key(i); }
                     row-tapped(i) => { root.sheet-row(i); }
                 }
-                if !root.sheet-open: Shield { }
+                if !root.sheet-open: Barrier { }
             }
             if root.toast-shade > 0: Toast {
-                width: root.side - 2 * Theme.gap;
+                // Over the modes, which are in the square, it stays there with them.
+                x: root.toast.above ? root.pad + Theme.gap : root.notice-x;
+                width: root.toast.above ? root.side - 2 * Theme.gap : root.notice-w;
                 opacity: root.toast-shade;
                 data: root.toast;
             }
@@ -1216,14 +1508,25 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        if root.off: OffClock {
+        if root.off && !root.power-moves: OffClock {
             data: root.off-data;
             touched => { root.wake(); }
         }
+        if root.power-moves: PowerMotion {
+            frame: PowerCurve.frame(root.power-way, root.power-ms);
+            clock: root.power-clock;
+            play: root.power-play;
+            cover: root.power-card-cover;
+            has-cover: root.power-has-cover;
+            off: root.power-off;
+        }
+        // Also over the Clock that waits for its whole background: none of its keys acts before the
+        // end. The touch is told to nobody, it only skips to that end.
+        if root.powering: WakeArea {
+            touched => { root.end-power(); }
+        }
         // Above everything else: the alarm is answered before anything on the page.
         if root.ringing: RingingScreen {
-            width: root.side;
-            height: root.side;
             data: root.ring;
             night: root.asleep;
             tint: NightColors.of(root.night.tint);
@@ -1236,6 +1539,7 @@ export component AppWindow inherits Window {
     if root.volume-shown: VolumeBanner {
         x: (root.width - self.width) / 2;
         y: (root.height - root.side) / 2 + Theme.vol-y;
+        wide: root.full;
         volume: root.now.volume;
         label: root.now.volume-text;
         figure: root.night-colors ? NightColors.of(root.shown-tint) : Theme.fg;

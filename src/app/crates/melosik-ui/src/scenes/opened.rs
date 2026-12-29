@@ -51,6 +51,8 @@ pub enum State {
     /// "Add to end" refused.
     Refused,
     Empty,
+    /// The list could not be read.
+    Error,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,6 +225,7 @@ pub fn show(ui: &AppWindow, scene: OpenedScene, model: &Model) {
     settle(&screens, ui, &sink, &|_| match scene.state {
         State::Loading | State::Slow => None,
         State::Empty => Some(Ok(page(vec![]))),
+        State::Error => Some(Err(LmsFailure::NotConnected)),
         _ => Some(Ok(tracks(scene.of))),
     });
     if scene.state != State::Counted {
@@ -240,7 +243,7 @@ pub fn show(ui: &AppWindow, scene: OpenedScene, model: &Model) {
         }
     };
     match scene.state {
-        State::Rest | State::Counted | State::Empty => {}
+        State::Rest | State::Counted | State::Empty | State::Error => {}
         // A capture settles for longer than the wait before the server is said slow.
         State::Loading => ui.on_browse_slow(|| {}),
         State::Slow => ui.invoke_browse_slow(),
@@ -262,7 +265,9 @@ pub fn show(ui: &AppWindow, scene: OpenedScene, model: &Model) {
         head.play = "Play all of the tracks".into();
         head.count = "118 of the tracks · 11 h 14 of music".into();
         ui.set_browse_head(head);
-        // Its clock stands still here: once due, it would write the text of the app again.
+        // The page once laid out tells what it shows, and the sheet when its clock is due: each
+        // would write the texts of the app again.
+        ui.on_browse_scrolled(|_, _| {});
         sheet.borrow().hide.stop();
     }
 }

@@ -27,9 +27,11 @@ fail() {
 }
 
 mkdir -p "$t/bin" "$t/run" "$t/proc"
+# A new file: rewriting a program another process is starting fails with "Text file busy".
 stub() {
-	cat >"$t/bin/$1"
-	chmod +x "$t/bin/$1"
+	cat >"$t/bin/$1.new"
+	chmod +x "$t/bin/$1.new"
+	mv "$t/bin/$1.new" "$t/bin/$1"
 }
 
 # Same answers as BusyBox: -K fails when nothing matches, -S when the client already runs.
@@ -45,6 +47,8 @@ case $args in
 		[ ! -e "$T/client" ] || { echo "already running" >>"$T/events"; exit 1; }
 		[ ! -e "$T/slow" ] || /bin/sleep 0.3
 		echo start >>"$T/events"
+		# udhcpc removes the address of the interface when it starts.
+		rm -f "$T/address"
 		[ ! -e "$T/late" ] || exit 0
 		: >"$T/client"
 		# Lives until released; `lingered` also appears if it gives up first, after 30 s.
@@ -72,6 +76,13 @@ stub wpa_cli <<'END'
 : >"$T/asked"
 while [ -e "$T/hangs" ]; do /bin/sleep 0.05; done
 printf '%s\n' "bssid=02:00:00:00:00:01" "ssid=$(cat "$T/ssid")" "id=0" "wpa_state=COMPLETED"
+END
+stub ip <<'END'
+#!/bin/sh
+[ "$*" = "-4 addr show dev wlan0" ] || { echo "unexpected: ip $*" >>"$T/events"; exit 1; }
+[ -e "$T/address" ] || exit 0
+echo "3: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq qlen 1000"
+echo "    inet 192.0.2.5/24 brd 192.0.2.255 scope global wlan0"
 END
 stub logger <<'END'
 #!/bin/sh
@@ -139,12 +150,14 @@ later 0
 
 event start
 expect "the client starts at boot" start
+[ ! -e "$t/run/wifi-left.wlan0" ] || fail "a lost link told at boot"
 on Home
 event CONNECTED
 expect "the first network starts it again" stop start
 logged "the first network" "asking for an address"
 event DISCONNECTED
 expect "a lost link leaves it alone"
+[ -e "$t/run/wifi-left.wlan0" ] || fail "the supervisor is not told of a lost link"
 later 15
 event CONNECTED
 expect "the same network renews the address" renew
@@ -175,6 +188,40 @@ event CONNECTED
 expect "and the next drop renews" renew
 event CTRL-EVENT-CHANNEL-SWITCH
 expect "another event does nothing"
+
+# The board may have its address before anyone tells the network it has joined.
+restart() {
+	rm -f "$t/client"
+	event start
+	expect "Wi-Fi starts again" start
+	: >"$t/address"
+}
+restart
+on Home
+event CONNECTED
+expect "a network told after its address keeps the client" renew
+[ ! -s "$t/log" ] || fail "a renewal is logged"
+event CONNECTED
+expect "the same network told twice renews once"
+later 15
+event CONNECTED
+expect "the first change of access point keeps the client" renew
+on Cabin
+event CONNECTED
+expect "a network left after the first one was told" stop start
+restart
+rm "$t/client"
+event CONNECTED
+expect "a client that has died before the network was told is started" stop start
+restart
+: >"$t/no-daemon"
+event CONNECTED
+expect "an address of an unknown network is not kept" stop start
+rm "$t/no-daemon"
+on Home
+event CONNECTED
+expect "a client without an address asks at once" stop start
+logged "a client without an address" "asking for an address"
 
 # As wpa_cli escapes a name with a quote, a backslash, a line end and a byte that is not UTF-8.
 on '$(touch $T/run/x) `id` \" \\ \n \xff *'

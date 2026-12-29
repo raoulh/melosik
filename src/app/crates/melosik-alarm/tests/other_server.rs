@@ -103,6 +103,7 @@ fn tell(
         next: Some(DUE + 86_400),
         snooze: None,
         playing,
+        volume: None,
     };
     s.on_input(AlarmInput::ServerAlarm(Some(alarm)), now)
 }

@@ -259,15 +259,16 @@ impl Power {
 }
 
 /// The alarm of this device.
-struct Alarm {
-    ringing: watch::Receiver<Option<Ringing>>,
-    snoozed: watch::Receiver<Option<SnoozeEnd>>,
+#[derive(Clone)]
+pub struct Alarm {
+    pub ringing: watch::Receiver<Option<Ringing>>,
+    pub snoozed: watch::Receiver<Option<SnoozeEnd>>,
 }
 
 impl Alarm {
     /// The new phase is published before the old one is cleared: the ring stays borrowed so that
     /// it can neither start nor end before the snooze is read.
-    fn phase(&self) -> AlarmPhase {
+    pub fn phase(&self) -> AlarmPhase {
         let ringing = self.ringing.borrow();
         if ringing.is_some() {
             AlarmPhase::Rings
@@ -369,7 +370,7 @@ impl Standby {
         self.show();
     }
 
-    fn phase(&self) -> AlarmPhase {
+    pub(crate) fn phase(&self) -> AlarmPhase {
         self.alarm.as_ref().map_or(AlarmPhase::Quiet, Alarm::phase)
     }
 

@@ -73,18 +73,14 @@ fn leave(s: &mut Scheduler, now: SystemTime) {
     s.on_input(AlarmInput::ServerAlarm(None), now);
 }
 
-/// The next alarm of the server, as it tells it: the one that rings, or the one of tomorrow.
+/// The next alarm of the server, as it tells it: once one rings, the one of tomorrow.
 fn state(
     s: &mut Scheduler,
     state: ServerAlarmState,
     playing: bool,
     now: SystemTime,
 ) -> Vec<Untold> {
-    let day = if state == Idle && now > due() {
-        86400
-    } else {
-        0
-    };
+    let day = if now > due() { 86400 } else { 0 };
     state_due(s, state, playing, DUE + day, now)
 }
 
@@ -100,6 +96,7 @@ fn state_due(
         next: Some(next),
         snooze: None,
         playing,
+        volume: None,
     };
     told(&s.on_input(AlarmInput::ServerAlarm(Some(alarm)), now))
 }
@@ -391,7 +388,7 @@ fn an_alarm_ringing_again_after_a_silence_is_stopped() {
     let mut s = cut(seven());
     let untold = stop_told(&mut s, at);
     state(&mut s, Idle, false, at + SEC);
-    state_due(&mut s, Ringing, true, DUE, at + 2 * SEC);
+    state(&mut s, Ringing, true, at + 2 * SEC);
     let got = failed(&mut s, untold, at + 3 * SEC);
     assert_eq!(answers(&got), [Answer::Stopped]);
 }

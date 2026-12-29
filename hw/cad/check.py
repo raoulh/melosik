@@ -15,11 +15,13 @@ from build123d import export_stl
 
 from check_assembly import check_assembly
 from check_controls import check_controls
-from check_drawer import (check_amp_holes, check_amp_supply, check_button_wires, check_drawer, check_luckfox_nuts,
-                          check_ribbon, check_usb_link, check_vendor)
+from check_drawer import (check_amp_holes, check_amp_supply, check_button_wires, check_drawer,
+                          check_light_wires, check_luckfox_nuts, check_ribbon, check_usb_link,
+                          check_vendor)
 from check_form import check_form
+from check_ring import check_ring
 from envelopes import ENVELOPES
-from fixings import DRAWER_Y, FLOOR, light_roof
+from fixings import DRAWER_Y, FLOOR, light_relief
 from front import SPK_AT, hull
 from measure import HW, OVERLAP, Report, overlap, spread
 from parts import PARTS
@@ -71,7 +73,10 @@ CONTACTS = {
     ("body", "rear-cap"): "rim against the body",
     ("body", "plinth"): "screwed under the floor",
     ("plinth", "feet"): "feet stuck under it",
-    ("body", "light-board"): "board in its two grooves",
+    ("body", "light-board"): "board on its two lips, against its stop",
+    ("light-board", "light-wires"): "wires through the board",
+    ("luckfox", "luckfox-plug"): "housing on the header",
+    ("luckfox-plug", "light-wires"): "wires of the housing",
     ("chamber-back", "radiator"): "flange on its gasket, body in its cutout",
     ("chamber-back", "rear-cap"): "pegs in their holes",
     ("drawer", "rear-cap"): "pegs in their sockets",
@@ -209,8 +214,6 @@ def check_rear_seats(report, parts, bought):
             for name, places in CAP_PEGS.items()}
     sockets = sum((cyl_y(x, z, CAP_PEG["d"] + SKIN, -FAR, PLATE + GAP)
                    for x, z in CAP_PEGS["drawer"]), Part())
-    # The board lies on the roof of its slot: only what is below is compared.
-    ahead = between(-FAR, d.LIGHT_BOARD["y0"] + SKIN) & box(-FAR, FAR, -FAR, FAR, -FAR, light_roof(hull()) - SKIN)
     for label, shape, other, minimum in (
             ("bosses of the chamber back / body", back & between(-FAR, seat - SKIN), body, GAP),
             ("drawer without its plate / body", drawer & between(-FAR, DRAWER_Y - SKIN), body, GAP),
@@ -223,9 +226,7 @@ def check_rear_seats(report, parts, bought):
             ("pegs of the cap / chamber back", cap & pegs["body"], back, CAP_PEG["play"]),
             ("pegs of the cap / body", cap & pegs["body"], body, CAP_PEG["end"]),
             ("pegs of the cap / drawer", cap & sockets, drawer, min(CAP_PEG["play"], CAP_PEG["end"])),
-            ("radiator in its cutout / chamber back", bought["radiator"] & between(-FAR, SPLIT - SKIN), back, 0.5),
-            ("light sensor board / front of its slot", bought["light-board"] & ahead, body & ahead,
-             LIGHT_SEAT["play"])):
+            ("radiator in its cutout / chamber back", bought["radiator"] & between(-FAR, SPLIT - SKIN), back, 0.5)):
         report.gap(label, shape, other, minimum)
 
 
@@ -338,10 +339,13 @@ def run(parts, folder):
     report = Report()
     check_chamber(report, parts)
     bought = {name: make() for name, make in ENVELOPES.items()}
-    check_clearances(report, parts, bought)
+    # The sensor board only enters a body whose slot was sanded; the exported part does not show it.
+    sanded = {**parts, "body": parts["body"] - light_relief(hull())}
+    check_clearances(report, sanded, bought)
     check_seats(report, parts, bought)
     check_rear_seats(report, parts, bought)
     check_screws(report, parts)
+    check_ring(report, parts)
     check_grille(report)
     check_feet(report, parts)
     # Drawn at full excursion.
@@ -352,10 +356,11 @@ def run(parts, folder):
     check_usb_link(report, parts, bought)
     check_ribbon(report, parts, bought)
     check_button_wires(report, bought)
+    check_light_wires(report, parts, bought)
     check_amp_supply(report, parts, bought)
     check_vendor(report, parts, bought)
     check_controls(report, parts, bought)
-    check_assembly(report, parts, bought)
+    check_assembly(report, sanded, bought)
     for name, part in PARTS.items():
         check_mesh(report, name, part.flat(), folder / f"a-{name}.stl")
     check_form(report)

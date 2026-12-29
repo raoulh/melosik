@@ -136,8 +136,8 @@ content, not by the letter: the letter only says which formats LMS may send.
   file never panics or loops: MP4, Ogg and ALAC end the track with a decode error, while ADTS
   skips the corrupt frames and resynchronizes, so one damaged frame does not stop a radio
   (squeezelite with faad does the same). The LMS bench plays each fixture through the server.
-- A panic inside a decoder or the rate conversion, while it is opened, used or dropped, ends
-  the track as a decode error (STMn): the log names the codec and says it was a panic. What
+- A panic inside a decoder, the rate conversion or the equalizer, while it is opened, used or
+  dropped, ends the track as a decode error (STMn): the log names the codec and says it was a panic. What
   panicked is never used again, the next track starts from a new decoder. The output is
   written outside the caught sections. The tracks around it keep their start and their replay
   gain: a filter shared with the track before still gives out what it holds of it, unless the
@@ -152,8 +152,8 @@ content, not by the letter: the letter only says which formats LMS may send.
 
 - The binary builds the output off the audio thread. An output that cannot be built (no such
   ALSA device, a `file:` path that cannot be created) logs a `WARN` naming `audio.output` and
-  is retried every 5 s; the player connects to LMS meanwhile and refuses each track (STMn)
-  until the output exists. It never exits for it.
+  is retried every second; the player connects to LMS meanwhile and holds the track until the output
+  exists ([below](#a-sound-output-that-goes-away)). It never exits for it.
 
 - ALSA: the PCM is opened at the first track, not at start, so a device that appears later
   is picked up. It is opened non-blocking, so a device held by another program fails at open
@@ -208,6 +208,66 @@ content, not by the letter: the letter only says which formats LMS may send.
   little-endian otherwise. Each write is flushed, so a test can read the file while it is
   open. Its size is not bounded (about 21 MB per minute in S32 at
   44.1 kHz stereo): point it at the data partition, never at the read-only rootfs.
+
+### A sound output that goes away
+
+A USB sound card can be unplugged, or come up after the app. LMS answers a track that fails with the
+next one, so telling it would run through the whole queue in silence. The engine keeps the track
+instead (D-60).
+
+- **Missing** is a device that does not open, or a write that fails or is short, whatever the reason
+  ALSA gives. A rate, a sample format or a channel count the device does not take is a **refusal**:
+  that track is dropped, LMS gets one `STMn` and goes on with the next.
+- While the device is missing, the stream, the decoded audio and the track are kept, `STMt` goes on
+  and the elapsed time stands still. LMS gets no `STMs` for a track that has not started and no
+  `STMn`.
+- The engine tries again after 200 ms, then twice as long each time up to 3.2 s. With no track nor
+  ring waiting, it tries every 30 s. A Play, a ring, or a card that appears for the first time
+  since the start is tried at once, and the wait starts from 200 ms again.
+- A card that is not there when the app starts is known as missing before the first track.
+- What libasound writes to stderr at each failed open is dropped: the app logs the failure once.
+- The device back, a track that had not started plays from its first sample, whole. A track that was
+  playing goes on after the last write the device took.
+- A pause, a stop, a skip or a new stream works at once meanwhile.
+- An output lost at rest is noticed at the next track only: nothing is open to fail.
+
+**In a sync group** the engine reads the track at the pace of the clock without playing it. LMS counts
+the start of a group's track on one member only: held there, the other rooms would stop at the end of
+the track. The device back, the player joins the music about where the others are, and LMS corrects
+the rest ([lms.md](lms.md#group-sync)). The equalizer and the volume are not applied to what nobody
+hears.
+
+**After 10 s** with a held track, `melosik/src/held.rs` asks LMS to pause, then to stop if it still
+says that it plays, by the same code as the ring of an alarm. LMS does not pause a track it still
+waits for, which is the case of one that never started. The music comes back only when somebody asks:
+a card plugged in hours later must not wake a room.
+
+| Case | What the 10 s do |
+|---|---|
+| alone | LMS paused or stopped, message on the screen |
+| in a sync group | nothing asked, the other rooms play on; message on the screen; LMS is asked again every 60 s whether the player is still in the group |
+| an alarm rings or is snoozed here | nothing: the ring is held, and heard when the device is back |
+| Play asked while the device is missing | counted from there; message at once |
+| device back, alarm begun or Play asked, while LMS answers whether it is grouped | nothing asked; a Play has its own 10 s |
+| no server, or no answer | logged once per absence, asked again 10 s later |
+
+The message is in [ui.md](ui.md#track-error).
+
+Limits:
+- What the card still held when it went away is lost, up to its buffer (`alsa_buffer_ms`). A write
+  that failed half way is sent again whole: up to one write may be heard twice.
+- The engine knows a group by the start time of its unpause, and LMS does not send one for every
+  track. A player taken out of its group during a track is still in a group for the engine until a
+  stop, a flush, or a resume without a start time. If the device goes away in between, the track
+  is read in silence instead of held, until the player is paused.
+- With a card plugged back in the last seconds before the pause (up to about 4 s), the music can
+  still be paused: the engine sees the card at its next try.
+- A device that is there but lastingly refuses a setting other than the sample format when it opens
+  is taken for a missing one: the track is held, not skipped, and the message says "not found".
+- LMS counts the members of a group that are switched off. A player grouped only with rooms that are
+  off is taken for a group: it stays silent and is never paused.
+- In a group, a track that reaches a player whose output is missing after a gap in the music counts
+  as a Play asked: the message may show again.
 
 ### Track boundaries and replay gain
 
@@ -468,12 +528,56 @@ of a conversion on the A7 core is not yet measured.
 ### Output delay
 
 The bridge keeps a ring of about 3 ms (its target) between USB and I2S, and the amp adds its
-own latency; ALSA sees neither, so the delay the player reads leaves them out. Their sum is
-**to be measured** with step 11 of the bridge README (expected 3 to 5 ms plus the amp
-latency). The app has no config key for it: the human enters it in LMS as the player's
-`playDelay` preference, in whole milliseconds (`playerpref playDelay <ms>`, or the player's
-synchronization settings), which moves the player ahead by that much in a sync group
-([tests.md](tests.md), play delay check of the group bench).
+own latency; ALSA sees neither, so the delay the player reads leaves them out. Two settings
+tell it, and they add up:
+
+| | `audio.output_delay_ms` of the config | `playDelay` of LMS |
+|---|---|---|
+| Kept in | the config of the device | the LMS server, per player (`playerpref playDelay <ms>`, or the player's synchronization settings) |
+| Effect | the player adds it to the delay of its output: a timed start leaves the output sooner by that much, and the elapsed time told to LMS is the one heard | LMS moves the player ahead by that much in a sync group; the elapsed time of the player does not know it |
+| Use it for | a delay **measured** on the device: it is the same for every radio built this way, and follows the device to any server | what depends on the place or on the other players: a distance, a group member that is itself late |
+
+The same milliseconds are never entered in both: the player would play that much too early.
+
+`output_delay_ms` changes what is told and timed, not what the engine waits for: a format change,
+the equalizer and the end of a track still wait for the delay of the output alone.
+
+The value of enclosure A is absent from its config: it is **to be measured** with step 11 of
+the bridge README (expected 3 to 5 ms plus the amp latency), and a value guessed would hide
+the error it makes. Until then the radio plays late by that sum in a group.
+
+### Errors of the amp in the log
+
+The bridge writes a status line a second on its serial port, and one at each change
+([fields and events](../../src/bridge/README.md#diagnostics)). With `audio.status_port` the app
+listens to it and logs what goes wrong. It writes nothing to the port, shows nothing on the
+screen, and never acts on the amp: the bridge alone starts, checks and stops it.
+
+| Level | When |
+|---|---|
+| `WARN` | the events `fault`, `error line fell`, `amplifier reset` and `I2C failed during …`; the state that becomes `fault` or `missing`; `underruns`, `overruns`, `resets` or `i2c-failed` that goes up |
+| `INFO` | `amplifier: ok again`, once, when the state is `ok` after a warning that left it otherwise |
+
+A warning gives the reasons, then the state, the error register in words and the /ERROR line. A
+counter shows its value and what it gained since it was last told. A state the app does not know,
+from a later firmware, is written as received, 32 characters at most:
+
+    amplifier: fault, i2c-failed 7 (+2); state fault, errors 0x08 (bit 3 PVDD under-voltage), error line low
+
+- A trouble that lasts is told once. An amp without supply is `missing` for as long as the
+  device runs on USB alone: one warning, whatever the bridge tries meanwhile. During a `fault`, the
+  events and counters are still told.
+- One that comes back is told at most once a minute per reason. What happened in between is
+  counted and told with the next one: `error line fell (12 times)`.
+- A counter that goes down is a bridge that restarted, not an error. The first line read only
+  gives the starting point: errors counted before the app started are not told.
+- A port that is absent, or lost when the bridge is unplugged or restarts, is told once, then
+  `back` when its lines return. It is tried again every 2 s.
+- A port that opens but gives no status line for 10 s, though the bridge writes one a second, is
+  told once per opening. It stays open: the lines are read if they come.
+
+The port is read on the io thread and opened on the blocking pool: neither the sound nor the
+screen waits for it.
 
 ### Start, stop and pops
 
@@ -572,7 +676,14 @@ CPU. Tool and coefficient format to be studied.
 ## Volume
 
 - The knob sends the volume to LMS (controller side). The server sends the gain back to the
-  built-in player, which applies it digitally.
+  built-in player, which applies it digitally. Where the player knows the curve of LMS, it plays
+  that gain at once, without waiting for the answer
+  ([lms.md](lms.md#a-notch-heard-before-lms-answers)). Both take the queue of the engine: the
+  replay gain, the limiter and the ramp apply to them alike.
+- A write to a hardware mixer may take milliseconds of the audio thread (USB). Of the volumes that
+  follow each other in the queue only the last is written, and one equal to the last written is not
+  written again, except after a failure or when the output is opened again. A level changed on the
+  card by another program (`amixer`) therefore stays until the gain changes or the output reopens.
 - On the board the player sets it on the bridge's `PCM` control (`audio.mixer`), in dB: the
   bridge maps it to the amp's digital volume, which keeps the resolution of the samples at
   low levels. Gain 0 sets the control's mute switch.

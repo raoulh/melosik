@@ -1,0 +1,74 @@
+#!/bin/sh
+# Runs a DHCP client on the interface $1 only while its cable has a link: without one the client
+# logs a request every half minute, which pushes the other lines out of the log ring, and the
+# address of the unplugged cable stays. Run by S40network.
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+IF=$1
+CARRIER=$ROOT/sys/class/net/$IF/carrier
+CHANGES=$ROOT/sys/class/net/$IF/carrier_changes
+PID=$ROOT/run/udhcpc.$IF.pid
+UDHCPC=/sbin/udhcpc
+SCRIPT=$ROOT/usr/share/udhcpc/default.script
+# Bounds the delay after a cable is plugged or pulled.
+TICK=1
+
+log() { logger -t melosik-net "$IF: $1"; }
+signal() { start-stop-daemon -K -q -p "$PID" -x $UDHCPC "$@"; }
+
+start() {
+	start-stop-daemon -S -q -b -m -p "$PID" -x $UDHCPC -- -f -S -i "$IF" || return
+	# It returns before the client has its pid file: a release would miss it.
+	i=0
+	while ! signal -t && [ $i -lt 10 ]; do
+		sleep 0.2
+		i=$((i + 1))
+	done
+}
+
+release() {
+	signal
+	i=0
+	while signal -t; do
+		[ $i -ne 10 ] || signal -s KILL
+		[ $i -lt 15 ] || break
+		sleep 0.2
+		i=$((i + 1))
+	done
+	# A client that is ended leaves its address, routes and DNS servers behind.
+	interface=$IF "$SCRIPT" deconfig
+}
+
+stopping=
+trap 'stopping=1' TERM INT
+
+# After a stop or a killed watcher, nobody has seen whether the cable stayed: with or without a
+# client left, the address and routes may still be there.
+release
+
+running=
+seen=
+last=
+while [ -z "$stopping" ]; do
+	carrier= changes=
+	# Not readable while the interface is down.
+	read -r carrier 2>/dev/null <"$CARRIER"
+	read -r changes 2>/dev/null <"$CHANGES"
+	# A new count with a link: the cable was out and back between two looks.
+	if [ -n "$running" ] && { [ "$carrier" != 1 ] || [ "$changes" != "$seen" ]; }; then
+		release
+		running=
+		[ "$carrier" = 1 ] || log "cable out, address dropped"
+	fi
+	# Not while the link still moves: each move would cost a request and two lines.
+	if [ -z "$running" ] && [ "$carrier" = 1 ] && [ "$changes" = "$last" ] && start; then
+		running=1
+		seen=$changes
+		log "cable in, asking for an address"
+	fi
+	last=$changes
+	sleep $TICK &
+	nap=$!
+	wait $nap
+done
+kill "$nap" 2>/dev/null

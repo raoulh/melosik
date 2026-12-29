@@ -11,6 +11,9 @@ pub struct ClockSettings {
     pub synced: bool,
     /// The last change, when the device did not take it.
     pub failed: Option<ClockChange>,
+    /// Changes of the zone and of `network_time` that have ended since the start, taken or not: a
+    /// screen waits for its own by it.
+    pub changes: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

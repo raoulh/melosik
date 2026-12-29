@@ -105,7 +105,9 @@ fn a_board_config_is_valid() {
         c.inputs.knob,
         Some(KnobInput::Evdev {
             device: DeviceRef::Name("rotary@0".into()),
-            axis: "REL_X".into()
+            axis: "REL_X".into(),
+            steps_per_notch: 1,
+            reversed: false,
         })
     );
     assert_eq!(c.paths.data_dir, PathBuf::from("/data/melosik"));
@@ -139,6 +141,7 @@ fn defaults_are_a_desktop_without_hardware() {
     assert_eq!(c.paths.cache_dir, PathBuf::from("/home/me/.cache/melosik"));
     assert_eq!(c.paths.cover_cache_mb, 32);
     assert_eq!(c.paths.data_unavailable, None);
+    assert_eq!(c.paths.data_repaired, None);
     assert!(c.ui.waveform);
     assert_eq!(c.log, Log::default());
     assert_eq!(c.system.watchdog_s, 10);
@@ -158,11 +161,35 @@ fn the_waveform_setting_is_on_by_default_and_takes_only_a_boolean() {
 
 #[test]
 fn the_waveform_and_the_marker_of_a_lost_partition_are_read() {
-    let c = ok("version = 1\n[ui]\nwaveform = false\n[paths]\ndata_unavailable = \"/run/lost\"");
+    let c = ok(
+        "version = 1\n[ui]\nwaveform = false\n[paths]\ndata_unavailable = \"/run/lost\"\n\
+         data_repaired = \"/run/repaired\"",
+    );
     assert!(!c.ui.waveform);
     assert_eq!(c.paths.data_unavailable, Some("/run/lost".into()));
+    assert_eq!(c.paths.data_repaired, Some("/run/repaired".into()));
     let c = ok("version = 1\n[ui]");
     assert!(c.ui.waveform);
+}
+
+#[test]
+fn the_delay_the_output_does_not_report_is_none_unless_given() {
+    for (text, want) in [
+        ("", 0),
+        ("output_delay_ms = 0", 0),
+        ("output_delay_ms = 8", 8),
+        ("output_delay_ms = 500", 500),
+    ] {
+        let c = ok(&format!("version = 1\n[audio]\n{text}"));
+        assert_eq!(c.audio.output_delay_ms, want, "{text}");
+    }
+}
+
+#[test]
+fn the_status_port_of_the_amplifier_is_none_unless_given() {
+    assert_eq!(ok("version = 1\n[audio]").audio.status_port, None);
+    let c = ok("version = 1\n[audio]\nstatus_port = \"/dev/amp\"");
+    assert_eq!(c.audio.status_port, Some("/dev/amp".into()));
 }
 
 #[test]
@@ -259,6 +286,8 @@ fn a_wrong_type_names_the_key() {
     assert_eq!(e.position, Some((3, 18)));
     let e = fail("version = 1\n[eq]\nfilters = [{ type = \"lowpass\", freq_hz = \"hi\" }]\n");
     assert_eq!(e.key, "eq.filters[0].freq_hz");
+    let e = fail("version = 1\n[audio]\noutput_delay_ms = -1\n");
+    assert_eq!(e.key, "audio.output_delay_ms");
 }
 
 #[test]
@@ -296,6 +325,8 @@ fn values_out_of_range_are_refused() {
         ("[audio]\nrealtime_priority = 0", "audio.realtime_priority"),
         ("[audio]\nstream_buffer_kb = 63", "audio.stream_buffer_kb"),
         ("[audio]\nfile_stamps = \"rel.rec\"", "audio.file_stamps"),
+        ("[audio]\noutput_delay_ms = 501", "audio.output_delay_ms"),
+        ("[audio]\nstatus_port = \"ttyACM0\"", "audio.status_port"),
         ("[alarm]\nvolume = 101", "alarm.volume"),
         ("[alarm]\nsound = \"rel.wav\"", "alarm.sound"),
         ("[alarm]\nsnooze_min = 0", "alarm.snooze_min"),
@@ -384,6 +415,10 @@ fn values_out_of_range_are_refused() {
         (
             "[paths]\ndata_unavailable = \"run/lost\"",
             "paths.data_unavailable",
+        ),
+        (
+            "[paths]\ndata_repaired = \"run/repaired\"",
+            "paths.data_repaired",
         ),
     ];
     for (text, key) in cases {
@@ -713,9 +748,33 @@ mod inputs {
             knob("source = \"evdev\"\ndevice_name = \"rotary\"\naxis = \"REL_DIAL\""),
             KnobInput::Evdev {
                 device: DeviceRef::Name("rotary".into()),
-                axis: "REL_DIAL".into()
+                axis: "REL_DIAL".into(),
+                steps_per_notch: 1,
+                reversed: false,
             }
         );
+    }
+
+    #[test]
+    fn an_evdev_knob_takes_its_steps_and_direction() {
+        let base = "source = \"evdev\"\ndevice = \"/d\"\naxis = \"REL_DIAL\"";
+        for (keys, steps, reverse) in [
+            ("", 1, false),
+            ("\nreversed = true", 1, true),
+            ("\nsteps_per_notch = 2", 2, false),
+            ("\nsteps_per_notch = 2\nreversed = true", 2, true),
+        ] {
+            assert_eq!(
+                knob(&format!("{base}{keys}")),
+                KnobInput::Evdev {
+                    device: DeviceRef::Path("/d".into()),
+                    axis: "REL_DIAL".into(),
+                    steps_per_notch: steps,
+                    reversed: reverse,
+                },
+                "{keys}"
+            );
+        }
     }
 
     #[test]
@@ -819,9 +878,49 @@ mod inputs {
             ),
             ("snooze", "source = \"keyboard\"", "inputs.snooze.key"),
             (
+                "snooze",
+                "source = \"evdev\"\ndevice = \"/d\"\ncode = \"KEY_A\"\nsteps_per_notch = 2",
+                "inputs.snooze.steps_per_notch",
+            ),
+            (
+                "snooze",
+                "source = \"evdev\"\ndevice = \"/d\"\ncode = \"KEY_A\"\nreversed = true",
+                "inputs.snooze.reversed",
+            ),
+            (
+                "snooze",
+                "source = \"gpio\"\nchip = \"c\"\nline = 1\nreversed = false",
+                "inputs.snooze.reversed",
+            ),
+            (
+                "snooze",
+                "source = \"keyboard\"\nkey = \"S\"\nreversed = true",
+                "inputs.snooze.reversed",
+            ),
+            (
                 "knob",
                 "source = \"evdev\"\ndevice = \"/d\"",
                 "inputs.knob.axis",
+            ),
+            (
+                "knob",
+                "source = \"evdev\"\ndevice = \"/d\"\naxis = \"REL_DIAL\"\nsteps_per_notch = 0",
+                "inputs.knob.steps_per_notch",
+            ),
+            (
+                "knob",
+                "source = \"gpio\"\nline_a = 1\nline_b = 2\nchip = \"c\"\nreversed = true",
+                "inputs.knob.reversed",
+            ),
+            (
+                "knob",
+                "source = \"keyboard\"\nkeys = [\"Up\", \"Down\"]\nreversed = true",
+                "inputs.knob.reversed",
+            ),
+            (
+                "knob",
+                "source = \"keyboard\"\nkeys = [\"Up\", \"Down\"]\nsteps_per_notch = 2",
+                "inputs.knob.steps_per_notch",
             ),
             (
                 "knob",
@@ -880,6 +979,14 @@ mod inputs {
             )
             .1,
             "not used by source \"gpio\" here"
+        );
+        assert_eq!(
+            problem(
+                "knob",
+                "source = \"evdev\"\ndevice = \"/d\"\naxis = \"REL_DIAL\"\nsteps_per_notch = 0"
+            )
+            .1,
+            "must be at least 1"
         );
     }
 

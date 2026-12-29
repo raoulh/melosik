@@ -1,6 +1,6 @@
 //! The Settings page: its rows under four titles, its scroll and its mark.
 
-use super::slide::{refresh, rest};
+use super::slide::{refresh, rest, width};
 use super::*;
 pub(super) use crate::scenes::settings::Setting;
 use crate::scenes::settings::{self, GROUPS, OPTIONAL, ROW_H, TITLE_H, VIEW_H, VIEW_TOP};
@@ -11,7 +11,7 @@ const VIEW_BANNER_H: f32 = 510.0;
 const ROW_X: f32 = 300.0;
 const MENU_ENTRY: (f32, f32) = (536.0, 632.0);
 
-fn absent(ui: &AppWindow) -> Vec<Setting> {
+pub(super) fn absent(ui: &AppWindow) -> Vec<Setting> {
     let data = ui.get_settings();
     let mut absent = OPTIONAL.to_vec();
     absent.retain(|row| match row {
@@ -49,6 +49,10 @@ fn furthest(ui: &AppWindow) -> f32 {
 
 /// Middle of `row`, at scale 1. The list is scrolled as little as shows the row whole.
 pub(super) fn settings_row(ui: &AppWindow, row: Setting) -> (f32, f32) {
+    if ui.get_wide() {
+        let (x, y) = settings::wide_middle(row, &absent(ui));
+        return (if x < 0.0 { x + width(ui) } else { x }, y);
+    }
     let top = settings_row_as_is(ui, row).1 - ROW_H / 2.0 - VIEW_TOP;
     let by = (-top).max(0.0) + (view_h(ui) - top - ROW_H).min(0.0);
     if by != 0.0 {
@@ -96,7 +100,7 @@ fn drag(ui: &AppWindow, from: f32, to: f32) {
     }
 }
 
-fn page_of(row: Setting) -> Option<Page> {
+pub(super) fn page_of(row: Setting) -> Option<Page> {
     match row {
         Setting::Brightness => Some(Page::Brightness),
         Setting::Night => Some(Page::Night),
@@ -107,12 +111,13 @@ fn page_of(row: Setting) -> Option<Page> {
         Setting::Network => Some(Page::Network),
         Setting::Server => Some(Page::Server),
         Setting::Player => Some(Page::PlayerName),
+        Setting::Clock => Some(Page::DateTime),
         Setting::Language => Some(Page::Language),
         Setting::About => Some(Page::About),
     }
 }
 
-fn change(ui: &AppWindow, with: impl FnOnce(&mut SettingsData)) {
+pub(super) fn change(ui: &AppWindow, with: impl FnOnce(&mut SettingsData)) {
     let mut data = ui.get_settings();
     with(&mut data);
     ui.set_settings(data);
@@ -126,6 +131,7 @@ fn each_row_opens_its_page_from_the_top_and_from_the_end() {
         "settings-light",
         "settings-network",
         "settings-not-kept",
+        "settings-repaired",
         "battery-settings",
         "battery-settings-light",
     ] {
@@ -183,12 +189,13 @@ fn a_drag_moves_the_list_and_opens_nothing() {
     for from in [Setting::Waveform, Setting::Server, Setting::Player] {
         let (ui, _model, sink) = alarms_with_sink("settings");
         let y = settings_row(&ui, from).1;
+        let expected = (ui.get_settings_scroll() - 330.0).max(furthest(&ui));
         drag(&ui, y, y - 330.0);
         release(&ui, (ROW_X, y - 330.0));
         held_for(2000);
         assert_eq!(ui.get_page(), Page::Settings);
         assert!(sink.sent.borrow().is_empty());
-        assert_scroll(&ui, furthest(&ui));
+        assert_scroll(&ui, expected);
     }
 }
 
@@ -289,6 +296,22 @@ fn the_list_comes_back_where_it_was_and_starts_at_the_top_from_the_menu() {
     }
 }
 
+#[test]
+fn a_list_at_its_end_with_an_optional_row_comes_back_there() {
+    let (ui, _model, _sink) = alarms_with_sink("settings-network");
+    to_end(&ui);
+    let kept = ui.get_settings_scroll();
+    let (x, y) = settings_row_as_is(&ui, Setting::Language);
+    tap(&ui, x, y);
+    ui.invoke_end_slide();
+    assert_eq!(ui.get_page(), Page::Language);
+    rest(&ui);
+    ui.invoke_back();
+    ui.invoke_end_slide();
+    rest(&ui);
+    assert_scroll(&ui, kept);
+}
+
 /// The lines the scroll mark covers, first and last.
 fn mark(ui: &AppWindow) -> (f32, f32) {
     let shot = render_capture(ui, 720, 720).unwrap();
@@ -313,6 +336,7 @@ fn the_mark_goes_from_the_top_to_the_bottom_of_the_view() {
         "settings-light",
         "settings-network",
         "settings-not-kept",
+        "settings-repaired",
     ] {
         let (ui, _model, _sink) = alarms_with_sink(scene);
         ui.set_has_backdrop(false);

@@ -100,6 +100,14 @@ pub enum LmsAction {
 }
 
 impl LmsAction {
+    /// What the play/pause key asks when LMS last told `mode`.
+    pub fn toggle(mode: Option<PlayMode>) -> Self {
+        match mode {
+            Some(PlayMode::Play) => Self::Pause,
+            _ => Self::Play,
+        }
+    }
+
     /// Whether what plays afterwards may be what was asked here.
     pub fn may_play(&self) -> bool {
         match self {
@@ -247,7 +255,13 @@ pub struct NowPlaying {
     /// None when LMS does not tell.
     pub power: Option<bool>,
     pub mode: PlayMode,
+    /// No sound yet: LMS says that it plays, but the track is loading or its group is not ready.
+    pub waiting: bool,
+    /// LMS rings its alarm on this player.
+    pub rings: bool,
     pub volume: Option<u8>,
+    /// The volume is 0 only for as long as LMS mutes the player.
+    pub muted: bool,
     pub elapsed: Duration,
     pub index: Option<u32>,
     pub tracks: u32,
@@ -385,6 +399,8 @@ pub struct CoverImages {
 /// command instead of playing it, and this command does not exist: the server does nothing.
 pub const BUILT_IN_SOUND: &str = "cli://melosik__builtin";
 
+/// The `url` LMS takes for the current playlist; it never gives it back.
+pub const CURRENT_PLAYLIST: &str = "0";
 /// Longest `url` of an alarm the local copy keeps, in bytes: its file is written again at each
 /// change.
 pub const MAX_ALARM_URL: usize = 4096;
@@ -401,7 +417,8 @@ pub struct AlarmSpec {
     /// Read: the volume it sounds at, LMS not telling an alarm's own volume from the default.
     /// Sent: None leaves it as it is, and gives a new alarm the default.
     pub volume: Option<u8>,
-    /// None: the current playlist.
+    /// Read: None is the current playlist. Sent: None leaves the source as it is, and gives a
+    /// new alarm the current playlist, which `CURRENT_PLAYLIST` sets back.
     pub url: Option<String>,
     /// Name of the `url` just chosen on this device, for the local copy: LMS neither takes it
     /// nor gives it back, and its list of names has no album.
@@ -487,6 +504,15 @@ mod tests {
             assert!(!action.may_play(), "{action:?}");
         }
     }
+
+    #[test]
+    fn the_play_pause_key_pauses_only_what_plays() {
+        assert_eq!(LmsAction::toggle(Some(PlayMode::Play)), LmsAction::Pause);
+        for other in [None, Some(PlayMode::Pause), Some(PlayMode::Stop)] {
+            assert_eq!(LmsAction::toggle(other), LmsAction::Play);
+        }
+    }
+
     #[test]
     fn a_mode_goes_through_every_value_and_back() {
         let mut repeats = vec![Repeat::Off];

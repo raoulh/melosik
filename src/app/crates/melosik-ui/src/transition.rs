@@ -10,7 +10,7 @@ use std::time::Duration;
 use melosik_core::{CoverRef, Track};
 use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer};
 
-use crate::waveform::Bars;
+use crate::waveform::{Bars, Played, Span};
 use crate::{AppWindow, CoverPixels, Model, Page, Theme, set_cover_pixels};
 
 pub(crate) mod blend;
@@ -93,7 +93,7 @@ impl Seen {
         let moved = last.is_some_and(|last| last != page) || ui.get_sliding();
         // A menu that closes still shows over the page until its shade is gone.
         let covered = ui.get_menu_open() || ui.get_menu_shade() > 0.0 || ui.get_editor().open;
-        if moved || covered || model.covered() || model.ringing() {
+        if moved || covered || ui.get_powering() || model.covered() || model.ringing() {
             return Self::default();
         }
         Self {
@@ -129,7 +129,7 @@ pub struct Transition {
     /// The track whose texts stay with its cover, and until when.
     held: Option<(Track, Duration)>,
     /// How far the bars that stay with that cover were played.
-    held_played: Option<i32>,
+    held_played: Option<Played>,
     fade: Option<Run>,
     /// The backgrounds of that fade; `None` when they change in one frame.
     backdrops: Option<Mixed>,
@@ -143,11 +143,11 @@ impl Transition {
         self.motion = Some(motion);
     }
 
-    /// The current track goes from `old`, played up to the bar `played`, to `new`.
+    /// The current track goes from `old`, played up to `played`, to `new`.
     pub(crate) fn change(
         &mut self,
         old: Option<&Track>,
-        played: i32,
+        played: Played,
         new: Option<&Track>,
         at: Duration,
     ) {
@@ -294,7 +294,13 @@ impl Transition {
     }
 
     /// `bars` are those of the current track.
-    pub(crate) fn wave(&self, bars: Option<&Bars>, played: i32, at: Duration) -> WaveView {
+    pub(crate) fn wave(
+        &self,
+        bars: Option<&Bars>,
+        played: Played,
+        span: Span,
+        at: Duration,
+    ) -> WaveView {
         let bars = if self.motion.is_some() {
             self.bars.as_ref()
         } else {
@@ -302,9 +308,9 @@ impl Transition {
         };
         let mut view = WaveView {
             shown: bars.is_some(),
-            heights: bars.map(|b| b.heights.clone()).unwrap_or_default(),
+            heights: bars.map(|b| b.heights(span)).unwrap_or_default(),
             rise: 1.0,
-            played: self.held_played.unwrap_or(played),
+            played: self.held_played.unwrap_or(played).bars(span),
             ..Default::default()
         };
         let progress = self.rise.map_or(1.0, |run| run.progress(at));
@@ -315,7 +321,7 @@ impl Transition {
             view.from = self
                 .bars_before
                 .as_ref()
-                .map(|b| b.heights.clone())
+                .map(|b| b.heights(span))
                 .unwrap_or_default();
         }
         view
@@ -434,7 +440,7 @@ pub(crate) fn show(ui: &AppWindow, model: &Model, at: Duration) {
     if let Some(backdrops) = &model.transition.backdrops {
         set_background(ui, backdrops.at(fade));
     }
-    let wave = model.wave_view(at);
+    let wave = model.wave_view(Span::of(ui.get_wave_pitches()), at);
     ui.set_wave_shown(wave.shown);
     ui.set_wave_heights(wave.heights);
     ui.set_wave_was_shown(wave.was_shown);

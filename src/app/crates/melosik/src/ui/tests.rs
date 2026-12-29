@@ -14,6 +14,8 @@ use tokio::sync::{mpsc, watch};
 use super::*;
 use crate::commands::COMMAND_QUEUE;
 
+mod press;
+
 fn rung(id: &str) -> Ringing {
     Ringing {
         id: id.into(),
@@ -124,8 +126,8 @@ fn wall_clock_counts_weekdays_from_monday() {
     let monday: jiff::Zoned = "2026-11-30T06:42:00[UTC]".parse().unwrap();
     let w = wall_clock(&monday);
     assert_eq!(
-        (w.weekday, w.day, w.month, w.hour, w.minute),
-        (0, 30, 11, 6, 42)
+        (w.weekday, w.day, w.month, w.year, w.hour, w.minute),
+        (0, 30, 11, 2026, 6, 42)
     );
     let sunday: jiff::Zoned = "2026-12-06T23:05:00[UTC]".parse().unwrap();
     assert_eq!(wall_clock(&sunday).weekday, 6);
@@ -344,12 +346,76 @@ fn thumbnails_keep_the_latest_of_each_key_apart_from_the_cover() {
     assert_eq!(wakes.load(Relaxed), 2);
 }
 
+fn ring_knob(of: KnobOf) -> (RingKnob, watch::Sender<KnobOf>, Arc<Turns>) {
+    let (told, of) = watch::channel(of);
+    let turns = Arc::<Turns>::default();
+    let ring = RingKnob {
+        of,
+        turns: turns.clone(),
+        alarm: Alarm {
+            ringing: watch::channel(None).1,
+            snoozed: watch::channel(None).1,
+        },
+    };
+    (ring, told, turns)
+}
+
+fn no_ring() -> RingKnob {
+    ring_knob(KnobOf::Music).0
+}
+
+fn no_lms() -> mpsc::Sender<ToLms> {
+    mpsc::channel(1).0
+}
+
+#[test]
+fn a_notch_goes_to_the_ring_heard_here_and_never_to_the_server() {
+    let (tx, mut player) = mpsc::channel(4);
+    let (bridge, _) = counting();
+    let taken = Arc::new(AtomicBool::new(false));
+    let (ring, told, alarm) = ring_knob(KnobOf::Ring);
+    let mut f = knob_to(
+        tx,
+        no_lms(),
+        Arc::default(),
+        taken.clone(),
+        bridge.clone(),
+        ring,
+    );
+    f(&HalEvent::Knob { delta: -2 });
+    assert_eq!(alarm.take(), -4);
+    taken.store(true, Relaxed);
+    f(&HalEvent::Knob { delta: 1 });
+    assert_eq!(alarm.take(), 2, "the ring covers the page");
+    for _ in 0..100 {
+        f(&HalEvent::Knob { delta: 1 });
+    }
+    assert_eq!(alarm.take(), 200, "none is dropped");
+    assert!(player.try_recv().is_err());
+    told.send_replace(KnobOf::ServerRing);
+    f(&HalEvent::Knob { delta: 1 });
+    assert_eq!(player.try_recv(), Ok(1), "over the page too");
+    assert_eq!(bridge.take(), []);
+    told.send_replace(KnobOf::Music);
+    f(&HalEvent::Knob { delta: 1 });
+    assert_eq!(bridge.take(), [UiUpdate::Knob(1)]);
+    assert!(player.try_recv().is_err());
+    assert_eq!(alarm.take(), 0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn knob_to_forwards_only_turns() {
     let (tx, mut rx) = mpsc::channel(1);
     let (bridge, _) = counting();
     let activity = Arc::new(Activity::default());
-    let mut f = knob_to(tx, activity.clone(), Arc::default(), bridge.clone());
+    let mut f = knob_to(
+        tx,
+        no_lms(),
+        activity.clone(),
+        Arc::default(),
+        bridge.clone(),
+        no_ring(),
+    );
     f(&HalEvent::Button {
         id: ButtonId::Snooze,
         pressed: true,
@@ -369,7 +435,14 @@ fn a_screen_that_takes_the_knob_gets_every_notch_and_the_player_none() {
     let (tx, mut player) = mpsc::channel(4);
     let (bridge, _) = counting();
     let taken = Arc::new(AtomicBool::new(true));
-    let mut f = knob_to(tx, Arc::default(), taken.clone(), bridge.clone());
+    let mut f = knob_to(
+        tx,
+        no_lms(),
+        Arc::default(),
+        taken.clone(),
+        bridge.clone(),
+        no_ring(),
+    );
     f(&HalEvent::Knob { delta: 3 });
     f(&HalEvent::Knob { delta: -1 });
     f(&HalEvent::Knob { delta: 2 });
@@ -385,7 +458,14 @@ fn a_screen_that_takes_the_knob_gets_every_notch_and_the_player_none() {
 fn the_turn_that_lights_the_screen_leaves_the_volume() {
     let (tx, mut rx) = mpsc::channel(4);
     let activity = Arc::new(Activity::default());
-    let mut f = knob_to(tx, activity.clone(), Arc::default(), counting().0);
+    let mut f = knob_to(
+        tx,
+        no_lms(),
+        activity.clone(),
+        Arc::default(),
+        counting().0,
+        no_ring(),
+    );
     activity.wakes.store(true, Relaxed);
     f(&HalEvent::Knob { delta: 1 });
     assert!(rx.try_recv().is_err());
@@ -404,7 +484,14 @@ fn the_turn_that_lights_the_screen_does_not_reach_a_page_that_holds_the_knob() {
     let (bridge, _) = counting();
     let activity = Arc::new(Activity::default());
     let taken = Arc::new(AtomicBool::new(true));
-    let mut f = knob_to(tx, activity.clone(), taken, bridge.clone());
+    let mut f = knob_to(
+        tx,
+        no_lms(),
+        activity.clone(),
+        taken,
+        bridge.clone(),
+        no_ring(),
+    );
     activity.wakes.store(true, Relaxed);
     f(&HalEvent::Knob { delta: 3 });
     assert_eq!(bridge.take(), []);

@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { MenuRow, ScrollMark } from "components.slint";
+import { MenuRow, RowList, ScrollMark } from "components.slint";
 import { OverPage } from "settings.slint";
 
 export struct AboutLine {
@@ -50,7 +50,6 @@ export struct LicenceText {
 component Line inherits Text {
     in property <bool> dim;
     x: Theme.about-x;
-    width: Theme.about-w;
     height: Theme.about-line-h;
     color: self.dim ? Theme.fg-dim : Theme.fg;
     font-size: Theme.fs-body;
@@ -62,7 +61,7 @@ component Line inherits Text {
 component AboutRow inherits MenuRow {
     height: Theme.about-row-h;
     label-x: Theme.about-x;
-    label-w: Theme.about-row-lbl-w;
+    label-w: root.width - Theme.about-x - Theme.about-row-lbl-r;
     strong: true;
 }
 
@@ -73,7 +72,7 @@ export component AboutPage inherits OverPage {
     title: root.data.title;
     Line {
         y: Theme.about-name-y;
-        width: Theme.about-side-w;
+        width: Theme.about-side-w + root.extra;
         height: Theme.about-name-h;
         text: root.data.name;
         font-family: "Cantarell Name";
@@ -82,13 +81,13 @@ export component AboutPage inherits OverPage {
     }
     for line[i] in root.data.lines: Line {
         y: Theme.about-lines-y + i * Theme.about-line-pitch;
-        width: Theme.about-side-w;
+        width: Theme.about-side-w + root.extra;
         text: line.text;
         dim: line.dim;
     }
     // One pixel per module: smoothed, its edges would be grey.
     Image {
-        x: Theme.about-code-x;
+        x: Theme.about-code-x + root.extra;
         y: Theme.about-name-y;
         width: Theme.about-code-side;
         height: self.width;
@@ -98,12 +97,16 @@ export component AboutPage inherits OverPage {
     }
     Line {
         y: Theme.about-project-y;
+        width: root.width - 2 * self.x;
         height: Theme.about-value-h;
         text: root.data.project;
         font-size: Theme.fs-artist;
+        horizontal-alignment: root.wide ? right : left;
     }
     AboutRow {
+        x: root.inset;
         y: Theme.about-network-y;
+        width: root.row-w;
         label: root.data.network;
         sub: root.data.network-sub;
         clicked => {
@@ -111,7 +114,9 @@ export component AboutPage inherits OverPage {
         }
     }
     AboutRow {
+        x: root.inset;
         y: Theme.about-network-y + self.height;
+        width: root.row-w;
         label: root.data.licences;
         sub: root.data.licences-sub;
         clicked => {
@@ -129,12 +134,13 @@ export component InfoPage inherits OverPage {
         height: Theme.about-pair-pitch;
         Line {
             y: 0;
+            width: root.width - 2 * self.x;
             text: pair.key;
             dim: true;
         }
         value := Line {
             y: Theme.about-value-y;
-            width: min(self.preferred-width, Theme.about-w - port.width);
+            width: min(self.preferred-width, root.width - 2 * self.x - port.width);
             height: Theme.about-value-h;
             text: pair.value;
             font-size: Theme.fs-artist;
@@ -155,7 +161,7 @@ component AboutList inherits Rectangle {
     in-out property <length> scroll;
     in property <length> content;
     y: Theme.about-list-y;
-    list := Flickable {
+    list := RowList {
         width: parent.width;
         height: parent.height;
         viewport-y <=> root.scroll;
@@ -186,7 +192,9 @@ export component LicencesPage inherits OverPage {
         scroll <=> root.scroll;
         content: root.data.rows.length * Theme.about-row-h;
         for row[i] in root.data.rows: AboutRow {
+            x: root.inset;
             y: i * self.height;
+            width: root.row-w;
             label: row.name;
             sub: row.licence;
             clicked => {

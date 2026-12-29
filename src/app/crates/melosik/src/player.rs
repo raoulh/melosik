@@ -14,7 +14,7 @@ use melosik_core::{NextSearch, PlayerEvent, PlayerIdentity, ServerTarget};
 use melosik_net::{PlayerLink, SlimprotoConfig, run_slimproto};
 use melosik_player::{
     Engine, EngineCommand, EngineConfig, EngineStatus, EqConfig, EqFilter, EqKind, EqLimiter,
-    PlayerInfo, Session,
+    KnobGain, PlayerInfo, Session,
 };
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -54,6 +54,9 @@ pub enum Fault {
     PanicIoOnSignal,
     /// The start gets [`SHORT_START`] instead of its real limit, too long for a test.
     ShortStart,
+    /// The system is confirmed within [`crate::healthy::SHORT_CONFIRM`] instead of its real
+    /// window and hold.
+    ShortConfirm,
     /// The language is changed behind the back of the saver: only a stop writes it.
     UnsavedSetting,
 }
@@ -68,6 +71,7 @@ impl Fault {
             Some("panic-io-on-signal") => Self::PanicIoOnSignal,
             Some("spin-audio") => Self::SpinAudio,
             Some("short-start") => Self::ShortStart,
+            Some("short-confirm") => Self::ShortConfirm,
             Some("unsaved-setting") => Self::UnsavedSetting,
             Some(other) => {
                 tracing::warn!("{FAULT_VAR}={other:?} is not a known fault; ignored");
@@ -133,6 +137,7 @@ fn engine_config(audio: &Audio, eq: Option<&Equalizer>) -> EngineConfig {
             .filter(|s| *s > 0)
             .map(|s| Duration::from_secs(s.into())),
         resample: audio.resample == Resample::Auto,
+        output_delay_ms: audio.output_delay_ms,
         eq: equalizer(eq),
         ..EngineConfig::default()
     }
@@ -211,6 +216,8 @@ pub struct IoLinks {
     pub beats: Arc<AtomicU64>,
     /// Address of the server the player joined.
     pub server: watch::Receiver<Option<Ipv4Addr>>,
+    /// Where the knob is heard ahead of the server.
+    pub gain: KnobGain,
     /// Follows a rename, from LMS or from the screen.
     pub player_name: watch::Receiver<String>,
     /// Renames the player, connected or not.
@@ -242,7 +249,9 @@ pub fn spawn_io(
         name: identity.name.clone(),
         max_rate: output::max_rate(&config.audio),
     };
-    let session = Session::new(info, engine.status.clone(), milestones.started());
+    let gain = KnobGain::new(engine.commands.clone());
+    let session =
+        Session::new(info, engine.status.clone(), milestones.started()).with_gain(gain.clone());
     let (name, names) = watch::channel(identity.name.clone());
     let (rename, asked) = watch::channel(identity.name.clone());
     let (connected, mut is_connected) = watch::channel(None);
@@ -283,6 +292,7 @@ pub fn spawn_io(
     IoLinks {
         beats,
         server,
+        gain,
         player_name,
         rename,
         name_lost,
@@ -324,6 +334,7 @@ mod tests {
         assert_eq!(on_signal, Fault::PanicIoOnSignal);
         assert_eq!(Fault::parse(Some("short-start")), Fault::ShortStart);
         assert_eq!(Fault::ShortStart.start_limit(), SHORT_START);
+        assert_eq!(Fault::parse(Some("short-confirm")), Fault::ShortConfirm);
         assert_eq!(Fault::None.start_limit(), START_LIMIT);
         let (fault, log) = logged(|| Fault::parse(Some("spin-audio")));
         assert_eq!(fault, Fault::SpinAudio);
@@ -354,16 +365,19 @@ mod tests {
         assert!(cfg.rates.is_empty());
         assert_eq!(cfg.close_idle, None);
         assert!(cfg.resample);
+        assert_eq!(cfg.output_delay_ms, 0);
         let audio = Audio {
             rates: Some(vec![48_000, 96_000]),
             output_buffer_kb: 64,
             close_idle_s: Some(30),
+            output_delay_ms: 8,
             ..Audio::default()
         };
         let cfg = engine_config(&audio, None);
         assert_eq!(cfg.rates, [48_000, 96_000]);
         assert_eq!(cfg.output_buffer_bytes, 64 * 1024);
         assert_eq!(cfg.close_idle, Some(Duration::from_secs(30)));
+        assert_eq!(cfg.output_delay_ms, 8);
         let zero = Audio {
             close_idle_s: Some(0),
             resample: Resample::Off,

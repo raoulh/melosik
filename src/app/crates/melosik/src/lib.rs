@@ -7,19 +7,24 @@ compile_error!("melosik relies on catching panics: build it with panic = \"unwin
 
 pub mod about;
 pub mod alarm;
+pub mod amp_log;
 pub mod art;
 pub mod battery;
 pub mod clock;
 pub mod commands;
+pub mod confirmed;
 pub mod controller;
 pub mod hardware;
 pub mod healthy;
+pub mod held;
 pub mod identity;
 pub mod idle;
 pub mod item_menus;
+pub mod kept_pause;
 pub mod keys;
 pub mod knob;
 pub mod logs;
+pub mod metrics;
 pub mod milestones;
 pub mod network;
 pub mod night;
@@ -34,10 +39,12 @@ pub mod server;
 pub mod settings;
 pub mod standby;
 pub mod thumbs;
+pub mod turns;
 pub mod ui;
 pub mod watchdog;
 pub mod waveforms;
 pub mod zone;
+pub mod zone_list;
 
 use std::fmt::Debug;
 use std::io;
@@ -113,9 +120,10 @@ fn format_version(version: &str, commit: Option<&str>) -> String {
 
 /// Threads of the io runtime's blocking pool, which is shared: each sensor, the backlight, the
 /// lookup of the server name and the one of a server being tried keep at most one call in flight,
-/// so with one thread per device plus four, a hung driver and hung lookups together still leave a
-/// thread for the save of the player name and one for the save of the settings. A backlight has
-/// one more, for the save of its level.
+/// so with one thread per device plus five, a hung driver and hung lookups together still leave a
+/// thread for the save of the player name, one for the save of the settings and one for the read
+/// or write of the record of confirmed versions. A backlight has one more, for the save of its
+/// level.
 pub fn blocking_threads(config: &Config) -> usize {
     let devices = [
         config.backlight.is_some(),
@@ -123,8 +131,9 @@ pub fn blocking_threads(config: &Config) -> usize {
         config.light_sensor.is_some(),
         config.battery.is_some(),
         config.rtc.is_some(),
+        config.audio.status_port.is_some(),
     ];
-    devices.iter().filter(|s| **s).count() + 4
+    devices.iter().filter(|s| **s).count() + 5
 }
 
 /// A single core: the UI loop owns the main thread, everything else shares one async thread.
@@ -213,8 +222,12 @@ impl<D: Send + 'static, T: Send + 'static> Blocking<D, T> {
         &mut self,
         op: impl FnOnce(&mut D) -> io::Result<T> + Send + 'static,
     ) -> io::Result<T> {
+        let mut late_value = None;
         if let Some(late) = self.pending.take_if(|p| p.is_finished()) {
-            self.device = late.await.ok().map(|(device, _)| device);
+            self.device = late.await.ok().map(|(device, value)| {
+                late_value = Some(value);
+                device
+            });
         }
         if self.pending.is_some() {
             return Err(io::Error::new(
@@ -226,6 +239,8 @@ impl<D: Send + 'static, T: Send + 'static> Blocking<D, T> {
             return Err(io::Error::other("lost after a panic in its driver"));
         };
         let mut task = tokio::task::spawn_blocking(move || {
+            // It may be an open device, whose close waits on its driver.
+            drop(late_value);
             let value = op(&mut device);
             (device, value)
         });

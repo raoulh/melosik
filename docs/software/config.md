@@ -50,7 +50,7 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
   disable a feature.
 - A device that is configured but missing at start (no file, no GPIO line, no ALSA device)
   logs a `WARN` naming the key and the path, disables that feature, and the app goes on. The
-  audio output is retried every 5 s. The battery gauge is looked for again every
+  audio output is retried every second. The battery gauge is looked for again every
   `battery.poll_s`, with one `WARN` after three failed readings.
 - Paths are absolute. `~` and variables are not expanded, except the XDG defaults computed by
   the app.
@@ -116,6 +116,8 @@ kept is ignored but not erased, and the LMS server page says that it cannot be c
 | `mixer` | string | absent | ALSA simple control for the volume, `name` or `name,index`, on the card of `output`; absent: software volume. A missing control is logged once per track opening and the volume falls back to software |
 | `realtime_priority` | int 1–99 | absent | `SCHED_FIFO` priority of the audio thread; absent: normal priority; refused (no right): a warning, normal priority |
 | `close_idle_s` | int | absent | close the output after this many seconds stopped or paused, reopen it at the next sound; absent or 0: keep it open. While it is closed another ALSA client can take a `hw:` device, and the next sound, the local alarm included, waits until it is free (retried every 5 s) |
+| `output_delay_ms` | int 0–500 | 0 | what the hardware adds after the sound card and ALSA does not see, in ms: counted in the elapsed time and in a timed start of a sync group, never in the wait for the output to be empty ([audio.md](audio.md#output-delay)) |
+| `status_port` | absolute path | absent | serial port on which the bridge of the amp writes its status lines. The app only listens to it, and tells the errors of the amp in the log ([audio.md](audio.md#errors-of-the-amp-in-the-log)); absent: nothing is opened. A port that is missing or goes away is logged once and tried again every 2 s; one that stays open without a status line for 10 s is logged once. For a USB port give a link of udev: the kernel numbers `ttyACM` in the order the devices appear |
 | `resample` | `"auto"`, `"off"` | `"auto"` | `auto`: a track at a rate missing from `rates` is converted to the nearest higher rate of `rates`, else the highest; a track at a listed rate is played bit for bit. `off`: such a track is an output error when the device refuses its rate. Without `rates` nothing is converted ([audio.md](audio.md#rate-conversion)) |
 
 ### `[alarm]`
@@ -218,6 +220,8 @@ never chosen.
 | `night_mode` | `"hours"`, `"room"`, `"always"`, `"never"` | `"room"` with a light sensor, otherwise `"hours"` |
 | `night_from`, `night_to` | string `HH:MM` | `from` and `to` of `[night]` |
 | `battery_level` | `"bar"`, `"percent"`: how the charge shows on battery | `"bar"` |
+| `time_format` | `"24h"`, `"12h"`: how every page writes a time | `"24h"` |
+| `date_format` | `"long-month-first"`, `"long-day-first"`, `"day-month-year"`, `"iso"`: how every page writes the date | the long date in the order of the language |
 
 - A level out of its bounds is brought back to the nearest one, never refused.
 - A value that cannot be read counts as never chosen, and the log says so once.
@@ -277,14 +281,15 @@ networks. See [system.md](system.md#network).
 ### `[inputs.<control>]` (absent: control missing)
 
 Controls: `snooze` (snooze bar), `standby` (standby button), `knob` (rotary encoder) and
-`knob_button` (encoder push). Each one picks a `source`. An `evdev` or `gpio` device that is
+`knob_button` (encoder push: plays or pauses, see [ui.md](ui.md#press-of-the-knob)). Each one picks
+a `source`. An `evdev` or `gpio` device that is
 missing at boot or goes away is opened again every 2 s, so it is read at most about 2 s after
 it comes back; a wrong setting (unknown key or code, bad line) disables the control. The log
 has one line when the device is lost and one when it is back.
 
 | `source` | Keys | Meaning |
 |---|---|---|
-| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder), a USB HID device or any other input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
+| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; knob: `axis` (`REL_…`), `steps_per_notch` (int, 1: steps of the axis for one notch), `reversed` (bool, false: the other direction) | a kernel driver (gpio-keys, rotary-encoder), a USB HID device or any other input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
 | `gpio` | `chip` (path or label); `line` (int) or `line_name` (string); `active_low` (bool, false); `debounce_ms` (int, 20); knob: `line_a`, `line_b`, `steps_per_notch` (int, 4) | GPIO lines read through the kernel character device, debounced and decoded in the app |
 | `keyboard` | `key` (string, Slint key name); knob: `keys = ["Up", "Down"]` | keys of the window, desktop only; needs `[display]` |
 
@@ -292,10 +297,11 @@ has one line when the device is lost and one when it is back.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `data_dir` | path | `$XDG_DATA_HOME/melosik` (`~/.local/share/melosik`) | settings, alarms, identity, last searches ([architecture.md](architecture.md#persistent-data)), and the backlight level for the next start ([ui.md](ui.md#night-mode)); the board config sets `/data/melosik` |
+| `data_dir` | path | `$XDG_DATA_HOME/melosik` (`~/.local/share/melosik`) | settings, alarms, identity, last searches, versions confirmed ([architecture.md](architecture.md#persistent-data)), and the backlight level for the next start ([ui.md](ui.md#night-mode)); the board config sets `/data/melosik` |
 | `cache_dir` | path | `$XDG_CACHE_HOME/melosik` (`~/.cache/melosik`) | cover art cache; the board config sets `/data/melosik/cache` |
 | `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side). Every file in that folder counts in the bound and is evicted oldest first, except `.server`, which names the server the covers come from ([lms.md](lms.md#server-discovery)), and the `.part` files: a `.part` is a cover being written, neither counted nor evicted, renamed or removed by its writer even when the fetch is cancelled; the ones a power cut left are removed at start, which then trims a folder over the bound. The folder is read at start, then its size is counted at each write, a cancelled one included; over the bound, the files written first go until the folder is an eighth below it. The bound is cut to a quarter of the filesystem's size, and a cover that would leave less than 2 MiB free on it first evicts older ones: see below |
 | `data_unavailable` | path | absent | marker file: when it exists at start, `data_dir` is a stand-in lost at the next restart, and the Settings page says so. The board config sets `/run/data-unavailable`, written by the image when the data partition cannot be mounted ([system.md](system.md#pico-ultra-w-image)) |
+| `data_repaired` | path | absent | marker file: when it exists at start, the data partition was repaired and files may have been lost; the Settings page says so until the restart, and changes are still kept. `data_unavailable` wins when both exist. The board config sets `/run/data-repaired`, written by the image after a forced repair ([system.md](system.md#pico-ultra-w-image)) |
 
 The cover cache shares its filesystem with the alarm copy, the identity and the settings,
 a few KiB together. On the board, `/data` falls back to a 16 MiB tmpfs when the partition
@@ -337,14 +343,51 @@ silent unless `level` is `debug` or `trace`, or `filter` names them (`info,symph
 the player reports a failed track by itself. The records that the libraries write through the
 `log` crate, theirs included, are cut to 10 a second, the rest being dropped without a trace.
 
+With `metrics` (or `--metrics`), one `INFO` line of `melosik::metrics` per interval, about what
+happened since the previous line:
+
+```text
+metrics interval_s=10.0 frames=11 moving=10 runs=1 fps=50.0 fps_slowest=50.0 draw_p95_ms=12.3
+draw_max_ms=12.3 wait_mean_ms=4.6 underruns=1 starvations=0 cpu_percent=23.5 rss_kib=40960
+rss_peak_kib=45678
+```
+
+| Field | Meaning |
+|---|---|
+| `interval_s` | time covered by the line |
+| `frames` | frames shown |
+| `frames_missed` | frames shown but not measured, the queue being full; absent when there are none |
+| `moving` | frames in motion: started less than 100 ms after the previous one, in a run of at least five |
+| `runs` | runs of such frames: a slide, a scroll, a fade |
+| `fps`, `fps_slowest` | mean rate over all the runs, and rate of the slowest run |
+| `draw_p95_ms`, `draw_max_ms` | time to draw one frame and copy it to the display, in motion or not: 95th percentile and longest |
+| `wait_mean_ms` | mean time to hand a frame to the display, which is mostly the wait for the vertical sync; always near 0 on `/dev/fb0`, where nothing waits |
+| `underruns`, `starvations` | gaps in the sound: [architecture.md](architecture.md#logs-and-metrics) |
+| `cpu_percent` | CPU time of the process, in percent of one core: over 100 with several |
+| `rss_kib`, `rss_peak_kib` | memory of the process, and its highest since the start |
+
+A field without a value is left out rather than written as zero: `fps` when nothing moved, the
+times when no frame was drawn, the CPU and the memory where `/proc` does not give them. On a
+display whose frames are not counted (a window on a desktop, `--headless`), a line says once
+`frames are not measured on this display` and the frame fields are absent.
+
+A motion that a line cuts in two counts as two runs, one per line, each needing its five frames.
+
+On the board, turn the measurements on for a trial, not permanently: by hand, with the log in
+`/tmp` ([ui.md](ui.md#reading-the-frames-of-the-app)). In the log of the system
+([system.md](system.md#logs)), their lines fill the 128 KiB ring in memory and push the useful
+ones out of it. As the ring then always changes, it is also copied to `/data` every ten minutes,
+where a quiet board writes nothing. To leave them on for longer, lengthen the interval, to 300 s
+for example.
+
 ### `[system]`
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `healthy_command` | list of string | absent | command run once the app is healthy and has stayed so for `max(60 s, 2 x watchdog_s)` after the start (board: `["/usr/bin/rauc", "status", "mark-good"]`); no shell, 3 attempts; see architecture, "Watchdog and app alive" |
+| `healthy_command` | list of string | absent | command run once the app is healthy (running is enough for a version confirmed before) and has stayed so for `max(60 s, 2 x watchdog_s)` after the start (board: `["/usr/bin/rauc", "status", "mark-good"]`); no shell, 3 attempts; see architecture, "Watchdog and app alive" |
 | `clock_command` | list of string | absent | command that reads and changes the time settings of the device (board: `["/usr/libexec/melosik/clock"]`). The app adds `status`, `zone <name>`, `network on` or `off`, or `set <Unix seconds>`; no shell, 8 s per call. `status` prints `zone=<name>`, `network_time=on` or `off`, `synced=yes` or `no`, one per line. Absent: no time settings; see architecture, "Time settings and time zone" |
 | `watchdog_s` | int ≥ 3 | 10 | internal watchdog, checked every second: a thread (audio, io, UI) stuck longer stops the app with code 70 |
-| `version_file` | path | absent | file whose one line is the version of the system, shown as "System" on the About page and read once at start. Absent key: no such line. A file that is missing, empty, longer than a line or than 32 characters, or not printable ASCII gives no line either, and one log line says why. The board image writes `/etc/melosik/version` |
+| `version_file` | path | absent | file whose one line is the version of the system, shown as "System" on the About page and read at start. It also decides the level asked for the confirmation ([architecture.md](architecture.md#watchdog-and-app-alive)); without it, healthy is always required. Absent key: no such line. A file that is missing, empty, longer than a line or than 32 characters, or not printable ASCII gives no line either, and one log line says why. The board image writes `/etc/melosik/version` |
 
 ## Command-line options
 
@@ -476,6 +519,7 @@ output = "hw:CARD=bridge,DEV=0"  # USB audio bridge, card id set by a udev rule
 rates = [44100, 48000]
 mixer = "PCM"                   # bridge volume, -100 to 0 dB, and its mute switch
 realtime_priority = 45          # squeezelite default
+status_port = "/dev/melosik-bridge"  # diagnostics of the bridge, link set by a udev rule
 
 [eq]
 preamp_db = 0.0
@@ -534,6 +578,9 @@ code = "KEY_POWER"
 source = "evdev"
 device_name = "Melosik Melosik USB-I2S bridge"   # USB HID function of the bridge
 axis = "REL_DIAL"
+# The encoder fitted gives two steps a detent, and -1 when turned clockwise.
+steps_per_notch = 2
+reversed = true
 
 [inputs.knob_button]
 source = "evdev"
@@ -544,6 +591,7 @@ code = "KEY_PLAYPAUSE"
 data_dir = "/data/melosik"
 cache_dir = "/data/melosik/cache"
 data_unavailable = "/run/data-unavailable"
+data_repaired = "/run/data-repaired"
 
 [log]
 level = "info"

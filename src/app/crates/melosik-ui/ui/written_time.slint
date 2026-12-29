@@ -1,0 +1,191 @@
+import { Theme } from "theme.slint";
+
+// A time, its digits and "AM", "PM" or nothing: 24 hours. Without an hour, no time.
+export struct WrittenTime {
+    hour: string,
+    minute: int,
+    suffix: string,
+}
+
+// The places a time is drawn at another size than the text around it.
+export enum TimeSize {
+    clock, ringing, off, off-230, off-220, off-210, card, list, menu, menu-wide, editor, sheet, sample,
+}
+
+export global Digits {
+    pure public function two(value: int) -> string {
+        (value < 10 ? "0" : "") + value
+    }
+}
+
+component Figures inherits Text {
+    in property <TimeSize> size;
+    vertical-alignment: center;
+    font-family: Theme.clock-family;
+    font-size: Theme.fs-clock;
+    font-weight: 200;
+    letter-spacing: Theme.clock-spacing;
+    states [
+        ringing when root.size == TimeSize.ringing: {
+            font-weight: 600;
+        }
+        off when root.size == TimeSize.off: {
+            font-family: Theme.off-family;
+            font-size: Theme.fs-off;
+        }
+        off-230 when root.size == TimeSize.off-230: {
+            font-family: "Cantarell Off 230";
+            font-size: Theme.fs-off-230;
+        }
+        off-220 when root.size == TimeSize.off-220: {
+            font-family: "Cantarell Off 220";
+            font-size: Theme.fs-off-220;
+        }
+        off-210 when root.size == TimeSize.off-210: {
+            font-family: "Cantarell Off 210";
+            font-size: Theme.fs-off-210;
+        }
+        card when root.size == TimeSize.card: {
+            font-family: "";
+            font-size: Theme.fs-big;
+            font-weight: 300;
+            letter-spacing: 0;
+        }
+        list when root.size == TimeSize.list: {
+            font-family: "Cantarell Time";
+            font-size: Theme.fs-time;
+            font-weight: 600;
+            letter-spacing: 0;
+        }
+        menu when root.size == TimeSize.menu: {
+            font-family: Theme.mn-time-family;
+            font-size: Theme.fs-mn-time;
+            font-weight: 600;
+            letter-spacing: 0;
+        }
+        menu-wide when root.size == TimeSize.menu-wide: {
+            font-family: Theme.mn-wide-time-family;
+            font-size: Theme.fs-mn-wide-time;
+            font-weight: 600;
+            letter-spacing: 0;
+        }
+        editor when root.size == TimeSize.editor: {
+            font-family: "Cantarell Digits";
+            font-size: Theme.fs-digits;
+            font-weight: 600;
+            letter-spacing: 0;
+        }
+        sheet when root.size == TimeSize.sheet: {
+            font-family: "Cantarell Key";
+            font-size: Theme.fs-key;
+            font-weight: 600;
+            letter-spacing: 0;
+        }
+        sample when root.size == TimeSize.sample: {
+            font-family: "Cantarell Preview";
+            font-size: Theme.fs-time;
+            letter-spacing: 0;
+        }
+    ]
+}
+
+component Suffix inherits Text {
+    in property <TimeSize> size;
+    vertical-alignment: center;
+    font-family: "Cantarell Suffix";
+    font-size: Theme.fs-suffix;
+    font-weight: 200;
+    states [
+        ringing when root.size == TimeSize.ringing: {
+            font-family: "Cantarell Label";
+            font-size: Theme.fs-label;
+            font-weight: 600;
+        }
+        card when root.size == TimeSize.card: {
+            font-family: "";
+            font-size: Theme.fs-title;
+            font-weight: 300;
+        }
+        menu-wide when root.size == TimeSize.menu-wide: {
+            font-family: "";
+            font-size: Theme.fs-title;
+            font-weight: 600;
+        }
+        row when root.size == TimeSize.menu || root.size == TimeSize.list
+            || root.size == TimeSize.editor || root.size == TimeSize.sheet: {
+            font-family: "";
+            font-size: Theme.fs-body;
+            font-weight: 600;
+        }
+        sample when root.size == TimeSize.sample: {
+            font-family: "";
+            font-size: Theme.fs-body;
+            font-weight: 300;
+        }
+    ]
+}
+
+// A time whose suffix is smaller than its digits, on the same baseline, the whole centred.
+export component BigTime inherits Rectangle {
+    in property <WrittenTime> time;
+    in property <TimeSize> size;
+    in property <color> ink: Theme.fg;
+    in property <TextHorizontalAlignment> align: center;
+    // The column of the hours: no minute.
+    in property <bool> hour-only;
+    // The Slint compiler embeds the weights it reads on an element, not those of a state: without
+    // this one the large digits are drawn in the next weight, thicker.
+    if root.time.hour == "": Text {
+        font-weight: 200;
+    }
+    if root.time.suffix == "" && root.time.hour != "": Figures {
+        width: parent.width;
+        height: parent.height;
+        size: root.size;
+        text: root.hour-only ? root.time.hour
+            : root.time.hour + ":" + Digits.two(root.time.minute);
+        color: root.ink;
+        horizontal-alignment: root.align;
+    }
+    if root.time.suffix != "": Rectangle {
+        zero := Figures {
+            visible: false;
+            size: root.size;
+            text: "0";
+        }
+        HorizontalLayout {
+            alignment: root.align == TextHorizontalAlignment.left ? start : center;
+            figures := Figures {
+                size: root.size;
+                text: root.hour-only ? root.time.hour : root.time.hour + ":";
+                color: root.ink;
+            }
+            // The digits of the font are not all as wide as each other: a cell for each keeps
+            // the rest in place when the minute turns.
+            for digit in root.hour-only ? []
+                : [floor(root.time.minute / 10), mod(root.time.minute, 10)]: Figures {
+                width: zero.preferred-width;
+                size: root.size;
+                text: digit;
+                color: root.ink;
+                horizontal-alignment: center;
+            }
+            Rectangle {
+                width: suffix.preferred-width + suffix.font-size * Theme.suffix-gap;
+                suffix := Suffix {
+                    x: self.font-size * Theme.suffix-gap;
+                    // Both lines are centred on their own height: down to the same baseline. From
+                    // the metrics, as the glyphs drawn may be smaller than the size asked for.
+                    y: Theme.whole-pixels((figures.font-metrics.ascent
+                        + figures.font-metrics.descent
+                        - self.font-metrics.ascent - self.font-metrics.descent) / 2);
+                    width: self.preferred-width;
+                    height: parent.height;
+                    size: root.size;
+                    text: root.time.suffix;
+                    color: root.ink;
+                }
+            }
+        }
+    }
+}

@@ -1,12 +1,18 @@
 import "../../../crates/melosik-ui/fonts/Cantarell-VF.otf";
-import { PlayCard } from "../../../crates/melosik-ui/ui/clock.slint";
+import { BatteryLine } from "../../../crates/melosik-ui/ui/battery.slint";
+import { ClockData, ClockPage, PlayCard, PlayData } from "../../../crates/melosik-ui/ui/clock.slint";
 import { MenuClock, MenuData, MenuNow, MenuScreen } from "../../../crates/melosik-ui/ui/menu.slint";
 import { NowData, NowPlayingPage, NowState, TimeData, TrackData } from "../../../crates/melosik-ui/ui/now_playing.slint";
+import { OffClock, OffData } from "../../../crates/melosik-ui/ui/off.slint";
+import { PowerFrame, PowerMotion } from "../../../crates/melosik-ui/ui/power_motion.slint";
 import { Sheet, SheetChoice, SheetIcon, SheetState } from "../../../crates/melosik-ui/ui/sheet.slint";
 import { Spin, Spinner } from "../../../crates/melosik-ui/ui/components.slint";
 import { Theme as UiTheme } from "../../../crates/melosik-ui/ui/theme.slint";
+import { WrittenTime } from "../../../crates/melosik-ui/ui/written_time.slint";
 
-export { MenuClock, MenuData, MenuNow, NowData, NowState, PlayCard, TimeData, TrackData, UiTheme, Spin }
+export {
+    MenuClock, MenuData, MenuNow, NowData, NowState, PlayCard, PowerFrame, TimeData, TrackData, UiTheme, Spin,
+}
 
 // SPEC tokens, defined for 720×720 on 4", multiplied by the scale computed at launch.
 export global Theme {
@@ -250,12 +256,18 @@ export component Bench inherits Window {
     // 0 page slide, 1 list, 2 grid, 3 clock, 4 slide from the playing page to the queue,
     // 5 slide back from the queue to the menu, 6 change of track, 7 rise of the waveform,
     // 8 rise of the menu of an item, 9 whole change of track, 10 a second of playback,
-    // 11 change to a track without a cover, then back, 12 the turning spinner.
+    // 11 change to a track without a cover, then back, 12 the turning spinner,
+    // 13 the off view that turns into the Clock, then back, 14 the menu that opens over the Clock,
+    // then closes.
+    // In the wide layout, 0 is the slide of the wide Clock to Now playing in its square, 10 a
+    // minute of that Clock, and 14 has both pages in their wide form.
     in property <int> scene: 3;
     // Horizontal offset of the slide, or vertical offset of the list and the grid.
     in property <length> offset: 0px;
     // Square of the SPEC layout, centered when the screen is not square.
     in property <length> side: 720px;
+    in property <bool> wide;
+    in property <WrittenTime> tick-time;
     in property <image> backdrop;
     in property <image> cover;
     in property <[Row]> rows;
@@ -267,6 +279,9 @@ export component Bench inherits Window {
     in property <TrackData> now-track;
     in property <TimeData> now-time;
     in property <image> old-cover;
+    // Those of the wide form, larger and fewer: a cover is never scaled at a frame.
+    in property <image> wide-cover;
+    in property <[float]> wide-heights;
     in property <MenuData> menu;
     in property <string> menu-queue-sub;
     in property <string> menu-alarms-sub;
@@ -274,6 +289,7 @@ export component Bench inherits Window {
     in property <PlayCard> menu-card;
     in property <MenuNow> menu-now;
     in property <image> menu-cover;
+    in property <float> menu-shown;
     in property <bool> has-cover: true;
     in property <bool> had-cover: true;
     in property <bool> has-backdrop: true;
@@ -282,6 +298,26 @@ export component Bench inherits Window {
     in property <float> fade: 1;
     in property <float> rise: 1;
     in property <int> played: 36;
+    // The off view, the movement or the Clock, and the moment of the movement.
+    in property <bool> power-off;
+    in property <bool> power-moves;
+    in property <PowerFrame> power-frame;
+    in property <image> card-cover;
+    property <OffData> off-data: {
+        time: { hour: "07", minute: 30 },
+        date: root.date,
+        alarm: "Réveil demain à 7:30",
+    };
+    property <ClockData> clock-data: {
+        time: root.wide && root.scene == 10 ? root.tick-time : { hour: "07", minute: 30 },
+        date: root.date,
+        alarm-key: "Réveil",
+        has-alarm: true,
+        alarm-time: { hour: "7", minute: 30 },
+        alarm-label: "Demain",
+        play-key: "Lecture",
+    };
+    property <PlayData> play-data: { card: PlayCard.track, text: "Écoute en cours" };
     // Moved as the app moves its sheet.
     in property <bool> sheet-open: true;
     property <float> sheet-rise: root.sheet-open ? 1 : 0;
@@ -296,6 +332,50 @@ export component Bench inherits Window {
     background: Theme.base;
     default-font-family: "Cantarell";
 
+    if root.wide && (root.scene == 0 || root.scene == 10 || root.scene == 14): Rectangle {
+        clip: true;
+
+        ClockPage {
+            x: -root.offset;
+            width: root.width;
+            data: root.clock-data;
+            play: root.play-data;
+            cover: root.card-cover;
+            has-cover: true;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+        }
+        if root.scene == 0: NowPlayingPage {
+            x: root.width - root.offset;
+            width: root.width;
+            data: root.now;
+            track: root.now-track;
+            time: root.now-time;
+            cover: root.wide-cover;
+            has-cover: true;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+            wave-shown: true;
+            wave-heights: root.wide-heights;
+            wave-played: root.wide-heights.length / 2;
+        }
+        if root.scene == 14: MenuScreen {
+            opacity: root.menu-shown;
+            width: root.width;
+            height: root.side;
+            data: root.menu;
+            queue-sub: root.menu-queue-sub;
+            alarms-sub: root.menu-alarms-sub;
+            clock: root.menu-clock;
+            card: root.menu-card;
+            now: root.menu-now;
+            cover: root.menu-cover;
+            has-cover: true;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+        }
+    }
+
     Rectangle {
         x: (parent.width - root.side) / 2;
         y: (parent.height - root.side) / 2;
@@ -303,7 +383,7 @@ export component Bench inherits Window {
         height: root.side;
         clip: true;
 
-        if root.scene == 0: Rectangle {
+        if root.scene == 0 && !root.wide: Rectangle {
             x: -root.offset;
             width: 2 * root.side;
             Page {
@@ -440,7 +520,7 @@ export component Bench inherits Window {
         }
 
         // The page of the app itself, so that the bench cannot drift from it.
-        if root.scene == 6 || root.scene == 7 || (root.scene >= 9 && root.scene <= 11): NowPlayingPage {
+        if root.scene == 6 || root.scene == 7 || root.scene == 9 || (root.scene == 10 && !root.wide) || root.scene == 11: NowPlayingPage {
             data: root.now;
             track: root.now-track;
             time: root.now-time;
@@ -460,6 +540,50 @@ export component Bench inherits Window {
         }
 
         if root.scene == 12: Spinner { }
+
+        if root.scene == 13 && root.power-off: OffClock {
+            data: root.off-data;
+        }
+        if root.scene == 13 && root.power-moves: PowerMotion {
+            frame: root.power-frame;
+            clock: root.clock-data;
+            play: root.play-data;
+            cover: root.card-cover;
+            has-cover: true;
+            off: root.off-data;
+        }
+        if root.scene == 13 && !root.power-off && !root.power-moves: ClockPage {
+            data: root.clock-data;
+            play: root.play-data;
+            cover: root.card-cover;
+            has-cover: true;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+        }
+
+        if root.scene == 14 && !root.wide: ClockPage {
+            data: root.clock-data;
+            play: root.play-data;
+            cover: root.card-cover;
+            has-cover: true;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+        }
+        if root.scene == 14 && !root.wide: MenuScreen {
+            opacity: root.menu-shown;
+            width: root.side;
+            height: root.side;
+            data: root.menu;
+            queue-sub: root.menu-queue-sub;
+            alarms-sub: root.menu-alarms-sub;
+            clock: root.menu-clock;
+            card: root.menu-card;
+            now: root.menu-now;
+            cover: root.menu-cover;
+            has-cover: true;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+        }
 
         // The sheet of the app over a list of transparent rows, the page it costs the most to redraw.
         if root.scene == 8: QueuePage {

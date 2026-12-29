@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use melosik_core::{Lane, LmsAction, LmsAnswer, LmsRequest, Tickets, UiCommand};
+use melosik_core::{Lane, LmsAction, LmsAnswer, LmsFailure, LmsRequest, Tickets, UiCommand};
 
 use super::Model;
 use crate::VolumeData;
@@ -28,6 +28,8 @@ pub(super) struct VolumeState {
     lane: Tickets,
     /// A new default without an answer yet, shown in its place.
     sent: Option<u8>,
+    /// Why the latest new default was refused, until the page changes.
+    failure: Option<LmsFailure>,
     page: Option<Page>,
     /// Counts the pages opened, so that a held key can tell a reopened page from its own.
     opened: u64,
@@ -39,6 +41,7 @@ impl VolumeState {
             default: None,
             lane: Tickets::new(Lane::AlarmDefault),
             sent: None,
+            failure: None,
             page: None,
             opened: 0,
         }
@@ -60,7 +63,10 @@ impl VolumeState {
         let sent = self.sent.take();
         match &answer.result {
             Ok(_) => self.default = sent.or(self.default),
-            Err(failure) => tracing::warn!(%failure, "default alarm volume not saved"),
+            Err(failure) => {
+                tracing::warn!(%failure, "default alarm volume not saved");
+                self.failure = Some(failure.clone());
+            }
         }
     }
 
@@ -77,6 +83,7 @@ impl VolumeState {
     pub(super) fn forget_server(&mut self) {
         self.lane.forget();
         self.sent = None;
+        self.failure = None;
         if let Some(Page::Default(moved)) = &mut self.page {
             *moved = None;
         }
@@ -95,6 +102,18 @@ impl Model {
             self.alarm_volume.open(Page::Alarm);
         }
         ready
+    }
+
+    /// The page changed: a refusal shown there is not brought back.
+    pub fn volume_failure_dismissed(&mut self) {
+        self.alarm_volume.failure = None;
+    }
+
+    /// The banner of a refused default. It is sent as its page is left, so it shows on the
+    /// page that leads there too.
+    pub(super) fn default_banner(&self, at: Duration) -> Option<(&'static str, String)> {
+        let failure = self.alarm_volume.failure.as_ref()?;
+        self.edit_banner(at, Some(failure), Label::SaveFailed)
     }
 
     pub fn volume_open_default(&mut self) {
@@ -160,6 +179,7 @@ impl Model {
             return None;
         }
         self.alarm_volume.sent = Some(volume);
+        self.alarm_volume.failure = None;
         Some(UiCommand::Lms(LmsRequest {
             ticket: self.alarm_volume.lane.issue(),
             action: LmsAction::AlarmDefaultVolume(volume),
@@ -222,7 +242,8 @@ impl Model {
             }
             Page::Default(_) => {
                 data.note = lang.label(Label::DefaultVolumeNote).into();
-                if let Some((title, sub)) = self.edit_banner(at, None, Label::SaveFailed) {
+                let failure = self.alarm_volume.failure.as_ref();
+                if let Some((title, sub)) = self.edit_banner(at, failure, Label::SaveFailed) {
                     data.banner = true;
                     data.banner_title = title.into();
                     data.banner_sub = sub.into();

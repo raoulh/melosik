@@ -11,6 +11,9 @@ use swash::zeno::Format;
 // time outside this list is drawn from the nearest embedded size.
 const BASE_SIZES: [f32; 7] = [28.0, 32.0, 34.0, 36.0, 40.0, 80.0, 200.0];
 const SIDES: [f32; 4] = [400.0, 480.0, 720.0, 1080.0];
+// A wide screen 600 px high shows its largest digits from the glyphs of 480 px, a fifth smaller,
+// without a size of their own. The other texts lose less than they would cost here.
+const SIDES_OF_DIGITS: [f32; 5] = [400.0, 480.0, 600.0, 720.0, 1080.0];
 
 const FONT: &str = "fonts/Cantarell-VF.otf";
 
@@ -22,6 +25,7 @@ struct Subset {
     family: &'static str,
     size: f32,
     weight: u16,
+    sides: &'static [f32],
     texts: &'static [&'static str],
 }
 
@@ -31,13 +35,23 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Label",
         size: 48.0,
         weight: 600,
-        texts: &["Snooze", "Répéter", "Stop", "Arrêter"],
+        sides: &SIDES,
+        texts: &["Snooze", "Répéter", "Stop", "Arrêter", "AM", "PM"],
+    },
+    Subset {
+        name: "SUFFIX",
+        family: "Cantarell Suffix",
+        size: 48.0,
+        weight: 200,
+        sides: &SIDES,
+        texts: &["AM", "PM"],
     },
     Subset {
         name: "TIME",
         family: "Cantarell Time",
         size: 56.0,
         weight: 600,
+        sides: &SIDES,
         texts: &["0123456789:"],
     },
     Subset {
@@ -45,6 +59,7 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Preview",
         size: 56.0,
         weight: 200,
+        sides: &SIDES,
         texts: &["0123456789:"],
     },
     Subset {
@@ -52,6 +67,7 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Digits",
         size: 80.0,
         weight: 600,
+        sides: &SIDES,
         texts: &["0123456789"],
     },
     Subset {
@@ -59,6 +75,7 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Colon",
         size: 96.0,
         weight: 600,
+        sides: &SIDES,
         texts: &[":"],
     },
     Subset {
@@ -66,6 +83,7 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Menu",
         size: 96.0,
         weight: 600,
+        sides: &SIDES,
         texts: &["0123456789:"],
     },
     Subset {
@@ -73,20 +91,37 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Volume",
         size: 128.0,
         weight: 600,
-        texts: &["0123456789%\u{a0}"],
+        sides: &SIDES,
+        texts: &["0123456789%:\u{a0}"],
     },
     Subset {
         name: "KEY",
         family: "Cantarell Key",
         size: 72.0,
         weight: 600,
+        sides: &SIDES,
         texts: &["\u{2212}+0123456789:"],
+    },
+    Subset {
+        name: "DATE",
+        family: "Cantarell Date",
+        size: 40.0,
+        weight: 600,
+        sides: &SIDES,
+        texts: &[
+            "\u{2212}+0123456789",
+            "January February March April May June",
+            "July August September October November December",
+            "Janvier Février Mars Avril Mai Juin",
+            "Juillet Août Septembre Octobre Novembre Décembre",
+        ],
     },
     Subset {
         name: "KEYBOARD",
         family: "Cantarell Keyboard",
         size: 40.0,
         weight: 300,
+        sides: &SIDES,
         texts: &[
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
             "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~",
@@ -97,6 +132,7 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Pad",
         size: 48.0,
         weight: 300,
+        sides: &SIDES,
         texts: &["0123456789.:"],
     },
     Subset {
@@ -104,6 +140,7 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Name",
         size: 56.0,
         weight: 700,
+        sides: &SIDES,
         texts: &["Melosik"],
     },
     Subset {
@@ -111,6 +148,49 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Off",
         size: 240.0,
         weight: 200,
+        sides: &SIDES,
+        texts: &["0123456789:"],
+    },
+    // The time of the Clock at the one side the common family has no size for.
+    Subset {
+        name: "CLOCK",
+        family: "Cantarell Clock",
+        size: 200.0,
+        weight: 600,
+        sides: &[600.0],
+        texts: &["0123456789:"],
+    },
+    Subset {
+        name: "CLOCK_LIGHT",
+        family: "Cantarell Clock",
+        size: 200.0,
+        weight: 200,
+        sides: &[600.0],
+        texts: &["0123456789:"],
+    },
+    // The sizes the time takes between the off view and the Clock.
+    Subset {
+        name: "OFF_230",
+        family: "Cantarell Off 230",
+        size: 230.0,
+        weight: 200,
+        sides: &SIDES_OF_DIGITS,
+        texts: &["0123456789:"],
+    },
+    Subset {
+        name: "OFF_220",
+        family: "Cantarell Off 220",
+        size: 220.0,
+        weight: 200,
+        sides: &SIDES_OF_DIGITS,
+        texts: &["0123456789:"],
+    },
+    Subset {
+        name: "OFF_210",
+        family: "Cantarell Off 210",
+        size: 210.0,
+        weight: 200,
+        sides: &SIDES_OF_DIGITS,
         texts: &["0123456789:"],
     },
     // The texts of the licences are in English, whatever the language of the screens.
@@ -119,6 +199,7 @@ const SUBSETS: &[Subset] = &[
         family: "Cantarell Licence",
         size: 30.0,
         weight: 300,
+        sides: &SIDES,
         texts: &[
             " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
             "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~",
@@ -178,7 +259,7 @@ fn write_subsets(data: &[u8], path: &Path) -> Result<(), Box<dyn std::error::Err
             .chain([ELLIPSIS])
             .collect();
         let mut tables = String::new();
-        for side in SIDES {
+        for side in subset.sides {
             let px = (subset.size * side / 720.0) as i16;
             let scale = f32::from(px) / f32::from(metrics.units_per_em);
             let mut glyphs = String::new();

@@ -36,7 +36,7 @@ pub(crate) const SILENT: BatteryView = BatteryView {
     low: false,
 };
 
-const SHOWN: [(&str, &str, BatteryView); 43] = [
+const SHOWN: [(&str, &str, BatteryView); 54] = [
     ("battery-clock", "clock-day", on_battery(60)),
     ("battery-clock-fr", "clock-fr", on_battery(90)),
     ("battery-clock-unsure", "clock-volume", UNSURE),
@@ -69,13 +69,24 @@ const SHOWN: [(&str, &str, BatteryView); 43] = [
     ("battery-alarms-low", "alarms-six", LOW),
     ("battery-editor-fr", "alarm-edit-fr", on_battery(20)),
     ("battery-editor-low", "alarm-edit", LOW),
+    ("battery-editor-low-fr", "alarm-edit-fr", LOW),
     ("battery-brightness-low", "brightness", LOW),
     ("battery-brightness-low-fr", "brightness-fr", LOW),
     ("battery-night-page-low", "night-page", LOW),
     ("battery-night-page-low-fr", "night-page-fr", LOW),
     ("battery-night-sheet-low", "night-sheet", LOW),
     ("battery-night-sheet-low-fr", "night-sheet-fr", LOW),
+    ("battery-date-time-low", "date-time", LOW),
+    ("battery-date-time-low-fr", "date-time-fr", LOW),
+    ("battery-time-zone-low", "time-zone", LOW),
+    ("battery-time-zone-low-fr", "time-zone-fr", LOW),
+    ("battery-cities-low", "cities-europe", LOW),
+    ("battery-cities-low-fr", "cities-europe-fr", LOW),
+    ("battery-set-clock-low", "set-clock", LOW),
+    ("battery-set-clock-low-fr", "set-clock-fr", LOW),
     ("battery-menu", "menu", SILENT),
+    ("battery-menu-fr", "menu-fr", SILENT),
+    ("battery-menu-low", "menu", LOW),
     ("battery-menu-low-fr", "menu-fr", LOW),
     ("battery-night-amber", "night-amber", on_battery(60)),
     ("battery-night-white-low", "night-white", LOW),
@@ -182,7 +193,7 @@ fn level_page(name: &'static str, language: Language, level: BatteryLevel) -> Sc
     scene(name, Page::BatteryLevel, model, Some(Art::Warm))
 }
 
-fn over(from: &[Scene], source: &str, name: &'static str) -> Option<Scene> {
+pub(super) fn over(from: &[Scene], source: &str, name: &'static str) -> Option<Scene> {
     let mut scene = from.iter().find(|scene| scene.name == source)?.clone();
     scene.name = name;
     Some(scene)

@@ -3,13 +3,16 @@ use std::mem::discriminant;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
 use melosik_core::{Gain, Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, Transition};
 use melosik_slimproto::{Audg, ClientMessage, ServerMessage, Strm, StrmCommand};
 
 use crate::session::FORMATS;
-use crate::{Action, Dsco, EngineStatus, PlayerInfo, Session, StreamEvent};
+use crate::{
+    Action, Dsco, EngineCommand, EngineStatus, KnobGain, PlayerInfo, Session, StreamEvent, lms_gain,
+};
 
 const LMS: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 2);
 
@@ -309,6 +312,7 @@ fn volume_follows_audg_and_unity_when_not_adjusted() {
             adjust,
             preamp: 255,
             gain: [0x100, 0x200],
+            sequence: None,
         })
     };
     let want = Gain {
@@ -323,6 +327,87 @@ fn volume_follows_audg_and_unity_when_not_adjusted() {
         s.on_server(audg(false), now),
         [Action::Player(PlayerCommand::Volume(Gain::UNITY))]
     );
+}
+
+#[test]
+fn a_late_answer_to_the_knob_is_not_played() {
+    let (tx, _rx) = sync_channel(4);
+    let gain = KnobGain::new(tx);
+    let (s, _, now) = session();
+    let mut s = s.with_gain(gain.clone());
+    let audg = |level, sequence| {
+        ServerMessage::Audg(Audg {
+            old_gain: [0; 2],
+            adjust: true,
+            preamp: 255,
+            gain: [lms_gain(level); 2],
+            sequence: Some(sequence),
+        })
+    };
+    assert_eq!(s.on_server(audg(40, 0), now).len(), 1);
+    gain.told(Some(40));
+    assert!(gain.hear(42));
+    assert_eq!(gain.sending(42), Some(1));
+    assert!(gain.hear(44));
+    assert_eq!(s.on_server(audg(42, 1), now), []);
+    s.leave();
+    assert!(!gain.proven(), "nothing is known of another server");
+    assert_eq!(s.on_server(audg(42, 1), now).len(), 1);
+}
+
+#[test]
+fn a_notch_heard_before_an_older_gain_is_handed_over_stays() {
+    let (tx, rx) = sync_channel(4);
+    let gain = KnobGain::new(tx.clone());
+    let (s, _, now) = session();
+    let mut s = s.with_gain(gain.clone());
+    let audg = |level| {
+        ServerMessage::Audg(Audg {
+            old_gain: [0; 2],
+            adjust: true,
+            preamp: 255,
+            gain: [lms_gain(level); 2],
+            sequence: Some(0),
+        })
+    };
+    let hand_over = |s: &Session, actions: Vec<Action>| {
+        for action in actions {
+            let Action::Player(PlayerCommand::Volume(told)) = action else {
+                panic!("{action:?}");
+            };
+            s.gain()
+                .pass(told, |c| tx.try_send(EngineCommand::Player(c)).is_ok());
+        }
+    };
+    let heard = || -> Vec<u32> {
+        rx.try_iter()
+            .map(|c| match c {
+                EngineCommand::Player(PlayerCommand::Volume(g)) => g.left,
+                _ => panic!("only volumes are sent"),
+            })
+            .collect()
+    };
+    let told = s.on_server(audg(40), now);
+    hand_over(&s, told);
+    gain.told(Some(40));
+    let told = s.on_server(audg(40), now);
+    assert!(gain.hear(42));
+    hand_over(&s, told);
+    assert_eq!(heard(), [40, 42].map(lms_gain));
+
+    for level in [44, 46, 48, 50] {
+        gain.hear(level);
+    }
+    gain.release();
+    assert_eq!(
+        heard(),
+        [44, 46, 48, 50].map(lms_gain),
+        "the queue was full"
+    );
+    let again = s.on_tick(now);
+    hand_over(&s, again);
+    assert_eq!(heard(), [lms_gain(40)]);
+    assert_eq!(s.on_tick(now), [], "once");
 }
 
 #[test]
@@ -416,13 +501,21 @@ fn player_events_map_to_stat_codes() {
         (PlayerEvent::DecodeComplete, *b"STMd"),
         (PlayerEvent::DecodeError("x".into()), *b"STMn"),
         (PlayerEvent::StreamStarved, *b"STMo"),
-        (PlayerEvent::OutputError("gone".into()), *b"STMn"),
+        (PlayerEvent::OutputRefused("mono".into()), *b"STMn"),
         (PlayerEvent::PlaybackEnded, *b"STMu"),
     ];
     for (ev, code) in cases {
         assert_eq!(events(&s.on_player(&ev, now)), [code]);
     }
-    assert!(s.on_player(&PlayerEvent::OutputUnderrun, now).is_empty());
+    let untold = [
+        PlayerEvent::OutputUnderrun,
+        // LMS would skip the track, and the next ones.
+        PlayerEvent::OutputLost("gone".into()),
+        PlayerEvent::OutputBack,
+    ];
+    for ev in untold {
+        assert!(s.on_player(&ev, now).is_empty(), "{ev:?}");
+    }
     assert!(s.on_player(&PlayerEvent::LocalSoundEnded, now).is_empty());
 }
 

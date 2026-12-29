@@ -1,0 +1,36 @@
+{
+  "task": "SQ-187",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "scan-asked-before-save",
+      "file": "src/app/crates/melosik-lms/src/client.rs",
+      "old": "            if self.scanning().await? {\n                return Ok(QueueSaved::Scanning);",
+      "new": "            if self.scanning().await? && replace {\n                return Ok(QueueSaved::Scanning);",
+      "why": "A save during a scan would replace a playlist the scan hides, without a question.",
+      "expect": [
+        "a_scan_is_told_before_anything_is_written"
+      ]
+    },
+    {
+      "id": "long-source-read-back",
+      "file": "src/app/crates/melosik-lms/src/client.rs",
+      "old": "spec.url = spec.url.or(kept);",
+      "new": "spec.url = spec.url.or(kept.filter(String::is_empty));",
+      "why": "A replaced alarm would lose the source that is too long for the local copy.",
+      "expect": [
+        "a_replacement_without_a_source_keeps_the_one_lms_has_whole"
+      ]
+    },
+    {
+      "id": "stale-rows-give-no-index",
+      "file": "src/app/crates/melosik-ui/src/queue.rs",
+      "old": "|| self.unread && !self.rows.holds_none()",
+      "new": "|| self.unread && self.rows.holds_none()",
+      "why": "An edit made on rows not read again would name the wrong track.",
+      "expect": [
+        "an_edit_cut_by_the_network_keeps_the_rows_until_they_are_read_again"
+      ]
+    }
+  ]
+}

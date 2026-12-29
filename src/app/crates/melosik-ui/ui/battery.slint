@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 
 // `low` is one segment with an exclamation mark, `unknown` an empty battery with a question mark.
@@ -44,10 +45,10 @@ export component BatteryCorner inherits Rectangle {
     y: 0;
     height: Theme.touch;
     BatteryIcon {
-        x: root.key-w > 0 ? root.width - Theme.hdr-side - root.key-w - Theme.bt-key-gap - self.width
+        x: root.key-w > 0 ? root.width - Theme.hdr-side - root.key-w - Form.bt-key-gap - self.width
             : root.width - Theme.gap - self.width;
         y: (root.height - self.height) / 2;
-        width: root.key-w > 0 ? Theme.bt-near-w : Theme.bt-corner-w;
+        width: root.key-w > 0 ? Form.bt-near-w : Theme.bt-corner-w;
         height: Theme.bt-corner-h;
         mark: root.mark;
     }

@@ -5,9 +5,20 @@ use melosik_core::{ConnectionState, Durations, Lane, Language, OpenedKind, Setti
 use super::*;
 use crate::{ListAct, ListHead};
 
-/// SPEC heights at 720×720: the header and the row of keys over the first line.
+/// SPEC heights in the square: the header and the row of keys over the first line.
 const COVERED: f32 = 278.0;
 const LIST_TOP: f32 = 96.0;
+
+impl Sized {
+    /// Where the list starts, and how much of it scrolls over the first line.
+    fn list_top(&self) -> (f32, f32) {
+        if self.beside() {
+            (self.rows_top(), 0.0)
+        } else {
+            (LIST_TOP, COVERED)
+        }
+    }
+}
 
 fn cover() -> CoverRef {
     CoverRef::Artwork("head".into())
@@ -317,6 +328,171 @@ fn a_list_not_read_has_no_header_and_an_empty_one_only_its_name() {
 }
 
 #[test]
+fn an_opened_list_that_cannot_be_read_asks_for_no_cover_until_it_is_read_again() {
+    for size in [(720, 720), (1280, 800)] {
+        let mut screen = Sized::new(size.0, size.1);
+        let asked = screen.rig.opening(row(OpenedKind::Album, true));
+        assert_eq!(screen.rig.thumbs.last.borrow().len(), 1, "{size:?}");
+        let failure = Err(LmsFailure::Failed("no".into()));
+        screen.rig.reply(&asked, failure);
+        assert!(screen.rig.thumbs.last.borrow().is_empty(), "{size:?}");
+
+        let before = screen.rig.thumbs.asked.borrow().len();
+        for other in [(480, 480), (1024, 600), size] {
+            screen.resize(other);
+        }
+        screen.rig.ui.invoke_browse_scrolled(0, 8);
+        let since = screen.rig.thumbs.asked.borrow()[before..].to_vec();
+        assert!(
+            since.iter().all(|(covers, _)| covers.is_empty()),
+            "{size:?}"
+        );
+
+        screen.rig.ui.invoke_browse_retry();
+        screen.draw();
+        let last = screen.rig.thumbs.last.borrow().clone();
+        let covers: Vec<_> = last.into_iter().map(|(cover, _)| cover).collect();
+        assert_eq!(covers, [cover()], "{size:?}");
+    }
+}
+
+/// The cover was on screen before the list was asked again and refused.
+#[test]
+fn the_cover_of_a_wide_column_stays_over_an_error() {
+    let screen = Sized::new(1280, 800);
+    let side = {
+        let asked = screen.rig.opening(row(OpenedKind::Album, true));
+        let side = screen.rig.thumbs.last.borrow()[0].1;
+        let image = ThumbPixels::new(side, side);
+        let arrived = vec![(cover(), side, Some(image))];
+        screen
+            .rig
+            .screen
+            .borrow_mut()
+            .thumbs(&screen.rig.ui, arrived);
+        assert!(head(&screen.rig).has_cover);
+        let failure = Err(LmsFailure::Failed("no".into()));
+        screen.rig.reply(&asked, failure);
+        side
+    };
+    screen.draw();
+    assert!(head(&screen.rig).has_cover);
+    assert!(screen.rig.thumbs.last.borrow().is_empty());
+
+    screen.rig.ui.invoke_browse_retry();
+    screen.draw();
+    assert!(head(&screen.rig).has_cover);
+    assert_eq!(*screen.rig.thumbs.last.borrow(), [(cover(), side)]);
+}
+
+/// Only a wide page has a place for the header of a list it could not read.
+#[test]
+fn the_error_of_an_opened_list_stands_alone_in_the_square() {
+    for (width, height) in SIZES {
+        let screen = Sized::new(width, height);
+        if screen.rig.ui.get_wide() {
+            continue;
+        }
+        let asked = screen.rig.opening(row(OpenedKind::Album, true));
+        let failure = Err(LmsFailure::Failed("no".into()));
+        screen.rig.reply(&asked, failure);
+        let failed = screen.draw();
+        screen.rig.ui.set_browse_head(ListHead::default());
+        let what = format!("{width}x{height}");
+        assert!(screen.draw().pixels == failed.pixels, "{what}");
+    }
+}
+
+/// Between the skeletons, the error and the list read again, only the keys and what is under them
+/// change.
+#[test]
+fn the_column_of_a_wide_page_stays_when_the_list_cannot_be_read() {
+    for size in crate::scenes::WIDE_SIZES {
+        for kind in [OpenedKind::Album, OpenedKind::Playlist, OpenedKind::Folder] {
+            let what = format!("{size:?} {kind:?}");
+            let screen = Sized::new(size.0, size.1);
+            let asked = screen.rig.opening(row(kind, true));
+            let width = 720.0 + 2.0 * margin(size);
+            let at = |x: f32, y: f32| screen.at(x - margin(size), y);
+            // The rows of pixels above the keys, and the columns at their left.
+            let (left, top) = (at(346.0, 0.0).x as u32, at(0.0, 95.0).y as u32);
+            let around = |shot: &crate::Capture| -> Vec<slint::Rgb8Pixel> {
+                (0..size.1)
+                    .flat_map(|y| (0..size.0).map(move |x| (x, y)))
+                    .filter(|(x, y)| *x < left || *y < top)
+                    .map(|(x, y)| shot.pixel(x, y))
+                    .collect()
+            };
+            let keys = |shot: &crate::Capture| -> Vec<slint::Rgb8Pixel> {
+                (top..at(0.0, 198.0).y as u32)
+                    .flat_map(|y| (left..size.0).map(move |x| (x, y)))
+                    .map(|(x, y)| shot.pixel(x, y))
+                    .collect()
+            };
+            let loading = screen.draw();
+
+            screen
+                .rig
+                .reply(&asked, Err(LmsFailure::Failed("no".into())));
+            let failed = screen.draw();
+            assert_eq!(screen.rig.data().state, BrowseState::Error, "{what}");
+            assert!(around(&failed) == around(&loading), "{what}: moved");
+            assert!(keys(&failed) != keys(&loading), "{what}: not greyed");
+            let sent = screen.sent();
+            for x in [400.0, width - 180.0, width - 82.0] {
+                screen.tap(x - margin(size), 146.0);
+            }
+            assert_eq!(screen.sent(), sent, "{what}: a greyed key");
+            assert!(
+                screen.draw().pixels == failed.pixels,
+                "{what}: a greyed key"
+            );
+
+            let middle = (348.0 + width - 24.0) / 2.0 - margin(size);
+            let retry = (210..700_u16).step_by(20).find(|y| {
+                screen.tap(middle, f32::from(*y));
+                screen.sent() > sent
+            });
+            assert!(retry.is_some(), "{what}: no key to try again");
+            assert_eq!(screen.rig.data().state, BrowseState::Loading, "{what}");
+            let again = screen.draw();
+            assert!(around(&again) == around(&loading), "{what}: read again");
+            assert!(keys(&again) == keys(&loading), "{what}: read again");
+        }
+    }
+}
+
+/// The column comes and goes with the wide form, the error stays.
+#[test]
+fn a_list_that_cannot_be_read_follows_the_shape_of_the_window() {
+    const SQUARE: (u32, u32) = (720, 720);
+    let failed = |size: (u32, u32), kind| {
+        let screen = Sized::new(size.0, size.1);
+        let asked = screen.rig.opening(row(kind, true));
+        let failure = Err(LmsFailure::Failed("no".into()));
+        screen.rig.reply(&asked, failure);
+        screen.draw();
+        screen
+    };
+    for wide in crate::scenes::WIDE_SIZES {
+        for kind in [OpenedKind::Album, OpenedKind::Playlist, OpenedKind::Folder] {
+            for turns in [[SQUARE, wide], [wide, SQUARE]] {
+                let mut screen = failed(turns[1], kind);
+                let shown = turns.map(|size| {
+                    screen.resize(size);
+                    screen.draw().pixels
+                });
+                assert_eq!(screen.rig.data().state, BrowseState::Error);
+                for (size, shown) in turns.into_iter().zip(shown) {
+                    let fresh = failed(size, kind).draw().pixels;
+                    assert!(shown == fresh, "{turns:?} {kind:?}: {size:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn the_header_greys_without_the_server_and_its_keys_while_one_acts() {
     let keys = |rig: &Rig| {
         let head = head(rig);
@@ -363,21 +539,22 @@ fn a_tap_opens_the_row_drawn_under_it() {
             let at = format!("{width}x{height} grid {grid}");
             let screen = Sized::new(width, height);
             screen.album(300, grid);
-            let (pitch, line) = (screen.pitch(grid), if grid { 3 } else { 1 });
+            let (pitch, line) = (screen.pitch(grid), screen.per_line(grid));
+            let (top, covered) = screen.list_top();
             let mut above = 0.0;
             // Whole, half scrolled, scrolled away with a third of the first line.
-            for to in [0.0, COVERED / 2.0, COVERED - 40.0, COVERED + 0.3 * pitch] {
+            for to in [0.0, covered / 2.0, covered * 0.86, covered + 0.3 * pitch] {
                 screen.scroll(to - above);
                 above = to;
-                let first = LIST_TOP + COVERED - above;
+                let first = top + covered - above;
                 for i in 0..2_u8 {
                     let y = first + (0.5 + f32::from(i)) * pitch;
                     // Under the header of the page.
-                    if y < LIST_TOP {
+                    if y < top {
                         continue;
                     }
                     if y < 700.0 {
-                        let hit = screen.station_at(LEFT, y);
+                        let hit = screen.station_at(screen.x_of(0, grid), y);
                         assert_eq!(hit, Some(u32::from(i) * line), "{at}, {to} up");
                     }
                 }
@@ -398,22 +575,25 @@ fn a_tap_opens_the_row_drawn_under_it() {
 #[test]
 fn the_pages_asked_are_those_of_the_rows_in_view() {
     for (width, height) in SIZES {
-        for (grid, per_line, line) in [(false, 1, 98.3), (true, 3, 32.3)] {
+        for grid in [false, true] {
             let at = format!("{width}x{height} grid {grid}");
             let screen = Sized::new(width, height);
             screen.album(1000, grid);
+            let per_line = screen.per_line(grid);
+            let line = (99 / per_line) as f32 - 0.7;
+            let (top, covered) = screen.list_top();
             let (sent, pitch) = (screen.sent(), screen.pitch(grid));
             // The second page is asked half a page ahead of the last row in view.
             let in_view = screen.rig.screen.borrow().visible.1;
             let ahead = (MENU_PAGE / 2 - in_view).div_ceil(per_line) as f32;
-            screen.scroll(COVERED + (ahead - 0.5) * pitch);
+            screen.scroll(covered + (ahead - 0.5) * pitch);
             assert_eq!(screen.starts(sent), [] as [u32; 0], "{at}");
             screen.scroll(pitch);
             assert_eq!(screen.starts(sent), [100], "{at}");
             screen.scroll((line - ahead - 0.5) * pitch);
             let list = |start| tracks(start, 1000);
             screen.serve_opened(&row(OpenedKind::Album, true), &list);
-            let hit = screen.station_at(LEFT, LIST_TOP + 0.8 * screen.pitch(grid));
+            let hit = screen.station_at(screen.x_of(99, grid), top + 0.8 * pitch);
             assert_eq!(hit, Some(99), "{at}");
         }
     }
@@ -425,16 +605,20 @@ fn back_puts_the_header_and_the_rows_where_they_were() {
     let list = |start| folders(start, 400);
     for (width, height) in SIZES {
         for grid in [false, true] {
-            for lines in [0.2, 50.3] {
+            for lines in [0.5, 50.3] {
                 let at = format!("{width}x{height} grid {grid} {lines} lines");
                 let screen = Sized::new(width, height);
                 screen.open_list(&folder, grid, &list);
                 let depth = screen.depth();
-                screen
-                    .scroll(190.0 * f32::from(u8::from(lines > 1.0)) + lines * screen.pitch(grid));
+                let header = if lines > 1.0 && !screen.beside() {
+                    190.0
+                } else {
+                    0.0
+                };
+                screen.scroll(header + lines * screen.pitch(grid));
                 screen.serve_opened(&folder, &list);
                 let (left, title) = (screen.above_banner(), screen.title());
-                screen.tap(LEFT, 500.0);
+                screen.tap(screen.x_of(0, grid), 500.0);
                 assert_eq!(screen.depth(), depth + 1, "{at}");
                 assert!(!head(&screen.rig).shown, "{at}");
                 assert!(screen.above_banner() != left, "{at}");
@@ -455,6 +639,11 @@ fn the_name_goes_in_the_header_of_the_page_once_off_screen() {
         let screen = Sized::new(width, height);
         screen.album(30, false);
         let word = screen.title();
+        if screen.beside() {
+            screen.scroll(1000.0);
+            assert!(screen.title() == word, "the name is still beside, {at}");
+            continue;
+        }
         screen.scroll(NAME_END - 4.0);
         assert!(screen.title() == word, "too early, {at}");
         screen.scroll(-1000.0);
@@ -557,8 +746,6 @@ fn a_full_queue_shows_the_list_without_how_long_it_plays() {
 
 #[test]
 fn nothing_moves_when_it_says_how_long_it_plays() {
-    // The line of the number of tracks, beside a cover.
-    const COUNT: std::ops::Range<f32> = 200.0..240.0;
     for (width, height) in SIZES {
         let at = format!("{width}x{height}");
         let screen = Sized::new(width, height);
@@ -567,14 +754,21 @@ fn nothing_moves_when_it_says_how_long_it_plays() {
         let last = timings(&screen.rig).pop().unwrap();
         screen.rig.reply(&last, minutes(30, 30));
         let after = screen.draw();
-        let (from, to) = (screen.at(0.0, COUNT.start).y, screen.at(0.0, COUNT.end).y);
+        // The line of the number of tracks, beside a cover or under it.
+        let (from, to, right) = if screen.beside() {
+            (556.0, 592.0, 324.0 - margin(screen.size))
+        } else {
+            (200.0, 240.0, 720.0 + margin(screen.size))
+        };
+        let (from, end) = (screen.at(0.0, from).y, screen.at(right, to));
         let mut changed = 0;
         for y in 0..height {
             for x in 0..width {
                 if before.pixel(x, y) != after.pixel(x, y) {
                     changed += 1;
-                    let y = y as f32;
-                    assert!(y >= from.floor() && y <= to.ceil(), "{at}, {x} {y}");
+                    let (x, y) = (x as f32, y as f32);
+                    let inside = y >= from.floor() && y <= end.y.ceil() && x <= end.x.ceil();
+                    assert!(inside, "{at}, {x} {y}");
                 }
             }
         }

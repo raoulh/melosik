@@ -422,11 +422,14 @@ fn the_fullest_lines_of_a_text_are_drawn_to_their_last_letter_at_every_size() {
     for (width, height) in SIZES {
         show_scene(&ui, &scene, width, height).unwrap();
         ui.set_has_backdrop(false);
+        // The list bounds its scroll once it knows its height.
+        render_capture(&ui, width, height).unwrap();
         let side = width.min(height);
         let scale = side as f32 / 720.0;
         let px = |v: f32| (v * scale) as u32;
         let font = px(30.0);
-        let (left, top) = ((width - side) / 2, (height - side) / 2);
+        let beside = if ui.get_wide() { 0 } else { width - side };
+        let (left, top) = (beside / 2, (height - side) / 2);
         let mut fullest: Vec<(i64, usize)> = (ui.get_licence().lines.iter().enumerate())
             .map(|(at, line)| (drawn_width(&line, font as i16), at))
             .collect();

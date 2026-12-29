@@ -146,6 +146,7 @@ export component NetworkPage inherits OverPage {
             y: 0;
             height: root.data.toast != "" || root.data.other != "" ? Theme.sv-toast-list-h
                 : Theme.set-list-h;
+            // Not `i * Form.row-pitch`: it rounds otherwise and moves the square by one pixel.
             viewport-height: Theme.strip ? root.data.rows.length * Theme.row-strip-pitch
                 : root.data.rows.length * Theme.row-pitch;
             for entry[i] in root.data.rows: Row {

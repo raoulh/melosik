@@ -354,7 +354,8 @@ export component SettingsPage inherits OverPage {
         }
     }
     ScrollMark {
-        x: Theme.strip ? parent.width - Theme.mark-strip-r : Theme.mark-x + root.extra;
+        page-w: root.width;
+        extra: root.extra;
         y: list.y;
         height: list.height;
         content: list.viewport-height;

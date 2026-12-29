@@ -38,7 +38,7 @@ and `width × height`. `W` is the canvas width.
 
 | Part | Size and place |
 |---|---|
-| Header | 88 high; left key 88×88 at x=16, title at x=120, y=26, right key 88×88 at x=W−104 |
+| Header | 88 high; left key 88×88 at x=16, title at x=120, y=26, right key 88×88 at x=W−104. The title is elided before the battery icon when that stands left of the right key |
 | Key, smallest touch target | 88×88 |
 | List row | 100 high, one row every 101 (1 unit divider) |
 | Row with a cover | cover 72×72 at (24,14), label at x=120 |
@@ -46,7 +46,7 @@ and `width × height`. `W` is the canvas width.
 | Row with neither | label at x=24 |
 | Two-line row | title box y=10 to 54, second line y=54 to 86: 14 units free above the divider |
 | One-line row | label at y=30 |
-| Row chevron | at (row width − 64, 36) |
+| Row chevron | at (row width − 64, 30) |
 | Row switch | 96×52 at (row width − 120, 24) |
 | Scroll bar | 6 wide at x=W−8, from y=92, length in proportion |
 
@@ -60,9 +60,18 @@ Not drawn, placed as follows:
 |---|---|
 | Volume banner | 480×72 at (W/2−240, 4), opaque, content as in SPEC-wide.md section 2 |
 | "No network", "Server unreachable" | the banners of SPEC.md, across the width, under the header |
-| Track unplayable, action toast | in the right zone of the page, 136 high, never over the transport |
+| Track unplayable, action toast | in the right zone of the page, 136 high, never over the transport. On a page without zones: 672 wide, 24 from the right edge and from the bottom edge |
 | Low battery banner | 80 high, (W−48) wide at x=24, against the bottom edge |
 | Battery icon | 64×32, its right edge 24 left of the header's right key |
+
+What a banner does to the page under it:
+
+- **"No network", "Server unreachable"**: on a list page the scrolling area starts under the banner
+  and scrolls, and its scroll bar starts lower with it. A row cut at the bottom edge is then
+  normal. On a page of two columns, both start under the banner.
+- **Low battery**, y=514 to the bottom edge: it moves nothing, but what it covers stays within
+  reach. While it shows, a list page has 82 units more at the end of its scroll, and a page with
+  fixed keys at the bottom raises them above it, like the Stop block of a pending snooze.
 
 ## 3. Pages
 
@@ -82,6 +91,8 @@ Not drawn, placed as follows:
 - Black background, everything in the theme colour.
 - Menu key, dimmed, at (16,0). Time: size 240, centred on the full width, y=120.
 - Bell and next alarm time, centred, y=404.
+- On battery, or with the battery low: the battery line of SPEC.md, alone, centred like the bell at
+  about y=470, in the theme colour, without a banner. Nothing on mains.
 
 ### Screen off (not drawn)
 
@@ -133,15 +144,15 @@ actions in the two blocks on the right, the block that stops the alarm at the bo
 
 ### Queue (not drawn)
 
-Header: back, "Queue", "⋯" as in SPEC.md. Two columns of rows as in "Browse, list", read down
-the left column then down the right one, the current track highlighted.
+Header: back, "Queue", "⋯" as in SPEC.md. Two columns of rows as in "Browse, list", read
+row by row, the current track highlighted.
 
 ### Browse, list
 
 - Header: back, title, search key.
 - Two columns 942 wide (`(W−16)/2`) at x=0 and x=958, rows from y=88, one every 101, with
-  cover and chevron. Scroll bar at the right edge. Entries are read down the left column then
-  down the right one.
+  cover and chevron. Scroll bar at the right edge. Entries are read row by row:
+  the first at the left, the second at the right, the third under the first.
 
 The root of Browse and the other lists (not drawn) take the same two columns.
 
@@ -182,8 +193,8 @@ Letters and their order follow the language, as in SPEC.md, on these positions.
 
 ### Alarms list (not drawn)
 
-Header: back, "Alarms", add key as in SPEC.md. The alarm rows of SPEC.md in two columns, as in
-"Browse, list", with their switch; swiping a row left reveals "Delete".
+Header: back, "Alarms", add key as in SPEC.md. The alarm rows of SPEC.md in two columns read row
+by row, as in "Browse, list", with their switch; swiping a row left reveals "Delete".
 
 ### Alarm editor
 
@@ -201,17 +212,17 @@ See [Where the drawing and SPEC.md differ](#where-the-drawing-and-specmd-differ)
 
 ### Pick a source (not drawn)
 
-Header: back and the title of SPEC.md. The seven sources in two columns of rows, the selected
-one marked.
+Header: back and the title of SPEC.md. The seven sources in two columns of rows, read row by
+row as in "Browse, list", the selected one marked.
 
 ### Settings
 
 - Header: back, "Settings".
 - Two columns 932 wide at x=8 and x=965, rows at y = 88, 189, 290, 391, 492, then scrolling.
   Scroll bar at (W−8,92).
-- Rows, sections, order, values and controls are those of SPEC.md, "Settings". They are read
-  down the left column then down the right one. A key inside a row is 120×88; the two time
-  format keys sit at the right end of their row.
+- Rows, sections, order, values and controls are those of SPEC.md, "Settings". Unlike the
+  lists of Browse, they are read down the left column, then down the right one. A key inside a row
+  is 120×88; the two time format keys sit at the right end of their row.
 
 See [Where the drawing and SPEC.md differ](#where-the-drawing-and-specmd-differ).
 
@@ -243,9 +254,9 @@ two columns of Settings.
 
 ### Battery (not drawn)
 
-The indications of SPEC.md: on the day clock a line in the left zone under the date, none on
-the night clock, the icon in the header of the other pages and left of the close key on the
-menu, the low battery banner of section 2.
+The indications of SPEC.md: on the day clock a line in the left zone under the date, on the
+night clock the line of "Clock, night", the icon in the header of the other pages and left of the
+close key on the menu, the low battery banner of section 2 except at night.
 
 ## Drawings
 
@@ -291,6 +302,7 @@ SPEC.md rules:
 - Alarm editor, validation: the drawing has "Cancel" and "Save" keys at y=484; SPEC.md has back
   and "OK" in the header.
 - Alarm editor, volume: the drawing has no volume row; SPEC.md has "Alarm volume".
+- Clock, night: the drawing has no battery line; SPEC.md has one on battery or with the battery low.
 - Settings, brightness: the drawing sets it with a stepper inside the row; SPEC.md has no
   setting in that row, which opens its sub-page.
 - Settings, rows: the drawing's titles, order and switches are not those of SPEC.md, "Settings".

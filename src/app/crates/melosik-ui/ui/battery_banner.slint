@@ -18,7 +18,6 @@ export component BatteryPageBanner inherits Tap {
     // The banner is shorter than the touch area and lights itself.
     press-fill: transparent;
     Banner {
-        // On a strip it lies on the bottom edge: its key only grows upwards.
         y: Theme.strip ? Theme.bt-page-strip-in : (parent.height - self.height) / 2;
         height: Theme.bt-page-h;
         icon-y: Theme.bt-page-icon-top;

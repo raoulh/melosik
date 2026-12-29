@@ -1319,7 +1319,11 @@ export component ScrollMark inherits Rectangle {
     // Height of the view, when the mark is shorter than it.
     in property <length> view: self.height;
     in property <color> tint: Theme.mark;
-    x: Theme.mark-x;
+    // Width of the page: on a strip the default `x` counts from its right edge.
+    in property <length> page-w;
+    // What a wide page has over the square.
+    in property <length> extra;
+    x: Theme.strip ? root.page-w - Theme.mark-strip-r : Theme.mark-x + root.extra;
     width: Form.mark-w;
     if root.content > root.view: Rectangle {
         // A guard: a Flickable stops at its ends, but its position can be set past them.

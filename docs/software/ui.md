@@ -242,7 +242,8 @@ strip form is then cut at the bottom.
 - **The form** is `Theme.strip`, set together with the scale. A strip is also wider than high: a page
   asks for the strip before it asks for the wide form, `!Theme.strip && self.width > self.height`.
 - **The parts that every page shares** (header, rows and their switch, scroll bar, banners, toast)
-  exist once and take their strip form by themselves. Where the strip has another value than the
+  exist once and take their strip form by themselves; the scroll bar, `ScrollMark`, needs the width
+  of the page in `page-w`. Where the strip has another value than the
   square, `theme.slint` holds both, `row-ic-x` and `row-strip-ic-x`, and the global `Form` of
   `form.slint` gives the one of the form shown.
 - **Glyphs**: no size is embedded for the strip. At 1280×400 its texts fall within about 1 % of the
@@ -263,11 +264,17 @@ The off view, its passage to the Clock and the ringing screen have none.
 3. in `scenes/strip.rs`, name the scenes of the page to draw on a strip. They are rendered at
    1280×400, 1120×400 and 1440×400, beside their other form.
 
+A sheet, the keyboard, the alarm editor and a dialog are not values of `Page`: `has-strip` does not
+apply to them, they test `Theme.strip` themselves. Now playing also needs `by-cover`, `notice-x` and
+`notice-w` of `app.slint`: they place its notices clear of the cover in the wide form only.
+
 `scale.rs` has nothing to learn from a new page. Two pitfalls:
 
 - a list that multiplies `Form.row-pitch` by its rank rounds otherwise than with `Theme.row-pitch`, and
   can move an edge of the square by one pixel. Put the choice around the product, `Theme.strip ?
-  i * Theme.row-strip-pitch : i * Theme.row-pitch`, and compare the captures of the other sizes;
+  i * Theme.row-strip-pitch : i * Theme.row-pitch`. The short form, `i * Form.row-pitch`, is allowed
+  only where the captures of the square and of the wide form were compared and are identical, as in
+  `browse.slint`, `queue.slint` and `server.slint`;
 - an element given a `width` and no `x` is centred in its parent, which a part as wide as the page
   hides until the strip makes it narrower.
 
@@ -279,11 +286,12 @@ leaves open:
   edge and moves nothing;
 - without a server, the two rows take the place of the cards and the next alarm goes under the date;
 - while an alarm is snoozed by day, the Stop key is the bottom block of the ringing alarm;
-- the banner of a track error and the toast stand at the right, over the bottom of the cards.
+- the banner of a track error and the toast stand at the right, under the cards.
 
-**The Clock at night**. The time, the bell and the next alarm; neither the date nor the battery. The
-menu key is only drawn: as in the square, the first touch wakes the screen. When a tap asks about
-the snooze, the Stop key stands at the right and the time leaves it the room.
+**The Clock at night**. The time, the bell and the next alarm, not the date. The battery line of the
+SPEC is not drawn yet. The menu key is only drawn: as in the square, the first touch wakes the
+screen. When a tap asks about the snooze, the Stop key stands at the right and the time leaves it
+the room.
 
 **The menu**. Six tiles in one row, the page it covers highlighted. The words, the states and the
 order of the knob are those of the square.

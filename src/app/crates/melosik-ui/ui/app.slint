@@ -65,7 +65,6 @@ export component AppWindow inherits Window {
     in property <length> side: min(self.width, self.height);
     // The wide layout: the viewport is the whole window.
     in property <bool> wide;
-    // Wide or strip: the viewport is the whole window. `Theme.strip` is the third form.
     property <bool> full: root.wide || Theme.strip;
     out property <length> view-w: root.full ? root.width : root.side;
     // From the left of the viewport to the square.

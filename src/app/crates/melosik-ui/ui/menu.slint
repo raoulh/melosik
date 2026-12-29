@@ -323,7 +323,7 @@ export component MenuScreen inherits Rectangle {
     in property <bool> has-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
-    // The page the menu covers.
+    // The page the menu covers, whose tile a strip highlights.
     in property <Page> page;
     callback close;
     callback turn-off;
@@ -331,7 +331,6 @@ export component MenuScreen inherits Rectangle {
     property <bool> wide: !Theme.strip && self.width > self.height;
     property <length> half-w: (self.width - 2 * Theme.gap - Theme.mn-wide-gap) / 2;
     property <length> quarter-w: (self.width - 2 * Theme.gap - 3 * Theme.mn-wide-gap) / 4;
-    // On a strip the six tiles are in one row.
     property <length> sixth-w: (self.width - 7 * Theme.mn-wide-gap) / 6;
     pure function sixth-x(rank: int) -> length {
         Theme.mn-wide-gap + rank * (root.sixth-w + Theme.mn-wide-gap)

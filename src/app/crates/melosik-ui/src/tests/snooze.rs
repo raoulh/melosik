@@ -499,7 +499,8 @@ fn a_first_touch_at_night_shows_the_stop_key_and_wakes_nothing() {
     }
 }
 
-/// A box as wide as its zone but without its own `x` is centred: the time went under the key.
+/// A box as wide as its zone but without its own `x` is centred, which would put the time under
+/// the key.
 #[test]
 fn the_night_key_of_a_strip_stands_beside_the_time_and_stops_from_end_to_end() {
     for size in STRIP_SIZES {

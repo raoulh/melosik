@@ -288,8 +288,7 @@ State as of 2026-12-29.
   encoder and its push switch were checked on a PC.
   Wide screens are merged for the pages in use every day: ringing, snooze and off view (SQ-152),
   Now playing (SQ-174), lists, queue, alarms and sources (SQ-175), settings (SQ-176) and menu
-  (SQ-177). A page not yet adapted stays in the centred square:
-  [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md).
+  (SQ-177), night theme and alarm volume (SQ-196): [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md).
   A version of the system that already worked is no longer rolled back when the sound card or the
   screen is missing (SQ-184).
   A group test that a stalled reference keeps from settling is told as host load (SQ-188).
@@ -703,11 +702,10 @@ State as of 2026-12-29.
   written (SQ-172): a dry fit comes first. The cells of the battery module are not held: one came
   out on the bench and cut everything. SQ-178 keeps over them the acrylic plate delivered with the
   module, as the human asked, and holds the 12.6 V jack in a slide.
-- Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, in two PRs, as the
-  human chose, to spend one verification on several pages. The Clock (SQ-151) was validated by the
-  human on the PC on 2026-12-28, the others are to be seen there. Left: the night theme, its preview
-  and the alarm volume, still in the centred square (SQ-196), and the 1280×400 strip, in the order
-  of [SPEC-strip.md](design/ui/SPEC-strip.md) from SQ-197 on.
+- Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, most of them in two
+  PRs, as the human chose, to spend one verification on several pages. The Clock (SQ-151) was
+  validated by the human on the PC on 2026-12-28, the others are to be seen there. Left: the
+  1280×400 strip, in the order of [SPEC-strip.md](design/ui/SPEC-strip.md) from SQ-197 on.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

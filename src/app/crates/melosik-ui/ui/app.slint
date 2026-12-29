@@ -726,7 +726,7 @@ export component AppWindow inherits Window {
         root.holds(page)
             && !(root.sliding && (page == root.page ? root.menu-open : root.menu-left))
     }
-    // The pages that have a wide form. The others are drawn in the square.
+    // The pages that have a wide form. Another one would be drawn in the square.
     public pure function has-wide(page: Page) -> bool {
         page == Page.clock || page == Page.now-playing || page == Page.browse
             || page == Page.queue || page == Page.alarms
@@ -737,6 +737,8 @@ export component AppWindow inherits Window {
             || page == Page.network || page == Page.server || page == Page.about
             || page == Page.network-info || page == Page.licences || page == Page.licence-text
             || page == Page.player-name || page == Page.playlist-name || page == Page.search
+            || page == Page.night-theme || page == Page.night-preview
+            || page == Page.alarm-volume
     }
     // How many bars of the waveform would start in its width.
     out property <float> wave-pitches: playing-page.bar-w / Theme.pl-wave-pitch;
@@ -778,7 +780,7 @@ export component AppWindow inherits Window {
         width: root.view-w;
         height: root.side;
         clip: true;
-        // Beside a page in its square. The night view is black.
+        // Behind the pages while they slide. The night view is black.
         background: !root.wide ? transparent : root.asleep ? Theme.bands : Theme.base;
 
         // Hidden at night: what changes on the pages, a track or its time, redraws nothing.
@@ -1210,7 +1212,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.night-theme): NightThemePage {
                 visible: root.seen(Page.night-theme);
                 x: root.x-of(Page.night-theme);
-                width: root.side;
+                width: root.w-of(Page.night-theme);
                 height: root.side;
                 data: root.night-theme;
                 backdrop: root.backdrop;
@@ -1224,7 +1226,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.night-preview): NightPreviewPage {
                 visible: root.seen(Page.night-preview);
                 x: root.x-of(Page.night-preview);
-                width: root.side;
+                width: root.w-of(Page.night-preview);
                 height: root.side;
                 night: root.night;
                 data: root.night-preview;
@@ -1238,7 +1240,7 @@ export component AppWindow inherits Window {
             if root.holds(Page.alarm-volume): VolumePage {
                 visible: root.seen(Page.alarm-volume);
                 x: root.x-of(Page.alarm-volume);
-                width: root.side;
+                width: root.w-of(Page.alarm-volume);
                 height: root.side;
                 data: root.alarm-volume;
                 backdrop: root.backdrop;
@@ -1328,13 +1330,8 @@ export component AppWindow inherits Window {
                 }
                 scrolled(first, count) => { root.pick-scrolled(first, count); }
             }
-            // What opens in its square over a wide page hides the whole of it.
-            if root.wide && root.alarm-volume.for-alarm: Shield {
-                background: Theme.base;
-            }
             if root.alarm-volume.for-alarm: VolumePage {
-                x: root.pad;
-                width: root.side;
+                width: root.view-w;
                 height: root.side;
                 data: root.alarm-volume;
                 backdrop: root.backdrop;
@@ -1426,9 +1423,8 @@ export component AppWindow inherits Window {
             if root.battery-banner.open && (root.page != Page.clock || root.menu-open)
                 && root.banner-fits && root.page != Page.set-clock
                 && !root.track-error.open: BatteryPageBanner {
-                property <length> room: !root.menu-open && root.alarm-volume.for-alarm ? root.side
-                    : root.menu-open || root.picker-on || root.editor.open ? root.view-w
-                    : root.w-of(root.page);
+                property <length> room: root.menu-open || root.picker-on || root.editor.open
+                    ? root.view-w : root.w-of(root.page);
                 x: (root.view-w - self.room) / 2 + Theme.gap;
                 width: self.room - 2 * Theme.gap;
                 data: root.battery-banner;

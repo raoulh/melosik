@@ -126,11 +126,7 @@ fn both_rows_of_the_wide_editor_open_from_one_end_to_the_other() {
                     let (open, _, _, volumes, picking, _) = state(&screen);
                     let what = format!("{size:?} {x},{y}");
                     assert_eq!((open, volumes, picking), (true, volume, !volume), "{what}");
-                    if volume {
-                        screen.tap_in_square(BACK);
-                    } else {
-                        screen.tap(BACK);
-                    }
+                    screen.tap(BACK);
                     let (open, _, _, volumes, picking, _) = state(&screen);
                     assert_eq!((open, volumes, picking), (true, false, false), "{what}");
                 }
@@ -254,15 +250,17 @@ fn the_volume_of_an_alarm_hides_the_wide_editor_and_takes_its_touches() {
         screen.tap((800.0, VOLUME + 52.0));
         let before = state(&screen);
         let shown = screen.rest();
-        let (w, h) = (size.0 as usize, size.1 as usize);
-        let margin = (w - h) / 2;
-        for row in shown.chunks(w) {
-            let beside = [&row[..margin - 1], &row[w - margin + 1..]].concat();
-            assert!(beside.iter().all(|p| *p == shown[0]), "{size:?}");
+        // Keys of the editor, where the volume has nothing.
+        for point in [HOUR_UP, pill(&screen, 0), pill(&screen, 6), ok(&screen)] {
+            screen.tap(point);
+            assert_eq!(state(&screen), before, "{size:?} {point:?}");
         }
-        assert!(screen.tap_beside() > 0);
-        assert_eq!(state(&screen), before, "{size:?}");
         assert!(screen.rest() == shown, "{size:?}");
+        let mut editor = screen.ui.get_editor();
+        editor.days = ModelRc::default();
+        editor.source = "Under the volume".into();
+        screen.ui.set_editor(editor);
+        assert!(screen.rest() == shown, "{size:?}: the editor shows");
     }
 }
 
@@ -344,7 +342,8 @@ fn a_key_held_when_an_alarm_rings_stops_there() {
             let (x, y) = match name {
                 "alarm-edit" if size.is_none() => super::HOUR_UP,
                 "alarm-edit" => HOUR_UP,
-                "alarm-volume-own" => (middle + 144.0, 386.0),
+                "alarm-volume-own" if size.is_none() => (504.0, 386.0),
+                "alarm-volume-own" => (2.0 * middle - 216.0, 386.0),
                 _ => (middle - 120.0, 350.0),
             };
             let key = (x * unit, y * unit);

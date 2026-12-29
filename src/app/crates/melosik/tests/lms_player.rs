@@ -1964,6 +1964,8 @@ async fn melosik_holds_its_group_offset_over_minutes() {
     start_in_sync(&start, restart_ns, own_restart_ns);
     // Per side, the last click counted: the next minute starts right after it.
     let mut since = [now_ns(); 2];
+    // Not moved by a minute left out: the offset it could not judge may still be there.
+    let mut kept_at = since[0];
     let mut disturbed = restart_ns.is_some();
     let mut slide = [0; 2];
     let mut own_moves = 0;
@@ -1985,10 +1987,7 @@ async fn melosik_holds_its_group_offset_over_minutes() {
         tokio::time::sleep(Duration::from_secs(60)).await;
         assert!(g.own.alive(), "melosik exited");
         let first = since[0].min(since[1]);
-        let span = Duration::from_nanos((now_ns() - first) as u64) + TAIL_MARGIN;
-        let (own, reference) = g.sides(Tail::Frames(
-            (span.as_millis() as usize) * RATE as usize / 1000,
-        ));
+        let (own, reference) = g.sides(Tail::since(first));
         let mut moved = [0; 2];
         // Whether a side's stamping schedule restarted meanwhile: a stalled output, which LMS may
         // then correct.
@@ -2060,8 +2059,12 @@ async fn melosik_holds_its_group_offset_over_minutes() {
         } else {
             SYNC_THRESHOLD_NS
         };
-        in_sync(&format!("minute {minute}"), &o, 0, bound);
+        let judged_at = now_ns();
+        let (own, reference) = g.sides(Tail::since(kept_at));
+        let late = [own, reference].map(|s| s.restarts_after(kept_at).1);
+        minute_in_sync(&format!("minute {minute}"), &o, bound, late);
         kept += 1;
+        kept_at = judged_at;
     }
 }
 
@@ -2125,6 +2128,11 @@ enum Tail {
 }
 
 impl Tail {
+    fn since(mark_ns: i64) -> Self {
+        let span = Duration::from_nanos((now_ns() - mark_ns) as u64) + TAIL_MARGIN;
+        Self::Frames(span.as_millis() as usize * RATE as usize / 1000)
+    }
+
     fn frames(self) -> usize {
         match self {
             Self::Whole => usize::MAX,
@@ -2610,6 +2618,41 @@ fn quiet_load_mark(loaded: [u32; 3]) -> String {
     }
 }
 
+/// The load marker of a long run minute whose offset is beyond its bound. LMS had not yet
+/// brought back a reference whose own restarts put it that far behind; melosik behind, or
+/// restarting by as much as the narrow bound, may be the defect looked for.
+fn offset_mark(offset_ns: i64, bound_ns: i64, own_late_ns: i64, reference_late_ns: i64) -> String {
+    let beyond_ahead = offset_ns < -bound_ns;
+    if beyond_ahead && reference_late_ns >= -offset_ns && own_late_ns < SYNC_THRESHOLD_NS {
+        format!("{LOAD_VERDICT} ")
+    } else {
+        String::new()
+    }
+}
+
+/// [`in_sync`] around 0 for a minute of the long run, `late_ns` being how late the restarts
+/// since the last minute kept made melosik, then the reference.
+fn minute_in_sync(what: &str, offsets: &[StampedOffset], bound_ns: i64, late_ns: [i64; 2]) {
+    print_offsets(what, offsets);
+    for o in offsets {
+        assert!(o.content.score > 0.9, "{what}: {o:?}");
+    }
+    let [own, reference] = late_ns;
+    let mark = |o: &StampedOffset| offset_mark(o.corrected_ns, bound_ns, own, reference);
+    // One offset the load does not explain keeps the whole minute unmarked.
+    let worst = offsets
+        .iter()
+        .filter(|o| o.corrected_ns.abs() > bound_ns)
+        .min_by_key(|o| mark(o).len());
+    if let Some(o) = worst {
+        panic!(
+            "{}{what}: want 0 ns within {bound_ns} ns, {o:?}; since the last minute kept, \
+             restarts made melosik late by {own} ns and the reference by {reference} ns",
+            mark(o)
+        );
+    }
+}
+
 #[cfg(test)]
 mod load_verdict {
     use super::*;
@@ -2679,6 +2722,100 @@ mod load_verdict {
         assert_eq!(load_mark(2, 1), format!("{LOAD_VERDICT} "));
         assert_eq!(load_mark(0, 0), "");
         assert_eq!(load_mark(1, 1), "");
+    }
+
+    const OFFSET_NS: i64 = -88_666_000;
+    const REFERENCE_LATE_NS: i64 = 225_567_000;
+    const OWN_LATE_NS: i64 = 4_731_000;
+
+    fn minute_mark(offset: i64, own_late: i64, reference_late: i64) -> String {
+        offset_mark(offset, CORRECTED_THRESHOLD_NS, own_late, reference_late)
+    }
+
+    fn marked() -> String {
+        format!("{LOAD_VERDICT} ")
+    }
+
+    #[test]
+    fn melosik_ahead_of_a_reference_late_by_its_restarts_is_load() {
+        let mark = minute_mark(OFFSET_NS, OWN_LATE_NS, REFERENCE_LATE_NS);
+        assert_eq!(mark, marked());
+    }
+
+    #[test]
+    fn melosik_behind_the_reference_is_not_load() {
+        assert_eq!(minute_mark(-OFFSET_NS, OWN_LATE_NS, REFERENCE_LATE_NS), "");
+    }
+
+    #[test]
+    fn an_offset_within_its_bound_is_not_load() {
+        let at_bound = -CORRECTED_THRESHOLD_NS;
+        assert_eq!(minute_mark(at_bound, 0, REFERENCE_LATE_NS), "");
+        assert_eq!(minute_mark(at_bound - 1, 0, REFERENCE_LATE_NS), marked());
+    }
+
+    #[test]
+    fn a_reference_late_by_less_than_the_offset_is_not_load() {
+        assert_eq!(minute_mark(OFFSET_NS, 0, 0), "");
+        assert_eq!(minute_mark(OFFSET_NS, 0, -OFFSET_NS - 1), "");
+        assert_eq!(minute_mark(OFFSET_NS, 0, -OFFSET_NS), marked());
+    }
+
+    #[test]
+    fn a_melosik_late_by_the_narrow_bound_is_not_load() {
+        let mark = |own| minute_mark(OFFSET_NS, own, REFERENCE_LATE_NS);
+        assert_eq!(mark(SYNC_THRESHOLD_NS), "");
+        assert_eq!(mark(SYNC_THRESHOLD_NS - 1), marked());
+    }
+
+    #[test]
+    fn lateness_adds_up_until_a_minute_is_kept() {
+        // Seven restarts of 2 ms on either side of a minute left out at 15 s.
+        let restarts: Vec<usize> = [20, 40, 60, 80, 170, 190, 210].map(at).to_vec();
+        let reference = restarting(&restarts);
+        let mark = |since| {
+            let late = reference.restarts_after(frames_ns(since)).1;
+            minute_mark(-CORRECTED_THRESHOLD_NS - 1, 0, late)
+        };
+        assert_eq!(mark(0), marked());
+        assert_eq!(mark(at(150)), "");
+    }
+
+    /// The message a minute of the long run fails with, on these offsets.
+    fn minute_failure(offsets_ns: &[i64]) -> String {
+        let offsets: Vec<StampedOffset> = offsets_ns
+            .iter()
+            .map(|&corrected_ns| StampedOffset {
+                content: pcm::Offset {
+                    frames: 0,
+                    score: 1.0,
+                },
+                raw_ns: corrected_ns,
+                corrected_ns,
+                late_ns: 0,
+            })
+            .collect();
+        let late = [OWN_LATE_NS, REFERENCE_LATE_NS];
+        let panic = std::panic::catch_unwind(|| {
+            minute_in_sync("minute 4", &offsets, CORRECTED_THRESHOLD_NS, late)
+        })
+        .unwrap_err();
+        panic.downcast_ref::<String>().unwrap().clone()
+    }
+
+    #[test]
+    fn a_minute_the_load_explains_starts_its_failure_with_the_marker() {
+        let failure = minute_failure(&[0, OFFSET_NS]);
+        assert!(
+            failure.starts_with(&format!("{}minute 4: ", marked())),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn a_minute_with_an_offset_the_load_does_not_explain_is_not_marked() {
+        let failure = minute_failure(&[OFFSET_NS, -OFFSET_NS]);
+        assert!(failure.starts_with("minute 4: "), "{failure}");
     }
 
     /// Frames in `tenths` of a second.
@@ -2926,7 +3063,7 @@ async fn quiet_offsets(
     }
 }
 
-fn in_sync(what: &str, offsets: &[StampedOffset], want_ns: i64, bound_ns: i64) {
+fn print_offsets(what: &str, offsets: &[StampedOffset]) {
     let ms: Vec<String> = offsets
         .iter()
         .map(|o| format!("{:.3}", o.corrected_ns as f64 / 1e6))
@@ -2935,6 +3072,10 @@ fn in_sync(what: &str, offsets: &[StampedOffset], want_ns: i64, bound_ns: i64) {
         "{what}: melosik behind the reference by {} ms",
         ms.join(", ")
     );
+}
+
+fn in_sync(what: &str, offsets: &[StampedOffset], want_ns: i64, bound_ns: i64) {
+    print_offsets(what, offsets);
     for o in offsets {
         assert!(o.content.score > 0.9, "{what}: {o:?}");
         assert!(

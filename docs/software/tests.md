@@ -263,7 +263,10 @@ long run when no quiet window comes, a start offset measured on late windows or 
 restart of the reference's schedule, and a group that does not settle, either while windows late
 by more than 1 ms account for the missing clicks and LMS has not moved the group for the settle
 time (in that count, a window broken by a schedule restart, or a click not finished, is not
-late), or while a stalled reference kept it moving ([Group offset](#group-offset)). The long
+late), or while a stalled reference kept it moving ([Group offset](#group-offset)). An offset
+beyond its bound in a minute of the long run is one of them only when Melosik is ahead, the
+restarts of the reference since the last minute kept made it at least that late, and those of
+Melosik less than 6 ms. The long
 run's "never quiet" also counts LMS moves, so a real oscillation goes through the two reruns
 before it turns red. `bin/test lms_bench` and `lms_long` run every test binary
 (`--no-fail-fast`), then run such a test again, alone, by its exact name, with the same

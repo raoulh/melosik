@@ -70,7 +70,7 @@ impl Sound {
         self.audg(of_curve(level, sequence));
     }
 
-    /// The gains the output was given since the last call.
+    /// The gains the output was given since the last call: an equal one is not given again.
     fn heard(&self) -> Vec<u32> {
         let (engine, commands) = &mut *self.engine.borrow_mut();
         while let Ok(command) = commands.try_recv() {
@@ -151,7 +151,7 @@ async fn a_notch_is_heard_before_lms_answers_and_its_answer_moves_nothing() {
         j.lms.release();
         settle().await;
         sound.lms(62, sequence);
-        assert_eq!(sound.heard(), gains([62]));
+        assert_eq!(sound.heard(), [0; 0]);
         j.after(KNOB_HOLD).await;
         assert_eq!(sound.heard(), [0; 0]);
         assert_eq!(j.sent(), ["62"]);
@@ -183,7 +183,7 @@ async fn a_server_that_answers_after_5_s_does_not_step_the_volume_back() {
         let last = number(j).unwrap();
         assert!(last > first);
         sound.lms(80, last);
-        assert_eq!(sound.heard(), gains([80]));
+        assert_eq!(sound.heard(), [0; 0]);
         j.after(KNOB_HOLD).await;
         assert_eq!(j.banners().last(), Some(&80));
         assert_eq!(j.lms.volume(), 80);
@@ -237,7 +237,7 @@ async fn the_knob_turns_without_a_connection_and_lms_takes_its_volume_once_back(
         assert_eq!(j.lms.volume(), 56);
         sound.lms(56, number(j).unwrap());
         j.after(KNOB_HOLD).await;
-        assert_eq!(sound.heard(), gains([56]));
+        assert_eq!(sound.heard(), [0; 0]);
         assert_eq!(j.banners(), [58, 56]);
         assert_eq!(j.sent(), ["56"]);
     })
@@ -323,7 +323,7 @@ async fn a_ring_of_the_server_is_heard_at_once_and_the_music_gets_its_volume_bac
     ringing_at(14, tell, async |j, sound| {
         j.lms.hold("mixer");
         j.turn(&[-1, -1, -1]).await;
-        assert_eq!(sound.heard(), gains([12, 10, 10]));
+        assert_eq!(sound.heard(), gains([12, 10]));
         let sequence = number(j).unwrap();
 
         // The ring ends with its last volume unsent, and the alarm puts the music back.

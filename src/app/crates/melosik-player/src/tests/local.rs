@@ -926,3 +926,51 @@ fn a_notch_with_no_alarm_sound_leaves_the_music() {
     steps(&mut r, 1);
     assert_eq!(r.out.samples()[before], LEVEL / 2, "nor the next one");
 }
+
+fn mixer_rig() -> Rig {
+    let mut out = MemoryOutput::new();
+    out.hw_volume = true;
+    rig(EngineConfig::default(), out)
+}
+
+#[test]
+fn of_volumes_in_a_row_only_the_last_is_written_and_the_other_commands_keep_their_place() {
+    let r = mixer_rig();
+    let (tx, rx) = sync_channel(16);
+    let volume = |g| PlayerCommand::Volume(both(g));
+    for cmd in [
+        volume(1),
+        volume(2),
+        PlayerCommand::PlayLocal(dc(1000)),
+        volume(3),
+        volume(4),
+        PlayerCommand::StopLocal,
+        volume(5),
+        volume(6),
+    ] {
+        tx.send(EngineCommand::Player(cmd)).unwrap();
+    }
+    drop(tx);
+    let out = r.out.clone();
+    r.engine.run(&rx);
+    assert_eq!(
+        out.with(|o| o.volumes.clone()),
+        [both(2), Gain::UNITY, both(4), both(6)]
+    );
+}
+
+#[test]
+fn an_equal_volume_is_written_again_only_after_a_failure() {
+    let mut r = mixer_rig();
+    r.cmd(PlayerCommand::Volume(both(7)));
+    r.cmd(PlayerCommand::Volume(both(7)));
+    assert_eq!(r.out.with(|o| o.volumes.clone()), [both(7)]);
+    r.out.with(|o| o.failing_volumes = 1);
+    r.cmd(PlayerCommand::Volume(both(8)));
+    r.cmd(PlayerCommand::Volume(both(8)));
+    r.cmd(PlayerCommand::Volume(both(8)));
+    assert_eq!(
+        r.out.with(|o| o.volumes.clone()),
+        [both(7), both(8), both(8)]
+    );
+}

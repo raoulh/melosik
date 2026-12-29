@@ -318,6 +318,12 @@ if [ -n "$app" ]; then
     else
         lrc=$(rc_of bench)
         [ "$lrc" -eq 0 ] && bench="ok" || bench="$(failure "$lrc"), log: $OUT/bench.txt"
+        # As for the other tests, the exit code is not enough: a part of a suite has another line.
+        for l in lms_bench lms_long; do
+            [ "$lrc" -eq 0 ] && ! grep -q -x "ok     $l" "$OUT/bench.txt" || continue
+            lrc=1
+            bench="FAILED, not run: $l, log: $OUT/bench.txt"
+        done
         retries=$(summary_of "$OUT/bench.txt")
         [ -z "$retries" ] || bench="$bench; $retries"
         took "LMS bench" bench

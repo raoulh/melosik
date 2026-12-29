@@ -5,6 +5,20 @@
 
 SQ_TESTS="hw_plan hw_acoustics hw_cad docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps rust_notices app_config image_check update_scripts rauc_bundle ui_slint ui_captures bridge_fmt bridge_lint bridge_test bridge_licenses bridge_notices bridge_version bin_contract lms_ctl verify_contract ci_gate bin_shellcheck"
 
+# The suites that take --only. Its filter goes in SQ_ONLY, never read from the environment: it
+# would turn a complete run into a part of one.
+SQ_ONLY_SUITES="rust_test lms_bench lms_long"
+SQ_ONLY=
+
+# sq_part <cmd…>: cargo test passes when no test has the name asked for.
+sq_part() {
+    local status
+    "$@" | awk '{ print; fflush() } /^test result: / { ran += $4 + $6 } END { exit !ran }'
+    status=("${PIPESTATUS[@]}")
+    [ "${status[0]}" -eq 0 ] || return 1
+    [ "${status[1]}" -eq 0 ] || { echo "FAILED: no test has a name with $SQ_ONLY"; return 1; }
+}
+
 t_hw_plan()    { python3 -I "$1/hw/enclosure-a/plan.py" --check; }
 t_hw_acoustics() { python3 -I "$1/hw/acoustics/speaker_box.py" --check; }
 t_hw_cad() {
@@ -22,6 +36,11 @@ t_rust_lint() { sq_rust "$1" cargo clippy --workspace --all-targets --locked -- 
 # the profiles and objects of earlier runs (a moved file would be counted twice), not the deps.
 t_rust_test() {
     local wt=$1 name re json rc
+    if [ -n "$SQ_ONLY" ]; then
+        sq_part sq_rust "$wt" cargo test --workspace --tests --locked --no-fail-fast -- "$SQ_ONLY" || return 1
+        echo "summary: coverage not measured"
+        return 0
+    fi
     name=$(basename "$wt")
     re=$(sq_coverage_exclude "$wt") || return 1
     json=$SCRATCH/cache/target/$name/coverage.json
@@ -158,7 +177,12 @@ t_bridge_notices() {
 }
 t_bridge_version() { sh "$1/src/bridge/test_version.sh"; }
 
-t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }
+t_bin_contract() {
+    local rc=0
+    bash "$SQ_LIB/bin_contract.sh" "$1" || rc=1
+    bash "$SQ_LIB/test_bin_test.sh" "$1" || rc=1
+    return "$rc"
+}
 
 # The bench control loop against a fake docker: offline.
 t_lms_ctl() { bash "$SQ_LIB/test_lms_bench.sh" "$1"; }
@@ -308,7 +332,8 @@ sq_bench() {
 }
 
 t_lms_bench() {
-    sq_bench "$1" "LMS bench tests" "${SQ_BENCH_TESTS[@]}" -- --skip "$SQ_BENCH_LONG"
+    local run=(sq_bench "$1" "LMS bench tests" "${SQ_BENCH_TESTS[@]}" -- --skip "$SQ_BENCH_LONG")
+    if [ -n "$SQ_ONLY" ]; then sq_part "${run[@]}" "$SQ_ONLY"; else "${run[@]}"; fi
 }
 
 # Not in SQ_TESTS either: one sync group for about six minutes, up to sixteen on a loaded host
@@ -317,6 +342,7 @@ t_lms_bench() {
 # when it passes.
 t_lms_long() {
     local status
+    [[ $SQ_BENCH_LONG == *"$SQ_ONLY"* ]] || { echo "FAILED: no test has a name with $SQ_ONLY"; return 1; }
     # A renamed test matches nothing, and cargo passes a run of 0 tests.
     sq_bench "$1" "LMS long run" -p melosik --test lms_player \
         -- --exact "$SQ_BENCH_LONG" --nocapture |

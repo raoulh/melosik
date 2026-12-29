@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # usage: bin/test <worktree> [test…]
+#        bin/test <worktree> <suite> --only <part of a test name>
 # Without test names, runs all of them (list: bin/lib/tests.sh).
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
@@ -8,7 +9,12 @@
 WT=$(sq_worktree "${1:-}") || exit 2
 shift
 
-if [ $# -eq 0 ]; then
+if [[ " $* " == *" --only "* ]]; then
+    [ $# -eq 3 ] && [ "$2" = --only ] && [[ $3 =~ ^[A-Za-z0-9_:]+$ && " $SQ_ONLY_SUITES " == *" $1 "* ]] ||
+        die "usage: test <worktree> <suite> --only <part of a test name>, suite: ${SQ_ONLY_SUITES// / or }"
+    SQ_ONLY=$3
+    tests=("$1")
+elif [ $# -eq 0 ]; then
     read -r -a tests <<<"$SQ_TESTS"
 else
     tests=("$@")
@@ -16,6 +22,15 @@ fi
 for t in "${tests[@]}"; do
     declare -F "t_$t" >/dev/null || die "unknown test: $t (known: $SQ_TESTS)"
 done
+
+# Neither the line of a complete suite nor the final count: a part must not pass for a result.
+if [ -n "$SQ_ONLY" ]; then
+    result=ok
+    run_step "part of ${tests[0]}" "$(sq_log "$WT" "${tests[0]}-only")" "t_${tests[0]}" "$WT" || result=FAILED
+    echo "part of ${tests[0]}, --only $SQ_ONLY: $result, not a result for bin/verify"
+    [ $result = ok ] || exit 1
+    exit 0
+fi
 
 failed=0
 for t in "${tests[@]}"; do

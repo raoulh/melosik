@@ -513,7 +513,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   lowered cannot be raised back without `CAP_SYS_RESOURCE`, and `healthy_command` and
   `clock_command` run with the limit the app was started with.
 - The audio output is probed once during the start, then on its own thread: a missing or busy
-  device logs a `WARN` naming `audio.output` and is retried every 5 s, never an exit. Until it opens, a track is
+  device logs a `WARN` naming `audio.output` and is retried every second, never an exit. Until it opens, a track is
   held ([audio.md](audio.md#a-sound-output-that-goes-away)) and the volume stays in software.
 - Two levels, decided in `healthy.rs`:
   - **running**: the io runtime and the local alarm task answer, and the display has beaten
@@ -812,7 +812,8 @@ What the screen makes of it: [ui.md](ui.md#battery).
   stays local. The end of playback is a separate event, `PlaybackEnded` (STMu).
 - **Output failures**, two kinds that must not be confused:
   - `OutputLost`: the device does not open, or a write fails or is short. LMS is told nothing:
-    the track is held and the engine retries the open after `reopen_ms`, doubling up to 16×.
+    the track is held and the engine retries the open after `reopen_ms`, doubling up to 16×, or
+    every 30 s when nothing waits for the device.
     The first failure of a series emits the event, the retries only log, and `OutputBack` says
     that the device opened again. `Stop`, `Flush`, a skip and a new stream do not wait for the
     end of the backoff. `EngineStatus` says whether the output is missing and whether a track

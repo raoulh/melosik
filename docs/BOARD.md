@@ -107,7 +107,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-198](tasks/SQ-198.md) | The volume of the knob is heard at once | in progress | — | implementer | reviewer, embedded-reviewer | 🔨 | started |
+| [SQ-198](tasks/SQ-198.md) | The volume of the knob is heard at once | merged (PR #163) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the volume at once, with and without Wi-Fi, `scratch/SQ-198/notes.md` |
 | [SQ-196](tasks/SQ-196.md) | Night theme and alarm volume at full width | merged (PR #161) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-192](tasks/SQ-192.md) | Play/pause: from a press of the knob, and never lost while the track loads | merged (PR #157) | — | implementer | reviewer | ⏸ | human: the press of the knob and a pause on a slow radio, `scratch/SQ-192/notes.md` |
 | [SQ-191](tasks/SQ-191.md) | A list stops where it is left, and nothing behind a dialog moves | merged (PR #156) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: flick a list of Browse, touch Back at once, the list above must not move |
@@ -1266,6 +1266,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   a move; the limit was measured in one home; after the disconnect reasons 4, 6 and 7
   wpa_supplicant returns to the same access point without a scan. A new address on a weak link
   sometimes takes half a minute: `udhcpc` rests 20 s after three requests lost.
+- Bridge USB unplugged then plugged back: the mixer may keep the old card, and the sound come back
+  lower than asked (`melosik-linux/src/alsa.rs`, around line 445).
+- A notch turned just before a second alarm, less than about 30 s after the first, may leave the
+  ring of the server at the volume of the music: when a ring begins after such an order, send the
+  level of the ring once (`melosik-alarm/src/mixer.rs`, `begin`).
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

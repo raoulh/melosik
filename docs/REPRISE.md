@@ -316,6 +316,8 @@ State as of 2026-12-29.
   The board looks for a better access point when the signal is weak (SQ-199).
   The five-minute group test runs again when the reference player starved on a loaded host, never
   when Melosik did (SQ-201).
+  The volume of the knob is heard at once, without waiting for LMS, and is sent to it as before
+  (SQ-198): [software/lms.md](software/lms.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -550,6 +552,7 @@ State as of 2026-12-29.
 - SQ-190: the trial of `scratch/SQ-190/notes.md`, with an image that contains it.
 - SQ-189: the trial of `scratch/SQ-189/notes.md`, with an image that contains it.
 - SQ-192: the trials of `scratch/SQ-192/notes.md`, with an image that contains it.
+- SQ-198: the trials of `scratch/SQ-198/notes.md`, with an image that contains it.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -700,10 +703,10 @@ State as of 2026-12-29.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, in progress: the volume of the knob heard at once (SQ-198), the scale of the battery
-  (SQ-164). The light sensor received is checked against its printed slot and its wiring is
-  written (SQ-172): a dry fit comes first. The cells of the battery module are not held: one came
-  out on the bench and cut everything. SQ-178 keeps over them the acrylic plate delivered with the
+- Code, in progress: the base of the 1280×400 strip (SQ-197), the scale of the battery (SQ-164).
+  The light sensor received is checked against its printed slot and its wiring is written
+  (SQ-172): a dry fit comes first. The cells of the battery module are not held: one came out on
+  the bench and cut everything. SQ-178 keeps over them the acrylic plate delivered with the
   module, as the human asked, and holds the 12.6 V jack in a slide.
 - Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, most of them in two
   PRs, as the human chose, to spend one verification on several pages. The Clock (SQ-151) was

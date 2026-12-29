@@ -173,6 +173,8 @@ pub struct SettingsView {
     pub knob: bool,
     /// Why a change applies but is lost at the next restart, when it is.
     pub not_kept: Option<NotKept>,
+    /// The data folder was repaired before this start: settings may be missing, changes are kept.
+    pub repaired: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

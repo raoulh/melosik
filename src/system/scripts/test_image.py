@@ -350,12 +350,26 @@ def knob_of(path):
     return knob.get("steps_per_notch"), knob.get("reversed")
 
 
+def markers_of(path):
+    """What the config calls the markers S00data leaves, by key."""
+    with open(path, "rb") as f:
+        paths = tomllib.load(f)["paths"]
+    return {key: paths.get(key) for key in ("data_unavailable", "data_repaired")}
+
+
 def main():
     failures = 0
     # A property of the encoder fitted, which nothing else on the host can tell.
     if knob_of(CONFIG) != (2, True):
         print(f"FAILED: [inputs.knob] of {CONFIG} needs steps_per_notch = 2 and reversed = true")
         failures += 1
+    # The app is silent about a marker it does not know.
+    with open(os.path.join(BOARD, "rootfs-overlay/etc/init.d/S00data")) as f:
+        s00data = f.read()
+    for key, marker in markers_of(CONFIG).items():
+        if marker != "/run/" + key.replace("_", "-") or f">{marker}\n" not in s00data:
+            print(f"FAILED: paths.{key} of {CONFIG} is {marker}, not a marker S00data writes")
+            failures += 1
     # The response of the speaker filter is tested in the app, on its own copy of the section.
     if eq_of(CONFIG) is None or eq_of(CONFIG) != eq_of(APP_EQ):
         print(f"FAILED: [eq] of {CONFIG} and {APP_EQ} differ: change both")

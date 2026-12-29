@@ -135,6 +135,7 @@ fn defaults_are_a_desktop_without_hardware() {
     assert_eq!(c.paths.cache_dir, PathBuf::from("/home/me/.cache/melosik"));
     assert_eq!(c.paths.cover_cache_mb, 32);
     assert_eq!(c.paths.data_unavailable, None);
+    assert_eq!(c.paths.data_repaired, None);
     assert!(c.ui.waveform);
     assert_eq!(c.log, Log::default());
     assert_eq!(c.system.watchdog_s, 10);
@@ -154,9 +155,13 @@ fn the_waveform_setting_is_on_by_default_and_takes_only_a_boolean() {
 
 #[test]
 fn the_waveform_and_the_marker_of_a_lost_partition_are_read() {
-    let c = ok("version = 1\n[ui]\nwaveform = false\n[paths]\ndata_unavailable = \"/run/lost\"");
+    let c = ok(
+        "version = 1\n[ui]\nwaveform = false\n[paths]\ndata_unavailable = \"/run/lost\"\n\
+         data_repaired = \"/run/repaired\"",
+    );
     assert!(!c.ui.waveform);
     assert_eq!(c.paths.data_unavailable, Some("/run/lost".into()));
+    assert_eq!(c.paths.data_repaired, Some("/run/repaired".into()));
     let c = ok("version = 1\n[ui]");
     assert!(c.ui.waveform);
 }
@@ -395,6 +400,10 @@ fn values_out_of_range_are_refused() {
         (
             "[paths]\ndata_unavailable = \"run/lost\"",
             "paths.data_unavailable",
+        ),
+        (
+            "[paths]\ndata_repaired = \"run/repaired\"",
+            "paths.data_repaired",
         ),
     ];
     for (text, key) in cases {

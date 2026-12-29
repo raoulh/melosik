@@ -120,6 +120,8 @@ pub struct Paths {
     pub cover_cache_mb: u32,
     /// Exists when `data_dir` is a stand-in whose content is lost at the next restart.
     pub data_unavailable: Option<PathBuf>,
+    /// Exists when files of `data_dir` may have been lost by a repair before this start.
+    pub data_repaired: Option<PathBuf>,
 }
 
 /// The loaded config. A hardware section that is `None` disables its feature.
@@ -504,6 +506,11 @@ fn paths(
             .map(|p| must_be_absolute(&p).map(|()| p))
             .transpose()
             .map_err(|e| err("paths.data_unavailable", e))?,
+        data_repaired: p
+            .data_repaired
+            .map(|p| must_be_absolute(&p).map(|()| p))
+            .transpose()
+            .map_err(|e| err("paths.data_repaired", e))?,
     })
 }
 

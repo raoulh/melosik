@@ -791,6 +791,8 @@ What the screen makes of it: [ui.md](ui.md#battery).
   - Choosing the value already in place writes nothing.
   - `paths.data_unavailable` names a marker file ([config.md](config.md)): when it exists
     at start-up, the Settings page says that changes will not be kept.
+  - `paths.data_repaired` names another one, read the same way: the Settings page says that some
+    settings may be missing, and the changes are kept. `paths.data_unavailable` wins over it.
 - A power cut or an exit with code 70 (watchdog, panic) inside the 2 s window loses only the
   settings changed less than 2 s before it;
   the file on disk stays the previous valid one, never a corrupted one.

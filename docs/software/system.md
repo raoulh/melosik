@@ -533,7 +533,8 @@ overlay, and `image.py check` fails when one is missing. Writable state lives on
   1. An ext4 primary superblock: `e2fsck -p` first; when it gives up (exit 4 or more),
      `e2fsck -fy`. The device has no administrator to run that by hand, and `-y` keeps more of
      `/data` than a tmpfs at every boot; files it detaches go to `lost+found`, and
-     `/run/data-repaired` tells the app that a `-y` repair happened.
+     `/run/data-repaired` tells the app that a `-y` repair happened
+     (`paths.data_repaired`: the Settings page says that some settings may be missing).
   2. No primary superblock: BusyBox `blkid` runs first, and a foreign signature wins over
      everything else. The types it recognizes are exactly the `FEATURE_VOLUMEID_*` lines of the
      BusyBox fragment and of its defaults: EXT (ext2/3/4), FAT, exFAT, NTFS, btrfs, XFS, f2fs,

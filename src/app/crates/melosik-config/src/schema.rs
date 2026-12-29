@@ -412,6 +412,7 @@ pub(crate) struct RawPaths {
     #[serde(default = "default_cover_cache_mb")]
     pub cover_cache_mb: u32,
     pub data_unavailable: Option<PathBuf>,
+    pub data_repaired: Option<PathBuf>,
 }
 
 impl Default for RawPaths {
@@ -421,6 +422,7 @@ impl Default for RawPaths {
             cache_dir: None,
             cover_cache_mb: default_cover_cache_mb(),
             data_unavailable: None,
+            data_repaired: None,
         }
     }
 }

@@ -99,6 +99,7 @@ code = "KEY_PLAYPAUSE"
 data_dir = "/data/melosik"
 cache_dir = "/data/melosik/cache"
 data_unavailable = "/run/data-unavailable"
+data_repaired = "/run/data-repaired"
 
 [log]
 level = "info"

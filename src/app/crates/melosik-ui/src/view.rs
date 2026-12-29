@@ -1229,6 +1229,10 @@ impl Model {
                     NotKept::NewerVersion => Label::SavedByNewer,
                 })
                 .into();
+        } else if self.settings.repaired {
+            data.banner = true;
+            data.banner_title = lang.label(Label::StorageRepaired).into();
+            data.banner_sub = lang.label(Label::SettingsMissing).into();
         }
         if let Some((title, sub)) = self.default_banner(at) {
             data.banner = true;
@@ -2055,6 +2059,38 @@ mod tests {
         assert_eq!(
             m.settings_view(Duration::ZERO).banner_sub,
             "Saved by a newer version"
+        );
+    }
+
+    #[test]
+    fn a_repaired_storage_is_told_unless_changes_are_not_kept() {
+        let mut m = Model::new(Lang::En, "lms");
+        let mut banner = |language, not_kept| {
+            m.apply(
+                &settings(SettingsView {
+                    language,
+                    not_kept,
+                    repaired: true,
+                    ..Default::default()
+                }),
+                S(0),
+            );
+            let view = m.settings_view(Duration::ZERO);
+            assert!(view.banner);
+            (view.banner_title.to_string(), view.banner_sub.to_string())
+        };
+        let pair = |title: &str, sub: &str| (title.to_owned(), sub.to_owned());
+        assert_eq!(
+            banner(Language::English, None),
+            pair("Storage repaired", "Some settings may be missing")
+        );
+        assert_eq!(
+            banner(Language::French, None),
+            pair("Stockage réparé", "Des réglages peuvent manquer")
+        );
+        assert_eq!(
+            banner(Language::English, Some(NotKept::Storage)),
+            pair("Settings won't be kept", "Storage unavailable")
         );
     }
 

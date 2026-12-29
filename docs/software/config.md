@@ -298,6 +298,7 @@ has one line when the device is lost and one when it is back.
 | `cache_dir` | path | `$XDG_CACHE_HOME/melosik` (`~/.cache/melosik`) | cover art cache; the board config sets `/data/melosik/cache` |
 | `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side). Every file in that folder counts in the bound and is evicted oldest first, except `.server`, which names the server the covers come from ([lms.md](lms.md#server-discovery)), and the `.part` files: a `.part` is a cover being written, neither counted nor evicted, renamed or removed by its writer even when the fetch is cancelled; the ones a power cut left are removed at start, which then trims a folder over the bound. The folder is read at start, then its size is counted at each write, a cancelled one included; over the bound, the files written first go until the folder is an eighth below it. The bound is cut to a quarter of the filesystem's size, and a cover that would leave less than 2 MiB free on it first evicts older ones: see below |
 | `data_unavailable` | path | absent | marker file: when it exists at start, `data_dir` is a stand-in lost at the next restart, and the Settings page says so. The board config sets `/run/data-unavailable`, written by the image when the data partition cannot be mounted ([system.md](system.md#pico-ultra-w-image)) |
+| `data_repaired` | path | absent | marker file: when it exists at start, the data partition was repaired and files may have been lost; the Settings page says so until the restart, and changes are still kept. `data_unavailable` wins when both exist. The board config sets `/run/data-repaired`, written by the image after a forced repair ([system.md](system.md#pico-ultra-w-image)) |
 
 The cover cache shares its filesystem with the alarm copy, the identity and the settings,
 a few KiB together. On the board, `/data` falls back to a 16 MiB tmpfs when the partition
@@ -548,6 +549,7 @@ code = "KEY_PLAYPAUSE"
 data_dir = "/data/melosik"
 cache_dir = "/data/melosik/cache"
 data_unavailable = "/run/data-unavailable"
+data_repaired = "/run/data-repaired"
 
 [log]
 level = "info"

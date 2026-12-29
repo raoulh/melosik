@@ -1175,6 +1175,8 @@ pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
     CoverSides {
         cover: px(if ui.get_wide() {
             theme.get_pl_wide_cover()
+        } else if theme.get_strip() {
+            theme.get_pl_strip_cover()
         } else {
             theme.get_pl_cover()
         }),

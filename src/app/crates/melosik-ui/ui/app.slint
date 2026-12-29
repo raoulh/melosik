@@ -23,6 +23,7 @@ import { NightClock, NightColors, NightData, NightPreviewData, NightPreviewPage,
 import { OffClock, OffData } from "off.slint";
 import { PowerCurve, PowerFrame, PowerMotion, PowerWay } from "power_motion.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
+import { QueuePane } from "queue_pane.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 import { VolumeData, VolumePage } from "volume.slint";
 import { BrightnessData, BrightnessPage, LevelData } from "brightness.slint";
@@ -207,9 +208,14 @@ export component AppWindow inherits Window {
     // cover. What lasts, the network and the battery, takes the whole width.
     property <bool> by-cover: playing-page.wide && root.page == Page.now-playing && !root.menu-open;
     // On a strip it stands at the right, clear of the bottom edge.
-    property <length> notice-x: root.by-cover ? Theme.pl-wide-x
+    property <bool> by-queue: Theme.strip && root.page == Page.now-playing && !root.menu-open;
+    property <length> notice-x: root.by-queue
+        ? min(Theme.pl-strip-pane-x + Theme.gap,
+            max(Theme.pl-strip-notice-x, root.view-w - Theme.gap - Theme.pl-strip-notice-w))
+        : root.by-cover ? Theme.pl-wide-x
         : Theme.strip ? root.view-w - Theme.gap - Theme.ovl-w : root.pad + Theme.gap;
-    property <length> notice-w: root.by-cover ? playing-page.side-w
+    property <length> notice-w: root.by-queue ? root.view-w - Theme.gap - root.notice-x
+        : root.by-cover ? playing-page.side-w
         : Theme.strip ? Theme.ovl-w : root.side - 2 * Theme.gap;
     // The off view turns into the Clock, or back: `power-at` goes from 0 to 1 at an even pace.
     // It stands for the time, so that a late frame skips what it missed.
@@ -422,7 +428,8 @@ export component AppWindow inherits Window {
             || (root.page == Page.browse && root.browse-data.state == BrowseState.loading
                 && !root.browse-data.banner
                 && (!root.browse-head.shown || root.browse-data.slow))
-            || (root.page == Page.queue && root.queue-data.slow && !root.queue-data.banner)
+            || ((root.page == Page.queue || root.queue-beside)
+                && root.queue-data.slow && !root.queue-data.banner)
             || (root.page == Page.server && root.server.stage == ServerStage.state
                 && root.server.icon == ServerIcon.spinner)
             || (root.page == Page.network && root.network.stage == NetworkStage.state
@@ -662,6 +669,10 @@ export component AppWindow inherits Window {
     callback browse-retry;
     callback browse-slow;
     callback browse-scrolled(int, int);
+    // Now playing has the queue beside it, which is then read and followed as on its own page.
+    out property <bool> queue-beside: Theme.strip && root.page == Page.now-playing;
+    callback queue-beside-changed();
+    changed queue-beside => { root.queue-beside-changed(); }
     callback queue-play(int);
     callback queue-retry;
     callback queue-scrolled(int, int);
@@ -747,7 +758,7 @@ export component AppWindow inherits Window {
     // The pages that have a strip form. Another one is drawn in the square, cut: its height is
     // 720 units and a strip has 594.
     public pure function has-strip(page: Page) -> bool {
-        page == Page.clock
+        page == Page.clock || page == Page.now-playing
     }
     // How many bars of the waveform would start in its width.
     out property <float> wave-pitches: playing-page.bar-w / Theme.pl-wave-pitch;
@@ -881,6 +892,29 @@ export component AppWindow inherits Window {
                         repeat-mode: root.repeat-mode;
                         shuffle-mode: root.shuffle-mode;
                         playback-modes => { root.now-modes(); }
+                        raised: Theme.strip && root.battery-banner.open && root.banner-fits
+                            && !root.track-error.open;
+                        if playing-page.pane-w > 0 && root.holds(Page.now-playing): QueuePane {
+                            x: Theme.pl-strip-pane-x;
+                            y: 0;
+                            width: playing-page.pane-w;
+                            height: playing-page.height;
+                            data: root.queue-data;
+                            rows: root.queue-rows;
+                            first: root.queue-first;
+                            still: root.menu-open || root.ringing || root.sliding || root.sheet-open;
+                            covered: root.now.error-shown;
+                            raised: playing-page.raised;
+                            retry => { root.queue-retry(); }
+                            browse => { root.browse(); }
+                            play(i) => { root.queue-play(i); }
+                            // It and the Queue page are both there while one slides to the other.
+                            scrolled(first, count) => {
+                                if root.queue-beside {
+                                    root.queue-scrolled(first, count);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -962,7 +996,11 @@ export component AppWindow inherits Window {
                 retry => { root.queue-retry(); }
                 browse => { root.browse(); }
                 play(i) => { root.queue-play(i); }
-                scrolled(first, count) => { root.queue-scrolled(first, count); }
+                scrolled(first, count) => {
+                    if !root.queue-beside {
+                        root.queue-scrolled(first, count);
+                    }
+                }
                 repeat-mode: root.repeat-mode;
                 shuffle-mode: root.shuffle-mode;
                 order-held: root.order-held;

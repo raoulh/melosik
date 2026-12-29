@@ -11,6 +11,7 @@ use crate::browse_screen::{BrowseScreen, ThumbPixels, wire_browse};
 use crate::queue::tests::{page, playing};
 use crate::{Capture, Navigator, offscreen_window, render_capture, wire_navigation};
 
+mod beside;
 mod edits;
 
 #[derive(Default)]

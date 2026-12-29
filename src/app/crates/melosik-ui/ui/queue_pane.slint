@@ -1,0 +1,234 @@
+import { Theme } from "theme.slint";
+import { Banner, PlacedList, Rule, ScrollMark, Skeleton, StatePanel, Tap } from "components.slint";
+import { Thumb } from "browse.slint";
+import { QueueData, QueueRow, QueueState } from "queue.slint";
+
+component PaneBones inherits Rectangle {
+    in property <int> step;
+    property <length> room: root.width - Theme.br-strip-lbl-x - Theme.gap;
+    Skeleton {
+        x: Theme.row-strip-cover-x;
+        y: Theme.br-cover-y;
+        width: Theme.br-cover;
+        height: Theme.br-cover;
+        border-radius: Theme.cover-radius;
+    }
+    Skeleton {
+        x: Theme.br-strip-lbl-x;
+        y: Theme.row-strip-t1-y + (Theme.row-strip-t1-h - self.height) / 2;
+        width: min(Theme.br-sk1-w, root.room) - mod(root.step, 6) * Theme.br-sk1-step;
+        height: Theme.br-sk1-h;
+    }
+    Skeleton {
+        x: Theme.br-strip-lbl-x;
+        y: Theme.row-strip-t2-y + (Theme.row-strip-t2-h - self.height) / 2;
+        width: min(Theme.br-sk2-w, root.room) - mod(root.step, 6) * Theme.br-sk2-step;
+        height: Theme.br-sk2-h;
+    }
+}
+
+component PaneRow inherits Tap {
+    in property <QueueRow> data;
+    in property <int> index;
+    property <length> label-w: root.width - Theme.br-strip-lbl-x - Theme.gap;
+    height: Theme.row-h;
+    inert: !root.data.loaded || !root.data.available;
+    waiting: root.data.waiting;
+    background: root.data.current ? Theme.pl-strip-current : transparent;
+    if !root.data.loaded: PaneBones {
+        step: root.index;
+    }
+    if root.data.loaded: Thumb {
+        x: Theme.row-strip-cover-x;
+        y: Theme.br-cover-y;
+        width: Theme.br-cover;
+        height: Theme.br-cover;
+        source: root.data.cover;
+        present: root.data.has-cover;
+        opacity: root.data.available ? 1 : Theme.chev-opacity;
+    }
+    if root.data.loaded: Text {
+        x: Theme.br-strip-lbl-x;
+        y: Theme.row-strip-t1-y;
+        width: root.label-w;
+        height: Theme.row-strip-t1-h;
+        text: root.data.title;
+        color: root.data.available ? Theme.fg : Theme.fg-dim;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.data.loaded: Text {
+        x: Theme.br-strip-lbl-x;
+        y: Theme.row-strip-t2-y;
+        width: root.label-w;
+        height: Theme.row-strip-t2-h;
+        text: root.data.artist;
+        color: Theme.fg-dim;
+        font-weight: 300;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Rule { }
+}
+
+// The queue beside the track that plays, on a strip: the rows of the Queue page, to be played
+// only. It takes no sideways drag, which slides the page it stands on.
+export component QueuePane inherits Rectangle {
+    in property <QueueData> data;
+    in property <[QueueRow]> rows;
+    in property <int> first;
+    in property <bool> still;
+    // The page has a banner across its width, over the top of the list.
+    in property <bool> covered;
+    // Something stands at the bottom of the screen, over the end of the list.
+    in property <bool> raised;
+    callback retry;
+    callback browse;
+    callback play(int);
+    callback scrolled(int, int);
+
+    property <length> pitch: Theme.row-strip-pitch;
+    property <bool> banner: root.data.banner && !root.covered;
+    property <length> list-y: root.covered || root.banner ? Theme.pl-strip-under-banner
+        : Theme.pl-strip-list-y;
+    property <length> reserve: root.raised ? Theme.touch : 0;
+    // On the narrowest strip the pane does not hold the words of its banner, which then starts
+    // where the other messages of the page do.
+    property <length> banner-x: min(Theme.gap, max(Theme.pl-strip-notice-x - Theme.pl-strip-pane-x,
+        root.width - Theme.gap - Theme.pl-strip-notice-w));
+    // Rows scrolled past at the scale `placed`: at another one, the same rows stay in view.
+    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    property <float> passed;
+    property <float> placed;
+    property <int> jump: root.data.jump;
+    property <int> total: root.data.total;
+    function keep() {
+        if root.placed == Theme.scale {
+            root.passed = -list.viewport-y / root.pitch;
+        }
+    }
+    function report() {
+        root.scrolled(floor(-list.viewport-y / root.pitch), ceil(list.height / root.pitch) + 1);
+    }
+    function clamp-view() {
+        if root.placed != Theme.scale {
+            list.put(root.passed * root.pitch);
+            root.placed = Theme.scale;
+        }
+        list.keep-in-view();
+        root.keep();
+        root.report();
+    }
+    function put-view() {
+        root.placed = Theme.scale;
+        list.put(root.data.start * root.pitch);
+        root.keep();
+        root.report();
+    }
+    init => { root.put-view(); }
+    changed jump => { root.put-view(); }
+    changed total => { root.clamp-view(); }
+    changed pitch => { root.clamp-view(); }
+    changed reserve => { root.clamp-view(); }
+    changed list-y => { root.clamp-view(); }
+
+    background: Theme.pl-strip-pane;
+
+    Text {
+        x: Theme.gap;
+        y: Theme.pl-strip-head-y;
+        width: root.width - 2 * Theme.gap;
+        height: Theme.pl-strip-head-h;
+        text: root.data.title;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        y: root.list-y;
+        width: root.width;
+        height: root.height - root.list-y;
+        visible: root.data.state == QueueState.ready;
+        list := PlacedList {
+            width: root.width;
+            height: parent.height;
+            viewport-width: root.width;
+            viewport-height: root.data.total * root.pitch + root.reserve;
+            changed viewport-y => {
+                root.keep();
+                root.report();
+            }
+            for r[i] in root.rows: PaneRow {
+                x: 0;
+                y: self.index * root.pitch;
+                width: root.width;
+                data: r;
+                index: root.first + i;
+                clicked => {
+                    root.play(self.index);
+                }
+            }
+        }
+        ScrollMark {
+            y: Theme.pl-strip-mark-top;
+            height: parent.height - 2 * Theme.pl-strip-mark-top - root.reserve;
+            page-w: root.width;
+            content: list.viewport-height;
+            above: -list.viewport-y;
+            view: list.height;
+        }
+    }
+    if root.data.state == QueueState.loading: Rectangle {
+        for i in root.data.slow && !root.data.banner ? 2 : 5: PaneBones {
+            x: 0;
+            y: root.list-y + i * root.pitch;
+            width: root.width;
+            height: Theme.row-h;
+            step: i;
+        }
+    }
+    if root.data.slow && !root.data.banner && !root.still: StatePanel {
+        x: 0;
+        y: root.list-y + 2 * root.pitch + Theme.gap;
+        width: root.width;
+        padding-left: Theme.gap;
+        padding-right: Theme.gap;
+        spinner: true;
+        subtitle: root.data.state-sub;
+    }
+    if root.data.state == QueueState.empty || root.data.state == QueueState.error: StatePanel {
+        x: 0;
+        y: root.list-y + (root.raised ? 0 : Theme.gap);
+        width: root.width;
+        padding-left: Theme.gap;
+        padding-right: Theme.gap;
+        warn: root.data.state == QueueState.error;
+        queue: root.data.state == QueueState.empty;
+        title: root.data.state-title;
+        subtitle: root.data.state-sub;
+        action: root.data.state-action;
+        act => {
+            if root.data.state == QueueState.empty {
+                root.browse();
+            } else {
+                root.retry();
+            }
+        }
+    }
+    if root.banner: Banner {
+        x: root.banner-x;
+        y: Theme.pl-strip-banner-y;
+        width: root.width - Theme.gap - self.x;
+        height: Theme.bt-page-h;
+        icon-y: Theme.bt-page-icon-top;
+        text-y: Theme.bt-page-text-top;
+        text-w: self.width - Theme.banner-text-x - Theme.gap;
+        text-h: Theme.bt-page-text-h;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+        wrap: self.subtitle == "";
+    }
+}

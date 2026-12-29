@@ -1449,7 +1449,7 @@ export component Banner inherits Rectangle {
     in property <length> text-y;
     in property <length> text-w: max(Theme.banner-text-w, root.width - Theme.banner-text-x - Theme.banner-text-r);
     in property <length> text-h;
-    // A long title on two lines, in a banner without a subtitle.
+    // A long title on two lines, in a banner without a subtitle or high enough for three lines.
     in property <bool> wrap;
     // Drawn inside a key, which takes the touch and gives its pressed look.
     in property <bool> keyed;

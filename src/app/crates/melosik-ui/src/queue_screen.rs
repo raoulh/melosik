@@ -213,7 +213,14 @@ impl QueueScreen {
             // Rows left unread are asked again at each player state.
             Change::None => self.pump(ui),
             Change::Mark if self.queue.shown() || ui.get_page() == Page::Queue => {
-                self.show_rows(ui);
+                if ui.get_queue_beside() {
+                    // The list stays where the finger left it; the Queue page still opens on
+                    // the current track.
+                    self.start = self.queue.current().unwrap_or(self.start);
+                    self.show(ui);
+                } else {
+                    self.show_rows(ui);
+                }
                 self.pump(ui);
             }
             Change::Mark => {
@@ -257,12 +264,13 @@ impl QueueScreen {
     }
 
     /// The page now on screen. Now Playing reads the rows Queue opens on, Queue the others,
-    /// any other page drops the rows and their covers.
+    /// any other page drops the rows and their covers. Now Playing with the queue beside it is
+    /// the Queue page for all this.
     pub fn page_shown(&mut self, ui: &AppWindow, page: Page) {
         match page {
-            Page::Queue => {
+            _ if page == Page::Queue || (page == Page::NowPlaying && ui.get_queue_beside()) => {
                 // A row can be tapped, and the list scrolled, while the page slides in.
-                if self.queue.away() {
+                if self.queue.away() || page == Page::NowPlaying {
                     self.failed = None;
                 }
                 if !self.queue.shown() {
@@ -752,7 +760,8 @@ impl QueueScreen {
         let first = u32::try_from(first).unwrap_or(0);
         let count = u32::try_from(count).unwrap_or(0);
         // A list dropped with its page may still report.
-        if (first, count) == self.visible || ui.get_page() != Page::Queue {
+        let listed = ui.get_page() == Page::Queue || ui.get_queue_beside();
+        if (first, count) == self.visible || !listed {
             return;
         }
         self.visible = (first, count);
@@ -1033,6 +1042,17 @@ pub fn wire_queue(ui: &AppWindow, mut screen: QueueScreen) -> Rc<RefCell<QueueSc
     ui.on_queue_play(move |i| w(&|s, ui| s.play(ui, i)));
     let w = with.clone();
     ui.on_queue_retry(move || w(&|s, ui| s.retry(ui)));
+    let w = with.clone();
+    ui.on_queue_beside_changed(move || {
+        w(&|s, ui| {
+            // A change of page says it by itself, before this deferred call: once more would
+            // take away a failure told since.
+            let page = ui.get_page() == Page::NowPlaying && !moving(ui);
+            if page && ui.get_queue_beside() != s.queue.shown() {
+                s.page_shown(ui, Page::NowPlaying);
+            }
+        });
+    });
     let w = with.clone();
     ui.on_queue_swiped(move |i, dx, dy| w(&|s, ui| s.swiped(ui, i, dx, dy)));
     let w = with.clone();

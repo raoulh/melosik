@@ -305,31 +305,53 @@ fn an_alarm_that_rings_over_the_wide_editor_takes_the_touches_and_gives_it_back(
     }
 }
 
-/// The ringing screen hides the time: it must not go on by itself under it.
+/// The ringing screen hides what the key changes: it must not go on by itself under it.
 #[test]
-fn an_arrow_held_when_an_alarm_rings_stops_there() {
+fn a_key_held_when_an_alarm_rings_stops_there() {
+    let values = |ui: &AppWindow| {
+        let volume = ui.get_alarm_volume().value.to_string();
+        let night = ui.get_night_page().sheet_time.to_string();
+        [shown_time(ui), volume, night]
+    };
+    let mut went_on = vec![];
     for size in WIDE.into_iter().map(Some).chain([None]) {
-        let (ui, model, key) = if let Some(size) = size {
-            let screen = Screen::named("alarm-edit", size);
-            let key = at(&screen, HOUR_UP);
-            (screen.ui, screen.model, key)
-        } else {
-            let (ui, model, _) = alarms_with_sink("alarm-edit");
-            (ui, model, super::HOUR_UP)
-        };
-        let (w, h) = size.unwrap_or((720, 720));
-        press(&ui, key);
-        let start = shown_time(&ui);
-        let scene = scene_named("alarm-edit");
-        model.borrow_mut().apply(&rings(), scene.at);
-        present(&ui, &model.borrow(), &scene.wall, scene.at);
-        render_capture(&ui, w, h).unwrap();
-        held_for(2000);
-        assert_eq!(shown_time(&ui), start, "{size:?}");
-        release(&ui, key);
-        held_for(1000);
-        assert_eq!(shown_time(&ui), start, "{size:?}");
+        for name in ["alarm-edit", "alarm-volume-own", "night-sheet"] {
+            let (ui, model) = if let Some(size) = size {
+                let screen = Screen::named(name, size);
+                (screen.ui, screen.model)
+            } else {
+                let (ui, model, _) = alarms_with_sink(name);
+                (ui, model)
+            };
+            let (w, h) = size.unwrap_or((720, 720));
+            let unit = h as f32 / 720.0;
+            let middle = w as f32 / unit / 2.0;
+            let (x, y) = match name {
+                "alarm-edit" if size.is_none() => super::HOUR_UP,
+                "alarm-edit" => HOUR_UP,
+                "alarm-volume-own" => (middle + 144.0, 386.0),
+                _ => (middle - 120.0, 350.0),
+            };
+            let key = (x * unit, y * unit);
+            let before = values(&ui);
+            press(&ui, key);
+            let start = values(&ui);
+            assert_ne!(start, before, "{name} {size:?}: not a key");
+            let scene = scene_named(name);
+            model.borrow_mut().apply(&rings(), scene.at);
+            present(&ui, &model.borrow(), &scene.wall, scene.at);
+            render_capture(&ui, w, h).unwrap();
+            assert!(ui.get_ringing(), "{name} {size:?}");
+            held_for(2000);
+            let under = values(&ui);
+            release(&ui, key);
+            held_for(1000);
+            if [&under, &values(&ui)] != [&start; 2] {
+                went_on.push(format!("{name} {size:?}: {start:?}, then {under:?}"));
+            }
+        }
     }
+    assert!(went_on.is_empty(), "{went_on:#?}");
 }
 
 #[test]

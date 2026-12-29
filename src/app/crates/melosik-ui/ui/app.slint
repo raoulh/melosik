@@ -602,7 +602,7 @@ export component AppWindow inherits Window {
         }
     }
     changed ringing => {
-        // The finger that holds an arrow of the editor would turn it on under the alarm.
+        // A key held when an alarm rings never hears its finger lift: it would go on repeating.
         root.editor-release();
         root.end-slide();
         root.sheet-close();

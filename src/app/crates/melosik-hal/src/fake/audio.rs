@@ -18,6 +18,10 @@ pub struct Recorded {
     pub volumes: Vec<Gain>,
     /// Writes still to fail, settable while the engine owns the output.
     pub failing_writes: usize,
+    /// Opens still to fail, as when the device is unplugged.
+    pub failing_opens: usize,
+    /// The device has never been there: `present` says so and every open fails.
+    pub absent: bool,
     /// Format `open` reports instead of the one asked for.
     pub negotiate: Option<OutputFormat>,
     /// Formats the next opens report, one each, before `negotiate`.
@@ -64,7 +68,15 @@ impl MemoryOutput {
 
 impl AudioOutput for MemoryOutput {
     fn open(&mut self, wanted: OutputFormat) -> Result<OutputFormat, AudioError> {
-        self.with(|r| r.asked.push(wanted));
+        let gone = self.with(|r| {
+            r.asked.push(wanted);
+            let gone = r.absent || r.failing_opens > 0;
+            r.failing_opens = r.failing_opens.saturating_sub(1);
+            gone
+        });
+        if gone {
+            return Err(AudioError::Device("open failed".into()));
+        }
         if !self.rates.is_empty() && !self.rates.contains(&wanted.rate) {
             return Err(AudioError::Unsupported(wanted));
         }
@@ -122,6 +134,10 @@ impl AudioOutput for MemoryOutput {
             r.format = None;
             r.closes += 1;
         });
+    }
+
+    fn present(&mut self) -> bool {
+        !self.with(|r| r.absent)
     }
 }
 
@@ -184,6 +200,10 @@ mod tests {
         assert_eq!(odd.with(|r| r.asked.clone()), vec![other, fmt]);
         assert_eq!(odd.write(&[7, 8, 9]), Ok(1));
         assert_eq!(odd.samples(), vec![7]);
+        odd.with(|r| r.failing_opens = 1);
+        assert!(matches!(odd.open(fmt), Err(AudioError::Device(_))));
+        assert_eq!(odd.with(|r| (r.opens, r.asked.len())), (2, 3));
+        assert_eq!(odd.open(fmt), Ok(other), "the device is back");
         odd.with(|r| r.xruns = 3);
         assert_eq!((odd.take_xruns(), odd.take_xruns()), (3, 0));
         odd.with(|r| r.failing_writes = 1);

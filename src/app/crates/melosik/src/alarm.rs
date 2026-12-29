@@ -58,7 +58,7 @@ pub const SAVE_TIMEOUT: Duration = Duration::from_secs(5);
 /// A save still running after this is reported as an error: no alarm change is saved behind it.
 pub const SAVE_STUCK: Duration = Duration::from_secs(50);
 /// Snooze and Stop told to the server give up after this; the local stop never waits for it.
-const TELL_TIMEOUT: Duration = Duration::from_secs(3);
+pub(crate) const TELL_TIMEOUT: Duration = Duration::from_secs(3);
 /// Longest wait for the server to end its alarm before its music is stopped all the same. One
 /// second after that end, LMS puts back the volume from before the alarm only if nothing plays.
 const END_TIMEOUT: Duration = Duration::from_millis(500);

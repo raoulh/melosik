@@ -15,9 +15,14 @@ use melosik_linux::alsa::{AlsaOutput, list_alsa_outputs};
 const CHILD: &str = "MELOSIK_ALSA_TEST_CHILD";
 
 fn sandboxed(name: &str, body: impl FnOnce()) {
+    let _ = stderr_of(name, body);
+}
+
+/// What the child wrote to stderr; `None` in the child itself.
+fn stderr_of(name: &str, body: impl FnOnce()) -> Option<String> {
     if std::env::var_os(CHILD).is_some() {
         body();
-        return;
+        return None;
     }
     let conf = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/asound.conf");
     let out = Command::new(std::env::current_exe().unwrap())
@@ -27,12 +32,10 @@ fn sandboxed(name: &str, body: impl FnOnce()) {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success(),
-        "{text}{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{text}{stderr}");
     assert!(text.contains("1 passed"), "{name} did not run: {text}");
+    Some(stderr.into_owned())
 }
 
 const CD: OutputFormat = OutputFormat {
@@ -83,6 +86,32 @@ fn a_probe_finds_a_present_device_and_names_a_missing_one() {
             }
         },
     );
+}
+
+#[test]
+fn a_missing_device_and_its_mixer_write_nothing_to_stderr() {
+    const HUSHED: &str = "from here through the output";
+    let stderr = stderr_of(
+        "a_missing_device_and_its_mixer_write_nothing_to_stderr",
+        || {
+            // The control: an open that does not go through the output writes its lines.
+            let device = std::ffi::CString::new("melosik_absent").unwrap();
+            assert!(alsa::PCM::open(&device, alsa::Direction::Playback, true).is_err());
+            eprintln!("{HUSHED}");
+            let mut mixer = null(None, Some("Master"));
+            assert!(mixer.set_hw_volume(Gain::UNITY).is_err());
+            let mut missing = AlsaOutput::new("melosik_absent", 40, 4, None, None).unwrap();
+            for _ in 0..3 {
+                assert!(matches!(missing.probe(), Err(AudioError::Device(_))));
+                assert!(matches!(missing.open(CD), Err(AudioError::Device(_))));
+            }
+        },
+    );
+    if let Some(text) = stderr {
+        let (before, after) = text.split_once(HUSHED).unwrap();
+        assert!(before.contains("ALSA lib"), "{text}");
+        assert!(!after.contains("ALSA lib"), "{text}");
+    }
 }
 
 #[test]

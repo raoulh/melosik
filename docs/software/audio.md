@@ -136,8 +136,8 @@ content, not by the letter: the letter only says which formats LMS may send.
   file never panics or loops: MP4, Ogg and ALAC end the track with a decode error, while ADTS
   skips the corrupt frames and resynchronizes, so one damaged frame does not stop a radio
   (squeezelite with faad does the same). The LMS bench plays each fixture through the server.
-- A panic inside a decoder or the rate conversion, while it is opened, used or dropped, ends
-  the track as a decode error (STMn): the log names the codec and says it was a panic. What
+- A panic inside a decoder, the rate conversion or the equalizer, while it is opened, used or
+  dropped, ends the track as a decode error (STMn): the log names the codec and says it was a panic. What
   panicked is never used again, the next track starts from a new decoder. The output is
   written outside the caught sections. The tracks around it keep their start and their replay
   gain: a filter shared with the track before still gives out what it holds of it, unless the
@@ -152,8 +152,8 @@ content, not by the letter: the letter only says which formats LMS may send.
 
 - The binary builds the output off the audio thread. An output that cannot be built (no such
   ALSA device, a `file:` path that cannot be created) logs a `WARN` naming `audio.output` and
-  is retried every 5 s; the player connects to LMS meanwhile and refuses each track (STMn)
-  until the output exists. It never exits for it.
+  is retried every second; the player connects to LMS meanwhile and holds the track until the output
+  exists ([below](#a-sound-output-that-goes-away)). It never exits for it.
 
 - ALSA: the PCM is opened at the first track, not at start, so a device that appears later
   is picked up. It is opened non-blocking, so a device held by another program fails at open
@@ -208,6 +208,66 @@ content, not by the letter: the letter only says which formats LMS may send.
   little-endian otherwise. Each write is flushed, so a test can read the file while it is
   open. Its size is not bounded (about 21 MB per minute in S32 at
   44.1 kHz stereo): point it at the data partition, never at the read-only rootfs.
+
+### A sound output that goes away
+
+A USB sound card can be unplugged, or come up after the app. LMS answers a track that fails with the
+next one, so telling it would run through the whole queue in silence. The engine keeps the track
+instead (D-60).
+
+- **Missing** is a device that does not open, or a write that fails or is short, whatever the reason
+  ALSA gives. A rate, a sample format or a channel count the device does not take is a **refusal**:
+  that track is dropped, LMS gets one `STMn` and goes on with the next.
+- While the device is missing, the stream, the decoded audio and the track are kept, `STMt` goes on
+  and the elapsed time stands still. LMS gets no `STMs` for a track that has not started and no
+  `STMn`.
+- The engine tries again after 200 ms, then twice as long each time up to 3.2 s. With no track nor
+  ring waiting, it tries every 30 s. A Play, a ring, or a card that appears for the first time
+  since the start is tried at once, and the wait starts from 200 ms again.
+- A card that is not there when the app starts is known as missing before the first track.
+- What libasound writes to stderr at each failed open is dropped: the app logs the failure once.
+- The device back, a track that had not started plays from its first sample, whole. A track that was
+  playing goes on after the last write the device took.
+- A pause, a stop, a skip or a new stream works at once meanwhile.
+- An output lost at rest is noticed at the next track only: nothing is open to fail.
+
+**In a sync group** the engine reads the track at the pace of the clock without playing it. LMS counts
+the start of a group's track on one member only: held there, the other rooms would stop at the end of
+the track. The device back, the player joins the music about where the others are, and LMS corrects
+the rest ([lms.md](lms.md#group-sync)). The equalizer and the volume are not applied to what nobody
+hears.
+
+**After 10 s** with a held track, `melosik/src/held.rs` asks LMS to pause, then to stop if it still
+says that it plays, by the same code as the ring of an alarm. LMS does not pause a track it still
+waits for, which is the case of one that never started. The music comes back only when somebody asks:
+a card plugged in hours later must not wake a room.
+
+| Case | What the 10 s do |
+|---|---|
+| alone | LMS paused or stopped, message on the screen |
+| in a sync group | nothing asked, the other rooms play on; message on the screen; LMS is asked again every 60 s whether the player is still in the group |
+| an alarm rings or is snoozed here | nothing: the ring is held, and heard when the device is back |
+| Play asked while the device is missing | counted from there; message at once |
+| device back, alarm begun or Play asked, while LMS answers whether it is grouped | nothing asked; a Play has its own 10 s |
+| no server, or no answer | logged once per absence, asked again 10 s later |
+
+The message is in [ui.md](ui.md#track-error).
+
+Limits:
+- What the card still held when it went away is lost, up to its buffer (`alsa_buffer_ms`). A write
+  that failed half way is sent again whole: up to one write may be heard twice.
+- The engine knows a group by the start time of its unpause, and LMS does not send one for every
+  track. A player taken out of its group during a track is still in a group for the engine until a
+  stop, a flush, or a resume without a start time. If the device goes away in between, the track
+  is read in silence instead of held, until the player is paused.
+- With a card plugged back in the last seconds before the pause (up to about 4 s), the music can
+  still be paused: the engine sees the card at its next try.
+- A device that is there but lastingly refuses a setting other than the sample format when it opens
+  is taken for a missing one: the track is held, not skipped, and the message says "not found".
+- LMS counts the members of a group that are switched off. A player grouped only with rooms that are
+  off is taken for a group: it stays silent and is never paused.
+- In a group, a track that reaches a player whose output is missing after a gap in the music counts
+  as a Play asked: the message may show again.
 
 ### Track boundaries and replay gain
 

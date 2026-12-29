@@ -108,6 +108,8 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-187](tasks/SQ-187.md) | An answer of LMS that says no is told, and nothing is replaced unseen | in progress | — | implementer-light | reviewer | 🔨 | defects of the LMS client found by reading the code: refused lists, a save during a scan, edits in flight, covers answered 5xx |
+| [SQ-185](tasks/SQ-185.md) | A missing sound card holds the music instead of running through the queue | merged (PR #148) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trials of `scratch/SQ-185/notes.md` |
+| [SQ-184](tasks/SQ-184.md) | A version that already worked is not rolled back because its sound card is gone | merged (PR #146) | — | implementer-light | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the steps of `scratch/SQ-184/notes.md` |
 | [SQ-152](tasks/SQ-152.md) | The wide layout: off view, ringing alarm and snooze | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-175](tasks/SQ-175.md) | The wide layout: queue, lists, alarms and sources | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
 | [SQ-174](tasks/SQ-174.md) | The wide layout: Now playing | merged (PR #145) | SQ-151 | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
@@ -595,14 +597,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   a mutant by hand can be masked by an earlier crate's failure. A filter or
   `--no-fail-fast` option would make hand checks of mutants reliable.
 - Player binary, left out of SQ-29:
-  - a missing output is retried every 5 s with no end: back off, or retry when a stream
-    opens;
-  - while the output is missing, each track gets an STMn: add a bench scenario on what LMS
-    does with it;
   - the bench checks the volume on the server side only: add a sample-level check (RMS of
     the file output);
   - `MELOSIK_FAULT` is read by the release binary (with a WARN): move it behind a cargo
-    feature once the board image has a test variant;
+    feature once the board image has a test variant; one of its faults, `short-confirm`,
+    shortens the hold of the confirmation;
   - `cargo-mutants` misses on SQ-29: the `Output` forwarders (`close`, `take_xruns`,
     `set_hw_volume`), the buffer sizes computed in `player.rs`, the values of `hostname` and
     `uptime` in `melosik-linux`, and `system_resolver`.
@@ -620,8 +619,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     again once the tuning of the box is measured (`enclosure-a.toml` and its test copy);
   - `f64::round` on each sample may be a library call on ARMv7: look at it if the CPU measured
     on the board is high;
-  - the equalizer runs outside the panic containment of the decoder: a panic there would
-    cost a restart, 1 to 32 s of silence, alarm included; no panic path was found;
   - no `bin/` command times a test in a release build, so the host figure is an upper bound;
   - `bin/README.md` does not say that `image_check` compares the `[eq]` of the board config with
     the test copy.
@@ -988,9 +985,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     logged at debug level;
   - an artist has no header on "All songs", and the shuffle refused by Random Play is covered by
     unit tests only.
-- When the audio output cannot be opened (bridge unplugged), the player answers `STMn` to every
-  track: LMS takes each one for a file it cannot decode and runs through the whole queue. Refuse to
-  play once, and say it on the screen.
 - Boot screen, left out of SQ-135 (reviews in `scratch/SQ-135/`):
   - `busybox.fragment`: `FEATURE_FANCY_SLEEP` and `FLOAT_DURATION` are on by default only; without
     them the light jumps to 50 % at once, and the host tests stay green;
@@ -1236,6 +1230,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   theme row of Night; the text of a licence stops at half the width; a change of size under a
   sub-page does not convert the place kept for Settings.
 - Wide menu: its opening is not measured on a wide board, the target is 100 ms per frame at most.
+- Slot confirmation, left out of SQ-184: the automatic update could wait for the sound card and the
+  screen before it installs a new version, which cannot be confirmed without them.
+- Missing sound output, left out of SQ-185 (reviews in `scratch/SQ-185/`):
+  - a player grouped only with rooms that are switched off is never paused;
+  - an alarm that stayed silent for lack of an output leaves no message once it is over;
+  - a device that lastingly refuses a setting other than the sample format passes for a missing one;
+  - how close the player is to its group when it joins, before the first check of LMS, is not
+    measured.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

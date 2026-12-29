@@ -138,7 +138,8 @@ pub enum PlayerCommand {          // io thread → audio thread
 }
 pub enum PlayerEvent {            // audio thread → io thread
     DecoderReady, TrackStarted, DecodeComplete, DecodeError(String), PlaybackEnded,
-    OutputUnderrun, StreamStarved, LocalSoundEnded, OutputError(String),
+    OutputUnderrun, StreamStarved, LocalSoundEnded,
+    OutputRefused(String), OutputLost(String), OutputBack,
 }
 pub enum UiCommand {              // UI thread → io thread
     Lms(LmsRequest), Setting(SettingChange), Network(NetworkCommand),
@@ -512,8 +513,8 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   lowered cannot be raised back without `CAP_SYS_RESOURCE`, and `healthy_command` and
   `clock_command` run with the limit the app was started with.
 - The audio output is probed once during the start, then on its own thread: a missing or busy
-  device logs a `WARN` naming `audio.output` and is retried every 5 s, never an exit. Until it opens, a track fails to
-  open (STMn) and the volume stays in software.
+  device logs a `WARN` naming `audio.output` and is retried every 5 s, never an exit. Until it opens, a track is
+  held ([audio.md](audio.md#a-sound-output-that-goes-away)) and the volume stays in software.
 - Two levels, decided in `healthy.rs`:
   - **running**: the io runtime and the local alarm task answer, and the display has beaten
     once (`ui_beats > 0`, the first-frame timer alone fires before the first render) or has
@@ -809,13 +810,17 @@ What the screen makes of it: [ui.md](ui.md#battery).
   Each one is logged at `WARN` with the buffer fill and counted in `EngineStatus`. As in
   squeezelite, only starvation reaches LMS (STMo); an xrun is recovered by the output and
   stays local. The end of playback is a separate event, `PlaybackEnded` (STMu).
-- **Output failures**: a failed or short write closes the output and the engine retries the
-  open after `reopen_ms`, doubling up to 16×; the first failure of a series emits
-  `OutputError` (logged, STMn to LMS), the retries only log. Every open, including one for a
-  new stream, waits for the end of the backoff; `Stop` ends it.
-- An output that opens with another format than the one asked for (rate or channels) drops
-  the track with `OutputError` (STMn) and is not retried: the device would pick the same
-  format again.
+- **Output failures**, two kinds that must not be confused:
+  - `OutputLost`: the device does not open, or a write fails or is short. LMS is told nothing:
+    the track is held and the engine retries the open after `reopen_ms`, doubling up to 16×.
+    The first failure of a series emits the event, the retries only log, and `OutputBack` says
+    that the device opened again. `Stop`, `Flush`, a skip and a new stream do not wait for the
+    end of the backoff. `EngineStatus` says whether the output is missing and whether a track
+    waits for it; `melosik/src/held.rs` reads both and silences LMS after 10 s:
+    [audio.md](audio.md#a-sound-output-that-goes-away).
+  - `OutputRefused`: the device answers and does not take the format, or opens with another rate
+    or channel count than the one asked for. The track is dropped (STMn, once) and not retried:
+    the device would answer the same again.
 - With metrics on: CPU time and RSS of the process from `/proc/self`, at the same interval.
 - Metrics never write to `/data`: they go to the log only.
 

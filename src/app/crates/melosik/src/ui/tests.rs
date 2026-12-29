@@ -344,9 +344,10 @@ fn thumbnails_keep_the_latest_of_each_key_apart_from_the_cover() {
     assert_eq!(wakes.load(Relaxed), 2);
 }
 
-fn ring_knob(of: KnobOf) -> (RingKnob, watch::Sender<KnobOf>, mpsc::Receiver<AlarmInput>) {
+fn ring_knob(of: KnobOf) -> (RingKnob, watch::Sender<KnobOf>, Arc<Turns>) {
     let (told, of) = watch::channel(of);
-    let (alarm, turns) = mpsc::channel(2);
+    let turns = Arc::<Turns>::default();
+    let alarm = turns.clone();
     (RingKnob { of, alarm }, told, turns)
 }
 
@@ -359,22 +360,17 @@ fn a_notch_goes_to_the_ring_heard_here_and_never_to_the_server() {
     let (tx, mut player) = mpsc::channel(4);
     let (bridge, _) = counting();
     let taken = Arc::new(AtomicBool::new(false));
-    let (ring, told, mut alarm) = ring_knob(KnobOf::Ring);
+    let (ring, told, alarm) = ring_knob(KnobOf::Ring);
     let mut f = knob_to(tx, Arc::default(), taken.clone(), bridge.clone(), ring);
     f(&HalEvent::Knob { delta: -2 });
-    assert_eq!(alarm.try_recv(), Ok(AlarmInput::Turn(-4)));
+    assert_eq!(alarm.take(), -4);
     taken.store(true, Relaxed);
     f(&HalEvent::Knob { delta: 1 });
-    assert_eq!(
-        alarm.try_recv(),
-        Ok(AlarmInput::Turn(2)),
-        "the ring covers the page"
-    );
-    for _ in 0..3 {
+    assert_eq!(alarm.take(), 2, "the ring covers the page");
+    for _ in 0..100 {
         f(&HalEvent::Knob { delta: 1 });
     }
-    assert_eq!(alarm.len(), 2, "a full queue drops the notch");
-    while alarm.try_recv().is_ok() {}
+    assert_eq!(alarm.take(), 200, "none is dropped");
     assert!(player.try_recv().is_err());
     told.send_replace(KnobOf::ServerRing);
     f(&HalEvent::Knob { delta: 1 });
@@ -384,7 +380,7 @@ fn a_notch_goes_to_the_ring_heard_here_and_never_to_the_server() {
     f(&HalEvent::Knob { delta: 1 });
     assert_eq!(bridge.take(), [UiUpdate::Knob(1)]);
     assert!(player.try_recv().is_err());
-    assert!(alarm.try_recv().is_err());
+    assert_eq!(alarm.take(), 0);
 }
 
 #[tokio::test(start_paused = true)]

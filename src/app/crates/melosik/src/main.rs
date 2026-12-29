@@ -328,7 +328,7 @@ fn run(
                 bridge.clone(),
                 ui::RingKnob {
                     of: handle.knob.clone(),
-                    alarm: handle.inputs.clone(),
+                    alarm: handle.turns.clone(),
                 },
             ),
         );

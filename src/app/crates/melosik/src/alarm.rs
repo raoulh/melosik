@@ -37,6 +37,7 @@ use tokio::time::Instant;
 use crate::night::Activity;
 use crate::power::PowerPress;
 use crate::server::{NAME_WAIT, http_port};
+use crate::turns::Turns;
 use crate::{Blocking, READ_TIMEOUT};
 
 /// Under `paths.data_dir`.
@@ -135,6 +136,7 @@ pub struct ServerNews {
     pub(crate) kept: watch::Sender<Vec<String>>,
     pub(crate) copy: watch::Sender<CopyOwner>,
     pub(crate) knob: watch::Sender<KnobOf>,
+    pub(crate) volume_sent: watch::Sender<Option<u8>>,
 }
 
 /// `from`: the server that says it, `None` for whichever is joined. What one said just before
@@ -188,6 +190,8 @@ pub struct TellAlarm {
     kept: watch::Receiver<Vec<String>>,
     copy: watch::Receiver<CopyOwner>,
     knob: watch::Receiver<KnobOf>,
+    volume_sent: watch::Receiver<Option<u8>>,
+    pub(crate) turns: Arc<Turns>,
 }
 
 pub fn server_news() -> (TellAlarm, ServerNews) {
@@ -195,6 +199,7 @@ pub fn server_news() -> (TellAlarm, ServerNews) {
     let (kept_tx, kept) = watch::channel(Vec::new());
     let (copy_tx, copy) = watch::channel(CopyOwner::default());
     let (knob_tx, knob) = watch::channel(KnobOf::default());
+    let (sent_tx, volume_sent) = watch::channel(None);
     let tell = TellAlarm {
         resync: Arc::new(Notify::new()),
         inputs: tx,
@@ -204,6 +209,8 @@ pub fn server_news() -> (TellAlarm, ServerNews) {
         kept,
         copy,
         knob,
+        volume_sent,
+        turns: Arc::default(),
     };
     let news = ServerNews {
         tell: tell.clone(),
@@ -211,6 +218,7 @@ pub fn server_news() -> (TellAlarm, ServerNews) {
         kept: kept_tx,
         copy: copy_tx,
         knob: knob_tx,
+        volume_sent: sent_tx,
     };
     (tell, news)
 }
@@ -293,6 +301,11 @@ impl TellAlarm {
         *self.knob.borrow()
     }
 
+    /// See [`Scheduler::volume_on_its_way`].
+    pub fn volume_on_its_way(&self) -> Option<u8> {
+        *self.volume_sent.borrow()
+    }
+
     /// The knob set this volume for the alarm the server rings.
     pub fn turned(&self, volume: u8) {
         self.tell(AlarmInput::Turned(volume));
@@ -337,6 +350,7 @@ pub struct AlarmHandle {
     pub ringing: watch::Receiver<Option<Ringing>>,
     /// What the knob turns.
     pub knob: watch::Receiver<KnobOf>,
+    pub turns: Arc<Turns>,
     /// The end of the snooze; `None` when none waits.
     pub snoozed: watch::Receiver<Option<SnoozeEnd>>,
     /// The next ring, republished after every change; `None` when nothing is due.
@@ -379,6 +393,7 @@ pub fn spawn(
     let (list_port, names_port) = (port.clone(), port.clone());
     let choices = link.news.tell.clone();
     let knob = choices.knob.clone();
+    let turns = choices.turns.clone();
     tasks.spawn(sync(
         link.server.clone(),
         move |ip| {
@@ -439,6 +454,8 @@ pub fn spawn(
         kept: link.news.kept,
         copy: link.news.copy,
         knob: link.news.knob,
+        volume_sent: link.news.volume_sent,
+        turns: turns.clone(),
         owner: owner_tx,
         tell: Arc::new(move |ip, told| Box::pin(tell_server(ip, port(), mac, told))),
         start_timeout: START_TIMEOUT,
@@ -463,6 +480,7 @@ pub fn spawn(
         inputs,
         ringing: rung,
         knob,
+        turns,
         snoozed: snoozed_rx,
         upcoming: next,
         alarms: list,
@@ -1106,6 +1124,9 @@ pub struct Setup {
     /// See [`TellAlarm::keeps_id`].
     pub kept: watch::Sender<Vec<String>>,
     pub knob: watch::Sender<KnobOf>,
+    /// See [`Scheduler::volume_on_its_way`].
+    pub volume_sent: watch::Sender<Option<u8>>,
+    pub turns: Arc<Turns>,
     pub copy: watch::Sender<CopyOwner>,
     pub owner: watch::Sender<AlarmsOwner>,
     pub tell: Teller,
@@ -1140,6 +1161,8 @@ pub struct Alarm {
     kept: watch::Sender<Vec<String>>,
     copy: watch::Sender<CopyOwner>,
     knob: watch::Sender<KnobOf>,
+    volume_sent: watch::Sender<Option<u8>>,
+    turns: Arc<Turns>,
     owner: watch::Sender<AlarmsOwner>,
     tell: Teller,
     /// Apart from `telling`: a volume neither replaces an answer nor waits for one.
@@ -1216,6 +1239,8 @@ impl Alarm {
             kept: setup.kept,
             copy: setup.copy,
             knob: setup.knob,
+            volume_sent: setup.volume_sent,
+            turns: setup.turns,
             telling_volume: None,
             owner: setup.owner,
             tell: setup.tell,
@@ -1237,6 +1262,7 @@ impl Alarm {
         beats: Arc<AtomicU64>,
         clock: impl Fn() -> SystemTime,
     ) {
+        let turns = self.turns.clone();
         self.feed(AlarmInput::Boot, clock()).await;
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1295,6 +1321,8 @@ impl Alarm {
                     }
                     self.feed(AlarmInput::Tick, now).await;
                 }
+                // Before Stop, which may have been pressed just after.
+                points = turns.next() => self.feed(AlarmInput::Turn(points), clock()).await,
                 Some(input) = inputs.recv() => self.feed(input, clock()).await,
                 Some(News { from, input }) = news.recv() => {
                     if from.is_none() || from == self.last_server {
@@ -1536,6 +1564,9 @@ impl Alarm {
         let knob = self.scheduler.knob();
         self.knob
             .send_if_modified(|current| std::mem::replace(current, knob) != knob);
+        let sent = self.scheduler.volume_on_its_way();
+        self.volume_sent
+            .send_if_modified(|current| std::mem::replace(current, sent) != sent);
         let kept = self.scheduler.kept_ids(now);
         self.kept.send_if_modified(|current| {
             let changed = *current != kept;

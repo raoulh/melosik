@@ -41,8 +41,12 @@ impl Knob {
         })
     }
 
-    /// The same while the server rings an alarm.
-    pub fn turn_ring(&mut self, notches: i32) -> Option<u8> {
+    /// The same while the server rings an alarm. `sent`: the volume it was given for the ring and
+    /// does not tell yet, counted from by the first notch.
+    pub fn turn_ring(&mut self, notches: i32, sent: Option<u8>) -> Option<u8> {
+        if !self.turning && self.shown.is_some() {
+            self.shown = sent.or(self.shown);
+        }
         self.turn_by(notches, melosik_alarm::turned)
     }
 
@@ -129,15 +133,27 @@ mod tests {
     #[test]
     fn a_ring_is_not_turned_under_its_floor() {
         let mut knob = at(14);
-        let shown: Vec<_> = [-1, -1, -1, 1].map(|n| knob.turn_ring(n)).into();
+        let shown: Vec<_> = [-1, -1, -1, 1].map(|n| knob.turn_ring(n, None)).into();
         assert_eq!(shown, [12, 10, 10, 12].map(Some));
-        assert_eq!(knob.turn_ring(i32::MIN), Some(10));
-        assert_eq!(knob.turn_ring(i32::MAX), Some(100));
+        assert_eq!(knob.turn_ring(i32::MIN, None), Some(10));
+        assert_eq!(knob.turn_ring(i32::MAX, None), Some(100));
 
         let mut knob = at(3);
-        assert_eq!(knob.turn_ring(-1), Some(3));
-        assert_eq!(knob.turn_ring(1), Some(10));
-        assert_eq!(Knob::default().turn_ring(1), None);
+        assert_eq!(knob.turn_ring(-1, None), Some(3));
+        assert_eq!(knob.turn_ring(1, None), Some(10));
+        assert_eq!(Knob::default().turn_ring(1, None), None);
+    }
+
+    #[test]
+    fn the_first_notch_of_a_ring_starts_from_the_volume_sent_for_it() {
+        let mut knob = at(70);
+        assert_eq!(knob.turn_ring(-1, Some(50)), Some(48));
+        assert_eq!(knob.turn_ring(-1, Some(50)), Some(46), "turning by now");
+        knob.rest();
+        assert_eq!(knob.turn_ring(-1, None), Some(44));
+        knob.failed();
+        assert_eq!(knob.turn_ring(-1, Some(44)), None);
+        assert_eq!(Knob::default().turn_ring(1, Some(44)), None);
     }
 
     #[test]

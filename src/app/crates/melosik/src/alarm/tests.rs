@@ -97,6 +97,13 @@ impl Rig {
             .collect()
     }
 
+    fn ring_knob(&self) -> crate::ui::RingKnob {
+        crate::ui::RingKnob {
+            of: self.knob.clone(),
+            alarm: self.tell.turns.clone(),
+        }
+    }
+
     fn tells(&self) -> Vec<(Ipv4Addr, Told)> {
         self.tells.lock().unwrap().clone()
     }
@@ -189,6 +196,8 @@ async fn rig_full(
         kept: kept_tx,
         copy: news.copy,
         knob: news.knob,
+        volume_sent: news.volume_sent,
+        turns: tell.turns.clone(),
         owner: owner_tx,
         tell: Arc::new(move |ip, what| {
             told.lock().unwrap().push((ip, what));
@@ -683,6 +692,63 @@ async fn the_knob_turns_the_sound_of_a_ring_with_and_without_a_server() {
         assert!(!whats(&r).iter().any(|w| matches!(w, Told::Volume(_))));
         r.task.abort();
     }
+}
+
+/// More notches than any queue holds, while the task gets no time to run.
+#[tokio::test(start_paused = true)]
+async fn a_stop_passes_whatever_the_knob_turned_before_it() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(Some(40))]))), None, 8).await;
+    r.until("its sound", |r| *r.knob.borrow() == KnobOf::Ring)
+        .await;
+    tokio::time::sleep(TICK * 2).await;
+    r.commands();
+    let mut knob = crate::ui::knob_to(
+        mpsc::channel(1).0,
+        Arc::default(),
+        Arc::default(),
+        crate::ui::Bridge::new(|| {}),
+        r.ring_knob(),
+    );
+    for _ in 0..100 {
+        knob(&HalEvent::Knob { delta: 1 });
+        knob(&HalEvent::Knob { delta: -1 });
+    }
+    knob(&HalEvent::Knob { delta: 1 });
+    assert!(r.inputs.try_send(AlarmInput::Stop).is_ok(), "Stop refused");
+    r.until("stopped", |r| r.ringing.borrow().is_none()).await;
+    let heard = r.commands();
+    assert_eq!(heard[0], PlayerCommand::LocalVolume(alarm_gain(42)));
+    assert_eq!(heard[1..], SILENCED);
+    r.task.abort();
+}
+
+/// The knob must not count from the volume the server still tells.
+#[tokio::test(start_paused = true)]
+async fn the_volume_sent_for_a_ring_is_published_as_long_as_the_server_does_not_tell_it() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(Some(40))]))), None, 8).await;
+    let tell = |volume| {
+        AlarmInput::ServerAlarm(Some(ServerAlarm {
+            state: Some(ServerAlarmState::Ringing),
+            next: None,
+            snooze: None,
+            playing: true,
+            volume: Some(volume),
+        }))
+    };
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.until("a ring", |r| *r.knob.borrow() == KnobOf::Ring)
+        .await;
+    r.inputs.send(AlarmInput::Turn(-10)).await.unwrap();
+    r.news.send(tell(40)).unwrap();
+    r.status.stream_playing.store(true, Relaxed);
+    r.status.stream_audible.store(true, Relaxed);
+    r.until("the server's", |r| *r.knob.borrow() == KnobOf::ServerRing)
+        .await;
+    assert_eq!(r.tell.volume_on_its_way(), Some(30));
+    r.news.send(tell(30)).unwrap();
+    tokio::time::sleep(TICK).await;
+    assert_eq!(r.tell.volume_on_its_way(), None);
+    r.task.abort();
 }
 
 #[tokio::test(start_paused = true)]
@@ -2745,6 +2811,8 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
         kept: watch::channel(Vec::new()).0,
         copy: watch::channel(CopyOwner::default()).0,
         knob: watch::channel(KnobOf::default()).0,
+        volume_sent: watch::channel(None).0,
+        turns: Arc::default(),
         owner: watch::channel(AlarmsOwner::Unread).0,
         tell: Arc::new(|_, _| Box::pin(async { Ok(()) })),
         start_timeout: Duration::from_millis(200),

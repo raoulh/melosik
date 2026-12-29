@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
-use melosik_alarm::{AlarmInput, KnobOf, LocalAlarm, Upcoming};
+use melosik_alarm::{KnobOf, LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{
     AlarmDay, AlarmsOwner, ButtonId, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply,
@@ -22,6 +22,7 @@ use crate::alarm::TellAlarm;
 use crate::knob::KNOB_STEP;
 use crate::night::Activity;
 use crate::thumbs::{Thumb, ThumbKey};
+use crate::turns::Turns;
 
 /// Where the kernel puts the DRM devices, and where Slint's linuxkms backend looks for one.
 pub const DRI: &str = "/dev/dri";
@@ -212,7 +213,7 @@ impl Bridge {
 /// Where the knob turns go while an alarm rings.
 pub struct RingKnob {
     pub of: watch::Receiver<KnobOf>,
-    pub alarm: mpsc::Sender<AlarmInput>,
+    pub alarm: Arc<Turns>,
 }
 
 /// The knob turns of an input event, to the LMS controller, or straight to the alarm while its
@@ -238,10 +239,7 @@ pub fn knob_to(
         {
             let of = *ring.of.borrow();
             if of == KnobOf::Ring {
-                let points = delta.saturating_mul(KNOB_STEP);
-                if ring.alarm.try_send(AlarmInput::Turn(points)).is_err() {
-                    tracing::debug!("knob: alarm busy, turn dropped");
-                }
+                ring.alarm.add(delta.saturating_mul(KNOB_STEP));
                 return;
             }
             if of == KnobOf::Music && taken.load(Relaxed) {

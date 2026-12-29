@@ -672,6 +672,47 @@ async fn a_ring_of_the_server_is_turned_in_lms_down_to_its_floor_and_the_alarm_i
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_ring_the_server_still_tells_the_old_volume_of_is_turned_from_its_level() {
+    let (tell, news) = crate::alarm::server_news();
+    news.knob.send_replace(KnobOf::ServerRing);
+    news.volume_sent.send_replace(Some(50));
+    joined_with(Lms::at(70), tell, async |j| {
+        j.turn(&[-1]).await;
+        assert_eq!(j.sent(), ["48"]);
+        assert_eq!(j.banners(), [48]);
+    })
+    .await;
+}
+
+/// The knob gave it for the sound of the server, which ended before it was taken.
+#[tokio::test(start_paused = true)]
+async fn a_notch_taken_once_the_ring_is_heard_here_goes_to_the_alarm() {
+    let (tell, news) = crate::alarm::server_news();
+    news.knob.send_replace(KnobOf::Ring);
+    joined_with(Lms::at(50), tell, async |j| {
+        j.turn(&[-1, -1, 1]).await;
+        assert_eq!(j.sent(), [""; 0]);
+        assert!(j.banners().is_empty());
+    })
+    .await;
+    assert_eq!(news.tell.turns.take(), -2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_ring_of_the_server_is_turned_by_the_alarm_while_its_volume_is_not_known() {
+    let (tell, news) = crate::alarm::server_news();
+    news.knob.send_replace(KnobOf::ServerRing);
+    joined_with(Lms::at(50), tell, async |j| {
+        j.told_without_volume("Morning").await;
+        // Only one: it has the volume read again.
+        j.turn(&[-1]).await;
+        assert_eq!(j.sent(), [""; 0]);
+    })
+    .await;
+    assert_eq!(news.tell.turns.take(), -2);
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_music_is_turned_down_to_nothing_and_the_alarm_hears_nothing_of_it() {
     let (tell, mut news) = crate::alarm::server_news();
     joined_with(Lms::at(4), tell, async |j| {
@@ -1083,7 +1124,7 @@ async fn a_notch_of_the_knob_reaches_the_banner_of_the_screen() {
         let bridge = crate::ui::Bridge::new(|| {});
         let ring = crate::ui::RingKnob {
             of: watch::channel(KnobOf::Music).1,
-            alarm: mpsc::channel(1).0,
+            alarm: Arc::default(),
         };
         let turns = j.turns.clone();
         let mut knob = crate::ui::knob_to(turns, Arc::default(), Arc::default(), bridge, ring);

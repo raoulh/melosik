@@ -34,6 +34,7 @@ pub mod server;
 pub mod settings;
 pub mod standby;
 pub mod thumbs;
+pub mod turns;
 pub mod ui;
 pub mod watchdog;
 pub mod waveforms;

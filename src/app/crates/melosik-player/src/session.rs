@@ -186,13 +186,16 @@ impl Session {
         u32::try_from(ms % (1 << 32)).unwrap_or(0)
     }
 
-    /// When a timed unpause wants its first frame heard; `None` is at once. Jiffies wrap, so
+    /// When a timed unpause wants its first frame heard, `now` when it is late. Jiffies wrap, so
     /// the target is compared as a signed distance: one behind is late, never 49 days ahead.
-    fn start_time(&self, target: u32, now: Instant) -> Option<Instant> {
+    fn start_time(&self, target: u32, now: Instant) -> Instant {
         let ahead = target.wrapping_sub(self.jiffies(now)).cast_signed();
         tracing::info!(ahead_ms = ahead, "timed unpause");
-        (ahead > 0 && ahead <= START_AHEAD_MS)
-            .then(|| now + Duration::from_millis(u64::from(ahead.unsigned_abs())))
+        if ahead > 0 && ahead <= START_AHEAD_MS {
+            now + Duration::from_millis(u64::from(ahead.unsigned_abs()))
+        } else {
+            now
+        }
     }
 
     fn stat(&self, event: &[u8; 4], now: Instant, server_timestamp: u32) -> Action {
@@ -329,9 +332,7 @@ impl Session {
                 self.stat(b"STMp", now, 0),
             ],
             StrmCommand::Unpause => {
-                let at = (s.replay_gain != 0)
-                    .then(|| self.start_time(s.replay_gain, now))
-                    .flatten();
+                let at = (s.replay_gain != 0).then(|| self.start_time(s.replay_gain, now));
                 vec![
                     Action::Player(PlayerCommand::Unpause { at }),
                     self.stat(b"STMr", now, 0),

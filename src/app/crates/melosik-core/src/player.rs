@@ -91,7 +91,7 @@ pub enum PlayerCommand {
     Pause,
     /// Silence for this long, then play on: a member of a sync group that runs ahead waits.
     PauseFor(Duration),
-    /// `at` is when the first frame must be heard.
+    /// `at` is when the first frame must be heard; only a player of a group is given one.
     Unpause {
         at: Option<Instant>,
     },

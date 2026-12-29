@@ -506,10 +506,15 @@ impl<O: AudioOutput> Engine<O> {
         match cmd {
             PlayerCommand::Pause if self.state == Out::Playing => self.state = Out::Paused,
             PlayerCommand::Unpause { at } => {
+                // LMS also unpauses a whole group with no time while it plays, once a short
+                // track is streamed in full: nothing starts then, and the group is still there.
+                let goes_on = at.is_none() && self.timed && self.state != Out::Paused;
+                if !goes_on {
+                    self.timed = at.is_some();
+                    self.heard_until = None;
+                }
                 self.state = Out::Playing;
                 self.start_at = at;
-                self.timed = at.is_some();
-                self.heard_until = None;
                 self.reopen_at = None;
             }
             PlayerCommand::PauseFor(d) => {

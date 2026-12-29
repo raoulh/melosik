@@ -300,6 +300,42 @@ fn a_group_runs_through_its_track_without_the_device() {
     assert!(r.out.samples().is_empty());
 }
 
+/// LMS unpauses every player of a group, with no time, once a short track is streamed in full
+/// while it is heard.
+#[test]
+fn an_untimed_unpause_during_the_track_does_not_stop_a_group_without_its_device() {
+    let (mut r, clock, _) = grouped(usize::MAX, 22_050);
+    let mut ev = run(&mut r, &clock, MS(20), 10);
+    r.stream(start(raw_le(), true), &ramp(1, 22_050), false);
+    ev.extend(run(&mut r, &clock, MS(20), 2));
+    let before = elapsed(&r);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    ev.extend(run(&mut r, &clock, MS(20), 5));
+    assert!(
+        (80..=120).contains(&(elapsed(&r) - before)),
+        "the pace of the clock is lost: {before} then {}",
+        elapsed(&r)
+    );
+    ev.extend(run(&mut r, &clock, MS(20), 50));
+    assert_eq!(count(&ev, |e| *e == PlayerEvent::TrackStarted), 2, "{ev:?}");
+    assert!(ev.contains(&PlayerEvent::PlaybackEnded), "{ev:?}");
+    assert!(r.out.samples().is_empty());
+}
+
+/// Out of its group since: nobody waits for this player.
+#[test]
+fn a_track_unpaused_with_no_time_after_a_pause_waits_for_the_device() {
+    let (mut r, clock, _) = grouped(usize::MAX, 44_100);
+    run(&mut r, &clock, MS(20), 20);
+    r.cmd(PlayerCommand::Pause);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    run(&mut r, &clock, MS(20), 1);
+    let before = elapsed(&r);
+    let ev = run(&mut r, &clock, MS(20), 100);
+    assert_eq!(elapsed(&r), before);
+    assert!(!ev.contains(&PlayerEvent::PlaybackEnded), "{ev:?}");
+}
+
 #[test]
 fn an_alarm_sound_waits_for_the_device_and_is_heard_when_it_is_back() {
     let (mut r, clock) = held(4);

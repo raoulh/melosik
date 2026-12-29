@@ -474,6 +474,9 @@ LMS is not told that the output of the player is missing: SlimProto has no messa
 - Not in a sync group, where a pause stops every room. `status` has `sync_master` only for a
   player in a group, and is asked at that moment. The player then reads the track in silence and
   sends its `STMs` at the usual time: LMS takes it from one member for the whole group.
+- The player knows a group by the start time of its unpause, late or not. An unpause without a time
+  while it plays changes nothing to that: LMS sends one to every member when a short track is streamed
+  in full before its start is reported (`_AutoStart`). After a pause, it means a player on its own.
 
 The rules and their limits: [audio.md](audio.md#a-sound-output-that-goes-away).
 

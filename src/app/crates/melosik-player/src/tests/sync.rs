@@ -274,7 +274,24 @@ pub(super) fn unpause_at(jiffies: u64, target: u32) -> (Option<Instant>, Instant
     let Action::Player(PlayerCommand::Unpause { at }) = a[0] else {
         panic!("{a:?}")
     };
-    (at, now)
+    // A time that is past is no wait.
+    (at.filter(|&t| t > now), now)
+}
+
+#[test]
+fn a_late_timed_unpause_is_still_told_from_an_untimed_one() {
+    let (mut s, now) = session_at(5_000);
+    for (target, want) in [(4_999, Some(now)), (15_001, Some(now)), (0, None)] {
+        let a = s.on_server(
+            ServerMessage::Strm(Strm::command(StrmCommand::Unpause, target)),
+            now,
+        );
+        assert_eq!(
+            a[0],
+            Action::Player(PlayerCommand::Unpause { at: want }),
+            "{target}"
+        );
+    }
 }
 
 #[test]

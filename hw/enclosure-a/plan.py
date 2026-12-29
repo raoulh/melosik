@@ -23,10 +23,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "cad")]
 import form
 import params as P
-from dims import (ADAPTER, AMP, AMP_HEADER, BLOCK, BRIDGE, BRIDGE_SOCKET, CARD, CHAMBER,
-                  CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, EVA_W, FACE, FOOT, FORM, FRONT, GASKET, JACK, LF,
+from dims import (ADAPTER, AMP, AMP_HEADER, BLOCK, BRIDGE, BRIDGE_SOCKET, CHAMBER, CHARGER,
+                  CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, FACE, FOOT, FORM, FRONT, GASKET, JACK, LF,
                   LF_RJ45, LF_USB_A, LIGHT_BOARD, PR, RING, RP2040, SCREEN, SHELF1, SHELF2, SIN, SPK, SWITCH,
-                  UPS, USB_C, VENTS, derived, ring_section)
+                  UPS, UPS_PLATE, USB_C, VENTS, derived, ring_section)
 
 PAGE = HERE.parents[1] / "docs" / "concept" / "index.html"
 
@@ -43,7 +43,7 @@ def placed(part):
 UPS, AMP, AMP_HEADER, BRIDGE, BRIDGE_SOCKET, RP2040, USB_C, LF, SHELF1, SHELF2, JACK, SWITCH, VENTS = map(
     placed, (UPS, AMP, AMP_HEADER, BRIDGE, BRIDGE_SOCKET, RP2040, USB_C, LF, SHELF1, SHELF2, JACK, SWITCH, VENTS))
 LEVEL = {k: v + BLOCK[1] for k, v in derived().items() if k in (
-    "ups_top", "amp_pcb", "amp_top", "lf_pcb", "lf_face", "lf_top", "lf_bottom")}
+    "ups_top", "cell_plate", "amp_pcb", "amp_top", "lf_pcb", "lf_face", "lf_top", "lf_bottom")}
 LEVEL["bridge_top"] = BRIDGE["z0"] + BRIDGE["pcb"] + BRIDGE["top"]
 CONTROL = form.heights(P)
 
@@ -80,17 +80,20 @@ def clearances(d):
     plate = PLATE[0]
     wall, niche = P.DRAWER_RIGHT, P.NICHE
     socket = P.CAP_PEG["d"] / 2 + P.CAP_PEG["play"] + P.CAP_PEG["rim"]
-    jack, clamp = max(JACK["body"], JACK["flange"]) / 2, P.JACK_CLAMP["od"] / 2
+    grip = CHARGER["grip"] / 2
+    plate_low, plate_top = P.CELL_PLATE["low"] + BLOCK[1], LEVEL["cell_plate"] + UPS_PLATE["t"]
     switch = max(SWITCH["body"], SWITCH["flange"]) / 2
     corner = math.dist((JACK["x"], JACK["z"]), (niche["x1"] - niche["r"], niche["z0"] + niche["r"]))
     return {
-        "Clamp of the screen / UPS module": UPS["y0"] - form.face_y(LEVEL["ups_top"], P.CLAMP["t"] - 1),
+        "Clamp of the screen / UPS module": UPS["y0"] - form.face_y(plate_top, P.CLAMP["t"] - 1),
         "UPS module, cells included / amp shelf": SHELF1["z0"] - LEVEL["ups_top"],
-        "Cards over the cells / header of the AMP Pro": LEVEL["amp_pcb"] - AMP_HEADER["down"] - SHELF1["z0"],
-        "Cards over the cells / nut under the front of the amp": P.CELL_PAD["x0"] - P.AMP_PRO_HOLES["front"][0] - P.AMP_NUT["w"] / 2,
+        "Plate over the cells / amp shelf": SHELF1["z0"] - plate_top,
+        "Screws of the plate over the cells / amp shelf": SHELF1["z0"] - plate_top - UPS_PLATE["head_k"],
+        "Slit of the UPS module / slit of the plate over the cells":
+            plate_low - P.CELL_PLATE["play"] - UPS["z0"] - UPS["pcb"] - P.UPS_SLOT["play"],
         "Tall parts of the UPS module / drawer plate": plate - UPS["y0"] - UPS["cells"][1],
         "Rear edge of the UPS module / wall of the niche": niche["z0"] - niche["t"] - UPS["z0"] - UPS["pcb"],
-        "Header of the AMP Pro, downwards / UPS module": LEVEL["amp_pcb"] - AMP_HEADER["down"] - LEVEL["ups_top"],
+        "Header of the AMP Pro, downwards / plate over the cells": LEVEL["amp_pcb"] - AMP_HEADER["down"] - plate_top,
         "Tallest part of the AMP Pro / Luckfox shelf": SHELF2["z0"] - LEVEL["amp_top"],
         "AMP Pro / drawer plate": plate - AMP["y1"],
         "Tall parts of the AMP Pro / bridge board, sideways": BRIDGE["x0"] - AMP["tall_x1"],
@@ -100,9 +103,8 @@ def clearances(d):
         "Luckfox / drawer plate": plate - LF["y1"],
         "Top of the Luckfox / encoder pins": pins - LEVEL["lf_top"],
         "Top of the Luckfox / screws of the snooze board": CONTROL["board"] - 1.6 - P.M3_CAP["h"] - LEVEL["lf_top"],
-        "Clamp of the jack / UPS module": JACK["x"] - clamp - UPS["x1"],
-        "Clamp of the jack / wall of the drawer": wall["x0"] - JACK["x"] - clamp,
-        "Jack / edge of the niche": min(niche["x1"] - JACK["x"], niche["r"] - corner) - jack,
+        "Key of the jack / UPS module": P.JACK_KEY["x0"] - UPS["x1"],
+        "Plug of the charger / edge of the niche": min(niche["x1"] - JACK["x"], niche["r"] - corner) - grip,
         "Switch / wall of the drawer": SWITCH["x"] - switch - wall["x1"],
         "Switch / sockets of the cap pegs": min(abs(SWITCH["z"] - z) for _, z in P.CAP_PEGS["drawer"]) - switch - socket,
         "Knob / standby cap": P.STANDBY["x"] - P.KNOB["x"] - ENC["knob"] / 2 - CAP_R,
@@ -435,14 +437,16 @@ def electronics_section(v):
     for s in (SHELF1, SHELF2):
         o.append(box(v, s["y0"], s["z0"], PLATE[0], s["z1"], "shelf"))
     tray = P.UPS_TRAY["z0"] + BLOCK[1]
-    o.append(box(v, UPS["y0"], tray, PLATE[0], tray + 3, "shelf"))
+    o.append(box(v, UPS["y0"] - P.UPS_TRAY["lead"], tray, PLATE[0], tray + 3, "shelf"))
     o.append(box(v, PLATE[0], UPS["z0"], PLATE[1], UPS["z0"] + UPS["pcb"] + P.UPS_SLOT["play"], "void"))
     o.append(box(v, UPS["y0"], UPS["z0"], UPS["y1"], UPS["z0"] + UPS["pcb"], "pcb"))
     o.append(box(v, UPS["y0"] + UPS["cells"][0], UPS["z0"] + UPS["pcb"], UPS["y0"] + UPS["cells"][1], LEVEL["ups_top"], "shelf", 2))
-    cards, front = SHELF1["z0"] - P.CELL_PLATE, P.CELL_PAD["y0"] + BLOCK[0]
-    o.append(box(v, front, cards, front + CARD["l"], SHELF1["z0"], "part"))
-    for y in P.CELL_PAD["bars"]:
-        o.append(box(v, y + BLOCK[0], LEVEL["ups_top"], y + BLOCK[0] + EVA_W, cards, "spacer"))
+    low, t, face = LEVEL["cell_plate"], UPS_PLATE["t"], UPS["z0"] + UPS["pcb"]
+    y = (UPS["y0"] + UPS["y1"] - P.UPS_HOLES[1]) / 2
+    o.append(box(v, PLATE[0], P.CELL_SLOT[0] + BLOCK[1], PLATE[1], P.CELL_SLOT[1] + BLOCK[1], "void"))
+    o.append(box(v, y - UPS_PLATE["across"] / 2, face, y + UPS_PLATE["across"] / 2, face + UPS_PLATE["post"], "spacer"))
+    o.append(box(v, UPS["y0"], low, UPS["y1"], low + t, "part"))
+    o.append(box(v, y - P.M3_HEAD / 2, low + t, y + P.M3_HEAD / 2, low + t + UPS_PLATE["head_k"], "spacer"))
     o.append(box(v, AMP["y0"], LEVEL["amp_pcb"], AMP["y1"], LEVEL["amp_pcb"] + AMP["pcb"], "pcb"))
     o.append(box(v, AMP["y0"] + 3, LEVEL["amp_pcb"] + AMP["pcb"], AMP["y1"] - 3, LEVEL["amp_top"], "pcb"))
     for y in (AMP["y0"] + P.AMP_HOLE["inset"], AMP["y1"] - P.AMP_HOLE["inset"]):
@@ -525,7 +529,7 @@ def speaker_section(v):
 def plate_sections(d, c):
     a = side(150, 62)
     b = side(706, 62)
-    o = ['<svg viewBox="0 0 1130 446" role="img" aria-label="Enclosure A, two sections seen from the side, front on the left. Through the electronics: the screen in the tilted front and its clamp, the drawer with the UPS module, the pad that holds its cells down, the amp and the Luckfox on two shelves, the snooze pad and the knob in the top, the rear cap with the niche of the connectors, and the air that comes in under the plinth and goes out at the rear. Through the speaker: the closed chamber with the speaker in front, the passive radiator on its back plate, and the holes of the rear cap.">']
+    o = ['<svg viewBox="0 0 1130 446" role="img" aria-label="Enclosure A, two sections seen from the side, front on the left. Through the electronics: the screen in the tilted front and its clamp, the drawer with the UPS module, the plate that holds its cells down, the amp and the Luckfox on two shelves, the snooze pad and the knob in the top, the rear cap with the niche of the connectors, and the air that comes in under the plinth and goes out at the rear. Through the speaker: the closed chamber with the speaker in front, the passive radiator on its back plate, and the holes of the rear cap.">']
     o.append(text(a.p(67, 0)[0], 20, f"THROUGH THE ELECTRONICS (x = {f(P.PAD['x'])})", "view", "middle"))
     o.append(text(b.p(67, 0)[0], 20, f"THROUGH THE SPEAKER (x = {f(SPK['x'])})", "view", "middle"))
     o += electronics_section(a)
@@ -782,7 +786,7 @@ TOP_CAPTION = (
     "stands in the free strip beside it. On the right, dashed parts are behind the rear cap: the radiator, the "
     "chamber back, the drawer plate, the USB-A port that it closes off, the battery switch and the four pegs, "
     "whose magnets hold the cap. The niche leaves the connectors and the air vents open, and its edge gives the "
-    "fingers a hold to pull the cap. The lengths of the jack and of the switch are to be measured on the parts."
+    "fingers a hold to pull the cap. The lengths of the switch are to be measured on the part."
 )
 
 

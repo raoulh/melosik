@@ -1,9 +1,10 @@
 """Space taken by the bought parts, at full travel, from the dimensions of dims.py.
 
-The jack and the panel switch have no published size: theirs are assumed. The places of the parts on
-the light sensor board come from photos.
+The panel switch has no published size: its own is assumed. The places of the parts on the light
+sensor board come from photos.
 """
 
+import math
 from functools import partial
 
 from build123d import Axis, Circle, FilletPolyline, Part, Plane, Pos, Rectangle, Rot, fillet, import_step, sweep
@@ -13,8 +14,9 @@ import front
 import snooze
 from fixings import FLOOR, light_seat
 from params import *
-from shapes import (around_speaker, box, cyl_x, cyl_y, cyl_z, face_box, face_cyl, in_block, panel, panel_box,
-                    panel_cyl)
+from rear import jack_flange, ups_front_holes
+from shapes import (FAR, around_speaker, box, cyl_x, cyl_y, cyl_z, face_box, face_cyl, in_block, panel, panel_box,
+                    panel_cyl, prism_z)
 
 BEHIND = d.FRONT + d.SCREEN["thick"]  # back of the screen module
 # Thickness reserved for the module before the part was measured. A flex that folds that far back
@@ -107,29 +109,35 @@ def ups_under():
 
 
 def ups():
-    """Board, cells and connectors, with the nuts of its two front screws."""
-    u, (dx, dy), n = d.UPS, UPS_HOLES, UPS_SCREW
-    x0, x1, y0, face, half = u["x0"], u["x1"], u["y0"], u["z0"] + u["pcb"], n["nut"] / 2
+    """Board, cells and connectors. What holds the plate over its cells is apart."""
+    u = d.UPS
+    x0, x1, y0, face = u["x0"], u["x1"], u["y0"], u["z0"] + u["pcb"]
     s = box(x0, x1, y0, u["y1"], u["z0"], face) + ups_under()
     s += box(x0, x1, y0 + u["cells"][0], y0 + u["cells"][1], face, d.derived()["ups_top"])
     for left, right, front, back, high in UPS_ABOVE:
         s += box(x0 + left, x0 + right, y0 + front, y0 + back, face, face + high)
-    y, tip = (y0 + u["y1"] - dy) / 2, max(face + n["nut_h"], UPS_TRAY["z0"] + n["length"])
-    for x in ((x0 + x1 - dx) / 2, (x0 + x1 + dx) / 2):
-        s += box(x - half, x + half, y - half, y + half, face, tip)
     return in_block(s)
 
 
+def ups_posts():
+    """The two front standoffs of the plate, on the board. Their screws from below go through the tray."""
+    z, r = d.UPS["z0"] + d.UPS["pcb"], d.UPS_PLATE["across"] / math.sqrt(3)
+    corners = [(r * math.sin(i * math.pi / 3), r * math.cos(i * math.pi / 3)) for i in range(6)]
+    return in_block(Part() + [prism_z([(x + a, y + b) for a, b in corners], z, z + d.UPS_PLATE["post"])
+                              for x, y in ups_front_holes()])
+
+
 def cell_plate():
-    """Cards against the lower tray, over the cells."""
-    p, c, top = CELL_PAD, d.CARD, d.SHELF1["z0"]
-    return in_block(box(p["x0"], p["x0"] + c["w"], p["y0"], p["y0"] + c["l"], top - CELL_PLATE, top))
+    """Acrylic plate, against the cells on its standoffs, its rear edge in the plate of the drawer."""
+    u, z = d.UPS, d.derived()["cell_plate"]
+    return in_block(box(u["x0"], u["x1"], u["y0"], u["y1"], z, z + d.UPS_PLATE["t"]))
 
 
-def cell_foam():
-    """Bars between the cards and the cells, crushed."""
-    p, low, high = CELL_PAD, d.derived()["ups_top"], d.SHELF1["z0"] - CELL_PLATE
-    return in_block(Part() + [box(p["x0"], p["x0"] + d.CARD["w"], y, y + d.EVA_W, low, high) for y in p["bars"]])
+def plate_screws():
+    """Heads of the nylon screws, wholly above the plate, whose holes are not countersunk. Their diameter
+    is to be measured, that of a steel M3 is taken."""
+    z = d.derived()["cell_plate"] + d.UPS_PLATE["t"]
+    return in_block(Part() + [cyl_z(x, y, M3_HEAD, z, z + d.UPS_PLATE["head_k"]) for x, y in ups_front_holes()])
 
 
 def fuse_axis():
@@ -164,21 +172,22 @@ def amp_fuse():
 def amp_wire_paths():
     """BAT to the holder, holder to the terminal of the amp, terminal to BAT.
 
-    All go along the front edge of the UPS module, then between the left wall and the amp, below its
-    board. They stop beside the terminal: unscrewed, they stay there while the amp slides out.
+    All cross the UPS module behind the standoffs of its plate: two under this plate, the third over it,
+    which leaves it free to slide out. They go up between the left wall and the amp, below its board, and
+    stop beside the terminal: unscrewed, they stay there while the amp slides out.
     """
     w, u, f, z = AMP_WIRES, d.UPS, AMP_FUSE, fuse_axis()
-    top, y, ahead = u["z0"] + u["pcb"] + u["plug"], u["y0"] + sum(UPS_ABOVE[0][2:4]) / 2, u["y0"] + 1.5
+    top, y, back = u["z0"] + u["pcb"] + u["plug"], u["y0"] + sum(UPS_ABOVE[0][2:4]) / 2, w["behind"]
     rear, turn, high = f["y0"] + d.FUSE_HOLDER["length"], 6.0, d.derived()["amp_pcb"] + 5
-    plus, minus = w["bat"] + 1.25, w["bat"] - 1.25
+    plus, minus, aside, under, over = w["bat"] + 1.25, w["bat"] - 1.25, 6.0, w["under"], w["over"]
     return {
-        "BAT to fuse": ((plus, y, top), (plus, y, 23), (f["x"], y, 23), (f["x"], f["y0"] - 7.2, 23),
-                        (f["x"], f["y0"] - 7.2, z), (f["x"], f["y0"], z)),
-        "fuse to amp": ((f["x"], rear, z), (f["x"], rear + turn, z), (f["x"], rear + turn, 28),
-                        (f["x"], ahead, 28), (w["plus"], ahead, 28),
-                        (w["plus"], ahead, 46), (w["plus"], w["end"], 46), (w["plus"], w["end"], high)),
-        "amp to BAT": ((minus, y, top), (minus, y, 23), (w["minus"], y, 23), (w["minus"], y, 42),
-                       (w["minus"], w["end"] - 5, 42), (w["minus"], w["end"] - 5, high)),
+        "BAT to fuse": ((plus, y, top), (plus, y, under), (plus + aside, back, under), (f["x"], back, under),
+                        (f["x"], f["y0"] - 7.2, under), (f["x"], f["y0"] - 7.2, z), (f["x"], f["y0"], z)),
+        "fuse to amp": ((f["x"], rear, z), (f["x"], rear + turn, z), (f["x"], rear + turn, over),
+                        (f["x"], back, over), (w["plus"], back, over),
+                        (w["plus"], back, 46), (w["plus"], w["end"], 46), (w["plus"], w["end"], high)),
+        "amp to BAT": ((minus, y, top), (minus, y, under), (minus - aside, back, under), (w["minus"], back, under),
+                       (w["minus"], back, 42), (w["minus"], w["end"] - 5, 42), (w["minus"], w["end"] - 5, high)),
     }
 
 
@@ -392,18 +401,21 @@ def on_plate(part):
 
 
 def jack():
-    p, y = d.JACK, d.D - d.E
-    x, z = p["x"], p["z"]
-    return in_block(cyl_y(x, z, p["body"], y - p["back"], y) + cyl_y(x, z, p["d"], y, d.D)
-                    + cyl_y(x, z, p["flange"], d.D, d.D + p["front"]))
+    """Flange against the lip of the plate, its metal ring through it; thread, smooth part, then the tabs
+    with the first bend of the wires."""
+    j, back = d.JACK, jack_flange()
+    x, z, front, end = j["x"], j["z"], back + j["flange_t"], back - j["thread"]
+    s = cyl_y(x, z, j["flange"], back, front) + cyl_y(x, z, j["ring_d"], front, front + j["ring"])
+    smooth, length = j["smooth"]
+    flat = cyl_y(x, z, j["d"], end, back) + cyl_y(x, z, smooth, end - length, end)
+    s += flat - box(x - FAR, x + FAR, end - length - 1, back, z + j["flat"] - j["d"] / 2, z + FAR)
+    return in_block(s + cyl_y(x, z, smooth, back - j["back"], end - length))
 
 
-def jack_screw():
-    """Screw of the clamp of the jack, with its nut, tightened."""
-    c, n, x = JACK_CLAMP, UPS_SCREW, d.JACK["x"]
-    y, z, half, nut = d.D - d.E - c["l"] / 2, c["screw_z"], n["nut"] / 2, x + c["nut_x"]
-    return in_block(cyl_x(y, z, n["d"], x - c["left"], x - c["left"] + c["length"])
-                    + box(nut, nut + n["nut_h"], y - half, y + half, z - half, z + half))
+def charger_plug():
+    """Grip of the plug of the charger, home against the metal ring of the jack."""
+    j, c, y = d.JACK, d.CHARGER, jack_flange() + d.JACK["flange_t"] + d.JACK["ring"]
+    return in_block(cyl_y(j["x"], j["z"], c["grip"], y, y + c["grip_l"]))
 
 
 def switch():
@@ -580,7 +592,8 @@ ENVELOPES = {
     "screen-ribbon": screen_ribbon,
     "ups": ups,
     "cell-plate": cell_plate,
-    "cell-foam": cell_foam,
+    "ups-posts": ups_posts,
+    "plate-screws": plate_screws,
     "amp": amp,
     "amp-screw-rear": lambda: amp_screw("rear"),
     "amp-screw-front": lambda: amp_screw("front"),
@@ -597,7 +610,7 @@ ENVELOPES = {
     "luckfox-plug": luckfox_plug,
     **{f"luckfox-screw-{name}": partial(luckfox_screw, at) for name, at in LF_HOLES.items()},
     "jack": jack,
-    "jack-screw": jack_screw,
+    "charger-plug": charger_plug,
     "switch": switch,
     "light-board": light_board,
     "light-wires": light_wires,

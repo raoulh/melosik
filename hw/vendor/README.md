@@ -74,10 +74,7 @@ The dimensions taken from them are copied, with their source, into
 | Harwin M20-9990646, 1×6 male header (seen in a search result of 2026-12-27, page not opened) | https://www.digikey.co.uk/en/products/detail/harwin-inc/M20-9990646/3728234 |
 | TE 926475-6, 1×6 female housing (read 2026-12-27) | https://www.te.com/en/product-926475-6.html |
 | USB Type-C specification R2.5, plug dimensions (read 2026-12-23) | https://www.usb.org/sites/default/files/USB%20Type-C%202.5%20Release%20202603.zip |
-| Zotefoams Evazote EV30, crush and heat of an EVA foam, reference for the strip 13006 (read 2026-12-28) | https://www.zotefoams.com/wp-content/uploads/2025/03/PIS-A034-Evazote-EV30.pdf |
-| SIMONA PVC-CAW rigid sheet, softening, reference for a plastic card (copy, read 2026-12-28) | https://plasticker.de/docs/recybase/31599_1779970329.pdf |
-| ID-1 card size, ISO/IEC 7810 (Wikipedia, read 2026-12-28; standard not opened) | https://en.wikipedia.org/wiki/ISO/IEC_7810 |
-| PLA Matte data sheet, density and heat deflection (read 2026-12-24) | https://www.additive-x.com/shop/mpattachments/file/viewonline/id/513/product_id/2261 |
+| PLA Matte data sheet, density, heat deflection (read 2026-12-24) and strength (read 2026-12-29) | https://www.additive-x.com/shop/mpattachments/file/viewonline/id/513/product_id/2261 |
 
 A dead URL is replaced here, with the date of the new reading; a dimension that changes is
 carried over into docs/hardware and `hw/enclosure-a/dims.py`.

@@ -38,7 +38,7 @@ def cut_snooze(name, shape):
 
 SCREEN = ("screen", "screen-tail", "screen-adapter", "clamp-foam", "clamp-heads")
 SPEAKER = ("speaker", "speaker-heads", "magnets", "radiator")
-BOARDS = ("ups", "cell-plate", "cell-foam", "amp", "amp-fuse", "amp-wires", "bridge", "button-plug", "button-wires",
+BOARDS = ("ups", "ups-posts", "cell-plate", "plate-screws", "amp", "amp-fuse", "amp-wires", "bridge", "button-plug", "button-wires",
           "rp2040", "usb-plug", "usb-joints", "usb-cable", "luckfox", "luckfox-plug")
 CONTROLS = ("encoder", "knob", "snooze-circuit", "snooze-switches", "snooze-screws",
             "standby-circuit", "standby-switch", "standby-screws", "light-board", "light-wires")
@@ -49,7 +49,7 @@ APART = {
     "speaker-ring": (0, -230, 0), "face": (0, -130, 0), "speaker": (0, -65, 0),
     "screen": (0, -65, 0), "screen-clamp": (0, -65, -170), "chamber-back": (0, 90, 0),
     "radiator": (0, 160, 0), "drawer": (0, 190, 0),
-    "amp-spacer": (0, 190, 0), "jack-clamp": (0, 190, 0),
+    "amp-spacer": (0, 190, 0), "jack-key": (0, 190, 0),
     **{name: (0, 190, 0) for name in BOARDS}, "rear-cap": (0, 330, 0), "plinth": (0, 0, -80),
     "feet": (0, 0, -110),
     "knob": (0, 0, 130), "encoder": (0, 0, 105), "snooze-pad": (0, 0, 130),
@@ -74,10 +74,12 @@ VIEWS = {
     "back-open": ((*OPENED, *BOARDS, *CONTROLS, "radiator"), 150, 22, None),
     "under": ((*PARTS, *BOARDS, "feet"), 150, -35, None),
     "chamber-back": (("chamber-back",), 160, 25, None),
-    "drawer": (("drawer", "amp-spacer", "jack-clamp", *BOARDS), 150, 30, None),
-    "drawer-front": (("drawer", "amp-spacer", "jack-clamp", *BOARDS), 30, 30, None),
+    "drawer": (("drawer", "amp-spacer", "jack-key", *BOARDS), 150, 30, None),
+    "drawer-front": (("drawer", "amp-spacer", "jack-key", *BOARDS), 30, 30, None),
     "amp-supply": (("drawer", "ups", "amp", "amp-fuse", "amp-wires"), 35, 25, None),
-    "cell-pad": (("drawer", "ups", "cell-plate", "cell-foam"), 40, 12, None),
+    "cell-plate": (("drawer", "ups", "ups-posts", "cell-plate", "plate-screws"), 40, 12, None),
+    "jack-section": (("drawer", "jack-key", "jack", "charger-plug", "rear-cap"), 270, 0, cut_at(d.JACK["x"])),
+    "jack-inside": (("drawer", "jack-key", "jack"), 325, 25, None),
     "rear-cap": (("rear-cap",), 20, 20, None),
     "plinth": (("plinth",), 30, 35, None),
     "body-inside": (("body",), 160, 40, None),

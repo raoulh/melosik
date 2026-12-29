@@ -48,9 +48,9 @@ def check_luckfox_nuts(report):
 
 
 def ups_rails(drawer):
-    """Rails and seats, and what they become in the plate, round the slit."""
+    """Rails and seats, and what they become in the plate, round the slits."""
     u, floor = d.UPS, UPS_TRAY["z0"] + d.E
-    slit = box(u["x0"] - GAP, u["x1"] + GAP, REAR, d.D, floor, u["z0"] + u["pcb"] + UPS_SLOT["play"] + d.E)
+    slit = box(u["x0"] - GAP, u["x1"] + GAP, REAR, d.D, floor, CELL_SLOT[1] + d.E)
     return in_block(ups_tray() & box(-FAR, FAR, -FAR, REAR, floor, FAR)) + (drawer & in_block(slit))
 
 
@@ -62,8 +62,13 @@ def check_drawer(report, parts, bought):
         report.gap(f"drawer without its supports / {name}", body, bought[name])
     # The boards rest on their supports: only what is under them can show a support too wide.
     report.gap("drawer rails / parts under the UPS module", rails, in_block(ups_under()))
-    lip = rails & in_block(box(-FAR, FAR, -FAR, FAR, d.UPS["z0"] + 1, FAR))
+    middle = (d.UPS["z0"] + d.UPS["pcb"] + CELL_SLOT[0]) / 2
+    lip = rails & in_block(box(-FAR, FAR, -FAR, FAR, d.UPS["z0"] + 1, middle))
     report.gap("slit of the UPS module / its board", lip, bought["ups"], UPS_SLOT["play"])
+    slit = parts["drawer"] & in_block(box(d.UPS["x0"] - d.E, d.UPS["x1"] + GAP, REAR, d.D, middle, d.SHELF1["z0"]))
+    for name, z in (("low", CELL_PLATE["low"]), ("high", CELL_PLATE["high"])):
+        plate = Pos(0, 0, z - d.derived()["cell_plate"]) * bought["cell-plate"]
+        report.gap(f"slit of the plate of the cells / the plate, {name}", slit, plate, CELL_PLATE["play"])
     report.gap("standoffs / parts under the Luckfox", lf_standoffs(), luckfox_under())
     for name, support in (("rear seats", in_block(amp_seats())), ("loose spacer", parts["amp-spacer"])):
         report.gap(f"{name} of the amp / parts under its board", support, amp_under())

@@ -58,28 +58,35 @@ def drawer_plate():
     return s
 
 
+def ups_front_holes():
+    """Centres of the two front holes of the UPS module, under the standoffs of its plate."""
+    u, (dx, dy) = d.UPS, UPS_HOLES
+    return [((u["x0"] + u["x1"] + i * dx) / 2, (u["y0"] + u["y1"] - dy) / 2) for i in (-1, 1)]
+
+
 def ups_tray():
     """Two rails and two front seats under the UPS module, on a floor open between them for the air.
-    Its rear edge is held by the slit of the plate, its front one by two screws."""
+    Its rear edge is held by a slit of the plate, its front one by two screws."""
     u, t, r, (dx, dy) = d.UPS, UPS_TRAY, UPS_RAILS, UPS_HOLES
     x0, x1, y0, z0, under = u["x0"], u["x1"], u["y0"], t["z0"], u["z0"]
     top = z0 + d.E
-    s = box(t["x0"], DRAWER_RIGHT["x1"], y0, REAR, z0, top)
+    s = box(t["x0"], DRAWER_RIGHT["x1"], y0 - t["lead"], REAR, z0, top)
     s -= box(x0 + r["open"], x1 - r["open"], y0 + t["rim"], REAR - t["rim"], z0 - 1, top + 1)
     s += box(x0, x0 + r["left"], y0, REAR, top, under)
     s += box(x1 - r["right"], x1, y0 + r["right_y"], REAR, top, under)
-    ramp = [(y0, top), (y0, under), (y0 + r["pad_top"], under), (y0 + r["pad_top"] + under - top, top)]
-    for left in (x0, x1 - r["pad"]):
-        s += prism_x(ramp, left, left + r["pad"])
-    y, half, head = (y0 + u["y1"] - dy) / 2, hole(M25) / 2, M25_HEAD / 2
-    # The cone of the head, stretched along Y like the hole.
-    cone = [(-head, z0), (head, z0), (half, z0 + head - half), (half, under + 1),
-            (-half, under + 1), (-half, z0 + head - half)]
+    lead = y0 - t["lead"]
+    ramp = [(lead, top), (lead, under), (y0 + r["pad_top"], under), (y0 + r["pad_top"] + under - top, top)]
+    for left in (x0 - r["pad_out"], x1 - r["pad"]):
+        s += prism_x(ramp, left, left + r["pad"] + r["pad_out"])
+    y, half, head, seat = (y0 + u["y1"] - dy) / 2, hole(M3) / 2, M3_HEAD / 2, under - UPS_SCREW["seat"]
+    # The bore and the cone of the head, stretched along Y like the hole.
+    cone = [(-head, z0 - 1), (head, z0 - 1), (head, seat), (half, seat + head - half), (half, under + 1),
+            (-half, under + 1), (-half, seat + head - half), (-head, seat)]
     f = FUSE_SLOTS
     for i in (-1, 1):
         at = (x0 + x1 + i * dx) / 2
         for end in (y - r["slot"], y + r["slot"]):
-            s -= Pos(at, end, z0) * Rot(180, 0, 0) * countersink(hole(M25), M25_HEAD)
+            s -= Pos(at, end, seat) * Rot(180, 0, 0) * countersink(hole(M3), M3_HEAD)
         s -= prism_y([(at + x, z) for x, z in cone], y - r["slot"], y + r["slot"])
         inner, outer = sorted((AMP_FUSE["x"] + i * f["x0"], AMP_FUSE["x"] + i * f["x1"]))
         s -= box(inner, outer, f["y"] - f["w"] / 2, f["y"] + f["w"] / 2, z0 - 1, top + 1)
@@ -87,29 +94,51 @@ def ups_tray():
                    z0 - 1, z0 + f["groove"])
 
 
-def ups_slot():
-    """Way of the rear edge of the UPS module through the plate, that holds it down."""
+def ups_slots():
+    """Ways of the rear edges of the UPS module and of the plate over its cells, that hold them down."""
     u = d.UPS
-    return box(u["x0"] - GAP, u["x1"] + GAP, REAR - 1, d.D + 1, u["z0"], u["z0"] + u["pcb"] + UPS_SLOT["play"])
+    return sum((box(u["x0"] - GAP, u["x1"] + GAP, REAR - 1, d.D + 1, z0, z1)
+                for z0, z1 in ((u["z0"], u["z0"] + u["pcb"] + UPS_SLOT["play"]), CELL_SLOT)), start=Part())
 
 
-def jack_way(y0, y1, dia):
-    """Hole of the jack, with the corners its connector needs: the flange covers them."""
-    x, z, (w, h) = d.JACK["x"], d.JACK["z"], JACK_WAY
-    return cyl_y(x, z, dia, y0, y1) + box(x - w / 2, x + w / 2, y0, y1, z - h / 2, z + h / 2)
+def jack_flange():
+    """y of the back of the flange of the jack, its front against the lip."""
+    return d.D - JACK_SEAT["lip"] - d.JACK["flange_t"]
 
 
-def jack_clamp():
-    """Split ring on the thread of the jack, in place of its nut, closed by a screw across its ears."""
-    c, x, z = JACK_CLAMP, d.JACK["x"], d.JACK["z"]
-    y0, y = REAR - c["l"], REAR - c["l"] / 2
-    s = cyl_y(x, z, c["od"], y0, REAR) + box(x - c["left"], x + c["right"], y0, REAR, c["z0"], z)
-    s -= jack_way(y0 - 1, REAR + 1, c["bore"])
-    s -= box(x - c["slit"] / 2, x + c["slit"] / 2, y0 - 1, REAR + 1, c["z0"] - 1, z)
-    s -= Pos(x - c["left"], y, c["screw_z"]) * Rot(0, -90, 0) * countersink(hole(M25), M25_HEAD)
-    half = c["nut_w"] / 2
-    s -= box(x + c["nut_x"], x + c["right"] + 1, y0 - 1, REAR + 1, c["screw_z"] - half, c["screw_z"] + half)
-    return single(in_block(s), "jack-clamp")
+def key_section(back, front, play):
+    """Section of the key along X, or of its groove with the play."""
+    k, z = JACK_KEY, d.JACK["z"]
+    wide, narrow = k["wide"] + play, k["narrow"] + play
+    return [(back, z - wide), (back, z + wide), (front + wide - narrow, z + wide), (front, z + narrow),
+            (front, z - narrow), (front + wide - narrow, z - wide)]
+
+
+def jack_key():
+    """Fork behind the flange of the jack, one prong along the flat of its thread. The UPS module, once in,
+    leaves it no way out."""
+    k, j, x, z = JACK_KEY, d.JACK, d.JACK["x"], d.JACK["z"]
+    back = jack_flange() - JACK_SEAT["axial"]
+    front = back - k["t"]
+    s = prism_x(key_section(back, front, 0), k["x0"], k["x1"])
+    slot = cyl_y(x, z, 2 * k["bore"], front - 1, back + 1)
+    slot += box(x, k["x1"] + 1, front - 1, back + 1, z - k["bore"], z + k["bore"])
+    flat = j["flat"] - j["d"] / 2 + k["flat"]
+    s -= slot & box(x - FAR, x + FAR, front - 1, back + 1, z - FAR, z + flat)
+    n = k["nick"]
+    s -= box(k["x0"] + n, k["x0"] + 2 * n, front - 1, front + n, z - FAR, z + FAR)
+    return single(in_block(s), "jack-key")
+
+
+def jack_housing():
+    """Groove of the key, in front of the plate. Its lips narrow at 45 degrees, for the print."""
+    k, play = JACK_KEY, JACK_KEY["play"]
+    back = jack_flange()
+    front = back - JACK_SEAT["axial"] - k["t"] - play
+    s = box(k["x0"], DRAWER_RIGHT["x0"], front - k["lip"], REAR, k["z0"], d.SHELF1["z0"])
+    s -= prism_x(key_section(back, front, play), k["x0"] - 1, k["x1"] + play)
+    z, half = d.JACK["z"], k["narrow"] + play
+    return s - box(k["x0"] - 1, k["x1"] + play, front - k["lip"] - 1, front + 1, z - half, z + half)
 
 
 def lf_standoffs():
@@ -178,7 +207,7 @@ def trays():
     s += prism_x([(low["y0"], z0), (low["y0"], right["front_z"]),
                   (high["y0"], right["front_z"] + step), (high["y0"], right["z1"]),
                   (REAR, right["z1"]), (REAR, z0)], right["x0"], right["x1"])
-    s += ups_tray() + lf_standoffs()
+    s += ups_tray() + jack_housing() + lf_standoffs()
     c = SWITCH_CABLE
     s -= box(right["x0"] - 1, right["x1"] + 1, c["y0"], c["y1"], c["z0"], c["z1"])
 
@@ -216,9 +245,11 @@ def plate_openings():
     s = Part()
     for port, y1 in ((RJ45_HOLE, d.D + 1), (USB_A_POCKET, REAR + USB_A_POCKET["depth"])):
         s += box(x + port["x0"], x + port["x1"], REAR, y1, z0, face + port["z1"])
-    s += jack_way(REAR - 1, d.D + 1, hole(d.JACK["d"]))
+    jack, seat = d.JACK, JACK_SEAT
+    s += cyl_y(jack["x"], jack["z"], hole(seat["hole"]), REAR, d.D + 1)
+    s += cyl_y(jack["x"], jack["z"], hole(jack["flange"] + seat["pocket"]), jack_flange() - 1, d.D - seat["lip"])
     s += cyl_y(d.SWITCH["x"], d.SWITCH["z"], hole(d.SWITCH["d"]), REAR - 1, d.D + 1)
-    return s + vent_slots(REAR - 1, d.D + 1) + ups_slot()
+    return s + vent_slots(REAR - 1, d.D + 1) + ups_slots()
 
 
 def drawer():
@@ -255,6 +286,10 @@ def rear_cap():
     room = rounded_y(n["x0"], n["x1"], 0, FAR, n["z0"], n["z1"], n["r"])
     around = rounded_y(n["x0"] - t, n["x1"] + t, PLATE + GAP, CAP_FLOOR + 1, n["z0"] - t, n["z1"] + t, n["r"] + t)
     s = s + around - room
+    # The plate over the cells stands out of the drawer at the foot of the left wall.
+    edge = d.UPS["y1"] + GAP
+    s -= in_block(box(d.UPS["x0"] - FAR, n["x0"] + GAP, d.D, edge, CELL_PLATE["low"] - GAP,
+                      CELL_PLATE["high"] + d.UPS_PLATE["t"] + GAP)) & around
     p = CAP_PEG
     for seat, places in ((d.CHAMBER["y1"], CAP_PEGS["body"]), (SOCKET, CAP_PEGS["drawer"])):
         for x, z in places:

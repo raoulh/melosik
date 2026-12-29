@@ -147,34 +147,31 @@ DRAWER_SCREWS = ((118.0, 5.0), (118.0, 104.0), (213.0, 20.0), (213.0, 102.0))  #
 # Holes Ø2.9 of the UPS module: 52 mm between centres across, 102 mm between their outer edges along the
 # board, measured on the part, 2026-12-27. Taken as centred on the board: to be measured.
 UPS_HOLES = (52.0, 99.1)
-# Two M2.5 screws from below hold its front. Behind, the rear plate goes too far down for a driver: the
-# board goes through a slit of the plate, 0.4 mm higher than itself. left, right: width of the rails, from
-# the edges of the board, between its parts; the right one starts behind the pins of the 2 x 4 connector.
-# pad: width and depth of the front seats, their rear face at 45 degrees for the print. slot: half length
-# of the holes, for 98 to 100 mm between those of the module. open: opening of the floor from the edges.
-UPS_RAILS = dict(left=4.0, right=6.0, right_y=18.5, pad=8.0, pad_top=9.0, slot=0.6, open=12.0)
+# Two screws from below hold its front, in the nylon standoffs of its plate. Behind, the rear plate goes
+# too far down for a driver: the board and the plate of the cells go through one slit each. left, right:
+# width of the rails, from the edges of the board, between its parts; the right one starts behind the pins
+# of the 2 x 4 connector.
+# pad, pad_out, pad_top: front seats, from the edges of the board inwards, outwards, and their depth, their
+# rear face at 45 degrees for the print. slot: half length of the holes, for 98 to 100 mm between those of
+# the module. open: opening of the floor from the edges.
+UPS_RAILS = dict(left=4.0, right=6.0, right_y=18.5, pad=10.0, pad_out=1.0, pad_top=9.0, slot=0.6, open=12.0)
 UPS_SLOT = dict(play=0.4)
-UPS_TRAY = dict(z0=-1.0, x0=124.0, rim=12.0)  # floor under the rails
+# Floor under the rails. lead: how far it and the seats go in front of the board, round the screws: more
+# would touch the heads of the screen clamp.
+UPS_TRAY = dict(z0=-1.0, x0=124.0, rim=12.0, lead=0.6)
 # Parts under and above the board: x0, x1, y0, y1 from its front left corner, then the height above the
 # board. Read on photos of the part, 0.5 mm either way.
 UPS_UNDER = ((13.0, 48.0, 4.0, 9.0), (5.0, 53.0, 12.5, 98.5), (50.0, 58.1, 13.5, 17.5))
 UPS_ABOVE = ((10.0, 52.0, 3.0, 9.0, d.UPS["plug"]), (0.0, 60.0, 10.0, 22.0, d.UPS["plug"]),
              (50.0, 59.0, 13.0, 18.0, 17.0))
-UPS_SCREW = dict(d=2.5, length=12.0, nut=5.0, nut_h=2.0)
-# Pad that keeps the cells down: bars of EVA across the three of them, in layers, under a stack of
-# cards pushed against the lower tray. The lowest card carries the bars; the others slide in last and
-# crush them. The whole stack bridges the opening of the header of the amp, over the right cell.
-# bars: front edge of each, over the cells and clear of the ends of their holder.
-CELL_PAD = dict(x0=130.5, y0=34.5, cards=3, layers=2, bars=(55.0, 95.0))
-CELL_FOAM = CELL_PAD["layers"] * d.GASKET_FREE
-CELL_PLATE = CELL_PAD["cards"] * d.CARD["t"]
-CELL_CRUSH = 1 - (d.SHELF1["z0"] - CELL_PLATE - d.derived()["ups_top"]) / CELL_FOAM
-# Below, a bump lifts a cell; above, the force on the board of the module climbs fast.
-if not 0.15 < CELL_CRUSH < 0.4:
-    raise ValueError(f"foam over the cells crushed by {CELL_CRUSH:.0%}, out of 15 to 40 %")
-# The bars and their card alone go in without a crush.
-if CELL_FOAM + d.CARD["t"] >= d.SHELF1["z0"] - d.derived()["ups_top"]:
-    raise ValueError("the pad of the cells does not slide in under the tray")
+# Thickness left under the board by the bore of the head: thin, for the short nylon screws supplied with the
+# module, 2.8 mm over the thread. A steel M3 may be 2.98 mm: it may not go through the holes of the board.
+UPS_SCREW = dict(seat=2.0)
+# The plate rests on the standoffs or on the holder of the cells, whichever is higher: the second would be
+# by 0.4 mm. Its slit takes both. play: on each side.
+CELL_PLATE = dict(low=d.UPS["z0"] + d.UPS["pcb"] + d.UPS_PLATE["post"], high=d.derived()["cell_plate"],
+                  play=0.2)
+CELL_SLOT = (CELL_PLATE["low"] - CELL_PLATE["play"], CELL_PLATE["high"] + d.UPS_PLATE["t"] + CELL_PLATE["play"])
 # Fuse of the amp, in the bay on the right of the UPS module, along Y: x of its axis, y0 its front
 # end, tie_y its cable tie, on the rear tube: the front half pulls out through the open front of the bay.
 AMP_FUSE = dict(x=193.05, y0=26.0, tie_y=77.0)
@@ -184,7 +181,8 @@ AMP_FUSE = dict(x=193.05, y0=26.0, tie_y=77.0)
 FUSE_SLOTS = dict(y=67.3, x0=4.3, x1=6.4, w=3.2, groove=2.0)
 # Wires of the amp. bat: x of the BAT connector, read on photos of the module; plus, minus: x of each
 # along the left wall; end: rear end of the terminal of the amp, measured on the part, 2026-12-27.
-AMP_WIRES = dict(bat=150.5, plus=117.2, minus=119.8, end=94.0, bend=3.0, strip=10.0)
+AMP_WIRES = dict(bat=150.5, behind=29.4, under=22.0, over=33.2, plus=117.2, minus=119.8, end=94.0,
+                 bend=3.0, strip=10.0)
 # Four holes Ø2.75, 3.4 mm from the two edges of each corner, measured on the part, 2026-12-27.
 AMP_HOLE = dict(d=2.75, inset=3.4)
 # The front right hole is over the opening of the header: the board rests on the three others. rear, by
@@ -235,13 +233,17 @@ LF_LOW = dict(y=27.0, top=8.5)
 # Its section shows a slot open upwards: entry from the top, to be confirmed on the board.
 LF_FPC = dict(x=41.2, y=13.0, w=3.5, top=d.LF["fpc"])
 DRAWER_WALL_Z0 = 14.0
-# Largest section of the XHP-2 housing at the end of the cable of the jack, JST XH datasheet, with its
-# play: width and height of the way cut through the plate and the clamp. The housing itself is assumed.
-JACK_WAY = (6.1, 7.8)
-# Split clamp on the thread of the jack, against the front face of the plate. left, right: ends of its
-# two ears from the axis; nut_x: front of the groove of the nut, open to the right.
-JACK_CLAMP = dict(bore=8.0, od=13.2, l=6.0, slit=1.5, left=5.5, right=6.0, z0=6.5, screw_z=10.5, length=12.0,
-                  nut_w=5.2, nut_x=3.9)
+# The flange of the jack sits in a pocket of the plate, behind a lip that takes the pull of the plug on its
+# hole. The lip is thinner than the metal ring stands out, or the plug would not go home. pocket: play round
+# the flange; axial: along it.
+JACK_SEAT = dict(lip=1.0, hole=8.4, pocket=0.4, axial=0.2)
+# Key across the back of the flange, in a groove open to the UPS module: it takes the push, and one of its
+# prongs lies along the flat of the thread. x0, x1: its ends; t: along Y; wide, narrow: half heights behind
+# and in front, a 45 degree slope between them; bore: half slot on the round side; flat: play on the flat;
+# nick: for the tip of a driver, to pull it out. lip, z0: thickness of the lips of the housing at their
+# edge and its underside.
+JACK_KEY = dict(x0=186.0, x1=200.0, t=3.4, wide=8.0, narrow=6.0, bore=4.15, flat=0.15, play=0.2, nick=1.2,
+                lip=0.8, z0=13.4)
 # Opening of the right wall for the cable of the switch: its connector, to be measured, goes through.
 SWITCH_CABLE = dict(y0=70.0, y1=86.0, z0=16.0, z1=30.0)
 # Side walls of the drawer. The left one stays under the hole of the speaker wires, the right one

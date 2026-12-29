@@ -101,7 +101,25 @@ if [ "$1" != -r ]; then
 	case $3 in
 		status) cat "$T/status" ;;
 		# With the number of probes left unanswered so far.
-		reassociate) grep -c silent "$T/probes" >>"$T/asks" ;;
+		reassociate)
+			[ ! -e "$T/drops" ] || : >"$T/run/wifi-left.wlan0"
+			grep -c silent "$T/probes" >>"$T/asks"
+			;;
+		# `signal-once` is read a single time, before `signal`.
+		signal_poll)
+			if [ -e "$T/signal-once" ]; then
+				cat "$T/signal-once"
+				rm "$T/signal-once"
+			else
+				cat "$T/signal"
+			fi
+			;;
+		# The daemon moves by itself when the search shows a better access point.
+		scan)
+			echo scan >>"$T/scans"
+			[ ! -e "$T/better" ] || mv "$T/better" "$T/status"
+			echo OK
+			;;
 		*) echo "unexpected: wpa_cli $*" >>"$T/log" ;;
 	esac
 	exit 0
@@ -198,7 +216,7 @@ if [ -e "$T/silent" ] || [ "$left" -gt 0 ]; then
 		change=$(($(cat "$T/change") - 1))
 		echo $change >"$T/change"
 		if [ $change -eq 0 ]; then
-			printf 'wpa_state=COMPLETED\nssid=Changed\n' >"$T/status.change"
+			cat "$T/changed" >"$T/status.change"
 			mv "$T/status.change" "$T/status"
 		fi
 	fi
@@ -212,6 +230,9 @@ END
 : >"$t/asks"
 : >"$t/looks"
 : >"$t/peers"
+: >"$t/signal"
+: >"$t/scans"
+printf 'wpa_state=COMPLETED\nssid=Changed\n' >"$t/changed"
 # Run by their first line, as on the board: S41wifi knows them by the name this gives. The line
 # has to name the shell under test.
 args=
@@ -651,6 +672,190 @@ wifi stop
 rm "$t/dhcp-second" "$t/quick"
 none_left
 : >"$t/routes"
+echo 0.1 >"$t/tick"
+
+# The search for a better access point.
+far=02:00:00:00:00:0a
+near=02:00:00:00:00:0b
+other=02:00:00:00:00:0c
+on_ap() { printf 'bssid=%s\nssid=%s\nwpa_state=COMPLETED\n' "$1" "${2:-Home}"; }
+signal() { put signal "$(printf 'RSSI=%s\nLINKSPEED=65\nNOISE=9999\nFREQUENCY=2437' "$1")"; }
+scans() { [ "$(count scans .)" = "$1" ] || fail "$2: $(count scans .) scans, not $1"; }
+# The scan number $2 comes at the uptime $1, not a second earlier.
+scan_at() {
+	at_uptime $(($1 - 1))
+	rounds 3
+	scans $(($2 - 1)) "before $1 s"
+	at_uptime "$1"
+	await at_least scans . "$2" || fail "no scan at $1 s"
+	rounds 3
+	scans "$2" "at $1 s"
+}
+reset
+echo 0.02 >"$t/tick"
+printf 'ctrl_interface=/run/wpa_supplicant\nupdate_config=1\nnetwork={\n\tssid="Home"\n}\n' \
+	>"$t/data/etc/wpa_supplicant.conf"
+cp "$t/data/etc/wpa_supplicant.conf" "$t/saved"
+put routes "$wlan_route"
+put status "$(on_ap $far)"
+signal -50
+at_uptime 100
+wifi start
+await all_up || fail "start"
+rounds 3
+at_uptime 5000
+rounds 5
+signal -62
+rounds 5
+scans 0 "good link"
+for s in FAIL RSSI=-9999 RSSI=0 RSSI= UNKNOWN; do
+	put signal "$s"
+	rounds 3
+	scans 0 "signal unknown ($s)"
+done
+signal -50
+rounds 1
+put signal-once RSSI=-75
+rounds 4
+scans 0 "a single weak reading"
+
+# Joined again after another network, so that the delays start here.
+put status "$(on_ap $other Elsewhere)"
+rounds 2
+at_uptime 10000
+put status "$(on_ap $far)"
+rounds 1
+signal -63
+scan_at 10030 1
+scan_at 10060 2
+scan_at 10090 3
+scan_at 10120 4
+scan_at 10150 5
+scan_at 10210 6
+scan_at 10270 7
+# A signal around the limit does not bring the next scan forward.
+signal -50
+rounds 2
+signal -70
+scan_at 10330 8
+
+on_ap $near >"$t/better"
+at_uptime 10360
+await at_least log 'moved to another access point' 1 || fail "no move to the better access point"
+signal -50
+rounds 1
+n=$(count scans .)
+at_uptime 20000
+rounds 5
+scans "$n" "after the move"
+asked 14 "a move with the gateway answering"
+
+# Dropped by the near one, the board is on the far one again: each time, the next search comes
+# later. An access point missing from a scan is looked for again soon.
+lose() {
+	at_uptime "$1"
+	put status "$(on_ap $near)"
+	signal -50
+	rounds 2
+	: >"$t/run/wifi-left.wlan0"
+	put status "$(on_ap $far)"
+	signal -67
+	: >"$t/scans"
+	await test ! -e "$t/run/wifi-left.wlan0" || fail "a lost link is not seen"
+	rounds 3
+}
+lose 21000
+scan_at 21060 1
+scan_at 21090 2
+scan_at 21120 3
+lose 22000
+scan_at 22120 1
+scan_at 22150 2
+# Dropped between two looks: only the lost link shows.
+at_uptime 22160
+: >"$t/run/wifi-left.wlan0"
+await test ! -e "$t/run/wifi-left.wlan0" || fail "a drop between two looks is not seen"
+: >"$t/scans"
+scan_at 22400 1
+lose 23000
+scan_at 23480 1
+lose 24000
+scan_at 24600 1
+lose 25000
+scan_at 25600 1
+# A good link shorter than that changes nothing.
+put status "$(on_ap $near)"
+signal -50
+rounds 2
+at_uptime 26190
+rounds 3
+lose 26199
+scan_at 26799 1
+# A link that stays good for ten minutes starts over.
+put status "$(on_ap $near)"
+signal -50
+rounds 2
+at_uptime 27500
+rounds 3
+lose 27600
+scan_at 27660 1
+# Another network too, and leaving the previous one is not a lost link.
+at_uptime 28000
+: >"$t/run/wifi-left.wlan0"
+put status "$(on_ap $other Elsewhere)"
+rounds 2
+: >"$t/scans"
+scan_at 28030 1
+signal -50
+rounds 2
+at_uptime 28100
+: >"$t/run/wifi-left.wlan0"
+await test ! -e "$t/run/wifi-left.wlan0" || fail "a link lost on another network is not seen"
+signal -67
+: >"$t/scans"
+scan_at 28160 1
+
+# Failures of the gateway before a move are not those of the access point joined.
+for n in 2 3; do
+	put status "$(on_ap $far)"
+	rounds 2
+	on_ap $near >"$t/changed"
+	: >"$t/asks"
+	: >"$t/probes"
+	put change $n
+	: >"$t/silent"
+	await at_least asks . 1 || fail "no attempt after a move"
+	rm "$t/silent" "$t/change"
+	[ "$(sed 1q "$t/asks")" = $((n + 3)) ] ||
+		fail "joined again $(sed 1q "$t/asks") failures after $n before a move"
+	rounds 2
+done
+
+# No scan while the network is being joined again.
+put status "$(on_ap $far)"
+rounds 1
+at_uptime 30000
+signal -70
+rounds 4
+n=$(count scans .)
+at_uptime 30029
+: >"$t/asks"
+: >"$t/drops"
+: >"$t/silent"
+await at_least asks . 1 || fail "no attempt on a weak link"
+rm "$t/silent" "$t/drops"
+# The link lost by the attempt itself does not delay the search.
+await test ! -e "$t/run/wifi-left.wlan0" || fail "a link lost by an attempt is not seen"
+scan_at 30059 $((n + 1))
+
+[ "$(count log '02:00:00')$(count log Home)" = 00 ] || fail "an address or a name in the log"
+cmp -s "$t/data/etc/wpa_supplicant.conf" "$t/saved" || fail "the saved networks were changed"
+rm "$t/data/etc/wpa_supplicant.conf" "$t/saved"
+[ "$(count log unexpected)" = 0 ] || fail "unexpected command"
+stop_all
+: >"$t/routes"
+: >"$t/signal"
+join COMPLETED Home
 echo 0.1 >"$t/tick"
 
 # With the real wifi-dhcp: a daemon that ends just after a renewal, then the network again.

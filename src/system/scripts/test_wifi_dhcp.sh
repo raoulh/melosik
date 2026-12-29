@@ -141,12 +141,14 @@ later 0
 
 event start
 expect "the client starts at boot" start
+[ ! -e "$t/run/wifi-left.wlan0" ] || fail "a lost link told at boot"
 on Home
 event CONNECTED
 expect "the first network starts it again" stop start
 logged "the first network" "asking for an address"
 event DISCONNECTED
 expect "a lost link leaves it alone"
+[ -e "$t/run/wifi-left.wlan0" ] || fail "the supervisor is not told of a lost link"
 later 15
 event CONNECTED
 expect "the same network renews the address" renew

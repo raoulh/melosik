@@ -1,6 +1,7 @@
 #!/bin/sh
 # Keeps wpa_supplicant and its event client running on the interface $1, and a DHCP client
-# while a network is joined, and joins it again when its gateway falls silent. Run by S41wifi.
+# while a network is joined, joins it again when its gateway falls silent, and looks for a better
+# access point of this network on a weak link. Run by S41wifi.
 # MELOSIK_ROOT prefixes the files, for the host tests.
 ROOT=${MELOSIK_ROOT:-}
 IF=$1
@@ -10,7 +11,19 @@ TICK=5
 # Seconds between two attempts to join again: doubled before each use, up to the bound.
 PAUSE=30
 PAUSE_MAX=600
+# In dBm: a link below it is weak. docs/software/system.md, "Network".
+WEAK=-62
+# Seconds between two scans on a weak link: the first ones are close, as a scan can miss an
+# access point.
+SCAN=30
+SCAN_LATER=60
+# Seconds from a lost link to the next scan: doubled after each use, up to the bound. A link that
+# stays good for as long as the bound starts over.
+HOLD=60
+HOLD_MAX=600
 ANSWER=$ROOT/run/wifi-probe.$IF
+# Left by wifi-dhcp when the link is lost.
+LEFT=$ROOT/run/wifi-left.$IF
 
 log() { logger -t melosik-wifi "$1"; }
 alive() { kill -0 "$1" 2>/dev/null; }
@@ -55,16 +68,22 @@ forget() {
 }
 
 read_status() {
-	ask timeout 3 wpa_cli -i "$IF" status || return
 	state=
 	ssid=
+	bssid=
+	ask timeout 3 wpa_cli -i "$IF" status || return
 	while IFS= read -r line; do
 		case $line in
 			wpa_state=*) state=${line#*=} ;;
 			ssid=*) ssid=${line#*=} ;;
+			bssid=*) bssid=${line#*=} ;;
 		esac
 	done <"$ANSWER"
 }
+# Still on the access point known at the start of the round.
+settled() { [ "$state" = COMPLETED ] && [ "$ssid" = "$network" ] && [ "$bssid" = "$ap" ]; }
+# A longer delay, after a lost link, is kept.
+scan_in_a_while() { [ "$next_scan" -ge $((now + SCAN)) ] || next_scan=$((now + SCAN)); }
 # The link did not fail this time. A series of attempts keeps its start, for the log.
 lull() {
 	fails=0
@@ -85,6 +104,21 @@ probe() {
 	if [ "$ssid" != "$network" ]; then
 		network=$ssid
 		forget
+		# The link to the previous network was left on purpose.
+		rm -f "$LEFT"
+		hold=$HOLD
+		next_scan=0
+	elif [ -n "$ap" ] && [ "$bssid" != "$ap" ]; then
+		log "moved to another access point"
+	fi
+	if [ "$bssid" != "$ap" ]; then
+		# The failures were those of the previous one, and the DHCP renewal comes before a scan.
+		ap=$bssid
+		lull
+		weak=0
+		scans=0
+		uptime_now
+		scan_in_a_while
 	fi
 
 	ask timeout 3 ip route show || return
@@ -133,14 +167,68 @@ probe() {
 	[ -n "$since" ] || since=$now
 	[ $fails -ge 3 ] && [ "$now" -ge "$next" ] || return
 	# The network may have been changed while the gateway was asked.
-	read_status && [ "$state" = COMPLETED ] && [ "$ssid" = "$network" ] || return
+	read_status && settled || return
 	[ -n "$asked" ] || log "the gateway is silent, joining the network again"
 	asked=1
 	fails=0
 	pause=$((pause * 2))
 	[ $pause -le $PAUSE_MAX ] || pause=$PAUSE_MAX
 	next=$((now + pause))
+	scan_in_a_while
+	# This may lose the link: what was read no longer holds, and the access point is not at fault.
+	own=1
+	state=
 	ask timeout 3 wpa_cli -i "$IF" reassociate
+}
+
+# wpa_supplicant ignores for longer and longer an access point that refuses the board, but
+# forgets the refusals of one that accepts it: dropped soon after, the board would go back at each
+# scan. So a lost link delays the next search, twice as long each time.
+dropped() {
+	if [ ! -e "$LEFT" ]; then
+		own=
+		return
+	fi
+	rm -f "$LEFT"
+	if [ -n "$own" ]; then
+		own=
+		return
+	fi
+	uptime_now
+	good=
+	scans=0
+	next_scan=$((now + hold))
+	hold=$((hold * 2))
+	[ $hold -le $HOLD_MAX ] || hold=$HOLD_MAX
+}
+
+# A scan takes the radio away from the link, so none is asked on a good one. The scan is enough:
+# wpa_supplicant moves by itself if it shows a better access point.
+seek() {
+	ask timeout 3 wpa_cli -i "$IF" signal_poll || return
+	signal=
+	while IFS= read -r line; do
+		case $line in
+			RSSI=-[1-9] | RSSI=-[1-9][0-9] | RSSI=-1[0-2][0-9]) signal=${line#*=} ;;
+		esac
+	done <"$ANSWER"
+	uptime_now
+	if [ -z "$signal" ] || [ "$signal" -ge $WEAK ]; then
+		weak=0
+		scans=0
+		[ -n "$signal" ] || return
+		[ -n "$good" ] || good=$now
+		[ $((now - good)) -lt $HOLD_MAX ] || hold=$HOLD
+		return
+	fi
+	weak=$((weak + 1))
+	[ $weak -ge 2 ] || return
+	good=
+	[ "$now" -ge "$next_scan" ] || return
+	scans=$((scans + 1))
+	next_scan=$((now + SCAN))
+	[ $scans -lt 5 ] || next_scan=$((now + SCAN_LATER))
+	ask timeout 3 wpa_cli -i "$IF" scan
 }
 
 # Only noted: a signal must not come between a start and the write of its pid file.
@@ -158,6 +246,13 @@ events_logged=
 # The link is probed every other tick.
 skip=1
 network=
+ap=
+weak=0
+scans=0
+next_scan=0
+hold=$HOLD
+good=
+own=
 forget
 while [ -z "$stopping" ]; do
 	sleep $TICK &
@@ -198,6 +293,10 @@ while [ -z "$stopping" ]; do
 	else
 		skip=1
 		probe
+		if settled; then
+			dropped
+			seek
+		fi
 	fi
 done
 kill "$nap" 2>/dev/null

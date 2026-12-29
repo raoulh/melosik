@@ -499,6 +499,13 @@ fn a_first_touch_at_night_shows_the_stop_key_and_wakes_nothing() {
     }
 }
 
+/// The night with the key that a first touch brings.
+pub(super) fn night_key(name: &str, size: (u32, u32)) -> Vec<Rgb8Pixel> {
+    let mut finger = Finger::at_size(name, size);
+    finger.tap((60.0, 300.0));
+    finger.screen.pixels.clone()
+}
+
 /// A box as wide as its zone but without its own `x` is centred, which would put the time under
 /// the key.
 #[test]

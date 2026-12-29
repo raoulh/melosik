@@ -1945,7 +1945,7 @@ const MEASURE_TIMEOUT: Duration = Duration::from_secs(30);
 const MEASURE_POLL: Duration = Duration::from_secs(1);
 /// LMS may move the group again a check later: clicks this long after its last move.
 const SETTLE_NS: i64 = 2_000_000_000;
-/// From a step of the reference to LMS's correction of it, as measured
+/// The longest time measured before LMS corrects a group, after a resume
 /// (`docs/software/tests.md`, "Group offset").
 const CORRECTION_NS: i64 = 2_300_000_000;
 /// What a group needs without a step to be measured: the correction, the settling, then the
@@ -2395,14 +2395,13 @@ fn offsets_of(measured: &[(i64, StampedOffset)]) -> Vec<StampedOffset> {
     measured.iter().take(MEASURED).map(|&(_, o)| o).collect()
 }
 
-/// Whether the clicks still missing are late windows. A group LMS keeps moving breaks windows
-/// by restarts and unfinished clicks, which are not counted, and stays a failure.
+/// Whether the clicks still missing are late windows. A window broken by a restart or by an
+/// unfinished click is not counted as late here.
 fn settled_by_load(measured: usize, late: usize) -> bool {
     late > 0 && measured + late >= MEASURED
 }
 
-/// The load marker, or nothing when the missing clicks are not explained by late windows: a
-/// group that does not start or settle for another reason is red on the first try.
+/// The load marker, or nothing when late windows do not explain the missing clicks.
 fn load_mark(measured: usize, late: usize) -> String {
     if settled_by_load(measured, late) {
         format!("{LOAD_VERDICT} ")
@@ -2412,16 +2411,22 @@ fn load_mark(measured: usize, late: usize) -> String {
 }
 
 /// Whether the reference restarted its schedule too often since `mark` for LMS to settle the
-/// group, and melosik only along with it: a restart of its own may be the defect looked for.
+/// group, and melosik only along with it: a restart of its own may be the defect looked for,
+/// and so may a capture that stopped while the other went on.
 fn kept_moving_by_reference(own: &Side, reference: &Side, mark: i64) -> bool {
     let after = |s: &Side| -> Vec<i64> {
         let heard = s.restarts().map(|r| r.heard_ns);
         heard.filter(|&t| t > mark).collect()
     };
     let steps = after(reference);
-    let Some(end) = own.captured_until().max(reference.captured_until()) else {
+    let (Some(own_end), Some(reference_end)) = (own.captured_until(), reference.captured_until())
+    else {
         return false;
     };
+    if (own_end - reference_end).abs() > UNSETTLED_NS {
+        return false;
+    }
+    let end = own_end.max(reference_end);
     let ends: Vec<i64> = [mark]
         .into_iter()
         .chain(steps.clone())
@@ -2530,13 +2535,17 @@ mod load_verdict {
         tenths * RATE as usize / 10
     }
 
-    /// 30 s of capture whose schedule restarts 2 ms later at each of `restarts`.
-    fn restarting(restarts: &[usize]) -> Side {
-        let mut s = side(at(300), &[], 0, NEVER);
+    /// `frames` of capture whose schedule restarts 2 ms later at each of `restarts`.
+    fn captured(frames: usize, restarts: &[usize]) -> Side {
+        let mut s = side(frames, &[], 0, NEVER);
         for b in &mut s.blocks {
             b.at_ns += 2_000_000 * restarts.iter().filter(|&&r| b.first >= r).count() as i64;
         }
         s
+    }
+
+    fn restarting(restarts: &[usize]) -> Side {
+        captured(at(300), restarts)
     }
 
     /// Every 3 s until the end of the capture.
@@ -2592,6 +2601,50 @@ mod load_verdict {
     #[test]
     fn a_capture_that_stopped_after_the_mark_is_not_load() {
         assert_eq!(mark_after(&[], &stalling(), at(290)), "");
+    }
+
+    #[test]
+    fn the_span_without_a_restart_of_the_reference_is_the_bound() {
+        // The value `docs/software/tests.md` states.
+        assert_eq!(UNSETTLED_NS, 6_300_000_000);
+        let restarts: Vec<usize> = (3..10).map(|i| at(30 * i)).collect();
+        let (own, reference) = (restarting(&[]), restarting(&restarts));
+        let first = reference.restarts().next().unwrap().heard_ns;
+        let mark = |gap: i64| settle_mark(&own, &reference, first - gap, 0, 0);
+        assert_eq!(mark(UNSETTLED_NS), format!("{LOAD_VERDICT} "));
+        assert_eq!(mark(UNSETTLED_NS + 1), "");
+    }
+
+    #[test]
+    fn the_span_runs_to_the_later_end_of_the_captures() {
+        let mark = |own: &Side, reference: &Side| settle_mark(own, reference, 0, 0, 0);
+        assert_eq!(mark(&captured(at(340), &[]), &restarting(&stalling())), "");
+        let mut restarts = stalling();
+        restarts.retain(|&r| r <= at(240));
+        let reference = captured(at(320), &restarts);
+        assert_eq!(mark(&captured(at(260), &[]), &reference), "");
+    }
+
+    #[test]
+    fn a_capture_that_stopped_while_the_other_went_on_is_not_load() {
+        let (short, long) = (captured(at(200), &[]), restarting(&stalling()));
+        assert_eq!(settle_mark(&short, &long, 0, 0, 0), "");
+        let mut restarts = stalling();
+        restarts.retain(|&r| r < at(200));
+        let (long, short) = (restarting(&[]), captured(at(200), &restarts));
+        assert_eq!(settle_mark(&long, &short, 0, 0, 0), "");
+    }
+
+    #[test]
+    fn the_end_of_a_capture_is_taken_net_of_its_lead() {
+        let lead_ns = 10_000_000_000;
+        let mut own = restarting(&[]);
+        own.lead_ns = lead_ns;
+        for b in &mut own.blocks {
+            b.at_ns += lead_ns;
+        }
+        let mark = settle_mark(&own, &restarting(&stalling()), 0, 0, 0);
+        assert_eq!(mark, format!("{LOAD_VERDICT} "));
     }
 
     #[test]

@@ -234,19 +234,20 @@ that failure comes back, the number of passes goes up, never the 1 ms bound.
 
 Every verdict of this kind starts its panic message with `[bench-load]`: the control run, the
 long run when no quiet window comes, a start offset measured on late windows or only after a
-restart of the reference's schedule, and a group that
-does not settle while windows late by more than 1 ms account for the missing clicks and LMS
-has not moved the group for the settle time (a window broken by a schedule restart, or a click
-not finished, is not late and does not count). The long run's "never quiet" also counts LMS
-moves, so a real oscillation goes through the two reruns before it turns red. `bin/test
-lms_bench` and `lms_long` run every test binary (`--no-fail-fast`), then run such a test again,
-alone, by its exact name, with the same environment and `--test-threads=1`: at most 2 more
-times, and none starting 1500 s after the first try. A rerun is only made when every test
-binary of the run printed its result: a binary that never ran or died without a result keeps
-the run red. Each retry prints `RETRY <test>: try n of 2 after: <reason>` in the step log and
-a `summary:` line that `bin/verify` copies to summary.md. A failure without the marker, or a
-retry that fails without it, ends red at once; a test still loaded after two retries ends red. The thresholds
-(6 ms, 1 ms, the settle time, the quiet minute) are the same on every try.
+restart of the reference's schedule, and a group that does not settle, either while windows late
+by more than 1 ms account for the missing clicks and LMS has not moved the group for the settle
+time (in that count, a window broken by a schedule restart, or a click not finished, is not
+late), or while a stalled reference kept it moving ([Group offset](#group-offset)). The long
+run's "never quiet" also counts LMS moves, so a real oscillation goes through the two reruns
+before it turns red. `bin/test lms_bench` and `lms_long` run every test binary
+(`--no-fail-fast`), then run such a test again, alone, by its exact name, with the same
+environment and `--test-threads=1`: at most 2 more times, and none starting 1500 s after the
+first try. A rerun is only made when every test binary of the run printed its result: a binary
+that never ran or died without a result keeps the run red. Each retry prints `RETRY <test>: try
+n of 2 after: <reason>` in the step log and a `summary:` line that `bin/verify` copies to
+summary.md. A failure without the marker, or a retry that fails without it, ends red at once; a
+test still loaded after two retries ends red. The thresholds (6 ms, 1 ms, the settle time, the
+quiet minute) are the same on every try.
 
 The lead is one page in steady state. After a short pass (the silence of a timed start, a
 pause, a skip, the end of a track) squeezelite holds less than a page in the pipe for about
@@ -285,9 +286,12 @@ A group that does not settle within 30 s is a `[bench-load]` verdict when the cl
 missing are in late windows, or when a stalled reference kept it moving: between the command and
 the last audio captured, the reference never went `UNSETTLED_NS` (6.3 s) without a restart of
 its schedule, and each restart of Melosik lay within a click period (0.5 s) of one of them. That
-span is what a group needs after a step: LMS's correction (2.3 s), `SETTLE_NS`, then the
-`MEASURED` clicks and the one before them. A restart of Melosik alone keeps the failure plain.
-The message gives each side's restarts since the command.
+span is what a group needs to be measured: the longest time measured before LMS corrects a
+group, after a resume (2.3 s), `SETTLE_NS`, then the `MEASURED` clicks and the one before them.
+A restart of Melosik alone keeps the failure plain, and so do two captures that end further apart
+than that span. A Melosik that drifts while the reference restarts often is marked too: the two
+reruns alone and the `moves` in the message show it. The message gives each side's restarts since
+the command.
 
 13 ms is the bound once a side has moved (below). On the bench (2026-12-19, LMS 9.1.2,
 `player.sync` at debug):

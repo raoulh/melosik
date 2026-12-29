@@ -108,12 +108,13 @@ bin/test <worktree> lms_bench --only <part of the test name>
 - `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
   `flac` and `sox`, pinned by version from a dated `snapshot.debian.org`, base pinned by
   digest, and the C pacer built in a pinned stage; tagged with the hash of a canonical archive of the folder), generates a
-  nine-track FLAC library with non-ASCII tags (three 30 s sines and a click track: a 3 ms 2 kHz burst every 500 ms;
+  eleven-track FLAC library with non-ASCII tags (three 30 s sines and a click track: a 3 ms 2 kHz burst every 500 ms;
   a "Bench signals" album with one 6 s 440 Hz tone cut in two tracks for the gapless test,
-  a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2, and the tone for one second
-  at 44.1 kHz then one second at 48 kHz for the rate conversion test), adds the AAC (MP4 and
-  ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/`, a shelf of 240 one-track
-  albums of 0.1 s of silence with long accented titles, so that the albums level spans
+  a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2, the tone for one second
+  at 44.1 kHz then one second at 48 kHz for the rate conversion test, and two 7 s tones,
+  `signals/06.flac` and `07.flac`, for the [group with a missing output](#why-seven-seconds)), adds the AAC (MP4 and
+  ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/`, a shelf of 238 one-track
+  albums (`003` to `240`) of 0.1 s of silence with long accented titles, so that the albums level spans
   several Browse pages ([lms.md](lms.md#page-size)), the last one a minute of noise, about
   9 MB: the only track the socket buffers do not hold, so LMS is still sending it when a test
   drops it (`SONGS` tracks in all, set in
@@ -152,15 +153,19 @@ bin/test <worktree> lms_bench --only <part of the test name>
   clock, so a track would end in a fraction of a second and LMS would stop on the underrun.
   The PCM goes to `<ctl>/cap/<mac without colons>.pcm` (raw S16 LE stereo, S32 with
   `-a 32`), its stamp record to `.rec` beside it, readable by the test through
-  `ReferencePlayer::read_capture` and `read_stamps`; `ReferencePlayer` stops the player and
-  removes both files on drop. The capture is always at `capture_rate()`, 44100 Hz unless the
+  `ReferencePlayer::read_capture` and `read_stamps`, and squeezelite's own log to `.log`;
+  `ReferencePlayer` stops the player and removes the three files on drop. The capture is always at `capture_rate()`, 44100 Hz unless the
   test passes `-r <rate>`: the bench squeezelite is built with the resampler, and `-r` is
   always given with the async option (`-u hX`), so every track is converted to that rate
   and the capture, and its pacing, are at it. (`-r` alone only caps the advertised
   rates and would leave the source rate.) When the test panics, the reference capture is
   copied with its record (Melosik's own output file is not) to
   `<cargo target>/bench-captures/<mac without colons>/reference.pcm`, which is host-mounted
-  (`scratch/cache/target/<worktree name>/` for `bin/test`), and the path is printed.
+  (`scratch/cache/target/<worktree name>/` for `bin/test`), and the path is printed. The log is
+  copied there too, as `reference.log`, even when there is no capture. It holds the commands of
+  LMS and the STAT answers (`slimproto=debug`), then the events of the stream, the decoder and the
+  output (`info`), so it tells which member of a group ran dry (`STMo`). Nothing is logged per
+  audio block, and the log never goes to stdout, which carries the audio.
 - LMS volume: LMS scales the PCM by the player volume (default 50: clicks at about 3 % of full
   scale). Every bench test that reads levels first sends `mixer volume 100` to each player,
   then compares the absolute click peak with the fixture amplitude (5 % tolerance).
@@ -183,6 +188,18 @@ bin/test <worktree> lms_bench --only <part of the test name>
 - Proven by the five controller tests: JSON-RPC and Cometd connection, playback of a library
   file with its UTF-8 tags, a volume change seen through Cometd, recovery after an LMS
   restart, a non-empty root menu.
+
+### Why seven seconds
+
+`a_group_plays_on_without_the_member_whose_output_is_missing` plays two 7 s tracks, then a long one.
+Their length has two bounds:
+
+- **More than 5 s.** When a member of a group reports an empty output (`STMo`), LMS pauses the whole
+  group until every member holds 5 s of audio, or gives up after 30 s and restarts the track. A
+  member left with one 3 s track never gets there, and the group restarts the same track for ever.
+- **Less than 10 s**, the time Melosik holds the music for a missing output
+  ([audio.md](audio.md#a-sound-output-that-goes-away)): the group must get past the
+  first track before that limit.
 
 ## Stamped captures
 

@@ -424,12 +424,14 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | started before every other thread: bounds the start, then wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 
-- The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookup
-  (`spawn_blocking`). It is shared, with one thread per configured sensor (`[light_sensor]`,
-  `[battery]`, `[rtc]`) plus three. Each sensor and the name lookup keep at most one call in
-  flight: a lookup past its timeout is awaited again by the next attempt instead of being
-  doubled. So a driver hung in a read and a hung lookup together still leave a thread for
-  the save of a name set by LMS, and one for the save of the settings. No long-lived loop runs in it.
+- The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookups
+  (`spawn_blocking`). It is shared, with one thread per configured device (`[light_sensor]`,
+  `[battery]`, `[rtc]`, and two for `[backlight]`, one of them for the save of its level) plus
+  five. Each sensor, the backlight, the lookup of the server name and the one of a server being
+  tried keep at most one call in flight: a lookup past its timeout is awaited again by the next
+  attempt instead of being doubled. So a hung driver and hung lookups together still leave a
+  thread for the save of the player name, one for the save of the settings and one for the read
+  or write of the record of confirmed versions. No long-lived loop runs in it.
 - The battery is followed by its own io task, whose reads run in the blocking pool: a gauge
   that hangs holds only that task ([Battery](#battery)).
 - Without a screen (`--headless`, or no `[display]`) io runs on the main thread; with one, io

@@ -7,6 +7,7 @@ pub mod gpio;
 pub mod keyboard;
 pub mod light;
 pub mod rtc;
+pub mod serial;
 mod sysfs;
 pub mod system;
 pub mod wired;

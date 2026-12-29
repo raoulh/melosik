@@ -79,6 +79,7 @@ pub struct Audio {
     pub resample: Resample,
     pub file_stamps: Option<PathBuf>,
     pub output_delay_ms: u32,
+    pub status_port: Option<PathBuf>,
 }
 
 impl Default for Audio {
@@ -96,6 +97,7 @@ impl Default for Audio {
             resample: Resample::Auto,
             file_stamps: None,
             output_delay_ms: 0,
+            status_port: None,
         }
     }
 }

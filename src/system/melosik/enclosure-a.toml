@@ -19,6 +19,9 @@ realtime_priority = 45          # squeezelite default
 # The bridge mutes the amp only when the stream stops, and a paused open PCM underruns without
 # stopping it. Nothing else on the board uses ALSA, so closing the output costs nothing.
 close_idle_s = 5
+# Diagnostics of the bridge: the errors of the amp reach the log. Another reader of this port
+# takes lines away from the app.
+status_port = "/dev/ttyACM0"
 
 # Speaker protection. Both high-pass sections make one 4th-order Butterworth: without it the cone
 # travels past its Xmax below the tuning. The threshold holds a sine under 12 W, the limit as long

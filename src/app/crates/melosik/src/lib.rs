@@ -7,6 +7,7 @@ compile_error!("melosik relies on catching panics: build it with panic = \"unwin
 
 pub mod about;
 pub mod alarm;
+pub mod amp_log;
 pub mod art;
 pub mod battery;
 pub mod clock;
@@ -128,6 +129,7 @@ pub fn blocking_threads(config: &Config) -> usize {
         config.light_sensor.is_some(),
         config.battery.is_some(),
         config.rtc.is_some(),
+        config.audio.status_port.is_some(),
     ];
     devices.iter().filter(|s| **s).count() + 5
 }

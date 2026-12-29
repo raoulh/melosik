@@ -546,6 +546,35 @@ The value of enclosure A is absent from its config: it is **to be measured** wit
 the bridge README (expected 3 to 5 ms plus the amp latency), and a value guessed would hide
 the error it makes. Until then the radio plays late by that sum in a group.
 
+### Errors of the amp in the log
+
+The bridge writes a status line a second on its serial port, and one at each change
+([fields and events](../../src/bridge/README.md#diagnostics)). With `audio.status_port` the app
+listens to it and logs what goes wrong. It writes nothing to the port, shows nothing on the
+screen, and never acts on the amp: the bridge alone starts, checks and stops it.
+
+| Level | When |
+|---|---|
+| `WARN` | the events `fault`, `error line fell`, `amplifier reset` and `I2C failed during …`; the state that becomes `fault` or `missing`; `underruns`, `overruns`, `resets` or `i2c-failed` that goes up |
+| `INFO` | `amplifier: ok again`, once, when the state is `ok` after a warning that left it otherwise |
+
+A warning gives the reasons, then the state, the error register in words and the /ERROR line. A
+counter shows its value and what it gained since it was last told:
+
+    amplifier: fault, i2c-failed 7 (+2); state fault, errors 0x08 (bit 3 PVDD under-voltage), error line low
+
+- A trouble that lasts is told once. An amp without supply is `missing` for as long as the
+  device runs on USB alone: one warning, whatever the bridge tries meanwhile.
+- One that comes back is told at most once a minute per reason. What happened in between is
+  counted and told with the next one: `error line fell (12 times)`.
+- A counter that goes down is a bridge that restarted, not an error. The first line read only
+  gives the starting point: errors counted before the app started are not told.
+- A port that is absent, or lost when the bridge is unplugged or restarts, is told once, then
+  `back` when its lines return. It is tried again every 2 s.
+
+The port is read on the io thread and opened on the blocking pool: neither the sound nor the
+screen waits for it.
+
 ### Start, stop and pops
 
 The bridge mutes the amp on its own at power-up, while no stream runs, when the host stops the

@@ -110,6 +110,19 @@ reconfigured. The baud rate is ignored. Lines end with `\n` alone. Nothing is se
 (DTR low): what happens then is not kept. When the host stalls, a line may be cut; the next
 text then starts with a newline.
 
+On the device the app reads this port when `audio.status_port` is set, as on enclosure A, and
+tells the errors in its log (`logread | grep amplifier`,
+[what it tells](../../docs/software/audio.md#errors-of-the-amp-in-the-log)). Two readers share the
+lines, each one goes to one of them only. To read by hand there, stop the app
+(`/etc/init.d/S99melosik stop`) or remove the key from its config and restart it. A command sent
+while the app runs is taken, but its answer may go to the app, which drops it.
+
+`melosik-bridge` works with the port held by the app: it only writes `bootsel` to it, reads no
+answer and follows the bridge on the USB bus. At the start of the board it is done before the app
+opens the port. By hand, stop the app first all the same, for the sound card
+([system.md](../../docs/software/system.md#bridge-firmware)); if it was left running, it logs the
+port as lost, then `back`.
+
 One line a second, for example:
 
     t=12.345 amp=MA12070P@0x20 state=ok led=green: playing error-line=high error-falls=0 booster=on enable=on mute-line=released clocks=running errors=0x00 (no error) accumulated=0x04 (bit 2 PLL error) regs=[0x35=0x08 ok, 0x36=0x81 ok, 0x40=0x36 ok, 0x41=0x00 ok] rate=48000 format=24-bit volume=-30.00dB mute=no underruns=0 overruns=0 resets=0 i2c-failed=0 i2c-recoveries=0 failed-checks=0 dropped=0 version=0.1.0+59f99536522d.grb

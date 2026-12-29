@@ -293,6 +293,9 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
     }
     in_range(raw.audio.output_delay_ms, 0, MAX_OUTPUT_DELAY_MS)
         .map_err(|e| err("audio.output_delay_ms", e))?;
+    if let Some(port) = &raw.audio.status_port {
+        must_be_absolute(port).map_err(|e| err("audio.status_port", e))?;
+    }
     in_range(u32::from(raw.alarm.volume), 0, 100).map_err(|e| err("alarm.volume", e))?;
     at_least(raw.alarm.snooze_min, 1).map_err(|e| err("alarm.snooze_min", e))?;
     at_least(raw.alarm.ring_max_min, 1).map_err(|e| err("alarm.ring_max_min", e))?;

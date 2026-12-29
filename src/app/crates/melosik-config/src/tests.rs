@@ -180,6 +180,13 @@ fn the_delay_the_output_does_not_report_is_none_unless_given() {
 }
 
 #[test]
+fn the_status_port_of_the_amplifier_is_none_unless_given() {
+    assert_eq!(ok("version = 1\n[audio]").audio.status_port, None);
+    let c = ok("version = 1\n[audio]\nstatus_port = \"/dev/amp\"");
+    assert_eq!(c.audio.status_port, Some("/dev/amp".into()));
+}
+
+#[test]
 fn an_absent_section_disables_its_feature() {
     let c = ok("version = 1");
     assert!(c.display.is_none() && c.eq.is_none() && c.backlight.is_none());
@@ -312,6 +319,7 @@ fn values_out_of_range_are_refused() {
         ("[audio]\nfile_stamps = \"rel.rec\"", "audio.file_stamps"),
         ("[audio]\noutput_delay_ms = 501", "audio.output_delay_ms"),
         ("[audio]\noutput_delay_ms = -1", "audio.output_delay_ms"),
+        ("[audio]\nstatus_port = \"ttyACM0\"", "audio.status_port"),
         ("[alarm]\nvolume = 101", "alarm.volume"),
         ("[alarm]\nsound = \"rel.wav\"", "alarm.sound"),
         ("[alarm]\nsnooze_min = 0", "alarm.snooze_min"),

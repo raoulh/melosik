@@ -64,7 +64,7 @@ hardware sit at the edges, behind traits, so the logic is tested without a board
 
 | Crate | Kind | Role |
 |---|---|---|
-| `melosik-core` | logic | shared types: messages between threads, models shown by the UI, player identity, `Clock`; one module per domain (`identity`, `clock`, `player`, `lms`, `hal`, `alarm`, `network`, `ui`) |
+| `melosik-core` | logic | shared types: messages between threads, models shown by the UI, player identity, `Clock`; one module per domain (`identity`, `clock`, `player`, `lms`, `hal`, `amp_status`, `alarm`, `network`, `ui`) |
 | `melosik-slimproto` | logic | SlimProto messages: binary encoding and decoding, without input/output |
 | `melosik-hal` | logic | hardware traits, debouncing and encoder decoding, fakes (`fake` feature) |
 | `melosik-player` | logic | audio engine (stream buffer, decoding, equalizer, volume, sources) and the SlimProto player session |
@@ -73,7 +73,7 @@ hardware sit at the edges, behind traits, so the logic is tested without a board
 | `melosik-scanout` | logic | frame kept in ordinary memory and the rectangles each screen buffer misses ([ui.md](ui.md#display-path)) |
 | `melosik-ui` | UI | Slint components, theme, layouts, models bound to the UI, scale and layout choice |
 | `melosik-config` | edge | config file, command-line options, validation, atomic writing of the state files |
-| `melosik-linux` | adapter | Linux implementations of the `melosik-hal` traits: sysfs, IIO, hwmon, RTC, evdev, GPIO, ALSA, file output; link state of the wired interface |
+| `melosik-linux` | adapter | Linux implementations of the `melosik-hal` traits: sysfs, IIO, hwmon, RTC, evdev, GPIO, ALSA, file output, serial port of the amp bridge; link state of the wired interface |
 | `melosik-net` | adapter | sockets: SlimProto TCP, HTTP stream, JSON-RPC and Cometd over HTTP, UDP discovery, cover art downloads, control socket of `wpa_supplicant` |
 | `melosik` | binary | wiring, threads, logging, signals, watchdog, headless mode |
 | `melosik-testkit` | tests only | fake clock, LMS container control, reference squeezelite, PCM comparison |
@@ -209,6 +209,8 @@ pub trait AudioOutput: Send {
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError>; // false: no mixer
     fn close(&mut self);
 }
+pub type ChunkStream = Pin<Box<dyn Stream<Item = io::Result<Vec<u8>>> + Send>>;
+pub trait StatusPort: Send { fn chunks(self: Box<Self>) -> ChunkStream; } // only listened to
 pub struct Debouncer;           // pure: (level, Instant) → Option<pressed>
 pub struct QuadratureDecoder;   // pure: (a, b) → steps, steps_per_notch → detents
 #[cfg(feature = "fake")] pub mod fake; // FakeInput, FakeGauge, MemoryOutput, …
@@ -429,14 +431,17 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 
 - The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookups
   (`spawn_blocking`). It is shared, with one thread per configured device (`[light_sensor]`,
-  `[battery]`, `[rtc]`, and two for `[backlight]`, one of them for the save of its level) plus
-  five. Each sensor, the backlight, the lookup of the server name and the one of a server being
-  tried keep at most one call in flight: a lookup past its timeout is awaited again by the next
-  attempt instead of being doubled. So a hung driver and hung lookups together still leave a
-  thread for the save of the player name, one for the save of the settings and one for the read
-  or write of the record of confirmed versions. No long-lived loop runs in it.
+  `[battery]`, `[rtc]`, `audio.status_port`, and two for `[backlight]`, one of them for the save of
+  its level) plus five. Each sensor, the backlight, the lookup of the server name and the one of a
+  server being tried keep at most one call in flight: a lookup past its timeout is awaited again by
+  the next attempt instead of being doubled. So a hung driver and hung lookups together still leave
+  a thread for the save of the player name, one for the save of the settings and one for the read or
+  write of the record of confirmed versions. No long-lived loop runs in it.
 - The battery is followed by its own io task, whose reads run in the blocking pool: a gauge
   that hangs holds only that task ([Battery](#battery)).
+- The status lines of the amp bridge are followed by their own io task too, which only writes
+  to the log ([audio.md](audio.md#errors-of-the-amp-in-the-log)). Only the open of the port runs
+  in the blocking pool; its bytes are awaited.
 - Without a screen (`--headless`, or no `[display]`) io runs on the main thread; with one, io
   runs on a `melosik-io` thread and the main thread runs the Slint loop.
 - Audio events go through a dedicated `audio-events` thread rather than a `spawn_blocking`

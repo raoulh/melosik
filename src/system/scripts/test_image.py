@@ -350,6 +350,11 @@ def knob_of(path):
     return knob.get("steps_per_notch"), knob.get("reversed")
 
 
+def status_port_of(path):
+    with open(path, "rb") as f:
+        return tomllib.load(f)["audio"].get("status_port")
+
+
 def markers_of(path):
     """What the config calls the markers S00data leaves, by key."""
     with open(path, "rb") as f:
@@ -362,6 +367,10 @@ def main():
     # A property of the encoder fitted, which nothing else on the host can tell.
     if knob_of(CONFIG) != (2, True):
         print(f"FAILED: [inputs.knob] of {CONFIG} needs steps_per_notch = 2 and reversed = true")
+        failures += 1
+    # Without it the errors of the amp are told nowhere.
+    if status_port_of(CONFIG) != "/dev/ttyACM0":
+        print(f"FAILED: audio.status_port of {CONFIG} is not the serial port of the bridge")
         failures += 1
     # The app is silent about a marker it does not know.
     with open(os.path.join(BOARD, "rootfs-overlay/etc/init.d/S00data")) as f:

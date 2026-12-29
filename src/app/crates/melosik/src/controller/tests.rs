@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use melosik_alarm::{Accepted, AlarmInput, LocalAlarm};
 use melosik_core::{
-    ActionKind, AlarmSpec, HalEvent, ItemEntry, ItemMenuRequests, Lane, MENU_PAGE, MenuCommand,
-    MenuItem, MenuOf, MenuPage, OpenedKind, SearchCategory, Track, UiCommand, WaveformKey, Words,
+    ActionKind, AlarmSpec, HalEvent, ItemEntry, ItemMenuRequests, Lane, LmsAlarm, MENU_PAGE,
+    MenuCommand, MenuItem, MenuOf, MenuPage, OpenedKind, SearchCategory, Track, UiCommand,
+    WaveformKey, Words,
 };
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, TrackError, WaveformCache};
@@ -50,6 +51,8 @@ struct Lms {
     late: Rc<Cell<Option<Option<u8>>>>,
     /// Refuses the player's switch for all its alarms.
     no_switch: Rc<Cell<bool>>,
+    /// The URL LMS has for its alarm.
+    alarm_url: Rc<RefCell<Option<String>>>,
 }
 
 impl Default for Lms {
@@ -66,6 +69,7 @@ impl Default for Lms {
             held: Rc::new(watch::channel(None).0),
             late: Rc::default(),
             no_switch: Rc::default(),
+            alarm_url: Rc::default(),
         }
     }
 }
@@ -159,10 +163,13 @@ impl Transport for Lms {
                 "playerpref" if me.no_switch.get() => return Err(TransportError::Status(500)),
                 "alarm" if cmd[1] == "add" => json!({"id": "new1"}),
                 "alarm" if cmd[1] == "update" => json!({"id": cmd[2].strip_prefix("id:")}),
-                "alarms" => json!({
-                    "count": 1,
-                    "alarms_loop": [{"id": "a", "time": 25200, "dow": "1"}],
-                }),
+                "alarms" => {
+                    let mut alarm = json!({"id": "a", "time": 25200, "dow": "1"});
+                    if let Some(url) = me.alarm_url.borrow().as_deref() {
+                        alarm["url"] = url.into();
+                    }
+                    json!({"count": 1, "alarms_loop": [alarm]})
+                }
                 "status" => me.answer_status(),
                 "menu" | "radios" => json!({
                     "count": 1,
@@ -1365,8 +1372,9 @@ async fn another_server_drops_all_that_belongs_to_the_old_one() {
         joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
         settle().await;
         assert_eq!(emptied(&posted), Some(true));
+        let cut = Err(LmsFailure::Failed(CUT.into()));
         let refused = Err(LmsFailure::NotConnected);
-        assert_eq!(answers(&posted), [(1, refused.clone()), (2, refused)]);
+        assert_eq!(answers(&posted), [(1, cut), (2, refused)]);
         assert_eq!(turns.capacity(), turns.max_capacity());
         assert!(!cover.exists());
     };
@@ -1966,11 +1974,17 @@ async fn the_alarm_is_given_what_lms_took_with_the_switch_and_nothing_when_refus
         })
     };
     let add = LmsAction::AlarmAdd;
+    let current = AlarmSpec {
+        url: Some(melosik_core::CURRENT_PLAYLIST.into()),
+        ..on.clone()
+    };
     for (action, no_alarms, no_switch, told) in [
         (turn_on.clone(), false, false, Some(took("a", &on, true))),
         (turn_on.clone(), false, true, Some(took("a", &on, false))),
         (turn_on, true, false, None),
         (add(on.clone()), false, false, Some(took("new1", &on, true))),
+        // The copy keeps the current playlist as LMS lists it: no URL.
+        (add(current), false, false, Some(took("new1", &on, true))),
         (add(on.clone()), false, true, Some(took("new1", &on, false))),
         (add(on.clone()), true, false, None),
         (
@@ -2262,7 +2276,8 @@ async fn an_alarm_command_cut_with_its_session_reads_the_alarms_again() {
             assert_eq!(answers(&posted), []);
             joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
             settle().await;
-            assert_eq!(answers(&posted), [(7, Err(LmsFailure::NotConnected))]);
+            let cut = Err(LmsFailure::Failed(CUT.into()));
+            assert_eq!(answers(&posted), [(7, cut)]);
             let resync =
                 tokio::time::timeout(Duration::from_millis(1), news.tell.resync.notified());
             assert_eq!(resync.await.is_ok(), read, "{lane:?}");
@@ -3205,7 +3220,9 @@ fn abandoning_answers_the_command_in_flight_once() {
     commands.in_flight = Some(transport(4));
     assert_eq!(commands.abandon(&post), Some(transport(4)));
     assert_eq!(commands.abandon(&post), None);
-    assert_eq!(answers(&posted), [(4, Err(LmsFailure::NotConnected))]);
+    // Sent already: "not connected" would read as never sent.
+    let cut = Err(LmsFailure::Failed(CUT.into()));
+    assert_eq!(answers(&posted), [(4, cut)]);
 }
 
 #[tokio::test]
@@ -3363,4 +3380,48 @@ async fn the_track_of_a_server_is_forgotten_with_it() {
         () = follower => panic!("follow ended"),
         () = driver => {}
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_source_the_local_copy_could_not_keep_is_not_lost_by_a_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let long = format!("file:///{}", "a".repeat(5000));
+    let LmsAction::AlarmReplace { spec, .. } = replace_a() else {
+        unreachable!();
+    };
+    let listed = LmsAlarm {
+        id: "a".into(),
+        station: None,
+        spec,
+    };
+    let mut kept = LocalAlarm::from(&listed);
+    kept.url = None;
+    let replace = LmsAction::AlarmReplace {
+        id: "a".into(),
+        copy: None,
+        spec: LmsAlarm::from(&kept).spec,
+        default: Some(35),
+        keep: false,
+    };
+    let lms = Lms::open();
+    lms.alarm_url.replace(Some(long.clone()));
+    let (mut screen, _posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            commands.send(ask(1, replace)).await.unwrap();
+            settle().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    let sent = lms.commands("alarm");
+    assert_eq!(sent[0][1], "add");
+    assert_eq!(sent[0].last(), Some(&format!("url:{long}")));
 }

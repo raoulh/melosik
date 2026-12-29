@@ -77,7 +77,9 @@ fn a_shuffle_waits_for_the_command_under_way() {
         let (ticket, _) = sent(edit(&mut q));
         assert!(!q.can_shuffle());
         q.answer(refusal(ticket));
-        q.overdue();
+        if q.overdue() {
+            reads(&mut q, &[0, 1, 2, 3, 4]);
+        }
         assert!(q.can_shuffle());
     }
     let mut q = opened(0, 5);
@@ -168,9 +170,9 @@ fn the_rows_are_read_again_when_nothing_tells_the_order() {
         answer(&mut q);
         takes_no_edit(&mut q);
         assert!(q.overdue());
-        assert!(q.can_shuffle());
         assert!(q.play(1).is_none(), "the rows are asked again");
         reads(&mut q, &[0, 4, 3, 2, 1]);
+        assert!(q.can_shuffle());
         assert!(q.play(1).is_some());
     }
 }

@@ -350,6 +350,14 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_body_cut_short_is_an_error_of_the_exchange() {
+        let (port, _server) = serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nab").await;
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(5));
+        let cut = t.get("/", 1000).await;
+        assert!(matches!(cut, Err(TransportError::Http(_))), "{cut:?}");
+    }
+
+    #[tokio::test]
     async fn closed_socket_is_an_empty_reply() {
         let (port, _server) = serve_once(b"").await;
         let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(5));

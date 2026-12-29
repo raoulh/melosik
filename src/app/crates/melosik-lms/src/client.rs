@@ -1030,6 +1030,22 @@ mod tests {
     }
 
     #[test]
+    fn a_volume_carries_its_number_when_it_has_one() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        block(client.set_volume(42, Some(7))).unwrap();
+        block(client.set_volume(150, None)).unwrap();
+        let sent = client.transport().sent.borrow();
+        assert_eq!(
+            sent[0].1["params"],
+            json!([MAC.to_string(), ["mixer", "volume", "42", "seq_no:7"]])
+        );
+        assert_eq!(
+            sent[1].1["params"],
+            json!([MAC.to_string(), ["mixer", "volume", "100"]])
+        );
+    }
+
+    #[test]
     fn alarms_are_off_only_on_an_explicit_zero() {
         let recorded = |text| {
             let mut reply: Value = serde_json::from_str(text).unwrap();

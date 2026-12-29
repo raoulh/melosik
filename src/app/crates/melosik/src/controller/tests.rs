@@ -23,6 +23,7 @@ use crate::alarm::CopyOwner;
 use crate::waveforms::{Timing, WaveformThread};
 
 mod kept_pause;
+mod knob_gain;
 mod standby;
 
 const MAC: Mac = Mac([0, 4, 32, 1, 2, 3]);
@@ -634,9 +635,19 @@ async fn joined_to(lms: Lms, then: impl AsyncFnOnce(&Joined)) {
 }
 
 async fn joined_with(lms: Lms, alarm: crate::alarm::TellAlarm, then: impl AsyncFnOnce(&Joined)) {
+    joined_heard(lms, alarm, Knob::default(), then).await;
+}
+
+async fn joined_heard(
+    lms: Lms,
+    alarm: crate::alarm::TellAlarm,
+    knob: Knob,
+    then: impl AsyncFnOnce(&Joined),
+) {
     let dir = tempfile::tempdir().unwrap();
     let (mut screen, posted, turns) = screen(dir.path(), Shown::default());
     screen.alarm = alarm;
+    screen.knob = knob;
     let (state, rx) = watch::channel(LmsState::default());
     let rpc = Client::new(lms.clone(), MAC);
     let joined = Joined {

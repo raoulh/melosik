@@ -482,6 +482,17 @@ where
     let mut heard: Option<(NowPlaying, Instant)> = None;
     let mut shown_paused = kept.is_kept();
     loop {
+        // First: every way through the loop may leave a volume to send.
+        if volume.is_terminated()
+            && connected(&last.connection)
+            && let Some(level) = knob.to_send()
+        {
+            let sequence = knob.sequence_of(level);
+            volume.set(set_volume(&rpc, level, sequence).fuse());
+            if hold.is_terminated() {
+                hold.set(tokio::time::sleep(KNOB_HOLD).fuse());
+            }
+        }
         let mut reread = false;
         // `fresh` comes from a read this session asked for.
         let mut answered = false;
@@ -852,16 +863,6 @@ where
             read.set(now_playing(&rpc, latest.begin()).fuse());
         }
         knob.belongs(alarm.knob());
-        if volume.is_terminated()
-            && connected(&last.connection)
-            && let Some(level) = knob.to_send()
-        {
-            let sequence = knob.sequence_of(level);
-            volume.set(set_volume(&rpc, level, sequence).fuse());
-            if hold.is_terminated() {
-                hold.set(tokio::time::sleep(KNOB_HOLD).fuse());
-            }
-        }
         if let Some(np) = &fresh
             && connected(&last.connection)
         {

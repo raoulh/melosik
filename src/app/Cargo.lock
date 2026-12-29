@@ -2557,6 +2557,7 @@ dependencies = [
  "melosik-net",
  "melosik-player",
  "melosik-scanout",
+ "melosik-slimproto",
  "melosik-testkit",
  "melosik-ui",
  "serde",

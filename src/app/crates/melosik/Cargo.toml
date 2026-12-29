@@ -46,6 +46,7 @@ fontique = { version = "0.12", default-features = false, features = ["fontconfig
 [dev-dependencies]
 bytemuck.workspace = true
 log.workspace = true
+melosik-slimproto.workspace = true
 melosik-testkit.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

@@ -324,6 +324,8 @@ pub struct Engine<O: AudioOutput> {
     starved: bool,
     end_reported: bool,
     volume: Gain,
+    /// The volume the output took last, none after a failure.
+    written: Option<Gain>,
     gain: [i64; 2],
     target: [i64; 2],
     ramp: [i64; 2],
@@ -413,6 +415,7 @@ impl<O: AudioOutput> Engine<O> {
             starved: false,
             end_reported: true,
             volume: Gain::UNITY,
+            written: None,
             gain: [unity; 2],
             target: [unity; 2],
             ramp: [0; 2],
@@ -443,12 +446,8 @@ impl<O: AudioOutput> Engine<O> {
     /// Runs until the command channel closes.
     pub fn run(mut self, rx: &Receiver<EngineCommand>) {
         loop {
-            loop {
-                match rx.try_recv() {
-                    Ok(c) => self.handle(c),
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => return self.out.close(),
-                }
+            if !self.drain(rx) {
+                return self.out.close();
             }
             if let Step::Idle(d) = self.step() {
                 match rx.recv_timeout(d) {
@@ -456,6 +455,26 @@ impl<O: AudioOutput> Engine<O> {
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => return self.out.close(),
                 }
+            }
+        }
+    }
+
+    // A knob turned fast sends volumes faster than a slow mixer takes them: of those in a row,
+    // only the last is written. Returns false once the channel is closed.
+    fn drain(&mut self, rx: &Receiver<EngineCommand>) -> bool {
+        let mut volume = None;
+        loop {
+            let next = rx.try_recv();
+            if let Ok(EngineCommand::Player(PlayerCommand::Volume(g))) = next {
+                volume = Some(g);
+                continue;
+            }
+            if let Some(g) = volume.take() {
+                self.new_volume(g);
+            }
+            match next {
+                Ok(c) => self.handle(c),
+                Err(e) => return e == TryRecvError::Empty,
             }
         }
     }
@@ -564,7 +583,7 @@ impl<O: AudioOutput> Engine<O> {
                 self.requested = None;
             }
             PlayerCommand::Flush => self.reset(),
-            PlayerCommand::Volume(g) => self.volume(g),
+            PlayerCommand::Volume(g) => self.new_volume(g),
             PlayerCommand::PlayLocal(sound) => self.start_local(sound),
             PlayerCommand::LocalVolume(g) => self.local_volume(g),
             PlayerCommand::StopLocal => self.stop_local(),
@@ -611,6 +630,13 @@ impl<O: AudioOutput> Engine<O> {
         self.skip_frames = 0;
     }
 
+    // The mixer of a sound card can take milliseconds: an equal gain is not written again.
+    fn new_volume(&mut self, g: Gain) {
+        if self.local.is_some() || self.written != Some(g) {
+            self.volume(g);
+        }
+    }
+
     // The gain is applied in one place: by the device mixer when it has one, else here. The
     // alarm sound keeps the mixer at unity: the playback volume waits until it stops.
     fn volume(&mut self, g: Gain) {
@@ -618,12 +644,14 @@ impl<O: AudioOutput> Engine<O> {
         if self.local.is_some() {
             return;
         }
-        let g = self.under_limiter(g);
-        let hw = self.out.set_hw_volume(g).unwrap_or_else(|e| {
+        let held = self.under_limiter(g);
+        let set = self.out.set_hw_volume(held);
+        self.written = set.is_ok().then_some(g);
+        let hw = set.unwrap_or_else(|e| {
             tracing::warn!("hardware volume: {e}");
             false
         });
-        let g = if hw { Gain::UNITY } else { g };
+        let g = if hw { Gain::UNITY } else { held };
         self.target = [i64::from(g.left), i64::from(g.right)];
         if self.state != Out::Playing {
             self.gain = self.target;

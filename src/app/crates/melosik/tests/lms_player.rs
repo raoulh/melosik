@@ -14,6 +14,7 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use melosik::alarm::{AlarmHandle, AlarmLink, TellAlarm, server_news, spawn};
 use melosik::kept_pause::KeptPause;
+use melosik::knob::Knob;
 use melosik::power::Standby;
 use melosik_alarm::AlarmInput;
 use melosik_core::{
@@ -24,8 +25,8 @@ use melosik_core::{
 use melosik_linux::file_output::{Monotonic, RealTime};
 use melosik_lms::client::Reply;
 use melosik_lms::discovery::DISCOVERY_PORT;
-use melosik_lms::{Client, RpcError, Transport};
-use melosik_net::{HyperTransport, LmsState, TrackError, run_cometd};
+use melosik_lms::{Client, RpcError, Transport, TransportError};
+use melosik_net::{Download, HyperTransport, LmsState, TrackError, run_cometd};
 use melosik_player::{EngineCommand, EngineStatus};
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
@@ -3332,6 +3333,7 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3447,6 +3449,7 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3550,6 +3553,7 @@ async fn a_pause_asked_while_the_track_loads_holds_when_it_starts() {
         alarm: server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3669,6 +3673,7 @@ async fn a_player_at_rest_turns_itself_off_and_a_touch_turns_it_on_without_music
         alarm: server_news().0,
         standby,
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3871,6 +3876,7 @@ async fn a_row_removed_after_a_shuffle_is_the_track_shown_on_it() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -4022,6 +4028,7 @@ async fn a_rename_reaches_lms_at_once_or_when_it_comes_back() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -4136,6 +4143,7 @@ async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -4225,6 +4233,7 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -4257,6 +4266,178 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
                 "after {past} {back}"
             );
         }
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
+}
+
+/// The bench LMS behind a link that keeps the volume commands while it is closed.
+struct HeldVolume {
+    link: HyperTransport,
+    open: tokio::sync::watch::Receiver<bool>,
+}
+
+impl Transport for HeldVolume {
+    async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError> {
+        let asked: Value = serde_json::from_slice(&body).unwrap();
+        if asked["params"][1][0] == "mixer" {
+            self.open.clone().wait_for(|open| *open).await.unwrap();
+        }
+        self.link.post(path, body).await
+    }
+
+    async fn post_within(
+        &self,
+        path: &str,
+        body: Vec<u8>,
+        wait: Duration,
+    ) -> Result<Vec<u8>, TransportError> {
+        self.link.post_within(path, body, wait).await
+    }
+
+    async fn get(&self, path: &str, limit: usize) -> Result<Vec<u8>, TransportError> {
+        self.link.get(path, limit).await
+    }
+}
+
+impl Download for HeldVolume {
+    type Body = <HyperTransport as Download>::Body;
+
+    async fn download(&self, path: &str) -> Result<Self::Body, TransportError> {
+        self.link.download(path).await
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_notch_is_heard_before_lms_and_lms_answers_the_same_gain() {
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik::{identity::Stored, milestones::Milestones, player};
+    use melosik_core::{PlayerCommand, PlayerIdentity};
+    use melosik_player::lms_gain;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    let bench = bench();
+    let dir = tempfile::tempdir().unwrap();
+    let text = format!(
+        "version = 1\n[server]\nhost = {:?}\n[audio]\noutput = \"null\"\n\
+         [paths]\ndata_dir = {:?}\ncache_dir = {:?}\n",
+        bench.host(),
+        dir.path().join("data"),
+        dir.path().join("cache"),
+    );
+    let config = melosik_config::parse(&text, None, &melosik_config::Env::default()).unwrap();
+    let who = PlayerIdentity {
+        mac: Mac([0x02, 0x00, 0x00, 0x00, 0x29, 0x87]),
+        name: NAME.into(),
+    };
+    // No engine runs: the test reads the gains in its place, with room for all of them.
+    let (commands, to_engine) = std::sync::mpsc::sync_channel(1024);
+    let (_events, events) = tokio::sync::mpsc::channel(1);
+    let engine = player::EngineLink {
+        commands,
+        events,
+        status: Arc::new(EngineStatus::default()),
+    };
+    let gains = || -> Vec<[u32; 2]> {
+        let volume = |c| match c {
+            EngineCommand::Player(PlayerCommand::Volume(g)) => Some([g.left, g.right]),
+            _ => None,
+        };
+        to_engine.try_iter().filter_map(volume).collect()
+    };
+    // The gains given up to the one of `level`, however late a busy host makes it.
+    let given = async |level: u8| {
+        let deadline = Instant::now() + EVENT_TIMEOUT;
+        let mut all = Vec::new();
+        loop {
+            all.extend(gains());
+            if all.contains(&[lms_gain(level); 2]) {
+                return all;
+            }
+            assert!(Instant::now() < deadline, "no gain of {level}: {all:?}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let mut tasks = JoinSet::new();
+    let started = std::time::Instant::now();
+    let links = player::spawn_io(
+        &mut tasks,
+        &config,
+        &who,
+        Stored::default(),
+        engine,
+        on_bench(&bench),
+        Arc::new(Milestones::new(started, || None)),
+    );
+    let c = client(&bench, who.mac);
+    seen(&c).await;
+    request(&c, &["mixer", "volume", "60"]).await;
+    until(&c, "volume 60", EVENT_TIMEOUT, |np| np.volume == Some(60)).await;
+
+    let last = Rc::new(RefCell::new(None));
+    let (notches, turns) = tokio::sync::mpsc::channel(8);
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(dir.path().join("covers"), 8, melosik::art::readable),
+        post: {
+            let last = last.clone();
+            move |u: melosik_core::UiUpdate| {
+                if let melosik_core::UiUpdate::NowPlaying(np) = u {
+                    *last.borrow_mut() = Some(np);
+                }
+            }
+        },
+        turns,
+        commands: Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: None,
+        alarm: server_news().0,
+        standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::new(links.gain.clone()),
+    };
+    let (link, open) = tokio::sync::watch::channel(false);
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        let held = |within| HeldVolume {
+            link: HyperTransport::new(&s.host, s.port, within),
+            open: open.clone(),
+        };
+        (held(RPC_TIMEOUT), held(hold))
+    };
+    let (_joined_tx, joined) = tokio::sync::watch::channel(None);
+    let controller = follow(on_bench(&bench), joined, 0, connect, who.mac, screen);
+    let script = async {
+        shown(&last, "volume 60", EVENT_TIMEOUT, |np| {
+            np.volume == Some(60)
+        })
+        .await;
+        given(60).await;
+
+        // LMS gets nothing of the notch before the link opens: only the player can give its gain.
+        let turned = Instant::now();
+        notches.send(1).await.unwrap();
+        let heard = given(62).await;
+        println!("notch heard after {:?}", turned.elapsed());
+        let mut after = heard.iter().skip_while(|g| **g == [lms_gain(60); 2]);
+        assert!(after.all(|g| *g == [lms_gain(62); 2]), "{heard:?}");
+        assert_eq!(c.now_playing().await.unwrap().volume, Some(60));
+
+        link.send_replace(true);
+        until(&c, "volume 62", EVENT_TIMEOUT, |np| np.volume == Some(62)).await;
+        let mut answers = given(62).await;
+        // LMS sends the gain of a volume command twice.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        answers.extend(gains());
+        assert!(
+            answers.iter().all(|g| *g == [lms_gain(62); 2]),
+            "{answers:?}"
+        );
     };
     tokio::select! {
         () = controller => panic!("the controller ended"),
@@ -4365,6 +4546,7 @@ async fn a_library_track_gives_its_levels_while_it_plays_without_an_underrun() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -5305,6 +5487,7 @@ async fn a_player_that_found_no_server_joins_the_one_chosen_on_the_screen() {
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;

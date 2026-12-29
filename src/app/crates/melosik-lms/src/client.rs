@@ -292,6 +292,13 @@ impl<T: Transport> Client<T> {
         self.player_request(strings(&["stop"])).await.map(|_| ())
     }
 
+    /// LMS gives `sequence` back with the gain it sends to the player.
+    pub async fn set_volume(&self, level: u8, sequence: Option<u32>) -> Result<(), RpcError> {
+        let mut args = action_args(&LmsAction::SetVolume(level))?;
+        args.extend(sequence.map(|n| format!("seq_no:{n}")));
+        self.player_request(args).await.map(|_| ())
+    }
+
     /// Off, LMS pauses what plays; on, it may play it again.
     pub async fn power(&self, on: bool) -> Result<(), RpcError> {
         let on = if on { "1" } else { "0" };
@@ -1020,6 +1027,22 @@ mod tests {
             json!([MAC.to_string(), ["pause", "1"]])
         );
         assert_eq!(sent[1].1["params"], json!([MAC.to_string(), ["stop"]]));
+    }
+
+    #[test]
+    fn a_volume_carries_its_number_when_it_has_one() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        block(client.set_volume(42, Some(7))).unwrap();
+        block(client.set_volume(150, None)).unwrap();
+        let sent = client.transport().sent.borrow();
+        assert_eq!(
+            sent[0].1["params"],
+            json!([MAC.to_string(), ["mixer", "volume", "42", "seq_no:7"]])
+        );
+        assert_eq!(
+            sent[1].1["params"],
+            json!([MAC.to_string(), ["mixer", "volume", "100"]])
+        );
     }
 
     #[test]

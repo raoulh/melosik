@@ -545,24 +545,78 @@ relative step counted from what LMS holds would differ from the banner at 0 and 
 of late steps could jump by up to 100 points.
 
 - One command in flight; only the latest value waits behind it.
+- The gain of a notch is heard at once where the player knows it, see
+  [below](#a-notch-heard-before-lms-answers). A volume heard that way is kept and sent again: the
+  next two bullets, on a failed command and on a lost connection, drop only the others.
 - A command that fails, times out (10 s) or is still unanswered 2.5 s after the last notch
   drops what waited, and its connection is reset (TCP RST), so that a request not yet
   received by LMS is not sent again when the network comes back. LMS may have applied it all
   the same: the notches do nothing until a status read after the failure tells the volume,
   and the banner goes back to it. A pushed status shows but does not count for that, and a
   dropped notch has the read sent at once.
-- A lost connection drops what waited and forgets the volume: the next server tells its own.
+- A lost connection drops what waited and forgets the volume: LMS tells it again.
 - When the knob is let go, the status is read once more: LMS pushes no status that equals the
   last one it pushed, for example a volume set elsewhere then set back.
 - LMS gives a muted player a negative volume: it is read as 0. `mixer volume <n>` unmutes it.
 - While an alarm plays from the server, the knob does not go under 10 %, and the built-in sound of
-  an alarm sends nothing here ([alarm.md](alarm.md#volume-of-a-ring)).
+  an alarm sends nothing here ([alarm.md](alarm.md#volume-of-a-ring)). Right after a ring, LMS may
+  still tell the level of the ring: a notch counts from the volume owed to the music.
 - A player without volume control has no `mixer volume` in its status (LMS 9.1.2,
   `Slim/Control/Queries.pm`): nothing is counted or shown for it.
 
 Limits: a request already received by LMS, or by its kernel, may still be applied late. It is
 one value the banner showed, never a sum. A volume set by another controller less than about
 1.3 s before the first notch is not known yet: that notch counts from the value before.
+
+#### A notch heard before LMS answers
+
+The gain of a volume comes from LMS (`audg`), one round trip later, or never on a bad network. The
+app therefore plays the gain LMS would send, through the queue of the engine that `audg` takes too,
+then sends the volume as above. The gain LMS sends stays the one in force once it has answered.
+
+**The curve** (`lms_gain`, `melosik-player/src/volume.rs`). LMS 9.1.2 serves Melosik with
+`Slim::Player::SqueezePlay`: the class is chosen from the device id 12 of the `HELO`
+(`Slim/Networking/Slimproto.pm`), and `Model=squeezelite` only sets the name. Its volume goes from
+-74 dB to 0 with a change of slope at 25 (`getVolumeParameters`), and `dBToFixed` of `Squeezebox2.pm`
+rounds to 8 bits from -30 dB up, to 16 below. The 101 gains received from a real LMS are kept in the
+tests and equal the curve. 0 is silence; 39 is louder than 40 by 2/65536, as in LMS.
+
+**When it is used.** Only while the last `audg` received is exactly the gain of the last volume LMS
+told, on both channels, with its number (below). A balance, a mute, a fixed volume (`adjust` = 0),
+another curve or a server that numbers nothing leave the notches to LMS, as above.
+
+**Order of the answers.** LMS may send several `audg` for one volume. The command carries a number
+(`mixer volume 42 seq_no:7`) that LMS puts at the end of the `audg` it causes: an answer to an earlier
+notch is not played, it would be heard as a step back. The number of the last notch settles: its gain
+is played, whatever it is, and one off the curve ends the gains played ahead. A gain of LMS that
+waited behind a slow socket is dropped when a notch was heard meanwhile. One that the engine did not
+take, its queue being full, is offered again every second while LMS is connected; without a
+connection it waits for the next one.
+
+**When LMS does not answer**, connection lost included, the notches go on being heard and shown. The
+last volume is kept for one minute after the last notch (`KNOB_KEEP`), and LMS decides as soon as it
+tells a volume:
+
+| LMS tells | Then |
+|---|---|
+| the volume from before the turn, or one sent since | the last volume is sent again |
+| the last volume | nothing more to send |
+| another one | someone chose it: it is shown and its gain played |
+| anything, after the minute | the volume of LMS wins |
+
+After the minute nothing moves by itself: what is heard stays, then the first volume or gain of LMS
+is taken. Another server forgets it all. A command LMS refuses is not sent in a loop:
+it goes out again at most once per rest of the knob (2.5 s), within the same minute.
+
+**Limits.**
+
+- After a volume chosen elsewhere, its gain comes before the status that tells it, about 1.3 s
+  later: the notches in between are heard when LMS answers.
+- 0 and 100 have the same gain on any curve: a wrong one is noticed at the first answer only.
+- Another controller that numbers its own commands lengthens the `audg` it causes. It is read as
+  without a number, and the next notches wait for LMS.
+- A volume chosen elsewhere during the silence that is exactly one of ours cannot be told from it.
+- The number is established on LMS 9.1.2 only.
 
 ### A pause while the track loads
 

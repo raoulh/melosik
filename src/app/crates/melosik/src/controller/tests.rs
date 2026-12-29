@@ -23,6 +23,7 @@ use crate::alarm::CopyOwner;
 use crate::waveforms::{Timing, WaveformThread};
 
 mod kept_pause;
+mod knob_gain;
 mod standby;
 
 const MAC: Mac = Mac([0, 4, 32, 1, 2, 3]);
@@ -361,6 +362,7 @@ fn commanded(
         alarm: crate::alarm::server_news().0,
         standby: Standby::default(),
         kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     (screen, posted, (turns_tx, commands_tx))
 }
@@ -633,9 +635,19 @@ async fn joined_to(lms: Lms, then: impl AsyncFnOnce(&Joined)) {
 }
 
 async fn joined_with(lms: Lms, alarm: crate::alarm::TellAlarm, then: impl AsyncFnOnce(&Joined)) {
+    joined_heard(lms, alarm, Knob::default(), then).await;
+}
+
+async fn joined_heard(
+    lms: Lms,
+    alarm: crate::alarm::TellAlarm,
+    knob: Knob,
+    then: impl AsyncFnOnce(&Joined),
+) {
     let dir = tempfile::tempdir().unwrap();
     let (mut screen, posted, turns) = screen(dir.path(), Shown::default());
     screen.alarm = alarm;
+    screen.knob = knob;
     let (state, rx) = watch::channel(LmsState::default());
     let rpc = Client::new(lms.clone(), MAC);
     let joined = Joined {
@@ -2090,6 +2102,7 @@ async fn the_alarm_has_what_lms_took_before_the_screen_is_answered() {
             alarm,
             standby: Standby::default(),
             kept: KeptPause::default(),
+            knob: Knob::default(),
         };
         let (state_tx, state) = watch::channel(LmsState::default());
         let rpc = Client::new(Lms::open(), MAC);

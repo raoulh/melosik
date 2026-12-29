@@ -201,6 +201,7 @@ async fn rig_full(
         copy: news.copy,
         knob: news.knob,
         volume_sent: news.volume_sent,
+        volume_owed: news.volume_owed,
         turns: tell.turns.clone(),
         owner: owner_tx,
         tell: Arc::new(move |ip, what| {
@@ -753,6 +754,39 @@ async fn the_volume_sent_for_a_ring_is_published_as_long_as_the_server_does_not_
     r.news.send(tell(30)).unwrap();
     tokio::time::sleep(TICK).await;
     assert_eq!(r.tell.volume_on_its_way(), None);
+    r.task.abort();
+}
+
+/// After a ring the knob counts from the volume of the music, that the server does not tell yet.
+#[tokio::test(start_paused = true)]
+async fn the_volume_owed_to_the_music_is_published_until_the_server_tells_one() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(Some(80))]))), None, 8).await;
+    let tell = |state, volume| {
+        AlarmInput::ServerAlarm(Some(ServerAlarm {
+            state: Some(state),
+            next: None,
+            snooze: None,
+            playing: state == ServerAlarmState::Ringing,
+            volume: Some(volume),
+        }))
+    };
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.news.send(tell(ServerAlarmState::Idle, 40)).unwrap();
+    r.until("a ring", |r| *r.knob.borrow() != KnobOf::Music)
+        .await;
+    r.news.send(tell(ServerAlarmState::Ringing, 80)).unwrap();
+    tokio::time::sleep(TICK).await;
+    assert_eq!(r.tell.volume_owed(), None, "the ring has the volume");
+    r.inputs.send(AlarmInput::Stop).await.unwrap();
+    r.until("the end", |r| *r.knob.borrow() == KnobOf::Music)
+        .await;
+    assert_eq!(r.tell.volume_owed(), Some(40));
+    r.tell.chosen(42);
+    tokio::time::sleep(TICK).await;
+    assert_eq!(r.tell.volume_owed(), Some(42));
+    r.news.send(tell(ServerAlarmState::Idle, 42)).unwrap();
+    tokio::time::sleep(TICK).await;
+    assert_eq!(r.tell.volume_owed(), None);
     r.task.abort();
 }
 
@@ -2817,6 +2851,7 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
         copy: watch::channel(CopyOwner::default()).0,
         knob: watch::channel(KnobOf::default()).0,
         volume_sent: watch::channel(None).0,
+        volume_owed: watch::channel(None).0,
         turns: Arc::default(),
         owner: watch::channel(AlarmsOwner::Unread).0,
         tell: Arc::new(|_, _| Box::pin(async { Ok(()) })),

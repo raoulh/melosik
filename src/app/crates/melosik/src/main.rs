@@ -18,6 +18,7 @@ use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::held;
 use melosik::kept_pause::KeptPause;
+use melosik::knob::Knob;
 use melosik::metrics;
 use melosik::milestones::{self, Milestones};
 use melosik::network;
@@ -272,6 +273,7 @@ fn run(
         let player::IoLinks {
             beats,
             server,
+            gain,
             player_name,
             rename,
             name_lost,
@@ -385,6 +387,7 @@ fn run(
                 post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
                 alarm: tell_alarm,
                 standby,
+                knob: Knob::new(gain),
             },
             turns_rx,
             Commands::new(to_lms_rx, LMS_TIMEOUT).dropping(dropped),
@@ -653,7 +656,7 @@ const _: () = assert!(POWER_ECHO.as_secs() > LMS_TIMEOUT.as_secs());
 const COVERS_DIR: &str = "covers";
 
 /// What the controller feeds the screen through: the background workers, if they run, and the
-/// bridge to the UI thread.
+/// bridge to the UI thread; with the volume it shows.
 struct ToScreen<P> {
     art: Option<ArtHandle>,
     thumbs: Option<Thumbs>,
@@ -661,6 +664,7 @@ struct ToScreen<P> {
     post: P,
     alarm: alarm::TellAlarm,
     standby: Standby,
+    knob: Knob,
 }
 
 fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
@@ -680,6 +684,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         post,
         alarm,
         standby,
+        knob,
     } = to_screen;
     let screen = Screen {
         covers: art,
@@ -696,6 +701,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         alarm,
         standby,
         kept: KeptPause::default(),
+        knob,
     };
     let connect = |s: &Server| {
         (

@@ -206,9 +206,10 @@ y=282, 388, 494, 600.
 | 3 | shift from x=4, 1.5p−4 wide; z x c v b n m at x=4+(1.5+i)·p; delete at x=4+8.5·p |
 | 4 | "123" at x=4, 2p−4 wide; space at x=4+2p, 5.5p−4 wide; action key at x=4+7.5p, 2.5p−4 |
 
-At W=1229: keys 118 wide, shift and delete 180, "123" 241, space 670, action 302. The French
-layout uses the same grid (azertyuiop / qsdfghjklm / wxcvbn) and so do the symbol pages; row 2
-then holds ten keys without the half-pitch offset. Behaviour and limits: SPEC.md, "Keyboard".
+At W=1229: keys 118 wide, shift and delete 179, "123" 240, action 301, space 668, or 545 beside a
+full-stop key. The French layout uses the same grid (azertyuiop / qsdfghjklm / wxcvbn) and so do the
+symbol pages; row 2 then holds ten keys without the half-pitch offset. Behaviour and limits: SPEC.md,
+"Keyboard".
 
 What the mockups do not draw is placed so:
 
@@ -226,8 +227,8 @@ What the mockups do not draw is placed so:
 - **Touch**: a key answers on its drawn area. The gaps between the keys, and the empty ends of a row,
   answer nothing.
 - **Popup of a held letter**: 200×140, radius 20, letter 80px, centred over its key, its foot on the top
-  of the key. It never leaves the window: at both ends of a row it stops at the edge, and over the
-  first row it stops under the field.
+  of the key. It never leaves the window: at both ends of a row it stops at the edge. Over the first
+  row it covers the line of the note.
 - **Background**: the wallpaper, as on the square.
 
 ### Alarms list

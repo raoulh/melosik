@@ -107,7 +107,6 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-195](tasks/SQ-195.md) | Checks that do not disturb each other, and the long bench run tried again | in progress | — | implementer | reviewer | 🔨 | P-15 and P-16, approved on 2026-12-29 |
 | [SQ-189](tasks/SQ-189.md) | What the hardware says reaches the log, the sync and the Settings page | merged (PR #154) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trial of `scratch/SQ-189/notes.md` |
 | [SQ-190](tasks/SQ-190.md) | `--metrics` measures what the device really draws | merged (PR #152) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the trial of `scratch/SQ-190/notes.md` (about 15 min) |
 | [SQ-186](tasks/SQ-186.md) | The knob sets the volume of a ring; an answer or a clock change is never lost | merged (PR #151) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: with the next board image, the 38 trials of `scratch/SQ-186/notes.md` |
@@ -1252,6 +1251,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `check_status_port` of `image.py` does not look at the `KERNEL` of the rule;
   - the value of `audio.output_delay_ms` for enclosure A, once step 11 of the bridge gives it: LMS
     `playDelay` is lost with a new server or a player reset.
+- Two `bin/test <wt> bin_contract` at once on one worktree empty each other's folders (left out of
+  SQ-195): a `flock` around the whole suite, since its build caches bear the same name.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

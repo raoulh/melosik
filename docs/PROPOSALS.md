@@ -15,6 +15,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   marker, the number of tries and the thresholds do not change.
 - Impact: no task blocked. Until then a loaded GitHub runner turns `main` red, and the job
   `lms-bench` has to be run again by hand: 27 minutes without a merge.
+- Decision of the human: yes, 2026-12-29. Task SQ-195.
 
 ## P-15 — Verifications disturbed by other runs and by their own leftovers    state: approved 2026-12-29
 - Repository: melosik (`bin/test`, `bin/lib/mut_json.py`, `bin/lib/bin_contract.sh`,
@@ -38,6 +39,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   never accepted by `bin/verify`.
 - Impact: no task blocked. Until then two scripts of the session, outside the repository, do the
   first two points.
+- Decision of the human: yes, 2026-12-29. Task SQ-195.
 
 ## P-14 — Stale instructions after D-56 and D-58, hook false positives    state: proposed
 - Repository: melosik (`CLAUDE.md`, `.claude/skills/luckfox-bsp/SKILL.md`, `bin/verify`),

@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use melosik_config::{Config, store};
 use melosik_core::{
-    BatteryLevel, IdleDelay, Language, NightRules, NightTheme, NotKept, ServerAddress,
-    ServerTarget, SettingChange, SettingsView, UiUpdate,
+    BatteryLevel, DateFormat, IdleDelay, Language, NightRules, NightTheme, NotKept, ServerAddress,
+    ServerTarget, SettingChange, SettingsView, TimeFormat, UiUpdate,
 };
 use melosik_ui::keyboard::address;
 use tokio::sync::{mpsc, watch};
@@ -18,8 +18,10 @@ use tokio::time::timeout;
 use toml::{Table, Value};
 
 use crate::server::http_port;
+use formats::{DATE_FORMAT, TIME_FORMAT};
 use light::Light;
 
+mod formats;
 mod light;
 
 pub const FILE: &str = "settings.toml";
@@ -107,6 +109,8 @@ impl Store {
             (NIGHT_THEME, night_theme(&table).is_some()),
             (TURN_OFF_WHEN_IDLE, turn_off_when_idle(&table).is_some()),
             (BATTERY_LEVEL, battery_level(&table).is_some()),
+            (TIME_FORMAT, formats::time_format(&table).is_some()),
+            (DATE_FORMAT, formats::date_format(&table).is_some()),
             (NETWORK_CHOSEN, network_chosen(&table).is_some()),
             (SERVER, server(&table).is_some()),
         ]
@@ -159,6 +163,14 @@ impl Store {
 
     fn battery_level(&self) -> BatteryLevel {
         battery_level(&lock(&self.state).table).unwrap_or_default()
+    }
+
+    fn time_format(&self) -> TimeFormat {
+        formats::time_format(&lock(&self.state).table).unwrap_or_default()
+    }
+
+    fn date_format(&self) -> Option<DateFormat> {
+        formats::date_format(&lock(&self.state).table)
     }
 
     /// The delay in use, then each change of it.
@@ -227,6 +239,8 @@ impl Store {
             SettingChange::NightTheme(t) => (NIGHT_THEME, Value::from(theme_code(t))),
             SettingChange::TurnOffWhenIdle(d) => (TURN_OFF_WHEN_IDLE, idle_code(d)),
             SettingChange::BatteryLevel(l) => (BATTERY_LEVEL, Value::from(level_code(l))),
+            SettingChange::TimeFormat(f) => formats::set_time_format(f),
+            SettingChange::DateFormat(f) => formats::set_date_format(f),
             SettingChange::NetworkChosen => (NETWORK_CHOSEN, Value::from(true)),
             SettingChange::DayPercent(p) => light::day_percent(p),
             SettingChange::NightPercent(p) => light::night_percent(p),
@@ -459,6 +473,8 @@ impl Known {
                 BatteryLevel::default()
             },
             battery_offered: self.battery_offered,
+            time_format: store.time_format(),
+            date_format: store.date_format(),
             network_chosen: store.network_chosen(),
             light: store.light.light_view(&night),
             night: store.light.night_view(&night),
@@ -733,6 +749,71 @@ mod tests {
         let (store, log) = logged(|| open(dir.path()));
         assert_eq!(store.battery_level(), BatteryLevel::Bar);
         assert_eq!(log.matches("battery_level = 60 ignored").count(), 1);
+    }
+
+    #[test]
+    fn each_format_is_read_back_and_none_is_chosen_at_first() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        assert_eq!(store.time_format(), TimeFormat::H24);
+        assert_eq!(store.date_format(), None);
+        for (format, written) in [(TimeFormat::H12, "12h"), (TimeFormat::H24, "24h")] {
+            store.apply(SettingChange::TimeFormat(format));
+            store.flush();
+            let text = format!("time_format = \"{written}\"\nversion = 1\n");
+            assert_eq!(file(dir.path()), text);
+            assert_eq!(open(dir.path()).time_format(), format);
+        }
+        for (format, written) in [
+            (DateFormat::LongMonthFirst, "long-month-first"),
+            (DateFormat::LongDayFirst, "long-day-first"),
+            (DateFormat::DayMonthYear, "day-month-year"),
+            (DateFormat::Iso, "iso"),
+        ] {
+            store.apply(SettingChange::DateFormat(format));
+            store.flush();
+            let text = format!("date_format = \"{written}\"\ntime_format = \"24h\"\nversion = 1\n");
+            assert_eq!(file(dir.path()), text);
+            assert_eq!(open(dir.path()).date_format(), Some(format));
+        }
+    }
+
+    #[test]
+    fn an_unknown_format_is_no_choice_and_told_once() {
+        let dir = TempDir::new().unwrap();
+        let text = "date_format = \"us\"\ntime_format = 12\nversion = 1\n";
+        fs::write(dir.path().join(FILE), text).unwrap();
+        let (store, log) = logged(|| open(dir.path()));
+        assert_eq!(store.time_format(), TimeFormat::H24);
+        assert_eq!(store.date_format(), None);
+        assert_eq!(log.matches("time_format = 12 ignored").count(), 1);
+        assert_eq!(log.matches("date_format = \"us\" ignored").count(), 1);
+        store.apply(FRENCH);
+        store.flush();
+        assert_eq!(
+            file(dir.path()),
+            "date_format = \"us\"\nlanguage = \"fr\"\ntime_format = 12\nversion = 1\n"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_format_reaches_the_screen_at_once_and_after_a_restart() {
+        let dir = TempDir::new().unwrap();
+        let config = settings(dir.path(), "");
+        let mut task = start(&open(dir.path()), &config);
+        let first = task.posts.recv().await.unwrap();
+        assert_eq!(first.time_format, TimeFormat::H24);
+        assert_eq!(first.date_format, None);
+        let h12 = SettingChange::TimeFormat(TimeFormat::H12);
+        assert_eq!(task.change(h12).await.time_format, TimeFormat::H12);
+        let iso = SettingChange::DateFormat(DateFormat::Iso);
+        assert_eq!(task.change(iso).await.date_format, Some(DateFormat::Iso));
+        task.changes = None;
+        task.task.await.unwrap();
+        let mut task = start(&open(dir.path()), &config);
+        let again = task.posts.recv().await.unwrap();
+        assert_eq!(again.time_format, TimeFormat::H12);
+        assert_eq!(again.date_format, Some(DateFormat::Iso));
     }
 
     #[tokio::test(start_paused = true)]

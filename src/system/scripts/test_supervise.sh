@@ -53,9 +53,11 @@ REAL_SLEEP=$(command -p -v sleep)
 REAL_MKFIFO=$(command -p -v mkfifo)
 export REAL_SLEEP REAL_MKFIFO
 
+# A new file: rewriting a program another process is starting fails with "Text file busy".
 stub() {
-	cat >"$1"
-	chmod +x "$1"
+	cat >"$1.new"
+	chmod +x "$1.new"
+	mv "$1.new" "$1"
 }
 
 stub "$base/bin/now" <<'END'
@@ -104,19 +106,28 @@ END
 stub "$base/bin/settle" <<'END'
 #!/bin/sh
 main=$(cat "$T/run/melosik-supervise.pid" 2>/dev/null)
-for c in $(grep -lzx -e melosik-supervise -e '.*/supervise' /proc/[0-9]*/cmdline 2>/dev/null); do
-	c=${c#/proc/}
-	c=${c%/cmdline}
-	while [ $c != $1 ] && [ $c != $2 ] && [ $c != "$main" ] && [ ! -e "$T/logger_hangs" ] &&
-		grep -qzx "T=$T" /proc/$c/environ 2>/dev/null &&
-		grep -qzx -e melosik-supervise -e '.*/supervise' /proc/$c/cmdline 2>/dev/null; do
-		"$REAL_SLEEP" 0.01
+# Listed again after a wait: a subshell may have forked its logger after the list was taken.
+passes=0
+waited=1
+while [ -n "$waited" ] && [ $passes -lt 100 ]; do
+	waited=
+	passes=$((passes + 1))
+	for c in $(grep -lzx -e melosik-supervise -e '.*/supervise' /proc/[0-9]*/cmdline 2>/dev/null); do
+		c=${c#/proc/}
+		c=${c%/cmdline}
+		while [ $c != $1 ] && [ $c != $2 ] && [ $c != "$main" ] && [ ! -e "$T/logger_hangs" ] &&
+			grep -qzx "T=$T" /proc/$c/environ 2>/dev/null &&
+			grep -qzx -e melosik-supervise -e '.*/supervise' /proc/$c/cmdline 2>/dev/null; do
+			waited=1
+			"$REAL_SLEEP" 0.01
+		done
 	done
-done
-for c in $(cat "/proc/$1/task/$1/children" 2>/dev/null); do
-	while [ $c != $2 ] && [ ! -e "$T/reader_hangs" ] && [ -s "$T/app.pid" ] &&
-		[ ! -e "/proc/$(cat "$T/app.pid")" ] && grep -qzx melosik /proc/$c/cmdline 2>/dev/null; do
-		"$REAL_SLEEP" 0.01
+	for c in $(cat "/proc/$1/task/$1/children" 2>/dev/null); do
+		while [ $c != $2 ] && [ ! -e "$T/reader_hangs" ] && [ -s "$T/app.pid" ] &&
+			[ ! -e "/proc/$(cat "$T/app.pid")" ] && grep -qzx melosik /proc/$c/cmdline 2>/dev/null; do
+			waited=1
+			"$REAL_SLEEP" 0.01
+		done
 	done
 done
 END
@@ -501,13 +512,22 @@ grep -q "melosik: run 1: --config $t/etc/melosik/melosik.toml --ready-file $t/ru
 echo "ok: the app gets its config and its ready file, its log goes to syslog without colors"
 
 # One line per restart: run, exit code, announced delay, slept delay, run time.
+# The logger is not waited for: its line comes on either side of the wait's, at the same time.
 awk '
-	BEGIN { start = 1000 }
-	/ melosik-supervise: exited with / {
-		end = $1; code = $5 + 0; said = $8 + 0
-		getline
-		print ++n, code, said, $3, end - start
-		start = $1 + $3
+	{ at[NR] = $1 }
+	$2 == "sleep" { nap[NR] = $3 }
+	/ melosik-supervise: exited with / { line[++n] = NR; code[n] = $5 + 0; said[n] = $8 + 0 }
+	END {
+		start = 1000
+		for (i = 1; i <= n; i++) {
+			l = line[i]
+			end = at[l]
+			slept = "none"
+			if (at[l - 1] == end && (l - 1) in nap) slept = nap[l - 1]
+			if (at[l + 1] == end && (l + 1) in nap) slept = nap[l + 1]
+			print i, code[i], said[i], slept, end - start
+			start = end + slept
+		}
 	}
 ' "$t/events" >"$t/restarts"
 
@@ -590,7 +610,12 @@ want='60 melosik-supervise: not ready after 40s, killing
 300 melosik-supervise: rebooting
 300 sync
 300 reboot'
-[ "$got" = "$want" ] || fail "the way to the reboot is wrong"
+# A logger is not waited for: its line and another of the same instant come in either order.
+echo "$got" | sort -n -c -s -k1,1 &&
+	[ "$(echo "$got" | sort)" = "$(echo "$want" | sort)" ] &&
+	[ "$(echo "$got" | sed -n -e '/ feeding stopped$/p' -e '/ sync$/p' -e '/ reboot$/p')" = '300 feeding stopped
+300 sync
+300 reboot' ] || fail "the way to the reboot is wrong"
 ! running "$(cat "$t/run/watchdog.pid")" || fail "the hardware watchdog is still fed"
 echo "ok: a start that cannot be killed reboots the board, no longer fed, synced, not before 300 s of uptime"
 reap_app

@@ -354,9 +354,9 @@ fn a_reopened_output_starts_the_filters_again() {
     });
     r.until(&PlayerEvent::PlaybackEnded);
     assert_eq!(r.out.with(|o| o.opens), 2);
-    let lost = 2 * 1024;
+    // What the output refused is played again, by filters that start again.
     let mut want = Chain::new(&speaker(), 44_100, 2).of(&samples[..n], UNITY);
-    want.extend(Chain::new(&speaker(), 44_100, 2).of(&samples[n + lost..], UNITY));
+    want.extend(Chain::new(&speaker(), 44_100, 2).of(&samples[n..], UNITY));
     close_to(&r.out.samples(), &want, STEP);
 }
 

@@ -9,7 +9,7 @@ use melosik_ui::scale::{Layout, layout_for};
 pub const USAGE: &str = "\
 usage: melosik-bench [options]
   --scene NAME         slide, list, grid, clock, queue, menu, fade, bars, sheet, change, tick,
-                       uncover, spinner, power or all (default: all)
+                       uncover, spinner, power, open or all (default: all)
   --backend NAME       offscreen (bench platform, no display), linuxkms, winit…
                        (default: Slint's choice)
   --size WxH           window size, offscreen and winit (default: 720x720)
@@ -43,10 +43,11 @@ pub enum Scene {
     Uncover,
     Spinner,
     Power,
+    Open,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 14] = [
+    pub const ALL: [Scene; 15] = [
         Scene::Slide,
         Scene::List,
         Scene::Grid,
@@ -61,6 +62,7 @@ impl Scene {
         Scene::Uncover,
         Scene::Spinner,
         Scene::Power,
+        Scene::Open,
     ];
 
     pub fn name(self) -> &'static str {
@@ -79,6 +81,7 @@ impl Scene {
             Scene::Uncover => "uncover",
             Scene::Spinner => "spinner",
             Scene::Power => "power",
+            Scene::Open => "open",
         }
     }
 
@@ -99,6 +102,7 @@ impl Scene {
             Scene::Uncover => 11,
             Scene::Spinner => 12,
             Scene::Power => 13,
+            Scene::Open => 14,
         }
     }
 
@@ -297,7 +301,8 @@ pub fn scene_offset(scene: Scene, t: f32, side: f32, content: f32) -> f32 {
         | Scene::Tick
         | Scene::Uncover
         | Scene::Spinner
-        | Scene::Power => 0.0,
+        | Scene::Power
+        | Scene::Open => 0.0,
     }
 }
 
@@ -403,8 +408,15 @@ pub fn elapsed_text(seconds: u32) -> String {
 
 /// Text of the clock at `t` seconds: it changes once a minute, like the real clock.
 pub fn clock_text(t: Duration) -> String {
+    let (hour, minute) = clock_digits(t);
+    format!("{hour}:{minute:02}")
+}
+
+/// The hour as the Clock writes it, and the minute.
+pub fn clock_digits(t: Duration) -> (String, i32) {
     let minutes = 7 * 60 + 30 + t.as_secs() / 60;
-    format!("{:02}:{:02}", (minutes / 60) % 24, minutes % 60)
+    let hour = format!("{:02}", (minutes / 60) % 24);
+    (hour, (minutes % 60) as i32)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -730,11 +742,11 @@ mod tests {
             names,
             [
                 "slide", "list", "grid", "clock", "queue", "menu", "fade", "bars", "sheet",
-                "change", "tick", "uncover", "spinner", "power"
+                "change", "tick", "uncover", "spinner", "power", "open"
             ]
         );
         let indices: Vec<_> = Scene::ALL.iter().map(|s| s.index()).collect();
-        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     }
 
     #[test]
@@ -799,6 +811,7 @@ mod tests {
         assert_eq!(clock_text(Duration::from_secs(60)), "07:31");
         assert_eq!(clock_text(Duration::from_secs(30 * 60)), "08:00");
         assert_eq!(clock_text(Duration::from_secs(17 * 3600)), "00:30");
+        assert_eq!(clock_digits(Duration::from_secs(90 * 60)), ("09".into(), 0));
     }
 
     #[test]

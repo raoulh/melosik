@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import { BatteryLine, BatteryMark, BatteryNote } from "battery.slint";
 import { ClockBanner } from "clock.slint";
 import { AlarmIcon, WakeArea } from "components.slint";
@@ -8,7 +9,7 @@ export struct OffData {
     // On black, in the colour of the night theme.
     night: bool,
     tint: NightTint,
-    time: string,
+    time: WrittenTime,
     date: string,
     // Empty without an alarm: no line.
     alarm: string,
@@ -62,18 +63,13 @@ export component OffClock inherits Rectangle {
             root.touched();
         }
     }
-    Text {
+    BigTime {
         y: Theme.off-time-top;
         width: parent.width;
         height: Theme.off-time-h;
-        text: root.data.time;
-        color: root.ink;
-        font-family: Theme.off-family;
-        font-size: Theme.fs-off;
-        font-weight: 200;
-        letter-spacing: Theme.clock-spacing;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        time: root.data.time;
+        size: TimeSize.off;
+        ink: root.ink;
     }
     Text {
         y: Theme.off-date-top;
@@ -99,6 +95,7 @@ export component OffClock inherits Rectangle {
     }
     // `keyed`: a touch here turns the player on, as anywhere else.
     if root.data.banner: OffBanner {
+        wide: root.width > root.height;
         width: root.width - 2 * Theme.gap;
         title: root.data.banner-title;
         subtitle: root.data.banner-sub;

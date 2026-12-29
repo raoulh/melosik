@@ -11,7 +11,7 @@ pub(super) fn frames() -> &'static [u8] {
 
 fn failed(ev: &[PlayerEvent]) -> bool {
     ev.iter()
-        .any(|e| matches!(e, PlayerEvent::DecodeError(_) | PlayerEvent::OutputError(_)))
+        .any(|e| matches!(e, PlayerEvent::DecodeError(_)) || is_output_failure(e))
 }
 
 pub(super) fn radio(r: &mut Rig) -> StreamProducer {

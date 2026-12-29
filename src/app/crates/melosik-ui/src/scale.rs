@@ -6,8 +6,9 @@ pub const REFERENCE_SIDE: f32 = 720.0;
 const REFERENCE_DIAGONAL_MM: f32 = 101.6;
 const MIN_SCALE: f32 = 0.5;
 const MAX_SCALE: f32 = 3.0;
-/// From 4:3 to 16:9, and a little on both sides: 1366×768 is a hair wider than 16:9.
-const WIDE_RATIOS: std::ops::RangeInclusive<f32> = 1.3..=1.8;
+/// From 16:10 to 16:9, and a little on both sides: 1366×768 is a hair wider than 16:9. Narrower,
+/// the columns of the wide pages no longer hold their words.
+const WIDE_RATIOS: std::ops::RangeInclusive<f32> = 1.59..=1.8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScreenInfo {
@@ -110,14 +111,15 @@ mod tests {
     }
 
     #[test]
-    fn a_landscape_screen_from_4_3_to_16_9_is_wide() {
+    fn a_landscape_screen_from_16_10_to_16_9_is_wide() {
         let wide = [
             (1280, 720),
             (1024, 600),
             (800, 480),
-            (1024, 768),
+            (1280, 800),
+            (1920, 1200),
             (1366, 768),
-            (1300, 1000),
+            (1590, 1000),
             (1800, 1000),
         ];
         for (w, h) in wide {
@@ -126,8 +128,11 @@ mod tests {
         }
         assert_eq!(layout_for(1250, 1000), Layout::Square);
         for (w, h) in [
+            (1440, 960),
+            (1024, 768),
+            (800, 600),
             (1251, 1000),
-            (1299, 1000),
+            (1589, 1000),
             (1801, 1000),
             (1280, 400),
             (0, 0),
@@ -142,6 +147,7 @@ mod tests {
             ((1280, 720), 1.0),
             ((1024, 600), 600.0 / 720.0),
             ((800, 480), 480.0 / 720.0),
+            ((1280, 800), 800.0 / 720.0),
         ];
         for ((w, h), fit) in cases {
             assert!(close(scale_for(screen(w, h, None), None), fit), "{w}x{h}");

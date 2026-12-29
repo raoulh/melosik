@@ -19,7 +19,7 @@ fn playable(i: u32) -> MenuItem {
 }
 
 /// The menu of the second album, up, in a list of three that give their actions.
-fn opened(lang: Lang) -> Rig {
+pub(super) fn opened(lang: Lang) -> Rig {
     let rig = Rig::new();
     rig.sheet.borrow_mut().lang = lang;
     rig.sheet.borrow_mut().sheet.set_lang(lang);

@@ -12,8 +12,10 @@ use jiff::tz::TimeZone;
 use melosik::art::{self, ArtHandle, ArtThread};
 use melosik::clock;
 use melosik::commands::{COMMAND_QUEUE, CommandQueue, Dropped};
+use melosik::confirmed;
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
+use melosik::held;
 use melosik::milestones::{self, Milestones};
 use melosik::network;
 use melosik::night::Activity;
@@ -295,6 +297,26 @@ fn run(
             zone: zone.clone(),
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        let http = config.server.http_port;
+        let (grouped_at, pause_at) = (target.clone(), target.clone());
+        let missing = bridge.clone();
+        tasks.spawn(held::run(
+            held::Followed {
+                status: status.clone(),
+                server: server.clone(),
+                ringing: handle.ringing.clone(),
+                snoozed: handle.snoozed.clone(),
+            },
+            move |ip| {
+                let port = server::http_port(&grouped_at.borrow(), http);
+                held::grouped(ip, port, who.mac)
+            },
+            move |ip| {
+                let port = server::http_port(&pause_at.borrow(), http);
+                alarm::tell_server(ip, port, who.mac, alarm::Told::Pause)
+            },
+            move |u| missing.post(u),
+        ));
         let post = bridge.clone();
         let (to_preview, preview) = watch::channel(None);
         let tell = bridge.clone();
@@ -321,7 +343,16 @@ fn run(
             },
             move || zones.now(),
             move |u| post.post(u),
-            ui::knob_to(turns, activity.clone(), knob_taken.clone(), bridge.clone()),
+            ui::knob_to(
+                turns,
+                activity.clone(),
+                knob_taken.clone(),
+                bridge.clone(),
+                ui::RingKnob {
+                    of: handle.knob.clone(),
+                    alarm: handle.turns.clone(),
+                },
+            ),
         );
         let waveforms = screen
             .is_some()
@@ -467,12 +498,17 @@ fn run(
             alarm_beats.clone(),
             milestones.clone(),
         );
-        let plan = healthy::Plan::new(
+        let mut plan = healthy::Plan::new(
             config.system.healthy_command.clone(),
             tokio::time::Instant::from_std(started),
             config.system.watchdog_s,
             realtime_cpu,
         );
+        plan.record =
+            confirmed::Record::new(&config.paths.data_dir, config.system.version_file.clone());
+        if fault == Fault::ShortConfirm {
+            (plan.window, plan.hold) = healthy::SHORT_CONFIRM;
+        }
         let ms = milestones.clone();
         let ready = ready.clone();
         let _io = rt.enter();

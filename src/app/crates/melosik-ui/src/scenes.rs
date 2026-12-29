@@ -6,6 +6,7 @@ pub(crate) mod battery;
 mod brightness;
 pub mod browse;
 pub(crate) mod date_time;
+mod formats;
 mod keyboard;
 mod menu;
 pub mod modes;
@@ -24,6 +25,7 @@ mod server;
 pub(crate) mod settings;
 pub mod sheet;
 mod snooze;
+mod track_error;
 pub mod transition;
 mod volume;
 pub(crate) mod waveform;
@@ -33,8 +35,8 @@ use std::time::Duration;
 
 use melosik_core::{
     AlarmDay, AlarmSpec, AlarmsOwner, BUILT_IN_SOUND, ConnectionState, LmsAlarm, LmsAnswer,
-    LmsFailure, NextAlarm, NowPlaying, PlayMode, Repeat, RingSound, Ringing, Shuffle, Track,
-    UiCommand, UiUpdate,
+    LmsFailure, NextAlarm, NowPlaying, PlayMode, Repeat, RingSound, Ringing, Shuffle, TimeFormat,
+    Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -43,9 +45,11 @@ use crate::browse_screen::ThumbPixels;
 use crate::scale::{Layout, layout_for};
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
+use crate::written::clock_time;
 use crate::{
     AlarmRow, AlarmsData, AppWindow, ConfirmData, DayPill, EditorData, IdleData, LanguageData,
     MenuData, NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
+    WrittenTime,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -153,11 +157,12 @@ pub const SIZES: [(u32, u32); 5] = [
     (800, 480),
 ];
 
-/// Added for the pages that have a wide form.
-pub const WIDE_SIZES: [(u32, u32); 2] = [(1280, 720), (1024, 600)];
+/// Added for the pages that have a wide form. The last is the narrowest canvas they have.
+pub const WIDE_SIZES: [(u32, u32); 3] = [(1280, 720), (1024, 600), (1280, 800)];
 
-/// The page drawn in its square at the wide sizes too, for all those without a wide form.
-const IN_ITS_SQUARE: &str = "now-playing";
+/// A page without a wide form, rendered at the wide sizes too: it stands for all the others
+/// that stay in their square there.
+const IN_ITS_SQUARE: &str = "night-theme";
 
 #[derive(Clone)]
 pub struct Scene {
@@ -226,11 +231,19 @@ impl Scene {
     pub fn sizes(&self, ui: &AppWindow) -> Vec<(u32, u32)> {
         let wide = |size: &(u32, u32)| layout_for(size.0, size.1) == Layout::Wide;
         let every = SIZES.into_iter().chain(WIDE_SIZES);
+        // Its scenes start from the page the queue opens over.
+        let page = self.queue.map_or(self.page, |_| Page::Queue);
         match self.midway {
-            // The wide Clock comes and goes at once.
-            Some(transition::Midway::Power(..)) => every.filter(|s| !wide(s)).collect(),
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
-            _ if ui.invoke_has_wide(self.page) || self.name == IN_ITS_SQUARE => every.collect(),
+            // Whatever their page, a ringing alarm and a full page question take the whole screen.
+            _ if self.menu
+                || ui.invoke_has_wide(page)
+                || self.model.ringing()
+                || self.model.playlist_confirm().open
+                || self.name == IN_ITS_SQUARE =>
+            {
+                every.collect()
+            }
             _ => SIZES.to_vec(),
         }
     }
@@ -239,13 +252,18 @@ impl Scene {
 /// A wheel turn longer than any list here, in the middle of the window, `down` of its height
 /// from the top.
 pub(crate) fn scroll_to_end(ui: &crate::AppWindow, down: f32) {
+    scroll_to_end_at(ui, 0.5, down);
+}
+
+/// The same, `across` of its width from the left.
+pub(crate) fn scroll_to_end_at(ui: &crate::AppWindow, across: f32, down: f32) {
     use slint::ComponentHandle;
 
     let size = ui.window().size();
     ui.window()
         .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
             position: slint::LogicalPosition::new(
-                size.width as f32 / 2.0,
+                size.width as f32 * across,
                 size.height as f32 * down,
             ),
             delta_x: 0.0,
@@ -430,9 +448,13 @@ pub fn all() -> Vec<Scene> {
     let mut scenes = at_rest();
     let banners = banner::all(&scenes);
     let batteries = battery::all(&scenes);
+    let track_errors = track_error::all(&scenes);
     let pressed = pressed::all(&scenes);
     scenes.extend(banners);
     scenes.extend(batteries);
+    scenes.extend(track_errors);
+    let formats = formats::all(&scenes);
+    scenes.extend(formats);
     scenes.extend(pressed);
     scenes.extend(menu::all());
     scenes
@@ -511,8 +533,8 @@ fn at_rest() -> Vec<Scene> {
         );
         m
     };
-    let no_day = || {
-        let mut m = alarms(Lang::En, list(), connected());
+    let no_day = |lang| {
+        let mut m = alarms(lang, list(), connected());
         m.editor_new();
         for day in 0..5 {
             m.editor_day(day);
@@ -833,8 +855,8 @@ fn at_rest() -> Vec<Scene> {
         ),
         Scene {
             alarms_text: Some(long_alarms(&[
-                ("06:45", "Mon–Fri · Radio Nova · volume 35%", true),
-                ("07:15", "Just once · Radio Nova", false),
+                (h24(6, 45), "Mon–Fri · Radio Nova · volume 35%", true),
+                (h24(7, 15), "Just once · Radio Nova", false),
             ])),
             ..scene(
                 "alarms-swipe-30",
@@ -902,9 +924,9 @@ fn at_rest() -> Vec<Scene> {
         ),
         Scene {
             alarms_text: Some(long_alarms(&[
-                ("06:45", "Mon–Fri · Radio Nova · volume 35%", true),
-                ("07:15", "Just once · Radio Nova", false),
-                ("08:30", "Sat–Sun · Weekend morning playlist", true),
+                (h24(6, 45), "Mon–Fri · Radio Nova · volume 35%", true),
+                (h24(7, 15), "Just once · Radio Nova", false),
+                (h24(8, 30), "Sat–Sun · Weekend morning playlist", true),
             ])),
             ..scene(
                 "alarms-30",
@@ -955,9 +977,9 @@ fn at_rest() -> Vec<Scene> {
             alarms_text: Some(AlarmsData {
                 banner: true,
                 ..long_alarms(&[
-                    ("06:45", "Mon–Fri · Radio Nova", true),
-                    ("07:15", "Just once · Radio Nova", false),
-                    ("08:30", "Sat–Sun · Morning playlist", true),
+                    (h24(6, 45), "Mon–Fri · Radio Nova", true),
+                    (h24(7, 15), "Just once · Radio Nova", false),
+                    (h24(8, 30), "Sat–Sun · Morning playlist", true),
                 ])
             }),
             ..scene(
@@ -985,8 +1007,8 @@ fn at_rest() -> Vec<Scene> {
                 banner_title: "No network found".into(),
                 banner_sub: "Wi-Fi connection lost · the list stays on display".into(),
                 ..long_alarms(&[
-                    ("06:50", "Mon, Tue, Wed, Thu, Fri · FIP Radio", true),
-                    ("08:30", "Sat–Sun · Birdsong of the forest", false),
+                    (h24(6, 50), "Mon, Tue, Wed, Thu, Fri · FIP Radio", true),
+                    (h24(8, 30), "Sat–Sun · Birdsong of the forest", false),
                 ])
             }),
             ..scene(
@@ -1018,9 +1040,9 @@ fn at_rest() -> Vec<Scene> {
                     .into(),
                 choose: "Choose another server".into(),
                 ..long_alarms(&[
-                    ("06:45", "Monday to Friday · Radio Nova", true),
-                    ("08:30", "Weekend · Morning playlist", true),
-                    ("09:15", "One time · Radio Nova", false),
+                    (h24(6, 45), "Monday to Friday · Radio Nova", true),
+                    (h24(8, 30), "Weekend · Morning playlist", true),
+                    (h24(9, 15), "One time · Radio Nova", false),
                 ])
             }),
             ..scene("alarms-absent-30", Alarms, absent(Lang::En, list()), None)
@@ -1117,7 +1139,8 @@ fn at_rest() -> Vec<Scene> {
             }),
             ..scene("alarm-edit-saving-30", Alarms, saving(Lang::En), None)
         },
-        scene("alarm-edit-no-day", Alarms, no_day(), None),
+        scene("alarm-edit-no-day", Alarms, no_day(Lang::En), None),
+        scene("alarm-edit-no-day-fr", Alarms, no_day(Lang::Fr), None),
         scene("alarm-edit-built-in", Alarms, built_in(Lang::En), None),
         scene("alarm-edit-built-in-fr", Alarms, built_in(Lang::Fr), None),
         scene(
@@ -1132,6 +1155,24 @@ fn at_rest() -> Vec<Scene> {
             Alarms,
             editing(Lang::En, UiUpdate::Network(false)),
             None,
+        ),
+        scene(
+            "alarm-edit-network-down-fr",
+            Alarms,
+            editing(Lang::Fr, UiUpdate::Network(false)),
+            None,
+        ),
+        scene(
+            "ringing-over-editor",
+            Alarms,
+            ring(editing(Lang::En, connected())),
+            Some(Art::Warm),
+        ),
+        scene(
+            "ringing-over-editor-fr",
+            Alarms,
+            ring(editing(Lang::Fr, connected())),
+            Some(Art::Warm),
         ),
     ];
     scenes.extend(waveform::all());
@@ -1214,6 +1255,8 @@ fn opened_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("opened-refused-fr", fr(Of::Playlist, State::Refused)),
         ("opened-empty", en(Of::Playlist, State::Empty)),
         ("opened-empty-fr", fr(Of::Playlist, State::Empty)),
+        ("opened-error", en(Of::Album, State::Error)),
+        ("opened-error-fr", fr(Of::Album, State::Error)),
     ]
     .map(|(name, s)| Scene {
         opened: Some(s),
@@ -1574,7 +1617,9 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("album-menu-fr", fr(of(Of::Row, State::Short))),
         ("album-menu-long", long(State::Short)),
         ("album-menu-many", of(Of::Row, State::Many)),
+        ("album-menu-many-fr", fr(of(Of::Row, State::Many))),
         ("album-menu-many-end", of(Of::Row, State::ManyEnd)),
+        ("album-menu-many-end-fr", fr(of(Of::Row, State::ManyEnd))),
         ("tile-menu", of(Of::Tile, State::Short)),
         ("now-menu", of(Of::Playing, State::Many)),
         ("now-menu-fr", fr(of(Of::Playing, State::Many))),
@@ -1596,7 +1641,11 @@ fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
             fr(of(Of::Known, State::MoreFailed)),
         ),
         ("now-menu-more", of(Of::Playing, State::Offered)),
+        ("now-menu-more-fr", fr(of(Of::Playing, State::Offered))),
         ("sheet-waiting", of(Of::Row, State::Waiting)),
+        ("sheet-waiting-fr", fr(of(Of::Row, State::Waiting))),
+        ("sheet-empty", of(Of::Row, State::Empty)),
+        ("sheet-empty-fr", fr(of(Of::Row, State::Empty))),
         ("sheet-slow", of(Of::Row, State::Slow)),
         ("sheet-slow-fr", fr(of(Of::Row, State::Slow))),
         ("sheet-unreachable", of(Of::Row, State::NoServer)),
@@ -1637,8 +1686,7 @@ fn long_editor() -> EditorData {
         ok: "Confirm".into(),
         ok_enabled: true,
         editable: true,
-        hour: "06".into(),
-        minute: "45".into(),
+        time: h24(6, 45),
         days_label: "Repeat days".into(),
         days: ModelRc::new(VecModel::from(days)),
         source: "Alarm source".into(),
@@ -1651,13 +1699,18 @@ fn long_editor() -> EditorData {
     }
 }
 
+/// A time as it is written without a choice.
+pub(super) fn h24(hour: u8, minute: u8) -> WrittenTime {
+    clock_time(TimeFormat::H24, hour, minute)
+}
+
 /// The labels of the mockup's +30 % Alarms screens. The times keep their digits: the 56 px
 /// size carries only those.
-fn long_alarms(rows: &[(&str, &str, bool)]) -> AlarmsData {
+fn long_alarms(rows: &[(WrittenTime, &str, bool)]) -> AlarmsData {
     let rows: Vec<AlarmRow> = rows
         .iter()
         .map(|(time, label, enabled)| AlarmRow {
-            time: (*time).into(),
+            time: time.clone(),
             label: (*label).into(),
             enabled: *enabled,
         })
@@ -1710,7 +1763,7 @@ fn long_question() -> ConfirmData {
 fn long_ring(header: &str) -> RingingData {
     RingingData {
         header: header.into(),
-        time: "06:42".into(),
+        time: h24(6, 42),
         snooze: "Snooze".into(),
         snooze_detail: "9 min · resumes at 06:51 on Radio Nova".into(),
         stop: "Stop".into(),

@@ -9,6 +9,7 @@ use melosik_core::{
 };
 use melosik_hal::{AudioError, AudioOutput, OutputFormat};
 
+use crate::contained::contain;
 use crate::decode::{Decoder, Progress, Shared};
 use crate::equalizer::{EqConfig, Equalizer};
 use crate::resample::Resampler;
@@ -22,6 +23,8 @@ use crate::transition::{fade, mix};
 const PROBE_STEP: usize = 2048;
 const WAITING: Duration = Duration::from_millis(5);
 const IDLE: Duration = Duration::from_millis(500);
+/// Between two tries of a missing device that nobody waits for.
+const REST_RETRY: Duration = Duration::from_secs(30);
 /// Events that must reach the session even late, held while the channel is full.
 const HELD_EVENTS: usize = 16;
 /// Tried in turn when the output refuses the alarm sound without naming what it takes.
@@ -41,6 +44,9 @@ const PACKET: usize = 8192;
 pub(crate) const UNITY: i64 = 0x1_0000;
 /// Bound of the 16.16 product of two gains, as in squeezelite: the result stays below 2^31.
 pub(crate) const GAIN_MAX: i64 = 0x7fff_ffff_ffff;
+/// Bits the alarm sound's gain has below 16.16. Its rise is long: with a step of whole 16.16
+/// units, it would end well before its time. A 32-bit gain still fits in an `i64`.
+const LOCAL_FRAC: u32 = 24;
 
 pub enum EngineCommand {
     Player(PlayerCommand),
@@ -247,12 +253,23 @@ struct Local {
     fallbacks: usize,
     /// Next of `audio.rates` then the common formats to try.
     listed: usize,
+    /// These three have [`LOCAL_FRAC`] more bits than 16.16.
     gain: [i64; 2],
     target: [i64; 2],
     ramp: [i64; 2],
     /// Samples at the end of `chunk` that a short write left out. They are sent as they are:
     /// the equalizer has already counted them.
     rest: usize,
+    eq_warned: bool,
+}
+
+impl Local {
+    /// Frames before the gain is at its target.
+    fn left(&self, i: usize) -> i64 {
+        (self.target[i] - self.gain[i])
+            .checked_div(self.ramp[i])
+            .unwrap_or(0)
+    }
 }
 
 /// Decodes the current stream into a bounded sample queue and feeds the output. Runs on the
@@ -284,6 +301,17 @@ pub struct Engine<O: AudioOutput> {
     clock: Arc<dyn Clock>,
     /// Output failures since the last good write.
     failures: u32,
+    /// Format wanted of the device when it failed, kept until it takes audio again.
+    missing: Option<OutputFormat>,
+    /// The device has never been there since the start.
+    absent: bool,
+    /// `missing` and `held` as last published.
+    was_missing: bool,
+    was_held: bool,
+    /// The stream was started at a set time, as LMS does for the players of a group.
+    timed: bool,
+    /// When the last frame written is heard; without a device, when it would have been.
+    heard_until: Option<Instant>,
     state: Out,
     /// The output has written audio since playback started: only then is an empty queue a
     /// starved stream rather than one still filling.
@@ -301,6 +329,9 @@ pub struct Engine<O: AudioOutput> {
     skip: Duration,
     /// Frames of silence still to write before the queue plays on.
     pad: u64,
+    /// Part of `pad` that stands for audio already counted as played without the device. It
+    /// goes if the reopened device refuses its first write: `heard_until` still counts it.
+    rejoin: u64,
     delay_read: bool,
     delay_warned: bool,
     skip_frames: u64,
@@ -320,7 +351,7 @@ pub struct Engine<O: AudioOutput> {
 
 impl<O: AudioOutput> Engine<O> {
     pub fn new(
-        out: O,
+        mut out: O,
         cfg: EngineConfig,
         status: Arc<EngineStatus>,
         events: SyncSender<PlayerEvent>,
@@ -345,6 +376,7 @@ impl<O: AudioOutput> Engine<O> {
                 "equalizer on, with limiter"
             ),
         }
+        let absent = !out.present();
         Self {
             out,
             cfg,
@@ -364,6 +396,13 @@ impl<O: AudioOutput> Engine<O> {
             idle_since: None,
             clock: Arc::new(SystemClock),
             failures: 0,
+            // The format only serves to try the device once it is there.
+            missing: absent.then_some(COMMON_FORMATS[1]),
+            absent,
+            was_missing: absent,
+            was_held: false,
+            timed: false,
+            heard_until: None,
             state: Out::Waiting,
             played: false,
             starved: false,
@@ -377,6 +416,7 @@ impl<O: AudioOutput> Engine<O> {
             pause: Duration::ZERO,
             skip: Duration::ZERO,
             pad: 0,
+            rejoin: 0,
             delay_read: true,
             delay_warned: false,
             skip_frames: 0,
@@ -491,8 +531,16 @@ impl<O: AudioOutput> Engine<O> {
         match cmd {
             PlayerCommand::Pause if self.state == Out::Playing => self.state = Out::Paused,
             PlayerCommand::Unpause { at } => {
+                // LMS also unpauses a whole group with no time while it plays, once a short
+                // track is streamed in full: nothing starts then, and the group is still there.
+                let goes_on = at.is_none() && self.timed && self.state != Out::Paused;
+                if !goes_on {
+                    self.timed = at.is_some();
+                    self.heard_until = None;
+                }
                 self.state = Out::Playing;
                 self.start_at = at;
+                self.try_now();
             }
             PlayerCommand::PauseFor(d) => {
                 self.pause = d;
@@ -509,19 +557,19 @@ impl<O: AudioOutput> Engine<O> {
                 self.out.close();
                 self.fmt = None;
                 self.requested = None;
-                self.reopen_at = None;
-                self.failures = 0;
             }
             PlayerCommand::Flush => self.reset(),
             PlayerCommand::Volume(g) => self.volume(g),
             PlayerCommand::PlayLocal(sound) => self.start_local(sound),
+            PlayerCommand::LocalVolume(g) => self.local_volume(g),
             PlayerCommand::StopLocal => self.stop_local(),
             other => tracing::debug!("ignored {other:?}"),
         }
     }
 
     // A new queue rather than clear(): clear keeps the allocation of a full buffer. Held events
-    // describe the stream LMS just dropped.
+    // describe the stream LMS just dropped. The next stream does not wait for the backoff of
+    // this one.
     fn reset(&mut self) {
         self.track = None;
         self.tail = None;
@@ -534,6 +582,9 @@ impl<O: AudioOutput> Engine<O> {
         self.played = false;
         self.starved = false;
         self.end_reported = true;
+        self.timed = false;
+        self.heard_until = None;
+        self.try_now();
         self.timeline.restart();
         self.drop_pending();
         self.status.mark_elapsed(0, None);
@@ -544,6 +595,7 @@ impl<O: AudioOutput> Engine<O> {
         self.start_at = None;
         self.pause = Duration::ZERO;
         self.pad = 0;
+        self.rejoin = 0;
         self.drop_skip();
     }
 
@@ -598,7 +650,15 @@ impl<O: AudioOutput> Engine<O> {
     pub fn step(&mut self) -> Step {
         self.status.beats.fetch_add(1, Relaxed);
         self.flush_held();
+        if self.absent && self.out.present() {
+            self.absent = false;
+            self.try_now();
+        }
         let decoded = self.decode_some();
+        // Nobody waited for the device up to now: its next try can be far away.
+        if self.was_missing && !self.was_held && self.holds() {
+            self.try_now();
+        }
         self.release_when_low();
         let wrote = if self.local.is_some() {
             self.play_local()
@@ -606,13 +666,14 @@ impl<O: AudioOutput> Engine<O> {
             self.play_some()
         };
         self.gap |= wrote == 0;
+        let probes_in = self.probe_missing();
         self.publish();
         let closes_in = self.close_when_idle();
         if wrote > 0 {
             return Step::Wrote(wrote);
         }
         let mut wait = decoded.wait();
-        if let Some(left) = closes_in {
+        for left in [closes_in, probes_in].into_iter().flatten() {
             wait = wait.min(left);
         }
         if !self.held.is_empty() {
@@ -621,13 +682,63 @@ impl<O: AudioOutput> Engine<O> {
         let waits_output = self.local.is_some()
             || (self.state == Out::Playing && self.fmt.is_none() && !self.queue.is_empty());
         if waits_output {
-            let now = self.clock.monotonic();
-            wait = wait.min(match self.reopen_at {
-                Some(t) if t > now => t - now,
-                _ => WAITING,
-            });
+            wait = wait.min(self.output_wait());
         }
         Step::Idle(wait)
+    }
+
+    fn output_wait(&self) -> Duration {
+        let retry = self.reopens_in();
+        if !self.timed || self.local.is_some() {
+            return retry.unwrap_or(WAITING);
+        }
+        // The track goes on in silence: the next block is due once the last one is over.
+        self.left_until(self.heard_until)
+            .map_or(WAITING, |quiet| retry.map_or(quiet, |r| r.min(quiet)))
+    }
+
+    fn reopens_in(&self) -> Option<Duration> {
+        self.left_until(self.reopen_at)
+    }
+
+    fn left_until(&self, at: Option<Instant>) -> Option<Duration> {
+        let left = at?.saturating_duration_since(self.clock.monotonic());
+        (!left.is_zero()).then_some(left)
+    }
+
+    /// A track waits for the missing device.
+    fn holds(&self) -> bool {
+        self.missing.is_some() && self.state == Out::Playing && !self.end_reported
+    }
+
+    /// While no audio is ready to be played, tries a missing device so that its return is
+    /// known: rarely when nobody waits for it, a night can pass without it. Returns how long
+    /// until the next try.
+    fn probe_missing(&mut self) -> Option<Duration> {
+        let want = self.missing?;
+        if self.local.is_some() || (self.state == Out::Playing && !self.queue.is_empty()) {
+            return None;
+        }
+        if self.fmt.is_none() {
+            match self.open_output(want) {
+                Open::Later => return self.reopens_in(),
+                Open::Device(_) => {
+                    if self.holds() {
+                        self.retry_later();
+                    } else {
+                        self.reopen_at = Some(self.clock.monotonic() + REST_RETRY);
+                    }
+                    return self.reopens_in();
+                }
+                Open::Ready => {
+                    self.out.close();
+                    self.fmt = None;
+                }
+                Open::Refused(_) | Open::Format(..) => {}
+            }
+        }
+        self.found();
+        None
     }
 
     /// Gives the device back once the output has been open `close_idle` without playing;
@@ -653,12 +764,15 @@ impl<O: AudioOutput> Engine<O> {
     }
 
     // The io side may be reconnecting: the engine never waits for it. The end of a stream, by
-    // an error or not, and of playback are held and sent late rather than lost, LMS waits for
-    // them.
+    // an error, a refusal of the output or not, and of playback are held and sent late rather
+    // than lost, LMS waits for them.
     fn emit(&mut self, ev: PlayerEvent) {
         let must = matches!(
             ev,
-            PlayerEvent::DecodeComplete | PlayerEvent::DecodeError(_) | PlayerEvent::PlaybackEnded
+            PlayerEvent::DecodeComplete
+                | PlayerEvent::DecodeError(_)
+                | PlayerEvent::OutputRefused(_)
+                | PlayerEvent::PlaybackEnded
         );
         let ev = if self.held.is_empty() {
             match self.events.try_send(ev) {
@@ -824,8 +938,10 @@ impl<O: AudioOutput> Engine<O> {
                 }
                 match self.open_output(format) {
                     Open::Ready | Open::Later => {}
-                    Open::Device(e) | Open::Refused(e) | Open::Format(_, e) => {
-                        self.output_failed(e);
+                    // Decoded all the same: the queue is full when the device comes back.
+                    Open::Device(e) => self.lost(format, e),
+                    Open::Refused(e) | Open::Format(_, e) => {
+                        self.output_refused(e);
                         return Act::Busy;
                     }
                 }
@@ -1101,10 +1217,38 @@ impl<O: AudioOutput> Engine<O> {
         }
     }
 
+    // Refused by a device that answers: it is not missing.
+    fn output_refused(&mut self, e: String) {
+        tracing::warn!("audio output: {e}");
+        self.found();
+        self.give_up(PlayerEvent::OutputRefused(e));
+    }
+
+    // The device is missing or stopped taking audio. The stream and its queue wait for it: a
+    // word to LMS would make it try the next track, and the next.
+    fn lost(&mut self, want: OutputFormat, e: String) {
+        self.retry_later();
+        if self.missing.replace(want).is_some() {
+            return;
+        }
+        tracing::warn!("audio output lost: {e}");
+        if !self.timed {
+            let shown = self.status.elapsed_now(self.clock.monotonic());
+            self.status.mark_elapsed(shown, None);
+        }
+        self.emit(PlayerEvent::OutputLost(e));
+    }
+
+    fn found(&mut self) {
+        if self.missing.take().is_some() {
+            tracing::info!("audio output back");
+            self.emit(PlayerEvent::OutputBack);
+        }
+    }
+
     // The track cannot be played at all: it is dropped, and LMS moves on. A new queue rather
     // than clear(), which would keep the allocation of a full buffer.
-    fn output_failed(&mut self, e: String) {
-        tracing::warn!("audio output: {e}");
+    fn give_up(&mut self, why: PlayerEvent) {
         self.track = None;
         self.tail = None;
         self.queue = VecDeque::new();
@@ -1115,8 +1259,16 @@ impl<O: AudioOutput> Engine<O> {
         self.state = Out::Waiting;
         self.played = false;
         self.end_reported = true;
+        self.timed = false;
+        self.heard_until = None;
         self.drop_pending();
-        self.emit(PlayerEvent::OutputError(e));
+        self.emit(why);
+    }
+
+    // A card just plugged in may refuse its first open: the wait starts from its shortest again.
+    fn try_now(&mut self) {
+        self.failures = 0;
+        self.reopen_at = None;
     }
 
     fn retry_later(&mut self) {
@@ -1132,6 +1284,7 @@ impl<O: AudioOutput> Engine<O> {
         }
         let playable = self.playable();
         if playable == 0 {
+            self.heard_until = None;
             if self.track.is_some() {
                 if self.played && !self.starved && !self.switching() {
                     self.starved = true;
@@ -1160,20 +1313,24 @@ impl<O: AudioOutput> Engine<O> {
         }
         if self.fmt.is_none() {
             match self.open_output(want) {
-                // A newly opened output owes no silence timed against a previous one; after a
-                // failure LMS resyncs.
-                Open::Ready => self.pad = 0,
-                Open::Later => return 0,
-                Open::Device(e) | Open::Refused(e) => {
-                    tracing::warn!("audio output reopen: {e}");
-                    self.retry_later();
+                // The group plays on: what was played without the device up to now keeps its
+                // place in time.
+                Open::Ready if self.timed && self.missing.is_some() => {
+                    self.rejoin = self.unheard(want.rate);
+                    self.pad += self.rejoin;
+                }
+                // A newly opened output owes no silence timed against a previous one.
+                Open::Ready => (self.pad, self.rejoin) = (0, 0),
+                Open::Later => {}
+                Open::Device(e) => self.lost(want, e),
+                // Not retried: the device would refuse it again.
+                Open::Refused(e) | Open::Format(_, e) => {
+                    self.output_refused(e);
                     return 0;
                 }
-                // Not retried: the device would keep picking the same format.
-                Open::Format(_, e) => {
-                    self.output_failed(e);
-                    return 0;
-                }
+            }
+            if self.fmt.is_none() && (!self.timed || self.unheard(want.rate) > 0) {
+                return 0;
             }
         }
         self.convert_pending(want.rate);
@@ -1205,14 +1362,24 @@ impl<O: AudioOutput> Engine<O> {
             self.update_elapsed(want.rate);
             return frames;
         }
+        // Taken out of the queue once written only: what the device did not take is played when
+        // it is back.
         let mut chunk = std::mem::take(&mut self.chunk);
         chunk.clear();
-        chunk.extend(self.queue.drain(..n));
-        self.shape(&mut chunk, ch);
-        let written = self.write_chunk(&chunk, ch);
+        chunk.extend(self.queue.range(..n));
+        // Nobody hears it without the device, and the filters restart when it opens.
+        if self.fmt.is_none() {
+            self.gain = self.target;
+        } else if !self.shaped(&mut chunk, ch) {
+            return 0;
+        }
+        let frames = self.write_chunk(&chunk, want);
         self.chunk = chunk;
-        self.advance(n);
-        let Some(frames) = written else { return 0 };
+        if frames == 0 {
+            return 0;
+        }
+        self.queue.drain(..frames * ch);
+        self.advance(frames * ch);
         self.played = true;
         self.timeline.audio(frames as u64);
         self.update_elapsed(want.rate);
@@ -1224,7 +1391,7 @@ impl<O: AudioOutput> Engine<O> {
     fn convert_pending(&mut self, rate: u32) {
         if let Some(at) = self.start_at.take() {
             let ahead = frames_in(at.saturating_duration_since(self.clock.monotonic()), rate);
-            let delay = self.out.delay_frames().unwrap_or_else(|e| {
+            let delay = self.delay_frames(rate).unwrap_or_else(|e| {
                 tracing::debug!("output delay unreadable, start padded in full: {e}");
                 0
             });
@@ -1241,13 +1408,15 @@ impl<O: AudioOutput> Engine<O> {
         let mut chunk = std::mem::take(&mut self.chunk);
         chunk.clear();
         chunk.resize(frames * ch, 0);
-        if self.eq.is_some() {
-            // What the filters still hold of the sound before it rings out in the silence.
-            self.shape(&mut chunk, ch);
+        // What the filters still hold of the sound before it rings out in the silence.
+        if self.eq.is_some() && self.fmt.is_some() && !self.shaped(&mut chunk, ch) {
+            return 0;
         }
-        let written = self.write_chunk(&chunk, ch);
+        let frames = self.write_chunk(&chunk, want);
         self.chunk = chunk;
-        let Some(frames) = written else { return 0 };
+        if frames == 0 {
+            return 0;
+        }
         self.pad -= frames as u64;
         self.timeline.silence(frames as u64);
         self.update_elapsed(want.rate);
@@ -1263,32 +1432,56 @@ impl<O: AudioOutput> Engine<O> {
         }
     }
 
-    // The chunk is lost on an error; the output reopens and plays on from the queue.
-    fn write_chunk(&mut self, chunk: &[i32], ch: usize) -> Option<usize> {
-        let n = chunk.len();
-        let written = match self.out.write(chunk) {
-            Ok(f) if f * ch == n => Ok(f),
-            Ok(f) => Err(format!("short write, {f} of {} frames", n / ch)),
-            Err(e) => Err(e.to_string()),
-        };
-        match written {
-            Ok(frames) => {
+    // The equalizer runs on the thread that also plays the alarm: its panic costs the track.
+    fn shaped(&mut self, chunk: &mut [i32], ch: usize) -> bool {
+        if let Err(e) = self.shape(chunk, ch) {
+            tracing::warn!("{e}");
+            self.give_up(PlayerEvent::DecodeError(e));
+            return false;
+        }
+        true
+    }
+
+    /// Returns the frames the device took; without a device, all of them, which then pass in
+    /// silence at the pace of the clock.
+    fn write_chunk(&mut self, chunk: &[i32], want: OutputFormat) -> usize {
+        let frames = chunk.len() / usize::from(want.channels);
+        if self.fmt.is_none() {
+            let from = self.heard_until.unwrap_or_else(|| self.clock.monotonic());
+            self.heard_until = Some(from + time_of(frames as u64, want.rate));
+            return frames;
+        }
+        let rejoin = std::mem::take(&mut self.rejoin);
+        let (taken, e) = match self.out.write(chunk) {
+            Ok(f) if f == frames => {
                 self.failures = 0;
                 self.drain_until = None;
+                self.found();
                 self.xruns();
-                Some(frames)
+                return frames;
             }
-            Err(e) => {
-                tracing::warn!("audio output: {e}");
-                self.out.close();
-                self.fmt = None;
-                if self.failures == 0 {
-                    self.emit(PlayerEvent::OutputError(e));
-                }
-                self.retry_later();
-                None
-            }
+            Ok(f) => (f, format!("short write, {f} of {frames} frames")),
+            Err(e) => (0, e.to_string()),
+        };
+        self.out.close();
+        self.fmt = None;
+        self.pad -= rejoin.saturating_sub(taken as u64);
+        self.lost(want, e);
+        taken
+    }
+
+    /// Frames counted as written that would not be heard yet without a device.
+    fn unheard(&self, rate: u32) -> u64 {
+        self.heard_until.map_or(0, |t| {
+            frames_in(t.saturating_duration_since(self.clock.monotonic()), rate)
+        })
+    }
+
+    fn delay_frames(&mut self, rate: u32) -> Result<u64, AudioError> {
+        if self.fmt.is_none() && self.timed {
+            return Ok(self.unheard(rate));
         }
+        self.out.delay_frames()
     }
 
     /// Elapsed moves on with the clock while track audio is heard, up to the end of what the
@@ -1297,6 +1490,9 @@ impl<O: AudioOutput> Engine<O> {
     /// leaves elapsed as it was: taking the delay as zero would claim the whole output heard,
     /// and LMS acts on a single STAT.
     fn update_elapsed(&mut self, rate: u32) {
+        if self.fmt.is_none() && !self.timed {
+            return;
+        }
         self.delay_read = false;
         self.read_elapsed(rate);
         if self.delay_read {
@@ -1308,7 +1504,7 @@ impl<O: AudioOutput> Engine<O> {
     }
 
     fn read_elapsed(&mut self, rate: u32) {
-        let Ok(delay) = self.out.delay_frames() else {
+        let Ok(delay) = self.delay_frames(rate) else {
             return;
         };
         self.delay_read = true;
@@ -1316,6 +1512,9 @@ impl<O: AudioOutput> Engine<O> {
         let frames = self.timeline.elapsed(delay);
         let pos = ms(frames);
         let now = self.clock.monotonic();
+        if self.fmt.is_some() {
+            self.heard_until = Some(now + time_of(delay, rate));
+        }
         // The clock may have run elapsed on further than this update says: an output slower
         // than the clock, or a delay that drains slower than it (read by period, or holding
         // alarm frames written behind the stream). What a STAT may already have sent is held
@@ -1349,28 +1548,30 @@ impl<O: AudioOutput> Engine<O> {
         self.emit(PlayerEvent::OutputUnderrun);
     }
 
-    fn shape(&mut self, samples: &mut [i32], ch: usize) {
-        let replay = if self.equalize(samples, self.replay) {
+    fn shape(&mut self, samples: &mut [i32], ch: usize) -> Result<(), String> {
+        let replay = if self.equalize(samples, self.replay)? {
             UNITY
         } else {
             self.replay
         };
-        apply_gain(samples, ch, &mut self.gain, self.target, self.ramp, replay);
+        apply_gain::<0>(samples, ch, &mut self.gain, self.target, self.ramp, replay);
+        Ok(())
     }
 
     /// Before the volume, so that the limiter sees the same peaks at any volume. Returns whether
-    /// `replay` has been applied.
-    fn equalize(&mut self, samples: &mut [i32], replay: i64) -> bool {
+    /// `replay` has been applied; an error is a panic of the equalizer, which leaves `samples`
+    /// usable and starts from silence at the next block.
+    fn equalize(&mut self, samples: &mut [i32], replay: i64) -> Result<bool, String> {
         let Some(eq) = &mut self.eq else {
-            return false;
+            return Ok(false);
         };
         // The filters follow what the output plays: their state is kept as long as the new
         // samples are heard right after the last ones, and an unreadable delay is an underrun.
         if std::mem::take(&mut self.gap) && self.out.delay_frames().unwrap_or(0) == 0 {
             eq.restart();
         }
-        eq.process(samples, replay);
-        true
+        contain("equalizer", || eq.process(samples, replay)).inspect_err(|_| eq.restart())?;
+        Ok(true)
     }
 
     /// The queue ran dry because the next track waits for the output to change format.
@@ -1395,17 +1596,13 @@ impl<O: AudioOutput> Engine<O> {
             return;
         }
         let target = self.under_limiter(sound.gain);
-        let target = [i64::from(target.left), i64::from(target.right)];
+        let target = [target.left, target.right].map(|g| i64::from(g) << LOCAL_FRAC);
         let frames = i64::try_from(u128::from(sound.rate) * sound.ramp.as_millis() / 1000)
             .unwrap_or(i64::MAX)
             .max(1);
         // A new sound over a ringing one starts from the level already reached.
         let gain = self.local.as_ref().map_or([0; 2], |l| l.gain);
-        // Rounded up, so the gain is reached within the ramp and never stalls short of it.
-        let ramp = [0, 1].map(|i| {
-            let d = target[i] - gain[i];
-            d.signum() * (d.abs() + frames - 1) / frames
-        });
+        let ramp = [0, 1].map(|i| local_ramp(target[i] - gain[i], frames));
         self.local = Some(Local {
             format: OutputFormat {
                 rate: sound.rate,
@@ -1419,10 +1616,29 @@ impl<O: AudioOutput> Engine<O> {
             target,
             ramp,
             rest: 0,
+            eq_warned: false,
         });
         self.local_mixer();
-        self.failures = 0;
-        self.reopen_at = None;
+        self.try_now();
+    }
+
+    fn local_volume(&mut self, g: Gain) {
+        let g = self.under_limiter(g);
+        let Some(l) = self.local.as_mut() else {
+            return;
+        };
+        let short = (i64::from(l.format.rate) * i64::from(self.cfg.ramp_ms) / 1000).max(1);
+        let to = [g.left, g.right].map(|g| i64::from(g) << LOCAL_FRAC);
+        for (i, to) in to.into_iter().enumerate() {
+            // A louder sound keeps the end of a rise not over yet; a quieter one is heard now.
+            let left = if l.target[i] > l.gain[i] && to > l.gain[i] {
+                l.left(i)
+            } else {
+                0
+            };
+            l.target[i] = to;
+            l.ramp[i] = local_ramp(to - l.gain[i], left.max(short));
+        }
     }
 
     fn local_mixer(&mut self) {
@@ -1439,8 +1655,7 @@ impl<O: AudioOutput> Engine<O> {
             self.out.close();
             self.fmt = None;
         }
-        self.failures = 0;
-        self.reopen_at = None;
+        self.try_now();
         self.volume(self.volume);
     }
 
@@ -1465,10 +1680,7 @@ impl<O: AudioOutput> Engine<O> {
                 Open::Format(got, e) => return self.local_fallback(Some(got), &e),
                 Open::Refused(e) => return self.local_fallback(None, &e),
                 Open::Device(e) => {
-                    if self.failures == 0 {
-                        tracing::warn!("alarm sound output: {e}");
-                    }
-                    self.retry_later();
+                    self.lost(want, e);
                     return 0;
                 }
             }
@@ -1487,9 +1699,15 @@ impl<O: AudioOutput> Engine<O> {
             }
         }
         if rest == 0 {
-            self.equalize(&mut chunk, UNITY);
+            // The alarm rings even without its equalizer.
+            let shaped = self.equalize(&mut chunk, UNITY);
             if let Some(l) = self.local.as_mut() {
-                apply_gain(&mut chunk, ch, &mut l.gain, l.target, l.ramp, UNITY);
+                if let Err(e) = shaped
+                    && !std::mem::replace(&mut l.eq_warned, true)
+                {
+                    tracing::warn!("alarm sound: {e}");
+                }
+                apply_gain::<LOCAL_FRAC>(&mut chunk, ch, &mut l.gain, l.target, l.ramp, UNITY);
             }
         }
         let n = chunk.len();
@@ -1502,16 +1720,14 @@ impl<O: AudioOutput> Engine<O> {
                     l.rest = n.saturating_sub(frames * ch);
                 }
                 self.failures = 0;
+                self.found();
                 self.xruns();
                 frames
             }
             Err(e) => {
-                if self.failures == 0 {
-                    tracing::warn!("alarm sound output: {e}");
-                }
                 self.out.close();
                 self.fmt = None;
-                self.retry_later();
+                self.lost(want, e.to_string());
                 0
             }
         }
@@ -1521,6 +1737,7 @@ impl<O: AudioOutput> Engine<O> {
     /// take its place, in the format the output offers, else at each rate of `rates` in turn,
     /// then in a common format.
     fn local_fallback(&mut self, offered: Option<OutputFormat>, e: &str) -> usize {
+        self.found();
         let Some(l) = self.local.as_mut() else {
             return 0;
         };
@@ -1554,6 +1771,11 @@ impl<O: AudioOutput> Engine<O> {
             );
         }
         l.fallbacks += 1;
+        let rates = [l.format.rate, format.rate].map(|r| i64::from(r.max(1)));
+        for i in 0..2 {
+            let left = l.left(i).saturating_mul(rates[1]) / rates[0];
+            l.ramp[i] = local_ramp(l.target[i] - l.gain[i], left.max(1));
+        }
         l.format = format;
         l.samples = beeps(format);
         l.pos = 0;
@@ -1564,12 +1786,20 @@ impl<O: AudioOutput> Engine<O> {
         self.state == Out::Playing && !self.queue.is_empty() && !self.starved
     }
 
-    fn publish(&self) {
+    fn publish(&mut self) {
+        let missing = self.missing.is_some();
+        let held = self.holds();
         let s = &self.status;
+        if held && !self.was_held && self.was_missing {
+            s.asked_missing.fetch_add(1, Relaxed);
+        }
+        (self.was_missing, self.was_held) = (missing, held);
+        s.output_missing.store(missing, Relaxed);
+        s.output_held.store(held, Relaxed);
         let playing = self.stream_playing();
         s.stream_playing.store(playing, Relaxed);
         s.stream_audible.store(
-            playing && (self.volume.left | self.volume.right) != 0,
+            playing && !missing && (self.volume.left | self.volume.right) != 0,
             Relaxed,
         );
         s.output_fill.store(clamp_u32(self.playable() * 4), Relaxed);
@@ -1585,9 +1815,16 @@ impl<O: AudioOutput> Engine<O> {
     }
 }
 
+/// Gain per frame to cover `d`. Rounded up, so the gain is reached within `frames` and never
+/// stalls short of it.
+fn local_ramp(d: i64, frames: i64) -> i64 {
+    d.signum() * (d.abs() + frames - 1) / frames
+}
+
 /// Per-frame 16.16 gain, moving by `ramp` towards `target` without passing it, times the
-/// 16.16 `replay` gain. A sample pushed past full scale is clipped.
-fn apply_gain(
+/// 16.16 `replay` gain. A sample pushed past full scale is clipped. `gain`, `target` and `ramp`
+/// have `FRAC` more bits, dropped at the product.
+fn apply_gain<const FRAC: u32>(
     samples: &mut [i32],
     ch: usize,
     gain: &mut [i64; 2],
@@ -1607,9 +1844,9 @@ fn apply_gain(
                 gain[i] = if past { target[i] } else { next };
             }
         }
-        scale(frame, combined(*gain, replay));
+        scale(frame, combined(gain.map(|g| g >> FRAC), replay));
     }
-    let total = combined(*gain, replay);
+    let total = combined(gain.map(|g| g >> FRAC), replay);
     for frame in frames {
         scale(frame, total);
     }
@@ -1654,6 +1891,11 @@ fn replay_gain(g: u32) -> i64 {
 
 fn clamp_u32(v: usize) -> u32 {
     u32::try_from(v).unwrap_or(u32::MAX)
+}
+
+fn time_of(frames: u64, rate: u32) -> Duration {
+    let ns = u128::from(frames) * 1_000_000_000 / u128::from(rate.max(1));
+    Duration::from_nanos(u64::try_from(ns).unwrap_or(u64::MAX))
 }
 
 fn frames_in(d: Duration, rate: u32) -> u64 {

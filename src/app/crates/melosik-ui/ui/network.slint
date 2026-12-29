@@ -54,7 +54,7 @@ component Row inherits Rectangle {
         label: root.entry.label;
         strong: true;
         sub: root.entry.sub;
-        label-w: Theme.nw-lbl-w;
+        label-w: self.width - Theme.row-lbl-x - Theme.nw-lbl-r;
         chevron: false;
         inert: root.entry.fixed;
         opacity: root.entry.dimmed ? Theme.al-off : 1;
@@ -82,7 +82,6 @@ component Row inherits Rectangle {
 
 component Head inherits Text {
     x: Theme.gap;
-    width: Theme.ovl-w;
     height: Theme.nw-title-h;
     color: Theme.fg;
     font-size: Theme.fs-state-title;
@@ -94,7 +93,6 @@ component Head inherits Text {
 
 component Note inherits Text {
     x: Theme.state-side;
-    width: Theme.set-note-w;
     color: Theme.fg-dim;
     font-size: Theme.fs-body;
     font-weight: 300;
@@ -103,7 +101,6 @@ component Note inherits Text {
 }
 
 component Key inherits Button {
-    x: Theme.sv-btn-x;
     width: Theme.sv-btn-w;
 }
 
@@ -129,7 +126,7 @@ export component NetworkPage inherits OverPage {
     if root.data.bare: Text {
         x: Theme.row-ic-x;
         y: 0;
-        width: Theme.nw-title-w;
+        width: root.width - 2 * self.x;
         height: Theme.touch;
         text: root.data.title;
         color: Theme.fg;
@@ -149,7 +146,9 @@ export component NetworkPage inherits OverPage {
                 : Theme.set-list-h;
             viewport-height: root.data.rows.length * Theme.row-pitch;
             for entry[i] in root.data.rows: Row {
+                x: root.inset;
                 y: i * Theme.row-pitch;
+                width: root.row-w;
                 entry: entry;
                 changed lit => {
                     if (self.lit) {
@@ -172,7 +171,9 @@ export component NetworkPage inherits OverPage {
     }
     if root.data.stage == NetworkStage.state: Rectangle {
         for entry in root.data.rows: Row {
+            x: root.inset;
             y: Theme.row-top;
+            width: root.row-w;
             entry: entry;
         }
         if root.data.icon == NetworkIcon.spinner: Spinner {
@@ -189,10 +190,12 @@ export component NetworkPage inherits OverPage {
         }
         Head {
             y: Theme.sv-title-y;
+            width: root.width - 2 * self.x;
             text: root.data.head;
         }
         Note {
             y: Theme.sv-text-y;
+            width: root.width - 2 * self.x;
             text: root.data.text;
         }
     }
@@ -205,22 +208,26 @@ export component NetworkPage inherits OverPage {
         }
         Note {
             y: Theme.nw-level-y;
+            width: root.width - 2 * self.x;
             color: Theme.fg;
             font-size: Theme.fs-title;
             text: root.data.head;
         }
         Note {
             y: Theme.nw-address-y;
+            width: root.width - 2 * self.x;
             text: root.data.text;
         }
     }
     if root.data.stage == NetworkStage.asking: Rectangle {
         Head {
             y: Theme.nw-ask-y;
+            width: root.width - 2 * self.x;
             text: root.data.head;
         }
         Note {
             y: Theme.nw-ask-text-y;
+            width: root.width - 2 * self.x;
             text: root.data.text;
         }
     }

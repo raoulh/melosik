@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use melosik_core::{NowPlaying, PlayMode, Repeat, Shuffle, UiUpdate, Waveform, WaveformKey};
+use melosik_core::{NowPlaying, PlayMode, Repeat, Shuffle, Track, UiUpdate, Waveform, WaveformKey};
 
 use super::{Art, Scene, model, scene, track};
 use crate::Page;
@@ -31,10 +31,14 @@ const LEVELS: [u8; Waveform::LEVELS] = [
 
 /// Levels for the track of the scenes.
 pub(crate) fn levels() -> UiUpdate {
+    levels_over(super::LENGTH)
+}
+
+fn levels_over(duration: Duration) -> UiUpdate {
     UiUpdate::Waveform {
         key: WaveformKey {
             url: super::URL.into(),
-            duration: super::LENGTH,
+            duration,
         },
         levels: Waveform::new(LEVELS),
     }
@@ -57,7 +61,32 @@ pub(super) fn all() -> Vec<Scene> {
         let model = model(lang, &[playing, levels()], true);
         scene(name, Page::NowPlaying, model, Some(art))
     };
+    // Its times are the widest the bar has at its sides.
+    let mix = || {
+        const LENGTH: Duration = Duration::from_secs(12 * 3600 + 34 * 60 + 56);
+        let song = Track {
+            duration: Some(LENGTH),
+            ..track("Teardrop", "Massive Attack", "Mezzanine")
+        };
+        let playing = UiUpdate::NowPlaying(NowPlaying {
+            mode: PlayMode::Play,
+            volume: Some(35),
+            elapsed: Duration::from_secs(10 * 3600 + 2 * 60 + 48),
+            tracks: 1,
+            index: Some(0),
+            track: Some(song),
+            ..Default::default()
+        });
+        let model = model(Lang::En, &[playing, levels_over(LENGTH)], true);
+        scene(
+            "now-waveform-hours",
+            Page::NowPlaying,
+            model,
+            Some(Art::Dark),
+        )
+    };
     vec![
+        mix(),
         of("now-waveform-light", Lang::En, Art::Light, 80),
         of("now-waveform-light-start", Lang::En, Art::Light, 0),
         of("now-waveform-light-end", Lang::En, Art::Light, 245),

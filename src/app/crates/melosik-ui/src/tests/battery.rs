@@ -138,7 +138,8 @@ fn the_low_banner_is_over_the_pages_but_not_over_what_is_asked_typed_or_rung() {
         ("date-time", true),
         ("time-zone", true),
         ("cities-europe", true),
-        ("set-clock", true),
+        // Its keys reach the bottom: the header says it.
+        ("set-clock", false),
         ("browse-albums-list", true),
         ("search", true),
         ("search-found", true),

@@ -140,6 +140,9 @@ without specific code.
   the alarms, the settings and the queue.
 - Long lists: pagination by `<start> <count>`, loaded on scroll, one page at a time
   ([ui.md](ui.md#browse-model)).
+- A source LMS cannot reach is answered with `networkerror`, no entry and no error. Such a page
+  is a failure, not an empty list, the first page or a next one; with entries along the error, the
+  entries are kept.
 - Cover art: `/music/<coverid>/cover_<W>x<H>_m`, resized by the server (`_m`: fit inside,
   keep the ratio) so as not to decode large images on the board. The requested size follows
   the UI scale ([ui.md](ui.md)). External plugin images: `/imageproxy/<url-encoded
@@ -375,7 +378,10 @@ message on the player. LMS says little of what it did, so `QueueSave` surrounds 
 
 1. `pref playlistdir ?`: empty, there is no folder and LMS would refuse the command without a
    reason (`NoFolder`). It is the case of a server where nobody chose one.
-2. `playlists <start> <count> tags:u`, unless a replacement was agreed to. LMS replaces a
+2. Unless a replacement was agreed to, `serverstatus`: a scan hides the playlists it has not read
+   back yet, so during one nothing is written (`Scanning`). A scan that starts between this
+   question and the save is not seen: a playlist of the same name can then be replaced unasked.
+   Then `playlists <start> <count> tags:u`. LMS replaces a
    playlist of the same file without a word, so the file name of each URL is compared with the one
    it would write, and so is each title: a file named by another program can have a name that is not
    UTF-8. Either match is `Exists`, case left out (Unicode, `to_lowercase`): two names that only
@@ -424,6 +430,61 @@ message on the player. LMS says little of what it did, so `QueueSave` surrounds 
 
 The tags requested in `status` must stay short: each useless field costs network and CPU in
 JSON decoding.
+
+## Tracks LMS cannot open
+
+LMS opens the file or the address of a track itself. When it cannot, no status says so: LMS shows a
+message on its players, and that is all. Read in `Slim/Player/StreamingController.pm` and recorded
+from LMS 9.1.2.
+
+- **Subscription**: `displaystatus subscribe:showbriefly` for the player, last in the batch of the
+  Cometd session, so again after each handshake. Without another argument it gives every message of
+  the player: what plays, "Adding to playlist", the errors. A server that refuses it costs a log line.
+- **An error** has `display.type` `popupplay`, and `display.text` holds the words of the error, then
+  the title. Other messages have this type too, "Adding to playlist" for one. Only the words tell.
+- **The words** are in the language of the server. `getstring` gives, in the same batch, the text of
+  `PROBLEM_OPENING`, `PROBLEM_CONVERT_FILE` and the other names LMS uses at this place
+  (`ERROR_STRINGS` in `melosik-lms/src/cometd.rs`). A message whose first line is not exactly one of
+  them is dropped. A name LMS does not know answers an empty text, and never matches: an error
+  missed is better than an ordinary message shown as one.
+- **The title** is in the title format of the LMS settings. A track without one has its address there:
+  it is dropped, and the error has no title.
+- LMS may show the same message twice at once, for a file that does not exist. The second is
+  dropped.
+- The log has one line per error, with the words of LMS and without the title.
+- **Limit**: the words are read once per session. When the language of the server changes, errors are
+  no longer recognised until the next connection.
+
+What the queue does then depends on the track, not on the player: recorded the same with Melosik and
+the reference squeezelite.
+
+| Track that fails | What LMS does |
+|---|---|
+| a file that does not exist, in the middle of the queue | plays the next one |
+| tracks at the start of the queue | plays the first one that opens |
+| a track of a `.cue` file that LMS cannot convert ("cur"), in the middle | stops at the end of the current track |
+
+A queue that ends goes back to its first track, stopped (`playerStopped`), whether that track could be
+opened or not.
+
+## A player without its sound output
+
+LMS is not told that the output of the player is missing: SlimProto has no message for it, and
+`STMn` makes LMS take the next track (`_StopNextIfMore` and `_SyncStopNext` in
+`Slim/Player/StreamingController.pm`, LMS 9.1.2), hence a queue run through in silence.
+
+- The player holds the track and goes on with `STMt`, the elapsed time still. A track that never
+  started has no `STMs`: LMS stays in its buffering state on it, for as long as it takes.
+- After 10 s the app sends `pause 1`, then `stop` when `mode` still says `play`. In its buffering
+  state LMS ignores the pause and takes the stop.
+- Not in a sync group, where a pause stops every room. `status` has `sync_master` only for a
+  player in a group, and is asked at that moment. The player then reads the track in silence and
+  sends its `STMs` at the usual time: LMS takes it from one member for the whole group.
+- The player knows a group by the start time of its unpause, late or not. An unpause without a time
+  while it plays changes nothing to that: LMS sends one to every member when a short track is streamed
+  in full before its start is reported (`_AutoStart`). After a pause, it means a player on its own.
+
+The rules and their limits: [audio.md](audio.md#a-sound-output-that-goes-away).
 
 ## Expected behavior
 
@@ -493,6 +554,8 @@ of late steps could jump by up to 100 points.
 - When the knob is let go, the status is read once more: LMS pushes no status that equals the
   last one it pushed, for example a volume set elsewhere then set back.
 - LMS gives a muted player a negative volume: it is read as 0. `mixer volume <n>` unmutes it.
+- While an alarm plays from the server, the knob does not go under 10 %, and the built-in sound of
+  an alarm sends nothing here ([alarm.md](alarm.md#volume-of-a-ring)).
 - A player without volume control has no `mixer volume` in its status (LMS 9.1.2,
   `Slim/Control/Queries.pm`): nothing is counted or shown for it.
 
@@ -642,9 +705,11 @@ pauses or stops the stream first, and the output is then silent.
   pages of 100, ten at most; an entry without a URL ("Use Current Playlist") is skipped.
   Each page is bounded like every reply, at 4 MiB (`MAX_REPLY`, `melosik-net/src/transport.rs`).
   An alarm URL longer than 4096 bytes is not kept in the local copy, with a WARN: such an alarm
-  still rings, but the editor shows "Current playlist" for it, and OK after any change, the time
-  alone included, sends `url:0`: the source is lost in LMS too. The screen does not
-  offer such a source (`MAX_ALARM_URL`, `melosik-core`).
+  still rings, and the editor shows "Current playlist" for it. An edit that does not pick a source
+  leaves `url` out, so LMS keeps the one it has: `url:0` is sent only when the current playlist is
+  picked, and by `alarm add` without a source. Replacing the alarm ("Use default", which adds it
+  again) reads its source from LMS first. The screen does not offer such a source
+  (`MAX_ALARM_URL`, `melosik-core`).
   The fixture `alarm_playlists.json` is recorded from the bench server (LMS 9.1.2).
 
 ## Repeat and shuffle

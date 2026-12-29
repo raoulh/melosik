@@ -517,3 +517,74 @@ fn clear_is_dimmed_during_an_edit() {
     rig.ui.invoke_queue_clear_ok();
     assert_eq!(rig.fresh()[0].1, LmsAction::QueueClear);
 }
+
+/// An edit never answered, its pages timing out until no more are asked by themselves.
+fn left_unread(rig: &Rig) {
+    let ticket = Ticket {
+        lane: melosik_core::Lane::ItemRun,
+        seq: 1,
+    };
+    rig.screen.borrow_mut().changed_elsewhere(&rig.ui, ticket);
+    advance_clock(Duration::from_secs(26));
+    let mut fresh = rig.fresh();
+    assert_eq!(fresh.len(), 1);
+    while let Some((ticket, action)) = fresh.pop() {
+        assert!(matches!(action, LmsAction::QueuePage { .. }));
+        rig.reply(ticket, Err(LmsFailure::TimedOut));
+        fresh = rig.fresh();
+    }
+}
+
+/// The next state asks the page once, and its answer gives the rows back.
+fn asked_again(rig: &Rig, current: u32) {
+    rig.player(playing(current, 5, 1.0));
+    let fresh = rig.fresh();
+    assert_eq!(fresh.len(), 1);
+    rig.player(playing(current, 5, 1.0));
+    assert!(rig.fresh().is_empty());
+    rig.reply(fresh[0].0, Ok(LmsReply::Queue(page(0, 5, Some(current)))));
+    assert!(rig.fresh().is_empty());
+}
+
+#[test]
+fn rows_left_unread_are_asked_again_on_the_queue_page() {
+    for current in [0, 1] {
+        let rig = Rig::new();
+        rig.open(0, 5);
+        left_unread(&rig);
+        asked_again(&rig, current);
+        tap(&rig, 2);
+        assert_eq!(rig.fresh()[0].1, LmsAction::QueuePlay(2));
+    }
+}
+
+#[test]
+fn rows_left_unread_are_asked_again_over_now_playing() {
+    let rig = Rig::new();
+    rig.player(playing(0, 5, 1.0));
+    rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_end_slide();
+    advance_clock(Duration::ZERO);
+    rig.settle(5, Some(0));
+    left_unread(&rig);
+    asked_again(&rig, 0);
+    assert!(!rig.ui.get_order_held());
+}
+
+#[test]
+fn player_states_with_nothing_to_read_ask_nothing() {
+    let rig = Rig::new();
+    rig.open(0, 5);
+    for current in [0, 0, 1, 1] {
+        rig.player(playing(current, 5, 1.0));
+    }
+    assert!(rig.fresh().is_empty());
+    rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_end_slide();
+    advance_clock(Duration::ZERO);
+    rig.settle(5, Some(1));
+    for _ in 0..3 {
+        rig.player(playing(1, 5, 1.0));
+    }
+    assert!(rig.fresh().is_empty());
+}

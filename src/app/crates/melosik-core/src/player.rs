@@ -91,7 +91,7 @@ pub enum PlayerCommand {
     Pause,
     /// Silence for this long, then play on: a member of a sync group that runs ahead waits.
     PauseFor(Duration),
-    /// `at` is when the first frame must be heard.
+    /// `at` is when the first frame must be heard; only a player of a group is given one.
     Unpause {
         at: Option<Instant>,
     },
@@ -105,6 +105,8 @@ pub enum PlayerCommand {
     Volume(Gain),
     SetEq(EqSettings),
     PlayLocal(LocalSound),
+    /// New gain of the local sound, which goes on from where it is; ignored when none plays.
+    LocalVolume(Gain),
     StopLocal,
 }
 
@@ -125,5 +127,10 @@ pub enum PlayerEvent {
     /// Output drained while the stream is still open: the network is late.
     StreamStarved,
     LocalSoundEnded,
-    OutputError(String),
+    /// The output does not take the format of the track, which is dropped.
+    OutputRefused(String),
+    /// The device is missing or stopped taking audio: what was to be played is kept.
+    OutputLost(String),
+    /// The device lost takes audio again.
+    OutputBack,
 }

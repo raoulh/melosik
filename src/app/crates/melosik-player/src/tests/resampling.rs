@@ -110,11 +110,11 @@ fn a_crossfade_between_two_rates_overlaps_at_the_output_rate() {
 }
 
 #[test]
-fn with_conversion_off_a_rate_the_output_refuses_is_an_output_error() {
+fn with_conversion_off_a_rate_the_output_refuses_drops_the_track() {
     let (mut cfg, out) = at_rates(&[48_000]);
     cfg.resample = false;
     let mut r = rig(cfg, out);
     r.stream(start(raw_le(), true), RAW, false);
-    r.until_match(|e| matches!(e, PlayerEvent::OutputError(_)));
+    r.until_match(|e| matches!(e, PlayerEvent::OutputRefused(_)));
     assert!(r.out.samples().is_empty());
 }

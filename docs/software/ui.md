@@ -44,7 +44,7 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   by the config, or failing that from the short side relative to 720.
 - **Layouts by shape.** The width/height ratio picks the layout:
   - square: the SPEC one, which every page has;
-  - wide, from 4:3 to 16:9: [below](#wide-layout), one page at a time;
+  - wide, from 16:10 to 16:9: [below](#wide-layout), one page at a time;
   - 1280×400 strip of enclosure B: to be mocked up later by a ui-designer round and a SPEC
     section, before any code;
   - other formats: fall back to the square layout, centered.
@@ -56,14 +56,15 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   at info; a window that fails or panics, or a screen that cannot open, is logged as an error
   and leads to the same headless run. Stop the app with Ctrl+C.
 - **Screenshots in CI** at several sizes (D-18): 720×720 compared with the reference, 480×480
-  and 1080×1080 without overflow, 1280×400 and 800×480 without crashing. 1280×720, 1024×600 and
-  800×480 show the wide form of the pages that have one, and Now playing in its square.
+  and 1080×1080 without overflow, 1280×400 and 800×480 without crashing. 1280×720, 1024×600,
+  800×480 and 1280×800 show the wide form of the pages that have one.
 
 ### Wide layout
 
 Contract: [SPEC-wide.md](../design/ui/SPEC-wide.md). `scale::layout_for` gives `Layout::Wide` when
-width / height is from 1.3 to 1.8, and the app sets `wide` of `AppWindow` at each change of size. It
-is the only thing the window is told: the models do not know it.
+width / height is from 1.59 to 1.8, and the app sets `wide` of `AppWindow` at each change of size. It
+is the only thing the window is told: the models do not know it. A 3:2 or 4:3 screen is too narrow
+for it, and shows the centered square.
 
 - **The unit** is the height over 720, which is the scale of the square of that height: the tokens
   are the same, and only the width grows, to W = 720 × width / height units. A forced scale and a
@@ -71,14 +72,29 @@ is the only thing the window is told: the models do not know it.
 - **The viewport** is the whole window. A page with a wide form fills it. Any other is drawn in the
   square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
   A slide goes by the width of the viewport for both kinds, so neither shows over the other.
-- **Over the pages**: the menu, the alarm editor, the dialogs, the sheets, the toast, the off view
-  and the ringing screen have no wide form yet and stay in the square. The menu, the editor and the
-  ringing screen lay a plain ground over the whole viewport first, otherwise the sides of a wide
-  page would show, and take touches, beside them. The off view does too, in black at night, and a
-  touch beside its square turns the player on, as on it.
+- **Over the pages**: the dialogs, the sheet of the playback modes and the toast have no wide form yet
+  and stay in the square, but for the toast [on Now playing](#track-error). The alarm editor, the
+  menu, the off view and the ringing screen have a wide form, whatever the page under them; the other
+  sheets and the keyboard take that of the page they open over. Alarm volume, opened from the editor,
+  stays in the square: it lays a plain ground over the whole viewport first, otherwise the sides of
+  the editor would show, and take touches, beside it. Under a dialog or a sheet, the scrim lies over
+  the wide page itself, which stays in sight. A full-page question takes the whole window, in its own
+  colour. So does the keyboard: its page is hidden under it, and it is on the wallpaper, as in the
+  square.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
-The pages with a wide form: the Clock.
+The pages with a wide form:
+
+- the Clock, Now playing, Queue, Browse with its lists, its grid, an opened list and "Pick a source",
+  and Alarms;
+- the Settings and their pages: Brightness, Night with its time sheet, Turn off when idle, Battery
+  level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
+  and its lists, LMS server, About, its Network page, Licences and their text, Player name.
+
+Over the pages: the alarm editor, the menu, the off view, the ringing screen, the menu of an item, the
+sheet of the queue, the time sheet of the Night page and the keyboard. Still in the square: Alarm
+volume, Night theme with its preview, and the sheet of the playback modes, to which the SPEC gives no
+wide form. The rows have one component for both forms and take their width from the page.
 
 **Giving a page its wide form**:
 
@@ -89,27 +105,109 @@ The pages with a wide form: the Clock.
 2. in `app.slint`, add the page to `has-wide`, and give its instance `width: root.w-of(Page.<page>)`
    in place of `root.side`. Its place, its slides and its touch area follow.
 
-Then its scenes are rendered at the three wide sizes and its fingers pressed there, with nothing to
+Then its scenes are rendered at the four wide sizes and its fingers pressed there, with nothing to
 add: `Scene::sizes` asks `has-wide`. A finger of `scenes/pressed.rs` whose target is elsewhere in the
-wide form gives its place with `wide_at`. A view that can open over a page of the list and has no
-wide form itself needs the plain ground of the menu and the editor.
+wide form gives its place with `wide_at`. A view that hides a page of the list and has no wide
+form itself needs a plain ground, as Alarm volume over the editor.
 
 **The Clock**. By day: the time and the date in a column at the left, the two cards at the right, one
-over the other. The battery pill, the low banner and "No network" are in the column. When the server
-is out of reach and while an alarm is snoozed, the Clock shows its square composition centered on the
-width. At night it is the square's too.
+over the other. The battery pill, the low banner and "No network" are in the column. While an alarm
+is snoozed by day, the time, the date and the Stop key take the whole width. When the server is out
+of reach, the Clock shows its square composition centered on the width. At night it is the square's
+too, Stop key of a snooze included.
+
+**Now playing**. The cover at the left, asked at the size at which it is drawn: 592, 493, 395 and
+658 px on heights of 720, 600, 480 and 800. The column at its right holds the texts, the times with
+the waveform or the plain bar between them, and the keys. Only the column and the waveform grow with
+W. A drag that starts on the bar seeks to where the finger lifts, both ends included, and gives up
+when it lifts above or below the bar, or when the track changes meanwhile; one that starts anywhere
+else slides the page. So does one from the bar of a radio, which has no length to seek in. In the
+square a drag slides the page from the bar too, and only a tap seeks, in the track it was pressed
+on. The banner of a track error and the toast, which leave by themselves or at a touch, cover the
+keys of the column alone. "No network" and the low battery, which last, take the whole width as on
+every wide page.
+
+**The grid of Browse**. Five columns, and the gap between two is computed: the covers keep their side
+and share what they leave of the width, down to four columns on a window narrower than 1184 units.
+A title has one line.
+
+**An opened list**. A list that has a header (album, playlist, folder: SPEC.md) shows it at the
+left, in a column of 300 that stands still and takes no touch. "Play all", the shuffle and "Add to
+end" stand still too, over the rows, and only the rows scroll. So the title of the page stays
+"Album", "Playlist" or "Folder". The skeletons, the spinner, the empty list and the error take the
+place of the rows, at the right. A list of covers opened there as a grid has the columns that fit:
+four at 1280×720, three at the other wide sizes. A list without a header, that of the albums of an
+artist for one, takes the whole width.
+
+**The Settings and their pages**. The two columns of the Settings are one list: they scroll
+together, and the place kept on return is that of the list. The pages under it have one column of
+rows, which keeps the heights and the places from the top of the square and takes the whole width:
+`OverPage` gives them `inset` and `row-w`, and `extra`, the width beyond the square, moves what is
+placed from the right edge. A sheet or a dialog of these pages lays its veil over the whole page.
 
 Its limits:
 
 - The background image of the Clock is that of the square, stretched over the width: it is blurred, so
   this does not show. But it is scaled where the square copies it, at each full redraw: at every frame
   of a slide and of a cover fade. This cost is not measured on a board with a wide screen.
-- The change between the off view and the Clock is immediate: the
-  [movement](#from-the-off-view-to-the-clock-and-back) is drawn on the geometry of the square.
-- A swipe between the Clock and Now playing may start beside the square of Now playing. Only taps do
-  nothing there.
-- On a height of 600 px the texts take the nearest embedded size below: the time is drawn from the
-  glyphs of 480, a fifth smaller than specified ([glyphs](#host-results-indicative)).
+- On a height of 600 px the texts take the nearest embedded size below, that of 480, up to a fifth
+  smaller than specified. Only the large digits of the time have their own size there
+  ([glyph subsets](#glyph-subsets)).
+- The cover of Now playing is copied, never scaled, but it has 3.9 times the pixels of the square's:
+  each frame of its fade and of the light under a held cover paints them all. This cost is not
+  measured on a board with a wide screen either.
+- A licence is cut into lines by the model for the width of the square: in the wide form they end at
+  about half the page.
+- A list of the Settings keeps its position, counted in rows, when the window changes shape while it
+  is shown: between one column and two, the rows in sight are not the same. Under another page, it
+  comes back at the nearest place it can.
+
+**The alarm editor**. The time and its arrows at the left; the days, the source, the volume and the
+banner at the right. Only the right column grows with W. The banner takes no place from a row, so
+the volume stays in reach while it shows, unlike in the square.
+
+**The menu**. Clock and Now playing in two large tiles, over the four keys. It fills the screen over
+every page, those drawn in their square included, so it needs no plain ground and is not in
+`has-wide`. The words, the states and the order of the knob are those of the square, and so is the
+side of the cover. The banner of the low battery takes the width of the menu while it is open.
+
+Its limits:
+
+- The background image is stretched over the width, as that of the Clock, and scaled at every frame
+  of the opening. The scene `open` of the [bench](#measurements) measures it.
+- On a height of 600 px the time is drawn at 96 px, for 107 specified.
+- A name and a subtitle on two lines each would take 246 units in a tile of 244: the two gaps of 2
+  are then left out.
+
+**The menu of an item**. The head and the three keys at the left, the rows at the right, on a sheet
+as high as its rows, up to six. Past six, "More…" included, it is lower and shows five and a half:
+the half row says that there are more, and the right half scrolls alone. What the SPEC leaves open:
+
+- the left half sets a least height: 280 units with the keys, 120 without. One or two rows are at
+  the top of the right half;
+- waiting, without an entry or in error, the sheet has the 360 units of the square, its words
+  centred on the whole width;
+- the labels of the rows keep the weight of the square, in the smaller size of the wide form.
+
+The sheet of the queue is the same component with a title alone, and takes this form too. Two others
+do not: the sheet of the playback modes has keys of its own, for which the SPEC draws no wide form,
+and stays in the square; the playlist to choose is a page, "Pick a source", not a sheet.
+
+Its limits:
+
+- A label has 252 units at 1280×800 and 300 at 800×480, for 550 in the square: past two lines it is
+  cut.
+- When the window changes shape while a menu is open, its rows may move: their place is kept in
+  pixels.
+
+**The keyboard**. Ten columns over the whole width, for every field. A key has two places in
+`keyboard/keys.rs`, one per form, and the same rank in both: what was typed, the page of keys and
+the cursor go through a change of form, and only the lines of the field are cut again. A place is
+counted in halves of a pitch, so the width of the window appears only in `ui/keyboard.slint`. A field
+that opens the keyboard has nothing to do for its wide form.
+
+Its limit: the popup of a letter and the counter are redrawn together, up to a quarter of the window
+at each letter. This cost is not measured on a board with a wide screen.
 
 ## GPU-less rendering rules
 
@@ -241,14 +339,16 @@ Playing's single cover:
   or a panic in the preparation, gives the missing state (`.cover.none`) and is cached as
   such. A cover that could not be fetched is also delivered missing, but not cached.
 - **Retries**: a cover not fetched for a reason that may pass (no connection, no network,
-  timeout, closed without a reply, HTTP 5xx) is asked again on its own while it is wanted: after
-  5 s, then twice as long each time, up to 60 s. A successful fetch goes back to 5 s. There is
-  one delay for the whole worker, and one request at its end: the others follow only if it
-  succeeds. During the delay, the covers never asked are fetched at once if the server answers
-  (HTTP 5xx, closed without a reply); if it does not (no connection, no network, timeout), they
-  wait for the same deadline. A try dropped by a scroll while the server is silent waits the
-  current delay again, without lengthening it. Any other failure, a 404 for one, is asked again
-  when wanted anew or at the next session. No timer runs when nothing wanted is left to ask again.
+  timeout, closed without a reply, body cut short, HTTP 5xx) is asked again on its own while it
+  is wanted: after 5 s, then twice as long each time, up to 60 s. A successful fetch goes back to
+  5 s. There is one delay for the whole worker, and one request at its end: the others follow
+  only if it succeeds. During the delay, the covers never asked are fetched at once if the server
+  answers (HTTP 5xx, closed without a reply, body cut short); if it does not (no connection, no
+  network, timeout), they wait for the same deadline. A try dropped by a scroll while the server
+  is silent waits the current delay again, without lengthening it. After three HTTP 5xx in a row
+  for the same cover, it waits like a missing one. Such a cover, and any other failure, a 404
+  for one, is asked again when wanted anew or at the next session. No timer runs when nothing
+  wanted is left to ask again.
 - **Hand-over**: each thumbnail goes through the UI bridge keyed by `ThumbKey`, the latest one
   per key kept until the UI thread takes them all with `take_thumbs`, sharing the wake of the
   other updates. The UI thread applies each one to its row; it never decodes nor copies the
@@ -257,6 +357,8 @@ Playing's single cover:
 The decoded cache holds at most **8 MiB**, counted as side² × 3 bytes, plus 256 bytes and
 twice the name length per entry. At 720 a list row is about 72 px (15 KiB) and a grid cell
 about 208 px (127 KiB): 8 MiB keeps about 64 grid cells, two screens of grid plus a margin.
+On a wide screen 720 high the side is the same: 20 cells are asked at once; the rows keep 60, those
+20 included (7.4 MiB), and the cover of an opened list, 300 px, takes 264 KiB.
 The least recently used thumbnail not wanted goes first. The wanted keys are never evicted, so
 `want` keeps only the first keys whose sum of bounds fits the 8 MiB; the others are ignored
 until the window shrinks.
@@ -316,6 +418,10 @@ background changes in one frame. A set ready for the next track and one the UI t
 taken do exist together, when a track is skipped before the next set is drawn, but no file of the
 art thread is waiting then: 4 MiB more, 8 less. `tests/art_memory.rs` holds the 12 MiB of a
 change at 1080 as well as the 32 of a preparation.
+
+These figures are those of a square. On a wide screen 1080 high the cover of Now playing is 888² in
+place of 450²: 1.7 MiB more in each set, 5 MiB more during a change. On one 720 high a set takes
+2.5 MiB, less than that of a square of 1080.
 
 The [wake from the off view](#from-the-off-view-to-the-clock-and-back) mixes a half-way image of its
 own, which the table does not count: a track that changes during its 100 ms holds two of them,
@@ -410,9 +516,11 @@ evenly over the track, with the URL and the duration of that track. They come fr
   without a duration, and always when the Playback waveform [setting](#settings-screen) is
   off. It takes the same place and the same touch: a tap seeks to the touched fraction on
   either.
-- 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. A bar shows the mean of the levels
-  from its left edge to the next one, the last bar to the end of the track. They are computed
-  once, when the levels come.
+- 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. In the [wide layout](#wide-layout), as
+  many as the width holds, 48 on 1280×720, 42 on 1024×600, 39 on 800×480 and 34 on 1280×800, 14 to 52
+  high. A bar shows the mean of the levels from its left edge to the next one, the last bar to the
+  end of the track. They are computed once, when the levels come, and again when a change of size
+  changes their number.
 - A bar is played once the progress reaches its left edge: the first one is lit from the start.
 - The waveform takes the number of played bars, not the progress, apart from the texts of the
   page: between two bars, a progress update changes none of its properties.
@@ -638,9 +746,8 @@ Adding a screen:
 
 `MenuScreen` (`ui/menu.slint`) shows six tiles, each a component over `MenuTile`: `ClockTile`,
 `NowTile`, and `KeyTile` for the four keys (icon, name, subtitle). The whole tile takes the tap.
-It is drawn in a square of the short side, centered on every screen, as the other pages: there is
-no other layout of the menu yet, so a strip or wide screen shows the tiles too, at the scale of that
-square.
+It is drawn in a square of the short side, centered, a strip included. A wide screen has its
+[own form](#wide-layout).
 
 What the tiles say comes from five functions of `Model`, one or two properties of the window each. Slint
 draws again every text read from a struct that changes, so what changes apart is kept apart:
@@ -843,16 +950,20 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   rows in view, not the rows. Back places the list there before the first frame and asks first
   the pages missing around it, their rows being skeletons until then; a level that got shorter
   shows its last rows. The home keeps its place too. Opened again, Browse starts at the top of
-  the home. The height is that of the window size at the time: a desktop window resized in
-  between comes back on another row.
-- **Header of an opened list**: it is above the rows in the same `Flickable`, and scrolls with them at
-  every size. Its height is `lead` in `browse.slint`. One place turns a scroll position into
-  a row, `report()`, which takes that height off first; the pages asked, the rows built and the letters
-  follow from it. A tap needs no conversion: a row knows its index. The place kept for Back is a height
-  scrolled, header included. Once the name is under the header of the page, it takes the place of
-  "Album", "Playlist" or "Folder" there. The header shows from the first frame, with the skeletons; the
-  place of the cover, of the number of tracks and of the duration is reserved, so nothing moves when
-  they come. It goes with the rows when the list cannot be read.
+  the home. The height holds for the window it was read in. With another size, or in the wide form with
+  the other of the list and the grid, `ListPlace` gives the item that was at the top, and its line
+  comes back there, whatever the number of columns.
+- **Header of an opened list**: it is above the rows in the same `Flickable`, and scrolls with them.
+  Its height is `lead` in `browse.slint`. In the wide form it stands [beside the rows](#wide-layout)
+  and `lead` is 0. One place turns a scroll position into a row, `report()`, which takes that height
+  off first; the pages asked, the rows built and the letters follow from it. A tap needs no
+  conversion: a row knows its index. The place kept for Back is a height scrolled, header included.
+  Once the name is under the header of the page, it takes the place of "Album", "Playlist" or
+  "Folder" there. The header shows from the first frame, with the skeletons; the place of the cover,
+  of the number of tracks and of the duration is reserved, so nothing moves when they come. When the
+  list cannot be read, the header of the square goes with the rows; that of the wide form stays, its
+  keys greyed, and the error takes the place of the rows. `ListHead` says so with `unread`, as the
+  model does not know the shape of the screen.
 - **Actions of an opened list**: greyed while one is under way, while the queue can take no edit, on an
   empty list and with the server or the network lost. "Play all" and the shuffle open Now Playing when
   LMS has answered, if Browse is still the page shown; "Add to end" stays there with its banner. All
@@ -860,7 +971,8 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
 - **Covers**: asked from `Thumbnails` for the header and for the rows in view only, at the side the
   layout draws them (header, row or grid cell); an image is kept for the rows of the window and dropped with them.
   A row not read yet, or a cover not arrived, shows a skeleton; a missing cover the note.
-- **Titles**: two lines then an ellipsis, in rows and under grid covers.
+- **Titles**: two lines then an ellipsis, in rows and under grid covers; one line under the covers of
+  the wide grid.
 - **Banner**: the bottom banner covers the end of the list instead of shrinking it. While it is
   shown, the list and the grid scroll further by the height it covers plus the usual gap, so the
   last row ends up whole above it; when it goes, a list scrolled to its end comes back within its
@@ -984,7 +1096,8 @@ during a page slide, even for a press begun before.
   closes the sheet;
 - an action already sent is never dropped: it runs, and its banner shows even if the sheet is gone;
 - a menu that fails shows "Server unreachable" and Retry when no server answered in time, else
-  "Couldn’t load this list" and Retry, an answer that is not a menu included;
+  "Couldn’t load this list" and Retry, an answer that is not a menu included, and a list LMS could
+  not get (`networkerror`, no entry);
 - an action that fails shows a banner: "Server unreachable", "No response" when LMS did not
   answer in time, else "Couldn’t do that", a full command queue included.
 
@@ -1092,7 +1205,8 @@ actions of a menu asked with a `playlist_index`, whatever the way in: a row, the
 sheet of a row or of Now Playing, a move. Setting the shuffle mode names no index but changes them all:
 it is an edit as the others ([Playback modes](#playback-modes)). The indexes are out of date from the moment a command
 that changes the queue is sent, by this page, a menu or Browse, until LMS has answered it and its new
-playlist is known, 3 s after the answer at most; and from a new playlist until its page is read.
+playlist is known, or, after 3 s without it, until a page is read; and from a new playlist until
+its page is read.
 
 - **A new playlist** is told by its `playlist_timestamp` or its count, in a push or in a page of
   `status`: a page of another playlist than the rows drops the rows read before it. After such a page
@@ -1117,6 +1231,12 @@ playlist is known, 3 s after the answer at most; and from a new playlist until i
   live, since it only asks the question: the OK key of its confirmation is dimmed. LMS answers an index
   past the end with success and pushes nothing, so the queue is read again after 3 s. The list is never
   edited by the screen: it shows what LMS says next.
+- **Read again after an edit**: the rows stay as they are until the page is there, the keys that
+  would edit still dimmed. So a queue whose network or LMS goes in the middle of an edit is not
+  emptied: it is read when they are back. A page that a slow server did not answer is asked twice
+  more, also off the Queue page; after that, once at each player state received, until it is read.
+  An edit in flight when "Reconnect" gives up the session is answered as failed, not as never
+  sent: LMS may have performed it.
 - **An edit that fails**: a command never sent (server not connected, queue of commands full, or "No
   response" when it waited too long there) frees the rows at once. One that failed after it was sent
   shows "Couldn’t do that" at once, but LMS may have done it all the same: the rows wait as after a
@@ -1404,7 +1524,8 @@ never carries: 59 + 1 gives 00 and leaves the hour alone. A held key steps once,
 repeats every 150 ms ten times and every 50 ms after that, on a 50 ms UI timer; the count of
 repeats follows the timer ticks, so a late tick slows the scroll down rather than making it
 jump. The repeat stops when the finger lifts, wherever it lifts, on Back, and when the editor
-closes under the finger, even if another editor opens before the next tick. The two time
+closes under the finger, even if another editor opens before the next tick, and when an alarm
+rings: the ringing screen takes the finger, and its lift would never reach the key. The two time
 columns are fixed instances, not a repeater over the editor's data: a repeater would rebuild
 its keys at every step and drop the touch the held key took.
 
@@ -1490,13 +1611,16 @@ does nothing. "Use default" stays possible with a default under 10 %, and shows 
   the page is left (back, menu or return to the Clock) if it moved, on its own lane
   (`AlarmDefault`). Without a server the keys are dimmed and the shared "No network" or "Server
   unreachable" banner shows; before the first connection they are dimmed without a banner. The
-  Settings row shows the new value at once and goes back to the server's if it is refused, with
-  a line in the log. The page left keeps showing its value until its slide ends; opened
-  again during that slide, it is live, at the value just sent.
+  Settings row shows the new value at once and goes back to the server's if it is refused. The
+  refusal also shows the banner of a refused alarm command, "Couldn't save the alarm", on the
+  page shown (Settings, or Alarm volume opened again), until the page changes. The page left keeps
+  showing its value until its slide ends; opened again during that slide, it is live, at the value
+  just sent.
 
 While the page is open and can be changed, the knob moves its value instead of the player volume,
 by the same step: the page takes the knob with `UiCommand::TakeKnob`, and the controller sends the
-notches as `UiUpdate::Knob`. The ring screen gives it back to the player.
+notches as `UiUpdate::Knob`. While an alarm rings the knob sets
+[the volume of the ring](alarm.md#volume-of-a-ring), whatever the page beneath.
 
 ### Ringing screen
 
@@ -1575,7 +1699,7 @@ after each change; the file and its rules are in
 | Network and server | Network | name of the Wi-Fi network with its level, "Wired" with a cable, "Not connected" otherwise; no row when the config describes no network | opens the [Network](#network) page |
 | | LMS server | configured or chosen host and port, else the address joined; "Server unreachable" while the server does not answer, "No server found" while there is none; a lock when the options or the config gave it | opens the [LMS server](#lms-server) page |
 | | Player | name of the player, renamed by LMS included; "Kitchen · Saved" for 4 s after a rename; a lock when `-n` gave it | opens the [Player name](#player-name) page |
-| Device | Date and time | the zone of the device; no row without `system.clock_command` | opens the [Date and time](#date-and-time) page |
+| Device | Date and time | the zone of the device and the format of the time; the format alone without `system.clock_command` | opens the [Date and time](#date-and-time) page |
 | | Language | the language in its own words | opens the Language page |
 | | About | "Version, credits" | opens the [About](#about) page |
 
@@ -1824,8 +1948,8 @@ page is there only when `SettingsView::light` is given.
 - **Knob**: on a device that has one (`SettingsView::knob`), it moves the circled slider by 5 % per
   notch, each notch being kept at once. Touching the other slider circles it. The page takes the
   knob with `UiCommand::TakeKnob`, like [Alarm volume](#alarm-volume), and gives it back when it
-  closes and while the menu, an alarm or the night Clock covers it. The click of the knob keeps its
-  action.
+  closes and while the menu, an alarm or the night Clock covers it. The click of the knob has no
+  action: it only counts as a use of the screen.
 - A level just chosen stays shown until the settings that hold it come back: the slider does not
   jump back in between.
 
@@ -1850,15 +1974,16 @@ When the night starts, and what it looks like. The model is `view/night.rs`.
 
 ### Date and time
 
-Four pages in `melosik-ui/ui/date_time.slint`: Date and time, Time zone, the cities of a region,
-Set date and time. The model is `view/clock.rs`, the wiring `clock_screen.rs`. Behind them:
-[Time settings and time zone](architecture.md#time-settings-and-time-zone).
+Five pages in `melosik-ui/ui/date_time.slint`: Date and time, Time zone, the cities of a region,
+Set date and time, Date format. The model is `view/clock.rs`, the wiring `clock_screen.rs`.
+Behind them: [Time settings and time zone](architecture.md#time-settings-and-time-zone).
 
 - **They show what the device answered** (`ClockSettings`), never what was asked. A change waits
   for `ClockSettings::changes` to move; until then its row is inert, the switch and the mark stay
   where they are, and no other change is taken.
-- **They exist only with a clock command.** When the device tells it has none while a page shows,
-  the page gives way to Settings.
+- **Time zone, its cities and Set date and time exist only with a clock command.** When the device
+  tells it has none while one of them shows, it gives way to Settings. Date and time keeps its two
+  rows of formats, which are settings of the app.
 - **The device is read as long as one of them shows** (`clock-watch` of `AppWindow`), and no more
   once left, by a key, a ring or the standby. Going from one to the next stops nothing.
 - **Retries**: the start and the end of the reading, the zone and the switch are offered to the
@@ -1879,6 +2004,23 @@ Set date and time. The model is `view/clock.rs`, the wiring `clock_screen.rs`. B
   repeat is one `ClockCommand::Step`. It ends when the finger leaves, when the page closes and when
   an alarm rings. The page closes when the network sets the time again. A step can pass the time
   of an alarm, which then rings over the page.
+
+### Written times and dates
+
+The formats are in `SettingsView` (`TimeFormat`, `DateFormat`). A change is a `SettingChange`; its
+answer rewrites every page, the night and off views included. `date_format` is `None` until the
+user chooses: a change of language then changes the order of the date too.
+
+- **One type for a time**: `clock_time` (`melosik-ui/src/written.rs`) gives a `WrittenTime`: hour,
+  minute, suffix. Every page takes it whole. The texts join its parts with a no-break space;
+  `BigTime` (`ui/written_time.slint`) draws them at two sizes. A page cannot lose the suffix: it
+  has no field for the digits alone.
+- **`BigTime` in 12 h** puts each digit of the minutes in a cell as wide as a "0", because the
+  digits of Cantarell are not all as wide. In 24 h it is one text, as the mockups draw it.
+- **A new size of `BigTime`** needs a font subset with "A", "M" and "P" at the size of its suffix
+  (`build.rs`); the tests look for the glyphs and measure "12:58 PM" in its box at every size.
+- **The hour of an editor stays 0 to 23** in its model and in what it saves; only its writing
+  changes.
 
 ### Night theme preview
 
@@ -2073,7 +2215,7 @@ power key of the menu and any other controller put it on and off.
 - By day as at night, the first touch or notch turns the player on without resuming the music
   ([lms.md](lms.md#power)) and does nothing else: no key acts under the finger, and the volume stays.
   The day Clock and its level come at once, without waiting for LMS. A burst is one press. The click
-  of the knob keeps its action, which may start the music.
+  of the knob counts as such a touch, and has no action of its own.
 - `AmbientView` tells standby (`OffDay`, `OffNight`) from the night Clock (`NightClock`) and from
   the day Clock of a snooze (`DayClock`).
 - During a snooze the player stays off whatever is touched: the power would end the alarm in LMS. The
@@ -2125,10 +2267,10 @@ Its limits:
   of the way back.
 - The date crosses the place of the battery pill and of the low banner from the start of the way back:
   both are shown in the first frame only.
-- There is none in the [wide layout](#wide-layout): each view shows at once, and a movement on its way
-  when the window becomes wide ends there. On other screens that are not square it is that of the
-  centered square. The sizes of the time are embedded for the four sides of the [glyph subsets](#glyph-subsets): on a side of 600 px each step takes the
-  nearest size below.
+- In the [wide layout](#wide-layout) it ends on the wide Clock: the time and the date go to its
+  column, the cards come from their side. On other screens that are not square it is that of the
+  centered square. The sizes of the time are embedded for the sides of the
+  [glyph subsets](#glyph-subsets): between two of them each step takes the nearest size below.
 - Its smoothness is not measured on the board. About 16 frames are expected in a wake: the bench
   scene `power` counts them. If they are too long, the SPEC gives the order in which to simplify.
 
@@ -2194,6 +2336,55 @@ due within 24 hours, "Plug in the device" otherwise.
 - On the off view it takes no touch of its own: a touch there turns the player on, as anywhere else.
 
 The light on a low battery is in [Night mode](#night-mode).
+
+### Track error
+
+LMS says that it cannot open a track ([lms.md](lms.md#tracks-lms-cannot-open)), the UI shows it in its
+own words (`melosik-ui/src/view/track_error.rs`, `ui/track_error.slint`; SPEC, "A track LMS cannot
+play"). `UiUpdate::TrackError` holds the title, or none.
+
+LMS opens the next track while the current one still plays. The error therefore comes minutes before
+the music stops, if it stops at all. The model keeps it, and what played when it came:
+
+| What LMS reports then | Banner |
+|---|---|
+| nothing plays when the error comes | stays |
+| still the track that played | 5 s |
+| stopped on the track of the error | shows again, and stays |
+| stopped on the track that played: somebody stopped it | 5 s, the error no longer counts |
+| another track plays | 5 s from the error, or gone if it stayed; no later stop shows it again |
+| the queue is empty, or another server | gone |
+
+- A queue that ends goes back to its first track, stopped. That track may be the one that failed: the
+  stop is then no news of it, since other tracks have played.
+- LMS names the track in the title format of its settings, which may add the artist or the number.
+  A stop on another track than the one that played counts when the text of the error holds the title
+  of that track. A radio whose status shows its programme and not its name is not recognised: its
+  banner leaves after 5 s.
+- A touch closes the banner and forgets the error: closed while the music still plays, it does not
+  come back at the stop.
+- The banner is a `Banner` on a `Tap`, at the place of a toast and of `BatteryPageBanner`. It waits
+  for the toast to leave, and hides the low battery meanwhile. Unlike that one it shows on the Clock
+  and on Set date and time.
+- In the wide layout it stays in the square, as the toast does, but for the wide form of two pages.
+  On the Clock it has the place of "No network", in the column of the time, clear of the cards, and
+  covers that banner whole until it closes. On Now playing the banner and the toast are in the
+  column beside the cover, over the keys alone.
+- The timer that turns an idle screen off does not know the banner. The model keeps the error
+  behind the off view, which draws none of it.
+
+The same banner says that the sound output is missing: "Sound output not found" / « Sortie son
+introuvable », without a second line. `UiUpdate::OutputMissing` sets it and takes it away.
+
+- It shows when a track has waited 10 s for the output, in a sync group too, and at once when Play is
+  asked while the output is known to be missing
+  ([audio.md](audio.md#a-sound-output-that-goes-away)).
+- It stays until a touch or until the output is back, which is seen within 30 s when nothing waits
+  for it. No delay, no change of track nor of server closes it. Touched, it comes back at the next
+  Play asked, not every 10 s.
+- It comes before the banner of a track, which shows again after it if it still holds. A touch closes
+  both: the person has seen why nothing plays.
+- Like the other, it does not show under a ringing alarm, on the night Clock nor on the off view.
 
 ## Planned SPEC to Slint mapping
 
@@ -2288,7 +2479,8 @@ by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSE
 Cantarell file at each screen side, and writes a `BitmapFont` per subset under its own family
 (`Cantarell Label` for the 48 px Snooze and Stop labels, `Cantarell Time` for the 56 px list
 times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
-editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +, the hours
+editor, `Cantarell Volume` for the 128 px volume and the time of the wide menu, `Cantarell Key` for
+its 72 px − and +, the hours
 of the Night sheet and the time set by hand, `Cantarell Date` for the 40 px date and signs of that
 last page,
 `Cantarell Keyboard` for the 40 px keys, `Cantarell Pad` for the 48 px numeric pad,
@@ -2297,9 +2489,14 @@ last page,
 `Cantarell Off` for the 240 px time of the off view, digits and colon only). On a side of 600 px the
 off view needs 200 px: `Theme.off-family` takes them from the main family, which has them for the
 night Clock, where the subset would only give its 160 px digits. `Theme.mn-time-family` does the same
-for the 80 px the menu needs there. The three sizes between the off view and the Clock
+for the 80 px the menu needs there, and `Theme.mn-wide-time-family` takes the wide menu of that
+height from `Cantarell Menu`, whose 96 px are nearer than the 85 px of the volume. The three sizes
+between the off view and the Clock
 (`Cantarell Off 230`, `220` and `210`) have a family each: in a single one, they would all take the same
-nearest size on a side of 600 px.
+nearest size between two embedded sides. They have a fifth side, 600 px, and so has the time of the
+Clock: `Theme.clock-family` takes its 166 px from `Cantarell Clock`, digits and colon only, in the
+weights of the day and of the night. This side adds 505 KB to the armv7 binary (258.2 MB, not
+stripped, 2026-12-28); for every text it would add about 30 MB, estimated from the pixel areas.
 `melosik_ui::new_window` registers them with the software renderer just after the window is
 created: its generated code registers
 the compiler's fonts first, so a text whose family matches no font falls back on a full font
@@ -2380,14 +2577,19 @@ Scenes (`--scene`, default `all`, one after the other):
 | `uncover` | the same page, from a track to one without a cover, then back; the background is mixed by the code of the app | a track without a cover |
 | `sheet` | the sheet of an item at its full height, three keys and more rows than it shows, rises and falls over a page of rows under its veil, with the animation of the app | menu of an item |
 | `power` | the off view turns into the Clock, with its cards and a cover, then back; the views at rest last one frame each | wake and turn off |
+| `open` | the menu of the app opens over the Clock, then closes, with the fade of the app | opening of the menu |
 | `spinner` | the spinner alone on a plain ground, a new step at every frame | a list, a cover or a network on its way; only the CPU counts |
 
-At a size of the [wide layout](#wide-layout), two scenes show the wide Clock of the app, and the
-others stay in their square: `slide` moves it to Now playing in its square and back, by the width of
-the screen, and `tick` changes its time at every frame, where the app does it once a minute.
+At a size of the [wide layout](#wide-layout), three scenes show the wide pages of the app, and the
+others stay in their square: `slide` goes from the Clock to Now playing and back, by the width of
+the screen, `tick` changes its time at every frame, where the app does it once a minute, and `open`
+opens the wide menu over the Clock.
 
 The app draws about 11 steps of `spinner` a second: its cost on the board is its frame time
 times 11, not the CPU figure of the run.
+
+`open` draws a new step of the opacity at every frame. Its cost at 1280×720 is compared with that at
+720×720 in the same session.
 
 `fade` and `bars` go back and forth at the speed of the theme tokens but draw a new step at
 every frame, where the app draws only 8 and 16: their fps is what the board can do, not what the

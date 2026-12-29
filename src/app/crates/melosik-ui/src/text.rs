@@ -2,7 +2,11 @@
 
 use std::time::Duration;
 
-use melosik_core::{AlarmDay, IdleDelay, Language, RingSound, SearchDay, ServerAddress};
+use melosik_core::{
+    AlarmDay, IdleDelay, Language, RingSound, SearchDay, ServerAddress, TimeFormat,
+};
+
+use crate::WrittenTime;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
@@ -150,11 +154,14 @@ pub enum Label {
     BatteryLow,
     BatteryNotResponding,
     PlugIn,
+    CannotPlayTrack,
+    OutputNotFound,
     NotKept,
     StorageUnavailable,
     SavedByNewer,
     PlayerName,
     PlayerNameHint,
+    NameInLms,
     Saving,
     SavedHere,
     SavedHereHint,
@@ -268,6 +275,9 @@ pub enum Label {
     WaitingForNetwork,
     NetworkTimeOff,
     SetDateAndTime,
+    TimeFormat,
+    DateFormat,
+    DateFormatNote,
     Africa,
     America,
     Asia,
@@ -292,6 +302,8 @@ impl Lang {
             (Lang::Fr, PlayerName) => "Lecteur",
             (Lang::En, PlayerNameHint) => "Player name",
             (Lang::Fr, PlayerNameHint) => "Nom du lecteur",
+            (Lang::En, NameInLms) => "Name shown in LMS",
+            (Lang::Fr, NameInLms) => "Nom affiché dans LMS",
             (Lang::En, Saving) => "Saving…",
             (Lang::Fr, Saving) => "Enregistrement…",
             (Lang::En, SavedHere) => "Saved on this player only",
@@ -598,6 +610,10 @@ impl Lang {
             (Lang::Fr, BatteryNotResponding) => "Batterie sans réponse",
             (Lang::En, PlugIn) => "Plug in the device",
             (Lang::Fr, PlugIn) => "Branchez l’appareil",
+            (Lang::En, CannotPlayTrack) => "Can’t play this track",
+            (Lang::Fr, CannotPlayTrack) => "Impossible de lire ce morceau",
+            (Lang::En, OutputNotFound) => "Sound output not found",
+            (Lang::Fr, OutputNotFound) => "Sortie son introuvable",
             (Lang::En, NotKept) => "Settings won't be kept",
             (Lang::Fr, NotKept) => "Réglages non conservés",
             (Lang::En, StorageUnavailable) => "Storage unavailable",
@@ -800,6 +816,12 @@ impl Lang {
             (Lang::Fr, NetworkTimeOff) => "Désactivée",
             (Lang::En, SetDateAndTime) => "Set date and time",
             (Lang::Fr, SetDateAndTime) => "Régler la date et l’heure",
+            (Lang::En, TimeFormat) => "Time format",
+            (Lang::Fr, TimeFormat) => "Format de l’heure",
+            (Lang::En, DateFormat) => "Date format",
+            (Lang::Fr, DateFormat) => "Format de la date",
+            (Lang::En, DateFormatNote) => "The Clock uses this format, day and night.",
+            (Lang::Fr, DateFormatNote) => "L’horloge utilise ce format, de jour comme de nuit.",
             (Lang::En, Africa) => "Africa",
             (Lang::Fr, Africa) => "Afrique",
             (Lang::En, America) => "America",
@@ -974,7 +996,7 @@ impl Lang {
     }
 
     /// "Tomorrow {time}": the day of an alarm and its time, without the source.
-    pub fn alarm_when(self, day: AlarmDay, time: &str) -> String {
+    pub fn alarm_when(self, day: AlarmDay, time: &WrittenTime) -> String {
         format!("{} {time}", self.day(day))
     }
 
@@ -1012,7 +1034,7 @@ impl Lang {
     }
 
     /// "{n} min · resumes at {time}"
-    pub fn snooze_detail(self, minutes: u32, time: &str) -> String {
+    pub fn snooze_detail(self, minutes: u32, time: &WrittenTime) -> String {
         match self {
             Lang::En => format!("{minutes} min · resumes at {time}"),
             Lang::Fr => format!("{minutes} min · reprend à {time}"),
@@ -1020,7 +1042,7 @@ impl Lang {
     }
 
     /// "Rings at {time} · in {n} min", the time alone when the minutes are not known.
-    pub fn snooze_line(self, time: &str, minutes: Option<u32>) -> String {
+    pub fn snooze_line(self, time: &WrittenTime, minutes: Option<u32>) -> String {
         let (rings, within) = match self {
             Lang::En => ("Rings at", "in"),
             Lang::Fr => ("Reprend à", "dans"),
@@ -1032,7 +1054,7 @@ impl Lang {
     }
 
     /// What the low banner says when an alarm is near.
-    pub fn plug_in_or(self, time: &str) -> String {
+    pub fn plug_in_or(self, time: &WrittenTime) -> String {
         match self {
             Lang::En => format!("Plug in, or the {time} alarm may not ring"),
             Lang::Fr => format!("Branchez : le réveil de {time} est menacé"),
@@ -1064,7 +1086,7 @@ impl Lang {
     }
 
     /// "{time} · {days} · {station}", from the two texts of a row of the alarm list.
-    pub fn alarm_line(time: &str, label: &str) -> String {
+    pub fn alarm_line(time: &WrittenTime, label: &str) -> String {
         format!("{time} · {label}")
     }
 
@@ -1225,18 +1247,18 @@ impl Lang {
     }
 
     /// When the night starts and ends.
-    pub fn night_hours(self, from: &str, to: &str) -> String {
+    pub fn night_hours(self, from: &WrittenTime, to: &WrittenTime) -> String {
         match self {
             Lang::En => format!("{from} to {to}"),
             Lang::Fr => format!("{from} à {to}"),
         }
     }
 
-    pub fn night_starts_at(self, time: &str) -> String {
+    pub fn night_starts_at(self, time: &WrittenTime) -> String {
         format!("{} {time}", self.label(Label::NightStarts))
     }
 
-    pub fn night_until(self, time: &str) -> String {
+    pub fn night_until(self, time: &WrittenTime) -> String {
         match self {
             Lang::En => format!("Until {time}"),
             Lang::Fr => format!("Jusqu’à {time}"),
@@ -1290,16 +1312,6 @@ impl Lang {
         }
     }
 
-    /// `weekday` 0 is Monday, `month` 1 is January.
-    pub fn date(self, weekday: u8, day: u8, month: u8) -> String {
-        let wd = self.weekday(weekday);
-        let mo = self.month(month);
-        match self {
-            Lang::En => format!("{wd}, {mo} {day}"),
-            Lang::Fr => format!("{wd} {day} {}", mo.to_lowercase()),
-        }
-    }
-
     /// How many a search found, by its name when it is the only one.
     pub fn found(self, count: u32, name: Option<&str>) -> String {
         match (self, count, name) {
@@ -1328,7 +1340,8 @@ impl Lang {
         }
     }
 
-    fn weekday(self, weekday: u8) -> &'static str {
+    /// 0 is Monday.
+    pub(crate) fn weekday(self, weekday: u8) -> &'static str {
         const EN: [&str; 7] = [
             "Monday",
             "Tuesday",
@@ -1348,6 +1361,7 @@ impl Lang {
         }
     }
 
+    /// 1 is January.
     pub(crate) fn month(self, month: u8) -> &'static str {
         const EN: [&str; 12] = [
             "January",
@@ -1455,9 +1469,12 @@ impl Lang {
     }
 }
 
-/// 24 h, zero-padded: the clock face of the SPEC.
-pub fn clock_time(hour: u8, minute: u8) -> String {
-    format!("{hour:02}:{minute:02}")
+/// The same in every language.
+pub fn time_format(format: TimeFormat) -> &'static str {
+    match format {
+        TimeFormat::H24 => "24 h",
+        TimeFormat::H12 => "12 h",
+    }
 }
 
 /// m:ss, or h:mm:ss from one hour on.
@@ -1481,8 +1498,13 @@ fn rounded(d: Duration) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::written::clock_time;
+
+    fn h24(hour: u8, minute: u8) -> WrittenTime {
+        clock_time(TimeFormat::H24, hour, minute)
+    }
 
     #[test]
     fn a_list_says_how_long_it_plays_to_the_minute() {
@@ -1667,11 +1689,14 @@ mod tests {
         Label::BatteryLow,
         Label::BatteryNotResponding,
         Label::PlugIn,
+        Label::CannotPlayTrack,
+        Label::OutputNotFound,
         Label::NotKept,
         Label::StorageUnavailable,
         Label::SavedByNewer,
         Label::PlayerName,
         Label::PlayerNameHint,
+        Label::NameInLms,
         Label::Saving,
         Label::SavedHere,
         Label::SavedHereHint,
@@ -1785,6 +1810,9 @@ mod tests {
         Label::WaitingForNetwork,
         Label::NetworkTimeOff,
         Label::SetDateAndTime,
+        Label::TimeFormat,
+        Label::DateFormat,
+        Label::DateFormatNote,
         Label::Africa,
         Label::America,
         Label::Asia,
@@ -1844,12 +1872,12 @@ mod tests {
         let (en, fr) = (Lang::En, Lang::Fr);
         assert_eq!(en.light_levels(80, 15), "Day 80% · night 15%");
         assert_eq!(fr.light_levels(80, 15), "Jour 80\u{a0}% · nuit 15\u{a0}%");
-        assert_eq!(en.night_hours("22:00", "07:00"), "22:00 to 07:00");
-        assert_eq!(fr.night_hours("22:00", "07:00"), "22:00 à 07:00");
-        assert_eq!(en.night_starts_at("22:00"), "Night starts at 22:00");
-        assert_eq!(fr.night_starts_at("22:00"), "La nuit commence à 22:00");
-        assert_eq!(en.night_until("07:00"), "Until 07:00");
-        assert_eq!(fr.night_until("07:00"), "Jusqu’à 07:00");
+        assert_eq!(en.night_hours(&h24(22, 0), &h24(7, 0)), "22:00 to 07:00");
+        assert_eq!(fr.night_hours(&h24(22, 0), &h24(7, 0)), "22:00 à 07:00");
+        assert_eq!(en.night_starts_at(&h24(22, 0)), "Night starts at 22:00");
+        assert_eq!(fr.night_starts_at(&h24(22, 0)), "La nuit commence à 22:00");
+        assert_eq!(en.night_until(&h24(7, 0)), "Until 07:00");
+        assert_eq!(fr.night_until(&h24(7, 0)), "Jusqu’à 07:00");
         let wait = Duration::from_secs;
         assert_eq!(
             en.night_shows_after(wait(60)),
@@ -1981,7 +2009,7 @@ mod tests {
             (Lang::En, None, "Rings at 06:50"),
             (Lang::Fr, None, "Reprend à 06:50"),
         ] {
-            assert_eq!(lang.snooze_line("06:50", minutes), text);
+            assert_eq!(lang.snooze_line(&h24(6, 50), minutes), text);
         }
         assert_eq!(Lang::En.default_volume(35), "Default · 35%");
         assert_eq!(Lang::Fr.default_volume(35), "Par défaut · 35\u{a0}%");
@@ -1999,25 +2027,13 @@ mod tests {
         assert_eq!(Lang::from(Language::English).name(), "English");
         assert_eq!(Lang::from(Language::French).name(), "Français");
         assert_eq!(
-            Lang::En.snooze_detail(9, "06:54"),
+            Lang::En.snooze_detail(9, &h24(6, 54)),
             "9 min · resumes at 06:54"
         );
         assert_eq!(
-            Lang::Fr.snooze_detail(9, "06:54"),
+            Lang::Fr.snooze_detail(9, &h24(6, 54)),
             "9 min · reprend à 06:54"
         );
-    }
-
-    #[test]
-    fn dates() {
-        assert_eq!(Lang::En.date(0, 30, 11), "Monday, November 30");
-        assert_eq!(Lang::Fr.date(0, 30, 11), "Lundi 30 novembre");
-        assert_eq!(Lang::En.date(6, 1, 1), "Sunday, January 1");
-        assert_eq!(Lang::Fr.date(5, 15, 8), "Samedi 15 août");
-        assert_eq!(Lang::En.date(7, 2, 12), "Monday, December 2");
-        assert_eq!(Lang::Fr.date(2, 3, 2), "Mercredi 3 février");
-        assert_eq!(Lang::En.date(3, 4, 0), "Thursday, January 4");
-        assert_eq!(Lang::En.date(4, 5, 13), "Friday, December 5");
     }
 
     #[test]
@@ -2057,15 +2073,15 @@ mod tests {
         assert_eq!(Lang::En.items(1), "1 item");
         assert_eq!(Lang::Fr.items(1), "1 élément");
         assert_eq!(
-            Lang::En.alarm_when(AlarmDay::Tomorrow, "07:00"),
+            Lang::En.alarm_when(AlarmDay::Tomorrow, &h24(7, 0)),
             "Tomorrow 07:00"
         );
         assert_eq!(
-            Lang::Fr.alarm_when(AlarmDay::Today, "06:45"),
+            Lang::Fr.alarm_when(AlarmDay::Today, &h24(6, 45)),
             "Aujourd’hui 06:45"
         );
         assert_eq!(
-            Lang::Fr.alarm_when(AlarmDay::Weekday(2), "08:15"),
+            Lang::Fr.alarm_when(AlarmDay::Weekday(2), &h24(8, 15)),
             "Mercredi 08:15"
         );
     }
@@ -2076,12 +2092,26 @@ mod tests {
         let ui = crate::offscreen_window().unwrap();
         let set = ui.get_glyph_set();
         for lang in Lang::ALL {
+            let h12 = clock_time(TimeFormat::H12, 23, 5);
             let mut all: Vec<String> = LABELS.iter().map(|l| lang.label(*l).into()).collect();
+            all.push(lang.plug_in_or(&h12));
             all.push(lang.percent(35));
             all.push(lang.light_levels(80, 15));
-            all.push(lang.night_hours("x", "y"));
-            all.push(lang.night_starts_at("x"));
-            all.push(lang.night_until("x"));
+            all.push(lang.night_hours(&h12, &h12));
+            all.push(lang.night_starts_at(&h12));
+            all.push(lang.night_until(&h12));
+            for (weekday, month) in (0..7).flat_map(|w| (1..=12).map(move |m| (w, m))) {
+                let at = crate::view::WallClock {
+                    weekday,
+                    day: 30,
+                    month,
+                    year: 2026,
+                    ..Default::default()
+                };
+                let written =
+                    melosik_core::DateFormat::ALL.map(|f| crate::written::date(f, lang, &at));
+                all.extend(written);
+            }
             for secs in [60, 90] {
                 all.push(lang.night_shows_after(Duration::from_secs(secs)));
                 all.push(lang.night_tip(Duration::from_secs(secs)));
@@ -2116,7 +2146,7 @@ mod tests {
             all.push(lang.items(1));
             all.push(lang.items(2));
             all.push(lang.current_source("FIP"));
-            all.push(lang.alarm_when(AlarmDay::Today, "x"));
+            all.push(lang.alarm_when(AlarmDay::Today, &h12));
             for sound in [
                 RingSound::Server,
                 RingSound::Unreachable,
@@ -2127,10 +2157,9 @@ mod tests {
             all.push(lang.application("0.1.0"));
             all.push(lang.system("0.1.0"));
             all.push(lang.by("x"));
-            all.push(lang.snooze_detail(9, "x"));
-            all.push(lang.snooze_line("x", Some(9)));
+            all.push(lang.snooze_detail(9, &h12));
+            all.push(lang.snooze_line(&h12, Some(9)));
             for i in 0..12 {
-                all.push(lang.date(i, 1, i + 1));
                 all.push(lang.alarm_label(AlarmDay::Weekday(i), "x"));
             }
             all.push(lang.alarm_row_label(&[0, 1, 2, 3, 4, 5, 6], true, Some("x")));
@@ -2153,7 +2182,8 @@ mod tests {
         let mut wanted: Vec<char> = Lang::ALL
             .iter()
             .flat_map(|lang| AT_LABEL_SIZE.iter().flat_map(|l| lang.label(*l).chars()))
-            .chain(['\u{2026}'])
+            // With the suffix of the time that rings.
+            .chain("\u{2026}AMPM".chars())
             .collect();
         wanted.sort_unstable();
         wanted.dedup();
@@ -2253,17 +2283,17 @@ mod tests {
             (
                 &crate::fonts::OFF_230,
                 "Cantarell Off 230",
-                [127, 153, 230, 345],
+                [127, 153, 191, 230, 345],
             ),
             (
                 &crate::fonts::OFF_220,
                 "Cantarell Off 220",
-                [122, 146, 220, 330],
+                [122, 146, 183, 220, 330],
             ),
             (
                 &crate::fonts::OFF_210,
                 "Cantarell Off 210",
-                [116, 140, 210, 315],
+                [116, 140, 175, 210, 315],
             ),
         ] {
             let map = font.character_map.as_slice();
@@ -2271,6 +2301,21 @@ mod tests {
             assert_eq!(font.family_name.as_slice(), family.as_bytes());
             let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
             assert_eq!(sizes, expected);
+        }
+    }
+
+    #[test]
+    fn the_clock_of_a_side_of_600_has_its_glyphs() {
+        for (font, weight) in [
+            (&crate::fonts::CLOCK, 600),
+            (&crate::fonts::CLOCK_LIGHT, 200),
+        ] {
+            let map = font.character_map.as_slice();
+            assert_eq!(map.iter().collect::<String>(), "0123456789:\u{2026}");
+            assert_eq!(font.family_name.as_slice(), b"Cantarell Clock");
+            assert_eq!(font.weight, weight);
+            let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+            assert_eq!(sizes, [166]);
         }
     }
 
@@ -2325,7 +2370,7 @@ mod tests {
 
     /// Width in pixels of `text` drawn from a subset at one of its sizes; the bitmap fonts
     /// have no kerning, so it is the sum of the advances.
-    fn subset_width(
+    pub(crate) fn subset_width(
         font: &slint::private_unstable_api::re_exports::BitmapFont,
         size: &slint::private_unstable_api::re_exports::BitmapGlyphs,
         text: &str,
@@ -2347,7 +2392,7 @@ mod tests {
     #[test]
     fn subset_strings_fit_their_width() {
         let times: Vec<String> = (0..24)
-            .flat_map(|h| (0..60).map(move |m| clock_time(h, m)))
+            .flat_map(|h| (0..60).map(move |m| h24(h, m).to_string()))
             .collect();
         let labels: Vec<String> = Lang::ALL
             .iter()
@@ -2371,8 +2416,9 @@ mod tests {
             .collect();
         // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w,
         // ed-colon-w, av-w, av-key-w, ts-col-w, ts-colon-w, dt-col-w, dt-colon-w, dt-month-w, the
-        // whole width and mn-tile-w less its padding), at the sizes of scale 1 (fs-time, fs-label,
-        // fs-digits, fs-colon, fs-volume, fs-key, fs-date-set, fs-off, fs-mn-time).
+        // whole width, mn-tile-w less its padding, and the same of the wide menu where it is the
+        // narrowest), at the sizes of scale 1 (fs-time, fs-label, fs-digits, fs-colon, fs-volume,
+        // fs-key, fs-date-set, fs-off, fs-mn-time, fs-mn-wide-time).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
             (&crate::fonts::PREVIEW, &times, 200.0, 56),
@@ -2387,6 +2433,7 @@ mod tests {
             (&crate::fonts::DATE, &months, 240.0, 40),
             (&crate::fonts::OFF, &times, 720.0, 240),
             (&crate::fonts::MENU, &times, 304.0, 96),
+            (&crate::fonts::VOLUME, &times, 536.0, 128),
         ] {
             assert!(
                 font.glyphs.iter().any(|g| g.pixel_size == base),
@@ -2445,8 +2492,6 @@ mod tests {
 
     #[test]
     fn times() {
-        assert_eq!(clock_time(6, 42), "06:42");
-        assert_eq!(clock_time(23, 5), "23:05");
         assert_eq!(duration(Duration::from_secs(80)), "1:20");
         assert_eq!(duration(Duration::from_secs(245)), "4:05");
         assert_eq!(duration(Duration::from_millis(59_999)), "0:59");

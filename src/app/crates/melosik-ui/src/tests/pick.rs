@@ -88,6 +88,7 @@ struct Rig {
     sink: Rc<Sink>,
     screens: Screens,
     answered: std::cell::Cell<usize>,
+    size: std::cell::Cell<(u32, u32)>,
 }
 
 impl Rig {
@@ -108,12 +109,29 @@ impl Rig {
             sink,
             screens,
             answered: std::cell::Cell::new(0),
+            size: std::cell::Cell::new((720, 720)),
         }
     }
 
     fn tap(&self, (x, y): (f32, f32)) {
         tap(&self.ui, x, y);
-        render_capture(&self.ui, 720, 720).unwrap();
+        self.draw();
+    }
+
+    fn draw(&self) {
+        let (width, height) = self.size.get();
+        render_capture(&self.ui, width, height).unwrap();
+    }
+
+    fn turn_to(&self, size: (u32, u32)) {
+        let info = ScreenInfo {
+            width_px: size.0,
+            height_px: size.1,
+            diagonal_mm: None,
+        };
+        set_screen(&self.ui, info, None);
+        self.size.set(size);
+        self.draw();
     }
 
     /// Answers what the picker asks, with `level` for anything but the root menu.
@@ -145,7 +163,7 @@ impl Rig {
                 },
             );
         }
-        render_capture(&self.ui, 720, 720).unwrap();
+        self.draw();
     }
 
     fn open(&self) {
@@ -318,7 +336,7 @@ fn the_source_of_the_alarm_is_checked() {
 }
 
 #[test]
-fn the_current_playlist_is_picked_at_once_and_saved_without_a_source() {
+fn the_current_playlist_is_picked_at_once_and_sent_as_such() {
     let rig = Rig::new("alarm-edit");
     rig.open();
     rig.tap(home_row(CURRENT));
@@ -336,7 +354,10 @@ fn the_current_playlist_is_picked_at_once_and_saved_without_a_source() {
     let Some(LmsAction::AlarmUpdate { spec, .. }) = sent.last() else {
         panic!("{sent:?}");
     };
-    assert_eq!((&spec.url, &spec.picked), (&None, &None));
+    assert_eq!(
+        (spec.url.as_deref(), &spec.picked),
+        (Some(melosik_core::CURRENT_PLAYLIST), &None)
+    );
 }
 
 #[test]
@@ -452,7 +473,7 @@ fn choosing_a_source_leaves_browse_where_it_was() {
             rig.ui.get_browse_data(),
             rows,
             rig.ui.get_browse_first(),
-            rig.ui.get_browse_above(),
+            rig.ui.get_browse_place(),
         )
     };
     let before = browse();
@@ -614,4 +635,77 @@ fn a_source_list_slow_to_come_says_so() {
     assert_eq!(state(), "The server is slow to answer");
     rig.settle();
     assert_eq!(rig.ui.get_pick_data().state, BrowseState::Ready);
+}
+
+/// From the first level of the sources and from a list under it.
+#[test]
+fn the_wide_editor_is_as_it_was_left_after_its_sources() {
+    for size in scenes::WIDE_SIZES {
+        let unit = size.1 as f32 / 720.0;
+        for list in [None, Some(ALBUMS)] {
+            let what = format!("{size:?} {list:?}");
+            let rig = Rig::new("alarm-edit");
+            rig.turn_to(size);
+            let touch = |x: f32, y: f32| rig.tap((x * unit, y * unit));
+            let left = || {
+                let time = rig.ui.get_editor().time;
+                let shot = render_capture(&rig.ui, size.0, size.1).unwrap();
+                let set = (time.hour.to_string(), time.minute, days_on(&rig.ui));
+                (set, rig.source(), rig.url(), shot.pixels)
+            };
+            let opened = left();
+            touch(148.0, 310.0);
+            touch(588.0, 204.0);
+            let before = left();
+            assert!(
+                before.0.0 != opened.0.0 && before.0.2 != opened.0.2,
+                "{what}"
+            );
+
+            touch(800.0, 348.0);
+            assert!(rig.ui.get_picking(), "{what}");
+            rig.settle();
+            if let Some(list) = list {
+                touch(300.0, home_row(list).1);
+                rig.settle();
+                assert!(!rig.ui.get_pick_data().home, "{what}");
+                touch(BACK.0, BACK.1);
+            }
+            assert!(rig.ui.get_pick_data().home, "{what}");
+            touch(BACK.0, BACK.1);
+            assert!(!rig.ui.get_picking(), "{what}");
+            assert!(left() == before, "{what}");
+            rig.only_menus();
+        }
+    }
+}
+
+#[test]
+fn the_seven_sources_of_the_wide_picker_answer_over_its_whole_width() {
+    for size in scenes::WIDE_SIZES {
+        let unit = size.1 as f32 / 720.0;
+        let right = size.0 as f32 / unit;
+        // The albums are the last the server has: nothing answers for the row under them.
+        for (source, title) in [(FAVORITES, "Favorites"), (ALBUMS, "Albums")] {
+            for x in [28.0, right / 2.0, right - 28.0] {
+                let rig = Rig::new("alarm-edit");
+                rig.open();
+                rig.turn_to(size);
+                rig.tap((x * unit, home_row(source).1 * unit));
+                rig.settle();
+                assert_eq!(rig.ui.get_pick_data().title, title, "{size:?} {x}");
+            }
+        }
+        let rig = Rig::new("alarm-edit");
+        rig.open();
+        rig.turn_to(size);
+        for x in [12.0, right - 12.0] {
+            rig.tap((x * unit, home_row(ALBUMS).1 * unit));
+        }
+        rig.tap((300.0 * unit, home_row(6).1 * unit));
+        assert!(rig.ui.get_picking() && rig.ui.get_pick_data().home);
+        rig.tap(((right - 28.0) * unit, home_row(BUILT_IN).1 * unit));
+        assert!(!rig.ui.get_picking(), "{size:?}");
+        assert_eq!(rig.url().as_deref(), Some(BUILT_IN_SOUND));
+    }
 }

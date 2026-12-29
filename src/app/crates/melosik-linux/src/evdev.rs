@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use evdev::{EventSummary, KeyCode, RelativeAxisCode};
 use futures_util::stream;
 use melosik_core::{ButtonId, HalEvent};
-use melosik_hal::{EventStream, InputSource};
+use melosik_hal::{EventStream, InputSource, NotchCounter};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Device {
@@ -19,7 +19,7 @@ pub enum Device {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Binding {
     Key { code: KeyCode, id: ButtonId },
-    Axis(RelativeAxisCode),
+    Axis(RelativeAxisCode, NotchCounter),
 }
 
 impl Binding {
@@ -28,27 +28,27 @@ impl Binding {
         Ok(Self::Key { code, id })
     }
 
-    pub fn axis(name: &str) -> io::Result<Self> {
+    pub fn axis(name: &str, counter: NotchCounter) -> io::Result<Self> {
         RelativeAxisCode::from_str(name)
-            .map(Self::Axis)
+            .map(|axis| Self::Axis(axis, counter))
             .map_err(|_| unknown("axis", name))
     }
 
     /// Autorepeat (value 2) is dropped: the app times long presses itself.
-    pub fn translate(&self, event: EventSummary) -> Option<HalEvent> {
-        match (*self, event) {
+    pub fn translate(&mut self, event: EventSummary) -> Option<HalEvent> {
+        match (self, event) {
             (Self::Key { code, id }, EventSummary::Key(_, got, value))
-                if got == code && value != 2 =>
+                if got == *code && value != 2 =>
             {
                 Some(HalEvent::Button {
-                    id,
+                    id: *id,
                     pressed: value == 1,
                 })
             }
-            (Self::Axis(axis), EventSummary::RelativeAxis(_, got, delta))
-                if got == axis && delta != 0 =>
+            (Self::Axis(axis, counter), EventSummary::RelativeAxis(_, got, steps))
+                if got == *axis =>
             {
-                Some(HalEvent::Knob { delta })
+                counter.turn(steps).map(|delta| HalEvent::Knob { delta })
             }
             _ => None,
         }
@@ -139,17 +139,23 @@ impl EvdevInput {
             Device::Path(path) => evdev::Device::open(path)?,
             Device::Name(name) => open_named(name)?,
         };
-        let reported = match binding {
-            Binding::Key { code, .. } => device.supported_keys().is_some_and(|k| k.contains(code)),
-            Binding::Axis(axis) => device
-                .supported_relative_axes()
-                .is_some_and(|a| a.contains(axis)),
+        let (reported, bound) = match binding {
+            Binding::Key { code, .. } => (
+                device.supported_keys().is_some_and(|k| k.contains(code)),
+                format!("{code:?}"),
+            ),
+            Binding::Axis(axis, _) => (
+                device
+                    .supported_relative_axes()
+                    .is_some_and(|a| a.contains(axis)),
+                format!("{axis:?}"),
+            ),
         };
         if !reported {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "{:?} does not report {binding:?}",
+                    "{:?} does not report {bound}",
                     device.name().unwrap_or_default()
                 ),
             ));
@@ -165,19 +171,22 @@ impl InputSource for EvdevInput {
             Ok(events) => events,
             Err(e) => return Box::pin(stream::iter([Err(e)])),
         };
-        Box::pin(stream::unfold(Some(events), move |state| async move {
-            let mut events = state?;
-            loop {
-                match events.next_event().await {
-                    Ok(event) => {
-                        if let Some(hal) = binding.translate(event.destructure()) {
-                            return Some((Ok(hal), Some(events)));
+        Box::pin(stream::unfold(
+            Some((events, binding)),
+            |state| async move {
+                let (mut events, mut binding) = state?;
+                loop {
+                    match events.next_event().await {
+                        Ok(event) => {
+                            if let Some(hal) = binding.translate(event.destructure()) {
+                                return Some((Ok(hal), Some((events, binding))));
+                            }
                         }
+                        Err(e) => return Some((Err(e), None)),
                     }
-                    Err(e) => return Some((Err(e), None)),
                 }
-            }
-        }))
+            },
+        ))
     }
 }
 
@@ -195,9 +204,13 @@ mod tests {
         InputEvent::new(EventType::RELATIVE.0, axis.0, value).destructure()
     }
 
+    fn axis(name: &str, steps_per_notch: u32, reversed: bool) -> io::Result<Binding> {
+        Binding::axis(name, NotchCounter::new(steps_per_notch, reversed))
+    }
+
     #[test]
     fn keys_give_press_and_release_without_autorepeat() {
-        let b = Binding::key("KEY_POWER", ButtonId::Standby).unwrap();
+        let mut b = Binding::key("KEY_POWER", ButtonId::Standby).unwrap();
         let ev = |pressed| {
             Some(HalEvent::Button {
                 id: ButtonId::Standby,
@@ -213,7 +226,7 @@ mod tests {
 
     #[test]
     fn the_axis_gives_signed_steps() {
-        let b = Binding::axis("REL_X").unwrap();
+        let mut b = axis("REL_X", 1, false).unwrap();
         assert_eq!(
             b.translate(rel(RelativeAxisCode::REL_X, -2)),
             Some(HalEvent::Knob { delta: -2 })
@@ -228,6 +241,15 @@ mod tests {
     }
 
     #[test]
+    fn the_axis_counts_steps_into_notches() {
+        let mut b = axis("REL_DIAL", 2, true).unwrap();
+        let dial = |v| rel(RelativeAxisCode::REL_DIAL, v);
+        assert_eq!(b.translate(dial(-1)), None);
+        assert_eq!(b.translate(dial(-1)), Some(HalEvent::Knob { delta: 1 }));
+        assert_eq!(b.translate(dial(4)), Some(HalEvent::Knob { delta: -2 }));
+    }
+
+    #[test]
     fn unknown_names_are_refused() {
         assert_eq!(
             Binding::key("KEY_NOPE", ButtonId::Snooze)
@@ -236,7 +258,7 @@ mod tests {
             io::ErrorKind::InvalidInput
         );
         assert_eq!(
-            Binding::axis("REL_NOPE").unwrap_err().to_string(),
+            axis("REL_NOPE", 1, false).unwrap_err().to_string(),
             "unknown axis \"REL_NOPE\""
         );
     }
@@ -272,7 +294,7 @@ mod tests {
 
     #[test]
     fn a_missing_device_is_an_error() {
-        let b = Binding::axis("REL_X").unwrap();
+        let b = axis("REL_X", 1, false).unwrap();
         let missing = EvdevInput::open(&Device::Path("/nonexistent/event9".into()), b)
             .err()
             .unwrap();

@@ -12,7 +12,7 @@ use melosik_linux::alsa::{AlsaOutput, AlsaPcm, SampleFormat};
 use melosik_linux::file_output::{FileKind, FileOutput, NullOutput};
 
 /// A USB DAC unplugged or a card not yet probed by the kernel must not stop the player.
-pub const RETRY: Duration = Duration::from_secs(5);
+pub const RETRY: Duration = Duration::from_secs(1);
 
 /// Rate announced to LMS when `audio.rates` leaves it to the device.
 pub const DEFAULT_MAX_RATE: u32 = 192_000;
@@ -200,6 +200,10 @@ impl AudioOutput for Output {
     fn take_xruns(&mut self) -> u32 {
         self.out.as_mut().map_or(0, |out| out.take_xruns())
     }
+
+    fn present(&mut self) -> bool {
+        self.device().is_some()
+    }
 }
 
 /// Text of `melosik -l`.
@@ -332,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn the_retry_waits_five_seconds_between_attempts() {
+    fn the_retry_waits_between_attempts() {
         let waits = Arc::new(Mutex::new(Vec::new()));
         let mut left = 2;
         let (tx, rx) = sync_channel(1);
@@ -377,7 +381,8 @@ mod tests {
         let mut out = out;
         assert!(log.contains("WARN"), "{log}");
         assert!(log.contains("audio.output \"file:later/out.raw\""), "{log}");
-        assert!(log.contains("retried every 5s"), "{log}");
+        assert!(log.contains("retried every 1s"), "{log}");
+        assert!(!out.present());
         assert!(matches!(out.open(STEREO), Err(AudioError::Device(_))));
         assert!(matches!(out.write(&[0; 4]), Err(AudioError::NotOpen)));
         assert!(matches!(out.delay_frames(), Err(AudioError::NotOpen)));
@@ -394,6 +399,7 @@ mod tests {
         // The thread drops its wait, hence `waited_tx`, once it has handed the output over.
         assert!(waited.recv().is_err());
         opened.recv().unwrap();
+        assert!(out.present());
         assert_eq!(out.open(STEREO).unwrap(), STEREO);
         assert_eq!(out.write(&[0; 4]).unwrap(), 2);
         assert!(out.delay_frames().is_ok());

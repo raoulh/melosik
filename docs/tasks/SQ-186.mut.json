@@ -1,0 +1,39 @@
+{
+  "task": "SQ-186",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "ring-floor",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "level.clamp(i32::from(MIN_RING_VOLUME), 100) as u8",
+      "new": "level.clamp(0, 100) as u8",
+      "why": "The knob must not take a ring under 10 %: nobody would hear it.",
+      "expect": [
+        "a_turn_stays_between_the_floor_and_the_top",
+        "a_turn_changes_the_sound_heard_here_at_once_and_not_the_alarm",
+        "a_ring_set_under_the_floor_is_only_turned_up"
+      ]
+    },
+    {
+      "id": "snooze-never-taken",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "let rang_again = snoozed && own_snooze.is_some_and(|s| s.there);",
+      "new": "let rang_again = snoozed && own_snooze.is_some_and(|s| s.there || snoozed);",
+      "why": "The end of an alarm on a server that never took the snooze must not end the snooze here.",
+      "expect": [
+        "a_snooze_the_server_never_took_outlives_the_end_of_its_alarm"
+      ]
+    },
+    {
+      "id": "volume-chosen-since",
+      "file": "src/app/crates/melosik-alarm/src/mixer.rs",
+      "old": "if volume != sent.volume || self.playing || waits {",
+      "new": "if self.playing || waits {",
+      "why": "Only the volume sent for a ring is replaced: another one was chosen by someone or set by the server.",
+      "expect": [
+        "the_volume_from_before_two_rings_in_a_row_comes_back_after_the_second",
+        "the_volume_of_a_ring_seen_late_is_nobody_s_choice"
+      ]
+    }
+  ]
+}

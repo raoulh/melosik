@@ -177,6 +177,22 @@ fn a_failed_default_goes_back_and_a_saved_one_stays() {
 }
 
 #[test]
+fn a_refused_default_is_told_where_its_row_is() {
+    let mut m = model(Lang::En);
+    let (ticket, _) = change_default(&mut m, 10).unwrap();
+    assert!(!m.settings_view(T).banner);
+    answered(&mut m, ticket, Err(LmsFailure::Failed("no".into())));
+    let view = m.settings_view(T);
+    assert!(view.banner);
+    assert_eq!(view.banner_title, "Couldn't save the alarm");
+    m.volume_open_default();
+    assert_eq!(m.volume_view(T).banner_title, "Couldn't save the alarm");
+    m.volume_failure_dismissed();
+    assert!(!m.volume_view(T).banner);
+    assert!(!m.settings_view(T).banner);
+}
+
+#[test]
 fn an_older_answer_does_not_touch_a_newer_default() {
     let mut m = model(Lang::En);
     let (first, _) = change_default(&mut m, 10).unwrap();

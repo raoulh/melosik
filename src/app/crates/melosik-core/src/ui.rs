@@ -52,6 +52,33 @@ pub enum BatteryLevel {
     Percent,
 }
 
+/// How every time of the app is written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimeFormat {
+    #[default]
+    H24,
+    H12,
+}
+
+/// How every date of the app is written, the words in its language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DateFormat {
+    LongMonthFirst,
+    LongDayFirst,
+    DayMonthYear,
+    Iso,
+}
+
+impl DateFormat {
+    /// In the order they are offered.
+    pub const ALL: [Self; 4] = [
+        Self::LongMonthFirst,
+        Self::LongDayFirst,
+        Self::DayMonthYear,
+        Self::Iso,
+    ];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingChange {
     Language(Language),
@@ -59,6 +86,8 @@ pub enum SettingChange {
     NightTheme(NightTheme),
     TurnOffWhenIdle(IdleDelay),
     BatteryLevel(BatteryLevel),
+    TimeFormat(TimeFormat),
+    DateFormat(DateFormat),
     /// A network was joined, or the choice skipped: the first start does not ask again.
     NetworkChosen,
     DayPercent(u8),
@@ -125,6 +154,9 @@ pub struct SettingsView {
     pub battery_level: BatteryLevel,
     /// The device has a battery and the platform leaves its setting to the user.
     pub battery_offered: bool,
+    pub time_format: TimeFormat,
+    /// `None` until one is chosen: the long date of the language.
+    pub date_format: Option<DateFormat>,
     pub player_name: String,
     /// The name was given at start-up: a rename would not outlive it.
     pub player_locked: bool,
@@ -264,6 +296,13 @@ pub enum UiUpdate {
     /// The player moves to another server: what the last one gave is not valid any more. State
     /// with an update of its own is posted apart.
     ServerChanged,
+    /// LMS could not open or stream a track of the queue, which may be the next one. Posted
+    /// before the state that follows from it.
+    TrackError {
+        title: Option<String>,
+    },
+    /// Music waits for a sound output that does not answer, or the output is back.
+    OutputMissing(bool),
     /// Whose the alarms posted last are: `Alarms` is not posted again when the next server
     /// has the same list, an empty one.
     AlarmsOf(AlarmsOwner),

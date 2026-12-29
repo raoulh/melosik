@@ -36,7 +36,7 @@ pub(crate) const SILENT: BatteryView = BatteryView {
     low: false,
 };
 
-const SHOWN: [(&str, &str, BatteryView); 51] = [
+const SHOWN: [(&str, &str, BatteryView); 54] = [
     ("battery-clock", "clock-day", on_battery(60)),
     ("battery-clock-fr", "clock-fr", on_battery(90)),
     ("battery-clock-unsure", "clock-volume", UNSURE),
@@ -69,6 +69,7 @@ const SHOWN: [(&str, &str, BatteryView); 51] = [
     ("battery-alarms-low", "alarms-six", LOW),
     ("battery-editor-fr", "alarm-edit-fr", on_battery(20)),
     ("battery-editor-low", "alarm-edit", LOW),
+    ("battery-editor-low-fr", "alarm-edit-fr", LOW),
     ("battery-brightness-low", "brightness", LOW),
     ("battery-brightness-low-fr", "brightness-fr", LOW),
     ("battery-night-page-low", "night-page", LOW),
@@ -84,6 +85,8 @@ const SHOWN: [(&str, &str, BatteryView); 51] = [
     ("battery-set-clock-low", "set-clock", LOW),
     ("battery-set-clock-low-fr", "set-clock-fr", LOW),
     ("battery-menu", "menu", SILENT),
+    ("battery-menu-fr", "menu-fr", SILENT),
+    ("battery-menu-low", "menu", LOW),
     ("battery-menu-low-fr", "menu-fr", LOW),
     ("battery-night-amber", "night-amber", on_battery(60)),
     ("battery-night-white-low", "night-white", LOW),
@@ -190,7 +193,7 @@ fn level_page(name: &'static str, language: Language, level: BatteryLevel) -> Sc
     scene(name, Page::BatteryLevel, model, Some(Art::Warm))
 }
 
-fn over(from: &[Scene], source: &str, name: &'static str) -> Option<Scene> {
+pub(super) fn over(from: &[Scene], source: &str, name: &'static str) -> Option<Scene> {
     let mut scene = from.iter().find(|scene| scene.name == source)?.clone();
     scene.name = name;
     Some(scene)

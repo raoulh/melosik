@@ -53,6 +53,9 @@ export enum ListAct { play, shuffle, add }
 // What stands over the rows of a list that plays as a whole.
 export struct ListHead {
     shown: bool,
+    // Not shown because the list could not be read: a page with a place of its own for the header
+    // keeps it.
+    unread: bool,
     // The word in the header of the page while the name is on screen.
     kind: string,
     name: string,
@@ -71,6 +74,21 @@ export struct ListHead {
     can-play: bool,
     can-shuffle: bool,
     can-add: bool,
+}
+
+// Where a list was left. The height is exact, and holds for the page it was read on only: on
+// another one, the same line comes back at the top.
+export struct ListPlace {
+    // Height of the rows above the view.
+    above: length,
+    // An item of the line at the top; -1 while the header is still there.
+    item: int,
+    // The part of that line, or of the header, gone above the view.
+    part: float,
+    // What `above` was measured with: with another width, scale or view, the item gives it.
+    width: length,
+    scale: float,
+    grid: bool,
 }
 
 export struct BrowseData {
@@ -105,8 +123,8 @@ export struct BrowseData {
     total: int,
     // Changes with each level shown, to bring the list to `start`.
     level: int,
-    // Height above the view when the level comes on screen.
-    start: length,
+    // Where the level comes on screen.
+    start: ListPlace,
 }
 
 // A cover of the list without the shadow of the playing screen: many are drawn per frame.
@@ -158,7 +176,7 @@ component HomeRow inherits Tap {
     Rectangle {
         x: Theme.row-lbl-x;
         y: (root.height - self.height) / 2;
-        width: Theme.row-lbl-w;
+        width: root.width - self.x - Theme.row-lbl-r;
         height: title.height + Theme.lh-body;
         title := RowTitle {
             y: 0;
@@ -193,7 +211,8 @@ component SearchField inherits Tap {
     in property <string> hint;
     // The header draws the battery at its right end, where the field would otherwise be.
     property <length> kept: BatteryLook.mark != BatteryMark.none ? Theme.bt-corner-w + Theme.bt-key-gap : 0;
-    width: Theme.sf-w - root.kept;
+    in property <length> room;
+    width: root.room - root.kept;
     height: Theme.touch;
     border-radius: Theme.sf-radius;
     background: Theme.sf-bg;
@@ -213,7 +232,7 @@ component SearchField inherits Tap {
     }
     Text {
         x: Theme.sf-text-x;
-        width: Theme.sf-text-w - root.kept;
+        width: root.width - self.x - Theme.sf-text-r;
         height: root.height;
         text: root.words == "" ? root.hint : root.words;
         color: Theme.fg;
@@ -281,7 +300,8 @@ component SourceRow inherits MenuRow {
     label: root.data.title;
     sub: root.data.subtitle;
     height: Theme.src-pitch;
-    label-w: root.data.picked && !root.data.picks ? Theme.src-lbl-w : Theme.row-lbl-w;
+    label-w: root.width - root.label-x
+        - (root.data.picked && !root.data.picks ? Theme.src-lbl-r : Theme.row-lbl-r);
     strong: true;
     chevron: !root.data.picks && root.data.enabled;
     inert: !root.data.enabled;
@@ -321,9 +341,14 @@ component SkeletonRow inherits Rectangle {
 component ListRow inherits HoldTap {
     in property <BrowseRow> data;
     in property <int> index;
+    // Over the width of a wide page.
+    in property <bool> wide;
     // The menu key, as `held` does.
     callback menu;
-    property <length> lbl-w: root.data.menu ? Theme.dots-lbl-w
+    property <length> lbl-w: root.wide ? root.width - Theme.br-lbl-x
+            - (root.data.menu ? Theme.br-lbl-menu-r : root.data.picks ? Theme.br-lbl-sel-r
+                : root.data.opens ? Theme.br-lbl-chev-r : Theme.br-lbl-r)
+        : root.data.menu ? Theme.dots-lbl-w
         : Theme.br-lbl-w - (root.data.picks ? Theme.sel-side : Theme.ic-s);
     holds: root.data.menu;
     height: Theme.row-h;
@@ -402,9 +427,12 @@ component ListRow inherits HoldTap {
 
 component GridCell inherits HoldTap {
     in property <BrowseRow> data;
+    // Closer lines, with one line of title.
+    in property <bool> wide;
+    property <length> text-y: root.wide ? Theme.br-wide-cell-text-y : Theme.br-cell-text-y;
     holds: root.data.menu;
     width: Theme.br-cell;
-    height: Theme.br-cell-pitch-y;
+    height: root.wide ? Theme.br-wide-cell-pitch-y : Theme.br-cell-pitch-y;
     inert: !root.data.acts;
     waiting: root.data.waiting;
     // The plate goes around the cover and its title, not over the whole cell.
@@ -420,7 +448,7 @@ component GridCell inherits HoldTap {
             x: -Theme.press-grow;
             y: -Theme.press-grow;
             width: Theme.br-cell + 2 * Theme.press-grow;
-            height: Theme.br-cell-text-y + title.height + subtitle.height + 2 * Theme.press-grow;
+            height: root.text-y + title.height + subtitle.height + 2 * Theme.press-grow;
             background: Theme.disc;
             border-radius: Theme.press-radius;
             lit: root.lit;
@@ -435,7 +463,7 @@ component GridCell inherits HoldTap {
             opacity: root.data.available ? 1 : Theme.chev-opacity;
         }
         Rectangle {
-            y: Theme.br-cell-text-y;
+            y: root.text-y;
             width: Theme.br-cell;
             height: root.height - self.y;
             title := RowTitle {
@@ -443,6 +471,7 @@ component GridCell inherits HoldTap {
                 width: parent.width;
                 text: root.data.title;
                 color: root.data.available ? Theme.fg : Theme.fg-dim;
+                wrap: root.wide ? no-wrap : word-wrap;
             }
             subtitle := Text {
                 y: title.height;
@@ -485,6 +514,62 @@ component HeadText inherits Text {
     color: Theme.fg;
     overflow: elide;
     vertical-alignment: center;
+}
+
+// What plays the whole of an opened list.
+component ListKeys inherits Rectangle {
+    in property <ListHead> data;
+    in property <bool> wide;
+    callback act(ListAct);
+    height: Theme.oh-actions-h;
+    ListKey {
+        x: 0;
+        y: 0;
+        width: root.wide ? root.width - Theme.oh-wide-play-r : Theme.oh-play-w;
+        height: Theme.row-h;
+        on: root.data.can-play;
+        clicked => { root.act(ListAct.play); }
+        Rectangle {
+            x: Theme.row-ic-x;
+            y: Theme.br-cover-y;
+            width: Theme.br-cover;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.fg;
+            PlayIcon {
+                width: Theme.ic;
+                height: Theme.ic;
+                fill: Theme.base;
+            }
+        }
+        HeadText {
+            x: Theme.br-lbl-x;
+            y: 0;
+            width: root.wide ? parent.width - self.x - Theme.oh-wide-play-lbl-r : Theme.oh-play-lbl-w;
+            height: parent.height;
+            text: root.data.play;
+            font-size: Theme.fs-body;
+            font-weight: 600;
+        }
+    }
+    RoundKey {
+        x: root.wide ? root.width - Theme.oh-wide-shuffle-r : Theme.oh-shuffle-x;
+        on: root.data.can-shuffle;
+        clicked => { root.act(ListAct.shuffle); }
+        ShuffleIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+    RoundKey {
+        x: root.wide ? root.width - Theme.oh-wide-add-r : Theme.oh-add-x;
+        on: root.data.can-add;
+        clicked => { root.act(ListAct.add); }
+        AddEndIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
 }
 
 component ListTop inherits Rectangle {
@@ -551,57 +636,73 @@ component ListTop inherits Rectangle {
         font-weight: 300;
     }
 
-    Rectangle {
+    ListKeys {
         y: root.about-h + Theme.oh-actions-gap;
-        height: Theme.oh-actions-h;
-        ListKey {
-            x: 0;
-            y: 0;
-            width: Theme.oh-play-w;
-            height: Theme.row-h;
-            on: root.data.can-play;
-            clicked => { root.act(ListAct.play); }
-            Rectangle {
-                x: Theme.row-ic-x;
-                y: Theme.br-cover-y;
-                width: Theme.br-cover;
-                height: self.width;
-                border-radius: self.width / 2;
-                background: Theme.fg;
-                PlayIcon {
-                    width: Theme.ic;
-                    height: Theme.ic;
-                    fill: Theme.base;
-                }
-            }
-            HeadText {
-                x: Theme.br-lbl-x;
-                y: 0;
-                width: Theme.oh-play-lbl-w;
-                height: parent.height;
-                text: root.data.play;
-                font-size: Theme.fs-body;
-                font-weight: 600;
-            }
+        data: root.data;
+        act(what) => { root.act(what); }
+    }
+}
+
+// The header of an opened list, still at the left of its rows on a wide page.
+component ListSide inherits Rectangle {
+    in property <ListHead> data;
+    opacity: root.data.available ? 1 : Theme.chev-opacity;
+    if !root.data.folder: Thumb {
+        x: Theme.gap;
+        y: Theme.oh-top;
+        width: Theme.oh-wide-cover;
+        height: self.width;
+        source: root.data.cover;
+        present: root.data.has-cover;
+    }
+    if root.data.folder: Rectangle {
+        x: Theme.gap;
+        y: Theme.oh-top;
+        width: Theme.oh-wide-cover;
+        height: self.width;
+        border-radius: Theme.cover-radius;
+        background: Theme.cover-none;
+        FolderIcon {
+            width: parent.width / 2;
+            height: self.width;
+            opacity: Theme.icon-cover-none;
         }
-        RoundKey {
-            x: Theme.oh-shuffle-x;
-            on: root.data.can-shuffle;
-            clicked => { root.act(ListAct.shuffle); }
-            ShuffleIcon {
-                width: Theme.ic;
-                height: Theme.ic;
-            }
-        }
-        RoundKey {
-            x: Theme.oh-add-x;
-            on: root.data.can-add;
-            clicked => { root.act(ListAct.add); }
-            AddEndIcon {
-                width: Theme.ic;
-                height: Theme.ic;
-            }
-        }
+    }
+    HeadText {
+        x: Theme.gap;
+        y: Theme.oh-wide-name-y;
+        width: Theme.oh-wide-cover;
+        height: Theme.oh-wide-name-h;
+        text: root.data.name;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        line-height-factor: Theme.oh-wide-lhf-name;
+        wrap: word-wrap;
+        max-lines: 2;
+        vertical-alignment: top;
+    }
+    HeadText {
+        x: Theme.gap;
+        y: Theme.oh-wide-artist-y;
+        width: Theme.oh-wide-cover;
+        height: Theme.oh-artist-h;
+        text: root.data.artist;
+        font-size: Theme.fs-artist;
+        font-weight: 300;
+    }
+    if root.data.counted: HeadText {
+        x: Theme.gap;
+        y: root.data.artist == "" ? Theme.oh-wide-artist-y : Theme.oh-wide-count-y;
+        width: Theme.oh-wide-cover;
+        height: 2 * Theme.oh-count-h;
+        text: root.data.count;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        line-height-factor: Theme.oh-wide-lhf-count;
+        wrap: word-wrap;
+        max-lines: 2;
+        vertical-alignment: top;
     }
 }
 
@@ -630,6 +731,7 @@ export component BrowsePage inherits Rectangle {
     callback whole(ListAct);
     // The rows in view, for the pages to read and the covers to prepare.
     callback scrolled(int, int);
+    property <bool> wide: self.width > self.height;
     background: Theme.base;
     clip: true;
     Shield { }
@@ -637,48 +739,102 @@ export component BrowsePage inherits Rectangle {
     // Nothing loads while the network is down. A header says what is loading: the spinner comes
     // under it only once the server is slow.
     property <bool> spins: root.data.state == BrowseState.loading && !root.data.banner
-        && (!root.list-head.shown || root.data.slow);
+        && (!root.headed || root.data.slow);
     property <length> home-pitch: root.data.picker ? Theme.src-pitch : Theme.br-home-pitch;
-    property <length> pitch: root.data.grid ? Theme.br-cell-pitch-y : Theme.row-pitch;
-    property <int> per-line: root.data.grid ? 3 : 1;
+    // The header stands still at the left, and the rows alone scroll at its right.
+    property <bool> beside: root.wide && (root.list-head.shown || root.list-head.unread);
+    property <bool> headed: root.list-head.shown || root.beside;
+    property <length> list-x: root.beside ? Theme.oh-wide-x : 0;
+    property <length> list-w: root.width - root.list-x - (root.beside ? Theme.gap : 0);
+    property <length> pitch: !root.data.grid ? Theme.row-pitch
+        : root.wide ? Theme.br-wide-cell-pitch-y : Theme.br-cell-pitch-y;
+    property <length> grid-w: root.beside ? root.list-w : root.width - 2 * Theme.br-cell-x;
+    property <int> per-line: !root.data.grid ? 1 : !root.wide ? 3
+        : clamp(floor((root.grid-w + Theme.gap) / (Theme.br-cell + Theme.gap)), 1, Theme.br-wide-columns);
+    // The columns of a wide page share what the covers leave.
+    property <length> cell-pitch: !root.wide ? Theme.br-cell-pitch : Theme.br-cell
+        + (root.grid-w - root.per-line * Theme.br-cell) / max(1, root.per-line - 1);
+    // The rows start this far under the top of the list, and scroll with what is over them.
+    property <length> lead: root.list-head.shown && !root.beside ? top.height : 0;
     // The list clips what it holds: room above the first line for the plate of a pressed cell,
     // which has it already under a header.
-    property <length> head: root.data.grid && !root.list-head.shown ? Theme.press-grow : 0;
-    // The rows start this far under the top of the list, and scroll with what is over them.
-    property <length> lead: root.list-head.shown ? top.height : 0;
-    property <length> list-top: root.list-head.shown ? Theme.oh-top : Theme.row-top;
+    property <length> head: root.data.grid && root.lead == 0 ? Theme.press-grow : 0;
+    // The same room at both ends of the lines, where the margins of the page do not give it.
+    property <length> flank: root.data.grid && root.beside ? Theme.press-grow : 0;
+    property <length> list-top: root.beside ? Theme.oh-wide-rows-y
+        : root.headed ? Theme.oh-top : Theme.row-top;
     // Set, not bound to the scroll: bound, the title would be drawn again at every step.
     property <bool> name-gone;
-    // Height of the rows above the view. Not a number of lines: brought back to a length, it
-    // could round to the next pixel.
-    out property <length> above: -list.viewport-y;
+    property <length> above: -list.viewport-y;
     // The level the view is placed for: until then it still holds the place of the level
     // before, which is neither reported nor clamped to the new one.
     property <int> placed;
+    // Kept, as Slint clamps the old scroll before any handler runs when the view itself changes
+    // size.
+    out property <ListPlace> place;
+    // Three covers are about as high as their three rows, five are not: only a wide page has to
+    // look for the item when the view changes.
+    property <bool> fits: root.place.width == root.width && root.place.scale == Theme.scale
+        && (!root.wide || root.place.grid == root.data.grid);
+    function keep() {
+        if root.fits {
+            let past = (root.above - root.lead) / root.pitch;
+            // A height rounded just under a line counts as that line.
+            let line = floor(past + 0.002);
+            root.place = {
+                above: root.above,
+                // The same item for as long as its line is the one at the top: other columns and
+                // back again must not move the list by a line.
+                item: root.above < root.lead ? -1
+                    : floor(root.place.item / root.per-line) == line ? root.place.item
+                    : line * root.per-line,
+                part: root.above < root.lead ? root.above / root.lead : max(0, past - line),
+                width: root.width,
+                scale: Theme.scale,
+                grid: root.data.grid,
+            };
+        }
+    }
+    function bring-back() {
+        list.viewport-y = root.fits ? -root.place.above
+            : root.place.above <= 0 ? 0
+            : root.place.item < 0 ? -root.place.part * root.lead
+            : -root.lead - (floor(root.place.item / root.per-line) + root.place.part) * root.pitch;
+        root.place.width = root.width;
+        root.place.scale = Theme.scale;
+        root.place.grid = root.data.grid;
+    }
     function put-view() {
         root.placed = root.data.level;
-        list.viewport-y = -root.data.start;
+        root.place = root.data.start;
+        root.bring-back();
         root.clamp-view();
     }
     // The page may be built with a level open already.
     init => { root.put-view(); }
     function report() {
         if root.placed == root.data.level {
-            root.name-gone = root.above >= top.name-end;
+            root.name-gone = !root.beside && root.above >= top.name-end;
             root.scrolled(
                 floor(max(0, root.above - root.lead) / root.pitch) * root.per-line,
                 (ceil((list.height - root.head) / root.pitch) + 1) * root.per-line);
         }
     }
-    // Slint leaves a view beyond the end where it is when its content shrinks.
+    // When only the content shrinks, Slint leaves a view beyond its end where it is.
     function clamp-view() {
         if root.placed == root.data.level {
+            if !root.fits {
+                root.bring-back();
+            }
             list.viewport-y = max(list.viewport-y, min(0, list.height - list.viewport-height));
+            root.keep();
             root.report();
         }
     }
     changed pitch => { root.clamp-view(); }
     changed lead => { root.clamp-view(); }
+    changed beside => { root.clamp-view(); }
+    changed width => { root.clamp-view(); }
     // Room below the last row, so that it scrolls clear of the banner. It goes in the
     // viewport, not the view: the list still runs under the banner.
     property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap : 0;
@@ -686,7 +842,7 @@ export component BrowsePage inherits Rectangle {
     property <int> level: root.data.level;
 
     Header {
-        title: root.data.field ? "" : root.list-head.shown && !root.name-gone ? root.list-head.kind : root.data.title;
+        title: root.data.field ? "" : root.headed && !root.name-gone ? root.list-head.kind : root.data.title;
         sub: root.data.current;
         left-button: root.data.home && !root.over ? HeaderLeft.menu : HeaderLeft.back;
         right-button: !root.data.can-toggle ? HeaderRight.none
@@ -704,6 +860,7 @@ export component BrowsePage inherits Rectangle {
     if root.data.field: SearchField {
         x: Theme.sf-x;
         y: 0;
+        room: root.width - self.x - Theme.sf-r;
         words: root.data.field-words;
         hint: root.data.field-hint;
         clicked => { root.open-field(); }
@@ -731,7 +888,9 @@ export component BrowsePage inherits Rectangle {
         property <length> scroll-end: min(0, self.height - self.viewport-height);
         changed scroll-end => { self.viewport-y = max(self.viewport-y, self.scroll-end); }
         for h[i] in root.home-rows: Rectangle {
+            x: root.wide && root.data.picker ? Theme.gap : 0;
             y: i * root.home-pitch;
+            width: parent.width - 2 * self.x;
             height: root.home-pitch;
             if !root.data.picker: HomeRow {
                 y: 0;
@@ -744,7 +903,7 @@ export component BrowsePage inherits Rectangle {
                 clicked => { root.open-home(i); }
             }
             if h.picked || (h.picks && h.enabled): RadioMark {
-                x: root.width - (h.picks ? Theme.sel-r : Theme.src-sel-r) - self.width;
+                x: parent.width - (h.picks ? Theme.sel-r : Theme.src-sel-r) - self.width;
                 y: (Theme.src-pitch - self.height) / 2;
                 on: h.picked;
             }
@@ -752,29 +911,36 @@ export component BrowsePage inherits Rectangle {
     }
 
     list := Flickable {
+        x: root.list-x - root.flank;
         y: root.list-top - root.head;
+        width: root.list-w + 2 * root.flank;
         height: root.height - self.y;
         visible: !root.data.home && !root.data.search-rows && (root.data.state == BrowseState.ready || root.list-head.shown);
         viewport-height: root.head + root.lead
             + ceil(root.data.total / root.per-line) * root.pitch + root.reserve;
-        changed viewport-y => { root.report(); }
+        changed viewport-y => {
+            root.keep();
+            root.report();
+        }
         changed viewport-height => { root.clamp-view(); }
         top := ListTop {
             y: 0;
             width: list.width;
-            visible: root.list-head.shown;
+            visible: root.list-head.shown && !root.beside;
             data: root.list-head;
             act(what) => { root.whole(what); }
         }
         for r[i] in root.rows: Rectangle {
             property <int> index: root.first + i;
-            x: root.data.grid ? Theme.br-cell-x + mod(self.index, root.per-line) * Theme.br-cell-pitch : 0;
+            x: !root.data.grid ? 0 : (root.beside ? root.flank : Theme.br-cell-x)
+                + mod(self.index, root.per-line) * root.cell-pitch;
             y: root.head + root.lead + floor(self.index / root.per-line) * root.pitch;
             width: root.data.grid ? Theme.br-cell : list.width;
             height: root.pitch;
             if !root.data.grid: ListRow {
                 data: r;
                 index: parent.index;
+                wide: root.wide;
                 delayed: list.viewport-height > list.height;
                 clicked => { root.open(parent.index); }
                 held => { root.item-menu(parent.index); }
@@ -782,6 +948,7 @@ export component BrowsePage inherits Rectangle {
             }
             if root.data.grid: GridCell {
                 data: r;
+                wide: root.wide;
                 delayed: list.viewport-height > list.height;
                 clicked => { root.open(parent.index); }
                 held => { root.item-menu(parent.index); }
@@ -791,35 +958,56 @@ export component BrowsePage inherits Rectangle {
 
     // Rows scrolled away end where the list of rows does, not in the room for the plate.
     if root.head > 0 && root.above > 0: Rectangle {
+        x: list.x;
         y: list.y;
+        width: list.width;
         height: root.head;
         background: root.background;
     }
 
+    if root.beside: ListSide {
+        x: 0;
+        y: 0;
+        width: root.list-x;
+        data: root.list-head;
+    }
+    if root.beside: ListKeys {
+        x: root.list-x;
+        y: Theme.oh-top;
+        width: root.list-w;
+        wide: true;
+        data: root.list-head;
+        act(what) => { root.whole(what); }
+    }
+
     if root.data.state == BrowseState.loading && !root.data.field: Rectangle {
+        x: root.list-x;
+        width: root.list-w;
         y: root.list-top + root.lead;
         height: root.height - self.y;
         clip: true;
         // The rows below the third leave their place to the spinner. Under a header it takes the
         // place of them all, once the server is slow.
-        for i in root.spins && root.list-head.shown ? 0 : root.spins ? 3 : 6: SkeletonRow {
+        for i in root.spins && root.headed ? 0 : root.spins ? 3 : 6: SkeletonRow {
             y: i * Theme.row-pitch;
             height: Theme.row-h;
             step: i;
         }
     }
     if root.spins && !root.still: StatePanel {
-        y: root.list-head.shown ? root.list-top + root.lead + Theme.oh-empty-gap
+        y: root.headed ? root.list-top + root.lead + Theme.oh-empty-gap
             : root.data.field ? Theme.br-state-top : Theme.pl-loading-top;
-        width: parent.width;
+        x: root.list-x;
+        width: root.list-w;
         spinner: true;
         title: root.data.field ? root.data.state-title : "";
         subtitle: root.data.state-sub;
     }
 
     if root.data.state == BrowseState.empty || root.data.state == BrowseState.error: StatePanel {
-        y: root.list-head.shown ? root.list-top + root.lead + Theme.oh-empty-gap : Theme.br-state-top;
-        width: parent.width;
+        y: root.headed ? root.list-top + root.lead + Theme.oh-empty-gap : Theme.br-state-top;
+        x: root.list-x;
+        width: root.list-w;
         warn: root.data.state == BrowseState.error;
         star: root.data.state == BrowseState.empty && root.data.favorites;
         search: root.data.state == BrowseState.empty && root.data.field;

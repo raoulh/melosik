@@ -45,9 +45,11 @@ fail() {
 mkdir -p "$t/bin" "$t/names" "$t/all" "$t/run" "$t/dev" "$t/etc/init.d" "$t/data/etc" \
 	"$t/sys/class/net/wlan0" "$t/proc" \
 	"$t/usr/libexec/melosik"
+# A new file: rewriting a program another process is starting fails with "Text file busy".
 stub() {
-	cat >"$1"
-	chmod +x "$1"
+	cat >"$1.new"
+	chmod +x "$1.new"
+	mv "$1.new" "$1"
 }
 
 # The programs are told apart by their name.

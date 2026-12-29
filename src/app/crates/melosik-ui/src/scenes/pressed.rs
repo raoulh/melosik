@@ -1,7 +1,7 @@
 //! One screen per kind of key and row, with a finger on it.
 
 use super::Scene;
-use super::settings::{OPTIONAL, Setting, middle};
+use super::settings::{OPTIONAL, Setting, middle, wide_middle};
 use crate::scale::{Layout, layout_for};
 use std::time::Duration;
 
@@ -45,7 +45,7 @@ const fn held(x: f32, y: f32) -> Finger {
     }
 }
 
-const fn held_wide(at: (f32, f32), wide_at: (f32, f32)) -> Finger {
+pub(super) const fn held_wide(at: (f32, f32), wide_at: (f32, f32)) -> Finger {
     Finger {
         wide_at: Some(wide_at),
         ..held(at.0, at.1)
@@ -75,18 +75,46 @@ const fn tapped_then_held(x: f32, y: f32) -> Finger {
 }
 
 const PRESSED: &[(&str, &str, Finger)] = &[
-    ("pressed-header", "now-playing", held(660.0, 44.0)),
-    ("pressed-play", "now-playing", held(360.0, 620.0)),
-    ("pressed-skip-key", "now-playing", held(508.0, 650.0)),
+    (
+        "pressed-header",
+        "now-playing",
+        held_wide((660.0, 44.0), (-60.0, 44.0)),
+    ),
+    (
+        "pressed-play",
+        "now-playing",
+        held_wide((360.0, 620.0), (930.0, 620.0)),
+    ),
+    (
+        "pressed-skip-key",
+        "now-playing",
+        held_wide((508.0, 650.0), (1080.0, 620.0)),
+    ),
     (
         "pressed-card",
         "clock-day",
         held_wide((180.0, 540.0), (-186.0, 244.0)),
     ),
-    ("pressed-menu-power", "menu", held(60.0, 44.0)),
-    ("pressed-menu-clock", "menu", held(184.0, 242.0)),
-    ("pressed-menu-now", "menu", held(536.0, 246.0)),
-    ("pressed-menu-queue", "menu", held(184.0, 472.0)),
+    (
+        "pressed-menu-power",
+        "menu",
+        held_wide((60.0, 44.0), (60.0, 44.0)),
+    ),
+    (
+        "pressed-menu-clock",
+        "menu",
+        held_wide((184.0, 242.0), (184.0, 272.0)),
+    ),
+    (
+        "pressed-menu-now",
+        "menu",
+        held_wide((536.0, 246.0), (-300.0, 272.0)),
+    ),
+    (
+        "pressed-menu-queue",
+        "menu",
+        held_wide((184.0, 472.0), (150.0, 560.0)),
+    ),
     ("pressed-home-row", "browse", held(300.0, 160.0)),
     ("pressed-search-field", "search", held(400.0, 44.0)),
     ("pressed-search-row", "search", held(360.0, 150.0)),
@@ -94,24 +122,52 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     (
         "pressed-grid-cell",
         "browse-albums-grid",
-        held(126.0, 207.0),
+        held_wide((126.0, 207.0), (384.0, 207.0)),
     ),
-    ("pressed-dots", "browse-albums-list", held(672.0, 250.0)),
-    ("pressed-sheet-key", "album-menu", held(360.0, 540.0)),
-    ("pressed-sheet-row", "album-menu", held(360.0, 668.0)),
-    ("pressed-sheet-close", "album-menu", held(660.0, 412.0)),
+    (
+        "pressed-dots",
+        "browse-albums-list",
+        held_wide((672.0, 250.0), (-48.0, 250.0)),
+    ),
+    (
+        "pressed-sheet-key",
+        "album-menu",
+        held_wide((360.0, 540.0), (360.0, 628.0)),
+    ),
+    (
+        "pressed-sheet-row",
+        "album-menu",
+        held_wide((360.0, 668.0), (-300.0, 506.0)),
+    ),
+    (
+        "pressed-sheet-close",
+        "album-menu",
+        held_wide((660.0, 412.0), (660.0, 500.0)),
+    ),
     (
         "pressed-sheet-retry",
         "sheet-unreachable",
-        held(360.0, 636.0),
+        held_wide((360.0, 636.0), (614.0, 636.0)),
     ),
-    ("pressed-now-block", "now-playing", held(360.0, 250.0)),
+    (
+        "pressed-now-block",
+        "now-playing",
+        held_wide((360.0, 250.0), (320.0, 400.0)),
+    ),
     ("pressed-pick-row", "pick-favorites", held(360.0, 459.0)),
     ("pressed-queue-row", "queue", held(360.0, 355.0)),
     ("pressed-alarm-row", "alarms-six", held(360.0, 285.0)),
     ("pressed-text-key", "alarms-six", held(360.0, 645.0)),
-    ("pressed-step-key", "alarm-edit", held(201.0, 130.0)),
-    ("pressed-day-key", "alarm-edit", held(76.0, 437.0)),
+    (
+        "pressed-step-key",
+        "alarm-edit",
+        held_wide((201.0, 130.0), (148.0, 310.0)),
+    ),
+    (
+        "pressed-day-key",
+        "alarm-edit",
+        held_wide((76.0, 437.0), (588.0, 204.0)),
+    ),
     ("pressed-volume-key", "alarm-volume-own", held(504.0, 385.0)),
     ("pressed-snooze", "ringing", held(360.0, 360.0)),
     ("pressed-stop", "ringing", held(360.0, 587.0)),
@@ -189,46 +245,75 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ),
     ("pressed-dialog-key", "delete", held(507.0, 446.0)),
     ("pressed-waiting-row", "queue", tapped(360.0, 355.0)),
-    ("pressed-keyboard-key", "name", held(648.0, 586.0)),
-    ("pressed-keyboard-main", "name", held(610.0, 676.0)),
+    (
+        "pressed-keyboard-key",
+        "name",
+        held_wide((648.0, 586.0), (-60.0, 538.0)),
+    ),
+    (
+        "pressed-keyboard-main",
+        "name",
+        held_wide((610.0, 676.0), (-150.0, 650.0)),
+    ),
     (
         "pressed-keyboard-shift",
         "password-shift",
-        held(648.0, 496.0),
+        held_wide((648.0, 496.0), (60.0, 538.0)),
     ),
-    ("pressed-keyboard-eye", "password-masked", held(660.0, 44.0)),
-    ("pressed-pill", "now-playing", held(360.0, 44.0)),
+    (
+        "pressed-keyboard-eye",
+        "password-masked",
+        held_wide((660.0, 44.0), (-60.0, 44.0)),
+    ),
+    (
+        "pressed-pill",
+        "now-playing",
+        held_wide((360.0, 44.0), (620.0, 44.0)),
+    ),
     ("pressed-mode", "playback-sheet", held(360.0, 528.0)),
     ("pressed-queue-mode", "queue", held(188.0, 144.0)),
     ("pressed-queue-mode-on", "queue-modes", held(188.0, 144.0)),
-    ("pressed-play-all", "opened-album", held(300.0, 316.0)),
-    ("pressed-list-key", "opened-album", held(562.0, 316.0)),
+    (
+        "pressed-play-all",
+        "opened-album",
+        held_wide((300.0, 316.0), (600.0, 146.0)),
+    ),
+    (
+        "pressed-list-key",
+        "opened-album",
+        held_wide((562.0, 316.0), (-180.0, 146.0)),
+    ),
 ];
 
 /// Their places follow the rows of the page.
 fn settings_rows() -> [(&'static str, &'static str, Finger); 3] {
+    let at_end = &[Setting::Brightness, Setting::Battery];
+    let waveform = wide_middle(Setting::Waveform, OPTIONAL);
     [
         (
             "pressed-settings-row",
             "settings",
-            held(360.0, middle(Setting::Server, OPTIONAL, false)),
+            held_wide(
+                (360.0, middle(Setting::Server, OPTIONAL, false)),
+                wide_middle(Setting::Server, OPTIONAL),
+            ),
         ),
         (
             "pressed-settings-row-end",
             "settings-network-end",
-            held(
-                360.0,
-                middle(
-                    Setting::About,
-                    &[Setting::Brightness, Setting::Battery],
-                    true,
-                ),
+            held_wide(
+                (360.0, middle(Setting::About, at_end, true)),
+                wide_middle(Setting::About, at_end),
             ),
         ),
         (
             "pressed-switch-row",
             "settings",
-            held(633.0, middle(Setting::Waveform, OPTIONAL, false)),
+            held_wide(
+                (633.0, middle(Setting::Waveform, OPTIONAL, false)),
+                // On the switch at every wide size.
+                (545.0, waveform.1),
+            ),
         ),
     ]
 }

@@ -151,6 +151,7 @@ fn a_reading_that_ends_during_a_slide_ends_once() {
 
 #[test]
 fn a_page_whose_device_no_longer_sets_its_clock_gives_way() {
+    // The formats are left without a clock to set, so the page of the rows stays.
     for (name, expected) in [
         ("date-time", Page::DateTime),
         ("time-zone", Page::TimeZone),
@@ -160,7 +161,12 @@ fn a_page_whose_device_no_longer_sets_its_clock_gives_way() {
         let (ui, model, sink) = page(name, expected);
         apply(&ui, &model, &UiUpdate::Clock(None), at());
         rest(&ui);
-        assert_eq!(ui.get_page(), Page::Settings, "{name}");
+        let left = match expected {
+            Page::DateTime => Page::DateTime,
+            _ => Page::Settings,
+        };
+        assert_eq!(ui.get_page(), left, "{name}");
+        assert!(!ui.get_date_time().offered, "{name}");
         assert_eq!(asked(&sink), [ClockCommand::Watch(false)], "{name}");
     }
 }
@@ -466,8 +472,11 @@ fn no_text_is_wider_than_its_box() {
     let theme = shown.0.global::<Theme>();
     // The label of a row with a mark or a switch at its end, of a row without, the title of a
     // header, and the text of a banner.
-    let (short, row) = (theme.get_dt_zone_lbl_w(), theme.get_dt_row_lbl_w());
-    let (title, banner) = (theme.get_hdr_t_w(), theme.get_banner_text_w());
+    let page_w = theme.get_scale() * 720.0;
+    let short = page_w - theme.get_dt_x() - theme.get_dt_zone_lbl_r();
+    let row = page_w - theme.get_dt_x() - theme.get_dt_row_lbl_r();
+    let title = page_w - 2.0 * theme.get_hdr_t_x();
+    let banner = theme.get_banner_text_w();
     // Every city of the time zone database whose label is long, and both languages.
     let cities = [
         "ComodRivadavia, Argentina",

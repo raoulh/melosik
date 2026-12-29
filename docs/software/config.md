@@ -50,7 +50,7 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
   disable a feature.
 - A device that is configured but missing at start (no file, no GPIO line, no ALSA device)
   logs a `WARN` naming the key and the path, disables that feature, and the app goes on. The
-  audio output is retried every 5 s. The battery gauge is looked for again every
+  audio output is retried every second. The battery gauge is looked for again every
   `battery.poll_s`, with one `WARN` after three failed readings.
 - Paths are absolute. `~` and variables are not expanded, except the XDG defaults computed by
   the app.
@@ -218,6 +218,8 @@ never chosen.
 | `night_mode` | `"hours"`, `"room"`, `"always"`, `"never"` | `"room"` with a light sensor, otherwise `"hours"` |
 | `night_from`, `night_to` | string `HH:MM` | `from` and `to` of `[night]` |
 | `battery_level` | `"bar"`, `"percent"`: how the charge shows on battery | `"bar"` |
+| `time_format` | `"24h"`, `"12h"`: how every page writes a time | `"24h"` |
+| `date_format` | `"long-month-first"`, `"long-day-first"`, `"day-month-year"`, `"iso"`: how every page writes the date | the long date in the order of the language |
 
 - A level out of its bounds is brought back to the nearest one, never refused.
 - A value that cannot be read counts as never chosen, and the log says so once.
@@ -283,7 +285,7 @@ has one line when the device is lost and one when it is back.
 
 | `source` | Keys | Meaning |
 |---|---|---|
-| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder), a USB HID device or any other input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
+| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; knob: `axis` (`REL_…`), `steps_per_notch` (int, 1: steps of the axis for one notch), `reversed` (bool, false: the other direction) | a kernel driver (gpio-keys, rotary-encoder), a USB HID device or any other input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
 | `gpio` | `chip` (path or label); `line` (int) or `line_name` (string); `active_low` (bool, false); `debounce_ms` (int, 20); knob: `line_a`, `line_b`, `steps_per_notch` (int, 4) | GPIO lines read through the kernel character device, debounced and decoded in the app |
 | `keyboard` | `key` (string, Slint key name); knob: `keys = ["Up", "Down"]` | keys of the window, desktop only; needs `[display]` |
 
@@ -291,7 +293,7 @@ has one line when the device is lost and one when it is back.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `data_dir` | path | `$XDG_DATA_HOME/melosik` (`~/.local/share/melosik`) | settings, alarms, identity, last searches ([architecture.md](architecture.md#persistent-data)), and the backlight level for the next start ([ui.md](ui.md#night-mode)); the board config sets `/data/melosik` |
+| `data_dir` | path | `$XDG_DATA_HOME/melosik` (`~/.local/share/melosik`) | settings, alarms, identity, last searches, versions confirmed ([architecture.md](architecture.md#persistent-data)), and the backlight level for the next start ([ui.md](ui.md#night-mode)); the board config sets `/data/melosik` |
 | `cache_dir` | path | `$XDG_CACHE_HOME/melosik` (`~/.cache/melosik`) | cover art cache; the board config sets `/data/melosik/cache` |
 | `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side). Every file in that folder counts in the bound and is evicted oldest first, except `.server`, which names the server the covers come from ([lms.md](lms.md#server-discovery)), and the `.part` files: a `.part` is a cover being written, neither counted nor evicted, renamed or removed by its writer even when the fetch is cancelled; the ones a power cut left are removed at start, which then trims a folder over the bound. The folder is read at start, then its size is counted at each write, a cancelled one included; over the bound, the files written first go until the folder is an eighth below it. The bound is cut to a quarter of the filesystem's size, and a cover that would leave less than 2 MiB free on it first evicts older ones: see below |
 | `data_unavailable` | path | absent | marker file: when it exists at start, `data_dir` is a stand-in lost at the next restart, and the Settings page says so. The board config sets `/run/data-unavailable`, written by the image when the data partition cannot be mounted ([system.md](system.md#pico-ultra-w-image)) |
@@ -340,10 +342,10 @@ the player reports a failed track by itself. The records that the libraries writ
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `healthy_command` | list of string | absent | command run once the app is healthy and has stayed so for `max(60 s, 2 x watchdog_s)` after the start (board: `["/usr/bin/rauc", "status", "mark-good"]`); no shell, 3 attempts; see architecture, "Watchdog and app alive" |
+| `healthy_command` | list of string | absent | command run once the app is healthy (running is enough for a version confirmed before) and has stayed so for `max(60 s, 2 x watchdog_s)` after the start (board: `["/usr/bin/rauc", "status", "mark-good"]`); no shell, 3 attempts; see architecture, "Watchdog and app alive" |
 | `clock_command` | list of string | absent | command that reads and changes the time settings of the device (board: `["/usr/libexec/melosik/clock"]`). The app adds `status`, `zone <name>`, `network on` or `off`, or `set <Unix seconds>`; no shell, 8 s per call. `status` prints `zone=<name>`, `network_time=on` or `off`, `synced=yes` or `no`, one per line. Absent: no time settings; see architecture, "Time settings and time zone" |
 | `watchdog_s` | int ≥ 3 | 10 | internal watchdog, checked every second: a thread (audio, io, UI) stuck longer stops the app with code 70 |
-| `version_file` | path | absent | file whose one line is the version of the system, shown as "System" on the About page and read once at start. Absent key: no such line. A file that is missing, empty, longer than a line or than 32 characters, or not printable ASCII gives no line either, and one log line says why. The board image writes `/etc/melosik/version` |
+| `version_file` | path | absent | file whose one line is the version of the system, shown as "System" on the About page and read at start. It also decides the level asked for the confirmation ([architecture.md](architecture.md#watchdog-and-app-alive)); without it, healthy is always required. Absent key: no such line. A file that is missing, empty, longer than a line or than 32 characters, or not printable ASCII gives no line either, and one log line says why. The board image writes `/etc/melosik/version` |
 
 ## Command-line options
 
@@ -532,6 +534,9 @@ code = "KEY_POWER"
 source = "evdev"
 device_name = "Melosik Melosik USB-I2S bridge"   # USB HID function of the bridge
 axis = "REL_DIAL"
+# The encoder fitted gives two steps a detent, and -1 when turned clockwise.
+steps_per_notch = 2
+reversed = true
 
 [inputs.knob_button]
 source = "evdev"

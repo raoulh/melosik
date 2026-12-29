@@ -76,6 +76,7 @@ const SCREENS: &[(&str, usize)] = &[
     ("opened-scrolled", 7),
     ("opened-waiting", 4),
     ("opened-network-down", 3),
+    ("opened-error", 2),
     ("pick-source", 8),
     ("pick-source-no-server", 2),
     ("pick-favorites", 6),
@@ -183,15 +184,23 @@ const SLIDING: &[&str] = &[
 ];
 
 pub(super) fn shown(name: &str) -> (AppWindow, Partial) {
+    shown_at(name, (SIDE, SIDE))
+}
+
+pub(super) fn shown_at(name: &str, (w, h): (u32, u32)) -> (AppWindow, Partial) {
     let ui = offscreen_window().unwrap();
-    show_scene(&ui, &scene_named(name), SIDE, SIDE).unwrap();
-    let screen = settled(&ui);
+    show_scene(&ui, &scene_named(name), w, h).unwrap();
+    let screen = settled_at(&ui, (w, h));
     (ui, screen)
 }
 
-/// Past the animations a screen starts when it is first drawn.
 fn settled(ui: &AppWindow) -> Partial {
-    let mut screen = Partial::new(ui, SIDE, SIDE);
+    settled_at(ui, (SIDE, SIDE))
+}
+
+/// Past the animations a screen starts when it is first drawn.
+fn settled_at(ui: &AppWindow, (w, h): (u32, u32)) -> Partial {
+    let mut screen = Partial::new(ui, w, h);
     rest_again(&mut screen);
     screen
 }
@@ -435,7 +444,11 @@ const LESS: (f32, f32) = (216.0, 386.0);
 /// What is drawn around the middle of a key, clear of the value it changes.
 pub(super) fn around(screen: &Partial, (x, y): (f32, f32)) -> Vec<slint::Rgb8Pixel> {
     let (x, y) = (x as usize, y as usize);
-    let rows = screen.pixels.chunks(SIDE as usize).skip(y - 30).take(60);
+    let rows = screen
+        .pixels
+        .chunks(screen.pixels.len() / SIDE as usize)
+        .skip(y - 30)
+        .take(60);
     rows.flat_map(|row| row[x - 40..x + 40].to_vec()).collect()
 }
 

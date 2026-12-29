@@ -34,6 +34,7 @@ pub mod transition;
 pub mod view;
 pub mod waveform;
 pub mod window;
+pub mod written;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -44,8 +45,9 @@ pub use clock_screen::wire_zone_times;
 use covers::Arrived;
 use editor::{Field, REPEAT_TICK, Repeat};
 use melosik_core::{
-    BatteryLevel, CommandSink, CoverRef, IdleDelay, Lane, Language, LmsAnswer, LmsReply,
-    NightTheme, QueueSaved, ServerCommand, SettingChange, UiCommand, UiUpdate,
+    BatteryLevel, CommandSink, CoverRef, DateFormat, IdleDelay, Lane, Language, LmsAnswer,
+    LmsReply, NightTheme, QueueSaved, ServerCommand, SettingChange, TimeFormat, UiCommand,
+    UiUpdate,
 };
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
@@ -118,8 +120,14 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_idle(model.idle_view());
     ui.set_battery_level(model.battery_level_view());
     show_battery(ui, model, wall);
+    ui.set_track_error(model.track_error_view(at));
     clock_screen::show(ui, model);
     ui.set_device_time(model.device_time(wall));
+    let dates = model.date_format_view(wall);
+    ui.set_date_format(DateFormatData {
+        rows: kept_rows(ui.get_date_format().rows, dates.rows),
+        ..dates
+    });
     about_screen::show(ui, model);
     ui.set_night_theme(model.night_theme_view());
     ui.set_brightness(model.brightness_view());
@@ -184,8 +192,8 @@ fn show_volume(ui: &AppWindow, model: &Model, at: Duration) {
 }
 
 /// When something shown now changes by itself: the volume banner or the banner of a failed
-/// transport key goes away, a change of track moves on. None when nothing does, so that the
-/// caller keeps no timer running.
+/// transport key or of a track goes away, a change of track moves on. None when nothing does,
+/// so that the caller keeps no timer running.
 fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     // Also under the menu or the ring screen: closing them must not bring back a banner
     // past its time.
@@ -201,6 +209,7 @@ fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
         .chain(named)
         .chain(server)
         .chain(model.network_hide_at(at))
+        .chain(model.track_error_hide_at(at))
         .min()
 }
 
@@ -332,6 +341,7 @@ pub fn wire_commands(
         let mut model = shared.borrow_mut();
         model.transport_dismissed();
         model.alarm_locked_dismissed();
+        model.volume_failure_dismissed();
         model.row_close();
         model.delete_close();
         show(&model);
@@ -481,11 +491,36 @@ pub fn wire_commands(
         };
         let _ = s.send(UiCommand::Setting(SettingChange::BatteryLevel(level)));
     });
+    let s = sink.clone();
+    ui.on_choose_time_format(move |twelve| {
+        let format = if twelve {
+            TimeFormat::H12
+        } else {
+            TimeFormat::H24
+        };
+        let _ = s.send(UiCommand::Setting(SettingChange::TimeFormat(format)));
+    });
+    let s = sink.clone();
+    ui.on_choose_date_format(move |row| {
+        let format = usize::try_from(row)
+            .ok()
+            .and_then(|i| DateFormat::ALL.get(i));
+        if let Some(format) = format {
+            let _ = s.send(UiCommand::Setting(SettingChange::DateFormat(*format)));
+        }
+    });
     let (battery_model, weak) = (alarm_model.clone(), ui.as_weak());
     ui.on_close_battery_banner(move || {
         battery_model.borrow_mut().battery_banner_close();
         if let Some(ui) = weak.upgrade() {
             ui.set_battery_banner(Default::default());
+        }
+    });
+    let (failed_model, weak) = (alarm_model.clone(), ui.as_weak());
+    ui.on_close_track_error(move || {
+        failed_model.borrow_mut().track_error_close();
+        if let Some(ui) = weak.upgrade() {
+            ui.set_track_error(Default::default());
         }
     });
     let s = sink.clone();
@@ -1113,7 +1148,11 @@ pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
     let theme = ui.global::<Theme>();
     let px = |l: f32| l.round().max(1.0) as u32;
     CoverSides {
-        cover: px(theme.get_pl_cover()),
+        cover: px(if ui.get_wide() {
+            theme.get_pl_wide_cover()
+        } else {
+            theme.get_pl_cover()
+        }),
         card: px(theme.get_card_cover()),
         tile: px(theme.get_mn_cover()),
         viewport: scale::viewport_side(width, height),
@@ -1198,12 +1237,16 @@ pub fn show_scene(
     width: u32,
     height: u32,
 ) -> Result<(), String> {
+    use slint::ComponentHandle;
     let screen = ScreenInfo {
         width_px: width,
         height_px: height,
         diagonal_mm: None,
     };
     set_screen(ui, screen, None);
+    // The bars of the waveform and the ends of the lists follow the size of the window.
+    ui.window()
+        .set_size(slint::PhysicalSize::new(width, height));
     discard_page(ui);
     ui.invoke_end_power();
     // No list is shown under a sheet that moves, the one left by the scene before included.
@@ -1303,10 +1346,6 @@ pub fn show_scene(
         ui.set_date_time(date_time.clone());
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
-    use slint::ComponentHandle;
-    // A scene that scrolls its list needs the layout of this size already.
-    ui.window()
-        .set_size(slint::PhysicalSize::new(width, height));
     ui.set_settings_scroll(0.0);
     ui.set_licences_scroll(0.0);
     ui.set_licence_scroll(0.0);
@@ -1445,6 +1484,7 @@ mod tests {
     mod brightness;
     mod date_time;
     pub(crate) mod delete;
+    mod formats;
     mod hold;
     mod keyboard;
     mod keyboard_press;
@@ -1462,8 +1502,14 @@ mod tests {
     mod slide;
     mod snooze;
     mod spinner;
+    mod track_error;
     mod volume;
-    mod wide;
+    pub(crate) mod wide;
+    mod wide_editor;
+    mod wide_keyboard;
+    mod wide_lists;
+    mod wide_menu;
+    mod wide_settings;
 
     use settings::{Setting, choice_row, settings_row, settings_row_as_is};
 
@@ -1520,14 +1566,21 @@ mod tests {
 
     /// What is beside the square of a wide screen; `None` when the page fills it.
     fn beside_the_square(ui: &AppWindow) -> Option<u32> {
-        let in_square = ui.get_ringing() || ui.get_off() || ui.get_menu_open();
-        if ui.get_sliding() || (ui.invoke_has_wide(ui.get_page()) && !in_square) {
+        let theme = ui.global::<Theme>();
+        let asks = ui.get_queue_confirm().open || ui.get_playlist_confirm().open;
+        let fills = ui.get_menu_open() || (ui.invoke_has_wide(ui.get_page()) && !asks);
+        if ui.get_ringing() || ui.get_off() || ui.get_sliding() || fills {
             return None;
         }
-        let dark = ui.get_asleep() || (ui.get_off() && ui.get_off_data().night);
-        let base = ui.global::<Theme>().get_base().to_argb_u8();
-        let base = slint::Rgb8Pixel::new(base.red, base.green, base.blue);
-        Some(if dark { 0 } else { luma(base) })
+        let dark = ui.get_asleep();
+        let ground = if asks {
+            theme.get_card_solid()
+        } else {
+            theme.get_base()
+        };
+        let ground = ground.to_argb_u8();
+        let ground = slint::Rgb8Pixel::new(ground.red, ground.green, ground.blue);
+        Some(if dark { 0 } else { luma(ground) })
     }
 
     /// Every scene drawn on the screen `size` renders there; the square is centered, with
@@ -1607,6 +1660,7 @@ mod tests {
         every_scene_at_800x480: 4,
         every_scene_at_1280x720: 5,
         every_scene_at_1024x600: 6,
+        every_scene_at_1280x800: 7,
     }
 
     #[test]
@@ -1637,6 +1691,52 @@ mod tests {
         let set = art::derive(&scenes::Art::Dark.render(64), sides).unwrap();
         assert_eq!(set.backdrop.width, 1080);
         assert_eq!(scenes::Art::Light.render(0).width, 1);
+    }
+
+    /// As it is drawn: a cover of any other side would be scaled at each frame.
+    #[test]
+    fn the_cover_follows_the_shape_of_the_window() {
+        let ui = offscreen_window().unwrap();
+        for ((w, h), cover) in [
+            ((720, 720), 300),
+            ((1280, 720), 592),
+            ((1024, 600), 493),
+            ((1280, 400), 167),
+            ((800, 480), 395),
+            ((1280, 800), 658),
+            ((720, 720), 300),
+        ] {
+            let screen = ScreenInfo {
+                width_px: w,
+                height_px: h,
+                diagonal_mm: None,
+            };
+            set_screen(&ui, screen, None);
+            assert_eq!(cover_sizes(&ui, w, h).cover, cover, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn the_cover_of_the_menu_has_the_side_it_is_drawn_at() {
+        let ui = offscreen_window().unwrap();
+        for (width_px, height_px, tile) in [
+            (720, 720, 160),
+            (1280, 720, 160),
+            (1024, 600, 133),
+            (800, 480, 107),
+            (1280, 800, 178),
+        ] {
+            let screen = ScreenInfo {
+                width_px,
+                height_px,
+                diagonal_mm: None,
+            };
+            set_screen(&ui, screen, None);
+            let asked = cover_sizes(&ui, width_px, height_px).tile;
+            assert_eq!(asked, tile, "{width_px}x{height_px}");
+            let drawn = ui.global::<Theme>().get_mn_cover();
+            assert!((drawn - asked as f32).abs() < 0.5, "{drawn} {asked}");
+        }
     }
 
     /// The page slides: the playing screen and the clock do not draw the same pixels.
@@ -1875,12 +1975,24 @@ mod tests {
         alarms_later(name, Duration::ZERO)
     }
 
+    fn alarms_at(size: (u32, u32), name: &str) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+        alarms_later_at(size, name, Duration::ZERO)
+    }
+
     /// The scene, its taps seen `later` than it was shown.
     fn alarms_later(name: &str, later: Duration) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+        alarms_later_at((720, 720), name, later)
+    }
+
+    fn alarms_later_at(
+        (w, h): (u32, u32),
+        name: &str,
+        later: Duration,
+    ) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
         let ui = offscreen_window().unwrap();
         let scene = scene_named(name);
-        show_scene(&ui, &scene, 720, 720).unwrap();
-        render_capture(&ui, 720, 720).unwrap();
+        show_scene(&ui, &scene, w, h).unwrap();
+        render_capture(&ui, w, h).unwrap();
         let model = Rc::new(RefCell::new(scene.model));
         let sink = Rc::new(Sink::default());
         let at = scene.at + later;
@@ -2202,12 +2314,12 @@ mod tests {
             button,
         });
         for step in 1..=10_u8 {
-            let position = at(560.0 - 40.0 * f32::from(step));
+            let position = at(560.0 - 44.0 * f32::from(step));
             ui.window()
                 .dispatch_event(WindowEvent::PointerMoved { position });
         }
         ui.window().dispatch_event(WindowEvent::PointerReleased {
-            position: at(160.0),
+            position: at(120.0),
             button,
         });
         render_capture(&ui, 720, 720).unwrap();
@@ -2332,8 +2444,7 @@ mod tests {
     }
 
     fn shown_time(ui: &AppWindow) -> String {
-        let editor = ui.get_editor();
-        format!("{}:{}", editor.hour, editor.minute)
+        ui.get_editor().time.to_string()
     }
 
     fn days_on(ui: &AppWindow) -> Vec<bool> {
@@ -2353,7 +2464,7 @@ mod tests {
     fn moved_by(ui: &AppWindow, (x, y): (f32, f32)) -> Vec<String> {
         let state = || {
             let editor = ui.get_editor();
-            let mut state = vec![editor.hour.to_string(), editor.minute.to_string()];
+            let mut state = vec![editor.time.hour.to_string(), editor.time.minute.to_string()];
             state.extend(days_on(ui).iter().map(bool::to_string));
             state
         };
@@ -2617,7 +2728,7 @@ mod tests {
             held_for(500);
             model.borrow_mut().editor_open(0);
             held_for(500);
-            assert_eq!(model.borrow().editor_view(Duration::ZERO).hour, "06");
+            assert_eq!(model.borrow().editor_view(Duration::ZERO).time.hour, "06");
         }
     }
 
@@ -2649,7 +2760,7 @@ mod tests {
         model.borrow_mut().editor_close();
         model.borrow_mut().editor_open(0);
         held_for(2000);
-        assert_eq!(model.borrow().editor_view(Duration::ZERO).hour, "06");
+        assert_eq!(model.borrow().editor_view(Duration::ZERO).time.hour, "06");
     }
 
     #[test]
@@ -2844,8 +2955,8 @@ mod tests {
         assert!(ui.get_alarms().rows == rows);
         assert_eq!(rows.row_count(), before.len() - 1);
         let left: Vec<_> = rows.iter().collect();
-        assert!(before.iter().any(|r| r.time.contains("8:30")));
-        assert!(!left.iter().any(|r| r.time.contains("8:30")));
+        assert!(before.iter().any(|r| r.time.to_string().contains("8:30")));
+        assert!(!left.iter().any(|r| r.time.to_string().contains("8:30")));
         assert!(left.iter().all(|r| before.contains(r)));
     }
 
@@ -3112,6 +3223,49 @@ mod tests {
     /// Left, top, width and height of the waveform, at scale 1.
     const WAVE: (f32, f32, f32, f32) = (112.0, 456.0, 496.0, 64.0);
 
+    /// The waveform of a page in a `w`×`h` window.
+    struct Wave {
+        /// As `WAVE`, from the corner of the page.
+        area: (f32, f32, f32, f32),
+        bars: usize,
+        low: f32,
+        high: f32,
+        /// The corner of the page and its size, in pixels.
+        page: (u32, u32, u32, u32),
+        scale: f32,
+    }
+
+    impl Wave {
+        fn at(w: u32, h: u32) -> Self {
+            let side = w.min(h);
+            let scale = side as f32 / 720.0;
+            let bars = match (w, h) {
+                (1280, 720) => 48,
+                (1024, 600) => 42,
+                (800, 480) => 39,
+                (1280, 800) => 34,
+                _ => {
+                    return Self {
+                        area: WAVE,
+                        bars: 55,
+                        low: 10.0,
+                        high: 56.0,
+                        page: ((w - side) / 2, (h - side) / 2, side, side),
+                        scale,
+                    };
+                }
+            };
+            Self {
+                area: (736.0, 456.0, w as f32 / scale - 848.0, 64.0),
+                bars,
+                low: 14.0,
+                high: 52.0,
+                page: (0, 0, w, h),
+                scale,
+            }
+        }
+    }
+
     fn waveform_of(ui: &AppWindow, heights: &[f32], w: u32, h: u32) -> render::Capture {
         ui.set_wave_heights(ModelRc::from(heights));
         render_capture(ui, w, h).unwrap()
@@ -3133,38 +3287,39 @@ mod tests {
     fn the_waveform_has_all_its_bars_at_every_size() {
         let ui = offscreen_window().unwrap();
         let scene = scene_named("now-waveform-light");
-        for (w, h) in SIZES {
+        for (w, h) in every_size() {
             show_scene(&ui, &scene, w, h).unwrap();
-            let side = w.min(h);
-            let scale = side as f32 / 720.0;
+            let wave = Wave::at(w, h);
+            let (scale, area) = (wave.scale, wave.area);
             let near = |found: u32, expected: f32| (found as f32 - expected).abs() <= 1.0;
-            let (left, top) = ((w - side) / 2, (h - side) / 2);
-            let middle = top + ((WAVE.1 + WAVE.3 / 2.0) * scale) as u32;
+            let (left, top, width, height) = wave.page;
+            let axis = top as f32 + (area.1 + area.3 / 2.0) * scale;
+            let middle = axis as u32;
 
             let none = waveform_of(&ui, &[], w, h);
-            let full = waveform_of(&ui, &[1.0; waveform::BARS], w, h);
-            let silent = waveform_of(&ui, &[0.0; waveform::BARS], w, h);
+            let full = waveform_of(&ui, &vec![1.0; wave.bars], w, h);
+            let silent = waveform_of(&ui, &vec![0.0; wave.bars], w, h);
             // Above the line, and above a silent bar.
             let row = middle - (12.0 * scale) as u32;
-            let bars = runs(left..left + side, |x| {
+            let bars = runs(left..left + width, |x| {
                 none.pixel(x, row) != full.pixel(x, row)
             });
-            assert_eq!(bars.len(), waveform::BARS, "{w}x{h}: {bars:?}");
+            assert_eq!(bars.len(), wave.bars, "{w}x{h}: {bars:?}");
             for (bar, (start, length)) in bars.iter().enumerate() {
-                assert!(near(start - left, (WAVE.0 + 9.0 * bar as f32) * scale));
+                assert!(near(start - left, (area.0 + 9.0 * bar as f32) * scale));
                 assert!(near(*length, 6.0 * scale), "{w}x{h}: {length}");
             }
-            for (capture, height) in [(&full, 56.0), (&silent, 10.0)] {
+            for (capture, tall) in [(&full, wave.high), (&silent, wave.low)] {
                 let column = bars[0].0 + bars[0].1 / 2;
-                let bar = runs(top..top + side, |y| {
+                let bar = runs(top..top + height, |y| {
                     none.pixel(column, y) != capture.pixel(column, y)
                 });
                 let [(start, length)] = bar[..] else {
                     panic!("{w}x{h}: {bar:?}");
                 };
-                assert!(near(length, height * scale), "{w}x{h}: {length}");
-                let below = start + length - middle;
-                assert!(below.abs_diff(middle - start) <= 1, "{w}x{h}: {bar:?}");
+                assert!(near(length, tall * scale), "{w}x{h}: {length}");
+                let centre = start as f32 + length as f32 / 2.0;
+                assert!((centre - axis).abs() < 1.0, "{w}x{h}: {bar:?}");
             }
         }
     }
@@ -3173,13 +3328,13 @@ mod tests {
     fn the_waveform_line_is_drawn_at_every_size() {
         let ui = offscreen_window().unwrap();
         let scene = scene_named("now-waveform-dark");
-        for (w, h) in SIZES {
+        for (w, h) in every_size() {
             show_scene(&ui, &scene, w, h).unwrap();
             let line = waveform_of(&ui, &[], w, h);
-            let side = w.min(h);
-            let scale = side as f32 / 720.0;
-            let x = (w - side) / 2 + ((WAVE.0 + WAVE.2 - 2.0) * scale) as u32;
-            let top = (h - side) / 2 + ((WAVE.1 + 2.0) * scale) as u32;
+            let wave = Wave::at(w, h);
+            let (scale, area) = (wave.scale, wave.area);
+            let x = wave.page.0 + ((area.0 + area.2 - 2.0) * scale) as u32;
+            let top = wave.page.1 + ((area.1 + 2.0) * scale) as u32;
             let ground = luma(line.pixel(x, top));
             let lit = (top..top + (60.0 * scale) as u32)
                 .filter(|&y| luma(line.pixel(x, y)) > ground + 150)
@@ -3192,22 +3347,22 @@ mod tests {
     fn the_waveform_and_the_bar_take_the_same_place() {
         let ui = offscreen_window().unwrap();
         let scene = scene_named("now-waveform-light");
-        for (w, h) in SIZES {
+        for (w, h) in every_size() {
             show_scene(&ui, &scene, w, h).unwrap();
             assert!(ui.get_wave_shown());
             let waveform = render_capture(&ui, w, h).unwrap();
             ui.set_wave_shown(false);
             let bar = render_capture(&ui, w, h).unwrap();
-            let side = w.min(h);
-            let scale = side as f32 / 720.0;
-            let (left, top) = ((w - side) / 2, (h - side) / 2);
+            let wave = Wave::at(w, h);
+            let (scale, area) = (wave.scale, wave.area);
+            let (left, top, ..) = wave.page;
             let across = |x: u32| {
                 let x = (x as f32 - left as f32) / scale;
-                (WAVE.0 - 1.0..=WAVE.0 + WAVE.2 + 1.0).contains(&x)
+                (area.0 - 1.0..=area.0 + area.2 + 1.0).contains(&x)
             };
             let down = |y: u32| {
                 let y = (y as f32 - top as f32) / scale;
-                (WAVE.1 - 1.0..=WAVE.1 + WAVE.3 + 1.0).contains(&y)
+                (area.1 - 1.0..=area.1 + area.3 + 1.0).contains(&y)
             };
             let changed: Vec<_> = (0..h)
                 .flat_map(|y| (0..w).map(move |x| (x, y)))

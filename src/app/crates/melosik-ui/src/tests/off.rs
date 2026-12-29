@@ -141,6 +141,7 @@ fn a_whole_tap_leaves_the_view_until_the_player_is_on() {
 #[test]
 fn what_was_open_is_closed_when_the_view_leaves() {
     const SLIDING: &str = "the keyboard on its way in";
+    const SLIDING_WIDE: &str = "the wide keyboard on its way in";
     for off in OFF {
         for name in [
             "menu",
@@ -156,9 +157,11 @@ fn what_was_open_is_closed_when_the_view_leaves() {
             "idle",
             "night-preview-amber",
             SLIDING,
+            SLIDING_WIDE,
         ] {
             let (ui, model, sink) = match name {
-                SLIDING => keyboard_slide::entering(),
+                SLIDING => keyboard_slide::entering((720, 720)),
+                SLIDING_WIDE => keyboard_slide::entering((1280, 720)),
                 _ => alarms_with_sink(name),
             };
             let sheet = ui.as_weak();

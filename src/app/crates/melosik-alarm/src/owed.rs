@@ -48,13 +48,9 @@ impl Untold {
         self
     }
 
-    /// What to tell a server whose alarm still rings or is snoozed; nothing if it is another
-    /// alarm or already knows.
-    fn for_running(&self, told: &Told) -> Option<Answer> {
-        if self.built_in || !told.is_alarm_due(self.due) {
-            return None;
-        }
-        match (told.state, self.answer) {
+    /// What to tell a server whose alarm is in this state; nothing if it already knows.
+    fn for_state(&self, state: ServerAlarmState) -> Option<Answer> {
+        match (state, self.answer) {
             (ServerAlarmState::Idle, _) | (ServerAlarmState::Snoozed, Answer::Snoozed) => None,
             (ServerAlarmState::Ringing, Answer::SnoozeStopped) => Some(Answer::Stopped),
             (_, answer) => Some(answer),
@@ -78,6 +74,9 @@ enum Stated {
 #[derive(Debug, Default)]
 pub(super) struct Owed {
     pub(super) answer: Option<Untold>,
+    /// The last answer given on this device, told or not: a server whose clock is behind starts
+    /// that alarm only later.
+    pub(super) done: Option<Untold>,
     /// Last time the screen asked the server for something that may play.
     pub(super) asked: Option<SystemTime>,
     /// Last time the server or its alarm link came back.
@@ -132,6 +131,27 @@ impl Scheduler {
         })
     }
 
+    pub(super) fn keep_answer(&mut self, answer: Answer, at: SystemTime) {
+        let answer = match answer {
+            Answer::Stopped if self.ring.is_none() => Answer::SnoozeStopped,
+            answer => answer,
+        };
+        let done = self.answered(answer, at).filter(|a| !a.built_in);
+        self.owed.done = done.or(self.owed.done);
+    }
+
+    /// The server just started an alarm: if it is the one answered here last, that answer is
+    /// owed to it again, once. Its due time must be that one exactly, for lack of an id: an alarm
+    /// of the next minute was answered by nobody.
+    pub(super) fn answer_again(&mut self, told: &Told) {
+        let started = told.state == ServerAlarmState::Ringing && self.ring.is_none();
+        if !started || self.owed.answer.is_some() {
+            return;
+        }
+        let done = self.owed.done.take_if(|d| told.due == Some(d.due));
+        self.owed.answer = done;
+    }
+
     /// `untold` is about to be told: it takes the place of the answer still owed.
     pub fn telling(&mut self, untold: Untold) -> Untold {
         self.owed.stated = Stated::Nothing;
@@ -154,7 +174,7 @@ impl Scheduler {
         let stated = self.owed.stated;
         self.owe(untold);
         if stated == Stated::Nothing
-            || self.tell_running(out)
+            || self.tell_running(now, out)
             || (stated != Stated::Silence && self.tell_music(now, out))
         {
             return;
@@ -184,17 +204,20 @@ impl Scheduler {
         if self.owed.stated != Stated::Silence {
             self.owed.stated = self.told.map_or(Stated::Nothing, |_| Stated::Before);
         }
-        self.tell_running(out);
+        self.tell_running(now, out);
     }
 
     /// The state may be older than the return of the server: one where the alarm still rings
     /// is enough to tell the answer, none is enough to drop it. Music asked since then would
     /// not outlive a stop or a snooze: only the alarm is ended.
-    fn tell_running(&mut self, out: &mut Vec<AlarmAction>) -> bool {
+    fn tell_running(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) -> bool {
         let (Some(owed), Some(told)) = (self.owed.answer, self.told) else {
             return false;
         };
-        let answer = match owed.for_running(&told) {
+        if owed.built_in || !self.is_told_of(&told, owed.due, now) {
+            return false;
+        }
+        let answer = match owed.for_state(told.state) {
             Some(_) if self.owed.asked_since(&owed) => Answer::SnoozeStopped,
             Some(answer) => answer,
             None => return false,
@@ -227,7 +250,7 @@ impl Scheduler {
         } else if self.owed.stated != Stated::Silence {
             self.owed.stated = Stated::Since;
         }
-        if !self.tell_running(out) && !self.tell_music(now, out) {
+        if !self.tell_running(now, out) && !self.tell_music(now, out) {
             self.nothing_left();
         }
     }
@@ -245,5 +268,6 @@ impl Scheduler {
             tracing::warn!("alarm: answer never told to the server, given up");
             self.owed.answer = None;
         }
+        self.owed.done.take_if(|o| old(o));
     }
 }

@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { BigTime, Digits, TimeSize, WrittenTime } from "written_time.slint";
 import {
     Banner,
     DownIcon,
@@ -27,8 +28,7 @@ export struct EditorData {
     ok-enabled: bool,
     // False while OK waits for its answer: the time and the days stay what was sent.
     editable: bool,
-    hour: string,
-    minute: string,
+    time: WrittenTime,
     days-label: string,
     days: [DayPill],
     source: string,
@@ -43,14 +43,14 @@ export struct EditorData {
 
 // The ▲ key, the value and the ▼ key of one time field.
 component TimeColumn inherits Rectangle {
-    in property <string> value;
+    in property <bool> wide;
     in property <bool> editable;
     callback press(int);
     callback release;
     width: Theme.ed-col-w;
     RepeatTap {
         x: 0;
-        y: Theme.ed-up-y;
+        y: root.wide ? Theme.ed-wide-up-y : Theme.ed-up-y;
         width: Theme.ed-col-w;
         height: Theme.touch;
         inert: !root.editable;
@@ -68,22 +68,10 @@ component TimeColumn inherits Rectangle {
             height: Theme.ic;
         }
     }
-    Text {
-        x: 0;
-        y: Theme.ed-num-y;
-        width: Theme.ed-col-w;
-        height: Theme.ed-num-h;
-        text: root.value;
-        color: Theme.fg;
-        font-family: "Cantarell Digits";
-        font-size: Theme.fs-digits;
-        font-weight: 600;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
+    @children
     RepeatTap {
         x: 0;
-        y: Theme.ed-down-y;
+        y: root.wide ? Theme.ed-wide-down-y : Theme.ed-down-y;
         width: Theme.ed-col-w;
         height: Theme.touch;
         inert: !root.editable;
@@ -115,6 +103,12 @@ export component EditorScreen inherits Rectangle {
     callback day(int);
     callback open-volume;
     callback open-source;
+    property <bool> wide: self.width > self.height;
+    property <length> col-x: root.wide ? Theme.ed-wide-x : 0;
+    property <length> col-w: root.wide ? root.width - self.col-x - Theme.gap : root.width;
+    // Seven full pills do not fit in the column of the narrowest wide screens.
+    property <length> pill: root.wide
+        ? min(Theme.touch, (root.col-w - 6 * Theme.ed-wide-pill-gap) / 7) : Theme.touch;
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {
@@ -140,10 +134,10 @@ export component EditorScreen inherits Rectangle {
     // Two fixed instances: a repeater over a model read from `data` would rebuild them at
     // every step and drop the touch the held key took.
     TimeColumn {
-        x: Theme.ed-col-h-x;
+        x: root.wide ? Theme.ed-wide-col-h-x : Theme.ed-col-h-x;
         y: 0;
         height: parent.height;
-        value: root.data.hour;
+        wide: root.wide;
         editable: root.data.editable;
         press(delta) => {
             root.press(0, delta);
@@ -151,12 +145,19 @@ export component EditorScreen inherits Rectangle {
         release => {
             root.release();
         }
+        BigTime {
+            y: root.wide ? Theme.ed-wide-num-y : Theme.ed-num-y;
+            height: Theme.ed-num-h;
+            time: root.data.time;
+            size: TimeSize.editor;
+            hour-only: true;
+        }
     }
     TimeColumn {
-        x: Theme.ed-col-m-x;
+        x: root.wide ? Theme.ed-wide-col-m-x : Theme.ed-col-m-x;
         y: 0;
         height: parent.height;
-        value: root.data.minute;
+        wide: root.wide;
         editable: root.data.editable;
         press(delta) => {
             root.press(1, delta);
@@ -164,11 +165,23 @@ export component EditorScreen inherits Rectangle {
         release => {
             root.release();
         }
+        Text {
+            y: root.wide ? Theme.ed-wide-num-y : Theme.ed-num-y;
+            width: parent.width;
+            height: Theme.ed-num-h;
+            text: Digits.two(root.data.time.minute);
+            color: Theme.fg;
+            font-family: "Cantarell Digits";
+            font-size: Theme.fs-digits;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
     Text {
-        x: Theme.ed-colon-x;
-        y: Theme.ed-colon-y;
-        width: Theme.ed-colon-w;
+        x: root.wide ? Theme.ed-wide-colon-x : Theme.ed-colon-x;
+        y: root.wide ? Theme.ed-wide-colon-y : Theme.ed-colon-y;
+        width: root.wide ? Theme.ed-wide-colon-w : Theme.ed-colon-w;
         height: Theme.ed-colon-h;
         text: ":";
         color: Theme.fg;
@@ -179,20 +192,21 @@ export component EditorScreen inherits Rectangle {
         vertical-alignment: center;
     }
     Text {
-        x: Theme.ed-days-x;
-        y: Theme.ed-days-y;
-        width: Theme.ed-days-w;
-        height: Theme.lh-body;
+        x: root.wide ? root.col-x : Theme.ed-days-x;
+        y: root.wide ? Theme.ed-wide-days-y : Theme.ed-days-y;
+        width: root.wide ? root.col-w : Theme.ed-days-w;
+        height: root.wide ? Theme.ed-wide-days-h : Theme.lh-body;
         text: root.data.days-label;
         color: Theme.fg-dim;
         overflow: elide;
         vertical-alignment: center;
     }
     for day[i] in root.data.days: Tap {
-        x: Theme.ed-days-x + i * Theme.ed-pill-pitch;
-        y: Theme.ed-pill-y;
-        width: Theme.touch;
-        height: Theme.touch;
+        x: root.wide ? root.col-x + i * (root.col-w - root.pill) / 6
+            : Theme.ed-days-x + i * Theme.ed-pill-pitch;
+        y: root.wide ? Theme.ed-wide-pill-y + (Theme.touch - root.pill) / 2 : Theme.ed-pill-y;
+        width: root.pill;
+        height: root.pill;
         border-radius: self.width / 2;
         background: day.on ? Theme.fg : Theme.card-solid;
         border-width: day.on ? 0 : Theme.line;
@@ -212,7 +226,13 @@ export component EditorScreen inherits Rectangle {
         }
     }
     MenuRow {
-        y: Theme.ed-src-y;
+        x: root.col-x;
+        y: root.wide ? Theme.ed-wide-src-y : Theme.ed-src-y;
+        width: root.col-w;
+        height: root.wide ? Theme.ed-wide-row-h : Theme.row-h;
+        icon-x: root.wide ? Theme.set-wide-ic-x : Theme.row-ic-x;
+        label-x: root.wide ? Theme.set-wide-lbl-x : Theme.row-lbl-x;
+        label-w: self.width - self.label-x - (root.wide ? Theme.set-wide-lbl-r : Theme.row-lbl-r);
         label: root.data.source;
         strong: true;
         sub: root.data.source-sub;
@@ -223,8 +243,15 @@ export component EditorScreen inherits Rectangle {
         }
         RadioIcon { }
     }
-    if !root.data.banner: MenuRow {
-        y: Theme.ed-vol-y;
+    // In the square the banner takes the place of this row.
+    if root.wide || !root.data.banner: MenuRow {
+        x: root.col-x;
+        y: root.wide ? Theme.ed-wide-vol-y : Theme.ed-vol-y;
+        width: root.col-w;
+        height: root.wide ? Theme.ed-wide-row-h : Theme.row-h;
+        icon-x: root.wide ? Theme.set-wide-ic-x : Theme.row-ic-x;
+        label-x: root.wide ? Theme.set-wide-lbl-x : Theme.row-lbl-x;
+        label-w: self.width - self.label-x - (root.wide ? Theme.set-wide-lbl-r : Theme.row-lbl-r);
         label: root.data.volume;
         strong: true;
         sub: root.data.volume-sub;
@@ -236,9 +263,9 @@ export component EditorScreen inherits Rectangle {
         NoteIcon { }
     }
     if root.data.banner: Banner {
-        x: Theme.gap;
-        y: Theme.ed-banner-y;
-        width: Theme.ovl-w;
+        x: root.wide ? root.col-x : Theme.gap;
+        y: root.wide ? Theme.ed-wide-banner-y : Theme.ed-banner-y;
+        width: root.wide ? root.col-w : Theme.ovl-w;
         height: Theme.ck-banner-h;
         icon-y: Theme.ck-banner-icon-top;
         text-y: Theme.ck-banner-text-top;

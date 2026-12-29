@@ -17,6 +17,7 @@ import {
     QueueIcon,
     RadioIcon,
     RadioRow,
+    RowList,
     ScrollMark,
     Shield,
     SunIcon,
@@ -39,7 +40,6 @@ export struct SettingsData {
     // Empty when the device has no battery to speak of: no row.
     battery: string,
     battery-sub: string,
-    // Empty when the device cannot set its clock: no row.
     clock: string,
     clock-sub: string,
     waveform: string,
@@ -98,6 +98,12 @@ export component OverPage inherits Rectangle {
     in property <image> backdrop;
     in property <bool> has-backdrop;
     callback back;
+    // On a wide screen the rows keep a margin, and what was centred or anchored to the right
+    // moves by the width the page has over a square one.
+    out property <bool> wide: root.width > root.height;
+    out property <length> extra: root.width - root.height;
+    out property <length> inset: root.wide ? Theme.gap : 0;
+    out property <length> row-w: root.width - 2 * root.inset;
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {
@@ -121,12 +127,13 @@ export component OverPage inherits Rectangle {
 // A title and the rows under it. The layout places them: a row that is absent leaves no gap.
 component SettingsGroup inherits VerticalLayout {
     in property <string> title;
+    in property <bool> wide;
     Rectangle {
-        height: Theme.set-title-block-h;
+        height: root.wide ? Theme.set-wide-title-block-h : Theme.set-title-block-h;
         Text {
             x: Theme.set-title-x;
-            y: Theme.set-title-y;
-            width: parent.width - 2 * self.x;
+            y: root.wide ? Theme.set-wide-title-y : Theme.set-title-y;
+            width: parent.width - (root.wide ? 1 : 2) * self.x;
             height: Theme.lh-detail;
             text: root.title;
             color: Theme.fg-dim;
@@ -137,6 +144,15 @@ component SettingsGroup inherits VerticalLayout {
         }
     }
     @children
+}
+
+component SettingsRow inherits MenuRow {
+    in property <bool> wide;
+    height: root.wide ? Theme.set-wide-row-h : Theme.set-row-h;
+    strong: true;
+    icon-x: root.wide ? Theme.set-wide-ic-x : Theme.row-ic-x;
+    label-x: root.wide ? Theme.set-wide-lbl-x : Theme.row-lbl-x;
+    label-w: root.width - root.label-x - (root.wide ? Theme.set-wide-lbl-r : Theme.row-lbl-r);
 }
 
 export component SettingsPage inherits OverPage {
@@ -156,64 +172,64 @@ export component SettingsPage inherits OverPage {
     callback open-network;
     callback toggle-waveform;
     title: root.data.title;
-    list := Flickable {
-        // The content may shorten or the view grow, also while a sub-page has replaced this one.
-        property <length> scroll-end: min(0, self.height - self.viewport-height);
-        function keep-within() {
-            self.viewport-y = max(self.viewport-y, self.scroll-end);
-        }
-        y: Theme.set-view-y;
+    // Two columns side by side on a wide screen, one under the other on a square one. They
+    // scroll as one block.
+    property <length> first-w: root.wide ? max((root.row-w - Theme.set-wide-gap) / 2, Theme.set-wide-first-w) : root.width;
+    property <length> second-w: root.wide ? root.row-w - Theme.set-wide-gap - root.first-w : root.width;
+    // Told by the data: the layouts do not count the optional rows yet when the page is made
+    // again, and a shorter list would lose its scroll.
+    property <length> first-h: root.column-h(4 + (root.data.brightness != "" ? 1 : 0) + (root.data.battery != "" ? 1 : 0));
+    property <length> second-h: root.column-h(5 + (root.data.network != "" ? 1 : 0));
+    pure function column-h(rows: int) -> length {
+        return 2 * (root.wide ? Theme.set-wide-title-block-h : Theme.set-title-block-h)
+            + rows * (root.wide ? Theme.set-wide-row-h : Theme.set-row-h);
+    }
+    list := RowList {
+        y: root.wide ? Theme.set-wide-view-y : Theme.set-view-y;
         width: parent.width;
-        height: root.data.banner ? Theme.set-view-banner-h : Theme.set-view-h;
+        height: (root.data.banner ? Theme.set-view-banner-h : Theme.set-view-h)
+            - (root.wide ? Theme.set-wide-view-y - Theme.set-view-y : 0);
         viewport-y <=> root.scroll;
-        viewport-height: groups.preferred-height;
-        init => {
-            self.keep-within();
-        }
-        changed scroll-end => {
-            self.keep-within();
-        }
-        groups := VerticalLayout {
-            x: 0;
+        viewport-height: root.wide ? max(root.first-h, root.second-h) : root.first-h + root.second-h;
+        first := VerticalLayout {
+            x: root.inset;
             // A child lower than the view is centred in it.
             y: 0;
-            width: parent.width;
+            width: root.first-w;
+            height: root.first-h;
             SettingsGroup {
                 title: root.data.screen-group;
-                if root.data.brightness != "": MenuRow {
-                    height: Theme.set-row-h;
+                wide: root.wide;
+                if root.data.brightness != "": SettingsRow {
+                    wide: root.wide;
                     label: root.data.brightness;
-                    strong: true;
                     sub: root.data.brightness-sub;
                     clicked => {
                         root.open-brightness();
                     }
                     SunIcon { }
                 }
-                MenuRow {
-                    height: Theme.set-row-h;
+                SettingsRow {
+                    wide: root.wide;
                     label: root.data.night;
-                    strong: true;
                     sub: root.data.night-sub;
                     clicked => {
                         root.open-night();
                     }
                     MoonIcon { }
                 }
-                MenuRow {
-                    height: Theme.set-row-h;
+                SettingsRow {
+                    wide: root.wide;
                     label: root.data.idle;
-                    strong: true;
                     sub: root.data.idle-sub;
                     clicked => {
                         root.open-idle();
                     }
                     ClockIcon { }
                 }
-                if root.data.battery != "": MenuRow {
-                    height: Theme.set-row-h;
+                if root.data.battery != "": SettingsRow {
+                    wide: root.wide;
                     label: root.data.battery;
-                    strong: true;
                     sub: root.data.battery-sub;
                     clicked => {
                         root.open-battery();
@@ -229,10 +245,10 @@ export component SettingsPage inherits OverPage {
             }
             SettingsGroup {
                 title: root.data.sound-group;
-                MenuRow {
-                    height: Theme.set-row-h;
+                wide: root.wide;
+                SettingsRow {
+                    wide: root.wide;
                     label: root.data.volume;
-                    strong: true;
                     sub: root.data.volume-sub;
                     clicked => {
                         root.open-volume();
@@ -240,13 +256,12 @@ export component SettingsPage inherits OverPage {
                     NoteIcon { }
                 }
                 Rectangle {
-                    height: Theme.set-row-h;
-                    MenuRow {
-                        height: parent.height;
+                    height: waveform.height;
+                    waveform := SettingsRow {
+                        wide: root.wide;
                         label: root.data.waveform;
-                        strong: true;
                         sub: root.data.waveform-sub;
-                        label-w: Theme.set-sw-lbl-w;
+                        label-w: self.width - self.label-x - (root.wide ? Theme.set-wide-sw-lbl-r : Theme.set-sw-lbl-r);
                         chevron: false;
                         clicked => {
                             root.toggle-waveform();
@@ -255,7 +270,7 @@ export component SettingsPage inherits OverPage {
                     }
                     Switch {
                         x: parent.width - Theme.set-sw-r - self.width;
-                        y: Theme.set-sw-y;
+                        y: root.wide ? 0 : Theme.set-sw-y;
                         on: root.data.waveform-on;
                         clicked => {
                             root.toggle-waveform();
@@ -263,12 +278,18 @@ export component SettingsPage inherits OverPage {
                     }
                 }
             }
+        }
+        second := VerticalLayout {
+            x: root.wide ? root.inset + root.first-w + Theme.set-wide-gap : 0;
+            y: root.wide ? 0 : root.first-h;
+            width: root.second-w;
+            height: root.second-h;
             SettingsGroup {
                 title: root.data.network-group;
-                if root.data.network != "": MenuRow {
-                    height: Theme.set-row-h;
+                wide: root.wide;
+                if root.data.network != "": SettingsRow {
+                    wide: root.wide;
                     label: root.data.network;
-                    strong: true;
                     sub: root.data.network-sub;
                     clicked => {
                         root.open-network();
@@ -277,10 +298,9 @@ export component SettingsPage inherits OverPage {
                         icon: root.data.network-icon;
                     }
                 }
-                MenuRow {
-                    height: Theme.set-row-h;
+                SettingsRow {
+                    wide: root.wide;
                     label: root.data.server;
-                    strong: true;
                     sub: root.data.server-sub;
                     locked: root.data.server-locked;
                     clicked => {
@@ -288,10 +308,9 @@ export component SettingsPage inherits OverPage {
                     }
                     CloudIcon { }
                 }
-                MenuRow {
-                    height: Theme.set-row-h;
+                SettingsRow {
+                    wide: root.wide;
                     label: root.data.player;
-                    strong: true;
                     sub: root.data.player-sub;
                     locked: root.data.player-locked;
                     clicked => {
@@ -302,30 +321,28 @@ export component SettingsPage inherits OverPage {
             }
             SettingsGroup {
                 title: root.data.device-group;
-                if root.data.clock != "": MenuRow {
-                    height: Theme.set-row-h;
+                wide: root.wide;
+                SettingsRow {
+                    wide: root.wide;
                     label: root.data.clock;
-                    strong: true;
                     sub: root.data.clock-sub;
                     clicked => {
                         root.open-clock();
                     }
                     ClockIcon { }
                 }
-                MenuRow {
-                    height: Theme.set-row-h;
+                SettingsRow {
+                    wide: root.wide;
                     label: root.data.language;
-                    strong: true;
                     sub: root.data.language-sub;
                     clicked => {
                         root.open-language();
                     }
                     GearIcon { }
                 }
-                MenuRow {
-                    height: Theme.set-row-h;
+                SettingsRow {
+                    wide: root.wide;
                     label: root.data.about;
-                    strong: true;
                     sub: root.data.about-sub;
                     clicked => {
                         root.open-about();
@@ -336,6 +353,7 @@ export component SettingsPage inherits OverPage {
         }
     }
     ScrollMark {
+        x: Theme.mark-x + root.extra;
         y: list.y;
         height: list.height;
         content: list.viewport-height;
@@ -344,7 +362,7 @@ export component SettingsPage inherits OverPage {
     if root.data.banner: Banner {
         x: Theme.gap;
         y: Theme.ed-banner-y;
-        width: Theme.ovl-w;
+        width: root.width - 2 * self.x;
         height: Theme.ck-banner-h;
         icon-y: Theme.ck-banner-icon-top;
         text-y: Theme.ck-banner-text-top;
@@ -359,6 +377,8 @@ export component LanguagePage inherits OverPage {
     callback choose(int);
     title: root.data.title;
     RadioRow {
+        x: root.inset;
+        width: root.row-w;
         y: Theme.row-top;
         label: root.data.english;
         on: root.data.selected == 0;
@@ -367,6 +387,8 @@ export component LanguagePage inherits OverPage {
         }
     }
     RadioRow {
+        x: root.inset;
+        width: root.row-w;
         y: Theme.row-top + Theme.row-pitch;
         label: root.data.french;
         on: root.data.selected == 1;
@@ -377,7 +399,7 @@ export component LanguagePage inherits OverPage {
     Lines {
         x: Theme.state-side;
         y: Theme.set-note-y;
-        width: Theme.set-note-w;
+        width: root.width - 2 * self.x;
         height: Theme.set-note-h;
         text: root.data.note;
         color: Theme.fg-dim;
@@ -398,6 +420,8 @@ export component BatteryLevelPage inherits OverPage {
     callback choose(int);
     title: root.data.title;
     RadioRow {
+        x: root.inset;
+        width: root.row-w;
         y: Theme.bt-choice-y;
         height: Theme.bt-choice-h;
         mark-left: true;
@@ -409,6 +433,8 @@ export component BatteryLevelPage inherits OverPage {
         }
     }
     RadioRow {
+        x: root.inset;
+        width: root.row-w;
         y: Theme.bt-choice-y2;
         height: Theme.bt-choice-h;
         mark-left: true;
@@ -426,6 +452,8 @@ export component IdlePage inherits OverPage {
     callback choose(int);
     title: root.data.title;
     RadioRow {
+        x: root.inset;
+        width: root.row-w;
         y: Theme.idle-top;
         mark-left: true;
         label: root.data.one-minute;
@@ -435,6 +463,8 @@ export component IdlePage inherits OverPage {
         }
     }
     RadioRow {
+        x: root.inset;
+        width: root.row-w;
         y: Theme.idle-top + Theme.row-h;
         mark-left: true;
         label: root.data.five-minutes;
@@ -444,6 +474,8 @@ export component IdlePage inherits OverPage {
         }
     }
     RadioRow {
+        x: root.inset;
+        width: root.row-w;
         y: Theme.idle-top + 2 * Theme.row-h;
         mark-left: true;
         label: root.data.quarter-hour;
@@ -453,6 +485,8 @@ export component IdlePage inherits OverPage {
         }
     }
     RadioRow {
+        x: root.inset;
+        width: root.row-w;
         y: Theme.idle-top + 3 * Theme.row-h;
         mark-left: true;
         label: root.data.half-hour;
@@ -462,6 +496,8 @@ export component IdlePage inherits OverPage {
         }
     }
     RadioRow {
+        x: root.inset;
+        width: root.row-w;
         y: Theme.idle-top + 4 * Theme.row-h;
         mark-left: true;
         label: root.data.one-hour;
@@ -471,6 +507,8 @@ export component IdlePage inherits OverPage {
         }
     }
     RadioRow {
+        x: root.inset;
+        width: root.row-w;
         y: Theme.idle-top + 5 * Theme.row-h;
         mark-left: true;
         label: root.data.never;

@@ -332,13 +332,11 @@ export component QueuePage inherits Rectangle {
     // in the viewport, not the view: the list still runs under them.
     property <length> hint-y: !Theme.strip ? Theme.qu-hint-y
         : root.low ? Theme.q-strip-hint-low-y : Theme.q-strip-hint-y;
-    property <length> rows-h: (Theme.strip ? Columns.lines([], root.data.total) : root.data.total)
-        * root.pitch;
     property <length> reserve: Theme.strip
         ? (root.data.moving && !root.data.banner ? root.height - root.hint-y + Theme.gap
             : root.low ? Theme.cols-strip-low : 0)
         : root.data.banner ? root.height - Theme.ovl-y + Theme.gap
-        : root.data.moving ? root.height - root.hint-y + Theme.gap : 0;
+        : root.data.moving ? root.height - Theme.qu-hint-y + Theme.gap : 0;
     changed reserve => { root.clamp-view(); }
     changed list-y => { root.clamp-view(); }
 
@@ -420,7 +418,11 @@ export component QueuePage inherits Rectangle {
                 root.elsewhere();
             }
             list := PlacedList {
-                viewport-height: root.rows-h + root.reserve;
+                // Not `pitch`, here nor for the rows: a stored length is rounded once more and
+                // moves the edges of the rows by a pixel at the end of the list.
+                viewport-height: (Theme.strip
+                    ? Columns.lines([], root.data.total) * Form.row-pitch
+                    : root.data.total * Theme.row-pitch) + root.reserve;
                 interactive: !swipes.swiping && !watch.sideways;
                 changed viewport-y => {
                     root.keep();
@@ -435,7 +437,7 @@ export component QueuePage inherits Rectangle {
                 swipes := SwipeGestureHandler {
                     x: 0;
                     y: 0;
-                    height: root.rows-h;
+                    height: list.viewport-height - root.reserve;
                     enabled: !root.data.moving;
                     handle-swipe-left: true;
                     handle-swipe-right: root.swipe.shown > 0;
@@ -462,9 +464,9 @@ export component QueuePage inherits Rectangle {
                         property <RowSpot> spot: Theme.strip ? Columns.spot([], self.index)
                             : { line: self.index, right: false, whole: false };
                         x: Theme.strip ? Columns.x-of(self.spot, root.width) : 0;
-                        y: self.spot.line * root.pitch;
+                        y: Theme.strip ? self.spot.line * Form.row-pitch : self.index * Theme.row-pitch;
                         width: Theme.strip ? Columns.w-of(self.spot, root.width) : root.width;
-                        height: root.pitch;
+                        height: Theme.strip ? Form.row-pitch : Theme.row-pitch;
                         // A row moved aside stops at the edge of its column.
                         clip: Theme.strip && self.shown > 0;
                         view := QueueRowView {

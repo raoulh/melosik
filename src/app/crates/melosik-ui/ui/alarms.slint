@@ -258,7 +258,8 @@ export component AlarmsPage inherits Rectangle {
                             Lines {
                                 x: root.wide ? Theme.al-wide-lbl-x : Theme.al-lbl-x;
                                 y: (parent.height - self.height) / 2;
-                                width: root.wide ? parent.width - self.x - Theme.al-wide-lbl-r : Theme.al-lbl-w;
+                                width: Theme.strip ? switch.x - self.x - Theme.gap
+                                    : root.wide ? parent.width - self.x - Theme.al-wide-lbl-r : Theme.al-lbl-w;
                                 height: Theme.al-lbl-h;
                                 text: row.label;
                                 horizontal-alignment: left;

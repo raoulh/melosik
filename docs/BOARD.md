@@ -1251,6 +1251,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `check_status_port` of `image.py` does not look at the `KERNEL` of the rule;
   - the value of `audio.output_delay_ms` for enclosure A, once step 11 of the bridge gives it: LMS
     `playDelay` is lost with a new server or a player reset.
+- Two `bin/test <wt> bin_contract` at once on one worktree empty each other's folders (left out of
+  SQ-195): a `flock` around the whole suite, since its build caches bear the same name.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

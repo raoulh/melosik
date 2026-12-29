@@ -59,7 +59,9 @@ def mirror_tree(wt: Path, mirror: Path) -> None:
     app = mirror / "src" / "app"
     if app.exists():
         shutil.rmtree(app)
-    shutil.copytree(wt / "src" / "app", app,
+    # Not the default copy2: with the dates of the worktree, cargo finds the build of the last
+    # mutant newer than the sources and keeps it.
+    shutil.copytree(wt / "src" / "app", app, copy_function=shutil.copy,
                     ignore=shutil.ignore_patterns("target", "mutants.out*"))
     (mirror / "src" / "container").mkdir(parents=True, exist_ok=True)
     shutil.copy2(wt / "src" / "container" / "Dockerfile",

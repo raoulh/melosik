@@ -306,6 +306,8 @@ State as of 2026-12-29.
   underruns, CPU and memory (SQ-190).
   The errors of the amp reach the log, a delay of the output can be set, and a repaired data
   partition is told on the Settings page (SQ-189).
+  Two verifications on one computer no longer disturb each other, and the long bench run is tried
+  again on a loaded host (SQ-195, P-15 and P-16).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -690,12 +692,12 @@ State as of 2026-12-29.
 
 ## Next launchable tasks
 - Code, in progress: what the wide pages left in the lists and the dialogs (SQ-191), play/pause from
-  the knob and a pause kept while LMS buffers (SQ-192), the checks that disturb each other (SQ-195),
-  a better access point for the board (SQ-199) and the scale of the battery (SQ-164). Then the
-  volume heard at once (SQ-198). The light sensor received is checked against its printed
-  slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the battery module
-  are not held: one came out on the bench and cut everything. SQ-178 keeps over them the acrylic
-  plate delivered with the module, as the human asked, and holds the 12.6 V jack in a slide.
+  the knob and a pause kept while LMS buffers (SQ-192), a better access point for the board (SQ-199)
+  and the scale of the battery (SQ-164). Then the volume heard at once (SQ-198). The light sensor
+  received is checked against its printed slot and its wiring is written (SQ-172): a dry fit comes
+  first. The cells of the battery module are not held: one came out on the bench and cut everything.
+  SQ-178 keeps over them the acrylic plate delivered with the module, as the human asked, and holds
+  the 12.6 V jack in a slide.
 - Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, in two PRs, as the
   human chose, to spend one verification on several pages. The Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28, the others are to be seen there. Left: the night theme, its preview

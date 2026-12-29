@@ -196,15 +196,15 @@ Ethernet and 2.4 GHz Wi-Fi. Wi-Fi setup from the UI, stored on /data. Time from 
 network is there, RTC otherwise ([Time](#time)). SSH access only in development images.
 
 Wi-Fi 6 is off on the Pico Ultra W: `/etc/modprobe.d/aic8800.conf` loads `aic8800_fdrv` with
-`he_on=0`. In Wi-Fi 6, the firmware of the chip (AIC8800DC) may send an unacknowledged frame
-again with an HT Control field that its header does not announce. The access point then reads the
-encryption header 4 bytes too early, takes a packet number far too high and acknowledges. All
-that follows in this traffic class is acknowledged and dropped (the drop is seen, the replay check
-as its reason is deduced), until the board associates again and gets new keys. The link is then
-Wi-Fi 4, 65 to 72 Mbit/s instead of 114, where a FLAC stream needs about 1. On the board,
-`/sys/module/aic8800_fdrv/parameters/he_on` reads `N` and `wpa_cli status` shows
-`wifi_generation=4`. Try Wi-Fi 6 again only with a new firmware of the chip, with a capture in
-the air that shows the field either announced or gone.
+`he_on=0`. In Wi-Fi 6, the firmware of the chip (AIC8800DC) may send an unacknowledged frame again
+with an HT Control field that its header does not announce. The access point acknowledges it, then
+acknowledges and drops all that follows in this traffic class, until the board associates again and
+gets new keys. Probable reason, not seen: it reads the encryption header 4 bytes too early, takes a
+packet number far too high, and its replay check refuses the rest. `wpa_cli` then shows Wi-Fi 4; the
+link rate measured on the board is 65 to 78 Mbit/s instead of 114, where a FLAC stream needs about
+1. On the board, `/sys/module/aic8800_fdrv/parameters/he_on` reads `N` and `wpa_cli status` shows
+`wifi_generation=4`. Try Wi-Fi 6 again only with a new firmware of the chip, with a capture in the
+air that shows the field either announced or gone.
 
 - `S40network` leaves `/usr/libexec/melosik/cable-watch` in the background for `eth0`. It reads
   `carrier` once a second: the image has neither `ifplugd` nor `ip monitor`.

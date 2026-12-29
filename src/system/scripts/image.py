@@ -13,6 +13,7 @@ usage: image.py env <env.txt> <outdir>
 import argparse
 import configparser
 import fnmatch
+import glob
 import gzip
 import hashlib
 import os
@@ -482,19 +483,30 @@ def check_interfaces(tree, p):
 
 def check_modprobe(tree, p):
     """The driver loads with a parameter it does not know, and only the kernel log says so: a
-    misspelt line would leave Wi-Fi 6 on."""
-    folder = os.path.join(tree, "etc/modprobe.d")
-    values = set()
-    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-        if not name.endswith(".conf"):
-            continue
-        for line in read_text(os.path.join(folder, name)).splitlines():
-            words = line.split()
-            if words[:1] == ["options"] and words[1:2] and words[1].replace("-", "_") == "aic8800_fdrv":
-                values.update(w[len("he_on="):] for w in words[2:] if w.startswith("he_on="))
-    if values != {"0"}:
+    misspelt line or a parameter gone from a new driver would leave Wi-Fi 6 on."""
+    values = {}
+    # udev reads the three folders, BusyBox modprobe the first one only.
+    for folder in ("etc/modprobe.d", "usr/lib/modprobe.d", "lib/modprobe.d"):
+        full = os.path.join(tree, folder)
+        for name in sorted(os.listdir(full)) if os.path.isdir(full) else []:
+            if not name.endswith(".conf"):
+                continue
+            for line in read_text(os.path.join(full, name)).splitlines():
+                words = line.split("#")[0].split()
+                if words[:1] == ["options"] and words[1:2] and words[1].replace("-", "_") == "aic8800_fdrv":
+                    values.setdefault(folder, set()).update(
+                        w[len("he_on="):] for w in words[2:] if w.startswith("he_on="))
+    found = set().union(*values.values())
+    if values.get("etc/modprobe.d") != {"0"} or found != {"0"}:
         p.error("modprobe: /etc/modprobe.d/*.conf must give aic8800_fdrv the option he_on=0 and no "
-                f"other he_on (found: {', '.join(sorted(values)) or 'none'})")
+                f"other he_on (found: {', '.join(sorted(found)) or 'none'})")
+    modules = glob.glob(os.path.join(tree, "lib/modules/**/aic8800_fdrv.ko"), recursive=True)
+    known = []
+    for path in modules:
+        with open(path, "rb") as f:
+            known.append(b"parmtype=he_on:" in f.read())
+    if not known or not all(known):
+        p.error("modprobe: no aic8800_fdrv.ko in /lib/modules that knows he_on")
 
 
 WRITE_RE = [

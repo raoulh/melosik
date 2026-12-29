@@ -330,9 +330,7 @@ impl<T: Transport> Client<T> {
     }
 
     async fn alarm_add(&self, spec: &AlarmSpec) -> Result<String, RpcError> {
-        let mut args = strings(&["alarm", "add"]);
-        alarm_args(spec, &mut args)?;
-        let result = self.player_request(args).await?;
+        let result = self.player_request(add_args(spec)?).await?;
         crate::json::field_str(&result, "id")
             .ok_or_else(|| RpcError::Malformed("no alarm id".into()))
     }
@@ -359,30 +357,36 @@ impl<T: Transport> Client<T> {
                 Err(RpcError::UnknownAlarm(_)) => None,
                 updated => Some(updated?),
             },
-            None => {
-                self.alarm_exists(id).await?;
-                None
-            }
+            None => None,
         };
         let copy = match updated {
             Some(copy) => copy,
-            None => self.alarm_add(spec).await?,
+            None => {
+                let mut spec = spec.clone();
+                // Read without a copy in any case: LMS answers "success" when it deletes an
+                // alarm it does not have, so replacing one that is gone would bring it back.
+                if copy.is_none() || spec.url.is_none() {
+                    let kept = self.alarm_source(id).await?;
+                    spec.url = spec.url.or(kept);
+                }
+                self.alarm_add(&spec).await?
+            }
         };
         self.delete_twin(id, &copy).await?;
         Ok(copy)
     }
 
-    /// LMS answers "success" when it deletes an alarm it does not have: replacing one that is
-    /// gone would bring it back.
-    async fn alarm_exists(&self, id: &str) -> Result<(), RpcError> {
+    /// The source LMS has for this alarm, which fails when it is gone. None for the current
+    /// playlist, and for an alarm that cannot be read.
+    async fn alarm_source(&self, id: &str) -> Result<Option<String>, RpcError> {
         let result = self
             .player_request(action_args(&LmsAction::Alarms)?)
             .await?;
         let (alarms, unread) = alarms_from_result(&result)?;
-        if alarms.iter().any(|a| a.id == id) || unread.iter().any(|u| u == id) {
-            Ok(())
-        } else {
-            Err(RpcError::UnknownAlarm(id.into()))
+        match alarms.into_iter().find(|a| a.id == id) {
+            Some(alarm) => Ok(alarm.spec.url),
+            None if unread.iter().any(|u| u == id) => Ok(None),
+            None => Err(RpcError::UnknownAlarm(id.into())),
         }
     }
 
@@ -540,6 +544,16 @@ pub fn parse_reply(reply: &[u8], id: u64) -> Result<Value, RpcError> {
     }
 }
 
+fn add_args(spec: &AlarmSpec) -> Result<Vec<String>, RpcError> {
+    let mut args = strings(&["alarm", "add"]);
+    alarm_args(spec, &mut args)?;
+    // Without a URL, LMS would take its own default: `url:0` is the current playlist.
+    if spec.url.is_none() {
+        args.push("url:0".to_owned());
+    }
+    Ok(args)
+}
+
 fn alarm_args(spec: &AlarmSpec, args: &mut Vec<String>) -> Result<(), RpcError> {
     if spec.days.is_empty() || spec.days.iter().any(|d| *d > 6) {
         return Err(RpcError::InvalidAlarm);
@@ -555,8 +569,10 @@ fn alarm_args(spec: &AlarmSpec, args: &mut Vec<String>) -> Result<(), RpcError> 
     if let Some(mode) = spec.shuffle {
         args.push(format!("shufflemode:{mode}"));
     }
-    // `url:0` is the current playlist.
-    args.push(format!("url:{}", spec.url.as_deref().unwrap_or("0")));
+    // Left out, an update keeps the source LMS has.
+    if let Some(url) = &spec.url {
+        args.push(format!("url:{url}"));
+    }
     Ok(())
 }
 
@@ -613,11 +629,7 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
         LmsAction::Found { category, words } => found_args(*category, words),
         LmsAction::ItemMenu(of) => item_menu_args(of).ok_or(RpcError::MissingInput)?,
         LmsAction::Alarms => strings(&["alarms", "0", &ALARM_PAGE.to_string(), "filter:all"]),
-        LmsAction::AlarmAdd(spec) => {
-            let mut args = strings(&["alarm", "add"]);
-            alarm_args(spec, &mut args)?;
-            args
-        }
+        LmsAction::AlarmAdd(spec) => add_args(spec)?,
         LmsAction::AlarmUpdate { id, spec } | LmsAction::AlarmTurnOn { id, spec } => {
             update_args(id, spec)?
         }
@@ -1698,6 +1710,62 @@ mod tests {
         let (result, sent) = replaced(Some("e2"), None, true, vec![Ok(None)]);
         assert_eq!(result, Err(RpcError::UnknownAlarm("e1".into())));
         assert_eq!(sent.len(), 1, "the copy is the only alarm left");
+    }
+
+    /// An alarm without a URL leaves the one LMS has: the local copy drops a long one.
+    #[test]
+    fn an_update_without_a_source_does_not_name_one() {
+        let spec = AlarmSpec {
+            days: vec![1],
+            ..Default::default()
+        };
+        let id = || "e1".to_string();
+        for action in [
+            LmsAction::AlarmUpdate {
+                id: id(),
+                spec: spec.clone(),
+            },
+            LmsAction::AlarmTurnOn {
+                id: id(),
+                spec: spec.clone(),
+            },
+        ] {
+            let args = action_args(&action).unwrap();
+            assert!(!args.iter().any(|a| a.starts_with("url:")), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_replacement_without_a_source_keeps_the_one_lms_has_whole() {
+        let long = format!("file:///{}", "a".repeat(5000));
+        for (read, sent_url) in [
+            (json!(long), format!("url:{long}")),
+            (json!("CURRENT_PLAYLIST"), "url:0".to_owned()),
+        ] {
+            let alarm = json!({"id": "e1", "time": 60, "dow": "1", "url": read});
+            let list = || Ok(Some(json!({"count": 1, "alarms_loop": [alarm.clone()]})));
+            // Without a copy, then with one LMS no longer has.
+            for (copy, replies) in [
+                (None, vec![list(), id("e2"), Ok(None)]),
+                (Some("e2"), vec![Ok(None), list(), id("e3"), Ok(None)]),
+            ] {
+                let action = LmsAction::AlarmReplace {
+                    id: "e1".into(),
+                    copy: copy.map(Into::into),
+                    spec: AlarmSpec {
+                        days: vec![1],
+                        ..Default::default()
+                    },
+                    default: Some(35),
+                    keep: false,
+                };
+                let (result, sent) = performed(&action, replies);
+                assert!(result.is_ok(), "{result:?}");
+                let add = &sent[sent.len() - 2];
+                assert_eq!(add[1], "add");
+                assert_eq!(add.as_array().unwrap().last().unwrap(), sent_url.as_str());
+            }
+        }
     }
 
     #[test]

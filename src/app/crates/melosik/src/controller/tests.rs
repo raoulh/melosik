@@ -1877,11 +1877,17 @@ async fn the_alarm_is_given_what_lms_took_with_the_switch_and_nothing_when_refus
         })
     };
     let add = LmsAction::AlarmAdd;
+    let current = AlarmSpec {
+        url: Some(melosik_core::CURRENT_PLAYLIST.into()),
+        ..on.clone()
+    };
     for (action, no_alarms, no_switch, told) in [
         (turn_on.clone(), false, false, Some(took("a", &on, true))),
         (turn_on.clone(), false, true, Some(took("a", &on, false))),
         (turn_on, true, false, None),
         (add(on.clone()), false, false, Some(took("new1", &on, true))),
+        // The copy keeps the current playlist as LMS lists it: no URL.
+        (add(current), false, false, Some(took("new1", &on, true))),
         (add(on.clone()), false, true, Some(took("new1", &on, false))),
         (add(on.clone()), true, false, None),
         (

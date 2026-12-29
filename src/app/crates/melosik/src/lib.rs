@@ -220,8 +220,12 @@ impl<D: Send + 'static, T: Send + 'static> Blocking<D, T> {
         &mut self,
         op: impl FnOnce(&mut D) -> io::Result<T> + Send + 'static,
     ) -> io::Result<T> {
+        let mut late_value = None;
         if let Some(late) = self.pending.take_if(|p| p.is_finished()) {
-            self.device = late.await.ok().map(|(device, _)| device);
+            self.device = late.await.ok().map(|(device, value)| {
+                late_value = Some(value);
+                device
+            });
         }
         if self.pending.is_some() {
             return Err(io::Error::new(
@@ -233,6 +237,8 @@ impl<D: Send + 'static, T: Send + 'static> Blocking<D, T> {
             return Err(io::Error::other("lost after a panic in its driver"));
         };
         let mut task = tokio::task::spawn_blocking(move || {
+            // It may be an open device, whose close waits on its driver.
+            drop(late_value);
             let value = op(&mut device);
             (device, value)
         });

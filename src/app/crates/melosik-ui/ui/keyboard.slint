@@ -280,6 +280,7 @@ export component KeyboardPage inherits Rectangle {
     property <length> pop-y;
     property <bool> popping;
     changed sliding => { root.popping = false; }
+    changed width => { root.popping = false; }
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {

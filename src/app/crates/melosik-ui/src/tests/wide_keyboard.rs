@@ -7,7 +7,7 @@ use super::date_time::width;
 use super::keyboard::{FORMS, Shown, apply_nothing, clear, hit, letter_key, middle, opened, text};
 use super::keyboard::{keyboard_in, type_in};
 use super::press::move_to;
-use super::slide::rest;
+use super::slide::{later, rest};
 use super::wide::{Screen, WIDE};
 use super::*;
 use crate::browse_screen::{KEYBOARD_RECENTS, recent_row};
@@ -242,9 +242,11 @@ fn resize(ui: &AppWindow, model: &RefCell<Model>, (width_px, height_px): (u32, u
 
 #[test]
 fn a_half_typed_text_goes_through_the_change_of_form() {
-    let (ui, model, _sink): Shown = opened((720, 720));
+    const LETTER: Key = Key::Char('i');
+    let mut before = (720, 720);
+    let (ui, model, _sink): Shown = opened(before);
     clear(&ui, &model);
-    let mut typed = "m".repeat(40);
+    let mut typed = "m".repeat(36);
     type_in(&ui, &model, &typed);
     assert_eq!(ui.get_keyboard_field().lines, 2);
     for (size, lines) in [
@@ -253,25 +255,45 @@ fn a_half_typed_text_goes_through_the_change_of_form() {
         ((720, 720), 2),
         ((800, 480), 1),
     ] {
+        let finger = key_at(&ui, &model, LETTER, before);
+        press(&ui, finger);
+        rest(&ui);
+        typed.push('i');
         resize(&ui, &model, size);
         assert_eq!(ui.get_wide(), size.0 > size.1);
+        let held = rest(&ui);
+        release(&ui, finger);
+        render::advance_clock(Duration::ZERO);
+        let lifted = later(&ui, Duration::from_millis(200));
+        // Up to the lift the key stays white, and its popup is gone.
+        let (x, y) = key_at(&ui, &model, LETTER, size);
+        let unit = unit(size);
+        let elsewhere = held.iter().zip(&lifted).enumerate().filter(|(at, (a, b))| {
+            let (px, py) = (at % size.0 as usize, at / size.0 as usize);
+            let near = (px as f32 - x).abs() < 75.0 * unit && (py as f32 - y).abs() < 60.0 * unit;
+            a != b && !near
+        });
+        assert_eq!(elsewhere.count(), 0, "{before:?} to {size:?}");
+        before = size;
         assert_eq!(text(&model), typed, "{size:?}");
         let field = ui.get_keyboard_field();
         assert_eq!(field.lines, lines, "{size:?}");
         assert_eq!(format!("{}{}", field.first, field.second), typed);
-        type_in_at(&ui, &model, "a", size);
+        let (x, y) = key_at(&ui, &model, Key::Char('a'), size);
+        tap(&ui, x, y);
         typed.push('a');
         assert_eq!(text(&model), typed, "{size:?}");
     }
 }
 
-/// `type_in` in a window that is not at scale 1.
-fn type_in_at(ui: &AppWindow, model: &RefCell<Model>, letters: &str, (w, h): (u32, u32)) {
-    for c in letters.chars() {
-        let (x, y) = letter_key(ui, model, Key::Char(c));
-        let unit = h.min(w) as f32 / 720.0;
-        tap(ui, x * unit, y * unit);
-    }
+fn unit((w, h): (u32, u32)) -> f32 {
+    h.min(w) as f32 / 720.0
+}
+
+/// `letter_key` in a window that is not at scale 1.
+fn key_at(ui: &AppWindow, model: &RefCell<Model>, key: Key, size: (u32, u32)) -> (f32, f32) {
+    let (x, y) = letter_key(ui, model, key);
+    (x * unit(size), y * unit(size))
 }
 
 #[test]

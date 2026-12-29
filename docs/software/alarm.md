@@ -335,7 +335,7 @@ rings as it is; a notch up then brings it to 10 %, and a notch down does nothing
 | Heard | The notch goes to |
 |---|---|
 | the built-in sound, or nothing yet | the alarm of the app, then the engine: no server is needed, and LMS hears nothing of it |
-| the stream of the server | LMS, as for the music ([lms.md](lms.md#knob-volume)), and the alarm keeps the value sent |
+| the stream of the server | LMS, as for the music ([lms.md](lms.md#knob-volume)), heard at once in the same cases, and the alarm keeps the value sent |
 | a snooze | the music: nothing rings |
 
 While the volume of the server is not known, a notch for its ring goes to the alarm, which knows

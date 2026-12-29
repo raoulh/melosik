@@ -676,7 +676,10 @@ CPU. Tool and coefficient format to be studied.
 ## Volume
 
 - The knob sends the volume to LMS (controller side). The server sends the gain back to the
-  built-in player, which applies it digitally.
+  built-in player, which applies it digitally. Where the player knows the curve of LMS, it plays
+  that gain at once, without waiting for the answer
+  ([lms.md](lms.md#a-notch-heard-before-lms-answers)). Both take the queue of the engine: the
+  replay gain, the limiter and the ramp apply to them alike.
 - On the board the player sets it on the bridge's `PCM` control (`audio.mixer`), in dB: the
   bridge maps it to the amp's digital volume, which keeps the resolution of the samples at
   low levels. Gain 0 sets the control's mute switch.

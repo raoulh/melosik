@@ -5,7 +5,7 @@ confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
 ## D-63 — The board stays off Wi-Fi 6 (2026-12-29): decided
-The Wi-Fi driver of the Pico Ultra W is loaded with `he_on=0`: the link is Wi-Fi 4, 65 to 72 Mbit/s
+The Wi-Fi driver of the Pico Ultra W is loaded with `he_on=0`: the link is Wi-Fi 4, 65 to 78 Mbit/s
 instead of 114. Reason: in Wi-Fi 6 the firmware of the chip sometimes sends a frame again with a
 field it does not announce; the access point then drops all that follows, until the board joins
 again. Seen in a capture on 2026-12-29. A FLAC stream needs about 1 Mbit/s: the slower rate is not

@@ -309,6 +309,7 @@ State as of 2026-12-29.
   Two verifications on one computer no longer disturb each other, and the long bench run is tried
   again on a loaded host (SQ-195, P-15 and P-16).
   A flicked list stops when its page is left, nothing scrolls behind what covers a page (SQ-191).
+  The board stays off Wi-Fi 6, whose frames silenced the network until a new join (SQ-168, D-63).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).

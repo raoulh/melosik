@@ -60,18 +60,22 @@ Not drawn, placed as follows:
 |---|---|
 | Volume banner | 480×72 at (W/2−240, 4), opaque, content as in SPEC-wide.md section 2 |
 | "No network", "Server unreachable" | the banners of SPEC.md, across the width, under the header |
-| Track unplayable, action toast | in the right zone of the page, 136 high, never over the transport. On a page without zones: 672 wide, 24 from the right edge and from the bottom edge |
+| Track unplayable, action toast | in the right zone of the page, 136 high, never over the transport |
 | Low battery banner | 80 high, (W−48) wide at x=24, against the bottom edge |
 | Battery icon | 64×32, its right edge 24 left of the header's right key |
+
+On a page without zones, the track banner and the toast are 672 wide, 24 from the right edge and
+12 from the bottom edge.
 
 What a banner does to the page under it:
 
 - **"No network", "Server unreachable"**: on a list page the scrolling area starts under the banner
   and scrolls, and its scroll bar starts lower with it. A row cut at the bottom edge is then
   normal. On a page of two columns, both start under the banner.
-- **Low battery**, y=514 to the bottom edge: it moves nothing, but what it covers stays within
-  reach. While it shows, a list page has 82 units more at the end of its scroll, and a page with
-  fixed keys at the bottom raises them above it, like the Stop block of a pending snooze.
+- **Low battery**, y=514 to the bottom edge, its touch area from y=506: it moves nothing, but what
+  it covers stays within reach. While it shows, a list page has 88 units more at the end of its
+  scroll, and a page with fixed keys at the bottom raises them above that touch area, like the Stop
+  block of a pending snooze.
 
 ## 3. Pages
 

@@ -286,7 +286,8 @@ leaves open:
   edge and moves nothing;
 - without a server, the two rows take the place of the cards and the next alarm goes under the date;
 - while an alarm is snoozed by day, the Stop key is the bottom block of the ringing alarm;
-- the banner of a track error and the toast stand at the right, under the cards.
+- the banner of a track error and the toast stand at the right, under the cards, or over
+  their bottom edge when a banner has moved them down.
 
 **The Clock at night**. The time, the bell and the next alarm, not the date. The battery line of the
 SPEC is not drawn yet. The menu key is only drawn: as in the square, the first touch wakes the

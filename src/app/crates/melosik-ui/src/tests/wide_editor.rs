@@ -407,6 +407,38 @@ fn an_alarm_that_rings_under_a_held_arrow_takes_all_the_next_touches() {
 }
 
 #[test]
+fn an_arrow_held_while_the_window_changes_shape_stops_with_the_finger() {
+    let (wide, square) = ((1280, 800), (1024, 768));
+    let screen = Screen::named("alarm-edit", wide);
+    let turn = |(width_px, height_px)| {
+        let info = ScreenInfo {
+            width_px,
+            height_px,
+            diagonal_mm: None,
+        };
+        let layout = set_screen(&screen.ui, info, None).0;
+        let by = Duration::from_millis(50);
+        render::render_after(&screen.ui, width_px, height_px, by).unwrap();
+        layout
+    };
+    let start = minutes(&screen);
+    let key = at(&screen, HOUR_UP);
+    press(&screen.ui, key);
+    held_for(700);
+    assert!(minutes(&screen) > start, "not held");
+    assert_eq!(turn(square), Layout::CenteredSquare);
+    held_for(700);
+    assert_eq!(turn(wide), Layout::Wide);
+    held_for(700);
+    let before = state(&screen);
+    release(&screen.ui, key);
+    held_for(3000);
+    assert_eq!(state(&screen), before);
+    screen.tap(HOUR_UP);
+    assert_eq!(minutes(&screen), (before.1 + 60) % 1440);
+}
+
+#[test]
 fn the_wide_editor_gives_the_list_back_at_the_same_row() {
     for size in WIDE {
         let screen = Screen::named("alarms-six", size);

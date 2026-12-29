@@ -260,8 +260,11 @@ pub fn show(ui: &AppWindow, scene: SheetScene, model: &Model) {
         _ => answer(Ok(LmsReply::ItemMenu(menu(scene)))),
     }
     match scene.state {
-        // Over the rows, which a wide sheet has in its right half.
-        State::ManyEnd => super::scroll_to_end_at(ui, 0.625, 0.8),
+        // Over the rows: at the right of a wide sheet, else in a square that may be centered.
+        State::ManyEnd => {
+            let across = if ui.get_wide() { 0.75 } else { 0.5 };
+            super::scroll_to_end_at(ui, across, 0.8);
+        }
         State::Added => {
             ui.invoke_sheet_key(2);
             answer(Ok(LmsReply::Done));

@@ -116,16 +116,16 @@ is snoozed by day, the time, the date and the Stop key take the whole width. Whe
 of reach, the Clock shows its square composition centered on the width. At night it is the square's
 too, Stop key of a snooze included.
 
-**Now playing**. The cover at the left, asked at the size at which it is drawn: 592, 493, 395
-and 658 px on heights of 720, 600, 480 and 800. The column at its right holds the texts, the times
-with the waveform or the plain bar between them, and the keys. Only the column and the waveform grow
-with W. A drag that starts on the bar seeks to where the finger lifts, both ends included, and gives
-up when it lifts above or below the bar, or when the track changes meanwhile; one that starts anywhere else
-slides the page. So does one from the bar of a radio, which has no length to seek in. In the square
-a drag slides the page from the bar too, and only a tap seeks, in the track it was pressed on. The
-banner of a track error and the toast, which leave by themselves or at a touch, cover the keys of
-the column alone. "No network" and the low battery, which last, take the whole width as on every
-wide page.
+**Now playing**. The cover at the left, asked at the size at which it is drawn: 592, 493, 395 and
+658 px on heights of 720, 600, 480 and 800. The column at its right holds the texts, the times with
+the waveform or the plain bar between them, and the keys. Only the column and the waveform grow with
+W. A drag that starts on the bar seeks to where the finger lifts, both ends included, and gives up
+when it lifts above or below the bar, or when the track changes meanwhile; one that starts anywhere
+else slides the page. So does one from the bar of a radio, which has no length to seek in. In the
+square a drag slides the page from the bar too, and only a tap seeks, in the track it was pressed
+on. The banner of a track error and the toast, which leave by themselves or at a touch, cover the
+keys of the column alone. "No network" and the low battery, which last, take the whole width as on
+every wide page.
 
 **The grid of Browse**. Five columns, and the gap between two is computed: the covers keep their side
 and share what they leave of the width, down to four columns on a window narrower than 1184 units.

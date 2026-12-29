@@ -1,4 +1,5 @@
-//! The room the words of a wide sheet have, on the narrowest of the wide screens.
+//! The room the words of a wide sheet have, on the narrowest of the wide screens, and what a slide
+//! beside its rows does.
 
 use super::*;
 use crate::tests::wide_menu::lines;
@@ -70,4 +71,29 @@ fn no_text_of_a_wide_sheet_is_wider_than_its_box() {
         }
     }
     assert!(seen > 20, "{seen}");
+}
+
+/// The left half of a wide sheet has nothing to scroll, and the list of the page is behind it.
+#[test]
+fn a_slide_beside_the_rows_of_a_wide_sheet_leaves_the_list_behind_where_it_is() {
+    for size in WIDE {
+        let screen = Screen::named("album-menu-many", size);
+        let slide = |x: f32| {
+            let path = [650.0, 300.0, 300.0].map(|y| (x * screen.unit(), y * screen.unit()));
+            // Held at its end, or the list would run on.
+            finger(&screen.ui, 100, &path);
+            screen.rest()
+        };
+        let shown = screen.rest();
+        // Over a key, between two, and at the edge of the rows.
+        for x in [128.0, 244.0, 500.0, 716.0] {
+            assert!(slide(x) == shown, "{size:?} {x}");
+        }
+        let rows = slide(900.0);
+        assert!(rows != shown, "{size:?}: the rows");
+
+        screen.ui.set_sheet_open(false);
+        let page = screen.rest();
+        assert!(slide(500.0) != page, "{size:?}: the page");
+    }
 }

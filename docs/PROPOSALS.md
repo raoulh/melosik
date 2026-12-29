@@ -3,7 +3,7 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
-## P-16 — The long bench run is never tried again on a loaded host    state: proposed
+## P-16 — The long bench run is never tried again on a loaded host    state: approved 2026-12-29
 - Repository: melosik (`bin/lib/tests.sh`, `bin/lib/bin_contract.sh`)
 - Revealed by: run 52459240327 of `main` (merge of #149), orchestrator, 2026-12-29
 - Gap: `sq_load_verdicts` reads the failed tests on lines `test <name> ... FAILED`. The long run
@@ -16,7 +16,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Impact: no task blocked. Until then a loaded GitHub runner turns `main` red, and the job
   `lms-bench` has to be run again by hand: 27 minutes without a merge.
 
-## P-15 — Verifications disturbed by other runs and by their own leftovers    state: proposed
+## P-15 — Verifications disturbed by other runs and by their own leftovers    state: approved 2026-12-29
 - Repository: melosik (`bin/test`, `bin/lib/mut_json.py`, `bin/lib/bin_contract.sh`,
   `bin/lib/lms_bench.sh`), claude-config (hook `subagent_sandbox`)
 - Revealed by: SQ-150, SQ-184 and SQ-187, orchestrator, 2026-12-28 and 2026-12-29

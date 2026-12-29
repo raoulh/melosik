@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # usage: bin_contract.sh <worktree>
 # Checks the exit codes of bin/build, bin/test and the verify runners on a tiny crate in
-# scratch/tmp/. The folder is kept between runs so that its target dir stays incremental.
+# scratch/tmp/, made again at each run. Only its target dir, in scratch/cache/, is kept.
 # shellcheck source=common.sh
 . "$(dirname "$(readlink -f "$0")")/common.sh"
 # shellcheck source=rust.sh
@@ -13,10 +13,16 @@
 SQ_BASE=main
 WT=$(sq_worktree "${1:-}") || exit 2
 FX=$SCRATCH/tmp/bin-contract-$(basename "$WT")
+MUT=$SCRATCH/tmp/bin-contract-mut-$(basename "$WT")
+
+# What a run stopped halfway leaves: a shallow clone, which makes the next build fail.
+mkdir -p "$FX/.git" "$MUT/src/app"
+touch "$FX/.git/shallow" "$FX/leftover" "$MUT/leftover"
+rm -rf "$FX" "$MUT" "$SCRATCH/cache/image/$(basename "$FX")"
 
 mkdir -p "$FX/src/container" "$FX/src/app/src"
 cp "$WT/src/container/Dockerfile" "$FX/src/container/Dockerfile"
-rm -rf "$FX/src/app/notices" && cp -r "$WT/src/app/notices" "$FX/src/app/notices"
+cp -r "$WT/src/app/notices" "$FX/src/app/notices"
 cp "$WT/src/app/deny.toml" "$FX/src/app/deny.toml"
 cat >"$FX/src/app/Cargo.toml" <<'EOF'
 [package]
@@ -86,6 +92,13 @@ refused() {  # refused <message> <label> <cmd…>
         failed=1
     fi
 }
+
+if [ -e "$FX/.git" ] || [ -e "$FX/leftover" ] || [ -e "$MUT" ]; then
+    echo "FAIL fixture: the leftovers of a stopped run are still there"
+    failed=1
+else
+    echo "ok   fixture: starts from a new folder"
+fi
 
 refused 'usage: build <worktree> …' "build: no worktree argument" "$SQ_BIN/build"
 refused "worktree not found: $FX/absent" "build: no such worktree" "$SQ_BIN/build" "$FX/absent"
@@ -235,7 +248,7 @@ done
 refused() {
     printf '%s\n' "$3" >"$FX/docs/archive/tasks/FX.mut.json"
     expect 1 "$2" "verify: mut.json runner, $1" \
-        python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$SCRATCH/tmp/bin-contract-mut-$(basename "$WT")"
+        python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$MUT"
 }
 refused 'empty list' '^summary: mut.json: error, no mutant in FX.mut.json' '{"mutants": []}'
 refused 'no list' '^summary: mut.json: error, FX.mut.json is not a mutant list' '{}'
@@ -251,7 +264,7 @@ cat >"$FX/docs/tasks/FX.mut.json" <<'EOF'
 ]}
 EOF
 expect 1 '2/4 killed \(1 by timeout\), 1 survived, 1 in error' "verify: mut.json runner" \
-    env SQ_MUT_TIMEOUT=5 python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$SCRATCH/tmp/bin-contract-mut-$(basename "$WT")"
+    env SQ_MUT_TIMEOUT=5 python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$MUT"
 
 # The tree does not change between the two runs: the second one has to leave the build of the
 # mutant that ended the first.
@@ -262,7 +275,7 @@ cat >"$FX/docs/tasks/FX.mut.json" <<'EOF'
 EOF
 for n in first second; do
     expect 0 '1/1 killed' "verify: mut.json runner, $n run on the same sources" \
-        python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$SCRATCH/tmp/bin-contract-mut-$(basename "$WT")"
+        python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$MUT"
 done
 
 # cargo-mutants on the diff: a fresh repo whose branch adds a tested and an untested function

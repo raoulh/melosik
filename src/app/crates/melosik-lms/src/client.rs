@@ -152,8 +152,15 @@ impl<T: Transport> Client<T> {
         if crate::json::field_str(&folder, "_p2").is_none_or(|path| path.is_empty()) {
             return Ok(QueueSaved::NoFolder);
         }
-        if !replace && self.has_playlist(&playlist_file_name(name)).await? {
-            return Ok(QueueSaved::Exists);
+        if !replace {
+            // A scan hides the playlists it has not read back yet: the one of this name would
+            // not be found, and would be replaced without a question.
+            if self.scanning().await? {
+                return Ok(QueueSaved::Scanning);
+            }
+            if self.has_playlist(&playlist_file_name(name)).await? {
+                return Ok(QueueSaved::Exists);
+            }
         }
         let save = LmsAction::QueueSave {
             name: name.into(),
@@ -163,15 +170,18 @@ impl<T: Transport> Client<T> {
         if saved.get("writeError").and_then(crate::json::as_bool) != Some(true) {
             return Ok(QueueSaved::Saved);
         }
-        let status = self
-            .server_request(strings(&["serverstatus", "0", "0"]))
-            .await?;
-        let scanning = status.get("rescan").and_then(crate::json::as_bool) == Some(true);
-        Ok(if scanning {
+        Ok(if self.scanning().await? {
             QueueSaved::Scanning
         } else {
             QueueSaved::NotWritten
         })
+    }
+
+    async fn scanning(&self) -> Result<bool, RpcError> {
+        let status = self
+            .server_request(strings(&["serverstatus", "0", "0"]))
+            .await?;
+        Ok(status.get("rescan").and_then(crate::json::as_bool) == Some(true))
     }
 
     /// Whether a playlist of the server is the file `<file_name>.m3u` or has this title, case
@@ -1227,6 +1237,11 @@ mod tests {
         json!({"_p2": "/music/lists"})
     }
 
+    /// The status of a server that is not scanning.
+    fn idle() -> Value {
+        json!({})
+    }
+
     fn save_params() -> Value {
         json!([MAC.to_string(), ["playlist", "save", "AC/DC", "silent:1"]])
     }
@@ -1235,12 +1250,13 @@ mod tests {
     fn a_queue_is_saved_under_a_new_name() {
         let other = json!({"id": 1, "playlist": "AC", "url": "file:///music/lists/AC%20D.m3u"});
         let list = json!({"count": 1, "playlists_loop": [other]});
-        let (saved, sent) = saving(vec![folder(), list, json!({})], false);
+        let (saved, sent) = saving(vec![folder(), idle(), list, json!({})], false);
         assert_eq!(saved, Ok(QueueSaved::Saved));
         assert_eq!(
             sent,
             [
                 json!(["", ["pref", "playlistdir", "?"]]),
+                json!(["", ["serverstatus", "0", "0"]]),
                 json!(["", ["playlists", "0", "100", "tags:u"]]),
                 save_params(),
             ]
@@ -1253,10 +1269,10 @@ mod tests {
             |file: &str| json!({"id": 1, "playlist": "Hells", "url": format!("file:///l/{file}")});
         let first = json!({"count": 2, "playlists_loop": [row("a.m3u")]});
         let second = json!({"count": 2, "playlists_loop": [row("AC%20DC.m3u")]});
-        let (saved, sent) = saving(vec![folder(), first, second], false);
+        let (saved, sent) = saving(vec![folder(), idle(), first, second], false);
         assert_eq!(saved, Ok(QueueSaved::Exists));
-        assert_eq!(sent[2], json!(["", ["playlists", "1", "100", "tags:u"]]));
-        assert_eq!(sent.len(), 3);
+        assert_eq!(sent[3], json!(["", ["playlists", "1", "100", "tags:u"]]));
+        assert_eq!(sent.len(), 4);
 
         let (saved, sent) = saving(vec![folder(), json!({})], true);
         assert_eq!(saved, Ok(QueueSaved::Saved));
@@ -1275,10 +1291,10 @@ mod tests {
         let answers = cases.map(|(name, title, file)| {
             let row = json!({"id": 1, "playlist": title, "url": format!("file:///l/{file}")});
             let list = json!({"count": 1, "playlists_loop": [row]});
-            let (saved, sent) = saving_as(name, vec![folder(), list, json!({})], false);
+            let (saved, sent) = saving_as(name, vec![folder(), idle(), list, json!({})], false);
             (saved, sent.len())
         });
-        assert_eq!(answers, [const { (Ok(QueueSaved::Exists), 2) }; 4]);
+        assert_eq!(answers, [const { (Ok(QueueSaved::Exists), 3) }; 4]);
     }
 
     #[test]
@@ -1288,16 +1304,17 @@ mod tests {
         let first = json!({"count": 2, "playlists_loop": [row]});
         let grown = json!({"count": 3, "playlists_loop": [row, row]});
         let mut endless = vec![page; PLAYLIST_PAGES + 2];
+        endless.insert(0, idle());
         endless.insert(0, folder());
         for (replies, asked) in [
-            (vec![folder(), json!([])], 2),
-            (vec![folder(), json!({"count": 5})], 2),
-            (vec![folder(), json!({"count": "many"})], 2),
-            (vec![folder(), json!({"playlists_loop": [row]})], 2),
+            (vec![folder(), idle(), json!([])], 3),
+            (vec![folder(), idle(), json!({"count": 5})], 3),
+            (vec![folder(), idle(), json!({"count": "many"})], 3),
+            (vec![folder(), idle(), json!({"playlists_loop": [row]})], 3),
             // LMS answers so past the end: the list got shorter while it was read.
-            (vec![folder(), first.clone(), json!({})], 3),
-            (vec![folder(), first, grown], 3),
-            (endless, PLAYLIST_PAGES + 1),
+            (vec![folder(), idle(), first.clone(), json!({})], 4),
+            (vec![folder(), idle(), first, grown], 4),
+            (endless, PLAYLIST_PAGES + 2),
         ] {
             let (saved, sent) = saving(replies, false);
             assert!(matches!(saved, Err(RpcError::Malformed(_))), "{saved:?}");
@@ -1309,21 +1326,34 @@ mod tests {
     #[test]
     fn a_playlist_without_its_url_saves_nothing() {
         let list = json!({"count": 1, "playlists_loop": [{"id": 1, "playlist": "a"}]});
-        let (saved, sent) = saving(vec![folder(), list, json!({})], false);
+        let (saved, sent) = saving(vec![folder(), idle(), list, json!({})], false);
         assert!(matches!(saved, Err(RpcError::Malformed(_))), "{saved:?}");
-        assert_eq!(sent.len(), 2);
+        assert_eq!(sent.len(), 3);
     }
 
     #[test]
     fn a_first_playlist_is_saved_on_a_server_that_has_none() {
-        let (saved, sent) = saving(vec![folder(), json!({}), json!({})], false);
+        let (saved, sent) = saving(vec![folder(), idle(), json!({}), json!({})], false);
         assert_eq!(saved, Ok(QueueSaved::Saved));
-        assert_eq!(sent[2], save_params());
+        assert_eq!(sent[3], save_params());
 
         let scan = json!({"rescan": 1});
         let failed = json!({"writeError": 1});
-        let (saved, _) = saving(vec![folder(), scan.clone(), failed, scan], false);
+        let (saved, _) = saving(vec![folder(), idle(), json!({}), failed, scan], false);
         assert_eq!(saved, Ok(QueueSaved::Scanning));
+    }
+
+    #[test]
+    fn a_scan_is_told_before_anything_is_written() {
+        let (saved, sent) = saving(vec![folder(), json!({"rescan": 1}), json!({})], false);
+        assert_eq!(saved, Ok(QueueSaved::Scanning));
+        assert_eq!(sent[1], json!(["", ["serverstatus", "0", "0"]]));
+        assert_eq!(sent.len(), 2);
+
+        // A replacement the user confirmed is tried all the same.
+        let (saved, sent) = saving(vec![folder(), json!({})], true);
+        assert_eq!(saved, Ok(QueueSaved::Saved));
+        assert_eq!(sent[1..], [save_params()]);
     }
 
     #[test]

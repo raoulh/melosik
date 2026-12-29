@@ -92,6 +92,15 @@ A real LMS and reference players in containers, for the `#[ignore]` integration 
 step as its "LMS bench" row. In CI, the job `lms-bench` runs `lms_bench` and `lms_long`, in
 parallel with `bin/verify --no-bench` in the job `verify`.
 
+One bench runs at a time on a host: `lms_bench`, `lms_long` and the bench of `bin/verify` share a
+lock, and the second one says that it waits. While a `bin/verify` runs, `bin/test` stays off the
+cores of its bench ([bin/README.md](../../bin/README.md#beside-a-verification)). To work on one
+test, run it alone; the result is a part of the suite, which `bin/verify` does not take:
+
+```
+bin/test <worktree> lms_bench --only <part of the test name>
+```
+
 `bin/verify --report` leaves the bench out when every path the branch changes is in the list of
 `bin/lib/bench_rule.sh`: files that cannot change what the bench measures. Any other path runs it.
 `main` runs it after every merge.

@@ -237,8 +237,9 @@ def check_jack(report, every):
         report.add(overlap(shape, key) > OVERLAP, f"jack turned by 15 degrees {name}: stopped by its key")
     for name, move, stop in (("pull", 0.5, drawer), ("push", -0.5, key)):
         report.add(overlap(Pos(0, move, 0) * rigid, stop) > OVERLAP, f"jack under a {name}: stopped at once")
-    out = d.JACK["ring"] - JACK_SEAT["lip"]
-    report.add(out > 0, f"ring of the jack: {out:.2f} mm out of the lip, the plug goes home")
+    loss = JACK_SEAT["lip"] + JACK_SEAT["axial"] + JACK_KEY["play"] - d.JACK["ring"]
+    report.add(loss <= JACK_SEAT["loss"], f"ring of the jack, pushed onto its key: {loss:.2f} mm below the rear "
+               f"face, lost by the plug (at most {JACK_SEAT['loss']:g})")
 
 
 def check_assembly(report, parts, bought):

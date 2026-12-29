@@ -287,9 +287,9 @@ def rear_cap():
     around = rounded_y(n["x0"] - t, n["x1"] + t, PLATE + GAP, CAP_FLOOR + 1, n["z0"] - t, n["z1"] + t, n["r"] + t)
     s = s + around - room
     # The plate over the cells stands out of the drawer at the foot of the left wall.
-    edge = d.UPS["y1"] + GAP
-    s -= in_block(box(d.UPS["x0"] - FAR, n["x0"] + GAP, d.D, edge, CELL_PLATE["low"] - GAP,
-                      CELL_PLATE["high"] + d.UPS_PLATE["t"] + GAP)) & around
+    free = CELL_PLATE["cap"]
+    s -= in_block(box(d.UPS["x0"] - FAR, n["x0"] + GAP, d.D, d.UPS["y1"] + free, CELL_PLATE["low"] - free,
+                      CELL_PLATE["high"] + d.UPS_PLATE["t"] + free)) & around
     p = CAP_PEG
     for seat, places in ((d.CHAMBER["y1"], CAP_PEGS["body"]), (SOCKET, CAP_PEGS["drawer"])):
         for x, z in places:

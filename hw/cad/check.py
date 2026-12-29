@@ -223,6 +223,7 @@ def check_rear_seats(report, parts, bought):
             ("bosses of the chamber back / body", back & between(-FAR, seat - SKIN), body, GAP),
             ("drawer without its plate / body", drawer & between(-FAR, DRAWER_Y - SKIN), body, GAP),
             ("rear cap without its pegs / drawer", cap - sockets, drawer, GAP),
+            ("notch of the rear cap / plate of the cells", cap, bought["cell-plate"], CELL_PLATE["cap"]),
             # The play of the seats themselves, smaller than GAP.
             ("chamber back / edge of its seat", back & between(seat + SKIN, FAR), body & between(seat + SKIN, FAR),
              BACK_GAP),

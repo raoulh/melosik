@@ -410,7 +410,7 @@ redrawn and to be printed again. The drawer of 2026-12-27 holds neither the cell
 over them, and the jack came out of its clamp when the charger was unplugged. The key of the jack is new; the spacer of
 the amp is kept. The [ring](#choices-of-the-print) tore in front of the screw heads. For the cap, no position of the
 bed gave a good one with its former edge, a full 14 mm rounding; it also takes a notch now, at the foot of the left wall
-of its niche, 1.00 mm around the rear edge of the plate of the cells. Its opening for the plug of the charger does not
+of its niche, 1.50 mm around the rear edge of the plate of the cells. Its opening for the plug of the charger does not
 change.
 
 | Former rear cap, printed | Edge | Joint with the body (seen on the parts, 2026-12-27) |
@@ -806,7 +806,7 @@ Parameters are in `hw/cad/params.py`.
 | UPS module, pushed into the slit of the plate | lies flat on its rails, its two front holes over those of the floor; 3.9 mm between its rear edge and the cap |
 | Plate of the cells, module screwed, its cells in, nothing plugged on it | its rear edge enters its slit by hand; it bears on the three cells; the drawer turned over above a cushion, no cell moves |
 | Plate of the cells, amp in place | seen from the front with a lamp, 3.5 mm at least between the heads of its screws and the tray of the amp |
-| Rear cap on the drawer | its notch stays clear of the rear edge of the plate of the cells: 1.00 mm, no margin for the print |
+| Rear cap on the drawer | its notch stays clear of the rear edge of the plate of the cells: 1.50 mm |
 | Wires on the 2×4 connector of the UPS module | they leave to the front, under the plate of the cells |
 | Switch, rear cap off | a finger reaches it, 10 mm between its axis and the wall of the body |
 | Drawer stopped 56 mm before the end | the ribbon reaches its connector without pulling, fingers close the latch |
@@ -839,8 +839,8 @@ Parameters are in `hw/cad/params.py`.
 
 ## To be measured on receipt
 
-**Ten gaps are at the minimum, with no margin for the print**: the amp beside the RP2040-Zero, the key of the jack
-beside the UPS module, the rear edge of the plate of the cells in the notch of the rear cap, the rails of the drawer beside the
+**Nine gaps are at the minimum, with no margin for the print**: the amp beside the RP2040-Zero, the key of the jack
+beside the UPS module, the rails of the drawer beside the
 parts under the UPS module (1.00 mm each), the
 rear joints of the bridge board under the rear right screw of the Luckfox (1.0 mm, 0.8 mm while the amp slides),
 the body beside the fuse holder (1.02 mm), the underside of the Luckfox above its tray and the feet at the
@@ -918,7 +918,7 @@ jack on 2026-12-29, the switch on 2026-12-27, unless marked:
 | | Jack | Switch |
 |---|---|---|
 | Hole in the plate | Ø8.4, for its metal ring, whose diameter is **to be measured** (8 mm assumed) | Ø11.7 |
-| Behind the flange or the plate | thread 7.86 mm long, 6.6 mm at its flat, its diameter **to be measured**; before it, a smooth part 2 mm long, Ø6.93; **no nut comes with it** | nut 14 mm across flats, taken at 16.2 mm across corners |
+| Behind the flange or the plate | thread 7.86 mm long, 6.6 mm at its flat, its diameter **to be measured**; behind the thread, a smooth part 2 mm long, Ø6.93; **no nut comes with it** | nut 14 mm across flats, taken at 16.2 mm across corners |
 | Flange | Ø10.25, 3.20 mm thick | Ø13.7, 16.2 mm reserved |
 | In front | the metal ring, 1.11 mm proud of the flange (4.31 mm with it) | 5 mm, assumed, 5.9 mm more to the cap |
 | Length behind the plate | 30 mm, assumed, over 80 mm free | 30 mm, assumed, over 80 mm free |
@@ -931,11 +931,16 @@ Plug of the charger, same day: grip Ø9.18; metal barrel 10.25 mm long; length o
   turn. Nothing grips the thread and nothing is tightened.
 - **The key cannot leave**: the UPS module and the plate of its cells stand 1 mm from its end. To change the jack, take the
   module out, then push the key out with a small screwdriver in its nick.
-- **The metal ring stands 0.11 mm out of the lip**, so the plug bears on metal and goes home.
+- **The plug loses 0.3 mm at most of its 10.25.** At rest the metal ring stands 0.11 mm out of the lip. A push takes
+  the 0.2 mm of play of the jack and the 0.2 of its key: the ring then ends 0.09 to 0.29 mm below the rear face, and
+  the grip of the plug bears on the plastic. The [test piece](#test-pieces) shows whether the contact stays good.
 - **Strength**, for a pull of 40 N (assumed, about 4 kg): 8.6 MPa of bending in the lip, whose layers are parallel to the rear
   face, 2.7 MPa of pressure under the flange. Matt PLA breaks at 53 MPa in bending along its layers, 32 across them (its
   [data sheet](https://www.additive-x.com/shop/mpattachments/file/viewonline/id/513/product_id/2261), read
-  2026-12-29). Computed by hand; the [test piece](#test-pieces) proves it, the charger plugged and unplugged on it.
+  2026-12-29). For a push of the same 40 N, half on each lip of the groove of the key: about 10 MPa **across the
+  layers** at the foot of its lower wall, 2.4 mm thick over 14 mm, the outward thrust of the 45° slopes counted
+  without friction; 2 MPa in the lips, along the layers. Computed by hand; the [test piece](#test-pieces) proves it,
+  the charger plugged and unplugged on it.
 - **Not kept**: `a-jack-clamp`, the split clamp of 2026-12-27, which gripped the ribs and let go when the plug was pulled; a nut on the
   thread, whose pitch is not known.
 - The cables end in a connector taken as an XH housing, 5.75 × 7.4 mm (JST XH datasheet, **to be checked on the

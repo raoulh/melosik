@@ -168,9 +168,10 @@ UPS_ABOVE = ((10.0, 52.0, 3.0, 9.0, d.UPS["plug"]), (0.0, 60.0, 10.0, 22.0, d.UP
 # module, 2.8 mm over the thread. A steel M3 may be 2.98 mm: it may not go through the holes of the board.
 UPS_SCREW = dict(seat=2.0)
 # The plate rests on the standoffs or on the holder of the cells, whichever is higher: the second would be
-# by 0.4 mm. Its slit takes both. play: on each side.
+# by 0.4 mm. Its slit takes both. play: on each side. cap: around its rear edge, in the notch of the rear
+# cap; wider than GAP, for the plate, the drawer and the cap each bring their own error there.
 CELL_PLATE = dict(low=d.UPS["z0"] + d.UPS["pcb"] + d.UPS_PLATE["post"], high=d.derived()["cell_plate"],
-                  play=0.2)
+                  play=0.2, cap=1.5)
 CELL_SLOT = (CELL_PLATE["low"] - CELL_PLATE["play"], CELL_PLATE["high"] + d.UPS_PLATE["t"] + CELL_PLATE["play"])
 # Fuse of the amp, in the bay on the right of the UPS module, along Y: x of its axis, y0 its front
 # end, tie_y its cable tie, on the rear tube: the front half pulls out through the open front of the bay.
@@ -234,9 +235,10 @@ LF_LOW = dict(y=27.0, top=8.5)
 LF_FPC = dict(x=41.2, y=13.0, w=3.5, top=d.LF["fpc"])
 DRAWER_WALL_Z0 = 14.0
 # The flange of the jack sits in a pocket of the plate, behind a lip that takes the pull of the plug on its
-# hole. The lip is thinner than the metal ring stands out, or the plug would not go home. pocket: play round
-# the flange; axial: along it.
-JACK_SEAT = dict(lip=1.0, hole=8.4, pocket=0.4, axial=0.2)
+# hole. pocket: play round the flange; axial: along it. A push takes the plays of the jack and of its key: the
+# metal ring then ends below the rear face and the grip of the plug bears on the plastic. loss: what the plug
+# may lose of its 10.25 mm by it, assumed, not yet checked on the parts.
+JACK_SEAT = dict(lip=1.0, hole=8.4, pocket=0.4, axial=0.2, loss=0.5)
 # Key across the back of the flange, in a groove open to the UPS module: it takes the push, and one of its
 # prongs lies along the flat of the thread. x0, x1: its ends; t: along Y; wide, narrow: half heights behind
 # and in front, a 45 degree slope between them; bore: half slot on the round side; flat: play on the flat;

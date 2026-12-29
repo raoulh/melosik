@@ -239,13 +239,13 @@ DRAWER_WALL_Z0 = 14.0
 # metal ring then ends below the rear face and the grip of the plug bears on the plastic. loss: what the plug
 # may lose of its 10.25 mm by it, assumed, not yet checked on the parts.
 JACK_SEAT = dict(lip=1.0, hole=8.4, pocket=0.4, axial=0.2, loss=0.5)
-# Key across the back of the flange, in a groove open to the UPS module: it takes the push, and one of its
-# prongs lies along the flat of the thread. x0, x1: its ends; t: along Y; wide, narrow: half heights behind
-# and in front, a 45 degree slope between them; bore: half slot on the round side; flat: play on the flat;
-# nick: for the tip of a driver, to pull it out. lip, z0: thickness of the lips of the housing at their
-# edge and its underside.
-JACK_KEY = dict(x0=186.0, x1=200.0, t=3.4, wide=8.0, narrow=6.0, bore=4.15, flat=0.15, play=0.2, nick=1.2,
-                lip=0.8, z0=13.4)
+# Key across the back of the flange, in a groove open to the UPS module: it takes the push, and its two
+# prongs lie along the flats of the thread. x0, x1: its ends; t: along Y; wide, narrow: half heights behind
+# and in front, a 45 degree slope between them; flat: play on each flat, and round the thread at the end of
+# the slot; nick: for the tip of a driver, to pull it out. lip, z0: thickness of the lips of the housing at
+# their edge and its underside.
+JACK_KEY = dict(x0=186.0, x1=200.0, t=3.4, wide=8.0, narrow=6.0, flat=0.15, play=0.2, nick=1.2, lip=0.8,
+                z0=13.4)
 # Opening of the right wall for the cable of the switch: its connector, to be measured, goes through.
 SWITCH_CABLE = dict(y0=70.0, y1=86.0, z0=16.0, z1=30.0)
 # Side walls of the drawer. The left one stays under the hole of the speaker wires, the right one

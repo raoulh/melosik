@@ -218,23 +218,34 @@ def check_cell_plate(report, every):
             ((0, 0, 0.5), (0, -40, 0)))
 
 
+def turned_jack(shape, angle):
+    """Turned about the axis of the jack."""
+    x, z = d.JACK["x"], d.JACK["z"] + d.BLOCK[1]
+    return Pos(x, 0, z) * Rot(0, angle, 0) * Pos(-x, 0, -z) * shape
+
+
 def check_jack(report, every):
     """The key goes out by the place of the UPS module, then the jack by the groove of the key."""
     key, drawer = every["jack-key"], every["drawer"]
     others = {n: every[n] for n in ("drawer", "amp", "amp-fuse")}
-    way_out(report, "bench, key of the jack, UPS module out", {"key": key}, {**others, "jack": every["jack"]},
-            ((-20, 0, 0), (0, -140, 0)))
+    path = ((-20, 0, 0), (0, -140, 0))
+    way_out(report, "bench, key of the jack, UPS module out", {"key": key}, {**others, "jack": every["jack"]}, path)
     # Its wires bend: only what is rigid is walked.
     y = jack_flange() - d.JACK["thread"] - d.JACK["smooth"][1]
     rigid = every["jack"] & in_block(box(-FAR, FAR, y, FAR, -FAR, FAR))
     way_out(report, "bench, jack, its key out", {"jack": rigid}, others, ((0, -12, 0), (-25, 0, 0)))
     held = {n: every[n] for n in ("ups", "cell-plate") if overlap(Pos(-2, 0, 0) * key, every[n]) > OVERLAP}
     report.add(len(held) == 2, f"key of the jack, UPS module in: stopped by {' and '.join(held) or 'nothing'}")
-    turned = {n: Pos(0, d.D, 0) * Pos(d.JACK["x"], 0, d.JACK["z"] + d.BLOCK[1]) * Rot(0, a, 0)
-              * Pos(-d.JACK["x"], 0, -d.JACK["z"] - d.BLOCK[1]) * Pos(0, -d.D, 0) * rigid
-              for n, a in (("one way", 15), ("the other way", -15))}
-    for name, shape in turned.items():
-        report.add(overlap(shape, key) > OVERLAP, f"jack turned by 15 degrees {name}: stopped by its key")
+    # Its flats look alike: the key must take it either way up, even if the drawing of the jack is wrong.
+    room = min(JACK_KEY["flat"], JACK_SEAT["axial"])
+    for name, angle in (("one way up", 0), ("turned over", 180)):
+        shape = turned_jack(rigid, angle)
+        least = min((Pos(*at) * key).distance_to(shape) for at in (np.zeros(3), *along(path[:1])))
+        report.add(least > room - 0.01, f"fork of the key slid along the jack, {name}: {least:.2f} mm from it at "
+                   f"the tightest, play {room:g}")
+    for name, angle in (("one way", 15), ("the other way", -15)):
+        report.add(overlap(turned_jack(rigid, angle), key) > OVERLAP,
+                   f"jack turned by 15 degrees {name}: stopped by its key")
     for name, move, stop in (("pull", 0.5, drawer), ("push", -0.5, key)):
         report.add(overlap(Pos(0, move, 0) * rigid, stop) > OVERLAP, f"jack under a {name}: stopped at once")
     loss = JACK_SEAT["lip"] + JACK_SEAT["axial"] + JACK_KEY["play"] - d.JACK["ring"]

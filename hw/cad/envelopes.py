@@ -401,14 +401,15 @@ def on_plate(part):
 
 
 def jack():
-    """Flange against the lip of the plate, its metal ring through it; thread, smooth part, then the tabs
-    with the first bend of the wires."""
+    """Flange against the lip of the plate, its metal ring through it; thread and smooth part, cut by two
+    opposite flats up to the flange, then the tabs with the first bend of the wires."""
     j, back = d.JACK, jack_flange()
     x, z, front, end = j["x"], j["z"], back + j["flange_t"], back - j["thread"]
     s = cyl_y(x, z, j["flange"], back, front) + cyl_y(x, z, j["ring_d"], front, front + j["ring"])
     smooth, length = j["smooth"]
-    flat = cyl_y(x, z, j["d"], end, back) + cyl_y(x, z, smooth, end - length, end)
-    s += flat - box(x - FAR, x + FAR, end - length - 1, back, z + j["flat"] - j["d"] / 2, z + FAR)
+    half = j["flats"] / 2
+    s += ((cyl_y(x, z, j["d"], end, back) + cyl_y(x, z, smooth, end - length, end))
+          & box(x - FAR, x + FAR, end - length - 1, back, z - half, z + half))
     return in_block(s + cyl_y(x, z, smooth, back - j["back"], end - length))
 
 

@@ -603,7 +603,7 @@ clamp.
    - The switch, from the rear: its cable first, its nut from inside, the cable through the opening of the
      right wall. It is **off**.
    - The [jack](#jack-and-switch), **from inside**, its plug hole first: its flange goes into the pocket of the rear plate,
-     the flat of its thread up. Then `a-jack-key`, its open end first, slid from the side of the UPS module across the back
+     the two flats of its thread level, one up, one down. Then `a-jack-key`, its open end first, slid from the side of the UPS module across the back
      of the flange, to the bottom of its groove. No screw: the UPS module, once in, stands 1 mm from its end.
    - The fuse holder: its adhesive base on the floor, one tie on the base, one through the two slots.
    - The UPS module, its XH connectors to the front. **Before it goes in**: put the cells in, look at the
@@ -781,7 +781,7 @@ Parameters are in `hw/cad/params.py`.
    | `a-drawer` | UPS module: thickness of its board (1.6 mm), for a slit of 2.0 mm | above 1.9 mm it does not enter: file the top of the slit |
    | | plate of the cells: its length and its width (107.5 × 60 mm, on a photo), its holes over those of the board | it does not reach its slit, or it touches the screen clamp |
    | | nylon screws: length, head included, 6 mm at least and 11 mm at most for the two bottom ones; diameter of the head, 6.8 mm at most | the bottom screw does not hold, touches the top one, or its head stands out under the floor |
-   | | jack: diameter of the metal ring in front of the flange, 8.2 mm at most; what stands behind the thread | the ring does not pass the lip; the solder tabs touch the key |
+   | | jack: diameter of the metal ring in front of the flange, 8.2 mm at most; 6.6 mm between its two flats, both whole up to the flange; what stands behind the thread | the ring does not pass the lip; the key does not go in; the solder tabs touch it |
    | | connector at the end of the cable of the switch (XH, 5.75 × 7.4 mm, assumed) | it does not pass through the hole or the opening of the wall |
    | | AMP Pro: underside, within 3.5 mm of the axis of its two left holes and of the rear right one | a part or a joint rests on a support |
    | | bridge board: place of its RP2040-Zero; height of its lying capacitor (6 mm at most) and of its rear solder joints (3.8 mm at most) | they touch the amp, tray 2 or the screws of the Luckfox |
@@ -918,7 +918,7 @@ jack on 2026-12-29, the switch on 2026-12-27, unless marked:
 | | Jack | Switch |
 |---|---|---|
 | Hole in the plate | Ø8.4, for its metal ring, whose diameter is **to be measured** (8 mm assumed) | Ø11.7 |
-| Behind the flange or the plate | thread 7.86 mm long, 6.6 mm at its flat, its diameter **to be measured**; behind the thread, a smooth part 2 mm long, Ø6.93; **no nut comes with it** | nut 14 mm across flats, taken at 16.2 mm across corners |
+| Behind the flange or the plate | thread 7.86 mm long, 6.6 mm between its two opposite flats, its diameter **to be measured** (8 mm assumed); behind the thread, a smooth part 2 mm long, Ø6.93; **no nut comes with it** | nut 14 mm across flats, taken at 16.2 mm across corners |
 | Flange | Ø10.25, 3.20 mm thick | Ø13.7, 16.2 mm reserved |
 | In front | the metal ring, 1.11 mm proud of the flange (4.31 mm with it) | 5 mm, assumed, 5.9 mm more to the cap |
 | Length behind the plate | 30 mm, assumed, over 80 mm free | 30 mm, assumed, over 80 mm free |
@@ -927,8 +927,11 @@ Plug of the charger, same day: grip Ø9.18; metal barrel 10.25 mm long; length o
 
 - **The jack is held by its flange, between two shoulders of plastic.** It goes in from inside, wires soldered: the flange lies
   in a pocket of the rear plate, behind a lip of 1.0 mm that takes the pull of the plug. `a-jack-key`, slid in
-  a groove across the back of the flange, takes the push. One of its prongs lies along the flat of the thread: the jack cannot
-  turn. Nothing grips the thread and nothing is tightened.
+  a groove across the back of the flange, takes the push. It is a fork: a prong lies along each flat of the thread, with 0.15 mm of play, and the jack cannot
+  turn by more than 4°. Both ways up are the same. Nothing grips the thread and nothing is tightened.
+- **The flats must reach the flange**, within the 0.2 mm of play: the slot of the key, 6.9 mm, is narrower than the round
+  thread. A photo shows one of them, whole up to the flange; the other is **to be checked**. If it stopped before,
+  the key would not go in, and its prong on that side would have to be cut back by 0.7 mm.
 - **The key cannot leave**: the UPS module and the plate of its cells stand 1 mm from its end. To change the jack, take the
   module out, then push the key out with a small screwdriver in its nick.
 - **The plug loses 0.3 mm at most of its 10.25.** At rest the metal ring stands 0.11 mm out of the lip. A push takes
@@ -939,7 +942,8 @@ Plug of the charger, same day: grip Ø9.18; metal barrel 10.25 mm long; length o
   [data sheet](https://www.additive-x.com/shop/mpattachments/file/viewonline/id/513/product_id/2261), read
   2026-12-29). For a push of the same 40 N, half on each lip of the groove of the key: about 10 MPa **across the
   layers** at the foot of its lower wall, 2.4 mm thick over 14 mm, the outward thrust of the 45° slopes counted
-  without friction; 2 MPa in the lips, along the layers. Computed by hand; the [test piece](#test-pieces) proves it,
+  without friction; 2 MPa in the lips, along the layers. The flange bears on 8.8 mm² of each prong, 17.6 in all:
+  2.3 MPa, and about 4 MPa of bending in the prongs, along their layers. Computed by hand; the [test piece](#test-pieces) proves it,
   the charger plugged and unplugged on it.
 - **Not kept**: `a-jack-clamp`, the split clamp of 2026-12-27, which gripped the ribs and let go when the plug was pulled; a nut on the
   thread, whose pitch is not known.

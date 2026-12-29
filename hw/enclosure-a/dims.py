@@ -137,11 +137,11 @@ LIGHT_BOARD = dict(x=117.0, y0=90.7, w=13.85, l=18.25, t=2.62, pcb=1.6, hole=2.9
 # the length back, wires included; flange: largest diameter of what stands out behind the plate, over the
 # length front. The nut of the switch, 14 across its flats, is taken across its corners. Its back and
 # front are assumed: to be measured.
-# Jack: flange and its thickness, what its metal ring stands out of it, length of the thread and its size
-# across the flat, diameter and length of the smooth part behind, measured by the human, 2026-12-29. ring_d,
-# the diameter of the metal, and back, from the flange to the end of the bend of the wires, are assumed: to
-# be measured.
-JACK = dict(x=193.0, z=24.0, d=8.0, flat=6.6, flange=10.25, flange_t=3.2, ring=1.11, ring_d=8.0,
+# Jack: flange and its thickness, what its metal ring stands out of it, length of the thread, flats: size of
+# the thread between its two opposite flats, diameter and length of the smooth part behind, measured by the
+# human, 2026-12-29. ring_d, the diameter of the metal, and back, from the flange to the end of the bend of
+# the wires, are assumed: to be measured. d is taken for the thread too.
+JACK = dict(x=193.0, z=24.0, d=8.0, flats=6.6, flange=10.25, flange_t=3.2, ring=1.11, ring_d=8.0,
             thread=7.86, smooth=(6.93, 2.0), back=28.0)
 # Plug of the charger: diameter of its grip and length of its barrel, measured by the human, 2026-12-29.
 # grip_l is assumed: to be measured.

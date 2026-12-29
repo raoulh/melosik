@@ -103,7 +103,7 @@ CONTACTS = {
     ("amp-fuse", "amp-wires"): "wires of the holder",
     ("drawer", "jack"): "flange in its pocket, against the lip",
     ("drawer", "jack-key"): "key in its groove",
-    ("jack", "jack-key"): "key behind the flange, along the flat",
+    ("jack", "jack-key"): "key behind the flange, along the flats",
     ("jack", "charger-plug"): "grip against the ring of the jack",
     ("drawer", "charger-plug"): "grip against the ring, that stands out of the lip",
     ("drawer", "switch"): "in its hole of the plate",

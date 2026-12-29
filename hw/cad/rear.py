@@ -115,16 +115,16 @@ def key_section(back, front, play):
 
 
 def jack_key():
-    """Fork behind the flange of the jack, one prong along the flat of its thread. The UPS module, once in,
+    """Fork behind the flange of the jack, a prong along each flat of its thread. The UPS module, once in,
     leaves it no way out."""
     k, j, x, z = JACK_KEY, d.JACK, d.JACK["x"], d.JACK["z"]
     back = jack_flange() - JACK_SEAT["axial"]
     front = back - k["t"]
     s = prism_x(key_section(back, front, 0), k["x0"], k["x1"])
-    slot = cyl_y(x, z, 2 * k["bore"], front - 1, back + 1)
-    slot += box(x, k["x1"] + 1, front - 1, back + 1, z - k["bore"], z + k["bore"])
-    flat = j["flat"] - j["d"] / 2 + k["flat"]
-    s -= slot & box(x - FAR, x + FAR, front - 1, back + 1, z - FAR, z + flat)
+    half = j["flats"] / 2 + k["flat"]
+    slot = cyl_y(x, z, j["d"] + 2 * k["flat"], front - 1, back + 1)
+    slot += box(x, k["x1"] + 1, front - 1, back + 1, z - FAR, z + FAR)
+    s -= slot & box(x - FAR, x + FAR, front - 1, back + 1, z - half, z + half)
     n = k["nick"]
     s -= box(k["x0"] + n, k["x0"] + 2 * n, front - 1, front + n, z - FAR, z + FAR)
     return single(in_block(s), "jack-key")

@@ -299,6 +299,8 @@ State as of 2026-12-29.
   and night theme stay in the centred square; the 1280×400 strip waits for its own design.
   The knob sets the volume of a ring, never under 10 %; the built-in sound really rises for 20 s;
   an answer given to a late server or between two close alarms is not lost (SQ-186).
+  `--metrics` writes one line per interval: rate in motion, drawing time, wait for the display,
+  underruns, CPU and memory (SQ-190).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -530,6 +532,7 @@ State as of 2026-12-29.
   at the start, with an alarm and in a group.
 - SQ-187: the trials of `scratch/SQ-187/notes.md`.
 - SQ-186: the trials of `scratch/SQ-186/notes.md`, knob at 0 during a snooze first.
+- SQ-190: the trial of `scratch/SQ-190/notes.md`, with an image that contains it.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -679,15 +682,17 @@ State as of 2026-12-29.
   full-screen menu again, wide and square.
 
 ## Next launchable tasks
-- Code, in progress: the measurements of `--metrics` (SQ-190), what the wide pages left in the lists
-  and the dialogs (SQ-191) and the scale of the battery (SQ-164). The light sensor received is
-  checked against its printed slot and its wiring is written (SQ-172): a dry fit comes first. The
-  cells of the battery module are not held: one came out on the bench and cut everything, SQ-178
-  proposes a pad, for the human to approve.
-- Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) is done, in two PRs, as the
+- Code, in progress: what the wide pages left in the lists and the dialogs (SQ-191), play/pause from
+  the knob and a pause kept while LMS buffers (SQ-192), the checks that disturb each other (SQ-195)
+  and the scale of the battery (SQ-164). The light sensor received is checked against its printed
+  slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the battery module
+  are not held: one came out on the bench and cut everything, SQ-178 proposes a pad, for the human
+  to approve.
+- Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, in two PRs, as the
   human chose, to spend one verification on several pages. The Clock (SQ-151) was validated by the
-  human on the PC on 2026-12-28, the others are to be seen there. Only the 1280×400 strip is left:
-  it needs a design of its own first.
+  human on the PC on 2026-12-28, the others are to be seen there. Left: the night theme, its preview
+  and the alarm volume, still in the centred square, and the 1280×400 strip. Both are drawn (rounds
+  19 and 20) and wait for the choices of the human.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

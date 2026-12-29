@@ -16,6 +16,7 @@ use melosik::confirmed;
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::held;
+use melosik::metrics;
 use melosik::milestones::{self, Milestones};
 use melosik::network;
 use melosik::night::Activity;
@@ -262,6 +263,9 @@ fn run(
             });
         }
         let status = engine.status.clone();
+        if config.log.metrics {
+            metrics::spawn(&mut tasks, &config.log, status.clone(), milestones.clone());
+        }
         let (to_target, target) = watch::channel(server::first_target(&config, &user));
         let player::IoLinks {
             beats,

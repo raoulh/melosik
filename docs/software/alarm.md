@@ -40,7 +40,8 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   last and applied before the list. When only that read fails, it is logged at WARN once until
   it works again, the list is taken all the same and the last default known stays.
   `alarm.volume` applies only while no server ever gave a default. The volume is looked up each
-  time the sound may start, so a ring after a snooze takes the volume set during that snooze.
+  time the sound may start, so a ring after a snooze takes the volume set during that snooze,
+  unless [the knob](#volume-of-a-ring) turned the ring before it.
 - LMS cannot take a volume back from an alarm. "Use default" therefore adds the same alarm
   without a volume, then deletes the old one once LMS gave the new id: a failure in between
   leaves two alarms at worst, never none, and the read that follows shows both. The new alarm
@@ -55,8 +56,9 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   goes on under the new id. A list without such an alarm ends it, as for a deleted alarm. The
   app does not remove the replaced alarm from its copy itself: it leaves with the next list.
 - The local copy is replaced as a whole by the server's list: an alarm the server deleted or
-  disabled never rings locally, and stops ringing if it was, except a one-shot alarm, which LMS
-  disables itself when it starts it (see [Time and RTC](#time-and-rtc)). An alarm deleted from
+  disabled never rings locally, and stops ringing if it was. The exception is a one-shot alarm,
+  which LMS disables itself when it starts it: read as disabled, it still rings if it is due within
+  30 s, and goes on if it already rings (see [Time and RTC](#time-and-rtc)). An alarm deleted from
   the screen leaves the copy before that list ([below](#a-deleted-alarm)). Editing alarms without
   a server is not offered (SQ-16 decides the screens); there is no merge.
 - The copy belongs to one server, [the usual one](#the-usual-server) (D-48). Another server found
@@ -145,7 +147,8 @@ empty or the file cannot be used (a decoder that panics on it included) or does 
 within 5 s. It is played
 by the built-in player's audio engine with a local source instead of the server stream
 (D-17): there is no second process to compete with for the ALSA output. It plays at the
-alarm's volume (see [Sources of truth](#sources-of-truth)), half a decibel per step
+alarm's volume (see [Sources of truth](#sources-of-truth)), or at the one
+[the knob](#volume-of-a-ring) gave the ring, half a decibel per step
 below 100, whatever the playback volume, with a 20 s ramp from silence. A sound at a rate
 missing from `audio.rates` is converted when it is loaded, as a track would be
 ([audio.md](audio.md#rate-conversion)); the generated sound is made at the rate a 44.1 kHz
@@ -204,13 +207,16 @@ the last state told is `active` or `snooze`, only a change of that state is an a
 | Change seen | Effect here |
 |---|---|
 | `active` to `snooze` | the ring ends and starts again after the snooze duration, as after Répéter |
-| `active` to `set` or `none` | the ring ends; a snooze made here is kept |
+| `active` to `set` or `none` | the ring ends. A snooze made here ends too if the server had told `snooze` since it was made, and is kept otherwise |
 | `snooze` to `set` or `none` | the ring, or the pending snooze, ends |
 | `snooze` to `active`, `set` or `none` to anything | none: the local alarm rings by its own clock |
 
 A server going from `active` to `set` or `none` may never have received a Répéter made here (LMS
-unreachable), so the snooze stays. The other side of this: a stop made on the server before it has
-told its own snooze is ignored, and the alarm rings again.
+unreachable), so the snooze stays. One that told `snooze` did receive it: when its own snooze is
+shorter, it rings again before the one here ends, and a stop made there then ends the snooze here.
+The other side of this: a stop made on the server before it has told its own snooze is ignored, and
+the alarm rings again. So is one that comes after a restart of the app during the snooze, unless
+the server tells `snooze` again before it.
 
 A pending snooze ends on the server's word only while the player is connected, and from the second
 state told after its return. LMS forgets a player away for more than 300 s
@@ -238,9 +244,19 @@ rings at its end.
 - A state that is missing or unknown changes nothing, neither here nor to the last one known.
 - LMS gives neither the id nor the due time of the alarm that rings. Its due time is taken from
   the `alarm_next2` told just before it started, and an alarm due more than 30 s away from the
-  one ringing here does not answer it. When that time was not seen (connected during the ring,
-  for example), the two cannot be told apart, and the server's alarm is taken for ours. Two
-  alarms 30 s apart or less are taken for one: an answer to one also stops the other here.
+  one ringing here does not answer it. Two alarms 30 s apart or less are taken for one: an answer
+  to one also stops the other here.
+- When that time was not seen (connected during the ring, for example), the server's alarm is taken
+  for ours unless another one can be the one it rings; the answer then ends nothing here, and the
+  alarm rings on. It can be another one:
+  - when the next alarm the server announces is the one ringing here, or an earlier one. LMS plans
+    the next alarm as soon as one starts, and never announces the one that rings (`sound`,
+    `scheduleNext` and `findNextTime` in `Slim/Utils/Alarm.pm`, 9.1.2);
+  - when the copy has another alarm on, not on the built-in sound, due after the one ringing here,
+    before the next one the server announces, and at most `alarm.catch_up_max_min` from now.
+
+  So with two alarms a few minutes apart, an answer given on the server to the first may be ignored
+  here when the app joined during that ring: it has to be answered here as well.
 - The `power` command ends the server's alarm, even snoozed. Sent by Melosik (standby button, or
   Play in standby) while the alarm rings or is snoozed here, it is not an answer. The ring goes on:
   the local sound takes over after the usual silence, unless the music asked with the power plays.
@@ -261,6 +277,8 @@ rings at its end.
   this echo, about 1 s late, cannot fall on the second ring.
 - An answer given on the server before the local due time (server clock ahead) is lost: the local
   alarm still rings.
+- The other way round, a server whose clock is behind starts an alarm already answered here. It is
+  told the answer again, once: see [below](#answer-given-while-the-server-is-away).
 - Without a known `active` or `snooze` (older server, nothing told yet, connection lost, an
   alarm that never rang there), a stop or a pause the server commands while its stream plays
   is the answer. A skip or a new play the server commands counts too, since it also arrives as
@@ -283,7 +301,7 @@ silence of the player alone.
 |---|---|---|
 | Snooze bar (top) | Répéter | to be defined (proposed: nothing, or toggle the night screen) |
 | Standby button | Arrêter | standby, on or off ([ui.md](ui.md#standby)) |
-| Knob | alarm sound volume (not yet) | playback volume, click = pause |
+| Knob | volume of the ring ([below](#volume-of-a-ring)); its click does nothing | playback volume; click = pause (not yet) |
 
 Each control comes from the config (evdev or GPIO line, D-15); a control missing from the
 config does not exist, and the touch screen remains the fallback. On a desktop, keyboard keys
@@ -307,6 +325,47 @@ off while the alarm rings or is snoozed; the count starts from zero when it is o
 
 The alarm rings in standby as with the power on: the local copy and the RTC wake know nothing of
 it. LMS puts the power on for its own alarm, and back off about 1 s after its end.
+
+### Volume of a ring
+
+A notch of the knob changes what is heard by two points, as it does for the music. It never takes a
+ring below 10 % (`MIN_RING_VOLUME`): turned off, it would wake nobody. An alarm set lower in LMS
+rings as it is; a notch up then brings it to 10 %, and a notch down does nothing.
+
+| Heard | The notch goes to |
+|---|---|
+| the built-in sound, or nothing yet | the alarm of the app, then the engine: no server is needed, and LMS hears nothing of it |
+| the stream of the server | LMS, as for the music ([lms.md](lms.md#knob-volume)), and the alarm keeps the value sent |
+| a snooze | the music: nothing rings |
+
+- The built-in sound neither starts again nor clicks: its gain slides to the new value as the music
+  does (`ramp_ms`, 20 ms). During the rise of the first 20 s, a louder choice keeps the end of the
+  rise and only moves its top; one under the gain already reached is heard at once.
+- **The choice belongs to the ring**: it holds for this ring and for those after its snoozes,
+  whichever sound plays next. A stream that takes over from the built-in sound is given it, and the
+  built-in sound that covers a silent stream starts with it. LMS sets the volume of the alarm only
+  when it starts one, not at the end of a snooze (`sound` and `stopSnooze`, `Slim/Utils/Alarm.pm`,
+  9.1.2); the choice is sent again each time it says that it rings. A volume set from another
+  controller during a ring stays until then.
+- The volume saved in the alarm does not change: the next day it rings as it was set.
+- The choice is saved in `alarms.toml` with the ring, within the second and not at each notch, so
+  that [a restart](#after-a-restart) goes on with it.
+- The notch that lights the screen does only that, as for the music. A page that takes the knob
+  (alarm volume, theme, keyboard) gives it back to a ring, which covers it.
+- Nothing shows the volume of the built-in sound. Turned in LMS, a ring shows the usual banner.
+
+**The volume of the music afterwards.** LMS notes the volume before its alarm, sets the one of the
+alarm, and one second after its end puts the first back, but only if nothing plays and the volume is
+still exactly the one of the alarm (`sound` and `stop`, `Slim/Utils/Alarm.pm`, 9.1.2). A ring turned
+by the knob would therefore leave its volume to the music. The app puts it back itself: it keeps the
+last volume told with no alarm in progress, and sends it once the server has none any more, nothing
+rings or is snoozed here, and nothing plays. Limits:
+
+- a volume that is no longer the one sent for the ring was chosen by someone, and stays;
+- while music plays after the ring, it keeps the volume of the ring until it stops or pauses;
+- the volume from before is not known to an app that joined the server, or started, during the
+  alarm: the one of the ring stays;
+- a player muted before the alarm reads as 0, and gets 0 back.
 
 ### Stop
 
@@ -356,10 +415,18 @@ at most, and told at the next state the server gives of its alarm:
 | Arrêter or Répéter | no alarm, but music plays | `stop`, under the conditions below; the snooze made here goes on and rings at its end |
 | any | no alarm and no music, or another alarm | nothing, and the answer is dropped |
 
-- "Another alarm" is one due more than 30 s away from the one answered, as for an
+- "Another alarm" is one due more than 30 s away from the one answered, or, when its time was not
+  seen, one that may be another, as for an
   [answer given on the server](#answer-given-on-the-server). LMS never says which alarm rings: it
   is another one if the next alarm it had announced before the cut came due since. One added or
   moved on LMS during the cut is not seen, and takes the answer.
+- **An alarm that starts after its answer.** LMS rings by its own clock: when it is behind, the ring
+  here may be over before the one there starts. The last answer is therefore kept even once told, and
+  told again, once, to a server that goes from no alarm to `active` for the very time of the alarm
+  answered. Until then the stream is heard, for the time of a state and of an order: a second or two.
+  An alarm that starts at any other time, even a minute away, is not concerned, nor is one the
+  server started before the app joined it. This memory lasts `alarm.ring_max_min`, and neither a
+  restart of the app nor a clock set back by hand keeps it.
 - LMS forgets a player away for more than 300 s (`Slim/Networking/Slimproto.pm`,
   `$forget_disconnected_time`, 9.1.2): the alarm is lost, and LMS starts the music again by itself
   when the player comes back. That music is stopped only if it plays in a state told within 10 s
@@ -582,26 +649,23 @@ rings only when both are on.
   rings an hour later, at 03:30 for 02:30 (RFC 5545); in the repeated hour, the first time
   only.
 - The server and the device may be in different time zones: the alarm times are local to the
-  device. The times of the two sides then no longer match, and every answer given on the server
-  is ignored.
+  device. The times of the two sides then no longer match, and an answer given on the server is
+  ignored when the due time of the alarm it rings [is known](#answer-given-on-the-server), since it
+  is another one. When it is not known, the answer may still count.
 - When the app starts or the clock jumps forward, an alarm missed by less than
   `alarm.catch_up_max_min` (10 min) still rings, once. One that a jump of the clock left further
   behind does not ring, and a WARN says so. A one-shot alarm caught up locally stays enabled on the
   server.
 - **What the screen announces rings**: that is the aim, and an alarm may ring once too many rather
-  than be missed. Two known cases still miss one, without a warning:
-  - the clock goes back by more than `alarm.catch_up_max_min`, other than from the screen, and the
-    app restarts while the clock reads less than that before the last ring: an alarm due up to the
-    time of that ring does not ring;
-  - the clock is set back from the screen, or by network time just turned on there, less than
-    `alarm.catch_up_max_min` behind the last ring, and the check of every second comes before the
-    app is told of the change: an alarm due before that check, and no later than the last ring,
-    does not ring.
+  than be missed. One known case still misses one, without a warning: the clock goes back by more
+  than `alarm.catch_up_max_min`, other than from the screen, and the app restarts while the clock
+  reads less than that before the last ring. An alarm due up to the time of that ring does not ring.
 
   When the clock goes back before the last ring:
   - set by hand from the app, the last ring is forgotten, by whatever gap, and the file says so: an
     alarm that rang because the clock was set past it rings again at its time. So does another alarm
-    due in the last `alarm.catch_up_max_min` before the new time, at once;
+    due in the last `alarm.catch_up_max_min` before the new time, at once, even when the check of
+    every second saw the new time before the app was told of the change;
   - set by the network just after network time was turned on from the app: the same, once. Set to
     07:02 by hand, the alarm of 07:00 rings and is stopped; network time turned back on takes the
     clock back to 06:55, and the alarm rings again at 07:00. This ends at the first time the network
@@ -669,9 +733,11 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
 - In CI: alarm logic with a simulated clock (time change, daylight saving, alarm missed at
   reboot, ring and snooze taken up after a restart, server list changes, each state the server
   tells, answers told at its return, another server joined during a ring, the usual server lost,
-  back, moved to a new address or replaced by hand), the app's alarm task
+  back, moved to a new address or replaced by hand, the volume of a ring at its bounds, across its
+  snoozes, its sounds and a restart), the app's alarm task
   on a paused clock with a fake engine and a fake RTC, the alarm sound mixed by the engine at its
-  own volume with the playback volume at zero.
+  own volume with the playback volume at zero, and turned while it plays without a step larger than
+  the one of the music.
 - On the [LMS bench](tests.md#lms-bench): another client adds an alarm of a real LMS,
   switches all the player's alarms off, turns this one on, snoozes and stops it, and the local
   alarm follows
@@ -711,5 +777,9 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
     with an album. Same with Répéter: silence, then a ring at the end of the snooze.
 15. Two servers, automatic search, the usual one stopped: the other is joined, the Alarms screen
     names the absent one, and its next alarm rings on time on the built-in sound.
+16. Alarm on the built-in sound, network cut, knob turned both ways during the ring: the sound
+    follows without a click and never goes silent. After Répéter it comes back at that volume.
+17. Alarm on a radio, knob turned during the ring, then Arrêter: the volume of the music is the one
+    from before the alarm.
 
 The full protocol, with the daylight saving, power cut and memory checks, goes with the task.

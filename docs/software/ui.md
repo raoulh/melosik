@@ -1550,7 +1550,8 @@ does nothing. "Use default" stays possible with a default under 10 %, and shows 
 
 While the page is open and can be changed, the knob moves its value instead of the player volume,
 by the same step: the page takes the knob with `UiCommand::TakeKnob`, and the controller sends the
-notches as `UiUpdate::Knob`. The ring screen gives it back to the player.
+notches as `UiUpdate::Knob`. While an alarm rings the knob sets
+[the volume of the ring](alarm.md#volume-of-a-ring), whatever the page beneath.
 
 ### Ringing screen
 

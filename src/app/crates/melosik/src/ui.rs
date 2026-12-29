@@ -216,9 +216,9 @@ pub struct RingKnob {
 }
 
 /// The knob turns of an input event, to the LMS controller, or straight to the alarm while its
-/// own sound rings: that one is heard without a server. While `taken`, they go to the
-/// screen only, unless a ring covers it. The turn that lights the screen at night does nothing else. The standby button
-/// is no touch here: see [`crate::alarm::StandbyButton`].
+/// own sound rings: that one is heard without a server. While `taken`, they go to the screen only,
+/// unless a ring covers it. The turn that lights the screen at night does nothing else. The standby
+/// button is no touch here: see [`crate::alarm::StandbyButton`].
 pub fn knob_to(
     turns: mpsc::Sender<i32>,
     activity: Arc<Activity>,

@@ -142,6 +142,8 @@ def make_tree(root):
     shutil.copy(CONFIG, os.path.join(tree, "etc/melosik/melosik.toml"))
     kout, fw = os.path.join(root, "kout"), os.path.join(root, "fw")
     os.makedirs(os.path.join(kout, "kmod/lib/modules/5.10.160/extra"))
+    write(os.path.join(kout, "kmod/lib/modules/5.10.160/extra/aic8800_fdrv.ko"),
+          "\0parm=he_on:Enable HE (Default: 1)\0parmtype=he_on:bool\0")
     os.makedirs(fw)
     open(os.path.join(fw, "fmacfw_8800dc.bin"), "w").close()
     keyring = os.path.join(root, "keyring.pem")
@@ -516,6 +518,29 @@ def main():
                lambda t: os.rmdir(os.path.join(t, "data")))
         broken("mount-point-is-a-file", "fstab: the mount point /dev/shm is not a directory",
                lambda t: (os.rmdir(os.path.join(t, "dev/shm")), write(os.path.join(t, "dev/shm"), "")))
+        wifi = "etc/modprobe.d/aic8800.conf"
+        refused = "must give aic8800_fdrv the option he_on=0"
+        broken("wifi6-no-file", refused, lambda t: os.remove(os.path.join(t, wifi)))
+        broken("wifi6-on", refused, sub(wifi, "he_on=0", "he_on=1"))
+        broken("wifi6-misspelt-option", refused, sub(wifi, "he_on=0", "he_no=0"))
+        broken("wifi6-other-module", refused, sub(wifi, "options aic8800_fdrv", "options aic8800_bsp"))
+        broken("wifi6-on-again-later", refused, lambda t: write(
+            os.path.join(t, "etc/modprobe.d/zz.conf"), "options aic8800-fdrv he_on=1\n"))
+        broken("wifi6-commented-out", refused, sub(wifi, "aic8800_fdrv he_on=0", "aic8800_fdrv # he_on=0"))
+
+        def in_usr_lib(value):
+            def f(t):
+                os.makedirs(os.path.join(t, "usr/lib/modprobe.d"), exist_ok=True)
+                write(os.path.join(t, "usr/lib/modprobe.d/zz.conf"), f"options aic8800_fdrv he_on={value}\n")
+            return f
+
+        broken("wifi6-on-in-usr-lib", refused, in_usr_lib(1))
+        broken("wifi6-off-in-usr-lib-only", refused,
+               lambda t: (os.remove(os.path.join(t, wifi)), in_usr_lib(0)(t)))
+        module = "lib/modules/5.10.160/extra/aic8800_fdrv.ko"
+        unknown = "no aic8800_fdrv.ko in /lib/modules that knows he_on"
+        broken("wifi6-unknown-parameter", unknown, sub(module, "he_on", "he_no"))
+        broken("wifi6-no-module", unknown, lambda t: os.remove(os.path.join(t, module)))
         slot_rules = "etc/udev/rules.d/80-net-name-slot.rules"
         broken("udev-renames", "udev: 80-net-name-slot.rules renames eth0, wlan0, named by the init",
                lambda t: os.remove(os.path.join(t, slot_rules)))

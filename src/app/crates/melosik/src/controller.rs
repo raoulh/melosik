@@ -28,8 +28,9 @@ use crate::alarm::TellAlarm;
 use crate::art::ArtHandle;
 use crate::commands::{Dropped, ToLms};
 use crate::item_menus::{Asked, ItemMenus};
+use crate::kept_pause::{Heard, KeptPause};
 use crate::knob::{KNOB_HOLD, KNOB_STEP, Knob};
-use crate::power::{POWER_HOLD, PowerOrder, Standby};
+use crate::power::{AlarmPhase, POWER_HOLD, PowerOrder, Standby};
 use crate::thumbs::Thumbs;
 use crate::waveforms::{Source, Waveforms};
 
@@ -115,6 +116,7 @@ pub struct Screen<C, P> {
     pub waveforms: Option<Waveforms>,
     pub alarm: TellAlarm,
     pub standby: Standby,
+    pub kept: KeptPause,
 }
 
 /// The screens' requests, and the one being performed: whoever drops the session answers it.
@@ -166,6 +168,7 @@ impl Commands {
         match command {
             ToLms::Perform(request, _) => post(not_connected(request.ticket)),
             ToLms::Reconnect => tracing::debug!("lms: not waiting to reconnect, retry ignored"),
+            ToLms::Toggle(_) => tracing::debug!("lms: not connected, press dropped"),
         }
     }
 
@@ -200,6 +203,12 @@ fn failed(ticket: Ticket, why: LmsFailure) -> UiUpdate {
         result: Err(why),
     })
 }
+
+/// The ticket of what no screen asked: a screen numbers its own from 1.
+const NOBODY: Ticket = Ticket {
+    lane: Lane::Transport,
+    seq: 0,
+};
 
 /// First and longest wait before a failed status read is asked again on a live connection.
 const REREAD: (Duration, Duration) = (Duration::from_millis(500), Duration::from_secs(5));
@@ -390,6 +399,7 @@ impl<C: Covers, P: Fn(UiUpdate)> Screen<C, P> {
         if let Some(thumbs) = &self.thumbs {
             thumbs.forget();
         }
+        self.kept.forget();
     }
 }
 
@@ -415,6 +425,7 @@ where
         alarm,
         waveforms,
         standby,
+        kept,
     } = screen;
     let waveforms = waveforms.as_ref();
     let mut read = pin!(Fuse::terminated());
@@ -431,8 +442,10 @@ where
     let mut powering = pin!(Fuse::terminated());
     let mut waking = pin!(Fuse::terminated());
     let mut power_hold = pin!(Fuse::terminated());
+    let mut pausing = pin!(Fuse::terminated());
     // The last session may have ended with a command in flight.
     standby.left();
+    kept.left();
     let mut serving = pin!(
         join(
             async {
@@ -462,6 +475,9 @@ where
     let mut next: Option<CoverRef> = None;
     let mut resizes = covers.resizes();
     let mut knob = Knob::default();
+    // What LMS last told, and when: the screen may show it paused before LMS says so.
+    let mut heard: Option<(NowPlaying, Instant)> = None;
+    let mut shown_paused = kept.is_kept();
     loop {
         let mut reread = false;
         // `fresh` comes from a read this session asked for.
@@ -523,10 +539,14 @@ where
                         }
                         reread = true;
                     }
+                    kept.heard(&np, Heard::Overtaken);
+                    reread |= kept.is_doubted();
                     None
                 }
                 Err(e) => {
-                    if connected(&last.connection) && (latest.accepts(ticket) || knob.doubted()) {
+                    if connected(&last.connection)
+                        && (latest.accepts(ticket) || knob.doubted() || kept.is_doubted())
+                    {
                         again.set(tokio::time::sleep(retries.failure()).fuse());
                     }
                     if retries.failures() <= 1 {
@@ -689,6 +709,17 @@ where
                 post(UiUpdate::Answer(LmsAnswer { ticket, result }));
                 None
             }
+            (ticket, _, result) = &mut pausing => {
+                commands.in_flight = None;
+                if let Err(e) = &result {
+                    tracing::warn!(?ticket, "lms: pause: {e}");
+                }
+                kept.answered(result.is_ok());
+                reread = kept.is_doubted() && connected(&last.connection);
+                post(UiUpdate::Answer(LmsAnswer { ticket, result }));
+                None
+            }
+            () = kept.expired() => None,
             (ticket, _, result) = &mut durations => {
                 commands.durations = None;
                 if let Err(e) = &result {
@@ -714,12 +745,25 @@ where
                 commands.menus.leave(|ticket| is_left(&dropped, ticket));
                 None
             }
-            // Not connected, the queue is drained and answered at once rather than kept.
+            // Not connected, the queue is drained and answered at once rather than kept. Whether
+            // LMS took a pause is known before the next command: the answer to `Play` depends on it.
             Some(command) = commands.rx.recv(), if (waking.is_terminated()
                 && perform.is_terminated()
-                && powering.is_terminated())
+                && powering.is_terminated()
+                && pausing.is_terminated()
+                && !(kept.is_doubted() && !read.is_terminated()))
                 || !connected(&last.connection) =>
             {
+                let command = match command {
+                    ToLms::Toggle(asked) if connected(&last.connection) => {
+                        let shown = heard
+                            .as_ref()
+                            .map(|(np, _)| displayed(np, kept.is_kept(), Duration::ZERO).mode);
+                        let action = LmsAction::toggle(shown);
+                        ToLms::Perform(LmsRequest { ticket: NOBODY, action }, asked)
+                    }
+                    command => command,
+                };
                 match command {
                     ToLms::Perform(request, _) if commands.is_dropped(&request) => {
                         tracing::debug!(ticket = ?request.ticket, "lms: left before its request was sent");
@@ -747,12 +791,23 @@ where
                             if let Some(request) = send {
                                 menu.set(run(&rpc, request, asked, Ok(())).fuse());
                             }
+                        } else if request.action == LmsAction::Pause {
+                            kept.asked(request.ticket, Instant::now());
+                        } else if request.action == LmsAction::Play
+                            && kept.undone()
+                            && !standby.wakes_first()
+                        {
+                            alarm.asked();
+                            let result = Ok(LmsReply::Done);
+                            let ticket = request.ticket;
+                            post(UiUpdate::Answer(LmsAnswer { ticket, result }));
                         } else {
                             tracing::debug!(ticket = ?request.ticket, action = logged(&request.action), "lms: command");
                             commands.in_flight = Some(request.ticket);
                             keep_id(&mut request.action, |id| alarm.keeps_id(id));
                             let wake = standby.wakes_first() && needs_power(&request.action);
                             if request.action.may_play() {
+                                kept.forget();
                                 alarm.asked();
                                 standby.power.music_sent(wake);
                                 standby.show();
@@ -791,18 +846,52 @@ where
                 standby.power.told(on);
             }
             standby.show();
+            kept.heard(np, if answered { Heard::Read } else { Heard::Event });
+        }
+        if standby.phase() == AlarmPhase::Rings
+            && let Some(ticket) = kept.rings()
+        {
+            let result = Ok(LmsReply::Done);
+            post(UiUpdate::Answer(LmsAnswer { ticket, result }));
+        }
+        if connected(&last.connection)
+            && pausing.is_terminated()
+            && perform.is_terminated()
+            && waking.is_terminated()
+            && let Some(ticket) = kept.to_send(Instant::now())
+        {
+            tracing::debug!(?ticket, "lms: pause");
+            commands.in_flight = Some(ticket);
+            let request = LmsRequest {
+                ticket,
+                action: LmsAction::Pause,
+            };
+            pausing.set(run(&rpc, request, Instant::now(), Ok(())).fuse());
         }
         if connected(&last.connection)
             && powering.is_terminated()
             && let Some(order) = standby.to_send()
         {
             tracing::debug!(?order, "lms: power");
+            kept.forget();
             alarm.power_asked();
             if order == PowerOrder::On {
                 alarm.asked();
             }
             power_hold.set(Fuse::terminated());
             powering.set(set_power(&rpc, order).fuse());
+        }
+        if shown_paused != kept.is_kept() {
+            shown_paused = kept.is_kept();
+            if let Some((np, at)) = &heard
+                && fresh.is_none()
+            {
+                post(UiUpdate::NowPlaying(displayed(
+                    np,
+                    kept.is_kept(),
+                    at.elapsed(),
+                )));
+            }
         }
         let Some(mut np) = fresh else { continue };
         // Whatever a read in flight brings back is older than this.
@@ -815,7 +904,12 @@ where
         composed(&mut np);
         let source = np.track.as_ref().and_then(Source::of);
         let playing = np.mode != PlayMode::Stop;
-        post(UiUpdate::NowPlaying(np));
+        post(UiUpdate::NowPlaying(displayed(
+            &np,
+            kept.is_kept(),
+            Duration::ZERO,
+        )));
+        heard = Some((np, Instant::now()));
         if connected(&last.connection) {
             if let Some(level) = level {
                 if answered {
@@ -832,7 +926,7 @@ where
             }
         }
         // A doubt must end: a read is in flight, or one is asked.
-        if knob.doubted() && read.is_terminated() {
+        if (knob.doubted() || kept.is_doubted()) && read.is_terminated() {
             read.set(now_playing(&rpc, latest.begin()).fuse());
         }
         if let Some(waveforms) = waveforms {
@@ -1060,6 +1154,20 @@ fn keep_id(action: &mut LmsAction, kept: impl Fn(&str) -> bool) {
     if let LmsAction::AlarmReplace { id, keep, .. } = action {
         *keep = kept(id);
     }
+}
+
+/// What LMS told `since`, with the pause it has not taken yet.
+fn displayed(np: &NowPlaying, kept: bool, since: Duration) -> NowPlaying {
+    let mut np = np.clone();
+    if np.mode == PlayMode::Play {
+        if !np.waiting {
+            np.elapsed += since;
+        }
+        if kept {
+            np.mode = PlayMode::Pause;
+        }
+    }
+    np
 }
 
 /// With the power off, LMS would play the track again from its beginning: docs/software/lms.md,

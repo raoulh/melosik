@@ -20,6 +20,9 @@ use crate::alarm::TELL_TIMEOUT;
 /// How long a track waits for its output before the server is asked to pause.
 const LIMIT: Duration = Duration::from_secs(10);
 
+/// In a group, how long before the server is asked again whether this player is still in it.
+const GROUP_AGAIN: Duration = Duration::from_secs(60);
+
 /// The engine tells the state of its output through atomics, which wake nobody.
 const LOOK: Duration = Duration::from_millis(500);
 
@@ -54,6 +57,8 @@ struct Limit {
     asked: u32,
     /// Once per absence: a message touched away does not come back at each count.
     shown: bool,
+    /// The server said, during this count, that the player is in a group.
+    grouped: bool,
 }
 
 impl Limit {
@@ -70,14 +75,17 @@ impl Limit {
         if seen.asked != self.asked {
             self.asked = seen.asked;
             self.since = None;
+            self.grouped = false;
             self.shown = true;
             due.message = Some(true);
         }
         if !seen.counts() {
             self.since = None;
+            self.grouped = false;
             return due;
         }
-        if now.saturating_sub(*self.since.get_or_insert(now)) >= LIMIT {
+        let limit = if self.grouped { GROUP_AGAIN } else { LIMIT };
+        if now.saturating_sub(*self.since.get_or_insert(now)) >= limit {
             // Counted again: the server may not have answered, or a group may be left.
             self.since = Some(now);
             due.silence = true;
@@ -108,7 +116,20 @@ impl Followed {
     }
 }
 
-type Asking<'a> = Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
+/// Answers whether the player is in a group.
+type Asking<'a> = Pin<Box<dyn Future<Output = Result<bool, String>> + Send + 'a>>;
+
+/// What the journal already has about this absence, which can last for days.
+#[derive(Debug, Default)]
+struct Told {
+    no_server: bool,
+    grouped: bool,
+    failed: bool,
+}
+
+fn first(told: &mut bool) -> bool {
+    !std::mem::replace(told, true)
+}
 
 /// `grouped` tells whether the player shares its music with another one; `pause` silences what
 /// the server plays on it.
@@ -124,6 +145,7 @@ pub async fn run<G, P>(
     let (followed, grouped, pause) = (&followed, &grouped, &pause);
     let started = Instant::now();
     let mut limit = Limit::default();
+    let mut told = Told::default();
     let mut asking: Option<Asking<'_>> = None;
     let mut look = interval(LOOK);
     look.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -138,13 +160,27 @@ pub async fn run<G, P>(
             _ = look.tick() => {}
             answer = answered => {
                 asking = None;
-                if let Err(e) = answer {
-                    tracing::warn!("output missing: the server is not silenced: {e}");
+                match answer {
+                    Ok(grouped) => {
+                        limit.grouped = grouped;
+                        if grouped && first(&mut told.grouped) {
+                            tracing::info!("output missing: the group plays on without this player");
+                        }
+                    }
+                    Err(e) => {
+                        if first(&mut told.failed) {
+                            tracing::warn!("output missing: the server is not silenced: {e}");
+                        }
+                    }
                 }
                 continue;
             }
         }
-        let due = limit.look(started.elapsed(), followed.seen());
+        let seen = followed.seen();
+        if !seen.missing {
+            told = Told::default();
+        }
+        let due = limit.look(started.elapsed(), seen);
         if let Some(shown) = due.message {
             post(UiUpdate::OutputMissing(shown));
         }
@@ -152,21 +188,24 @@ pub async fn run<G, P>(
             continue;
         }
         let Some(ip) = *followed.server.borrow() else {
-            tracing::warn!("output missing: no server to silence");
+            if first(&mut told.no_server) {
+                tracing::warn!("output missing: no server to silence");
+            }
             continue;
         };
         asking = Some(Box::pin(async move {
             // A pause would silence the other rooms.
             if grouped(ip).await? {
-                tracing::info!("output missing: the group plays on without this player");
-                return Ok(());
+                return Ok(true);
             }
-            // The answer took its time: never pause an alarm, nor music that is heard again.
-            if !followed.seen().counts() {
-                return Ok(());
+            // The answer took its time: never pause an alarm, nor music that is heard again,
+            // nor a track asked since, which has its own count.
+            let now = followed.seen();
+            if now.counts() && now.asked == seen.asked {
+                tracing::info!("output missing for {LIMIT:?}: pausing");
+                pause(ip).await?;
             }
-            tracing::info!("output missing for {LIMIT:?}: pausing");
-            pause(ip).await
+            Ok(false)
         }));
     }
 }

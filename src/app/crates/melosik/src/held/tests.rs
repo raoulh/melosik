@@ -211,10 +211,87 @@ async fn in_a_group_the_message_shows_and_nobody_is_paused() {
     sleep(S(25)).await;
     assert!(bed.pauses().is_empty());
     assert_eq!(bed.shown(), [UiUpdate::OutputMissing(true)]);
-    // The group is left: the player alone is silenced at the end of its count.
+    // The group is left: the player alone is silenced once the server is asked again.
     *bed.grouped.lock().unwrap() = Ok(false);
-    sleep(S(6)).await;
+    sleep(S(46)).await;
+    assert_eq!(bed.pauses(), [70]);
+    // The next question comes at the usual pace.
+    sleep(S(10)).await;
+    assert_eq!(bed.pauses(), [70, 80]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_play_asked_in_a_group_is_not_left_waiting_for_a_minute() {
+    let bed = Bed::new();
+    *bed.grouped.lock().unwrap() = Ok(true);
+    sleep(S(20)).await;
+    *bed.grouped.lock().unwrap() = Ok(false);
+    bed.status.asked_missing.fetch_add(1, Relaxed);
+    sleep(S(11)).await;
     assert_eq!(bed.pauses(), [30]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_play_asked_while_the_server_answers_keeps_its_whole_count() {
+    let bed = Bed::new();
+    bed.slow_s.store(3, Relaxed);
+    sleep(S(12)).await;
+    bed.status.asked_missing.fetch_add(1, Relaxed);
+    sleep(S(9)).await;
+    assert!(bed.pauses().is_empty());
+    sleep(S(5)).await;
+    assert_eq!(bed.pauses(), [25]);
+}
+
+#[derive(Clone, Default)]
+struct Journal(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Journal {
+    fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().write(line)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Journal {
+    fn count(&self, what: &str) -> usize {
+        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        text.lines().filter(|l| l.contains(what)).count()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_absence_is_told_once_in_the_journal_whatever_its_length() {
+    const LINES: [&str; 3] = [
+        "no server to silence",
+        "the server is not silenced: no answer",
+        "the group plays on",
+    ];
+    let journal = Journal::default();
+    let writer = journal.clone();
+    let _logs = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish(),
+    );
+    let bed = Bed::new();
+    for absence in 1..=2 {
+        bed.server.send_replace(None);
+        sleep(S(100)).await;
+        bed.server.send_replace(Some(SERVER));
+        *bed.grouped.lock().unwrap() = Err("no answer".into());
+        sleep(S(100)).await;
+        *bed.grouped.lock().unwrap() = Ok(true);
+        sleep(S(600)).await;
+        assert_eq!(LINES.map(|l| journal.count(l)), [absence; 3]);
+        bed.status.output_missing.store(false, Relaxed);
+        sleep(LOOK * 2).await;
+        bed.status.output_missing.store(true, Relaxed);
+    }
 }
 
 #[tokio::test(start_paused = true)]

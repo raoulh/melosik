@@ -624,8 +624,9 @@ where
                 let of = alarm.knob();
                 knob.belongs(of);
                 let rings = of == KnobOf::ServerRing;
+                let owed = alarm.volume_owed();
                 let level = match of {
-                    KnobOf::Music => knob.turn(notches),
+                    KnobOf::Music => knob.turn_music(notches, owed),
                     KnobOf::ServerRing => knob.turn_ring(notches, alarm.volume_on_its_way()),
                     KnobOf::Ring => None,
                 };
@@ -639,6 +640,9 @@ where
                     // sound of the next ring may not be the server's.
                     if rings && level >= MIN_RING_VOLUME {
                         alarm.turned(level);
+                    }
+                    if of == KnobOf::Music && owed.is_some() {
+                        alarm.chosen(level);
                     }
                     post(UiUpdate::Volume(level));
                     hold.set(tokio::time::sleep(KNOB_HOLD).fuse());

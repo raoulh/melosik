@@ -10,7 +10,7 @@ use melosik_alarm::{
 use melosik_core::{BUILT_IN_SOUND, ServerAlarm, ServerAlarmState};
 
 use AlarmAction::{LocalVolume, Persist, PlayLocal, Ringing, ServerVolume};
-use AlarmInput::{Boot, Player, Server, Snooze, Stop, Tick, Turn, Turned};
+use AlarmInput::{Boot, Chosen, Player, Server, Snooze, Stop, Tick, Turn, Turned};
 use ServerAlarmState::{Idle, Snoozed};
 
 mod bench;
@@ -581,4 +581,111 @@ fn the_volume_of_a_ring_seen_late_is_nobody_s_choice() {
         let out = tell(&mut s, Idle, false, 66, at(7, 0, 12));
         assert_eq!(volumes(&out), [ServerVolume { volume: MUSIC }], "{late}");
     }
+}
+
+/// Stopped on the device, before the server tells anything about it. `turned`: by the knob.
+fn just_stopped(turned: Option<u8>) -> Scheduler {
+    let mut s = ringing_there();
+    if let Some(volume) = turned {
+        s.on_input(Turned(volume), at(7, 0, 3));
+        let ringing = ServerAlarmState::Ringing;
+        tell(&mut s, ringing, true, volume, at(7, 0, 4));
+    }
+    assert_eq!(s.volume_owed(), None, "the ring goes on");
+    s.on_input(Stop, at(7, 0, 10));
+    s
+}
+
+#[test]
+fn the_music_is_owed_its_volume_as_long_as_the_server_holds_the_one_of_the_ring() {
+    for turned in [None, Some(60)] {
+        let held = turned.unwrap_or(ALARM);
+        let mut s = just_stopped(turned);
+        assert_eq!(s.volume_owed(), Some(MUSIC), "{turned:?}");
+        tell(&mut s, Idle, false, held, at(7, 0, 11));
+        assert_eq!(s.volume_owed(), Some(MUSIC), "{turned:?}");
+        tell(&mut s, Idle, false, MUSIC, at(7, 0, 12));
+        assert_eq!(s.volume_owed(), None, "{turned:?}: told");
+        s.on_input(Server { connected: false }, at(7, 1, 0));
+        assert_eq!(s.volume_owed(), None, "{turned:?}: long over");
+    }
+}
+
+#[test]
+fn the_music_is_owed_its_volume_after_a_ring_that_went_on_with_the_sound_from_here() {
+    let mut s = ringing_there();
+    s.on_input(Player { playing: false }, at(7, 0, 5));
+    for second in 1..=60 {
+        s.on_input(Tick, at(7, 0, 5) + second * SEC);
+    }
+    assert_eq!(s.knob(), KnobOf::Ring);
+    s.on_input(Turn(-10), at(7, 1, 10));
+    s.on_input(Stop, at(7, 1, 20));
+    assert_eq!(s.volume_owed(), Some(MUSIC));
+}
+
+#[test]
+fn the_music_is_owed_nothing_when_its_volume_is_unknown_or_another_was_chosen() {
+    let mut s = booted(alarm(ALARM), true);
+    s.on_input(Tick, at(7, 0, 0));
+    tell(&mut s, ServerAlarmState::Ringing, true, ALARM, at(7, 0, 0));
+    s.on_input(Player { playing: true }, at(7, 0, 1));
+    s.on_input(Stop, at(7, 0, 10));
+    assert_eq!(s.volume_owed(), None, "never told");
+
+    let mut s = just_stopped(None);
+    tell(&mut s, Idle, false, 45, at(7, 0, 11));
+    assert_eq!(s.volume_owed(), None, "chosen elsewhere");
+}
+
+#[test]
+fn music_that_plays_on_after_a_ring_is_owed_nothing_once_it_settled() {
+    for turned in [None, Some(60)] {
+        let held = turned.unwrap_or(ALARM);
+        let mut s = just_stopped(turned);
+        tell(&mut s, Idle, true, held, at(7, 0, 11));
+        assert_eq!(s.volume_owed(), Some(MUSIC), "{turned:?}");
+        s.on_input(Tick, at(7, 0, 17));
+        assert_eq!(s.volume_owed(), None, "{turned:?}");
+    }
+}
+
+#[test]
+fn a_snooze_owes_nothing_to_the_music_yet() {
+    let mut s = ringing_there();
+    s.on_input(Turned(60), at(7, 0, 3));
+    s.on_input(Snooze, at(7, 0, 10));
+    tell(&mut s, Snoozed, false, 60, at(7, 0, 11));
+    assert_eq!(s.volume_owed(), None);
+    s.on_input(Stop, at(7, 0, 20));
+    assert_eq!(s.volume_owed(), Some(MUSIC));
+}
+
+#[test]
+fn a_volume_chosen_right_after_a_ring_is_the_one_the_music_keeps() {
+    for turned in [None, Some(60)] {
+        let held = turned.unwrap_or(ALARM);
+        let mut s = just_stopped(turned);
+        let mut out = s.on_input(Chosen(MUSIC + 2), at(7, 0, 11));
+        assert_eq!(s.volume_owed(), Some(MUSIC + 2), "for the next notch");
+        out.extend(tell(&mut s, Idle, false, held, at(7, 0, 12)));
+        assert_eq!(volumes(&out), [], "{turned:?}: the knob sent it already");
+        out.extend(tell(&mut s, Idle, false, MUSIC + 2, at(7, 0, 13)));
+        for second in 14..60 {
+            out.extend(s.on_input(Tick, at(7, 0, second)));
+        }
+        assert_eq!(volumes(&out), [], "{turned:?}");
+        assert_eq!(s.volume_owed(), None);
+    }
+}
+
+#[test]
+fn a_chosen_volume_the_server_did_not_take_is_the_one_given_back() {
+    let mut s = just_stopped(Some(60));
+    s.on_input(Chosen(MUSIC + 2), at(7, 0, 11));
+    let mut out = Vec::new();
+    for second in 12..19 {
+        out.extend(tell(&mut s, Idle, false, 60, at(7, 0, second)));
+    }
+    assert_eq!(volumes(&out), [ServerVolume { volume: MUSIC + 2 }]);
 }

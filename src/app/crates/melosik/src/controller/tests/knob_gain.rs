@@ -375,6 +375,78 @@ async fn a_notch_after_an_answered_ring_counts_from_the_volume_of_the_music() {
     .await;
 }
 
+/// The volumes the alarm was told as chosen for the music.
+fn chosen(news: &mut crate::alarm::ServerNews) -> Vec<u8> {
+    std::iter::from_fn(|| news.inputs.try_recv().ok())
+        .filter_map(|told| match told.input {
+            AlarmInput::Chosen(volume) => Some(volume),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A ring at 80 was just stopped, over a music at 40: LMS has not told a volume since.
+#[tokio::test(start_paused = true)]
+async fn a_notch_right_after_a_ring_counts_from_the_volume_owed_to_the_music() {
+    for ring in [KnobOf::ServerRing, KnobOf::Ring] {
+        for (notches, levels) in [([1, 1], [42, 44]), ([-1, -1], [38, 36])] {
+            let (tell, mut news) = crate::alarm::server_news();
+            news.knob.send_replace(ring);
+            ringing_at(80, tell, async |j, sound| {
+                news.volume_owed.send_replace(Some(40));
+                news.knob.send_replace(KnobOf::Music);
+                settle().await;
+                j.turn(&notches).await;
+                assert_eq!(sound.heard(), gains(levels));
+                assert_eq!(j.banners(), levels);
+                assert_eq!(j.sent(), levels.map(|level| level.to_string()));
+            })
+            .await;
+            assert_eq!(chosen(&mut news), levels, "{ring:?}");
+        }
+    }
+}
+
+/// Nobody chose for the music the volume of the ring that LMS still holds.
+#[tokio::test(start_paused = true)]
+async fn the_volume_of_a_ring_told_late_does_not_replace_the_one_just_chosen() {
+    let (tell, news) = crate::alarm::server_news();
+    news.knob.send_replace(KnobOf::ServerRing);
+    ringing_at(80, tell, async |j, sound| {
+        news.volume_owed.send_replace(Some(40));
+        news.knob.send_replace(KnobOf::Music);
+        settle().await;
+        j.lms.hold("mixer");
+        j.turn(&[1]).await;
+        assert_eq!(sound.heard(), gains([42]));
+        j.cut().await;
+        j.lms.release();
+        j.lms.set_volume(80);
+        sound.lms(80, 0);
+        j.back().await;
+        assert_eq!(sound.heard(), [0; 0]);
+        assert_eq!(j.sent(), ["42", "42"]);
+        assert_eq!(j.banners(), [42]);
+        assert_eq!(j.lms.volume(), 42);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_notch_after_a_ring_without_a_volume_owed_counts_from_the_one_of_lms() {
+    let (tell, mut news) = crate::alarm::server_news();
+    news.knob.send_replace(KnobOf::ServerRing);
+    ringing_at(80, tell, async |j, sound| {
+        news.knob.send_replace(KnobOf::Music);
+        settle().await;
+        j.turn(&[1]).await;
+        assert_eq!(sound.heard(), gains([82]));
+        assert_eq!(j.sent(), ["82"]);
+    })
+    .await;
+    assert_eq!(chosen(&mut news), [0; 0]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_volume_of_the_music_told_before_the_ring_is_over_is_the_one_counted_from() {
     let (tell, news) = crate::alarm::server_news();

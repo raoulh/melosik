@@ -137,6 +137,7 @@ pub struct ServerNews {
     pub(crate) copy: watch::Sender<CopyOwner>,
     pub(crate) knob: watch::Sender<KnobOf>,
     pub(crate) volume_sent: watch::Sender<Option<u8>>,
+    pub(crate) volume_owed: watch::Sender<Option<u8>>,
 }
 
 /// `from`: the server that says it, `None` for whichever is joined. What one said just before
@@ -191,6 +192,7 @@ pub struct TellAlarm {
     copy: watch::Receiver<CopyOwner>,
     knob: watch::Receiver<KnobOf>,
     volume_sent: watch::Receiver<Option<u8>>,
+    volume_owed: watch::Receiver<Option<u8>>,
     pub(crate) turns: Arc<Turns>,
 }
 
@@ -200,6 +202,7 @@ pub fn server_news() -> (TellAlarm, ServerNews) {
     let (copy_tx, copy) = watch::channel(CopyOwner::default());
     let (knob_tx, knob) = watch::channel(KnobOf::default());
     let (sent_tx, volume_sent) = watch::channel(None);
+    let (owed_tx, volume_owed) = watch::channel(None);
     let tell = TellAlarm {
         resync: Arc::new(Notify::new()),
         inputs: tx,
@@ -210,6 +213,7 @@ pub fn server_news() -> (TellAlarm, ServerNews) {
         copy,
         knob,
         volume_sent,
+        volume_owed,
         turns: Arc::default(),
     };
     let news = ServerNews {
@@ -219,6 +223,7 @@ pub fn server_news() -> (TellAlarm, ServerNews) {
         copy: copy_tx,
         knob: knob_tx,
         volume_sent: sent_tx,
+        volume_owed: owed_tx,
     };
     (tell, news)
 }
@@ -304,6 +309,16 @@ impl TellAlarm {
     /// See [`Scheduler::volume_on_its_way`].
     pub fn volume_on_its_way(&self) -> Option<u8> {
         *self.volume_sent.borrow()
+    }
+
+    /// See [`Scheduler::volume_owed`].
+    pub fn volume_owed(&self) -> Option<u8> {
+        *self.volume_owed.borrow()
+    }
+
+    /// The knob set this volume for the music, counted from the one it was owed.
+    pub fn chosen(&self, volume: u8) {
+        self.tell(AlarmInput::Chosen(volume));
     }
 
     /// The knob set this volume for the alarm the server rings.
@@ -455,6 +470,7 @@ pub fn spawn(
         copy: link.news.copy,
         knob: link.news.knob,
         volume_sent: link.news.volume_sent,
+        volume_owed: link.news.volume_owed,
         turns: turns.clone(),
         owner: owner_tx,
         tell: Arc::new(move |ip, told| Box::pin(tell_server(ip, port(), mac, told))),
@@ -1126,6 +1142,8 @@ pub struct Setup {
     pub knob: watch::Sender<KnobOf>,
     /// See [`Scheduler::volume_on_its_way`].
     pub volume_sent: watch::Sender<Option<u8>>,
+    /// See [`Scheduler::volume_owed`].
+    pub volume_owed: watch::Sender<Option<u8>>,
     pub turns: Arc<Turns>,
     pub copy: watch::Sender<CopyOwner>,
     pub owner: watch::Sender<AlarmsOwner>,
@@ -1162,6 +1180,7 @@ pub struct Alarm {
     copy: watch::Sender<CopyOwner>,
     knob: watch::Sender<KnobOf>,
     volume_sent: watch::Sender<Option<u8>>,
+    volume_owed: watch::Sender<Option<u8>>,
     turns: Arc<Turns>,
     owner: watch::Sender<AlarmsOwner>,
     tell: Teller,
@@ -1240,6 +1259,7 @@ impl Alarm {
             copy: setup.copy,
             knob: setup.knob,
             volume_sent: setup.volume_sent,
+            volume_owed: setup.volume_owed,
             turns: setup.turns,
             telling_volume: None,
             owner: setup.owner,
@@ -1561,6 +1581,10 @@ impl Alarm {
             self.publish_snooze();
             self.publish_ring();
         }
+        // Before the owner: who reads that the knob is back to the music finds its volume.
+        let owed = self.scheduler.volume_owed();
+        self.volume_owed
+            .send_if_modified(|current| std::mem::replace(current, owed) != owed);
         let knob = self.scheduler.knob();
         self.knob
             .send_if_modified(|current| std::mem::replace(current, knob) != knob);

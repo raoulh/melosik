@@ -36,6 +36,8 @@ pub(crate) struct Mixer {
     /// When no ring was left, here nor there.
     over: Option<Duration>,
     asked: Option<Duration>,
+    /// When the knob last chose a volume for the music, which it sends itself.
+    chosen: Option<Duration>,
 }
 
 impl Mixer {
@@ -103,6 +105,22 @@ impl Mixer {
         Some(sent.volume)
     }
 
+    /// The volume of the music, as long as the server holds the one of a ring that is over, or
+    /// tells none.
+    pub(crate) fn owed(&self) -> Option<u8> {
+        let borrowed = self.sent.is_some() || self.during.is_some();
+        let of_ring = self.last.is_none_or(|volume| {
+            self.during == Some(volume) || self.sent.is_some_and(|sent| sent.volume == volume)
+        });
+        self.music.filter(|_| borrowed && of_ring)
+    }
+
+    /// The knob counted from the volume owed: this one takes its place.
+    pub(crate) fn choose(&mut self, volume: u8, now: Duration) {
+        self.music = Some(volume);
+        self.chosen = Some(now);
+    }
+
     /// The volume to give back to the music, once the ring and the snooze are over on both sides
     /// and nothing plays. A volume chosen since is left alone.
     pub(crate) fn settle(&mut self, busy: bool, now: Duration) -> Option<u8> {
@@ -115,6 +133,9 @@ impl Mixer {
         let volume = self.last?;
         let settled = over >= SETTLED;
         let of_ring = self.during == Some(volume);
+        if settled {
+            self.during = None;
+        }
         let Some(sent) = self.sent else {
             // The server may not have put its own back yet.
             if settled || !of_ring {
@@ -135,9 +156,10 @@ impl Mixer {
             self.music = Some(volume);
             return None;
         }
-        let waits = self
-            .asked
-            .is_some_and(|at| now.saturating_sub(at) < SETTLED);
+        let waits = [self.asked, self.chosen]
+            .into_iter()
+            .flatten()
+            .any(|at| now.saturating_sub(at) < SETTLED);
         if volume != sent.volume || self.playing || waits {
             return None;
         }

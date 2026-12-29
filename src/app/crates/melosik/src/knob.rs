@@ -106,6 +106,20 @@ impl Knob {
         })
     }
 
+    /// The same for the music. `owed`: its volume, while LMS still holds the one of a ring that is
+    /// over, counted from by the first notch.
+    pub fn turn_music(&mut self, notches: i32, owed: Option<u8>) -> Option<u8> {
+        if !self.turning
+            && !self.doubt
+            && let (Some(shown), Some(owed)) = (self.shown, owed)
+        {
+            // LMS may tell it again without anyone having chosen it for the music.
+            self.ours |= bit(shown);
+            self.shown = Some(owed);
+        }
+        self.turn(notches)
+    }
+
     /// The same while the server rings an alarm. `sent`: the volume it was given for the ring and
     /// does not tell yet, counted from by the first notch.
     pub fn turn_ring(&mut self, notches: i32, sent: Option<u8>) -> Option<u8> {
@@ -290,6 +304,16 @@ mod tests {
         assert_eq!(knob.turn_ring(-1, None), Some(3));
         assert_eq!(knob.turn_ring(1, None), Some(10));
         assert_eq!(Knob::default().turn_ring(1, None), None);
+    }
+
+    #[test]
+    fn the_first_notch_after_a_ring_starts_from_the_volume_owed_to_the_music() {
+        let mut knob = at(80);
+        assert_eq!(knob.turn_music(1, Some(40)), Some(42));
+        assert_eq!(knob.turn_music(1, Some(40)), Some(44), "turning by now");
+        knob.rest();
+        assert_eq!(knob.turn_music(-1, None), Some(42));
+        assert_eq!(Knob::default().turn_music(1, Some(40)), None);
     }
 
     #[test]

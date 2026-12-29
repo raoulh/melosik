@@ -80,7 +80,7 @@ impl PlayerOptions {
 }
 
 /// A squeezelite connected to the bench LMS, writing its output, paced in real time, to a
-/// capture file; stopped, and its capture removed, on drop.
+/// capture file; stopped, and its capture, stamps and log removed, on drop.
 #[derive(Debug)]
 pub struct ReferencePlayer {
     bench: LmsBench,
@@ -139,11 +139,17 @@ impl ReferencePlayer {
     pub fn read_stamps(&self) -> Result<Vec<Block>, PcmError> {
         stamps::read(&self.stamps())
     }
+
+    /// squeezelite's own log, beside the capture.
+    pub fn log(&self) -> PathBuf {
+        self.capture().with_extension("log")
+    }
 }
 
 impl ReferencePlayer {
-    /// Copies the capture to `<cargo target>/bench-captures/<mac>/`, which is mounted from the
-    /// host, so a failed test leaves the audio to listen to after the containers are gone.
+    /// Copies the capture and the log to `<cargo target>/bench-captures/<mac>/`, which is mounted
+    /// from the host, so a failed test leaves the audio to listen to, and what LMS asked, after
+    /// the containers are gone.
     fn keep_capture(&self) {
         // <target>/<profile>/deps/<test binary>
         let Some(target) = std::env::current_exe()
@@ -156,7 +162,12 @@ impl ReferencePlayer {
             .join("bench-captures")
             .join(self.mac.to_string().replace(':', ""));
         let dest = dir.join("reference.pcm");
-        if std::fs::create_dir_all(&dir).is_ok() && std::fs::copy(self.capture(), &dest).is_ok() {
+        if std::fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        // Even without a capture: the log then tells why there is none.
+        let _ = std::fs::copy(self.log(), dir.join("reference.log"));
+        if std::fs::copy(self.capture(), &dest).is_ok() {
             let _ = std::fs::copy(self.stamps(), dir.join("reference.rec"));
             eprintln!("reference capture kept: {}", dest.display());
         }
@@ -177,6 +188,7 @@ impl Drop for ReferencePlayer {
         }
         let _ = std::fs::remove_file(self.capture());
         let _ = std::fs::remove_file(self.stamps());
+        let _ = std::fs::remove_file(self.log());
     }
 }
 
@@ -273,9 +285,13 @@ mod tests {
         let blocks = player.read_stamps().unwrap();
         assert_eq!(blocks[0].at_ns, 9);
         assert_eq!(player.options().lead_ns(&blocks), 23_219_954);
+        let log = path.with_extension("log");
+        assert_eq!(player.log(), log);
+        std::fs::write(&log, "STAT: STMt\n").unwrap();
         drop(player);
         assert!(!path.exists());
         assert!(!rec.exists());
+        assert!(!log.exists());
     }
 
     #[test]
@@ -285,8 +301,26 @@ mod tests {
         std::fs::create_dir(ctl.join("cap")).unwrap();
         let path = ctl.join("cap/02000000 00ab.pcm".replace(' ', ""));
         std::fs::write(&path, [0; 4]).unwrap();
+        let log = path.with_extension("log");
+        std::fs::write(&log, "connected\n").unwrap();
         assert!(ReferencePlayer::start(&bench(&ctl), MAC, Duration::from_secs(10)).is_err());
         assert!(!path.exists());
+        assert!(!log.exists());
+    }
+
+    /// Where a panicking test leaves what it kept of the player `mac`.
+    fn kept_dir(mac: &str) -> PathBuf {
+        let exe = std::env::current_exe().unwrap();
+        let target = exe.ancestors().nth(3).unwrap();
+        target.join("bench-captures").join(mac)
+    }
+
+    fn panic_holding(player: ReferencePlayer) {
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _held = player;
+            panic!("test failed");
+        }));
+        assert!(caught.is_err());
     }
 
     #[test]
@@ -298,23 +332,37 @@ mod tests {
         let player = ReferencePlayer::start(&bench(&ctl), mac, Duration::from_secs(10)).unwrap();
         std::fs::write(player.capture(), [7u8; 8]).unwrap();
         std::fs::write(player.stamps(), "0 2 9 0 0\n").unwrap();
-        let kept = std::env::current_exe()
-            .unwrap()
-            .ancestors()
-            .nth(3)
-            .unwrap()
-            .join("bench-captures/02000000feed/reference.pcm");
+        std::fs::write(player.log(), "STAT: STMo\n").unwrap();
+        let written = player.log();
+        let kept = kept_dir("02000000feed").join("reference.pcm");
         let _ = std::fs::remove_file(&kept);
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _held = player;
-            panic!("test failed");
-        }));
-        assert!(caught.is_err());
+        panic_holding(player);
         assert_eq!(std::fs::read(&kept).unwrap(), [7u8; 8]);
         let rec = kept.with_extension("rec");
         assert_eq!(std::fs::read_to_string(&rec).unwrap(), "0 2 9 0 0\n");
+        let log = kept.with_extension("log");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "STAT: STMo\n");
+        assert!(!written.exists());
         let _ = std::fs::remove_file(&kept);
         let _ = std::fs::remove_file(&rec);
+        let _ = std::fs::remove_file(&log);
+    }
+
+    #[test]
+    fn the_log_is_kept_without_a_capture() {
+        let ctl = temp_dir("log-only");
+        let _host = Host::start(&ctl, |_| Some(("ok", "ok".into())));
+        std::fs::create_dir(ctl.join("cap")).unwrap();
+        let mac = Mac([0x02, 0, 0, 0, 0xfe, 0xee]);
+        let player = ReferencePlayer::start(&bench(&ctl), mac, Duration::from_secs(10)).unwrap();
+        std::fs::write(player.log(), "connected\n").unwrap();
+        let dir = kept_dir("02000000feee");
+        let _ = std::fs::remove_dir_all(&dir);
+        panic_holding(player);
+        let log = dir.join("reference.log");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "connected\n");
+        assert!(!dir.join("reference.pcm").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1041,7 +1041,8 @@ impl BrowseScreen {
             } = top.opened;
             let image = self.covers.head();
             ListHead {
-                shown: true,
+                shown: !top.unread,
+                unread: top.unread,
                 kind: self
                     .label(match kind {
                         OpenedKind::Album => Label::Album,

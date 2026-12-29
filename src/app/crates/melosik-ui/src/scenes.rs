@@ -1231,6 +1231,8 @@ fn opened_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
         ("opened-refused-fr", fr(Of::Playlist, State::Refused)),
         ("opened-empty", en(Of::Playlist, State::Empty)),
         ("opened-empty-fr", fr(Of::Playlist, State::Empty)),
+        ("opened-error", en(Of::Album, State::Error)),
+        ("opened-error-fr", fr(Of::Album, State::Error)),
     ]
     .map(|(name, s)| Scene {
         opened: Some(s),

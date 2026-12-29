@@ -1347,7 +1347,8 @@ impl Sized {
 
     /// The header of an opened list stands beside its rows.
     fn beside(&self) -> bool {
-        self.rig.ui.get_wide() && self.rig.ui.get_browse_head().shown
+        let head = self.rig.ui.get_browse_head();
+        self.rig.ui.get_wide() && (head.shown || head.unread)
     }
 
     /// The covers of a line by the SPEC: how many, the left of the first one and the step from
@@ -1916,9 +1917,10 @@ fn a_list_keeps_its_rows_when_the_window_changes_size() {
     for grid in [false, true] {
         let mut screen = Sized::new(720, 720);
         screen.list(300, grid);
-        screen.scroll(50.3 * screen.pitch(grid));
+        screen.scroll(52.3 * screen.pitch(grid));
         screen.rig.settle(3, &|start| numbered(start, 300));
-        let item = if grid { 150 } else { 50 };
+        // First of its line at three a line, not at five.
+        let item = if grid { 156 } else { 52 };
         // Twice: what each size rounds must not add up.
         for size in SIZES.into_iter().chain(SIZES) {
             screen.resize(size);
@@ -1930,7 +1932,7 @@ fn a_list_keeps_its_rows_when_the_window_changes_size() {
         screen.resize((720, 720));
         let y = screen.first_line(grid);
         let row = screen.station_at(LEFT, y);
-        assert_eq!(row, Some(if grid { 153 } else { 51 }));
+        assert_eq!(row, Some(if grid { 159 } else { 53 }));
     }
 }
 

@@ -327,6 +327,80 @@ fn a_list_not_read_has_no_header_and_an_empty_one_only_its_name() {
     assert!(!shown.can_play && !shown.can_shuffle && !shown.can_add);
 }
 
+/// Only a wide page has a place for the header of a list it could not read.
+#[test]
+fn the_error_of_an_opened_list_stands_alone_in_the_square() {
+    for (width, height) in SIZES {
+        let screen = Sized::new(width, height);
+        let asked = screen.rig.opening(row(OpenedKind::Album, true));
+        let failure = Err(LmsFailure::Failed("no".into()));
+        screen.rig.reply(&asked, failure);
+        let failed = screen.draw();
+        screen.rig.ui.set_browse_head(ListHead::default());
+        let what = format!("{width}x{height}");
+        assert!(screen.draw().pixels == failed.pixels, "{what}");
+    }
+}
+
+/// Between the skeletons, the error and the list read again, only the keys and what is under them
+/// change.
+#[test]
+fn the_column_of_a_wide_page_stays_when_the_list_cannot_be_read() {
+    for size in crate::scenes::WIDE_SIZES {
+        for kind in [OpenedKind::Album, OpenedKind::Playlist, OpenedKind::Folder] {
+            let what = format!("{size:?} {kind:?}");
+            let screen = Sized::new(size.0, size.1);
+            let asked = screen.rig.opening(row(kind, true));
+            let width = 720.0 + 2.0 * margin(size);
+            let at = |x: f32, y: f32| screen.at(x - margin(size), y);
+            // The rows of pixels above the keys, and the columns at their left.
+            let (left, top) = (at(346.0, 0.0).x as u32, at(0.0, 95.0).y as u32);
+            let around = |shot: &crate::Capture| -> Vec<slint::Rgb8Pixel> {
+                (0..size.1)
+                    .flat_map(|y| (0..size.0).map(move |x| (x, y)))
+                    .filter(|(x, y)| *x < left || *y < top)
+                    .map(|(x, y)| shot.pixel(x, y))
+                    .collect()
+            };
+            let keys = |shot: &crate::Capture| -> Vec<slint::Rgb8Pixel> {
+                (top..at(0.0, 198.0).y as u32)
+                    .flat_map(|y| (left..size.0).map(move |x| (x, y)))
+                    .map(|(x, y)| shot.pixel(x, y))
+                    .collect()
+            };
+            let loading = screen.draw();
+
+            screen
+                .rig
+                .reply(&asked, Err(LmsFailure::Failed("no".into())));
+            let failed = screen.draw();
+            assert_eq!(screen.rig.data().state, BrowseState::Error, "{what}");
+            assert!(around(&failed) == around(&loading), "{what}: moved");
+            assert!(keys(&failed) != keys(&loading), "{what}: not greyed");
+            let sent = screen.sent();
+            for x in [400.0, width - 180.0, width - 82.0] {
+                screen.tap(x - margin(size), 146.0);
+            }
+            assert_eq!(screen.sent(), sent, "{what}: a greyed key");
+            assert!(
+                screen.draw().pixels == failed.pixels,
+                "{what}: a greyed key"
+            );
+
+            let middle = (348.0 + width - 24.0) / 2.0 - margin(size);
+            let retry = (210..700_u16).step_by(20).find(|y| {
+                screen.tap(middle, f32::from(*y));
+                screen.sent() > sent
+            });
+            assert!(retry.is_some(), "{what}: no key to try again");
+            assert_eq!(screen.rig.data().state, BrowseState::Loading, "{what}");
+            let again = screen.draw();
+            assert!(around(&again) == around(&loading), "{what}: read again");
+            assert!(keys(&again) == keys(&loading), "{what}: read again");
+        }
+    }
+}
+
 #[test]
 fn the_header_greys_without_the_server_and_its_keys_while_one_acts() {
     let keys = |rig: &Rig| {

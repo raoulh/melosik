@@ -53,6 +53,9 @@ export enum ListAct { play, shuffle, add }
 // What stands over the rows of a list that plays as a whole.
 export struct ListHead {
     shown: bool,
+    // Not shown because the list could not be read: a page with a place of its own for the header
+    // keeps it.
+    unread: bool,
     // The word in the header of the page while the name is on screen.
     kind: string,
     name: string,
@@ -736,10 +739,11 @@ export component BrowsePage inherits Rectangle {
     // Nothing loads while the network is down. A header says what is loading: the spinner comes
     // under it only once the server is slow.
     property <bool> spins: root.data.state == BrowseState.loading && !root.data.banner
-        && (!root.list-head.shown || root.data.slow);
+        && (!root.headed || root.data.slow);
     property <length> home-pitch: root.data.picker ? Theme.src-pitch : Theme.br-home-pitch;
     // The header stands still at the left, and the rows alone scroll at its right.
-    property <bool> beside: root.wide && root.list-head.shown;
+    property <bool> beside: root.wide && (root.list-head.shown || root.list-head.unread);
+    property <bool> headed: root.list-head.shown || root.beside;
     property <length> list-x: root.beside ? Theme.oh-wide-x : 0;
     property <length> list-w: root.width - root.list-x - (root.beside ? Theme.gap : 0);
     property <length> pitch: !root.data.grid ? Theme.row-pitch
@@ -758,7 +762,7 @@ export component BrowsePage inherits Rectangle {
     // The same room at both ends of the lines, where the margins of the page do not give it.
     property <length> flank: root.data.grid && root.beside ? Theme.press-grow : 0;
     property <length> list-top: root.beside ? Theme.oh-wide-rows-y
-        : root.list-head.shown ? Theme.oh-top : Theme.row-top;
+        : root.headed ? Theme.oh-top : Theme.row-top;
     // Set, not bound to the scroll: bound, the title would be drawn again at every step.
     property <bool> name-gone;
     property <length> above: -list.viewport-y;
@@ -775,7 +779,7 @@ export component BrowsePage inherits Rectangle {
     function keep() {
         if root.fits {
             let past = (root.above - root.lead) / root.pitch;
-            // Within the rounding of a height, a line is the next one.
+            // A height rounded just under a line counts as that line.
             let line = floor(past + 0.002);
             root.place = {
                 above: root.above,
@@ -838,7 +842,7 @@ export component BrowsePage inherits Rectangle {
     property <int> level: root.data.level;
 
     Header {
-        title: root.data.field ? "" : root.list-head.shown && !root.name-gone ? root.list-head.kind : root.data.title;
+        title: root.data.field ? "" : root.headed && !root.name-gone ? root.list-head.kind : root.data.title;
         sub: root.data.current;
         left-button: root.data.home && !root.over ? HeaderLeft.menu : HeaderLeft.back;
         right-button: !root.data.can-toggle ? HeaderRight.none
@@ -984,14 +988,14 @@ export component BrowsePage inherits Rectangle {
         clip: true;
         // The rows below the third leave their place to the spinner. Under a header it takes the
         // place of them all, once the server is slow.
-        for i in root.spins && root.list-head.shown ? 0 : root.spins ? 3 : 6: SkeletonRow {
+        for i in root.spins && root.headed ? 0 : root.spins ? 3 : 6: SkeletonRow {
             y: i * Theme.row-pitch;
             height: Theme.row-h;
             step: i;
         }
     }
     if root.spins && !root.still: StatePanel {
-        y: root.list-head.shown ? root.list-top + root.lead + Theme.oh-empty-gap
+        y: root.headed ? root.list-top + root.lead + Theme.oh-empty-gap
             : root.data.field ? Theme.br-state-top : Theme.pl-loading-top;
         x: root.list-x;
         width: root.list-w;
@@ -1001,7 +1005,7 @@ export component BrowsePage inherits Rectangle {
     }
 
     if root.data.state == BrowseState.empty || root.data.state == BrowseState.error: StatePanel {
-        y: root.list-head.shown ? root.list-top + root.lead + Theme.oh-empty-gap : Theme.br-state-top;
+        y: root.headed ? root.list-top + root.lead + Theme.oh-empty-gap : Theme.br-state-top;
         x: root.list-x;
         width: root.list-w;
         warn: root.data.state == BrowseState.error;

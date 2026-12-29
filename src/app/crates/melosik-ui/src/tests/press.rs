@@ -76,6 +76,7 @@ const SCREENS: &[(&str, usize)] = &[
     ("opened-scrolled", 7),
     ("opened-waiting", 4),
     ("opened-network-down", 3),
+    ("opened-error", 2),
     ("pick-source", 8),
     ("pick-source-no-server", 2),
     ("pick-favorites", 6),

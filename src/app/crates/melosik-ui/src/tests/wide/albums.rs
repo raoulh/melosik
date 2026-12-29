@@ -229,31 +229,46 @@ fn only_the_rows_of_an_opened_list_scroll() {
 
 /// The page under a sheet, from the moment it opens to the end of its way down.
 #[test]
-fn nothing_of_a_wide_grid_answers_under_a_sheet() {
-    for size in WIDE {
-        let screen = Screen::named("tile-menu", size);
+fn nothing_of_a_wide_page_answers_under_a_sheet() {
+    for (size, name) in WIDE
+        .into_iter()
+        .flat_map(|size| [(size, "tile-menu"), (size, ALBUM)])
+    {
+        let menu = Screen::named("tile-menu", size).ui;
+        let screen = Screen::named(name, size);
+        screen.ui.set_sheet(menu.get_sheet());
+        screen.ui.set_sheet_keys(menu.get_sheet_keys());
+        screen.ui.set_sheet_rows(menu.get_sheet_rows());
+        screen.ui.set_sheet_open(true);
+        screen.rest();
         screen.ui.on_sheet_close(|| ());
         screen.ui.on_sheet_key(|_| ());
         screen.ui.on_sheet_row(|_| ());
         let told = told(&screen);
-        let covers = columns(5, 24.0, screen.width() - 24.0);
-        let points = || {
-            covers
-                .iter()
+        let width = screen.width();
+        let points: Vec<_> = if name == ALBUM {
+            let keys = [400.0, width - 180.0, width - 82.0].map(|x| (x, 146.0));
+            let rows = [250.0, 450.0, 660.0].map(|y| (width - 300.0, y));
+            keys.into_iter().chain(rows).collect()
+        } else {
+            columns(5, 24.0, width - 24.0)
+                .into_iter()
                 .flat_map(|x| [200.0, 500.0].map(|y| (x + COVER / 2.0, y)))
+                .collect()
         };
+        let points = || points.iter().copied();
         points().for_each(|at| screen.tap(at));
-        assert_eq!(told.take(), [], "{size:?}: open");
+        assert_eq!(told.take(), [], "{size:?} {name}: open");
         for at in points() {
             screen.ui.set_sheet_open(true);
             screen.rest();
             screen.ui.set_sheet_open(false);
             screen.later(Duration::from_millis(30));
             screen.tap(at);
-            assert_eq!(told.take(), [], "{size:?} {at:?}: on its way down");
+            assert_eq!(told.take(), [], "{size:?} {name} {at:?}: on its way down");
         }
         points().for_each(|at| screen.tap(at));
-        assert_eq!(told.take().len(), points().count(), "{size:?}: gone");
+        assert_eq!(told.take().len(), points().count(), "{size:?} {name}: gone");
     }
 }
 
@@ -294,6 +309,24 @@ fn the_words_of_the_column_stay_in_it() {
     }
 }
 
+#[test]
+fn the_error_of_an_opened_list_takes_the_place_of_its_rows() {
+    for size in WIDE {
+        let screen = Screen::named("opened-error", size);
+        let hide = |ui: &AppWindow| {
+            let mut data = ui.get_browse_data();
+            data.state = BrowseState::Ready;
+            ui.set_browse_data(data);
+        };
+        let (x, y) = screen.moved(hide).unwrap();
+        let end = screen.width() - 24.0;
+        assert!(holds(&(ROWS_X..end), &x), "{size:?}: {x:?}");
+        assert!(holds(&(ROWS_Y..696.0), &y), "{size:?}: {y:?}");
+        let off = (x.start + x.end - ROWS_X - end) / 2.0;
+        assert!(off.abs() < 2.0, "{size:?}: {x:?}");
+    }
+}
+
 /// A count too long for the column takes a second line, and nothing more.
 #[test]
 fn a_long_count_of_the_column_takes_two_lines() {
@@ -311,5 +344,10 @@ fn a_long_count_of_the_column_takes_two_lines() {
         assert!(holds(&(24.0..324.0), &x), "{size:?}: {x:?}");
         assert!(holds(&(556.0..628.0), &y), "{size:?}: {y:?}");
         assert!(y.end > 596.0, "{size:?}: one line only, {y:?}");
+        count("");
+        let longer = "118 of the tracks · 11 h 14 of music · ".repeat(3);
+        let (x, y) = screen.moved(|_| count(&longer)).unwrap();
+        assert!(holds(&(24.0..324.0), &x), "{size:?}: {x:?}");
+        assert!(holds(&(556.0..628.0), &y), "{size:?}: {y:?}");
     }
 }

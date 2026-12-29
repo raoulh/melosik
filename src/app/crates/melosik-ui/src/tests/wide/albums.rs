@@ -273,8 +273,6 @@ fn the_words_of_the_column_stay_in_it() {
             ("opened-long-fr", 592.0),
             ("opened-counted", 592.0),
             ("opened-counted-fr", 592.0),
-            // Its count takes two lines.
-            ("opened-long-30", 628.0),
         ] {
             for ((clear, row), place) in TEXTS.into_iter().zip(["name", "artist", "count"]).zip([
                 412.0..500.0,
@@ -293,5 +291,25 @@ fn the_words_of_the_column_stay_in_it() {
                 assert!(holds(&place, &y), "{what}: {y:?}");
             }
         }
+    }
+}
+
+/// A count too long for the column takes a second line, and nothing more.
+#[test]
+fn a_long_count_of_the_column_takes_two_lines() {
+    for size in WIDE {
+        let screen = Screen::named(ALBUM, size);
+        let count = |text: &str| {
+            let mut head = screen.ui.get_browse_head();
+            head.count = text.into();
+            screen.ui.set_browse_head(head);
+        };
+        count("");
+        let (x, y) = screen
+            .moved(|_| count("118 of the tracks · 11 h 14 of music"))
+            .unwrap();
+        assert!(holds(&(24.0..324.0), &x), "{size:?}: {x:?}");
+        assert!(holds(&(556.0..628.0), &y), "{size:?}: {y:?}");
+        assert!(y.end > 596.0, "{size:?}: one line only, {y:?}");
     }
 }

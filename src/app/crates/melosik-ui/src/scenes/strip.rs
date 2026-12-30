@@ -7,12 +7,12 @@ use super::settings::posted;
 use crate::text::Lang;
 use crate::view::Slider;
 use crate::{Model, Page};
-use melosik_core::{Language, SettingsView, UiUpdate};
+use melosik_core::{Language, NightTheme, SettingsView, UiUpdate};
 
 /// The mockup's own, then the narrowest and the longest a strip can be.
 pub(crate) const STRIP_SIZES: [(u32, u32); 3] = [(1280, 400), (1120, 400), (1440, 400)];
 
-const SHOWN: [(&str, &str); 557] = [
+const SHOWN: [(&str, &str); 602] = [
     ("strip-clock", "clock-day"),
     ("strip-clock-fr", "clock-fr"),
     ("strip-clock-12h", "clock-12h"),
@@ -648,6 +648,60 @@ const SHOWN: [(&str, &str); 557] = [
     ("strip-brightness-ends-fr", "brightness-fr"),
     ("strip-battery-settings-end", "battery-settings-light"),
     ("strip-battery-settings-end-fr", "battery-settings-light-fr"),
+    ("strip-theme-amber", "night-theme"),
+    ("strip-theme-amber-fr", "night-theme-fr"),
+    ("strip-theme-30", "night-theme-30"),
+    ("strip-theme-white", "night-theme"),
+    ("strip-theme-red-fr", "night-theme-fr"),
+    ("strip-theme-low-battery", "night-theme"),
+    ("strip-theme-low-battery-fr", "night-theme-fr"),
+    ("strip-preview-amber", "night-preview-amber"),
+    ("strip-preview-amber-fr", "night-preview-amber-fr"),
+    ("strip-preview-white", "night-preview-white"),
+    ("strip-preview-white-fr", "night-preview-white-fr"),
+    ("strip-preview-red", "night-preview-red"),
+    ("strip-preview-red-fr", "night-preview-red-fr"),
+    ("strip-preview-30", "night-preview-30"),
+    ("strip-preview-no-alarm", "night-preview-amber-no-alarm"),
+    ("strip-preview-12h", "night-12h-preview"),
+    ("strip-preview-12h-fr", "night-12h-preview-fr"),
+    ("strip-preview-low-battery", "night-preview-amber"),
+    ("strip-preview-knob", "volume-night-preview-amber"),
+    ("strip-volume-own", "alarm-volume-own"),
+    ("strip-volume-own-fr", "alarm-volume-own-fr"),
+    ("strip-volume-own-30", "alarm-volume-own-30"),
+    ("strip-volume-default", "alarm-volume-default"),
+    ("strip-volume-default-fr", "alarm-volume-default-fr"),
+    ("strip-volume-default-30", "alarm-volume-default-30"),
+    ("strip-volume-full-fr", "alarm-volume-full-fr"),
+    ("strip-volume-empty", "alarm-volume-empty"),
+    ("strip-volume-min", "alarm-volume-min"),
+    ("strip-volume-under-min", "alarm-volume-under-min"),
+    ("strip-volume-network-down", "alarm-volume-network-down"),
+    ("strip-volume-settings", "alarm-volume-settings"),
+    ("strip-volume-settings-fr", "alarm-volume-settings-fr"),
+    ("strip-volume-settings-30", "alarm-volume-settings-30"),
+    ("strip-volume-settings-empty", "alarm-volume-settings-empty"),
+    ("strip-volume-settings-min", "alarm-volume-settings-min"),
+    ("strip-volume-settings-half", "alarm-volume-settings"),
+    ("strip-volume-settings-full", "alarm-volume-settings-full"),
+    ("strip-volume-unreachable", "alarm-volume-unreachable"),
+    ("strip-volume-unreachable-fr", "alarm-volume-unreachable-fr"),
+    ("strip-volume-own-low-battery", "alarm-volume-own"),
+    ("strip-volume-own-low-battery-fr", "alarm-volume-own-fr"),
+    ("strip-volume-settings-low-battery", "alarm-volume-settings"),
+    (
+        "strip-volume-settings-low-battery-fr",
+        "alarm-volume-settings-fr",
+    ),
+    (
+        "strip-volume-unreachable-low-battery",
+        "alarm-volume-unreachable",
+    ),
+    (
+        "strip-volume-unreachable-low-battery-fr",
+        "alarm-volume-unreachable-fr",
+    ),
 ];
 
 /// Only the header of a strip shows the name of the player: the screens drawn have none.
@@ -714,6 +768,41 @@ fn edited(name: &str, model: &mut Model) {
     }
 }
 
+/// The states of the night theme and of the alarm volume that only the strip draws.
+fn night_or_volume(scene: &mut Scene) {
+    let name = scene.name.trim_end_matches("-fr");
+    if !["strip-theme-", "strip-preview-", "strip-volume-"]
+        .iter()
+        .any(|page| name.starts_with(page))
+    {
+        return;
+    }
+    if name.ends_with("-low-battery") {
+        low_battery(scene);
+    }
+    let theme = match name {
+        "strip-theme-amber" => NightTheme::Amber,
+        "strip-theme-white" => NightTheme::White,
+        "strip-theme-red" => NightTheme::Red,
+        "strip-volume-settings-half" => {
+            let half = UiUpdate::AlarmDefaultVolume(Some(50));
+            scene.model.apply(&half, scene.at);
+            return;
+        }
+        _ => return,
+    };
+    let language = if scene.name.ends_with("-fr") {
+        Language::French
+    } else {
+        Language::English
+    };
+    let settings = SettingsView {
+        night_theme: theme,
+        ..posted(language)
+    };
+    scene.model.apply(&UiUpdate::Settings(settings), scene.at);
+}
+
 /// The queue and the alarms of the other forms fit in a strip: nothing scrolls there.
 fn lengthen(scene: &mut Scene) {
     match scene.name {
@@ -776,6 +865,7 @@ pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
                 scene.queue = Some(queue);
             }
             edited(name, &mut scene.model);
+            night_or_volume(&mut scene);
             Some(scene)
         })
         .collect()

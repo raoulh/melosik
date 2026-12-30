@@ -252,14 +252,15 @@ strip form is then cut at the bottom.
 
 The pages with a strip form: the Clock by day and at night, Now playing with the queue beside it,
 Browse (its root, its lists, its search results, its covers in a grid and an opened album or
-playlist), Pick a source, the queue and the alarms.
-Settings and the pages it opens: brightness, night, turn off when idle, battery level, network, server,
-name of the player, date and time with its lists and the clock set by hand, language, about, licences.
+playlist), Pick a source, the queue, the alarms, and Alarm volume, for the default volume and for
+that of one alarm. Settings and the pages it opens: brightness, night, the night themes with their
+preview, turn off when idle, battery level, network, server, name of the player, date and time with
+its lists and the clock set by hand, language, about, licences.
 Over any page: the menu, the ringing screen, the off view and its passage to and from the Clock, the
 sheets (menu of an item, queue menu, choices, playback modes), the dialogs and the questions on a
 page of their own, the keyboard and the alarm editor.
 
-Still in the square, cut at the bottom: the night theme and the volume of the alarms.
+No page is left in the square.
 
 **Giving a page its strip form**:
 
@@ -447,6 +448,17 @@ banner of the low battery when there is one.
 height. When it cannot answer, the notice that says why takes its place there. The banner of an
 absent server is one line, its key at the right. A row swiped to the left stops at the edge of its
 column.
+
+**The night themes, their preview, Alarm volume**. Drawn in `night.slint` and `volume.slint`, with the
+square and wide forms. What the SPEC leaves open:
+
+- the note of the themes ends above the banner of the low battery: nothing moves there. The list has no
+  banner of the network, as in the square;
+- the preview has no menu key, unlike the Clock at night, and shows the date; the line of the next
+  alarm keeps the weight it has on that Clock;
+- under the banner of the low battery, the value, the bar and the two keys of Alarm volume rise by 8 to
+  20 units, and "Use default" is 88 high so that it ends above it. With the error banner of the default
+  volume too, that banner takes the place of the note.
 
 ## GPU-less rendering rules
 

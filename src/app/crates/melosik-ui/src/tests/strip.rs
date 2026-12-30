@@ -14,6 +14,7 @@ mod albums;
 mod editor;
 mod keyboard;
 mod lists;
+mod night_volume;
 mod playing;
 mod ringing;
 mod settings;

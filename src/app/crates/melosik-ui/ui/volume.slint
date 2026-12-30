@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Banner, Lines, RepeatTap, Switch, Tap } from "components.slint";
+import { Banner, Lines, MenuRow, RepeatTap, Switch, Tap } from "components.slint";
 import { OverPage } from "settings.slint";
 
 export struct VolumeData {
@@ -25,7 +25,9 @@ export struct VolumeData {
 component VolumeKey inherits RepeatTap {
     in property <string> sign;
     in property <color> ink;
-    y: Theme.av-key-y;
+    in property <bool> up;
+    y: Theme.strip && root.up ? Theme.vol-strip-up-key-y
+        : Theme.strip ? Theme.vol-strip-key-y : Theme.av-key-y;
     width: Theme.av-key-w;
     height: Theme.av-key-h;
     border-radius: Theme.radius;
@@ -42,13 +44,16 @@ component VolumeKey inherits RepeatTap {
 
 export component VolumePage inherits OverPage {
     in property <VolumeData> data;
+    // The low battery banner covers the bottom of a strip: what stands there rises over it.
+    in property <bool> low;
     callback press(int);
     callback release;
     callback use-default;
     title: root.data.title;
     Text {
         x: 0;
-        y: Theme.av-value-y;
+        y: Theme.strip && root.low ? Theme.vol-strip-up-value-y
+            : Theme.strip ? Theme.vol-strip-value-y : Theme.av-value-y;
         width: parent.width;
         height: Theme.av-value-h;
         text: root.data.value;
@@ -61,7 +66,8 @@ export component VolumePage inherits OverPage {
     }
     Rectangle {
         x: Theme.av-side;
-        y: Theme.av-bar-y;
+        y: Theme.strip && root.low ? Theme.vol-strip-up-bar-y
+            : Theme.strip ? Theme.vol-strip-bar-y : Theme.av-bar-y;
         width: root.width - 2 * Theme.av-side;
         height: Theme.av-bar-h;
         border-radius: self.height / 2;
@@ -76,6 +82,7 @@ export component VolumePage inherits OverPage {
     VolumeKey {
         x: Theme.av-side;
         sign: "\u{2212}";
+        up: root.low;
         ink: Theme.fg;
         background: Theme.disc;
         inert: !root.data.editable || !root.data.can-lower;
@@ -90,6 +97,7 @@ export component VolumePage inherits OverPage {
     VolumeKey {
         x: root.width - Theme.av-side - self.width;
         sign: "+";
+        up: root.low;
         ink: Theme.base;
         background: Theme.fg;
         press-fill: Theme.card;
@@ -102,7 +110,34 @@ export component VolumePage inherits OverPage {
             root.release();
         }
     }
-    if root.data.for-alarm: Rectangle {
+    if root.data.for-alarm && Theme.strip: Rectangle {
+        x: Theme.gap;
+        y: root.low ? Theme.vol-strip-up-low-y : Theme.vol-strip-low-y;
+        width: root.width - 2 * Theme.gap;
+        height: root.low ? Theme.touch : Theme.row-h;
+        opacity: root.data.editable ? 1 : Theme.al-off;
+        MenuRow {
+            height: parent.height;
+            label-x: Theme.gap;
+            label-w: self.width - self.label-x - Theme.set-sw-r - Theme.sw-tap-w;
+            label: root.data.default-label;
+            sub: root.data.default-sub;
+            chevron: false;
+            inert: !root.data.editable;
+            clicked => {
+                root.use-default();
+            }
+        }
+        Switch {
+            x: parent.width - Theme.set-sw-r - self.width;
+            on: root.data.default-on;
+            inert: !root.data.editable;
+            clicked => {
+                root.use-default();
+            }
+        }
+    }
+    if root.data.for-alarm && !Theme.strip: Rectangle {
         x: root.inset;
         y: Theme.av-low-y;
         width: root.row-w;
@@ -153,17 +188,21 @@ export component VolumePage inherits OverPage {
             }
         }
     }
+    // On a strip with a low battery, the error banner lies over it: there is no room for both.
     if !root.data.for-alarm: Lines {
-        x: root.wide ? root.inset : Theme.state-side;
-        y: Theme.av-low-y;
-        width: root.wide ? root.row-w : Theme.set-note-w;
-        height: root.wide ? Theme.av-wide-note-h : Theme.set-note-h;
+        x: Theme.strip ? Theme.gap : root.wide ? root.inset : Theme.state-side;
+        y: Theme.strip && root.low ? Theme.vol-strip-up-low-y
+            : Theme.strip ? Theme.vol-strip-low-y : Theme.av-low-y;
+        width: Theme.strip ? root.width - 2 * Theme.gap
+            : root.wide ? root.row-w : Theme.set-note-w;
+        height: Theme.strip || root.wide ? Theme.av-wide-note-h : Theme.set-note-h;
         text: root.data.note;
         color: Theme.fg-dim;
     }
     if root.data.banner: Banner {
         x: Theme.gap;
-        y: Theme.ed-banner-y;
+        y: Theme.strip && root.low ? Theme.vol-strip-up-low-y
+            : Theme.strip ? Theme.vol-strip-banner-y : Theme.ed-banner-y;
         width: root.width - 2 * Theme.gap;
         height: Theme.ck-banner-h;
         icon-y: Theme.ck-banner-icon-top;

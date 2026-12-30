@@ -3,6 +3,18 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-17 — A build takes the desktop session down with it    state: applied 2026-12-30
+- Repository: melosik (`bin/lib/rust.sh`)
+- Revealed by: the PC of the human, 2026-12-30, 06:47
+- Gap: four series of guards at once filled the memory. The containers run with an
+  `oom_score_adj` of 0 and the desktop programs with 200, so the kernel killed the programs of the
+  human, then their session closed, and the builds went on.
+- Proposal: `--oom-score-adj 500` on the Rust containers. The kernel then ends the build first.
+- Impact: a build ended this way stops with code 137, which is a lack of memory and not a defect of
+  the code: it is run again.
+- Decision of the human: written by the human in their checkout, then "oui" to its merge,
+  2026-12-30. Task SQ-214.
+
 ## P-16 — The long bench run is never tried again on a loaded host    state: approved 2026-12-29
 - Repository: melosik (`bin/lib/tests.sh`, `bin/lib/bin_contract.sh`)
 - Revealed by: run 52459240327 of `main` (merge of #149), orchestrator, 2026-12-29

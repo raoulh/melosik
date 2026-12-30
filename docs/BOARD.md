@@ -107,12 +107,13 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-207](tasks/SQ-207.md) | Strip 1280×400: the alarm editor | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
-| [SQ-206](tasks/SQ-206.md) | Strip 1280×400: the keyboard | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
-| [SQ-205](tasks/SQ-205.md) | Strip 1280×400: sheets and questions | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
-| [SQ-204](tasks/SQ-204.md) | Strip 1280×400: the lists in two columns | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
-| [SQ-203](tasks/SQ-203.md) | Strip 1280×400: ringing, snooze and screen off | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
 | [SQ-202](tasks/SQ-202.md) | Strip 1280×400: Now playing beside the queue | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
+| [SQ-203](tasks/SQ-203.md) | Strip 1280×400: ringing, snooze and screen off | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
+| [SQ-204](tasks/SQ-204.md) | Strip 1280×400: the lists in two columns | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
+| [SQ-205](tasks/SQ-205.md) | Strip 1280×400: sheets and questions | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
+| [SQ-206](tasks/SQ-206.md) | Strip 1280×400: the keyboard | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
+| [SQ-207](tasks/SQ-207.md) | Strip 1280×400: the alarm editor | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
+| [SQ-213](tasks/SQ-213.md) | Right volume after a replugged card and in a ring that follows a notch | merged (PR #167) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the bridge unplugged then plugged back, `scratch/SQ-213/notes.md` |
 | [SQ-164](tasks/SQ-164.md) | The percentage of the battery follows a discharge curve | merged (PR #166) | SQ-137, SQ-148 | implementer | reviewer, embedded-reviewer | ⏸ | human: loud music on battery and starts on mains, `scratch/SQ-164/notes.md` |
 | [SQ-198](tasks/SQ-198.md) | The volume of the knob is heard at once | merged (PR #163) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the volume at once, with and without Wi-Fi, `scratch/SQ-198/notes.md` |
 | [SQ-196](tasks/SQ-196.md) | Night theme and alarm volume at full width | merged (PR #161) | — | implementer | reviewer, ui-reviewer | ⏸ | human, optional: the pages in a wide window on a PC, `scratch/wide/essai-large.sh` |
@@ -1254,8 +1255,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   the Alarms tile of the menu; on the Night page "10:00 PM" keeps 5 px on each side.
 - LMS bench: the reference squeezelite may still lose the first track of a group, which then
   pauses and goes on by itself; its log, kept on a failure since SQ-200, will tell why.
-- At the debug level Melosik logs neither the `strm` commands it receives nor the STAT it sends:
-  a stuck group cannot be read from its log alone.
 - Kept pause (SQ-192), a track short enough to be received in full while the sound card is missing:
   by reading, the pause is sent again and holds; no bench test covers it. `software/audio.md`
   ("After 10 s") still says that LMS never pauses a track that has not started.
@@ -1268,16 +1267,19 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   a move; the limit was measured in one home; after the disconnect reasons 4, 6 and 7
   wpa_supplicant returns to the same access point without a scan. A new address on a weak link
   sometimes takes half a minute: `udhcpc` rests 20 s after three requests lost.
-- Bridge USB unplugged then plugged back: the mixer may keep the old card, and the sound come back
-  lower than asked (`melosik-linux/src/alsa.rs`, around line 445).
-- A notch turned just before a second alarm, less than about 30 s after the first, may leave the
-  ring of the server at the volume of the music: when a ring begins after such an order, send the
-  level of the ring once (`melosik-alarm/src/mixer.rs`, `begin`).
 - Discharge curve of the battery, left out of SQ-164 (reviews in `scratch/SQ-164/`):
   - loud music lowers the voltage: "low" may start early and its banner come back several times. To
     measure on the board; if confirmed, correct the voltage for the load before the curve;
   - the idle current with the backlight off is not measured: under 50 mA the app would read "mains";
   - after a lost gauge the first reading is accepted alone.
+- An ordinary notch in the second before an alarm may leave the ring of the server at the volume
+  of the music: only a notch counted from a volume owed tells the alarm. An input that notes the
+  time of the choice alone would close it, without touching the volume given back.
+- A hardware volume that fails when the local sound of an alarm starts stays at the level of the
+  bridge (−30 dB) until the next opening of the output: nothing tries again meanwhile
+  (`melosik-player/src/engine.rs:1682`).
+- Two failures of a volume control then a return to 0 dB that succeeds on a card still there would
+  give a burst of a few tens of milliseconds (`melosik-linux/src/alsa.rs:479`): unlikely.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

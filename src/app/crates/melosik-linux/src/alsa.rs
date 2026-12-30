@@ -422,7 +422,8 @@ enum MixerState {
 }
 
 /// A configured control that may be missing. The first failure is returned so the player
-/// logs it once, then the volume stays in software until the next `open` tries again.
+/// logs it once, then the volume stays in software until the next `open` tries again. One that
+/// worked is attached again once before it counts as failed.
 struct MixerSlot {
     ctl: String,
     name: String,
@@ -449,24 +450,34 @@ impl MixerSlot {
     }
 
     fn set(&mut self, gain: Gain) -> Result<bool, AudioError> {
+        let worked = matches!(self.state, MixerState::Ready(_));
         if matches!(self.state, MixerState::Untried) {
             match (self.attach)(&self.ctl, &self.name, self.index) {
                 Ok(v) => self.state = MixerState::Ready(v),
                 Err(e) => return Err(self.fail(e)),
             }
         }
-        match &mut self.state {
-            MixerState::Ready(v) => match v.set(gain) {
-                Ok(()) => Ok(true),
-                Err(e) => {
-                    // A stereo set can fail after one channel: back to 0 dB, or the software
-                    // gain would stack on a half-applied hardware one.
-                    let _ = v.set(Gain::UNITY);
-                    Err(self.fail(e))
-                }
-            },
-            _ => Ok(false),
+        let MixerState::Ready(v) = &mut self.state else {
+            return Ok(false);
+        };
+        let Err(mut e) = v.set(gain) else {
+            return Ok(true);
+        };
+        if worked {
+            // A card plugged in again has the same name, but the control of the old one stays dead.
+            let again = (self.attach)(&self.ctl, &self.name, self.index).and_then(|new| {
+                *v = new;
+                v.set(gain)
+            });
+            match again {
+                Ok(()) => return Ok(true),
+                Err(last) => e = last,
+            }
         }
+        // A stereo set can fail after one channel: back to 0 dB, or the software gain would
+        // stack on a half-applied hardware one.
+        let _ = v.set(Gain::UNITY);
+        Err(self.fail(e))
     }
 
     fn fail(&mut self, e: String) -> AudioError {
@@ -477,7 +488,7 @@ impl MixerSlot {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
@@ -999,6 +1010,78 @@ mod tests {
         assert_eq!(slot.set(Gain::UNITY), Ok(false));
         slot.retry();
         assert!(slot.set(Gain::UNITY).is_err());
+    }
+
+    thread_local! {
+        /// What the controls below were asked, in order.
+        static CALLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn call(what: String) {
+        CALLS.with_borrow_mut(|calls| calls.push(what));
+    }
+
+    /// Records each gain; `false`: refuses all but unity.
+    struct NamedVolume(&'static str, bool);
+
+    impl Volume for NamedVolume {
+        fn set(&mut self, gain: Gain) -> Result<(), String> {
+            call(format!("{} {}", self.0, gain.left));
+            if self.1 || gain == Gain::UNITY {
+                Ok(())
+            } else {
+                Err(format!("{} failed", self.0))
+            }
+        }
+    }
+
+    /// Sets the gain 7 twice on a control that worked and is gone, then `attach` answers.
+    fn set_after_a_replug(attach: Attach) -> ([Result<bool, AudioError>; 2], Vec<String>) {
+        let mut slot = MixerSlot::new("hw:0".into(), "PCM".into(), 0);
+        slot.state = MixerState::Ready(Box::new(NamedVolume("old", false)));
+        slot.attach = attach;
+        CALLS.take();
+        let gain = Gain { left: 7, right: 7 };
+        ([slot.set(gain), slot.set(gain)], CALLS.take())
+    }
+
+    #[test]
+    fn a_control_that_came_back_is_attached_again_and_takes_the_volume() {
+        let (sets, calls) = set_after_a_replug(|_, _, _| {
+            call("attach".into());
+            Ok(Box::new(NamedVolume("new", true)))
+        });
+        assert_eq!(sets, [Ok(true), Ok(true)]);
+        // The old one at 0 dB after the new one was set would undo it on the same card.
+        assert_eq!(calls, ["old 7", "attach", "new 7", "new 7"]);
+    }
+
+    #[test]
+    fn a_control_that_did_not_come_back_fails_once_then_waits_for_the_next_open() {
+        let (sets, calls) = set_after_a_replug(|_, _, _| {
+            call("attach".into());
+            Err("no such card".into())
+        });
+        let [Err(e), Ok(false)] = sets else {
+            panic!("{sets:?}")
+        };
+        assert!(e.to_string().contains("no such card"), "{e}");
+        let unity = format!("old {}", Gain::UNITY.left);
+        assert_eq!(calls, ["old 7", "attach", unity.as_str()]);
+    }
+
+    #[test]
+    fn a_control_that_fails_right_after_it_came_back_is_given_up() {
+        let (sets, calls) = set_after_a_replug(|_, _, _| {
+            call("attach".into());
+            Ok(Box::new(NamedVolume("new", false)))
+        });
+        let [Err(e), Ok(false)] = sets else {
+            panic!("{sets:?}")
+        };
+        assert!(e.to_string().contains("new failed"), "{e}");
+        let unity = format!("new {}", Gain::UNITY.left);
+        assert_eq!(calls, ["old 7", "attach", "new 7", unity.as_str()]);
     }
 
     #[test]

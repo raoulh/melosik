@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-29.
+State as of 2026-12-30.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -21,15 +21,13 @@ State as of 2026-12-29.
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on the battery module since 2026-12-27, its PoE module removed: a powered
   USB-C takes the only USB controller from the bridge.
-  It runs `0.2514.0` (main after SQ-198) on slot A since 2026-12-29, confirmed; slot B keeps
-  `0.2421.0` as a way back. The human validated on `0.2085.0` the menu of six tiles,
-  the brightness, the night, the search with TuneIn, the off view and the sound. The first start
-  of an image writes the firmware of the bridge over USB, at the first try and in half a second.
-  The turns and the press of the knob reach the app; the image has the volume heard at once
-  (SQ-198) and the search of a better access point (SQ-199), to be judged by the human. The light
-  sensor does not answer yet, its wires are to be checked. This image still shows 90 % right after
-  a full charge and the battery icon for eleven seconds at each start on mains: corrected on
-  `main` (SQ-164), to be seen with the next image.
+  It runs `0.2547.0` (main after SQ-213) on slot B since 2026-12-30, confirmed; slot A keeps
+  `0.2514.0` as a way back. The human validated on `0.2085.0` the menu of six tiles, the
+  brightness, the night, the search with TuneIn, the off view and the sound. The first start of an
+  image writes the firmware of the bridge over USB, at the first try and in half a second. The
+  turns and the press of the knob reach the app; the image has the volume heard at once (SQ-198),
+  the search of a better access point (SQ-199) and the battery corrections (SQ-164), to be judged
+  by the human. The light sensor does not answer yet, its wires are to be checked.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;

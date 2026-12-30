@@ -1294,6 +1294,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   drawing has it. To judge with a finger; the touch areas could meet in the middle of the gap.
 - Alarm editor: "Once" and "Delete alarm" are on the strip only; the square and the wide forms do
   not have them.
+- `image` profile in a container of 14 GB with four jobs: the app and the tools are linked side by
+  side with LTO and the build is killed, before SQ-215 as after; one job passes. To correct in
+  `bin/build` if the image is built one day on a small machine.
+- Start time, memory in use and frame rate of an image after SQ-215, to compare with `0.2547.0`.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

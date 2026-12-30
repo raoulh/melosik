@@ -325,6 +325,9 @@ State as of 2026-12-30.
   Six pages have their 1280×400 strip form, in one PR: Now playing with its queue (SQ-202), alarm
   ringing and snooze (SQ-203), lists (SQ-204), item menu and dialogs (SQ-205), keyboard (SQ-206),
   alarm editor (SQ-207). The form stays off in the app until the four last pages have it.
+  The glyphs leave the generated source of the interface (SQ-215): a build of the three targets
+  holds 11 GB at worst, where the 16 GB of the machine of GitHub were not enough:
+  [software/ui.md](software/ui.md#glyph-pixels).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).

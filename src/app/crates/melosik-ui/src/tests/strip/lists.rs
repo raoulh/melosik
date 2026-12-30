@@ -203,6 +203,12 @@ fn the_last_row_of_every_list_scrolls_clear_of_the_banner_of_a_low_battery() {
     for size in STRIP_SIZES {
         let columns = [canvas(size) / 4.0, canvas(size) * 0.75];
         for (name, _) in LISTS {
+            // Six tracks or six alarms end above the banner without a scroll.
+            let name = match name {
+                "queue" => "strip-queue-many",
+                "alarms-six" => "strip-alarms-many",
+                _ => name,
+            };
             let ends = [None, Some(LOW)].map(|battery| {
                 let mut scene = scene_named(name);
                 scene.strip = true;

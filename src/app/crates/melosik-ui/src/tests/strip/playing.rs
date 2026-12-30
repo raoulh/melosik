@@ -232,8 +232,9 @@ fn the_last_row_beside_the_track_scrolls_clear_of_the_low_battery_banner() {
         for _ in 0..3 {
             scroll(&watched.screen, (x, 480.0), (x, 180.0));
         }
-        // The touch area of the banner starts at 506: the row ends there.
-        watched.screen.tap((x, 498.0));
+        // The touch area of the banner starts at 506: the row ends there. Its top is touched,
+        // for a row left at the bottom of the canvas also shows a few pixels over the banner.
+        watched.screen.tap((x, 506.0 - PITCH + 3.0));
         assert_eq!(watched.did(), Did::Row(5), "{size:?}");
     }
 }

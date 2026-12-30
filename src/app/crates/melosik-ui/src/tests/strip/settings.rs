@@ -28,7 +28,7 @@ fn column_x(canvas: f32, right: bool) -> f32 {
 }
 
 /// The box of a row of a list, `total` rows being read down the left column, then the right one.
-fn cell(canvas: f32, index: usize, total: usize) -> [f32; 4] {
+pub(super) fn cell(canvas: f32, index: usize, total: usize) -> [f32; 4] {
     let half = total.div_ceil(2);
     let x = column_x(canvas, index >= half);
     [
@@ -40,7 +40,7 @@ fn cell(canvas: f32, index: usize, total: usize) -> [f32; 4] {
 }
 
 /// The box of a row of Settings, the page being at its top.
-fn setting(canvas: f32, row: Setting, absent: &[Setting]) -> [f32; 4] {
+pub(super) fn setting(canvas: f32, row: Setting, absent: &[Setting]) -> [f32; 4] {
     for (right, groups) in [(false, &GROUPS[..2]), (true, &GROUPS[2..])] {
         let mut y = TOP;
         for group in groups {
@@ -60,11 +60,11 @@ fn inside([x, y, w, h]: [f32; 4]) -> [(f32, f32); 4] {
     corners([x + 3.0, y + 3.0, w - 6.0, h - 6.0])
 }
 
-fn middle([x, y, w, h]: [f32; 4]) -> (f32, f32) {
+pub(super) fn middle([x, y, w, h]: [f32; 4]) -> (f32, f32) {
     (x + w / 2.0, y + h / 2.0)
 }
 
-fn drag(screen: &Screen, path: &[(f32, f32)]) {
+pub(super) fn drag(screen: &Screen, path: &[(f32, f32)]) {
     let unit = screen.unit();
     let path: Vec<_> = path.iter().map(|(x, y)| (x * unit, y * unit)).collect();
     finger(&screen.ui, 100, &path);
@@ -148,7 +148,7 @@ fn on_low_battery(name: &str, size: (u32, u32)) -> Screen {
 }
 
 /// Drags a list to its end, whatever its length.
-fn to_the_end(screen: &Screen, x: f32) {
+pub(super) fn to_the_end(screen: &Screen, x: f32) {
     for _ in 0..12 {
         drag(screen, &[(x, 480.0), (x, 120.0), (x, 120.0)]);
     }
@@ -706,7 +706,7 @@ fn both_times_of_the_night_open_their_sheet_and_done_keeps_them() {
 }
 
 /// Settings with every row it can have.
-fn full(not_kept: Option<NotKept>) -> scenes::Scene {
+pub(super) fn full(not_kept: Option<NotKept>) -> scenes::Scene {
     let mut scene = scene_named("settings-network");
     scene.strip = true;
     let view = SettingsView {
@@ -718,7 +718,7 @@ fn full(not_kept: Option<NotKept>) -> scenes::Scene {
     scene
 }
 
-fn scroll(screen: &Screen) -> f32 {
+pub(super) fn scroll(screen: &Screen) -> f32 {
     screen.ui.get_settings_scroll() / screen.unit()
 }
 

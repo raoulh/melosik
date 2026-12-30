@@ -173,7 +173,7 @@ fn no_piece_of_the_note_at_the_foot_of_a_page_sticks_out_of_the_low_banner() {
     for name in ["night-page", "night-page-fr", "brightness", "brightness-fr"] {
         let scene = all.iter_mut().find(|scene| scene.name == name).unwrap();
         scene.model.apply(&UiUpdate::Battery(Some(LOW)), S(1));
-        for (width, height) in SIZES {
+        for (width, height) in squares() {
             show_scene(&ui, scene, width, height).unwrap();
             let shown = render_capture(&ui, width, height).unwrap().pixels;
             let (mut night, mut light) = (ui.get_night_page(), ui.get_brightness());

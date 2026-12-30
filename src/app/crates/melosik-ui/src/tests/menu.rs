@@ -290,27 +290,27 @@ fn nothing_is_drawn_between_the_tiles_nor_in_their_padding((w, h): (u32, u32)) {
 macro_rules! at_each_size {
     ($($name:ident: $size:literal),* $(,)?) => {
         $(mod $name {
-            use super::every_size;
+            use super::squares_and_wide;
 
             #[test]
             fn each_tile_leads_to_its_page() {
-                super::each_tile_leads_to_its_page(every_size()[$size]);
+                super::each_tile_leads_to_its_page(squares_and_wide()[$size]);
             }
 
             #[test]
             fn a_tap_between_two_tiles_does_nothing() {
-                super::a_tap_between_two_tiles_does_nothing(every_size()[$size]);
+                super::a_tap_between_two_tiles_does_nothing(squares_and_wide()[$size]);
             }
 
             #[test]
             fn nothing_is_drawn_between_the_tiles_nor_in_their_padding() {
-                super::nothing_is_drawn_between_the_tiles_nor_in_their_padding(every_size()[$size]);
+                super::nothing_is_drawn_between_the_tiles_nor_in_their_padding(squares_and_wide()[$size]);
             }
         })*
 
         #[test]
         fn the_tiles_are_tried_at_every_size() {
-            assert!([$($size),*].into_iter().eq(0..every_size().len()));
+            assert!([$($size),*].into_iter().eq(0..squares_and_wide().len()));
         }
     };
 }
@@ -319,7 +319,7 @@ at_each_size! {
     at_720x720: 0,
     at_480x480: 1,
     at_1080x1080: 2,
-    at_1280x400: 3,
+    at_1000x400: 3,
     at_800x480: 4,
     at_1280x720: 5,
     at_1024x600: 6,

@@ -534,11 +534,7 @@ fn the_editor_goes_from_the_strip_to_another_shape_and_back() {
     for other in [(1024, 768), (720, 720), (1280, 800)] {
         let screen = Screen::named("strip-editor", strip);
         let turn = |size: (u32, u32)| {
-            if size == strip {
-                assert!(set_strip(&screen.ui, info(size)));
-            } else {
-                set_screen(&screen.ui, info(size), None);
-            }
+            set_screen(&screen.ui, info(size), None);
             let by = Duration::from_millis(50);
             render::render_after(&screen.ui, size.0, size.1, by).unwrap();
         };

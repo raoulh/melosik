@@ -1,0 +1,56 @@
+{
+ "task": "SQ-209",
+ "repo": "melosik",
+ "mutants": [
+  {
+   "id": "strip-list-under-low-battery",
+   "file": "src/app/crates/melosik-ui/ui/settings_columns.slint",
+   "old": "self.lines(total) * Form.row-pitch + (low ? Theme.cols-strip-low : 0)",
+   "new": "self.lines(total) * Form.row-pitch",
+   "why": "The last row of a long list would stay under the banner of the low battery, out of reach.",
+   "expect": [
+    "the_banner_of_a_low_battery_hides_no_row_of_a_list"
+   ]
+  },
+  {
+   "id": "strip-settings-under-low-battery",
+   "file": "src/app/crates/melosik-ui/ui/settings.slint",
+   "old": "max(root.first-h, root.second-h) + (Theme.strip && root.low ? Theme.cols-strip-low : 0)",
+   "new": "max(root.first-h, root.second-h)",
+   "why": "The last rows of Settings, the language and about, would stay under the banner of the low battery.",
+   "expect": [
+    "both_columns_of_settings_scroll_as_one_up_to_their_last_rows"
+   ]
+  },
+  {
+   "id": "strip-odd-list-rounded-down",
+   "file": "src/app/crates/melosik-ui/ui/settings_columns.slint",
+   "old": "ceil(total / 2)",
+   "new": "floor(total / 2)",
+   "why": "With an odd number of rows, the right column would be the longer one and the end of the scroll would miss its last row.",
+   "expect": [
+    "the_rows_of_date_and_time_close_up_when_one_is_missing"
+   ]
+  },
+  {
+   "id": "strip-night-keys-move-the-day",
+   "file": "src/app/crates/melosik-ui/ui/app.slint",
+   "old": "step(night, by) => { root.brightness-step(night, by); }",
+   "new": "step(night, by) => { root.brightness-step(false, by); }",
+   "why": "The keys of the night half would change the level of the day.",
+   "expect": [
+    "the_keys_under_a_slider_take_it_one_step_down_or_up"
+   ]
+  },
+  {
+   "id": "strip-key-against-the-finger",
+   "file": "src/app/crates/melosik-ui/src/view/light.rs",
+   "old": "if self.light.open && !self.light_dragged() {",
+   "new": "if self.light.open {",
+   "why": "A second finger on a key would move the slider the first finger holds.",
+   "expect": [
+    "a_key_does_nothing_without_a_slider_or_under_a_finger"
+   ]
+  }
+ ]
+}

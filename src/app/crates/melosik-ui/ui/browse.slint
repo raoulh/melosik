@@ -715,6 +715,100 @@ component ListSide inherits Rectangle {
     }
 }
 
+// The same header on a strip: the cover, the artist and the keys at the left of the rows. The
+// name and the count stand in the header of the page.
+component AlbumSide inherits Rectangle {
+    in property <ListHead> data;
+    // Where the cover starts, and where the keys do.
+    in property <length> top;
+    in property <length> keys-y;
+    callback act(ListAct);
+    // A banner takes height from the cover, never width: the same image is cropped, not asked
+    // again at another size.
+    about := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.top;
+        width: Theme.alb-strip-cover;
+        height: artist.y - Theme.alb-strip-line-gap - self.y;
+        opacity: root.data.available ? 1 : Theme.chev-opacity;
+        if !root.data.folder: Thumb {
+            width: parent.width;
+            height: parent.height;
+            source: root.data.cover;
+            present: root.data.has-cover;
+        }
+        if root.data.folder: Rectangle {
+            border-radius: Theme.cover-radius;
+            background: Theme.cover-none;
+            FolderIcon {
+                width: parent.height / 2;
+                height: self.width;
+                opacity: Theme.icon-cover-none;
+            }
+        }
+    }
+    artist := HeadText {
+        x: Theme.gap;
+        y: root.keys-y - Theme.alb-strip-artist-up;
+        width: root.width - 2 * Theme.gap;
+        height: Theme.oh-artist-h;
+        text: root.data.artist;
+        opacity: about.opacity;
+        font-size: Theme.fs-artist;
+        font-weight: 300;
+        horizontal-alignment: center;
+    }
+    ListKey {
+        x: Theme.gap;
+        y: root.keys-y;
+        width: shuffle.x - Theme.alb-strip-key-gap - self.x;
+        height: Theme.touch;
+        on: root.data.can-play;
+        clicked => { root.act(ListAct.play); }
+        disc := Rectangle {
+            x: (parent.height - self.height) / 2;
+            width: Theme.br-cover;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.fg;
+            PlayIcon {
+                width: Theme.ic;
+                height: Theme.ic;
+                fill: Theme.base;
+            }
+        }
+        HeadText {
+            x: disc.x + disc.width + Theme.oh-wide-play-lbl-r;
+            y: 0;
+            width: parent.width - self.x - Theme.oh-wide-play-lbl-r;
+            height: parent.height;
+            text: root.data.play;
+            font-size: Theme.fs-body;
+            font-weight: 600;
+        }
+    }
+    shuffle := RoundKey {
+        x: add.x - Theme.alb-strip-key-gap - self.width;
+        y: root.keys-y;
+        on: root.data.can-shuffle;
+        clicked => { root.act(ListAct.shuffle); }
+        ShuffleIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+    add := RoundKey {
+        x: root.width - Theme.gap - self.width;
+        y: root.keys-y;
+        on: root.data.can-add;
+        clicked => { root.act(ListAct.add); }
+        AddEndIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+}
+
 // Opaque: it replaces the playing pages rather than blending over them.
 export component BrowsePage inherits Rectangle {
     in property <BrowseData> data;
@@ -756,9 +850,8 @@ export component BrowsePage inherits Rectangle {
     // The header stands still at the left, and the rows alone scroll at its right.
     property <bool> beside: root.wide && (root.list-head.shown || root.list-head.unread);
     property <bool> headed: root.list-head.shown || root.beside;
-    // A strip that has nothing beside its list: under the header, down to the bottom edge.
-    property <bool> across: Theme.strip && !root.headed;
-    property <bool> two: root.across && !root.data.grid;
+    // A strip with nothing beside its rows has them in two columns.
+    property <bool> two: Theme.strip && !root.headed && !root.data.grid;
     property <length> rows-top: !Theme.strip ? Theme.row-top
         : Columns.top(root.data.banner);
     property <length> state-top: !Theme.strip ? Theme.br-state-top
@@ -771,13 +864,15 @@ export component BrowsePage inherits Rectangle {
     pure function first-of(line: int) -> int {
         root.two ? Columns.first-of([], line) : line * root.per-line
     }
-    property <length> list-x: root.beside ? Theme.oh-wide-x : 0;
+    property <length> list-x: !root.beside ? 0
+        : Theme.strip ? Theme.alb-strip-zone-w : Theme.oh-wide-x;
     property <length> list-w: root.width - root.list-x - (root.beside ? Theme.gap : 0);
     property <length> pitch: !root.data.grid ? Form.row-pitch
         : root.wide ? Theme.br-wide-cell-pitch-y : Theme.br-cell-pitch-y;
     property <length> grid-w: root.beside ? root.list-w : root.width - 2 * Theme.br-cell-x;
+    property <int> that-fit: max(1, floor((root.grid-w + Theme.gap) / (Theme.br-cell + Theme.gap)));
     property <int> per-line: root.two ? 2 : !root.data.grid ? 1 : !root.wide ? 3
-        : clamp(floor((root.grid-w + Theme.gap) / (Theme.br-cell + Theme.gap)), 1, Theme.br-wide-columns);
+        : Theme.strip ? root.that-fit : min(root.that-fit, Theme.br-wide-columns);
     // The columns of a wide page share what the covers leave.
     property <length> cell-pitch: !root.wide ? Theme.br-cell-pitch : Theme.br-cell
         + (root.grid-w - root.per-line * Theme.br-cell) / max(1, root.per-line - 1);
@@ -788,7 +883,7 @@ export component BrowsePage inherits Rectangle {
     property <length> head: root.data.grid && root.lead == 0 ? Theme.press-grow : 0;
     // The same room at both ends of the lines, where the margins of the page do not give it.
     property <length> flank: root.data.grid && root.beside ? Theme.press-grow : 0;
-    property <length> list-top: root.beside ? Theme.oh-wide-rows-y
+    property <length> list-top: Theme.strip ? root.rows-top : root.beside ? Theme.oh-wide-rows-y
         : root.headed ? Theme.oh-top : root.rows-top;
     // Set, not bound to the scroll: bound, the title would be drawn again at every step.
     property <bool> name-gone;
@@ -865,15 +960,21 @@ export component BrowsePage inherits Rectangle {
     // Room below the last row, so that it scrolls clear of the banner. It goes in the
     // viewport, not the view: the list still runs under the banner.
     // On a strip the one of the network lies over the list, and that of the battery at its end.
-    property <length> reserve: (root.data.banner && !root.across ? root.height - Form.ovl-y + Theme.gap : 0)
+    property <length> reserve: (root.data.banner && !Theme.strip ? root.height - Form.ovl-y + Theme.gap : 0)
         + (Theme.strip && root.low ? Theme.cols-strip-low : 0);
-    property <bool> searches: Theme.strip && !root.data.home && !root.data.picker && !root.data.field;
+    property <bool> searches: Theme.strip && !root.headed && !root.data.home && !root.data.picker
+        && !root.data.field;
+    // The line of a count to come is kept, so that the name does not jump when it comes. A
+    // folder that holds folders never has one.
+    property <string> count-line: root.list-head.counted && root.list-head.count == "" ? " "
+        : root.list-head.count;
     changed level => { root.put-view(); }
     property <int> level: root.data.level;
 
     Header {
-        title: root.data.field ? "" : root.headed && !root.name-gone ? root.list-head.kind : root.data.title;
-        sub: root.data.current;
+        title: root.data.field ? "" : root.headed && !Theme.strip && !root.name-gone
+            ? root.list-head.kind : root.data.title;
+        sub: Theme.strip && root.headed ? root.count-line : root.data.current;
         left-button: root.data.home && !root.over ? HeaderLeft.menu : HeaderLeft.back;
         keys-w: root.searches ? Theme.touch : 0;
         right-button: !root.data.can-toggle ? HeaderRight.none
@@ -972,7 +1073,8 @@ export component BrowsePage inherits Rectangle {
 
     list := PlacedList {
         x: root.list-x - root.flank;
-        y: root.list-top - root.head;
+        // On a strip that room is under the header, not behind it.
+        y: root.list-top - (Theme.strip ? 0 : root.head);
         width: root.list-w + 2 * root.flank;
         height: root.height - self.y;
         visible: !root.data.home && !root.data.search-rows && (root.data.state == BrowseState.ready || root.list-head.shown);
@@ -1020,7 +1122,7 @@ export component BrowsePage inherits Rectangle {
     }
 
     // Rows scrolled away end where the list of rows does, not in the room for the plate.
-    if root.head > 0 && root.above > 0: Rectangle {
+    if root.head > 0 && root.above > 0 && !Theme.strip: Rectangle {
         x: list.x;
         y: list.y;
         width: list.width;
@@ -1028,7 +1130,7 @@ export component BrowsePage inherits Rectangle {
         background: root.background;
     }
 
-    if root.across && (home.visible || list.visible): ColumnsMark {
+    if Theme.strip && (home.visible || list.visible): ColumnsMark {
         page-w: root.width;
         page-h: root.height;
         top: root.rows-top;
@@ -1036,13 +1138,23 @@ export component BrowsePage inherits Rectangle {
         above: home.visible ? -home.viewport-y : root.above;
     }
 
-    if root.beside: ListSide {
+    if root.beside && Theme.strip: AlbumSide {
+        x: 0;
+        y: 0;
+        width: root.list-x;
+        height: root.height;
+        top: root.rows-top;
+        keys-y: root.low ? Theme.alb-strip-keys-low-y : Theme.alb-strip-keys-y;
+        data: root.list-head;
+        act(what) => { root.whole(what); }
+    }
+    if root.beside && !Theme.strip: ListSide {
         x: 0;
         y: 0;
         width: root.list-x;
         data: root.list-head;
     }
-    if root.beside: ListKeys {
+    if root.beside && !Theme.strip: ListKeys {
         x: root.list-x;
         y: Theme.oh-top;
         width: root.list-w;
@@ -1071,8 +1183,8 @@ export component BrowsePage inherits Rectangle {
         }
     }
     if root.spins && !root.still: StatePanel {
-        y: root.headed ? root.list-top + root.lead + Theme.oh-empty-gap
-            : root.data.field ? root.state-top
+        y: root.headed && !Theme.strip ? root.list-top + root.lead + Theme.oh-empty-gap
+            : root.data.field || root.headed ? root.state-top
             : Theme.strip ? Theme.cols-strip-wait-top : Theme.pl-loading-top;
         x: root.list-x;
         width: root.list-w;
@@ -1082,7 +1194,7 @@ export component BrowsePage inherits Rectangle {
     }
 
     if root.data.state == BrowseState.empty || root.data.state == BrowseState.error: StatePanel {
-        y: root.headed ? root.list-top + root.lead + Theme.oh-empty-gap : root.state-top;
+        y: root.headed && !Theme.strip ? root.list-top + root.lead + Theme.oh-empty-gap : root.state-top;
         x: root.list-x;
         width: root.list-w;
         warn: root.data.state == BrowseState.error;
@@ -1095,12 +1207,12 @@ export component BrowsePage inherits Rectangle {
         act => { root.retry(); }
     }
 
-    if root.data.banner && root.across: ColumnsBanner {
+    if root.data.banner && Theme.strip: ColumnsBanner {
         page-w: root.width;
         title: root.data.banner-title;
         subtitle: root.data.banner-sub;
     }
-    if root.data.banner && !root.across: Banner {
+    if root.data.banner && !Theme.strip: Banner {
         x: Theme.gap;
         width: root.width - 2 * Theme.gap;
         y: Form.ovl-y;

@@ -309,10 +309,10 @@ fn an_alarm_or_the_night_closes_the_sheet() {
     }
 }
 
-/// On a strip the page is a centered square: the keys stay whole and the entries scroll.
+/// The page is a centered square: the keys stay whole and the entries scroll.
 #[test]
 fn a_low_screen_keeps_the_keys_and_scrolls_the_entries() {
-    for (width, height) in [(1280_u32, 400_u32), (1000, 480)] {
+    for (width, height) in [(1000_u32, 400_u32), (1000, 480)] {
         let ui = offscreen_window().unwrap();
         show_scene(&ui, &scene_named("album-menu-many"), width, height).unwrap();
         let mut screen = Partial::new(&ui, width, height);

@@ -136,10 +136,10 @@ pub(super) fn with_recents(scene: Scene, recents: Vec<SearchRow>) -> Scene {
     }
 }
 
-fn held(scene: Scene, at: (f32, f32), wide_at: (f32, f32)) -> Scene {
+fn held(scene: Scene, finger: Finger) -> Scene {
     Scene {
         keyboard: scene.keyboard.map(|k| KeyboardScene {
-            pressed: Some(held_wide(at, wide_at)),
+            pressed: Some(finger),
             ..k
         }),
         ..scene
@@ -248,13 +248,11 @@ pub(super) fn all() -> Vec<Scene> {
         ),
         held(
             field("password-key", En, revealed(password(PASSWORD), 0)),
-            (74.0, 226.0),
-            (34.0, 314.0),
+            held_wide((74.0, 226.0), (34.0, 314.0)).on_strip(97.0, 145.0),
         ),
         held(
             field("password-key-edge", En, revealed(password(PASSWORD), 0)),
-            (650.0, 226.0),
-            (-34.0, 314.0),
+            held_wide((650.0, 226.0), (-34.0, 314.0)).on_strip(-103.0, 145.0),
         ),
         field("password-masked", En, password(PASSWORD)),
         field("password-shift", En, shifted(password(PASSWORD))),

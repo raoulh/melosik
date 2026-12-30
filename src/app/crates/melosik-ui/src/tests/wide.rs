@@ -894,7 +894,7 @@ fn the_window_changes_shape_and_back() {
         ((1024, 600), Layout::Wide),
         ((720, 720), Layout::Square),
         ((1280, 720), Layout::Wide),
-        ((1280, 400), Layout::CenteredSquare),
+        ((1000, 400), Layout::CenteredSquare),
         ((1280, 400), Layout::Strip),
         ((800, 480), Layout::Wide),
         ((1280, 400), Layout::Strip),
@@ -978,12 +978,8 @@ fn the_window_changes_shape_and_back() {
                 height_px: h,
                 diagonal_mm: None,
             };
-            if layout == Layout::Strip {
-                assert!(set_strip(&turned, screen), "{name} {w}x{h}");
-            } else {
-                let (chosen, _) = set_screen(&turned, screen, None);
-                assert_eq!(chosen, layout, "{name} {w}x{h}");
-            }
+            let (chosen, _) = set_screen(&turned, screen, None);
+            assert_eq!(chosen, layout, "{name} {w}x{h}");
             assert_eq!(turned.get_wide(), layout == Layout::Wide);
             // The lines of the field are cut to its width by the loop of the app.
             if let Some(keyboard) = &scene.keyboard {
@@ -993,10 +989,9 @@ fn the_window_changes_shape_and_back() {
             }
             plain(&turned, (w, h))
         });
-        for (((w, h), layout), shown) in shapes.into_iter().zip(shown) {
+        for (((w, h), _), shown) in shapes.into_iter().zip(shown) {
             let ui = offscreen_window().unwrap();
-            let mut scene = scene_named(name);
-            scene.strip = layout == Layout::Strip;
+            let scene = scene_named(name);
             show_scene(&ui, &scene, w, h).unwrap();
             let fresh = plain(&ui, (w, h));
             let off: Vec<_> = (0..fresh.len()).filter(|&i| fresh[i] != shown[i]).collect();

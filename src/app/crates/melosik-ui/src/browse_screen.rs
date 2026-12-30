@@ -974,7 +974,9 @@ impl BrowseScreen {
         } else {
             theme.get_br_cover()
         };
-        let head = if ui.get_wide() {
+        let head = if theme.get_strip() {
+            theme.get_alb_strip_cover()
+        } else if ui.get_wide() {
             theme.get_oh_wide_cover()
         } else {
             theme.get_oh_cover()

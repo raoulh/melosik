@@ -160,19 +160,32 @@ impl Model {
             && self.ringing.is_none()
     }
 
+    /// A key under a slider: the knob follows it there.
+    pub(crate) fn light_step(&mut self, slider: Slider, steps: i32) {
+        if self.light.open && !self.light_dragged() {
+            self.light.circled = slider;
+            self.light_move_by(steps);
+        }
+    }
+
     /// The finger comes before the knob.
     pub(super) fn light_turn(&mut self, turns: i32) -> bool {
-        let Some(light) = self.settings.light.filter(|_| !self.light_dragged()) else {
-            return false;
-        };
-        let slider = self.light.circled;
-        let old = self.light_level(&light, slider);
-        let new = i32::from(old).saturating_add(turns.saturating_mul(LIGHT_STEP));
-        if !self.light_ask(slider, within(&light, slider, new)) {
+        if self.light_dragged() || !self.light_move_by(turns) {
             return false;
         }
         self.light.asks = self.light.asks.wrapping_add(1);
         true
+    }
+
+    /// Moves the circled slider; false when it stays where it is.
+    fn light_move_by(&mut self, steps: i32) -> bool {
+        let Some(light) = self.settings.light else {
+            return false;
+        };
+        let slider = self.light.circled;
+        let old = self.light_level(&light, slider);
+        let new = i32::from(old).saturating_add(steps.saturating_mul(LIGHT_STEP));
+        self.light_ask(slider, within(&light, slider, new))
     }
 
     /// False when the level is set already.

@@ -396,7 +396,7 @@ fn a_long_text_slides_line_by_line_from_its_first_to_its_last() {
 fn something_is_drawn_at_the_end_of_a_text_at_every_size() {
     let ui = offscreen_window().unwrap();
     let scene = scene_named("licence-text-end");
-    for (width, height) in SIZES {
+    for (width, height) in squares() {
         show_scene(&ui, &scene, width, height).unwrap();
         ui.set_has_backdrop(false);
         let shot = render_capture(&ui, width, height).unwrap();
@@ -419,7 +419,7 @@ fn something_is_drawn_at_the_end_of_a_text_at_every_size() {
 fn the_fullest_lines_of_a_text_are_drawn_to_their_last_letter_at_every_size() {
     let ui = offscreen_window().unwrap();
     let scene = scene_named("licence-text");
-    for (width, height) in SIZES {
+    for (width, height) in squares() {
         show_scene(&ui, &scene, width, height).unwrap();
         ui.set_has_backdrop(false);
         // The list bounds its scroll once it knows its height.

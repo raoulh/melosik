@@ -45,8 +45,8 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
 - **Layouts by shape.** The width/height ratio picks the layout:
   - square: the SPEC one, which every page has;
   - wide, from 16:10 to 16:9: [below](#wide-layout), one page at a time;
-  - strip, about three times as wide as high (1280×400): [below](#strip-layout), drawn for the
-    pages that have it, but not chosen for a screen yet;
+  - strip, about three times as wide as high (1280×400): [below](#strip-layout), one page at a
+    time, in zones side by side;
   - other formats: fall back to the square layout, centered.
 - **Screen-independent models.** Now playing, menus, queue, alarms and settings know neither
   the size nor the layout. A new layout does not touch the models.
@@ -56,8 +56,8 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   at info; a window that fails or panics, or a screen that cannot open, is logged as an error
   and leads to the same headless run. Stop the app with Ctrl+C.
 - **Screenshots in CI** at several sizes (D-18): 720×720 compared with the reference, 480×480
-  and 1080×1080 without overflow, 1280×400 and 800×480 without crashing. 1280×720, 1024×600,
-  800×480 and 1280×800 show the wide form of the pages that have one.
+  and 1080×1080 without overflow. 1280×720, 1024×600, 800×480 and 1280×800 show the wide form of
+  every page, 1280×400 its strip form.
 
 ### Wide layout
 
@@ -230,11 +230,11 @@ at each letter. This cost is not measured on a board with a wide screen.
 
 Contract: [SPEC-strip.md](../design/ui/SPEC-strip.md), for a width / height from 2.8 to 3.6.
 
-**Not chosen for a screen yet.** `scale::layout_for` still gives a strip the centered square. A
-window has one scale: a page in its square needs 720 units of height, a strip page has 594 of
-them, so the two cannot stand side by side. The strip is chosen there once every page has its form.
-Before that, only `melosik_ui::set_strip` draws it, for the scenes and the tests; a page without a
-strip form is then cut at the bottom.
+`scale::layout_for` gives `Layout::Strip` in that range, both ends included. The app then draws the
+strip at each change of size, and a window that changes shape keeps its page and what it shows. A
+window has one scale: a page in its square needs 720 units of height, a strip page has 594 of them, so
+the two cannot stand side by side. A page without a strip form would be cut at the bottom: a test goes
+through all the pages and names it.
 
 - **The unit** is the height over 594, W = 594 × width / height units. The keys keep their 88
   units, which are more pixels than on the square of the same height. Neither a diagonal nor a
@@ -251,13 +251,16 @@ strip form is then cut at the bottom.
   the wide form.
 
 The pages with a strip form: the Clock by day and at night, Now playing with the queue beside it,
-Browse (its root, its lists and its search results), Pick a source, the queue and the alarms.
+Browse (its root, its lists, its search results, its covers in a grid and an opened album or
+playlist), the search, the name of a playlist, Pick a source, the queue, the alarms, and Alarm volume,
+for the default volume and for that of one alarm. Settings and the pages it opens: brightness, night, the night themes with their
+preview, turn off when idle, battery level, network, server, name of the player, date and time with
+its lists and the clock set by hand, language, about, licences.
 Over any page: the menu, the ringing screen, the off view and its passage to and from the Clock, the
 sheets (menu of an item, queue menu, choices, playback modes), the dialogs and the questions on a
 page of their own, the keyboard and the alarm editor.
 
-Still in the square, cut at the bottom: the covers grid of Browse, an opened album, the Settings and
-all their pages, the volume of the alarms and the question that forgets a Wi-Fi network included.
+No page is left in the square.
 
 **Giving a page its strip form**:
 
@@ -266,9 +269,9 @@ all their pages, the volume of the alarms and the question that forgets a Wi-Fi 
    page alone is a token of `theme.slint` with `strip` in its name, chosen in the page:
    `Theme.strip ? Theme.mn-strip-top : Theme.mn-top`;
 2. in `app.slint`, add the page to `has-strip`. Its width, its place and its slides follow, if its
-   instance has `width: root.w-of(Page.<page>)`;
-3. in `scenes/strip.rs`, name the scenes of the page to draw on a strip. They are rendered at
-   1280×400, 1120×400 and 1440×400, beside their other form.
+   instance has `width: root.w-of(Page.<page>)`. This is not a choice: every page needs it;
+3. every scene is rendered at 1280×400. In `scenes/strip.rs`, name those to draw at 1120×400 and
+   1440×400 too. A scene with a finger on a key gives its place on the strip in `strip_at`.
 
 A sheet, the keyboard, the alarm editor and a dialog are not values of `Page`: `has-strip` does not
 apply to them, they test `Theme.strip` themselves. Now playing also needs `by-cover`, `notice-x` and
@@ -280,7 +283,8 @@ apply to them, they test `Theme.strip` themselves. Now playing also needs `by-co
   can move an edge of the square by one pixel. Put the choice around the product, `Theme.strip ?
   i * Theme.row-strip-pitch : i * Theme.row-pitch`. The short form, `i * Form.row-pitch`, is allowed
   only where the captures of the square and of the wide form were compared and are identical, as in
-  `browse.slint`, `queue.slint` and `server.slint`;
+  `browse.slint`, `queue.slint` and `server.slint`. A pitch given to a function, such as `cell-y` of
+  `OverPage`, rounds like the short form;
 - an element given a `width` and no `x` is centred in its parent, which a part as wide as the page
   hides until the strip makes it narrower.
 
@@ -295,10 +299,15 @@ leaves open:
 - the banner of a track error and the toast stand at the right, under the cards, or over
   their bottom edge when a banner has moved them down.
 
-**The Clock at night**. The time, the bell and the next alarm, not the date. The battery line of the
-SPEC is not drawn yet. The menu key is only drawn: as in the square, the first touch wakes the
-screen. When a tap asks about the snooze, the Stop key stands at the right and the time leaves it
-the room.
+**The Clock at night**. The time, the bell and the next alarm, not the date. On battery, low battery
+or not, one more line at y=470, centred on the window and in the colour of the night theme; on
+mains, nothing. The menu key is only drawn: as in the square, the first touch wakes the screen. When
+a tap asks about the snooze, the Stop key stands at the right, the time leaves it the room and the
+battery line goes away with the rest.
+
+**The battery**. By day on the Clock, its line stands under the date, or under the line that tells
+the end of the snooze. On the menu and in the headers, the icon alone, left of the key at the right
+or against the edge. A banner takes the place of the line, as in the square.
 
 **The menu**. Six tiles in one row, the page it covers highlighted. The words, the states and the
 order of the knob are those of the square.
@@ -342,7 +351,7 @@ box and the same keys. The dialog dims the page; the other hides it in its own c
 and may have a title on two lines, which grows upwards. The banner of a refusal is under the box.
 
 A sheet or a question stays open when the window changes shape; a list that had scrolled starts at its
-top again. The question that forgets a Wi-Fi network belongs to the network page, not to these.
+top again. The question that forgets a Wi-Fi network is a stage of the network page, with its own box.
 
 **The keyboard**. The field and the primary key in the header, four rows of keys, then the last
 searches. The places of the keys are the `strip` of each `KeySpot` in `keyboard/keys.rs`, in the
@@ -392,9 +401,49 @@ pages ask it through the global `Columns` of `columns.slint`:
 
 Settings read column by column: this rule is not theirs.
 
+**Settings and their pages**. The rule is the global `SettingsColumns` of `settings_columns.slint`: down
+the left column, then down the right one, both scrolled as one. The left column takes the odd row. A
+page of `OverPage` asks its places with `cell-x`, `cell-y` and `cell-w`, which give the single column in
+the other forms. What the SPEC leaves open:
+
+- the drawing of Settings has no section titles; SPEC.md has them, and they stay. The screen and the
+  sound are at the left, the network and the device at the right. A section never crosses from one
+  column to the other, so a title always has a row under it, and a row that the config hides is
+  replaced by the next one of its section;
+- the brightness row of Settings opens its page, as SPEC.md says: no stepper in the row;
+- each half of the brightness page has its slider and, under it, two keys that move it by 5 % at each
+  press, within the bounds of the slider. Holding a key does not repeat it. The knob keeps the slider
+  that is circled;
+- the hours of the night are set in a sheet with its Done key at the right of the wheels, and the
+  clock set by hand has its five wheels on one line;
+- the keys of the network and of the server stand at the middle of the page. In the list of the
+  networks, the key of a hidden network stays at the bottom and the list ends above it;
+- the text of a licence is one column: its lines are cut for that width, and two columns with one
+  scroll could not be read in order;
+- under the banner of the network a list starts lower; with that of the low battery it gains 88 units
+  at the end of its scroll, and a key or a sheet at the bottom rises above it;
+- a list keeps its place while a page, a question or the keyboard is over it. When the window changes
+  shape the page stays with what it shows.
+
 **Browse and Pick a source**. The key of the search stands in the header of a list, at the left of
-the key that shows covers; the root keeps its search row. Covers in a grid and an opened album have
-no strip form yet.
+the key that shows covers; the root keeps its search row.
+
+**Covers in a grid**. The cells of the wide form, one line of title, on as many columns as the width
+takes: 7 at 1120×400, 8 at 1280×400, 9 at 1440×400. The columns share what is left of the width.
+Every line of a grid scrolls as a line of a list does: lower under the banner of the network, 88 units
+more at the end under that of the low battery.
+
+**An opened album or playlist**. The cover, the artist and the three keys at the left, the tracks in
+one column at the right, which alone scrolls. What the SPEC leaves open:
+
+- "Shuffle" keeps its place beside "Play" and "Add to end", as a round key;
+- the header gives the name and, under it, the number of tracks. It has no search key; the key that
+  shows covers stays where the list can change its form;
+- a banner lowers the top of the cover and the low battery raises the artist and the keys. The cover
+  then loses height, never width: it is the same image, cropped, and is not asked again;
+- without a cover, its place holds the folder or the note; without an artist, the line stays empty.
+  The left zone stays while the list is read and when it cannot be read, its keys as in the other forms;
+- an opened list shown in covers has them at the right, on 4, 5 or 6 columns.
 
 **The queue**. The two mode keys stand in the header, at the left of its right key: a row of keys above
 the list would leave it three lines. While a track is moved, the hint lies at the bottom, above the
@@ -404,6 +453,17 @@ banner of the low battery when there is one.
 height. When it cannot answer, the notice that says why takes its place there. The banner of an
 absent server is one line, its key at the right. A row swiped to the left stops at the edge of its
 column.
+
+**The night themes, their preview, Alarm volume**. Drawn in `night.slint` and `volume.slint`, with the
+square and wide forms. What the SPEC leaves open:
+
+- the note of the themes ends above the banner of the low battery: nothing moves there. The list has no
+  banner of the network, as in the square;
+- the preview has no menu key, unlike the Clock at night, and shows the date; the line of the next
+  alarm keeps the weight it has on that Clock;
+- under the banner of the low battery, the value, the bar and the two keys of Alarm volume rise by 8 to
+  20 units, and "Use default" is 88 high so that it ends above it. With the error banner of the default
+  volume too, that banner takes the place of the note.
 
 ## GPU-less rendering rules
 
@@ -2727,7 +2787,7 @@ size means adding a `Subset` and its strings, and using the family in the `.slin
 
 The Slint compiler writes the pre-rendered glyphs in the Rust source, as expressions and byte
 strings: 68,040 of them, 522 MB of source with the 1280×400 strip. The Rust compiler kept all of it
-in memory, and a three-target release build no longer fitted in the 16 GB of a CI machine.
+in memory, and a three-target release build no longer fitted in the 16 GiB of a CI machine.
 `build.rs` therefore takes the glyphs out after the Slint compiler has run:
 
 1. `build/pixels.rs` copies `app.rs` line by line. It writes the numbers of each glyph (place, size,
@@ -2741,17 +2801,17 @@ in memory, and a three-target release build no longer fitted in the 16 GB of a C
    print of the pixels: an incremental build takes the new block when they change.
 
 `include_bytes!` was measured and left out for the pixels: on a crate holding only them and their
-glyphs, the compiler takes 3.1 GB and 28 s with it, 0.8 GB and 3.4 s with `.incbin`, because it
+glyphs, the compiler takes 3.0 GiB and 28 s with it, 0.8 GiB and 3.4 s with `.incbin`, because it
 copies the block into the crate metadata. The price is a few lines of `unsafe` in `src/pixels.rs`.
 
-Release builds measured in a container of 4 processors and 14 GB without swap, on 2026-12-30:
+Release builds measured in a container of 4 processors and 14 GiB without swap, on 2026-12-30:
 
 | | Glyphs in the source | Glyphs in two files |
 |---|---|---|
 | `app.rs` | 522 MB | 25 MB |
 | Three targets, empty target folder | killed after about 7 min 30 s | 12 min 53 s |
-| Three targets at 11 GB, dependencies built | not run | passes, 5 min 30 s |
-| Memory for one target: x86_64, aarch64, armv7 | 8.6, 8.3, 8.0 GB | 4.5, 4.9, 5.7 GB |
+| Three targets at 11 GiB, dependencies built | not run | passes, 5 min 30 s |
+| Memory for one target: x86_64, aarch64, armv7 | 8.6, 8.3, 8.0 GiB | 4.5, 4.9, 5.7 GiB |
 | Stripped binary: x86_64 | 237,291,656 bytes | 237,348,104 bytes |
 | Stripped binary: aarch64 | 233,358,696 bytes | 233,358,696 bytes |
 | Stripped binary: armv7 | 228,763,100 bytes | 228,795,868 bytes |
@@ -2759,10 +2819,10 @@ Release builds measured in a container of 4 processors and 14 GB without swap, o
 
 The memory is the highest of the container, file cache included. For three targets it depends on how the
 compilers of this crate overlap. When all three start together, the worst case, the programs hold
-10.9 GB and the file cache brings the container to 12.2 GB; at 11 GB the build gives the cache back and
-passes, at 10 GB it is killed. The board image (`image` profile) links
-the app and the tools side by side with LTO: with four jobs it does not fit in 14 GB, in either form;
-with one job it does.
+10.1 GiB and the file cache brings the container to 11.4 GiB; at 11 GiB the build gives the cache
+back and passes, at 10 GiB it is killed. The board image (`image` profile) links the app and the
+tools side by side with LTO: with four jobs it does not fit in 14 GiB, in either form; with one job
+it does.
 
 What is left in the source is the code of the screens. A lower optimization level for this crate
 was measured too: 200 MB less out of 3.9 GB, at the risk of a slower drawing. It stays at 3. These
@@ -3045,8 +3105,9 @@ the glyphs stay demand-paged `.rodata`, only the pages drawn are loaded.
 The glyphs are embedded at the seven sizes of `BASE_SIZES` times four short screen sides (400, 480,
 720 and 1080 px), 28 sizes less those that coincide, plus the 12 px of the compiler, up to 300 px for the clock digits
 at 1080 px. They cover the capture sizes 480×480, 720×720, 800×480 (480 px short side),
-1280×400 (400 px) and 1080×1080. Dropping the sides a product does not ship is the lever if
-the flash or the page cache gets tight; not yet measured on the board.
+1280×400 (the glyphs of the 480 px side, its scale is close) and 1080×1080. The 400 px side only serves
+a centered square 400 px high, such as 1000×400. Dropping the sides a product does not ship is the
+lever if the flash or the page cache gets tight; not yet measured on the board.
 
 ### Protocol on the board (human)
 

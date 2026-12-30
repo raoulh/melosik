@@ -20,7 +20,7 @@
       "new": "Theme.sh-strip-list-y;",
       "why": "A sheet without keys, such as the queue menu, would leave an empty band where the keys are.",
       "expect": [
-        "the_rows_of_a_strip_sheet_answer_from_one_end_to_the_other"
+        "a_strip_sheet_closes_by_its_key_and_by_the_veil_up_to_the_ends_of_the_window"
       ]
     },
     {

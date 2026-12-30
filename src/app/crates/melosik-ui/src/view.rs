@@ -294,6 +294,7 @@ impl Model {
         RingingData {
             header: self.ringing_header().into(),
             time: self.written(wall.hour, wall.minute),
+            date: self.date(wall).into(),
             snooze: lang.label(Label::Snooze).into(),
             snooze_detail: lang.snooze_detail(self.snooze_min, &resume).into(),
             stop: lang.label(Label::Stop).into(),

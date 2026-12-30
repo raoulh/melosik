@@ -250,9 +250,8 @@ strip form is then cut at the bottom.
   sizes of the 480 px square. At another height a text takes the nearest embedded size below, as in
   the wide form.
 
-The pages with a strip form: the Clock by day and at night, Now playing with the queue beside it,
-and the menu, which covers any page.
-The off view, its passage to the Clock and the ringing screen have none.
+The pages with a strip form: the Clock by day and at night, and Now playing with the queue beside it.
+Over any page: the menu, the ringing screen, the off view and its passage to and from the Clock.
 
 **Giving a page its strip form**:
 

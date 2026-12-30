@@ -304,6 +304,41 @@ mod tests {
         assert!(m.editor_ok().is_some());
     }
 
+    /// Both servers may number an alarm the same.
+    #[test]
+    fn a_deletion_sent_to_the_server_left_says_nothing_of_the_next_one() {
+        let late = [
+            Ok(LmsReply::Done),
+            Err(LmsFailure::Failed("not allowed".into())),
+            Err(LmsFailure::Expired),
+        ];
+        for result in late {
+            for left in [false, true] {
+                let (mut m, ticket) = sent_from_the_editor();
+                if left {
+                    m.delete_close();
+                }
+                let alarms = m.alarms.clone();
+                m.apply(&UiUpdate::ServerChanged, Duration::ZERO);
+                assert!(!m.editor_view(Duration::ZERO).open && !m.delete_is_asked());
+
+                m.apply(&UiUpdate::Alarms(alarms), Duration::ZERO);
+                assert!(m.editor_open(0));
+                let opened = m.editor_view(Duration::ZERO);
+                assert!(opened.ok_enabled && opened.delete_enabled);
+
+                answer(&mut m, ticket, result.clone());
+                let editor = m.editor_view(Duration::ZERO);
+                assert!(editor.open && !editor.banner, "{result:?}");
+                assert!(editor.ok_enabled && editor.delete_enabled, "{result:?}");
+                m.editor_delete();
+                assert!(m.delete_is_asked() && !m.delete_view(Duration::ZERO).banner);
+                m.delete_close();
+                assert!(m.editor_ok().is_some());
+            }
+        }
+    }
+
     #[test]
     fn a_deletion_that_could_not_be_sent_frees_the_editor() {
         let (mut m, _) = sent_from_the_editor();

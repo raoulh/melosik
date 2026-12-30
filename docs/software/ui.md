@@ -369,7 +369,9 @@ left, everything else at the right; nothing scrolls. What the SPEC leaves open:
 - the day pills are 101 wide at 1120×400, where seven of 132 do not fit;
 - "Once" and "Delete alarm" exist only in this form. "Delete alarm" shows for an alarm that exists,
   is dimmed when the deletion cannot be sent, asks the question of the alarms list, and a deletion
-  that succeeds closes the editor;
+  that succeeds closes the editor. OK and "Delete alarm" are dimmed while the deletion waits for its
+  answer. "Delete alarm" is also dimmed for an alarm half replaced: the server still holds the old
+  one and its replacement, and deleting one would leave the other to ring;
 - the source row has an icon: the editor receives no cover;
 - at night the editor keeps its day form.
 

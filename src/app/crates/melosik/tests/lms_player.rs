@@ -3062,6 +3062,78 @@ mod load_verdict {
     fn a_start_eight_ms_off_stays_red_when_the_reference_restarts_later() {
         start(&shifted(-8_000_000), &stalled(3 * P + 5000));
     }
+
+    /// Start errors of LMS read on a loaded machine, the last one far beyond the others.
+    const STARTS_NS: [i64; 5] = [491_000, -1_941_000, 955_000, 36_000, -3_826_000];
+
+    /// What the control decides, and on how many passes.
+    fn control(passes: impl IntoIterator<Item = i64>) -> Option<(bool, usize)> {
+        let mut seen = Vec::new();
+        passes.into_iter().find_map(|ns| {
+            seen.push(ns);
+            zero_holds(&seen).map(|holds| (holds, seen.len()))
+        })
+    }
+
+    #[test]
+    fn three_quiet_passes_settle_the_zero() {
+        assert_eq!(control([0; 5]), Some((true, 3)));
+        assert_eq!(control([-1_400_000, 730_000, ZERO_NS]), Some((true, 3)));
+        assert_eq!(control([0, 0]), None);
+    }
+
+    #[test]
+    fn one_or_two_starts_off_do_not_move_the_zero() {
+        assert_eq!(control(STARTS_NS), Some((true, 4)));
+        for off in [3_110_000, 3_830_000, 6_000_000] {
+            for off in [off, -off] {
+                assert_eq!(control([off, 0, 0, 0, 0]), Some((true, 4)));
+                assert_eq!(control([off, off, 0, 0, 0]), Some((true, 5)));
+                assert_eq!(control([off, -off, 0, 0, 0]), Some((true, 4)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_constant_error_of_three_ms_is_red() {
+        for error in [3_000_000, -3_000_000] {
+            assert_eq!(control([error; 5]), Some((false, 3)));
+            let holds = control(STARTS_NS.map(|ns| ns + error)).map(|(holds, _)| holds);
+            assert_eq!(holds, Some(false), "{error} ns");
+        }
+    }
+
+    #[test]
+    fn three_passes_off_on_one_side_are_red_and_split_ones_are_not() {
+        let off = ZERO_NS + 1;
+        assert_eq!(control([off, 0, off, 0, off]), Some((false, 5)));
+        assert_eq!(control([off, -off, off, -off, 0]), Some((true, 5)));
+        assert_eq!(control([off, off, 0, 0]), None);
+    }
+
+    /// From the stamps to the verdict: one reference stamped `error_ns` late in every pass.
+    fn control_of_stamps(error_ns: i64) -> Option<(bool, usize)> {
+        control(STARTS_NS.map(|start_ns| {
+            let (offsets, _) = measure(&shifted(0), &shifted(start_ns + error_ns), 0);
+            assert_eq!(offsets.len(), CLICKED.len());
+            furthest(&offsets_of(&offsets))
+        }))
+    }
+
+    #[test]
+    fn stamps_three_ms_off_reach_the_verdict() {
+        assert_eq!(control_of_stamps(0).map(|(holds, _)| holds), Some(true));
+        for error in [3_000_000, -3_000_000] {
+            let holds = control_of_stamps(error).map(|(holds, _)| holds);
+            assert_eq!(holds, Some(false), "{error} ns");
+        }
+    }
+
+    #[test]
+    fn a_pass_counts_for_its_worst_click() {
+        let (offsets, _) = measure(&shifted(0), &stalled(3 * P + 5000), 0);
+        assert_eq!(furthest(&offsets_of(&offsets)).abs(), STALL_NS);
+    }
 }
 
 /// Measures clicks heard after `from_ns` and `QUIET_NS` after the last move or schedule restart
@@ -3120,17 +3192,52 @@ fn in_sync(what: &str, offsets: &[StampedOffset], want_ns: i64, bound_ns: i64) {
     }
 }
 
-/// Error budget of a stamped offset between two references and the bounds it assumes:
-/// `docs/software/tests.md`, "Stamped captures". The tick and `gettime_ms` terms are one-signed
-/// on each side, so their difference spans their width.
+/// Bounds of a stamped offset: `docs/software/tests.md`, "Stamped captures".
 const TICK_NS: i64 = 1_000_000;
-const GETTIME_NS: i64 = 1_000_000;
 const LATE_MAX_NS: i64 = 1_000_000;
-const MATCH_NS: i64 = 30_000;
-const STAMP_BUDGET_NS: i64 = TICK_NS + GETTIME_NS + LATE_MAX_NS + MATCH_NS;
 const PIPE_PAGE_BYTES: i64 = 4096;
 /// A loaded host makes a pass invalid, not wrong: more passes, never a looser lateness bound.
-const CONTROL_PASSES: u8 = 8;
+const CONTROL_PASSES: u8 = 16;
+/// LMS starts two players up to a few ms apart, once per pass: only the median of several
+/// passes tells that from an error of the method.
+const CONTROL_VALID: usize = 5;
+/// Half of the constant error of 3 ms the control must see: a start error up to this size on
+/// top of it does not hide it.
+const ZERO_NS: i64 = 1_500_000;
+
+/// Whether the median of `CONTROL_VALID` passes lies within `ZERO_NS` of zero, as soon as the
+/// passes still to come cannot change the answer.
+fn zero_holds(passes: &[i64]) -> Option<bool> {
+    let majority = CONTROL_VALID / 2 + 1;
+    let missing = CONTROL_VALID.saturating_sub(passes.len());
+    let late = passes.iter().filter(|&&ns| ns > ZERO_NS).count();
+    let early = passes.iter().filter(|&&ns| ns < -ZERO_NS).count();
+    let worst = late.max(early);
+    if worst >= majority {
+        Some(false)
+    } else if worst + missing < majority {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// The corrected offset furthest from zero: what a pass counts for.
+fn furthest(offsets: &[StampedOffset]) -> i64 {
+    offsets
+        .iter()
+        .map(|o| o.corrected_ns)
+        .max_by_key(|ns| ns.abs())
+        .unwrap_or(0)
+}
+
+fn ms_list(ns: impl IntoIterator<Item = i64>) -> String {
+    let ms: Vec<String> = ns
+        .into_iter()
+        .map(|ns| format!("{:+.3}", ns as f64 / 1e6))
+        .collect();
+    ms.join(", ")
+}
 
 /// What the pacer's one-page pipe holds of the player's capture format.
 fn page_ns(options: &PlayerOptions) -> i64 {
@@ -3237,43 +3344,57 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
     let bench = bench();
     let mut lateness = Vec::new();
     let mut restarts = 0;
+    let mut measured = Vec::new();
     for pass in 0..CONTROL_PASSES {
         let p = control_pass(&bench, [19 + 2 * pass, 20 + 2 * pass]).await;
         let [wa, wb] = p.windows;
-        eprintln!("control pass {pass}: window {wa:?} and {wb:?}");
+        let late = format!(
+            "{:.3}/{:.3}",
+            wa.late_ns as f64 / 1e6,
+            wb.late_ns as f64 / 1e6
+        );
+        eprintln!(
+            "control pass {pass}: {}, corrected offsets {} ms, lateness A/B {late} ms, \
+             restarted A/B {}/{}, leads {} and {} ns for a page of {} ns",
+            if p.valid() { "valid" } else { "invalid" },
+            ms_list(p.offsets.iter().map(|o| o.corrected_ns)),
+            wa.restarted,
+            wb.restarted,
+            p.leads[0],
+            p.leads[1],
+            p.page_ns
+        );
         if !p.valid() {
-            lateness.push(format!(
-                "{:.3}/{:.3}",
-                wa.late_ns as f64 / 1e6,
-                wb.late_ns as f64 / 1e6
-            ));
+            lateness.push(late);
             restarts += usize::from(wa.restarted) + usize::from(wb.restarted);
             continue;
         }
-        eprintln!(
-            "lead: {} ns and {} ns, one page {} ns",
-            p.leads[0], p.leads[1], p.page_ns
-        );
         for lead in p.leads {
             assert!((lead - p.page_ns).abs() <= TICK_NS, "lead {lead} ns");
         }
         assert_eq!(p.offsets.len(), 4, "clicks compared");
         for o in &p.offsets {
             assert!(o.content.score > 0.9, "{o:?}");
-            assert!(o.corrected_ns.abs() <= STAMP_BUDGET_NS, "{o:?}");
         }
-        let corrected = p.offsets.iter().map(|o| o.corrected_ns);
-        eprintln!(
-            "control run: corrected offsets from {} to {} ns",
-            corrected.clone().min().unwrap_or(0),
-            corrected.max().unwrap_or(0)
+        measured.push(furthest(&p.offsets));
+        let Some(holds) = zero_holds(&measured) else {
+            continue;
+        };
+        let read = ms_list(measured.iter().copied());
+        eprintln!("control run: zero holds: {holds}, valid passes {read} ms");
+        assert!(
+            holds,
+            "the median of {CONTROL_VALID} valid passes is more than {:.3} ms from zero: {read} ms",
+            ZERO_NS as f64 / 1e6
         );
         return;
     }
     panic!(
-        "{LOAD_VERDICT} host too loaded, not a sync defect: window lateness above {:.3} ms \
-         or {restarts} schedule restarts over {CONTROL_PASSES} passes, \
-         lateness A/B per pass: {} ms",
+        "{LOAD_VERDICT} host too loaded, not a sync defect: {} valid passes of \
+         {CONTROL_PASSES} do not settle the median of {CONTROL_VALID}: {} ms; window lateness \
+         above {:.3} ms or {restarts} schedule restarts in the others, lateness A/B: {} ms",
+        measured.len(),
+        ms_list(measured.iter().copied()),
         LATE_MAX_NS as f64 / 1e6,
         lateness.join(", ")
     );

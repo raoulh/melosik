@@ -249,7 +249,8 @@ The two `late_ns` terms are one bound: the largest `late_ns` over the compared w
 references down to its width and stays a bias against Melosik:
 
 - two references: (-1, +1) ms for the tick, ±late, (-1, +1) ms for `gettime_ms`, ±0.03 ms;
-  ±3.03 ms with late at most 1 ms (`STAMP_BUDGET_NS`);
+  ±3.03 ms with late at most 1 ms, the start error of LMS not included
+  ([Control run](#control-run));
 - Melosik minus a reference: [0, +1) ms for the tick (+0.5 ms on average), [0, +late],
   (-1, 0] ms for `gettime_ms`, ±0.03 ms; about -1 ms to +2 ms with late under 1 ms.
 
@@ -257,9 +258,8 @@ A pass is valid when, from the first click less 1000 frames to the last compared
 period, each record's largest `late_ns` is at most 1 ms and its schedule did not restart: no
 block stamped more than a tick away from where the block before it puts its first frame, which
 `late_ns` does not show (`melosik_testkit::stamps::window`). An invalid pass measures the host,
-not the players, and its offset is not read. The control run tries up to three passes, prints
-each window, asserts the first valid pass and fails as "host too loaded" when none is valid. If
-that failure comes back, the number of passes goes up, never the 1 ms bound.
+not the players, and its offset is not judged. If "host too loaded" comes back, the number of
+passes goes up, never the 1 ms bound.
 
 Every verdict of this kind starts its panic message with `[bench-load]`: the control run, the
 long run when no quiet window comes, a start offset measured on late windows or only after a
@@ -288,17 +288,43 @@ one page duration, while the lead taken off is the fullest pipe of the run: a cl
 span reads early by up to the missing part. The group measurements start past the last jump
 of either capture, so a move by LMS never falls inside a measured window.
 
-The control run (`two_grouped_references_read_in_sync_on_their_stamps`: two reference
-squeezelites in one LMS sync group on the click track) proves the zero of the method between
-two references, LMS's own sync error included. It proves neither the sign of the lead, since
-both leads are the same, nor Melosik's stamp path: the sign is held by the host tests of
-`stamped_offset`, Melosik's path by the bench measurement of SQ-40. Measured on 2026-12-19
-over six passes, one per run: both leads one full page (23.220 ms) each time; five passes
-valid, window lateness 0.07 to 0.42 ms, corrected offset from -1.40 to +0.73 ms, inside the
-budget; one pass with a window lateness of 3.71 ms read -3.24 ms, outside it: the pass the
-validity rule discards. The threshold of 6 ms on the corrected offset between two members is
-kept: with the budget it stays under LMS's 10 ms correction floor. Not covered on the bench:
-the real ALSA latency and crystal drift, which are measured on the board.
+### Control run
+
+`two_grouped_references_read_in_sync_on_their_stamps` (in `lms_bench`) puts two reference
+squeezelites in one LMS sync group on the click track. It proves the zero of the method between
+two references: a constant error of 3 ms between the stamps of the two captures turns it red. It
+proves neither the sign of the lead, since both leads are the same, nor Melosik's stamp path: the
+sign is held by the host tests of `stamped_offset`, Melosik's path by the
+[group offset](#group-offset).
+
+One pass cannot tell an error of the method from the start error of LMS. LMS starts the two players
+up to a few milliseconds apart, once per pass, and all the clicks of the pass carry that same
+error; an error of the method comes back in every pass. The verdict is therefore the median of
+several passes, which one start, or two, cannot move:
+
+- a pass counts for one value, its corrected offset furthest from zero over the four clicks; an
+  invalid pass counts for nothing;
+- the median of five valid passes must lie within 1.5 ms of zero, half of the 3 ms to see;
+- the run stops as soon as the passes to come cannot change the answer: after three valid passes
+  when all three are within the bound, or all three beyond it on the same side;
+- 16 passes at most. When they do not settle the median, the run ends in `[bench-load]`, never
+  green;
+- the lead of one page and the content match stay asserted on each valid pass.
+
+Each pass prints its validity, its offsets, the lateness and the restarts of both sides and their
+leads (`control pass`); the verdict prints the values it was taken on (`control run`).
+
+| Measured | Valid passes | Invalid passes |
+|---|---|---|
+| 2026-12-19, quiet PC, one pass per run | five, from -1.40 to +0.73 ms, lateness 0.07 to 0.42 ms | -3.24 ms, lateness 3.71 ms |
+| 2026-12-30, one run on the 2-core CI runner | -3.826 ms, lateness 0.92 ms | +0.491, -1.941, +0.955 and +0.036 ms |
+
+The lead was one full page (23.220 ms) on each pass of 2026-12-19. The same control, when it judged
+its first valid pass alone, turned red on a loaded machine with 3.11 to 3.83 ms.
+
+The threshold of 6 ms on the corrected offset between two members does not depend on this verdict:
+with the budget it stays under LMS's 10 ms correction floor. Not covered on the bench: the real
+ALSA latency and crystal drift, which are measured on the board.
 
 ### Group offset
 

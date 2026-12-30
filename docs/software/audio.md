@@ -196,9 +196,12 @@ content, not by the letter: the letter only says which formats LMS may send.
   a dB scale, in raw steps otherwise; its switch mutes at gain 0. Pending mixer events are
   read before each set, so a change made by `amixer` is not overwritten with a stale value.
   A missing control is reported once per `open`, then the volume stays in software until
-  the next `open`. If setting a gain fails halfway (one channel set, not the other), the
-  control is put back to unity before falling back to software, so the two gains do not
-  stack.
+  the next `open`. A control that worked and fails is attached again once, and the new one
+  takes the volume: a USB card plugged in again leaves the old control dead, and the new one at
+  the level of its firmware. If the control cannot be attached or fails again, it is given up as
+  a missing one. If setting a gain fails halfway (one channel set, not the other), the
+  control given up is put back to unity before falling back to software, so the two gains do
+  not stack.
 - `null` and `file:`: paced by a clock, with a virtual buffer of `alsa_buffer_ms`, so that a
   track lasts its duration. ALSA's own `null` PCM does not pace writes.
 - `file:` is a test tool, not a recorder. The file is rewritten at each `open`, including the

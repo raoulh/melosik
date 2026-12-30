@@ -4,7 +4,10 @@ import {
     Button, CheckIcon, LockIcon, MenuRow, NearArea, NetworkIcon, NetworkMark, PlacedList,
     Spinner, Toast,
 } from "components.slint";
+import { ColumnsMark } from "columns.slint";
+import { ConfirmPageStrip } from "confirm_strip.slint";
 import { OverPage } from "settings.slint";
+import { SettingsColumns } from "settings_columns.slint";
 
 export enum NetworkStage { none, list, state, detail, asking }
 
@@ -113,7 +116,13 @@ export component NetworkPage inherits OverPage {
     callback other;
     // Whether a finger is on the list, which must not move under it.
     callback hold(bool);
+    in property <bool> low;
+    property <int> total: root.data.rows.length;
+    // On a strip, how far down the list was when it opened something in its place.
+    property <length> above;
     property <bool> list: root.data.stage == NetworkStage.list;
+    // The question has keys of its own on a strip.
+    property <bool> asked: Theme.strip && root.data.stage == NetworkStage.asking;
     property <bool> near;
     property <int> lit-row: -1;
     property <bool> held: root.list && (root.near || root.lit-row >= 0);
@@ -138,92 +147,120 @@ export component NetworkPage inherits OverPage {
         overflow: elide;
         vertical-alignment: center;
     }
-    if root.list: NearArea {
-        y: Theme.row-top;
-        height: Theme.set-list-h;
-        near <=> root.near;
-        PlacedList {
-            y: 0;
-            height: root.data.toast != "" || root.data.other != "" ? Theme.sv-toast-list-h
-                : Theme.set-list-h;
-            // Not `i * Form.row-pitch`: it rounds otherwise and moves the square by one pixel.
-            viewport-height: Theme.strip ? root.data.rows.length * Theme.row-strip-pitch
-                : root.data.rows.length * Theme.row-pitch;
-            for entry[i] in root.data.rows: Row {
-                x: root.inset;
-                y: Theme.strip ? i * Theme.row-strip-pitch : i * Theme.row-pitch;
-                width: root.row-w;
-                entry: entry;
-                changed lit => {
-                    if (self.lit) {
-                        root.lit-row = i;
-                    } else if (root.lit-row == i) {
-                        root.lit-row = -1;
+    if root.list: Rectangle {
+        y: Theme.strip ? SettingsColumns.top(false) : Theme.row-top;
+        height: !Theme.strip ? Theme.set-list-h
+            : (root.data.other != "" ? SettingsColumns.foot-y(Theme.touch, root.height, root.low) - Theme.set-strip-foot
+                : root.height) - self.y;
+        NearArea {
+            near <=> root.near;
+            rows := PlacedList {
+                y: 0;
+                height: Theme.strip ? parent.height : root.data.toast != "" || root.data.other != "" ? Theme.sv-toast-list-h
+                    : Theme.set-list-h;
+                // Not `i * Form.row-pitch`: it rounds otherwise and moves the square by one pixel.
+                viewport-height: Theme.strip ? SettingsColumns.content-h(root.total, root.low && root.data.other == "")
+                        + (root.data.toast != "" ? Form.toast-h + Theme.set-strip-foot : 0)
+                    : root.data.rows.length * Theme.row-pitch;
+                init => {
+                    if (Theme.strip) {
+                        self.put(root.above);
                     }
                 }
-                clicked => {
-                    root.pick(i);
+                changed viewport-y => { root.above = -self.viewport-y; }
+                for entry[i] in root.data.rows: Row {
+                    x: root.cell-x(i, root.total);
+                    y: Theme.strip ? SettingsColumns.y-of(i, root.total) : i * Theme.row-pitch;
+                    width: root.cell-w;
+                    entry: entry;
+                    changed lit => {
+                        if (self.lit) {
+                            root.lit-row = i;
+                        } else if (root.lit-row == i) {
+                            root.lit-row = -1;
+                        }
+                    }
+                    clicked => {
+                        root.pick(i);
+                    }
                 }
+            }
+            if Theme.strip: ColumnsMark {
+                page-w: root.width;
+                top: 0;
+                page-h: parent.height;
+                content: rows.viewport-height;
+                above: -rows.viewport-y;
             }
         }
     }
     if root.list && root.data.toast != "": Toast {
-        x: Theme.gap;
-        y: Form.sv-toast-y;
-        width: root.width - 2 * Theme.gap;
+        x: Theme.strip ? root.width - Theme.gap - self.width : Theme.gap;
+        y: Theme.strip ? SettingsColumns.foot-y(self.height, root.height, root.low) : Form.sv-toast-y;
+        width: Theme.strip ? Theme.set-strip-toast-w : root.width - 2 * Theme.gap;
         text: root.data.toast;
     }
     if root.data.stage == NetworkStage.state: Rectangle {
         for entry in root.data.rows: Row {
-            x: root.inset;
-            y: Theme.row-top;
-            width: root.row-w;
+            x: root.cell-x(0, 1);
+            y: Theme.strip ? SettingsColumns.top(false) : Theme.row-top;
+            width: root.cell-w;
             entry: entry;
         }
         if root.data.icon == NetworkIcon.spinner: Spinner {
-            y: Theme.sv-spin-y;
+            y: Theme.strip ? Theme.set-strip-spin-y : Theme.sv-spin-y;
             width: Theme.spinner;
             height: Theme.spinner;
         }
         NetworkMark {
-            y: Theme.sv-icon-y;
+            y: Theme.strip ? Theme.set-strip-icon-y : Theme.sv-icon-y;
             width: Theme.ic-state;
             height: Theme.ic-state;
             opacity: Theme.icon-state;
             icon: root.data.icon;
         }
         Head {
-            y: Theme.sv-title-y;
+            y: Theme.strip ? Theme.set-strip-head-y : Theme.sv-title-y;
             width: root.width - 2 * self.x;
             text: root.data.head;
         }
         Note {
-            y: Theme.sv-text-y;
+            y: Theme.strip ? Theme.set-strip-text-y : Theme.sv-text-y;
             width: root.width - 2 * self.x;
             text: root.data.text;
         }
     }
     if root.data.stage == NetworkStage.detail: Rectangle {
         NetworkMark {
-            y: Theme.nw-icon-y;
+            y: Theme.strip ? Theme.set-strip-icon-y : Theme.nw-icon-y;
             width: Theme.ic-state;
             height: Theme.ic-state;
             icon: root.data.icon;
         }
         Note {
-            y: Theme.nw-level-y;
+            y: Theme.strip ? Theme.set-strip-head-y : Theme.nw-level-y;
             width: root.width - 2 * self.x;
             color: Theme.fg;
             font-size: Theme.fs-title;
             text: root.data.head;
         }
         Note {
-            y: Theme.nw-address-y;
+            y: Theme.strip ? Theme.set-strip-text-y : Theme.nw-address-y;
             width: root.width - 2 * self.x;
             text: root.data.text;
         }
     }
-    if root.data.stage == NetworkStage.asking: Rectangle {
+    if root.data.stage == NetworkStage.asking && Theme.strip: ConfirmPageStrip {
+        data: {
+            title: root.data.head,
+            detail: root.data.text,
+            cancel: root.data.other,
+            ok: root.data.main,
+        };
+        cancel => { root.other(); }
+        ok => { root.main(); }
+    }
+    if root.data.stage == NetworkStage.asking && !Theme.strip: Rectangle {
         Head {
             y: Theme.nw-ask-y;
             width: root.width - 2 * self.x;
@@ -235,8 +272,10 @@ export component NetworkPage inherits OverPage {
             text: root.data.text;
         }
     }
-    if root.data.main != "": Key {
-        y: root.data.stage == NetworkStage.asking ? Theme.nw-forget-y
+    if root.data.main != "" && !root.asked: Key {
+        x: SettingsColumns.key-x(false, Theme.strip && root.data.other != "", root.width);
+        y: Theme.strip ? Theme.set-strip-keys-y
+            : root.data.stage == NetworkStage.asking ? Theme.nw-forget-y
             : root.data.other != "" ? Theme.sv-main-y : Theme.sv-other-y;
         strong: true;
         text: root.data.main;
@@ -244,8 +283,10 @@ export component NetworkPage inherits OverPage {
             root.main();
         }
     }
-    if root.data.other != "": Key {
-        y: Theme.sv-other-y;
+    if root.data.other != "" && !root.asked: Key {
+        x: SettingsColumns.key-x(true, Theme.strip && root.data.main != "", root.width);
+        y: !Theme.strip ? Theme.sv-other-y
+            : root.list ? SettingsColumns.foot-y(self.height, root.height, root.low) : Theme.set-strip-keys-y;
         text: root.data.other;
         clicked => {
             root.other();

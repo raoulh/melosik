@@ -1,0 +1,41 @@
+import { Form } from "form.slint";
+import { Theme } from "theme.slint";
+import { Columns } from "columns.slint";
+
+// The two columns of Settings and of the lists it opens, on a strip: the rows are read down the
+// left one, then down the right one.
+export global SettingsColumns {
+    public pure function w(page-w: length) -> length {
+        (page-w - Theme.set-strip-x - Theme.set-strip-gap - Theme.set-strip-r) / 2
+    }
+    public pure function x(right: bool, page-w: length) -> length {
+        right ? Theme.set-strip-x + self.w(page-w) + Theme.set-strip-gap : Theme.set-strip-x
+    }
+    // The rows of the left column, the longer one when they are odd.
+    public pure function lines(total: int) -> int {
+        ceil(total / 2)
+    }
+    public pure function x-of(index: int, total: int, page-w: length) -> length {
+        self.x(index >= self.lines(total), page-w)
+    }
+    public pure function y-of(index: int, total: int) -> length {
+        (index < self.lines(total) ? index : index - self.lines(total)) * Form.row-pitch
+    }
+    public pure function top(banner: bool) -> length {
+        Columns.top(banner)
+    }
+    // With what the banner of a low battery covers of the last rows.
+    public pure function content-h(total: int, low: bool) -> length {
+        self.lines(total) * Form.row-pitch + (low ? Theme.cols-strip-low : 0)
+    }
+    // Where something this high stands at the bottom of a page.
+    public pure function foot-y(height: length, page-h: length, low: bool) -> length {
+        (low ? Theme.ck-strip-low-y : page-h) - Theme.set-strip-foot - height
+    }
+    // The two keys under what a page says, or its only one.
+    public pure function key-x(second: bool, both: bool, page-w: length) -> length {
+        !both ? (page-w - Theme.sv-btn-w) / 2
+            : second ? (page-w + Theme.gap) / 2
+            : (page-w - Theme.gap) / 2 - Theme.sv-btn-w
+    }
+}

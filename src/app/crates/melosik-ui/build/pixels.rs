@@ -59,9 +59,10 @@ impl<W: Write> Pixels<W> {
         Ok(format!("crate::pixels::glyph({start}, {})", pixels.len()))
     }
 
-    pub fn finish(mut self) -> io::Result<W> {
+    /// Returns the number of bytes written.
+    pub fn finish(mut self) -> io::Result<usize> {
         self.file.flush()?;
-        Ok(self.file)
+        Ok(self.len)
     }
 }
 

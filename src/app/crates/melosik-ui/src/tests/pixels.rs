@@ -16,9 +16,12 @@ fn slint_glyph(len: usize, literal: &str) -> String {
 
 /// The code left and the bytes moved.
 fn moved(source: &str) -> Result<(String, Vec<u8>), Error> {
-    let (mut code, mut pixels) = (Vec::new(), Pixels::new(Vec::new()));
+    let (mut code, mut bytes) = (Vec::new(), Vec::new());
+    let mut pixels = Pixels::new(&mut bytes);
     extract(source.as_bytes(), &mut code, &mut pixels)?;
-    Ok((String::from_utf8(code).unwrap(), pixels.finish()?))
+    let len = pixels.finish()?;
+    assert_eq!(len, bytes.len());
+    Ok((String::from_utf8(code).unwrap(), bytes))
 }
 
 fn refused(source: &str) -> String {

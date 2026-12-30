@@ -245,7 +245,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     move_pixels(&out.join("app.rs"), &mut pixels)?;
     let font = std::fs::read(manifest.join(FONT))?;
     write_subsets(&font, &out.join("glyph_subsets.rs"), &mut pixels)?;
-    pixels.finish()?;
+    println!("cargo:rustc-env=GLYPH_PIXELS_LEN={}", pixels.finish()?);
     Ok(())
 }
 

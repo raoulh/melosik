@@ -206,7 +206,9 @@ pub trait AudioOutput: Send {
                                       // writes every frame or fails: a short count is an error
     fn take_xruns(&mut self) -> u32;  // xruns recovered since the last call
     fn delay_frames(&mut self) -> Result<u64, AudioError>;
-    fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError>; // false: no mixer
+    fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError>;
+                                      // false: no mixer, or one that failed before
+    fn retry_hw_volume(&mut self);    // the next set tries a mixer that failed again
     fn close(&mut self);
 }
 pub type ChunkStream = Pin<Box<dyn Stream<Item = io::Result<Vec<u8>>> + Send>>;

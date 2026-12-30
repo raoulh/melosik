@@ -121,6 +121,9 @@ The queue stays in sight beside the track.
 In the queue pane: title "Queue" at (1310,28); rows from y=88, one every 101, with cover;
 the current track is highlighted; five rows show and the list scrolls.
 
+On Now playing the page banner (network, server, refused key) may lie over the top of the cover,
+across the full width; the queue list starts under it.
+
 The states without a track, without a cover or with a radio are those of SPEC.md, in the same
 places.
 

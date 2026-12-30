@@ -914,8 +914,7 @@ export component AppWindow inherits Window {
                         repeat-mode: root.repeat-mode;
                         shuffle-mode: root.shuffle-mode;
                         playback-modes => { root.now-modes(); }
-                        raised: Theme.strip && root.battery-banner.open && root.banner-fits
-                            && !root.track-error.open;
+                        raised: Theme.strip && root.battery-low && !root.track-error.open;
                         if playing-page.pane-w > 0 && root.holds(Page.now-playing): QueuePane {
                             x: Theme.pl-strip-pane-x;
                             y: 0;

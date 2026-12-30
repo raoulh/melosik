@@ -27,6 +27,9 @@ const IDLE: Duration = Duration::from_millis(500);
 const REST_RETRY: Duration = Duration::from_secs(30);
 /// Between two tries of a hardware volume that refuses 0 dB for the alarm sound.
 const MIXER_RETRY: Duration = Duration::from_secs(1);
+/// A try that fails after longer is the last one up to the next open: each would silence the
+/// alarm sound for about as long, once a second. A shorter cut is better than a ring too weak.
+const MIXER_SLOW: Duration = Duration::from_millis(200);
 /// Events that must reach the session even late, held while the channel is full.
 const HELD_EVENTS: usize = 16;
 /// Tried in turn when the output refuses the alarm sound without naming what it takes.
@@ -1691,21 +1694,34 @@ impl<O: AudioOutput> Engine<O> {
     fn local_mixer(&mut self) {
         // One that failed before, for the music too, would answer as if there were none.
         self.out.retry_hw_volume();
+        let began = self.clock.monotonic();
         let set = self.out.set_hw_volume(Gain::UNITY);
         // Read after the try, which can be slow: the sound is written in between.
         let now = self.clock.monotonic();
+        let took = now.saturating_duration_since(began);
+        let slow = took > MIXER_SLOW;
         let Some(l) = self.local.as_mut() else {
             return;
         };
-        l.mixer_at = set.is_err().then(|| now + MIXER_RETRY);
+        l.mixer_at = (set.is_err() && !slow).then(|| now + MIXER_RETRY);
         match set {
-            Ok(true) if std::mem::take(&mut l.mixer_warned) => {
-                tracing::info!("hardware volume for the alarm sound set at last");
+            Ok(true) => {
+                l.mixer_warned = false;
+                tracing::info!(?took, "hardware volume set for the alarm sound");
             }
-            Err(e) if !std::mem::replace(&mut l.mixer_warned, true) => {
-                tracing::warn!("hardware volume for the alarm sound: {e}");
+            Ok(false) => {}
+            Err(e) if slow => {
+                l.mixer_warned = true;
+                tracing::warn!(
+                    ?took,
+                    "hardware volume for the alarm sound, not asked again before the output opens again: {e}"
+                );
             }
-            _ => {}
+            Err(e) => {
+                if !std::mem::replace(&mut l.mixer_warned, true) {
+                    tracing::warn!(?took, "hardware volume for the alarm sound: {e}");
+                }
+            }
         }
     }
 

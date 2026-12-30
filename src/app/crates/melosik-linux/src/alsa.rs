@@ -55,8 +55,9 @@ impl SampleFormat {
 ///
 /// `take_xruns` counts only the xruns met while writes keep up with the device. When the
 /// caller stops writing for longer than the buffer (pause, starved stream), the drained device
-/// is dropped and prepared again before the next write and that xrun is not counted: the
-/// caller already knows it stopped. A `write` that makes no progress for about a second fails.
+/// is dropped and prepared again before the next write and that xrun is not counted. A slow
+/// `set_hw_volume` drains it the same way: only the caller, by timing the call, knows of that
+/// cut. A `write` that makes no progress for about a second fails.
 pub struct AlsaOutput {
     device: CString,
     buffer_us: u32,

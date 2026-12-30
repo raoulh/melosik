@@ -1,14 +1,14 @@
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
-use melosik_core::LocalSound;
+use melosik_core::{Clock, LocalSound};
 use melosik_hal::OutputFormat;
 
 use super::boundaries::{Line, about, logged};
 use super::sync::{clocked, clocked_with};
 use crate::decode_sound;
 use melosik_testkit::clock::FakeClock;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 use tracing::Level;
 
 const HALF: Gain = Gain {
@@ -1045,6 +1045,82 @@ fn a_hardware_volume_that_always_refuses_is_told_once_and_tried_once_a_second() 
         assert_eq!(asked, [SECOND]);
     });
     assert_eq!(told(&lines), [Level::WARN]);
+}
+
+/// The time of `clock`, and of the hardware volumes asked of `out`: each takes the next of
+/// `took`, then the last one.
+struct SlowMixer {
+    clock: Arc<FakeClock>,
+    out: MemoryOutput,
+    took: Vec<Duration>,
+}
+
+impl Clock for SlowMixer {
+    fn now(&self) -> SystemTime {
+        self.clock.now()
+    }
+
+    fn monotonic(&self) -> Instant {
+        let asked = self.out.with(|o| o.volumes.len());
+        let last = self.took.iter().rev().take(1).cycle();
+        let took = self.took.iter().chain(last).take(asked);
+        self.clock.monotonic() + took.sum::<Duration>()
+    }
+}
+
+/// An alarm sound alone, whose hardware volume always refuses.
+fn ring_refused_in(took: &[Duration]) -> (Rig, Arc<FakeClock>) {
+    let mut out = MemoryOutput::new();
+    out.hw_volume = true;
+    out.with(|o| o.failing_volumes = usize::MAX);
+    let (mut r, clock) = clocked_with(EngineConfig::default(), out);
+    r.engine = r.engine.with_clock(Arc::new(SlowMixer {
+        clock: clock.clone(),
+        out: r.out.clone(),
+        took: took.to_vec(),
+    }));
+    r.cmd(PlayerCommand::PlayLocal(dc(1000)));
+    r.engine.step();
+    (r, clock)
+}
+
+#[test]
+fn a_hardware_volume_slow_to_refuse_does_not_cut_the_alarm_sound_again() {
+    let (_, lines) = logged(|| {
+        let (mut r, clock) = ring_refused_in(&[10 * SECOND]);
+        let start = r.out.with(|o| o.volumes.len());
+        assert_eq!(start, 2, "at the start and at the open");
+        let asked = asked_during(&mut r, &clock, 60 * SECOND);
+        assert!(asked.is_empty(), "{} more tries in a minute", asked.len());
+        // The output opened again may have another mixer.
+        r.out.with(|o| {
+            o.failing_writes = 1;
+            o.failing_volumes = 0;
+        });
+        r.engine.step();
+        clock.advance(60 * SECOND);
+        asked_during(&mut r, &clock, SECOND);
+        assert_eq!(r.out.with(|o| (o.opens, o.volumes.len())), (2, start + 1));
+    });
+    assert_eq!(told(&lines), [Level::WARN, Level::WARN, Level::INFO]);
+    let lines = about(&lines, "hardware volume");
+    assert_eq!(lines[0].field("took"), Some("10s"));
+    assert!(lines[0].message.contains("not asked again"));
+}
+
+#[test]
+fn a_hardware_volume_is_asked_again_up_to_its_first_slow_refusal() {
+    let fast = Duration::from_millis(200);
+    let slow = fast + Duration::from_millis(1);
+    let (_, lines) = logged(|| {
+        let (mut r, clock) = ring_refused_in(&[fast, fast, fast, slow]);
+        let asked = asked_during(&mut r, &clock, 10 * SECOND);
+        assert_eq!(asked.len(), 2, "{asked:?}");
+    });
+    assert_eq!(told(&lines), [Level::WARN, Level::WARN]);
+    let lines = about(&lines, "hardware volume");
+    assert!(!lines[0].message.contains("not asked again"));
+    assert!(lines[1].message.contains("not asked again"));
 }
 
 #[test]

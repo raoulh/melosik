@@ -17,7 +17,7 @@ pub(super) struct Line {
 }
 
 impl Line {
-    fn field(&self, name: &str) -> Option<&str> {
+    pub(super) fn field(&self, name: &str) -> Option<&str> {
         self.fields
             .iter()
             .find(|(k, _)| k == name)

@@ -597,28 +597,32 @@ fn rings_after_a_choice(before: Duration) -> Scheduler {
 #[test]
 fn a_ring_that_follows_a_choice_for_the_music_sends_its_level_once() {
     // The choice may reach the server before the alarm sets its volume, or after.
-    for told in [MUSIC + 2, ALARM] {
-        let mut s = rings_after_a_choice(SEC);
+    let just_in_time = 5 * SEC - Duration::from_millis(1);
+    for (before, told) in [(SEC, MUSIC + 2), (SEC, ALARM), (just_in_time, ALARM)] {
+        let mut s = rings_after_a_choice(before);
         let ringing = ServerAlarmState::Ringing;
         let mut out = tell(&mut s, ringing, true, told, at(7, 0, 1));
-        assert_eq!(volumes(&out), [ServerVolume { volume: ALARM }], "{told}");
+        let level = ServerVolume { volume: ALARM };
+        assert_eq!(volumes(&out), [level], "{before:?}, {told}");
         out = tell(&mut s, ringing, true, ALARM, at(7, 0, 2));
         out.extend(wait(&mut s, at(7, 0, 2), at(7, 0, 40)));
-        assert_eq!(volumes(&out), [], "{told}");
+        assert_eq!(volumes(&out), [], "{before:?}, {told}");
         s.on_input(Stop, at(7, 0, 41));
         let out = tell(&mut s, Idle, false, ALARM, at(7, 0, 42));
         let back = ServerVolume { volume: MUSIC + 2 };
-        assert_eq!(volumes(&out), [back], "{told}: the last choice");
+        assert_eq!(volumes(&out), [back], "{before:?}, {told}: the last choice");
     }
 }
 
 #[test]
 fn a_ring_long_after_a_choice_for_the_music_sends_nothing() {
-    let mut s = rings_after_a_choice(6 * SEC);
-    let ringing = ServerAlarmState::Ringing;
-    let mut out = tell(&mut s, ringing, true, MUSIC + 2, at(7, 0, 1));
-    out.extend(wait(&mut s, at(7, 0, 1), at(7, 0, 40)));
-    assert_eq!(volumes(&out), []);
+    for before in [5 * SEC, 6 * SEC] {
+        let mut s = rings_after_a_choice(before);
+        let ringing = ServerAlarmState::Ringing;
+        let mut out = tell(&mut s, ringing, true, MUSIC + 2, at(7, 0, 1));
+        out.extend(wait(&mut s, at(7, 0, 1), at(7, 0, 40)));
+        assert_eq!(volumes(&out), [], "{before:?}");
+    }
 }
 
 #[test]

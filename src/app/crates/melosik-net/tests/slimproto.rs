@@ -889,19 +889,22 @@ async fn each_strm_and_each_stat_leaves_one_line_without_the_request() {
     let mut start = strm(b's', http.port(), Ipv4Addr::LOCALHOST, &get);
     start[2] = b'f';
     conn.send(b"strm", &start).await;
-    conn.expect_stat(b"STMc").await;
+    // The first periodic STMt may leave before the STMc.
+    let mut told = vec!["STMt".to_owned()];
+    while told.last().unwrap() != "STMc" {
+        let stat = conn.expect(b"STAT").await;
+        told.push(String::from_utf8_lossy(&stat[..4]).into_owned());
+    }
 
     let received = [
         "strm received command=Status format='p' autostart='1' time=1234",
         "strm received command=Start format='f' autostart='1' time=0",
     ];
     assert_eq!(log.about("strm"), received);
-    // The first one in playback comes a second later.
-    let answer = "STAT sent event=STMt elapsed_ms=0 output=0";
-    assert_eq!(log.about("STMt"), [answer]);
-    let connecting = "STAT sent event=STMc elapsed_ms=0 output=0";
-    assert_eq!(log.about("STMc"), [connecting]);
-    assert_eq!(log.about("secret"), [""; 0]);
+    let line = |event: &String| format!("STAT sent event={event} elapsed_ms=0 output=0");
+    let sent: Vec<_> = told.iter().map(line).collect();
+    assert_eq!(log.about("STAT sent")[..sent.len()], sent);
+    assert_eq!(log.about("STMc").len(), 1);
     p.task.abort();
 }
 

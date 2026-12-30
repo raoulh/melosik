@@ -712,7 +712,9 @@ impl QueueScreen {
 
     /// Whether a tap on the row is one, and not the end of a swipe or what puts one back.
     fn tapped(&mut self, ui: &AppWindow, index: i32, dx: f32, dy: f32) -> bool {
-        let row = usize::try_from(index).unwrap_or(0);
+        let Ok(row) = usize::try_from(index) else {
+            return false;
+        };
         if matches!(self.holder, Holder::Move { .. }) {
             return RowSwipe::default().tapped(row, dx, dy);
         }

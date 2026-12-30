@@ -98,7 +98,8 @@ export component QueuePane inherits Rectangle {
     property <length> banner-x: min(Theme.gap, max(Theme.pl-strip-notice-x - Theme.pl-strip-pane-x,
         root.width - Theme.gap - Theme.pl-strip-notice-w));
     // Rows scrolled past at the scale `placed`: at another one, the same rows stay in view.
-    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    // Kept, as Slint clamps the old scroll before any handler runs when the view itself changes
+    // size.
     property <float> passed;
     property <float> placed;
     property <int> jump: root.data.jump;

@@ -250,6 +250,20 @@ fn the_list_beside_the_track_follows_a_queue_changed_from_elsewhere() {
 }
 
 #[test]
+fn the_list_beside_the_track_follows_a_queue_shuffled_from_elsewhere() {
+    for size in STRIP_SIZES {
+        let strip = Strip::new(size, tracks(), 40, Page::NowPlaying);
+        let mut ids: Vec<u32> = tracks().into_iter().rev().filter(|id| *id != 40).collect();
+        ids.insert(0, 40);
+        strip.ids.replace(ids);
+        strip.current.set(0);
+        strip.told();
+        strip.follows("shuffled");
+        strip.follows_the_next_titles("shuffled");
+    }
+}
+
+#[test]
 fn the_page_and_the_list_beside_the_track_show_one_queue() {
     for size in STRIP_SIZES {
         let strip = Strip::new(size, tracks(), 10, Page::NowPlaying);

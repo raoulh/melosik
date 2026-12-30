@@ -3,6 +3,7 @@
 use super::*;
 use crate::scenes::battery::LOW;
 use crate::tests::delete::finger;
+use melosik_core::AlarmsOwner;
 
 const TOP: f32 = 88.0;
 const PITCH: f32 = 101.0;
@@ -131,6 +132,24 @@ fn an_alarm_of_either_column_is_swiped_then_deleted() {
 }
 
 #[test]
+fn a_finger_on_the_empty_place_of_an_odd_list_does_nothing() {
+    for size in STRIP_SIZES {
+        let screen = on_strip("alarms", size);
+        assert_eq!(screen.ui.get_alarms().rows.row_count(), 3);
+        let shown = screen.rest();
+        let hits = hits(&screen);
+        let (x, y) = middle(row(canvas(size), 3));
+        drag(&screen, &[(x + 100.0, y), (x - 150.0, y)]);
+        assert!(!screen.ui.get_alarm_swipe().open, "{size:?}");
+        screen.tap((x, y));
+        assert!(hits.take().is_empty(), "{size:?}");
+        assert!(!screen.ui.get_confirm().open, "{size:?}");
+        assert!(screen.sink.sent.borrow().is_empty(), "{size:?}");
+        assert!(screen.rest() == shown, "{size:?}");
+    }
+}
+
+#[test]
 fn a_list_starts_under_the_network_banner_and_scrolls_from_there() {
     for size in STRIP_SIZES {
         let canvas = canvas(size);
@@ -235,32 +254,108 @@ fn the_search_of_the_library_opens_from_the_header_of_a_list() {
     }
 }
 
+const SQUARE: (u32, u32) = (720, 720);
+
+/// The window takes another size, on a strip or not.
+fn turn(ui: &AppWindow, (width, height): (u32, u32), strip: bool) {
+    if strip {
+        assert!(set_strip(ui, info((width, height))));
+    } else {
+        set_screen(ui, info((width, height)), None);
+        assert!(!ui.get_wide());
+    }
+    render_capture(ui, width, height).unwrap();
+}
+
 #[test]
 fn a_window_that_becomes_a_strip_and_back_keeps_the_first_rows() {
-    const SQUARE: (u32, u32) = (720, 720);
     for size in STRIP_SIZES {
         let canvas = canvas(size);
         let screen = on_strip("browse-albums-list", size);
         let hits = hits(&screen);
         let ui = &screen.ui;
-        let turn = |(width, height), strip| {
-            if strip {
-                assert!(set_strip(ui, info((width, height))));
-            } else {
-                set_screen(ui, info((width, height)), None);
-            }
-            render_capture(ui, width, height).unwrap();
-        };
         let x = canvas / 4.0;
         drag(&screen, &[(x, 500.0), (x, 399.0), (x, 399.0)]);
         screen.tap(middle(row(canvas, 0)));
         assert_eq!(hits.take(), [2], "{size:?}");
-        turn(SQUARE, false);
-        assert!(!ui.get_wide(), "{size:?}");
+        turn(ui, SQUARE, false);
         finger(ui, 16, &[(300.0, 149.0)]);
         assert_eq!(hits.take(), [2], "{size:?}: square");
-        turn(size, true);
+        turn(ui, size, true);
         screen.tap(middle(row(canvas, 0)));
         assert_eq!(hits.take(), [2], "{size:?}: strip again");
+    }
+}
+
+/// Fourteen alarms, at every hour from midnight.
+fn many_alarms() -> UiUpdate {
+    let one = scenes::alarm_list("FIP", "FIP").remove(0);
+    let at = |hour: u64| {
+        let mut alarm = one.clone();
+        alarm.id = hour.to_string();
+        alarm.spec.time = Duration::from_secs(hour * 3600);
+        alarm
+    };
+    UiUpdate::Alarms((0..14).map(at).collect())
+}
+
+/// The alarms in the list, or all of the queue.
+fn long_list(name: &str, size: (u32, u32)) -> Screen {
+    let mut scene = scene_named(name);
+    scene.strip = true;
+    scene.model.apply(&many_alarms(), scene.at);
+    Screen::on(scene, size)
+}
+
+#[test]
+fn a_line_half_passed_keeps_its_first_row_in_sight_out_of_the_strip() {
+    for size in STRIP_SIZES {
+        let canvas = canvas(size);
+        for (name, square) in [("strip-queue-many", 253.0), ("alarms", 159.0)] {
+            let screen = long_list(name, size);
+            let hits = hits(&screen);
+            let ui = &screen.ui;
+            let x = canvas / 4.0;
+            let top = (x, TOP + 10.0);
+            screen.tap(top);
+            let first = hits.take()[0];
+            drag(&screen, &[(x, 500.0), (x, 325.0), (x, 325.0)]);
+            screen.tap(top);
+            assert_eq!(hits.take(), [first + 2], "{size:?} {name}");
+            screen.tap((x, TOP + PITCH * 0.5));
+            assert_eq!(hits.take(), [first + 4], "{size:?} {name}: half passed");
+            turn(ui, SQUARE, false);
+            finger(ui, 16, &[(300.0, square)]);
+            assert_eq!(hits.take(), [first + 2], "{size:?} {name}: square");
+            turn(ui, size, true);
+            screen.tap(middle(row(canvas, 0)));
+            assert_eq!(hits.take(), [first + 2], "{size:?} {name}: strip again");
+        }
+    }
+}
+
+#[test]
+fn the_alarms_keep_their_place_out_of_the_strip_after_the_server_came_back() {
+    for size in STRIP_SIZES {
+        let mut scene = scene_named("alarms");
+        scene.strip = true;
+        scene.model.apply(&many_alarms(), scene.at);
+        let away = UiUpdate::AlarmsOf(AlarmsOwner::Absent("Salon".into()));
+        scene.model.apply(&away, scene.at);
+        let (at, wall) = (scene.at, scene.wall);
+        let screen = Screen::on(scene, size);
+        let hits = hits(&screen);
+        let canvas = canvas(size);
+        let x = canvas / 4.0;
+        drag(&screen, &[(x, 500.0), (x, 399.0), (x, 399.0)]);
+        let back = UiUpdate::AlarmsOf(AlarmsOwner::Joined);
+        screen.model.borrow_mut().apply(&back, at);
+        present(&screen.ui, &screen.model.borrow(), &wall, at);
+        screen.rest();
+        screen.tap(middle(row(canvas, 0)));
+        assert_eq!(hits.take(), [2], "{size:?}");
+        turn(&screen.ui, SQUARE, false);
+        finger(&screen.ui, 16, &[(300.0, 159.0)]);
+        assert_eq!(hits.take(), [2], "{size:?}: square");
     }
 }

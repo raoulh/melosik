@@ -290,7 +290,8 @@ export component QueuePage inherits Rectangle {
     property <length> pitch: Theme.strip ? Form.row-pitch : Theme.row-pitch;
     // Lines scrolled past at the scale `placed`, with `placed-per` rows each: at another one, the
     // same rows stay in view.
-    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    // Kept, as Slint clamps the old scroll before any handler runs when the view itself changes
+    // size.
     property <float> passed;
     property <float> placed;
     property <int> placed-per;

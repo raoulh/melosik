@@ -235,6 +235,27 @@ fn a_list_under_the_finger_stays_and_the_next_track_is_followed() {
 }
 
 #[test]
+fn an_alarm_that_rings_takes_the_list_from_the_finger() {
+    let expected = picture(&beside(7, 80));
+    let rig = beside(0, 80);
+    plays(&rig, 4, 1.0);
+    pointer(&rig, 400.0, pressed);
+    for y in [390.0, 380.0, 370.0] {
+        advance_clock(Duration::from_millis(60));
+        pointer(&rig, y, moved);
+    }
+    rig.ui.set_ringing(true);
+    turn(&rig, STRIP);
+    pointer(&rig, 370.0, lifted);
+    pointer(&rig, 370.0, gone);
+    rig.ui.set_ringing(false);
+    advance_clock(REST);
+    turn(&rig, STRIP);
+    plays(&rig, 7, 1.0);
+    assert!(picture(&rig) == expected);
+}
+
+#[test]
 fn a_gliding_list_is_left_to_its_glide() {
     let rig = beside(10, 80);
     let flick = [400.0, 340.0].map(|y| (FINGER * UNIT, y * UNIT));

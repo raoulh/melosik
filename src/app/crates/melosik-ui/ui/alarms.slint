@@ -172,13 +172,14 @@ export component AlarmsPage inherits Rectangle {
                     }
                 }
                 // Lines scrolled past at the pitch `placed`, with `placed-per` rows each: at another
-                // size, the same rows stay in view. Kept, as Slint clamps the old scroll to the
-                // new list before any handler runs.
+                // size, the same rows stay in view. Kept, as Slint clamps the old scroll before
+                // any handler runs when the view itself changes size.
                 property <float> passed;
                 property <length> placed;
                 property <bool> placed-absent;
                 property <int> placed-per;
                 property <length> pitch: root.row-pitch;
+                property <bool> absent: root.data.absent;
                 init => {
                     self.placed = self.pitch;
                     self.placed-absent = root.data.absent;
@@ -187,6 +188,12 @@ export component AlarmsPage inherits Rectangle {
                 changed viewport-y => {
                     if self.placed == self.pitch && self.placed-per == root.per {
                         self.passed = -self.viewport-y / self.pitch;
+                    }
+                }
+                // On the strip, the note above the list comes and goes at the same pitch.
+                changed absent => {
+                    if self.placed == self.pitch && self.placed-per == root.per {
+                        self.placed-absent = self.absent;
                     }
                 }
                 changed pitch => {

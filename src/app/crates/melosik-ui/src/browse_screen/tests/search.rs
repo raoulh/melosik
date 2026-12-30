@@ -502,6 +502,47 @@ fn the_results_of_a_strip_keep_their_place_under_the_keyboard() {
 }
 
 #[test]
+fn a_list_of_a_strip_keeps_its_place_under_the_search_of_its_header() {
+    for size in crate::scenes::strip::STRIP_SIZES {
+        let rig = Rig::new();
+        let model = Rc::new(RefCell::new(Model::new(Lang::En, "")));
+        crate::wire_commands(&rig.ui, model, rig.sink.clone(), || Duration::ZERO);
+        let info = crate::ScreenInfo {
+            width_px: size.0,
+            height_px: size.1,
+            diagonal_mm: None,
+        };
+        assert!(crate::set_strip(&rig.ui, info));
+        rig.home();
+        rig.ui.invoke_browse_open_home(RADIOS_ROW);
+        rig.settle(3, &|start| numbered(start, 30));
+        rig.ui.invoke_end_slide();
+        let screen = Sized { rig, size };
+        let ui = &screen.rig.ui;
+        let unit = size.1 as f32 / 594.0;
+        let finger = |path: &[(f32, f32)]| {
+            let path: Vec<_> = path.iter().map(|(x, y)| (x * unit, y * unit)).collect();
+            crate::tests::delete::finger(ui, 100, &path);
+            crate::render::advance_clock(SECOND * 2);
+        };
+        let top = screen.draw();
+        // Not on the edge of a row: it is its place that comes back, not its number.
+        finger(&[(300.0, 500.0), (300.0, 337.0), (300.0, 337.0)]);
+        let left = screen.draw();
+        assert!(left.pixels != top.pixels, "{size:?}: not scrolled");
+        assert!(!screen.rig.data().field, "{size:?}");
+        let canvas = size.0 as f32 / unit;
+        finger(&[(canvas - 16.0 - 88.0 * 1.5, 44.0)]);
+        ui.invoke_end_slide();
+        assert!(screen.rig.data().field, "{size:?}: no search");
+        assert!(screen.draw().pixels != left.pixels, "{size:?}");
+        finger(&[(44.0, 44.0)]);
+        assert!(!screen.rig.data().field, "{size:?}: still searching");
+        assert!(screen.draw().pixels == left.pixels, "{size:?}: moved");
+    }
+}
+
+#[test]
 fn another_list_shown_while_one_is_slow_waits_from_its_own_start() {
     let rig = Rig::new();
     rig.home();

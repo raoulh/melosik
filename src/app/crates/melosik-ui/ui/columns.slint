@@ -42,7 +42,8 @@ export global Columns {
         if was == per || was == 0 {
             return passed;
         }
-        return floor(passed * was / per);
+        // A list placed on a line may read just under it.
+        return floor(floor(passed + 0.01) * was / per);
     }
 }
 

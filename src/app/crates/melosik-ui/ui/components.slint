@@ -1320,8 +1320,8 @@ export component PlacedList inherits Flickable {
     public function put(above: length) {
         self.scroll-to({ x: -self.viewport-x, y: above }, ScrollBehavior.instant);
     }
-    // When only the content shrinks, Slint leaves a view beyond its end where it is. A list
-    // that is still within it keeps its glide.
+    // When only the content shrinks, the view keeping its size, Slint leaves it beyond the end
+    // of the list. A list still within it keeps its glide.
     public function keep-in-view() {
         if self.viewport-y < root.scroll-end {
             root.put(-root.scroll-end);
@@ -1338,7 +1338,8 @@ export component RowList inherits PlacedList {
     // Any length that follows the scale: a list keeps its rows in view when the window grows.
     property <length> pitch: Theme.row-h;
     // Rows scrolled past at the scale `placed`: a stored pitch may differ from the computed one.
-    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    // Kept, as Slint clamps the old scroll before any handler runs when the view itself changes
+    // size.
     property <float> passed;
     property <float> placed;
     function keep() {

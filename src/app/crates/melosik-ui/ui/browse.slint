@@ -913,8 +913,8 @@ export component BrowsePage inherits Rectangle {
         found := PlacedList {
             y: root.rows-top;
             height: root.height - self.y;
-            viewport-height: root.line-of(root.search-rows.length + root.per-line - 1) * Form.row-pitch
-                + root.reserve;
+            viewport-height: (root.two ? Columns.lines([], root.search-rows.length)
+                : ceil(root.search-rows.length / root.per-line)) * Form.row-pitch + root.reserve;
             changed scroll-end => { self.keep-in-view(); }
             for r[i] in root.search-rows: FoundRow {
                 property <RowSpot> spot: root.spot-of(i);

@@ -1,0 +1,56 @@
+{
+ "task": "SQ-215",
+ "repo": "melosik",
+ "mutants": [
+  {
+   "id": "missed-glyph",
+   "file": "src/app/crates/melosik-ui/build/pixels.rs",
+   "old": "if find(source.rest(), GLYPH).is_some() {",
+   "new": "if source.at > source.line.len() {",
+   "why": "glyphs written in another way must stop the build, not stay in the source",
+   "expect": [
+    "tests::pixels::a_code_written_in_another_way_is_refused"
+   ]
+  },
+  {
+   "id": "zero-escape",
+   "file": "src/app/crates/melosik-ui/build/pixels.rs",
+   "old": "Some(b'0') => 0,",
+   "new": "Some(b'0') => b'0',",
+   "why": "the compiler shortens zeros to \\0: read as a digit, every glyph is drawn wrong",
+   "expect": [
+    "tests::pixels::every_byte_comes_back_from_its_escape"
+   ]
+  },
+  {
+   "id": "size",
+   "file": "src/app/crates/melosik-ui/build/pixels.rs",
+   "old": "if size != Some(pixels.len()) {",
+   "new": "if size.is_none() {",
+   "why": "the place of the pixels is the sum of the sizes: one wrong size shifts every glyph after it",
+   "expect": [
+    "tests::pixels::pixels_that_do_not_add_up_are_refused"
+   ]
+  },
+  {
+   "id": "error-text",
+   "file": "src/app/crates/melosik-ui/build/pixels.rs",
+   "old": "std::fmt::Display::fmt(self, f)",
+   "new": "f.write_str(\"Unknown\")",
+   "why": "a build script prints its error with Debug: without the forward, the build stops without saying what to look at",
+   "expect": [
+    "tests::pixels::a_code_written_in_another_way_is_refused"
+   ]
+  },
+  {
+   "id": "print",
+   "file": "src/app/crates/melosik-ui/build/pixels.rs",
+   "old": "self.print.write(pixels);",
+   "new": "self.print.write_usize(pixels.len());",
+   "why": "the print is what makes an incremental build take the new pixels: it must depend on their values, not on their number alone",
+   "expect": [
+    "tests::pixels::the_print_follows_the_values_of_the_pixels"
+   ]
+  }
+ ]
+}

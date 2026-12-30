@@ -23,6 +23,7 @@ The drawing is [round-20.html](round-20.html), variant A: zones side by side. A 
 - The canvas is always 594 units high, its width is `594 × w / h`, and one unit is `h / 594`
   pixels (0.673 on 1280×400). The layout holds no dimension in pixels. On a narrower or wider
   strip the zones given from the right edge stay, and the flexible zone takes the difference.
+  The scale stays between 0.5 and 3, so a strip under 297 px high is cut.
 - The minimum size of a touch key is 88 units, which is 8.8 mm on the reference panel.
 - Limit: on a panel of another physical size the keys change size with it, so a smaller one
   gets keys under 8.8 mm. `scale_for`

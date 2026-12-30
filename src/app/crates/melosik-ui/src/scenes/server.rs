@@ -354,6 +354,7 @@ fn long() -> Vec<Scene> {
                 },
                 date: "Wednesday, September 30".into(),
                 no_server: true,
+                banner: true,
                 banner_title: "No server found on this network · searching again in 30 s".into(),
                 search: "Search the network again".into(),
                 search_sub: "The next search starts in 30 s".into(),

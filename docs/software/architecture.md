@@ -901,9 +901,9 @@ What the screen makes of it: [ui.md](ui.md#battery).
     enclosure B: [ui.md](ui.md#strip-layout);
   - otherwise (portrait, 4:3, 3:2, or between two of the ranges above): `CenteredSquare`, a
     square of side min(width, height), centered.
-- On a desktop, resizing the window picks the layout again; the scale is computed again only
-  without `diagonal_mm` and without a forced scale, or when the window becomes a strip or stops
-  being one.
+- On a desktop, resizing the window picks the layout again; the scale is computed again
+  without `diagonal_mm` and without a forced scale, and always for a strip, or when the window
+  stops being one.
 - A new layout starts with a round of mockups (ui-designer) and a SPEC section, then is
   implemented without touching the models.
 - **Fonts**: the software renderer pre-renders the embedded glyphs at the sizes written in the

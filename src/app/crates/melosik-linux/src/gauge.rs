@@ -7,9 +7,30 @@ use melosik_hal::Gauge;
 
 use crate::sysfs::read_number;
 
-/// Below this discharge current the pack is taken as running on battery; smaller values are
-/// sensor noise while mains keeps the pack full.
-const DISCHARGE_THRESHOLD_MA: i32 = -10;
+/// Past this discharge current the pack is taken as running on battery. The offset of the gauge
+/// alone reads up to about 20 mA either way while mains keeps the pack full, so the bound stays
+/// well clear of it, as far from zero as the one above which the pack counts as charging.
+const DISCHARGE_THRESHOLD_MA: i32 = -50;
+
+/// How the voltage of the pack is read as a charge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scale {
+    Line {
+        empty_mv: u32,
+        full_mv: u32,
+    },
+    /// The voltages at 0, 10, … 100 %, which must rise strictly.
+    Curve([u32; 11]),
+}
+
+impl Scale {
+    pub fn percent(&self, voltage_mv: u32) -> u8 {
+        match self {
+            Self::Line { empty_mv, full_mv } => percent(voltage_mv, *empty_mv, *full_mv),
+            Self::Curve(steps) => curve_percent(voltage_mv, steps),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GaugeSettings {
@@ -18,8 +39,7 @@ pub struct GaugeSettings {
     pub voltage: String,
     pub current: Option<String>,
     pub discharge_positive: bool,
-    pub empty_mv: u32,
-    pub full_mv: u32,
+    pub scale: Scale,
 }
 
 /// A hwmon power monitor (INA219 and alike) on the battery pack.
@@ -66,11 +86,27 @@ fn find(class_root: &Path, name: &str) -> io::Result<PathBuf> {
 }
 
 /// Linear between the empty and full voltages: coarse, but enough for an indicator.
-pub fn percent(voltage_mv: u32, empty_mv: u32, full_mv: u32) -> u8 {
+fn percent(voltage_mv: u32, empty_mv: u32, full_mv: u32) -> u8 {
     let span = full_mv.saturating_sub(empty_mv).max(1);
     let above = voltage_mv.saturating_sub(empty_mv).min(span);
     // above <= span, so the quotient is at most 100.
     u8::try_from(u64::from(above) * 100 / u64::from(span)).unwrap_or(100)
+}
+
+/// Linear between two steps of the curve, rounded down as [`percent`] is.
+fn curve_percent(voltage_mv: u32, steps: &[u32; 11]) -> u8 {
+    let mut tens = 0;
+    for pair in steps.windows(2) {
+        if voltage_mv < pair[1] {
+            let above = voltage_mv.saturating_sub(pair[0]);
+            let span = pair[1].saturating_sub(pair[0]).max(1);
+            // above < span, so this adds at most 9.
+            let units = u64::from(above) * 10 / u64::from(span);
+            return tens + u8::try_from(units).unwrap_or(9);
+        }
+        tens += 10;
+    }
+    100
 }
 
 impl Gauge for HwmonGauge {
@@ -96,7 +132,7 @@ impl Gauge for HwmonGauge {
             voltage_mv,
             current_ma,
             source,
-            percent: percent(voltage_mv, self.settings.empty_mv, self.settings.full_mv),
+            percent: self.settings.scale.percent(voltage_mv),
         })
     }
 }
@@ -111,8 +147,10 @@ mod tests {
             voltage: "in1_input".into(),
             current: current.map(Into::into),
             discharge_positive,
-            empty_mv: 9000,
-            full_mv: 12600,
+            scale: Scale::Line {
+                empty_mv: 9000,
+                full_mv: 12600,
+            },
         }
     }
 
@@ -144,9 +182,9 @@ mod tests {
                 percent: 50
             }
         );
-        fs::write(root.path().join("hwmon2/curr1_input"), "-10").unwrap();
+        fs::write(root.path().join("hwmon2/curr1_input"), "-50").unwrap();
         assert_eq!(g.read().unwrap().source, PowerSource::Mains);
-        fs::write(root.path().join("hwmon2/curr1_input"), "-11").unwrap();
+        fs::write(root.path().join("hwmon2/curr1_input"), "-51").unwrap();
         assert_eq!(g.read().unwrap().source, PowerSource::Battery);
     }
 
@@ -173,6 +211,53 @@ mod tests {
         assert_eq!(percent(13000, 9000, 12600), 100);
         assert_eq!(percent(5, 10, 10), 0);
         assert_eq!(percent(11, 10, 10), 100);
+    }
+
+    /// Uneven on purpose: a straight line over it would miss every step but the ends.
+    const CURVE: [u32; 11] = [
+        9000, 10000, 10300, 10500, 10700, 11000, 11300, 11600, 11800, 12000, 12200,
+    ];
+
+    #[test]
+    fn the_curve_gives_ten_percent_a_step_and_straight_lines_between() {
+        let scale = Scale::Curve(CURVE);
+        for (step, mv) in CURVE.into_iter().enumerate() {
+            assert_eq!(usize::from(scale.percent(mv)), step * 10, "{mv}");
+        }
+        for (mv, percent) in [
+            (9500, 5),
+            (9099, 0),
+            (9100, 1),
+            (9999, 9),
+            (10150, 15),
+            (10600, 35),
+            (12100, 95),
+            (12199, 99),
+        ] {
+            assert_eq!(scale.percent(mv), percent, "{mv}");
+        }
+    }
+
+    #[test]
+    fn the_curve_is_clamped_at_both_ends() {
+        let scale = Scale::Curve(CURVE);
+        for mv in [0, 8000, 8999] {
+            assert_eq!(scale.percent(mv), 0, "{mv}");
+        }
+        for mv in [12201, 12600, u32::MAX] {
+            assert_eq!(scale.percent(mv), 100, "{mv}");
+        }
+    }
+
+    #[test]
+    fn a_reading_follows_the_curve_of_its_settings() {
+        let root = class("10150", "-250");
+        let on_curve = GaugeSettings {
+            scale: Scale::Curve(CURVE),
+            ..settings(Some("curr1_input"), false)
+        };
+        let mut g = HwmonGauge::open(root.path(), on_curve).unwrap();
+        assert_eq!(g.read().unwrap().percent, 15);
     }
 
     #[test]

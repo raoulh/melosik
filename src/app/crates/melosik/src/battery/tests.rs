@@ -17,7 +17,7 @@ fn reading(percent: u8, current_ma: Option<i32>) -> BatteryReading {
         current_ma,
         source: match current_ma {
             None => PowerSource::Unknown,
-            Some(ma) if ma < -10 => PowerSource::Battery,
+            Some(ma) if ma < -50 => PowerSource::Battery,
             Some(_) => PowerSource::Mains,
         },
         percent,
@@ -44,9 +44,13 @@ const LOST: BatteryView = BatteryView {
 
 const LOST_WHILE_LOW: BatteryView = BatteryView { low: true, ..LOST };
 
-/// Feeds readings at an even load and returns the view after the last.
+/// Feeds readings at an even load and returns the view after the last. The very first one is
+/// repeated, which confirms the first state.
 fn feed(tracker: &mut Tracker, percents: &[u8], current_ma: Option<i32>) -> BatteryView {
     for percent in percents {
+        if tracker.view().is_none() {
+            tracker.answered(&reading(*percent, current_ma));
+        }
         tracker.answered(&reading(*percent, current_ma));
     }
     tracker.view().unwrap()
@@ -67,8 +71,8 @@ mod state {
             (Some(51), BatteryState::Charging, None),
             (Some(50), BatteryState::Mains, None),
             (Some(0), BatteryState::Mains, None),
-            (Some(-10), BatteryState::Mains, None),
-            (Some(-11), BatteryState::OnBattery, Some(42)),
+            (Some(-50), BatteryState::Mains, None),
+            (Some(-51), BatteryState::OnBattery, Some(42)),
             (Some(-178), BatteryState::OnBattery, Some(42)),
             (None, BatteryState::Unknown, Some(42)),
         ];
@@ -81,10 +85,12 @@ mod state {
     #[test]
     fn a_gauge_that_cannot_tell_the_source_is_unknown_whatever_its_current() {
         let mut tracker = Tracker::new(20);
-        tracker.answered(&BatteryReading {
-            source: PowerSource::Unknown,
-            ..reading(42, Some(1600))
-        });
+        for _ in 0..2 {
+            tracker.answered(&BatteryReading {
+                source: PowerSource::Unknown,
+                ..reading(42, Some(1600))
+            });
+        }
         assert_eq!(
             tracker.view(),
             Some(view(BatteryState::Unknown, Some(42), false))
@@ -198,17 +204,58 @@ mod confirmed {
     }
 
     #[test]
-    fn the_first_reading_is_enough_at_the_start_and_after_a_lost_gauge() {
-        let mut tracker = Tracker::new(20);
-        for _ in 0..2 {
-            assert_eq!(feed(&mut tracker, &[60], Some(-178)), on_battery(60));
+    fn nothing_is_known_at_the_start_before_a_second_reading_that_agrees() {
+        for (current, first) in [
+            (Some(-178), on_battery(60)),
+            (Some(1600), CHARGING),
+            (Some(0), view(BatteryState::Mains, None, false)),
+            (None, view(BatteryState::Unknown, Some(60), false)),
+        ] {
+            let mut tracker = Tracker::new(20);
+            tracker.answered(&reading(60, current));
+            assert_eq!(tracker.view(), None, "{current:?}");
+            assert!(tracker.in_doubt());
+            tracker.answered(&reading(50, current));
+            assert_eq!(tracker.view(), Some(first), "{current:?}");
             assert!(!tracker.in_doubt());
+        }
+    }
+
+    #[test]
+    fn two_readings_that_disagree_at_the_start_give_nothing() {
+        let mut tracker = Tracker::new(20);
+        tracker.answered(&reading(60, Some(-178)));
+        tracker.answered(&reading(60, Some(0)));
+        assert_eq!(tracker.view(), None);
+        assert!(!tracker.in_doubt());
+        tracker.answered(&reading(60, Some(0)));
+        assert_eq!(tracker.view(), None);
+        assert!(tracker.in_doubt());
+    }
+
+    #[test]
+    fn a_gauge_that_never_answers_twice_at_the_start_is_lost() {
+        let mut tracker = Tracker::new(20);
+        for _ in 0..LOST_AFTER {
+            assert_eq!(tracker.view(), None);
+            tracker.answered(&reading(60, Some(-178)));
+            tracker.failed();
+        }
+        assert_eq!(tracker.view(), Some(LOST));
+    }
+
+    #[test]
+    fn the_first_reading_is_enough_after_a_lost_gauge() {
+        let mut tracker = Tracker::new(20);
+        for (percent, current, back) in [(60, -178, on_battery(60)), (81, 1600, CHARGING)] {
             for _ in 0..LOST_AFTER {
                 tracker.failed();
             }
             assert_eq!(tracker.view(), Some(LOST));
+            tracker.answered(&reading(percent, Some(current)));
+            assert_eq!(tracker.view(), Some(back));
+            assert!(!tracker.in_doubt());
         }
-        assert_eq!(feed(&mut tracker, &[81], Some(1600)), CHARGING);
     }
 }
 
@@ -533,10 +580,14 @@ fn paused<T>(run: impl Future<Output = T>) -> (T, String) {
     logged(|| rt.block_on(run))
 }
 
-/// Everything told for these readings, the last good one being repeated afterwards.
+/// Everything told for these readings. The first good one is given twice, which confirms the
+/// first state, and the last good one is repeated afterwards.
 fn told_for(
     readings: impl IntoIterator<Item = Result<BatteryReading, io::ErrorKind>>,
 ) -> (Vec<BatteryView>, String) {
+    let mut readings: Vec<_> = readings.into_iter().collect();
+    let first = readings.iter().position(Result::is_ok).unwrap();
+    readings.insert(first, readings[first]);
     let gauge = FakeGauge::new(readings);
     paused(async {
         let f = Followed::new(Some(battery(gauge)));
@@ -602,7 +653,7 @@ mod told {
     #[test]
     fn a_change_of_state_is_told_a_second_after_the_reading_that_shows_it() {
         let gauge = FakeGauge::new(
-            [(81, 1600), (60, -178), (58, -178)]
+            [(81, 1600), (81, 1600), (60, -178), (58, -178)]
                 .map(|(percent, ma)| Ok(reading(percent, Some(ma)))),
         );
         paused(async {
@@ -611,6 +662,43 @@ mod told {
             assert_eq!(f.take(), [view(BatteryState::Charging, None, false)]);
             sleep(CONFIRM_AFTER).await;
             assert_eq!(f.take(), [on_battery(60)]);
+        });
+    }
+
+    #[test]
+    fn a_start_on_battery_is_told_a_second_after_the_first_reading() {
+        let gauge = FakeGauge::new([Ok(reading(60, Some(-178)))]);
+        paused(async {
+            let f = Followed::new(Some(battery(gauge)));
+            sleep(CONFIRM_AFTER / 2).await;
+            assert_eq!(f.take(), []);
+            assert_eq!(*f.latest.borrow(), None);
+            sleep(CONFIRM_AFTER).await;
+            assert_eq!(f.take(), [on_battery(60)]);
+        });
+    }
+
+    #[test]
+    fn a_battery_low_at_the_start_is_told_at_the_third_period() {
+        let gauge = FakeGauge::new([Ok(reading(15, Some(-178)))]);
+        paused(async {
+            let f = Followed::new(Some(battery(gauge)));
+            sleep(PERIOD * 3 / 2).await;
+            assert_eq!(f.take(), [on_battery(15)]);
+            sleep(PERIOD).await;
+            assert_eq!(f.take(), [view(BatteryState::OnBattery, Some(15), true)]);
+        });
+    }
+
+    #[test]
+    fn a_start_on_mains_with_a_stray_first_reading_never_tells_the_battery() {
+        let gauge = FakeGauge::new([-178, 0].map(|ma| Ok(reading(97, Some(ma)))));
+        paused(async {
+            let f = Followed::new(Some(battery(gauge)));
+            sleep(PERIOD / 2).await;
+            assert_eq!(f.take(), []);
+            sleep(PERIOD * 10).await;
+            assert_eq!(f.take(), [view(BatteryState::Mains, None, false)]);
         });
     }
 
@@ -654,7 +742,7 @@ mod told {
 
     #[test]
     fn nobody_reading_the_channel_does_not_stop_the_updates() {
-        let gauge = FakeGauge::new([60, 40].map(|p| Ok(reading(p, None))));
+        let gauge = FakeGauge::new([60, 60, 40].map(|p| Ok(reading(p, None))));
         paused(async {
             let Followed {
                 told,
@@ -716,10 +804,11 @@ impl Sysfs {
     }
 
     fn follow(&self, current: &str) -> Followed {
-        let text = format!(
-            "version = 1\n[battery]\nhwmon_name = \"ina219\"\n{current}\n\
-             empty_mv = 9000\nfull_mv = 12600\n"
-        );
+        self.follow_on(current, "empty_mv = 9000\nfull_mv = 12600")
+    }
+
+    fn follow_on(&self, current: &str, scale: &str) -> Followed {
+        let text = format!("version = 1\n[battery]\nhwmon_name = \"ina219\"\n{current}\n{scale}\n");
         let roots = Roots {
             hwmon: self.root(),
             rtc: "/none/rtc".into(),
@@ -731,6 +820,8 @@ impl Sysfs {
 }
 
 const CURRENT: &str = "current = \"curr1_input\"";
+const CURVE: &str = "curve_mv = \
+    [9000, 10000, 10300, 10500, 10700, 11000, 11300, 11600, 11800, 12000, 12200]";
 
 mod on_sysfs {
     use super::*;
@@ -757,6 +848,41 @@ mod on_sysfs {
         });
         let charging = view(BatteryState::Charging, None, false);
         assert_eq!(told, [charging, on_battery(60), charging]);
+    }
+
+    #[test]
+    fn a_start_on_mains_with_a_full_battery_never_tells_the_battery() {
+        paused(async {
+            let sysfs = Sysfs::new();
+            sysfs.bind(0, 12_512, -12);
+            let f = sysfs.follow_on(CURRENT, CURVE);
+            for ma in [-12, 18, -50] {
+                sysfs.bind(0, 12_512, ma);
+                sleep(PERIOD * 5).await;
+            }
+            assert_eq!(f.take(), [view(BatteryState::Mains, None, false)]);
+        });
+    }
+
+    #[test]
+    fn low_starts_at_twenty_percent_and_ends_above_twenty_three_on_a_curve() {
+        paused(async {
+            let sysfs = Sysfs::new();
+            sysfs.bind(0, 10_320, -178);
+            let f = sysfs.follow_on(CURRENT, CURVE);
+            for (mv, percent, low) in [
+                (10_320, 21, false),
+                (10_300, 20, true),
+                (10_360, 23, true),
+                (10_380, 24, false),
+            ] {
+                sysfs.bind(0, mv, -178);
+                sleep(PERIOD * 10).await;
+                let told = f.take();
+                let last = view(BatteryState::OnBattery, Some(percent), low);
+                assert_eq!(told.last(), Some(&last), "{told:?}");
+            }
+        });
     }
 
     #[test]

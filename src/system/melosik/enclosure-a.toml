@@ -63,8 +63,9 @@ hwmon_name = "ina219"
 voltage = "in1_input"
 current = "curr1_input"
 current_sign = "charge-positive"
-empty_mv = 9000                 # 3S pack, 3.0 V per cell
-full_mv = 12600                 # 3S pack, 4.2 V per cell
+# 3S pack at 0, 10, … 100 %, measured on the board, 2026-12-28/29 (docs/software/system.md,
+# "Discharge curve of the battery").
+curve_mv = [8500, 9720, 10200, 10490, 10710, 10900, 11220, 11550, 11840, 12070, 12260]
 
 [rtc]
 device = "/dev/rtc0"

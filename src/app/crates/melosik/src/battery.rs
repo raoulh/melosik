@@ -29,8 +29,8 @@ pub const LOW_READINGS: usize = 3;
 pub const LOW_MARGIN: u8 = 3;
 /// Failed readings, with none accepted in between, before the gauge counts as lost.
 pub const LOST_AFTER: u32 = 3;
-/// Wait before the second reading a change of state needs: long enough for a stray current to be
-/// over, short enough for someone who has just pulled the charger out.
+/// Wait before the second reading a change of state needs, the first state included: long enough
+/// for a stray current to be over, short enough for someone who has just pulled the charger out.
 pub const CONFIRM_AFTER: Duration = Duration::from_secs(1);
 /// Percent between two lines of the log.
 const LOG_STEP: u8 = 10;
@@ -78,7 +78,7 @@ pub struct Tracker {
     last_ma: Option<i32>,
     left_out: u32,
     failures: u32,
-    /// Gave another state than the current one, which a second reading must confirm.
+    /// Gave the first state, or another than the current one: a second reading must confirm it.
     unconfirmed: Option<BatteryReading>,
     view: Option<BatteryView>,
 }
@@ -96,28 +96,27 @@ impl Tracker {
         }
     }
 
-    /// `None` until the gauge has answered once or counts as lost.
+    /// `None` until two readings agree on a first state or the gauge counts as lost.
     pub fn view(&self) -> Option<BatteryView> {
         self.view
     }
 
-    /// The last reading gave another state: read again soon, nothing changes before that.
+    /// The last reading gave a state to confirm: read again soon, nothing changes before that.
     pub fn in_doubt(&self) -> bool {
         self.unconfirmed.is_some()
     }
 
     pub fn answered(&mut self, reading: &BatteryReading) {
-        let known = self
-            .view
-            .map(|v| v.state)
-            .filter(|s| *s != BatteryState::NotResponding);
         let state = state_of(reading);
+        let to_confirm = match self.view.map(|v| v.state) {
+            None => true,
+            Some(BatteryState::NotResponding) => false,
+            Some(known) => known != state,
+        };
         match self.unconfirmed.take() {
             Some(first) if state_of(&first) == state => self.accept(state, &first),
             Some(_) => {}
-            None if known.is_some_and(|known| known != state) => {
-                self.unconfirmed = Some(*reading);
-            }
+            None if to_confirm => self.unconfirmed = Some(*reading),
             None => self.accept(state, reading),
         }
     }

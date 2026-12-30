@@ -1,10 +1,16 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::fs::File;
+use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use swash::FontRef;
 use swash::scale::{Render, ScaleContext, Source};
 use swash::zeno::Format;
+
+#[path = "build/pixels.rs"]
+mod pixels;
+use pixels::{Glyphs, Shape};
 
 // Font sizes of the SPEC tokens (px at 720×720) and the planned scales: 400 px (centered
 // square of 1280×400), 480 px (480×480 and 800×480), 720 and 1080 px. A size computed at run
@@ -215,6 +221,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
     let out = PathBuf::from(std::env::var("OUT_DIR")?);
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build/pixels.rs");
     println!("cargo:rerun-if-changed={FONT}");
     let sizes: Vec<String> = SIDES
         .iter()
@@ -234,13 +241,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_edition((1, 19))
         .embed_resources(slint_build::EmbedResourcesKind::EmbedForSoftwareRenderer);
     slint_build::compile_with_config(manifest.join("ui/app.slint"), config)?;
+    let create = |name| File::create(out.join(name)).map(BufWriter::new);
+    let mut glyphs = Glyphs::new(create("shapes.bin")?, create("pixels.bin")?);
+    move_glyphs(&out.join("app.rs"), &mut glyphs)?;
     let font = std::fs::read(manifest.join(FONT))?;
-    write_subsets(&font, &out.join("glyph_subsets.rs"))
+    write_subsets(&font, &out.join("glyph_subsets.rs"), &mut glyphs)?;
+    let (len, print) = glyphs.finish()?;
+    println!("cargo:rustc-env=GLYPH_PIXELS_LEN={len}");
+    println!("cargo:rustc-env=GLYPH_PIXELS_PRINT={print:016x}");
+    Ok(())
+}
+
+fn move_glyphs(
+    app: &Path,
+    glyphs: &mut Glyphs<impl Write>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let light = app.with_extension("light");
+    let source = BufReader::new(File::open(app)?);
+    pixels::extract(source, BufWriter::new(File::create(&light)?), glyphs)?;
+    std::fs::rename(light, app)?;
+    Ok(())
 }
 
 // Placement and advance in 1/64 px, truncated, as Slint's own glyph embedding does, so a subset
 // glyph lines up with the embedded sizes.
-fn write_subsets(data: &[u8], path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn write_subsets(
+    data: &[u8],
+    path: &Path,
+    glyphs: &mut Glyphs<impl Write>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let font = FontRef::from_index(data, 0).ok_or("cannot parse the embedded font")?;
     let mut ctx = ScaleContext::new();
     let mut code = String::new();
@@ -262,7 +291,7 @@ fn write_subsets(data: &[u8], path: &Path) -> Result<(), Box<dyn std::error::Err
         for side in subset.sides {
             let px = (subset.size * side / 720.0) as i16;
             let scale = f32::from(px) / f32::from(metrics.units_per_em);
-            let mut glyphs = String::new();
+            let table = glyphs.table();
             for &c in &chars {
                 let id = charmap.map(c);
                 if id == 0 {
@@ -287,19 +316,20 @@ fn write_subsets(data: &[u8], path: &Path) -> Result<(), Box<dyn std::error::Err
                     ),
                     None => (0, 0, 0, 0, Vec::new()),
                 };
-                write!(
-                    glyphs,
-                    "BitmapGlyph {{ x: {x}, y: {y}, width: {w}, height: {h}, x_advance: {}, data: Slice::from_slice(b\"",
-                    i16::try_from(advance)?,
-                )?;
-                for b in bytes {
-                    write!(glyphs, "\\x{b:02x}")?;
-                }
-                glyphs.push_str("\") },\n");
+                let shape = Shape {
+                    x: x.try_into()?,
+                    y: y.try_into()?,
+                    width: w.try_into()?,
+                    height: h.try_into()?,
+                    x_advance: advance.try_into()?,
+                };
+                glyphs.add(shape, &bytes)?;
             }
             write!(
                 tables,
-                "BitmapGlyphs {{ pixel_size: {px}, glyph_data: Slice::from_slice(&[\n{glyphs}]) }},\n"
+                "BitmapGlyphs {{ pixel_size: {px}, glyph_data: Slice::from_slice({{\n\
+                 static GDATA: [BitmapGlyph; {}] = {table};\n&GDATA }}) }},\n",
+                chars.len()
             )?;
         }
         let map: Vec<String> = chars.iter().map(|c| format!("{c:?}")).collect();

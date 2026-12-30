@@ -1,27 +1,46 @@
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
+
+use slint::private_unstable_api::re_exports::BitmapGlyph;
 
 use crate::pixels;
 
 #[path = "../../build/pixels.rs"]
 mod build;
-use build::{Error, Pixels, extract};
+use build::{Error, Glyphs, extract};
 
 /// A glyph spaced and cut in lines as slint-build writes it.
-fn slint_glyph(len: usize, literal: &str) -> String {
+fn slint_glyph(width: usize, height: usize, literal: &str) -> String {
+    let len = width * height;
     format!(
-        "sp :: BitmapGlyph {{\n  x : 0i16 , width : {len}i16 , data : sp :: Slice :: from_slice ({{\n    \
-         static DATA : [u8 ; {len}usize] = * b\"{literal}\" ;\n     & DATA }}\n  ) , }}\n , "
+        "sp :: BitmapGlyph {{\n   x : 64i16 , y : - 128i16 , width : {width}i16 , height : {height}i16 , \
+         x_advance : 300i16 , data : sp :: Slice :: from_slice ({{\n    \
+         static DATA : [u8 ; {len}usize] = * b\"{literal}\" ;\n     & DATA }}\n  ) , }}\n "
     )
 }
 
-/// The code left and the bytes moved.
-fn moved(source: &str) -> Result<(String, Vec<u8>), Error> {
-    let (mut code, mut bytes) = (Vec::new(), Vec::new());
-    let mut pixels = Pixels::new(&mut bytes);
-    extract(source.as_bytes(), &mut code, &mut pixels)?;
-    let len = pixels.finish()?;
-    assert_eq!(len, bytes.len());
-    Ok((String::from_utf8(code).unwrap(), bytes))
+fn slint_table(glyphs: &[String]) -> String {
+    format!(
+        "glyph_data : sp :: Slice :: from_slice ({{\n  static GDATA : [sp :: BitmapGlyph ;\n  \
+         {}usize] = [{}] ;\n  & GDATA }}\n ) , }}\n , ",
+        glyphs.len(),
+        glyphs.join(", ")
+    )
+}
+
+/// The code left, the numbers of the shapes and the pixels.
+fn moved(source: &str) -> Result<(String, Vec<i16>, Vec<u8>), Error> {
+    let (mut code, mut shapes, mut bytes) = (Vec::new(), Vec::new(), Vec::new());
+    let mut glyphs = Glyphs::new(&mut shapes, &mut bytes);
+    extract(source.as_bytes(), &mut code, &mut glyphs)?;
+    assert_eq!(glyphs.finish()?, bytes.len());
+    let shapes = shapes.chunks(2).map(|n| i16::from_le_bytes([n[0], n[1]]));
+    Ok((String::from_utf8(code).unwrap(), shapes.collect(), bytes))
+}
+
+fn pixels_of(width: usize, literal: &str) -> Vec<u8> {
+    moved(&slint_table(&[slint_glyph(width, 1, literal)]))
+        .unwrap()
+        .2
 }
 
 fn refused(source: &str) -> String {
@@ -32,28 +51,37 @@ fn refused(source: &str) -> String {
 }
 
 #[test]
-fn the_pixels_leave_the_code_and_the_rest_stays() {
+fn the_glyphs_leave_the_code_and_the_rest_stays() {
     let source = format!(
         "fn before () {{ }}\n{}{}{}const NAME : & [u8] = b\"Cantarell\" ;\n",
-        slint_glyph(3, "ab\\xff"),
-        slint_glyph(0, ""),
-        slint_glyph(2, "\\0c"),
+        slint_table(&[slint_glyph(3, 2, "ab\\xffcde"), slint_glyph(0, 0, "")]),
+        slint_table(&[]),
+        slint_table(&[slint_glyph(1, 2, "\\0c")]),
     );
-    let (code, bytes) = moved(&source).unwrap();
-    assert_eq!(bytes, b"ab\xff\0c");
-    let glyph = |width: usize, call: &str| {
+    let (code, shapes, bytes) = moved(&source).unwrap();
+    assert_eq!(bytes, b"ab\xffcde\0c");
+    assert_eq!(
+        shapes,
+        [
+            [64, -128, 3, 2, 300],
+            [64, -128, 0, 0, 300],
+            [64, -128, 1, 2, 300]
+        ]
+        .concat()
+    );
+    let table = |count: usize, call: &str| {
         format!(
-            "sp :: BitmapGlyph {{\n  x : 0i16 , width : {width}i16 , data : sp :: Slice :: from_slice ({{\n    \
-             crate::pixels::glyph({call}) }}\n  ) , }}\n , "
+            "glyph_data : sp :: Slice :: from_slice ({{\n  static GDATA : [sp :: BitmapGlyph ; \
+             {count}usize] = crate::pixels::table({call}) ;\n  & GDATA }}\n ) , }}\n , "
         )
     };
     assert_eq!(
         code,
         format!(
             "fn before () {{ }}\n{}{}{}const NAME : & [u8] = b\"Cantarell\" ;\n",
-            glyph(3, "0, 3"),
-            glyph(0, "3, 0"),
-            glyph(2, "3, 2"),
+            table(2, "0, 0"),
+            table(0, "2, 6"),
+            table(1, "2, 6"),
         )
     );
 }
@@ -61,74 +89,79 @@ fn the_pixels_leave_the_code_and_the_rest_stays() {
 #[test]
 fn every_byte_comes_back_from_its_escape() {
     let all: Vec<u8> = (0..=255).collect();
-    let literal = all.escape_ascii().to_string();
-    assert_eq!(moved(&slint_glyph(256, &literal)).unwrap().1, all);
+    assert_eq!(pixels_of(256, &all.escape_ascii().to_string()), all);
     let hexadecimal: String = all.iter().map(|b| format!("\\x{b:02X}")).collect();
-    assert_eq!(moved(&slint_glyph(256, &hexadecimal)).unwrap().1, all);
+    assert_eq!(pixels_of(256, &hexadecimal), all);
     // The compiler shortens the zeros, and a digit may follow.
-    let literal = r#"\0\t\n\r\"\\\'7"#;
-    assert_eq!(
-        moved(&slint_glyph(8, literal)).unwrap().1,
-        b"\0\t\n\r\"\\'7"
-    );
+    assert_eq!(pixels_of(8, r#"\0\t\n\r\"\\\'7"#), b"\0\t\n\r\"\\'7");
 }
 
 #[test]
 fn the_cut_in_lines_does_not_matter() {
-    let glyph = "BitmapGlyph { data : { static DATA : [u8 ; 2usize] = * b\"; \" ; & DATA } }";
-    let (code, bytes) = moved(glyph).unwrap();
-    assert_eq!(bytes, b"; ");
-    assert_eq!(
-        moved(&glyph.replace("static DATA ", "static DATA\n ")).unwrap(),
-        (code.clone(), bytes.clone())
-    );
-    assert_eq!(
-        moved(&glyph.replace(" & DATA", "\n & DATA")).unwrap(),
-        (code, bytes)
-    );
+    let glyphs = [slint_glyph(2, 1, "; "), slint_glyph(1, 1, "]")];
+    let table = slint_table(&glyphs);
+    let (_, shapes, bytes) = moved(&table).unwrap();
+    assert_eq!(bytes, b"; ]");
+    let one_line = table.replace('\n', " ");
+    let cut = table.replace(" : ", "\n:\n\n").replace("- 128", "-\n128");
+    for other in [&one_line, &cut, &format!("{one_line}{one_line}")] {
+        let (_, other_shapes, other_bytes) = moved(other).unwrap();
+        assert!(other_shapes.starts_with(&shapes));
+        assert!(other_bytes.starts_with(&bytes));
+    }
+    // Two tables on one line are both read.
+    assert_eq!(moved(&one_line.repeat(2)).unwrap().2, b"; ]; ]");
 }
 
 #[test]
 fn a_code_written_in_another_way_is_refused() {
-    let glyph = slint_glyph(2, "ab");
-    assert!(refused("fn no_glyph () { }\n").contains("0 glyphs"));
-    // Pixels under another name, in every glyph then in one of two.
-    let other = glyph.replace("DATA", "PIXELS");
-    assert!(refused(&other).contains("1 glyphs in the generated code, 0 with"));
-    assert!(refused(&format!("{glyph}{other}")).contains("2 glyphs in the generated code, 1 with"));
-    for (from, to) in [
-        ("[u8 ;", "[u16 ;"),
-        ("2usize", "2u32"),
-        ("* b\"", "* include_bytes!(\""),
-        ("& DATA", "DATA . as_slice ()"),
+    let table = slint_table(&[slint_glyph(2, 1, "ab"), slint_glyph(1, 1, "c")]);
+    assert!(refused("fn no_glyph () { }\n").contains("no glyph in"));
+    // A table under another name, alone then beside a known one.
+    let other = table.replace("GDATA", "TABLE");
+    assert!(refused(&other).contains("outside of a table"));
+    assert!(refused(&format!("{table}{other}")).contains("outside of a table"));
+    for (from, to, expected) in [
+        ("2usize] = [", "2u32] = [", "`usize` expected at `u32"),
+        ("2usize] = [", "3usize] = [", "`,` expected at `]"),
+        ("2usize] = [", "1usize] = [", "`]` expected at `,"),
+        ("[u8 ;", "[u16 ;", "`u8` expected at `u16"),
+        ("y : -", "top : -", "`y` expected at `top"),
+        ("64i16", "64i32", "`i16` expected at `i32"),
+        ("64i16", "64000i16", "`i16` expected at `64000i16"),
+        ("64i16", "left", "`i16` expected at `left"),
+        ("* b\"", "* include_bytes!(\"", "`b\"` expected at `include"),
+        ("& DATA", "DATA . as_slice ()", "`&` expected at `DATA"),
     ] {
-        let message = refused(&format!("{}{}", glyph.replace(from, to), "\n".repeat(20)));
-        assert!(
-            message.contains("unreadable pixels at `static DATA"),
-            "{message}"
-        );
+        let message = refused(&table.replacen(from, to, 1));
+        assert!(message.contains(expected), "{expected}: {message}");
     }
 }
 
 #[test]
 fn pixels_that_do_not_add_up_are_refused() {
-    let length = refused(&slint_glyph(3, "ab"));
-    assert!(length.contains("Some(3) bytes has 2"), "{length}");
-    let unknown = refused(&slint_glyph(1, "\\u{41}"));
+    let one = |glyph: String| refused(&slint_table(&[glyph]));
+    let length = one(slint_glyph(3, 1, "ab"));
+    assert!(length.contains("a glyph of 3 bytes has 2"), "{length}");
+    let size = one(slint_glyph(2, 1, "ab").replace("height : 1", "height : 2"));
+    assert!(size.contains("2 by 2 has 2 pixels"), "{size}");
+    let negative = one(slint_glyph(0, 0, "").replace("width : 0", "width : - 1"));
+    assert!(negative.contains("-1 by 0 has 0 pixels"), "{negative}");
+    let unknown = one(slint_glyph(1, 1, "\\u{41}"));
     assert!(unknown.contains("unknown escape \\u"), "{unknown}");
-    let cut = refused(&slint_glyph(1, "\\x4"));
+    let cut = one(slint_glyph(1, 1, "\\x4"));
     assert!(cut.contains("\\x escape"), "{cut}");
 }
 
 #[test]
 fn a_cut_code_is_refused() {
-    let glyph = slint_glyph(3, "ab\\0");
-    let start = glyph.find("static DATA").unwrap() + "static DATA".len();
-    let end = glyph.find("& DATA").unwrap() + "& DATA".len();
+    let table = slint_table(&[slint_glyph(3, 1, "ab\\0"), slint_glyph(0, 0, "")]);
+    let start = table.find("static GDATA").unwrap() + "static GDATA".len();
+    let end = table.find("] ;\n  & GDATA").unwrap() + 1;
     for cut in start..end {
-        refused(&glyph[..cut]);
+        refused(&table[..cut]);
     }
-    moved(&glyph[..end]).unwrap();
+    moved(&table[..end]).unwrap();
 }
 
 #[test]
@@ -142,60 +175,79 @@ fn a_full_disk_is_reported_as_such() {
             Err(io::Error::from(io::ErrorKind::StorageFull))
         }
     }
-    let error = extract(
-        slint_glyph(1, "a").as_bytes(),
-        io::sink(),
-        &mut Pixels::new(Full),
-    )
-    .unwrap_err();
+    let table = slint_table(&[slint_glyph(1, 1, "a")]);
+    let error = extract(table.as_bytes(), io::sink(), &mut Glyphs::new(Full, Full)).unwrap_err();
     assert!(matches!(error, Error::Io(_)), "{error}");
     assert!(error.to_string().starts_with("glyph pixels: "), "{error}");
-    assert!(Pixels::new(Full).finish().is_err());
+    assert!(Glyphs::new(Full, Full).finish().is_err());
 }
 
-fn number(text: &str, field: &str) -> usize {
-    let value = text[text.find(field).unwrap() + field.len()..].trim_start_matches([' ', ':']);
-    let digits = value.find(|c: char| !c.is_ascii_digit()).unwrap();
-    value[..digits].parse().unwrap()
-}
-
-/// The generated files of this very build: each glyph has its pixels in the binary file, one
-/// after the other without a hole, and the source holds none.
 #[test]
-fn the_generated_code_carries_no_pixels() {
-    const CALL: &str = "crate::pixels::glyph(";
+fn a_table_reads_the_shapes_and_the_pixels_of_the_files() {
+    const COUNT: usize = 700;
     let out = std::path::Path::new(env!("OUT_DIR"));
-    let (mut glyphs, mut calls, mut end, mut literals) = (0, 0, 0, 0);
+    let shapes = std::fs::read(out.join("shapes.bin")).unwrap();
+    let bytes = std::fs::read(out.join("pixels.bin")).unwrap();
+    let mut end = 0;
+    let count = shapes.len() / 10;
+    let mut check = |first: usize, glyphs: &[BitmapGlyph]| {
+        for (glyph, shape) in glyphs.iter().zip(shapes[10 * first..].chunks(10)) {
+            let read = [glyph.x, glyph.y, glyph.width, glyph.height, glyph.x_advance];
+            assert_eq!(read.map(i16::to_le_bytes).concat(), shape);
+            let size = glyph.width as usize * glyph.height as usize;
+            assert!(glyph.data.as_slice() == &bytes[end..end + size]);
+            end += size;
+        }
+        end
+    };
+    let mut pixel = 0;
+    for first in (0..count - COUNT).step_by(COUNT) {
+        pixel = check(first, &pixels::table::<COUNT>(first, pixel));
+    }
+    for first in count - (count - 1) % COUNT - 1..count {
+        pixel = check(first, &pixels::table::<1>(first, pixel));
+    }
+    assert_eq!(pixel, bytes.len());
+}
+
+fn numbers<const N: usize>(text: &str) -> [usize; N] {
+    let numbers = text.split(|c: char| !c.is_ascii_digit());
+    let numbers: Vec<_> = numbers.filter_map(|n| n.parse().ok()).collect();
+    numbers[..N].try_into().unwrap()
+}
+
+/// The generated files of this very build: the tables follow each other without a hole, up to
+/// the last glyph, and no glyph nor pixel is left in the source.
+#[test]
+fn the_generated_code_carries_no_glyph() {
+    let out = std::path::Path::new(env!("OUT_DIR"));
+    let shapes = std::fs::read(out.join("shapes.bin")).unwrap();
+    let sizes: Vec<usize> = shapes
+        .chunks(10)
+        .map(|s| {
+            let side = |i| usize::from(u16::from_le_bytes([s[i], s[i + 1]]));
+            side(4) * side(6)
+        })
+        .collect();
+    let (mut tables, mut count, mut pixel, mut literals) = (0, 0, 0, 0);
     for file in ["app.rs", "glyph_subsets.rs"] {
-        let mut shape = 0;
         for line in BufReader::new(std::fs::File::open(out.join(file)).unwrap()).lines() {
             let line = line.unwrap();
+            assert!(!line.contains("BitmapGlyph {"), "{file}: {line}");
             if let Some(at) = line.find("b\"") {
                 literals += line.len() - at;
             }
-            if line.contains("BitmapGlyph {") {
-                glyphs += 1;
-            }
-            if line.contains("width") && line.contains("x_advance") {
-                shape = number(&line, "width") * number(&line, "height");
-            }
-            if let Some(at) = line.find(CALL) {
-                let call = &line[at + CALL.len()..];
-                let (start, len) = call[..call.find(')').unwrap()].split_once(", ").unwrap();
-                assert_eq!(start.parse(), Ok(end), "{file}: {line}");
-                assert_eq!(len.parse(), Ok(shape), "{file}: {line}");
-                (calls, end) = (calls + 1, end + shape);
+            if let Some(at) = line.find("static GDATA") {
+                let [len, first, start] = numbers(&line[at..]);
+                assert_eq!((first, start), (count, pixel), "{file}: {line}");
+                pixel += sizes[count..count + len].iter().sum::<usize>();
+                count += len;
+                tables += 1;
             }
         }
     }
-    assert!(glyphs > 1000, "{glyphs} glyphs");
-    assert_eq!(calls, glyphs);
+    assert!(tables > 100 && count > 1000, "{count} glyphs in {tables}");
+    assert_eq!(count, sizes.len());
     // The names of the families and one small texture stay.
     assert!(literals < 64 * 1024, "{literals} bytes of byte strings");
-    let mut file = Vec::new();
-    let mut pixels = std::fs::File::open(out.join("pixels.bin")).unwrap();
-    pixels.read_to_end(&mut file).unwrap();
-    assert_eq!(file.len(), end);
-    assert!(pixels::glyph(0, end) == file);
-    assert!(pixels::glyph(end / 2, 99) == &file[end / 2..][..99]);
 }

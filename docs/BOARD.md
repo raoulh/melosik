@@ -1062,8 +1062,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the build covers the whole workspace, the notices only `-p melosik`: a feature enabled by a tool of
     the workspace could link a crate the file does not name, and `--check` would not see it, since it
     compares the script with itself.
-- `src/app/deny.toml` ignores RUSTSEC-2026-0724 (`zbus`, desktop only): remove the entry when Slint
-  takes `zbus` 6.9 or later. Look at each Slint release.
+- `field-offset` 0.3.6, brought in by Slint, was withdrawn from crates.io: `cargo deny` warns
+  about it. Look at each Slint release.
 - Rear cap, left out of SQ-156:
   - `bin/README.md` still says of `hw_cad` that overhangs "are reported, not blocking": false for the
     cap;

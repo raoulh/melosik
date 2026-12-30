@@ -107,7 +107,6 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-216](tasks/SQ-216.md) | Tests: two checks that a slow machine does not turn red | in progress | — | implementer | reviewer | 🔨 | after a red CI on a branch that touches neither, 2026-12-30 |
 | [SQ-178](tasks/SQ-178.md) | Drawer: a plate over the cells, the 12.6 V jack in a slide | merged (PR #171) | — | hw-designer | hw-reviewer | ⏸ | human: print the drawer (`scratch/SQ-178/print/1-tiroir.3mf`), shorten four screws, cut the notch of the rear cap, then the assembly page `scratch/SQ-118/montage-tiroir.md` |
 | [SQ-213](tasks/SQ-213.md) | Right volume after a replugged card and in a ring that follows a notch | merged (PR #167) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the bridge unplugged then plugged back, `scratch/SQ-213/notes.md` |
 | [SQ-164](tasks/SQ-164.md) | The percentage of the battery follows a discharge curve | merged (PR #166) | SQ-137, SQ-148 | implementer | reviewer, embedded-reviewer | ⏸ | human: loud music on battery and starts on mains, `scratch/SQ-164/notes.md` |
@@ -1311,6 +1310,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   once.
 - Key of the jack: 1.00 mm from the UPS module, without margin for the print; if the module does not
   go in, file the back of the key.
+- `melosik-lms/src/cometd.rs` subscribes to `serverstatus 0 50`: on a server with more than 50 known
+  players ours may be missing from the answer, so its state is never read. To ask for our player
+  alone, or for every page of the list.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

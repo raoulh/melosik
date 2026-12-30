@@ -3,6 +3,23 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-18 — Guards of a gathered branch, and what a red run says    state: proposed
+- Repository: melosik (`bin/verify`, `bin/lib/mut_json.py`, `.github/workflows/verify.yml`)
+- Revealed by: SQ-202 to SQ-211 and SQ-215, orchestrator, 2026-12-30
+- Gap:
+  - `bin/verify` runs the guards of the task that names the worktree only. When one branch closes
+    several tasks, the guards of the others are run by hand, with a script outside the repository.
+  - When the suite is red before any guard, `mut_json.py` prints the last 3000 characters: with 40
+    test programs the name of the failed test is not in them. It was lost once at GitHub (run
+    52766837455), and its cause can no longer be proven.
+  - The `verify` job of GitHub is stopped at 120 minutes. With five guards it took 116.
+- Proposal: `bin/verify` runs the guards of every task that the branch closes, one series after the
+  other; `mut_json.py` prints the names and messages of the failed tests; the guards get a GitHub
+  job of their own, required by `merge-gate` like the two others.
+- Impact: no task blocked. A gathered branch takes about 3 minutes more per guard on the PC. The
+  third point touches the CI, so its PR goes through GitHub.
+- Decision of the human:
+
 ## P-17 — A build takes the desktop session down with it    state: applied 2026-12-30
 - Repository: melosik (`bin/lib/rust.sh`)
 - Revealed by: the PC of the human, 2026-12-30, 06:47
@@ -15,7 +32,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Decision of the human: written by the human in their checkout, then "oui" to its merge,
   2026-12-30. Task SQ-214.
 
-## P-16 — The long bench run is never tried again on a loaded host    state: approved 2026-12-29
+## P-16 — The long bench run is never tried again on a loaded host    state: applied 2026-12-29
 - Repository: melosik (`bin/lib/tests.sh`, `bin/lib/bin_contract.sh`)
 - Revealed by: run 52459240327 of `main` (merge of #149), orchestrator, 2026-12-29
 - Gap: `sq_load_verdicts` reads the failed tests on lines `test <name> ... FAILED`. The long run
@@ -29,7 +46,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   `lms-bench` has to be run again by hand: 27 minutes without a merge.
 - Decision of the human: yes, 2026-12-29. Task SQ-195.
 
-## P-15 — Verifications disturbed by other runs and by their own leftovers    state: approved 2026-12-29
+## P-15 — Verifications disturbed by other runs and by their own leftovers    state: applied 2026-12-29
 - Repository: melosik (`bin/test`, `bin/lib/mut_json.py`, `bin/lib/bin_contract.sh`,
   `bin/lib/lms_bench.sh`), claude-config (hook `subagent_sandbox`)
 - Revealed by: SQ-150, SQ-184 and SQ-187, orchestrator, 2026-12-28 and 2026-12-29

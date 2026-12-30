@@ -1,0 +1,59 @@
+{
+  "task": "SQ-216",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "control-zero-too-wide",
+      "file": "src/app/crates/melosik/tests/lms_player.rs",
+      "old": "const ZERO_NS: i64 = 1_500_000;",
+      "new": "const ZERO_NS: i64 = 3_100_000;",
+      "why": "The control must turn red on a constant error of 3 ms between the stamps of the two captures.",
+      "expect": [
+        "a_constant_error_of_three_ms_is_red_on_measured_passes",
+        "stamps_three_ms_off_reach_the_verdict"
+      ]
+    },
+    {
+      "id": "control-one-start-decides",
+      "file": "src/app/crates/melosik/tests/lms_player.rs",
+      "old": "    let holds = passes.iter().sum::<i64>().abs() <= ZERO_NS * passes.len() as i64;",
+      "new": "    let holds = passes.iter().all(|ns| ns.abs() <= 2 * ZERO_NS);",
+      "why": "One start of LMS off by up to 6 ms must not turn the control red alone.",
+      "expect": [
+        "one_start_off_does_not_turn_measured_passes_red",
+        "errors_on_both_sides_cancel",
+        "the_mean_is_judged_at_two_counts_of_passes_only"
+      ]
+    },
+    {
+      "id": "failed-command-waits-for-the-pipes",
+      "file": "src/app/crates/melosik/src/process.rs",
+      "old": "            let (out, err) = match timeout_at(deadline, both).await {",
+      "new": "            let (out, err) = match timeout_at(deadline + Duration::from_secs(60), both).await {",
+      "why": "A background process that keeps the pipes of a failed command open must not extend its time limit.",
+      "expect": [
+        "a_background_process_holding_the_pipes_does_not_extend_the_bound"
+      ]
+    },
+    {
+      "id": "start-without-beats",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "        let alarm = beating(&beat, Alarm::start(setup, link.engine, ringing)).await;",
+      "new": "        let alarm = Alarm::start(setup, link.engine, ringing).await;",
+      "why": "The alarm task must beat while its start-up reads hang, or the watchdog restarts the app.",
+      "expect": [
+        "spawned_alarm_beats_while_its_alarm_file_hangs"
+      ]
+    },
+    {
+      "id": "stop-only-after-the-alarm-ended",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "            let ended = tokio::time::timeout(end, client.answer_alarm(false)).await;",
+      "new": "            let ended = tokio::time::timeout(end * 1000, client.answer_alarm(false)).await;",
+      "why": "The music must be stopped soon even when the server never answers the end of its alarm.",
+      "expect": [
+        "the_music_is_stopped_even_when_the_server_does_not_end_its_alarm"
+      ]
+    }
+  ]
+}

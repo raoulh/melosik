@@ -8,6 +8,7 @@ mod common;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::TryRecvError;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use common::*;
@@ -813,22 +814,27 @@ fn hung_resolver(_: &str, _: u16) -> std::io::Result<Vec<std::net::SocketAddr>> 
     Err(std::io::Error::other("resolver gave up"))
 }
 
-static TIMEOUTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The lines logged on this thread, each as its message then its fields.
+#[derive(Clone, Default)]
+struct Lines(Arc<Mutex<Vec<String>>>);
 
-/// Counts the lookup timeouts the client logs, one per attempt while the resolver hangs.
-struct TimeoutCounter;
+#[derive(Default)]
+struct Line {
+    message: String,
+    fields: String,
+}
 
-struct IsTimeout(bool);
-
-impl tracing::field::Visit for IsTimeout {
+impl tracing::field::Visit for Line {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        if field.name() == "message" && format!("{value:?}").contains("timed out") {
-            self.0 = true;
+        if field.name() == "message" {
+            self.message = format!("{value:?}");
+        } else {
+            self.fields += &format!(" {}={value:?}", field.name());
         }
     }
 }
 
-impl tracing::Subscriber for TimeoutCounter {
+impl tracing::Subscriber for Lines {
     fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
         true
     }
@@ -838,14 +844,65 @@ impl tracing::Subscriber for TimeoutCounter {
     fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
     fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
     fn event(&self, event: &tracing::Event<'_>) {
-        let mut seen = IsTimeout(false);
-        event.record(&mut seen);
-        if seen.0 {
-            TIMEOUTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
+        let mut line = Line::default();
+        event.record(&mut line);
+        let line = line.message + &line.fields;
+        self.0.lock().unwrap().push(line);
     }
     fn enter(&self, _: &tracing::span::Id) {}
     fn exit(&self, _: &tracing::span::Id) {}
+}
+
+impl Lines {
+    fn about(&self, what: &str) -> Vec<String> {
+        let mut lines = self.0.lock().unwrap().clone();
+        lines.retain(|line| line.contains(what));
+        lines
+    }
+
+    fn here() -> (Self, tracing::subscriber::DefaultGuard) {
+        // With a single subscriber registered, tracing lets the first thread to reach a log line
+        // decide for all, and one without a subscriber would silence it here. Two unused ones,
+        // registered before any capture, prevent that.
+        static UNUSED: OnceLock<[tracing::Dispatch; 2]> = OnceLock::new();
+        let unused = |_| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+        UNUSED.get_or_init(|| std::array::from_fn(unused));
+        let lines = Self::default();
+        let guard = tracing::subscriber::set_default(lines.clone());
+        (lines, guard)
+    }
+}
+
+#[tokio::test]
+async fn each_strm_and_each_stat_leaves_one_line_without_the_request() {
+    let (log, _here) = Lines::here();
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let http = Http::new().await;
+    let p = start(config(Some("127.0.0.1"), port(&lms)));
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    let mut status = strm(b't', 0, Ipv4Addr::UNSPECIFIED, b"");
+    status[14..18].copy_from_slice(&1234u32.to_be_bytes());
+    conn.send(b"strm", &status).await;
+    conn.expect_stat(b"STMt").await;
+    let get = http_get("/track?token=secret");
+    let mut start = strm(b's', http.port(), Ipv4Addr::LOCALHOST, &get);
+    start[2] = b'f';
+    conn.send(b"strm", &start).await;
+    conn.expect_stat(b"STMc").await;
+
+    let received = [
+        "strm received command=Status format='p' autostart='1' time=1234",
+        "strm received command=Start format='f' autostart='1' time=0",
+    ];
+    assert_eq!(log.about("strm"), received);
+    // The first one in playback comes a second later.
+    let answer = "STAT sent event=STMt elapsed_ms=0 output=0";
+    assert_eq!(log.about("STMt"), [answer]);
+    let connecting = "STAT sent event=STMc elapsed_ms=0 output=0";
+    assert_eq!(log.about("STMc"), [connecting]);
+    assert_eq!(log.about("secret"), [""; 0]);
+    p.task.abort();
 }
 
 #[test]
@@ -857,7 +914,7 @@ fn a_hung_lookup_is_never_doubled_and_leaves_a_pool_thread_free() {
         .max_blocking_threads(2)
         .build()
         .unwrap();
-    let _log = tracing::subscriber::set_default(TimeoutCounter);
+    let (log, _here) = Lines::here();
     let gate = GATE.lock().unwrap();
     rt.block_on(async {
         let mut cfg = config(Some("lms.invalid"), 3483);
@@ -866,7 +923,7 @@ fn a_hung_lookup_is_never_doubled_and_leaves_a_pool_thread_free() {
         cfg.resolver = hung_resolver;
         let p = start(cfg);
         within(async {
-            while TIMEOUTS.load(std::sync::atomic::Ordering::SeqCst) < 3 {
+            while log.about("timed out").len() < 3 {
                 time::sleep(Duration::from_millis(10)).await;
             }
         })

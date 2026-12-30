@@ -166,7 +166,9 @@ bin/test <worktree> lms_bench --only <part of the test name>
   copied there too, as `reference.log`, even when there is no capture. It holds the commands of
   LMS and the STAT answers (`slimproto=debug`), then the events of the stream, the decoder and the
   output (`info`), so it tells which member of a group ran dry (`STMo`). Nothing is logged per
-  audio block, and the log never goes to stdout, which carries the audio.
+  audio block, and the log never goes to stdout, which carries the audio. Melosik logs the same
+  exchange with `melosik_net=debug`, one line per `strm received` (its `time` is the replay gain of
+  a start, an interval or a server time otherwise) and per `STAT sent`.
 - LMS volume: LMS scales the PCM by the player volume (default 50: clicks at about 3 % of full
   scale). Every bench test that reads levels first sends `mixer volume 100` to each player,
   then compares the absolute click peak with the fixture amplitude (5 % tolerance).

@@ -185,13 +185,20 @@ fn the_keys_of_a_list_being_read_answer() {
 #[test]
 fn the_keys_take_nothing_while_one_waits_or_when_the_list_cannot_be_read() {
     for size in STRIP_SIZES {
-        for name in ["opened-waiting", "opened-error"] {
+        for name in ["opened-waiting", "opened-error", "opened-empty"] {
             let screen = on_strip(name, size);
             let told = told(&screen);
             for (act, place) in keys(KEYS_TOP) {
                 screen.tap(middle(place));
                 assert_eq!(told.take(), [], "{size:?} {name} {act:?}");
             }
+        }
+        // The network lost and a low battery, both banners at once.
+        let screen = under(ALBUM, size, true, true);
+        let told = told(&screen);
+        for (act, place) in keys(KEYS_LOW_TOP) {
+            screen.tap(middle(place));
+            assert_eq!(told.take(), [], "{act:?}: both banners");
         }
     }
 }
@@ -278,8 +285,8 @@ fn the_last_line_scrolls_clear_of_the_banner_of_a_low_battery() {
             (LONG, 700.0, 100.0),
             (PLAYLIST_GRID, ROWS_X + 104.0, COVER),
         ] {
-            for low in [false, true] {
-                let screen = under(name, size, false, low);
+            for (lost, low) in [(false, false), (false, true), (true, true)] {
+                let screen = under(name, size, lost, low);
                 let told = told(&screen);
                 for _ in 0..12 {
                     drag(&screen, &[(x, 480.0), (x, 120.0), (x, 120.0)]);
@@ -300,11 +307,11 @@ fn the_last_line_scrolls_clear_of_the_banner_of_a_low_battery() {
                 } else {
                     i32::from(columns_of(size))
                 };
-                assert!(last >= count - line, "{size:?} {name} {low}: {last}");
+                assert!(last >= count - line, "{size:?} {name} {lost} {low}: {last}");
                 let seen = hits.iter().filter(|hit| hit.1 == last).count();
                 assert!(
                     8.0 * seen as f32 >= high - 12.0,
-                    "{size:?} {name} {low}: cut, {seen} taps"
+                    "{size:?} {name} {lost} {low}: cut, {seen} taps"
                 );
             }
         }

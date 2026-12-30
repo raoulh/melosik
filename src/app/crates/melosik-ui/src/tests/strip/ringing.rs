@@ -5,6 +5,7 @@ use super::super::power::{Stage, WAYS, apart, ends_as_opened, other};
 use super::super::slide::slide_time;
 use super::super::snooze::night_key;
 use super::super::wide::{PAGES, ring_over, rings, time_width};
+use super::lists::middle;
 use super::*;
 use crate::scale::STRIP_HEIGHT;
 use crate::scenes::battery::{LOW, SILENT, on_battery};
@@ -216,6 +217,9 @@ fn an_alarm_takes_the_whole_strip_at_once_whatever_is_open() {
         "strip-keyboard-password-shift",
         "strip-search-keyboard",
         "strip-editor",
+        "strip-night-sheet",
+        "strip-set-clock",
+        "strip-network-forget",
     ] {
         let screen = Screen::named(name, size);
         if name == "strip-editor" {
@@ -224,6 +228,10 @@ fn an_alarm_takes_the_whole_strip_at_once_whatever_is_open() {
         }
         let shot = ring_over(&screen, &mut plain_clock());
         assert!(shot == expected, "{name}");
+        screen.sink.sent.borrow_mut().clear();
+        screen.tap(middle(block(size, STOP_TOP)));
+        let sent = screen.sink.sent.take();
+        assert_eq!(sent, [UiCommand::StopAlarm], "{name}");
     }
 }
 

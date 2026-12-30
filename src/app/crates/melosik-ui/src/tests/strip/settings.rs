@@ -5,7 +5,11 @@ use crate::scenes::battery::LOW;
 use crate::scenes::settings::{GROUPS, OPTIONAL, Setting};
 use crate::tests::delete::finger;
 use crate::tests::settings::{absent, change};
-use melosik_core::{BatteryLevel, ClockCommand, Language, NetworkCommand, NotKept, SettingsView};
+use melosik_core::{
+    BatteryLevel, ClockCommand, CurrentWifi, Language, Level, ListedServer, NetworkCommand,
+    NetworkView, NotKept, Security, ServerAddress, ServerView, SettingsView, Ssid, Wifi,
+    WifiNetwork, Wired,
+};
 
 const TOP: f32 = 88.0;
 const PITCH: f32 = 101.0;
@@ -850,6 +854,95 @@ fn a_list_is_where_it_was_after_what_a_row_opened() {
         screen.tap(BACK);
         assert_eq!(screen.found().0, Page::TimeZone);
         assert_eq!(screen.ui.get_zones_scroll(), place, "{size:?}");
+    }
+}
+
+fn twelve_networks() -> UiUpdate {
+    let networks = (0..12)
+        .map(|n| WifiNetwork {
+            ssid: Ssid::new(format!("Network {n}")).unwrap(),
+            level: Level::Good,
+            security: Security::Password,
+            mixed: false,
+            known: false,
+        })
+        .collect();
+    UiUpdate::Networks(NetworkView {
+        wired: Some(Wired::NoCable),
+        wifi: Some(Wifi {
+            ready: true,
+            current: Some(CurrentWifi {
+                ssid: Ssid::new("Network 0").unwrap(),
+                level: Some(Level::Good),
+                address: None,
+                mac: None,
+            }),
+            networks: Some(networks),
+            ..Default::default()
+        }),
+        host: None,
+    })
+}
+
+fn ten_servers() -> UiUpdate {
+    let found = (0..10)
+        .map(|n| ListedServer {
+            name: format!("Server {n}"),
+            address: ServerAddress {
+                host: format!("192.168.1.{n}"),
+                port: 9000,
+            },
+        })
+        .collect();
+    UiUpdate::Server(ServerView {
+        found,
+        ..Default::default()
+    })
+}
+
+fn apply(screen: &Screen, name: &str, update: &UiUpdate) {
+    let scene = scene_named(name);
+    screen.model.borrow_mut().apply(update, scene.at);
+    present(&screen.ui, &screen.model.borrow(), &scene.wall, scene.at);
+    screen.rest();
+}
+
+#[test]
+fn the_network_list_is_where_it_was_after_the_question_is_cancelled() {
+    for size in STRIP_SIZES {
+        let canvas = canvas(size);
+        let screen = on_low_battery("network-list", size);
+        apply(&screen, "network-list", &twelve_networks());
+        to_the_end(&screen, column_x(canvas, false) + 200.0);
+        let shot = screen.rest();
+        screen.ui.invoke_network_pick(0);
+        screen.rest();
+        screen.ui.invoke_network_other();
+        screen.rest();
+        assert_eq!(screen.ui.get_network().stage, NetworkStage::Asking);
+        screen.tap(middle(question_key(canvas, false)));
+        assert_eq!(screen.ui.get_network().stage, NetworkStage::Detail);
+        screen.tap(BACK);
+        assert_eq!(screen.ui.get_network().stage, NetworkStage::List);
+        assert!(screen.rest() == shot, "{size:?}");
+    }
+}
+
+#[test]
+fn the_server_list_is_where_it_was_after_the_page_a_row_opened() {
+    for size in STRIP_SIZES {
+        let canvas = canvas(size);
+        let screen = on_low_battery("server-list", size);
+        apply(&screen, "server-list", &ten_servers());
+        to_the_end(&screen, column_x(canvas, false) + 200.0);
+        let shot = screen.rest();
+        // The last row types an address.
+        screen.ui.invoke_server_pick(11);
+        screen.rest();
+        assert_ne!(screen.ui.get_server().stage, ServerStage::List);
+        screen.tap(BACK);
+        assert_eq!(screen.ui.get_server().stage, ServerStage::List);
+        assert!(screen.rest() == shot, "{size:?}");
     }
 }
 

@@ -1581,12 +1581,7 @@ const DONE: [&str; 3] = [
 /// Tells a server at `port`, which has `end` to end its alarm and all its time for the rest.
 async fn tell_at(port: u16, told: Told, end: Duration) -> Result<(), String> {
     let transport = HyperTransport::new("127.0.0.1", port, NEVER);
-    tell(
-        &Client::new(transport, Mac([2, 0, 0, 0, 0, 1])),
-        told,
-        end,
-    )
-    .await
+    tell(&Client::new(transport, Mac([2, 0, 0, 0, 0, 1])), told, end).await
 }
 
 #[tokio::test]

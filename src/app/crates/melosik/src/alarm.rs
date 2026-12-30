@@ -1222,9 +1222,10 @@ impl Alarm {
         ringing: watch::Sender<Option<Ringing>>,
     ) -> Self {
         let path = setup.path.clone();
-        let (saved, writable) = bounded(setup.start_timeout, "alarm file", move || load_saved(&path))
-            .await
-            .unwrap_or_else(|| (Saved::default(), false));
+        let (saved, writable) =
+            bounded(setup.start_timeout, "alarm file", move || load_saved(&path))
+                .await
+                .unwrap_or_else(|| (Saved::default(), false));
         let sound_path = setup.sound.clone();
         let (rates, resample) = (setup.rates.clone(), setup.resample);
         let sound = bounded(setup.sound_timeout, "alarm sound", move || {

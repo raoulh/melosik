@@ -298,29 +298,39 @@ sign is held by the host tests of `stamped_offset`, Melosik's path by the
 [group offset](#group-offset).
 
 One pass cannot tell an error of the method from the start error of LMS. LMS starts the two players
-up to a few milliseconds apart, once per pass, and all the clicks of the pass carry that same
-error; an error of the method comes back in every pass. The verdict is therefore the median of
-several passes, which one start, or two, cannot move:
+up to a few milliseconds apart: the gap is drawn once per pass, either way, and all the clicks of
+the pass carry it. An error of the method comes back in every pass. Over many passes the starts
+cancel and the error stays, so the verdict is taken on the mean:
 
 - a pass counts for one value, its corrected offset furthest from zero over the four clicks; an
   invalid pass counts for nothing;
-- the median of five valid passes must lie within 1.5 ms of zero, half of the 3 ms to see;
-- the run stops as soon as the passes to come cannot change the answer: after three valid passes
-  when all three are within the bound, or all three beyond it on the same side;
-- 16 passes at most. When they do not settle the median, the run ends in `[bench-load]`, never
-  green;
+- the mean must lie within 1.5 ms of zero, half of the 3 ms to see;
+- it is judged at 11 valid passes, where it can only end the run green, then at 21, which is the
+  last word. It is not judged in between: each look more would be one more chance to go green with
+  an error, or on luck;
+- 29 passes at most. When they cannot bring the next verdict any more, or when the first eight are
+  all invalid, the run ends in `[bench-load]`, never green;
 - the lead of one page and the content match stay asserted on each valid pass.
 
-Each pass prints its validity, its offsets, the lateness and the restarts of both sides and their
-leads (`control pass`); the verdict prints the values it was taken on (`control run`).
+A pass takes about 5 s, so 11 take about one minute and 21 about two. Each pass prints its validity,
+its offsets, the lateness and the restarts of both sides and their leads (`control pass`); the
+verdict prints the mean and the values it was taken on (`control run`). The two players of a pass
+have ids of their own, and LMS is told to forget them once they are stopped: it keeps a stopped
+player five minutes, and `serverstatus` is asked for 50 players.
 
-| Measured | Valid passes | Invalid passes |
-|---|---|---|
-| 2026-12-19, quiet PC, one pass per run | five, from -1.40 to +0.73 ms, lateness 0.07 to 0.42 ms | -3.24 ms, lateness 3.71 ms |
-| 2026-12-30, one run on the 2-core CI runner | -3.826 ms, lateness 0.92 ms | +0.491, -1.941, +0.955 and +0.036 ms |
+| Corrected offset, one value per valid pass | Runs | Valid (invalid) passes | Mean | Standard deviation | Extremes | Beyond 1.5 ms |
+|---|---|---|---|---|---|---|
+| 2026-12-30, quiet PC | 24 | 89 (4) | +0.02 ms | 1.21 ms | -2.47 and +2.66 ms | 19 |
+| 2026-12-30, 4 cores | 12 | 44 (0) | -0.30 ms | 1.27 ms | -2.62 and +2.59 ms | 11 |
+| 2026-12-30, 2 cores | 14 | 56 (6) | -0.31 ms | 1.25 ms | -2.58 and +2.43 ms | 19 |
 
-The lead was one full page (23.220 ms) on each pass of 2026-12-19. The same control, when it judged
-its first valid pass alone, turned red on a loaded machine with 3.11 to 3.83 ms.
+The four clicks of a pass read the same offset. In these series the mean of 11 passes in a row stays
+between -1.12 and +1.04 ms, and the host tests replay them: every 21 passes in a row are green at
+the eleventh, and red with 3 ms added either way. One start off by 6 ms, or by one of the values
+that turned the control red when it judged its first valid pass alone (3.11 to 3.83 ms), leaves them
+green.
+
+The lead was one full page (23.220 ms) on each pass of 2026-12-19.
 
 The threshold of 6 ms on the corrected offset between two members does not depend on this verdict:
 with the budget it stays under LMS's 10 ms correction floor. Not covered on the bench: the real

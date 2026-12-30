@@ -3063,8 +3063,38 @@ mod load_verdict {
         start(&shifted(-8_000_000), &stalled(3 * P + 5000));
     }
 
-    /// Start errors of LMS read on a loaded machine, the last one far beyond the others.
-    const STARTS_NS: [i64; 5] = [491_000, -1_941_000, 955_000, 36_000, -3_826_000];
+    /// Corrected offsets of valid passes in the order they were read, in microseconds, with every
+    /// core of a PC, then with 4 and with 2.
+    const QUIET_US: [i64; 89] = [
+        -1001, -743, 535, -422, -226, -2313, -123, -1616, 597, 320, 1435, 927, -619, 2596, 417,
+        -2117, 871, 1421, -304, 198, 39, 1454, 848, -16, -2170, -735, -354, -2470, -389, 2664,
+        -2068, -1235, -1608, -227, 1442, -1995, 500, -1365, -726, 223, -756, 496, 1876, 741, 1360,
+        1259, -453, 562, 303, 2384, 154, 867, 2433, -141, -900, -96, 870, -20, -47, -749, -809,
+        -1115, -377, -827, 2418, 1281, -1875, 965, 1992, -439, 1067, 435, -517, -232, -2009, 109,
+        -1798, -924, -732, 406, 134, -1180, 1323, 1984, 646, -704, 627, -740, 977,
+    ];
+    const FOUR_CORES_US: [i64; 44] = [
+        -2528, 332, 318, 162, -1671, -989, 741, 2194, -2567, 194, -814, 701, -1419, -882, -1246,
+        -921, 465, 524, -1736, -55, -1245, 973, -1697, 718, 565, 353, -2618, 814, 988, -1347, -527,
+        351, -1010, -2412, 2593, 856, 2113, -1730, -425, -102, 143, -249, -1464, 263,
+    ];
+    const TWO_CORES_US: [i64; 56] = [
+        -432, -252, -1519, 1549, -74, -894, 238, 329, 11, -188, 259, -678, 2430, -1665, -151, 107,
+        -123, -1928, 38, -818, -1537, -1165, -1491, -1592, -1764, -1385, 1930, -2584, 120, -104,
+        -1395, -1163, 1120, 2281, -2199, 2121, 173, 401, 1974, -826, -1082, -541, -150, -1949, 352,
+        -365, -1516, 277, 356, 1943, -2427, -1993, -25, -1070, 694, 895,
+    ];
+    /// Passes that turned the control red when one pass decided, in microseconds.
+    const ALONE_US: [i64; 5] = [3107, 3110, 3150, 3250, 3830];
+
+    /// Every run of `CONTROL_LAST` passes in a row among the measured ones, in nanoseconds.
+    fn measured_runs() -> Vec<Vec<i64>> {
+        [&QUIET_US[..], &FOUR_CORES_US, &TWO_CORES_US]
+            .iter()
+            .flat_map(|us| us.windows(CONTROL_LAST))
+            .map(|run| run.iter().map(|us| us * 1000).collect())
+            .collect()
+    }
 
     /// What the control decides, and on how many passes.
     fn control(passes: impl IntoIterator<Item = i64>) -> Option<(bool, usize)> {
@@ -3076,45 +3106,89 @@ mod load_verdict {
     }
 
     #[test]
-    fn three_quiet_passes_settle_the_zero() {
-        assert_eq!(control([0; 5]), Some((true, 3)));
-        assert_eq!(control([-1_400_000, 730_000, ZERO_NS]), Some((true, 3)));
-        assert_eq!(control([0, 0]), None);
+    fn measured_passes_hold_the_zero_at_the_first_look() {
+        for run in measured_runs() {
+            assert_eq!(control(run.clone()), Some((true, CONTROL_FIRST)), "{run:?}");
+        }
     }
 
     #[test]
-    fn one_or_two_starts_off_do_not_move_the_zero() {
-        assert_eq!(control(STARTS_NS), Some((true, 4)));
-        for off in [3_110_000, 3_830_000, 6_000_000] {
-            for off in [off, -off] {
-                assert_eq!(control([off, 0, 0, 0, 0]), Some((true, 4)));
-                assert_eq!(control([off, off, 0, 0, 0]), Some((true, 5)));
-                assert_eq!(control([off, -off, 0, 0, 0]), Some((true, 4)));
+    fn a_constant_error_of_three_ms_is_red_on_measured_passes() {
+        for run in measured_runs() {
+            for error in [3_000_000, -3_000_000] {
+                let off = run.iter().map(|ns| ns + error);
+                assert_eq!(
+                    control(off),
+                    Some((false, CONTROL_LAST)),
+                    "{error}: {run:?}"
+                );
             }
         }
     }
 
     #[test]
-    fn a_constant_error_of_three_ms_is_red() {
-        for error in [3_000_000, -3_000_000] {
-            assert_eq!(control([error; 5]), Some((false, 3)));
-            let holds = control(STARTS_NS.map(|ns| ns + error)).map(|(holds, _)| holds);
-            assert_eq!(holds, Some(false), "{error} ns");
+    fn one_start_off_does_not_turn_measured_passes_red() {
+        for run in measured_runs() {
+            for us in ALONE_US.into_iter().chain([6000]) {
+                for (at, off) in (0..CONTROL_LAST).flat_map(|at| [(at, us), (at, -us)]) {
+                    let mut run = run.clone();
+                    run[at] = off * 1000;
+                    let holds = control(run.clone()).map(|(holds, _)| holds);
+                    assert_eq!(holds, Some(true), "{off} us at {at}: {run:?}");
+                }
+            }
         }
     }
 
     #[test]
-    fn three_passes_off_on_one_side_are_red_and_split_ones_are_not() {
-        let off = ZERO_NS + 1;
-        assert_eq!(control([off, 0, off, 0, off]), Some((false, 5)));
-        assert_eq!(control([off, -off, off, -off, 0]), Some((true, 5)));
-        assert_eq!(control([off, off, 0, 0]), None);
+    fn the_mean_is_judged_at_two_counts_of_passes_only() {
+        let (at, over) = (ZERO_NS, ZERO_NS + 1);
+        for sign in [1, -1] {
+            let runs = |ns: i64, n| vec![sign * ns; n];
+            assert_eq!(control(runs(at, CONTROL_FIRST - 1)), None);
+            assert_eq!(
+                control(runs(at, CONTROL_FIRST)),
+                Some((true, CONTROL_FIRST))
+            );
+            assert_eq!(control(runs(over, CONTROL_LAST - 1)), None);
+            assert_eq!(
+                control(runs(over, CONTROL_LAST)),
+                Some((false, CONTROL_LAST))
+            );
+            // Back under the bound at the twelfth pass, yet not judged there.
+            let mut back = runs(over, CONTROL_FIRST);
+            back.resize(CONTROL_LAST - 1, 0);
+            assert_eq!(control(back.clone()), None);
+            back.push(0);
+            assert_eq!(control(back), Some((true, CONTROL_LAST)));
+        }
+    }
+
+    #[test]
+    fn errors_on_both_sides_cancel() {
+        let split = (0..CONTROL_LAST).map(|i| if i % 2 == 0 { 4_000_000 } else { -4_000_000 });
+        assert_eq!(control(split), Some((true, CONTROL_FIRST)));
+    }
+
+    #[test]
+    fn a_control_without_enough_valid_passes_is_given_up() {
+        assert!(!out_of_reach(0, 0));
+        assert!(!out_of_reach(CONTROL_BLIND - 1, 0));
+        assert!(out_of_reach(CONTROL_BLIND, 0));
+        assert!(!out_of_reach(CONTROL_BLIND, 1));
+        for judged in [CONTROL_FIRST, CONTROL_LAST] {
+            let last = CONTROL_PASSES - 1;
+            assert!(!out_of_reach(last, judged - 1));
+            assert!(out_of_reach(last, judged - 2));
+            assert!(out_of_reach(CONTROL_PASSES, judged - 1));
+        }
     }
 
     /// From the stamps to the verdict: one reference stamped `error_ns` late in every pass.
     fn control_of_stamps(error_ns: i64) -> Option<(bool, usize)> {
-        control(STARTS_NS.map(|start_ns| {
-            let (offsets, _) = measure(&shifted(0), &shifted(start_ns + error_ns), 0);
+        control(QUIET_US[..CONTROL_LAST].iter().map(|start_us| {
+            let late = shifted(start_us * 1000 + error_ns);
+            let (offsets, _) = measure(&shifted(0), &late, 0);
             assert_eq!(offsets.len(), CLICKED.len());
             furthest(&offsets_of(&offsets))
         }))
@@ -3122,10 +3196,13 @@ mod load_verdict {
 
     #[test]
     fn stamps_three_ms_off_reach_the_verdict() {
-        assert_eq!(control_of_stamps(0).map(|(holds, _)| holds), Some(true));
+        assert_eq!(control_of_stamps(0), Some((true, CONTROL_FIRST)));
         for error in [3_000_000, -3_000_000] {
-            let holds = control_of_stamps(error).map(|(holds, _)| holds);
-            assert_eq!(holds, Some(false), "{error} ns");
+            assert_eq!(
+                control_of_stamps(error),
+                Some((false, CONTROL_LAST)),
+                "{error} ns"
+            );
         }
     }
 
@@ -3196,30 +3273,41 @@ fn in_sync(what: &str, offsets: &[StampedOffset], want_ns: i64, bound_ns: i64) {
 const TICK_NS: i64 = 1_000_000;
 const LATE_MAX_NS: i64 = 1_000_000;
 const PIPE_PAGE_BYTES: i64 = 4096;
-/// A loaded host makes a pass invalid, not wrong: more passes, never a looser lateness bound.
-const CONTROL_PASSES: u8 = 16;
-/// LMS starts two players up to a few ms apart, once per pass: only the median of several
-/// passes tells that from an error of the method.
-const CONTROL_VALID: usize = 5;
-/// Half of the constant error of 3 ms the control must see: a start error up to this size on
-/// top of it does not hide it.
+/// LMS draws the gap between its two starts once per pass, up to a few ms either way: only a mean
+/// over many passes tells it from an error of the method, which every pass repeats.
+const CONTROL_FIRST: usize = 11;
+/// Valid passes behind the last word, when the mean of the first ones is off.
+const CONTROL_LAST: usize = 21;
+/// Half of the constant error of 3 ms the control must see: as far from it as from zero.
 const ZERO_NS: i64 = 1_500_000;
+/// A loaded host makes a pass invalid, not wrong: more passes, never a looser lateness bound.
+const CONTROL_PASSES: usize = 29;
+/// Passes after which a host that gave no valid one is given up.
+const CONTROL_BLIND: usize = 8;
 
-/// Whether the median of `CONTROL_VALID` passes lies within `ZERO_NS` of zero, as soon as the
-/// passes still to come cannot change the answer.
+fn mean_ns(passes: &[i64]) -> i64 {
+    passes.iter().sum::<i64>() / passes.len().max(1) as i64
+}
+
+/// Whether the mean of the valid passes lies within `ZERO_NS` of zero. A look at every count in
+/// between would give an error of the method as many chances to pass.
 fn zero_holds(passes: &[i64]) -> Option<bool> {
-    let majority = CONTROL_VALID / 2 + 1;
-    let missing = CONTROL_VALID.saturating_sub(passes.len());
-    let late = passes.iter().filter(|&&ns| ns > ZERO_NS).count();
-    let early = passes.iter().filter(|&&ns| ns < -ZERO_NS).count();
-    let worst = late.max(early);
-    if worst >= majority {
-        Some(false)
-    } else if worst + missing < majority {
-        Some(true)
-    } else {
-        None
+    let holds = passes.iter().sum::<i64>().abs() <= ZERO_NS * passes.len() as i64;
+    match passes.len() {
+        CONTROL_FIRST if holds => Some(true),
+        CONTROL_LAST => Some(holds),
+        _ => None,
     }
+}
+
+/// Whether the passes left cannot bring the control to its next verdict.
+fn out_of_reach(tried: usize, valid: usize) -> bool {
+    let judged = if valid < CONTROL_FIRST {
+        CONTROL_FIRST
+    } else {
+        CONTROL_LAST
+    };
+    (valid == 0 && tried >= CONTROL_BLIND) || valid + (CONTROL_PASSES - tried) < judged
 }
 
 /// The corrected offset furthest from zero: what a pass counts for.
@@ -3265,9 +3353,35 @@ impl ControlPass {
     }
 }
 
-async fn control_pass(bench: &LmsBench, macs: [u8; 2]) -> ControlPass {
-    let a = ReferencePlayer::start(bench, reference_mac(macs[0]), PLAYER_TIMEOUT).unwrap();
-    let b = ReferencePlayer::start(bench, reference_mac(macs[1]), PLAYER_TIMEOUT).unwrap();
+/// Makes LMS drop a stopped player at once instead of after 300 s: `serverstatus` is asked for 50
+/// players, disconnected ones included, and the passes alone would fill it.
+async fn forget(c: &Client<HyperTransport>) {
+    let id = c.player().to_string();
+    let deadline = Instant::now() + PLAYER_TIMEOUT;
+    loop {
+        // LMS ignores the command while the player is connected.
+        let _ = c
+            .player_request(vec!["client".into(), "forget".into()])
+            .await;
+        let args = ["serverstatus", "0", "999"].map(String::from).to_vec();
+        if let Ok(r) = c.server_request(args).await {
+            let players = r["players_loop"].as_array().cloned().unwrap_or_default();
+            if players.iter().all(|p| p["playerid"] != id.as_str()) {
+                return;
+            }
+        }
+        // Clutter for the next tests, not a fault of what this one measures.
+        if Instant::now() >= deadline {
+            eprintln!("player {id} not forgotten by LMS");
+            return;
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+async fn control_pass(bench: &LmsBench, macs: [Mac; 2]) -> ControlPass {
+    let a = ReferencePlayer::start(bench, macs[0], PLAYER_TIMEOUT).unwrap();
+    let b = ReferencePlayer::start(bench, macs[1], PLAYER_TIMEOUT).unwrap();
     let (ca, cb) = (client(bench, a.mac()), client(bench, b.mac()));
     seen(&ca).await;
     seen(&cb).await;
@@ -3345,8 +3459,14 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
     let mut lateness = Vec::new();
     let mut restarts = 0;
     let mut measured = Vec::new();
-    for pass in 0..CONTROL_PASSES {
-        let p = control_pass(&bench, [19 + 2 * pass, 20 + 2 * pass]).await;
+    let mut pass = 0;
+    while !out_of_reach(pass, measured.len()) {
+        // A range of their own: the passes are more than the numbers free in `reference_mac`.
+        let macs = [0, 1].map(|i| Mac([0x02, 0x00, 0x00, 0x00, 0x3a, 2 * pass as u8 + i]));
+        let p = control_pass(&bench, macs).await;
+        for mac in macs {
+            forget(&client(&bench, mac)).await;
+        }
         let [wa, wb] = p.windows;
         let late = format!(
             "{:.3}/{:.3}",
@@ -3364,6 +3484,7 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
             p.leads[1],
             p.page_ns
         );
+        pass += 1;
         if !p.valid() {
             lateness.push(late);
             restarts += usize::from(wa.restarted) + usize::from(wb.restarted);
@@ -3377,22 +3498,30 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
             assert!(o.content.score > 0.9, "{o:?}");
         }
         measured.push(furthest(&p.offsets));
+        let read = format!(
+            "mean {} ms of {} valid passes: {} ms",
+            ms_list([mean_ns(&measured)]),
+            measured.len(),
+            ms_list(measured.iter().copied())
+        );
         let Some(holds) = zero_holds(&measured) else {
+            if measured.len() == CONTROL_FIRST {
+                eprintln!("control run: going on to {CONTROL_LAST} valid passes, {read}");
+            }
             continue;
         };
-        let read = ms_list(measured.iter().copied());
-        eprintln!("control run: zero holds: {holds}, valid passes {read} ms");
+        eprintln!("control run: zero holds: {holds}, {read}");
         assert!(
             holds,
-            "the median of {CONTROL_VALID} valid passes is more than {:.3} ms from zero: {read} ms",
+            "the zero of the method is more than {:.3} ms off, {read}",
             ZERO_NS as f64 / 1e6
         );
         return;
     }
     panic!(
-        "{LOAD_VERDICT} host too loaded, not a sync defect: {} valid passes of \
-         {CONTROL_PASSES} do not settle the median of {CONTROL_VALID}: {} ms; window lateness \
-         above {:.3} ms or {restarts} schedule restarts in the others, lateness A/B: {} ms",
+        "{LOAD_VERDICT} host too loaded, not a sync defect: {} valid passes of {pass}, judged on \
+         {CONTROL_FIRST} or {CONTROL_LAST} within {CONTROL_PASSES}: {} ms; window lateness above \
+         {:.3} ms or {restarts} schedule restarts in the others, lateness A/B: {} ms",
         measured.len(),
         ms_list(measured.iter().copied()),
         LATE_MAX_NS as f64 / 1e6,

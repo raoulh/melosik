@@ -956,7 +956,8 @@ async fn a_gauge_lost_on_a_low_battery_neither_moves_the_light_nor_the_level_kep
         percent: 15,
     };
     let mut gauge = Tracker::new(20);
-    for _ in 0..3 {
+    // The first two confirm the first state and count for one.
+    for _ in 0..4 {
         gauge.answered(&low);
     }
     bed.battery.send_replace(gauge.view());

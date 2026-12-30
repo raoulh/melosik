@@ -2420,7 +2420,8 @@ Drawn only on a device with `[battery]`. The state, the charge and `low` come fr
 - **Icon** (`BatteryIcon`): one segment up to 20 %, two up to 60 %, three above; none before the first
   charge is known. It is one path whatever the state, since the renderer blends each item apart.
 - **Percentage**: with that choice, the words are followed by the charge to the nearest ten. The
-  voltage of the cells gives no better. The icon alone never has it, nor the banner.
+  voltage of the cells gives no better. "0%" shows only when the charge is 0; from 1 to 14 % it is
+  "10%". The icon alone never has it, nor the banner.
 - **In a header** the icon is at the right end, or left of the key which holds that end; the title is
   then narrower. Every `Header` reads the global `BatteryLook`, so no page carries the battery in its
   data. The Clock and Now playing have no `Header` and place `BatteryCorner` themselves.

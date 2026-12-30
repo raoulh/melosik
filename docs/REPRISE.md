@@ -26,9 +26,9 @@ State as of 2026-12-29.
   of an image writes the firmware of the bridge over USB, at the first try and in half a second.
   The turns and the press of the knob reach the app; the image has the volume heard at once
   (SQ-198) and the search of a better access point (SQ-199), to be judged by the human. The light
-  sensor does not answer yet, its wires are
-  to be checked. Two defects of the battery, for SQ-164: 90 % shown right after a full charge, and
-  the icon for eleven seconds at each start on mains.
+  sensor does not answer yet, its wires are to be checked. This image still shows 90 % right after
+  a full charge and the battery icon for eleven seconds at each start on mains: corrected on
+  `main` (SQ-164), to be seen with the next image.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -321,6 +321,7 @@ State as of 2026-12-29.
   (SQ-198): [software/lms.md](software/lms.md).
   The strip form 1280×400 has its canvas, its common parts, its Clock and its menu (SQ-197); the
   app does not show it before every page has it.
+  The percentage of the battery follows a measured discharge curve (SQ-164).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -556,6 +557,8 @@ State as of 2026-12-29.
 - SQ-189: the trial of `scratch/SQ-189/notes.md`, with an image that contains it.
 - SQ-192: the trials of `scratch/SQ-192/notes.md`, with an image that contains it.
 - SQ-198: the trials of `scratch/SQ-198/notes.md`, with an image that contains it.
+- SQ-164: loud music on battery and starts on mains, `scratch/SQ-164/notes.md`, with an image that
+  contains it.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -706,11 +709,11 @@ State as of 2026-12-29.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, in progress: the pages of the 1280×400 strip, the scale of the battery (SQ-164).
-  The light sensor received is checked against its printed slot and its wiring is written
-  (SQ-172): a dry fit comes first. The cells of the battery module are not held: one came out on
-  the bench and cut everything. SQ-178 keeps over them the acrylic plate delivered with the
-  module, as the human asked, and holds the 12.6 V jack in a slide.
+- Code, in progress: the pages of the 1280×400 strip. The light sensor received is checked against
+  its printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the
+  battery module are not held: one came out on the bench and cut everything. SQ-178 keeps over
+  them the acrylic plate delivered with the module, as the human asked, and holds the 12.6 V jack
+  in a slide.
 - Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, most of them in two
   PRs, as the human chose, to spend one verification on several pages. The Clock (SQ-151) was
   validated by the human on the PC on 2026-12-28, the others are to be seen there. Left: the

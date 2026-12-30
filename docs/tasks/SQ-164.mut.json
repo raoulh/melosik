@@ -1,0 +1,59 @@
+{
+  "task": "SQ-164",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "offset-of-the-gauge-reads-as-battery",
+      "file": "src/app/crates/melosik-linux/src/gauge.rs",
+      "old": "const DISCHARGE_THRESHOLD_MA: i32 = -50;",
+      "new": "const DISCHARGE_THRESHOLD_MA: i32 = -10;",
+      "why": "Full on mains the gauge reads down to about -20 mA: the clock shows a battery nobody uses.",
+      "expect": [
+        "a_start_on_mains_with_a_full_battery_never_tells_the_battery"
+      ]
+    },
+    {
+      "id": "steps-of-the-curve-without-the-line-between",
+      "file": "src/app/crates/melosik-linux/src/gauge.rs",
+      "old": "            let units = u64::from(above) * 10 / u64::from(span);",
+      "new": "            let units = u64::from(above) * 5 / u64::from(span);",
+      "why": "The percent no longer follows the curve between two steps, and jumps at each of them.",
+      "expect": [
+        "the_curve_gives_ten_percent_a_step_and_straight_lines_between",
+        "a_reading_follows_the_curve_of_its_settings",
+        "low_starts_at_twenty_percent_and_ends_above_twenty_three_on_a_curve"
+      ]
+    },
+    {
+      "id": "first-reading-believed-alone",
+      "file": "src/app/crates/melosik/src/battery.rs",
+      "old": "            None => true,",
+      "new": "            None => false,",
+      "why": "One stray current at the start on mains shows the battery icon.",
+      "expect": [
+        "a_start_on_mains_with_a_stray_first_reading_never_tells_the_battery",
+        "a_start_on_battery_is_told_a_second_after_the_first_reading"
+      ]
+    },
+    {
+      "id": "flat-step-accepted",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "pair[0] >= pair[1]",
+      "new": "pair[0] > pair[1]",
+      "why": "Two equal voltages make a step without a charge: the percent jumps by ten.",
+      "expect": [
+        "a_battery_takes_one_whole_scale_and_only_one"
+      ]
+    },
+    {
+      "id": "pair-ignored-beside-the-curve",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "        if set.is_some() {",
+      "new": "        if set.is_some_and(|mv| mv == 0) {",
+      "why": "A config that gives both scales starts, and one of them is silently ignored.",
+      "expect": [
+        "a_battery_takes_one_whole_scale_and_only_one"
+      ]
+    }
+  ]
+}

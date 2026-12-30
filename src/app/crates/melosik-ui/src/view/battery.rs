@@ -4,9 +4,13 @@ use super::{Model, WallClock};
 use crate::text::Label;
 use crate::{BatteryBanner, BatteryLevelData, BatteryLine, BatteryMark, ClockData};
 
-/// To the nearest ten: the voltage of the cells gives no better.
+/// To the nearest ten: the voltage of the cells gives no better. A device that still has minutes
+/// to run never reads 0 %.
 fn rounded(percent: u8) -> u8 {
-    (percent.min(100) + 5) / 10 * 10
+    match percent.min(100) {
+        0 => 0,
+        left => ((left + 5) / 10 * 10).max(10),
+    }
 }
 
 fn segments(percent: u8) -> BatteryMark {
@@ -228,11 +232,14 @@ mod tests {
     }
 
     #[test]
-    fn the_percentage_is_told_to_the_nearest_ten() {
+    fn the_percentage_is_told_to_the_nearest_ten_and_zero_only_when_empty() {
         let expected = [
             (0, "0%"),
-            (4, "0%"),
+            (1, "10%"),
+            (4, "10%"),
             (5, "10%"),
+            (14, "10%"),
+            (15, "20%"),
             (54, "50%"),
             (55, "60%"),
             (64, "60%"),

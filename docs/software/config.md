@@ -250,8 +250,9 @@ shows. Without `[backlight]`, `[light_sensor]` or `[battery]` nothing is offered
 | `voltage` | string | `"in1_input"` | bus voltage file, mV |
 | `current` | string | absent | current file, mA; absent: the app cannot tell battery from mains, the state stays unknown |
 | `current_sign` | string `charge-positive`, `discharge-positive` | `charge-positive` | sign convention of the current |
-| `empty_mv` | int | required | pack voltage read as 0 % |
-| `full_mv` | int | required | pack voltage read as 100 % |
+| `curve_mv` | list of int | required without the two below | the pack voltages under load at 0, 10, … 100 %: eleven, each above the one before it. Straight lines in between, 0 % under the first, 100 % above the last. How to record it: [system.md](system.md#discharge-curve-of-the-battery) |
+| `empty_mv` | int | required without `curve_mv`, refused with it | pack voltage read as 0 %, on one straight line up to `full_mv` |
+| `full_mv` | int | required without `curve_mv`, refused with it | pack voltage read as 100 %, above `empty_mv` |
 | `poll_s` | int | 10 | read interval, at least 1 |
 | `low_percent` | int | 20 | 1 to 50; the battery is low at or below this charge, until it is more than 3 points above it. Only judged on battery, or in the unknown state |
 | `low_light_percent` | int | 50 | 5 to 100; the most the pages and the day Clock are lit at while the battery is low. A lower level chosen by the user stays; the night Clock and a ringing alarm do not change |
@@ -552,8 +553,9 @@ hwmon_name = "ina219"           # SQ-17: gauge driver name
 voltage = "in1_input"
 current = "curr1_input"
 current_sign = "charge-positive"                 # SQ-17
-empty_mv = 9000                 # 3S pack, 3.0 V per cell
-full_mv = 12600                 # 3S pack, 4.2 V per cell
+# 3S pack at 0, 10, … 100 %, measured on the board, 2026-12-28/29 (docs/software/system.md,
+# "Discharge curve of the battery").
+curve_mv = [8500, 9720, 10200, 10490, 10710, 10900, 11220, 11550, 11840, 12070, 12260]
 
 [rtc]
 device = "/dev/rtc0"            # SQ-17
@@ -600,5 +602,7 @@ clock_command = ["/usr/libexec/melosik/clock"]
 version_file = "/etc/melosik/version"
 ```
 
-The pack voltages follow the 3S battery of [../hardware/power.md](../hardware/power.md) (to be
-checked against the chosen cells by SQ-17). `battery.low_percent` keeps its default, 20.
+`battery.curve_mv` is for the 3S battery of [../hardware/power.md](../hardware/power.md). Its
+values are measured on the board, 2026-12-28/29:
+[system.md](system.md#discharge-curve-of-the-battery) says how, and how to record another pack.
+`battery.low_percent` keeps its default, 20.

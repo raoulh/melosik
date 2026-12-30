@@ -909,6 +909,61 @@ The kernel makes one evdev device of the bridge's HID function, named after its 
   are read from its firmware), when one of the three kernel options is off, and when an `adc-keys`
   node is enabled.
 
+### Discharge curve of the battery
+
+`battery.curve_mv` ([config.md](config.md#battery-absent-no-battery-indicator)) belongs to one
+pack under one load. The values of enclosure A are measured on the board, 2026-12-28/29, on one
+discharge from the full pack to the cut, and rounded to 10 mV:
+
+- 100 % is 12 264 mV, 15 minutes after the charger was pulled. The voltage falls fast until then,
+  from 12 380 mV, for about 50 mAh.
+- 0 % is 8.5 V, 12 minutes before the power went off, at 8 208 mV.
+- Between the two, 3.6 Ah in about 18 hours, at 0.2 A on average.
+- The record has a hole from 11 568 to 11 468 mV. The charge given there, 122 mAh, is estimated from
+  the slope on both sides. With nothing or twice as much there, the percentage moves by less than
+  3 points.
+
+Another load moves the voltage: when the light went down near the end, the current fell from 230 to
+170 mA and the voltage rose by 48 mV. Loud music is not in the record: the voltage drops under its
+load, so the low battery alert may come earlier.
+
+The app takes less than 50 mA out of the pack as mains. The reading closest to that bound is
+-133 mA, with the backlight at 51 out of 255; the current with the screen off is not measured.
+
+To record the curve of a pack, over one full discharge (several hours, the board goes off at the
+end):
+
+1. Charge the pack to the end, and leave the board on mains.
+2. Do not start if `/run/data-unavailable` exists on the board: `/data` is then in RAM, and the
+   record is lost at the power cut. Otherwise `mkdir -p /data/bench`, put this script there as
+   `gauge-log.sh` and start it with `nohup sh /data/bench/gauge-log.sh >/dev/null 2>&1 &`, so that
+   it outlives the SSH session. It writes a line every 30 s: time, mV, mA, backlight. Stop it
+   before a reboot: it keeps a file of `/data` open.
+
+   ```sh
+   #!/bin/sh
+   OUT=/data/bench/discharge.txt
+   h=$(dirname "$(grep -l ina219 /sys/class/hwmon/hwmon*/name)")
+   while :; do
+       echo "$(date +%s) $(cat "$h/in1_input") $(cat "$h/curr1_input") $(cat /sys/class/backlight/*/brightness)" >>"$OUT"
+       sync "$OUT"
+       sleep 30
+   done
+   ```
+
+3. Unplug the charger. Keep the load of ordinary use, as even as possible: music at the usual
+   volume, the screen lit. Do not plug the charger again before the module cuts the power.
+4. Plug the charger, start the board and copy the record to the PC before starting the script
+   again: `ssh root@<board> 'cat /data/bench/discharge.txt' > discharge.txt`.
+5. `python3 src/system/scripts/battery_curve.py discharge.txt` prints the `curve_mv` line to put
+   in the board config. It sums the current over time from 100 %, the first reading 15 minutes
+   after the charger is pulled (`--settle`, in seconds), to 0 %, 8.5 V (`--empty`, in mV) or the end of
+   the record, whichever comes first. It refuses, with the line at fault, a clock set during the
+   record, a hole of more than five minutes and a charger plugged in. It warns when the first line
+   already discharges: the pack may not have been full.
+
+The record must have the sign of the INA219 of this board: negative while discharging.
+
 ## A/B update
 
 RAUC 1.15 from Buildroot, without its D-Bus service: `rauc install` and `rauc status` run

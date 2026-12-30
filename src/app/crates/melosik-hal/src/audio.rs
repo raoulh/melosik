@@ -30,8 +30,12 @@ pub trait AudioOutput: Send {
     fn delay_frames(&mut self) -> Result<u64, AudioError>;
     /// `false`: the output has no mixer and the gain is applied in software. Also called
     /// while the output is closed: the answer must still say whether the device has a mixer,
-    /// and the gain is given again after every `open`.
+    /// and the gain is given again after every `open`. A mixer that failed is left alone after
+    /// its error, with `false` too, up to the next `open` or [`Self::retry_hw_volume`].
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError>;
+    /// A mixer that failed is tried again by the next `set_hw_volume`, whose `false` then
+    /// only means that there is none.
+    fn retry_hw_volume(&mut self) {}
     fn close(&mut self);
     /// Xruns recovered since the last call.
     fn take_xruns(&mut self) -> u32;
@@ -53,6 +57,9 @@ impl<O: AudioOutput + ?Sized> AudioOutput for Box<O> {
     }
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError> {
         (**self).set_hw_volume(gain)
+    }
+    fn retry_hw_volume(&mut self) {
+        (**self).retry_hw_volume()
     }
     fn take_xruns(&mut self) -> u32 {
         (**self).take_xruns()

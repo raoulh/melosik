@@ -18,6 +18,8 @@ pub struct Recorded {
     pub volumes: Vec<Gain>,
     /// Calls to `set_hw_volume` still to fail.
     pub failing_volumes: usize,
+    /// A volume failed: no other is tried up to the next open or `retry_hw_volume`.
+    pub volume_failed: bool,
     /// Writes still to fail, settable while the engine owns the output.
     pub failing_writes: usize,
     /// Opens still to fail, as when the device is unplugged.
@@ -86,6 +88,7 @@ impl AudioOutput for MemoryOutput {
             let got = r.offers.pop_front().or(r.negotiate).unwrap_or(wanted);
             r.format = Some(got);
             r.opens += 1;
+            r.volume_failed = false;
             got
         }))
     }
@@ -125,12 +128,20 @@ impl AudioOutput for MemoryOutput {
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError> {
         self.with(|r| {
             r.volumes.push(gain);
+            if r.volume_failed {
+                return Ok(false);
+            }
             if r.failing_volumes > 0 {
                 r.failing_volumes -= 1;
+                r.volume_failed = true;
                 return Err(AudioError::Device("volume failed".into()));
             }
             Ok(self.hw_volume)
         })
+    }
+
+    fn retry_hw_volume(&mut self) {
+        self.with(|r| r.volume_failed = false);
     }
 
     fn take_xruns(&mut self) -> u32 {
@@ -227,5 +238,25 @@ mod tests {
         assert_eq!(boxed.take_xruns(), 0);
         boxed.close();
         assert_eq!(AudioError::NotOpen.to_string(), "output not open");
+    }
+
+    #[test]
+    fn a_volume_that_failed_is_tried_again_only_after_an_open_or_when_asked() {
+        let mut out = MemoryOutput::new();
+        out.hw_volume = true;
+        let probe = out.clone();
+        let mut out: Box<dyn AudioOutput> = Box::new(out);
+        probe.with(|r| r.failing_volumes = 2);
+        assert!(out.set_hw_volume(Gain::UNITY).is_err());
+        assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
+        out.retry_hw_volume();
+        assert!(out.set_hw_volume(Gain::UNITY).is_err());
+        assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
+        let fmt = OutputFormat {
+            rate: 44_100,
+            channels: 2,
+        };
+        assert_eq!(out.open(fmt), Ok(fmt));
+        assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(true));
     }
 }

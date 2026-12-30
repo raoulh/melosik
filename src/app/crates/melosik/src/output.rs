@@ -191,6 +191,12 @@ impl AudioOutput for Output {
             .map_or(Ok(false), |out| out.set_hw_volume(gain))
     }
 
+    fn retry_hw_volume(&mut self) {
+        if let Some(out) = &mut self.out {
+            out.retry_hw_volume();
+        }
+    }
+
     fn close(&mut self) {
         if let Some(out) = &mut self.out {
             out.close();
@@ -386,6 +392,7 @@ mod tests {
         assert!(matches!(out.open(STEREO), Err(AudioError::Device(_))));
         assert!(matches!(out.write(&[0; 4]), Err(AudioError::NotOpen)));
         assert!(matches!(out.delay_frames(), Err(AudioError::NotOpen)));
+        out.retry_hw_volume();
         assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
         assert_eq!(out.take_xruns(), 0);
         out.close();
@@ -403,6 +410,7 @@ mod tests {
         assert_eq!(out.open(STEREO).unwrap(), STEREO);
         assert_eq!(out.write(&[0; 4]).unwrap(), 2);
         assert!(out.delay_frames().is_ok());
+        out.retry_hw_volume();
         assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
         assert_eq!(out.take_xruns(), 0);
         out.close();

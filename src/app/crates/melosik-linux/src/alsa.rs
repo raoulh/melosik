@@ -252,6 +252,12 @@ impl AudioOutput for AlsaOutput {
         }
     }
 
+    fn retry_hw_volume(&mut self) {
+        if let Some(m) = &mut self.mixer {
+            m.retry();
+        }
+    }
+
     // Dropped, not drained, as squeezelite does: a close is a stop or a format change, and
     // draining would block the audio thread for a whole buffer.
     fn close(&mut self) {
@@ -422,8 +428,9 @@ enum MixerState {
 }
 
 /// A configured control that may be missing. The first failure is returned so the player
-/// logs it once, then the volume stays in software until the next `open` tries again. One that
-/// worked is attached again once before it counts as failed.
+/// logs it once, then the volume stays in software until `retry`, called by each `open` and by
+/// the player while its alarm sound rings. One that worked is attached again once before it
+/// counts as failed.
 struct MixerSlot {
     ctl: String,
     name: String,
@@ -941,6 +948,7 @@ mod tests {
         let mut out = output(None);
         assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
         out.close();
+        out.retry_hw_volume();
         assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
         assert_eq!(out.take_xruns(), 0);
     }
@@ -1010,6 +1018,29 @@ mod tests {
         assert_eq!(slot.set(Gain::UNITY), Ok(false));
         slot.retry();
         assert!(slot.set(Gain::UNITY).is_err());
+    }
+
+    #[test]
+    fn a_failed_control_is_attached_again_when_asked_and_one_that_works_is_kept() {
+        let mut out = output(Some("Master"));
+        let slot = out.mixer.as_mut().unwrap();
+        slot.attach = |_, _, _| {
+            call("attach".into());
+            Err("no such card".into())
+        };
+        CALLS.take();
+        assert!(out.set_hw_volume(Gain::UNITY).is_err());
+        out.mixer.as_mut().unwrap().attach = |_, _, _| {
+            call("attach".into());
+            Ok(Box::new(NamedVolume("new", true)))
+        };
+        assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
+        out.retry_hw_volume();
+        assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(true));
+        out.retry_hw_volume();
+        assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(true));
+        let unity = format!("new {}", Gain::UNITY.left);
+        assert_eq!(CALLS.take(), ["attach", "attach", &unity, &unity]);
     }
 
     thread_local! {

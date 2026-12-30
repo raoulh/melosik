@@ -52,6 +52,8 @@ pub(crate) fn wire(
         }
     });
     let c = change.clone();
+    ui.on_editor_delete(move || c(&mut Model::editor_delete));
+    let c = change.clone();
     ui.on_confirm_cancel(move || c(&mut Model::delete_close));
     ui.on_confirm_ok(move || {
         change(&mut |m| {

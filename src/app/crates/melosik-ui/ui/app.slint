@@ -27,6 +27,7 @@ import { PowerCurve, PowerFrame, PowerMotion, PowerWay } from "power_motion.slin
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { QueuePane } from "queue_pane.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
+import { EditorStrip } from "editor_strip.slint";
 import { VolumeData, VolumePage } from "volume.slint";
 import { BrightnessData, BrightnessPage, LevelData } from "brightness.slint";
 import { NightChoice, NightPage, NightPageData } from "night_page.slint";
@@ -558,6 +559,9 @@ export component AppWindow inherits Window {
     callback editor-release;
     // A day pill, Monday first.
     callback editor-day(int);
+    callback editor-once;
+    // Opens the question before the alarm in the editor is deleted.
+    callback editor-delete;
     // The Alarm volume page: true for the alarm in the editor, false for the default volume.
     callback volume-open(bool);
     callback volume-back;
@@ -631,6 +635,11 @@ export component AppWindow inherits Window {
         root.end-slide();
         root.sheet-close();
         root.queue-let-go();
+    }
+    property <bool> strip: Theme.strip;
+    // The form that held the key goes away with the shape, without hearing the finger lift.
+    changed strip => {
+        root.editor-release();
     }
     changed page => {
         Lists.left += 1;
@@ -1352,7 +1361,7 @@ export component AppWindow inherits Window {
                 other => { root.network-other(); }
                 hold(on) => { root.network-hold(on); }
             }
-            if root.editor.open: EditorScreen {
+            if root.editor.open && !Theme.strip: EditorScreen {
                 width: root.view-w;
                 height: root.side;
                 data: root.editor;
@@ -1363,6 +1372,23 @@ export component AppWindow inherits Window {
                 press(field, delta) => { root.editor-press(field, delta); }
                 release => { root.editor-release(); }
                 day(i) => { root.editor-day(i); }
+                open-volume => { root.volume-open(true); }
+                open-source => { root.open-source(); }
+            }
+            if root.editor.open && Theme.strip: EditorStrip {
+                width: root.view-w;
+                height: root.side;
+                data: root.editor;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                low: root.battery-banner.open;
+                back => { root.editor-back(); }
+                ok => { root.editor-ok(); }
+                delete => { root.editor-delete(); }
+                press(field, delta) => { root.editor-press(field, delta); }
+                release => { root.editor-release(); }
+                day(i) => { root.editor-day(i); }
+                once => { root.editor-once(); }
                 open-volume => { root.volume-open(true); }
                 open-source => { root.open-source(); }
             }

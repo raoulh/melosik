@@ -68,6 +68,8 @@ export component NightClock inherits Rectangle {
     in property <bool> large-lines;
     // The preview puts the alarm where the line of the battery would be.
     in property <bool> battery-shown: true;
+    // The keys of the preview stand around the clock: it has its own places on a strip.
+    in property <bool> previewed;
     // A snooze is pending: a first touch shows the Stop key for a while and does nothing else.
     in property <bool> snoozed: root.data.snoozed;
     // The alarm rings: the Stop key of the snooze must not reach it.
@@ -96,7 +98,7 @@ export component NightClock inherits Rectangle {
             }
         }
     }
-    if Theme.strip: MenuIcon {
+    if Theme.strip && !root.previewed: MenuIcon {
         x: Theme.hdr-side + (Theme.touch - self.width) / 2;
         y: (Theme.touch - self.height) / 2;
         width: Theme.ic;
@@ -104,7 +106,8 @@ export component NightClock inherits Rectangle {
         fill: root.tint.with-alpha(Theme.ng-strip-key);
     }
     BigTime {
-        y: Theme.strip ? Theme.ng-strip-time-top
+        y: Theme.strip && root.previewed ? Theme.theme-strip-time-y
+            : Theme.strip ? Theme.ng-strip-time-top
             : root.asked ? Theme.sn-ask-time-top : Theme.ng-time-top;
         x: 0;
         width: root.time-w;
@@ -113,8 +116,9 @@ export component NightClock inherits Rectangle {
         size: Theme.strip ? TimeSize.off : TimeSize.clock;
         ink: root.tint;
     }
-    if !Theme.strip: Text {
-        y: root.asked ? Theme.sn-ask-date-top : Theme.ng-date-top;
+    if !Theme.strip || root.previewed: Text {
+        y: Theme.strip ? Theme.theme-strip-date-y
+            : root.asked ? Theme.sn-ask-date-top : Theme.ng-date-top;
         width: parent.width;
         height: Theme.ck-date-h;
         text: root.data.date;
@@ -130,7 +134,8 @@ export component NightClock inherits Rectangle {
         ]
     }
     if root.snoozed || root.data.has-alarm: HorizontalLayout {
-        y: Theme.strip ? Theme.ng-strip-line-y : root.asked ? Theme.sn-ask-line-y : root.alarm-top;
+        y: Theme.strip && root.previewed ? Theme.theme-strip-line-y
+            : Theme.strip ? Theme.ng-strip-line-y : root.asked ? Theme.sn-ask-line-y : root.alarm-top;
         x: 0;
         width: root.time-w;
         height: Theme.strip ? Theme.ng-strip-icon : Theme.ng-icon;
@@ -268,11 +273,56 @@ component ThemeRow inherits Tap {
     Rule { }
 }
 
+component ThemeCell inherits Tap {
+    in property <string> label;
+    in property <WrittenTime> sample;
+    in property <NightTint> tint;
+    in property <NightTint> selected;
+    y: Theme.theme-strip-y;
+    height: Theme.theme-strip-h;
+    border-radius: Theme.mn-strip-radius;
+    background: Theme.mn-tile;
+    Rectangle {
+        x: Theme.gap;
+        y: Theme.gap;
+        width: root.width - 2 * Theme.gap;
+        height: Theme.theme-strip-sample-h;
+        border-radius: Theme.nt-tile-radius;
+        border-width: Theme.nt-tile-ring;
+        border-color: Theme.nt-tile-edge;
+        background: Theme.bands;
+        BigTime {
+            width: parent.width;
+            height: parent.height;
+            time: root.sample;
+            size: TimeSize.card;
+            ink: NightColors.of(root.tint);
+        }
+    }
+    Text {
+        x: Theme.gap;
+        y: root.height - self.height;
+        width: mark.x - 2 * Theme.gap;
+        height: Theme.theme-strip-name-h;
+        text: root.label;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    mark := RadioMark {
+        x: root.width - Theme.gap - self.width;
+        y: root.height - (Theme.theme-strip-name-h + self.height) / 2;
+        on: root.tint == root.selected;
+    }
+}
+
 export component NightThemePage inherits OverPage {
     in property <NightThemeData> data;
     callback preview(NightTint);
     title: root.data.title;
-    ThemeRow {
+    if !Theme.strip: ThemeRow {
         wide: root.wide;
         x: root.inset;
         y: Theme.row-top;
@@ -285,7 +335,7 @@ export component NightThemePage inherits OverPage {
             root.preview(self.tint);
         }
     }
-    ThemeRow {
+    if !Theme.strip: ThemeRow {
         wide: root.wide;
         x: root.inset;
         y: Theme.row-top + Theme.br-home-pitch;
@@ -298,7 +348,7 @@ export component NightThemePage inherits OverPage {
             root.preview(self.tint);
         }
     }
-    ThemeRow {
+    if !Theme.strip: ThemeRow {
         wide: root.wide;
         x: root.inset;
         y: Theme.row-top + 2 * Theme.br-home-pitch;
@@ -311,11 +361,26 @@ export component NightThemePage inherits OverPage {
             root.preview(self.tint);
         }
     }
+    if Theme.strip: Rectangle {
+        for own[i] in [NightTint.amber, NightTint.white, NightTint.red]: ThemeCell {
+            x: Theme.gap + i * (self.width + Theme.gap);
+            width: (root.width - 4 * Theme.gap) / 3;
+            label: i == 0 ? root.data.amber : i == 1 ? root.data.white : root.data.red;
+            sample: root.data.sample;
+            tint: own;
+            selected: root.data.selected;
+            clicked => {
+                root.preview(own);
+            }
+        }
+    }
     Lines {
-        x: root.wide ? root.inset : Theme.state-side;
-        y: Theme.nt-note-y;
-        width: root.wide ? root.row-w : Theme.set-note-w;
-        height: root.wide ? Theme.nt-wide-note-h : Theme.set-note-h;
+        x: Theme.strip ? Theme.gap : root.wide ? root.inset : Theme.state-side;
+        y: Theme.strip ? Theme.theme-strip-note-y : Theme.nt-note-y;
+        width: Theme.strip ? root.width - 2 * Theme.gap
+            : root.wide ? root.row-w : Theme.set-note-w;
+        height: Theme.strip ? Theme.theme-strip-note-h
+            : root.wide ? Theme.nt-wide-note-h : Theme.set-note-h;
         text: root.data.note;
         color: Theme.fg-dim;
     }
@@ -365,6 +430,7 @@ export component NightPreviewPage inherits Rectangle {
                 alarm-top: Theme.np-alarm-top;
                 large-lines: root.wide;
                 battery-shown: false;
+                previewed: true;
                 snoozed: false;
             }
             Tap {
@@ -386,7 +452,7 @@ export component NightPreviewPage inherits Rectangle {
             }
             Text {
                 x: (parent.width - self.width) / 2;
-                y: Theme.np-name-y;
+                y: Theme.strip ? Theme.theme-strip-title-y : Theme.np-name-y;
                 width: Theme.np-name-w;
                 height: Theme.np-name-h;
                 text: root.data.name;
@@ -397,6 +463,9 @@ export component NightPreviewPage inherits Rectangle {
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 states [
+                    strip when Theme.strip: {
+                        font-weight: 600;
+                    }
                     wide when root.wide: {
                         font-size: Theme.fs-state-title;
                         font-weight: 600;
@@ -405,7 +474,7 @@ export component NightPreviewPage inherits Rectangle {
             }
             HorizontalLayout {
                 x: (parent.width - self.width) / 2;
-                y: Theme.np-dots-y;
+                y: Theme.strip ? Theme.theme-strip-dots-y : Theme.np-dots-y;
                 width: 3 * Theme.np-dot + 2 * Theme.np-dot-gap;
                 height: Theme.np-dot;
                 spacing: Theme.np-dot-gap;
@@ -416,10 +485,11 @@ export component NightPreviewPage inherits Rectangle {
             }
             Tap {
                 x: (parent.width - self.width) / 2;
-                y: Theme.np-key-y;
+                y: Theme.strip ? Theme.theme-strip-key-y : Theme.np-key-y;
                 width: Theme.np-key-w;
                 height: Theme.touch;
-                border-radius: root.wide ? Theme.np-wide-radius : Theme.radius;
+                border-radius: Theme.strip ? Theme.mn-strip-radius
+                    : root.wide ? Theme.np-wide-radius : Theme.radius;
                 border-width: Theme.np-ring;
                 border-color: root.tint;
                 press-fill: root.tint.with-alpha(Theme.press-tint);

@@ -13,6 +13,7 @@ use melosik_core::{DateFormat, ServerCommand};
 mod editor;
 mod keyboard;
 mod lists;
+mod night_volume;
 mod playing;
 mod ringing;
 mod sheet;

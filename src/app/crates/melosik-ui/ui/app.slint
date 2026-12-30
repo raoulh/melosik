@@ -780,7 +780,8 @@ export component AppWindow inherits Window {
     // 720 units and a strip has 594.
     public pure function has-strip(page: Page) -> bool {
         page == Page.clock || page == Page.now-playing || page == Page.browse || page == Page.queue
-            || page == Page.alarms
+            || page == Page.alarm-volume || page == Page.night-theme
+            || page == Page.night-preview || page == Page.alarms
     }
     // How many bars of the waveform would start in its width.
     out property <float> wave-pitches: playing-page.bar-w / Theme.pl-wave-pitch;
@@ -1321,6 +1322,7 @@ export component AppWindow inherits Window {
                 data: root.alarm-volume;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
+                low: root.battery-low;
                 back => { root.back(); }
                 press(delta) => { root.volume-press(delta); }
                 release => { root.editor-release(); }
@@ -1430,6 +1432,7 @@ export component AppWindow inherits Window {
                 data: root.alarm-volume;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
+                low: root.battery-banner.open;
                 back => { root.volume-back(); }
                 press(delta) => { root.volume-press(delta); }
                 release => { root.editor-release(); }

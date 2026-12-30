@@ -2750,14 +2750,17 @@ Release builds measured in a container of 4 processors and 14 GB without swap, o
 |---|---|---|
 | `app.rs` | 522 MB | 25 MB |
 | Three targets, empty target folder | killed after about 7 min 30 s | 12 min 53 s |
-| Three targets at 10 GB, dependencies built | not run | passes, 6 min 02 s |
+| Three targets at 11 GB, dependencies built | not run | passes, 5 min 30 s |
 | Memory for one target: x86_64, aarch64, armv7 | 8.6, 8.3, 8.0 GB | 4.5, 4.9, 5.7 GB |
 | Stripped binary: x86_64 | 237,291,656 bytes | 237,348,104 bytes |
 | Stripped binary: aarch64 | 233,358,696 bytes | 233,358,696 bytes |
 | Stripped binary: armv7 | 228,763,100 bytes | 228,795,868 bytes |
 | armv7 binary of the board image | 223,815,108 bytes | 224,298,436 bytes |
 
-The memory is the highest of the container, file cache included. The board image (`image` profile) links
+The memory is the highest of the container, file cache included. For three targets it depends on how the
+compilers of this crate overlap. When all three start together, the worst case, the programs hold
+10.9 GB and the file cache brings the container to 12.2 GB; at 11 GB the build gives the cache back and
+passes, at 10 GB it is killed. The board image (`image` profile) links
 the app and the tools side by side with LTO: with four jobs it does not fit in 14 GB, in either form;
 with one job it does.
 

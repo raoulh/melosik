@@ -324,6 +324,9 @@ State as of 2026-12-29.
   The percentage of the battery follows a measured discharge curve (SQ-164).
   The volume comes back right after the bridge is plugged in again, and an alarm just after a notch
   for the music rings at its own level (SQ-213): [software/audio.md](software/audio.md).
+  Six pages have their 1280×400 strip form, in one PR: Now playing with its queue (SQ-202), alarm
+  ringing and snooze (SQ-203), lists (SQ-204), item menu and dialogs (SQ-205), keyboard (SQ-206),
+  alarm editor (SQ-207). The form stays off in the app until the four last pages have it.
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -719,9 +722,9 @@ State as of 2026-12-29.
   in a slide.
 - Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, most of them in two
   PRs, as the human chose, to spend one verification on several pages. The Clock (SQ-151) was
-  validated by the human on the PC on 2026-12-28, the others are to be seen there. Left: the
-  1280×400 strip, in the order of [SPEC-strip.md](design/ui/SPEC-strip.md): its base is done
-  (SQ-197).
+  validated by the human on the PC on 2026-12-28, the others are to be seen there. Left, for
+  the 1280×400 strip of [SPEC-strip.md](design/ui/SPEC-strip.md): albums, settings, night theme
+  and alarm volume, battery; then the app shows it.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

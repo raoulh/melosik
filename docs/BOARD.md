@@ -107,12 +107,6 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-202](tasks/SQ-202.md) | Strip 1280×400: Now playing beside the queue | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
-| [SQ-203](tasks/SQ-203.md) | Strip 1280×400: ringing, snooze and screen off | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
-| [SQ-204](tasks/SQ-204.md) | Strip 1280×400: the lists in two columns | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
-| [SQ-205](tasks/SQ-205.md) | Strip 1280×400: sheets and questions | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
-| [SQ-206](tasks/SQ-206.md) | Strip 1280×400: the keyboard | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
-| [SQ-207](tasks/SQ-207.md) | Strip 1280×400: the alarm editor | in progress | — | implementer | reviewer, ui-reviewer | 🔨 | gathered with SQ-202 to SQ-207 in one PR; not shown to users before every page has it |
 | [SQ-213](tasks/SQ-213.md) | Right volume after a replugged card and in a ring that follows a notch | merged (PR #167) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the bridge unplugged then plugged back, `scratch/SQ-213/notes.md` |
 | [SQ-164](tasks/SQ-164.md) | The percentage of the battery follows a discharge curve | merged (PR #166) | SQ-137, SQ-148 | implementer | reviewer, embedded-reviewer | ⏸ | human: loud music on battery and starts on mains, `scratch/SQ-164/notes.md` |
 | [SQ-198](tasks/SQ-198.md) | The volume of the knob is heard at once | merged (PR #163) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the volume at once, with and without Wi-Fi, `scratch/SQ-198/notes.md` |
@@ -1280,6 +1274,26 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (`melosik-player/src/engine.rs:1682`).
 - Two failures of a volume control then a return to 0 dB that succeeds on a card still there would
   give a burst of a few tens of milliseconds (`melosik-linux/src/alsa.rs:479`): unlikely.
+- Strip, queue beside the track: a flick under a tenth of a second does not scroll it, as for
+  every list of a page that slides; rows stay empty until the end of a slide that leaves a Queue
+  scrolled far; at 1120×400 a notice may cover the last 66 units of a long artist or album line.
+  On a desktop, a mouse may leave the list "held" after a wheel turn, until the pointer leaves it.
+- Guards whose text is no longer in `app.slint`, so they prove nothing: one in the `mut.json` of
+  SQ-132, SQ-150 and SQ-152, two in the one of SQ-151. To write again on the code of today.
+- Slint draws a path twice where two repainted areas overlap: the captures of the strip's ringing
+  screen allow for it (`tests/strip/ringing.rs`).
+- Strip, keys of the header on the top edge of the glass: the enclosure of such a device must let
+  a finger reach them.
+- Lists in columns: on a change of shape Browse returns to its first line when no row is remembered
+  (less than a line lost). Each row of Queue and Alarms carries one more clip in the square: compare
+  a scroll of the Queue page on the board with the image before.
+- Two tolerances for the same rounding of a scroll place, 0.01 and 0.002 of a row
+  (`ui/columns.slint`, `ui/browse.slint`): one is enough.
+- Keyboard: no way to type an accent, at any size. To be asked to the human.
+- Strip keyboard: 13 units across and 10 down between two keys answer to nothing, as the validated
+  drawing has it. To judge with a finger; the touch areas could meet in the middle of the gap.
+- Alarm editor: "Once" and "Delete alarm" are on the strip only; the square and the wide forms do
+  not have them.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

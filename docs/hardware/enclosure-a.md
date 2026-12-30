@@ -406,19 +406,21 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 The slicer gives 145 g and 3 h 26 min for the drawer, 0.6 g and 7 min for the key of its jack, 120 g and 3 h 52 min for the rear cap
 (Bambu Studio, H2D, 2026-12-29). **A printed part does not change any more**: one that does not fit is corrected by
 hand, or by one of the small loose parts. **The drawer, the rear cap and the speaker ring are the exceptions**,
-redrawn and to be printed again. The drawer of 2026-12-27 holds neither the cells nor the jack: its cells had nothing
-over them, and the jack came out of its clamp when the charger was unplugged. The key of the jack is new; the spacer of
-the amp is kept. The [ring](#choices-of-the-print) tore in front of the screw heads. For the cap, no position of the
-bed gave a good one with its former edge, a full 14 mm rounding; it also takes a notch now, at the foot of the left wall
-of its niche, 1.50 mm around the rear edge of the plate of the cells. Its opening for the plug of the charger does not
-change.
+redrawn. As of 2026-12-30:
+
+- **Drawer**: being printed again. The one of 2026-12-27 holds neither the cells nor the jack: its cells had nothing
+  over them, and the jack came out of its clamp when the charger was unplugged. The key of the jack is new, and the one
+  of its [test piece](#test-pieces) is the final part; the spacer of the amp is kept.
+- **Rear cap**: printed again with its [new edge](#choices-of-the-print), and kept. No position of the bed gave a good
+  one with the former edge, a full 14 mm rounding. This print has no notch for the rear edge of the plate of the
+  cells: it is [cut by hand](#notch-of-the-printed-rear-cap).
+- **Speaker ring**: [redrawn](#choices-of-the-print), to be printed again. The first one tore in front of the screw
+  heads.
 
 | Former rear cap, printed | Edge | Joint with the body (seen on the parts, 2026-12-27) |
 |---|---|---|
 | outer face down | ruined, the filament does not hold on the first layers of the rounding | closed |
 | standing, with supports | clean | bent: its top edge stands 0.5 to 1.1 mm off the body, measured without the drawer |
-
-The new edge of the cap is described [below](#choices-of-the-print).
 
 About 1.47 kg in all, solid. The plinth is 4 mm under the lowest point of the body, up to 5 mm
 because its top follows the rounded underside.
@@ -440,6 +442,24 @@ The body touches the bed by its rim only, about 12 cm².
 Weak points to look at on the first prints: 1.4 mm of wall, three lines, between the opening of the
 speaker ring and the pockets of the screw heads; the screen clamp held by 2 mm of thread in the face; the glass kept on its
 ledge by its own tape only; the leaves of the snooze pad, preloaded by 0.3 mm, which may creep.
+
+### Notch of the printed rear cap
+
+The rear edge of the plate of the cells stands out of the drawer by 1.7 mm, in front of the free edge of the left wall
+of the niche, the one on the side of the grille. The cap does not close without a notch there. The model draws it; the
+cap printed on 2026-12-30 was exported before and takes it by hand:
+
+| Notch | Value, from the model |
+|---|---|
+| Start | 13.1 mm above the inside bottom of the niche |
+| Height | 5.2 mm: the plate and 1.5 mm on each side |
+| Depth | 2.2 mm from the free edge of the wall |
+| Through | the whole wall, 1.5 mm thick |
+
+**Cut it last, with the drawer and the plate of the cells mounted**: bring the cap to its place, mark the real height of
+the plate on the wall, and use the 13.1 mm as a check only. The outline of the plate was read on a photo and its height
+follows the assumed thickness of the board of the module. Take the cap away from the radio to cut it: no chips over the
+boards.
 
 ## Screws and inserts
 
@@ -528,7 +548,8 @@ They are held by **the acrylic plate supplied with the module**, which bears on 
 
 **In the drawer**, the two front standoffs only. The two rear ones would stand inside the rear plate of the drawer,
 which starts at 122 mm: they are taken off. The rear edge of the plate goes into a slit of the rear plate, above that of the
-board, and stands out of it by 1.7 mm like the board; the rear cap has a notch there.
+board, and stands out of it by 1.7 mm like the board; the rear cap has a
+[notch](#notch-of-the-printed-rear-cap) there.
 
 | Height above the floor of the drawer block (mm) | Holder of the cells at 20.0, as the standoffs | Holder at 20.4, as measured on 2026-12-27 |
 |---|---|---|
@@ -718,7 +739,8 @@ clamp.
       Only then unscrew the speaker wires, unplug the ribbon, the light sensor and the rest, and pull it
       out **gently**: the buttons and the encoder are still plugged. Unplug them with the drawer out, a
       finger under the board.
-11. Plinth from below, 4 screws, then the feet. Rear cap last.
+11. Plinth from below, 4 screws, then the feet. Rear cap last: mark and cut its
+    [notch](#notch-of-the-printed-rear-cap) first.
 
 The screen and the face come out only once the top controls are out. The tool room was checked with an
 **assumed** 80 mm driver; the compartment leaves about 115 mm.
@@ -741,7 +763,7 @@ Parameters are in `hw/cad/params.py`.
 | Pads of the clamp | `a-screen-clamp`, whole | they press the foam only, on the free strips of the module | `PAD_H`, `CLAMP` |
 | Peg and magnet | `a-rear-cap`, one peg, and `a-drawer`, one of its sockets | goes in without forcing, magnet flush, the pull is enough | `CAP_PEG`, `MAGNET_SEAT` |
 | Luckfox standoff Ø5.2 | `a-drawer`, one standoff with its tray and its piece of plate | wall complete, the M2.5 screw passes, no break when tightened | `LF_STANDOFF`, `M25` |
-| **Slide of the jack, before the whole drawer** | `a-drawer`, a block 30 × 27 mm around the jack, rear face on the bed, 11 mm high, with a whole `a-jack-key`: 16 min and 5 g in all | the flange goes to the bottom of its pocket, its metal ring through the lip; the key slides in by hand and goes to its end, held there with a finger: in the drawer the UPS module does it; the jack does not turn; the plug of the charger goes home; **a pull of 4 kg on the plug, then twenty plugs and unplugs**: nothing moves, no white line, no crack | `JACK_SEAT`, `JACK_KEY` |
+| **Slide of the jack, before the whole drawer**: validated by the human on 2026-12-30, no figure noted | `a-drawer`, a block 30 × 27 mm around the jack, rear face on the bed, 11 mm high, with a whole `a-jack-key`: 16 min and 5 g in all | the flange goes to the bottom of its pocket, its metal ring through the lip; the key slides in by hand and goes to its end, held there with a finger: in the drawer the UPS module does it; the jack does not turn; the plug of the charger goes home; **a pull of 4 kg on the plug, then twenty plugs and unplugs**: nothing moves, no white line, no crack | `JACK_SEAT`, `JACK_KEY` |
 | UPS rails and both slits | `a-drawer`, the slits with 20 mm of rear plate and of rails | the rear edge of the board enters its slit and lies flat, that of the plate of the cells enters the one above | `UPS_RAILS`, `UPS_SLOT`, `CELL_PLATE` |
 | Wall of 1.4 mm at the screw heads of the ring, front over the magnets | `a-speaker-ring`, one pocket of a screw head with 15 mm of ring on each side, printed solid | the wall is closed, no notch on the inner edge; the head goes in without pushing on it; with the magnet in place on its white dot, nothing shows on the front | `RING`, `RING_HEAD`; a grey mark: another coat of white, or the paper instead of the paint |
 | Standby cap | `a-standby-cap`, whole, and `a-body`, 30 × 30 mm of the top around its hole | it slides without rubbing and comes back by itself; it is flush; the finger makes the switch click | `STANDBY_CAP` |
@@ -806,7 +828,7 @@ Parameters are in `hw/cad/params.py`.
 | UPS module, pushed into the slit of the plate | lies flat on its rails, its two front holes over those of the floor; 3.9 mm between its rear edge and the cap |
 | Plate of the cells, module screwed, its cells in, nothing plugged on it | its rear edge enters its slit by hand; it bears on the three cells; the drawer turned over above a cushion, no cell moves |
 | Plate of the cells, amp in place | seen from the front with a lamp, 3.5 mm at least between the heads of its screws and the tray of the amp |
-| Rear cap on the drawer | its notch stays clear of the rear edge of the plate of the cells: 1.50 mm |
+| Rear cap on the drawer | its notch, cut by hand on the cap of 2026-12-30, stays clear of the rear edge of the plate of the cells: 1.5 mm aimed at, 1 mm at least; the cap closes without standing off the body |
 | Wires on the 2×4 connector of the UPS module | they leave to the front, under the plate of the cells |
 | Switch, rear cap off | a finger reaches it, 10 mm between its axis and the wall of the body |
 | Drawer stopped 56 mm before the end | the ribbon reaches its connector without pulling, fingers close the latch |
@@ -930,22 +952,22 @@ Plug of the charger, same day: grip Ø9.18; metal barrel 10.25 mm long; length o
   a groove across the back of the flange, takes the push. It is a fork: a prong lies along each flat of the thread, with 0.15 mm of play, and the jack cannot
   turn by more than 4° for the 6.6 mm measured. Both ways up are the same. Nothing grips the thread and nothing is tightened.
 - **The flats must reach the flange**, within the 0.2 mm of play: the slot of the key, 6.9 mm, is narrower than the round
-  thread. A photo shows one of them, whole up to the flange; the other is **to be checked**. If it stopped before,
-  the key would not go in, and its prong on that side would have to be cut back by 0.7 mm.
+  thread. A photo shows one of them, whole up to the flange. If the other stopped before, the key would not go in;
+  the test piece was validated with this key.
 - **The key cannot leave**: the UPS module and the plate of its cells stand 1 mm from its end. To change the jack, take the
   module out, then push the key out with a small screwdriver in its nick.
 - **The plug loses 0.3 mm at most of its 10.25.** At rest the metal ring stands 0.11 mm out of the lip. A push takes
   the 0.2 mm of play of the jack and the 0.2 of its key: the ring then ends 0.09 to 0.29 mm below the rear face, and
-  the grip of the plug bears on the plastic. The [test piece](#test-pieces) shows whether the contact stays good.
+  the grip of the plug bears on the plastic. The human validated the [test piece](#test-pieces) on 2026-12-30.
 - **Strength**, for a pull of 40 N (assumed, about 4 kg): 8.6 MPa of bending in the lip, whose layers are parallel to the rear
   face, 2.7 MPa of pressure under the flange. Matt PLA breaks at 53 MPa in bending along its layers, 32 across them (its
   [data sheet](https://www.additive-x.com/shop/mpattachments/file/viewonline/id/513/product_id/2261), read
   2026-12-29). For a push of the same 40 N, half on each lip of the groove of the key: about 10 MPa **across the
   layers** at the foot of its lower wall, 2.4 mm thick over 14 mm, the outward thrust of the 45° slopes counted
   without friction; 2 MPa in the lips, along the layers. The flange bears on 8.8 mm² of each prong, 17.6 in all:
-  2.3 MPa, and about 4 MPa of bending in the prongs, along their layers. Computed by hand; the [test piece](#test-pieces) proves it,
-  the charger plugged and unplugged on it. It does not prove the stop of the key by the UPS module: the key is held
-  with a finger there, and the stop is **to be checked on the drawer**.
+  2.3 MPa, and about 4 MPa of bending in the prongs, along their layers. **Computed by hand, not measured**:
+  the human validated the [test piece](#test-pieces) on 2026-12-30, without a force noted. Nor does it prove the stop of
+  the key by the UPS module, where a finger held the key: **to be checked on the drawer**.
 - **Not kept**: `a-jack-clamp`, the split clamp of 2026-12-27, which gripped the ribs and let go when the plug was pulled; a nut on the
   thread, whose pitch is not known.
 - The cables end in a connector taken as an XH housing, 5.75 × 7.4 mm (JST XH datasheet, **to be checked on the

@@ -2787,7 +2787,7 @@ size means adding a `Subset` and its strings, and using the family in the `.slin
 
 The Slint compiler writes the pre-rendered glyphs in the Rust source, as expressions and byte
 strings: 68,040 of them, 522 MB of source with the 1280×400 strip. The Rust compiler kept all of it
-in memory, and a three-target release build no longer fitted in the 16 GB of a CI machine.
+in memory, and a three-target release build no longer fitted in the 16 GiB of a CI machine.
 `build.rs` therefore takes the glyphs out after the Slint compiler has run:
 
 1. `build/pixels.rs` copies `app.rs` line by line. It writes the numbers of each glyph (place, size,
@@ -2801,17 +2801,17 @@ in memory, and a three-target release build no longer fitted in the 16 GB of a C
    print of the pixels: an incremental build takes the new block when they change.
 
 `include_bytes!` was measured and left out for the pixels: on a crate holding only them and their
-glyphs, the compiler takes 3.1 GB and 28 s with it, 0.8 GB and 3.4 s with `.incbin`, because it
+glyphs, the compiler takes 3.0 GiB and 28 s with it, 0.8 GiB and 3.4 s with `.incbin`, because it
 copies the block into the crate metadata. The price is a few lines of `unsafe` in `src/pixels.rs`.
 
-Release builds measured in a container of 4 processors and 14 GB without swap, on 2026-12-30:
+Release builds measured in a container of 4 processors and 14 GiB without swap, on 2026-12-30:
 
 | | Glyphs in the source | Glyphs in two files |
 |---|---|---|
 | `app.rs` | 522 MB | 25 MB |
 | Three targets, empty target folder | killed after about 7 min 30 s | 12 min 53 s |
-| Three targets at 11 GB, dependencies built | not run | passes, 5 min 30 s |
-| Memory for one target: x86_64, aarch64, armv7 | 8.6, 8.3, 8.0 GB | 4.5, 4.9, 5.7 GB |
+| Three targets at 11 GiB, dependencies built | not run | passes, 5 min 30 s |
+| Memory for one target: x86_64, aarch64, armv7 | 8.6, 8.3, 8.0 GiB | 4.5, 4.9, 5.7 GiB |
 | Stripped binary: x86_64 | 237,291,656 bytes | 237,348,104 bytes |
 | Stripped binary: aarch64 | 233,358,696 bytes | 233,358,696 bytes |
 | Stripped binary: armv7 | 228,763,100 bytes | 228,795,868 bytes |
@@ -2819,10 +2819,10 @@ Release builds measured in a container of 4 processors and 14 GB without swap, o
 
 The memory is the highest of the container, file cache included. For three targets it depends on how the
 compilers of this crate overlap. When all three start together, the worst case, the programs hold
-10.9 GB and the file cache brings the container to 12.2 GB; at 11 GB the build gives the cache back and
-passes, at 10 GB it is killed. The board image (`image` profile) links
-the app and the tools side by side with LTO: with four jobs it does not fit in 14 GB, in either form;
-with one job it does.
+10.1 GiB and the file cache brings the container to 11.4 GiB; at 11 GiB the build gives the cache
+back and passes, at 10 GiB it is killed. The board image (`image` profile) links the app and the
+tools side by side with LTO: with four jobs it does not fit in 14 GiB, in either form; with one job
+it does.
 
 What is left in the source is the code of the screens. A lower optimization level for this crate
 was measured too: 200 MB less out of 3.9 GB, at the risk of a slower drawing. It stays at 3. These

@@ -4,6 +4,7 @@
 //! Rust compiler needs several gigabytes for them. Shared by the build script and the tests of
 //! the crate.
 
+use std::hash::{DefaultHasher, Hasher};
 use std::io::{self, BufRead, Write};
 
 /// The start of the glyphs of one size.
@@ -11,7 +12,6 @@ const TABLE: &[u8] = b"static GDATA";
 /// The start of a glyph; none may stay in the code.
 const GLYPH: &[u8] = b"BitmapGlyph {";
 
-#[derive(Debug)]
 pub enum Error {
     Io(io::Error),
     /// The generated code is not written the way this module reads it.
@@ -38,6 +38,13 @@ impl std::fmt::Display for Error {
     }
 }
 
+// A build script that fails prints its error with Debug: the advice must be there too.
+impl std::fmt::Debug for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+
 impl std::error::Error for Error {}
 
 fn unknown<T>(what: impl Into<String>) -> Result<T, Error> {
@@ -61,6 +68,7 @@ pub struct Glyphs<W> {
     pixels: W,
     count: usize,
     len: usize,
+    print: DefaultHasher,
 }
 
 impl<W: Write> Glyphs<W> {
@@ -70,6 +78,7 @@ impl<W: Write> Glyphs<W> {
             pixels,
             count: 0,
             len: 0,
+            print: DefaultHasher::new(),
         }
     }
 
@@ -100,16 +109,17 @@ impl<W: Write> Glyphs<W> {
             self.shapes.write_all(&field.to_le_bytes())?;
         }
         self.pixels.write_all(pixels)?;
+        self.print.write(pixels);
         self.count += 1;
         self.len += pixels.len();
         Ok(())
     }
 
-    /// Returns the number of pixels written.
-    pub fn finish(mut self) -> io::Result<usize> {
+    /// Returns the number of pixels written, and a print of their values.
+    pub fn finish(mut self) -> io::Result<(usize, u64)> {
         self.shapes.flush()?;
         self.pixels.flush()?;
-        Ok(self.len)
+        Ok((self.len, self.print.finish()))
     }
 }
 

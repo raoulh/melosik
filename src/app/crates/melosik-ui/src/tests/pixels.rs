@@ -32,7 +32,7 @@ fn moved(source: &str) -> Result<(String, Vec<i16>, Vec<u8>), Error> {
     let (mut code, mut shapes, mut bytes) = (Vec::new(), Vec::new(), Vec::new());
     let mut glyphs = Glyphs::new(&mut shapes, &mut bytes);
     extract(source.as_bytes(), &mut code, &mut glyphs)?;
-    assert_eq!(glyphs.finish()?, bytes.len());
+    assert_eq!(glyphs.finish()?.0, bytes.len());
     let shapes = shapes.chunks(2).map(|n| i16::from_le_bytes([n[0], n[1]]));
     Ok((String::from_utf8(code).unwrap(), shapes.collect(), bytes))
 }
@@ -44,7 +44,10 @@ fn pixels_of(width: usize, literal: &str) -> Vec<u8> {
 }
 
 fn refused(source: &str) -> String {
-    let message = moved(source).unwrap_err().to_string();
+    let error = moved(source).unwrap_err();
+    let message = error.to_string();
+    // The form a build script prints.
+    assert_eq!(format!("{error:?}"), message);
     assert!(message.contains("build/pixels.rs"), "{message}");
     assert!(message.contains("docs/software/ui.md"), "{message}");
     message
@@ -94,6 +97,19 @@ fn every_byte_comes_back_from_its_escape() {
     assert_eq!(pixels_of(256, &hexadecimal), all);
     // The compiler shortens the zeros, and a digit may follow.
     assert_eq!(pixels_of(8, r#"\0\t\n\r\"\\\'7"#), b"\0\t\n\r\"\\'7");
+}
+
+#[test]
+fn the_print_follows_the_values_of_the_pixels() {
+    let print = |literal| {
+        let mut glyphs = Glyphs::new(io::sink(), io::sink());
+        let table = slint_table(&[slint_glyph(2, 1, literal)]);
+        extract(table.as_bytes(), io::sink(), &mut glyphs).unwrap();
+        glyphs.finish().unwrap()
+    };
+    assert_eq!(print("ab"), print("\\x61b"));
+    assert_eq!(print("ab").0, print("ba").0);
+    assert_ne!(print("ab").1, print("ba").1);
 }
 
 #[test]

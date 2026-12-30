@@ -246,7 +246,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     move_glyphs(&out.join("app.rs"), &mut glyphs)?;
     let font = std::fs::read(manifest.join(FONT))?;
     write_subsets(&font, &out.join("glyph_subsets.rs"), &mut glyphs)?;
-    println!("cargo:rustc-env=GLYPH_PIXELS_LEN={}", glyphs.finish()?);
+    let (len, print) = glyphs.finish()?;
+    println!("cargo:rustc-env=GLYPH_PIXELS_LEN={len}");
+    println!("cargo:rustc-env=GLYPH_PIXELS_PRINT={print:016x}");
     Ok(())
 }
 

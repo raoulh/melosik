@@ -2737,6 +2737,9 @@ in memory, and a three-target release build no longer fitted in the 16 GB of a C
 2. `src/pixels.rs` puts the pixels in `.rodata` with `.incbin`, under one symbol, and `table`
    builds the array of glyphs at compile time. Nothing is copied at the start of the app: the
    pixels are paged in from the file on demand, as before. A glyph out of the block stops the build.
+   The compiler does not follow the file read by `.incbin`, so the assembler text also carries a
+   print of the pixels: an incremental build takes the new block when they change. The assembler
+   checks the size of the block.
 
 `include_bytes!` was measured and left out for the pixels: on a crate holding only them and their
 glyphs, the compiler takes 3.1 GB and 28 s with it, 0.8 GB and 3.4 s with `.incbin`, because it
@@ -2760,7 +2763,9 @@ the app and the tools side by side with LTO: with four jobs it does not fit in 1
 with one job it does.
 
 What is left in the source is the code of the screens. A lower optimization level for this crate
-was measured too: 200 MB less out of 3.9 GB, at the risk of a slower drawing. It stays at 3.
+was measured too: 200 MB less out of 3.9 GB, at the risk of a slower drawing. It stays at 3. These
+3.9 GB are what the compiler alone holds for this crate, without the file cache nor the link that
+the table counts.
 
 When the build stops on "glyph pixels: …", or `the_generated_code_carries_no_glyph` fails, a new
 version of Slint writes its glyphs in another way. Compare `generate_resources` in

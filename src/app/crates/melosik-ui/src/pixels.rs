@@ -15,15 +15,22 @@ const LEN: usize = match usize::from_str_radix(env!("GLYPH_PIXELS_LEN"), 10) {
 
 // The assembler puts the pixels in the object without the compiler ever reading them: with
 // include_bytes!, each target costs 2 GB more, spent on copies of the block in the crate metadata.
+// The compiler does not follow the file: without the print of its content in this text, an
+// incremental build would keep the old pixels under the new tables, and draw wrong letters.
 // "a" alone is allocated and read-only; %progbits because @ starts a comment on ARM.
 std::arch::global_asm!(
     ".pushsection .rodata.melosik_glyph_pixels, \"a\", %progbits",
     ".globl melosik_glyph_pixels",
     ".type melosik_glyph_pixels, %object",
     "melosik_glyph_pixels:",
+    concat!(".Lmelosik_glyph_pixels_", env!("GLYPH_PIXELS_PRINT"), ":"),
     concat!(".incbin \"", env!("OUT_DIR"), "/pixels.bin\""),
     ".size melosik_glyph_pixels, . - melosik_glyph_pixels",
+    ".if . - melosik_glyph_pixels - {len}",
+    ".error \"pixels.bin does not hold GLYPH_PIXELS_LEN bytes\"",
+    ".endif",
     ".popsection",
+    len = const LEN,
 );
 
 unsafe extern "C" {
@@ -69,7 +76,7 @@ const fn field(i: usize) -> i16 {
 
 const fn pixels(start: usize, len: usize) -> &'static [u8] {
     assert!(start <= LEN && len <= LEN - start);
-    // SAFETY: the block holds LEN bytes, written by the same run of the build script, never
-    // modified, and the glyph is inside.
+    // SAFETY: the block holds LEN bytes, as the assembler checks, is never modified, and the
+    // glyph is inside.
     unsafe { std::slice::from_raw_parts((&raw const PIXELS).cast::<u8>().add(start), len) }
 }

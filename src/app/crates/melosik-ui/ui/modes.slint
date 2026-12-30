@@ -156,7 +156,7 @@ component ModeKey inherits Tap {
     }
 }
 
-component Segment inherits ModeKey {
+export component Segment inherits ModeKey {
     in property <bool> chosen;
     in property <bool> dim;
     width: Theme.mo-seg-w;
@@ -171,7 +171,7 @@ component Segment inherits ModeKey {
     ink: root.chosen ? Theme.base : Theme.base.mix(Theme.fg, root.glow);
 }
 
-component RowLabel inherits Text {
+export component RowLabel inherits Text {
     x: Theme.gap;
     height: Theme.mo-label-h;
     color: Theme.fg;

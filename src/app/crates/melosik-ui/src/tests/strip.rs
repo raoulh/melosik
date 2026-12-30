@@ -12,6 +12,7 @@ use melosik_core::{DateFormat, ServerCommand};
 
 mod playing;
 mod ringing;
+mod sheet;
 
 const MENU: (f32, f32) = (60.0, 44.0);
 /// The smallest side of a touch key.

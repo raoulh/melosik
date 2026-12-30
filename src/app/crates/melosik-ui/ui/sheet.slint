@@ -65,14 +65,15 @@ component Glyph inherits Rectangle {
     if root.icon == SheetIcon.move: GripIcon { fill: root.tint; }
 }
 
-component ActionKey inherits Tap {
+export component ActionKey inherits Tap {
     in property <SheetChoice> choice;
+    in property <length> gap: Theme.sh-key-gap;
     property <color> ink: Theme.base.mix(Theme.fg, root.glow);
     border-radius: Theme.radius;
     background: Theme.disc;
     press-fill: Theme.fg;
     inert: root.choice.dim;
-    property <length> block: Theme.ic + Theme.sh-key-gap + label.height;
+    property <length> block: Theme.ic + root.gap + label.height;
     Glyph {
         y: (root.height - root.block) / 2;
         width: Theme.ic;
@@ -82,7 +83,7 @@ component ActionKey inherits Tap {
         opacity: root.choice.dim ? Theme.al-off : 1;
     }
     label := Lines {
-        y: (root.height - root.block) / 2 + Theme.ic + Theme.sh-key-gap;
+        y: (root.height - root.block) / 2 + Theme.ic + root.gap;
         width: root.width;
         height: min(self.preferred-height, 2 * Theme.lh-body);
         text: root.choice.text;
@@ -95,9 +96,15 @@ component EntryRow inherits Tap {
     in property <SheetChoice> choice;
     in property <length> side: Theme.ic-s;
     in property <bool> wide;
+    property <length> icon-x: Theme.strip ? Theme.row-strip-ic-x
+        : root.wide ? Theme.sh-wide-row-ic-x : Theme.sh-row-ic-x;
+    property <length> label-x: Theme.strip ? Theme.row-strip-lbl-x
+        : root.wide ? Theme.sh-wide-row-lbl-x : Theme.sh-row-lbl-x;
+    property <length> label-w: Theme.strip ? root.width - root.label-x - Theme.row-lbl-r
+        : root.wide ? root.width - root.label-x - Theme.sh-wide-row-lbl-r : Theme.sh-row-lbl-w;
     inert: root.choice.dim;
     Glyph {
-        x: root.wide ? Theme.sh-wide-row-ic-x : Theme.sh-row-ic-x;
+        x: root.icon-x;
         y: (root.height - self.height) / 2;
         width: root.side;
         height: root.side;
@@ -105,8 +112,8 @@ component EntryRow inherits Tap {
         opacity: root.choice.dim ? Theme.al-off : 1;
     }
     Lines {
-        x: root.wide ? Theme.sh-wide-row-lbl-x : Theme.sh-row-lbl-x;
-        width: root.wide ? root.width - self.x - Theme.sh-wide-row-lbl-r : Theme.sh-row-lbl-w;
+        x: root.label-x;
+        width: root.label-w;
         height: root.height;
         text: root.choice.text;
         font-size: Theme.fs-artist;
@@ -136,8 +143,15 @@ component MoreRow inherits Tap {
     in property <bool> still;
     in property <bool> dim;
     in property <bool> wide;
-    property <length> icon-x: root.wide ? Theme.sh-wide-row-ic-x : Theme.sh-row-ic-x;
-    property <length> icon-side: root.wide ? Theme.sh-wide-row-ic : Theme.ic-s;
+    property <length> icon-x: Theme.strip ? Theme.row-strip-ic-x
+        : root.wide ? Theme.sh-wide-row-ic-x : Theme.sh-row-ic-x;
+    property <length> icon-side: Theme.strip ? Theme.row-strip-ic
+        : root.wide ? Theme.sh-wide-row-ic : Theme.ic-s;
+    property <length> label-x: Theme.strip ? Theme.row-strip-lbl-x
+        : root.wide ? Theme.sh-wide-row-lbl-x : Theme.sh-row-lbl-x;
+    property <length> label-w: Theme.strip ? root.width - root.label-x - Theme.row-lbl-r
+        : root.wide ? max(root.width - root.label-x - Theme.sh-wide-row-lbl-r, Theme.sh-wide-more-lbl-w)
+        : Theme.sh-row-lbl-w;
     inert: root.dim || root.more == SheetMore.waiting;
     if root.more != SheetMore.waiting: DotsIcon {
         x: root.icon-x;
@@ -154,10 +168,8 @@ component MoreRow inherits Tap {
         line: Theme.sh-more-line;
     }
     Lines {
-        x: root.wide ? Theme.sh-wide-row-lbl-x : Theme.sh-row-lbl-x;
-        width: root.wide
-            ? max(root.width - self.x - Theme.sh-wide-row-lbl-r, Theme.sh-wide-more-lbl-w)
-            : Theme.sh-row-lbl-w;
+        x: root.label-x;
+        width: root.label-w;
         height: root.height;
         text: root.text;
         font-size: Theme.fs-artist;
@@ -172,6 +184,98 @@ component MoreRow inherits Tap {
         ]
     }
     Rule { }
+}
+
+// The rows of a sheet and "More...", which scroll past its bottom edge.
+export component SheetList inherits Flickable {
+    in property <SheetData> data;
+    in property <[SheetChoice]> rows;
+    in property <length> pitch;
+    in property <bool> still;
+    in property <bool> wide;
+    callback row-tapped(int);
+    callback more-tapped;
+    property <bool> has-more: root.data.more != SheetMore.none;
+    viewport-height: (root.rows.length + (root.has-more ? 1 : 0)) * root.pitch + Theme.sh-foot;
+    // LMS sets no bound on the entries: only those in view and one more are made.
+    property <int> made: min(root.rows.length, ceil(self.height / root.pitch) + 1);
+    property <int> top: clamp(floor(-self.viewport-y / root.pitch), 0,
+        root.rows.length - self.made);
+    // Set, not bound: a press touches `viewport-y` without moving it, and rows bound to it
+    // would all be drawn again.
+    property <int> first;
+    changed top => { self.first = self.top; }
+    for n in root.made: EntryRow {
+        // Going around, so that a row keeps its entry, and its mark, while it scrolls.
+        property <int> index:
+            root.first + Math.mod(n + root.first * (root.made - 1), root.made);
+        y: self.index * root.pitch;
+        height: root.pitch;
+        choice: root.rows[self.index];
+        side: Theme.strip ? Theme.row-strip-ic
+            : root.wide ? Theme.sh-wide-row-ic : root.data.of-item ? Theme.ic-s : Theme.ic;
+        wide: root.wide;
+        clicked => { root.row-tapped(self.index); }
+    }
+    if root.has-more: MoreRow {
+        y: root.rows.length * root.pitch;
+        height: root.pitch;
+        more: root.data.more;
+        text: root.data.more-text;
+        dim: root.data.more-dim;
+        still: root.still;
+        wide: root.wide;
+        clicked => { root.more-tapped(); }
+    }
+}
+
+// What a sheet without rows says under its header.
+export component SheetWait inherits Rectangle {
+    in property <SheetData> data;
+    in property <bool> still;
+    callback retry;
+    if root.data.state == SheetState.waiting && !root.still: Spinner {
+        x: (root.width - self.width) / 2;
+        y: Theme.sh-wait-ic-y + (Theme.sh-wait-ic - self.height) / 2;
+    }
+    if root.data.state == SheetState.waiting || root.data.state == SheetState.empty: Lines {
+        x: Theme.gap;
+        y: root.data.state == SheetState.empty ? Theme.sh-error-y : Theme.sh-wait-text-y;
+        width: root.width - 2 * Theme.gap;
+        height: root.data.state == SheetState.empty ? Theme.sh-error-h : Theme.lh-state;
+        text: root.data.state-title;
+        color: Theme.fg-dim;
+    }
+    if root.data.state == SheetState.error: Lines {
+        x: Theme.gap;
+        y: Theme.sh-error-y;
+        width: root.width - 2 * Theme.gap;
+        height: Theme.sh-error-h;
+        text: root.data.state-title;
+        font-size: Theme.fs-artist;
+        vertical-alignment: top;
+    }
+    if root.data.state == SheetState.error: Tap {
+        x: (root.width - self.width) / 2;
+        y: Theme.sh-retry-y;
+        width: Theme.sh-retry-w;
+        height: Theme.touch;
+        border-radius: Theme.radius;
+        background: Theme.fg;
+        press-fill: Theme.base;
+        clicked => { root.retry(); }
+        Text {
+            width: parent.width - 2 * Theme.press-grow;
+            height: parent.height;
+            text: root.data.action;
+            color: Theme.fg.mix(Theme.base, parent.glow);
+            font-size: Theme.fs-body;
+            font-weight: 600;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
 }
 
 // The sheet alone: the page places it and slides it. It is as high as its rows, up to `room`,
@@ -282,85 +386,25 @@ export component Sheet inherits Rectangle {
             choice: k;
             clicked => { root.key-tapped(i); }
         }
-        list := Flickable {
+        SheetList {
             x: root.wide ? Theme.sh-wide-list-x : 0;
             y: root.list-y;
             width: root.wide ? root.width - self.x - Theme.sh-wide-list-r : root.width;
             height: root.height - self.y;
-            viewport-height: root.lines * root.pitch + Theme.sh-foot;
-            // LMS sets no bound on the entries: only those in view and one more are made.
-            property <int> made: min(root.rows.length, ceil(self.height / root.pitch) + 1);
-            property <int> top: clamp(floor(-self.viewport-y / root.pitch), 0,
-                root.rows.length - self.made);
-            // Set, not bound: a press touches `viewport-y` without moving it, and rows bound to it
-            // would all be drawn again.
-            property <int> first;
-            changed top => { self.first = self.top; }
-            for n in list.made: EntryRow {
-                // Going around, so that a row keeps its entry, and its mark, while it scrolls.
-                property <int> index:
-                    list.first + Math.mod(n + list.first * (list.made - 1), list.made);
-                y: self.index * root.pitch;
-                height: root.pitch;
-                choice: root.rows[self.index];
-                side: root.wide ? Theme.sh-wide-row-ic : root.data.of-item ? Theme.ic-s : Theme.ic;
-                wide: root.wide;
-                clicked => { root.row-tapped(self.index); }
-            }
-            if root.has-more: MoreRow {
-                y: root.rows.length * root.pitch;
-                height: root.pitch;
-                more: root.data.more;
-                text: root.data.more-text;
-                dim: root.data.more-dim;
-                still: root.still;
-                wide: root.wide;
-                clicked => { root.more-tapped(); }
-            }
+            data: root.data;
+            rows: root.rows;
+            pitch: root.pitch;
+            still: root.still;
+            wide: root.wide;
+            row-tapped(i) => { root.row-tapped(i); }
+            more-tapped => { root.more-tapped(); }
         }
     }
 
-    if root.data.state == SheetState.waiting && !root.still: Spinner {
-        x: (root.width - self.width) / 2;
-        y: Theme.sh-wait-ic-y + (Theme.sh-wait-ic - self.height) / 2;
-    }
-    if root.data.state == SheetState.waiting || root.data.state == SheetState.empty: Lines {
-        x: Theme.gap;
-        y: root.data.state == SheetState.empty ? Theme.sh-error-y : Theme.sh-wait-text-y;
-        width: root.width - 2 * Theme.gap;
-        height: root.data.state == SheetState.empty ? Theme.sh-error-h : Theme.lh-state;
-        text: root.data.state-title;
-        color: Theme.fg-dim;
-    }
-    if root.data.state == SheetState.error: Lines {
-        x: Theme.gap;
-        y: Theme.sh-error-y;
-        width: root.width - 2 * Theme.gap;
-        height: Theme.sh-error-h;
-        text: root.data.state-title;
-        font-size: Theme.fs-artist;
-        vertical-alignment: top;
-    }
-    if root.data.state == SheetState.error: Tap {
-        x: (root.width - self.width) / 2;
-        y: Theme.sh-retry-y;
-        width: Theme.sh-retry-w;
-        height: Theme.touch;
-        border-radius: Theme.radius;
-        background: Theme.fg;
-        press-fill: Theme.base;
-        clicked => { root.retry(); }
-        Text {
-            width: parent.width - 2 * Theme.press-grow;
-            height: parent.height;
-            text: root.data.action;
-            color: Theme.fg.mix(Theme.base, parent.glow);
-            font-size: Theme.fs-body;
-            font-weight: 600;
-            overflow: elide;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
+    if !root.ready: SheetWait {
+        data: root.data;
+        still: root.still;
+        retry => { root.retry(); }
     }
 }
 
@@ -369,7 +413,8 @@ export component Toast inherits Rectangle {
     in property <ToastData> data;
     x: Theme.gap;
     property <length> usual-y: root.data.error ? Form.ovl-y : Form.sh-done-y;
-    y: root.data.above ? Theme.mo-banner-y : root.usual-y;
+    y: !root.data.above ? root.usual-y
+        : Theme.strip ? Theme.mo-strip-banner-y : Theme.mo-banner-y;
     height: root.data.error ? Theme.err-h : Form.sh-done-h;
     if root.data.error: Banner {
         icon-y: Theme.err-icon-y;

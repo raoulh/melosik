@@ -1,0 +1,108 @@
+import { Theme } from "theme.slint";
+import { Banner, Barrier, Button, Lines } from "components.slint";
+import { ConfirmData } from "confirm.slint";
+
+// What a question says and its two keys, at the same places in a dialog and on a page.
+component Question inherits Rectangle {
+    in property <ConfirmData> data;
+    in property <bool> two-lines;
+    callback cancel;
+    callback ok;
+    y: Theme.cf-strip-y;
+    width: Theme.cf-strip-w;
+    height: Theme.cf-strip-h;
+    if !root.two-lines: Text {
+        y: Theme.cf-strip-title-y;
+        x: Theme.cf-strip-x;
+        width: root.width - 2 * self.x;
+        height: Theme.cf-title-h;
+        text: root.data.title;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.two-lines: Lines {
+        x: Theme.cf-strip-x;
+        y: Theme.qc-strip-title-y;
+        width: root.width - 2 * self.x;
+        height: Theme.qc-title-h;
+        text: root.data.title;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        max-lines: 2;
+        vertical-alignment: bottom;
+    }
+    Lines {
+        x: Theme.cf-strip-x;
+        y: Theme.cf-strip-text-y;
+        width: root.width - 2 * self.x;
+        height: Theme.cf-text-h;
+        text: root.data.detail;
+        color: Theme.fg-dim;
+        vertical-alignment: top;
+    }
+    Button {
+        x: Theme.cf-strip-x;
+        y: Theme.cf-strip-btn-y;
+        width: Theme.cf-strip-btn-w;
+        height: Theme.cf-strip-btn-h;
+        text: root.data.cancel;
+        clicked => { root.cancel(); }
+    }
+    Button {
+        x: root.width - Theme.cf-strip-x - self.width;
+        y: Theme.cf-strip-btn-y;
+        width: Theme.cf-strip-btn-w;
+        height: Theme.cf-strip-btn-h;
+        text: root.data.ok;
+        strong: true;
+        inert: root.data.ok-dim;
+        opacity: root.data.ok-dim ? Theme.al-off : 1;
+        clicked => { root.ok(); }
+    }
+}
+
+export component ConfirmDialogStrip inherits Rectangle {
+    in property <ConfirmData> data;
+    callback cancel;
+    callback ok;
+    background: Theme.cf-scrim;
+    Barrier { }
+    Question {
+        border-radius: Theme.sh-radius;
+        background: Theme.card-solid;
+        border-width: Theme.line;
+        border-color: Theme.inset;
+        data: root.data;
+        cancel => { root.cancel(); }
+        ok => { root.ok(); }
+    }
+    if root.data.banner: Banner {
+        x: (root.width - self.width) / 2;
+        y: Theme.cf-strip-banner-y;
+        width: Theme.cf-strip-w;
+        height: Theme.cf-strip-banner-h;
+        icon-y: Theme.cf-strip-banner-icon-y;
+        text-y: Theme.cf-strip-banner-text-y;
+        text-h: Theme.cf-strip-banner-text-h;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+}
+
+export component ConfirmPageStrip inherits Rectangle {
+    in property <ConfirmData> data;
+    callback cancel;
+    callback ok;
+    background: Theme.card-solid;
+    Barrier { }
+    Question {
+        two-lines: true;
+        data: root.data;
+        cancel => { root.cancel(); }
+        ok => { root.ok(); }
+    }
+}

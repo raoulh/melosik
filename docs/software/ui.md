@@ -251,7 +251,9 @@ strip form is then cut at the bottom.
   the wide form.
 
 The pages with a strip form: the Clock by day and at night, and Now playing with the queue beside it.
-Over any page: the menu, the ringing screen, the off view and its passage to and from the Clock.
+Over any page: the menu, the ringing screen, the off view and its passage to and from the Clock, the
+sheets (menu of an item, queue menu, choices, playback modes) and the dialogs and the questions on a
+page of their own.
 
 **Giving a page its strip form**:
 
@@ -321,6 +323,22 @@ pane is `queue_pane.slint`; it exists only on the strip. What the SPEC leaves op
   waveform close up above them. The list gains 88 units at the end of its scroll;
 - the notices and the banner of a refused reading or row stand over the pane, never over the
   transport. On the narrowest strip they start left of it, where their words fit.
+
+**The sheets**: `sheet_strip.slint` and `modes_strip.slint`. What the SPEC leaves open:
+
+- a sheet is as high as its rows ask, 512 at most as drawn, and stands on the bottom edge. Past that
+  height the rows scroll under the keys, which stay, and the scroll bar shows it;
+- a sheet without keys, such as the queue menu, has its rows right under its title;
+- the playback modes take one row each, the words at the left and the three keys beside them, all
+  in sight. Their toast lies above the sheet; every other toast keeps the place of the page;
+- the veil covers the whole window, and a touch on it closes the sheet as in the square.
+
+**The questions**: `confirm_strip.slint`. A dialog and a question on a page of its own have the same
+box and the same keys. The dialog dims the page; the other hides it in its own colour, draws no box
+and may have a title on two lines, which grows upwards. The banner of a refusal is under the box.
+
+A sheet or a question stays open when the window changes shape; a list that had scrolled starts at its
+top again. The question that forgets a Wi-Fi network belongs to the network page, not to these.
 
 ## GPU-less rendering rules
 

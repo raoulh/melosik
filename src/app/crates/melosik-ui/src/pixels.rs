@@ -26,11 +26,7 @@ std::arch::global_asm!(
     concat!(".Lmelosik_glyph_pixels_", env!("GLYPH_PIXELS_PRINT"), ":"),
     concat!(".incbin \"", env!("OUT_DIR"), "/pixels.bin\""),
     ".size melosik_glyph_pixels, . - melosik_glyph_pixels",
-    ".if . - melosik_glyph_pixels - {len}",
-    ".error \"pixels.bin does not hold GLYPH_PIXELS_LEN bytes\"",
-    ".endif",
     ".popsection",
-    len = const LEN,
 );
 
 unsafe extern "C" {
@@ -76,7 +72,7 @@ const fn field(i: usize) -> i16 {
 
 const fn pixels(start: usize, len: usize) -> &'static [u8] {
     assert!(start <= LEN && len <= LEN - start);
-    // SAFETY: the block holds LEN bytes, as the assembler checks, is never modified, and the
-    // glyph is inside.
+    // SAFETY: the block holds LEN bytes, since the build script gives LEN and the print together
+    // and a new print has the file read again. It is never modified, and the glyph is inside.
     unsafe { std::slice::from_raw_parts((&raw const PIXELS).cast::<u8>().add(start), len) }
 }

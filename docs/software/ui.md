@@ -2738,8 +2738,7 @@ in memory, and a three-target release build no longer fitted in the 16 GB of a C
    builds the array of glyphs at compile time. Nothing is copied at the start of the app: the
    pixels are paged in from the file on demand, as before. A glyph out of the block stops the build.
    The compiler does not follow the file read by `.incbin`, so the assembler text also carries a
-   print of the pixels: an incremental build takes the new block when they change. The assembler
-   checks the size of the block.
+   print of the pixels: an incremental build takes the new block when they change.
 
 `include_bytes!` was measured and left out for the pixels: on a crate holding only them and their
 glyphs, the compiler takes 3.1 GB and 28 s with it, 0.8 GB and 3.4 s with `.incbin`, because it

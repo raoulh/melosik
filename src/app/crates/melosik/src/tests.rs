@@ -17,9 +17,9 @@ mod option_edges;
 
 /// Waits for sources that must end on their own, so that one that never ends fails the test.
 async fn bounded<F: Future>(run: F) -> F::Output {
-    tokio::time::timeout(Duration::from_secs(5), run)
+    tokio::time::timeout(Duration::from_secs(30), run)
         .await
-        .expect("still running after 5 s")
+        .expect("still running after 30 s")
 }
 
 const DESKTOP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/desktop.toml");
@@ -644,7 +644,7 @@ mod running {
         };
         if n == 1 {
             // Bounded so that a regression fails the test instead of hanging it.
-            let _ = s.release.recv_timeout(Duration::from_secs(2));
+            let _ = s.release.recv_timeout(Duration::from_secs(60));
         }
         Ok(n)
     }
@@ -683,8 +683,8 @@ mod running {
             Blocking::new((), Duration::from_millis(30), |()| Ok(())),
             move |()| *q.lock().unwrap() += 1,
         ));
-        // Under the 2 s the hung read gives up by itself, so a stacked read still shows.
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
+        // Under the 60 s the hung read gives up by itself, so a stacked read still shows.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         while *quick.lock().unwrap() < 10 && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -699,7 +699,7 @@ mod running {
             "a read was stacked on the hung one"
         );
         release.send(()).unwrap();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         while stuck_values.lock().unwrap().is_empty() && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -723,7 +723,7 @@ mod running {
             Err(io::Error::other("nothing"))
         });
         let late = device.run(move |()| {
-            let _ = wait.recv_timeout(Duration::from_secs(5));
+            let _ = wait.recv_timeout(Duration::from_secs(60));
             Ok(Dropped(dropped))
         });
         assert!(late.await.is_err());

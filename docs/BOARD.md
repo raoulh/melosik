@@ -1310,6 +1310,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   once.
 - Key of the jack: 1.00 mm from the UPS module, without margin for the print; if the module does not
   go in, file the back of the key.
+- `melosik-lms/src/cometd.rs` subscribes to `serverstatus 0 50`: on a server with more than 50 known
+  players ours may be missing from the answer, so its state is never read. To ask for our player
+  alone, or for every page of the list.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

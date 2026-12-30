@@ -75,8 +75,8 @@ State as of 2026-12-30.
   Group sync drift is merged (SQ-41): under a drifting output crystal, elapsed follows the
   frames played net of the output delay, and the LMS pause or skip corrections move it once.
   Bench captures stamped on one clock are merged (SQ-39): the `file:` output and the
-  reference capture carry the host monotonic time of their audio, a control run measures the
-  stamping error budget (about 3 ms), and the 6 ms threshold on the corrected offset is kept,
+  reference capture carry the host monotonic time of their audio, a control run proves the
+  zero of the method within 1.5 ms, and the 6 ms threshold on the corrected offset is kept,
   under LMS's 10 ms correction floor: [software/tests.md](software/tests.md#stamped-captures).
   The group offset on the bench is merged (SQ-40): grouped with the reference squeezelite,
   Melosik starts 0.2 to 2.2 ms ahead and holds within the threshold over a five-minute run
@@ -332,6 +332,9 @@ State as of 2026-12-30.
   itself; it was never seen on a real panel: [software/ui.md](software/ui.md#strip-layout).
   The cells and the jack of the drawer are held by the shape of the parts (SQ-178): the drawer is
   being printed again; the rear cap of SQ-156 is printed and takes a notch cut by hand.
+  The two checks that a slow machine turned red without a defect are corrected (SQ-216): the control
+  of the group test is judged on the mean of 11 or 21 passes, against 1.5 ms:
+  [software/tests.md](software/tests.md#control-run).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -719,11 +722,12 @@ State as of 2026-12-30.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, next: two checks that a slow machine turns red without a defect, the control run of the
-  group test and the timed tests of the app. The light sensor received is checked against its
-  printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the battery
-  module are held by the acrylic plate delivered with it, as the human asked, and the 12.6 V jack
-  by a slide (SQ-178): to be assembled.
+- Code, next: an image of `main` to compare with `0.2547.0` on the board (start, memory, frame
+  rate), then what its trials by the human ask. The guards of a gathered branch wait for the
+  answer to P-18. The light sensor received is checked against its printed slot and its wiring is
+  written (SQ-172): a dry fit comes first. The cells of the battery module are held by the acrylic
+  plate delivered with it, as the human asked, and the 12.6 V jack by a slide (SQ-178): to be
+  assembled.
 - Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) and of the 1280×400 strip of
   [SPEC-strip.md](design/ui/SPEC-strip.md) is done. The wide Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28; the other pages are to be seen there, the strip included.

@@ -994,7 +994,7 @@ async fn a_zone_asked_by_the_screen_moves_the_clock_the_night_and_the_alarm() {
     let moved = tokio::time::Instant::now();
     reaches("night and alarm", || is_night() && at_seven(&ahead)).await;
     assert!(
-        moved.elapsed() < S(10),
+        moved.elapsed() < S(15),
         "not at the next reading of the system"
     );
     let last = posts.lock().unwrap().last().cloned().flatten();

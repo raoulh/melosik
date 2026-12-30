@@ -253,12 +253,13 @@ strip form is then cut at the bottom.
 The pages with a strip form: the Clock by day and at night, Now playing with the queue beside it,
 Browse (its root, its lists, its search results, its covers in a grid and an opened album or
 playlist), Pick a source, the queue and the alarms.
+Settings and the pages it opens: brightness, night, turn off when idle, battery level, network, server,
+name of the player, date and time with its lists and the clock set by hand, language, about, licences.
 Over any page: the menu, the ringing screen, the off view and its passage to and from the Clock, the
 sheets (menu of an item, queue menu, choices, playback modes), the dialogs and the questions on a
 page of their own, the keyboard and the alarm editor.
 
-Still in the square, cut at the bottom: the Settings and all their pages, the volume of the alarms
-and the question that forgets a Wi-Fi network included.
+Still in the square, cut at the bottom: the night theme and the volume of the alarms.
 
 **Giving a page its strip form**:
 
@@ -281,7 +282,8 @@ apply to them, they test `Theme.strip` themselves. Now playing also needs `by-co
   can move an edge of the square by one pixel. Put the choice around the product, `Theme.strip ?
   i * Theme.row-strip-pitch : i * Theme.row-pitch`. The short form, `i * Form.row-pitch`, is allowed
   only where the captures of the square and of the wide form were compared and are identical, as in
-  `browse.slint`, `queue.slint` and `server.slint`;
+  `browse.slint`, `queue.slint` and `server.slint`. A pitch given to a function, such as `cell-y` of
+  `OverPage`, rounds like the short form;
 - an element given a `width` and no `x` is centred in its parent, which a part as wide as the page
   hides until the strip makes it narrower.
 
@@ -343,7 +345,7 @@ box and the same keys. The dialog dims the page; the other hides it in its own c
 and may have a title on two lines, which grows upwards. The banner of a refusal is under the box.
 
 A sheet or a question stays open when the window changes shape; a list that had scrolled starts at its
-top again. The question that forgets a Wi-Fi network belongs to the network page, not to these.
+top again. The question that forgets a Wi-Fi network is a stage of the network page, with its own box.
 
 **The keyboard**. The field and the primary key in the header, four rows of keys, then the last
 searches. The places of the keys are the `strip` of each `KeySpot` in `keyboard/keys.rs`, in the
@@ -392,6 +394,30 @@ pages ask it through the global `Columns` of `columns.slint`:
   at the end of the scroll, so that the last line rises above it.
 
 Settings read column by column: this rule is not theirs.
+
+**Settings and their pages**. The rule is the global `SettingsColumns` of `settings_columns.slint`: down
+the left column, then down the right one, both scrolled as one. The left column takes the odd row. A
+page of `OverPage` asks its places with `cell-x`, `cell-y` and `cell-w`, which give the single column in
+the other forms. What the SPEC leaves open:
+
+- the drawing of Settings has no section titles; SPEC.md has them, and they stay. The screen and the
+  sound are at the left, the network and the device at the right. A section never crosses from one
+  column to the other, so a title always has a row under it, and a row that the config hides is
+  replaced by the next one of its section;
+- the brightness row of Settings opens its page, as SPEC.md says: no stepper in the row;
+- each half of the brightness page has its slider and, under it, two keys that move it by 5 % at each
+  press, within the bounds of the slider. Holding a key does not repeat it. The knob keeps the slider
+  that is circled;
+- the hours of the night are set in a sheet with its Done key at the right of the wheels, and the
+  clock set by hand has its five wheels on one line;
+- the keys of the network and of the server stand at the middle of the page. In the list of the
+  networks, the key of a hidden network stays at the bottom and the list ends above it;
+- the text of a licence is one column: its lines are cut for that width, and two columns with one
+  scroll could not be read in order;
+- under the banner of the network a list starts lower; with that of the low battery it gains 88 units
+  at the end of its scroll, and a key or a sheet at the bottom rises above it;
+- a list keeps its place while a page, a question or the keyboard is over it. When the window changes
+  shape the page stays with what it shows.
 
 **Browse and Pick a source**. The key of the search stands in the header of a list, at the left of
 the key that shows covers; the root keeps its search row.

@@ -1,5 +1,6 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
-import { Lines, MenuRow, SliderArea, SunIcon, Switch } from "components.slint";
+import { Lines, MenuRow, RepeatTap, SliderArea, SunIcon, Switch } from "components.slint";
 import { OverPage } from "settings.slint";
 
 export struct LevelData {
@@ -26,6 +27,26 @@ export struct BrightnessData {
     hint: string,
 }
 
+component LevelKey inherits RepeatTap {
+    in property <string> sign;
+    y: Theme.set-strip-lt-key-y;
+    width: Theme.set-strip-lt-key-w;
+    height: Theme.set-strip-lt-key-h;
+    border-radius: Theme.radius;
+    background: Theme.card-solid;
+    border-width: Theme.line;
+    border-color: Theme.inset;
+    Text {
+        text: root.sign;
+        color: Theme.fg;
+        font-family: "Cantarell Key";
+        font-size: Theme.fs-key;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 component Level inherits Rectangle {
     in property <LevelData> data;
     in property <bool> circled;
@@ -35,13 +56,15 @@ component Level inherits Rectangle {
     callback move(float);
     callback release;
     callback cancel;
-    property <length> side: root.wide ? Theme.lt-wide-side : Theme.lt-side;
+    // One step down or up, by the keys of a strip.
+    callback step(int);
+    property <length> side: Theme.strip ? Theme.set-strip-lt-side : root.wide ? Theme.lt-wide-side : Theme.lt-side;
     property <length> label-h: root.wide ? Theme.lt-wide-lbl-h : Theme.lt-lbl-h;
     property <length> handle: root.wide ? Theme.lt-wide-handle : Theme.lt-handle;
     property <length> margin: root.wide ? 0 : Theme.lt-margin;
     property <length> handle-x: root.margin
         + (area.width - 2 * root.margin) * clamp(root.data.percent, 0, 100) / 100;
-    height: area.y + area.height;
+    height: Theme.strip ? Theme.set-strip-lt-key-y + Theme.set-strip-lt-key-h : area.y + area.height;
     Text {
         x: root.side;
         y: 0;
@@ -118,6 +141,20 @@ component Level inherits Rectangle {
             }
         }
     }
+    if Theme.strip: LevelKey {
+        x: root.side;
+        sign: "\u{2212}";
+        pressed => {
+            root.step(-1);
+        }
+    }
+    if Theme.strip: LevelKey {
+        x: root.width - root.side - self.width;
+        sign: "+";
+        pressed => {
+            root.step(1);
+        }
+    }
 }
 
 export component BrightnessPage inherits OverPage {
@@ -128,19 +165,24 @@ export component BrightnessPage inherits OverPage {
     callback move(float);
     callback release;
     callback cancel;
-    property <length> day-y: root.data.follow != "" ? Theme.lt-day-y : Theme.lt-day-alone-y;
+    // The night level when true, or the day one, by so many steps.
+    callback step(bool, int);
+    property <length> day-y: Theme.strip
+        ? (root.data.follow != "" ? Theme.set-strip-lt-y : Theme.set-strip-lt-alone-y)
+        : root.data.follow != "" ? Theme.lt-day-y : Theme.lt-day-alone-y;
     title: root.data.title;
     if root.data.follow != "": Rectangle {
-        x: root.inset;
-        y: Theme.lt-row-y;
-        width: root.row-w;
-        height: Theme.lt-row-h;
+        x: Theme.strip ? Theme.set-strip-x : root.inset;
+        y: Theme.strip ? Theme.set-strip-lt-row-y : Theme.lt-row-y;
+        width: Theme.strip ? root.width - 2 * self.x : root.row-w;
+        height: Theme.strip ? Theme.row-h : Theme.lt-row-h;
         MenuRow {
             height: parent.height;
             label: root.data.follow;
             strong: true;
             sub: root.data.follow-sub;
-            label-w: Theme.lt-row-lbl-w + self.width - root.height;
+            label-w: Theme.strip ? self.width - Form.row-lbl-x - Theme.set-sw-lbl-r
+                : Theme.lt-row-lbl-w + self.width - root.height;
             chevron: false;
             clicked => {
                 root.follow();
@@ -149,7 +191,7 @@ export component BrightnessPage inherits OverPage {
         }
         Switch {
             x: parent.width - Theme.set-sw-r - self.width;
-            y: Theme.lt-sw-y;
+            y: Theme.strip ? Theme.set-strip-key-y : Theme.lt-sw-y;
             on: root.data.follow-on;
             clicked => {
                 root.follow();
@@ -157,12 +199,17 @@ export component BrightnessPage inherits OverPage {
         }
     }
     Level {
+        x: 0;
         y: root.day-y;
+        width: Theme.strip ? root.width / 2 : root.width;
         wide: root.wide;
         data: root.data.day;
         circled: root.data.knob && !root.data.night-circled;
         press(at) => {
             root.press(false, at);
+        }
+        step(by) => {
+            root.step(false, by);
         }
         move(at) => {
             root.move(at);
@@ -176,12 +223,17 @@ export component BrightnessPage inherits OverPage {
     }
     Level {
         // The two blocks are closer under the row of the sensor.
-        y: root.day-y + (root.wide && root.data.follow == "" ? Theme.lt-wide-step : Theme.lt-step);
+        x: Theme.strip ? root.width / 2 : 0;
+        y: Theme.strip ? root.day-y : root.day-y + (root.wide && root.data.follow == "" ? Theme.lt-wide-step : Theme.lt-step);
+        width: Theme.strip ? root.width / 2 : root.width;
         wide: root.wide;
         data: root.data.night;
         circled: root.data.knob && root.data.night-circled;
         press(at) => {
             root.press(true, at);
+        }
+        step(by) => {
+            root.step(true, by);
         }
         move(at) => {
             root.move(at);
@@ -195,7 +247,7 @@ export component BrightnessPage inherits OverPage {
     }
     Lines {
         x: Theme.lt-side;
-        y: Theme.lt-hint-y;
+        y: Theme.strip ? Theme.set-strip-lt-hint-y : Theme.lt-hint-y;
         width: root.width - 2 * self.x;
         height: Theme.lt-hint-h;
         text: root.data.hint;

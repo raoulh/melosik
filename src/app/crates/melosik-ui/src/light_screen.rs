@@ -82,6 +82,12 @@ pub(crate) fn wire(ui: &AppWindow, light: LightSink, clock: Rc<dyn Fn() -> Durat
         });
     });
     let (t, l) = (touch.clone(), light.clone());
+    ui.on_brightness_step(move |night, by| {
+        let slider = if night { Slider::Night } else { Slider::Day };
+        t(&|model| model.light_step(slider, by));
+        l.flush();
+    });
+    let (t, l) = (touch.clone(), light.clone());
     ui.on_brightness_move(move |at_width| {
         t(&|model| model.light_move(at_width));
         l.preview(clock());

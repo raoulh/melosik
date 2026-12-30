@@ -16,6 +16,7 @@ mod keyboard;
 mod lists;
 mod playing;
 mod ringing;
+mod settings;
 mod sheet;
 mod together;
 

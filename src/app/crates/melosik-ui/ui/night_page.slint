@@ -4,6 +4,7 @@ import {
     Barrier, Button, Lines, MenuRow, MoonIcon, RadioRow, RepeatTap, Rule, Veil,
 } from "components.slint";
 import { OverPage } from "settings.slint";
+import { SettingsColumns } from "settings_columns.slint";
 
 export enum NightChoice { hours, room, always, never }
 
@@ -90,6 +91,7 @@ export component NightPage inherits OverPage {
     in property <NightPageData> data;
     // The low battery banner ends above the foot of the tip and would cut it.
     in property <bool> banner-up;
+    in property <bool> low;
     callback choose(NightChoice);
     callback open-theme;
     // The end of the night when true, or its start.
@@ -101,7 +103,15 @@ export component NightPage inherits OverPage {
     callback release;
     property <bool> by-hours: root.data.selected == NightChoice.hours;
     // The keys of the hours stay at the same distance from the right edge of the page.
-    property <length> keys-dx: root.extra - root.inset;
+    property <length> keys-dx: Theme.strip ? root.cell-w - Theme.gap - Theme.ni-to-x - Theme.ni-time-w
+        : root.extra - root.inset;
+    property <length> time-y: Theme.strip ? Theme.set-strip-key-y : Theme.ni-time-y;
+    property <length> line-h: Theme.strip ? Theme.row-h : Theme.ni-row-h;
+    // The row of the light sensor pushes the ones after it.
+    property <int> after: root.data.room != "" ? 2 : 1;
+    property <int> total: root.after + 3;
+    property <length> sheet-dx: Theme.strip
+        ? (root.width - Theme.ts-hour-x - Theme.ts-minute-x - Theme.ts-col-w) / 2 : root.extra / 2;
     title: root.data.title;
     Text {
         x: Theme.ni-side;
@@ -125,18 +135,21 @@ export component NightPage inherits OverPage {
         color: Theme.fg-dim;
     }
     Rule {
-        x: root.inset;
+        x: Theme.strip ? Theme.set-strip-x : root.inset;
         y: Theme.ni-rule-y;
-        width: root.row-w;
+        width: root.width - 2 * self.x;
         height: Theme.hairline;
     }
-    VerticalLayout {
-        x: root.inset;
+    Rectangle {
+        x: 0;
         y: Theme.ni-rows-y;
-        width: root.row-w;
-        alignment: start;
+        width: root.width;
+        height: root.height - self.y;
         RadioRow {
-            height: Theme.ni-row-h;
+            x: root.cell-x(0, root.total);
+            y: root.cell-y(0, root.total, Theme.ni-row-h);
+            width: root.cell-w;
+            height: root.line-h;
             mark-left: true;
             label: root.data.hours;
             label-w: Theme.ni-hours-lbl-w + root.keys-dx;
@@ -146,7 +159,7 @@ export component NightPage inherits OverPage {
             }
             Button {
                 x: Theme.ni-from-x + root.keys-dx;
-                y: Theme.ni-time-y;
+                y: root.time-y;
                 width: Theme.ni-time-w;
                 text: root.data.from;
                 inert: !root.by-hours;
@@ -167,7 +180,7 @@ export component NightPage inherits OverPage {
             }
             Button {
                 x: Theme.ni-to-x + root.keys-dx;
-                y: Theme.ni-time-y;
+                y: root.time-y;
                 width: Theme.ni-time-w;
                 text: root.data.to;
                 inert: !root.by-hours;
@@ -177,7 +190,10 @@ export component NightPage inherits OverPage {
             }
         }
         if root.data.room != "": RadioRow {
-            height: Theme.ni-row-h;
+            x: root.cell-x(1, root.total);
+            y: root.cell-y(1, root.total, Theme.ni-row-h);
+            width: root.cell-w;
+            height: root.line-h;
             mark-left: true;
             label: root.data.room;
             on: root.data.selected == NightChoice.room;
@@ -186,7 +202,10 @@ export component NightPage inherits OverPage {
             }
         }
         RadioRow {
-            height: Theme.ni-row-h;
+            x: root.cell-x(root.after, root.total);
+            y: root.cell-y(root.after, root.total, Theme.ni-row-h);
+            width: root.cell-w;
+            height: root.line-h;
             mark-left: true;
             label: root.data.always;
             on: root.data.selected == NightChoice.always;
@@ -195,7 +214,10 @@ export component NightPage inherits OverPage {
             }
         }
         RadioRow {
-            height: Theme.ni-row-h;
+            x: root.cell-x(root.after + 1, root.total);
+            y: root.cell-y(root.after + 1, root.total, Theme.ni-row-h);
+            width: root.cell-w;
+            height: root.line-h;
             mark-left: true;
             label: root.data.never;
             on: root.data.selected == NightChoice.never;
@@ -204,7 +226,10 @@ export component NightPage inherits OverPage {
             }
         }
         MenuRow {
-            height: Theme.ni-row-h;
+            x: root.cell-x(root.after + 2, root.total);
+            y: root.cell-y(root.after + 2, root.total, Theme.ni-row-h);
+            width: root.cell-w;
+            height: root.line-h;
             label: root.data.theme;
             strong: true;
             sub: root.data.theme-sub;
@@ -215,10 +240,11 @@ export component NightPage inherits OverPage {
         }
     }
     Lines {
-        visible: !root.banner-up;
-        x: Theme.ni-side;
-        y: root.data.room != "" ? Theme.ni-tip-y : Theme.ni-tip-short-y;
-        width: root.width - 2 * self.x;
+        visible: Theme.strip || !root.banner-up;
+        x: Theme.strip ? SettingsColumns.x(true, root.width) + Theme.ni-side : Theme.ni-side;
+        y: Theme.strip ? Theme.ni-rows-y + 2 * Theme.row-strip-pitch + (Theme.row-h - self.height) / 2
+            : root.data.room != "" ? Theme.ni-tip-y : Theme.ni-tip-short-y;
+        width: Theme.strip ? root.cell-w - 2 * Theme.ni-side : root.width - 2 * self.x;
         height: Theme.ni-detail-h;
         text: root.data.tip;
         color: Theme.fg-dim;
@@ -231,8 +257,9 @@ export component NightPage inherits OverPage {
             }
         }
         Rectangle {
-            y: Theme.ts-y;
-            height: Theme.ts-h;
+            y: !Theme.strip ? Theme.ts-y
+                : (root.low ? Theme.ck-strip-low-y : root.height) - Theme.set-strip-sheet-h;
+            height: Theme.strip ? root.height - self.y : Theme.ts-h;
             background: Theme.ts-bg;
             border-top-left-radius: Theme.ts-radius;
             border-top-right-radius: Theme.ts-radius;
@@ -251,7 +278,7 @@ export component NightPage inherits OverPage {
                 vertical-alignment: center;
             }
             Column {
-                x: Theme.ts-hour-x + root.extra / 2;
+                x: Theme.ts-hour-x + root.sheet-dx;
                 press(delta) => {
                     root.press(0, delta);
                 }
@@ -267,12 +294,12 @@ export component NightPage inherits OverPage {
                 }
             }
             Value {
-                x: Theme.ts-colon-x + root.extra / 2;
+                x: Theme.ts-colon-x + root.sheet-dx;
                 width: Theme.ts-colon-w;
                 text: ":";
             }
             Column {
-                x: Theme.ts-minute-x + root.extra / 2;
+                x: Theme.ts-minute-x + root.sheet-dx;
                 press(delta) => {
                     root.press(1, delta);
                 }
@@ -285,8 +312,8 @@ export component NightPage inherits OverPage {
                 }
             }
             Button {
-                x: Theme.ts-done-x + root.extra / 2;
-                y: Theme.ts-done-y;
+                x: root.sheet-dx + (Theme.strip ? Theme.ts-minute-x + Theme.ts-col-w + 2 * Theme.gap : Theme.ts-done-x);
+                y: Theme.strip ? Theme.ts-value-y + (Theme.ts-value-h - self.height) / 2 : Theme.ts-done-y;
                 width: Theme.ts-done-w;
                 strong: true;
                 text: root.data.done;
